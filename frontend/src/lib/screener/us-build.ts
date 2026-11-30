@@ -13,6 +13,8 @@ import { FRAME_PLAN, framePeriods, usFigures, latestRevenueQuarter, quarterLabel
 import { CFO_TTM_TAGS, CAPEX_TTM_TAGS, FCF_TTM_VERSION, cfDue, fcfTtm, parseCompanyConcept, quartersFromFacts, ttmSum, r40TtmDiff, r40TtmDiffNote, trimQuarters, type CfQuarter, type CfStored } from './fcf-ttm';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { usSessionOpen } from './tech';
+import { vwapRowFields } from '../anchored-vwap';
+import { resultsDatesFor } from '../anchored-vwap-server';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';   // zzz1197 (was noteSnapshotWritten, zzz1053)
@@ -303,6 +305,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
         ...(tf.cc ? { cc: tf.cc } : usSessionOpen() && tf.close != null ? { cc: { px: tf.close, chg: null } } : {}),
       } : {}),
       ipoD,
+      ...vwapRowFields(tf, rq.px),   // zzz1310d — IPO / Earnings VWAP and the % from them
       ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
       ...rowTvFields(tf, 'US'),   // zzz984 — the owner's TradingView script fields
@@ -337,8 +340,10 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   const fd = await loadFrames(periods, notes);
   // price figures: one Yahoo chart per company (5 years of daily bars), refreshed every run within the time left
   const ysym = (t: string) => t.replace(/[./]/g, '-');
+  // zzz1310d — the latest results date per company (Earnings Opportunities, graded SEC results filings) for the Earnings VWAP
+  const ernUs = await resultsDatesFor('US', universe.map((r) => ({ t: r.t, n: r.n })), notes);
   const tech = await refreshTech({
-    market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8,
+    market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8, ern: ernUs,
     due: () => true, budgetMs: Math.max(60_000, Math.min(6.5 * 60_000, deadline - Date.now() - 3 * 60_000)),
   });
   // a company Yahoo's chart did not answer for and that has no stored figures: SMA 50 / 200 from the lighter price call

@@ -326,7 +326,7 @@ export function IndicatorsPanel({ L, onClose, triggerRef }: { L: ReturnType<type
         </div>
       )}
       <div style={{ marginTop: 8, color: 'var(--mc-text-3)', fontSize: 12 }}>
-        Changes show at once; press <b>Save</b> next to the layout name to keep them in “{L.saved.name}”. VWAP is not offered — it needs bars inside the day, and these charts are daily or longer.
+        Changes show at once; press <b>Save</b> next to the layout name to keep them in “{L.saved.name}”. A day-by-day VWAP needs bars inside the day, so it is not offered; the anchored IPO VWAP and Earnings VWAP (from the listing day / the latest results) work on daily bars and are in the list.
       </div>
     </div>
   );

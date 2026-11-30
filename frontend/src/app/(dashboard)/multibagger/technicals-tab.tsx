@@ -638,6 +638,9 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
     pctVsEma89?: number;
     pctVsEma200?: number;
     pctVsSma50?: number;
+    // zzz1310d — anchored VWAP (IPO / Earnings) from our own screener
+    avwapIpo?: number; pctFromIpoVwap?: number; avwapIpoAnchor?: string;
+    avwapErn?: number; pctFromErnVwap?: number; avwapErnAnchor?: string; avwapErnSource?: string; avwapErnState?: string;
     pctVsSma150?: number;
     pctVsSma200?: number;
     emaSpread?: number;          // (EMA50 / EMA200 − 1) * 100
@@ -721,6 +724,10 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
       const relVol1w = num(r.relVol1w);
       const vol1d = num(r.vol1d);
 
+      // zzz1310d — % from the anchored VWAPs against THIS row's price (the file's own % as a fallback)
+      const avwapIpo = num(r.avwapIpo), avwapErn = num(r.avwapErn);
+      const pctFromIpoVwap = price !== undefined && avwapIpo !== undefined && avwapIpo > 0 ? Math.round((price / avwapIpo - 1) * 1000) / 10 : num(r.pctFromIpoVwap);
+      const pctFromErnVwap = price !== undefined && avwapErn !== undefined && avwapErn > 0 ? Math.round((price / avwapErn - 1) * 1000) / 10 : num(r.pctFromErnVwap);
       // Derived
       const pctVsEma50 = (price !== undefined && ema50 !== undefined && ema50 > 0)
         ? Math.round((price - ema50) / ema50 * 1000) / 10 : undefined;
@@ -1167,6 +1174,9 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
         perf1y, perf3m, perf6m, high52w, beta, avgVol30d,
         perf1w, perf1m, atr14, sma50, sma150, sma200, vol1m, vol1w, low52w, relVol1w, vol1d,
         pctVsEma50, pctVsEma200, pctVsSma50, pctVsSma150, pctVsSma200,
+        avwapIpo, pctFromIpoVwap, avwapIpoAnchor: typeof r.avwapIpoAnchor === 'string' ? r.avwapIpoAnchor : undefined,
+        avwapErn, pctFromErnVwap, avwapErnAnchor: typeof r.avwapErnAnchor === 'string' ? r.avwapErnAnchor : undefined,
+        avwapErnSource: typeof r.avwapErnSource === 'string' ? r.avwapErnSource : undefined, avwapErnState: typeof r.avwapErnState === 'string' ? r.avwapErnState : undefined,
         emaSpread, distFromHigh, pctAboveLow52w, adrPct, volContraction, volumeBurst, momentumAccel,
         qullaScore, qullaReasons: qReasons,
         zangerScore, zangerReasons: zReasons,
@@ -2839,6 +2849,8 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
                 <th onClick={() => handleSort('fundScore')} style={{ padding: '8px 6px', textAlign: 'right', color: '#84CC16' }}>FUND{sortIcon('fundScore')}</th>
                 <th onClick={() => handleSort('rightEntry')} style={{ padding: '8px 8px', textAlign: 'left' }}>ENTRY{sortIcon('rightEntry')}</th>
                 <th onClick={() => handleSort('pctVsSma50')} style={{ padding: '8px 6px', textAlign: 'right' }}>%SMA50{sortIcon('pctVsSma50')}</th>
+                <th onClick={() => handleSort('pctFromErnVwap')} title="Price vs the Earnings VWAP — the average price paid since the latest results (volume-weighted). Above = buyers since results are in profit. Hover a cell for the anchor." style={{ padding: '8px 6px', textAlign: 'right' }}>ERN VWAP{sortIcon('pctFromErnVwap')}</th>
+                <th onClick={() => handleSort('pctFromIpoVwap')} title="Price vs the IPO VWAP — the average price paid since the listing day (volume-weighted). Only for companies listed inside the ~10 years of prices we hold." style={{ padding: '8px 6px', textAlign: 'right' }}>IPO VWAP{sortIcon('pctFromIpoVwap')}</th>
                 <th onClick={() => handleSort('perf1w')} style={{ padding: '8px 6px', textAlign: 'right' }}>1W{sortIcon('perf1w')}</th>
                 <th onClick={() => handleSort('perf1m')} style={{ padding: '8px 6px', textAlign: 'right' }}>1M{sortIcon('perf1m')}</th>
                 <th onClick={() => handleSort('perf3m')} style={{ padding: '8px 6px', textAlign: 'right' }}>3M{sortIcon('perf3m')}</th>
@@ -2875,6 +2887,11 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
                     <td style={{ padding: '6px 6px', textAlign: 'right', fontWeight: 900, color: r.fundScore >= 50 ? '#84CC16' : (r.fundScore >= 35 ? '#FBBF24' : MUTED), fontSize: 13 }}>{r.fundScore}</td>
                     <td style={{ padding: '6px 8px', color: c, fontWeight: 800, fontSize: 10.5 }}>{r.rightEntry}</td>
                     <td style={{ padding: '6px 6px', textAlign: 'right', color: TXT }}>{typeof pctMA === 'number' ? fmtPct(pctMA) : '—'}</td>
+                    {/* zzz1310d — % from the Earnings / IPO VWAP (always shown; "—" with the reason on hover when not known) */}
+                    <td title={typeof r.avwapErn === 'number' ? `Earnings VWAP ${fmtPrice(r.avwapErn)} ${r.avwapErnAnchor || ''}\n${r.avwapErnSource || ''}${r.avwapErnState ? `\n${r.avwapErnState}` : ''}` : 'Earnings VWAP not known — no results date and no results-like gap found, or the screener has not re-read this company yet'}
+                      style={{ padding: '6px 6px', textAlign: 'right', cursor: 'help', fontWeight: 700, color: typeof r.pctFromErnVwap === 'number' ? (r.pctFromErnVwap >= 0 ? '#10B981' : '#EF4444') : MUTED }}>{typeof r.pctFromErnVwap === 'number' ? `${fmtPct(r.pctFromErnVwap)}${/ESTIMATED/.test(r.avwapErnSource || '') ? '~' : ''}` : '—'}</td>
+                    <td title={typeof r.avwapIpo === 'number' ? `IPO VWAP ${fmtPrice(r.avwapIpo)} · ${r.avwapIpoAnchor || ''}` : r.avwapIpoAnchor || 'IPO VWAP not known yet'}
+                      style={{ padding: '6px 6px', textAlign: 'right', cursor: 'help', color: typeof r.pctFromIpoVwap === 'number' ? (r.pctFromIpoVwap >= 0 ? '#10B981' : '#EF4444') : MUTED }}>{typeof r.pctFromIpoVwap === 'number' ? fmtPct(r.pctFromIpoVwap) : r.avwapIpoAnchor === 'listed before data start' ? <span style={{ fontSize: 9.5 }}>old listing</span> : '—'}</td>
                     <td style={{ padding: '6px 6px', textAlign: 'right', color: typeof r.perf1w === 'number' && r.perf1w >= 5 ? '#10B981' : (typeof r.perf1w === 'number' && r.perf1w < 0 ? '#EF4444' : TXT), fontWeight: typeof r.perf1w === 'number' && r.perf1w >= 5 ? 700 : 400 }}>{fmtPct(r.perf1w)}</td>
                     <td style={{ padding: '6px 6px', textAlign: 'right', color: typeof r.perf1m === 'number' && r.perf1m >= 15 ? '#10B981' : (typeof r.perf1m === 'number' && r.perf1m < 0 ? '#EF4444' : TXT), fontWeight: typeof r.perf1m === 'number' && r.perf1m >= 15 ? 700 : 400 }}>{fmtPct(r.perf1m)}</td>
                     <td style={{ padding: '6px 6px', textAlign: 'right', color: TXT }}>{fmtPct(r.perf3m)}</td>
@@ -3104,6 +3121,10 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
                   ['SMA 150', typeof expandedRow.sma150 === 'number' ? `${CUR}${expandedRow.sma150.toFixed(2)}` : '—'],
                   ['SMA 200', typeof expandedRow.sma200 === 'number' ? `${CUR}${expandedRow.sma200.toFixed(2)}` : '—'],
                   ['% vs SMA50', fmtPct(expandedRow.pctVsSma50, 1)],
+                  // zzz1310d — anchored VWAP
+                  ['Earnings VWAP', typeof expandedRow.avwapErn === 'number' ? `${CUR}${expandedRow.avwapErn.toFixed(2)} · ${fmtPct(expandedRow.pctFromErnVwap, 1)} · ${expandedRow.avwapErnAnchor || ''}${expandedRow.avwapErnSource ? ` (${expandedRow.avwapErnSource})` : ''}` : 'not known'],
+                  ['Since results', expandedRow.avwapErnState || '—'],
+                  ['IPO VWAP', typeof expandedRow.avwapIpo === 'number' ? `${CUR}${expandedRow.avwapIpo.toFixed(2)} · ${fmtPct(expandedRow.pctFromIpoVwap, 1)} · ${expandedRow.avwapIpoAnchor || ''}` : (expandedRow.avwapIpoAnchor || 'not known')],
                   ['% vs SMA200', fmtPct(expandedRow.pctVsSma200, 1)],
                   ['% from 52W high', fmtPct(expandedRow.distFromHigh, 1)],
                   ['% above 52W low', fmtPct(expandedRow.pctAboveLow52w, 0)],

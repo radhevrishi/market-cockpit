@@ -16,6 +16,7 @@ import type { SetupFigures } from '../setups';
 import { benchWeekly } from '../stage-analysis';
 import { ACC_VERSION } from '../accumulation';
 import { accCoverageNote, type AccStored } from './acc-row';
+import type { ResultsDate, VwapFigures } from '../anchored-vwap';
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -36,7 +37,7 @@ export type TechStored = TechFigures & {
   setV?: number;
   /** zzz1106 — the price-figure precision version (tech.ts TECH_FIGURES_VERSION) */
   figV?: number;
-} & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored>;
+} & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures;
 
 let route = 0;
 let lastErr: string | null = null;
@@ -72,6 +73,8 @@ export async function refreshTech(opts: {
   budgetMs: number; concurrency?: number; notes: string[];
   /** India: NSE's own daily prices to lay over Yahoo's (loaded only when some company is due) */
   nse?: () => Promise<(t: string) => Array<{ date: string; day: NseDay | undefined }>>;
+  /** zzz1310d — the latest results date per company (Earnings VWAP anchor); an entry anchored on another date is read again */
+  ern?: (t: string) => ResultsDate | null;
 }): Promise<Map<string, TechStored>> {
   const key = `screener-tech:${opts.market}`;
   const store = new Map<string, TechStored>();
@@ -80,9 +83,18 @@ export async function refreshTech(opts: {
   // zzz983: an entry read before the pattern scan (or with an older scan version) is also due, so every company gets patterns
   // zzz1020: an entry whose trader setups were read with another SETUP_VERSION is due too — after the price / pattern-due ones
   // zzz1046a: the same for an entry without the current volume & accumulation reading (ACC_VERSION)
-  const firstDue = (s: TechStored | undefined) => opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION);
-  const rank = (t: string) => (firstDue(store.get(t)) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDue(s) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION)); })
+  // zzz1310d — a new results date (not the one the stored Earnings VWAP is anchored on) makes the entry due at once
+  const DAYMS = 86_400_000;
+  const ernChanged = (t: string, s: TechStored | undefined) => {
+    if (!s || !opts.ern) return false;
+    const r = opts.ern(t);
+    if (!r) return false;
+    const want = Math.floor(Date.parse(`${r.date.slice(0, 10)}T00:00:00Z`) / DAYMS);
+    return s.avwapErnR !== want;
+  };
+  const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
+  const rank = (t: string) => (firstDueT(t) ? 0 : 1);
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION)); })
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -95,6 +107,7 @@ export async function refreshTech(opts: {
     if (bb) bench = benchWeekly(bb.bars.d, bb.bars.c);
   } catch { bench = null; }
   if (!bench?.size) opts.notes.push(`Stage Analysis: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} history could not be read this run — Mansfield RS left empty for the companies updated now`);
+  const histFrom = new Date(Date.now() - HISTORY_DAYS * DAYMS).toISOString().slice(0, 10);   // zzz1310d — tells a late listing from a cut history
   const t0 = Date.now();
   let i = 0, ok = 0, miss = 0, fails = 0, streak = 0, stopped = false;
   const worker = async () => {
@@ -107,7 +120,7 @@ export async function refreshTech(opts: {
         if (got) {
           const bars = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
-          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date() }), figV: TECH_FIGURES_VERSION });   // price figures + chart patterns from the same bars
+          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION });   // price figures + chart patterns from the same bars
           ok++;
         } else miss++;
       } else if (r.status === 404) miss++;
@@ -139,5 +152,10 @@ export async function refreshTech(opts: {
   opts.notes.push(`weekly / monthly chart patterns (completed weeks / months of the same daily bars): ${sw} companies scanned weekly (${pw} with a pattern), ${sm} monthly (${pm} with a pattern) — about 10 years of daily history is read for the monthly scan (up to ${MONTHLY_HISTORY_REQ} monthly bars; at least 24 completed months needed — younger listings show "too little history" there, and a U base is read at its full 60-month length only with ~68 months of history); weekly scans read the last ~5 years`);
   opts.notes.push(setupCoverageNote(store));   // zzz1020
   opts.notes.push(accCoverageNote(store));   // zzz1046a
+  { // zzz1310d — anchored VWAP coverage
+    let ipo = 0, before = 0, ern = 0, est = 0;
+    for (const v of store.values()) { if (v.avwapIpoSt === 'ipo') ipo++; else if (v.avwapIpoSt === 'before') before++; if (v.avwapErn != null) { ern++; if (v.avwapErnSrc === 'est') est++; } }
+    opts.notes.push(`anchored VWAP: IPO VWAP for ${ipo} companies listed inside the ~10 years of prices held (${before} listed before the data starts — no IPO VWAP); Earnings VWAP for ${ern}${est ? ` (${est} anchored on an ESTIMATED results day — a gap on heavy volume, no results date known)` : ''}`);
+  }
   return store;
 }

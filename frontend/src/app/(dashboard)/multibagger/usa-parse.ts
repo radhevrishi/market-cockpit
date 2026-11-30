@@ -253,6 +253,13 @@ export function parseUSARow(row: Record<string,unknown>): USARow | null {
     ema200: n(row['Exponential moving average, 200, 1 day'] ?? row['EMA 200']),
     // zzz138 — EMA 21 is Qullamaggie's EXACT entry rule (not SMA50 proxy).
     ema21: n(row['Exponential moving average, 21, 1 day'] ?? row['EMA 21']),
+    // zzz1310d — anchored VWAP (our own screener columns)
+    avwapIpo: n(row['IPO VWAP']), pctFromIpoVwap: n(row['% from IPO VWAP']),
+    avwapIpoAnchor: typeof row['IPO VWAP anchor'] === 'string' && row['IPO VWAP anchor'] ? String(row['IPO VWAP anchor']) : undefined,
+    avwapErn: n(row['Earnings VWAP']), pctFromErnVwap: n(row['% from Earnings VWAP']),
+    avwapErnAnchor: typeof row['Earnings VWAP anchor'] === 'string' && row['Earnings VWAP anchor'] ? String(row['Earnings VWAP anchor']) : undefined,
+    avwapErnSource: typeof row['Earnings VWAP source'] === 'string' && row['Earnings VWAP source'] ? String(row['Earnings VWAP source']) : undefined,
+    avwapErnState: typeof row['Earnings VWAP state'] === 'string' && row['Earnings VWAP state'] ? String(row['Earnings VWAP state']) : undefined,
     // multi-pivot — EMA 89 (deeper trend pullback pivot). Optional; degrades to
     // "unavailable" until the user adds this column to their TradingView export.
     ema89: n(row['Exponential moving average, 89, 1 day'] ?? row['EMA 89']),

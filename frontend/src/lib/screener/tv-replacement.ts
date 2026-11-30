@@ -15,6 +15,7 @@
 
 import type { ScreenRow, ScreenMarket } from './types';
 import { BUILT_IN_SCREENS, runScreen, type Screen } from './filters';
+import { isoOfDays, ernSourceText, ernVwapNote } from '../anchored-vwap';
 
 /** One file the old TradingView sync produced, and where its rows now come from. */
 export interface TvReplacementFile {
@@ -99,6 +100,9 @@ export const TV_COLUMNS: readonly string[] = [
   'gross_profit_yoy_growth_fy', 'net_debt_to_ebitda_fq', 'Piotroski F-score, Annual', 'Altman Z-score, Annual', 'sloan_ratio_ttm',
   'research_and_dev_ratio_ttm', 'free_cash_flow_per_employee_fy', 'debt_to_equity_fy', 'ebitda_per_employee_fy', 'return_on_capital_employed_fq',
   'ebitda_yoy_growth_fy',
+  // zzz1310d — anchored VWAP (our own columns, appended so every old position stays put). Anchor cells are words ('listed …',
+  // 'from …') so the spreadsheet reader does not turn the date into a serial number
+  'IPO VWAP', '% from IPO VWAP', 'IPO VWAP anchor', 'Earnings VWAP', '% from Earnings VWAP', 'Earnings VWAP anchor', 'Earnings VWAP source', 'Earnings VWAP state',
 ];
 /** India-only files also carry "Market Capitalization" (capital C) in ₹ CRORE: the India Multibagger column map reads that exact
  *  header as crore and prefers it over the raw-rupee TradingView column (which it used to read as crore — 10 million × too big). */
@@ -166,6 +170,15 @@ export const TV_COLUMN_SOURCES: Readonly<Record<string, { get: Getter; from: str
   'High, 52 weeks': { get: num('hi52'), from: 'hi52' },
   'Average volume, 30 days': { get: num('avgVol30'), from: 'avgVol30' },
   'Volume': { get: num('vol'), from: 'vol' },
+  // zzz1310d — anchored VWAP (lib/anchored-vwap.ts)
+  'IPO VWAP': { get: num('avwapIpo'), from: 'avwapIpo' },
+  '% from IPO VWAP': { get: num('pctFromIpoVwap'), from: 'pctFromIpoVwap (price vs IPO VWAP)' },
+  'IPO VWAP anchor': { get: (r) => (r.avwapIpoSt === 'ipo' ? `listed ${isoOfDays(r.avwapIpoD)}` : r.avwapIpoSt === 'before' ? 'listed before data start' : r.avwapIpoSt === 'none' ? 'no volume data' : ''), from: 'avwapIpoD / avwapIpoSt' },
+  'Earnings VWAP': { get: num('avwapErn'), from: 'avwapErn' },
+  '% from Earnings VWAP': { get: num('pctFromErnVwap'), from: 'pctFromErnVwap (price vs Earnings VWAP)' },
+  'Earnings VWAP anchor': { get: (r) => (r.avwapErnD != null ? `from ${isoOfDays(r.avwapErnD)}` : ''), from: 'avwapErnD (the session the VWAP starts on)' },
+  'Earnings VWAP source': { get: (r) => (r.avwapErn != null ? `${r.avwapErnR != null ? `results ${isoOfDays(r.avwapErnR)} · ` : ''}${ernSourceText(r.avwapErnSrc, r.avwapErnHow)}` : ''), from: 'avwapErnR / avwapErnSrc / avwapErnHow' },
+  'Earnings VWAP state': { get: (r) => ernVwapNote(r.avwapErnSt, r.avwapErnX) ?? '', from: 'avwapErnSt / avwapErnX' },
 };
 /** TradingView columns our snapshot has no figure for — written empty. */
 export const TV_BLANK_COLUMNS: readonly string[] = TV_COLUMNS.filter((c) => !TV_COLUMN_SOURCES[c]);

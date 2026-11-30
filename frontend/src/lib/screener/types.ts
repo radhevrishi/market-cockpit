@@ -62,6 +62,15 @@ export interface ScreenRow {
   hi52?: number | null;      // 52-week high
   ipoD?: number | null;      // first trading day, days since 1970-01-01
   earnD?: number | null;     // most recent results date, days since 1970-01-01
+  // zzz1310d — anchored VWAP (lib/anchored-vwap.ts): IPO VWAP from the listing day, Earnings VWAP from the latest results session.
+  // Dates are days since 1970. % = the row's price against the VWAP.
+  avwapIpo?: number | null; avwapIpoD?: number | null; pctFromIpoVwap?: number | null;
+  avwapIpoSt?: 'ipo' | 'before' | 'none';   // 'before' = listed before the ~10 years of prices held: no IPO VWAP
+  avwapErn?: number | null; avwapErnD?: number | null; pctFromErnVwap?: number | null;
+  avwapErnR?: number | null;                 // the results date the anchor came from (null for an estimate)
+  avwapErnSrc?: 'EO' | 'screener.in' | 'seen' | 'manual' | 'est' | null;
+  avwapErnHow?: 'date' | 'next' | 'vol' | 'est' | null;
+  avwapErnSt?: 'H' | 'R' | 'L' | 'B' | null; avwapErnX?: number | null;   // held / reclaimed / lost / below since results; sessions since the cross
   // ── company figures ──────────────────────────────────────────────────────────────────────────────────────────────────
   roeTTM?: number | null; roeFY?: number | null; roceTTM?: number | null; roceFY?: number | null;
   roceP?: number | null;     // zzz1231 — ROCE of the fiscal year before roceFY

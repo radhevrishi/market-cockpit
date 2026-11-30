@@ -10,7 +10,8 @@ import {
   type Bar, type DrawingName, type HeaderStats, type Market, type RangeKey, type SavedDrawing, type Timeframe,
 } from '@/lib/chart-math';
 import { CHART_DRAWINGS_KEY, loadDrawings, loadDrawingsWithLegacy, saveDrawings } from '@/lib/chart-storage';
-import { EXTRA_INFO, legendRowsWithVolume, priceSeriesOf, removeRow, seriesValues, studyDecimals, toggleRow, type ChartLayout, type LegendRow } from '@/lib/chart-layouts';
+import { EXTRA_INFO, legendRowsWithVolume, priceSeriesOf, removeRow, seriesValues, studyDecimals, toggleRow, vwapOn, withVwapAnchors, type ChartLayout, type LegendRow, type VwapAnchorTimes } from '@/lib/chart-layouts';
+import { useVwapAnchors, setManualAnchor } from './vwap-anchors';   // zzz1310d — IPO / Earnings VWAP
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore, type WatchlistNavOverride } from './WatchlistPanel';
 import { marketOfExchange, reviewFromUrl, reviewPosition, reviewWords, stepQueue, type ReviewQueue } from '@/lib/chart-review-queue';
 import { NO_BARS, barsForIdentity, chartIdentityKey, chartLoadError, type LoadedBars } from '@/lib/chart-loaded-identity';
@@ -287,7 +288,9 @@ export default function ChartWorkspace() {
 
   // zzz1010 — with chart patterns / stage analysis on, the daily load brings the 5 years they read: one request, not two
   const needsLongDaily = patternsOn(L.working) || stageOn(L.working);
-  const dataRange = loadDataRange(dataRangeFor(tf, range), tf, needsLongDaily);
+  // zzz1310d — IPO VWAP on daily bars needs the whole history back to the listing
+  const dataRange = tf === 'D' && vwapOn(L.working, 'IVW') ? 'max' : loadDataRange(dataRangeFor(tf, range), tf, needsLongDaily);
+  const vwapTimesRef = useRef<VwapAnchorTimes>({ IVW: null, EVW: null });
 
   // keep the URL linkable: /charts?t=QQQ&m=US&tf=W
   useEffect(() => {
@@ -441,14 +444,14 @@ export default function ChartWorkspace() {
     const chart = chartRef.current;
     if (!chart) return;
     for (const n of ['MC_EMA', 'MC_LINES', 'VOL', 'MC_RSI', 'MC_MACD', 'MC_ATR', 'MC_OBV']) chart.removeIndicator({ name: n });
-    const series = priceSeriesOf(lay);
+    const series = withVwapAnchors(priceSeriesOf(lay), vwapTimesRef.current);   // zzz1310d — anchored VWAP start bars
     const tagPanes: string[] = [];
     if (series.length) {
       tagPanes.push('candle_pane');
       chart.createIndicator({
         name: 'MC_LINES', paneId: 'candle_pane', calcParams: series.map((_, i) => i), extendData: series.map((x) => x.spec),
         styles: {
-          lines: series.map((x) => ({ color: visibleOnTheme(x.color), size: 1.5, style: x.spec.kind === 'BBM' ? 'dashed' : 'solid', smooth: false, dashedValue: [4, 3] })),
+          lines: series.map((x) => ({ color: visibleOnTheme(x.color), size: 1.5, style: x.spec.kind === 'BBM' || ((x.spec.kind === 'IVW' || x.spec.kind === 'EVW') && x.spec.a !== 0) ? 'dashed' : 'solid', smooth: false, dashedValue: [4, 3] })),
           tooltip: { showRule: 'none' },
         },
       }, true);
@@ -926,6 +929,14 @@ export default function ChartWorkspace() {
   const bars = barsForIdentity(loadedBars, viewId);
   // zzz967 (CH-02) — header numbers only from a response for THIS ticker / market / exchange
   const live = sameChartIdentity(info, ticker, market, exchange) ? info : null;
+  // zzz1310d — where the IPO VWAP / Earnings VWAP lines start for the company on screen; a change redraws the lines
+  const vwapA = useVwapAnchors({ market, ticker, bars, firstTradeT: live?.firstTradeT, daily: tf === 'D', ipoOn: vwapOn(L.working, 'IVW'), ernOn: vwapOn(L.working, 'EVW') });
+  useEffect(() => {
+    const cur = vwapTimesRef.current;
+    if (cur.IVW === vwapA.times.IVW && cur.EVW === vwapA.times.EVW) return;
+    vwapTimesRef.current = vwapA.times;
+    if (ready && (vwapOn(workingRef.current, 'IVW') || vwapOn(workingRef.current, 'EVW'))) applyIndicators(workingRef.current);
+  }, [vwapA.times, ready, applyIndicators]);
   const stats = live?.stats;
   const cur = live?.currency === 'INR' ? '₹' : live?.currency === 'USD' ? '$' : live?.currency ? `${live.currency} ` : (market === 'IN' ? '₹' : '$');
   // zzz982 — "Automate chart patterns": runs only while that indicator is in the working layout
@@ -972,7 +983,7 @@ export default function ChartWorkspace() {
   }, [L]);
 
   // zzz1022b — right-click menu (as in TradingView): on the chart and on the price axis
-  const [ctx, setCtx] = useState<{ x: number; y: number; price: number | null; axis: boolean } | null>(null);
+  const [ctx, setCtx] = useState<{ x: number; y: number; price: number | null; axis: boolean; t?: number | null } | null>(null);
   const closeCtx = useCallback(() => setCtx(null), []);
   const onChartContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const chart = chartRef.current, el = containerRef.current;
@@ -982,15 +993,18 @@ export default function ChartWorkspace() {
     const r = el.getBoundingClientRect();
     const x = e.clientX - r.left, y = e.clientY - r.top;
     let price: number | null = null;
+    let barT: number | null = null;   // zzz1310d — the bar under the mouse (for "Anchor Earnings VWAP here")
     try {
       const p = chart.convertFromPixel([{ x, y }], { paneId: 'candle_pane' });
       const v = (Array.isArray(p) ? p[0] : p)?.value;
+      const ts = (Array.isArray(p) ? p[0] : p)?.timestamp;
+      if (typeof ts === 'number' && Number.isFinite(ts)) barT = ts;
       const main = chart.getSize('candle_pane', 'main');
       if (typeof v === 'number' && Number.isFinite(v) && main && y >= main.top && y <= main.top + main.height) price = v;
     } catch { /* outside the price pane */ }
     const ax = chart.getSize('candle_pane', 'yAxis');
     const axis = !!ax && x >= ax.left && x <= ax.left + ax.width;
-    setCtx({ x, y, price, axis });
+    setCtx({ x, y, price, axis, t: barT });
   }, [tool, cancelDrawing]);
   const addPriceLine = useCallback((price: number) => {
     const chart = chartRef.current;
@@ -1003,7 +1017,11 @@ export default function ChartWorkspace() {
     axis: ctx.axis, price: ctx.price, cur, decimals: bars.length && Math.abs(bars[bars.length - 1].c) < 1 ? 4 : 2,
     auto: autoOn, log: L.working.scale.log, tr: basis === 'tr', patterns: patternsOn(L.working), stage: stageOn(L.working),
     setups: setupsOn(L.working), autoLines: autoLinesOn(L.working), acc: accOn(L.working), volume: L.working.volume.on, selected: !!selectedId, light: chartLight, display,
-  }) : []), [ctx, cur, bars, autoOn, L.working, basis, selectedId, chartLight, display]);
+  }).concat(!ctx.axis && vwapOn(L.working, 'EVW') ? [
+    // zzz1310d — move the Earnings VWAP's start to the bar under the mouse, or back to the results date
+    ...(ctx.t != null ? [{ id: 'vwap-here', label: `Anchor Earnings VWAP on ${new Date(ctx.t).toISOString().slice(0, 10)}`, sepBefore: true }] : []),
+    ...(vwapA.manual ? [{ id: 'vwap-reset', label: 'Earnings VWAP: back to the results date', sepBefore: ctx.t == null }] : []),
+  ] : []) : []), [ctx, cur, bars, autoOn, L.working, basis, selectedId, chartLight, display, vwapA.manual]);
   const onCtxSelect = (id: string) => {
     const p = ctx?.price;
     switch (id) {
@@ -1020,6 +1038,8 @@ export default function ChartWorkspace() {
       case 'alines': L.setWorking((w) => withAutoLines(w, !autoLinesOn(w))); break;
       case 'acc': L.setWorking((w) => withAcc(w, !accOn(w))); break;
       case 'volume': L.setWorking((w) => ({ ...w, volume: { ...w.volume, on: !w.volume.on } })); break;
+      case 'vwap-here': if (ctx?.t != null) setManualAnchor(`${market}:${ticker.toUpperCase()}`, ctx.t); break;
+      case 'vwap-reset': setManualAnchor(`${market}:${ticker.toUpperCase()}`, null); break;
       case 'view-clean': setDisplay('clean'); break;
       case 'view-research': setDisplay('research'); break;
       case 'del1': deleteSelected(); break;
@@ -1032,7 +1052,14 @@ export default function ChartWorkspace() {
   useEffect(() => { toolRef.current = tool; }, [tool]);
 
   // legend rows + their values (same maths as the lines on the chart)
-  const rows = useMemo(() => legendRowsWithVolume(L.working), [L.working]);
+  // zzz1310d — the anchored-VWAP rows carry their start bar in the label and in the series they draw
+  const rows = useMemo(() => legendRowsWithVolume(L.working).map((r) => {
+    const ex = r.source === 'extra' ? L.working.extras.find((e) => e.id === r.id) : null;
+    if (!ex || (ex.type !== 'IVW' && ex.type !== 'EVW')) return r;
+    const text = ex.type === 'IVW' ? vwapA.ipoText : vwapA.ernText;
+    const short = text.split(' — ')[0];
+    return { ...r, label: `${r.label}${short ? ` · ${short}` : ''}`, series: withVwapAnchors(r.series, vwapA.times) };
+  }), [L.working, vwapA]);
   const rowValues = useMemo(() => {
     const out = new Map<string, (number | null)[][]>();
     if (!bars.length) return out;

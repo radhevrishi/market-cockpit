@@ -5,6 +5,7 @@
 // answers kept 30 minutes per company.
 import { labExtras, type LabExtras } from './extras';
 import { forensicReport, type ForensicReport } from './forensic';
+import { vwapSummary, newestResultsDate, type VwapSummary, type ResultsDate } from '../anchored-vwap';
 import { fcfReport, yearPoints, trendRules, breakout, labSummary, rsCumulative, maSeries, stage2Verdict, type AnnualRow, type FcfReport, type LabMarket, type RsCum, type TrendRule, type YearPoint } from './core';
 import { usAnnualRows, inAnnualRows, businessBreak } from './annual';
 import { quarterReport, usQuarterInputs, inQuarterInputs, type QuarterReport, type QIn } from './quarterly';
@@ -22,6 +23,8 @@ export interface LabCard {
   record: { tier: string | null; resultDate: string | null; guidance: number; events: number; summary: string[]; guidanceUp?: string | null } | null;
   /** zzz1295 — valuation, capital efficiency, entry, catalysts, ownership, stage check (lib/company-lab/extras) */
   extras?: LabExtras;
+  /** zzz1310d — IPO VWAP and Earnings VWAP from the company's own daily prices (lib/anchored-vwap) */
+  vwap?: VwapSummary;
   summary: string; sources: string[]; builtAt: string;
   /** zzz1291 — Rule of 40, growth acceleration, margins, cash-squeeze check, dilution, cash conversion, debt ÷ equity */
   quarter?: QuarterReport;
@@ -121,14 +124,15 @@ function qResultGuess(q: QIn | undefined): string | null {
   const t = Date.parse(e) + 45 * 86_400_000;
   return Number.isFinite(t) && t <= Date.now() ? new Date(t).toISOString().slice(0, 10) : null;
 }
-interface Daily { t: string[]; c: number[]; h: number[]; l: number[]; v: number[]; name?: string | null }
+interface Daily { t: string[]; c: number[]; h: number[]; l: number[]; v: number[]; o?: number[]; name?: string | null; firstTradeT?: number | null; from?: string }
 const isoOf = (x: number) => new Date(x < 1e11 ? x * 1000 : x).toISOString().slice(0, 10);
 async function daily(m: LabMarket, t: string): Promise<Daily | null> {
   const { getDailySeries } = await import('../chart-data');
   const s = await withTimeout(getDailySeries(m, t, '10y'), 25_000, null);
   const bars = (s?.bars || []).filter((b) => [b.c, b.h, b.l].every((x) => Number.isFinite(x) && x > 0));
   if (!bars.length) return null;
-  return { t: bars.map((b) => isoOf(b.t)), c: bars.map((b) => b.c), h: bars.map((b) => b.h), l: bars.map((b) => b.l), v: bars.map((b) => b.v || 0), name: s?.name ?? null };
+  return { t: bars.map((b) => isoOf(b.t)), c: bars.map((b) => b.c), h: bars.map((b) => b.h), l: bars.map((b) => b.l), v: bars.map((b) => b.v || 0), o: bars.map((b) => (Number.isFinite(b.o) && b.o > 0 ? b.o : b.c)), name: s?.name ?? null,
+    firstTradeT: s?.firstTradeT ?? null, from: new Date(Date.now() - 3652 * 86_400_000).toISOString().slice(0, 10) };   // zzz1310d — for the IPO VWAP
 }
 /** The benchmark (S&P 500 / Nifty 50) daily closes, 2 years, kept 1 hour. */
 const benchMemo = new Map<LabMarket, { at: number; d: { t: string[]; c: number[] } | null }>();
@@ -271,6 +275,18 @@ async function labCardIn(m: LabMarket, t: string, fresh = false): Promise<LabCar
       snapshotFs: typeof row?.fs === 'number' ? row.fs : null,
     });
   } catch { /* forensic stays unknown */ }
+  // zzz1310d — anchored VWAP: results date = the Earnings Opportunities filing, else the screener.in announcement; a date only guessed
+  // from the quarter end is not used (the estimate from a gap on heavy volume is, and says so)
+  if (d && d.c.length) {
+    const known: ResultsDate | null = newestResultsDate([
+      rec?.resultDate ? { date: String(rec.resultDate), src: 'EO' } : null,
+      typeof row?.earnD === 'number' ? { date: new Date(row.earnD * 86_400_000).toISOString().slice(0, 10), src: 'screener.in' } : null,
+      ann.lastResult ? { date: ann.lastResult, src: 'screener.in' } : null,
+    ]);
+    try {
+      card.vwap = vwapSummary({ d: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }, d.firstTradeT != null ? new Date(d.firstTradeT).toISOString().slice(0, 10) : null, known, card.price, d.from);
+    } catch { /* the rest of the card stands */ }
+  }
   return card;
 }
 

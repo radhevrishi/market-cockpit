@@ -17,6 +17,8 @@ import { yieldToServer } from './yield';
 import { inFiguresFromRaw, rawFromHtml, type InFigures, type InRaw } from './in-assemble';
 import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
+import { vwapRowFields, newestResultsDate, type ResultsDate } from '../anchored-vwap';
+import { resultsDatesFor } from '../anchored-vwap-server';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { NseDay } from './tech';
 import { deliveryFigures } from '../accumulation';
@@ -263,6 +265,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
       // zzz969 — the moving averages etc. were read mid-session: keep last-completed-session values (price stays NSE's close)
       ...(tf.cc ? { cc: Object.fromEntries(Object.entries(tf.cc).filter(([k]) => k !== 'px' && k !== 'chg' && k !== 'vol')) } : {}),
     } : {}),
+    ...vwapRowFields(tf, close),   // zzz1310d — IPO / Earnings VWAP and the % from them
     ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
     ...rowScanFields(tf, { px: close, src: rq.src, at: rq.at ?? latest.date }),   // zzz993 (MC-01) — scan close vs NSE's close
     ...rowTvFields(tf, 'IN'),   // zzz984 — the owner's TradingView script fields
@@ -316,8 +319,21 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   const funds = await refreshFunds(universe, opts.fundBudgetMs ?? 6.5 * 60_000, notes);
 
   // price figures once per trading day: Yahoo history + NSE's own prices for the last ~3 months (65 sessions)
+  // zzz1310d — the latest results date per company for the Earnings VWAP: the newer of the screener.in results announcement and
+  // the Earnings Opportunities filing; the day the quarter was first seen in our weekly read only when neither is known (approximate)
+  const ernEo = await resultsDatesFor('IN', universe.map((t) => ({ t, n: names.get(t) || null })), notes);
+  const ernMemo = new Map<string, ResultsDate | null>();
+  const ernIn = (t: string): ResultsDate | null => {
+    if (ernMemo.has(t)) return ernMemo.get(t)!;
+    const st = funds.get(t);
+    const f = figuresOf(st);
+    const exact = newestResultsDate([f?.earnD ? { date: f.earnD, src: 'screener.in' } : null, ernEo(t)]);
+    const r: ResultsDate | null = exact ?? (st?.qSeen?.at ? { date: st.qSeen.at.slice(0, 10), src: 'seen' } : null);
+    ernMemo.set(t, r);
+    return r;
+  };
   const tech = await refreshTech({
-    market: 'IN', tickers: universe, symbolOf: (t) => `${t}.NS`, notes, concurrency: 8,
+    market: 'IN', tickers: universe, symbolOf: (t) => `${t}.NS`, notes, concurrency: 8, ern: ernIn,
     due: (s) => !s || s.d !== latest.date,
     budgetMs: Math.max(30_000, Math.min(3.5 * 60_000, deadline - Date.now() - 2.5 * 60_000)),
     nse: async () => {
