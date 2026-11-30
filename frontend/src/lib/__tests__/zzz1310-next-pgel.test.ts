@@ -131,3 +131,17 @@ test('zzz1311 — a hotel company: backward integration does not apply and is no
   assert.equal(r.biz, 'ASSET'); assert.equal(r.of, 9);
   assert.equal(r.tests.find((t) => t.id === 'backward')!.state, 'NA');
 });
+
+// zzz1312 — the owner's check of the board: falling sales + falling profit scored 63–68; a name with 2 of 10 tests known scored 58.
+test('zzz1312: falling sales and profit in the latest quarter caps the score at 45', () => {
+  const r = nextPgelOf(base({ marketCap: 800, theme: 'Electronics / EMS / semiconductors', industry: 'Consumer Electronics', texts: PGEL_TEXTS, kinds: ['NEW_BUSINESS', 'CAPACITY', 'ORDERS'], orderEvents: 2,
+    facts: { revenueYoY: -7.5, patYoY: -56, marginNow: null, marginPrior: null, cfoToPat: null },
+    snap: { ps: 1.1, pe: 35, de: 0.6, revTTMYoY: 12, roceFY: 12, roceP: 9, prom: 58 }, years: PGEL_YEARS, promHistory: [58, 58, 58, 58, 58] }));
+  assert.ok(r.score <= 45, `score ${r.score}`);
+  assert.ok(r.caps.some((c) => /both falling/.test(c)), r.caps.join(' | '));
+});
+test('zzz1312: under half the tests known caps the score at 55', () => {
+  const r = nextPgelOf(base({ marketCap: 800, theme: 'Power grid / transformers / T&D', industry: 'Electrical Equipment', texts: ['received vendor approval from MSEDCL for isolators'], kinds: ['APPROVAL'] }));
+  assert.ok(r.known < Math.ceil((r.of ?? 10) / 2), `${r.known}/${r.of}`);
+  assert.ok(r.score <= 55, `score ${r.score}`);
+});

@@ -353,10 +353,20 @@ export function trimDanglingHeadline(t0: string): string {
   return t;
 }
 
+/** zzz1312 — an Indian filing headline carries the exchange's category label ("Announcement under Regulation 30 (LODR)-Press Release
+ *  / Media Release — ") and the covering letter's signature block ("For, Deep Industries Limited <name> <title> DIN: 09154526
+ *  Encl: a/a") before the real text: strip both. Pure. */
+export function stripFilingBoilerplate(t0: string): string {
+  return String(t0 || '')
+    .replace(/^\s*Announcement under Regulation \d+ \(LODR\)-[^—]{0,90}—\s*/i, '')
+    .replace(/\bFor,?\s+[A-Z][\w&.,()' -]{1,80}?(?:Limited|Ltd\.?)\b.{0,140}?\b(?:DIN|FCS|ACS|Membership)\s*(?:No\.?)?\s*:?\s*[A-Z]?\d{3,}\s*(?:Encl\.?\s*:?\s*a\/a\.?)?\s*/i, '')
+    .replace(/\s+/g, ' ').trim();
+}
+
 /** What the row should say happened: the first plain sentence among the headline, what changed and the source sentence. */
 export function bestHeadline(x: Pick<TgItem, 'headline' | 'whatChanged' | 'quote' | 'signals'>): string {
   for (const [i, c] of [x.headline, x.whatChanged, x.quote].entries()) {
-    const raw = String(c || '').replace(OLDER, '').replace(/\s+/g, ' ').trim();
+    const raw = stripFilingBoilerplate(String(c || '').replace(OLDER, '').replace(/\s+/g, ' ').trim());
     const t = i === 0 ? trimDanglingHeadline(raw) : raw;   // only the release headline is cut by a splitter; figure lines end in figures
     if (!isJunkText(t)) return t.slice(0, 300);
   }
@@ -412,10 +422,10 @@ const BUYER_RE = /\b(?:for (?:the )?(?:proposed )?procurement of|to procure|proc
 // zzz1278 — text that is not an event at all (procedural board-meeting lines, legal / privacy wording, cash-flow table rows, awards
 // and workplace certificates, a subsidiary set up), a credit-rating action labelled as an order / plant / approval, an MoU to
 // explore labelled as an order, and the quarter's results labelled as an order / plant / approval (owner's 18 Nov board copy).
-export const NON_EVENT_RE = /\b(?:board meeting (?:commenced|concluded)|commenced (?:today )?at \d|concluded at \d{1,2}[:.]\d{2}|great place to work|IGBC|green homes? (?:silver|gold|platinum)|sharing information with government|personal data|privacy (?:policy|notice)|payments? to acquire investments|fixed deposits (?:placed|matured)|incorporation of (?:a )?(?:wholly[- ]owned )?subsidiary)\b/i;
+export const NON_EVENT_RE = /\b(?:board meeting (?:commenced|concluded)|commenced (?:today )?at \d|concluded at \d{1,2}[:.]\d{2}|great place to work|IGBC|green homes? (?:silver|gold|platinum)|sharing information with government|personal data|privacy (?:policy|notice)|payments? to acquire investments|fixed deposits (?:placed|matured)|incorporation of (?:a )?(?:wholly[- ]owned )?subsidiary|approval .{0,60}for (?:the )?listing (?:and trading )?of (?:its )?(?:equity )?shares)\b/i;
 const RATING_RE = /\b(?:ICRA|CRISIL|CARE(?:Edge)?|India Ratings|Acuit[eé]|Brickwork|Infomerics)\b[^.]{0,80}\b(?:ratings?|upgrad\w*|reaffirm\w*|outlook)\b|\bcredit ratings?\b[^.]{0,40}\b(?:upgrad\w*|reaffirm\w*|revised)\b/i;
 const CAPTIVE_SOLAR_RE = /\b\d+(?:\.\d+)?\s?MW[pP]?\s+(?:captive\s+|rooftop\s+|ground[- ]mounted\s+)?solar(?:\s+power)?(?:\s+plant|\s+project)?(?:\s+(?:registration|commissioning))?|captive solar\b/i;
-const PLANNED_CAP_RE = /\b(?:proposed|planned|will be commissioned|to be commissioned|expected to (?:be )?commission\w*|nears? (?:completion|commissioning)|under (?:construction|implementation)|progressing as planned)\b/i;
+const PLANNED_CAP_RE = /\b(?:proposed|planned|will be commissioned|to be commissioned|expected to (?:be )?commission\w*|commissioning (?:is )?expected|expected (?:to be )?(?:operational|completed?) (?:by|in)|nears? (?:completion|commissioning)|under (?:construction|implementation)|progressing as planned)\b/i;
 const DONE_CAP_RE = /\b(?:(?<!to be |will be )commissioned|commenced (?:commercial )?(?:production|operations)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurat\w+)\b/i;
 const MOU_RE = /\b(?:MoU|memorandum of understanding|to explore|non-binding)\b/i;
 const ORDER_FIRM_RE = /\b(?:awarded|bagged|won|wins|order (?:worth|of|value|for)|orders (?:worth|totalling|totaling|of)|letter of (?:award|acceptance)|LoA|purchase orders?|contract (?:worth|of|for|from))\b/i;

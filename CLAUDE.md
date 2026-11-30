@@ -4598,3 +4598,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   the rule, today's picks as cards (every reason, entry, stop, risk, links), the email's other lists as short tables with the reason,
   "not in the email" folded with a search, the email itself behind a button. Stored rows now carry evidence, entry, RS, stage, cap,
   freshness and `overflow` (`Selection.placed`: a name that qualified for a list cut to length says "list full", not a bare "not shown").
+- zzz1312b (30 Nov): Next PGEL v3 — falling sales AND profit (≤ −20%) in the latest quarter caps the score at 45; falling sales
+  alone −6; profit −30% or worse (sales not +20%) −5; under half the tests known caps at 55 (SOUTHWEST 68, MAFATIND 63, Indo SMC 58
+  with 2/10 known). Transformational board: filing headlines lose the "Announcement under Regulation 30 (LODR)-… —" label and the
+  covering letter's signature block (`stripFilingBoilerplate`); "commissioning expected by …" is a planned capacity; an exchange's
+  approval for the listing and trading of shares is procedural, not an approval event.

@@ -41,7 +41,7 @@ export interface NextPgel {
   caps: string[];                 // what held the score down
   large: boolean;
 }
-export const PGEL_VERSION = 2;   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
+export const PGEL_VERSION = 3;   // zzz1312 — shrinking business and thin data hold the score down   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
 export const PGEL_MIN_FILTER = 60;
 export type PgelBiz = 'MAKER' | 'SERVICE' | 'ASSET' | 'LENDER';
 const LENDER_IND_RE = /\b(bank|banks|nbfc|non[- ]banking|finance|financial services|lending|microfinance|housing finance|insurance|asset management|broking|stock ?broker|capital markets?|depositor|exchange and data|investment company|holding company)\b/i;
@@ -524,6 +524,16 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   if (perShare.state === 'WEAK') { score -= 5; caps.push('per-share economics weak −5'); }
   if (stage === 0 && score > 55) { score = 55; caps.push('no milestone proven — capped at 55'); }
   if (survival.state === 'WEAK' && score > 55) { score = 55; caps.push('survivability weak — capped at 55'); }
+  // zzz1312 — a PGEL is a business that is growing into its new capacity: falling sales with falling profit in the latest
+  // quarter is the opposite, whatever the filings promise. And a score read from a handful of tests is a guess.
+  const recentSales = fin(x.facts.revenueYoY) ? x.facts.revenueYoY : fin(snap.revQYoY) ? snap.revQYoY : snap.revTTMYoY;
+  const recentProfit = fin(x.facts.patYoY) ? x.facts.patYoY : fin(snap.epsQYoY) && Math.abs(snap.epsQYoY) <= 300 ? snap.epsQYoY : null;
+  if (fin(recentSales) && recentSales < 0 && fin(recentProfit) && recentProfit <= -20) {
+    if (score > 45) { score = 45; caps.push(`sales (${pctS(recentSales)}) and profit (${pctS(recentProfit)}) both falling in the latest quarter — capped at 45`); }
+  } else if (fin(recentSales) && recentSales < 0) { score -= 6; caps.push(`sales falling in the latest quarter (${pctS(recentSales)}) −6`); }
+  else if (fin(recentProfit) && recentProfit <= -30 && !(fin(recentSales) && recentSales >= 20)) { score -= 5; caps.push(`profit down ${pctS(recentProfit)} in the latest quarter −5`); }
+  const thin = applicable.length >= 6 && known < Math.ceil(applicable.length / 2);
+  if (thin && score > 55) { score = 55; caps.push(`only ${known} of ${applicable.length} tests known — capped at 55 until the filings are read`); }
   if (large && score > 45) { score = 45; caps.push('large company — capped at 45 (little room for a 100x)'); }
   score = Math.max(0, Math.min(100, Math.round(score)));
 
