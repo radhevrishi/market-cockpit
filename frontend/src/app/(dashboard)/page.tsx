@@ -4143,6 +4143,8 @@ const FAVS: Array<{ href: string; label: string; color: string; ext?: boolean }>
   { href: '/transformational-gainers', label: '🧬 Transformational Gainers', color: '#A78BFA' },
   // zzz1290 — USA + India regime, distribution, leader health, theme survival, next leadership, risk posture.
   { href: '/market-leadership', label: '🛡️ Market Leadership & Risk', color: '#EF4444' },
+  // zzz1310f — RADHEV MACRO: FRED cycle phase, dual label, risk tilt, curve, VIX term structure, playbook, themes.
+  { href: '/macro', label: '🧭 Macro Cycle', color: '#38BDF8' },
   { href: '/company-lab', label: '🧪 Company Lab', color: '#22D3EE' },
   { href: '/return-simulator', label: '🧮 Return Simulator', color: '#22D3EE' },
   { href: '/portfolio?tab=tradebook', label: '📒 Tradebook', color: '#22D3EE' },   // zzz1237

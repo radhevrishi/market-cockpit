@@ -95,6 +95,7 @@ export const HUBS: Hub[] = [
     id: 'markets', label: 'Markets & News', icon: '🌐', home: '/market-leadership', blurb: 'The market regime, money flows, themes and the news.',
     tabs: [
       { href: '/market-leadership', label: 'Market Leadership & Risk' },
+      { href: '/macro', label: 'Macro Cycle' },   // zzz1310f — RADHEV MACRO port
       { href: '/multibagger?tab=theme-rotation', label: 'Theme Rotation', more: [{ href: '/theme-library', label: 'Theme library' }] },
       { href: '/market-cycles', label: 'Market Cycles' },
       { href: '/fii-dii', label: 'FII / DII Flows', more: [{ href: '/smart-money', label: 'Smart Money' }, { href: '/ipos', label: 'IPOs' }] },
