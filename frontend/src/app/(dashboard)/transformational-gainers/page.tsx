@@ -16,6 +16,8 @@ import type { TgVerify } from '@/lib/transformational/verify';   // zzz1233
 import { readDecisions, subscribeDecisions, type Decision } from '@/lib/decisions';   // zzz1283
 import { cbMarkReader, setCbMark, markOfDecision } from '@/lib/cb-decisions';
 import { tgRejectState } from '@/lib/transformational/marks';
+import { PgelChip, PgelPanel, PgelExplainer } from '@/components/transformational/PgelChip';   // zzz1310b
+import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
 import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
 type Mkt = 'ALL' | 'IN' | 'US';
@@ -30,7 +32,7 @@ const pct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.t
 interface Group { key: string; market: 'IN' | 'US'; ticker: string; company: string; items: TgItem[]; best: TgItem }
 
 export default function TransformationalGainersPage() {
-  const [data, setData] = useState<(TgBoard & { rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number }) | null>(null);
+  const [data, setData] = useState<(TgBoard & { rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number; pgel?: Record<string, NextPgel> }) | null>(null);
   const [verBusy, setVerBusy] = useState<string | null>(null);   // zzz1233
   const [showRej, setShowRej] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});   // zzz1283 — rejects (shared with Conviction Beats)
@@ -48,15 +50,16 @@ export default function TransformationalGainersPage() {
   const [onlyNew, setOnlyNew] = useState(false);
   const [chainMin, setChainMin] = useState<number | null>(null);   // zzz1190 — evidence chain: stages met at least
   const [turnOnly, setTurnOnly] = useState(false);   // zzz1227 — Turnaround → Compounder only
+  const [pgelOnly, setPgelOnly] = useState(false);   // zzz1310b — Next PGEL ≥ 60 only
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since'>('chance');
+  const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since' | 'pgel'>('chance');
   const [sortDesc, setSortDesc] = useState(true);   // zzz1282 — Move / Since added: highest first, click again for lowest first
   const pickSort = (k: 'move' | 'since') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
   useEffect(() => {
-    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setSort(['newest', 'move', 'since'].includes(s.sort) ? s.sort : 'chance'); } } catch { /* defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setSort(['newest', 'move', 'since', 'pgel'].includes(s.sort) ? s.sort : 'chance'); } } catch { /* defaults */ }
   }, []);
   useEffect(() => { try { localStorage.setItem(FILTER_KEY, JSON.stringify({ mkt, smallMid, sort })); } catch { /* optional */ } }, [mkt, smallMid, sort]);
 
@@ -85,7 +88,8 @@ export default function TransformationalGainersPage() {
     && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
     && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
     && (!turnOnly || taById.has(x.id))
-    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, onlyNew, chainMin, q, newSet, turnOnly, taById]);
+    && (!pgelOnly || (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER)
+    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -98,12 +102,17 @@ export default function TransformationalGainersPage() {
     }
     const arr = [...m.values()];
     for (const g of arr) g.items.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+    // zzz1310b — Next PGEL: highest first (companies without a read last)
+    if (sort === 'pgel') {
+      const pv = (g: Group) => data?.pgel?.[g.key]?.score ?? -1;
+      return arr.sort((a, b) => pv(b) - pv(a) || chanceOf(b.best).score - chanceOf(a.best).score);
+    }
     return sort === 'chance'
       // zzz1169 — one ranking: the rules read blended with the AI read when there is one (an AI-read 8% no longer ranks above
       // an unread HIGH)
       ? arr.sort((a, b) => chanceOf(b.best).score - chanceOf(a.best).score || b.items[0].sessionDate.localeCompare(a.items[0].sessionDate))
       : arr.sort((a, b) => b.items[0].sessionDate.localeCompare(a.items[0].sessionDate) || chanceOf(b.best).score - chanceOf(a.best).score);
-  }, [filtered, sort]);
+  }, [filtered, sort, data]);
 
   // zzz1280 — "Since added": the share's move from the close of the first session the company appeared on the board to the
   // latest close (free daily prices, no AI). Tracks how the board's picks actually did.
@@ -229,6 +238,7 @@ export default function TransformationalGainersPage() {
           <NavLink href="/ai-gainers" style={{ fontSize: 13, color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
         </div>
       </div>
+      <PgelExplainer />
       {aiNote && <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>{aiNote}</div>}
       {data && (() => {   // zzz1188 — when today's gainers arrive here
         const latest = (m: string) => (data.items || []).filter((x: any) => x.market === m).map((x: any) => x.sessionDate).sort().pop() || '—';
@@ -257,7 +267,7 @@ export default function TransformationalGainersPage() {
       <div className="tg-kpis">
         {[
           { k: 'Companies', v: kpi.cos, c: R.text, sub: `${filtered.length} events · click: clear filters`, on: false,
-            click: () => { setTheme(null); setStrength(null); setMbMin(null); setOnlyNew(false); setQ(''); setMkt('ALL'); setWatchOnly(false); setTurnOnly(false); } },
+            click: () => { setTheme(null); setStrength(null); setMbMin(null); setOnlyNew(false); setQ(''); setMkt('ALL'); setWatchOnly(false); setTurnOnly(false); setPgelOnly(false); } },
           { k: 'Transformational', v: kpi.trans, c: R.green, sub: 'lasting change to earnings', on: strength === 'TRANSFORMATIONAL', click: () => setStrength((v) => (v === 'TRANSFORMATIONAL' ? null : 'TRANSFORMATIONAL')) },
           { k: `High ${MB_NAME.toLowerCase()}`, v: kpi.high, c: R.green, sub: `rules + AI · AI reviewed ${kpi.aiCos} of ${kpi.cos}`, on: mbMin === 'HIGH', click: () => setMbMin((v) => (v === 'HIGH' ? null : 'HIGH')) },
           { k: 'New this week', v: kpi.fresh, c: R.violet, sub: data?.historyFrom && data.historyFrom > shortHistory ? `history only since ${data.historyFrom} — 'new' settles after 2 weeks` : 'first seen in 7 days', on: onlyNew, click: () => setOnlyNew((v) => !v) },
@@ -294,6 +304,8 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(onlyNew, R.violet)} onClick={() => setOnlyNew((v) => !v)}>🆕 New this week</button>
                 <button type="button" style={chip(turnOnly, R.violet)} onClick={() => setTurnOnly((v) => !v)}
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
+                <button type="button" style={chip(pgelOnly, R.green)} onClick={() => setPgelOnly((v) => !v)}
+                  title="Only companies whose Next PGEL score (the 10-test PG Electroplast framework) is 60 or more">🧬 Next PGEL ≥ {PGEL_MIN_FILTER} · {Object.values(data?.pgel || {}).filter((p) => p.score >= PGEL_MIN_FILTER).length}</button>
               </div></div>
               <div><div style={sectionTitle}>Strength</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {(['TRANSFORMATIONAL', 'INFLECTION', 'NOTABLE'] as TgStrength[]).map((x) => <button key={x} type="button" style={chip(strength === x, STRENGTH_COLOR[x])} onClick={() => setStrength((v) => (v === x ? null : x))}>{STRENGTH_WORD[x]}</button>)}
@@ -309,6 +321,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(sort === 'chance')} onClick={() => setSort('chance')}>{MB_NAME}</button>
                 <button type="button" style={chip(sort === 'move')} onClick={() => pickSort('move')} title="The day's move; click again to flip">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'since')} onClick={() => pickSort('since')} title="Move since the company was added to this board; click again to flip">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : ''}</button>
+                <button type="button" style={chip(sort === 'pgel')} onClick={() => setSort('pgel')} title="Next PGEL score, highest first">🧬 Next PGEL</button>
               </div></div>
               <div><div style={sectionTitle} title="Same Watchlist / Rejected marks as Conviction Beats and the Decision Logbook. A rejected company comes back by itself when it has a new event after the day you rejected it.">Your marks</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" style={chip(watchOnly, R.cyan)} onClick={() => setWatchOnly((v) => !v)}>👁 Watchlist only ({watchCount})</button>
@@ -359,7 +372,7 @@ export default function TransformationalGainersPage() {
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
-                      <th>Company</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th>{MB_NAME}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
+                      <th>Company</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th>{MB_NAME}</th><th style={{ cursor: 'pointer' }} onClick={() => setSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, highest first">Next PGEL {sort === 'pgel' ? '↓' : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
                     </tr></thead>
                     <tbody>
                       {groups.map((g) => {
@@ -402,6 +415,7 @@ export default function TransformationalGainersPage() {
                                 <div style={{ fontSize: 11, color: R.faint }}>{x.factsSource === 'screener' ? `stock screener${x.factsPeriod ? ` · ${x.factsPeriod}` : ''} · profit = EPS growth` : x.factsSource === 'filing' ? 'from the results filing' : 'no results figures yet'}</div>
                               </td>
                               <td style={{ minWidth: 190 }} onClick={(e) => e.stopPropagation()}><MbChip mb={x.mb} ai={x.ai} compact /></td>
+                              <td style={{ minWidth: 92 }}><PgelChip p={data.pgel?.[g.key]} onOpen={() => setOpenKey(open ? null : g.key)} /></td>
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
                                 <div style={{ color: (x.movePct ?? 0) >= 0 ? R.green : R.red, fontWeight: 800 }}>{pct(x.movePct)} <span style={{ color: R.faint, fontWeight: 400 }}>{x.moveWindow}</span></div>
                                 <div style={{ color: R.faint }}>3M {pct(x.returns.m3)}</div>
@@ -417,7 +431,7 @@ export default function TransformationalGainersPage() {
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontSize: 12, color: R.dim }}>{g.items[0].sessionDate}<div style={{ color: R.faint }}>{open ? '▲ less' : '▼ more'}</div></td>
                             </tr>
                             {open && (
-                              <tr><td colSpan={8} style={{ background: R.bg2, padding: '10px 14px' }}>
+                              <tr><td colSpan={9} style={{ background: R.bg2, padding: '10px 14px' }}>
                                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, marginBottom: 6 }}>
                                   <NavLink href={`/charts?m=${g.market}&t=${encodeURIComponent(g.ticker)}`} style={{ color: R.cyan, fontWeight: 700 }}>Open chart →</NavLink>
                                   <NavLink href={`/ai-gainers?market=${g.market}`} style={{ color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
@@ -428,6 +442,7 @@ export default function TransformationalGainersPage() {
                                   <ol style={{ margin: '4px 0 0', paddingLeft: 20, lineHeight: 1.55 }}>{ONE_PAGE_CASE.map((q) => <li key={q}>{q}</li>)}</ol>
                                   <div style={{ color: R.faint, marginTop: 2 }}>Record the trigger, expected earnings effect, valuation range, position size and what would invalidate the case — so the decision can be checked honestly later.</div>
                                 </details>
+                                <PgelPanel p={data.pgel?.[g.key]} />
                                 {g.items.map((it) => (
                                   <div key={it.id} style={{ padding: '8px 0', borderTop: `1px dashed ${R.border}` }}>
                                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12, color: R.faint }}>
