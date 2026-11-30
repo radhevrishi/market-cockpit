@@ -20,6 +20,11 @@
 // Balance rules (one strong pillar cannot hide a broken one):
 //   • growth pillar under 30 → total at most 60     • safety pillar under 30 → total at most 65
 //   • Stage 4 (downtrend) → total at most 55        • fewer than half the inputs known → pulled halfway to 50, said so
+// zzz1310a — FORENSIC (lib/company-lab/forensic.ts) joins the safety pillar as one more part (weight 5 of 18): its score
+//   WITHOUT share-count growth (already a safety part), mapped so clean ≈ 85 and a red-flag company ≈ 10. Thin forensic
+//   data is pulled toward neutral there (never pushed down); fewer than 4 forensic checks = the part is left out.
+//   Forensic CONCERN caps the total at 65, RED FLAG at 55. Red flags R1–R4 (signals.ts) cap at 60. Caps never add up:
+//   the lowest cap that applies wins, so a paper-earnings company caught by R2 AND the forensic cash family is capped once.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -45,6 +50,8 @@ export interface ScoreInput {
   pe?: number | null; peg?: number | null; ext50?: number | null;
   /** zzz1297 */
   incRet?: number | null; impliedG?: number | null; growthNow?: number | null; redFlags?: string[];
+  /** zzz1310a — forensic read */
+  forensic?: { score: number | null; grade: string; scoreForOverall: number | null } | null;
 }
 export interface Pillar { id: 'growth' | 'price' | 'margin' | 'safety' | 'capital' | 'value'; label: string; weight: number; score: number | null; known: number; total: number; why: string[] }
 export interface LabScore { score: number | null; grade: 'A' | 'B' | 'C' | 'D' | '—'; pillars: Pillar[]; caps: string[]; coverage: number; summary: string }
@@ -103,6 +110,8 @@ export function labScore(x: ScoreInput): LabScore {
     { v: de, w: 2, why: `debt ÷ equity ${fin(x.de) ? x.de.toFixed(2) : '—'}` },
     { v: sq, w: 3, why: `cash squeeze ${x.squeeze ?? '—'}${x.squeezeCombo ? ' ⚡' : ''}` },
     { v: dil, w: 2, why: `dilution ${fin(x.dilution) ? `${x.dilution > 0 ? '+' : ''}${x.dilution.toFixed(0)}%` : '—'}` },
+    // left out entirely (not counted as a missing input) when there is no forensic read — no change for such cards
+    ...(fin(x.forensic?.scoreForOverall) ? [{ v: ramp(x.forensic!.scoreForOverall!, [[20, 5], [35, 15], [50, 35], [60, 50], [75, 72], [90, 88], [100, 95]]), w: 5, why: `forensic ${x.forensic!.scoreForOverall} (${x.forensic!.grade.toLowerCase()})` }] : []),
   ]);
   // CAPITAL EFFICIENCY — ROCE level and direction, ROE
   const roceL = fin(x.roce) ? ramp(x.roce, [[0, 10], [10, 40], [15, 60], [20, 75], [30, 92]]) : null;
@@ -138,6 +147,8 @@ export function labScore(x: ScoreInput): LabScore {
   if (safety.score != null && safety.score < 30) cap(65, 'cash / balance sheet weak — capped at 65');
   if (x.stage === 4) cap(55, 'Stage 4 downtrend — capped at 55');
   if (x.redFlags?.length) cap(60, `red flag: ${x.redFlags.join(', ')} — capped at 60`);
+  if (x.forensic?.grade === 'RED FLAG') cap(55, `forensic red flag (${x.forensic.score}) — capped at 55`);
+  else if (x.forensic?.grade === 'CONCERN') cap(65, `forensic concern (${x.forensic.score}) — capped at 65`);
   if (x.stageFlag === 'broken') cap(65, 'Stage 2 broken this week (under the 30-week line) — capped at 65');
   const inputs = pillars.reduce((a, p) => a + p.total, 0), have = pillars.reduce((a, p) => a + p.known, 0);
   const coverage = Math.round((have / inputs) * 100) / 100;

@@ -9,6 +9,7 @@ import { fcfPriceGap, type QuarterReport } from '@/lib/company-lab/quarterly';
 import { labScore, type LabScore } from '@/lib/company-lab/score';
 import { labSignals, reinvestment, evFcf, impliedGrowth, type Signal } from '@/lib/company-lab/signals';
 import { rejectState, type LabMark } from './marks';
+import { ForensicBadge } from './forensic-panel';
 
 const COLS_KEY = 'mc:company-lab:cols:v1';
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
@@ -67,6 +68,7 @@ export function scoreOf(c: LabCard): LabScore {
     roce: c.extras?.roce ?? null, roceFY: c.extras?.roceFY ?? null, rocePrev: c.extras?.rocePrev ?? null, roe: c.extras?.roe ?? null,
     pe: c.extras?.pe ?? null, peg: c.extras?.peg ?? null, ext50: c.extras?.ext50 ?? null,
     incRet: derivedOf(c).inc.pct, impliedG: derivedOf(c).imp.g, growthNow: y?.revG ?? null, redFlags: redOf(c).map((r) => r.label),
+    forensic: c.forensic ? { score: c.forensic.score, grade: c.forensic.grade, scoreForOverall: c.forensic.scoreForOverall } : null,
   });
   scoreMemo.set(c, s); return s;
 }
@@ -88,6 +90,7 @@ const col = (v: number | null | undefined, good: (x: number) => boolean, bad: (x
 export const COLS: Col[] = [
   { id: 'score', group: 'Overall', h: 'Overall score', tip: 'One balanced score 0–100: growth 30, price strength 20, margin momentum 10, safety (cash, debt, squeeze, dilution, promoter selling) 20, capital efficiency (ROCE) 10, valuation & entry (PEG, distance from the 50-day line) 10. Weak growth caps it at 60, weak safety at 65, a Stage 4 chart at 55, a Stage 2 broken this week at 65. Hover a score for its parts.', cell: (c) => <ScoreBadge c={c} />, sort: (c) => scoreOf(c).score ?? -1 },
   { id: 'signals', group: 'Overall', h: 'Flags', tip: 'Red-flag and positive COMBINATIONS (one weak figure is noise, these together are not). ⚑ red = reject unless the reason is proven away; ✓ green = move on to business and valuation work. Hover for the figures and what to do.', cell: (c) => { const all = signalsOf(c); if (!all.length) return <span style={{ color: R.faint }}>—</span>; return <span style={{ display: 'inline-flex', gap: 4 }}>{all.map((x) => <span key={x.id} title={`${x.label}: ${x.why}\n→ ${x.response}`} style={{ fontSize: 11.5, fontWeight: 800, padding: '1px 6px', borderRadius: 5, color: x.kind === 'red' ? R.red : R.green, border: `1px solid ${x.kind === 'red' ? R.red : R.green}` }}>{x.kind === 'red' ? '⚑' : '✓'} {x.label}</span>)}</span>; }, sort: (c) => goodOf(c).length - 3 * redOf(c).length },
+  { id: 'forensic', group: 'Overall', h: 'Forensic', tip: 'Forensic score 0–100 (100 = clean): cash conversion, accruals, receivable / inventory days, Beneish M-score, Altman Z, other income, tax, capex, debt, dilution, promoter selling. CLEAN 75+ · WATCH 60–74 · CONCERN 40–59 (caps the overall at 65) · RED FLAG under 40 (caps the overall at 55). Hover for the top reasons; open a card’s 🔍 Forensic tab for every check.', cell: (c) => <ForensicBadge f={c.forensic} />, sort: (c) => c.forensic?.score ?? -1 },
   { id: 'fcfChecks', group: 'Free cash flow', h: 'FCF checks', tip: 'FCF checklist items passed ÷ items that could be checked', cell: (c) => `${c.fcf.passed}/${c.fcf.known}`, sort: (c) => (c.fcf.known ? c.fcf.passed / c.fcf.known : -1) },
   { id: 'fcfM', group: 'Free cash flow', h: 'FCF margin', tip: 'Latest full year: FCF ÷ revenue', cell: (c) => <span style={{ color: col(last(c)?.fcfM, (x) => x >= 10, (x) => x < 0) }}>{pct(last(c)?.fcfM)}</span>, sort: (c) => last(c)?.fcfM ?? -999 },
   { id: 'fcfY', group: 'Free cash flow', h: 'FCF yield', tip: "Latest full year FCF ÷ today's market cap", cell: (c) => pct(yieldOf(c)), sort: (c) => yieldOf(c) ?? -999 },
@@ -128,7 +131,7 @@ export const COLS: Col[] = [
   { id: 'inst', group: 'Ownership', h: 'FII + DII', tip: 'Foreign + domestic institutional holding, latest quarter (India)', cell: (c) => (X(c)?.inst == null ? '—' : `${X(c)!.inst!.toFixed(1)}%`), sort: (c) => X(c)?.inst ?? -1 },
   { id: 'gap', group: 'Research lead', h: 'FCF/share vs price (3 yr)', tip: 'FCF per share change vs share price change over up to three full years. ◆ = cash up 30%+, price flat (≤ +10%): a research lead, not a buy signal.', cell: (c) => { const g = gapOf(c); if (g.fcfPsG == null) return <span title={g.why} style={{ color: R.faint, fontSize: 12 }}>{g.short}</span>; return g.fcfPsG > 500 ? <span title={`FCF per share ${pct(g.fcfPsG)} from a tiny starting figure — not meaningful`} style={{ color: R.faint, fontSize: 12 }}>low base</span> : <span title={g.from ? `from ${g.from}` : ''} style={{ color: g.flag ? R.cyan : R.text, fontWeight: g.flag ? 800 : 400 }}>{g.flag ? '◆ ' : ''}{pct(g.fcfPsG)} / {pct(g.priceG)}</span>; }, sort: (c) => { const g = gapOf(c); return g.fcfPsG != null && g.priceG != null ? g.fcfPsG - g.priceG : -999; } },
 ];
-const DEFAULT = ['score', 'signals', 'fcfChecks', 'fcfM', 'fcfY', 'r40', 'accel', 'gm', 'om', 'dil', 'cfoPat', 'cfoTrend', 'de', 'squeeze', 'roce', 'incRet', 'peg', 'implied', 'ext50', 'ext200', 'nextRes', 'prom', 'stage', 'rs', 'gap'];
+const DEFAULT = ['score', 'forensic', 'signals', 'fcfChecks', 'fcfM', 'fcfY', 'r40', 'accel', 'gm', 'om', 'dil', 'cfoPat', 'cfoTrend', 'de', 'squeeze', 'roce', 'incRet', 'peg', 'implied', 'ext50', 'ext200', 'nextRes', 'prom', 'stage', 'rs', 'gap'];
 const GROUPS = Array.from(new Set(COLS.map((c) => c.group)));
 
 // zzz1292 — column layouts: ready-made ones + the owner's own, saved by name (synced to his account), last one used reopens
@@ -136,27 +139,33 @@ const LAYOUTS_KEY = 'mc:company-lab:layouts:v1';
 type Layout = { cols: string[]; sort?: string; desc?: boolean };
 const PRESETS: Record<string, Layout> = {
   'Overview': { cols: DEFAULT, sort: 'score', desc: true },
-  'Cash quality': { cols: ['score', 'fcfChecks', 'fcfM', 'fcfY', 'gap', 'cfoPat', 'de', 'dil', 'squeeze', 'capexOcf', 'runway'], sort: 'fcfChecks', desc: true },
+  'Cash quality': { cols: ['score', 'forensic', 'fcfChecks', 'fcfM', 'fcfY', 'gap', 'cfoPat', 'de', 'dil', 'squeeze', 'capexOcf', 'runway'], sort: 'fcfChecks', desc: true },
   'Growth': { cols: ['score', 'r40', 'revQ', 'accel', 'revG', 'epsG', 'gm', 'om', 'stage', 'rs'], sort: 'r40', desc: true },
   'Valuation & entry': { cols: ['score', 'signals', 'pe', 'peg', 'evRev', 'evFcf', 'implied', 'roce', 'roceTrend', 'incRet', 'roe', 'ext50', 'ext200', 'fromHigh', 'nextRes', 'guideUp', 'stage', 'rs'], sort: 'score', desc: true },
   'Technicals': { cols: ['score', 'stage', 'ext50', 'ext200', 'fromHigh', 'tt', 'rsIdx', 'rs', 'r40', 'accel'], sort: 'rs', desc: true },
   'Everything': { cols: COLS.map((c) => c.id), sort: 'score', desc: true },
 };
-interface LayoutStore { active: string; custom: Record<string, Layout>; scoreAdded?: boolean; /** zzz1299 — the owner's own changes to a ready-made layout */ overrides?: Record<string, Layout> }
+interface LayoutStore { active: string; custom: Record<string, Layout>; scoreAdded?: boolean; /** zzz1310a */ forensicAdded?: boolean; /** zzz1299 — the owner's own changes to a ready-made layout */ overrides?: Record<string, Layout> }
 const readLayouts = (): LayoutStore => {
   try {
     const v = JSON.parse(localStorage.getItem(LAYOUTS_KEY) || 'null');
     if (v && typeof v === 'object' && v.custom) {
       // zzz1293 — the new overall score joins every saved layout once (it can be switched off again)
       if (!v.scoreAdded) { for (const l of Object.values(v.custom) as Layout[]) if (Array.isArray(l?.cols) && !l.cols.includes('score')) l.cols = ['score', ...l.cols]; v.scoreAdded = true; try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify(v)); } catch { /* not kept */ } }
-      return { active: String(v.active || 'Overview'), custom: v.custom, scoreAdded: true };
+      // zzz1310a — the forensic column joins saved layouts once (after the overall score); it can be switched off again
+      if (!v.forensicAdded) {
+        for (const l of [...Object.values(v.custom || {}), ...Object.values(v.overrides || {})] as Layout[]) if (Array.isArray(l?.cols) && !l.cols.includes('forensic')) { const i = l.cols.indexOf('score'); l.cols.splice(i >= 0 ? i + 1 : 0, 0, 'forensic'); }
+        v.forensicAdded = true; try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify(v)); } catch { /* not kept */ }
+      }
+      // zzz1310a — the owner's own versions of ready-made layouts were dropped on reload (overrides not read back)
+      return { active: String(v.active || 'Overview'), custom: v.custom, scoreAdded: true, forensicAdded: true, overrides: v.overrides && typeof v.overrides === 'object' ? v.overrides : undefined };
     }
     const old = JSON.parse(localStorage.getItem(COLS_KEY) || 'null');   // the single saved column set of the first version
     if (Array.isArray(old) && old.length) return { active: 'My columns', custom: { 'My columns': { cols: old } } };
   } catch { /* fresh */ }
   return { active: 'Overview', custom: {} };
 };
-const writeLayouts = (v: LayoutStore) => { try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify({ ...v, scoreAdded: true })); } catch { /* not kept */ } };
+const writeLayouts = (v: LayoutStore) => { try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify({ ...v, scoreAdded: true, forensicAdded: true })); } catch { /* not kept */ } };
 
 export function Compare({ cards, marks = {}, onMark }: { cards: LabCard[]; marks?: Record<string, { m: LabMark }>; onMark?: (key: string, m: LabMark | null) => void }) {
   const [store, setStore] = useState<LayoutStore>({ active: 'Overview', custom: {} });

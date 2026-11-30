@@ -17,6 +17,26 @@ export interface AnnualRow {
   sharesEst?: number | null;
   /** zzz1291 — FCF taken as operating cash because the company stopped tagging capex and its capex had been tiny (< 1% of sales). */
   fcfApprox?: boolean;
+  /** zzz1310a — figures the forensic read uses (lib/company-lab/forensic.ts); each only when the source has it */
+  fz?: ForensicYear;
+}
+/**
+ * zzz1310a — balance-sheet and profit-and-loss detail for the forensic read. Same unit as the row ($ million / ₹ crore).
+ * USA: SEC company facts. India: the kept screener.in page (current assets / liabilities are NOT split there — `otherAssets` /
+ * `otherLiab` are screener.in's "Other Assets" / "Other Liabilities", used only as an approximation and said so).
+ */
+export interface ForensicYear {
+  otherIncome?: number | null; pbt?: number | null; tax?: number | null; taxPct?: number | null; interest?: number | null;
+  dep?: number | null; ebit?: number | null; ebitda?: number | null; gm?: number | null; sga?: number | null;
+  totalAssets?: number | null; curAssets?: number | null; curLiab?: number | null; totalLiab?: number | null;
+  otherAssets?: number | null; otherLiab?: number | null;
+  recv?: number | null; inv?: number | null; payables?: number | null;
+  recvDays?: number | null; invDays?: number | null; payDays?: number | null; ccc?: number | null; wcDays?: number | null;
+  ppe?: number | null; cwip?: number | null; intang?: number | null; goodwill?: number | null;
+  cash?: number | null; investments?: number | null; retained?: number | null; debtShort?: number | null;
+  oneOff?: number | null; intIncome?: number | null;
+  /** India: the page prints "Financing Profit" / deposits (a lender) */
+  lender?: boolean;
 }
 export interface Check { id: string; label: string; state: 'pass' | 'fail' | 'unknown'; value: string; why: string }
 export interface FcfReport { checks: Check[]; passed: number; known: number; metrics: Array<{ label: string; value: string }>; fcfBasis: string }

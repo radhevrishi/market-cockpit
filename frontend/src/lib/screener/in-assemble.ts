@@ -104,6 +104,7 @@ function trim(t: Table | null, keep: string[]): Table | null {
   return { headers: t.headers, rows };
 }
 const PL_ROWS = ['sales', 'revenue', 'operating profit', 'financing profit', 'depreciation', 'profit before tax', 'net profit', 'eps in rs', 'interest', 'other income'];
+const PL_ROWS_A = [...PL_ROWS, 'tax %'];   // zzz1310a — yearly tax % for the Company Lab forensic read (quarters stay as before)
 const BS_ROWS = ['equity capital', 'reserves', 'borrowings', 'borrowing', 'other liabilities', 'total assets', 'other assets', 'deposits', 'net block', 'fixed assets', 'cwip', 'capital work in progress', 'investments'];
 /** A results filing — not the notice that a board meeting will consider results. */
 const RESULTS_RE = /financial results|\bresults\b.*(quarter|half|year|period)|un-?audited|audited (standalone|consolidated)/i;
@@ -178,8 +179,8 @@ export function rawFromHtml(html: string, s: InSchedules = {}): InRaw {
     bse: /BSE:\s*\d{6}/.test(html),
     price: fin(top.price) ? top.price : null, mcapCr: fin(top.marketCapCr) ? top.marketCapCr : null, roce: Number.isFinite(roce) ? roce : null,
     T: {
-      q: trim(parseSection(html, 'quarters'), PL_ROWS), a: trim(parseSection(html, 'profit-loss'), PL_ROWS), bs: trim(parseSection(html, 'balance-sheet'), BS_ROWS),
-      cf: trim(parseSection(html, 'cash-flow'), ['cash from operating activity', 'cash from investing activity']), r: trim(parseSection(html, 'ratios'), ['roce %', 'working capital days', 'debtor days', 'inventory days']),
+      q: trim(parseSection(html, 'quarters'), PL_ROWS), a: trim(parseSection(html, 'profit-loss'), PL_ROWS_A), bs: trim(parseSection(html, 'balance-sheet'), BS_ROWS),
+      cf: trim(parseSection(html, 'cash-flow'), ['cash from operating activity', 'cash from investing activity']), r: trim(parseSection(html, 'ratios'), ['roce %', 'working capital days', 'debtor days', 'inventory days', 'days payable', 'cash conversion cycle']),
     },
     cogsQ: cogsPct(s.expQ), cogsA: cogsPct(s.expA), cash: sched(s.otherAssets, 'Cash Equivalents'),
     ann,

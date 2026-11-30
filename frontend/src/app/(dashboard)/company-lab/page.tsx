@@ -16,6 +16,7 @@ import { WatchlistButton } from '@/app/(dashboard)/news/components';
 import type { LabCard } from '@/lib/company-lab/server';
 import { Compare, QuarterPanel, BookLoader, ScoreBadge, scoreOf, redOf, goodOf, signalsOf, derivedOf } from './compare-table';
 import { useLabMarks, rejectState, type LabView } from './marks';
+import { ForensicPanel, FORENSIC_C } from './forensic-panel';
 
 type Mkt = 'IN' | 'US';
 const LIST_KEY = 'mc:company-lab:v1';
@@ -251,7 +252,7 @@ function ScoreStrip({ c }: { c: LabCard }) {
   );
 }
 function Card({ c, onRemove, rejected, onMark }: { c: LabCard; onRemove: () => void; rejected?: ReturnType<typeof rejectState> | null; onMark?: (m: 'rejected' | 'kept' | null) => void }) {
-  const [open, setOpen] = useState<'cash' | 'fcf' | 'growth' | 'stage' | 'years'>('cash');
+  const [open, setOpen] = useState<'cash' | 'forensic' | 'fcf' | 'growth' | 'stage' | 'years'>('cash');
   if (!c.ok) {
     return (
       <div style={{ border: `1px solid ${tint(R.red, 40)}`, borderRadius: 10, padding: 12, background: R.bg }}>
@@ -291,6 +292,7 @@ function Card({ c, onRemove, rejected, onMark }: { c: LabCard; onRemove: () => v
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {chip(`💵 FCF checks ${c.fcf.passed}/${c.fcf.known}`, c.fcf.known >= 4 && c.fcf.passed >= Math.ceil(c.fcf.known * 0.75) ? R.green : c.fcf.passed >= Math.ceil(c.fcf.known / 2) ? R.amber : R.red, 'Free-cash-flow quality checklist: checks passed of those that could be worked out')}
+        {c.forensic && c.forensic.score != null && chip(`🔍 Forensic ${c.forensic.score} · ${c.forensic.grade}`, FORENSIC_C[c.forensic.grade], [`${c.forensic.known} of ${c.forensic.total} checks known`, ...c.forensic.reasons].join('\n'))}
         {st != null && chip(`${STAGE_WORD[st]}${c.stage.weeks != null ? ` · ${c.stage.weeks} wk` : ''}${st === 2 && c.stage.health != null ? ` · ${HEALTH[c.stage.health]}` : ''}`, STAGE_C[st], 'Weekly Stage Analysis (completed weeks only)')}
         {ttKnown > 0 && chip(`Trend template ${tt}/6`, tt === 6 ? R.green : tt >= 4 ? R.amber : R.red, "Minervini's six rules on the daily chart")}
         {c.stage.rsR != null && chip(`RS ${c.stage.rsR}`, c.stage.rsR >= 80 ? R.green : c.stage.rsR >= 50 ? R.amber : R.red, 'RS Rating 1–99 against every company in the same market')}
@@ -309,11 +311,12 @@ function Card({ c, onRemove, rejected, onMark }: { c: LabCard; onRemove: () => v
         {links.map(([t, h]) => <NavLink key={t} href={h} style={{ color: R.cyan, fontWeight: 700 }}>{t}</NavLink>)}
       </div>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        {([['cash', '🧮 Growth, margins & cash squeeze'], ['fcf', '💵 FCF checklist'], ['growth', '📊 Price charts'], ['stage', '🧭 Stage 2 & trend'], ['years', '🗂 Yearly figures']] as const).map(([k, l]) => (
+        {([['cash', '🧮 Growth, margins & cash squeeze'], ['forensic', '🔍 Forensic'], ['fcf', '💵 FCF checklist'], ['growth', '📊 Price charts'], ['stage', '🧭 Stage 2 & trend'], ['years', '🗂 Yearly figures']] as const).map(([k, l]) => (
           <button key={k} type="button" onClick={() => setOpen(k)} style={{ fontSize: 13, fontWeight: 800, padding: '4px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${open === k ? R.cyan : R.border}`, background: open === k ? tint(R.cyan, 12) : 'transparent', color: open === k ? R.cyan : R.dim }}>{l}</button>
         ))}
       </div>
       {open === 'cash' && <QuarterPanel c={c} />}
+      {open === 'forensic' && <ForensicPanel f={c.forensic} />}
       {open === 'fcf' && (
         <div style={{ display: 'grid', gap: 12 }}>
           {label(`FREE CASH FLOW PICTURE · FCF = ${c.fcf.fcfBasis}`)}

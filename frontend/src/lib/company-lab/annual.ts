@@ -3,7 +3,7 @@
 //        the latest filed value per year end; a ladder of tags per figure, the first tag that has the year wins. $ million.
 //   India: the screener.in company page kept by the stock-screener build (profit & loss, cash flow, balance sheet). ₹ crore.
 //        screener.in prints no capex line, so FCF = operating cash + investing cash (an approximation, said on the page).
-import type { AnnualRow } from './core';
+import type { AnnualRow, ForensicYear } from './core';
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const TAGS: Record<string, string[]> = {
@@ -22,6 +22,75 @@ const TAGS: Record<string, string[]> = {
   debtNonCur: ['LongTermDebtNoncurrent', 'ConvertibleDebtNoncurrent', 'ConvertibleNotesPayableNoncurrent', 'SeniorNotesNoncurrent', 'LongTermLineOfCredit', 'LongTermNotesPayable'],
   debtCur: ['LongTermDebtCurrent', 'DebtCurrent', 'ConvertibleNotesPayableCurrent', 'LineOfCredit', 'ShortTermBorrowings'],
 };
+/** zzz1310a — the forensic read's figures (balance sheet = year-end instant; the rest = full-year duration). */
+const FZ_US: Record<string, { tags: string[]; instant: boolean }> = {
+  totalAssets: { tags: ['Assets'], instant: true },
+  curAssets: { tags: ['AssetsCurrent'], instant: true },
+  curLiab: { tags: ['LiabilitiesCurrent'], instant: true },
+  totalLiab: { tags: ['Liabilities'], instant: true },
+  recv: { tags: ['AccountsReceivableNetCurrent', 'ReceivablesNetCurrent', 'AccountsAndOtherReceivablesNetCurrent', 'AccountsReceivableNet'], instant: true },
+  inv: { tags: ['InventoryNet', 'InventoryGross'], instant: true },
+  payables: { tags: ['AccountsPayableCurrent', 'AccountsPayableTradeCurrent', 'AccountsPayableAndAccruedLiabilitiesCurrent'], instant: true },
+  ppe: { tags: ['PropertyPlantAndEquipmentNet', 'PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization'], instant: true },
+  cwip: { tags: ['ConstructionInProgressGross'], instant: true },
+  intang: { tags: ['IntangibleAssetsNetExcludingGoodwill', 'FiniteLivedIntangibleAssetsNet'], instant: true },
+  capSoft: { tags: ['CapitalizedComputerSoftwareNet'], instant: true },
+  goodwill: { tags: ['Goodwill'], instant: true },
+  cash: { tags: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'Cash'], instant: true },
+  investments: { tags: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'], instant: true },
+  retained: { tags: ['RetainedEarningsAccumulatedDeficit'], instant: true },
+  dep: { tags: ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndAccretionNet', 'Depreciation'], instant: false },
+  sga: { tags: ['SellingGeneralAndAdministrativeExpense'], instant: false },
+  gp: { tags: ['GrossProfit'], instant: false },
+  cost: { tags: ['CostOfRevenue', 'CostOfGoodsAndServicesSold', 'CostOfGoodsSold', 'CostOfServices'], instant: false },
+  ebit: { tags: ['OperatingIncomeLoss'], instant: false },
+  pbt: { tags: ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'], instant: false },
+  tax: { tags: ['IncomeTaxExpenseBenefit'], instant: false },
+  interest: { tags: ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt', 'InterestAndDebtExpense', 'InterestPaidNet'], instant: false },
+  otherIncome: { tags: ['NonoperatingIncomeExpense', 'OtherNonoperatingIncomeExpense'], instant: false },
+  intIncome: { tags: ['InvestmentIncomeInterest', 'InvestmentIncomeInterestAndDividend', 'InterestIncomeOther'], instant: false },
+  oneOffAll: { tags: ['RestructuringSettlementAndImpairmentProvisions'], instant: false },
+  restr: { tags: ['RestructuringCharges'], instant: false },
+  impair: { tags: ['AssetImpairmentCharges', 'GoodwillImpairmentLoss'], instant: false },
+};
+const FZ_IFRS: Record<string, { tags: string[]; instant: boolean }> = {
+  totalAssets: { tags: ['Assets'], instant: true }, curAssets: { tags: ['CurrentAssets'], instant: true }, curLiab: { tags: ['CurrentLiabilities'], instant: true },
+  totalLiab: { tags: ['Liabilities'], instant: true }, recv: { tags: ['TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables', 'TradeReceivables'], instant: true },
+  inv: { tags: ['Inventories', 'CurrentInventories'], instant: true }, payables: { tags: ['TradeAndOtherCurrentPayables', 'CurrentTradePayables'], instant: true },
+  ppe: { tags: ['PropertyPlantAndEquipment'], instant: true }, intang: { tags: ['IntangibleAssetsOtherThanGoodwill'], instant: true }, goodwill: { tags: ['Goodwill'], instant: true },
+  cash: { tags: ['CashAndCashEquivalents'], instant: true }, retained: { tags: ['RetainedEarnings'], instant: true },
+  dep: { tags: ['DepreciationAndAmortisationExpense', 'DepreciationExpense'], instant: false }, sga: { tags: ['SellingGeneralAndAdministrativeExpense'], instant: false },
+  gp: { tags: ['GrossProfit'], instant: false }, cost: { tags: ['CostOfSales'], instant: false }, ebit: { tags: ['ProfitLossFromOperatingActivities'], instant: false },
+  pbt: { tags: ['ProfitLossBeforeTax'], instant: false }, tax: { tags: ['IncomeTaxExpenseContinuingOperations'], instant: false },
+  interest: { tags: ['FinanceCosts', 'InterestExpense'], instant: false }, intIncome: { tags: ['FinanceIncome', 'InterestIncome'], instant: false },
+};
+/** zzz1310a — USA forensic figures per year end ($ million, `fx` = to USD). Each figure only when the company tags it. */
+export function usForensicYears(facts: any, ends: string[], tax: 'us-gaap' | 'ifrs-full', cur: string, fx: number): Map<string, ForensicYear> {
+  const defs = tax === 'us-gaap' ? FZ_US : FZ_IFRS;
+  const got: Record<string, Map<string, number>> = {};
+  for (const [k, d] of Object.entries(defs)) got[k] = factYears(facts, d.tags, cur, d.instant, tax);
+  const M = (v: number | undefined | null) => (fin(v) ? Math.round(((v * fx) / 1e6) * 10) / 10 : null);
+  const revMap = factYears(facts, tax === 'us-gaap' ? TAGS.revenue : IFRS.revenue, cur, false, tax);
+  const out = new Map<string, ForensicYear>();
+  for (const e of ends) {
+    const g = (k: string) => got[k]?.get(e);
+    const rev = revMap.get(e);
+    const gp = fin(g('gp')) ? g('gp') : fin(g('cost')) && fin(rev) ? rev! - g('cost')! : undefined;
+    const oneOff = fin(g('oneOffAll')) ? Math.abs(g('oneOffAll')!) : fin(g('restr')) || fin(g('impair')) ? Math.abs(g('restr') ?? 0) + Math.abs(g('impair') ?? 0) : undefined;
+    const intang = fin(g('intang')) || fin(g('capSoft')) ? (g('intang') ?? 0) + (g('capSoft') ?? 0) : undefined;
+    const y: ForensicYear = {
+      totalAssets: M(g('totalAssets')), curAssets: M(g('curAssets')), curLiab: M(g('curLiab')), totalLiab: M(g('totalLiab')),
+      recv: M(g('recv')), inv: M(g('inv')), payables: M(g('payables')), ppe: M(g('ppe')), cwip: M(g('cwip')), intang: M(intang), goodwill: M(g('goodwill')),
+      cash: M(g('cash')), investments: M(g('investments')), retained: M(g('retained')),
+      dep: M(fin(g('dep')) ? Math.abs(g('dep')!) : undefined), sga: M(g('sga')),
+      gm: fin(gp) && fin(rev) && rev! > 0 ? Math.round((gp! / rev!) * 1000) / 10 : null,
+      ebit: M(g('ebit')), pbt: M(g('pbt')), tax: M(g('tax')), interest: M(fin(g('interest')) ? Math.abs(g('interest')!) : undefined),
+      otherIncome: M(g('otherIncome')), intIncome: M(g('intIncome')), oneOff: M(oneOff),
+    };
+    out.set(e, y);
+  }
+  return out;
+}
 // zzz1210 — foreign filers (20-F, IFRS: Spotify, ASML …) tag ifrs-full in their own currency
 const IFRS: Record<string, string[]> = {
   revenue: ['Revenue', 'RevenueFromContractsWithCustomers'],
@@ -116,6 +185,8 @@ export function usAnnualRows(facts: any, n = 10, toUsd = 1): AnnualRow[] {
   // the same fiscal year can be tagged with an end a few days apart (52/53-week years): keep one end per ~year
   const kept: string[] = [];
   for (const e of ends) { if (kept.length && days(kept[kept.length - 1], e) < 300) kept[kept.length - 1] = e; else kept.push(e); }
+  let fzm: Map<string, ForensicYear> | null = null;
+  try { fzm = usForensicYears(facts, kept.slice(-n), tax, cur, fx); } catch { fzm = null; }
   const out: AnnualRow[] = kept.slice(-n).map((end) => {
     const c = cfo.get(end), x = cap.get(end);
     const d = debt.get(end), dn = debtN.get(end), dc = debtC.get(end);
@@ -127,6 +198,7 @@ export function usAnnualRows(facts: any, n = 10, toUsd = 1): AnnualRow[] {
       debt: totalDebt == null ? null : M(totalDebt),
       shares: fin(sh.get(end)) ? Math.round((sh.get(end)! / 1e6) * 100) / 100 : null,
       sbc: M(sbc.get(end)), equity: M(eq.get(end)),
+      ...(fzm?.get(end) ? { fz: { ...fzm.get(end)!, debtShort: fin(dc) ? M(dc) : null } } : {}),
     };
   });
   return capexGapFcf(out);
@@ -198,6 +270,12 @@ export function inAnnualRows(raw: any, n = 10): AnnualRow[] {
   const at = (t: Table | null, row: (number | null)[] | null, h: string): number | null => { if (!t || !row) return null; const i = t.headers.indexOf(h); return i >= 0 && fin(row[i]) ? row[i] : null; };
   const cfo = rowOf(CF, 'Cash from Operating Activity'), cfi = rowOf(CF, 'Cash from Investing Activity'), bor = rowOf(BS, 'Borrowings', 'Borrowing');
   const eqc = rowOf(BS, 'Equity Capital'), res = rowOf(BS, 'Reserves');
+  // zzz1310a — forensic figures (only the rows the kept page has; current assets / liabilities are not split on screener.in)
+  const R: Table | null = raw?.T?.r ?? null;
+  const oi = rowOf(A, 'Other Income'), pbt = rowOf(A, 'Profit before tax'), intr = rowOf(A, 'Interest'), dep = rowOf(A, 'Depreciation'), opp = rowOf(A, 'Operating Profit', 'Financing Profit'), taxp = rowOf(A, 'Tax %');
+  const lender = !!rowOf(A, 'Financing Profit') || !!rowOf(BS, 'Deposits');
+  const ta = rowOf(BS, 'Total Assets'), oa = rowOf(BS, 'Other Assets'), ol = rowOf(BS, 'Other Liabilities'), nb = rowOf(BS, 'Net Block', 'Fixed Assets'), cw = rowOf(BS, 'CWIP', 'Capital Work in Progress'), invs = rowOf(BS, 'Investments');
+  const dd = rowOf(R, 'Debtor Days'), id = rowOf(R, 'Inventory Days'), pd = rowOf(R, 'Days Payable'), cc = rowOf(R, 'Cash Conversion Cycle'), wc = rowOf(R, 'Working Capital Days');
   const out: AnnualRow[] = [];
   A.headers.forEach((h, i) => {
     const end = endOf(h);
@@ -210,6 +288,23 @@ export function inAnnualRows(raw: any, n = 10): AnnualRow[] {
       // zzz1291 — crore shares ≈ net profit ÷ EPS (screener.in prints no share count; for the dilution read only); equity = capital + reserves
       sharesEst: (() => { const p = np && fin(np[i]) ? np[i] : null, e = eps && fin(eps[i]) ? eps[i] : null; return p != null && e != null && Math.abs(e) > 0.05 && Math.abs(p) > 0.5 && p * e > 0 ? Math.round((p / e) * 1000) / 1000 : null; })(),
       equity: (() => { const a = at(BS, eqc, h), b = at(BS, res, h); return a != null || b != null ? Math.round(((a ?? 0) + (b ?? 0)) * 10) / 10 : null; })(),
+      fz: (() => {
+        const p = at(A, pbt, h), np0 = np && fin(np[i]) ? np[i] : null, it = at(A, intr, h), dp = at(A, dep, h), tp = at(A, taxp, h);
+        const T = at(BS, ta, h), E = (() => { const a = at(BS, eqc, h), b = at(BS, res, h); return a != null || b != null ? (a ?? 0) + (b ?? 0) : null; })();
+        const cogs = raw?.cogsA?.[h];
+        return {
+          otherIncome: at(A, oi, h), pbt: p, interest: it, dep: dp, ebitda: at(A, opp, h),
+          ebit: p != null ? p + (it ?? 0) : null,
+          taxPct: tp, tax: tp != null && p != null ? Math.round(((tp * p) / 100) * 10) / 10 : p != null && np0 != null ? Math.round((p - np0) * 10) / 10 : null,
+          gm: fin(cogs) && cogs >= 1 && cogs < 100 ? Math.round((100 - cogs) * 10) / 10 : null,
+          totalAssets: T, otherAssets: at(BS, oa, h), otherLiab: at(BS, ol, h),
+          totalLiab: T != null && E != null ? Math.round((T - E) * 10) / 10 : null,
+          ppe: at(BS, nb, h), cwip: at(BS, cw, h), investments: at(BS, invs, h), retained: at(BS, res, h),
+          cash: fin(raw?.cash?.[h]) ? raw.cash[h] : null,
+          recvDays: at(R, dd, h), invDays: at(R, id, h), payDays: at(R, pd, h), ccc: at(R, cc, h), wcDays: at(R, wc, h),
+          lender,
+        } as ForensicYear;
+      })(),
     });
   });
   return out.slice(-n);

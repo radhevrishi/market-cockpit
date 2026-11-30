@@ -4,6 +4,7 @@
 // trend-template rules, breakout) and the company record (graded result, active guidance). Read-only; ≤ 8 companies a call;
 // answers kept 30 minutes per company.
 import { labExtras, type LabExtras } from './extras';
+import { forensicReport, type ForensicReport } from './forensic';
 import { fcfReport, yearPoints, trendRules, breakout, labSummary, rsCumulative, maSeries, stage2Verdict, type AnnualRow, type FcfReport, type LabMarket, type RsCum, type TrendRule, type YearPoint } from './core';
 import { usAnnualRows, inAnnualRows, businessBreak } from './annual';
 import { quarterReport, usQuarterInputs, inQuarterInputs, type QuarterReport, type QIn } from './quarterly';
@@ -30,6 +31,8 @@ export interface LabCard {
   suggest?: string[];
   /** zzz1292 — days since listing (screener ipoD), when known */
   listedDays?: number | null;
+  /** zzz1310a — forensic score and checks (lib/company-lab/forensic) */
+  forensic?: ForensicReport;
 }
 const memo = new Map<string, { at: number; card: LabCard }>();
 const TTL = 30 * 60_000;
@@ -259,6 +262,15 @@ async function labCardIn(m: LabMarket, t: string, fresh = false): Promise<LabCar
   const epsCagr3 = e0 && e1 && yrs > 0 && e0.eps! > 0 && e1.eps! > 0 ? Math.round((Math.pow(e1.eps! / e0.eps!, 1 / yrs) - 1) * 1000) / 10 : null;
   card.extras = labExtras({ row: ownRow ?? row, epsCagr3, lastResult: rec?.resultDate ?? ann.lastResult ?? qResultGuess(ann.q), guidanceUp: rec?.guidanceUp ?? null, shpQ: ann.shpQ ?? null, stage: st, rsRatio: rs?.ratio ?? null });
   if (card.extras.stageCheck.text) card.notes = [...(card.notes || []), card.extras.stageCheck.text];
+  // zzz1310a — forensic read (pure; a failure here never breaks the card)
+  try {
+    card.forensic = forensicReport({
+      market: m, industry: card.industry, rows: ann.rows, cap,
+      dilution: card.quarter?.dilution.pct ?? null, dilutionText: card.quarter?.dilution.text ?? null,
+      promChg: card.extras.promChg, promFrom: card.extras.promFrom, promSeries: ann.shpQ ?? null,
+      snapshotFs: typeof row?.fs === 'number' ? row.fs : null,
+    });
+  } catch { /* forensic stays unknown */ }
   return card;
 }
 
