@@ -4551,3 +4551,31 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   dropped; own uploads kept unless a newer row has the symbol); uploads: newer wins. `multibagger/tech-refresh.ts` (started in
   DashboardClient) refreshes both markets' rows on every page (4 s after load, then every 20 min) when the server build is newer or rows
   are untagged — Entry Desk, Cockpit, Theme Rotation, alerts, engines read the same keys. Tests zzz1308-tech-merge.
+- zzz1309 (30 Nov): Company Lab loads companies in batches of 4, each batch tried 3 times; a batch that still fails becomes error
+  cards with the reason and a "↻ Retry missing" line lists companies not fully read (ACMR / IESC had vanished with a dropped batch
+  of 8). Loader chart-list sources are keyed `chart-<list id>` (old index ids migrate once). Signals: same-day round trips AND
+  trading desks (`isTradingDesk` in lib/deal-round-trip: Graviton, Junomoneta, QE, Musigma, NK, HRTI, iRage, AlphaGrep …) are
+  skipped in BOTH the compute and the read route; thematic narratives name only stated deal values (the ₹280 Cr on every
+  "Rollup" was the M&A default estimate 400 × 0.7).
+- zzz1310 (30 Nov) — six features, built in worktrees /home/claude/wt-a … wt-f, merged one by one:
+  a · Company Lab forensic score `lib/company-lab/forensic.ts` (cash conversion, Sloan accruals, receivable / inventory / cycle
+    days, Beneish (≥ 6 of 8 inputs), Altman Z / Z'', Piotroski, other income, tax, capitalised spend, debt, dilution, promoter):
+    🔍 Forensic tab + column + chip; overall score: forensic part of safety, CONCERN caps 65, RED FLAG 55 (lowest cap wins, R1–R4
+    unchanged). India annual table keeps 'tax %' (PL_ROWS_A); quarters unchanged.
+  b · Next PGEL score on Transformational Gainers `lib/transformational/next-pgel(-server).ts` — 10 tests + filters from the
+    owner's PGEL framework, read from the screener snapshot, stored screener.in pages and the guidance archive (no AI). Extra
+    `pgel` map on /api/v1/transformational; column, chip, filter "🧬 Next PGEL ≥ 60", sort. Nothing else on the board changed.
+  c · Capex Tracker news `lib/capex/*`, Postgres migration 14 `capex_event`, job `capex-news` (04:19 / 10:19 / 16:19 UTC):
+    sightings from filings, news archive, gainers CAPACITY events, Signals (amount from words only), radar lines; projects +
+    PGEL-pattern score worked out on read. /capex-tracker opens on "📰 Capex News"; own nav tab + home favourite.
+  d · IPO VWAP + Earnings VWAP `lib/anchored-vwap(-server).ts`: chart extras IVW / EVW (regular, count toward MAX_EXTRAS;
+    right-click a bar to anchor Earnings VWAP), Technicals columns, Company Lab + Entry Desk figures. Results date: EO filing →
+    screener.in announcement → estimate (gap on volume, labelled). Row fields avwapIpo*/avwapErn*/pctFrom*Vwap.
+  e · Intelligence tab /intelligence (`lib/intelligence/*`, route /api/v1/intelligence, job `intelligence` 3×/weekday) on the
+    best-picks scorer with extra families MOMENTUM / VOLUME / THEME / FLOW / SCREEN (family caps; the daily email is unchanged);
+    TAB_FEEDS must name every hub tab (test zzz1310-intelligence — add an entry when adding a tab). RS Scanner /rs-scanner
+    (`lib/rs-scanner/*`, `lib/screener/rs-line.ts`, RS history jobs rs-history-in/us → KV rs-hist:v1:<m>:<date>).
+  f · Macro Cycle /macro (`lib/macro/*`, `components/macro/*`, route /api/market/macro-cycle — the OLD /api/market/macro stays
+    for /risk USD/INR): RADHEV MACRO port — FRED (public CSV) + Yahoo, cycle phase + dual label, risk tilt (uses the Market
+    Leadership regime), late-cycle sub-regime, curve move, VIX term structure, playbook, A/B/C themes, sizing, rules. Job macro-warm.
+  Fable 5.2 was not available (no credits) — built on Opus. Parallel agents hit the usage limit twice: do such work one at a time.
