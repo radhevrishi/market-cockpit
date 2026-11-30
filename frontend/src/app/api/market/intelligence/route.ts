@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { internalBase } from '@/lib/internal-base';
 import { nseApiFetch, fetchStockQuote, fetchNseLargeDeals } from '@/lib/nse';
 import { normalizeTicker } from '@/lib/tickers';
+import { roundTripDealKeys, dealPartyKey, isTradingDesk } from '@/lib/deal-round-trip';
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 
 export const dynamic = 'force-dynamic';
@@ -3235,7 +3236,11 @@ export async function GET(request: Request): Promise<NextResponse<IntelligenceRe
     // ── 4. Build signals from deals ──
     const dealDedupMap = new Map<string, IntelSignal>();
 
+    // zzz1309 — same rules as compute: a same-day round trip or a trading desk's deal is not a view on the company
+    // (APLAPOLLO showed "Bullish" from a Graviton buy that was sold the same day).
+    const roundTrips = roundTripDealKeys([...blockDeals, ...bulkDeals] as any[]);
     for (const deal of [...blockDeals, ...bulkDeals]) {
+      if (roundTrips.has(dealPartyKey(deal as any)) || isTradingDesk((deal as any).clientName)) continue;
       const symbol = normalizeTicker(deal.symbol);
       if (!symbol) continue;
 

@@ -551,14 +551,27 @@ export default function CompanyLabPage() {
       // zzz1292 — names from a list that says its market (books, watchlist) are looked up ONLY there (strict)
       for (const m of ['IN', 'US'] as Mkt[]) for (const strict of [true, false]) {
         const ts = need.filter((e) => e.m === m && !!e.s === strict).map((e) => e.t);
-        for (let i = 0; i < ts.length; i += 8) {
+        // zzz1309 — batches of 4 (a cold batch of 8 US companies could pass the gateway's time limit and the whole batch was
+        // lost silently: ACMR / IESC never appeared). A failed batch is asked again twice; what still fails is shown as an
+        // error card with the reason, never left out.
+        for (let i = 0; i < ts.length; i += 4) {
           if (my !== gen.current) return;
-          const part = ts.slice(i, i + 8);
-          const r = await fetch(`/api/v1/company-lab?market=${m}&tickers=${encodeURIComponent(part.join(','))}${fresh ? '&fresh=1' : ''}${strict ? '&strict=1' : ''}`, fresh ? { cache: 'no-store' } : undefined).catch(() => null);
-          const j: any = r ? await r.json().catch(() => null) : null;
+          const part = ts.slice(i, i + 4);
+          const url = `/api/v1/company-lab?market=${m}&tickers=${encodeURIComponent(part.join(','))}${fresh ? '&fresh=1' : ''}${strict ? '&strict=1' : ''}`;
+          let r: Response | null = null, j: any = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (attempt) await new Promise((res) => setTimeout(res, attempt * 2500));
+            r = await fetch(url, fresh || attempt ? { cache: 'no-store' } : undefined).catch(() => null);
+            j = r ? await r.json().catch(() => null) : null;
+            if (j?.ok || my !== gen.current) break;
+          }
           if (my !== gen.current) return;
           done += part.length; setProgress({ done, total: need.length });
-          if (!j?.ok) { setErr(j?.error || `Could not load (HTTP ${r?.status ?? '—'})`); continue; }
+          if (!j?.ok) {
+            const why = `could not be read (${j?.error || `HTTP ${r?.status ?? 'no answer'}`}) — press ↻ Retry missing`;
+            setCards((prev) => { const n = { ...prev }; for (const t of part) n[`${m}:${t}`] = { market: m, ticker: t, ok: false, error: why } as unknown as LabCard; return n; });
+            continue;
+          }
           const got = j.cards as LabCard[];
           // cards come back in the order asked; a ticker read as another symbol (typo, alias) is filed under the one asked AND the real one
           setCards((prev) => { const n = { ...prev }; got.forEach((c, k) => { n[`${m}:${part[k]}`] = c; n[`${c.market}:${c.ticker}`] = c; }); return n; });
@@ -617,6 +630,11 @@ export default function CompanyLabPage() {
         {refreshedAt && <div style={{ fontSize: 12.5, color: R.dim, marginTop: 6 }}>Refreshed {refreshedAt}: every company read again from the newest filings (SEC / screener.in page now, not the weekly copy).</div>}
       </div>
       {err && <div style={{ color: R.red, fontSize: 13 }}>{err}</div>}
+      {(() => { const bad = list.filter((e) => { const c = cards[key(e)]; return c && (!c.ok || !(c.prices?.length > 1)); }); return bad.length && !busy ? (
+        <div style={{ fontSize: 13, color: R.amber, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>{bad.length} {bad.length === 1 ? 'company' : 'companies'} not fully read: {bad.slice(0, 12).map((e) => e.t).join(', ')}{bad.length > 12 ? ' …' : ''}</span>
+          <button type="button" onClick={() => { setCards((prev) => { const n = { ...prev }; for (const e of bad) delete n[key(e)]; return n; }); void load(bad, true); }} style={{ fontSize: 12.5, padding: '3px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${R.amber}`, background: 'transparent', color: R.amber }}>↻ Retry missing</button>
+        </div>) : null; })()}
       {list.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {list.map((e) => <span key={key(e)} style={{ fontSize: 12.5, padding: '2px 8px', borderRadius: 999, border: `1px solid ${R.border}`, color: cards[key(e)] ? R.text : R.faint }}>{e.m === 'US' ? '🇺🇸' : '🇮🇳'} {e.t}{!cards[key(e)] ? ' …' : ''} <button type="button" onClick={() => remove(e)} style={{ border: 'none', background: 'none', color: R.faint, cursor: 'pointer' }}>✕</button></span>)}

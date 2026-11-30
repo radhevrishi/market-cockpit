@@ -16,3 +16,10 @@ export function roundTripDealKeys(deals: Array<{ symbol?: string; clientName?: s
   return out;
 }
 
+
+/** zzz1309 — proprietary / high-frequency trading desks. Their bulk deals are intraday or arbitrage positions (often
+ *  reversed next day), not a view on the company — never a bullish / bearish signal on their own. */
+const TRADING_DESKS = /\b(GRAVITON|JUNOMONETA|QE SECURITIES|MUSIGMA|NK SECURITIES|HRTI|IRAGE|ALPHAGREP|ALPHA GREP|TOWER RESEARCH|SILVERLEAF|JANE STREET|CITADEL SECURITIES|OPTIVER|MANSI SHARE|PACE STOCK|SHARE INDIA SECURITIES|MICROCURVES|DOLAT ALGOTECH|PRABHUDAS LILLADHER ADVISORY|ELIXIR|WINROSE|MATHISYS|PUMA SECURITIES|APEX ALGO)\b/i;
+export function isTradingDesk(clientName: string | null | undefined): boolean {
+  return TRADING_DESKS.test(String(clientName || '').replace(/\s+/g, ' '));
+}

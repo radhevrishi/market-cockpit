@@ -346,7 +346,8 @@ function readSources(usBook: string[]): Source[] {
       const ex = String(r?.m ?? r?.exchange ?? r?.market ?? '').toUpperCase();
       return { m: (/NSE|BSE|^IN$/.test(ex) || !ex ? 'IN' : 'US') as 'IN' | 'US', t, ...(ex ? { s: 1 as const } : {}) };
     }).filter((e) => e.t && !/^(CNX|NIFTY|SENSEX|\^)/.test(e.t)));
-    if (es.length) out.push({ id: `chart-${i}`, label: `📈 ${String(l?.name || l?.title || `Chart list ${i + 1}`).slice(0, 28)}`, entries: es });
+    // zzz1309 — keyed by the list's own id (an index shifted when lists were added / synced, so a saved choice opened other lists)
+    if (es.length) out.push({ id: l?.id ? `chart-${l.id}` : `chart-${i}`, label: `📈 ${String(l?.name || l?.title || `Chart list ${i + 1}`).slice(0, 28)}`, entries: es });
   });
   return out;
 }
@@ -358,7 +359,14 @@ export function BookLoader({ onAdd, onRefresh, busy }: { onAdd: (e: Entry[], rep
   const [msg, setMsg] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
-    try { const v = JSON.parse(localStorage.getItem('mc:company-lab:sources:v1') || '[]'); if (Array.isArray(v)) setSel(v); } catch { /* none */ }
+    try {
+      const v = JSON.parse(localStorage.getItem('mc:company-lab:sources:v1') || '[]');
+      if (Array.isArray(v)) {
+        // zzz1309 — choices saved by list position move to the list's id once
+        const cl = fromLs('mc:chart-watchlists:v1'); const lists: any[] = Array.isArray(cl) ? cl : Array.isArray(cl?.lists) ? cl.lists : [];
+        setSel(v.map((id: string) => { const m = /^chart-(\d{1,3})$/.exec(String(id)); return m && lists[+m[1]]?.id ? `chart-${lists[+m[1]].id}` : id; }));
+      }
+    } catch { /* none */ }
     fetch('/api/v1/us-book', { cache: 'no-store' }).then((r) => r.json()).then((j: any) => setUsBook((j?.book?.holdings || j?.holdings || []).map((h: any) => clean(h?.ticker)).filter(Boolean))).catch(() => { /* local only */ });
   }, []);
   const sources = useMemo(() => (typeof window === 'undefined' ? [] : readSources(usBook)), [usBook]);

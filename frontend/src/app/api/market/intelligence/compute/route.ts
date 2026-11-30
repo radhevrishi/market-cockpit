@@ -14,7 +14,7 @@
  * - 'intelligence:meta' → { computedAt, signalCount, version, ttl }
  */
 
-import { roundTripDealKeys, dealPartyKey } from '@/lib/deal-round-trip';
+import { roundTripDealKeys, dealPartyKey, isTradingDesk } from '@/lib/deal-round-trip';
 import { NextResponse } from 'next/server';
 import { nseApiFetch, fetchStockQuote, fetchNseLargeDeals } from '@/lib/nse';
 import { normalizeTicker } from '@/lib/tickers';
@@ -1200,7 +1200,9 @@ const SCENARIO_LABELS: Record<string, string> = {
 
 function buildThematicNarrative(scenario: string, signals: IntelSignal[]): string {
   const company = signals[0]?.company || signals[0]?.symbol || '';
-  const values = signals.filter(s => s.valueCr > 0).map(s => s.valueCr);
+  // zzz1309 — only figures stated in a filing are named; an estimate (e.g. the M&A default ₹400 Cr × 0.7 = ₹280 Cr that
+  // showed on every acquisition) is never shown as a "deal value".
+  const values = signals.filter(s => s.valueCr > 0 && s.confidenceType !== 'HEURISTIC' && !s.inferenceUsed && s.valueSource !== 'HEURISTIC').map(s => s.valueCr);
   const totalValue = values.reduce((a, b) => a + b, 0);
   const valueStr = totalValue > 0 ? `₹${totalValue >= 1000 ? (totalValue / 1000).toFixed(1) + 'K' : Math.round(totalValue)} Cr` : '';
   const segment = signals.find(s => s.segment)?.segment || '';
@@ -3620,7 +3622,7 @@ async function performComputeLogic(watchlist: string[], portfolio: string[]): Pr
   if (roundTrips.size) debug.errors.push(`bulk/block deals skipped as same-day round trips (buy ≈ sell by one party): ${roundTrips.size}`);
 
   for (const deal of [...blockDeals, ...bulkDeals]) {
-    if (roundTrips.has(dealPartyKey(deal))) continue;
+    if (roundTrips.has(dealPartyKey(deal)) || isTradingDesk(deal.clientName)) continue;
     const symbol = normalizeTicker(deal.symbol);
     if (!symbol) continue;
 
