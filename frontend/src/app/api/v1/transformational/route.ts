@@ -5,6 +5,7 @@ import { buildBoard, type TgMarket } from '@/lib/transformational/core';
 import { loadReviewed } from '@/lib/transformational/reviewed';
 import { loadVerifies } from '@/lib/transformational/verify-server';
 import { applyVerify } from '@/lib/transformational/verify';
+import { nextPgelForItems } from '@/lib/transformational/next-pgel-server';   // zzz1310b
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,10 +27,12 @@ export async function GET(req: NextRequest) {
     const today = new Date().toISOString().slice(0, 10);
     const board = buildBoard(all, today, days);
     const decided = board.needsCheck.filter((x: any) => x.verify);
+    // zzz1310b — the Next PGEL read per company (an extra field; nothing else on the board changes)
+    const pgel = await nextPgelForItems(board.items);
     return NextResponse.json({
       ok: true, ...board,
       needsCheck: board.needsCheck.filter((x: any) => !x.verify),
-      rejected: decided, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
+      rejected: decided, pgel, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
       generatedAt: new Date().toISOString(),
     }, { headers: { 'cache-control': 'no-store' } });
   } catch (e: any) {
