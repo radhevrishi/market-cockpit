@@ -184,6 +184,12 @@ export interface ScreenRow {
   distWarn?: number | null;  // 1 = distribution piling up
   dlv10?: number | null;     // India: delivery % of traded shares, 10-session average (NSE price files)
   dlvChg?: number | null;    // India: dlv10 minus the 40 sessions before, percentage points
+  // ── zzz1310e: RS line (close ÷ S&P 500 / Nifty 50) and past RS scores, from the same daily bars (lib/screener/rs-line.ts) ──
+  rslD?: number | null;      // sessions since the RS line's 52-week high (0 = at a high today)
+  rslG?: number | null;      // % the RS line is under that high
+  rsl1M?: number | null;     // RS line change over 21 sessions, %
+  rsS5?: number | null;      // weighted RS score (3M 40 / 6M 30 / 1Y 30) as it stood 5 sessions ago
+  rsS20?: number | null;     // …and 20 sessions ago (ranked across the snapshot = RS rank 1 / 4 weeks ago)
 }
 
 export interface ScreenSnapshot {

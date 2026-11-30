@@ -17,6 +17,7 @@ import { benchWeekly } from '../stage-analysis';
 import { ACC_VERSION } from '../accumulation';
 import { accCoverageNote, type AccStored } from './acc-row';
 import type { ResultsDate, VwapFigures } from '../anchored-vwap';
+import { rsLineFigures, benchDailyMap, RSL_VERSION, type RsLineFigures } from './rs-line';   // zzz1310e — RS line vs the index
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -37,7 +38,9 @@ export type TechStored = TechFigures & {
   setV?: number;
   /** zzz1106 — the price-figure precision version (tech.ts TECH_FIGURES_VERSION) */
   figV?: number;
-} & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures;
+  /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
+  rslV?: number;
+} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures;
 
 let route = 0;
 let lastErr: string | null = null;
@@ -94,17 +97,19 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION)); })
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION)); })
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
   // zzz987 — the market index's weekly closes (S&P 500 / Nifty 50), read once per run, for the Stage Analysis' Mansfield RS.
   // If Yahoo does not answer, the companies still get their stage and SATA; Mansfield RS (and its two SATA points) stay empty.
   let bench: Map<string, number> | null = null;
+  let benchDaily: Map<string, number> | null = null;   // zzz1310e — daily index closes for the RS line
   try {
     const br = await yahooDaily(opts.market === 'US' ? '^GSPC' : '^NSEI', 5 * 365 + 25);   // the index: 5 years are enough for the weekly RS
     const bb = 'j' in br ? barsFromYahoo(br.j) : null;
     if (bb) bench = benchWeekly(bb.bars.d, bb.bars.c);
+    if (bb) benchDaily = benchDailyMap(bb.bars.d, bb.bars.c);
   } catch { bench = null; }
   if (!bench?.size) opts.notes.push(`Stage Analysis: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} history could not be read this run — Mansfield RS left empty for the companies updated now`);
   const histFrom = new Date(Date.now() - HISTORY_DAYS * DAYMS).toISOString().slice(0, 10);   // zzz1310d — tells a late listing from a cut history
@@ -120,7 +125,9 @@ export async function refreshTech(opts: {
         if (got) {
           const bars = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
-          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION });   // price figures + chart patterns from the same bars
+          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION,
+            // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
+            ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
         } else miss++;
       } else if (r.status === 404) miss++;

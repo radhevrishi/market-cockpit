@@ -19,6 +19,7 @@ import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { vwapRowFields, newestResultsDate, type ResultsDate } from '../anchored-vwap';
 import { resultsDatesFor } from '../anchored-vwap-server';
+import { applyRsLine } from './rs-line';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { NseDay } from './tech';
 import { deliveryFigures } from '../accumulation';
@@ -351,6 +352,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole India snapshot
   applyTraderSetups(rows, (t) => tech.get(t));   // zzz1020 — CANSLIM points + episodic pivot near the results date
+  applyRsLine(rows as any[], (t) => tech.get(t));   // zzz1310e — RS line vs the index + past RS scores (rs-line.ts)
   { const n = priceSourceNote(rows, 'IN'); if (n) notes.push(n); }   // zzz993 (MC-01)
   notes.push(deliveryNote(bhav));   // zzz1046a
   { const n = rows.filter((r) => r.pxAlt != null).length; if (n) notes.push(`${n} companies show the completed ${rows.find((r) => r.pxAlt != null)?.pxAt} close from the daily bars: NSE's price file for that day is not out yet (it usually comes out in the evening); change today is measured from NSE's ${latest.date} close`); }   // zzz1043

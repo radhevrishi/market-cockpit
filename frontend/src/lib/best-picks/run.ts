@@ -19,8 +19,8 @@ const SITE = (process.env.PUBLIC_SITE_URL || 'https://market-cockpit-production.
 const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms))]);
 const n = (v: unknown): number | null => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(x) ? x : null; };
-const day = (v: unknown): string | null => { const s = String(v ?? ''); const m = s.match(/^\d{4}-\d{2}-\d{2}/); if (m) return m[0]; const d = Date.parse(s); return Number.isFinite(d) ? new Date(d).toISOString().slice(0, 10) : null; };
-const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
+export const day = (v: unknown): string | null => { const s = String(v ?? ''); const m = s.match(/^\d{4}-\d{2}-\d{2}/); if (m) return m[0]; const d = Date.parse(s); return Number.isFinite(d) ? new Date(d).toISOString().slice(0, 10) : null; };
+export const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
 const ageDays = (iso: string | null | undefined, now: number) => (iso ? (now - Date.parse(iso)) / 86_400_000 : Infinity);
 
 export interface RunOpts { dry?: boolean; force?: boolean; base: string; secret: string; now?: Date }
@@ -32,7 +32,7 @@ export interface BestPicksOut {
 }
 
 /** One source's result + its line for the health table. */
-async function source<T>(sources: SourceStatus[], id: string, label: string, ms: number, fn: () => Promise<{ v: T; asOf?: string | null; count?: number | null; staleAfterH?: number; note?: string | null }>): Promise<T | null> {
+export async function source<T>(sources: SourceStatus[], id: string, label: string, ms: number, fn: () => Promise<{ v: T; asOf?: string | null; count?: number | null; staleAfterH?: number; note?: string | null }>): Promise<T | null> {
   try {
     const r = await within(fn(), ms, label);
     const stale = r.staleAfterH != null && r.asOf != null && ageDays(r.asOf, Date.now()) * 24 > r.staleAfterH;
@@ -68,7 +68,15 @@ function smallRaise(raw: unknown): boolean {
 
 function regimeOf(raw: any): RegimeKind { const k = String(raw?.kind || '').toUpperCase(); return (['BULL', 'RECOVERY', 'PULLBACK', 'CORRECTION', 'BEAR'] as string[]).includes(k) ? k as RegimeKind : 'UNKNOWN'; }
 
-export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
+/** zzz1310e — every source the Daily Best Picks reads, collected into one candidate list (shared with the Intelligence tab).
+ *  `allSetups`: also open a candidate for an Options Ideas setup with no catalyst (the email never does: a chart alone is never a pick). */
+export interface BaseCtx {
+  now: Date; today: string; t0: number; sources: SourceStatus[]; channels: { telegram: boolean; email: boolean }; hdr: Record<string, string>;
+  regimes: Record<Mkt, MarketRegime | null>; snaps: Record<Mkt, Map<string, Tech>>; cands: Map<string, Candidate>;
+  cand: (m: Mkt, t0: unknown, company?: unknown) => Candidate | null; add: (c: Candidate | null, e: Evidence) => void;
+  heldIN: Set<string>; heldUS: Set<string>; decisions: Record<string, any>; results: Record<Mkt, Map<string, string>>;
+}
+export async function collectBase(o: RunOpts, opt: { allSetups?: boolean } = {}): Promise<BaseCtx> {
   const t0 = Date.now();
   const now = o.now || new Date();
   const today = now.toISOString().slice(0, 10);
@@ -231,8 +239,8 @@ export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
       // zzz1307 — a VCP breakout counts at grade B too (no replay history yet, so it cannot reach A)
       const vcp = (i.setup?.id === 'vcp_breakout' || i.setup?.id === 'multiyear_breakout') && i.grade === 'B';
       if (i.setup?.side !== 'CALL' || (i.grade !== 'A+' && i.grade !== 'A' && !vcp)) continue;
-      const c = cands.get(`${m}:${bare(i.ticker)}`);
-      if (!c) continue;   // a chart setup alone is never a pick
+      const c = cands.get(`${m}:${bare(i.ticker)}`) ?? (opt.allSetups ? cand(m, i.ticker, (i as any).company) : null);
+      if (!c) continue;   // a chart setup alone is never a pick (the Intelligence tab keeps it, with the 'chart only' veto)
       add(c, { family: 'SETUP', tool: 'Options Ideas', points: i.grade === 'A+' ? 15 : 10, line: `${i.setup.label} (grade ${i.grade}${vcp ? ', new setup type' : ''}${i.setup.triggered ? ', triggered' : ''})`, date: day(i.asOf) || day(s.builtAt), id: `oi:${m}:${bare(i.ticker)}:${i.setup.id}`, triggered: !!i.setup.triggered, plan: { trigger: i.setup.trigger, stop: i.setup.stop, target1: i.setup.target1 ?? null, riskPct: i.setup.riskPct } });
       k++;
     }
@@ -261,7 +269,12 @@ export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
     return { v: true, count: results[m].size };
   })));
 
-  // ── 6. score, choose ───────────────────────────────────────────────────────
+  return { now, today, t0, sources, channels, hdr, regimes, snaps, cands, cand, add, heldIN, heldUS, decisions, results };
+}
+
+/** Lay the trend data, holdings, logbook marks and results dates over every candidate (step 6 of the email). */
+export function finalizeCandidates(x: BaseCtx): void {
+  const { cands, snaps, heldIN, heldUS, decisions, results, today } = x;
   for (const c of cands.values()) {
     c.tech = snaps[c.market].get(c.ticker) ?? null;
     if (c.tech?.name && (c.company === c.ticker || !c.company)) c.company = c.tech.name;
@@ -270,6 +283,13 @@ export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
     c.rejectedOn = dec?.status === 'REJECTED' ? String(dec.date || '').slice(0, 10) || today : null;
     c.resultsOn = results[c.market].get(c.ticker) ?? null;
   }
+}
+
+export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
+  const x = await collectBase(o);
+  const { now, today, t0, sources, channels, regimes, cands } = x;
+  // ── 6. score, choose ───────────────────────────────────────────────────────
+  finalizeCandidates(x);
   const scored = [...cands.values()].filter((c) => c.evidence.some((e) => e.family !== 'SETUP')).map((c) => scoreCandidate(c, today));
   const sent = ((await kvGet<SentMap>(SENT_KEY).catch(() => null)) || {}) as SentMap;
   const sel: Selection = selectPicks(scored, regimes, sent, today);

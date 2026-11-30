@@ -31,6 +31,7 @@ export const HUBS: Hub[] = [
     id: 'today', label: 'Today', icon: '🛩️', home: '/cockpit', blurb: 'What needs doing now: actions, alerts, the weekly review.',
     tabs: [
       { href: '/cockpit', label: 'Action Cockpit' },
+      { href: '/intelligence', label: 'Intelligence' },   // zzz1310e — one ranking over every hub
       { href: '/best-picks', label: 'Best Picks' },
       { href: '/', label: 'Home Dashboard' },
       { href: '/orders', label: 'Signals', more: [{ href: '/signals', label: 'Signals board' }] },
@@ -86,6 +87,7 @@ export const HUBS: Hub[] = [
     tabs: [
       { href: '/charts', label: 'Charts + Watchlist', more: [{ href: '/charts/grid', label: 'Multi-chart · Intraday' }] },
       { href: '/multibagger?tab=technicals-ind', label: 'Technicals', us: '/multibagger?tab=technicals-usa' },
+      { href: '/rs-scanner', label: 'RS Scanner' },   // zzz1310e
       { href: '/market-snapshot?tab=movers', label: 'Movers' },
       { href: '/options-ideas', label: 'Options Ideas' },
       { href: '/cheat-entry', label: 'Entry Desk', more: [{ href: '/cheat-entry?lens=bounce', label: 'Oversold bounces' }, { href: '/cheat-entry?lens=retest', label: 'Breakout + retest' }] },

@@ -12,6 +12,7 @@ import { yahooProfileStats } from '@/lib/us-prices';
 import { FRAME_PLAN, framePeriods, usFigures, latestRevenueQuarter, quarterLabelForEnd, type FrameData, type FrameEntry } from './sec-assemble';
 import { CFO_TTM_TAGS, CAPEX_TTM_TAGS, FCF_TTM_VERSION, cfDue, fcfTtm, parseCompanyConcept, quartersFromFacts, ttmSum, r40TtmDiff, r40TtmDiffNote, trimQuarters, type CfQuarter, type CfStored } from './fcf-ttm';
 import { refreshTech, type TechStored } from './tech-fetch';
+import { applyRsLine } from './rs-line';
 import { usSessionOpen } from './tech';
 import { vwapRowFields } from '../anchored-vwap';
 import { resultsDatesFor } from '../anchored-vwap-server';
@@ -368,6 +369,7 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole US snapshot
   applyTraderSetups(rows, (t) => tech.get(t));   // zzz1020 — CANSLIM points + episodic pivot near the results date
+  applyRsLine(rows as any[], (t) => tech.get(t));   // zzz1310e — RS line vs the index + past RS scores (rs-line.ts)
   { const n = priceSourceNote(rows, 'US'); if (n) notes.push(n); }   // zzz993 (MC-01)
   notes.push(r40TtmDiffNote(r40TtmDiff(rows)));   // zzz1045e — who would join / leave a Rule of 40 ≥ 40 screen on the TTM figure
   if (noSec) notes.push(`${noSec} listed companies have no quarterly SEC figures (foreign companies filing 20-F / 40-F, which file no quarterly figures in SEC's data; new listings) — their company-figure filters fail`);

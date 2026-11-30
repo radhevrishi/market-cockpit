@@ -597,6 +597,23 @@ export const APP_JOBS: readonly AppJob[] = [
   // zzz1305 — the Daily Best Picks email: every Tier-1 source + confirmation, confluence-ranked, once a weekday at 13:40 UTC (14:40 Berlin):
   // India has closed and been processed, US results are out, 50 min before the US open. No AI. Not retried (send-once key guards a re-send).
   { name: 'best-picks', crons: ['40 13 * * 1-5'], timeoutMs: 4 * MIN, workflow: 'owner-briefs.yml', does: 'POST /api/v1/cron/best-picks (stored data only, no AI)', run: async (ctx) => (await import('./owner-briefs/job')).ownerBriefJob(ctx, '/api/v1/cron/best-picks', false) },
+  // zzz1310e — the Intelligence tab: one ranking over every hub's stock source (Best Picks collector + RS, technicals, screens,
+  // special situations, filings, Signals, deals, theme radars). Stored data only, no AI. After the US close + build, after the India
+  // close + options scan, and mid-day.
+  { name: 'intelligence', crons: ['47 2 * * 2-6', '53 11 * * 1-5', '21 16 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'POST /api/v1/intelligence?refresh=1 (lib/intelligence/run: stored data only, no AI → KV intelligence-tab:v1:latest)', run: async (ctx) => {
+    const r = await ctx.call('/api/v1/intelligence?refresh=1', { method: 'POST', timeoutMs: 230_000, retry: false });
+    ctx.log(`counts ${JSON.stringify(r.json?.counts ?? {})}`);
+    return r.ok && r.json?.ok ? { ok: true, status: r.status } : { ok: false, status: r.status, error: r.json?.error || r.error || `HTTP ${r.status}` };
+  } },
+  // zzz1310e — the daily RS record (rank per company) for the RS Scanner's rank change, after each market's snapshot build.
+  { name: 'rs-history-in', crons: ['7 12 * * 1-5'], timeoutMs: 2 * MIN, workflow: BRIDGE, does: 'in-process: lib/rs-scanner/server recordRsHistory(IN) → KV rs-hist:v1:IN:<date>', run: async () => {
+    const r = await (await import('./rs-scanner/server')).recordRsHistory('IN');
+    return r.ok ? { ok: true, status: 200 } : { ok: false, status: 503, error: r.error || null };
+  } },
+  { name: 'rs-history-us', crons: ['7 23 * * 1-5'], timeoutMs: 2 * MIN, workflow: BRIDGE, does: 'in-process: lib/rs-scanner/server recordRsHistory(US) → KV rs-hist:v1:US:<date>', run: async () => {
+    const r = await (await import('./rs-scanner/server')).recordRsHistory('US');
+    return r.ok ? { ok: true, status: 200 } : { ok: false, status: 503, error: r.error || null };
+  } },
   { name: 'conviction-catalyst-brief', crons: ['29 4 * * 1-5'], timeoutMs: 4 * MIN, workflow: 'owner-briefs.yml', does: 'POST /api/v1/cron/conviction-catalyst-brief (rules + stored research; AI only for new names, ≤ $0.05 a run)', run: async (ctx) => (await import('./owner-briefs/job')).ownerBriefJob(ctx, '/api/v1/cron/conviction-catalyst-brief', false) },
   // zzz1051 — document search: index new company documents (Postgres full text) and add meaning vectors within SEARCH_EMBED_DAILY_USD
   // (default $0.10 a UTC day). In-process; paid calls are never retried by the scheduler.

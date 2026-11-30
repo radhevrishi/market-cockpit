@@ -14,9 +14,14 @@ import { cheatSetup } from '@/lib/cheat-entry-setup';
 import { rewardedWhy } from '@/lib/rewarded';
 
 export type Mkt = 'IN' | 'US';
-export type Family = 'EARNINGS' | 'GUIDANCE' | 'EVENT' | 'RADAR' | 'SETUP';
+export type Family = 'EARNINGS' | 'GUIDANCE' | 'EVENT' | 'RADAR' | 'SETUP'
+  // zzz1310e — Intelligence-tab families (the daily email's collector never adds these, so its picks are unchanged)
+  | 'MOMENTUM' | 'VOLUME' | 'THEME' | 'FLOW' | 'SCREEN';
 export const CATALYST_FAMILIES: readonly Family[] = ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'];
-export const FAMILY_WORD: Record<Family, string> = { EARNINGS: 'Earnings', GUIDANCE: 'Guidance', EVENT: 'Business event', RADAR: 'Transformation Radar', SETUP: 'Chart setup' };
+export const FAMILY_WORD: Record<Family, string> = { EARNINGS: 'Earnings', GUIDANCE: 'Guidance', EVENT: 'Business event', RADAR: 'Transformation Radar', SETUP: 'Chart setup',
+  MOMENTUM: 'Relative strength', VOLUME: 'Volume / accumulation', THEME: 'Theme / industry', FLOW: 'Smart money', SCREEN: 'Your screens' };
+/** zzz1310e — most points one family can add, so no single source can carry a name (the five email families' own maxima). */
+export const FAMILY_CAP: Record<Family, number> = { EARNINGS: 25, GUIDANCE: 20, EVENT: 20, RADAR: 20, SETUP: 15, MOMENTUM: 12, VOLUME: 8, THEME: 10, FLOW: 10, SCREEN: 8 };
 
 export const MAX_CATALYST_AGE_DAYS = 45;
 export const LARGE_CAP: Record<Mkt, number> = { IN: 30_000, US: 10_000 };      // ₹ Cr / $ million
@@ -97,7 +102,7 @@ export function scoreCandidate(c: Candidate, today: string): Scored {
   const fresh = c.evidence.filter((e) => e.family === 'SETUP' || !e.date || daysBetween(e.date, today) <= MAX_CATALYST_AGE_DAYS);
   for (const e of c.evidence) if (!fresh.includes(e)) breakdown.push(`· ${e.tool}: older than ${MAX_CATALYST_AGE_DAYS} days — not counted`);
   const best = new Map<Family, Evidence>();
-  for (const e of fresh) { const b = best.get(e.family); if (!b || e.points > b.points) best.set(e.family, e); }
+  for (const e0 of fresh) { const e = e0.points > FAMILY_CAP[e0.family] ? { ...e0, points: FAMILY_CAP[e0.family] } : e0; const b = best.get(e.family); if (!b || e.points > b.points) best.set(e.family, e); }
   // the chart setup we can check ourselves: a rising 50 / 200-day under the price
   if (t && t.px != null && t.sma50 != null && t.sma200 != null) {
     const cs = cheatSetup(t.px, t.sma50, t.sma200);

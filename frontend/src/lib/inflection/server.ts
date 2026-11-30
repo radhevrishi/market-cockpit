@@ -8,7 +8,7 @@ import { rsRanks } from '../screener/rs-rank';
 import { INDUSTRIES, dedupeSignals, geoOf, industryOnTab, newsFitsTab, isCompanyResultsHeadline, industriesOf, industryScore, isSyntheticHeadline, neglectFromPrices, readSignal, recencyWeight, scoreBand, scoreSignal, type ScoredSignal } from './core';
 
 import { rewardedWhy } from '../rewarded';
-const KEY = 'inflection-radar:v7';   // zzz1244 — one news pass, an India map and a USA map (…:IN / …:US); zzz1246 v5 — news placed per tab
+export const KEY = 'inflection-radar:v7';   // zzz1244 — one news pass, an India map and a USA map (…:IN / …:US); zzz1246 v5 — news placed per tab
 export type RadarMarket = 'IN' | 'US';
 const TTL_S = 3 * 3600;
 
