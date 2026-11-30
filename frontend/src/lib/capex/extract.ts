@@ -231,6 +231,8 @@ export function productOf(text: string): string | null {
   const m = PRODUCT_RE.exec(String(text || ''));
   if (!m) return null;
   const p = m[1].replace(/^(?:manufactur\w+|production|making|assembly)\s+of\s+/i, '').split(/\s(?:at|in|with|by|from|which|that|and\s+(?:the|its)|for\s+an?|of\s+Rs|worth)\s|[.;]/i)[0].replace(/[,\s]+$/, '').trim();
+  // zzz1311 — a clause, not a product ("it double the capacity", "we will", "the same")
+  if (/^(?:it|we|they|this|that|these|those|which|our|its|the company|company|same|is|are|was|were|will|has|have|be|being|to|double|increase|expand)\b/i.test(p) || /\b(?:double|doubl\w+|increase[sd]?|expand\w*)\s+(?:the\s+|our\s+|its\s+)?capacity\b/i.test(p)) return null;
   return p.length >= 3 ? p.slice(0, 60) : null;
 }
 const LOC_RE = /(?:plant|facility|factory|unit|campus|site|land)\b[^.;]{0,90}?\s(?:at|in|near)\s+([A-Z][a-zA-Z]+(?:[ ,]+[A-Z][a-zA-Z]+){0,2})/;

@@ -197,7 +197,7 @@ export async function runIntelligence(o: RunOpts): Promise<IntelPayload> {
     const items = board.items.filter((x) => cands.has(`${x.market}:${bare(x.ticker)}`));
     const pg = await nextPgelForItems(items);
     let k = 0;
-    for (const [key, p] of Object.entries(pg)) { const [m, t] = key.split(':'); const c = cands.get(`${m}:${bare(t)}`); const e = c && pgelEvidence(bare(t), { score: p.score, stage: p.stageLabel, known: p.known, total: 10 }, today); if (c && e) { add(c, e); k++; } }
+    for (const [key, p] of Object.entries(pg)) { if (p.na) continue; const [m, t] = key.split(':'); const c = cands.get(`${m}:${bare(t)}`); const e = c && pgelEvidence(bare(t), { score: p.score, stage: p.stageLabel, known: p.known, total: 10 }, today); if (c && e) { add(c, e); k++; } }
     return { v: true, asOf: board.to, count: k, note: `${Object.keys(pg).length} board companies on the list read` };
   });
 

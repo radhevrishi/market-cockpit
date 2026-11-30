@@ -109,3 +109,25 @@ test('stored screener.in page → years and promoter history; board helper keys 
   assert.equal(pgelInputFrom([item], {}).orderEvents, 1);
   assert.ok(board['IN:ABC'].score >= 0 && board['IN:ABC'].score <= 100);
 });
+
+// zzz1311 — tests adapted to the kind of business
+import { nextPgelOf as pg2 } from '../transformational/next-pgel';
+const baseIn = (over: Record<string, unknown>) => ({ market: 'IN', ticker: 'X', company: 'X', marketCap: 2000, theme: null, industry: null, texts: [], kinds: [], official: true, durationYears: false, orderToRevenuePct: null, orderEvents: 0, dilution: false, facts: { revenueYoY: null, patYoY: null, marginNow: null, marginPrior: null, cfoToPat: null }, snap: null, years: [], promHistory: [], guidance: { raised: null, cut: null }, ...over }) as any;
+test('zzz1311 — a lender is not scored (framework does not apply)', () => {
+  const r = pg2(baseIn({ theme: 'Financials / lending', industry: 'Non Banking Financial Company (NBFC)', texts: ['AUM grew 40% and we opened 50 new branches'] }));
+  assert.equal(r.biz, 'LENDER'); assert.ok(r.na);
+  assert.equal(r.tests.find((t) => t.id === 'backward')!.state, 'NA');
+});
+test('zzz1311 — a software company is read with service tests, not factory tests', () => {
+  const r = pg2(baseIn({ theme: 'Software / IT services / SaaS', industry: 'Computers - Software & Consulting', texts: ['Our SaaS platform now earns recurring subscription revenue; we opened new delivery centres in Pune and Texas'], snap: { ps: 4 } }));
+  assert.equal(r.biz, 'SERVICE'); assert.ok(!r.na);
+  const b = r.tests.find((t) => t.id === 'backward')!, c = r.tests.find((t) => t.id === 'capacity')!;
+  assert.equal(b.name, 'Own product / recurring revenue'); assert.equal(b.state, 'PASS');
+  assert.equal(c.name, 'Scaling capacity'); assert.ok(c.state === 'PASS' || c.state === 'PARTIAL');
+  assert.notEqual(r.tests.find((t) => t.id === 'foundation')!.state, 'FAIL');
+});
+test('zzz1311 — a hotel company: backward integration does not apply and is not counted', () => {
+  const r = pg2(baseIn({ theme: 'Hotels / travel / leisure', industry: 'Hotels & Resorts', texts: ['added 200 keys'] }));
+  assert.equal(r.biz, 'ASSET'); assert.equal(r.of, 9);
+  assert.equal(r.tests.find((t) => t.id === 'backward')!.state, 'NA');
+});

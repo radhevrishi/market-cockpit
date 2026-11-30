@@ -4579,3 +4579,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
     for /risk USD/INR): RADHEV MACRO port — FRED (public CSV) + Yahoo, cycle phase + dual label, risk tilt (uses the Market
     Leadership regime), late-cycle sub-regime, curve move, VIX term structure, playbook, A/B/C themes, sizing, rules. Job macro-warm.
   Fable 5.2 was not available (no credits) — built on Opus. Parallel agents hit the usage limit twice: do such work one at a time.
+- zzz1311 (30 Nov): owner checks after zzz1310. Next PGEL v2: tests read for the KIND of business (`biz` MAKER / SERVICE / ASSET /
+  LENDER): service companies get "Own product / recurring revenue" and "Scaling capacity" in place of backward integration and plant
+  capacity, asset-based ones (hotels, logistics, real estate, utilities, media) skip backward integration (state 'NA', left out of the
+  score), lenders are not scored (`na`, chip "n/a", out of the ≥60 filter and the Intelligence tab). Capex: amount > 1.5× market cap
+  is not used (ESAF loan book, RAMCOCEM), lenders never ranked (`isLender`), clause-products dropped, sortable columns, upload tabs show
+  a "Capex news for your loaded companies" strip (CapexNewsStrip). Earnings VWAP results date: the EO filing wins over a weaker source
+  dated < 45 days later (KAYNES EO 12 Nov vs screener.in notice 21 Nov — screener and chart had different anchors). RS line: index
+  closes fall back to theme-cycle dailyHistory when the run's Yahoo read fails. RS line / past RS fill on the first India build after
+  the zzz1310e deploy (US: first US build); US VWAP fields fill on the next US build (14:45 / 18:45 / 22:45 / 02:45 UTC).

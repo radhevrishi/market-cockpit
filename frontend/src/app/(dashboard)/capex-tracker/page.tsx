@@ -12,7 +12,7 @@ import { AssetRichFilter, type AssetRichStock } from '@/components/asset-rich-fi
 import { PromoterRisingFilter, type PromoterFilterRow } from '@/components/promoter-trajectory';
 import CapexPlaybook from './CapexPlaybook';
 // zzz1310c — capex NEWS ranked (server-collected filings / news / gainers / signals / concall lines) — the default tab
-import CapexNews from './CapexNews';
+import CapexNews, { CapexNewsStrip } from './CapexNews';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CAPEX TRACKER v5.0 — Company Intelligence Engine.
@@ -595,6 +595,7 @@ export default function CapexTrackerPage() {
       {msg && <div style={{ fontSize: F.sm, color: C.teal, marginBottom: 8 }}>{msg}</div>}
 
       {tab === 'news' && <CapexNews />}
+      {tab !== 'news' && rows.length > 0 && <CapexNewsStrip names={rows.map((r) => r.name)} onOpen={() => setTab('news')} />}
 
       {!scored.length && tab !== 'news' && (
         <div style={{ ...card, textAlign: 'center', padding: 40 }}>

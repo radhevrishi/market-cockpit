@@ -82,7 +82,10 @@ test('estimated anchor: gap on heavy volume, labelled est', () => {
 });
 
 test('newest results date wins; same day → the more exact source', () => {
-  assert.deepEqual(newestResultsDate([{ date: '2026-11-01', src: 'seen' }, { date: '2026-10-28', src: 'EO' }, null]), { date: '2026-11-01', src: 'seen' });
+  // zzz1311 — the graded filing (EO) wins over a weaker source dated < 45 days later (KAYNES: EO 12 Nov vs screener.in 21 Nov)
+  assert.deepEqual(newestResultsDate([{ date: '2026-11-01', src: 'seen' }, { date: '2026-10-28', src: 'EO' }, null]), { date: '2026-10-28', src: 'EO' });
+  assert.deepEqual(newestResultsDate([{ date: '2026-11-21', src: 'screener.in' }, { date: '2026-11-12', src: 'EO' }]), { date: '2026-11-12', src: 'EO' });
+  assert.deepEqual(newestResultsDate([{ date: '2027-02-10', src: 'screener.in' }, { date: '2026-11-12', src: 'EO' }]), { date: '2027-02-10', src: 'screener.in' });
   assert.equal(newestResultsDate([{ date: '2026-11-01', src: 'screener.in' }, { date: '2026-11-01', src: 'EO' }])?.src, 'EO');
   assert.equal(newestResultsDate([]), null);
 });

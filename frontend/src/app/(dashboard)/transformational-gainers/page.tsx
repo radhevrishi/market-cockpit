@@ -88,7 +88,7 @@ export default function TransformationalGainersPage() {
     && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
     && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
     && (!turnOnly || taById.has(x.id))
-    && (!pgelOnly || (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER)
+    && (!pgelOnly || (!data?.pgel?.[`${x.market}:${x.ticker}`]?.na && (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER))
     && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly]);
 
   const groups0 = useMemo(() => {
@@ -104,7 +104,7 @@ export default function TransformationalGainersPage() {
     for (const g of arr) g.items.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
     // zzz1310b — Next PGEL: highest first (companies without a read last)
     if (sort === 'pgel') {
-      const pv = (g: Group) => data?.pgel?.[g.key]?.score ?? -1;
+      const pv = (g: Group) => (data?.pgel?.[g.key]?.na ? -1 : data?.pgel?.[g.key]?.score ?? -1);
       return arr.sort((a, b) => pv(b) - pv(a) || chanceOf(b.best).score - chanceOf(a.best).score);
     }
     return sort === 'chance'
@@ -305,7 +305,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(turnOnly, R.violet)} onClick={() => setTurnOnly((v) => !v)}
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
                 <button type="button" style={chip(pgelOnly, R.green)} onClick={() => setPgelOnly((v) => !v)}
-                  title="Only companies whose Next PGEL score (the 10-test PG Electroplast framework) is 60 or more">🧬 Next PGEL ≥ {PGEL_MIN_FILTER} · {Object.values(data?.pgel || {}).filter((p) => p.score >= PGEL_MIN_FILTER).length}</button>
+                  title="Only companies whose Next PGEL score (the 10-test PG Electroplast framework) is 60 or more">🧬 Next PGEL ≥ {PGEL_MIN_FILTER} · {Object.values(data?.pgel || {}).filter((p) => !p.na && p.score >= PGEL_MIN_FILTER).length}</button>
               </div></div>
               <div><div style={sectionTitle}>Strength</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {(['TRANSFORMATIONAL', 'INFLECTION', 'NOTABLE'] as TgStrength[]).map((x) => <button key={x} type="button" style={chip(strength === x, STRENGTH_COLOR[x])} onClick={() => setStrength((v) => (v === x ? null : x))}>{STRENGTH_WORD[x]}</button>)}

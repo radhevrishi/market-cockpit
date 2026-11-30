@@ -111,6 +111,17 @@ export async function refreshTech(opts: {
     if (bb) bench = benchWeekly(bb.bars.d, bb.bars.c);
     if (bb) benchDaily = benchDailyMap(bb.bars.d, bb.bars.c);
   } catch { bench = null; }
+  // zzz1311 — the RS line needs the index's daily closes; when this run's Yahoo read failed, take them from the theme-cycle reader
+  // (own retries + the Cloudflare relay) so the RS line is not left empty for a whole run
+  if (!benchDaily?.size) {
+    try {
+      const { dailyHistory } = await import('../theme-cycle/server');
+      const h: any = await dailyHistory(opts.market === 'US' ? '^GSPC' : '^NSEI', Math.floor(Date.now() / 1000) - 3 * 365 * 86_400);
+      const d: string[] = h?.d || h?.dates || [], c: number[] = h?.c || h?.closes || [];
+      if (d.length && c.length === d.length) benchDaily = benchDailyMap(d, c);
+    } catch { /* RS line stays empty this run and is read again next run */ }
+    if (!benchDaily?.size) opts.notes.push(`RS line: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} daily closes could not be read this run — RS line left empty for the companies updated now`);
+  }
   if (!bench?.size) opts.notes.push(`Stage Analysis: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} history could not be read this run — Mansfield RS left empty for the companies updated now`);
   const histFrom = new Date(Date.now() - HISTORY_DAYS * DAYMS).toISOString().slice(0, 10);   // zzz1310d — tells a late listing from a cut history
   const t0 = Date.now();

@@ -172,6 +172,10 @@ const fmtMoney = (v: number, u: 'INR_CR' | 'USD_M' | null) => (u === 'USD_M' ? `
 const pct = (v: number) => `${Math.round(v)}%`;
 
 /** The PGEL-pattern score for one project, 0–100, with every factor in words. */
+/** zzz1311 — banks, NBFCs, insurers, AMCs, brokers: their "capex" lines are branches, loan books or IT — never a plant. */
+export const LENDER_RE = /\b(bank|banks|banking|nbfc|non[- ]banking|finance|financ\w+|lending|lender|microfinance|housing finance|insurance|insurer|asset management|amc|broking|stock ?broker|capital markets?|depositor|exchange and data)\b/i;
+export function isLender(f: Pick<CompanyFacts, 'sector' | 'industry'>): boolean { return LENDER_RE.test(`${f.industry || ''} ${f.sector || ''}`); }
+
 export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProject {
   const factors: ScoreFactor[] = [];
   const penalties: ScoreFactor[] = [];
@@ -181,6 +185,12 @@ export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProje
 
   // 1 · size of the capex next to the company (25)
   let sizePct: number | null = null, sizeBase: string | null = null;
+  // zzz1311 — an amount larger than 1.5× the whole company's market value is not a believable plant budget (ESAF's ₹25,475 Cr
+  // was a loan book; RAMCOCO's ₹20,000 Cr a revenue target) — it is not used for size, and the row says so
+  if (p.amount != null && f.mcap != null && f.mcap > 0 && p.amount > 1.5 * f.mcap) {
+    pen('amount', 'Amount looks wrong', 0, `${fmtMoney(p.amount, unit)} is more than 1.5× the company's market value — probably not the capex figure (loan book, revenue target or industry size); not used`);
+    p = { ...p, amount: null };
+  }
   if (p.amount != null) {
     const bases: Array<[number | null | undefined, string]> = [[f.netBlock, 'net fixed assets'], [f.netWorth, 'net worth'], [f.mcap, 'market cap']];
     for (const [b, name] of bases) if (b != null && b > 0) { sizePct = (p.amount / b) * 100; sizeBase = name; break; }
@@ -261,7 +271,7 @@ export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProje
   let score = Math.max(0, Math.min(100, Math.round(raw)));
   if (p.kind === 'MAINTENANCE') score = Math.min(score, 30);
   if (band === 'LARGE') score = Math.min(score, 45);
-  return { ...p, score, factors, penalties, band, sizePct: sizePct != null ? Math.round(sizePct) : null, sizeBase, rewarded: rw.rewarded, facts: f, ranked: band !== 'LARGE' };
+  return { ...p, score, factors, penalties, band, sizePct: sizePct != null ? Math.round(sizePct) : null, sizeBase, rewarded: rw.rewarded, facts: f, ranked: band !== 'LARGE' && !isLender(f) };
 }
 
 /** Ranked: small / mid caps first by score, large caps always after them; ties → newest first. */

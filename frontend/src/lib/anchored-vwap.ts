@@ -157,6 +157,10 @@ export function newestResultsDate(list: ReadonlyArray<ResultsDate | null | undef
     const x = { ...r, date: r.date.slice(0, 10) };
     if (!best || x.date > best.date || (x.date === best.date && rank[x.src] > rank[best.src])) best = x;
   }
+  // zzz1311 — the graded results filing (EO) is the results date. A newer date from a weaker source (screener.in's announcement
+  // list also carries results newspaper notices, investor meets …) wins only when it is a new quarter: 45+ days after the EO date.
+  const eo = list.filter((r): r is ResultsDate => !!r?.date && r.src === 'EO').map((r) => ({ ...r, date: r.date.slice(0, 10) })).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (best && eo && best.src !== 'EO' && best.src !== 'manual' && (Date.parse(best.date) - Date.parse(eo.date)) / 86_400_000 < 45) return eo;
   return best;
 }
 

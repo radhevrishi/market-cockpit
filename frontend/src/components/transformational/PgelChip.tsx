@@ -6,19 +6,21 @@ import { R, tint } from '@/components/special-situations/radar-tokens';
 import type { NextPgel, PgelState } from '@/lib/transformational/next-pgel';
 
 export const pgelColor = (s: number, large = false) => (large ? R.grey : s >= 75 ? R.green : s >= 60 ? R.cyan : s >= 45 ? R.amber : R.grey);
-const ST_COL: Record<PgelState, string> = { PASS: R.green, PARTIAL: R.amber, FAIL: R.red, UNKNOWN: R.faint };
-const ST_WORD: Record<PgelState, string> = { PASS: '✓ Pass', PARTIAL: '◐ Partial', FAIL: '✗ Fail', UNKNOWN: '? Not known' };
+const ST_COL: Record<PgelState, string> = { PASS: R.green, PARTIAL: R.amber, FAIL: R.red, UNKNOWN: R.faint, NA: R.faint };
+const ST_WORD: Record<PgelState, string> = { PASS: '✓ Pass', PARTIAL: '◐ Partial', FAIL: '✗ Fail', UNKNOWN: '? Not known', NA: '– Does not apply' };
+const BIZ_WORD: Record<string, string> = { MAKER: 'maker', SERVICE: 'service business — factory tests swapped for service ones', ASSET: 'asset-based business — backward integration left out', LENDER: 'lender' };
 
 export function PgelChip({ p, onOpen }: { p: NextPgel | null | undefined; onOpen?: () => void }) {
   if (!p) return <span style={{ fontSize: 11, color: R.faint }} title="No Next PGEL read for this company yet">—</span>;
+  if (p.na) return <button type="button" onClick={(e) => { e.stopPropagation(); onOpen?.(); }} title={p.na} style={{ cursor: 'pointer', font: 'inherit', background: 'transparent', border: `1px dashed ${R.border}`, borderRadius: 8, padding: '3px 8px', color: R.faint, fontSize: 11.5 }}>🧬 n/a<div style={{ fontSize: 10 }}>lender</div></button>;
   const c = pgelColor(p.score, p.large);
   return (
     <button type="button" onClick={(e) => { e.stopPropagation(); onOpen?.(); }}
-      title={`${p.verdict}. ${p.stageLabel}. ${p.known} of 10 tests known from our data. Click to see the 10 tests.`}
+      title={`${p.verdict}. ${p.stageLabel}. ${p.known} of ${p.of ?? 10} tests known from our data. Click to see the tests.`}
       style={{ cursor: 'pointer', textAlign: 'left', font: 'inherit', background: tint(c, 10), border: `1px solid ${c}`, borderRadius: 8, padding: '3px 8px', color: R.text }}>
       <div style={{ fontSize: 13, fontWeight: 900, color: c, whiteSpace: 'nowrap' }}>🧬 {p.score}</div>
       <div style={{ fontSize: 10.5, color: R.dim, whiteSpace: 'nowrap' }}>{p.stage}/5 milestones</div>
-      <div style={{ fontSize: 10.5, color: R.faint, whiteSpace: 'nowrap' }}>{p.known}/10 known</div>
+      <div style={{ fontSize: 10.5, color: R.faint, whiteSpace: 'nowrap' }}>{p.known}/{p.of ?? 10} known</div>
     </button>
   );
 }
@@ -32,9 +34,10 @@ export function PgelPanel({ p }: { p: NextPgel | null | undefined }) {
   return (
     <div style={{ border: `1px solid ${tint(c, 50)}`, borderRadius: 10, padding: '10px 12px', margin: '4px 0 10px', background: R.bg }}>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
-        <b style={{ fontSize: 14, color: c }}>🧬 Next PGEL {p.score}/100 · {p.verdict}</b>
+        <b style={{ fontSize: 14, color: c }}>🧬 Next PGEL {p.na ? 'does not apply' : `${p.score}/100 · ${p.verdict}`}</b>
+        {p.biz && p.biz !== 'MAKER' && <span style={{ fontSize: 12, color: R.cyan }}>read as a {BIZ_WORD[p.biz]}</span>}
         <span style={{ fontSize: 12, color: R.dim }}>{p.stageLabel}</span>
-        <span style={{ fontSize: 12, color: R.faint }}>{p.known} of 10 tests known from our data (unknown tests pull the score toward 50)</span>
+        <span style={{ fontSize: 12, color: R.faint }}>{p.na ? p.na : `${p.known} of ${p.of ?? 10} tests known from our data (unknown tests pull the score toward 50)`}</span>
       </div>
       {p.caps.length > 0 && <div style={{ fontSize: 11.5, color: R.amber, marginTop: 3 }}>Held down by: {p.caps.join(' · ')}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>

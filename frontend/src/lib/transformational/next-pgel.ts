@@ -11,7 +11,7 @@
 // Pure: no side effects, shared by the board route and the tests. Nothing else on the board changes.
 import { OTHER_THEME, STRUCTURAL_THEMES, type TgItem, type TgMarket } from './core';
 
-export type PgelState = 'PASS' | 'PARTIAL' | 'FAIL' | 'UNKNOWN';
+export type PgelState = 'PASS' | 'PARTIAL' | 'FAIL' | 'UNKNOWN' | 'NA';
 export type PgelTestId = 'foundation' | 'tailwind' | 'valueChain' | 'barrier' | 'customer' | 'backward' | 'capacity' | 'revenueMix' | 'financial' | 'mgmtValuation';
 export interface PgelTest { id: PgelTestId; n: number; name: string; want: string; state: PgelState; why: string }
 export type MilestoneState = 'reached' | 'not yet' | 'not known';
@@ -21,9 +21,13 @@ export type NegFcf = 'POSITIVE' | 'GOOD_NEGATIVE' | 'BAD_NEGATIVE' | 'MIXED_NEGA
 export interface PgelColumns { transformation: number | null; moat: number | null; customerProof: number | null; financialQuality: number | null; runway: number | null }
 export interface NextPgel {
   v: number;
+  /** zzz1311 — business type the tests were read for; `na` = the framework does not apply (lenders), score not used */
+  biz?: PgelBiz; na?: string | null;
   score: number;                  // 0–100
   verdict: string;                // plain words for the score band
-  known: number;                  // tests with data (of 10)
+  known: number;                  // tests with data (of `of`)
+  /** zzz1311 — tests that apply to this kind of business (10 for a maker) */
+  of?: number;
   tests: PgelTest[];
   milestones: PgelMilestone[];
   stage: number;                  // milestones reached (0–5)
@@ -37,8 +41,16 @@ export interface NextPgel {
   caps: string[];                 // what held the score down
   large: boolean;
 }
-export const PGEL_VERSION = 1;
+export const PGEL_VERSION = 2;   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
 export const PGEL_MIN_FILTER = 60;
+export type PgelBiz = 'MAKER' | 'SERVICE' | 'ASSET' | 'LENDER';
+const LENDER_IND_RE = /\b(bank|banks|nbfc|non[- ]banking|finance|financial services|lending|microfinance|housing finance|insurance|asset management|broking|stock ?broker|capital markets?|depositor|exchange and data|investment company|holding company)\b/i;
+const SERVICE_IND_RE = /\b(software|it services|it enabled|consult\w*|internet|e-?commerce|e-?retail|e-?learning|education|bpo|digital|saas|platform|staffing|diagnostic|hospital|healthcare service)\b/i;
+const ASSET_THEMES = new Set(['Real estate', 'Media / entertainment', 'Hotels / travel / leisure', 'Logistics / shipping', 'Power utilities & distribution', 'Power Generation']);
+/** zzz1311 — the tests read for a service business in place of the factory-only ones */
+const RECUR_RE = /\b(?:recurring|subscription|annuity|ARR\b|SaaS|platform|own (?:IP|products?|platform)|proprietary|licen[cs]e (?:revenue|income)|products? business|repeat clients?|multi-year contracts?)\b/i;
+const SCALE_RE = /\b(?:new (?:delivery|development|service|experience) cent(?:er|re)s?|headcount|hiring|added \d+ (?:clients?|customers?|stores?|outlets?|centres?|centers?|branches?|hospitals?|beds?)|new (?:stores?|outlets?|centres?|centers?|hospitals?|clinics?|labs?|geograph\w+|markets?|offices?)|stores? (?:added|opened)|distribution (?:expansion|reach)|beds? (?:added|capacity)|new campus|expand(?:ing|ed)? (?:into|to) (?:new )?(?:cities|states|countries|markets))\b/i;
+const SERVICE_VC_RE = /\b(?:higher[- ]value|value[- ]added services|platform|own IP|products? business|consulting[- ]led|end[- ]to[- ]end|AI (?:services|platform|solutions)|outcome[- ]based|premiumi[sz]\w+|specialt(?:y|ies) (?:care|services))\b/i;
 
 /** One fiscal year of the company's own figures (India: screener.in page our stock-screener build keeps). ₹ crore. */
 export interface PgelYear {
@@ -220,7 +232,7 @@ export const isLargeCap = (market: TgMarket, cap: number | null) => fin(cap) && 
 
 // ── the score ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const WEIGHT: Record<PgelTestId, number> = { foundation: 8, tailwind: 10, valueChain: 14, barrier: 10, customer: 12, backward: 6, capacity: 8, revenueMix: 10, financial: 12, mgmtValuation: 10 };
-const VAL: Record<PgelState, number | null> = { PASS: 1, PARTIAL: 0.5, FAIL: 0, UNKNOWN: null };
+const VAL: Record<PgelState, number | null> = { PASS: 1, PARTIAL: 0.5, FAIL: 0, UNKNOWN: null, NA: null };
 export const PGEL_TEST_NAMES: Array<[PgelTestId, string, string]> = [
   ['foundation', 'Existing foundation', 'Manufacturing expertise, engineering team or an established product base'],
   ['tailwind', 'Structural tailwind', '10–20 years of growing demand'],
@@ -251,6 +263,11 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   const kinds = new Set(x.kinds);
   const onlyFlowKinds = x.kinds.length > 0 && x.kinds.every((k) => k === 'ORDERS' || k === 'RESULTS' || k === 'GUIDANCE' || k === 'TURNAROUND');
   const salesYear = fin(snap.ps) && snap.ps > 0 && fin(x.marketCap) ? x.marketCap / snap.ps : (Y.last?.sales ?? null);
+  // zzz1311 — which kind of business: the factory tests (backward integration, plant capacity) only fit makers
+  const mfgText0 = MFG_TEXT_RE.test(all), mfgInd0 = MFG_RE.test(ind) || MFG_RE.test(theme || '');
+  const biz: PgelBiz = theme === 'Financials / lending' || (LENDER_IND_RE.test(ind) && !mfgInd0) ? 'LENDER'
+    : (theme && SERVICE_THEMES.has(theme)) || (SERVICE_IND_RE.test(ind) && !mfgInd0) ? (mfgText0 && theme === 'Consumer / retail / brands' ? 'MAKER' : 'SERVICE')
+    : theme && ASSET_THEMES.has(theme) && !mfgText0 ? 'ASSET' : 'MAKER';
   const tests: PgelTest[] = [];
   const add = (id: PgelTestId, state: PgelState, why: string) => {
     const meta = PGEL_TEST_NAMES.find((t) => t[0] === id)!;
@@ -262,7 +279,9 @@ export function nextPgelOf(x: PgelInput): NextPgel {
     const mfgInd = MFG_RE.test(ind) || MFG_RE.test(theme || '');
     const mfgText = MFG_TEXT_RE.test(all);
     const big = fin(salesYear) && salesYear >= (mkt === 'IN' ? 50 : 20);
-    if (theme && NON_MFG_THEMES.has(theme) && !mfgText) add('foundation', 'FAIL', `${theme} — not a manufacturing or engineering business; the PGEL pattern is about making things`);
+    if (biz === 'LENDER') add('foundation', 'NA', `${theme || ind} — a lender; its growth comes from the loan book, not from a product or plant`);
+    else if (biz === 'SERVICE' || biz === 'ASSET') add('foundation', big ? 'PASS' : fin(salesYear) ? 'PARTIAL' : 'UNKNOWN', big ? `an established ${biz === 'SERVICE' ? 'service' : 'asset-based'} business (${ind || theme}) with about ${money(mkt, salesYear as number)} of yearly sales` : fin(salesYear) ? `${ind || theme} — sales only about ${money(mkt, salesYear as number)} a year` : 'size of the existing business not known');
+    else if (theme && NON_MFG_THEMES.has(theme) && !mfgText) add('foundation', 'FAIL', `${theme} — not a manufacturing or engineering business; the PGEL pattern is about making things`);
     else if (mfgInd && big) add('foundation', 'PASS', `an established maker (${ind || theme}) with about ${money(mkt, salesYear as number)} of yearly sales${Y.n >= 3 ? ` and ${Y.n} years of history` : ''}`);
     else if (mfgInd || mfgText) add('foundation', 'PARTIAL', `${ind || theme || 'a manufacturing business'}${fin(salesYear) ? ` — sales only about ${money(mkt, salesYear)} a year` : ' — size of the existing business not known'}`);
     else if (theme && SERVICE_THEMES.has(theme)) add('foundation', 'PARTIAL', `${theme} — an established business, but not manufacturing`);
@@ -278,7 +297,7 @@ export function nextPgelOf(x: PgelInput): NextPgel {
     else add('tailwind', 'UNKNOWN', 'theme not known');
   }
   // 3. value-chain upgrade
-  const vc = distinct(VC_RE, all);
+  const vc = biz === 'SERVICE' ? [...distinct(VC_RE, all), ...distinct(SERVICE_VC_RE, all)] : distinct(VC_RE, all);
   {
     const ev = lineWith(texts, VC_RE);
     if (vc.length >= 2 || (kinds.has('NEW_BUSINESS') && vc.length >= 1)) add('valueChain', 'PASS', `moving up: ${vc.slice(0, 3).join(', ')}${ev ? ` — “${ev}”` : ''}`);
@@ -310,7 +329,14 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   {
     const t = all.replace(new RegExp(CAPTIVE_POWER_RE.source, 'gi'), '');
     const ev = lineWith(texts.map((s) => s.replace(new RegExp(CAPTIVE_POWER_RE.source, 'gi'), '')), BACK_RE);
-    if (BACK_RE.test(t)) add('backward', x.official ? 'PASS' : 'PARTIAL', `key parts made in-house${ev ? ` — “${ev}”` : ''}${x.official ? '' : ' (press only)'}`);
+    if (biz === 'LENDER' || biz === 'ASSET') add('backward', 'NA', `not a test for ${biz === 'LENDER' ? 'a lender' : (theme || 'this kind of business').toLowerCase()} — left out of the score`);
+    else if (biz === 'SERVICE') {
+      // for a service company the matching step is owning the product / platform and recurring revenue
+      const ev2 = lineWith(texts, RECUR_RE);
+      if (RECUR_RE.test(all)) add('backward', x.official ? 'PASS' : 'PARTIAL', `own product / recurring revenue${ev2 ? ` — “${ev2}”` : ''}${x.official ? '' : ' (press only)'}`);
+      else add('backward', 'UNKNOWN', 'no own product, platform or recurring revenue in the filings on the board (service test in place of backward integration)');
+    }
+    else if (BACK_RE.test(t)) add('backward', x.official ? 'PASS' : 'PARTIAL', `key parts made in-house${ev ? ` — “${ev}”` : ''}${x.official ? '' : ' (press only)'}`);
     else add('backward', 'UNKNOWN', 'no in-house / backward-integration step in the filings on the board');
   }
   // 7. capacity expansion
@@ -321,7 +347,13 @@ export function nextPgelOf(x: PgelInput): NextPgel {
     const building = (fin(Y.netBlockGrowth) && Y.netBlockGrowth >= 20) || (fin(Y.cwipShare) && Y.cwipShare >= 20);
     const figs = [fin(Y.netBlockGrowth) ? `plant & equipment ${pctS(Y.netBlockGrowth)} last year` : null, fin(Y.cwipShare) && Y.cwipShare >= 5 ? `work in progress ${r0(Y.cwipShare)}% of plant` : null].filter(Boolean).join(', ');
     const ev = lineWith(texts, capDone ? CAP_DONE_RE : CAP_PLAN_RE);
-    if (capDone && demand) add('capacity', 'PASS', `capacity commissioned, with customer demand behind it${ev ? ` — “${ev}”` : ''}`);
+    if (biz === 'LENDER') add('capacity', 'NA', 'not a test for a lender — left out of the score');
+    else if (biz === 'SERVICE' && !capDone && !plan) {
+      const ev3 = lineWith(texts, SCALE_RE);
+      if (SCALE_RE.test(all)) add('capacity', demand ? 'PASS' : 'PARTIAL', `scaling the business${demand ? ' with clients behind it' : ''}${ev3 ? ` — “${ev3}”` : ''}`);
+      else add('capacity', 'UNKNOWN', 'no new centres, stores, hiring or new markets in the filings on the board (service test in place of plant capacity)');
+    }
+    else if (capDone && demand) add('capacity', 'PASS', `capacity commissioned, with customer demand behind it${ev ? ` — “${ev}”` : ''}`);
     else if (capDone) add('capacity', 'PARTIAL', `capacity commissioned, but the orders to fill it are not shown${ev ? ` — “${ev}”` : ''}`);
     else if (plan && demand) add('capacity', 'PARTIAL', `capacity planned (not yet commissioned) with demand shown${ev ? ` — “${ev}”` : ''}`);
     else if (plan || building) add('capacity', 'PARTIAL', `${plan ? 'capacity announced, not yet commissioned and not tied to orders' : 'investment in plant visible in the figures'}${figs ? ` (${figs})` : ''}`);
@@ -388,6 +420,11 @@ export function nextPgelOf(x: PgelInput): NextPgel {
     else add('mgmtValuation', 'PARTIAL', why);
   }
   tests.sort((a, b) => a.n - b.n);
+  if (biz === 'SERVICE') for (const t of tests) {
+    if (t.id === 'backward') { t.name = 'Own product / recurring revenue'; t.want = 'Platform, own IP or recurring contracts (the service form of backward integration)'; }
+    if (t.id === 'capacity') { t.name = 'Scaling capacity'; t.want = 'New centres, stores, people or markets backed by demand'; }
+    if (t.id === 'foundation') t.want = 'An established business with real sales';
+  }
   const st = (id: PgelTestId) => tests.find((t) => t.id === id)!.state;
 
   // ── filters ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -473,9 +510,11 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   // ── score ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   let kw = 0, got = 0;
   for (const t of tests) { const v = VAL[t.state]; if (v == null) continue; kw += WEIGHT[t.id]; got += WEIGHT[t.id] * v; }
-  const known = tests.filter((t) => t.state !== 'UNKNOWN').length;
+  const applicable = tests.filter((t) => t.state !== 'NA');
+  const known = applicable.filter((t) => t.state !== 'UNKNOWN').length;
+  const kwMax = applicable.reduce((a, t) => a + WEIGHT[t.id], 0) || 100;
   const avg = kw ? (got / kw) * 100 : 50;
-  let score = 50 + (avg - 50) * (kw / 100);   // unknown tests pull toward 50
+  let score = 50 + (avg - 50) * (kw / kwMax);   // unknown tests pull toward 50; tests that do not apply are left out
   const caps: string[] = [];
   score += stage * 3;   // proven milestones count beyond the tests
   if (negFcf.state === 'BAD_NEGATIVE') { score -= 8; caps.push('bad negative free cash flow −8'); }
@@ -508,10 +547,12 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   const reasons: string[] = [];
   for (const t of tests) if (t.state === 'PASS') reasons.push(`✓ ${t.name}: ${t.why.split(' — “')[0]}`);
   for (const t of tests) if (t.state === 'FAIL') reasons.push(`✗ ${t.name}: ${t.why.split(' — “')[0]}`);
-  if (known < 10) reasons.push(`${10 - known} of 10 tests not known from our data — read the filings for them`);
+  if (known < applicable.length) reasons.push(`${applicable.length - known} of ${applicable.length} tests not known from our data — read the filings for them`);
+  if (applicable.length < 10) reasons.push(`${10 - applicable.length} test${10 - applicable.length === 1 ? '' : 's'} do not apply to this kind of business and are left out`);
+  const na = biz === 'LENDER' ? 'A lender (bank / NBFC / insurer): the PGEL pattern — a maker moving up the value chain and building capacity — does not apply. Not scored.' : null;
 
   return {
-    v: PGEL_VERSION, score, verdict: verdictOf(score, large), known, tests, milestones: ms, stage, stageLabel, columns,
+    v: PGEL_VERSION, biz, na, of: applicable.length, score, verdict: verdictOf(score, large), known, tests, milestones: ms, stage, stageLabel, columns,
     perShare, survival, negFcf, warnings, reasons: reasons.slice(0, 8), caps, large,
   };
 }

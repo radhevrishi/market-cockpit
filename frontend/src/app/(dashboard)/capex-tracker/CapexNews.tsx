@@ -106,7 +106,22 @@ export default function CapexNews() {
 
   const toggle = <T,>(set: Set<T>, v: T, fn: (s: Set<T>) => void) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); fn(n); };
 
-  const rows = useMemo(() => {
+  // zzz1311 — click a column title to sort; click again to flip
+  const [sortBy, setSortBy] = useState<{ k: string; d: 1 | -1 }>({ k: 'Score', d: -1 });
+  const STAGE_N: Record<string, number> = { ANNOUNCED: 1, BOARD_APPROVED: 2, LAND: 3, UNDER_CONSTRUCTION: 4, COMMISSIONED: 5, RAMPING: 6 };
+  const sortVal = (p: any, k: string): number | string | null => {
+    switch (k) {
+      case 'Company': return String(p.ticker || '');
+      case 'Project': return String(p.product || p.kind || '');
+      case 'Amount · size': return p.sizePct ?? (p.amount != null ? p.amount / 1e6 : null);
+      case 'Stage': return STAGE_N[p.stage] ?? 0;
+      case 'Paid by': return String((p.funding || []).join(',') || 'zz');
+      case 'Latest': return String(p.lastDate || '');
+      case 'Score': return p.score;
+      default: return null;
+    }
+  };
+  const rows0 = useMemo(() => {
     const all = board?.projects || [];
     const ql = q.trim().toLowerCase();
     return all.filter((p) => (!stages.size || stages.has(p.stage))
@@ -116,6 +131,15 @@ export default function CapexNews() {
       && (!sector || p.facts.sector === sector)
       && (!ql || `${p.ticker} ${p.company} ${p.product || ''} ${p.location || ''}`.toLowerCase().includes(ql)));
   }, [board, stages, sizes, bands, kinds, sector, q]);
+  const rows = useMemo(() => {
+    const out = rows0;
+    if (sortBy.k === 'Score' && sortBy.d === -1) return out;   // the server order: ranked first, then score
+    return [...out].sort((a, b) => {
+      const x = sortVal(a, sortBy.k), y = sortVal(b, sortBy.k);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(String(y)) : (x as number) - (y as number)) * sortBy.d;
+    });
+  }, [rows0, sortBy]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const all = board?.projects || [];
@@ -185,7 +209,7 @@ export default function CapexNews() {
           <table className="cxt" style={{ width: '100%', borderCollapse: 'collapse', fontSize: F.sm }}>
             <thead>
               <tr style={{ color: C.dim, fontSize: F.xs, textAlign: 'left' }}>
-                {['#', 'Company', 'Project', 'Amount · size', 'Stage', 'Paid by', 'Score', 'Latest', 'Why'].map((h) => <th key={h} style={{ padding: '8px 8px', borderBottom: `1px solid ${C.line}` }}>{h}</th>)}
+                {['#', 'Company', 'Project', 'Amount · size', 'Stage', 'Paid by', 'Score', 'Latest', 'Why'].map((h) => { const can = h !== '#' && h !== 'Why'; const on = sortBy.k === h; return <th key={h} onClick={can ? () => setSortBy((s) => (s.k === h ? { k: h, d: s.d === 1 ? -1 : 1 } : { k: h, d: h === 'Company' || h === 'Project' || h === 'Paid by' ? 1 : -1 })) : undefined} title={can ? 'Click to sort · click again to flip' : undefined} style={{ padding: '8px 8px', borderBottom: `1px solid ${C.line}`, cursor: can ? 'pointer' : 'default', color: on ? C.txt : undefined, whiteSpace: 'nowrap' }}>{h}{on ? (sortBy.d === -1 ? ' ↓' : ' ↑') : can ? ' ⇅' : ''}</th>; })}
               </tr>
             </thead>
             <tbody>
@@ -313,6 +337,38 @@ export default function CapexNews() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// zzz1311 — keeps the upload tabs (Scoreboard, Decision Board, Multibagger, Turnaround, Forensics, Concall, Verdict …) in sync with
+// the capex news: for every company you loaded, its latest capex projects and their score, with a link to the news tab.
+const normName = (n: string) => String(n || '').toLowerCase().replace(/\b(ltd|limited|pvt|private|corp(?:oration)?|inc|company|co|the|india|industries|industry)\b/g, '').replace(/[^a-z0-9]/g, '');
+export function CapexNewsStrip({ names, onOpen }: { names: string[]; onOpen?: () => void }) {
+  const [board, setBoard] = useState<Board | null>(null);
+  useEffect(() => {
+    if (!names.length) return;
+    let live = true;
+    fetch('/api/v1/capex?market=IN&days=730', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (live && j?.ok) setBoard(j); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [names.length]);
+  if (!names.length || !board) return null;
+  const want = new Map(names.map((n) => [normName(n), n]));
+  const hits = new Map<string, ScoredProject[]>();
+  for (const p of board.projects) {
+    const k = [normName(p.company), normName(p.ticker)].find((x) => want.has(x));
+    if (k) hits.set(want.get(k)!, [...(hits.get(want.get(k)!) || []), p]);
+  }
+  return (
+    <div style={{ ...box, padding: '8px 12px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: F.sm }}>
+      <b style={{ color: C.orange }}>📰 Capex news for your loaded companies:</b>
+      {names.map((n) => {
+        const ps = hits.get(n) || [];
+        const best = ps.reduce<ScoredProject | null>((a, p) => (!a || p.score > a.score ? p : a), null);
+        return <span key={n} onClick={onOpen} title={best ? ps.map((p) => `${p.lastDate} · ${STAGE_WORD[p.stage]} · ${p.product || KIND_WORD[p.kind as keyof typeof KIND_WORD] || ''} · score ${p.score}`).join('\n') : 'no capex announcement seen in the last 2 years'}
+          style={{ cursor: onOpen ? 'pointer' : 'default', padding: '3px 9px', borderRadius: 999, border: `1px solid ${best ? scoreCol(best.score) : C.line}`, color: best ? scoreCol(best.score) : C.dim }}>
+          {n}{best ? ` · ${best.score} (${ps.length} project${ps.length === 1 ? '' : 's'}, ${STAGE_WORD[best.stage].toLowerCase()})` : ' · none seen'}</span>;
+      })}
     </div>
   );
 }
