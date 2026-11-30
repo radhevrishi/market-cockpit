@@ -73,7 +73,8 @@ export const HUBS: Hub[] = [
     tabs: [
       { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
       { href: '/company-lab', label: 'Company Lab', more: [{ href: '/stock-sheet', label: 'Stock Sheet' }] },
-      { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/capex-tracker', label: 'Capex Tracker' }] },
+      { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }] },
+      { href: '/capex-tracker', label: 'Capex Tracker', more: [{ href: '/capex-tracker?tab=board', label: 'Capex scoring (uploads)' }, { href: '/capex-tracker?tab=verdict', label: 'Verdict' }] },   // zzz1310c — capex news ranked (home favourite)
       { href: '/hundred-baggers', label: 'Future 100-baggers' },
       { href: '/inflection-radar', label: 'Inflection Radar' },
       { href: '/news?choke=1', label: 'Choke-Point Themes' },
