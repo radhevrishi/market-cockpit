@@ -105,6 +105,9 @@ export interface USARow {
   epsAcceleration?: number;       // epsGrowthQtr - epsGrowth (positive = accel)
   capexIntensityPct?: number;     // capexPerShareTtm / fcfPerShareTtm equivalent
   stage2?: boolean;               // Price > EMA200 AND EMA50 > EMA200 AND 1Y perf > 0
+  // zzz1310d — anchored VWAP columns of our own screener CSVs (lib/screener/tv-replacement.ts)
+  avwapIpo?: number; pctFromIpoVwap?: number; avwapIpoAnchor?: string;
+  avwapErn?: number; pctFromErnVwap?: number; avwapErnAnchor?: string; avwapErnSource?: string; avwapErnState?: string;
 }
 export type USAGrade = 'A+'|'A'|'B+'|'B'|'C'|'D';
 

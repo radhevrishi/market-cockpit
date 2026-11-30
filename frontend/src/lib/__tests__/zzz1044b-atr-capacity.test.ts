@@ -148,11 +148,11 @@ const base = (): ChartLayout => cleanLayout(seedLayoutStore(1).layouts[0]);
 const regular = EXTRA_TYPES.filter((t) => !SPECIAL_EXTRAS.has(t));
 
 test('F06: all eleven extras survive — 5 overlays + 6 regular indicators, in any add order (zzz1046b: + ACC overlay, + OBV)', () => {
-  assert.equal(EXTRA_TYPES.length, 11);
+  assert.equal(EXTRA_TYPES.length, 13);   // zzz1310d: + IPO VWAP, + Earnings VWAP (regular)
   const orders: ExtraType[][] = [
-    ['PAT', 'STG', 'SET', 'ALN', 'ACC', 'BOLL', 'ST', 'RSI', 'MACD', 'ATR', 'OBV'],
-    ['BOLL', 'ST', 'RSI', 'MACD', 'ATR', 'OBV', 'PAT', 'STG', 'SET', 'ALN', 'ACC'],
-    ['RSI', 'ALN', 'BOLL', 'ACC', 'SET', 'ATR', 'OBV', 'PAT', 'MACD', 'STG', 'ST'],
+    ['PAT', 'STG', 'SET', 'ALN', 'ACC', 'BOLL', 'ST', 'RSI', 'MACD', 'ATR', 'OBV', 'IVW', 'EVW'],
+    ['BOLL', 'ST', 'IVW', 'RSI', 'MACD', 'ATR', 'OBV', 'EVW', 'PAT', 'STG', 'SET', 'ALN', 'ACC'],
+    ['RSI', 'ALN', 'EVW', 'BOLL', 'ACC', 'SET', 'ATR', 'OBV', 'PAT', 'MACD', 'IVW', 'STG', 'ST'],
   ];
   for (const ord of orders) {
     let l = base();
@@ -163,10 +163,10 @@ test('F06: all eleven extras survive — 5 overlays + 6 regular indicators, in a
     let m = base();
     for (const t of regular) m = cleanLayout({ ...m, extras: [...m.extras, newExtra(t)] });
     m = cleanLayout(withPatterns(m, true)); m = cleanLayout(withStage(m, true)); m = cleanLayout(withSetups(m, true)); m = cleanLayout(withAutoLines(m, true)); m = cleanLayout(withAcc(m, true));
-    assert.equal(m.extras.length, 11);
+    assert.equal(m.extras.length, 13);
     // save + reload
     const re = sanitizeLayoutStore(JSON.parse(JSON.stringify({ v: 1, layouts: [m], deleted: {}, activeId: m.id })));
-    assert.equal(re.layouts[0].extras.length, 11);
+    assert.equal(re.layouts[0].extras.length, 13);
     assert.equal(sameSettings(re.layouts[0], m), true);
   }
 });

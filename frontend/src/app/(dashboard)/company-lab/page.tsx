@@ -210,6 +210,9 @@ function ExtrasStrip({ c }: { c: LabCard }) {
       </Fragment>); })()}
       {item('vs 50-day', f(x.ext50, '%', -0), 'over +25% = extended, wait for a base', x.ext50 != null && x.ext50 > 25 ? R.red : undefined)}
       {item('vs 200-day', f(x.ext200 ?? null, '%', -0), 'below 0 = under the long-term trend', x.ext200 != null && x.ext200 < 0 ? R.red : undefined)}
+      {/* zzz1310d — anchored VWAP */}
+      {item('vs Earnings VWAP', c.vwap?.ernPct == null ? '—' : `${c.vwap.ernPct > 0 ? '+' : ''}${c.vwap.ernPct.toFixed(1)}%${c.vwap.ernSrc === 'est' ? ' (est.)' : ''}`, c.vwap ? `${c.vwap.ernAt ? `from ${c.vwap.ernAt} · ` : ''}${c.vwap.ernSource}${c.vwap.ernNote ? ` — ${c.vwap.ernNote}` : ''}` : 'not known', c.vwap?.ernPct == null ? undefined : c.vwap.ernPct >= 0 ? R.green : R.red)}
+      {item('vs IPO VWAP', c.vwap?.ipoPct == null ? (/before/.test(c.vwap?.ipoNote || '') ? 'old listing' : '—') : `${c.vwap.ipoPct > 0 ? '+' : ''}${c.vwap.ipoPct.toFixed(0)}%`, c.vwap?.ipoNote || 'not known', c.vwap?.ipoPct == null ? undefined : c.vwap.ipoPct >= 0 ? R.green : R.red)}
       {item('vs 52-wk high', f(x.fromHigh, '%'))}
       {item('Next result', x.daysToNext == null ? '—' : x.daysToNext <= 0 ? 'due now (est.)' : `~${x.daysToNext} days (est.)`, x.lastResult ? `last ${x.lastResult}` : '', x.daysToNext != null && x.daysToNext <= 10 ? R.amber : undefined)}
       {x.guidanceUp ? item('Guidance', `raised ${x.guidanceUp}`, '', R.green) : null}

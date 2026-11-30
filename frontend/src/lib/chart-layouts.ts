@@ -4,12 +4,13 @@
 // Pure: shapes, seeds, clean-up, compare ("unsaved changes"), save / save as / rename / delete, and a merge for two devices.
 
 import { bollinger, ema, sma, supertrend, type Bar } from './chart-math';
+import { anchoredVwapSeries } from './anchored-vwap';
 
 export const CHART_LAYOUTS_KEY = 'mc:chart-layouts:v1';
 
 export type LineKind = 'EMA' | 'SMA';
 export interface MaLine { id: string; kind: LineKind; period: number; color: string; on: boolean }
-export type ExtraType = 'BOLL' | 'RSI' | 'MACD' | 'ATR' | 'OBV' | 'ST' | 'PAT' | 'STG' | 'SET' | 'ALN' | 'ACC';
+export type ExtraType = 'BOLL' | 'RSI' | 'MACD' | 'ATR' | 'OBV' | 'ST' | 'PAT' | 'STG' | 'SET' | 'ALN' | 'ACC' | 'IVW' | 'EVW';
 export interface Extra { id: string; type: ExtraType; params: number[]; color: string; on: boolean }
 export interface ChartLayout {
   id: string; name: string; updatedAt: number; lines: MaLine[]; volume: { on: boolean; avg: number }; extras: Extra[]; scale: LayoutScale;
@@ -58,6 +59,11 @@ export const EXTRA_INFO: Record<ExtraType, { label: string; pane: boolean; defau
   // the volume bars (lib/accumulation), a money-flow (CMF 21) pane and a status chip (components/charts/acc-view, AccIndicator).
   // An analysis overlay (own on/off row, not counted toward MAX_EXTRAS). Off unless added to the layout.
   ACC: { label: 'Volume & accumulation (institutional footprint)', pane: false, defaults: [], names: [], min: [], max: [], color: '#089981' },
+  // zzz1310d — anchored VWAP on the price pane (lib/anchored-vwap): IPO = from the listing day (or the first bar in the data, said
+  // so), Earnings = from the latest results session (or a bar you pick: right-click → "Anchor Earnings VWAP here"). Bands: 0 = off,
+  // 1 = ±1 standard deviation, 2 = ±1 and ±2. Regular indicators (count toward MAX_EXTRAS).
+  IVW: { label: 'IPO VWAP', pane: false, defaults: [0], names: ['Bands (0 = off, 1 = ±1σ, 2 = ±1σ and ±2σ)'], min: [0], max: [2], color: '#AB47BC' },
+  EVW: { label: 'Earnings VWAP', pane: false, defaults: [0], names: ['Bands (0 = off, 1 = ±1σ, 2 = ±1σ and ±2σ)'], min: [0], max: [2], color: '#FF9800' },
 };
 /** zzz987 — extras with their own on/off row in the Indicators panel (not listed under "other indicators"). */
 export const SPECIAL_EXTRAS: ReadonlySet<ExtraType> = new Set<ExtraType>(['PAT', 'STG', 'SET', 'ALN', 'ACC']);
@@ -271,7 +277,9 @@ export function newExtra(type: ExtraType): Extra {
 
 // ── what the price pane draws, and the legend rows ───────────────────────────
 /** One line on the price pane. */
-export interface PriceSeries { kind: 'EMA' | 'SMA' | 'BBU' | 'BBM' | 'BBL' | 'STU' | 'STD'; a: number; b?: number }
+/** zzz1310d — IVW / EVW: anchored VWAP; `a` = band (0 = the VWAP line, ±1 / ±2 = standard-deviation bands), `t` = the anchor bar's
+ *  time (ms, filled in by the chart page from the company's listing / results date — without it the line is empty). */
+export interface PriceSeries { kind: 'EMA' | 'SMA' | 'BBU' | 'BBM' | 'BBL' | 'STU' | 'STD' | 'IVW' | 'EVW'; a: number; b?: number; t?: number }
 
 /** Values of one price-pane series for every bar (null while there is not enough history). */
 export function seriesValues(spec: PriceSeries, bars: Bar[]): (number | null)[] {
@@ -284,11 +292,35 @@ export function seriesValues(spec: PriceSeries, bars: Bar[]): (number | null)[] 
     case 'BBL': return bollinger(closes, spec.a, spec.b ?? 2).lo;
     case 'STU': { const st = supertrend(bars, spec.a, spec.b ?? 3); return st.line.map((v, i) => (st.dir[i] === 1 ? v : null)); }
     case 'STD': { const st = supertrend(bars, spec.a, spec.b ?? 3); return st.line.map((v, i) => (st.dir[i] === -1 ? v : null)); }
+    case 'IVW': case 'EVW': {
+      // zzz1310d — the anchor bar = the last bar that opens on or before the anchor time (the bar holding that day on W / M charts)
+      if (spec.t == null || !Number.isFinite(spec.t) || !bars.length) return bars.map(() => null);
+      let from = -1;
+      for (let i = 0; i < bars.length && bars[i].t <= spec.t + 86_399_999; i++) from = i;
+      if (from < 0) return bars.map(() => null);
+      const s = anchoredVwapSeries({ h: bars.map((x) => x.h), l: bars.map((x) => x.l), c: bars.map((x) => x.c), v: bars.map((x) => x.v) }, from);
+      return s.vwap.map((v, i) => (v == null ? null : spec.a ? v + spec.a * (s.sd[i] ?? 0) : v));
+    }
     default: return bars.map(() => null);
   }
 }
 
 export const BB_MID_COLOR = '#FF6D00', ST_UP_COLOR = '#089981', ST_DOWN_COLOR = '#F23645';
+/** zzz1310d — an anchored-VWAP extra's lines: the VWAP, then its bands (anchor time `t` filled in later by withVwapAnchors). */
+function vwapSeries(e: Extra): { spec: PriceSeries; color: string }[] {
+  const kind = e.type as 'IVW' | 'EVW';
+  const out: { spec: PriceSeries; color: string }[] = [{ spec: { kind, a: 0 }, color: e.color }];
+  const n = Math.max(0, Math.min(2, Math.round(e.params[0] || 0)));
+  for (let k = 1; k <= n; k++) out.push({ spec: { kind, a: k }, color: e.color }, { spec: { kind, a: -k }, color: e.color });
+  return out;
+}
+/** zzz1310d — the anchor times for the page's anchored-VWAP lines (null = not known for this company: the line stays empty). */
+export interface VwapAnchorTimes { IVW: number | null; EVW: number | null }
+export function withVwapAnchors<T extends { spec: PriceSeries }>(series: T[], a: VwapAnchorTimes): T[] {
+  return series.map((x) => (x.spec.kind === 'IVW' || x.spec.kind === 'EVW' ? { ...x, spec: { ...x.spec, t: a[x.spec.kind] ?? undefined } } : x));
+}
+/** zzz1310d — is an anchored-VWAP line of this kind on (and drawn) in the layout? */
+export const vwapOn = (l: ChartLayout, k: 'IVW' | 'EVW'): boolean => l.extras.some((x) => x.type === k && x.on);
 
 /** One row of the top-left legend: an EMA/SMA line, Bollinger Bands, Supertrend, or a lower-pane indicator. */
 export interface LegendRow { id: string; source: 'line' | 'extra' | 'volume'; label: string; color: string; on: boolean; series: { spec: PriceSeries; color: string }[]; pane: boolean }
@@ -301,8 +333,10 @@ export function legendRows(l: ChartLayout): LegendRow[] {
       ? [{ spec: { kind: 'BBU', a: e.params[0], b: e.params[1] }, color: e.color }, { spec: { kind: 'BBM', a: e.params[0], b: e.params[1] }, color: BB_MID_COLOR }, { spec: { kind: 'BBL', a: e.params[0], b: e.params[1] }, color: e.color }]
       : e.type === 'ST'
         ? [{ spec: { kind: 'STU', a: e.params[0], b: e.params[1] }, color: ST_UP_COLOR }, { spec: { kind: 'STD', a: e.params[0], b: e.params[1] }, color: ST_DOWN_COLOR }]
-        : [];
-    rows.push({ id: e.id, source: 'extra', label: extraLabel(e), color: e.type === 'ST' ? ST_UP_COLOR : e.color, on: e.on, pane: info.pane, series });
+        : e.type === 'IVW' || e.type === 'EVW'
+          ? vwapSeries(e)
+          : [];
+    rows.push({ id: e.id, source: 'extra', label: e.type === 'IVW' || e.type === 'EVW' ? EXTRA_INFO[e.type].label : extraLabel(e), color: e.type === 'ST' ? ST_UP_COLOR : e.color, on: e.on, pane: info.pane, series });
   }
   return rows;
 }

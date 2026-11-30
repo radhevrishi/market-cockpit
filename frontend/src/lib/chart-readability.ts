@@ -37,6 +37,7 @@ export function stripFit(widths: readonly number[], avail: number, moreW: number
 
 /** Bars needed before a price-pane series has its first value (same maths as lib/chart-math). */
 export function barsNeeded(spec: PriceSeries): number {
+  if (spec.kind === 'IVW' || spec.kind === 'EVW') return 1;   // zzz1310d — anchored VWAP: from its anchor bar on
   // EMA / SMA / Bollinger: the first value is on bar n; Supertrend: on bar n (its ATR length)
   return Math.max(1, Math.round(spec.a || 1));
 }

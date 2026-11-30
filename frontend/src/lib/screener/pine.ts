@@ -23,6 +23,7 @@ import { tvFigures, rsRatings, type TvFigures } from './tv-screens';
 import { setupFigures, SETUP_FIGURE_KEYS, type SetupBar, type SetupFigures } from '../setups';
 import { passesResult, resultRuleOn, resultRuleText, marketToday } from './latest-result';
 import { accEntry, accRowFields, barVolX, ACC_ROW_KEYS, DLV_ROW_KEYS } from './acc-row';
+import { vwapFigures, type VwapFigures, type ResultsDate } from '../anchored-vwap';   // zzz1310d
 
 /** Bump when the engine or the stored tag changes: every stored entry without it is re-read on the next build. */
 export const PATTERN_SCAN_VERSION = 11;   // 11 = zzz1024: watchlist recall audit (line triangles with volatility-aware flat lines, bottoms after a ≥ 30% fall, triangles voided by a close beyond the sloped line; cp-3.5-triangles) — every stored reading is re-read; 10 = zzz1014: chart-pattern recall audit (flat bases to 20% / near-record lips, base breakouts read where they happen, wicks above a lip, deep-cup roundness, monthly reversals over 4 years, last-turn candidates, H&S search window; cp-3.4-recall) — every stored reading is re-read; 9 = zzz1009: weekly double / triple / H&S span ≥ 5 weekly candles, hits carry breakT / breakAgo (cp-3.3-indicator) — every stored reading is re-read; 8 = zzz1008: auditable geometry on every tag (pts / ev), the 1-year-high runaway rule for reversals and the 6-candle monthly minimum (cp-3.2-geometry) — every stored reading is re-read; 7 = zzz1005: chart-pattern precision audit (real turning points, cp-3.1-precision) — every stored reading is re-read; 2 = zzz984: + the owner's TradingView indicator fields (tv-screens.ts); 3 = zzz987: + Stage Analysis (TheWrap method); 4 = zzz990: chart-pattern audit (volume missingness, IPO first base + listing date, projected sloped boundaries, strict HTF); 5 = zzz993: scan status / quality (MC-02) + scan-close provenance (MC-01) + weekly / monthly patterns (patW / patM); 6 = zzz1003: W / M scans always carry their own close `px` (PS-01), the daily scan reads COMPLETED sessions only (+ an optional provisional live reading, PS-03), monthly scans read ~10 years (PS-07)
@@ -205,7 +206,7 @@ export function periodPatternsFromBars(b: DailyBars, tf: 'W' | 'M', ipoD: number
  *  • `cc` (the completed-session price figures) is now kept whenever the last bar is live by either test, consistent with the scan.
  *  • scanPx / scanAt stay the LAST bar (live or not): the close the price figures (moving averages, RSI, performance) were worked
  *    out from. The daily tags' own close is `scan.px` (tagScanClose / analysisContext). */
-export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial?: boolean, bench?: ReadonlyMap<string, number> | null, src?: { src?: string; ex?: string | null; now?: Date; market?: ScreenMarket }): TechStored {
+export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial?: boolean, bench?: ReadonlyMap<string, number> | null, src?: { src?: string; ex?: string | null; now?: Date; market?: ScreenMarket; ern?: ResultsDate | null; histFrom?: string | null }): TechStored {
   const ipoD = firstTradeSec != null ? Math.floor((firstTradeSec * 1000) / DAY) : null;
   const now = src?.now ?? new Date();
   const obsAt = now.toISOString();
@@ -232,8 +233,11 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   const scanPx = n && Number.isFinite(recent.c[n - 1]) ? Number(recent.c[n - 1].toPrecision(6)) : null;
   // zzz993 — weekly / monthly patterns from the same daily bars (completed periods only); zzz1003 — monthly from the full ~10 years
   const w = periodPatternsFromBars(recent, 'W', ipoD, now, src?.market), m = periodPatternsFromBars(bars, 'M', ipoD, now, src?.market);
+  // zzz1310d — IPO VWAP (from the listing, over the full ~10 years held) and Earnings VWAP (from the latest results session)
+  let vw: VwapFigures = {};
+  try { vw = vwapFigures(bars, ipoD != null ? new Date(ipoD * DAY).toISOString().slice(0, 10) : null, src?.ern ?? null, src?.histFrom ?? null); } catch { vw = {}; }
   return {
-    ...techFigures(recent), ipoD, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
+    ...techFigures(recent), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
     patW: w.pat, scanW: w.scan, patM: m.pat, scanM: m.scan,
     ...(lv ? { patLive: lv.pat, scanLive: lv.scan } : {}),
     ...(scanPx != null ? { scanPx, scanAt: recent.d[n - 1] } : {}), scanSrc: src?.src || 'yahoo', ...(src?.ex ? { scanEx: src.ex } : {}),

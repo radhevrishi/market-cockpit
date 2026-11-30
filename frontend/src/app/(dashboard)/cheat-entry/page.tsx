@@ -35,6 +35,7 @@ import { suggestSize, fmtMoney } from '@/lib/sizing';             // zzz1302 —
 import { logSignals } from '@/lib/signal-log';    // zzz524 — feed the Signal Scoreboard
 import Sparkline from '@/components/Sparkline';    // zzz536 — inline price trend
 import { cheatSetup, type CheatSetupKind, type CheatStopMa } from '@/lib/cheat-entry-setup';   // zzz1061
+import { pctFromVwap, isoOfDays, liveErnNote, type VwapState } from '@/lib/anchored-vwap';   // zzz1310d
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 const C = {
@@ -64,6 +65,8 @@ interface Candidate {
   rs: number | null;
   // zzz1302 — the Bounce Desk's oversold read, now on the same row
   bounce: boolean; bounceScore: number; bounceWhy: string[]; bounceBlock: string | null;
+  // zzz1310d — % from the Earnings / IPO VWAP against the live price, the anchor and the hold / reclaim note
+  ernVw: number | null; ernAt: string | null; ernEst: boolean; ernNote: string | null; ipoVw: number | null; ipoAt: string | null; ipoOld: boolean;
 }
 
 type RegimeKind = 'BULL' | 'PULLBACK' | 'CORRECTION' | 'BEAR' | 'RECOVERY' | 'UNKNOWN';
@@ -76,7 +79,9 @@ interface Retest { grade: string; label: string; trigger: number; stop: number; 
 interface LiveQuote { price: number; chg: number | null; company?: string }
 // zzz1303 — the stock-screener snapshot (slim answer): averages, price, today's change, RS, name, industry for names the browser's
 // Technicals lists do not carry and for prices the live feed missed
-interface SnapRow { px: number | null; chg: number | null; ema21: number | null; sma50: number | null; sma200: number | null; rs: number | null; n?: string; ind?: string }
+interface SnapRow { px: number | null; chg: number | null; ema21: number | null; sma50: number | null; sma200: number | null; rs: number | null; n?: string; ind?: string;
+  // zzz1310d — anchored VWAP from the screener snapshot
+  avwapErn?: number | null; avwapErnD?: number | null; avwapErnSrc?: string | null; avwapErnSt?: VwapState | null; avwapErnX?: number | null; avwapIpo?: number | null; avwapIpoD?: number | null; avwapIpoSt?: string | null }
 type Snap = Map<string, SnapRow>;   // key `${market}:${symbol}`
 /** Names a company's ticker table carries after the company name ("Class A Shares Representing …", "Common Stock") */
 const cleanName = (n: string) => n.replace(/\s+(Class [A-Z]\b.*|Common Stock.*|Ordinary Shares.*|American Depositary.*|Shares Representing.*)$/i, '').replace(/,?\s+(Inc|Ltd|Limited|Corp|Corporation|PLC|LLC)\.?$/i, '').trim();
@@ -206,7 +211,12 @@ function assemble(live: Map<string, LiveQuote>, regimes: Regimes = { IND: null, 
     if (d200 != null && d200 > 60) bScore -= 10;   // very late-stage: a dip after a huge run is often the top, not a bounce
     bScore = Math.max(0, Math.min(100, Math.round(bScore)));
 
+    // zzz1310d — Earnings / IPO VWAP (screener snapshot) against the live price
+    const ernVw = pctFromVwap(livePrice, sr?.avwapErn);
+    const ipoVw = pctFromVwap(livePrice, sr?.avwapIpo);
     cands.push({
+      ernVw, ernAt: sr?.avwapErnD != null ? isoOfDays(sr.avwapErnD) : null, ernEst: sr?.avwapErnSrc === 'est', ernNote: liveErnNote(ernVw, sr?.avwapErnSt, sr?.avwapErnX),
+      ipoVw, ipoAt: sr?.avwapIpoD != null ? isoOfDays(sr.avwapIpoD) : null, ipoOld: sr?.avwapIpoSt === 'before',
       symbol: sym, market: t.market,
       company: cleanName(b?.company || live.get(sym)?.company || t.company || ''),
       sector: String(f?.sector || t.sector || b?.sector || ''),
@@ -250,7 +260,8 @@ async function fetchSnapshot(): Promise<Snap> {
       const j = r.ok ? await r.json() : null;
       for (const x of (Array.isArray(j?.rows) ? j.rows : [])) {
         const sym = norm(x?.t); if (!sym) continue;
-        snap.set(`${m}:${sym}`, { px: num(x.px ?? x.scanPx), chg: num(x.chg), ema21: num(x.ema21), sma50: num(x.sma50), sma200: num(x.sma200), rs: num(x.rs), n: x.n, ind: x.ind || x.sec });
+        snap.set(`${m}:${sym}`, { px: num(x.px ?? x.scanPx), chg: num(x.chg), ema21: num(x.ema21), sma50: num(x.sma50), sma200: num(x.sma200), rs: num(x.rs), n: x.n, ind: x.ind || x.sec,
+          avwapErn: num(x.avwapErn), avwapErnD: num(x.avwapErnD), avwapErnSrc: x.avwapErnSrc ?? null, avwapErnSt: x.avwapErnSt ?? null, avwapErnX: num(x.avwapErnX), avwapIpo: num(x.avwapIpo), avwapIpoD: num(x.avwapIpoD), avwapIpoSt: x.avwapIpoSt ?? null });
       }
     } catch { /* snapshot is a fill-in */ }
   }));
@@ -453,7 +464,7 @@ export default function CheatEntryPage() {
   });
 
   // zzz1301n — chart structure per row (trendlines / breakout + retest / cups, graded like Options Ideas), loaded for the rows shown
-  const [sortK, setSortK] = useState<'score' | 'risk' | 'd50' | 'd200' | 'struct' | 'today' | 'bounce'>('score');
+  const [sortK, setSortK] = useState<'score' | 'risk' | 'd50' | 'd200' | 'struct' | 'today' | 'bounce' | 'ernvw'>('score');
   useEffect(() => { setSortK(lens === 'bounce' ? 'bounce' : lens === 'retest' ? 'struct' : 'score'); }, [lens]);
   const top = useMemo(() => {
     const deskScore = (c: Candidate) => (lens === 'bounce' ? c.bounceScore : c.score + (c.bounce && isSupport(c) ? 8 : c.bounce ? 3 : 0) + (retestOf(c) ? 5 : 0));
@@ -497,6 +508,7 @@ export default function CheatEntryPage() {
       const rt = retestOf(c);
       switch (sortK) {
         case 'risk': return c.riskPct ?? 99;
+        case 'ernvw': return c.ernVw != null ? Math.abs(c.ernVw) : 999;   // closest to the Earnings VWAP first
         case 'd50': return Math.abs(c.d50 ?? 99);
         case 'd200': return Math.abs(c.d200 ?? 99);
         case 'struct': return rt ? structRank({ best: { grade: rt.grade } }) - 0.5 : structRank(b);
@@ -604,6 +616,7 @@ export default function CheatEntryPage() {
                 <H>#</H><H>Company</H><H k="score" title="Setup (0–60) + quality (0–40); +8 when also oversold">Score</H><H>Entry type</H>
                 <H k="bounce" title="Oversold bounce score 0–100 (depth of the dip + quality). Shown only when the name is oversold.">Bounce</H>
                 <H k="d50" title="Distance from the 50-day average">vs 50-day</H><H k="d200" title="Distance from the 200-day average">vs 200-day</H>
+                <H k="ernvw" title="Price vs the Earnings VWAP (the volume-weighted average price since the latest results) and vs the IPO VWAP (since the listing day). Above the Earnings VWAP = buyers since results are in profit; a dip that holds it is a cleaner entry.">VWAP (results · IPO)</H>
                 <H k="risk" title="Drop to a stop 2% under the average you are buying against">Stop risk</H>
                 <H title="Position size that risks your set % of the book at that stop (Position Sizing settings). Halved in a CORRECTION regime.">Size</H>
                 <H k="today" title="Today's move — sort to put the biggest falls first">Today</H><H>3-month trend</H>
@@ -645,6 +658,11 @@ export default function CheatEntryPage() {
                       </td>
                       <td style={{ ...td, color: c.d50 != null && Math.abs(c.d50) <= 3 ? C.green : C.text2 }}>{pct(c.d50)}</td>
                       <td style={{ ...td, color: c.d200 != null && Math.abs(c.d200) <= 4 ? C.cyan : C.text2 }}>{pct(c.d200)}</td>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }} title={[c.ernNote, c.ernAt ? `Earnings VWAP from ${c.ernAt}${c.ernEst ? ' (results day ESTIMATED from a gap on heavy volume)' : ''}` : 'Earnings VWAP not known', c.ipoAt ? `IPO VWAP from the listing day ${c.ipoAt}` : c.ipoOld ? 'IPO VWAP: listed before the price data starts' : 'IPO VWAP not known'].filter(Boolean).join('\n')}>
+                        <span style={{ fontWeight: 800, color: c.ernVw == null ? C.dim : c.ernVw >= 0 ? C.green : C.red }}>{c.ernVw != null ? `${pct(c.ernVw)}${c.ernEst ? '~' : ''}` : '—'}</span>
+                        <span style={{ fontSize: 11, color: C.dim }}> · IPO {c.ipoVw != null ? pct(c.ipoVw) : c.ipoOld ? 'old' : '—'}</span>
+                        {c.ernNote ? <div style={{ fontSize: 10.5, color: C.muted, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>{/held|Above|Back above/.test(c.ernNote) ? (/Back above/.test(c.ernNote) ? '↺ reclaimed' : '✓ holding since results') : '✗ below the results VWAP'}</div> : null}
+                      </td>
                       <td style={{ ...td, fontWeight: 800, color: c.riskPct == null ? C.muted : c.riskPct <= 4 ? C.green : c.riskPct <= 8 ? C.amber : C.red }} title={c.stopMa ? `Stop 2% under the ${c.stopMa}` : ''}>{c.riskPct != null ? `${c.riskPct.toFixed(1)}%` : '—'}{c.stopMa ? <span style={{ fontSize: 10.5, color: C.dim, fontWeight: 600 }}> under {c.stopMa}</span> : null}</td>
                       <td style={{ ...td, whiteSpace: 'nowrap' }} title={sz ? `≈ ${fmtMoney(sz.value * (rk === 'CORRECTION' ? 0.5 : 1), c.market)} · stop ${fmtPx(sz.stopPrice, c.market)}${rk === 'CORRECTION' ? ' · halved: CORRECTION regime' : ''}` : ''}>
                         {szPct != null ? <><b>{szPct.toFixed(1)}%</b>{sz!.pctOfPortfolio >= 14.99 ? <span style={{ fontSize: 10, color: C.dim }} title="Capped at the 15% single-position limit — the stop is tight enough that the risk rule would allow more"> max</span> : null}{rk === 'CORRECTION' ? <span style={{ fontSize: 10.5, color: C.amber }} title="Halved: CORRECTION regime"> ½</span> : null}<div style={{ fontSize: 11, color: C.dim }}>stop {fmtPx(sz!.stopPrice, c.market)}</div></> : '—'}

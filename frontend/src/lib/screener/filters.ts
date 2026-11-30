@@ -13,7 +13,8 @@ import { PATTERN_META, PATTERN_IDS, PATTERN_NA_REASON, patternApplies, type Patt
 // Non-numeric row fields (and the zzz994 provenance / per-timeframe pattern fields, read defensively where present).
 type NonNum = 't' | 'n' | 'sec' | 'ind' | 'q' | 'approx' | 'tvSec' | 'exch' | 'nq' | 'cc' | 'pat' | 'patAt' | 'ccBasis'
   | 'patW' | 'patM' | 'patWAt' | 'patMAt' | 'patV' | 'scan' | 'scanW' | 'scanM' | 'scanAt' | 'scanSrc' | 'scanBasis' | 'scanEx'
-  | 'pxSrc' | 'pxAt' | 'pxConflict' | 'live' | 'fcfmAt' | 'fcfmTAt' | 'accG' | 'accP' | 'accM';
+  | 'pxSrc' | 'pxAt' | 'pxConflict' | 'live' | 'fcfmAt' | 'fcfmTAt' | 'accG' | 'accP' | 'accM'
+  | 'avwapIpoSt' | 'avwapErnSrc' | 'avwapErnHow' | 'avwapErnSt';
 export type NumKey = Exclude<keyof ScreenRow, NonNum>;
 export type FieldUnit = '%' | 'x' | 'money' | 'num' | 'price' | 'shares' | 'usd' | 'date';
 export type FieldGroup = 'Price & volume' | 'Moving averages' | 'Momentum' | 'Trader setups' | 'Volume & accumulation' | 'Growth' | 'Margins & returns' | 'Valuation' | 'Balance sheet' | 'Company';
@@ -34,6 +35,10 @@ export function fcfmSourceText(r: Partial<ScreenRow>, market: ScreenMarket): str
 /** zzz1045e — the trailing-12-month FCF margin (USA only). */
 const FCFM_T_US = 'USA: trailing 12 months — (operating cash flow − capex) over the last four fiscal quarters ÷ revenue of the same four quarters. Quarters are worked out from the year-to-date cash-flow totals in each 10-Q (Q2 = first half − Q1, …, Q4 = full year − 9 months), latest amendment first; all four quarters of both lines must be filed, else unknown. Filled in over several daily builds (largest companies first). India has no trailing figure: screener.in prints no quarterly cash flow, so India keeps the full-year cash-flow proxy (FCF margin, latest full year)';
 const R40_BLANK = '. Rule of 40 is left blank when revenue growth is above +300% or the FCF margin is outside −100%…+100% (a tiny sales base — the sum would mean nothing)';
+// zzz1310d — anchored VWAP notes
+const AVW_IPO = 'VWAP from the first trading day: Σ(typical price × volume) ÷ Σ volume, typical = (high + low + close) ÷ 3, daily bars (Yahoo; India with NSE\'s own prices for the last 3 months)';
+const AVW_IPO_SPARSE = 'only companies listed inside the ~10 years of daily prices we hold; older listings show "listed before data start"';
+const AVW_ERN = 'VWAP from the latest results session. Results date: USA = the results filing graded on Earnings Opportunities (SEC 8-K); India = the newer of the screener.in results announcement and the Earnings Opportunities filing. Time of release not known: the higher-volume of the results day and the next session. No date known = the latest gap on 2.5× volume in ~70 sessions, marked estimated';
 const FCFM_IN = 'India: a cash-flow proxy for the latest full fiscal year — (cash from operations + ALL cash from investing) ÷ sales. screener.in prints no capex line, and investing cash can include buying / selling investments or acquisitions; "Exact figures only" leaves these out';
 import { STAGE_HEALTH_NOTE } from '../stage-analysis';
 import { accGradeRuleText } from '../accumulation';   // zzz1080 (B05)
@@ -76,6 +81,13 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'ema21', label: 'EMA 21', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },
   { key: 'ema50', label: 'EMA 50', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },
   { key: 'ema200', label: 'EMA 200', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },   // zzz1048b
+  // zzz1310d — anchored VWAP from daily bars (typical price × volume): IPO = from the listing day, Earnings = from the latest results session
+  { key: 'avwapIpo', label: 'IPO VWAP', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { US: AVW_IPO, IN: AVW_IPO }, sparse: { US: AVW_IPO_SPARSE, IN: AVW_IPO_SPARSE } },
+  { key: 'pctFromIpoVwap', label: '% from IPO VWAP', unit: '%', markets: BOTH, group: 'Moving averages', approxNote: { US: AVW_IPO, IN: AVW_IPO }, sparse: { US: AVW_IPO_SPARSE, IN: AVW_IPO_SPARSE } },
+  { key: 'avwapIpoD', label: 'IPO VWAP anchor date', unit: 'date', markets: BOTH, group: 'Moving averages', sparse: { US: AVW_IPO_SPARSE, IN: AVW_IPO_SPARSE } },
+  { key: 'avwapErn', label: 'Earnings VWAP', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { US: AVW_ERN, IN: AVW_ERN } },
+  { key: 'pctFromErnVwap', label: '% from Earnings VWAP', unit: '%', markets: BOTH, group: 'Moving averages', approxNote: { US: AVW_ERN, IN: AVW_ERN } },
+  { key: 'avwapErnD', label: 'Earnings VWAP anchor date', unit: 'date', markets: BOTH, group: 'Moving averages', approxNote: { US: AVW_ERN, IN: AVW_ERN } },
   // momentum
   { key: 'rsi', label: 'RSI 14, daily', unit: 'num', markets: BOTH, group: 'Momentum', approxNote: { IN: PRICE_IN } },
   { key: 'rsiW', label: 'RSI 14, weekly', unit: 'num', markets: BOTH, group: 'Momentum' },
