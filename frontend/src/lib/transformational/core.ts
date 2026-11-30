@@ -334,6 +334,11 @@ const JUNK_HEAD: RegExp[] = [
   /\breply to clarification\b|\bclarification sought\b|\bnewspaper publication\b|\bregd\.? office\b/i,
   /^\s*see\s+[“"]?non-gaap/i, /^\s*results filed for the/i, /\bsign-on (?:cash )?payment\b|\bover the following decade\b/i,
   /^\s*(?:results|partnership|equity raise|licence \/ approval|acquisition|older context.*)\s*$/i,
+  // zzz1312 — a US address with the state written out ("600 East Second Street, Muscatine, Iowa 52761 Tel 563 272 7400"), a phone
+  // number with spaces, and an Indian covering letter's signatory line are page furniture too
+  /\b(?:Street|Avenue|Road|Drive|Boulevard|Parkway)\b,?\s+[A-Z][a-z]+,?\s+(?:[A-Z][a-z]+\s){0,2}\d{5}\b/,
+  /\b(?:Tel|Phone|T)\.?:?\s*\(?\d{3}\)?\s\d{3}\s\d{4}\b/,
+  /\bcompany secretary\s*(?:and|&)\s*compliance officer\b/i,
 ];
 const OLDER = /^\s*older context \((\d+)d\):\s*/i;
 export const isJunkText = (s: string | null | undefined): boolean => { const t = String(s || '').replace(OLDER, '').trim(); return t.length < 18 || JUNK_HEAD.some((r) => r.test(t)); };
