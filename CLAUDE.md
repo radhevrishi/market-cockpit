@@ -4603,3 +4603,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   with 2/10 known). Transformational board: filing headlines lose the "Announcement under Regulation 30 (LODR)-… —" label and the
   covering letter's signature block (`stripFilingBoilerplate`); "commissioning expected by …" is a planned capacity; an exchange's
   approval for the listing and trading of shares is procedural, not an approval event.
+- zzz1312d (30 Nov): Next PGEL v4 — a strong latest quarter (sales ≥ 15%, profit ≥ 0.9× sales growth) reaches the
+  financial-inflection milestone (MMFL / SYNCOMF read 0 of 5 from last year's figures); profit −50% or worse caps at 50, −30% costs 8;
+  sales growing under 10% caps at 60; no results figures at all caps at 60; "to inaugurate" is not commissioned (only "inaugurated").

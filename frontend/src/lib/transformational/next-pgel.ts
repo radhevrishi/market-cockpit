@@ -41,7 +41,7 @@ export interface NextPgel {
   caps: string[];                 // what held the score down
   large: boolean;
 }
-export const PGEL_VERSION = 3;   // zzz1312 — shrinking business and thin data hold the score down   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
+export const PGEL_VERSION = 4;   // zzz1312 — shrinking business and thin data hold the score down   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
 export const PGEL_MIN_FILTER = 60;
 export type PgelBiz = 'MAKER' | 'SERVICE' | 'ASSET' | 'LENDER';
 const LENDER_IND_RE = /\b(bank|banks|nbfc|non[- ]banking|finance|financial services|lending|microfinance|housing finance|insurance|asset management|broking|stock ?broker|capital markets?|depositor|exchange and data|investment company|holding company)\b/i;
@@ -145,7 +145,7 @@ const MOU_RE = /\b(?:MoU|memorandum of understanding|non-binding|to explore|lett
 const FIRM_RE = /\b(?:awarded|bagged|won|purchase orders?|letter of (?:award|acceptance)|LoA\b|order (?:worth|of|from)|contract (?:worth|of|from)|supply agreement)\b/i;
 const BACK_RE = /\b(?:backward[- ]integrat\w*|in-?house (?:manufactur\w*|production|tool ?room|tooling|moulds?|molds?|components?|coils?|heat[- ]exchangers?|motors?|castings?|forgings?|electronics|PCBs?)|captive (?:production|manufactur\w*|consumption of)|vertical(?:ly)? integrat\w*|own (?:tool ?room|foundry|forge|forging shop)|insourc\w+)\b/i;
 const CAPTIVE_POWER_RE = /\bcaptive (?:solar|power|wind)\b/i;
-const CAP_DONE_RE = /\b(?:(?<!to be |will be |be )commissioned|commenced (?:commercial )?(?:production|operations|supplies)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurat\w+|commercial (?:operations?|production|supplies) (?:began|started|commenced|has commenced|have commenced))\b/i;
+const CAP_DONE_RE = /\b(?:(?<!to be |will be |be )commissioned|commenced (?:commercial )?(?:production|operations|supplies)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurated|commercial (?:operations?|production|supplies) (?:began|started|commenced|has commenced|have commenced))\b/i;
 const CAP_PLAN_RE = /\b(?:capex|capital expenditure|capacity expansion|expand(?:s|ed|ing)? (?:its |the )?capacity|new (?:plant|facility|line|unit)|greenfield|brownfield|add(?:s|ed|ing)? capacity|capacity addition|set(?:ting)? up (?:a |its )?(?:new )?(?:plant|facility|unit))\b/i;
 const UTIL_HIGH_RE = /\b(?:utili[sz]ation (?:of |at |reached |is )?(?:[89]\d|100)\s?%|fully utili[sz]ed|running at full capacity|capacity constrain\w*)\b/i;
 const SHARE_RE = /\b(?:contribut\w+|account(?:s|ed)? for|share (?:of|rose to|increased to)|now|rose to|increased to|reached|forms?|formed|is)\s+(?:about |around |approximately |nearly |over |~)?(\d{1,2}(?:\.\d+)?)\s?%\s+(?:of\s+)?(?:the\s+)?(?:total\s+|consolidated\s+|overall\s+|company'?s?\s+)?(?:revenues?|sales|turnover|topline)\b/i;
@@ -493,10 +493,14 @@ export function nextPgelOf(x: PgelInput): NextPgel {
     const rg = fin(Y.salesLastYoY) ? Y.salesLastYoY : fin(snap.revTTMYoY) ? snap.revTTMYoY : x.facts.revenueYoY;
     const opUp = fin(Y.opGrowth) ? Y.opGrowth : fin(snap.ebitdaTTMYoY) ? snap.ebitdaTTMYoY : x.facts.patYoY;
     const roceDown = fin9.neg.some((n) => /^ROCE down|^return on new capital/.test(n));
+    // zzz1312 — the latest quarter counts too: MMFL (sales +43%, profit +133% in the quarter) read "0 of 5" from last year's figures
+    const qr = x.facts.revenueYoY, qp = x.facts.patYoY;
+    const qOk = fin(qr) && fin(qp) && qr >= 15 && qp >= qr * 0.9;
     if (fin(rg) && fin(opUp)) {
-      const ok = rg >= 15 && opUp >= rg * 0.9 && !roceDown;
-      mAdd(3, ok ? 'reached' : 'not yet', `sales ${pctS(rg)}, operating profit ${pctS(opUp)}${roceDown ? ', returns falling' : ''}${ok ? '' : ' — not yet an inflection'}`);
-    } else mAdd(3, 'not known', 'sales and operating-profit growth not both known');
+      const ok = (rg >= 15 && opUp >= rg * 0.9 && !roceDown) || qOk;
+      mAdd(3, ok ? 'reached' : 'not yet', `sales ${pctS(rg)}, operating profit ${pctS(opUp)}${roceDown ? ', returns falling' : ''}${qOk && !(rg >= 15 && opUp >= rg * 0.9) ? ` · latest quarter: sales ${pctS(qr as number)}, profit ${pctS(qp as number)}` : ''}${ok ? '' : ' — not yet an inflection'}`);
+    } else if (qOk) mAdd(3, 'reached', `latest quarter: sales ${pctS(qr as number)}, profit ${pctS(qp as number)}`);
+    else mAdd(3, 'not known', 'sales and operating-profit growth not both known');
     const cc = fin(Y.cashConv3) ? Y.cashConv3 : x.facts.cfoToPat;
     if (fin(cc)) {
       const ok = cc >= 0.7 && survival.state !== 'WEAK';
@@ -531,7 +535,11 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   if (fin(recentSales) && recentSales < 0 && fin(recentProfit) && recentProfit <= -20) {
     if (score > 45) { score = 45; caps.push(`sales (${pctS(recentSales)}) and profit (${pctS(recentProfit)}) both falling in the latest quarter — capped at 45`); }
   } else if (fin(recentSales) && recentSales < 0) { score -= 6; caps.push(`sales falling in the latest quarter (${pctS(recentSales)}) −6`); }
-  else if (fin(recentProfit) && recentProfit <= -30 && !(fin(recentSales) && recentSales >= 20)) { score -= 5; caps.push(`profit down ${pctS(recentProfit)} in the latest quarter −5`); }
+  else if (fin(recentProfit) && recentProfit <= -50 && !(fin(recentSales) && recentSales >= 20)) { if (score > 50) { score = 50; caps.push(`profit ${pctS(recentProfit)} in the latest quarter — capped at 50`); } }
+  else if (fin(recentProfit) && recentProfit <= -30 && !(fin(recentSales) && recentSales >= 20)) { score -= 8; caps.push(`profit ${pctS(recentProfit)} in the latest quarter −8`); }
+  // a next PGEL is growing now: slow sales, or no results figures at all, cannot rank as a strong pattern
+  if (fin(recentSales) && recentSales >= 0 && recentSales < 10 && score > 60) { score = 60; caps.push(`sales growing only ${pctS(recentSales)} — capped at 60`); }
+  if (!fin(recentSales) && !fin(recentProfit) && !fin(Y.salesLastYoY) && score > 60) { score = 60; caps.push('no results figures yet — capped at 60'); }
   const thin = applicable.length >= 6 && known < Math.ceil(applicable.length / 2);
   if (thin && score > 55) { score = 55; caps.push(`only ${known} of ${applicable.length} tests known — capped at 55 until the filings are read`); }
   if (large && score > 45) { score = 45; caps.push('large company — capped at 45 (little room for a 100x)'); }

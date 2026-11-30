@@ -145,3 +145,12 @@ test('zzz1312: under half the tests known caps the score at 55', () => {
   assert.ok(r.known < Math.ceil((r.of ?? 10) / 2), `${r.known}/${r.of}`);
   assert.ok(r.score <= 55, `score ${r.score}`);
 });
+test('zzz1312: a strong latest quarter reaches the financial-inflection milestone; slow sales cap at 60', () => {
+  const r = nextPgelOf(base({ marketCap: 3000, theme: 'Auto / EV components', industry: 'Castings & Forgings', texts: ['commenced commercial production at the new forging line'], kinds: ['CAPACITY'],
+    facts: { revenueYoY: 42.7, patYoY: 133, marginNow: null, marginPrior: null, cfoToPat: null } }));
+  assert.equal(r.milestones[3].state, 'reached', r.milestones[3].why);
+  const slow = nextPgelOf(base({ marketCap: 800, theme: 'Electronics / EMS / semiconductors', industry: 'Consumer Electronics', texts: PGEL_TEXTS, kinds: ['NEW_BUSINESS', 'CAPACITY', 'ORDERS'], orderEvents: 2,
+    facts: { revenueYoY: 3, patYoY: 26, marginNow: null, marginPrior: null, cfoToPat: null },
+    snap: { ps: 1.1, pe: 35, de: 0.6, revTTMYoY: 12, roceFY: 12, roceP: 9, prom: 58 }, years: PGEL_YEARS, promHistory: [58, 58, 58, 58, 58] }));
+  assert.ok(slow.score <= 60, `score ${slow.score}`);
+});
