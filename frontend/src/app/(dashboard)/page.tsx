@@ -4144,6 +4144,7 @@ const FAVS: Array<{ href: string; label: string; color: string; ext?: boolean }>
   // zzz1290 — USA + India regime, distribution, leader health, theme survival, next leadership, risk posture.
   { href: '/market-leadership', label: '🛡️ Market Leadership & Risk', color: '#EF4444' },
   { href: '/company-lab', label: '🧪 Company Lab', color: '#22D3EE' },
+  { href: '/capex-tracker', label: '🏗️ Capex Tracker', color: '#F0883E' },   // zzz1310c — capex news ranked (the next PGEL starts with capex)
   { href: '/return-simulator', label: '🧮 Return Simulator', color: '#22D3EE' },
   { href: '/portfolio?tab=tradebook', label: '📒 Tradebook', color: '#22D3EE' },   // zzz1237
   { href: '/inflection-radar', label: '📡 Inflection Radar', color: '#22D3EE' },   // zzz1235   // zzz1232 — EPS growth × P/E change, buy-below price, timeline, guidance → price   // zzz1208 — add one or several companies: FCF checklist, growth vs price, Stage 2

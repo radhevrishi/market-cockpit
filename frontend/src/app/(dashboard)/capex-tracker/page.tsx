@@ -11,6 +11,8 @@ import { AutoAcronyms } from '@/components/bottom-nav';
 import { AssetRichFilter, type AssetRichStock } from '@/components/asset-rich-filter';
 import { PromoterRisingFilter, type PromoterFilterRow } from '@/components/promoter-trajectory';
 import CapexPlaybook from './CapexPlaybook';
+// zzz1310c — capex NEWS ranked (server-collected filings / news / gainers / signals / concall lines) — the default tab
+import CapexNews from './CapexNews';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CAPEX TRACKER v5.0 — Company Intelligence Engine.
@@ -45,13 +47,13 @@ import { type Row, type Scored, type ConcallEntry, type CCState } from './types'
 export default function CapexTrackerPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [files, setFiles] = useState<string[]>([]);
-  const [tab, setTab] = useState<'board' | 'analytics' | 'multibagger' | 'turnaround' | 'forensics' | 'concall' | 'verdict' | 'model' | 'playbook' | 'concallpro'>('board');
+  const [tab, setTab] = useState<'news' | 'board' | 'analytics' | 'multibagger' | 'turnaround' | 'forensics' | 'concall' | 'verdict' | 'model' | 'playbook' | 'concallpro'>('news');
   // PATCH — hydrate tab from the tab URL param (home 🧭 Verdict chip deep link).
   // Mount-effect (not useState initializer) to avoid SSR hydration mismatch.
   useEffect(() => {
     try {
       const p = new URLSearchParams(window.location.search).get('tab');
-      if (p && ['board','analytics','multibagger','turnaround','forensics','concall','verdict','model','playbook','concallpro'].includes(p)) setTab(p as any);
+      if (p && ['news','board','analytics','multibagger','turnaround','forensics','concall','verdict','model','playbook','concallpro'].includes(p)) setTab(p as any);
     } catch { /* noop */ }
   }, []);
   const [q, setQ] = useState('');
@@ -573,6 +575,7 @@ export default function CapexTrackerPage() {
       </div>
 
       <div style={{ display: 'flex', gap: 8, margin: '12px 0', flexWrap: 'wrap', alignItems: 'center' }}>
+        <span onClick={() => setTab('news')} style={pill(tab === 'news', C.orange)} title="Capex announcements from exchange filings, news, gainers, signals and concalls — ranked for the PGEL pattern">📰 Capex News (ranked)</span>
         <span onClick={() => setTab('board')} style={pill(tab === 'board', C.cyan)}>☰ Scoreboard</span>
         <span onClick={() => setTab('analytics')} style={pill(tab === 'analytics', C.green)}>🎯 Decision Board</span>
         <span onClick={() => setTab('multibagger')} style={pill(tab === 'multibagger', C.violet)}>🚀 Multibagger</span>
@@ -591,7 +594,9 @@ export default function CapexTrackerPage() {
       </div>
       {msg && <div style={{ fontSize: F.sm, color: C.teal, marginBottom: 8 }}>{msg}</div>}
 
-      {!scored.length && (
+      {tab === 'news' && <CapexNews />}
+
+      {!scored.length && tab !== 'news' && (
         <div style={{ ...card, textAlign: 'center', padding: 40 }}>
           <div style={{ fontSize: F.lg, fontWeight: 800 }}>Upload your capex universe (Screener.in Excel/CSV) — concall PDFs/PPTX can ride in the same pick</div>
           <div style={{ fontSize: F.sm, color: C.body, lineHeight: 1.65, marginTop: 8, maxWidth: 780, margin: '8px auto' }}>

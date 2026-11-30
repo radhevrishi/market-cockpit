@@ -433,6 +433,24 @@ export const MIGRATIONS: readonly Migration[] = [
       ) d WHERE t.key = d.key;
       UPDATE tradebook_trade t SET key = n.nk FROM tb_nk n WHERE t.key = n.key AND t.key <> n.nk;`,
   },
+  {
+    // zzz1310c — Capex Tracker news: one row per capex sighting (an exchange filing, a news item, a gainers event, a concall line).
+    //   Projects and the ranking are worked out when read (lib/capex/core), so a rule change applies to the whole history.
+    id: 14, name: 'capex_event',
+    sql: `
+      CREATE TABLE IF NOT EXISTS capex_event (
+        id          TEXT PRIMARY KEY,
+        market      TEXT NOT NULL CHECK (market IN ('IN', 'US')),
+        ticker      TEXT NOT NULL,
+        event_date  DATE NOT NULL,
+        source      TEXT NOT NULL,
+        data        JSONB NOT NULL,
+        first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        last_seen   TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS capex_event_date_idx ON capex_event (market, event_date DESC);
+      CREATE INDEX IF NOT EXISTS capex_event_ticker_idx ON capex_event (market, ticker, event_date DESC);`,
+  },
 ] as const;
 
 const LOCK_ID = 88_301_883;   // advisory-lock id for migrations

@@ -551,6 +551,14 @@ export const APP_JOBS: readonly AppJob[] = [
     console.log('[inflection-radar]', r.industries.map((i) => `${i.id}:${i.top}`).join(' '));
     return { ok: true, status: 200 };
   } },
+  // zzz1310c — Capex Tracker news: capex sightings from the app's own feeds (NSE / BSE filing windows, news archive, gainers
+  // CAPACITY events, Signals, Transformation Radar lines) → Postgres capex_event. No AI; ≤ 12 filing PDFs read a run.
+  // First run backfills 120 days of filings + 180 days of news. By hand: POST /api/v1/capex?run=1.
+  { name: 'capex-news', crons: ['19 4,10,16 * * *'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/capex/server collectCapex (filings + news + gainers + signals + radar → capex_event); by hand: POST /api/v1/capex?run=1', run: async () => {
+    const r = await (await import('./capex/server')).collectCapex({ budgetMs: 7 * MIN });
+    console.log('[capex-news]', r.days, 'days', JSON.stringify(r.bySource), r.notes.join(' | '));
+    return { ok: r.ok, status: 200 };
+  } },
   { name: 'transformational-archive', crons: ['17 3 * * 2-6', '23 12 * * 1-5', '43 13 * * 1-5', '27 17 * * 1-5', '47 23 * * 1-5'],   // zzz1188/1189 — + 17:53 / 19:13 / 22:57 IST: today's India gainers (swept from 16:20 IST, sometimes finishing late evening) reach the board the same day
     timeoutMs: 12 * MIN, workflow: 'daily-research.yml', does: 'GET /api/v1/ai-gainers/research?archive=1&lite=1 for the stored sessions of the last 14 days (IN + US), then POST /api/v1/transformational/ai {auto} per market', run: transformationalJob },
   // zzz913 — Daily Gainers Brief (was a Claude scheduled task). Logic in lib/gainers-brief.ts (loaded lazily: no import edit here).
