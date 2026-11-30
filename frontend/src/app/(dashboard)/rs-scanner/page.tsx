@@ -13,7 +13,7 @@ const COLS: Array<{ k: SortK | null; label: string; tip: string }> = [
   { k: 'rs', label: 'RS', tip: 'RS rank 1–99 in this market (3 months 40%, 6 months 30%, 1 year 30%). 99 = stronger than 99% of companies.' },
   { k: 'rs1w', label: '1W Δ', tip: 'RS rank change over 1 week (5 sessions).' },
   { k: 'rs4w', label: '4W Δ', tip: 'RS rank change over 4 weeks (20 sessions).' },
-  { k: 'rslD', label: 'RS line high', tip: 'Sessions since the RS line (price ÷ index) made its 52-week high. 0 = today.' },
+  { k: 'rslD', label: 'RS line high', tip: 'Sessions since the RS line (price ÷ index) made its 52-week high (0 = today), and how far under that high it is now.' },
   { k: 'hiGap', label: 'From 52w high', tip: '% the price is under its 52-week high.' },
   { k: null, label: 'Stage', tip: 'Weekly stage (2 = uptrend).' },
   { k: 'grpRank', label: 'Group', tip: 'Industry group rank by median RS (1 = strongest).' },
@@ -104,7 +104,7 @@ export default function RsScannerPage() {
                       <td style={{ padding: 8, fontWeight: 900, color: (r.rs ?? 0) >= 80 ? C.green : (r.rs ?? 0) >= 60 ? C.cyan : C.muted }}>{r.rs ?? '—'}</td>
                       <td style={{ padding: 8, color: (r.rs1w ?? 0) > 0 ? C.green : (r.rs1w ?? 0) < 0 ? C.red : C.muted }}>{sgn(r.rs1w)}</td>
                       <td style={{ padding: 8, fontWeight: (r.rs4w ?? 0) >= 15 ? 800 : 400, color: (r.rs4w ?? 0) > 0 ? C.green : (r.rs4w ?? 0) < 0 ? C.red : C.muted }}>{sgn(r.rs4w)}</td>
-                      <td style={{ padding: 8, color: r.rslD != null && r.rslD <= 5 ? C.green : C.text2 }}>{r.rslD == null ? '—' : r.rslD === 0 ? 'today' : `${r.rslD} ago`}{r.rslG != null && r.rslD !== 0 ? <span style={{ color: C.dim, fontSize: 11 }}> ({r.rslG}%)</span> : null}</td>
+                      <td style={{ padding: 8, color: r.rslD != null && r.rslD <= 5 ? C.green : C.text2 }}>{r.rslD == null ? '—' : r.rslD === 0 ? 'today' : `${r.rslD} ago`}{r.rslG != null && r.rslD !== 0 ? <span title="How far the RS line is under that high now" style={{ color: r.rslG <= -5 ? C.amber : C.dim, fontSize: 11 }}> · {Math.abs(r.rslG).toFixed(1)}% under</span> : null}</td>
                       <td style={{ padding: 8, color: C.text2 }}>{r.hiGap == null ? '—' : `${r.hiGap}%`}</td>
                       <td style={{ padding: 8, color: r.stage === 2 ? C.green : r.stage === 4 ? C.red : C.text2 }}>{r.stage ?? '—'}{r.stage === 2 && r.health === 0 ? <span style={{ color: C.amber }}> weak</span> : null}</td>
                       <td style={{ padding: 8, color: C.text2, whiteSpace: 'nowrap' }}>{r.grpRank != null ? `#${r.grpRank} (${r.grpMed})` : '—'}</td>

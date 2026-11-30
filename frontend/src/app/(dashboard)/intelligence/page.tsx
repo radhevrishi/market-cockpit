@@ -62,6 +62,9 @@ export default function IntelligencePage() {
     && (!heldOnly || r.held) && (!newOnly || r.isNew)
     && (!q.trim() || `${r.ticker} ${r.company} ${r.industry || ''}`.toUpperCase().includes(q.trim().toUpperCase()))), [rows, market, fams, hub, heldOnly, newOnly, q]);
   const shown = useMemo(() => base.filter((r) => lists.has(r.list)), [base, lists]);
+  // zzz1312 — the daily short list: READY, strong confluence, and a chart entry that can be acted on today
+  // (not "extended — wait", risk 1–12%). The full lists stay below.
+  const today = useMemo(() => rows.filter((r) => (market === 'ALL' || r.market === market) && actionable(r)).slice(0, 12), [rows, market]);
   const listCount = useMemo(() => { const m = new Map<IntelList, number>(); for (const r of base) m.set(r.list, (m.get(r.list) || 0) + 1); return m; }, [base]);
   const hubs = useMemo(() => [...new Set(rows.flatMap((r) => r.hubs))].sort(), [rows]);
   const sources: any[] = last?.sources || [];
@@ -98,6 +101,8 @@ export default function IntelligencePage() {
 
           {showCov && <Coverage sources={sources} statusOf={statusOf} rsPast={last.rsPast} />}
 
+          {today.length > 0 && <TodayList rows={today} onOpen={(k) => { setOpen(toggle(open, k)); setTimeout(() => { try { document.getElementById(`intel-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* ignore */ } }, 50); }} />}
+
           {/* filters */}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12, alignItems: 'center' }}>
             {(['ALL', 'IN', 'US'] as const).map((m) => <button key={m} onClick={() => setMarket(m)} style={chip(market === m)}>{m === 'ALL' ? 'Both' : m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>)}
@@ -121,7 +126,7 @@ export default function IntelligencePage() {
           {/* rows */}
           <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
             {shown.slice(0, 300).map((r) => { const isOpen = open.has(r.key); return (
-              <div key={r.key} style={{ border: `1px solid ${C.border}`, borderLeft: `4px solid ${LIST_COL[r.list]}`, borderRadius: 8, padding: '8px 12px', background: C.bg }}>
+              <div key={r.key} id={`intel-${r.key}`} style={{ border: `1px solid ${C.border}`, borderLeft: `4px solid ${LIST_COL[r.list]}`, borderRadius: 8, padding: '8px 12px', background: C.bg }}>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 22, fontWeight: 900, color: r.score >= 50 ? C.green : r.score >= 30 ? C.cyan : C.muted, minWidth: 38 }} title="Confluence score: best item per family (each family capped), +5 for RS 70+ and +5 for Rule of 40 / ROCE, × 1.15 when 3+ families agree">{r.score}</span>
                   <a href={`/charts?m=${r.market}&t=${encodeURIComponent(r.ticker)}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 16, fontWeight: 900, color: C.text, textDecoration: 'none' }}>{r.ticker}</a>
@@ -162,6 +167,47 @@ export default function IntelligencePage() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** zzz1312 — READY, score 55+, entry not "wait", risk 1–12%: the names worth looking at first today. */
+const TODAY_MIN_SCORE = 55;
+function actionable(r: IntelRow): boolean {
+  if (r.list !== 'READY' || r.score < TODAY_MIN_SCORE || !r.entry) return false;
+  if (/wait/i.test(r.entry.kind)) return false;
+  const k = r.entry.riskPct;
+  return k == null || (k >= 1 && k <= 12);
+}
+function TodayList({ rows, onOpen }: { rows: IntelRow[]; onOpen: (key: string) => void }) {
+  return (
+    <div style={{ marginTop: 12, border: `1px solid ${C.green}`, borderRadius: 10, background: C.bg, padding: '10px 12px' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 900, color: C.text, fontSize: 15 }}>🎯 Look at these first today</span>
+        <span style={{ fontSize: 12, color: C.muted }}>Ready names with score {TODAY_MIN_SCORE}+ and a chart entry you can act on now (not extended, stop 1–12% away). Click a name for the full evidence.</span>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginTop: 6 }}>
+        <thead><tr style={{ color: C.muted, fontSize: 11.5, textAlign: 'left' }}>
+          <th style={{ padding: '4px 6px' }}>Score</th><th style={{ padding: '4px 6px' }}>Company</th><th style={{ padding: '4px 6px' }}>Strongest reason</th>
+          <th style={{ padding: '4px 6px' }}>Entry</th><th style={{ padding: '4px 6px' }}>Stop / risk</th><th style={{ padding: '4px 6px' }}>RS</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => { const top = [...r.evidence].sort((a, b) => b.points - a.points)[0]; return (
+            <tr key={r.key} style={{ borderTop: `1px solid ${C.border}`, cursor: 'pointer' }} onClick={() => onOpen(r.key)}>
+              <td style={{ padding: '5px 6px', fontWeight: 900, color: C.green, fontSize: 15 }}>{r.score}</td>
+              <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>
+                <b style={{ color: C.text }}>{r.ticker}</b> <span style={{ fontSize: 11 }}>{r.market === 'IN' ? '🇮🇳' : '🇺🇸'}</span>
+                {r.held && <span style={{ fontSize: 10.5, fontWeight: 900, color: C.green }}> ● HELD</span>}
+                {r.isNew && <span style={{ fontSize: 10.5, fontWeight: 900, color: '#A78BFA' }}> NEW</span>}
+                <div style={{ fontSize: 11, color: C.muted }}>{r.familyCount} families · {r.industry || ''}</div>
+              </td>
+              <td style={{ padding: '5px 6px', color: C.text2 }}>{top ? <><span style={{ color: FAM_COL[top.family], fontWeight: 800 }}>{top.tool}:</span> {top.line}</> : '—'}</td>
+              <td style={{ padding: '5px 6px', color: C.text2 }}>{r.entry?.kind || '—'}</td>
+              <td style={{ padding: '5px 6px', color: C.text2, whiteSpace: 'nowrap' }}>{r.entry?.stop != null ? r.entry.stop.toFixed(2) : '—'}{r.entry?.riskPct != null ? ` (${r.entry.riskPct.toFixed(1)}%)` : ''}</td>
+              <td style={{ padding: '5px 6px', color: C.text2 }}>{r.rs != null ? Math.round(r.rs) : '—'}</td>
+            </tr>); })}
+        </tbody>
+      </table>
     </div>
   );
 }

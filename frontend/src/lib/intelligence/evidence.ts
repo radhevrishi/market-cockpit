@@ -3,7 +3,7 @@
 // Points stay under the family caps of lib/best-picks/score FAMILY_CAP (the scorer caps them again).
 import type { Evidence } from '@/lib/best-picks/score';
 import type { RsRow } from '@/lib/rs-scanner/core';
-import { inTopGroups } from '@/lib/rs-scanner/core';
+import { inTopGroups, RSL_NEAR_NEW } from '@/lib/rs-scanner/core';
 import { maEntry } from '@/lib/ma-entries';
 import { isTradingDesk } from '@/lib/deal-round-trip';
 
@@ -15,9 +15,9 @@ export function rsEvidence(r: RsRow, market: 'IN' | 'US', today: string): Eviden
   const out: Evidence[] = [];
   const e = (points: number, line: string, id: string): Evidence => ({ family: 'MOMENTUM', tool: 'RS Scanner', points, line, date: today, id: `rs:${market}:${r.t}:${id}` });
   if (r.rslLead) out.push(e(12, `RS line at a 52-week high while the price is still ${r.hiGap}% under its own high (strength before price)`, 'lead'));
-  else if (r.rslD != null && r.rslD <= 5) out.push(e(6, `RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`, 'rslnew'));
+  else if (r.rslD != null && r.rslD <= 5 && (r.rslG ?? 0) >= -RSL_NEAR_NEW) out.push(e(6, `RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`, 'rslnew'));
   if (r.rs4w != null && r.rs4w >= 15) out.push(e(10, `RS rank up ${r.rs4w} in 4 weeks (now ${r.rs})`, 'rising'));
-  if (r.rs != null && r.rs >= 80 && inTopGroups(r)) out.push(e(8, `RS ${r.rs} in a leading group (${r.ind}: group #${r.grpRank} of ${r.grpN} by median RS)`, 'topgroup'));
+  if (r.rs != null && r.rs >= 80 && r.stage !== 4 && inTopGroups(r)) out.push(e(8, `RS ${r.rs} in a leading group (${r.ind}: group #${r.grpRank} of ${r.grpN} by median RS)`, 'topgroup'));
   return out;
 }
 
@@ -65,7 +65,8 @@ export function techWarnings(row: any): string[] {
   const w: string[] = [];
   if (row?.distWarn === 1) w.push('distribution days piling up (sellers active)');
   // zzz1310 — anchored VWAP from the latest results (lib/anchored-vwap): below it = the average buyer since results is losing
-  if ((row?.avwapErnSt === 'L' || row?.avwapErnSt === 'B') && typeof row?.pctFromErnVwap === 'number')
+  // zzz1312 — under 2% below is everyday noise, not a warning
+  if ((row?.avwapErnSt === 'L' || row?.avwapErnSt === 'B') && typeof row?.pctFromErnVwap === 'number' && Math.abs(row.pctFromErnVwap) >= 2)
     w.push(`${Math.abs(row.pctFromErnVwap).toFixed(1)}% below its Earnings VWAP — buyers since results are under water`);
   return w;
 }

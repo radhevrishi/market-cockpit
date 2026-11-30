@@ -4588,3 +4588,13 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   dated < 45 days later (KAYNES EO 12 Nov vs screener.in notice 21 Nov — screener and chart had different anchors). RS line: index
   closes fall back to theme-cycle dailyHistory when the run's Yahoo read fails. RS line / past RS fill on the first India build after
   the zzz1310e deploy (US: first US build); US VWAP fields fill on the next US build (14:45 / 18:45 / 22:45 / 02:45 UTC).
+- zzz1312 (30 Nov): owner checks of RS Scanner, Intelligence and Best Picks. RS line figures checked against Nifty-BeES — correct.
+  RS presets: "RS line new high before price" also needs the RS line still within 3% of that high (`RSL_NEAR_LEAD`; HMAAGRO had
+  peaked 2 sessions ago and fallen 8%), "RS line new high (10 sessions)" within 5% (`RSL_NEAR_NEW`), "Top RS in top groups" leaves
+  Stage 4 out; the RS line column says "x% under". Intelligence: "🎯 Look at these first today" table on top (READY, score ≥ 55,
+  entry not "wait", stop 1–12% away); Earnings VWAP warning only at 2%+ below; D/E ≥ 50 (99 = screener cap, equity near zero /
+  negative) says "not meaningful" (best-picks score.ts, also the email). The "0 of N have an RS line" and "no stored radar" notes
+  on the 30 Nov 20:06 build were timing (snapshot / inflection radar built after it). Best Picks page redesigned: regime cards with
+  the rule, today's picks as cards (every reason, entry, stop, risk, links), the email's other lists as short tables with the reason,
+  "not in the email" folded with a search, the email itself behind a button. Stored rows now carry evidence, entry, RS, stage, cap,
+  freshness and `overflow` (`Selection.placed`: a name that qualified for a list cut to length says "list full", not a bare "not shown").

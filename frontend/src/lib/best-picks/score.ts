@@ -161,7 +161,8 @@ export function scoreCandidate(c: Candidate, today: string): Scored {
     const d = daysBetween(today, c.resultsOn);
     if (d >= 0 && d <= RESULTS_SOON_DAYS) warnings.push(`results ${d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`} (${c.resultsOn})`);
   }
-  if (t?.de != null && t.de > 1) warnings.push(`debt ÷ equity ${fmt1(t.de)}`);
+  if (t?.de != null && t.de >= 50) warnings.push('debt ÷ equity not meaningful — equity is near zero or negative');   // zzz1312 — 99 is the screener cap
+  else if (t?.de != null && t.de > 1) warnings.push(`debt ÷ equity ${fmt1(t.de)}`);
   for (const v of vetoes) breakdown.push(`✕ ${v}`);
   for (const w of warnings) breakdown.push(`! ${w}`);
   if (excluded) breakdown.push(`⊘ left out: ${excluded}`);
@@ -210,6 +211,9 @@ export interface Selection {
   rewardedWatch: Scored[];
   regimeHeld: Scored[];                            // would qualify, held back by the market regime
   excluded: Scored[];
+  /** zzz1312 — every list a name was placed on BEFORE the email's lists were cut to length (sentKey → list word), so the page
+   *  can say "would qualify — list full" instead of an unexplained "not shown". */
+  placed?: Map<string, string>;
 }
 
 /** Choose the email's lists from scored candidates. Pure. */
@@ -241,6 +245,11 @@ export function selectPicks(all: Scored[], regimes: Record<Mkt, MarketRegime | n
     if (s.vetoes.length === 1 && s.score >= 30 && !s.vetoes[0].startsWith('already rewarded')) sel.nearMiss.push(s);
     else if (catalystFresh) sel.newCatalysts.push(s);
   }
+  const placed = new Map<string, string>();
+  const mark = (xs: Scored[], w: string) => { for (const x of xs) if (!placed.has(sentKey(x))) placed.set(sentKey(x), w); };
+  mark(sel.top, 'TOP'); mark(sel.addOn, 'ADD-ON'); mark(sel.stillValid, 'STILL VALID'); mark(sel.regimeHeld, 'REGIME HELD');
+  mark(sel.rewardedWatch, 'RAN ALREADY'); mark(sel.nearMiss, 'NEAR MISS'); mark(sel.newCatalysts, 'NEW CATALYST');
+  sel.placed = placed;
   sel.nearMiss = sel.nearMiss.slice(0, 5);
   sel.newCatalysts = sel.newCatalysts.slice(0, 10);
   sel.rewardedWatch = sel.rewardedWatch.slice(0, 6);

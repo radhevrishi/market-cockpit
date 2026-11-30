@@ -28,7 +28,7 @@ export interface BestPicksOut {
   ok: boolean; dry: boolean; sent: NotifyResult | null; alreadySent: boolean; partial: string | null; quiet: boolean;
   channels: { telegram: boolean; email: boolean };
   counts: Record<string, number>; sources: SourceStatus[];
-  rendered?: Rendered; scored?: Array<Pick<Scored, 'market' | 'ticker' | 'company' | 'score' | 'familyCount' | 'vetoes' | 'warnings' | 'excluded' | 'breakdown'> & { list: string }>;
+  rendered?: Rendered; scored?: Array<Pick<Scored, 'market' | 'ticker' | 'company' | 'score' | 'familyCount' | 'vetoes' | 'warnings' | 'excluded' | 'breakdown'> & { list: string; [k: string]: unknown }>;
 }
 
 /** One source's result + its line for the health table. */
@@ -301,8 +301,23 @@ export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
   const partial = failed.length ? failed.map((s) => s.label).join(', ') : null;
 
   const rendered = renderEmail({ dateLabel: briefDate(now), today, regimes, sel, sources, candidates: scored.length, tookMs: Date.now() - t0, version: BEST_PICKS_VERSION, siteUrl: SITE });
-  const listOf = (s: Scored) => sel.top.some((x) => sentKey(x) === sentKey(s)) ? 'TOP' : sel.addOn.some((x) => sentKey(x) === sentKey(s)) ? 'ADD-ON' : sel.stillValid.includes(s) ? 'STILL VALID' : sel.regimeHeld.includes(s) ? 'REGIME HELD' : sel.rewardedWatch.includes(s) ? 'RAN ALREADY' : sel.nearMiss.includes(s) ? 'NEAR MISS' : sel.newCatalysts.includes(s) ? 'NEW CATALYST' : s.excluded ? 'LEFT OUT' : 'NOT SHOWN';
-  const scoredOut = [...scored].sort((a, b) => b.score - a.score).map((s) => ({ market: s.market, ticker: s.ticker, company: s.company, score: s.score, familyCount: s.familyCount, vetoes: s.vetoes, warnings: s.warnings, excluded: s.excluded, breakdown: s.breakdown, list: listOf(s) }));
+  // zzz1312 — the list a name is on in the email; a name that qualified for a list but did not fit (lists are cut to length)
+  // says so ("… — list full") instead of an unexplained "not shown".
+  const inEmail = new Map<string, string>();
+  const put = (xs: Scored[], w: string) => { for (const x of xs) if (!inEmail.has(sentKey(x))) inEmail.set(sentKey(x), w); };
+  put(sel.top, 'TOP'); put(sel.addOn, 'ADD-ON'); put(sel.stillValid, 'STILL VALID'); put(sel.regimeHeld, 'REGIME HELD');
+  put(sel.rewardedWatch, 'RAN ALREADY'); put(sel.nearMiss, 'NEAR MISS'); put(sel.newCatalysts, 'NEW CATALYST');
+  const freshOf = new Map<string, string>([...sel.top, ...sel.addOn].map((x) => [sentKey(x), x.fresh]));
+  const listOf = (s: Scored) => inEmail.get(sentKey(s)) ?? (s.excluded ? 'LEFT OUT' : 'NOT SHOWN');
+  const overflowOf = (s: Scored) => (inEmail.has(sentKey(s)) ? null : sel.placed?.get(sentKey(s)) ?? null);
+  const cut = (t: string, n = 180) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const scoredOut = [...scored].sort((a, b) => b.score - a.score).map((s) => ({
+    market: s.market, ticker: s.ticker, company: s.company, score: s.score, familyCount: s.familyCount, vetoes: s.vetoes, warnings: s.warnings,
+    excluded: s.excluded, breakdown: s.breakdown, list: listOf(s), overflow: overflowOf(s), fresh: freshOf.get(sentKey(s)) ?? null,
+    held: s.held, rewarded: s.rewarded, resultsOn: s.resultsOn, quality: s.quality, entry: s.entry,
+    rs: s.tech?.rs ?? null, stage: s.tech?.stage ?? null, mc: s.tech?.mc ?? null, chg: s.tech?.chg ?? null, px: s.tech?.px ?? null, industry: s.tech?.industry ?? null,
+    evidence: s.evidence.map((e) => ({ family: e.family, tool: e.tool, points: e.points, line: cut(e.line), date: e.date, url: e.url ?? null })),
+  }));
   const counts = { candidates: scored.length, top: sel.top.length, addOn: sel.addOn.length, stillValid: sel.stillValid.length, nearMiss: sel.nearMiss.length, newCatalysts: sel.newCatalysts.length, regimeHeld: sel.regimeHeld.length, rewarded: sel.rewardedWatch.length, excluded: sel.excluded.length, failedSources: failed.length };
 
   // the last run is kept for the /best-picks page (dry runs included, so a preview shows there too)

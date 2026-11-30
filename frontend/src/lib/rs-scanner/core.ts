@@ -13,6 +13,10 @@ export type RsMarket = 'IN' | 'US';
 export const LARGE_CAP: Record<RsMarket, number> = { IN: 30_000, US: 10_000 };     // ₹ Cr / $ million
 export const MIN_TRADED: Record<RsMarket, number> = { IN: 1, US: 2 };            // ₹ Cr / $ million a day (default filter)
 export const MIN_GROUP = 3;
+/** zzz1312 — the RS line must still be near its high to count as "at a new high": a line that peaked 2 sessions ago and has
+ *  since fallen 8% is no longer leading. Lead preset: within 3% of the high; 10-session preset: within 5%. */
+export const RSL_NEAR_LEAD = 3;
+export const RSL_NEAR_NEW = 5;
 /** past ranks from the bars are used only when at least this share of ranked rows carries the past score */
 export const PAST_COVERAGE_MIN = 0.8;
 
@@ -97,7 +101,7 @@ export function buildRsScan(market: RsMarket, rows: ReadonlyArray<any>, builtAt:
       px, chg: num(r.chg), rs,
       rs1w: rs != null && a5 != null ? rs - a5 : null, rs4w: rs != null && a20 != null ? rs - a20 : null,
       rslD, rslG: num(r.rslG), rsl1M: num(r.rsl1M),
-      rslLead: rslD == null || hiGap == null ? null : rslD <= 2 && hiGap >= 3,
+      rslLead: rslD == null || hiGap == null ? null : rslD <= 2 && hiGap >= 3 && (num(r.rslG) ?? 0) >= -RSL_NEAR_LEAD,
       hiGap, stage: num(r.twSt), health: num(r.twH), adr: num(r.adrP),
       traded: px != null && vol != null ? Math.round((market === 'IN' ? px * vol / 1e7 : px * vol / 1e6) * 100) / 100 : null,
       grpMed: null, grpRank: null, grpN: null,
@@ -123,10 +127,10 @@ export function buildRsScan(market: RsMarket, rows: ReadonlyArray<any>, builtAt:
 // ── presets ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type RsPreset = 'all' | 'rsl-lead' | 'rsl-new' | 'rising' | 'top-groups' | 'rs80-high-s2';
 export const PRESETS: Array<{ id: RsPreset; label: string; hint: string }> = [
-  { id: 'rsl-lead', label: 'RS line new high before price', hint: 'The stock ÷ index line made a 52-week high in the last 2 sessions, while the price is still 3% or more under its own 52-week high. Often an early sign of a new leader.' },
-  { id: 'rsl-new', label: 'RS line new high (10 sessions)', hint: 'The RS line made a 52-week high in the last 10 sessions.' },
+  { id: 'rsl-lead', label: 'RS line new high before price', hint: 'The stock ÷ index line made a 52-week high in the last 2 sessions and is still within 3% of it, while the price is 3% or more under its own 52-week high. Often an early sign of a new leader.' },
+  { id: 'rsl-new', label: 'RS line new high (10 sessions)', hint: 'The RS line made a 52-week high in the last 10 sessions and is still within 5% of it.' },
   { id: 'rising', label: 'Rising RS (+15 ranks in 4 weeks)', hint: 'RS rank is up 15 or more over 4 weeks: money is moving in.' },
-  { id: 'top-groups', label: 'Top RS in top groups', hint: 'RS 80+ and the industry group is in the top 20% of groups by median RS.' },
+  { id: 'top-groups', label: 'Top RS in top groups', hint: 'RS 80+, not in Stage 4, and the industry group is in the top 20% of groups by median RS.' },
   { id: 'rs80-high-s2', label: 'RS 80+ near 52-week high, Stage 2', hint: 'RS 80 or more, within 10% of the 52-week high, weekly Stage 2.' },
   { id: 'all', label: 'All ranked', hint: 'Every company with an RS rank, strongest first.' },
 ];
@@ -136,9 +140,9 @@ export function inTopGroups(r: Pick<RsRow, 'grpRank' | 'grpN'>, share = 0.2): bo
 export function matchesPreset(r: RsRow, p: RsPreset): boolean {
   switch (p) {
     case 'rsl-lead': return r.rslLead === true && r.stage !== 4;
-    case 'rsl-new': return r.rslD != null && r.rslD <= 10;
+    case 'rsl-new': return r.rslD != null && r.rslD <= 10 && (r.rslG ?? 0) >= -RSL_NEAR_NEW;
     case 'rising': return r.rs4w != null && r.rs4w >= 15;
-    case 'top-groups': return r.rs != null && r.rs >= 80 && inTopGroups(r);
+    case 'top-groups': return r.rs != null && r.rs >= 80 && r.stage !== 4 && inTopGroups(r);
     case 'rs80-high-s2': return r.rs != null && r.rs >= 80 && r.hiGap != null && r.hiGap <= 10 && r.stage === 2;
     default: return r.rs != null;
   }
@@ -152,7 +156,7 @@ export function filterRows(rows: RsRow[], f: RsFilter): RsRow[] {
 export function rsWhy(r: RsRow): string[] {
   const w: string[] = [];
   if (r.rslLead) w.push(`RS line at a 52-week high while price is ${r.hiGap}% under its high`);
-  else if (r.rslD != null && r.rslD <= 10) w.push(`RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`);
+  else if (r.rslD != null && r.rslD <= 10 && (r.rslG ?? 0) >= -RSL_NEAR_NEW) w.push(`RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`);
   if (r.rs4w != null && r.rs4w >= 15) w.push(`RS rank up ${r.rs4w} in 4 weeks (now ${r.rs})`);
   if (r.rs != null && r.rs >= 80 && inTopGroups(r)) w.push(`RS ${r.rs} in a top group (${r.ind}, group #${r.grpRank} of ${r.grpN})`);
   return w;
