@@ -2,7 +2,7 @@
 // in its data window / symbol info). All from the screener snapshot row (live price laid over while the market is open). Pure.
 import type { ScreenRow } from '@/lib/screener/types';
 
-export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string }
+export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string; /** zzz1325 — 'fund' = fundamentals row */ g?: 'fund' }
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const pct = (v: number, d = 1) => `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
 const DAY = 86_400_000;
@@ -39,19 +39,33 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   if (fin(a.adrP)) out.push({ k: 'ADR', v: `${a.adrP.toFixed(1)}%`, tip: 'Average daily range, 20 sessions — size the stop with it' });
   if (fin(a.rsi)) out.push({ k: 'RSI', v: a.rsi.toFixed(0), tone: a.rsi >= 75 ? 'warn' : a.rsi <= 30 ? 'bad' : undefined });
   if (fin(r.mc)) out.push({ k: 'Mkt cap', v: money(r.mc, m) });
-  const pc = (k: string, v: unknown, good: number, bad: number, tip?: string) => { if (fin(v)) out.push({ k, v: `${v.toFixed(0)}%`, tone: v >= good ? 'good' : v < bad ? 'bad' : undefined, tip }); };
-  pc('Gross margin', a.gmFY, 40, 15, 'Gross margin, latest full year');
-  pc('OPM', fin(r.opmTTM) ? r.opmTTM : a.opmFY, 15, 0, fin(r.opmTTM) ? 'Operating margin, last 4 quarters' : 'Operating margin, latest full year');
-  pc('FCF margin', fin(a.fcfmT) ? a.fcfmT : a.fcfmTTM, 10, 0, fin(a.fcfmT) ? 'FCF margin, trailing 12 months' : 'FCF margin, latest full year');
-  pc('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8);
-  if (fin(a.r40)) out.push({ k: 'Rule of 40', v: a.r40.toFixed(0), tone: a.r40 >= 40 ? 'good' : a.r40 < 20 ? 'bad' : undefined, tip: 'Quarterly revenue growth + FCF margin' });
-  if (fin(a.pe)) out.push({ k: 'P/E', v: a.pe.toFixed(0), tone: a.pe > 80 ? 'warn' : undefined });
-  if (fin(r.de)) out.push({ k: 'Debt / equity', v: r.de >= 50 ? 'n/m' : r.de.toFixed(2), tone: r.de > 1 ? 'bad' : r.de <= 0.3 ? 'good' : undefined });
-  if (m === 'IN' && fin(a.prom)) out.push({ k: 'Promoter', v: `${a.prom.toFixed(0)}%`, tone: a.prom < 30 ? 'warn' : undefined });
-  if (fin(r.revQYoY)) out.push({ k: 'Sales Q YoY', v: pct(r.revQYoY, 0), tone: r.revQYoY >= 20 ? 'good' : r.revQYoY < 0 ? 'bad' : undefined });
-  if (fin(r.epsQYoY)) out.push({ k: 'EPS Q YoY', v: pct(r.epsQYoY, 0), tone: r.epsQYoY >= 25 ? 'good' : r.epsQYoY < 0 ? 'bad' : undefined });
-  if (fin(a.revTTMYoY)) out.push({ k: 'Sales TTM YoY', v: pct(a.revTTMYoY, 0), tone: a.revTTMYoY >= 20 ? 'good' : a.revTTMYoY < 0 ? 'bad' : undefined });
-  if (fin(a.gpQYoY)) out.push({ k: 'Gross profit Q YoY', v: pct(a.gpQYoY, 0), tone: a.gpQYoY >= 20 ? 'good' : a.gpQYoY < 0 ? 'bad' : undefined });
+  // zzz1325 — fundamentals are ALWAYS shown (in their own row, `g: 'fund'`): a blank says "—" with why, so a missing figure is
+  // never mistaken for a figure the strip forgot. Growth first, then margins / returns, then valuation and balance sheet.
+  const F = (k: string, v: string | null, tone?: KeyStat['tone'], tip?: string) =>
+    out.push({ k, v: v ?? '—', tone: v == null ? undefined : tone, tip: v == null ? `${tip ? tip + ' — ' : ''}not in our data for this company` : tip, g: 'fund' });
+  const gr = (k: string, v: unknown, good: number, tip: string) => F(k, fin(v) ? pct(v, 0) : null, fin(v) ? (v >= good ? 'good' : v < 0 ? 'bad' : undefined) : undefined, tip);
+  const mg = (k: string, v: unknown, good: number, bad: number, tip: string) => F(k, fin(v) ? `${v.toFixed(0)}%` : null, fin(v) ? (v >= good ? 'good' : v < bad ? 'bad' : undefined) : undefined, tip);
+  gr('Sales Q YoY', r.revQYoY, 20, 'Revenue, latest quarter vs the same quarter a year ago');
+  gr('Sales TTM YoY', a.revTTMYoY, 20, 'Revenue, last 4 quarters vs the 4 before');
+  gr('Gross profit Q YoY', a.gpQYoY, 20, 'Gross profit, latest quarter vs a year ago');
+  gr('Gross profit FY YoY', a.gpAYoY, 20, 'Gross profit, latest full year vs the year before');
+  gr('EBITDA FY YoY', r.ebitdaAYoY, 20, 'EBITDA, latest full year vs the year before');
+  gr('EPS Q YoY', r.epsQYoY, 25, 'Diluted EPS, latest quarter vs a year ago');
+  gr('EPS TTM YoY', a.epsTTMYoY, 25, 'Diluted EPS, last 4 quarters vs the 4 before');
+  mg('Gross margin', a.gmFY, 40, 15, 'Gross margin, latest full year');
+  const opm = fin(r.opmTTM) ? r.opmTTM : a.opmFY;
+  const opmMove = fin(r.opmTTM) && fin(a.opmFY) ? r.opmTTM - a.opmFY : null;
+  F('OPM', fin(opm) ? `${opm.toFixed(0)}%${opmMove != null && Math.abs(opmMove) >= 0.5 ? ` (${opmMove > 0 ? '+' : ''}${opmMove.toFixed(1)} pt)` : ''}` : null,
+    fin(opm) ? (opmMove != null && opmMove <= -1 ? 'warn' : opm >= 15 ? 'good' : opm < 0 ? 'bad' : undefined) : undefined,
+    fin(r.opmTTM) ? 'Operating margin, last 4 quarters (change vs the last full year in brackets)' : 'Operating margin, latest full year');
+  mg('FCF margin', fin(a.fcfmT) ? a.fcfmT : a.fcfmTTM, 10, 0, fin(a.fcfmT) ? 'FCF margin, trailing 12 months' : 'FCF margin, latest full year');
+  mg('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8, 'Return on capital employed');
+  mg('ROE', fin(a.roeTTM) ? a.roeTTM : a.roeFY, 18, 5, 'Return on equity');
+  F('Rule of 40', fin(a.r40) ? a.r40.toFixed(0) : null, fin(a.r40) ? (a.r40 >= 40 ? 'good' : a.r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
+  F('P/E', fin(a.pe) ? a.pe.toFixed(0) : null, fin(a.pe) && a.pe > 80 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' earnings (none for loss-makers)');
+  F('P/S', fin(r.ps) ? r.ps.toFixed(1) : null, fin(r.ps) && r.ps > 15 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' sales');
+  F('Debt / equity', fin(r.de) ? (r.de >= 50 ? 'n/m' : r.de.toFixed(2)) : null, fin(r.de) ? (r.de > 1 ? 'bad' : r.de <= 0.3 ? 'good' : undefined) : undefined, 'Latest quarter');
+  if (m === 'IN') F('Promoter', fin(a.prom) ? `${a.prom.toFixed(0)}%` : null, fin(a.prom) && a.prom < 30 ? 'warn' : undefined, 'Promoter holding, latest quarter');
   if (fin(a.earnD)) {
     const ago = Math.round(now.getTime() / DAY - a.earnD);
     out.push({ k: 'Last results', v: ago <= 0 ? 'today' : `${dayText(a.earnD)} (${ago}d)`, tip: 'Most recent results date — next one is usually about 91 days later' });

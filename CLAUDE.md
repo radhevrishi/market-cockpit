@@ -4690,3 +4690,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   stock; poll 60 s while the market is open, 10 min otherwise. Sortable columns (click header, again = flip, "#" = screen order;
   ↑ / ↓ follow the shown order). Key-numbers strip adds gross margin, OPM, FCF margin, ROCE, Rule of 40, P/E, debt / equity,
   promoter (India), sales TTM YoY, gross profit Q YoY.
+- zzz1325 (1 Dec): Command Center — chart went 0 px tall when the picked stock had no screener row (index / watchlist name outside the
+  screen: no nav + no key strip, so the chart grid fell into the "auto" grid row) → charts column is now flex with the grid taking the
+  rest. Key strip in two rows: Price (trader numbers) + Business (fundamentals ALWAYS shown, "—" with "not in our data" when missing):
+  sales Q / TTM, gross profit Q / FY, EBITDA FY, EPS Q / TTM growth, gross margin, OPM with change vs last full year, FCF margin, ROCE,
+  ROE, Rule of 40, P/E, P/S, debt / equity, promoter (India).

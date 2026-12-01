@@ -300,8 +300,13 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
-          {stats && <div className="mc-cc-stats" aria-label="Key numbers">
-            {stats.map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+          {stats && <div className="mc-cc-statwrap">
+            <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
+              {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+            </div>
+            <div className="mc-cc-stats" aria-label="Fundamentals"><span className="mc-cc-stlab">Business</span>
+              {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+            </div>
           </div>}
           <div className="mc-mgrid" data-n={L.charts}>
             {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
@@ -351,17 +356,23 @@ const CC_CSS = `
 .mc-cc-live { color: #089981; font-size: 9px; margin-left: 3px; vertical-align: super; }
 .mc-cc-foot { font-size: 11.5px; }
 .mc-cc .dim { color: var(--mc-text-3); }
-.mc-cc-charts { display: grid; grid-template-rows: auto auto minmax(0,1fr); gap: 6px; min-height: 0; min-width: 0; overflow: hidden; }
+/* zzz1325 — a column of flex boxes: the chart grid always takes the rest of the height, whether or not the nav / key-numbers rows exist
+   (a symbol with no screener row — an index, a watchlist name outside the screen — had left the chart 0 px tall in grid row 1) */
+.mc-cc-charts { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; overflow: hidden; }
+.mc-cc-charts > .mc-mgrid { flex: 1 1 0; }
 .mc-cc-charts .mc-mgrid[data-n="1"], .mc-cc-charts .mc-mgrid[data-n="2"] { grid-template-rows: minmax(0,1fr); }
 .mc-cc-charts .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
 .mc-cc-charts .mc-mcell { grid-template-rows: auto auto minmax(0,1fr); }
 .mc-cc-charts .mc-mcell-chart { min-height: 0; }
-.mc-cc-stats { display: flex; flex-wrap: wrap; gap: 4px; }
-.mc-cc-stat { display: inline-flex; flex-direction: column; border: 1px solid var(--mc-border-3); border-radius: 7px; padding: 3px 8px; min-width: 64px; background: var(--mc-bg-0); }
+.mc-cc-statwrap { display: grid; gap: 4px; }
+.mc-cc-stats { display: flex; flex-wrap: wrap; gap: 4px; align-items: stretch; }
+.mc-cc-stlab { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--mc-text-3); text-align: center; padding: 0 1px; }
+.mc-cc-stat.na b { color: var(--mc-text-3); font-weight: 500; }
+.mc-cc-stat { display: inline-flex; flex-direction: column; border: 1px solid var(--mc-border-3); border-radius: 7px; padding: 2px 7px; min-width: 58px; background: var(--mc-bg-0); }
 .mc-cc-stat i { font-style: normal; font-size: 10.5px; color: var(--mc-text-3); text-transform: uppercase; letter-spacing: .03em; }
 .mc-cc-stat b { font-size: 13px; color: var(--mc-text-0); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mc-cc-stat.good b { color: #089981; } .mc-cc-stat.bad b { color: #F23645; } .mc-cc-stat.warn b { color: #D97706; }
-.mc-cc-charts .mc-mgrid { min-height: 0; height: 100%; }
+.mc-cc-charts .mc-mgrid { min-height: 0; }
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 @media (max-width: 1100px) {

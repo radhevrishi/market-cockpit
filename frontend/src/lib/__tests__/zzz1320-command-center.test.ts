@@ -85,3 +85,13 @@ test('zzz1323 liquidity filter on every screen (default on)', () => {
   assert.equal(runCc([row({ perf6M: 45, 'adv$': 2 })], scr('rs-stage2'), ctx({ market: 'IN' })).length, 0);
   assert.equal(cleanLayout(null).liquidOnly, true);
 });
+
+test('zzz1325 fundamentals row is always complete: gross profit growth shown, blanks say why', () => {
+  const s = keyStats({ t: 'X', n: 'X', px: 10, gpQYoY: 31, opmTTM: 23, opmFY: 20 } as any, 'US', null, now);
+  const by = Object.fromEntries(s.map((x) => [x.k, x]));
+  assert.equal(by['Gross profit Q YoY'].v, '+31%');
+  assert.equal(by['Gross profit FY YoY'].v, '—');
+  assert.match(by['Gross profit FY YoY'].tip!, /not in our data/);
+  assert.equal(by['OPM'].v, '23% (+3.0 pt)');
+  for (const k of ['Sales Q YoY', 'EPS TTM YoY', 'Gross margin', 'FCF margin', 'ROE', 'P/S', 'Rule of 40']) assert.ok(by[k], k);
+});
