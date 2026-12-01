@@ -4645,4 +4645,4 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   with size not known caps at 60. Transformational Gainers: Multibagger potential column header sorts (click again flips; PGEL too);
   the shown line is the one that backs the label (`bestHeadline` with kind, `backsKind`, `isGarbled`; results release no longer shown
   next to "Order win" when the order sits in the quote); CAPACITY with no "done" line and a planned line → held back; verified rows show
-  the verified sentence; "Script Code: X Sub.:" stripped. Entry Desk: retest stop and size stop labelled apart.
+  the verified sentence; "Script Code: X Sub.:" stripped; our own "; also in the window: …" note is never evidence (ALSO_IN_WINDOW_RE). Entry Desk: retest stop and size stop labelled apart.

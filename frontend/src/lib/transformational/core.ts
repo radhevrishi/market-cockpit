@@ -453,7 +453,9 @@ const STRICT: Partial<Record<TgKind, RegExp>> = {
   APPROVAL: /\b(?:approv\w+|licen[cs]\w*|certif\w+|USFDA|EIR|clearance|accredit\w*|empanel\w*|registration)\b/i,
 };
 /** zzz1317 — does this one line show the labelled event? Only for the kinds a results line is mistaken for. */
-export function backsKind(t: string, kind: TgKind): boolean {
+export function backsKind(t0: string, kind: TgKind): boolean {
+  // our own "; also in the window: capacity commissioned …" note repeats the label — it is not evidence
+  const t = String(t0 || '').replace(ALSO_IN_WINDOW_RE, '');
   const strict = STRICT[kind];
   if (!strict) return true;
   const hit = strict.test(t) || (kind === 'CAPACITY' && DONE_CAP_RE.test(t));
@@ -463,13 +465,14 @@ export function backsKind(t: string, kind: TgKind): boolean {
   if (RESULTS_LEAD_RE.test(t) && !(kind === 'ORDERS' ? ORDER_FIRM_RE.test(t) : kind === 'CAPACITY' ? DONE_CAP_RE.test(t) : /\b(?:received|granted|approval (?:from|for)|issued)\b/i.test(t))) return false;
   return true;
 }
+export const ALSO_IN_WINDOW_RE = /;?\s*also in the window:.*$/i;
 /** OCR noise ("eliFection OF order, inch:ieling any ael inteFin") — capitals inside words. */
 export function isGarbled(t: string): boolean {
   return String(t).split(/\s+/).filter((w) => /^[a-z]+[A-Z]/.test(w.replace(/[^A-Za-z]/g, ''))).length >= 3;
 }
 /** zzz1278 — why the shown text is not the labelled business event, or null. Pure. */
 export function nonEventReason(x: Pick<TgItem, 'kind' | 'headline' | 'whatChanged' | 'quote'>): string | null {
-  const text = [x.headline, x.whatChanged, x.quote].filter(Boolean).join(' \n ');
+  const text = [x.headline, x.whatChanged, x.quote].filter(Boolean).map((c) => String(c).replace(ALSO_IN_WINDOW_RE, '')).join(' \n ');
   if (NON_EVENT_RE.test(text)) return 'the shown text is procedural / legal wording or an award, not a business event';
   if ((x.kind === 'ORDERS' || x.kind === 'CAPACITY' || x.kind === 'APPROVAL') && RATING_RE.test(text) && !(STRICT[x.kind] as RegExp).test(text.replace(RATING_RE, ''))) return 'a credit-rating action, not the labelled event';
   if (x.kind === 'ORDERS' && MOU_RE.test(text) && !ORDER_FIRM_RE.test(text)) return 'an MoU / letter to explore, not a firm order';

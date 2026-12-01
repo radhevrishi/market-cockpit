@@ -27,3 +27,7 @@ test('OCR noise is garbled; scrip-code prefix stripped', () => {
     assert.equal(isGarbled('Date of receipt of eliFection OF order, inch:ieling any ael inteFin i OF inteFiFl'), true);
     assert.equal(stripFilingBoilerplate('Script Code: WANBURY Sub.: Wanbury Limited received approval'), 'Wanbury Limited received approval');
   });
+
+test('our own "also in the window" note is not evidence', () => {
+  assert.equal(backsKind('As filed: “progressing as planned, with commissioning expected by August 2027”; also in the window: capacity commissioned / production started (filed, 2026-11-03)', 'CAPACITY'), false);
+});
