@@ -97,6 +97,28 @@ export function groupProjects(events: CapexEvent[]): CapexProject[] {
   return groups.map(toProject);
 }
 
+/** zzz1313 — the end date a commissioning target points to ("Q2 FY28" → 2027-09-30, "FY27" → 2027-03-31, "March 2027", "2027",
+ *  "18 months" from the sighting). Null when it cannot be read. */
+export function targetDate(t: string | null, from: string): string | null {
+  if (!t) return null;
+  const s = t.toLowerCase().replace(/\s+/g, ' ');
+  const fy = /fy\s?'?(\d{2,4})/.exec(s);
+  const fyYear = fy ? (fy[1].length === 2 ? 2000 + Number(fy[1]) : Number(fy[1])) : null;
+  const q = /q([1-4])/.exec(s), h = /h([12])/.exec(s);
+  if (fyYear) {
+    if (q) { const n = Number(q[1]); const ends = ['06-30', '09-30', '12-31', '03-31']; return `${n === 4 ? fyYear : fyYear - 1}-${ends[n - 1]}`; }
+    if (h) return h[1] === '1' ? `${fyYear - 1}-09-30` : `${fyYear}-03-31`;
+    return `${fyYear}-03-31`;
+  }
+  const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const mm = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\.?\s*,?\s*(20\d{2})/.exec(s);
+  if (mm) { const m = MON.indexOf(mm[1]) + 1; return new Date(Date.UTC(Number(mm[2]), m, 0)).toISOString().slice(0, 10); }
+  const mo = /(\d{1,2})\s*(?:-|to)?\s*(\d{0,2})\s*months/.exec(s);
+  if (mo) { const n = Number(mo[2] || mo[1]); const d = new Date(Date.parse(from)); if (isNaN(+d)) return null; d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); }
+  const y = /\b(20[2-4]\d)\b/.exec(s);
+  return y ? `${y[1]}-12-31` : null;
+}
+
 function toProject(g: CapexEvent[]): CapexProject {
   const newest = [...g].sort((a, b) => b.date.localeCompare(a.date));
   const lastWith = <K extends keyof CapexFacts>(k: K): CapexFacts[K] | null => { for (const e of newest) { const v = e.facts[k]; if (v != null && !(Array.isArray(v) && !v.length)) return v; } return null; };
@@ -109,11 +131,21 @@ function toProject(g: CapexEvent[]): CapexProject {
   const demand = [...new Set(g.flatMap((e) => e.facts.demand))];
   const amountEv = newest.find((e) => e.facts.amount != null);
   const first = newest[newest.length - 1];
+  // zzz1313 — "commissioned" while the newest stated target date is still ahead of the newest sighting is a plan read as done
+  // (GLASSWALL, TINNARUBR, HNDFDS): the project keeps the furthest stage the other sightings reached, marked as a plan
+  const target = lastWith('commissioning') as string | null;
+  const tDate = targetDate(target, newest[0].date);
+  let planned = newest.every((e) => e.facts.planned || stageRank(e.facts.stage) < stageRank(stage)) && stage === 'ANNOUNCED';
+  if ((stage === 'COMMISSIONED' || stage === 'RAMPING') && tDate && tDate > newest[0].date) {
+    stage = 'ANNOUNCED';
+    for (const e of g) if (e.facts.stage !== 'COMMISSIONED' && e.facts.stage !== 'RAMPING' && stageRank(e.facts.stage) > stageRank(stage)) stage = e.facts.stage;
+    planned = true;
+  }
   return {
     key: `${first.market}:${first.ticker}:${first.date}:${first.id.slice(0, 8)}`,
     market: first.market, ticker: first.ticker, company: newest.find((e) => e.company)?.company || first.ticker,
     firstDate: first.date, lastDate: newest[0].date,
-    stage, planned: newest.every((e) => e.facts.planned || stageRank(e.facts.stage) < stageRank(stage)) && stage === 'ANNOUNCED',
+    stage, planned,
     amount: amountEv?.facts.amount ?? null, amountUnit: amountEv?.facts.amountUnit ?? null,
     capFrom: lastWith('capFrom') as number | null, capTo: lastWith('capTo') as number | null, capAdd: lastWith('capAdd') as number | null,
     capUnit: lastWith('capUnit') as string | null, capRatio: lastWith('capRatio') as number | null,

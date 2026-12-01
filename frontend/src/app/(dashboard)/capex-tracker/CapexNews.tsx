@@ -67,6 +67,8 @@ export default function CapexNews() {
   const [runMsg, setRunMsg] = useState<string | null>(null);
   const [journey, setJourney] = useState<{ ticker: string; projects: ScoredProject[] | null; error?: string } | null>(null);
   const [limit, setLimit] = useState(60);
+  // zzz1313 — one row per company (its best project) by default; the others are counted on the row
+  const [perCompany, setPerCompany] = useState(true);
 
   useEffect(() => {
     try { const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); if (p.market === 'US' || p.market === 'IN') setMarket(p.market); if (Number(p.days) > 0) setDays(Number(p.days)); } catch { /* defaults */ }
@@ -131,15 +133,24 @@ export default function CapexNews() {
       && (!sector || p.facts.sector === sector)
       && (!ql || `${p.ticker} ${p.company} ${p.product || ''} ${p.location || ''}`.toLowerCase().includes(ql)));
   }, [board, stages, sizes, bands, kinds, sector, q]);
+  const moreOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of rows0) m.set(`${p.market}:${p.ticker}`, (m.get(`${p.market}:${p.ticker}`) || 0) + 1);
+    return m;
+  }, [rows0]);
   const rows = useMemo(() => {
-    const out = rows0;
+    let out = rows0;
+    if (perCompany) {   // best project of each company (rows0 is in score order from the server)
+      const seen = new Set<string>();
+      out = out.filter((p) => { const k = `${p.market}:${p.ticker}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    }
     if (sortBy.k === 'Score' && sortBy.d === -1) return out;   // the server order: ranked first, then score
     return [...out].sort((a, b) => {
       const x = sortVal(a, sortBy.k), y = sortVal(b, sortBy.k);
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return (typeof x === 'string' ? x.localeCompare(String(y)) : (x as number) - (y as number)) * sortBy.d;
     });
-  }, [rows0, sortBy]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows0, sortBy, perCompany]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const all = board?.projects || [];
@@ -189,6 +200,7 @@ export default function CapexNews() {
             <option value="">All sectors</option>
             {(board?.sectors || []).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
+          <label style={{ fontSize: F.xs, color: C.body, display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }} title="Show only each company's best project; the others are counted on its row"><input type="checkbox" checked={perCompany} onChange={(e) => setPerCompany(e.target.checked)} /> one row per company</label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="search company / product / place" style={{ background: C.panel2, color: C.txt, border: `1px solid ${C.line}`, borderRadius: 6, fontSize: F.xs, padding: '4px 8px', minWidth: 220 }} />
           <span onClick={() => { setStages(new Set()); setSizes(new Set()); setBands(new Set(['SMALL', 'MID', 'UNKNOWN'])); setKinds(new Set()); setSector(''); setQ(''); }} style={pill(false, C.dim)}>Clear filters</span>
           <span style={{ fontSize: F.xs, color: C.dim }}>showing {rows.length} of {counts.total} · large caps hidden by default (they are never ranked at the top)</span>
@@ -225,6 +237,7 @@ export default function CapexNews() {
                         <div style={{ fontWeight: 900, color: C.txt }}>{p.ticker}</div>
                         <div style={{ fontSize: F.xs, color: C.body, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.company}</div>
                         <div style={{ fontSize: F.xs, color: C.dim }}>{BAND_WORD[p.band]} · {mcapTxt(p.market, p.facts.mcap)}</div>
+                        {perCompany && (moreOf.get(`${p.market}:${p.ticker}`) || 1) > 1 && <div onClick={(e) => { e.stopPropagation(); setPerCompany(false); setQ(p.ticker); }} style={{ fontSize: F.xs, color: C.cyan, cursor: 'pointer' }} title="Show every project of this company">+{(moreOf.get(`${p.market}:${p.ticker}`) || 1) - 1} more project{(moreOf.get(`${p.market}:${p.ticker}`) || 1) === 2 ? '' : 's'} →</div>}
                       </td>
                       <td style={{ padding: '7px 8px', maxWidth: 280 }}>
                         <div style={{ color: C.txt }}>{p.product || KIND_WORD[p.kind]}</div>
@@ -232,7 +245,7 @@ export default function CapexNews() {
                       </td>
                       <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
                         <div style={{ color: C.txt, fontWeight: 800 }}>{money(p)}</div>
-                        <div style={{ fontSize: F.xs, color: C.dim }}>{p.sizePct != null ? `${p.sizePct}% of ${p.sizeBase}` : 'size vs company not known'}</div>
+                        <div style={{ fontSize: F.xs, color: C.dim }}>{p.sizePct != null ? (p.sizePct >= 300 ? `${(p.sizePct / 100).toFixed(p.sizePct >= 1000 ? 0 : 1)}× ${p.sizeBase}` : `${p.sizePct}% of ${p.sizeBase}`) : 'size vs company not known'}</div>
                       </td>
                       <td style={{ padding: '7px 8px' }}>
                         <span style={{ color: stageCol(p.stage), fontWeight: 800 }}>{STAGE_WORD[p.stage]}</span>

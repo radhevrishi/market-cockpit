@@ -15,6 +15,11 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const market = marketOf(sp.get('market'));
   try {
+    // zzz1313 — every capex-worthy India company as a capex-engine row, from our stored screener.in pages (no upload)
+    if (sp.get('rows') === '1') {
+      const { autoCapexRows } = await import('@/lib/capex/auto-rows-server');
+      return NextResponse.json(await autoCapexRows(sp.get('force') === '1'), { headers: { 'cache-control': 'no-store' } });
+    }
     const s = await import('@/lib/capex/server');
     const ticker = (sp.get('ticker') || '').trim().toUpperCase();
     if (ticker) {

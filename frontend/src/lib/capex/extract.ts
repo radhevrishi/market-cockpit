@@ -238,11 +238,13 @@ export function productOf(text: string): string | null {
 const LOC_RE = /(?:plant|facility|factory|unit|campus|site|land)\b[^.;]{0,90}?\s(?:at|in|near)\s+([A-Z][a-zA-Z]+(?:[ ,]+[A-Z][a-zA-Z]+){0,2})/;
 const LOC_BEFORE_RE = /\b([A-Z][a-z]{2,})\s+(?:plant|facility|factory|unit|campus)\b/;
 const NOT_PLACE = /^(?:The|This|Its|Our|India|Indian|New|Greenfield|Brownfield|Existing|Second|Third|First|Manufacturing|Production|Expansion|Board|Company|Commercial|Solar|Power|Pilot|Q[1-4]|FY\d*|January|February|March|April|May|June|July|August|September|October|November|December)$/;
+// zzz1313 — words that end a captured place name ("Ambernath, Maharashtra One", "Hosur Limited")
+const TRAIL_NOT_PLACE = /(?:[ ,]+(?:One|Two|Three|The|This|Its|Our|Limited|Ltd|Pvt|Private|Company|Unit|Plant|Phase|Facility|Board|Further|Also|Which|With|For|And|Is|Has|Will|Q[1-4]|FY\d*|In|At))+$/;
 export function locationOf(text: string): string | null {
   const t = String(text || '');
   const m = LOC_RE.exec(t);
   if (m) {
-    const l = m[1].replace(/,\s*$/, '').trim();
+    const l = m[1].replace(TRAIL_NOT_PLACE, '').replace(/,\s*$/, '').trim();
     const first = l.split(/[ ,]+/)[0];
     if (!NOT_PLACE.test(first)) return l.slice(0, 40);
   }

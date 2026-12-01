@@ -4606,3 +4606,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1312d (30 Nov): Next PGEL v4 — a strong latest quarter (sales ≥ 15%, profit ≥ 0.9× sales growth) reaches the
   financial-inflection milestone (MMFL / SYNCOMF read 0 of 5 from last year's figures); profit −50% or worse caps at 50, −30% costs 8;
   sales growing under 10% caps at 60; no results figures at all caps at 60; "to inaugurate" is not commissioned (only "inaugurated").
+- zzz1313 (1 Dec): Capex Tracker works WITHOUT uploads. `lib/capex/auto-rows.ts` lays a stored screener.in page (screener_store IN 'fund',
+  InRaw tables; cogsA / cash are per-period records) out as the screener "Data Sheet" and runs the same `parseScreenerWorkbook`, so every
+  tab (Scoreboard, Decision Board, Multibagger, Turnaround, Forensics, Verdict, Model) gets all companies automatically. Kept: on the capex
+  news list, or building (CWIP ≥ 15% of plant, plant +30% a year, capex 1.6× faster) with capex ≥ 4% of sales; ≤ ₹30,000 Cr; ≤ 700 rows.
+  `auto-rows-server.ts` (3 h memo, single-flight, pages of 300) → GET `/api/v1/capex?rows=1[&force=1]`. Page: chips All / Automatic /
+  My uploads, "↻ Refresh automatic"; an upload for the same company wins field by field; editing an automatic row copies it into
+  your own rows. Not on the stored page: yearly prices, dividends, cash from financing. Capex News: one row per company (best project,
+  "+N more"), "commissioned" with a target date still ahead = plan (`targetDate` in core), trailing junk off place names, size ≥ 300%
+  shown as "N× net fixed assets".

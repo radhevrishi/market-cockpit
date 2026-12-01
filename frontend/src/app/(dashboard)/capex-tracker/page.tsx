@@ -45,7 +45,12 @@ import { type Row, type Scored, type ConcallEntry, type CCState } from './types'
 
 // ════════════════════════════════════════════════════════════════════════════
 export default function CapexTrackerPage() {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);   // uploaded rows (this browser)
+  // zzz1313 — every capex-worthy India company, built on the server from our stored screener.in pages (no upload needed).
+  // An uploaded row for the same company wins field by field.
+  const [autoRows, setAutoRows] = useState<Row[]>([]);
+  const [autoInfo, setAutoInfo] = useState<{ state: 'loading' | 'ok' | 'error'; builtAt?: string; read?: number; kept?: number; fromNews?: number; note?: string }>({ state: 'loading' });
+  const [source, setSource] = useState<'all' | 'auto' | 'uploads'>('all');
   const [files, setFiles] = useState<string[]>([]);
   const [tab, setTab] = useState<'news' | 'board' | 'analytics' | 'multibagger' | 'turnaround' | 'forensics' | 'concall' | 'verdict' | 'model' | 'playbook' | 'concallpro'>('news');
   // PATCH — hydrate tab from the tab URL param (home 🧭 Verdict chip deep link).
@@ -220,10 +225,35 @@ export default function CapexTrackerPage() {
     setMsg('All data and transcripts cleared.');
   };
 
+  const [autoGen, setAutoGen] = useState(0);
+  useEffect(() => {
+    let dead = false;
+    if (autoGen) setAutoInfo({ state: 'loading' });
+    fetch(`/api/v1/capex?rows=1${autoGen ? '&force=1' : ''}`, { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      if (dead) return;
+      if (j?.ok && Array.isArray(j.rows)) { setAutoRows(j.rows); setAutoInfo({ state: 'ok', builtAt: j.builtAt, read: j.read, kept: j.kept, fromNews: j.fromNews, note: (j.notes || [])[0] }); }
+      else setAutoInfo({ state: 'error', note: j?.error || (j?.notes || [])[0] || 'could not build' });
+    }).catch((e) => { if (!dead) setAutoInfo({ state: 'error', note: String(e?.message || e) }); });
+    return () => { dead = true; };
+  }, [autoGen]);
+  const nameOf = (r: Row) => (r[resolveHeaders(Object.keys(r))['name']] || '').trim();
+  const uploadKeys = useMemo(() => new Set(rows.map((r) => nameOf(r).toLowerCase()).filter(Boolean)), [rows]);
+  const allRows = useMemo(() => {
+    if (source === 'uploads') return rows;
+    const byName = new Map<string, Row>();
+    for (const r of autoRows) byName.set(nameOf(r).toLowerCase(), r);
+    if (source === 'all') for (const r of rows) {
+      const k = nameOf(r).toLowerCase(); const a = byName.get(k);
+      const patch = Object.fromEntries(Object.entries(r).filter(([, v]) => String(v ?? '').trim() !== ''));
+      byName.set(k, a ? { ...a, ...patch, Source: 'upload' } : { ...r, Source: 'upload' });
+    }
+    return [...byName.values()];
+  }, [rows, autoRows, source]);
+
   const scored = useMemo(() => {
-    if (!rows.length) return [] as Scored[];
-    return rows.map((r) => { const cc = concalls[r.name]?.slice(-1)[0]?.extract; const extras = cc ? { orderBookCr: cc.orderBook, customerCount: cc.customerCount, exportPct: cc.exportPct, utilization: cc.utilization } : undefined; return scoreRow(r, resolveHeaders(Object.keys(r)), extras); }).sort((a, b) => b.final - a.final);
-  }, [rows, concalls]);
+    if (!allRows.length) return [] as Scored[];
+    return allRows.map((r) => { const cc = concalls[r.name]?.slice(-1)[0]?.extract; const extras = cc ? { orderBookCr: cc.orderBook, customerCount: cc.customerCount, exportPct: cc.exportPct, utilization: cc.utilization } : undefined; return scoreRow(r, resolveHeaders(Object.keys(r)), extras); }).sort((a, b) => b.final - a.final);
+  }, [allRows, concalls]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { 'ANCHOR BUY': 0, 'CORE BUY': 0, SATELLITE: 0, 'NEEDS DATA': 0, WATCHLIST: 0, AVOID: 0, REJECT: 0 };
@@ -332,7 +362,9 @@ export default function CapexTrackerPage() {
 
   // manual edits always write the CLEAN canonical header (wins over est)
   const updateRow = (name: string, canonical: string, value: string) => {
-    const next = rows.map((r) => {
+    // zzz1313 — editing an automatic company copies it into your own rows first, so the edit is kept
+    const base: Row[] = uploadKeys.has(name.trim().toLowerCase()) ? rows : [...rows, ...autoRows.filter((r) => nameOf(r).toLowerCase() === name.trim().toLowerCase()).map((r) => ({ ...r, Source: 'upload' }) as Row)];
+    const next = base.map((r) => {
       const h = resolveHeaders(Object.keys(r));
       if ((r[h['name']] || '').trim().toLowerCase() !== name.trim().toLowerCase()) return r;
       return { ...r, [canonical]: value };
@@ -595,11 +627,23 @@ export default function CapexTrackerPage() {
       {msg && <div style={{ fontSize: F.sm, color: C.teal, marginBottom: 8 }}>{msg}</div>}
 
       {tab === 'news' && <CapexNews />}
-      {tab !== 'news' && rows.length > 0 && <CapexNewsStrip names={rows.map((r) => r.name)} onOpen={() => setTab('news')} />}
+      {tab !== 'news' && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 10px', fontSize: F.sm, color: C.dim }}>
+          <b style={{ color: C.body }}>Companies:</b>
+          {([['all', `All (${autoRows.length} automatic + ${rows.length} uploaded)`], ['auto', `Automatic only (${autoRows.length})`], ['uploads', `My uploads only (${rows.length})`]] as const).map(([k, l]) => (
+            <span key={k} onClick={() => setSource(k)} style={pill(source === k, C.teal)}>{l}</span>))}
+          <span>
+            {autoInfo.state === 'loading' ? 'building the automatic list from stored company pages…'
+              : autoInfo.state === 'error' ? `automatic list not available: ${autoInfo.note}`
+              : `automatic: ${autoInfo.kept} India small / mid caps building plant (${autoInfo.fromNews} from Capex News) out of ${autoInfo.read} companies read · built ${String(autoInfo.builtAt || '').replace('T', ' ').slice(0, 16)} UTC · not on the stored page: yearly prices, dividends, cash from financing${autoInfo.note ? ` · ${autoInfo.note}` : ''}`}
+          </span>
+          {autoInfo.state !== 'loading' && <span onClick={() => setAutoGen((n) => n + 1)} style={pill(false, C.cyan)} title="Build the automatic list again now (normally kept 3 hours)">↻ Refresh automatic</span>}
+        </div>)}
+      {tab !== 'news' && allRows.length > 0 && <CapexNewsStrip names={allRows.map(nameOf)} onOpen={() => setTab('news')} />}
 
       {!scored.length && tab !== 'news' && (
         <div style={{ ...card, textAlign: 'center', padding: 40 }}>
-          <div style={{ fontSize: F.lg, fontWeight: 800 }}>Upload your capex universe (Screener.in Excel/CSV) — concall PDFs/PPTX can ride in the same pick</div>
+          <div style={{ fontSize: F.lg, fontWeight: 800 }}>{autoInfo.state === 'loading' ? 'Building the automatic capex list from stored company pages (about a minute the first time)…' : 'No companies here yet — the automatic list is empty or switched off. You can still upload a Screener.in Excel/CSV.'}</div>
           <div style={{ fontSize: F.sm, color: C.body, lineHeight: 1.65, marginTop: 8, maxWidth: 780, margin: '8px auto' }}>
             Screener workbooks are mined automatically: quantitative factors, capex telemetry, prior-cycle history, stage classification — with (est) fills for what the statements imply.
             Concall transcripts (.pdf / .pptx / .txt) are parsed in this browser and auto-attached to the matching company; unmatched ones park in the 🎙 Concall tab for one-click assignment.
