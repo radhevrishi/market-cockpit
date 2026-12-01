@@ -68,7 +68,9 @@ export function shareSeries(axis: string[], np: (number | null)[], eps: (number 
     const e0 = eq[i], e1 = eq[next];
     if (!fin(e0) || e0 <= 0 || !fin(e1)) continue;
     const dEq = e1 - e0, r0 = res[i], r1 = res[next];
-    const bonus = dEq > 0 && fin(r0) && fin(r1) && r1 - r0 <= -0.8 * dEq;
+    // the year's profit lands in reserves too, so a bonus shows as reserves growing LESS than profit by about the equity rise
+    const pr = fin(np[next]) ? (np[next] as number) : 0;
+    const bonus = dEq > 0 && fin(r0) && fin(r1) && r1 - r0 - Math.max(0, pr) <= -0.8 * dEq;
     factor *= bonus ? 1 : e0 / e1;
     idx[i] = level * factor;
     next = i;

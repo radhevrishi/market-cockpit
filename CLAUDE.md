@@ -4646,3 +4646,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   the shown line is the one that backs the label (`bestHeadline` with kind, `backsKind`, `isGarbled`; results release no longer shown
   next to "Order win" when the order sits in the quote); CAPACITY with no "done" line and a planned line → held back; verified rows show
   the verified sentence; "Script Code: X Sub.:" stripped; our own "; also in the window: …" note is never evidence (ALSO_IN_WINDOW_RE). Entry Desk: retest stop and size stop labelled apart.
+  zzz1317c: bonus detection counts the year's profit (reserves grow less than profit by ~the equity rise = bonus); forensic
+  "serial diluter" (critical) needs 2+ separate 5%+ share issues — one IPO / QIP jump is a flag (2 of 8 points), not a veto.

@@ -128,9 +128,13 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
       for (let i = sl - 1; i >= Math.max(0, sl - 5); i--) if (fin.shares[i] !== null) i5 = i;
       if (sl >= 0 && i5 >= 0) {
         const dch = (av(fin.shares, sl) / av(fin.shares, i5) - 1) * 100;
+        // zzz1317 — how many separate years added 5%+ shares: one jump (the IPO, one QIP) is a flag, not "serial"
+        let steps = 0;
+        for (let i = i5 + 1, prev = av(fin.shares, i5); i <= sl; i++) { const v = av(fin.shares, i); if (!isFinite(v)) continue; if (prev > 0 && v / prev > 1.05) steps++; prev = v; }
         if (dch <= 5) add('dilution5', 'Dilution 5y', 8, 8, (dch >= 0 ? '+' : '') + fxN(dch) + '%');
         else if (dch <= 20) add('dilution5', 'Dilution 5y', 8, 4, '+' + fxN(dch) + '%');
-        else add('dilution5', 'Dilution 5y', 8, 0, '+' + fxN(dch) + '%', 'Share count +' + fxN(dch) + '% in 5y — serial diluter', dch > 40);
+        else if (steps >= 2) add('dilution5', 'Dilution 5y', 8, 0, '+' + fxN(dch) + '% in ' + steps + ' issues', 'Share count +' + fxN(dch) + '% in 5y over ' + steps + ' issues — serial diluter', dch > 40);
+        else add('dilution5', 'Dilution 5y', 8, 2, '+' + fxN(dch) + '% in one issue', 'Share count +' + fxN(dch) + '% in 5y in one issue (IPO / QIP) — check what it paid for');
       } else add('dilution5', 'Dilution 5y', 8, null, 'n/a');
     }
     // 10 dividend sanity (skip if div row empty)
