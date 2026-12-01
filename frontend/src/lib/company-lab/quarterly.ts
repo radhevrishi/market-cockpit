@@ -293,7 +293,9 @@ export function baseNote(points: QPoint[]): string {
   if (r.length === 3 && r[0] > 0) {
     const ch = ((r[2] - r[0]) / r[0]) * 100;
     const word = Math.abs(ch) < 5 ? 'about flat' : ch > 0 ? `up ${ch.toFixed(0)}%` : `down ${Math.abs(ch).toFixed(0)}%`;
-    parts.push(`revenue last 3 quarters ${r.map((x) => Math.round(x).toLocaleString('en-IN')).join(' → ')} (${word})`);
+    // zzz1315 — US quarters are in dollars, India's in ₹ crore (no Indian company reaches ₹10 lakh crore a quarter)
+    const f = Math.max(...r.map(Math.abs)) >= 1e6 ? fmtUs : fmtIn;
+    parts.push(`revenue last 3 quarters ${r.map(f).join(' → ')} (${word})`);
   }
   return parts.length ? ` · ${parts.join(' · ')}` : '';
 }

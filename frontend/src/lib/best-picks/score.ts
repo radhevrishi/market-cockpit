@@ -179,7 +179,7 @@ export function scoreCandidate(c: Candidate, today: string): Scored {
     const w = `stop only ${fmt1(entry.riskPct)}% away — normal daily moves can hit it; use a closing-price stop`;
     warnings.push(w); breakdown.push(`! ${w}`);
   }
-  return { market: c.market, ticker: c.ticker, company: c.company, held: c.held, score, families: fams, familyCount, evidence: counted, quality, vetoes, warnings, excluded, entry, rewarded, resultsOn: c.resultsOn, tech: t, breakdown };
+  return { market: c.market, ticker: c.ticker, company: decodeName(c.company), held: c.held, score, families: fams, familyCount, evidence: counted, quality, vetoes, warnings, excluded, entry, rewarded, resultsOn: c.resultsOn, tech: t, breakdown };
 }
 
 /** A support-type entry for the defensive regimes: on the 50 / 200-day, or a breakout retest. */
@@ -264,4 +264,9 @@ export function nextSent(prev: SentMap, sel: Selection, today: string): SentMap 
   for (const [k, v] of Object.entries(prev)) if (daysBetween(v.date, today) < 60) out[k] = v;
   for (const s of [...sel.top, ...sel.addOn]) out[sentKey(s)] = { date: today, score: s.score, ids: s.evidence.map((e) => e.id), triggered: s.evidence.some((e) => e.triggered) };
   return out;
+}
+
+/** zzz1315 — names arrive from feeds with HTML entities ("Tinna Rubber &amp; Infrastructure"); shown and e-mailed decoded. */
+export function decodeName(s: string): string {
+  return String(s || '').replace(/&(?:amp|#0?38);/gi, '&').replace(/&(?:apos|#0?39);/gi, "'").replace(/&quot;/gi, '"').replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
 }

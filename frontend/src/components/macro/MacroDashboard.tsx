@@ -115,7 +115,7 @@ function Body({ d, onRefresh }: { d: P; onRefresh: () => void }) {
         <div style={{ ...card, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           <div style={{ fontSize: 13, fontWeight: 900, alignSelf: 'flex-start' }}>Risk tilt gauge</div>
           <TiltGauge score={t.score} label={TILT_LABEL[t.tilt]} color={tiltC} />
-          <div style={{ fontSize: 12.5, color: T.dim, textAlign: 'center' }}>Score {t.score > 0 ? '+' : ''}{t.score} from {t.used} of {t.total} market factors</div>
+          <div style={{ fontSize: 12.5, color: T.dim, textAlign: 'center' }}>Stress score {t.score > 0 ? '+' : ''}{t.score} from {t.used} of {t.total} market factors (below −2 supportive · −2 to 1.5 neutral · 1.5 to 4 cautious · 4+ defensive)</div>
           <Explain>{TILT_HELP[t.tilt]}</Explain>
         </div>
         <div style={{ ...card }}>

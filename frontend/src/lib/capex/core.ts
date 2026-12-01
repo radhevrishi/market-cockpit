@@ -10,7 +10,7 @@
 // projects (same company; same place / product / amount / capacity, or a few days apart). The project carries the most advanced
 // stage, the latest stated amount, and a dated journey.
 
-import { type CapexFacts, type CapexMarket, type CapexStage, STAGE_ORDER, STAGE_WORD, stageRank } from './extract';
+import { type CapexFacts, type CapexMarket, type CapexStage, STAGE_ORDER, STAGE_WORD, stageRank, cleanProduct, cleanPlace } from './extract';
 import { rewardedWhy } from '../rewarded';
 
 export type CapexSource = 'NSE' | 'BSE' | 'NEWS' | 'GAINERS' | 'SIGNALS' | 'CONCALL';
@@ -149,7 +149,7 @@ function toProject(g: CapexEvent[]): CapexProject {
     amount: amountEv?.facts.amount ?? null, amountUnit: amountEv?.facts.amountUnit ?? null,
     capFrom: lastWith('capFrom') as number | null, capTo: lastWith('capTo') as number | null, capAdd: lastWith('capAdd') as number | null,
     capUnit: lastWith('capUnit') as string | null, capRatio: lastWith('capRatio') as number | null,
-    product: lastWith('product') as string | null, location: lastWith('location') as string | null,
+    product: cleanProduct(lastWith('product') as string | null), location: cleanPlace(lastWith('location') as string | null),
     kind, kindWhy, funding,
     commissioning: lastWith('commissioning') as string | null,
     delays: g.filter((e) => e.facts.delay).length,
@@ -219,8 +219,8 @@ export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProje
   let sizePct: number | null = null, sizeBase: string | null = null;
   // zzz1311 — an amount larger than 1.5× the whole company's market value is not a believable plant budget (ESAF's ₹25,475 Cr
   // was a loan book; RAMCOCO's ₹20,000 Cr a revenue target) — it is not used for size, and the row says so
-  if (p.amount != null && f.mcap != null && f.mcap > 0 && p.amount > 1.5 * f.mcap) {
-    pen('amount', 'Amount looks wrong', 0, `${fmtMoney(p.amount, unit)} is more than 1.5× the company's market value — probably not the capex figure (loan book, revenue target or industry size); not used`);
+  if (p.amount != null && f.mcap != null && f.mcap > 0 && p.amount > f.mcap) {
+    pen('amount', 'Amount looks wrong', 0, `${fmtMoney(p.amount, unit)} is more than the company's whole market value — probably not the capex figure (loan book, revenue target or industry size); not used`);
     p = { ...p, amount: null };
   }
   if (p.amount != null) {
@@ -229,7 +229,10 @@ export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProje
   }
   if (sizePct != null && sizeBase) {
     const scale = sizeBase === 'market cap' ? [30, 15, 7, 3] : [100, 50, 25, 10];
-    const pts = sizePct >= scale[0] ? 25 : sizePct >= scale[1] ? 20 : sizePct >= scale[2] ? 13 : sizePct >= scale[3] ? 6 : 2;
+    let pts = sizePct >= scale[0] ? 25 : sizePct >= scale[1] ? 20 : sizePct >= scale[2] ? 13 : sizePct >= scale[3] ? 6 : 2;
+    // zzz1315 — 5×+ the plant it owns AND over 40% of its market value: possible, but often a mis-read (a multi-year total, a
+    // group figure, lakhs read as crore) — counted as a medium size until a filing confirms it
+    if (sizeBase === 'net fixed assets' && sizePct >= 500 && f.mcap != null && p.amount! > 0.4 * f.mcap) { pts = Math.min(pts, 13); pen('amount-check', 'Check the amount', 0, `${fmtMoney(p.amount!, unit)} is ${(sizePct / 100).toFixed(0)}× its plant and ${Math.round((p.amount! / f.mcap) * 100)}% of its market value — confirm in the filing (counted as medium size)`); }
     add('size', 'Size next to the company', pts, 25, `${fmtMoney(p.amount!, unit)} is ${pct(sizePct)} of ${sizeBase}${sizeBase === 'market cap' ? ' (fixed assets not known)' : ''}`);
   } else if (p.capRatio != null && p.capRatio > 1) {
     const r = p.capRatio;

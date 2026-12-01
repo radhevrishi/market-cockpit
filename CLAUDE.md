@@ -4621,3 +4621,10 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   capped scores). Macro playbook type B: commodities "not known" = partial, not pass. Earnings VWAP cross on the last bar says
   "today". Next PGEL: latest-quarter profit growth clipped to −100…+300 for the caps. Transformational: "expansion / project is
   progressing / on track / underway" = planned capacity. Live check: /api/v1/capex?rows=1 read 2,614 pages, kept 469 (240 from news).
+- zzz1315 (1 Dec): live QA fixes (Sonnet tester, read-only). Intelligence "Look at these first today": up to 8 places per market
+  (India had been crowded out by US scores). Company Lab growth note: US quarters in dollars ($1.32B), India in ₹ Cr (was raw
+  dollars with Indian commas). Capex: an amount above the whole market value is not used (was 1.5×); 5×+ the plant AND > 40% of
+  market value = "Check the amount", counted as medium size; stored product / place text cleaned on read (`cleanProduct`,
+  `cleanPlace`; "Pond", month names not places). Best Picks / Intelligence: company names decoded (`decodeName`, no "&amp;"); profit
+  +300%+ says "(from a low base)". Macro: "Stress score" with its bands (positive = stress). Checked, not bugs: India and USA both
+  47% above the 200-day on 30 Nov (different universes, coincidence); DIAMONDYD is Prataap Snacks' NSE symbol.

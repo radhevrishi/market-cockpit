@@ -155,7 +155,7 @@ export async function collectBase(o: RunOpts, opt: { allSetups?: boolean } = {})
         const d = day(r.filing_date) || day(r.seen_date);
         if (!d || ageDays(d, now.getTime()) > 45) continue;
         const sales = n(r.sales_yoy_pct ?? r.revenue_yoy_pct ?? r.revenue_yoy), pat = n(r.net_profit_yoy_pct ?? r.net_income_yoy_pct ?? r.eps_yoy_pct);
-        const figs = [sales != null ? `sales ${sales >= 0 ? '+' : ''}${Math.round(sales)}%` : '', pat != null ? `profit ${pat >= 0 ? '+' : ''}${Math.round(pat)}%` : ''].filter(Boolean).join(', ');
+        const figs = [sales != null ? `sales ${sales >= 0 ? '+' : ''}${Math.round(sales)}%` : '', pat != null ? `profit ${pat >= 0 ? '+' : ''}${Math.round(pat)}%${pat >= 300 ? ' (from a low base)' : ''}` : ''].filter(Boolean).join(', ');   // zzz1315
         add(cand(m, String(r.ticker).split('@')[0], r.company), { family: 'EARNINGS', tool: 'Earnings Ops', points: tier === 'BLOCKBUSTER' ? 25 : 18, line: `${tier}${r.quarter ? ` ${r.quarter}` : ''} result${figs ? ` — ${figs}` : ''}`, date: d, id: `eo:${m}:${bare(r.ticker)}:${d}`, url: r.pdf_url || r.source_url || null });
         k++;
       }

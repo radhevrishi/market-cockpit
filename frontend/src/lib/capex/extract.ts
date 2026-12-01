@@ -231,15 +231,24 @@ export function productOf(text: string): string | null {
   const m = PRODUCT_RE.exec(String(text || ''));
   if (!m) return null;
   const p = m[1].replace(/^(?:manufactur\w+|production|making|assembly)\s+of\s+/i, '').split(/\s(?:at|in|with|by|from|which|that|and\s+(?:the|its)|for\s+an?|of\s+Rs|worth)\s|[.;]/i)[0].replace(/[,\s]+$/, '').trim();
-  // zzz1311 — a clause, not a product ("it double the capacity", "we will", "the same")
-  if (/^(?:it|we|they|this|that|these|those|which|our|its|the company|company|same|is|are|was|were|will|has|have|be|being|to|double|increase|expand)\b/i.test(p) || /\b(?:double|doubl\w+|increase[sd]?|expand\w*)\s+(?:the\s+|our\s+|its\s+)?capacity\b/i.test(p)) return null;
-  return p.length >= 3 ? p.slice(0, 60) : null;
+  return cleanProduct(p);
+}
+/** zzz1311/1315 — a clause, not a product ("it double the capacity", "we will", "the same"); also applied to stored sightings. */
+export function cleanProduct(p: string | null | undefined): string | null {
+  const t = String(p || '').trim();
+  if (/^(?:it|we|they|this|that|these|those|which|our|its|the company|company|same|is|are|was|were|will|has|have|be|being|to|double|increase|expand)\b/i.test(t) || /\b(?:double|doubl\w+|increase[sd]?|expand\w*)\s+(?:the\s+|our\s+|its\s+)?capacity\b/i.test(t)) return null;
+  return t.length >= 3 ? t.slice(0, 60) : null;
 }
 const LOC_RE = /(?:plant|facility|factory|unit|campus|site|land)\b[^.;]{0,90}?\s(?:at|in|near)\s+([A-Z][a-zA-Z]+(?:[ ,]+[A-Z][a-zA-Z]+){0,2})/;
 const LOC_BEFORE_RE = /\b([A-Z][a-z]{2,})\s+(?:plant|facility|factory|unit|campus)\b/;
-const NOT_PLACE = /^(?:The|This|Its|Our|India|Indian|New|Greenfield|Brownfield|Existing|Second|Third|First|Manufacturing|Production|Expansion|Board|Company|Commercial|Solar|Power|Pilot|Q[1-4]|FY\d*|January|February|March|April|May|June|July|August|September|October|November|December)$/;
+const NOT_PLACE = /^(?:Pond|Sep|Oct|Nov|Dec|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Total|Phase|Line|The|This|Its|Our|India|Indian|New|Greenfield|Brownfield|Existing|Second|Third|First|Manufacturing|Production|Expansion|Board|Company|Commercial|Solar|Power|Pilot|Q[1-4]|FY\d*|January|February|March|April|May|June|July|August|September|October|November|December)$/;
 // zzz1313 — words that end a captured place name ("Ambernath, Maharashtra One", "Hosur Limited")
 const TRAIL_NOT_PLACE = /(?:[ ,]+(?:One|Two|Three|The|This|Its|Our|Limited|Ltd|Pvt|Private|Company|Unit|Plant|Phase|Facility|Board|Further|Also|Which|With|For|And|Is|Has|Will|Q[1-4]|FY\d*|In|At))+$/;
+/** zzz1315 — a stored place name cleaned with today's rules (trailing words off, non-places dropped). */
+export function cleanPlace(l: string | null | undefined): string | null {
+  const t = String(l || '').replace(TRAIL_NOT_PLACE, '').replace(/,\s*$/, '').trim();
+  return t && !NOT_PLACE.test(t.split(/[ ,]+/)[0]) ? t.slice(0, 40) : null;
+}
 export function locationOf(text: string): string | null {
   const t = String(text || '');
   const m = LOC_RE.exec(t);

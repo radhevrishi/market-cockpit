@@ -19,5 +19,6 @@ test('zzz1300 — growth trend says when a big quarter sat on a weak base, and s
   const pts: any[] = rv.map((v, i) => ({ e: '', label: `Q${i}`, rev: v, revYoY: y[i], gm: null, om: null }));
   const t = baseNote(pts);
   assert.match(t, /Q5 \+51\.7% came after Q1 fell 17\.9% \(weak base\)/);
-  assert.match(t, /132 → 132 → 137 \(about flat\)/);
+  assert.match(t, /₹132 Cr → ₹132 Cr → ₹137 Cr \(about flat\)/);
+  assert.match(baseNote(rv.map((v, i) => ({ e: "", label: `Q${i}`, rev: v * 1e7, revYoY: null, gm: null, om: null })) as any), /\$1\.32B → \$1\.32B → \$1\.37B/);
 });

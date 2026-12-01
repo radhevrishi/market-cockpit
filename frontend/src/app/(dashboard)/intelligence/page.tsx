@@ -64,7 +64,11 @@ export default function IntelligencePage() {
   const shown = useMemo(() => base.filter((r) => lists.has(r.list)), [base, lists]);
   // zzz1312 — the daily short list: READY, strong confluence, and a chart entry that can be acted on today
   // (not "extended — wait", risk 1–12%). The full lists stay below.
-  const today = useMemo(() => rows.filter((r) => (market === 'ALL' || r.market === market) && actionable(r)).slice(0, 12), [rows, market]);
+  // zzz1315 — each market gets its own places (up to 8 each), best score first, so one market never crowds out the other
+  const today = useMemo(() => {
+    const per = (m: 'IN' | 'US') => rows.filter((r) => r.market === m && actionable(r)).sort((a, b) => b.score - a.score).slice(0, market === 'ALL' ? 8 : 12);
+    return (market === 'ALL' ? [...per('IN'), ...per('US')] : per(market)).sort((a, b) => b.score - a.score);
+  }, [rows, market]);
   const listCount = useMemo(() => { const m = new Map<IntelList, number>(); for (const r of base) m.set(r.list, (m.get(r.list) || 0) + 1); return m; }, [base]);
   const hubs = useMemo(() => [...new Set(rows.flatMap((r) => r.hubs))].sort(), [rows]);
   const sources: any[] = last?.sources || [];
