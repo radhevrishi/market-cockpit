@@ -151,7 +151,7 @@ export function themeStatus(t: ThemeDef, phase: Phase | null, a: Check[], b: Che
   let gate: 'pass' | 'partial' | 'fail';
   if (t.type === 'A') { gate = aMet === 4 ? 'pass' : aMet >= 3 ? 'partial' : 'fail'; reasons.push(`liquidity checks ${aMet}/4 met${aKnown < 4 ? ` (${4 - aKnown} not known)` : ''}`); }
   else if (t.type === 'C') { gate = aMet >= 2 ? 'pass' : aMet === 1 ? 'partial' : 'fail'; reasons.push(`liquidity checks ${aMet}/4 (needs 2) + earnings delivery is your check`); }
-  else { const c = b[0]; gate = c.state === 'not met' ? 'partial' : 'pass'; reasons.push(`commodities ${c.state}; order books, fiscal driver and estimates are your checks (needs 3 of 4)`); }
+  else { const c = b[0]; gate = c.state === 'met' ? 'pass' : 'partial'; /* zzz1314: not known is not a pass */ reasons.push(`commodities ${c.state}; order books, fiscal driver and estimates are your checks (needs 3 of 4)`); }
   let status: ThemeStatus;
   if (outSeason || (avoid.inZone && t.type === 'A')) status = 'AVOID';
   else if (inSeason && gate === 'pass') status = 'GO';

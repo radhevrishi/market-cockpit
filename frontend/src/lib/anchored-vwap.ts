@@ -180,7 +180,7 @@ export function vwapState(c: readonly number[], vwap: readonly (number | null)[]
 }
 /** The plain-English note for the Earnings VWAP state. */
 export function ernVwapNote(st: VwapState | null | undefined, ago?: number | null): string | null {
-  const s = ago != null && ago > 0 ? `${ago} session${ago === 1 ? '' : 's'} ago` : '';
+  const s = ago === 0 ? 'today' : ago != null && ago > 0 ? `${ago} session${ago === 1 ? '' : 's'} ago` : '';
   switch (st) {
     case 'H': return 'Above the Earnings VWAP on every close since results — buyers since results are in profit';
     case 'R': return `Back above the Earnings VWAP${s ? ` (reclaimed ${s})` : ''} — buyers since results are back in profit`;

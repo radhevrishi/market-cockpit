@@ -142,6 +142,10 @@ export function labScore(x: ScoreInput): LabScore {
   const tw = known.reduce((a, p) => a + p.weight, 0);
   let s = known.reduce((a, p) => a + (p.score as number) * p.weight, 0) / tw;
   const caps: string[] = [];
+  // zzz1314 — the thin-data pull comes BEFORE the caps, so it can never lift a capped score back up
+  const inputs = pillars.reduce((a, p) => a + p.total, 0), have = pillars.reduce((a, p) => a + p.known, 0);
+  const coverage = Math.round((have / inputs) * 100) / 100;
+  if (coverage < 0.5) { s = 50 + (s - 50) * 0.5; caps.push(`only ${have} of ${inputs} inputs known — pulled toward 50`); }
   const cap = (lim: number, why: string) => { if (s > lim) { s = lim; caps.push(why); } };
   if (growth.score != null && growth.score < 30) cap(60, 'growth weak — capped at 60');
   if (safety.score != null && safety.score < 30) cap(65, 'cash / balance sheet weak — capped at 65');
@@ -150,9 +154,6 @@ export function labScore(x: ScoreInput): LabScore {
   if (x.forensic?.grade === 'RED FLAG') cap(55, `forensic red flag (${x.forensic.score}) — capped at 55`);
   else if (x.forensic?.grade === 'CONCERN') cap(65, `forensic concern (${x.forensic.score}) — capped at 65`);
   if (x.stageFlag === 'broken') cap(65, 'Stage 2 broken this week (under the 30-week line) — capped at 65');
-  const inputs = pillars.reduce((a, p) => a + p.total, 0), have = pillars.reduce((a, p) => a + p.known, 0);
-  const coverage = Math.round((have / inputs) * 100) / 100;
-  if (coverage < 0.5) { s = 50 + (s - 50) * 0.5; caps.push(`only ${have} of ${inputs} inputs known — pulled toward 50`); }
   const score = Math.round(s);
   const grade = score >= 75 ? 'A' : score >= 60 ? 'B' : score >= 45 ? 'C' : 'D';
   const best = known.slice().sort((a, b) => (b.score as number) - (a.score as number))[0], worst = known.slice().sort((a, b) => (a.score as number) - (b.score as number))[0];

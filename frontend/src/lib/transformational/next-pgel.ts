@@ -531,7 +531,7 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   // zzz1312 — a PGEL is a business that is growing into its new capacity: falling sales with falling profit in the latest
   // quarter is the opposite, whatever the filings promise. And a score read from a handful of tests is a guess.
   const recentSales = fin(x.facts.revenueYoY) ? x.facts.revenueYoY : fin(snap.revQYoY) ? snap.revQYoY : snap.revTTMYoY;
-  const recentProfit = fin(x.facts.patYoY) ? x.facts.patYoY : fin(snap.epsQYoY) && Math.abs(snap.epsQYoY) <= 300 ? snap.epsQYoY : null;
+  const recentProfit = fin(x.facts.patYoY) ? Math.max(-100, Math.min(300, x.facts.patYoY)) : fin(snap.epsQYoY) && Math.abs(snap.epsQYoY) <= 300 ? snap.epsQYoY : null;
   if (fin(recentSales) && recentSales < 0 && fin(recentProfit) && recentProfit <= -20) {
     if (score > 45) { score = 45; caps.push(`sales (${pctS(recentSales)}) and profit (${pctS(recentProfit)}) both falling in the latest quarter — capped at 45`); }
   } else if (fin(recentSales) && recentSales < 0) { score -= 6; caps.push(`sales falling in the latest quarter (${pctS(recentSales)}) −6`); }

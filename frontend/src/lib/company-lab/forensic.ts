@@ -333,14 +333,18 @@ export function forensicReport(x: ForensicInput): ForensicReport {
     const cap = rows.map((r, i) => {
       if (m === 'US') return { l: r.label, cx: fin(r.capex) ? Math.abs(r.capex) : null, dep: z(r.fz, 'dep'), rev: r.revenue };
       const p = rows[i - 1]; if (!p) return { l: r.label, cx: null, dep: z(r.fz, 'dep'), rev: r.revenue };
-      const nb = z(r.fz, 'ppe'), nb0 = z(p.fz, 'ppe'), cw = z(r.fz, 'cwip') ?? 0, cw0 = z(p.fz, 'cwip') ?? 0, d = z(r.fz, 'dep');
-      return { l: r.label, cx: nb != null && nb0 != null && d != null ? Math.max(0, nb - nb0 + cw - cw0 + d) : null, dep: d, rev: r.revenue };
+      const nb = z(r.fz, 'ppe'), nb0 = z(p.fz, 'ppe'), cwR = z(r.fz, 'cwip'), cw0R = z(p.fz, 'cwip'), d = z(r.fz, 'dep');
+      // zzz1314 — construction work known in one year only would fake a swing of its whole value: unknown then
+      const cwOk = (cwR == null) === (cw0R == null), cw = cwR ?? 0, cw0 = cw0R ?? 0;
+      return { l: r.label, cx: cwOk && nb != null && nb0 != null && d != null ? Math.max(0, nb - nb0 + cw - cw0 + d) : null, dep: d, rev: r.revenue };
     }).filter((x) => x.cx != null && x.dep != null && x.dep > 0) as Array<{ l: string; cx: number; dep: number; rev: number | null }>;
     const last3 = cap.slice(-3);
     if (last3.length === 3) {
       const heavy = last3.filter((x) => x.cx / x.dep >= 2.5).length;
       const first = rows.find((r) => r.label === cap[Math.max(0, cap.length - 4)].l), lastR = rows.find((r) => r.label === last3[2].l);
-      const revC = first && lastR && fin(first.revenue) && fin(lastR.revenue) && first.revenue > 0 && lastR.revenue > 0 ? (Math.pow(lastR.revenue / first.revenue, 1 / 3) - 1) * 100 : null;
+      // zzz1314 — the yearly rate over the years actually spanned (India drops the first year, so 4 years can span 2)
+      const span = first && lastR ? rows.indexOf(lastR) - rows.indexOf(first) : 0;
+      const revC = span >= 2 && first && lastR && fin(first.revenue) && fin(lastR.revenue) && first.revenue > 0 && lastR.revenue > 0 ? (Math.pow(lastR.revenue / first.revenue, 1 / span) - 1) * 100 : null;
       const st: FState = heavy === 3 && revC != null && revC < 3 ? 'fail' : heavy === 3 && revC != null && revC < 8 ? 'warn' : 'pass';
       add('capex', 'capital', 'Spending vs sales', st, `capex ${last3.map((x) => `${r1(x.cx / x.dep)}×`).join(', ')} depreciation (${last3[0].l} → ${last3[2].l}); revenue ${pct(revC, 1)} a year${m === 'IN' ? ' · capex worked out from the balance sheet' : ''}`, 'Spending 2.5×+ depreciation every year for three years with sales barely moving: either a long build-out or costs being parked on the balance sheet. Check what the money built.');
     } else add('capex', 'capital', 'Spending vs sales', 'unknown', 'needs 3 years of capex and depreciation', 'Capital spending vs depreciation and sales growth.');
@@ -414,11 +418,11 @@ export function forensicReport(x: ForensicInput): ForensicReport {
   } else {
     add('sbc', 'owners', 'Share-based pay', 'unknown', 'not reported on screener.in', 'ESOP cost ÷ revenue.', { avail: false });
     const ps = x.promSeries, vals = ps ? ps.prom.map((v, i) => ({ h: ps.h[i], v })).filter((p) => fin(p.v)) as Array<{ h: string; v: number }> : [];
-    const ch3 = vals.length >= 9 ? r1(vals[vals.length - 1].v - vals[Math.max(0, vals.length - 13)].v) : null;
+    const ch3 = vals.length >= 13 ? r1(vals[vals.length - 1].v - vals[Math.max(0, vals.length - 13)].v) : null;
     const ch1 = fin(x.promChg) ? x.promChg : null;
     if (ch1 != null || ch3 != null) {
       const st: FState = (ch1 != null && ch1 <= -5) || (ch3 != null && ch3 <= -10) ? 'fail' : (ch1 != null && ch1 <= -2) || (ch3 != null && ch3 <= -5) ? 'warn' : 'pass';
-      add('promoter', 'owners', 'Promoter selling', st, `${ch1 != null ? `${ch1 > 0 ? '+' : ''}${ch1} pts in a year${x.promFrom ? ` (${x.promFrom})` : ''}` : ''}${ch1 != null && ch3 != null ? '; ' : ''}${ch3 != null ? `${ch3 > 0 ? '+' : ''}${ch3} pts over ${vals.length >= 13 ? '3 years' : `${vals.length - 1} quarters`}` : ''}`, 'Owners who run the company know it best. Steady selling — especially while the story is told as strong — is a warning. (A fall can also be a fund raise that diluted everyone; check.)');
+      add('promoter', 'owners', 'Promoter selling', st, `${ch1 != null ? `${ch1 > 0 ? '+' : ''}${ch1} pts in a year${x.promFrom ? ` (${x.promFrom})` : ''}` : ''}${ch1 != null && ch3 != null ? '; ' : ''}${ch3 != null ? `${ch3 > 0 ? '+' : ''}${ch3} pts over ${vals.length >= 13 ? '3 years' : `${vals.length - 1} quarters`}` : ''}`, 'Owners who run the company know it best. Steady selling — especially while the story is told as strong — is a warning. (A fall can also be a fund raise that diluted everyone; check.)', { overlap: true });
     } else add('promoter', 'owners', 'Promoter selling', 'unknown', 'shareholding history not on the kept page', 'Change in promoter holding.');
   }
 

@@ -4615,3 +4615,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   your own rows. Not on the stored page: yearly prices, dividends, cash from financing. Capex News: one row per company (best project,
   "+N more"), "commissioned" with a target date still ahead = plan (`targetDate` in core), trailing junk off place names, size ≥ 300%
   shown as "N× net fixed assets".
+- zzz1314 (1 Dec): code QA of the 30 Nov features. Forensic: India capex-vs-sales growth uses the years actually spanned (was
+  always 1/3 power); construction work known in one year only = capex unknown; 3-year promoter change needs 13 quarters; promoter
+  check marked overlap (already in the safety pillar). Company Lab score: thin-data pull toward 50 runs BEFORE the caps (it had lifted
+  capped scores). Macro playbook type B: commodities "not known" = partial, not pass. Earnings VWAP cross on the last bar says
+  "today". Next PGEL: latest-quarter profit growth clipped to −100…+300 for the caps. Transformational: "expansion / project is
+  progressing / on track / underway" = planned capacity. Live check: /api/v1/capex?rows=1 read 2,614 pages, kept 469 (240 from news).
