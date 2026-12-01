@@ -177,7 +177,13 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
         const rng = Math.max(...drs) - Math.min(...drs);
         if (rng <= 4) add('dep_vol', 'Depreciation-rate volatility', 6, 6, 'range ' + fxN(rng, 1) + 'pp');
         else if (rng <= 6) add('dep_vol', 'Depreciation-rate volatility', 6, 3, 'range ' + fxN(rng, 1) + 'pp');
-        else add('dep_vol', 'Depreciation-rate volatility', 6, 0, 'range ' + fxN(rng, 1) + 'pp', 'Depreciation rate swings ' + fxN(Math.min(...drs)) + '–' + fxN(Math.max(...drs)) + '% — asset-life games');
+        else {
+          // zzz1317 — a plant that doubled the block changes the rate on its own; only a swing on a steady block is a flag
+          const nl2 = lastNN(fin.nb), nf2 = firstNN(fin.nb);
+          const built = nl2 > nf2 && av(fin.nb, nf2) > 0 && av(fin.nb, nl2) / av(fin.nb, nf2) >= 1.8;
+          if (built) add('dep_vol', 'Depreciation-rate volatility', 6, 3, 'range ' + fxN(rng, 1) + 'pp (plant block grew ' + fxN(av(fin.nb, nl2) / av(fin.nb, nf2), 1) + '× — expected)');
+          else add('dep_vol', 'Depreciation-rate volatility', 6, 0, 'range ' + fxN(rng, 1) + 'pp', 'Depreciation rate swings ' + fxN(Math.min(...drs)) + '–' + fxN(Math.max(...drs)) + '% — asset-life games');
+        }
       } else add('dep_vol', 'Depreciation-rate volatility', 6, null, 'n/a');
     }
   } else {
@@ -202,7 +208,11 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
   if (available >= 60) {
     const ORDER = ['CLEAN', 'WATCH', 'FLAGS', 'AVOID'];
     const sg = score >= 80 ? 'CLEAN' : score >= 60 ? 'WATCH' : score >= 40 ? 'FLAGS' : 'AVOID';
-    const fg = critical || flags.length >= 4 ? 'AVOID' : flags.length >= 2 ? 'FLAGS' : flags.length === 1 ? 'WATCH' : 'CLEAN';
+    // zzz1317 — count FAMILIES, not checks: weak cash shows in three checks at once (cumulative CFO/PAT, CFO/EBITDA,
+    // CFO-positive years) and stretched working capital in two — one problem must not count as three red flags
+    const FAM: Record<string, string> = { cfo_pat: 'cash', cfo_ebitda: 'cash', cfo_years: 'cash', div_sanity: 'cash', recv_days: 'wc', inv_days: 'wc' };
+    const nFam = new Set(checks.filter((ch) => ch.flag).map((ch) => FAM[ch.id] || ch.id)).size;
+    const fg = critical || nFam >= 4 ? 'AVOID' : nFam >= 2 ? 'FLAGS' : nFam === 1 ? 'WATCH' : 'CLEAN';
     grade = ORDER[Math.max(ORDER.indexOf(sg), ORDER.indexOf(fg))];
     if (thin && grade === 'CLEAN') grade = 'WATCH';
   }

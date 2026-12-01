@@ -4648,3 +4648,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   the verified sentence; "Script Code: X Sub.:" stripped; our own "; also in the window: …" note is never evidence (ALSO_IN_WINDOW_RE). Entry Desk: retest stop and size stop labelled apart.
   zzz1317c: bonus detection counts the year's profit (reserves grow less than profit by ~the equity rise = bonus); forensic
   "serial diluter" (critical) needs 2+ separate 5%+ share issues — one IPO / QIP jump is a flag (2 of 8 points), not a veto.
+  zzz1317d: forensic grade counts flag FAMILIES (cash: CFO/PAT, CFO/EBITDA, CFO-positive years, dividend; working capital:
+  receivable + inventory days) — one weak-cash problem no longer makes 3 of the 4 flags needed for AVOID; depreciation-rate
+  swing is not a flag when the plant block grew 1.8×+.
