@@ -115,7 +115,7 @@ export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 export const CC_KEY = 'mc:command-center:v1';
 export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
 export interface CcLayout { market: CcMarket; screen: string; smallMid: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
-export const DEFAULT_LAYOUT: CcLayout = { market: 'US', screen: 'rs-stage2', smallMid: true, charts: 2, tfs: ['D', 'W', '60m', '15m'], leftW: 400, rightW: 300, showList: true, sync: true };
+export const DEFAULT_LAYOUT: CcLayout = { market: 'US', screen: 'rs-stage2', smallMid: true, charts: 2, tfs: ['D', 'W', '60m', '15m'], leftW: 480, rightW: 290, showList: true, sync: true };
 const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 export function cleanLayout(x: any): CcLayout {

@@ -294,7 +294,7 @@ const CC_CSS = `
 .mc-cc-tbl th { position: sticky; top: 0; background: var(--mc-bg-1, var(--mc-bg-0)); text-align: left; font-weight: 650; color: var(--mc-text-3); font-size: 11.5px; padding: 5px 6px; border-bottom: 1px solid var(--mc-border-2); z-index: 1; }
 .mc-cc-tbl td { padding: 4px 6px; border-bottom: 1px solid var(--mc-border-3); vertical-align: top; }
 .mc-cc-tbl .n { text-align: right; white-space: nowrap; }
-.mc-cc-tbl .nm { font-size: 11px; color: var(--mc-text-3); max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-cc-tbl .nm { font-size: 11px; color: var(--mc-text-3); max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-cc-tbl tr { cursor: pointer; }
 .mc-cc-tbl tbody tr:hover { background: color-mix(in srgb, var(--mc-accent) 7%, transparent); }
 .mc-cc-tbl tr.on { background: color-mix(in srgb, var(--mc-accent) 16%, transparent); }
