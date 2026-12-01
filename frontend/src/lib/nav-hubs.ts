@@ -84,6 +84,7 @@ export const HUBS: Hub[] = [
   {
     id: 'charts', label: 'Charts', icon: '📈', home: '/charts', blurb: 'Price action: charts, technicals, movers, entries.',
     tabs: [
+      { href: '/command-center', label: 'Command Center' },   // zzz1320 — screener + synced charts + watchlist on one screen
       { href: '/charts', label: 'Charts + Watchlist', more: [{ href: '/charts/grid', label: 'Multi-chart · Intraday' }] },
       { href: '/multibagger?tab=technicals-ind', label: 'Technicals', us: '/multibagger?tab=technicals-usa' },
       { href: '/rs-scanner', label: 'RS Scanner' },   // zzz1310e

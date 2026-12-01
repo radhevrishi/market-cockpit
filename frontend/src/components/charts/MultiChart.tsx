@@ -55,7 +55,7 @@ async function chartLib() {
  *  is shown under the new name. */
 interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string }
 
-function ChartCell({ cell, index, onChange, light }: { cell: GridCell; index: number; onChange: (c: GridCell) => void; light: boolean }) {
+export function ChartCell({ cell, index, onChange, light }: { cell: GridCell; index: number; onChange: (c: GridCell) => void; light: boolean }) {
   const elRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const kcRef = useRef<any>(null);
@@ -242,7 +242,7 @@ function ChartCell({ cell, index, onChange, light }: { cell: GridCell; index: nu
   );
 }
 
-const CSS = `
+export const MULTICHART_CSS = `
 .mc-mchart { padding: 14px clamp(12px, 1.6vw, 24px) 18px; display: grid; gap: 10px; min-height: calc(100vh - 64px); grid-template-rows: auto 1fr; background: var(--mc-bg-0); color: var(--mc-text-1); }
 .mc-mtop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mc-mtop h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
@@ -285,7 +285,7 @@ export default function MultiChart() {
   const shown = useMemo(() => grid.cells.slice(0, grid.n), [grid]);
   return (
     <div className={`mc-mchart ${workspaceThemeClass(light, true)}`}>
-      <style>{CSS}</style>
+      <style>{MULTICHART_CSS}</style>
       <div className="mc-mtop">
         <h1>Multi-chart</h1>
         <span className="mc-mseg" role="group" aria-label="How many charts">

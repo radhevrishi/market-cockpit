@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CC_SCREENS, runCc, rvolBar, sessionDone, cleanLayout, withLive, poolForLive, type CcCtx } from '../command-center/screens';
+
+const now = new Date('2026-12-01T20:00:00Z');   // Tuesday 15:00 New York
+const ctx = (p: Partial<CcCtx> = {}): CcCtx => ({ market: 'US', now, sessionDone: 1, smallMid: true, ...p });
+const day = Math.floor(now.getTime() / 86_400_000);
+const row = (p: Record<string, unknown>) => ({ t: 'ABC', n: 'Abc Inc', px: 50, chg: 0, mc: 2_000, sma50: 40, sma200: 30, avgVol10: 2_000_000, hi52: 52, perf1M: 5, perf6M: 10, ...p }) as any;
+const scr = (id: string) => CC_SCREENS.find((s) => s.id === id)!;
+
+test('01 IPO leaders: listed < 12 months, above 50-day, up 20%+ in a month', () => {
+  assert.equal(runCc([row({ ipoD: day - 200, perf1M: 25 })], scr('ipo-leaders'), ctx()).length, 1);
+  assert.equal(runCc([row({ ipoD: day - 400, perf1M: 25 })], scr('ipo-leaders'), ctx()).length, 0);
+  assert.equal(runCc([row({ ipoD: day - 200, perf1M: 15 })], scr('ipo-leaders'), ctx()).length, 0);
+});
+test('02 daily gainers need liquidity and price above $5, no relative volume rule', () => {
+  assert.equal(runCc([row({ chg: 6, rvol: 0.2 })], scr('daily-gainers'), ctx()).length, 1);
+  assert.equal(runCc([row({ chg: 6, avgVol10: 100_000 })], scr('daily-gainers'), ctx()).length, 0);
+  assert.equal(runCc([row({ chg: 6, px: 4, sma50: 3 })], scr('daily-gainers'), ctx()).length, 0);
+});
+test('03 RS Stage 2 leaders', () => {
+  assert.equal(runCc([row({ perf6M: 45 })], scr('rs-stage2'), ctx()).length, 1);
+  assert.equal(runCc([row({ perf6M: 45, hi52: 60 })], scr('rs-stage2'), ctx()).length, 0);   // 17% off the high
+  assert.equal(runCc([row({ perf6M: 45, sma50: 25 })], scr('rs-stage2'), ctx()).length, 0);  // 50-day under 200-day
+});
+test('04 volume surge: relative-volume bar is scaled during the session', () => {
+  assert.equal(rvolBar(1), 0.8);
+  assert.equal(rvolBar(0.25), 0.35);
+  const r = row({ chg: 4, rvol: 0.5 });
+  assert.equal(runCc([r], scr('volume-surge'), ctx({ sessionDone: 1 })).length, 0);
+  assert.equal(runCc([r], scr('volume-surge'), ctx({ sessionDone: 0.5 })).length, 1);
+});
+test('small + mid caps only by default', () => {
+  assert.equal(runCc([row({ perf6M: 45, mc: 50_000 })], scr('rs-stage2'), ctx()).length, 0);
+  assert.equal(runCc([row({ perf6M: 45, mc: 50_000 })], scr('rs-stage2'), ctx({ smallMid: false })).length, 1);
+  assert.equal(runCc([row({ perf6M: 45, mc: 20_000 })], scr('rs-stage2'), ctx({ market: 'IN' })).length, 1);   // ₹20,000 Cr
+});
+test('live prices are laid over the snapshot and decide today\'s move', () => {
+  const rows = [row({ chg: 1 })];
+  const pool = poolForLive(rows, scr('daily-gainers'), ctx({ sessionDone: 0.4 }));
+  assert.equal(pool.length, 1);
+  const live = withLive(rows, { 'US:ABC': { last: 53, chgPct: 6 } }, 'US');
+  assert.equal(runCc(live, scr('daily-gainers'), ctx()).length, 1);
+});
+test('session share: open, closed, weekend', () => {
+  assert.ok(Math.abs(sessionDone('US', now) - 330 / 390) < 1e-9);
+  assert.equal(sessionDone('US', new Date('2026-12-01T22:00:00Z')), 1);
+  assert.equal(sessionDone('IN', new Date('2026-12-05T06:00:00Z')), 1);   // Saturday
+});
+test('layout cleaning', () => {
+  const l = cleanLayout({ market: 'IN', charts: 4, tfs: ['W', 'bad'], leftW: 9999 });
+  assert.equal(l.market, 'IN'); assert.equal(l.charts, 4); assert.equal(l.leftW, 760);
+  assert.deepEqual(l.tfs, ['W', 'W', '60m', '15m']);
+  assert.equal(cleanLayout(null).screen, 'rs-stage2');
+});

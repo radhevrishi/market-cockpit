@@ -17,6 +17,7 @@ export const USER_STATE_KEYS = [
   'mc:saved-valuations:v1', 'mc:book-flags:v1', 'mc_portfolio_holdings', 'mc_watchlist_tickers',
   'mc:conviction-beats:v1', 'mc:conviction-beats-us:v1', 'mc:saved-views:v1', 'mc:news-alerts:v1', 'mc:notes:bundle',
   'mc:chart-drawings:v1', 'mc:chart-settings:v1',   // zzz937 — /charts
+  'mc:command-center:v1',                           // zzz1320 — Command Center layout (market, screen, charts, panel sizes)
   'mc:chart-watchlists:v1',                         // zzz940 — /charts watchlist panel
   'mc:chart-layouts:v1',                            // zzz944 — /charts named layouts
   'mc:stock-screens:v1',   // zzz938 — saved stock screens

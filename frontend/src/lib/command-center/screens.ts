@@ -1,0 +1,134 @@
+// zzz1320 — the Command Center's numbered screens (the owner's TradingView setup, built on our own screener snapshot) + extras
+// TradingView cannot do (Trend Template, Stage 2 early, pocket pivots, 3 weeks tight). Pure: no fetch, no storage.
+//
+// Lesson from the TradingView session: relative volume is LOW in the middle of a session (half the day = about half the volume),
+// so the volume screens never ask for 1.5x+; "Volume Surge" asks for 0.8x of a full day, scaled down while the market is open.
+import type { ScreenRow } from '@/lib/screener/types';
+
+export type CcMarket = 'US' | 'IN';
+export interface CcCtx { market: CcMarket; now: Date; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
+export interface CcScreen {
+  id: string; num: string; name: string;
+  /** one plain sentence: what the screen looks for */
+  plain: string;
+  /** uses today's move — re-checked with live prices while the market is open */
+  live?: boolean;
+  /** how to order the result (best first) */
+  sortKey: keyof ScreenRow;
+  test: (r: ScreenRow, c: CcCtx) => boolean;
+}
+
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const DAY = 86_400_000;
+/** small + mid caps: US $300M–$10B, India ₹500 Cr–₹30,000 Cr (market cap is $ million / ₹ crore in the snapshot) */
+export const CAP_BAND: Record<CcMarket, { lo: number; hi: number; text: string }> = {
+  US: { lo: 300, hi: 10_000, text: '$300M – $10B' },
+  IN: { lo: 500, hi: 30_000, text: '₹500 Cr – ₹30,000 Cr' },
+};
+/** liquid: US ≥ 1M shares a day (his TradingView rule) or ≥ $10M traded; India ≥ ₹5 Cr traded a day */
+export function liquid(r: ScreenRow, m: CcMarket): boolean {
+  const adv = (r as any)['adv$'];
+  if (m === 'US') return (fin(r.avgVol10) && r.avgVol10 >= 1_000_000) || (fin((r as any).avgVol30) && (r as any).avgVol30 >= 1_000_000) || (fin(adv) && adv >= 10);
+  return fin(adv) ? adv >= 5 : fin(r.px) && fin(r.avgVol10) && (r.px * r.avgVol10) / 1e7 >= 5;
+}
+export function inCapBand(r: ScreenRow, m: CcMarket): boolean {
+  const b = CAP_BAND[m];
+  return fin(r.mc) && r.mc >= b.lo && r.mc <= b.hi;
+}
+const minPx = (m: CcMarket) => (m === 'US' ? 5 : 20);
+const above = (a: unknown, b: unknown) => fin(a) && fin(b) && a > b;
+const offHigh = (r: ScreenRow) => (fin(r.px) && fin((r as any).hi52) && (r as any).hi52 > 0 ? r.px / (r as any).hi52 : null);
+/** the relative-volume bar for "Volume Surge": 0.8 of a full day, scaled by how much of the session has gone (never below 0.35) */
+export const rvolBar = (sessionDone: number) => Math.max(0.35, 0.8 * Math.min(1, Math.max(0, sessionDone)));
+
+export const CC_SCREENS: readonly CcScreen[] = [
+  { id: 'ipo-leaders', num: '01', name: 'IPO Leaders', sortKey: 'perf1M',
+    plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month.',
+    test: (r, c) => fin(r.ipoD) && (c.now.getTime() / DAY - r.ipoD) <= 365 && above(r.px, r.sma50) && fin(r.perf1M) && r.perf1M >= 20 },
+  { id: 'daily-gainers', num: '02', name: 'Daily Gainers (liquid)', sortKey: 'chg', live: true,
+    plain: 'Up 5%+ today, liquid, price above its 50-day average. No relative-volume rule (it is low mid-session).',
+    test: (r, c) => fin(r.chg) && r.chg >= 5 && fin(r.px) && r.px >= minPx(c.market) && liquid(r, c.market) && above(r.px, r.sma50) },
+  { id: 'rs-stage2', num: '03', name: 'RS Leaders · Stage 2', sortKey: 'perf6M',
+    plain: 'Within 10% of the 52-week high, above the 50 and 200-day averages, 50-day above 200-day, up 40%+ in 6 months.',
+    test: (r) => { const h = offHigh(r); return h != null && h >= 0.9 && above(r.px, r.sma50) && above(r.px, r.sma200) && above(r.sma50, r.sma200) && fin(r.perf6M) && r.perf6M >= 40; } },
+  { id: 'volume-surge', num: '04', name: 'Volume Surge Breakouts', sortKey: 'rvol', live: true,
+    plain: 'Up 3%+ today on relative volume 0.8x+ (scaled for time of day), above the 50-day, within 20% of the 52-week high.',
+    test: (r, c) => { const h = offHigh(r); return fin(r.chg) && r.chg >= 3 && fin((r as any).rvol) && (r as any).rvol >= rvolBar(c.sessionDone) && above(r.px, r.sma50) && h != null && h >= 0.8; } },
+  // ── extras (beyond the TradingView setup) ──
+  { id: 'trend-template', num: '05', name: 'Trend Template + RS 80', sortKey: 'rsR',
+    plain: 'All 6 Minervini trend-template rules pass and RS rating 80+.',
+    test: (r) => (r as any).ttOk === 1 && fin((r as any).rsR) && (r as any).rsR >= 80 },
+  { id: 'stage2-early', num: '06', name: 'Stage 2 — early & healthy', sortKey: 'rsR',
+    plain: 'Confirmed Stage 2 for 8 weeks or less, health "healthy" (completed weeks only).',
+    test: (r) => (r as any).twSt === 2 && fin((r as any).twWk) && (r as any).twWk <= 8 && (r as any).twH === 2 },
+  { id: 'pocket-pivot', num: '07', name: 'Pocket pivots', sortKey: 'rsR',
+    plain: 'A volume pocket pivot in the last 2 sessions, above the 50-day average, liquid.',
+    test: (r, c) => fin((r as any).ppD) && (r as any).ppD <= 2 && above(r.px, r.sma50) && liquid(r, c.market) },
+  { id: 'tight', num: '08', name: '3 weeks tight near pivot', sortKey: 'rsR',
+    plain: '3+ tight weekly closes, price within 5% under the pivot (the highest high of the tight weeks).',
+    test: (r) => fin((r as any).wt3) && (r as any).wt3 >= 3 && fin((r as any).wt3P) && fin(r.px) && r.px >= (r as any).wt3P * 0.95 && r.px <= (r as any).wt3P * 1.02 },
+];
+
+/** the common gates every screen shares: small + mid cap (when on) and a real price */
+export function baseOk(r: ScreenRow, c: CcCtx): boolean {
+  if (!r || !fin(r.px) || r.px <= 0) return false;
+  return !c.smallMid || inCapBand(r, c.market);
+}
+
+/** rules other than today's move — the pool whose live prices are fetched for a live screen */
+export function poolForLive(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
+  if (!s.live) return [];
+  const loose = { ...c, sessionDone: 0 };   // lowest rvol bar
+  return rows.filter((r) => baseOk(r, c) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
+}
+
+export interface LiveQuote { last: number | null; chgPct: number | null }
+/** lays live prices over snapshot rows (price, today's change); rows without a live quote keep the snapshot's */
+export function withLive(rows: readonly ScreenRow[], q: Record<string, LiveQuote>, m: CcMarket): ScreenRow[] {
+  return rows.map((r) => {
+    const x = q[`${m}:${r.t}`];
+    return x && fin(x.last) ? { ...r, px: x.last, chg: fin(x.chgPct) ? x.chgPct : r.chg, _live: 1 } as ScreenRow : r;
+  });
+}
+
+export function runCc(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
+  const k = s.sortKey;
+  return rows.filter((r) => baseOk(r, c) && s.test(r, c))
+    .sort((a, b) => (fin(b[k]) ? (b[k] as number) : -Infinity) - (fin(a[k]) ? (a[k] as number) : -Infinity));
+}
+
+/** share of the regular session gone (0 before the open, 1 after the close / weekends). US 9:30–16:00 New York, India 9:15–15:30. */
+export function sessionDone(m: CcMarket, now: Date): number {
+  const tz = m === 'US' ? 'America/New_York' : 'Asia/Kolkata';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, weekday: 'short', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(now).map((x) => [x.type, x.value]));
+  if (p.weekday === 'Sat' || p.weekday === 'Sun') return 1;
+  const min = (Number(p.hour) % 24) * 60 + Number(p.minute);
+  const [o, cl] = m === 'US' ? [570, 960] : [555, 930];
+  if (min <= o) return 1;   // before the open: yesterday's full day is what the snapshot shows
+  if (min >= cl) return 1;
+  return (min - o) / (cl - o);
+}
+export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
+
+// ── saved layout (synced across devices) ──
+export const CC_KEY = 'mc:command-center:v1';
+export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
+export interface CcLayout { market: CcMarket; screen: string; smallMid: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
+export const DEFAULT_LAYOUT: CcLayout = { market: 'US', screen: 'rs-stage2', smallMid: true, charts: 2, tfs: ['D', 'W', '60m', '15m'], leftW: 400, rightW: 300, showList: true, sync: true };
+const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
+const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
+export function cleanLayout(x: any): CcLayout {
+  const d = DEFAULT_LAYOUT;
+  if (!x || typeof x !== 'object') return { ...d, tfs: [...d.tfs] };
+  const tfs = Array.isArray(x.tfs) ? x.tfs.filter((t: unknown) => TFS.includes(t as CcTf)).slice(0, 4) : [];
+  while (tfs.length < 4) tfs.push(d.tfs[tfs.length]);
+  return {
+    market: x.market === 'IN' ? 'IN' : 'US',
+    screen: typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
+    smallMid: x.smallMid !== false,
+    charts: x.charts === 1 || x.charts === 4 ? x.charts : 2,
+    tfs, leftW: clamp(x.leftW, 260, 760, d.leftW), rightW: clamp(x.rightW, 220, 520, d.rightW),
+    showList: x.showList !== false, sync: x.sync !== false,
+  };
+}

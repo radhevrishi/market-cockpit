@@ -91,6 +91,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/capex-tracker': { sources: ['capex'] },
   // Charts
   '/charts': { sources: ['watch'], note: 'Chart lists stay in your browser; the watchlist is read.' },
+  '/command-center': { sources: ['snap', 'tech', 'watch'], note: 'Your TradingView-style screens (IPO leaders, gainers, RS Stage 2, volume surges) on the same screener data, with charts and the watchlist on one screen.' },
   '/multibagger?tab=technicals-ind': { sources: ['tech', 'vwap'] },
   '/market-snapshot?tab=movers': { sources: ['tech'], note: 'Big up days on heavy volume.' },
   '/options-ideas': { sources: ['setups', 'panel'] },

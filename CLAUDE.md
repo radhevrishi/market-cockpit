@@ -4662,3 +4662,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Kept separate on purpose: special-situations (rewrites its own address), exit-radar (owner asked for its own screen), market-cycles,
   fundamentals, hundred-baggers, earnings-trigger (an upload analyzer, now its own Tools tab). hubFor reads a hash written into the path.
   TAB_FEEDS keys follow the new hub tabs. /system-status etc. still work (forward to /system).
+- zzz1320 (1 Dec): /command-center "🛰 Command Center" (Charts hub, first tab after Charts): the owner's TradingView layout on our
+  data — screener (left) · 1/2/4 charts (centre, MultiChart's `ChartCell`, now exported with `MULTICHART_CSS`) · chart watchlist
+  (right, `WatchlistPanel`). Clicking a screener / watchlist row or ↑ / ↓ → every chart switches symbol (Symbol sync), each keeps its
+  own timeframe. Screens `lib/command-center/screens.ts` (pure): 01 IPO Leaders, 02 Daily Gainers liquid, 03 RS Leaders Stage 2,
+  04 Volume Surge (rel. volume bar 0.8× scaled by the share of the session gone, never < 0.35), 05 Trend Template + RS 80,
+  06 Stage 2 early, 07 Pocket pivots, 08 3 weeks tight; plus any built-in / saved Stock Screener screen. Small + mid caps by default
+  (US $300M–$10B, India ₹500–30,000 Cr). Live screens (02, 04) re-check today's move with /api/v1/chart-quotes for the top 300 of the
+  pool while the market is open (every 60 s). Layout in 'mc:command-center:v1' (synced, both key lists). "Copy list" = TradingView format.

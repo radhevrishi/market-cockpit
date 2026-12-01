@@ -1,0 +1,316 @@
+'use client';
+// zzz1320 — Command Center: screener (left) · synced charts (centre) · watchlist (right) on one screen, like the owner's TradingView
+// layout but on our own data. Click a screener or watchlist row (or ↑ / ↓ in the list) → every chart switches to that symbol, each
+// keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
+// owner's database, so the same screen opens on another device.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import NavLink from '@/components/NavLink';
+import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
+import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
+import { itemKey } from '@/lib/chart-watchlist';
+import { pollWhenVisible } from '@/lib/client-fetch';
+import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
+import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
+import type { GridCell } from '@/lib/multichart';
+import type { ScreenRow } from '@/lib/screener/types';
+import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
+import {
+  CC_KEY, CC_SCREENS, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
+  type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
+} from '@/lib/command-center/screens';
+
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const pct = (v: unknown, d = 1) => (fin(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}%` : '—');
+const TF_LABEL: Record<CcTf, string> = { D: 'Daily', W: 'Weekly', M: 'Monthly', '60m': '1 hour', '15m': '15 min', '5m': '5 min' };
+const LIVE_MAX = 300;
+
+function readLayout(): CcLayout { try { return cleanLayout(JSON.parse(localStorage.getItem(CC_KEY) || 'null')); } catch { return cleanLayout(null); } }
+function readSavedScreens(): Screen[] { try { return cleanScreens(JSON.parse(localStorage.getItem(SCREENS_KEY) || 'null')); } catch { return []; } }
+
+/** what a row shows in the screen's own column */
+function metricOf(s: CcScreen | null, r: ScreenRow): { label: string; text: string } {
+  const a = r as any;
+  switch (s?.id) {
+    case 'ipo-leaders': return { label: '1 month', text: pct(r.perf1M, 0) };
+    case 'rs-stage2': return { label: '6 months', text: pct(r.perf6M, 0) };
+    case 'volume-surge': return { label: 'Rel. vol', text: fin(a.rvol) ? `${a.rvol.toFixed(1)}×` : '—' };
+    case 'tight': return { label: 'To pivot', text: fin(a.wt3P) && fin(r.px) ? pct((r.px / a.wt3P - 1) * 100) : '—' };
+    case 'pocket-pivot': return { label: 'Pivot', text: fin(a.ppD) ? (a.ppD === 0 ? 'today' : `${a.ppD}d ago`) : '—' };
+    case 'stage2-early': return { label: 'Weeks', text: fin(a.twWk) ? String(a.twWk) : '—' };
+    default: return { label: '6 months', text: pct(r.perf6M, 0) };
+  }
+}
+
+export default function CommandCenter() {
+  const [light, toggleLight] = useWorkspaceLight();
+  const [L, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
+  const save = useCallback((p: Partial<CcLayout>) => setL((x) => cleanLayout({ ...x, ...p })), []);
+  useEffect(() => { try { localStorage.setItem(CC_KEY, JSON.stringify(L)); } catch { /* this visit only */ } }, [L]);
+  // another tab / device (vault sync) changed the layout
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { setL(cleanLayout(JSON.parse(e.newValue))); } catch { /* ignore */ } } };
+    window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
+  }, []);
+  const m = L.market;
+
+  // ── snapshot ──
+  const [snap, setSnap] = useState<{ m: CcMarket; rows: ScreenRow[]; builtAt: string | null } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    setErr(null);
+    fetch(`/api/v1/stock-screener?market=${m}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }))
+      .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
+    return () => ctl.abort();
+  }, [m]);
+  const rows = snap && snap.m === m ? snap.rows : null;
+
+  // ── screen choice ──
+  const saved = useMemo(() => (typeof window === 'undefined' ? [] : readSavedScreens()), []);
+  const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
+  const ssScreen: Screen | null = ccScreen ? null
+    : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
+  const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid }; }, [m, nowTick, L.smallMid]);
+  const open = marketOpen(m, ctx.now);
+
+  // ── live prices for live screens while the market is open ──
+  const [live, setLive] = useState<{ key: string; q: Record<string, LiveQuote>; at: string } | null>(null);
+  const pool = useMemo(() => {
+    if (!rows || !ccScreen?.live || !open) return [];
+    return poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)).slice(0, LIVE_MAX);
+  }, [rows, ccScreen, open, ctx]);
+  const poolKey = pool.map((r) => r.t).join(',');
+  useEffect(() => {
+    if (!poolKey) return;
+    let stop = false;
+    const load = () => {
+      const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
+      fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
+      }).catch(() => { /* keep the last prices */ });
+    };
+    const off = pollWhenVisible(load, 60_000, { runImmediately: true });
+    return () => { stop = true; off(); };
+  }, [poolKey, m]);
+  const liveNow = live && live.key === `${m}|${poolKey}` ? live : null;
+
+  const result = useMemo(() => {
+    if (!rows) return [];
+    if (ccScreen) {
+      const base = ccScreen.live && liveNow ? withLive(rows, liveNow.q, m) : rows;
+      return runCc(base, ccScreen, ctx);
+    }
+    if (ssScreen) {
+      const r = runScreen(rows, ssScreen.filters, ctx.now);
+      return L.smallMid ? r.filter((x) => inCapBand(x, m)) : r;
+    }
+    return [];
+  }, [rows, ccScreen, ssScreen, liveNow, ctx, m, L.smallMid]);
+
+  // ── active symbol + charts ──
+  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
+  const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
+  // first symbol: the screen's top row
+  useEffect(() => { if (!sym && result.length) setSym({ t: result[0].t, m }); }, [sym, result, m]);
+  useEffect(() => {
+    if (!sym) return;
+    setCells((cs) => cs.map((c, i) => (L.sync || i === 0 ? { ...c, t: sym.t, m: sym.m, ...(sym.x ? { x: sym.x } : { x: undefined }) } : c)));
+  }, [sym, L.sync]);
+  useEffect(() => { setCells((cs) => cs.map((c, i) => ({ ...c, tf: L.tfs[i] as GridCell['tf'] }))); }, [L.tfs]);
+  const onCell = (i: number, c: GridCell) => {
+    if (c.tf !== cells[i].tf) { const tfs = [...L.tfs]; tfs[i] = c.tf as CcTf; save({ tfs }); }
+    if (c.t !== cells[i].t || c.m !== cells[i].m) { if (L.sync) setSym({ t: c.t, m: c.m, ...(c.x ? { x: c.x } : {}) }); else setCells((cs) => cs.map((x, k) => (k === i ? c : x))); }
+    else setCells((cs) => cs.map((x, k) => (k === i ? { ...x, vwap: c.vwap } : x)));
+  };
+
+  // ── keyboard: ↑ / ↓ through the screen's rows ──
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const idx = sym ? result.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
+  const step = (d: 1 | -1) => {
+    if (!result.length) return;
+    const n = Math.min(result.length - 1, Math.max(0, (idx < 0 ? -1 : idx) + d));
+    setSym({ t: result[n].t, m });
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${n}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+
+  // ── watchlist ──
+  const [wl, wlUpdate] = useWatchlistStore();
+
+  // ── resizing the side panels ──
+  const drag = (side: 'l' | 'r') => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = side === 'l' ? L.leftW : L.rightW;
+    const move = (ev: PointerEvent) => { const dx = ev.clientX - x0; save(side === 'l' ? { leftW: w0 + dx } : { rightW: w0 - dx }); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
+  const copyList = () => {
+    const pre = m === 'IN' ? 'NSE:' : '';
+    const txt = result.map((r) => `${pre}${r.t}`).join(',');
+    navigator.clipboard?.writeText(txt).catch(() => { /* clipboard blocked */ });
+    setCopied(true); setTimeout(() => setCopied(false), 1500);
+  };
+  const [copied, setCopied] = useState(false);
+
+  const screenOptions = useMemo(() => {
+    const mine = saved.filter((s) => s.market === m);
+    const bi = BUILT_IN_SCREENS.filter((s) => s.market === m);
+    return { mine, bi };
+  }, [saved, m]);
+  const metric = (r: ScreenRow) => metricOf(ccScreen, r);
+  const shownCells = cells.slice(0, L.charts);
+  const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
+  const priceAt = liveNow && ccScreen?.live ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+
+  return (
+    <div className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`}>
+      <style>{MULTICHART_CSS}{CC_CSS}</style>
+      <div className="mc-cc-top">
+        <h1>🛰 Command Center</h1>
+        <span className="mc-mseg" role="group" aria-label="Market">
+          {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
+        </span>
+        <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" checked={L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
+        <span className="mc-mseg" role="group" aria-label="How many charts">
+          {([1, 2, 4] as const).map((n) => <button key={n} type="button" aria-pressed={L.charts === n} onClick={() => save({ charts: n })}>{n} chart{n > 1 ? 's' : ''}</button>)}
+        </span>
+        <label className="mc-mchk" title="Picking a symbol changes every chart (each keeps its own timeframe)"><input type="checkbox" checked={L.sync} onChange={(e) => save({ sync: e.target.checked })} /> Symbol sync</label>
+        <label className="mc-mchk"><input type="checkbox" checked={L.showList} onChange={(e) => save({ showList: e.target.checked })} /> Watchlist</label>
+        <span style={{ flex: 1 }} />
+        <span className="dim" style={{ fontSize: 12 }}>{open ? `${m === 'US' ? 'US' : 'India'} market open` : 'market closed'}{priceAt ? ` · ${priceAt}` : ''}</span>
+        {sym && <AddToWatchlist store={wl} update={wlUpdate} market={sym.m} ticker={sym.t} exchange={sym.x} />}
+        <WorkspaceThemeToggle light={light} onToggle={toggleLight} />
+      </div>
+
+      <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
+        {/* ── screener ── */}
+        <section className="mc-cc-pane" aria-label="Screener">
+          <div className="mc-cc-chips" role="group" aria-label="Screens">
+            {CC_SCREENS.map((s) => (
+              <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => save({ screen: s.id })}>
+                <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
+              </button>
+            ))}
+          </div>
+          <select className="mc-min" value={ccScreen ? '' : L.screen} onChange={(e) => e.target.value && save({ screen: e.target.value })} aria-label="Any Stock Screener screen">
+            <option value="">More: any Stock Screener screen…</option>
+            {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
+            <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
+          </select>
+          <div className="mc-cc-plain">
+            {ccScreen ? ccScreen.plain : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
+            {ccScreen?.id === 'volume-surge' && <> Bar now: {rvolBar(ctx.sessionDone).toFixed(2)}×{open ? ' (mid-session)' : ''}.</>}
+            {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
+          </div>
+          <div className="mc-cc-count">
+            <b>{rows ? result.length : '…'}</b> {result.length === 1 ? 'company' : 'companies'}
+            {rows && <span className="dim"> of {rows.length.toLocaleString()} {L.smallMid ? '(small + mid only)' : ''}</span>}
+            <span style={{ flex: 1 }} />
+            {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
+          </div>
+          {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
+          <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
+            onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
+            {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
+            {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {result.length > 0 && (
+              <table className="mc-cc-tbl">
+                <thead><tr><th>#</th><th>Symbol</th><th className="n">Price</th><th className="n">Today</th><th className="n">{metric(result[0]).label}</th><th className="n">RS</th><th className="n">Cap</th></tr></thead>
+                <tbody>
+                  {result.slice(0, 400).map((r, i) => {
+                    const on = sym?.t === r.t && sym.m === m;
+                    const a = r as any;
+                    return (
+                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} onClick={() => { setSym({ t: r.t, m }); listRef.current?.focus(); }}>
+                        <td className="dim">{i + 1}</td>
+                        <td><b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}</div></td>
+                        <td className="n">{fmtPrice(r.px, m)}</td>
+                        <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
+                        <td className="n">{metric(r).text}</td>
+                        <td className="n">{fin(a.rsR) ? a.rsR : '—'}</td>
+                        <td className="n dim">{fmtMoney(r.mc, m)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+            {result.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
+          </div>
+          <div className="mc-cc-foot dim">↑ ↓ moves through the list · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+        </section>
+        <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
+
+        {/* ── charts ── */}
+        <section className="mc-cc-charts" aria-label="Charts">
+          {sym && idx >= 0 && <div className="mc-cc-nav">
+            <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
+            <span><b>{sym.t}</b> <span className="dim">{idx + 1} of {result.length}</span></span>
+            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
+            <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
+          </div>}
+          <div className="mc-mgrid" data-n={L.charts}>
+            {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} onChange={(nc) => onCell(i, nc)} />)}
+          </div>
+        </section>
+
+        {L.showList && <>
+          <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize watchlist" onPointerDown={drag('r')} />
+          <section className="mc-cc-pane mc-charts-panel" aria-label="Watchlist">
+            <WatchlistPanel store={wl} update={wlUpdate} currentKey={sym ? itemKey({ m: sym.m, t: sym.t, x: sym.x }) : ''}
+              onPick={(mm, t, x) => setSym({ t, m: mm, ...(x === 'BSE' || x === 'NSE' ? { x } : {}) })} />
+          </section>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+const CC_CSS = `
+.mc-cc { grid-template-rows: auto 1fr; height: calc(100vh - 64px); min-height: 560px; padding: 10px clamp(8px, 1vw, 16px) 10px; gap: 8px; }
+.mc-cc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mc-cc-top h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
+.mc-cc-body { display: grid; min-height: 0; gap: 0; }
+.mc-cc-pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; border: 1px solid var(--mc-border-2); border-radius: 10px; padding: 8px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-cc-split { cursor: col-resize; touch-action: none; }
+.mc-cc-split:hover { background: color-mix(in srgb, var(--mc-accent) 25%, transparent); border-radius: 3px; }
+.mc-cc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-cc-chips > button { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-1); border-radius: 999px; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+.mc-cc-chips > button b { color: var(--mc-text-3); font-weight: 700; margin-right: 2px; }
+.mc-cc-chips > button[aria-pressed="true"] { background: var(--mc-accent); border-color: var(--mc-accent); color: #fff; }
+.mc-cc-chips > button[aria-pressed="true"] b { color: #fff; }
+.mc-cc-plain { font-size: 12.5px; color: var(--mc-text-2); line-height: 1.35; }
+.mc-cc-count { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mc-cc-btn { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; font-size: 12px; padding: 2px 9px; cursor: pointer; }
+.mc-cc-btn:disabled { opacity: .45; cursor: default; }
+.mc-cc-err { color: #c0392b; font-size: 12.5px; }
+.mc-cc-list { flex: 1; overflow: auto; min-height: 0; outline: none; border-top: 1px solid var(--mc-border-3); }
+.mc-cc-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mc-cc-tbl th { position: sticky; top: 0; background: var(--mc-bg-1, var(--mc-bg-0)); text-align: left; font-weight: 650; color: var(--mc-text-3); font-size: 11.5px; padding: 5px 6px; border-bottom: 1px solid var(--mc-border-2); z-index: 1; }
+.mc-cc-tbl td { padding: 4px 6px; border-bottom: 1px solid var(--mc-border-3); vertical-align: top; }
+.mc-cc-tbl .n { text-align: right; white-space: nowrap; }
+.mc-cc-tbl .nm { font-size: 11px; color: var(--mc-text-3); max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-cc-tbl tr { cursor: pointer; }
+.mc-cc-tbl tbody tr:hover { background: color-mix(in srgb, var(--mc-accent) 7%, transparent); }
+.mc-cc-tbl tr.on { background: color-mix(in srgb, var(--mc-accent) 16%, transparent); }
+.mc-cc-tbl .up { color: #089981; } .mc-cc-tbl .dn { color: #F23645; }
+.mc-cc-live { color: #089981; font-size: 9px; margin-left: 3px; vertical-align: super; }
+.mc-cc-foot { font-size: 11.5px; }
+.mc-cc .dim { color: var(--mc-text-3); }
+.mc-cc-charts { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-height: 0; min-width: 0; }
+.mc-cc-charts .mc-mgrid { min-height: 0; height: 100%; }
+.mc-cc-charts .mc-mcell { min-height: 0; }
+.mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+@media (max-width: 1100px) {
+  .mc-cc { height: auto; }
+  .mc-cc-body { grid-template-columns: 1fr !important; gap: 10px; }
+  .mc-cc-split { display: none; }
+  .mc-cc-pane { max-height: 460px; }
+  .mc-cc-charts .mc-mcell { min-height: 380px; }
+}
+`;
