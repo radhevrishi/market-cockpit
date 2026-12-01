@@ -42,6 +42,9 @@ const offHigh = (r: ScreenRow) => (fin(r.px) && fin((r as any).hi52) && (r as an
 /** the relative-volume bar for "Volume Surge": 0.8 of a full day, scaled by how much of the session has gone (never below 0.35) */
 export const rvolBar = (sessionDone: number) => Math.max(0.35, 0.8 * Math.min(1, Math.max(0, sessionDone)));
 
+/** zzz1327 — the weekly stage decides "Stage 2" (ADT / ALEC / BHC were weekly Stage 1, AXGN Stage 3 on the daily-only rule);
+ *  a name without a weekly read passes on the daily rule alone. */
+const weeklyStage2 = (r: ScreenRow) => { const w = (r as any).twSt; return !fin(w) || w === 2; };
 export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'ipo-leaders', num: '01', name: 'IPO Leaders', sortKey: 'perf1M',
     plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month.',
@@ -50,8 +53,8 @@ export const CC_SCREENS: readonly CcScreen[] = [
     plain: 'Up 5%+ today, liquid, price above its 50-day average. No relative-volume rule (it is low mid-session).',
     test: (r, c) => fin(r.chg) && r.chg >= 5 && fin(r.px) && r.px >= minPx(c.market) && liquid(r, c.market) && above(r.px, r.sma50) },
   { id: 'rs-stage2', num: '03', name: 'RS Leaders · Stage 2', sortKey: 'perf6M',
-    plain: 'Within 10% of the 52-week high, above the 50 and 200-day averages, 50-day above 200-day, up 40%+ in 6 months.',
-    test: (r) => { const h = offHigh(r); return h != null && h >= 0.9 && above(r.px, r.sma50) && above(r.px, r.sma200) && above(r.sma50, r.sma200) && fin(r.perf6M) && r.perf6M >= 40; } },
+    plain: 'Within 10% of the 52-week high, above the 50 and 200-day averages, 50-day above 200-day, up 40%+ in 6 months, weekly Stage 2.',
+    test: (r) => { const h = offHigh(r); return h != null && h >= 0.9 && above(r.px, r.sma50) && above(r.px, r.sma200) && above(r.sma50, r.sma200) && fin(r.perf6M) && r.perf6M >= 40 && weeklyStage2(r); } },
   { id: 'volume-surge', num: '04', name: 'Volume Surge Breakouts', sortKey: 'rvol', live: true,
     plain: 'Up 3%+ today on relative volume 0.8x+ (scaled for time of day), above the 50-day, within 20% of the 52-week high.',
     test: (r, c) => { const h = offHigh(r); return fin(r.chg) && r.chg >= 3 && fin((r as any).rvol) && (r as any).rvol >= rvolBar(c.sessionDone) && above(r.px, r.sma50) && h != null && h >= 0.8; } },
@@ -126,8 +129,8 @@ export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 // ── saved layout (synced across devices) ──
 export const CC_KEY = 'mc:command-center:v1';
 export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
-export interface CcLayout { v: 2; market: CcMarket; screen: string; smallMid: boolean; liquidOnly: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
-export const DEFAULT_LAYOUT: CcLayout = { v: 2, market: 'US', screen: 'rs-stage2', smallMid: true, liquidOnly: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: true, sync: true };
+export interface CcLayout { v: 3; market: CcMarket; screen: string; smallMid: boolean; liquidOnly: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
+export const DEFAULT_LAYOUT: CcLayout = { v: 3, market: 'US', screen: 'rs-stage2', smallMid: true, liquidOnly: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: false, sync: true };
 const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 export function cleanLayout(x: any): CcLayout {
@@ -135,15 +138,16 @@ export function cleanLayout(x: any): CcLayout {
   if (!x || typeof x !== 'object') return { ...d, tfs: [...d.tfs] };
   const tfs = Array.isArray(x.tfs) ? x.tfs.filter((t: unknown) => TFS.includes(t as CcTf)).slice(0, 4) : [];
   while (tfs.length < 4) tfs.push(d.tfs[tfs.length]);
-  const old = x.v !== 2;   // zzz1322 — layouts saved before: the list widened to fit the 1W / 1M / 3M columns (chart count kept)
+  const old = x.v !== 2 && x.v !== 3;   // zzz1322 — layouts saved before: the list widened to fit the 1W / 1M / 3M columns (chart count kept)
   return {
-    v: 2,
+    v: 3,
     market: x.market === 'IN' ? 'IN' : 'US',
     screen: typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
     smallMid: x.smallMid !== false,
     liquidOnly: x.liquidOnly !== false,
     charts: x.charts === 1 || x.charts === 4 ? x.charts : x.charts === 2 || old ? 2 : 1,
     tfs, leftW: clamp(old ? Math.max(Number(x.leftW) || 0, 560) : x.leftW, 300, 1000, d.leftW), rightW: clamp(x.rightW, 220, 520, d.rightW),
-    showList: x.showList !== false, sync: x.sync !== false,
+    // zzz1327 — the watchlist panel is hidden unless the owner ticks it (layouts saved before v3 start hidden once)
+    showList: x.v === 3 && x.showList === true, sync: x.sync !== false,
   };
 }

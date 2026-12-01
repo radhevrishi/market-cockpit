@@ -4707,3 +4707,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   alerts (buy point / stop, 30 days), Full chart / Company Lab / News links. Charts (pro ChartCell): /charts overlays auto-lines
   (support / trendlines), volume marks, setups — toggles "Lines / Vol marks / Setups", key `mc:command-center:overlays:v1` (synced).
   zzz1326b: OverlaySummary patterns / stage props optional (the stub {on:false} crashed StageBanner reading .banner — page error).
+- zzz1327 (1 Dec): Command Center checks. Screen 03 'RS Leaders · Stage 2' also needs WEEKLY Stage 2 (`weeklyStage2`; no weekly read = daily rule) —
+  ADT / ALEC / BHC (weekly 1) and AXGN (3) were listed. Watchlist panel hidden by default (layout v3; older layouts start hidden once).
+  Business row: blanks filled from the chosen stock's Company Lab card (`fillFromLab`: FCF margin, Rule of 40, gross margin, OPM, ROCE,
+  ROE, P/E, P/S, D/E; tip says 'from the company's filings'); remaining blanks say why; EBITDA falls back to TTM, Rule of 40 to r40T.
+  Company Lab Rule of 40 no longer uses a full year's FCF more than 15 months older than the latest reported year (ACCO used FY2022:
+  it files no capex line with SEC since 2022 — FCF really unknown).

@@ -116,3 +116,14 @@ test('trade plan: pivot entry, ADR stop between 3 and 8%, 1% risk size, results 
   assert.equal(p.entry, 104); assert.equal(p.riskPct, 6); assert.ok(Math.abs(p.stop - 104 * 0.94) < 1e-9);
   assert.equal(p.sizePct, 16.7); assert.ok(p.earningsInDays === 6 || p.earningsInDays === 7); assert.equal(p.earningsWarn, true);
 });
+test('zzz1327: watchlist hidden by default, kept when ticked; screen 03 needs weekly Stage 2', () => {
+  assert.equal(cleanLayout(null).showList, false);
+  assert.equal(cleanLayout({ v: 2, showList: true }).showList, false);
+  assert.equal(cleanLayout({ v: 3, showList: true }).showList, true);
+  const s03 = CC_SCREENS.find((s) => s.id === 'rs-stage2')!;
+  const r: any = { t: 'X', px: 100, hi52: 105, sma50: 90, sma200: 70, perf6M: 60 };
+  assert.equal(s03.test(r, {} as any), true);
+  assert.equal(s03.test({ ...r, twSt: 1 }, {} as any), false);
+  assert.equal(s03.test({ ...r, twSt: 3 }, {} as any), false);
+  assert.equal(s03.test({ ...r, twSt: 2 }, {} as any), true);
+});

@@ -215,7 +215,22 @@ export default function CommandCenter() {
   const showMetric = !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
   const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
-  const stats = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
+  // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
+  const [lab, setLab] = useState<Record<string, any>>({});
+  const labKey = sym ? `${sym.m}:${sym.t}` : '';
+  useEffect(() => {
+    if (!sym || lab[labKey] !== undefined) return;
+    let gone = false;
+    setLab((x) => ({ ...x, [labKey]: null }));
+    fetch(`/api/v1/company-lab?market=${sym.m}&tickers=${encodeURIComponent(sym.t)}&strict=1`).then((r) => r.json()).then((j) => {
+      if (!gone) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false }));
+    }).catch(() => { if (!gone) setLab((x) => ({ ...x, [labKey]: false })); });
+    return () => { gone = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labKey]);
+  const stats0 = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
+  const stats = stats0 ? fillFromLab(stats0, lab[labKey]) : null;
+  const labLoading = !!sym && lab[labKey] === null;
   const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
@@ -328,7 +343,7 @@ export default function CommandCenter() {
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
-            <div className="mc-cc-stats" aria-label="Fundamentals"><span className="mc-cc-stlab">Business</span>
+            <div className="mc-cc-stats" aria-label="Fundamentals"><span className="mc-cc-stlab" title={labLoading ? 'Reading the filings to fill the blanks…' : undefined}>Business{labLoading ? ' …' : ''}</span>
               {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
           </div>}
@@ -439,4 +454,30 @@ function TradePlanRow({ plan, m, t }: { plan: TradePlan; m: 'US' | 'IN'; t: stri
       <a className="mc-cc-btn" href={`/news?search=${q}`} target="_blank" rel="noreferrer">News</a>
     </div>
   );
+}
+
+// zzz1327 — fill "—" fundamentals from the Company Lab card (company filings); filled cells say where the figure came from
+function fillFromLab(stats: ReturnType<typeof keyStats>, card: any): ReturnType<typeof keyStats> {
+  if (!card) return stats;
+  const q = card.quarter || {}, ex = card.extras || {};
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const p0 = (v: number) => `${v.toFixed(0)}%`;
+  const fills: Record<string, { v: string; tip: string } | null> = {
+    'FCF margin': n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
+    'Rule of 40': n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
+    'Gross margin': n(q.gm?.now) != null ? { v: p0(q.gm.now), tip: `Gross margin, quarter ${q.gm.label}` } : null,
+    'OPM': n(q.om?.now) != null ? { v: p0(q.om.now), tip: `Operating margin, quarter ${q.om.label}` } : null,
+    'ROCE': n(ex.roce) != null ? { v: p0(ex.roce), tip: 'Return on capital employed' } : null,
+    'ROE': n(ex.roe) != null ? { v: p0(ex.roe), tip: 'Return on equity' } : null,
+    'P/E': n(ex.pe) != null ? { v: ex.pe.toFixed(0), tip: 'Price ÷ last 4 quarters\' earnings' } : null,
+    'P/S': n(ex.ps) != null ? { v: ex.ps.toFixed(1), tip: 'Price ÷ last 4 quarters\' sales' } : null,
+    'Debt / equity': n(q.de?.value) != null ? { v: q.de.value.toFixed(2), tip: q.de.text || 'Debt ÷ equity' } : null,
+  };
+  return stats.map((x) => {
+    if (x.g !== 'fund' || x.v !== '—') return x;
+    const f = fills[x.k];
+    if (f) return { ...x, v: f.v, tip: `${f.tip} — from the company's filings`, tone: undefined };
+    const why = x.k === 'FCF margin' || x.k === 'Rule of 40' ? (q.r40?.fcfFrom && q.r40.fcfFrom.startsWith('not known') ? q.r40.fcfFrom : 'cash flow or capex not in the filings we read') : 'not in the filings we read';
+    return { ...x, tip: `${x.tip?.replace(/ — not in our data for this company$/, '') || x.k} — ${why}` };
+  });
 }

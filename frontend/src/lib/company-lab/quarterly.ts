@@ -183,7 +183,12 @@ export function quarterReport(q: QIn, rows: AnnualRow[]): QuarterReport {
   }
   if (fcfMargin == null) {
     const L = [...rows].reverse().find((r) => fin(r.fcf) && fin(r.revenue) && r.revenue! > 0);
-    if (L) { fcfMargin = r1((L.fcf! / L.revenue!) * 100); fcfFrom = `full year ${L.label}${L.fcfApprox ? ' (≈ operating cash)' : ''}${q.basis === 'yearly' ? ' — operating + investing cash' : ''}`; }
+    // zzz1327 — a full year's FCF is used only when it is the latest reported year (or within 15 months of it): ACCO's Rule of 40
+    // had used FY2022 FCF in late 2026 because its later filings carry no cash-flow lines we read.
+    const lastRev = [...rows].reverse().find((r) => fin(r.revenue) && r.revenue! > 0);
+    const stale = !!(L && lastRev && L.end && lastRev.end && (Date.parse(lastRev.end) - Date.parse(L.end)) > 456 * 86_400_000);
+    if (stale) fcfFrom = `not known — the latest FCF we found is ${L!.label}, too old to use`;
+    if (L && !stale) { fcfMargin = r1((L.fcf! / L.revenue!) * 100); fcfFrom = `full year ${L.label}${L.fcfApprox ? ' (≈ operating cash)' : ''}${q.basis === 'yearly' ? ' — operating + investing cash' : ''}`; }
   }
   // zzz1293 — no quarters (a foreign filer that files only yearly, or quarters not tagged): the latest full year's revenue growth
   let revYoY = lastYoY, revFrom: 'quarter' | 'year' = 'quarter', quarter = [...points].reverse().find((p) => p.revYoY != null)?.label ?? null;

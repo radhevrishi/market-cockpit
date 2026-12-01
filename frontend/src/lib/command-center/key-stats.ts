@@ -49,7 +49,8 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   gr('Sales TTM YoY', a.revTTMYoY, 20, 'Revenue, last 4 quarters vs the 4 before');
   gr('Gross profit Q YoY', a.gpQYoY, 20, 'Gross profit, latest quarter vs a year ago');
   gr('Gross profit FY YoY', a.gpAYoY, 20, 'Gross profit, latest full year vs the year before');
-  gr('EBITDA FY YoY', r.ebitdaAYoY, 20, 'EBITDA, latest full year vs the year before');
+  if (fin(r.ebitdaAYoY) || !fin(a.ebitdaTTMYoY)) gr('EBITDA FY YoY', r.ebitdaAYoY, 20, 'EBITDA, latest full year vs the year before');
+  else gr('EBITDA TTM YoY', a.ebitdaTTMYoY, 20, 'EBITDA, last 4 quarters vs the 4 before');
   gr('EPS Q YoY', r.epsQYoY, 25, 'Diluted EPS, latest quarter vs a year ago');
   gr('EPS TTM YoY', a.epsTTMYoY, 25, 'Diluted EPS, last 4 quarters vs the 4 before');
   mg('Gross margin', a.gmFY, 40, 15, 'Gross margin, latest full year');
@@ -61,7 +62,8 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   mg('FCF margin', fin(a.fcfmT) ? a.fcfmT : a.fcfmTTM, 10, 0, fin(a.fcfmT) ? 'FCF margin, trailing 12 months' : 'FCF margin, latest full year');
   mg('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8, 'Return on capital employed');
   mg('ROE', fin(a.roeTTM) ? a.roeTTM : a.roeFY, 18, 5, 'Return on equity');
-  F('Rule of 40', fin(a.r40) ? a.r40.toFixed(0) : null, fin(a.r40) ? (a.r40 >= 40 ? 'good' : a.r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
+  const r40 = fin(a.r40) ? a.r40 : fin(a.r40T) ? a.r40T : null;
+  F('Rule of 40', r40 != null ? r40.toFixed(0) : null, r40 != null ? (r40 >= 40 ? 'good' : r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
   F('P/E', fin(a.pe) ? a.pe.toFixed(0) : null, fin(a.pe) && a.pe > 80 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' earnings (none for loss-makers)');
   F('P/S', fin(r.ps) ? r.ps.toFixed(1) : null, fin(r.ps) && r.ps > 15 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' sales');
   F('Debt / equity', fin(r.de) ? (r.de >= 50 ? 'n/m' : r.de.toFixed(2)) : null, fin(r.de) ? (r.de > 1 ? 'bad' : r.de <= 0.3 ? 'good' : undefined) : undefined, 'Latest quarter');
