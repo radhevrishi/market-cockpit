@@ -55,13 +55,14 @@ async function chartLib() {
  *  is shown under the new name. */
 interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string }
 
-/** zzz1321 — `pro`: the Command Center's decision set (TradingView-style): EMA 10 / 21 + SMA 50 / 200 on price, volume with its
- *  50-session average, RSI 14 underneath. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
+/** zzz1321/1323 — `pro`: the Command Center chart = the owner's TradingView setup: EMA 50 + EMA 200 on price, volume pane with its
+ *  20-session average, wide candles. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
 export function ChartCell({ cell, index, onChange, light, pro = false }: { cell: GridCell; index: number; onChange: (c: GridCell) => void; light: boolean; pro?: boolean }) {
   const elRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const kcRef = useRef<any>(null);
   const barsRef = useRef<KLineData[]>([]);
+  const proRef = useRef(pro); proRef.current = pro;
   const barUpdateRef = useRef<((b: KLineData) => void) | null>(null);
   const shownUrlRef = useRef('');          // the request whose candles are on the chart now
   const wantUrlRef = useRef('');           // the request the cell wants now (answers for older requests are ignored)
@@ -96,18 +97,18 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       });
       const volBars = { bars: [{ upColor: 'rgba(8,153,129,0.55)', downColor: 'rgba(242,54,69,0.55)', noChangeColor: 'rgba(120,123,134,0.5)' }], lines: [{ color: '#F59E0B', size: 1.2 }] };
       if (pro) {
-        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [50], styles: volBars } as any);
-        chart.setPaneOptions({ id: 'mc_vol', height: 96 });
-        chart.createIndicator({ name: 'MC_RSI', paneId: 'mc_rsi', calcParams: [14], styles: { lines: [{ color: '#7E57C2', size: 1.3 }, { color: 'rgba(242,54,69,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(120,123,134,0.35)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(8,153,129,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }] } } as any);
-        chart.setPaneOptions({ id: 'mc_rsi', height: 64 });
-        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [10, 21, 200], styles: { lines: [{ color: '#22C55E', size: 1 }, { color: '#2962FF', size: 1.2 }, { color: '#EF4444', size: 1.8 }] } as any });
-        chart.createIndicator({ name: 'MA', paneId: 'candle_pane', calcParams: [50], styles: { lines: [{ color: '#F59E0B', size: 1.4 }] } as any }, true);
+        // zzz1323 — the owner's TradingView look: EMA 50 (blue) + EMA 200 (ink), volume pane ~quarter of the height with its
+        // 20-session average, solid up / down volume bars, no lower studies (price gets the room), ~75 candles in view
+        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: { bars: [{ upColor: UP, downColor: DOWN, noChangeColor: '#787B86' }], lines: [{ color: '#2962FF', size: 1 }] } } as any);
+        chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) });
+        const ink = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-text-0', '#121722');
+        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [50, 200], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: ink, size: 1.2 }] } as any });
       } else {
         chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: volBars } as any);
         chart.setPaneOptions({ id: 'mc_vol', height: 70 });
         chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [21, 50], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: '#F59E0B', size: 1.2 }] } as any });
       }
-      ro = new ResizeObserver(() => chart.resize());
+      ro = new ResizeObserver(() => { if (pro) { try { chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) }); } catch { /* older engine */ } } chart.resize(); });
       ro.observe(el);
       setReady(true);
     })().catch(() => setError({ url: '', text: 'The chart library failed to load.' }));
@@ -116,7 +117,12 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   }, []);
 
   // white / dark: restyle
-  useEffect(() => { const el = elRef.current; if (ready && chartRef.current && el) chartRef.current.setStyles(styles(el.closest('.mc-mchart') || document.documentElement)); }, [light, ready]);
+  useEffect(() => {
+    const el = elRef.current; const chart = chartRef.current;
+    if (!ready || !chart || !el) return;
+    chart.setStyles(styles(el.closest('.mc-mchart') || document.documentElement));
+    if (pro) { const ink = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-text-0', '#121722'); try { (chart as any).overrideIndicator({ name: 'MC_EMA', styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: ink, size: 1.2 }] } }); } catch { /* older engine */ } }
+  }, [light, ready, pro]);
 
   // a new selection: the old candles leave the chart at once (never drawn under the new name)
   useEffect(() => {
@@ -181,6 +187,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           chart.setPeriod(per as any);
           chart.setSymbol({ ticker: `${cellLabel(c)}:${c.tf}`, pricePrecision: last != null && Math.abs(last) < 1 ? 4 : 2, volumePrecision: 0 });
           chart.resetData();
+          if (proRef.current && elRef.current) { try { chart.setBarSpace(Math.max(5, Math.min(26, elRef.current.clientWidth / 78))); } catch { /* older engine */ } }
           shownUrlRef.current = forUrl;
         }
       }
@@ -242,7 +249,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {current.last != null ? <span> · {fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
-          <span className="dim"> · {pro ? 'EMA 10 / 21 / 200 · SMA 50 · Vol avg 50 · RSI 14' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
+          <span className="dim"> · {pro ? 'EMA 50 / 200 · Vol 20' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>

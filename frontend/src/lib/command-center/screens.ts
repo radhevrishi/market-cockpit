@@ -6,7 +6,7 @@
 import type { ScreenRow } from '@/lib/screener/types';
 
 export type CcMarket = 'US' | 'IN';
-export interface CcCtx { market: CcMarket; now: Date; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
+export interface CcCtx { market: CcMarket; now: Date; /** zzz1323 — liquid names only (default on) */ liquidOnly?: boolean; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
 export interface CcScreen {
   id: string; num: string; name: string;
   /** one plain sentence: what the screen looks for */
@@ -26,6 +26,7 @@ export const CAP_BAND: Record<CcMarket, { lo: number; hi: number; text: string }
   IN: { lo: 500, hi: 30_000, text: '₹500 Cr – ₹30,000 Cr' },
 };
 /** liquid: US ≥ 1M shares a day (his TradingView rule) or ≥ $10M traded; India ≥ ₹5 Cr traded a day */
+export const LIQ_TEXT: Record<CcMarket, string> = { US: '≥ 1M shares or $10M a day', IN: '≥ ₹5 Cr traded a day' };
 export function liquid(r: ScreenRow, m: CcMarket): boolean {
   const adv = (r as any)['adv$'];
   if (m === 'US') return (fin(r.avgVol10) && r.avgVol10 >= 1_000_000) || (fin((r as any).avgVol30) && (r as any).avgVol30 >= 1_000_000) || (fin(adv) && adv >= 10);
@@ -81,6 +82,7 @@ export const NO_200_RULE = new Set(['ipo-leaders']);
 /** the common gates every screen shares: small + mid cap (when on) and a real price */
 export function baseOk(r: ScreenRow, c: CcCtx): boolean {
   if (!r || !fin(r.px) || r.px <= 0) return false;
+  if (c.liquidOnly !== false && !liquid(r, c.market)) return false;
   return !c.smallMid || inCapBand(r, c.market);
 }
 
@@ -124,8 +126,8 @@ export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 // ── saved layout (synced across devices) ──
 export const CC_KEY = 'mc:command-center:v1';
 export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
-export interface CcLayout { v: 2; market: CcMarket; screen: string; smallMid: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
-export const DEFAULT_LAYOUT: CcLayout = { v: 2, market: 'US', screen: 'rs-stage2', smallMid: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: true, sync: true };
+export interface CcLayout { v: 2; market: CcMarket; screen: string; smallMid: boolean; liquidOnly: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
+export const DEFAULT_LAYOUT: CcLayout = { v: 2, market: 'US', screen: 'rs-stage2', smallMid: true, liquidOnly: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: true, sync: true };
 const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 export function cleanLayout(x: any): CcLayout {
@@ -139,6 +141,7 @@ export function cleanLayout(x: any): CcLayout {
     market: x.market === 'IN' ? 'IN' : 'US',
     screen: typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
     smallMid: x.smallMid !== false,
+    liquidOnly: x.liquidOnly !== false,
     charts: x.charts === 1 || x.charts === 4 ? x.charts : x.charts === 2 || old ? 2 : 1,
     tfs, leftW: clamp(old ? Math.max(Number(x.leftW) || 0, 560) : x.leftW, 300, 1000, d.leftW), rightW: clamp(x.rightW, 220, 520, d.rightW),
     showList: x.showList !== false, sync: x.sync !== false,

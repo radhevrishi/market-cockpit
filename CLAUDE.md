@@ -4680,3 +4680,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   SMA 200 when no EMA; `NO_200_RULE`), said under the screen. Chart line set: EMA 10 / 21 / 200 + SMA 50 (EMA 200 red, thick).
   Table adds 1 week / 1 month / 3 months columns (screen's own column hidden when it repeats one). Layout `v: 2`: older saved
   layouts get a list at least 560 px wide; the chart count (1 / 2 / 4) stays the owner's choice.
+- zzz1323 (1 Dec): Command Center chart = the owner's TradingView setup (his screenshot): EMA 50 (blue) + EMA 200 (ink colour, follows
+  white / dark), volume pane ≈ 24% of the height (80–220 px, re-sized with the cell) with solid up / down bars and its 20-session
+  average, no RSI pane, ~78 candles in view on each new symbol (`setBarSpace(width / 78)`). Liquidity filter on every screen and every
+  Stock Screener screen picked there (`liquidOnly`, default on: US ≥ 1M shares or $10M a day, India ≥ ₹5 Cr a day; checkbox).

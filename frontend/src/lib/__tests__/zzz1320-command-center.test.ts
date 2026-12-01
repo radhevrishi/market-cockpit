@@ -76,3 +76,12 @@ test('zzz1322 every screen except IPO Leaders needs the price above the 200-day 
   assert.equal(runCc([under], scr('ipo-leaders'), ctx()).length, 1);
   assert.equal(runCc([row({ perf6M: 45, ema200: null })], scr('rs-stage2'), ctx()).length, 1);   // SMA 200 used when no EMA
 });
+
+test('zzz1323 liquidity filter on every screen (default on)', () => {
+  const thin = row({ perf6M: 45, avgVol10: 50_000 });
+  assert.equal(runCc([thin], scr('rs-stage2'), ctx()).length, 0);
+  assert.equal(runCc([thin], scr('rs-stage2'), ctx({ liquidOnly: false })).length, 1);
+  assert.equal(runCc([row({ perf6M: 45, 'adv$': 8 })], scr('rs-stage2'), ctx({ market: 'IN' })).length, 1);
+  assert.equal(runCc([row({ perf6M: 45, 'adv$': 2 })], scr('rs-stage2'), ctx({ market: 'IN' })).length, 0);
+  assert.equal(cleanLayout(null).liquidOnly, true);
+});

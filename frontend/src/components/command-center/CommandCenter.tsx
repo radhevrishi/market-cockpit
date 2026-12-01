@@ -17,7 +17,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
-  CC_KEY, CC_SCREENS, NO_200_RULE, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
+  CC_KEY, CC_SCREENS, NO_200_RULE, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
   type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
 } from '@/lib/command-center/screens';
 
@@ -86,7 +86,7 @@ export default function CommandCenter() {
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
-  const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid }; }, [m, nowTick, L.smallMid]);
+  const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly]);
   const open = marketOpen(m, ctx.now);
 
   // ── live prices for live screens while the market is open ──
@@ -118,10 +118,10 @@ export default function CommandCenter() {
     }
     if (ssScreen) {
       const r = runScreen(rows, ssScreen.filters, ctx.now);
-      return L.smallMid ? r.filter((x) => inCapBand(x, m)) : r;
+      return r.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [rows, ccScreen, ssScreen, liveNow, ctx, m, L.smallMid]);
+  }, [rows, ccScreen, ssScreen, liveNow, ctx, m, L.smallMid, L.liquidOnly]);
 
   // ── active symbol + charts ──
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
@@ -192,6 +192,7 @@ export default function CommandCenter() {
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
         <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" checked={L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
+        <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" checked={L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
         <span className="mc-mseg" role="group" aria-label="How many charts">
           {([1, 2, 4] as const).map((n) => <button key={n} type="button" aria-pressed={L.charts === n} onClick={() => save({ charts: n })}>{n} chart{n > 1 ? 's' : ''}</button>)}
         </span>
@@ -225,7 +226,7 @@ export default function CommandCenter() {
           </div>
           <div className="mc-cc-count">
             <b>{rows ? result.length : '…'}</b> {result.length === 1 ? 'company' : 'companies'}
-            {rows && <span className="dim"> of {rows.length.toLocaleString()} {L.smallMid ? '(small + mid only)' : ''}</span>}
+            {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
