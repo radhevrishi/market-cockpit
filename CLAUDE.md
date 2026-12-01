@@ -4695,3 +4695,14 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   rest. Key strip in two rows: Price (trader numbers) + Business (fundamentals ALWAYS shown, "—" with "not in our data" when missing):
   sales Q / TTM, gross profit Q / FY, EBITDA FY, EPS Q / TTM growth, gross margin, OPM with change vs last full year, FCF margin, ROCE,
   ROE, Rule of 40, P/E, P/S, debt / equity, promoter (India).
+- zzz1326 (1 Dec): Command Center BUY SCORE + chart overlays + trade plan. `lib/command-center/buy-score.ts` (pure): Base / pattern 25
+  (best bullish tag over D / W / M — forming near the pivot or a fresh breakout; W ×1.15, M ×1.25; 2+ timeframes +3; 3 weeks tight,
+  squeeze, Darvas, NR7), Trend 20 (Stage 2 health, early weeks, trend template, 50 > 200), RS 20 (rank, RS line at / near high, RS line
+  1M), Volume 15 (accumulation grade, pocket pivot, volume breakout, quiet pullback; distribution −5), Entry 20 (ATRs over the 50-day:
+  ≤ 2 = 20 … ≥ 7 = 0; stretched over the 10-day −3). Caps: Stage 4 25, Stage 3 45, under the 200-day 40, ≥ 7 ATR 50, Stage 2
+  weakening 55, distribution 65; grade A (75+) needs volume ≥ 7 and RS ≥ 70 (else 74). Grades A 75 / B 60 / C 45. US small+mid 1 Dec:
+  5 A, 300 B. Rules from O'Neil / Minervini / Weinstein — NOT back-tested. Table: sortable "Buy" column (default sort, tooltip with
+  parts and reasons) + "Buy ≥" filter; key area: score, verdict, parts, reasons, and `tradePlan` (buy = pivot when forming ≤ 10% above,
+  stop 1.5 × ADR kept 3–8%, 3R target, size at 1% account risk ≤ 20%, results estimated last + 91 days, ⚠ within 10 days) with 🔔 two
+  alerts (buy point / stop, 30 days), Full chart / Company Lab / News links. Charts (pro ChartCell): /charts overlays auto-lines
+  (support / trendlines), volume marks, setups — toggles "Lines / Vol marks / Setups", key `mc:command-center:overlays:v1` (synced).

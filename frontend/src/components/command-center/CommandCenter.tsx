@@ -15,6 +15,8 @@ import type { GridCell } from '@/lib/multichart';
 import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
+import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
+import { createAlertApi } from '@/lib/alerts/client';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
   CC_KEY, CC_SCREENS, NO_200_RULE, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
@@ -146,19 +148,28 @@ export default function CommandCenter() {
     else setCells((cs) => cs.map((x, k) => (k === i ? { ...x, vwap: c.vwap } : x)));
   };
 
+  // zzz1326 — buy score per listed company (and the chosen stock)
+  const buyOf = useMemo(() => {
+    const map = new Map<string, BuyScore>();
+    for (const r of result) map.set(r.t, buyScore(r, rsOf(r)));
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, ranks]);
+  const [minBuy, setMinBuy] = useState(0);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
-  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null);
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 't' ? r.t : k === 'rs' ? rsOf(r) : ((r as any)[k] ?? null));
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    if (!sort) return result;
+    const base = minBuy ? result.filter((r) => (buyOf.get(r.t)?.score ?? 0) >= minBuy) : result;
+    if (!sort) return base;
     const { k, d } = sort;
-    return [...result].sort((a, b) => {
+    return [...base].sort((a, b) => {
       const x = sortVal(a, k), y = sortVal(b, k);
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks]);
+  }, [result, sort, ranks, buyOf, minBuy]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' ? 1 : -1 }))}>
@@ -205,6 +216,7 @@ export default function CommandCenter() {
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
   const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   const stats = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
+  const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
@@ -256,6 +268,9 @@ export default function CommandCenter() {
             <b>{rows ? result.length : '…'}</b> {result.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
+            <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
+              <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
+            </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
           {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
@@ -265,7 +280,7 @@ export default function CommandCenter() {
             {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {result.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -274,6 +289,7 @@ export default function CommandCenter() {
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} onClick={() => { setSym({ t: r.t, m }); listRef.current?.focus(); }}>
                         <td className="dim">{i + 1}</td>
                         <td><b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}</div></td>
+                        <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
                         {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
@@ -300,6 +316,14 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
+          {symBuy && <div className="mc-cc-buyrow">
+            <span className="mc-cc-buy big" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span>
+            <span><b>{symBuy.verdict}</b>{symBuy.pattern ? <span className="dim"> · {symBuy.pattern}</span> : null}{symBuy.cap ? <span style={{ color: '#D97706' }}> · {symBuy.cap}</span> : null}
+              <span className="dim"> · Base {symBuy.parts.base}/25 · Trend {symBuy.parts.trend}/20 · RS {symBuy.parts.rs}/20 · Volume {symBuy.parts.volume}/15 · Entry {symBuy.parts.entry}/20</span>
+              <br /><span style={{ color: '#089981' }}>+ {symBuy.plus.slice(0, 5).join(' · ') || '—'}</span>
+              {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
+          </div>}
+          {symBuy?.plan && liveRow && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
@@ -365,6 +389,11 @@ const CC_CSS = `
 .mc-cc-charts .mc-mcell { grid-template-rows: auto auto minmax(0,1fr); }
 .mc-cc-charts .mc-mcell-chart { min-height: 0; }
 .mc-cc-statwrap { display: grid; gap: 4px; }
+.mc-cc-buy { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 750; border-radius: 6px; padding: 1px 5px; font-size: 12px; }
+.mc-cc-buy.big { font-size: 20px; min-width: 46px; padding: 4px 8px; border-radius: 9px; }
+.mc-cc-plan { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.mc-cc-plan .dim { color: var(--mc-text-3); }
+.mc-cc-buyrow { display: flex; gap: 10px; align-items: center; font-size: 12.5px; line-height: 1.4; }
 .mc-cc-stats { display: flex; flex-wrap: wrap; gap: 4px; align-items: stretch; }
 .mc-cc-stlab { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--mc-text-3); text-align: center; padding: 0 1px; }
 .mc-cc-stat.na b { color: var(--mc-text-3); font-weight: 500; }
@@ -383,3 +412,31 @@ const CC_CSS = `
   .mc-cc-charts .mc-mcell { min-height: 380px; }
 }
 `;
+
+// zzz1326 — trade plan line under the buy score: buy point, stop, risk, size at 1% account risk, results warning, alerts + links
+function TradePlanRow({ plan, m, t }: { plan: TradePlan; m: 'US' | 'IN'; t: string }) {
+  const [st, setSt] = useState<string | null>(null);
+  const px = (v: number) => (m === 'IN' ? '₹' : '$') + v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v < 100 ? 2 : 1 });
+  const alerts = async () => {
+    setSt('Saving…');
+    const base = { target: { kind: 'ticker' as const, id: `${m}:${t}`, label: t }, interval: 'D' as const, trigger: 'once' as const, session: 'regular' as const, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), notify: { app: true as const, toast: true, browser: true, telegram: true, email: false, push: true } };
+    const a = await createAlertApi({ ...base, name: `${t} buy point`, conditions: [{ type: 'price_cross_up', value: Math.round(plan.entry * 100) / 100 }], message: `Command Center: ${t} crossed the buy point ${px(plan.entry)} — stop ${px(plan.stop)}.` } as any);
+    const b = await createAlertApi({ ...base, name: `${t} stop`, conditions: [{ type: 'price_cross_down', value: Math.round(plan.stop * 100) / 100 }], message: `Command Center: ${t} hit the stop ${px(plan.stop)}.` } as any);
+    setSt(a.ok && b.ok ? 'Alerts set ✓' : `Alert failed: ${(a as any).error || (b as any).error || ''}`);
+  };
+  const q = encodeURIComponent(t);
+  return (
+    <div className="mc-cc-plan">
+      <span><b>Plan</b> · buy {px(plan.entry)} <span className="dim">({plan.entryNote})</span></span>
+      <span>stop {px(plan.stop)} <span className="dim">(−{plan.riskPct}%)</span></span>
+      <span>target {px(plan.target)} <span className="dim">(3R)</span></span>
+      <span title="Position size so a stop-out costs 1% of the account">size {plan.sizePct}% <span className="dim">of account at 1% risk</span></span>
+      {plan.earningsInDays != null && <span style={{ color: plan.earningsWarn ? '#F23645' : undefined }} title="Estimated: last results + 91 days">{plan.earningsWarn ? '⚠ ' : ''}results ~{plan.earningsInDays <= 0 ? 'due now' : `in ${plan.earningsInDays}d`}</span>}
+      <button type="button" className="mc-cc-btn" onClick={alerts} title="Two price alerts: buy point crossed up, stop crossed down (30 days)">🔔 Alerts</button>
+      {st && <span className="dim">{st}</span>}
+      <a className="mc-cc-btn" href={`/charts?m=${m}&t=${q}`} target="_blank" rel="noreferrer">Full chart</a>
+      <a className="mc-cc-btn" href={`/company-lab?add=${m}:${q}`} target="_blank" rel="noreferrer">Company Lab</a>
+      <a className="mc-cc-btn" href={`/news?search=${q}`} target="_blank" rel="noreferrer">News</a>
+    </div>
+  );
+}

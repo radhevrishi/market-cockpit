@@ -11,6 +11,36 @@ import { cellUrl, cellLabel, pollPlan, fullChartHref, cleanGrid, gridFromParams,
 import { INTRADAY_META, isIntraday, sessionVwap, intradayStatus, type IntradayTf } from '@/lib/intraday';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
+// zzz1326 — the Command Center chart (`pro`) carries the /charts analysis overlays: auto trendlines + support / resistance levels,
+// trader setups and volume / accumulation marks (same hooks and rules as /charts)
+import type { Bar } from '@/lib/chart-math';
+import { useAutoLines } from './AutoLinesIndicator';
+import { useSetupIndicator } from './SetupIndicator';
+import { useAccIndicator } from './AccIndicator';
+import { OverlaySummary, useChartDisplay } from './OverlaySummary';
+
+/** which overlays the Command Center charts show (kept per browser, synced) */
+export const CC_OVERLAYS_KEY = 'mc:command-center:overlays:v1';
+export interface CcOverlays { lines: boolean; setups: boolean; acc: boolean }
+const DEFAULT_OVERLAYS: CcOverlays = { lines: true, setups: false, acc: true };
+function readOverlays(): CcOverlays {
+  try { const x = JSON.parse(localStorage.getItem(CC_OVERLAYS_KEY) || 'null'); return x && typeof x === 'object' ? { lines: x.lines !== false, setups: x.setups === true, acc: x.acc !== false } : DEFAULT_OVERLAYS; } catch { return DEFAULT_OVERLAYS; }
+}
+function useCcOverlays(): [CcOverlays, (k: keyof CcOverlays) => void] {
+  const [o, setO] = useState<CcOverlays>(() => (typeof window === 'undefined' ? DEFAULT_OVERLAYS : readOverlays()));
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === CC_OVERLAYS_KEY) setO(readOverlays()); };
+    const onLocal = () => setO(readOverlays());
+    window.addEventListener('storage', on); window.addEventListener('mc:cc-overlays', onLocal);
+    return () => { window.removeEventListener('storage', on); window.removeEventListener('mc:cc-overlays', onLocal); };
+  }, []);
+  const toggle = (k: keyof CcOverlays) => {
+    const next = { ...readOverlays(), [k]: !o[k] };
+    try { localStorage.setItem(CC_OVERLAYS_KEY, JSON.stringify(next)); } catch { /* this visit only */ }
+    setO(next); try { window.dispatchEvent(new Event('mc:cc-overlays')); } catch { /* ignore */ }
+  };
+  return [o, toggle];
+}
 
 const UP = '#089981', DOWN = '#F23645', VWAP_COLOR = '#7E57C2';
 function cssVar(el: Element | null, name: string, fallback: string): string {
@@ -77,6 +107,15 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const url = cellUrl(cell);
   wantUrlRef.current = url;
   const current = data && data.url === url ? data : null;   // only the answer for THIS selection is ever displayed
+  // zzz1326 — analysis overlays (Command Center only, daily / weekly / monthly candles)
+  const [ov, toggleOv] = useCcOverlays();
+  const [display, setDisplay] = useChartDisplay();
+  const atf = !intraday ? (cell.tf as 'D' | 'W' | 'M') : 'D';
+  const aBars: Bar[] = useMemo(() => (current ? current.bars.map((d) => ({ t: d.timestamp, o: d.open, h: d.high, l: d.low, c: d.close, v: d.volume ?? 0 })) : []), [current]);
+  const anaOn = pro && !intraday && aBars.length > 0;
+  const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
+  const setupsInd = useSetupIndicator({ on: anaOn && ov.setups, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display });
+  const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: true, volPane: 'mc_vol' });
 
   // the chart: made once per cell
   useEffect(() => {
@@ -238,6 +277,11 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         <span className="mc-mseg" role="group" aria-label="Timeframe">
           {GRID_TFS.map((tf) => <button key={tf} type="button" aria-pressed={cell.tf === tf} onClick={() => onChange({ ...cell, tf })} title={isIntraday(tf) ? `${INTRADAY_META[tf].label} bars, ${INTRADAY_META[tf].days} (regular session)` : tf === 'D' ? 'Daily' : tf === 'W' ? 'Weekly' : 'Monthly'}>{GRID_TF_LABEL[tf]}</button>)}
         </span>
+        {pro && !intraday ? <span className="mc-mseg" role="group" aria-label="Analysis overlays">
+          <button type="button" aria-pressed={ov.lines} onClick={() => toggleOv('lines')} title="Auto trendlines + support / resistance levels (3+ touches)">Lines</button>
+          <button type="button" aria-pressed={ov.acc} onClick={() => toggleOv('acc')} title="Volume & accumulation: accumulation / distribution days marked on the volume bars">Vol marks</button>
+          <button type="button" aria-pressed={ov.setups} onClick={() => toggleOv('setups')} title="Trader setups: 3 weeks tight, pocket pivots, squeezes, Darvas, NR7 …">Setups</button>
+        </span> : null}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
         <NavLink href={fullChartHref(cell)} className="mc-mlink" title="Open on the full chart page (drawings, studies, patterns) — same listing">Full chart ↗</NavLink>
@@ -255,6 +299,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       </div>
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
+        {anaOn ? <OverlaySummary patterns={{ on: false } as any} stage={{ on: false } as any} setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay}
+          onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
         {err ? <div role="alert" className="mc-merr">{cellLabel(cell)}: {err} <button type="button" onClick={() => void load(url, cell)}>Retry</button></div> : null}
       </div>
     </section>

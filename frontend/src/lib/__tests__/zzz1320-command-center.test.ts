@@ -95,3 +95,24 @@ test('zzz1325 fundamentals row is always complete: gross profit growth shown, bl
   assert.equal(by['OPM'].v, '23% (+3.0 pt)');
   for (const k of ['Sales Q YoY', 'EPS TTM YoY', 'Gross margin', 'FCF margin', 'ROE', 'P/S', 'Rule of 40']) assert.ok(by[k], k);
 });
+
+// zzz1326 — buy score
+import { buyScore } from '@/lib/command-center/buy-score';
+test('buy score: clean Stage 2 base near the 50-day beats an extended name; caps bind', () => {
+  const good: any = { t: 'GOOD', px: 100, sma50: 95, sma200: 80, ema200: 82, twSt: 2, twH: 2, twWk: 8, ttOk: 1, rslD: 0, accR: 5, accG: 'A', x50A: 1.2, wt3: 3,
+    pat: [{ id: 'vcp', b: 'U', s: 'f', c: 80, p: 102, d: -2 }] };
+  const ext: any = { ...good, t: 'EXT', x50A: 8.5, x10A: 4 };
+  const g = buyScore(good, 92), e = buyScore(ext, 92);
+  assert.ok(g.score >= 75, `good ${g.score}`); assert.equal(g.grade, 'A');
+  assert.ok(e.score <= 50 && e.cap, `ext ${e.score}`);
+  const s4 = buyScore({ ...good, twSt: 4 }, 92); assert.ok(s4.score <= 25);
+  const under = buyScore({ ...good, px: 70 }, 92); assert.ok(under.score <= 40);
+});
+test('trade plan: pivot entry, ADR stop between 3 and 8%, 1% risk size, results warning', () => {
+  const now = new Date('2026-12-01T12:00:00Z');
+  const r: any = { t: 'X', px: 100, sma50: 95, sma200: 80, adrP: 4, earnD: Math.round(now.getTime() / 86_400_000) - 85,
+    pat: [{ id: 'flat_base', b: 'U', s: 'f', c: 80, p: 104, d: -4 }] };
+  const p = buyScore(r, 80, now).plan!;
+  assert.equal(p.entry, 104); assert.equal(p.riskPct, 6); assert.ok(Math.abs(p.stop - 104 * 0.94) < 1e-9);
+  assert.equal(p.sizePct, 16.7); assert.ok(p.earningsInDays === 6 || p.earningsInDays === 7); assert.equal(p.earningsWarn, true);
+});
