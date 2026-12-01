@@ -4653,3 +4653,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   swing is not a flag when the plant block grew 1.8×+.
 - zzz1318 (1 Dec): RS Scanner header says how many are in the list and why the rest are out (large companies / thinly traded,
   same boxes as the filter). Capex forensic CFO/PAT on a tiny profit base (under ₹2 Cr a year on average) is a flag, never the veto.
+- zzz1319 (1 Dec): owner "lot of tabs — merge without losing anything". Eight more workspaces (same zzz1296 pattern: old page = unchanged
+  tab, old address forwards with its values via PAGE_MERGES): 🩺 /system (status · system-status · system-health · ai-runs ·
+  screener-sync), 🎯 /ideas (intelligence · best-picks), 🔬 /research (search-docs · ai-desk), 📚 /library (learn · earnings-mastery ·
+  earnings-trigger-masterclass · winning-playbook · gautam-baid · news-triage · volume-rules · bottom-picking · double-bottom ·
+  fan-principle), 🧭 /my-system (playbook · investing-os · journey), 🛡 /book-tools (risk · position-sizing · coffee-can · tax-planner ·
+  book-watch), 📡 /event-trackers (strategic-hires · marquee-capital · marketing-auth), 💸 /flows (fii-dii · smart-money · ipos).
+  Kept separate on purpose: special-situations (rewrites its own address), exit-radar (owner asked for its own screen), market-cycles,
+  fundamentals, hundred-baggers, earnings-trigger (an upload analyzer, now its own Tools tab). hubFor reads a hash written into the path.
+  TAB_FEEDS keys follow the new hub tabs. /system-status etc. still work (forward to /system).

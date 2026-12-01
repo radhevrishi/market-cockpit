@@ -53,8 +53,7 @@ export const sourceIdOf = (statusId: string) => statusId.replace(/-(IN|US)$/, ''
 export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   // Today
   '/cockpit': { sources: ['snap', 'earnings', 'setups', 'book'], note: 'The Action Cockpit reads the same holdings, bench, setups and screener rows.' },
-  '/best-picks': { sources: ['earnings', 'guidance', 'events', 'radar', 'setups'], note: 'The daily email — its five families are part of this ranking.' },
-  '/intelligence': { sources: [], note: 'This tab.' },
+  '/ideas': { sources: ['earnings', 'guidance', 'events', 'radar', 'setups'], note: 'This tab (Intelligence ranking) and the daily Best Picks email built from the same families.' },
   '/': { sources: ['snap', 'earnings', 'book'], note: 'Home panels show the same sources.' },
   '/orders': { sources: ['signals'] },
   '/alerts-center': { sources: [], note: 'Your alert rules — not a stock source.' },
@@ -68,8 +67,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/transformational-gainers': { sources: ['events', 'next-pgel'] },
   '/concall-intel?tab=radar': { sources: ['radar'] },
   '/concall-intel': { sources: ['filings'], note: 'Order receipts and rating actions from the exchange filing feed.' },
-  '/search-docs': { sources: [], note: 'A search tool — not a stock source.' },
-  '/ai-desk': { sources: [], note: 'AI briefs on demand — not stored per company.' },
+  '/research': { sources: [], note: 'Document search + AI briefs on demand — not a stock source.' },
   '/earnings-hub': { sources: ['earnings'], note: 'Same graded results as Earnings Ops.' },
   // My Book
   '/portfolio': { sources: ['book'] },
@@ -80,7 +78,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/watchlists': { sources: ['watch'] },
   '/alerts-center?view=price': { sources: [], note: 'Your price alerts — not a stock source.' },
   '/journal': { sources: ['book'], note: 'The decision logbook (REJECTED marks).' },
-  '/risk': { sources: ['book'] },
+  '/book-tools': { sources: ['book'] },
   // Discover
   '/screeners': { sources: ['screens', 'tech'] },
   '/company-lab': { sources: ['forensic'], note: 'Company Lab scores are worked out on demand for the companies you load, not for the whole market; quality here comes from the screener (Rule of 40, ROCE).' },
@@ -89,6 +87,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/inflection-radar': { sources: ['inflection'] },
   '/news?choke=1': { sources: ['choke'] },
   '/special-situations': { sources: ['specsit'] },
+  '/event-trackers': { sources: [], note: 'Hires, marquee investors and pharma approvals from filings — shown on their own tabs, not yet scored here.' },
   '/capex-tracker': { sources: ['capex'] },
   // Charts
   '/charts': { sources: ['watch'], note: 'Chart lists stay in your browser; the watchlist is read.' },
@@ -96,14 +95,13 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/market-snapshot?tab=movers': { sources: ['tech'], note: 'Big up days on heavy volume.' },
   '/options-ideas': { sources: ['setups', 'panel'] },
   '/cheat-entry': { sources: ['tech', 'setups'], note: 'Support entries (50 / 200-day, 21-day EMA) and breakout retests. Oversold bounces are a trading lane, not a pick, and are not counted.' },
-  '/volume-rules': { sources: ['tech'], note: 'The rule book; its signals (accumulation, volume breakouts, pocket pivots) are read from the screener rows.' },
   '/rs-scanner': { sources: ['rs'] },
   // Markets & News
   '/market-leadership': { sources: ['regime', 'rs'], note: 'Market leaders are large companies; group leadership is read through RS by industry group.' },
   '/multibagger?tab=theme-rotation': { sources: ['themes'] },
   '/market-cycles': { sources: [], note: 'History handbook — not a stock source.' },
   '/macro': { sources: ['regime'], note: 'The macro cycle reading — context for how careful to be, not a stock source.' },
-  '/fii-dii': { sources: ['deals'], note: 'Market-wide flows; company deals come from the bulk / block list.' },
+  '/flows': { sources: ['deals'], note: 'Market-wide flows; company deals come from the bulk / block list.' },
   '/market-snapshot': { sources: ['tech'] },
   '/news': { sources: ['choke'], note: 'News itself is not scored (headlines repeat); its events reach the ranking through filings, Signals and the radars.' },
   '/bottlenecks': { sources: ['choke'], note: 'Bottleneck themes; company names come through the choke-point themes.' },
@@ -112,16 +110,16 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   // Tools & Learn
   '/valuation': { sources: [], note: 'Calculators — not a stock source.' },
   '/simulators': { sources: [], note: 'Simulators — not a stock source.' },
-  '/playbook': { sources: [], note: 'Playbook — not a stock source.' },
-  '/investing-os': { sources: [], note: 'Reading — not a stock source.' },
-  '/learn': { sources: [], note: 'Reading — not a stock source.' },
+  '/my-system': { sources: [], note: 'Playbook / OS — not a stock source.' },
+  '/library': { sources: [], note: 'Reading — not a stock source.' },
+  '/earnings-trigger': { sources: [], note: 'An upload analyzer — not a stored stock source.' },
 };
 
 /** Which hub tab a piece of evidence came from (chip link), by its tool name. */
 export const TOOL_HREF: Record<string, string> = {
   'Earnings Ops': '/earnings-opportunities', 'Guidance Upgrades': '/guidance?view=upgrades', 'Transformational Gainers': '/transformational-gainers',
   'Transformation Radar': '/concall-intel?tab=radar', 'Options Ideas': '/options-ideas', 'Entry Desk': '/cheat-entry',
-  'RS Scanner': '/rs-scanner', 'Chart patterns': '/screeners?view=patterns', 'Technicals': '/multibagger?tab=technicals-ind', 'Volume': '/volume-rules',
+  'RS Scanner': '/rs-scanner', 'Chart patterns': '/screeners?view=patterns', 'Technicals': '/multibagger?tab=technicals-ind', 'Volume': '/library?view=volume',
   'Movers': '/market-snapshot?tab=movers', 'Your screens': '/screeners?view=fundamentals', 'Special Situations': '/special-situations',
   'Order book': '/concall-intel', 'Rating action': '/concall-intel', 'Signals': '/orders', 'Smart money': '/smart-money',
   'Inflection Radar': '/inflection-radar', 'Choke-Point Themes': '/news?choke=1', 'Theme Rotation': '/multibagger?tab=theme-rotation',

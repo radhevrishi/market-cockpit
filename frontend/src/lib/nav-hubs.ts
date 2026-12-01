@@ -31,8 +31,7 @@ export const HUBS: Hub[] = [
     id: 'today', label: 'Today', icon: '🛩️', home: '/cockpit', blurb: 'What needs doing now: actions, alerts, the weekly review.',
     tabs: [
       { href: '/cockpit', label: 'Action Cockpit' },
-      { href: '/intelligence', label: 'Intelligence' },   // zzz1310e — one ranking over every hub
-      { href: '/best-picks', label: 'Best Picks' },
+      { href: '/ideas', label: 'Daily Ideas', more: [{ href: '/ideas?view=ranking', label: 'Intelligence ranking' }, { href: '/ideas?view=picks', label: 'Best Picks email' }] },   // zzz1319 — Intelligence + Best Picks
       { href: '/', label: 'Home Dashboard' },
       { href: '/orders', label: 'Signals', more: [{ href: '/signals', label: 'Signals board' }] },
       { href: '/alerts-center', label: 'Alerts' },
@@ -50,8 +49,7 @@ export const HUBS: Hub[] = [
       { href: '/transformational-gainers', label: 'Transformational Gainers' },
       { href: '/concall-intel?tab=radar', label: 'Transformation Radar' },
       { href: '/concall-intel', label: 'Concall Intelligence', more: [{ href: '/concall-intel?tab=library', label: 'Company library' }] },
-      { href: '/search-docs', label: 'Document Search' },
-      { href: '/ai-desk', label: 'AI Research Desk' },
+      { href: '/research', label: 'Research', more: [{ href: '/research?view=search', label: 'Document search' }, { href: '/research?view=desk', label: 'AI Research Desk' }] },   // zzz1319
       { href: '/earnings-hub', label: 'Earnings Hub', more: [{ href: '/earnings-scan', label: 'Earnings Scan (new)' }] },
     ],
   },
@@ -66,7 +64,7 @@ export const HUBS: Hub[] = [
       { href: '/watchlists', label: 'Watchlist' },
       { href: '/alerts-center?view=price', label: 'Price Alerts' },
       { href: '/journal', label: 'Journal' },
-      { href: '/risk', label: 'Risk Desk', more: [{ href: '/position-sizing', label: 'Position Sizing' }, { href: '/coffee-can', label: 'Coffee Can' }, { href: '/tax-planner', label: 'Tax Planner' }, { href: '/book-watch', label: 'Book Watch' }] },
+      { href: '/book-tools', label: 'Risk & Book Tools', more: [{ href: '/book-tools?view=sizing', label: 'Position Sizing' }, { href: '/book-tools?view=coffee', label: 'Coffee Can' }, { href: '/book-tools?view=tax', label: 'Tax Planner' }, { href: '/book-tools?view=watch', label: 'Book Watch' }] },   // zzz1319
     ],
   },
   {
@@ -79,7 +77,8 @@ export const HUBS: Hub[] = [
       { href: '/hundred-baggers', label: 'Future 100-baggers' },
       { href: '/inflection-radar', label: 'Inflection Radar' },
       { href: '/news?choke=1', label: 'Choke-Point Themes' },
-      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/strategic-hires', label: 'Strategic Hires' }, { href: '/marquee-capital', label: 'Marquee Capital' }, { href: '/marketing-auth', label: 'Marketing Auth' }] },
+      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
+      { href: '/event-trackers', label: 'Event Trackers' },   // zzz1319
     ],
   },
   {
@@ -91,7 +90,6 @@ export const HUBS: Hub[] = [
       { href: '/market-snapshot?tab=movers', label: 'Movers' },
       { href: '/options-ideas', label: 'Options Ideas' },
       { href: '/cheat-entry', label: 'Entry Desk', more: [{ href: '/cheat-entry?lens=bounce', label: 'Oversold bounces' }, { href: '/cheat-entry?lens=retest', label: 'Breakout + retest' }] },
-      { href: '/volume-rules', label: 'Volume Rules' },
     ],
   },
   {
@@ -101,9 +99,9 @@ export const HUBS: Hub[] = [
       { href: '/macro', label: 'Macro Cycle' },   // zzz1310f — RADHEV MACRO port
       { href: '/multibagger?tab=theme-rotation', label: 'Theme Rotation', more: [{ href: '/theme-library', label: 'Theme library' }] },
       { href: '/market-cycles', label: 'Market Cycles' },
-      { href: '/fii-dii', label: 'FII / DII Flows', more: [{ href: '/smart-money', label: 'Smart Money' }, { href: '/ipos', label: 'IPOs' }] },
+      { href: '/flows', label: 'Flows', more: [{ href: '/flows?view=smart', label: 'Smart Money' }, { href: '/flows?view=ipos', label: 'IPOs' }] },   // zzz1319 — FII/DII + Smart Money + IPOs
       { href: '/market-snapshot', label: 'Market Snapshot' },
-      { href: '/news', label: 'News Feed', more: [{ href: '/news-triage', label: 'News Triage' }] },
+      { href: '/news', label: 'News Feed', more: [{ href: '/library?view=triage', label: 'News Triage' }] },
       { href: '/bottlenecks', label: 'Bottlenecks' },
       { href: '/budget-intel', label: 'Budget Intel' },
       { href: 'https://www.ibef.org/news/past-news', label: 'IBEF', ext: true },
@@ -114,16 +112,16 @@ export const HUBS: Hub[] = [
     tabs: [
       { href: '/valuation', label: 'Valuation' },
       { href: '/simulators', label: 'Simulators' },
-      { href: '/playbook', label: 'Playbook', more: [{ href: '/playbook#stress', label: 'Stress' }, { href: '/winning-playbook', label: 'Winning Playbook' }, { href: '/gautam-baid', label: 'Baid Playbook' }] },
-      { href: '/investing-os', label: 'Investing OS', more: [{ href: '/journey', label: 'The Journey' }] },
-      { href: '/learn', label: 'Learn', more: [{ href: '/earnings-trigger', label: 'Earnings Trigger' }, { href: '/earnings-trigger-masterclass', label: 'ET Masterclass' }, { href: '/earnings-mastery', label: 'Earnings Mastery' }, { href: '/bottom-picking', label: 'Bottom Picking' }, { href: '/double-bottom', label: 'Double Bottom' }, { href: '/fan-principle', label: 'Fan Principle' }] },
+      { href: '/my-system', label: 'My System', more: [{ href: '/my-system?view=playbook#stress', label: 'Stress' }, { href: '/my-system?view=os', label: 'Investing OS' }, { href: '/my-system?view=journey', label: 'The Journey' }] },   // zzz1319 — Playbook + Investing OS + Journey
+      { href: '/library', label: 'Library', more: [{ href: '/library?view=mastery', label: 'Earnings Mastery' }, { href: '/library?view=masterclass', label: 'ET Masterclass' }, { href: '/library?view=winning', label: 'Winning Playbook' }, { href: '/library?view=baid', label: 'Baid Playbook' }, { href: '/library?view=volume', label: 'Volume Rules' }, { href: '/library?view=bottoms', label: 'Bottom Picking' }] },   // zzz1319 — every guide in one place
+      { href: '/earnings-trigger', label: 'Earnings Trigger' },
     ],
   },
 ];
 
 /** Not a hub — reachable from the sidebar's System group only. */
 export const SYSTEM_PAGES: Array<{ href: string; label: string }> = [
-  { href: '/status', label: 'System Status' }, { href: '/system-status', label: 'Pipeline status' }, { href: '/screener-sync', label: 'Screener sync' }, { href: '/system-health', label: 'System Health' }, { href: '/ai-runs', label: 'AI runs' },
+  { href: '/system', label: 'System' }, { href: '/system?view=pipelines', label: 'Pipeline status' }, { href: '/system?view=health', label: 'System Health' }, { href: '/system?view=ai', label: 'AI runs' }, { href: '/system?view=sync', label: 'Screener sync' },   // zzz1319
   { href: '/guidance-diagnostics', label: 'Guidance diagnostics' }, { href: '/settings', label: 'Settings' },
 ];
 
@@ -151,6 +149,8 @@ export function linkMatch(link: string, path: string, search: string, hash = '')
 /** The hub and sub-tab of the current address (most specific match), or null. */
 export function hubFor(path0: string, search0 = '', hash = ''): { hub: Hub; tab: HubTab; link: string; market: 'IN' | 'US' | null } | null {
   // zzz1296 — an old address of a merged page counts as its workspace tab
+  // zzz1319 — a hash written into the path ('/playbook#stress') is the hash
+  if (path0.includes('#')) { const i = path0.indexOf('#'); if (!hash) hash = path0.slice(i); path0 = path0.slice(0, i); }
   const moved = mergedTarget(path0, search0);
   const [path, search = ''] = moved ? moved.split('?') : [path0, search0];
   let best: { hub: Hub; tab: HubTab; link: string; market: 'IN' | 'US' | null; s: number } | null = null;

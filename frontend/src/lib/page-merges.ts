@@ -16,6 +16,16 @@
 //   📊 /market-snapshot movers · heatmap · in-play · breadth · rrg            (?tab=)
 //   📅 /earnings-hub    earnings (scan) · earnings-analysis · pead-tracker   (?tab=)
 //   🎙️ /concall-intel   company-intel                                         (?tab=library)
+// zzz1319:
+//   🩺 /system          status · system-status · system-health · ai-runs · screener-sync
+//   🎯 /ideas           intelligence · best-picks
+//   🔬 /research        search-docs · ai-desk
+//   📚 /library         learn · earnings-mastery · earnings-trigger-masterclass · winning-playbook · gautam-baid · news-triage ·
+//                       volume-rules · bottom-picking · double-bottom · fan-principle
+//   🧭 /my-system       playbook · investing-os · journey
+//   🛡 /book-tools      risk · position-sizing · coffee-can · tax-planner · book-watch
+//   📡 /event-trackers  strategic-hires · marquee-capital · marketing-auth
+//   💸 /flows           fii-dii · smart-money · ipos
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const PAGE_MERGES: Record<string, string> = {
@@ -60,6 +70,40 @@ export const PAGE_MERGES: Record<string, string> = {
   '/earnings-analysis': '/earnings-hub?tab=concall',
   '/pead-tracker': '/earnings-hub?tab=pead',
   '/company-intel': '/concall-intel?tab=library',
+  // zzz1319
+  '/status': '/system?view=checks',
+  '/system-status': '/system?view=pipelines',
+  '/system-health': '/system?view=health',
+  '/ai-runs': '/system?view=ai',
+  '/screener-sync': '/system?view=sync',
+  '/intelligence': '/ideas?view=ranking',
+  '/best-picks': '/ideas?view=picks',
+  '/search-docs': '/research?view=search',
+  '/ai-desk': '/research?view=desk',
+  '/learn': '/library?view=book',
+  '/earnings-mastery': '/library?view=mastery',
+  '/earnings-trigger-masterclass': '/library?view=masterclass',
+  '/winning-playbook': '/library?view=winning',
+  '/gautam-baid': '/library?view=baid',
+  '/news-triage': '/library?view=triage',
+  '/volume-rules': '/library?view=volume',
+  '/bottom-picking': '/library?view=bottoms',
+  '/double-bottom': '/library?view=double',
+  '/fan-principle': '/library?view=fan',
+  '/playbook': '/my-system?view=playbook',
+  '/investing-os': '/my-system?view=os',
+  '/journey': '/my-system?view=journey',
+  '/risk': '/book-tools?view=risk',
+  '/position-sizing': '/book-tools?view=sizing',
+  '/coffee-can': '/book-tools?view=coffee',
+  '/tax-planner': '/book-tools?view=tax',
+  '/book-watch': '/book-tools?view=watch',
+  '/strategic-hires': '/event-trackers?view=hires',
+  '/marquee-capital': '/event-trackers?view=capital',
+  '/marketing-auth': '/event-trackers?view=pharma',
+  '/fii-dii': '/flows?view=fii',
+  '/smart-money': '/flows?view=smart',
+  '/ipos': '/flows?view=ipos',
 };
 
 /** Where an old address goes now (its own address values kept; the target's tab wins), or null. */

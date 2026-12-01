@@ -264,5 +264,6 @@ test('wiring: protected route, hourly app job, ingest hook after the store, page
   const page = readFileSync(join(root, 'app/(dashboard)/search-docs/page.tsx'), 'utf8');
   assert.equal((page.match(/^export (?!default)/gm) || []).length, 0);
   const nav = navSrc();
-  assert.match(nav, /href: '\/search-docs',\s+label: 'Document [Ss]earch'/);
+  // zzz1319 — Document search is the first tab of the Research workspace
+  assert.match(nav, /href: '\/research\?view=search',\s+label: 'Document [Ss]earch'/);
 });
