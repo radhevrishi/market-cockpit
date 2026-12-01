@@ -20,9 +20,10 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
     const c = lastNN(sales), cn = lastNN(np), bl = lastNN(fin.eq);
     // 1 cfo_pat
     {
-      const cumC = fin.ocf.reduce((a: number, v) => a + (v ?? 0), 0);
-      const cumP = np.reduce((a: number, v) => a + (v ?? 0), 0);
-      if (cumP > 0 && fin.ocf.some((v) => v !== null)) {
+      // year by year: only years with BOTH cash flow and profit count (a year with profit but no cash-flow figure is not "no cash")
+      let cumC = 0, cumP = 0, both = 0;
+      np.forEach((p, i) => { const o = fin.ocf[i]; if (p !== null && p !== undefined && isFinite(p) && o !== null && o !== undefined && isFinite(o)) { cumC += o; cumP += p; both++; } });
+      if (cumP > 0 && both >= 3) {
         const rt = cumC / cumP;
         if (rt >= 0.9) add('cfo_pat', 'Cum 10y CFO/PAT', 14, 14, fxN(rt, 2));
         else if (rt >= 0.7) add('cfo_pat', 'Cum 10y CFO/PAT', 14, 7, fxN(rt, 2));
@@ -189,15 +190,19 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
   const available = checks.reduce((a, ch) => a + (ch.pts === null ? 0 : ch.w), 0);
   const total = checks.reduce((a, ch) => a + (ch.pts ?? 0), 0);
   const raw = available >= 60 ? (total / available) * 100 - overlayPenalty : 0;
-  const score = available >= 60 ? Math.max(0, Math.min(100, Math.round(raw))) : 0;
+  const measured = checks.filter((ch) => ch.pts !== null).length;
+  // few checks measured = a thin read: never a perfect score, and never CLEAN below 8 of 12
+  const thin = measured < 8;
+  const score = available >= 60 ? Math.max(0, Math.min(thin ? 85 : 100, Math.round(raw))) : 0;
   let grade = 'NR';
   if (available >= 60) {
     const ORDER = ['CLEAN', 'WATCH', 'FLAGS', 'AVOID'];
     const sg = score >= 80 ? 'CLEAN' : score >= 60 ? 'WATCH' : score >= 40 ? 'FLAGS' : 'AVOID';
     const fg = critical || flags.length >= 4 ? 'AVOID' : flags.length >= 2 ? 'FLAGS' : flags.length === 1 ? 'WATCH' : 'CLEAN';
     grade = ORDER[Math.max(ORDER.indexOf(sg), ORDER.indexOf(fg))];
+    if (thin && grade === 'CLEAN') grade = 'WATCH';
   }
-  return { score, grade, color: FX_GRADE_COLOR[grade] || C.muted, flags, critical, checks, workbook };
+  return { score, grade, color: FX_GRADE_COLOR[grade] || C.muted, flags, critical, checks, workbook, measured, total: checks.length };
 }
 // ── 🎙 CONCALL — heuristic transcript extraction (pure, SENTENCE-scoped) ────
 // v5.2 hardening: every signal is read from a single qualifying SENTENCE, never

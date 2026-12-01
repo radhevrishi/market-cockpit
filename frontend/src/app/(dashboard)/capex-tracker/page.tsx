@@ -1038,10 +1038,11 @@ export default function CapexTrackerPage() {
                         <td style={{ padding: '8px 8px', fontWeight: 800 }}>{s.name}<div style={{ fontSize: 10.5, color: C.dim, fontWeight: 400 }}>{s.industry || s.sector}</div></td>
                         <td style={{ padding: '8px 8px', textAlign: 'right' }}>
                           <span style={{ fontSize: 16, fontWeight: 900, color: fx.color, background: fx.color + '14', border: '1px solid ' + fx.color + '44', borderRadius: 9, padding: '3px 10px' }}>{fx.grade === 'NR' ? '—' : fx.score}</span>
+                          {fx.grade !== 'NR' && fx.measured != null && <div style={{ fontSize: 10, color: fx.measured < 8 ? C.amber : C.dim, marginTop: 3 }} title="How many of the 12 checks had the figures to be measured. Under 8 = thin read: capped at 85 and never CLEAN.">{fx.measured}/{fx.total} checks</div>}
                         </td>
                         <td style={{ padding: '8px 8px' }}>
                           <span style={{ fontSize: F.xs, fontWeight: 900, padding: '2px 10px', borderRadius: 10, background: fx.color + '22', color: fx.color, border: '1px solid ' + fx.color + '55', whiteSpace: 'nowrap' }}>{fx.grade}{fx.critical ? ' ☠' : ''}</span>
-                          {fx.grade === 'NR' && <span style={{ fontSize: F.xs, color: C.dim }}> upload the Screener workbook to unlock</span>}
+                          {fx.grade === 'NR' && <span style={{ fontSize: F.xs, color: C.dim }}> too few figures to rate</span>}
                         </td>
                         <td style={{ padding: '8px 8px', textAlign: 'right', fontWeight: 900, color: fx.flags.length >= 4 ? C.red : fx.flags.length ? C.amber : C.green }}>{fx.grade === 'NR' ? '—' : fx.flags.length}</td>
                         <td style={{ padding: '8px 8px', fontSize: F.xs, color: C.red }}>{fx.flags[0] || (fx.grade === 'NR' ? '' : '—')}</td>

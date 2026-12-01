@@ -4639,3 +4639,10 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   URL value had been ignored), drawdown chart capped at 1150 px (text had scaled huge on wide screens). Transformational: a lender's
   branches / loan book is not capacity (`LENDER_TEXT_RE`, ESAFSFB). Entry Desk view renamed "Breakouts & retests" (VCP /
   multi-year included). RS Scanner says which session the prices are from (built during the session vs last close).
+- zzz1317 (1 Dec): Capex automatic rows: share count follows equity capital, bonus issues taken out (`shareSeries` in lib/capex/auto-rows;
+  net profit ÷ EPS swung 0.67–1.46× with flat equity → 57 false "serial diluter" vetoes). Forensic CFO/PAT pairs years with both
+  figures; a forensic read on < 8 of 12 checks is capped at 85 and never CLEAN (`measured`/`total` shown in Forensics). Capex project
+  with size not known caps at 60. Transformational Gainers: Multibagger potential column header sorts (click again flips; PGEL too);
+  the shown line is the one that backs the label (`bestHeadline` with kind, `backsKind`, `isGarbled`; results release no longer shown
+  next to "Order win" when the order sits in the quote); CAPACITY with no "done" line and a planned line → held back; verified rows show
+  the verified sentence; "Script Code: X Sub.:" stripped. Entry Desk: retest stop and size stop labelled apart.

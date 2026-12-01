@@ -16,7 +16,7 @@
 // ACCEPTED rows join the board with "✓ verified" and the quote; REJECTED and
 // NOT VERIFIABLE rows are listed with the reason. Stored per row id.
 // ═══════════════════════════════════════════════════════════════════════════
-import { KIND_WORD, evidenceChain, researchNeeded, type TgItem, type TgKind } from './core';
+import { KIND_WORD, bestHeadline, evidenceChain, researchNeeded, type TgItem, type TgKind } from './core';
 
 export type VerifyVerdict = 'ACCEPTED' | 'REJECTED' | 'NOT_VERIFIABLE';
 export interface TgVerify { verdict: VerifyVerdict; reason: string; kind: TgKind | null; quote: string | null; by: 'rules' | 'ai'; at: string; tries: number }
@@ -117,6 +117,8 @@ export function applyVerify(x: TgItem, v: TgVerify | null | undefined): TgItem &
       ...x, needsCheck: null, kind: v.kind || x.kind, quote: v.quote || x.quote, evidence: 'official',
       signals: [...x.signals, `✓ verified from the filing (${v.by === 'ai' ? 'AI check' : 'rules'})`],
     };
+    // zzz1317 — show the verified sentence when the old headline is the results release (CORONA)
+    y.headline = bestHeadline({ ...y, kind: y.kind });
     return { ...y, research: researchNeeded(y), chain: evidenceChain(y), verify: v };
   }
   return { ...x, verify: v };

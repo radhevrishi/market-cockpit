@@ -306,6 +306,9 @@ export function scoreProject(p: CapexProject, f: CompanyFacts = {}): ScoredProje
   let score = Math.max(0, Math.min(100, Math.round(raw)));
   if (p.kind === 'MAINTENANCE') score = Math.min(score, 30);
   if (band === 'LARGE') score = Math.min(score, 45);
+  // zzz1317 — size not known (no amount, no capacity step next to the company): never above 60, so a sized project leads
+  const sz = factors.find((x) => x.id === 'size');
+  if (sz && !sz.known) score = Math.min(score, 60);
   return { ...p, score, factors, penalties, band, sizePct: sizePct != null ? Math.round(sizePct) : null, sizeBase, rewarded: rw.rewarded, facts: f, ranked: band !== 'LARGE' && !isLender(f) };
 }
 

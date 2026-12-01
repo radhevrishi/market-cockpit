@@ -54,7 +54,7 @@ export default function TransformationalGainersPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since' | 'pgel'>('chance');
   const [sortDesc, setSortDesc] = useState(true);   // zzz1282 — Move / Since added: highest first, click again for lowest first
-  const pickSort = (k: 'move' | 'since') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
+  const pickSort = (k: 'move' | 'since' | 'chance' | 'pgel') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
@@ -105,14 +105,19 @@ export default function TransformationalGainersPage() {
     // zzz1310b — Next PGEL: highest first (companies without a read last)
     if (sort === 'pgel') {
       const pv = (g: Group) => (data?.pgel?.[g.key]?.na ? -1 : data?.pgel?.[g.key]?.score ?? -1);
-      return arr.sort((a, b) => pv(b) - pv(a) || chanceOf(b.best).score - chanceOf(a.best).score);
+      // zzz1317 — click the header again for lowest first; companies without a read stay last either way
+      return arr.sort((a, b) => {
+        const x = pv(a), y = pv(b);
+        if (x < 0 || y < 0) return y - x;
+        return (sortDesc ? y - x : x - y) || chanceOf(b.best).score - chanceOf(a.best).score;
+      });
     }
     return sort === 'chance'
       // zzz1169 — one ranking: the rules read blended with the AI read when there is one (an AI-read 8% no longer ranks above
-      // an unread HIGH)
-      ? arr.sort((a, b) => chanceOf(b.best).score - chanceOf(a.best).score || b.items[0].sessionDate.localeCompare(a.items[0].sessionDate))
+      // an unread HIGH). zzz1317: header click flips it.
+      ? arr.sort((a, b) => (sortDesc ? 1 : -1) * (chanceOf(b.best).score - chanceOf(a.best).score) || b.items[0].sessionDate.localeCompare(a.items[0].sessionDate))
       : arr.sort((a, b) => b.items[0].sessionDate.localeCompare(a.items[0].sessionDate) || chanceOf(b.best).score - chanceOf(a.best).score);
-  }, [filtered, sort, data]);
+  }, [filtered, sort, sortDesc, data]);
 
   // zzz1280 — "Since added": the share's move from the close of the first session the company appeared on the board to the
   // latest close (free daily prices, no AI). Tracks how the board's picks actually did.
@@ -318,10 +323,10 @@ export default function TransformationalGainersPage() {
               </div><div style={{ fontSize: 11, color: R.faint, marginTop: 4 }}>{data?.items ? `${data.items.filter((x) => (x.chain?.met ?? 0) >= 4 && (x.chain?.missing ?? 1) === 0).length} events with 4+ met and none failing` : ''}</div></div>
               <div><div style={sectionTitle}>Sort</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" style={chip(sort === 'newest')} onClick={() => setSort('newest')}>Newest</button>
-                <button type="button" style={chip(sort === 'chance')} onClick={() => setSort('chance')}>{MB_NAME}</button>
+                <button type="button" style={chip(sort === 'chance')} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI), highest first; click again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'move')} onClick={() => pickSort('move')} title="The day's move; click again to flip">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'since')} onClick={() => pickSort('since')} title="Move since the company was added to this board; click again to flip">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : ''}</button>
-                <button type="button" style={chip(sort === 'pgel')} onClick={() => setSort('pgel')} title="Next PGEL score, highest first">🧬 Next PGEL</button>
+                <button type="button" style={chip(sort === 'pgel')} onClick={() => pickSort('pgel')} title="Next PGEL score, highest first; click again to flip">🧬 Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : ''}</button>
               </div></div>
               <div><div style={sectionTitle} title="Same Watchlist / Rejected marks as Conviction Beats and the Decision Logbook. A rejected company comes back by itself when it has a new event after the day you rejected it.">Your marks</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" style={chip(watchOnly, R.cyan)} onClick={() => setWatchOnly((v) => !v)}>👁 Watchlist only ({watchCount})</button>
@@ -372,7 +377,7 @@ export default function TransformationalGainersPage() {
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
-                      <th>Company</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th>{MB_NAME}</th><th style={{ cursor: 'pointer' }} onClick={() => setSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, highest first">Next PGEL {sort === 'pgel' ? '↓' : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
+                      <th>Company</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
                     </tr></thead>
                     <tbody>
                       {groups.map((g) => {

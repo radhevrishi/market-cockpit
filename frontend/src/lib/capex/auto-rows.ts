@@ -8,7 +8,7 @@
 //   yearly prices (P/E vs its own history), dividends, cash from financing, raw-material cost.
 // Worked out, not printed on the page (marked in 'Auto Notes'):
 //   receivables = debtor days × sales ÷ 365; inventory = inventory days × cost of goods ÷ 365 (cost = sales × COGS %, else sales);
-//   shares = net profit ÷ EPS; tax = profit before tax × tax %.
+//   shares = latest net profit ÷ EPS, trend from equity capital (bonus issues taken out); tax = profit before tax × tax %.
 import { parseScreenerWorkbook } from '@/app/(dashboard)/capex-tracker/helpers3';
 import type { Row } from '@/app/(dashboard)/capex-tracker/types';
 
@@ -47,6 +47,35 @@ function onAxis(t: Table, axis: string[], ...labels: string[]): (number | null)[
   return axis.map((d) => (byDate.has(d) ? byDate.get(d)! : null));
 }
 
+/** Share count by year. Net profit ÷ EPS is too noisy for a trend (consolidated profit includes minority interest; old EPS is
+ *  not adjusted for bonus issues), so the TREND follows equity capital: a year where equity capital rose while reserves fell by
+ *  about as much is a bonus issue and is taken out (earlier years are scaled up). The LEVEL is the latest net profit ÷ EPS.
+ *  A split changes neither line, so it never shows as dilution. */
+export function shareSeries(axis: string[], np: (number | null)[], eps: (number | null)[], eq: (number | null)[], res: (number | null)[]): (number | null)[] {
+  let level: number | null = null;
+  for (let i = axis.length - 1; i >= 0 && level === null; i--) {
+    const n = np[i], e = eps[i];
+    if (fin(n) && fin(e) && e !== 0 && n / e > 0) level = n / e;
+  }
+  const idx: (number | null)[] = axis.map(() => null);
+  let last = -1;
+  for (let i = axis.length - 1; i >= 0; i--) if (fin(eq[i]) && (eq[i] as number) > 0) { last = i; break; }
+  if (level === null || last < 0) return idx;
+  let factor = 1; // equity-capital units → share units for year i, built from the latest year back
+  idx[last] = level;
+  let next = last;
+  for (let i = last - 1; i >= 0; i--) {
+    const e0 = eq[i], e1 = eq[next];
+    if (!fin(e0) || e0 <= 0 || !fin(e1)) continue;
+    const dEq = e1 - e0, r0 = res[i], r1 = res[next];
+    const bonus = dEq > 0 && fin(r0) && fin(r1) && r1 - r0 <= -0.8 * dEq;
+    factor *= bonus ? 1 : e0 / e1;
+    idx[i] = level * factor;
+    next = i;
+  }
+  return idx;
+}
+
 /** The screener.in Data Sheet, as an array of rows, from a stored page. Null when the page has no yearly sales. */
 export function dataSheetFromRaw(raw: any, name: string): { aoa: any[][]; notes: string[] } | null {
   const T = raw?.T || {};
@@ -60,7 +89,8 @@ export function dataSheetFromRaw(raw: any, name: string): { aoa: any[][]; notes:
   const np = onAxis(T.a, axis, 'Net Profit');
   const eps = onAxis(T.a, axis, 'EPS in Rs');
   const tax = axis.map((_, i) => (fin(pbt[i]) && fin(taxPct[i]) ? Math.round((pbt[i] as number) * (taxPct[i] as number)) / 100 : null));
-  const shares = axis.map((_, i) => (fin(np[i]) && fin(eps[i]) && (eps[i] as number) !== 0 && (np[i] as number) / (eps[i] as number) > 0 ? (np[i] as number) / (eps[i] as number) : null));
+  const shares = shareSeries(axis, np, eps, onAxis(T.bs, axis, 'Equity Capital'), onAxis(T.bs, axis, 'Reserves'));
+  if (shares.some(fin)) notes.push('share count follows equity capital (bonus issues taken out)');
   const debtorDays = onAxis(T.r, axis, 'Debtor Days');
   const invDays = onAxis(T.r, axis, 'Inventory Days');
   // cost of goods %, and cash, are kept per period header ('Mar 2026' → value) on the stored page

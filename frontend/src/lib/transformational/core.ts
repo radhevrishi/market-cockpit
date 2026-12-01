@@ -364,12 +364,24 @@ export function trimDanglingHeadline(t0: string): string {
 export function stripFilingBoilerplate(t0: string): string {
   return String(t0 || '')
     .replace(/^\s*Announcement under Regulation \d+ \(LODR\)-[^—]{0,90}—\s*/i, '')
+    .replace(/^\s*(?:Scrip|Script|Security) Code\s*:?\s*[\w&-]{1,20}\s*(?:Sub(?:ject)?\.?\s*:\s*)?/i, '')   // zzz1317 "Script Code: WANBURY Sub.:"
+    .replace(/^\s*Sub(?:ject)?\.?\s*:\s*/i, '')
     .replace(/\bFor,?\s+[A-Z][\w&.,()' -]{1,80}?(?:Limited|Ltd\.?)\b.{0,140}?\b(?:DIN|FCS|ACS|Membership)\s*(?:No\.?)?\s*:?\s*[A-Z]?\d{3,}\s*(?:Encl\.?\s*:?\s*a\/a\.?)?\s*/i, '')
     .replace(/\s+/g, ' ').trim();
 }
 
 /** What the row should say happened: the first plain sentence among the headline, what changed and the source sentence. */
-export function bestHeadline(x: Pick<TgItem, 'headline' | 'whatChanged' | 'quote' | 'signals'>): string {
+export function bestHeadline(x: Pick<TgItem, 'headline' | 'whatChanged' | 'quote' | 'signals'> & { kind?: TgKind }): string {
+  // zzz1317 — the line shown must be the one that backs the label: a results release ("Talbros reports Q2 revenue …") or a
+  // planned capacity shown next to "Order win" / "Capacity commissioned" while the event itself sits in the quote. The first
+  // candidate that backs the kind wins; else the old order (first readable line).
+  if (x.kind) {
+    for (const [i, c] of [x.headline, x.whatChanged, x.quote].entries()) {
+      const raw = stripFilingBoilerplate(String(c || '').replace(OLDER, '').replace(/\s+/g, ' ').trim());
+      const t = i === 0 ? trimDanglingHeadline(raw) : raw;
+      if (!isJunkText(t) && !isGarbled(t) && backsKind(t, x.kind)) return t.slice(0, 300);
+    }
+  }
   for (const [i, c] of [x.headline, x.whatChanged, x.quote].entries()) {
     const raw = stripFilingBoilerplate(String(c || '').replace(OLDER, '').replace(/\s+/g, ' ').trim());
     const t = i === 0 ? trimDanglingHeadline(raw) : raw;   // only the release headline is cut by a splitter; figure lines end in figures
@@ -440,6 +452,21 @@ const STRICT: Partial<Record<TgKind, RegExp>> = {
   CAPACITY: /\b(?:commission\w*|commenc\w+ (?:of )?(?:commercial )?(?:production|operations)|began (?:commercial )?(?:production|operations)|started (?:commercial )?production|capacity|new (?:plant|line|facility|unit))\b/i,
   APPROVAL: /\b(?:approv\w+|licen[cs]\w*|certif\w+|USFDA|EIR|clearance|accredit\w*|empanel\w*|registration)\b/i,
 };
+/** zzz1317 — does this one line show the labelled event? Only for the kinds a results line is mistaken for. */
+export function backsKind(t: string, kind: TgKind): boolean {
+  const strict = STRICT[kind];
+  if (!strict) return true;
+  const hit = strict.test(t) || (kind === 'CAPACITY' && DONE_CAP_RE.test(t));
+  if (!hit) return false;
+  if (kind === 'CAPACITY' && PLANNED_CAP_RE.test(t) && !DONE_CAP_RE.test(t)) return false;
+  // a results line backs an order only when the order itself is in it ("… and secured new orders worth ₹1,000 crore")
+  if (RESULTS_LEAD_RE.test(t) && !(kind === 'ORDERS' ? ORDER_FIRM_RE.test(t) : kind === 'CAPACITY' ? DONE_CAP_RE.test(t) : /\b(?:received|granted|approval (?:from|for)|issued)\b/i.test(t))) return false;
+  return true;
+}
+/** OCR noise ("eliFection OF order, inch:ieling any ael inteFin") — capitals inside words. */
+export function isGarbled(t: string): boolean {
+  return String(t).split(/\s+/).filter((w) => /^[a-z]+[A-Z]/.test(w.replace(/[^A-Za-z]/g, ''))).length >= 3;
+}
 /** zzz1278 — why the shown text is not the labelled business event, or null. Pure. */
 export function nonEventReason(x: Pick<TgItem, 'kind' | 'headline' | 'whatChanged' | 'quote'>): string | null {
   const text = [x.headline, x.whatChanged, x.quote].filter(Boolean).join(' \n ');
@@ -619,7 +646,7 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
     }
     orderV = v;
   }
-  x.headline = bestHeadline(x);
+  x.headline = bestHeadline({ ...x, kind: x.kind });
   // zzz1228: the card said "Order (value not stated)" next to "Order ≈ 20.9% of a year's revenue" (Vascon) — when the value was
   // read from the filing text, the headline states it
   if (orderV != null && /\(value not stated\)/.test(x.headline)) {
@@ -657,6 +684,12 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
   x.mb = multibaggerOf(x);
   if (x.strength === 'NOTABLE' && x.mb.score < 55) return null;
   x.needsCheck = evidenceGap(x);
+  // zzz1317 — no single filed line shows the capacity as done, and one says it is planned (GLASSWALL "commissioning expected by
+  // August 2027", PERMAGN "Proposed capacity") → held back like any planned capacity
+  if (!x.needsCheck && x.kind === 'CAPACITY' && !x.signals.some((g) => /^Earnings inflection/.test(g))) {
+    const lines = [x.headline, x.whatChanged, x.quote].map((c) => String(c || ''));
+    if (!lines.some((t) => !isGarbled(t) && backsKind(t, 'CAPACITY')) && lines.some((t) => PLANNED_CAP_RE.test(t))) x.needsCheck = 'a planned capacity, not yet commissioned';
+  }
   x.research = researchNeeded(x);
   x.chain = evidenceChain(x);
   // zzz1279 — a failed per-share or price-room check costs points (TIRUPATIFL High with "price room ✗"); said in the read

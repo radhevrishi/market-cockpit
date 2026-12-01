@@ -36,7 +36,7 @@ export type Fin = {
 export type MBComp = { id: string; label: string; w: number; pts: number | null; detail: string };
 export type MBResult = { score: number; grade: string; color: string; available: number; components: MBComp[]; pe: number; peg: number };
 export type FXCheck = { id: string; label: string; w: number; pts: number | null; detail: string; flag?: string };
-export type FXResult = { score: number; grade: string; color: string; flags: string[]; critical: boolean; checks: FXCheck[]; workbook: { row: number; label: string; answer: string }[] };
+export type FXResult = { score: number; grade: string; color: string; flags: string[]; critical: boolean; checks: FXCheck[]; workbook: { row: number; label: string; answer: string }[]; measured?: number; total?: number };
 export type ConcallExtract = {
   utilization: number | null; utilArr: number[]; orderBook: number | null; capexGuidance: number | null;
   timeline: string[]; anchorPct: number | null;
