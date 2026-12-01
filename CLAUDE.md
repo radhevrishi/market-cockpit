@@ -4676,3 +4676,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   is unchanged. Key-numbers strip above the charts (`lib/command-center/key-stats.ts`): today, from 52w high, vs 50 / 200-day, RS rank,
   stage, rel. volume, traded / day, ADR, RSI, market cap, sales / EPS Q YoY, last results, listing date, industry. RS column falls back
   to rsRanks (India had blanks); "new" when too little history.
+- zzz1322 (1 Dec): Command Center owner rules. Every screen except 01 IPO Leaders needs the price above the 200-day EMA (`above200`,
+  SMA 200 when no EMA; `NO_200_RULE`), said under the screen. Chart line set: EMA 10 / 21 / 200 + SMA 50 (EMA 200 red, thick).
+  Table adds 1 week / 1 month / 3 months columns (screen's own column hidden when it repeats one). Layout `v: 2`: older saved
+  layouts get a list at least 560 px wide; the chart count (1 / 2 / 4) stays the owner's choice.

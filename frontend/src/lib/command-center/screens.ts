@@ -69,6 +69,15 @@ export const CC_SCREENS: readonly CcScreen[] = [
     test: (r) => fin((r as any).wt3) && (r as any).wt3 >= 3 && fin((r as any).wt3P) && fin(r.px) && r.px >= (r as any).wt3P * 0.95 && r.px <= (r as any).wt3P * 1.02 },
 ];
 
+/** zzz1322 — owner rule: every screen except IPO Leaders needs the price above its 200-day EMA (SMA 200 when the EMA is missing;
+ *  neither known = left out — a name without 200 sessions of history cannot pass). */
+export function above200(r: ScreenRow): boolean {
+  const e = (r as any).ema200;
+  const line = fin(e) ? e : r.sma200;
+  return fin(r.px) && fin(line) && r.px > line;
+}
+export const NO_200_RULE = new Set(['ipo-leaders']);
+
 /** the common gates every screen shares: small + mid cap (when on) and a real price */
 export function baseOk(r: ScreenRow, c: CcCtx): boolean {
   if (!r || !fin(r.px) || r.px <= 0) return false;
@@ -79,7 +88,7 @@ export function baseOk(r: ScreenRow, c: CcCtx): boolean {
 export function poolForLive(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   if (!s.live) return [];
   const loose = { ...c, sessionDone: 0 };   // lowest rvol bar
-  return rows.filter((r) => baseOk(r, c) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
+  return rows.filter((r) => baseOk(r, c) && (NO_200_RULE.has(s.id) || above200(r)) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
 }
 
 export interface LiveQuote { last: number | null; chgPct: number | null }
@@ -93,7 +102,8 @@ export function withLive(rows: readonly ScreenRow[], q: Record<string, LiveQuote
 
 export function runCc(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   const k = s.sortKey;
-  return rows.filter((r) => baseOk(r, c) && s.test(r, c))
+  const need200 = !NO_200_RULE.has(s.id);
+  return rows.filter((r) => baseOk(r, c) && (!need200 || above200(r)) && s.test(r, c))
     .sort((a, b) => (fin(b[k]) ? (b[k] as number) : -Infinity) - (fin(a[k]) ? (a[k] as number) : -Infinity));
 }
 
@@ -114,8 +124,8 @@ export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 // ── saved layout (synced across devices) ──
 export const CC_KEY = 'mc:command-center:v1';
 export type CcTf = 'D' | 'W' | '60m' | '15m' | '5m' | 'M';
-export interface CcLayout { market: CcMarket; screen: string; smallMid: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
-export const DEFAULT_LAYOUT: CcLayout = { market: 'US', screen: 'rs-stage2', smallMid: true, charts: 2, tfs: ['D', 'W', '60m', '15m'], leftW: 480, rightW: 290, showList: true, sync: true };
+export interface CcLayout { v: 2; market: CcMarket; screen: string; smallMid: boolean; charts: 1 | 2 | 4; tfs: CcTf[]; leftW: number; rightW: number; showList: boolean; sync: boolean }
+export const DEFAULT_LAYOUT: CcLayout = { v: 2, market: 'US', screen: 'rs-stage2', smallMid: true, charts: 1, tfs: ['D', 'W', '60m', '15m'], leftW: 640, rightW: 280, showList: true, sync: true };
 const TFS: CcTf[] = ['D', 'W', 'M', '60m', '15m', '5m'];
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (fin(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 export function cleanLayout(x: any): CcLayout {
@@ -123,12 +133,14 @@ export function cleanLayout(x: any): CcLayout {
   if (!x || typeof x !== 'object') return { ...d, tfs: [...d.tfs] };
   const tfs = Array.isArray(x.tfs) ? x.tfs.filter((t: unknown) => TFS.includes(t as CcTf)).slice(0, 4) : [];
   while (tfs.length < 4) tfs.push(d.tfs[tfs.length]);
+  const old = x.v !== 2;   // zzz1322 — layouts saved before: the list widened to fit the 1W / 1M / 3M columns (chart count kept)
   return {
+    v: 2,
     market: x.market === 'IN' ? 'IN' : 'US',
     screen: typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
     smallMid: x.smallMid !== false,
-    charts: x.charts === 1 || x.charts === 4 ? x.charts : 2,
-    tfs, leftW: clamp(x.leftW, 260, 760, d.leftW), rightW: clamp(x.rightW, 220, 520, d.rightW),
+    charts: x.charts === 1 || x.charts === 4 ? x.charts : x.charts === 2 || old ? 2 : 1,
+    tfs, leftW: clamp(old ? Math.max(Number(x.leftW) || 0, 560) : x.leftW, 300, 1000, d.leftW), rightW: clamp(x.rightW, 220, 520, d.rightW),
     showList: x.showList !== false, sync: x.sync !== false,
   };
 }

@@ -5,7 +5,7 @@ import { CC_SCREENS, runCc, rvolBar, sessionDone, cleanLayout, withLive, poolFor
 const now = new Date('2026-12-01T20:00:00Z');   // Tuesday 15:00 New York
 const ctx = (p: Partial<CcCtx> = {}): CcCtx => ({ market: 'US', now, sessionDone: 1, smallMid: true, ...p });
 const day = Math.floor(now.getTime() / 86_400_000);
-const row = (p: Record<string, unknown>) => ({ t: 'ABC', n: 'Abc Inc', px: 50, chg: 0, mc: 2_000, sma50: 40, sma200: 30, avgVol10: 2_000_000, hi52: 52, perf1M: 5, perf6M: 10, ...p }) as any;
+const row = (p: Record<string, unknown>) => ({ t: 'ABC', n: 'Abc Inc', px: 50, chg: 0, mc: 2_000, sma50: 40, sma200: 30, ema200: 32, avgVol10: 2_000_000, hi52: 52, perf1M: 5, perf6M: 10, ...p }) as any;
 const scr = (id: string) => CC_SCREENS.find((s) => s.id === id)!;
 
 test('01 IPO leaders: listed < 12 months, above 50-day, up 20%+ in a month', () => {
@@ -48,8 +48,10 @@ test('session share: open, closed, weekend', () => {
   assert.equal(sessionDone('IN', new Date('2026-12-05T06:00:00Z')), 1);   // Saturday
 });
 test('layout cleaning', () => {
-  const l = cleanLayout({ market: 'IN', charts: 4, tfs: ['W', 'bad'], leftW: 9999 });
-  assert.equal(l.market, 'IN'); assert.equal(l.charts, 4); assert.equal(l.leftW, 760);
+  const l = cleanLayout({ v: 2, market: 'IN', charts: 4, tfs: ['W', 'bad'], leftW: 9999 });
+  assert.equal(l.market, 'IN'); assert.equal(l.charts, 4); assert.equal(l.leftW, 1000);
+  const o = cleanLayout({ market: 'US', charts: 2, leftW: 400 });   // saved before zzz1322
+  assert.equal(o.charts, 2); assert.equal(o.leftW, 560);
   assert.deepEqual(l.tfs, ['W', 'W', '60m', '15m']);
   assert.equal(cleanLayout(null).screen, 'rs-stage2');
 });
@@ -65,4 +67,12 @@ test('zzz1321 key numbers: distance from high / averages, RS, stage, money in ma
   assert.equal(by['Stage'].v, '2 · uptrend');
   assert.equal(by['Mkt cap'].v, '$2.5B');
   assert.equal(keyStats({ t: 'X', n: 'X', px: 10, mc: 1200 } as any, 'IN', null, now).find((x) => x.k === 'Mkt cap')!.v, '₹1,200 Cr');
+});
+
+test('zzz1322 every screen except IPO Leaders needs the price above the 200-day EMA', () => {
+  const under = row({ perf6M: 45, ema200: 55, chg: 6, ipoD: day - 100, perf1M: 30 });   // px 50 < EMA 200 55
+  assert.equal(runCc([under], scr('rs-stage2'), ctx()).length, 0);
+  assert.equal(runCc([under], scr('daily-gainers'), ctx()).length, 0);
+  assert.equal(runCc([under], scr('ipo-leaders'), ctx()).length, 1);
+  assert.equal(runCc([row({ perf6M: 45, ema200: null })], scr('rs-stage2'), ctx()).length, 1);   // SMA 200 used when no EMA
 });

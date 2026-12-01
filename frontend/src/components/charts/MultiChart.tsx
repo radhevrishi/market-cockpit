@@ -100,8 +100,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         chart.setPaneOptions({ id: 'mc_vol', height: 96 });
         chart.createIndicator({ name: 'MC_RSI', paneId: 'mc_rsi', calcParams: [14], styles: { lines: [{ color: '#7E57C2', size: 1.3 }, { color: 'rgba(242,54,69,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(120,123,134,0.35)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(8,153,129,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }] } } as any);
         chart.setPaneOptions({ id: 'mc_rsi', height: 64 });
-        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [10, 21], styles: { lines: [{ color: '#22C55E', size: 1 }, { color: '#2962FF', size: 1.2 }] } as any });
-        chart.createIndicator({ name: 'MA', paneId: 'candle_pane', calcParams: [50, 200], styles: { lines: [{ color: '#F59E0B', size: 1.4 }, { color: '#EF4444', size: 1.6 }] } as any }, true);
+        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [10, 21, 200], styles: { lines: [{ color: '#22C55E', size: 1 }, { color: '#2962FF', size: 1.2 }, { color: '#EF4444', size: 1.8 }] } as any });
+        chart.createIndicator({ name: 'MA', paneId: 'candle_pane', calcParams: [50], styles: { lines: [{ color: '#F59E0B', size: 1.4 }] } as any }, true);
       } else {
         chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: volBars } as any);
         chart.setPaneOptions({ id: 'mc_vol', height: 70 });
@@ -242,7 +242,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {current.last != null ? <span> · {fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
-          <span className="dim"> · {pro ? 'EMA 10 / 21 · SMA 50 / 200 · Vol avg 50 · RSI 14' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
+          <span className="dim"> · {pro ? 'EMA 10 / 21 / 200 · SMA 50 · Vol avg 50 · RSI 14' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>

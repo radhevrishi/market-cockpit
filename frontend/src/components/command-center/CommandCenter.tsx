@@ -17,7 +17,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
-  CC_KEY, CC_SCREENS, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
+  CC_KEY, CC_SCREENS, NO_200_RULE, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
   type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
 } from '@/lib/command-center/screens';
 
@@ -175,6 +175,7 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
+  const showMetric = !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
   const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   const stats = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
@@ -218,7 +219,7 @@ export default function CommandCenter() {
             <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
           </select>
           <div className="mc-cc-plain">
-            {ccScreen ? ccScreen.plain : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
+            {ccScreen ? <>{ccScreen.plain}{!NO_200_RULE.has(ccScreen.id) && <b> Price above the 200-day EMA.</b>}</> : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
             {ccScreen?.id === 'volume-surge' && <> Bar now: {rvolBar(ctx.sessionDone).toFixed(2)}×{open ? ' (mid-session)' : ''}.</>}
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
           </div>
@@ -235,7 +236,7 @@ export default function CommandCenter() {
             {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {result.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th>#</th><th>Symbol</th><th className="n">Price</th><th className="n">Today</th><th className="n">{metric(result[0]).label}</th><th className="n">RS</th><th className="n">Cap</th></tr></thead>
+                <thead><tr><th>#</th><th>Symbol</th><th className="n">Price</th><th className="n">Today</th><th className="n">1 week</th><th className="n">1 month</th><th className="n">3 months</th>{showMetric && <th className="n">{metric(result[0]).label}</th>}<th className="n">RS</th><th className="n">Cap</th></tr></thead>
                 <tbody>
                   {result.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -246,7 +247,8 @@ export default function CommandCenter() {
                         <td><b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}</div></td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
-                        <td className="n">{metric(r).text}</td>
+                        {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
+                        {showMetric && <td className="n">{metric(r).text}</td>}
                         <td className="n" title={fin(a.rsR) ? 'RS rating' : 'RS rank in this market (3 / 6 / 12 months)'}>{rsOf(r) ?? <span className="dim" title="Too little price history for an RS rank">new</span>}</td>
                         <td className="n dim">{fmtMoney(r.mc, m)}</td>
                       </tr>
