@@ -27,7 +27,8 @@ export function computeForensic(fin: Fin | null, r: Row): FXResult {
         const rt = cumC / cumP;
         if (rt >= 0.9) add('cfo_pat', 'Cum 10y CFO/PAT', 14, 14, fxN(rt, 2));
         else if (rt >= 0.7) add('cfo_pat', 'Cum 10y CFO/PAT', 14, 7, fxN(rt, 2));
-        else add('cfo_pat', 'Cum 10y CFO/PAT', 14, 0, fxN(rt, 2), 'Cum CFO/PAT ' + fxN(rt, 2) + ' — accruals not converting to cash', rt < 0.5);
+        // zzz1318 — on a tiny profit base (under ₹2 Cr a year on average) the ratio swings wildly: a flag, never the veto
+        else add('cfo_pat', 'Cum 10y CFO/PAT', 14, 0, fxN(rt, 2) + (cumP / both < 2 ? ' (tiny profit base)' : ''), 'Cum CFO/PAT ' + fxN(rt, 2) + ' — accruals not converting to cash', rt < 0.5 && cumP / both >= 2);
       } else add('cfo_pat', 'Cum 10y CFO/PAT', 14, null, 'n/a');
     }
     // 2 cfo_ebitda (3y sums)

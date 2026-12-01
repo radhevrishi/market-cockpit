@@ -98,6 +98,7 @@ export default function RsScannerPage() {
         <>
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>
             <b style={{ color: C.text }}>{freshness(market, data.builtAt)}</b> · {data.rows.length} companies ranked{data.unranked ? `, ${data.unranked} without enough price history` : ''} ·
+            {(() => { const all = filterRows(data.rows, { preset: 'all', includeLarge: true, minTraded: null }).length; const big = includeLarge ? 0 : data.rows.filter((r: any) => r.large).length; const kept = filterRows(data.rows, { preset: 'all', includeLarge, minTraded: liquidOnly ? MIN_TRADED[market] : null }).length; const thin = Math.max(0, all - big - kept); return kept < all ? <> {kept} in the list ({big ? `${big} large companies left out` : ''}{big && thin ? ', ' : ''}{thin ? `${thin} thinly traded left out` : ''} — see the boxes above) ·</> : null; })()}
             RS line known for {withLine} of {data.rows.length} (filled in as each company's prices are re-read; a company without it shows "—" and never passes an RS-line preset) · {data.past?.note}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(260px, 1fr)', gap: 14, marginTop: 10, alignItems: 'start' }}>

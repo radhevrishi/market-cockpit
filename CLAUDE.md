@@ -4651,3 +4651,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   zzz1317d: forensic grade counts flag FAMILIES (cash: CFO/PAT, CFO/EBITDA, CFO-positive years, dividend; working capital:
   receivable + inventory days) — one weak-cash problem no longer makes 3 of the 4 flags needed for AVOID; depreciation-rate
   swing is not a flag when the plant block grew 1.8×+.
+- zzz1318 (1 Dec): RS Scanner header says how many are in the list and why the rest are out (large companies / thinly traded,
+  same boxes as the filter). Capex forensic CFO/PAT on a tiny profit base (under ₹2 Cr a year on average) is a flag, never the veto.
