@@ -299,7 +299,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       </div>
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
-        {anaOn ? <OverlaySummary patterns={{ on: false } as any} stage={{ on: false } as any} setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay}
+        {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
         {err ? <div role="alert" className="mc-merr">{cellLabel(cell)}: {err} <button type="button" onClick={() => void load(url, cell)}>Retry</button></div> : null}
       </div>

@@ -4706,3 +4706,4 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   stop 1.5 × ADR kept 3–8%, 3R target, size at 1% account risk ≤ 20%, results estimated last + 91 days, ⚠ within 10 days) with 🔔 two
   alerts (buy point / stop, 30 days), Full chart / Company Lab / News links. Charts (pro ChartCell): /charts overlays auto-lines
   (support / trendlines), volume marks, setups — toggles "Lines / Vol marks / Setups", key `mc:command-center:overlays:v1` (synced).
+  zzz1326b: OverlaySummary patterns / stage props optional (the stub {on:false} crashed StageBanner reading .banner — page error).

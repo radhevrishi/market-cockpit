@@ -22,8 +22,9 @@ export function useChartDisplay(): [ChartDisplay, (d: ChartDisplay) => void] {
 export const OVERLAY_ORDER: OverlayId[] = ['patterns', 'stage', 'setups', 'alines', 'acc'];
 
 export interface OverlaySummaryProps {
-  patterns: PatternBannerP;
-  stage: ReturnType<typeof useStageIndicator>;
+  /** zzz1326 — optional: the Command Center charts show lines / setups / volume marks only */
+  patterns?: PatternBannerP;
+  stage?: ReturnType<typeof useStageIndicator>;
   setups: SetupP;
   alines: AutoLinesP;
   /** zzz1046b — Volume & accumulation (optional so older callers keep working) */
@@ -61,7 +62,7 @@ export function OverlaySummary(pr: OverlaySummaryProps) {
     for (const id of OVERLAY_ORDER) out[id] = { open: openId === id, setOpen: (v: boolean) => setOpenId((cur2) => (v ? id : cur2 === id ? null : cur2)) };
     return out;
   }, [openId]);
-  const on: Record<OverlayId, boolean> = { patterns: !!patterns.on, stage: !!stage.on, setups: !!setups.on, alines: !!alines.on, acc: !!acc?.on };
+  const on: Record<OverlayId, boolean> = { patterns: !!patterns?.on, stage: !!stage?.on, setups: !!setups.on, alines: !!alines.on, acc: !!acc?.on };
   const n = OVERLAY_ORDER.filter((id) => on[id]).length;
   if (!n) return null;
   const seg = (d: ChartDisplay) => (
@@ -75,8 +76,8 @@ export function OverlaySummary(pr: OverlaySummaryProps) {
       style={{ position: 'absolute', left: 8, right: 92, top: 4, zIndex: 7, display: 'flex', alignItems: 'flex-start', gap: 6, rowGap: 4, flexWrap: 'wrap', minWidth: 0, pointerEvents: 'none' }}>
       {/* while stale, every chip is dimmed by the .mc-overlay-row[data-stale] rule (chart-workspace-css) — opacity only, so the
           details panels keep the row as their positioned parent */}
-      <PatternBanner p={patterns} cur={cur} light={light} tf={tf} onTurnOff={() => onTurnOff('patterns')} dock={docks.patterns} />
-      <StageBanner s={stage} light={light} shifted={false} onTurnOff={() => onTurnOff('stage')} dock={docks.stage} />
+      {patterns && <PatternBanner p={patterns} cur={cur} light={light} tf={tf} onTurnOff={() => onTurnOff('patterns')} dock={docks.patterns} />}
+      {stage && <StageBanner s={stage} light={light} shifted={false} onTurnOff={() => onTurnOff('stage')} dock={docks.stage} />}
       <SetupBanner s={setups} light={light} onTurnOff={() => onTurnOff('setups')} dock={docks.setups} />
       <AutoLinesBanner s={alines} light={light} onTurnOff={() => onTurnOff('alines')} dock={docks.alines} />
       {acc && <AccBanner s={acc} light={light} onTurnOff={() => onTurnOff('acc')} dock={docks.acc} />}
