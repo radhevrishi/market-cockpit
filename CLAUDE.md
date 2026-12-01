@@ -4684,3 +4684,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   white / dark), volume pane ≈ 24% of the height (80–220 px, re-sized with the cell) with solid up / down bars and its 20-session
   average, no RSI pane, ~78 candles in view on each new symbol (`setBarSpace(width / 78)`). Liquidity filter on every screen and every
   Stock Screener screen picked there (`liquidOnly`, default on: US ≥ 1M shares or $10M a day, India ≥ ₹5 Cr a day; checkbox).
+- zzz1324 (1 Dec): Command Center = full-screen workspace (DashboardClient hides the site header + HubTabs on /command-center; own
+  "← Home" / "Charts" links). Live prices on EVERY screen (the snapshot's "today" was the last build's session — US built 22:45 UTC,
+  so during the session it showed yesterday): non-live screens fetch /api/v1/chart-quotes for the names they list (≤ 300) + the chosen
+  stock; poll 60 s while the market is open, 10 min otherwise. Sortable columns (click header, again = flip, "#" = screen order;
+  ↑ / ↓ follow the shown order). Key-numbers strip adds gross margin, OPM, FCF margin, ROCE, Rule of 40, P/E, debt / equity,
+  promoter (India), sales TTM YoY, gross profit Q YoY.

@@ -39,8 +39,19 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   if (fin(a.adrP)) out.push({ k: 'ADR', v: `${a.adrP.toFixed(1)}%`, tip: 'Average daily range, 20 sessions — size the stop with it' });
   if (fin(a.rsi)) out.push({ k: 'RSI', v: a.rsi.toFixed(0), tone: a.rsi >= 75 ? 'warn' : a.rsi <= 30 ? 'bad' : undefined });
   if (fin(r.mc)) out.push({ k: 'Mkt cap', v: money(r.mc, m) });
+  const pc = (k: string, v: unknown, good: number, bad: number, tip?: string) => { if (fin(v)) out.push({ k, v: `${v.toFixed(0)}%`, tone: v >= good ? 'good' : v < bad ? 'bad' : undefined, tip }); };
+  pc('Gross margin', a.gmFY, 40, 15, 'Gross margin, latest full year');
+  pc('OPM', fin(r.opmTTM) ? r.opmTTM : a.opmFY, 15, 0, fin(r.opmTTM) ? 'Operating margin, last 4 quarters' : 'Operating margin, latest full year');
+  pc('FCF margin', fin(a.fcfmT) ? a.fcfmT : a.fcfmTTM, 10, 0, fin(a.fcfmT) ? 'FCF margin, trailing 12 months' : 'FCF margin, latest full year');
+  pc('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8);
+  if (fin(a.r40)) out.push({ k: 'Rule of 40', v: a.r40.toFixed(0), tone: a.r40 >= 40 ? 'good' : a.r40 < 20 ? 'bad' : undefined, tip: 'Quarterly revenue growth + FCF margin' });
+  if (fin(a.pe)) out.push({ k: 'P/E', v: a.pe.toFixed(0), tone: a.pe > 80 ? 'warn' : undefined });
+  if (fin(r.de)) out.push({ k: 'Debt / equity', v: r.de >= 50 ? 'n/m' : r.de.toFixed(2), tone: r.de > 1 ? 'bad' : r.de <= 0.3 ? 'good' : undefined });
+  if (m === 'IN' && fin(a.prom)) out.push({ k: 'Promoter', v: `${a.prom.toFixed(0)}%`, tone: a.prom < 30 ? 'warn' : undefined });
   if (fin(r.revQYoY)) out.push({ k: 'Sales Q YoY', v: pct(r.revQYoY, 0), tone: r.revQYoY >= 20 ? 'good' : r.revQYoY < 0 ? 'bad' : undefined });
   if (fin(r.epsQYoY)) out.push({ k: 'EPS Q YoY', v: pct(r.epsQYoY, 0), tone: r.epsQYoY >= 25 ? 'good' : r.epsQYoY < 0 ? 'bad' : undefined });
+  if (fin(a.revTTMYoY)) out.push({ k: 'Sales TTM YoY', v: pct(a.revTTMYoY, 0), tone: a.revTTMYoY >= 20 ? 'good' : a.revTTMYoY < 0 ? 'bad' : undefined });
+  if (fin(a.gpQYoY)) out.push({ k: 'Gross profit Q YoY', v: pct(a.gpQYoY, 0), tone: a.gpQYoY >= 20 ? 'good' : a.gpQYoY < 0 ? 'bad' : undefined });
   if (fin(a.earnD)) {
     const ago = Math.round(now.getTime() / DAY - a.earnD);
     out.push({ k: 'Last results', v: ago <= 0 ? 'today' : `${dayText(a.earnD)} (${ago}d)`, tip: 'Most recent results date — next one is usually about 91 days later' });

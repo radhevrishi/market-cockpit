@@ -572,7 +572,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
 
         {/* Top Bar */}
-        <header className={pwa.header} style={{ backgroundColor: 'var(--mc-bg-1)', borderBottom: '1px solid var(--mc-bg-4)', flexShrink: 0 }}>
+        <header className={pwa.header} style={{ backgroundColor: 'var(--mc-bg-1)', borderBottom: '1px solid var(--mc-bg-4)', flexShrink: 0, ...(pathname === '/command-center' ? { display: 'none' } : {}) }}>
 
           {/* zzz240 — Markets ticker bar (NIFTY 50 / BANK NIFTY / SENSEX /
               USD-INR) removed per user request. Full-width index widgets on
@@ -680,7 +680,8 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
 
         {/* Page content — add bottom padding on mobile for bottom nav */}
         {/* zzz1294 — the seven hubs and the current hub's sub-tabs (every page keeps its own address) */}
-        <HubTabs pathname={pathname || '/'} search={searchParams?.toString() || ''} />
+        {/* zzz1324 — the Command Center is a full-screen workspace: no header, no hub tabs (it has its own way back) */}
+        {pathname !== '/command-center' && <HubTabs pathname={pathname || '/'} search={searchParams?.toString() || ''} />}
         <VaultSyncNotice />
         <main className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
           {/* zzz796 — "Install app" help on Settings (kept here so the page itself is untouched). */}

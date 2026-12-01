@@ -76,6 +76,7 @@ export default function CommandCenter() {
     return () => ctl.abort();
   }, [m]);
   const rows = snap && snap.m === m ? snap.rows : null;
+  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const ranks = useMemo(() => rsRanks(rows), [rows]);
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
 
@@ -91,40 +92,46 @@ export default function CommandCenter() {
 
   // ── live prices for live screens while the market is open ──
   const [live, setLive] = useState<{ key: string; q: Record<string, LiveQuote>; at: string } | null>(null);
-  const pool = useMemo(() => {
-    if (!rows || !ccScreen?.live || !open) return [];
-    return poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)).slice(0, LIVE_MAX);
-  }, [rows, ccScreen, open, ctx]);
-  const poolKey = pool.map((r) => r.t).join(',');
+  // zzz1324 — live prices for EVERY screen (the snapshot's "today" is the last build's session): a live screen fetches its whole pool
+  // (today's move decides), any other screen the names it lists (+ the chosen stock). Polled each minute while the market is open.
+  const snapResult = useMemo(() => {
+    if (!rows) return [];
+    if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
+    if (ssScreen) return runScreen(rows, ssScreen.filters, ctx.now).filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
+    return [];
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly]);
+  const poolKey = useMemo(() => {
+    const t = snapResult.slice(0, LIVE_MAX).map((r) => r.t);
+    if (sym && sym.m === m && !t.includes(sym.t)) t.push(sym.t);
+    return t.join(',');
+  }, [snapResult, sym, m]);
   useEffect(() => {
     if (!poolKey) return;
     let stop = false;
     const load = () => {
       const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
       fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
+        if (!stop && j?.quotes) setLive((prev) => ({ key: `${m}|${poolKey}`, q: { ...(prev && prev.key.startsWith(`${m}|`) ? prev.q : {}), ...j.quotes }, at: j.asOf }));
       }).catch(() => { /* keep the last prices */ });
     };
-    const off = pollWhenVisible(load, 60_000, { runImmediately: true });
+    const off = pollWhenVisible(load, () => (marketOpen(m, new Date()) ? 60_000 : 600_000), { runImmediately: true });
     return () => { stop = true; off(); };
   }, [poolKey, m]);
-  const liveNow = live && live.key === `${m}|${poolKey}` ? live : null;
+  const liveNow = live && live.key.startsWith(`${m}|`) ? live : null;
 
   const result = useMemo(() => {
     if (!rows) return [];
     if (ccScreen) {
-      const base = ccScreen.live && liveNow ? withLive(rows, liveNow.q, m) : rows;
-      return runCc(base, ccScreen, ctx);
+      if (!ccScreen.live || !open) return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
+      return runCc(liveNow ? withLive(snapResult, liveNow.q, m) : rows, ccScreen, ctx);
     }
     if (ssScreen) {
-      const r = runScreen(rows, ssScreen.filters, ctx.now);
-      return r.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
+      return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, ssScreen, liveNow, ctx, m, L.smallMid, L.liquidOnly]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m]);
 
   // ── active symbol + charts ──
-  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
   // first symbol: the screen's top row
   useEffect(() => { if (!sym && result.length) setSym({ t: result[0].t, m }); }, [sym, result, m]);
@@ -139,13 +146,32 @@ export default function CommandCenter() {
     else setCells((cs) => cs.map((x, k) => (k === i ? { ...x, vwap: c.vwap } : x)));
   };
 
+  // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null);
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 't' ? r.t : k === 'rs' ? rsOf(r) : ((r as any)[k] ?? null));
+  const sorted = useMemo(() => {
+    if (!sort) return result;
+    const { k, d } = sort;
+    return [...result].sort((a, b) => {
+      const x = sortVal(a, k), y = sortVal(b, k);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, sort, ranks]);
+  const th = (k: string, label: string, num = true) => (
+    <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
+      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' ? 1 : -1 }))}>
+      {label}{sort?.k === k ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
+    </th>);
+
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
-  const idx = sym ? result.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
+  const idx = sym ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
   const step = (d: 1 | -1) => {
-    if (!result.length) return;
-    const n = Math.min(result.length - 1, Math.max(0, (idx < 0 ? -1 : idx) + d));
-    setSym({ t: result[n].t, m });
+    if (!sorted.length) return;
+    const n = Math.min(sorted.length - 1, Math.max(0, (idx < 0 ? -1 : idx) + d));
+    setSym({ t: sorted[n].t, m });
     listRef.current?.querySelector<HTMLElement>(`[data-i="${n}"]`)?.scrollIntoView({ block: 'nearest' });
   };
 
@@ -181,12 +207,14 @@ export default function CommandCenter() {
   const stats = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
-  const priceAt = liveNow && ccScreen?.live ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
       <style>{MULTICHART_CSS}{CC_CSS}</style>
       <div className="mc-cc-top">
+        <NavLink href="/" className="mc-mlink" title="Home (the Command Center hides the site menus)">← Home</NavLink>
+        <NavLink href="/charts" className="mc-mlink">Charts</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
@@ -237,9 +265,9 @@ export default function CommandCenter() {
             {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {result.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th>#</th><th>Symbol</th><th className="n">Price</th><th className="n">Today</th><th className="n">1 week</th><th className="n">1 month</th><th className="n">3 months</th>{showMetric && <th className="n">{metric(result[0]).label}</th>}<th className="n">RS</th><th className="n">Cap</th></tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
-                  {result.slice(0, 400).map((r, i) => {
+                  {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
                     const a = r as any;
                     return (
