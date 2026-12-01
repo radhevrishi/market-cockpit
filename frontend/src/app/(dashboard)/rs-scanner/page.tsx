@@ -23,6 +23,21 @@ const COLS: Array<{ k: SortK | null; label: string; tip: string }> = [
 ];
 const sgn = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}`);
 
+/** zzz1316 — say plainly which session's prices the list is built on, so a new day is visible at a glance. */
+function freshness(market: 'IN' | 'US', builtAt?: string): string {
+  if (!builtAt) return 'Snapshot time unknown';
+  const d = new Date(builtAt);
+  const tz = market === 'IN' ? 'Asia/Kolkata' : 'America/New_York';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d).map((p) => [p.type, p.value]));
+  const hm = Number(parts.hour) * 60 + Number(parts.minute);
+  const open = market === 'IN' ? hm >= 555 && hm < 930 : hm >= 570 && hm < 960;
+  const weekend = parts.weekday === 'Sat' || parts.weekday === 'Sun';
+  const ageH = (Date.now() - d.getTime()) / 3_600_000;
+  const when = `${parts.weekday} ${parts.day} ${parts.month} ${parts.hour}:${parts.minute} ${market === 'IN' ? 'IST' : 'New York'}`;
+  const what = !weekend && open ? 'built during the session — prices are that moment, not the close' : 'built outside market hours — prices are the last close';
+  return `Built ${when} (${ageH < 1 ? 'under an hour ago' : `${Math.round(ageH)} h ago`}) · ${what}`;
+}
+
 export default function RsScannerPage() {
   const [market, setMarket] = useState<'IN' | 'US'>('IN');
   const [preset, setPreset] = useState<RsPreset>('rsl-lead');
@@ -82,7 +97,7 @@ export default function RsScannerPage() {
       {state === 'ready' && data && (
         <>
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>
-            Snapshot {String(data.builtAt || '').replace('T', ' ').slice(0, 16)} UTC · {data.rows.length} companies ranked{data.unranked ? `, ${data.unranked} without enough price history` : ''} ·
+            <b style={{ color: C.text }}>{freshness(market, data.builtAt)}</b> · {data.rows.length} companies ranked{data.unranked ? `, ${data.unranked} without enough price history` : ''} ·
             RS line known for {withLine} of {data.rows.length} (filled in as each company's prices are re-read; a company without it shows "—" and never passes an RS-line preset) · {data.past?.note}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(260px, 1fr)', gap: 14, marginTop: 10, alignItems: 'start' }}>
@@ -98,7 +113,7 @@ export default function RsScannerPage() {
                       <td style={{ padding: 8 }}>
                         <a href={`/charts?m=${market}&t=${encodeURIComponent(r.t)}`} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 900, color: C.text, textDecoration: 'none' }}>{r.t}</a>
                         {r.large && <span style={{ marginLeft: 6, fontSize: 10.5, color: C.dim }}>LARGE</span>}
-                        {r.rslLead && <span title="RS line at a 52-week high before the price" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: C.green }}>LEADS PRICE</span>}
+                        {r.rslLead && <span title="RS line at a 52-week high before the price" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: C.green }}>{' '}LEADS PRICE</span>}
                         <div style={{ fontSize: 11.5, color: C.muted }}>{r.n || ''}{r.ind ? ` · ${r.ind}` : ''}</div>
                       </td>
                       <td style={{ padding: 8, fontWeight: 900, color: (r.rs ?? 0) >= 80 ? C.green : (r.rs ?? 0) >= 60 ? C.cyan : C.muted }}>{r.rs ?? '—'}</td>

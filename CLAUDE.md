@@ -4628,3 +4628,14 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   `cleanPlace`; "Pond", month names not places). Best Picks / Intelligence: company names decoded (`decodeName`, no "&amp;"); profit
   +300%+ says "(from a low base)". Macro: "Stress score" with its bands (positive = stress). Checked, not bugs: India and USA both
   47% above the 200-day on 30 Nov (different universes, coincidence); DIAMONDYD is Prataap Snacks' NSE symbol.
+- zzz1316 (1 Dec): pending items + owner checks. Capex Tracker: new first-data tab "🏆 Best ranked" (`SummaryTab.tsx`, rule in
+  `lib/capex/summary-rank.ts`: Verdict composite + capex news up to +10 + open buy window +4 + clean turnaround in inflection /
+  re-rating +3, Stage F −6; veto / needs-data never rank; tiers Top 75+ / Good 62+ / Watch 50+); the news strip at the top is one
+  line (12 best companies with news, "+N more", others only counted — was 471 chips incl. "none seen"); `useCapexNewsHits` shared;
+  automatic rows leave out lenders / AMCs / brokers / insurers / holding companies (ABSLAMC had topped the Scoreboard); Asset-rich
+  filter is one quiet line when nothing qualifies. Theme Rotation: sections (Board / Cycle & leadership / Rotation map / My names /
+  Changes, `mc:theme-rotation:section:v1`), new Overview (KPI tiles, theme map tiles coloured by verdict with breadth bar, quadrant
+  board — `theme-rotation/Overview.tsx`), ?region= read before the first fetch and remembered (`mc:theme-rotation:region:v1`; the
+  URL value had been ignored), drawdown chart capped at 1150 px (text had scaled huge on wide screens). Transformational: a lender's
+  branches / loan book is not capacity (`LENDER_TEXT_RE`, ESAFSFB). Entry Desk view renamed "Breakouts & retests" (VCP /
+  multi-year included). RS Scanner says which session the prices are from (built during the session vs last close).

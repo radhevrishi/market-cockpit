@@ -357,7 +357,8 @@ export default function CapexNews() {
 // zzz1311 — keeps the upload tabs (Scoreboard, Decision Board, Multibagger, Turnaround, Forensics, Concall, Verdict …) in sync with
 // the capex news: for every company you loaded, its latest capex projects and their score, with a link to the news tab.
 const normName = (n: string) => String(n || '').toLowerCase().replace(/\b(ltd|limited|pvt|private|corp(?:oration)?|inc|company|co|the|india|industries|industry)\b/g, '').replace(/[^a-z0-9]/g, '');
-export function CapexNewsStrip({ names, onOpen }: { names: string[]; onOpen?: () => void }) {
+/** zzz1316 — capex-news score per loaded company (best project), shared by the strip and the Summary tab. */
+export function useCapexNewsHits(names: string[]): Map<string, ScoredProject[]> | null {
   const [board, setBoard] = useState<Board | null>(null);
   useEffect(() => {
     if (!names.length) return;
@@ -365,23 +366,37 @@ export function CapexNewsStrip({ names, onOpen }: { names: string[]; onOpen?: ()
     fetch('/api/v1/capex?market=IN&days=730', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (live && j?.ok) setBoard(j); }).catch(() => undefined);
     return () => { live = false; };
   }, [names.length]);
-  if (!names.length || !board) return null;
-  const want = new Map(names.map((n) => [normName(n), n]));
-  const hits = new Map<string, ScoredProject[]>();
-  for (const p of board.projects) {
-    const k = [normName(p.company), normName(p.ticker)].find((x) => want.has(x));
-    if (k) hits.set(want.get(k)!, [...(hits.get(want.get(k)!) || []), p]);
-  }
+  return useMemo(() => {
+    if (!board) return null;
+    const want = new Map(names.map((n) => [normName(n), n]));
+    const hits = new Map<string, ScoredProject[]>();
+    for (const p of board.projects) {
+      const k = [normName(p.company), normName(p.ticker)].find((x) => want.has(x));
+      if (k) hits.set(want.get(k)!, [...(hits.get(want.get(k)!) || []), p]);
+    }
+    return hits;
+  }, [board, names]);
+}
+
+/** zzz1316 — one compact line: the 12 loaded companies with the best capex news; the rest folded. Companies with no news are only counted. */
+export function CapexNewsStrip({ names, onOpen }: { names: string[]; onOpen?: () => void }) {
+  const hits = useCapexNewsHits(names);
+  const [all, setAll] = useState(false);
+  if (!names.length || !hits) return null;
+  const ranked = [...hits.entries()].map(([n, ps]) => ({ n, ps, best: ps.reduce<ScoredProject>((a, p) => (p.score > a.score ? p : a), ps[0]) }))
+    .sort((a, b) => b.best.score - a.best.score);
+  const shown = all ? ranked : ranked.slice(0, 12);
   return (
-    <div style={{ ...box, padding: '8px 12px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: F.sm }}>
-      <b style={{ color: C.orange }}>📰 Capex news for your loaded companies:</b>
-      {names.map((n) => {
-        const ps = hits.get(n) || [];
-        const best = ps.reduce<ScoredProject | null>((a, p) => (!a || p.score > a.score ? p : a), null);
-        return <span key={n} onClick={onOpen} title={best ? ps.map((p) => `${p.lastDate} · ${STAGE_WORD[p.stage]} · ${p.product || KIND_WORD[p.kind as keyof typeof KIND_WORD] || ''} · score ${p.score}`).join('\n') : 'no capex announcement seen in the last 2 years'}
-          style={{ cursor: onOpen ? 'pointer' : 'default', padding: '3px 9px', borderRadius: 999, border: `1px solid ${best ? scoreCol(best.score) : C.line}`, color: best ? scoreCol(best.score) : C.dim }}>
-          {n}{best ? ` · ${best.score} (${ps.length} project${ps.length === 1 ? '' : 's'}, ${STAGE_WORD[best.stage].toLowerCase()})` : ' · none seen'}</span>;
-      })}
+    <div style={{ ...box, padding: '8px 12px', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: F.sm }}>
+      <b style={{ color: C.orange }}>📰 Capex news:</b>
+      <span style={{ color: C.dim }}>{ranked.length} of {names.length} companies have a capex announcement in 2 years · best first</span>
+      {shown.map(({ n, ps, best }) => (
+        <span key={n} onClick={onOpen} title={ps.map((p) => `${p.lastDate} · ${STAGE_WORD[p.stage]} · ${p.product || KIND_WORD[p.kind as keyof typeof KIND_WORD] || ''} · score ${p.score}`).join('\n')}
+          style={{ cursor: onOpen ? 'pointer' : 'default', padding: '2px 8px', borderRadius: 999, border: `1px solid ${scoreCol(best.score)}`, color: scoreCol(best.score), whiteSpace: 'nowrap' }}>
+          {n} <b>{best.score}</b>{ps.length > 1 ? <span style={{ color: C.dim }}> ×{ps.length}</span> : null}
+        </span>
+      ))}
+      {ranked.length > 12 ? <span onClick={() => setAll(!all)} style={{ cursor: 'pointer', color: C.cyan, fontWeight: 700 }}>{all ? 'show fewer' : `+${ranked.length - 12} more`}</span> : null}
     </div>
   );
 }

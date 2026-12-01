@@ -139,6 +139,8 @@ export function autoRowFromRaw(raw: any, ticker: string): Row | null {
 export function capexWorthy(row: Row, onNews: boolean): boolean {
   const mc = Number(row['Market Cap Cr']);
   if (Number.isFinite(mc) && mc > 30_000) return false;
+  // zzz1316 — lenders, AMCs, brokers, insurers and holding companies do not build plants (ABSLAMC had topped the Scoreboard)
+  if (/\b(bank|banks|banking|nbfc|non[- ]banking|financ\w*|lending|microfinance|insurance|asset management|broking|stock ?broker|capital markets?|holding compan\w*|investment compan\w*)\b/i.test(`${row['Industry'] || ''} ${row['Sector'] || ''}`)) return false;
   if (onNews) return true;
   const cwip = Number(row['CWIP/NetBlock %']), nbG = Number(row['NB Growth %']), acc = Number(row['Capex Accel x']), cs = Number(row['Capex/Sales %']);
   const building = (Number.isFinite(cwip) && cwip >= 15) || (Number.isFinite(nbG) && nbG >= 30) || (Number.isFinite(acc) && acc >= 1.6);

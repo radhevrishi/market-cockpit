@@ -450,10 +450,13 @@ export function nonEventReason(x: Pick<TgItem, 'kind' | 'headline' | 'whatChange
   if ((x.kind === 'CAPACITY' || x.kind === 'ORDERS') && CAPTIVE_SOLAR_RE.test(text) && !(STRICT.CAPACITY as RegExp).test(text.replace(new RegExp(CAPTIVE_SOLAR_RE.source, 'gi'), ''))) return 'a small solar plant for its own power, not new business capacity';
   // zzz1279 — a capacity that is only proposed / expected (DIACABS "Proposed capacity addition", TINNARUBR "will be commissioned by Q3")
   if (x.kind === 'CAPACITY' && PLANNED_CAP_RE.test(text) && !DONE_CAP_RE.test(text)) return 'a planned capacity, not yet commissioned';
+  // zzz1316 — a lender's "capacity" (branches, outlets, banking units, loan book, disbursement capacity — ESAFSFB) is not plant capacity
+  if (x.kind === 'CAPACITY' && LENDER_TEXT_RE.test(text) && !/\b(?:plant|factory|manufactur\w*|MTPA|tonnes?|MW|production line)\b/i.test(text)) return "a lender's branches / loan book, not production capacity";
   const strict = STRICT[x.kind];
   if (strict && RESULTS_LEAD_RE.test(text) && !strict.test(text)) return "the shown text is the quarter's results, not the labelled event";
   return null;
 }
+const LENDER_TEXT_RE = /\b(?:small finance bank|bank(?:ing)? (?:outlets?|units?|branches?)|branch(?:es)? network|new branches|loan book|AUM|disburse\w*|NBFC|microfinance|lending|deposits?)\b/i;
 
 /** Why the text does not back the event, or null when it does. Figures in the filing (an earnings inflection) back themselves. */
 export function evidenceGap(x: Pick<TgItem, 'kind' | 'headline' | 'whatChanged' | 'quote' | 'signals' | 'market' | 'marketCap'>): string | null {

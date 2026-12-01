@@ -300,7 +300,7 @@ const LENS_META: Record<Lens, { label: string; color: string; hint: string }> = 
   both:    { label: '⭐ Both signals', color: '#A855F7', hint: 'On support AND oversold — the strongest dip-buy read' },
   support: { label: '🎯 On support', color: 'var(--mc-cyan)', hint: 'Resting on a rising 50- or 200-day average (the old Cheat Entry board)' },
   bounce:  { label: '🌊 Oversold bounce', color: '#A78BFA', hint: 'Hard down day, under the 21-day EMA, or into the 50-day band — above the 200-day (the old Bounce Desk)' },
-  retest:  { label: '📐 Breakout + retest', color: '#F59E0B', hint: 'Broke a resistance tested 3+ times (or a cup rim), came back to it and is holding above — the second-chance entry' },
+  retest:  { label: '📐 Breakouts & retests', color: '#F59E0B', hint: 'Broke a resistance tested 3+ times (or a cup rim), came back to it and is holding above — the second-chance entry. Also VCP and multi-year-high setups near their pivot (the label under the entry says which).' },
   all:     { label: 'All', color: 'var(--mc-text-3)', hint: 'Every ranked name, extended and drifting included' },
 };
 const LENSES: Lens[] = ['best', 'both', 'support', 'bounce', 'retest', 'all'];

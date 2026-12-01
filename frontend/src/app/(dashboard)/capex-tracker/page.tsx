@@ -13,6 +13,7 @@ import { PromoterRisingFilter, type PromoterFilterRow } from '@/components/promo
 import CapexPlaybook from './CapexPlaybook';
 // zzz1310c — capex NEWS ranked (server-collected filings / news / gainers / signals / concall lines) — the default tab
 import CapexNews, { CapexNewsStrip } from './CapexNews';
+import { SummaryTab } from './SummaryTab';
 
 // ════════════════════════════════════════════════════════════════════════════
 // CAPEX TRACKER v5.0 — Company Intelligence Engine.
@@ -52,13 +53,13 @@ export default function CapexTrackerPage() {
   const [autoInfo, setAutoInfo] = useState<{ state: 'loading' | 'ok' | 'error'; builtAt?: string; read?: number; kept?: number; fromNews?: number; note?: string }>({ state: 'loading' });
   const [source, setSource] = useState<'all' | 'auto' | 'uploads'>('all');
   const [files, setFiles] = useState<string[]>([]);
-  const [tab, setTab] = useState<'news' | 'board' | 'analytics' | 'multibagger' | 'turnaround' | 'forensics' | 'concall' | 'verdict' | 'model' | 'playbook' | 'concallpro'>('news');
+  const [tab, setTab] = useState<'summary' | 'news' | 'board' | 'analytics' | 'multibagger' | 'turnaround' | 'forensics' | 'concall' | 'verdict' | 'model' | 'playbook' | 'concallpro'>('news');
   // PATCH — hydrate tab from the tab URL param (home 🧭 Verdict chip deep link).
   // Mount-effect (not useState initializer) to avoid SSR hydration mismatch.
   useEffect(() => {
     try {
       const p = new URLSearchParams(window.location.search).get('tab');
-      if (p && ['news','board','analytics','multibagger','turnaround','forensics','concall','verdict','model','playbook','concallpro'].includes(p)) setTab(p as any);
+      if (p && ['summary','news','board','analytics','multibagger','turnaround','forensics','concall','verdict','model','playbook','concallpro'].includes(p)) setTab(p as any);
     } catch { /* noop */ }
   }, []);
   const [q, setQ] = useState('');
@@ -608,6 +609,7 @@ export default function CapexTrackerPage() {
 
       <div style={{ display: 'flex', gap: 8, margin: '12px 0', flexWrap: 'wrap', alignItems: 'center' }}>
         <span onClick={() => setTab('news')} style={pill(tab === 'news', C.orange)} title="Capex announcements from exchange filings, news, gainers, signals and concalls — ranked for the PGEL pattern">📰 Capex News (ranked)</span>
+        <span onClick={() => setTab('summary')} style={pill(tab === 'summary', C.green)} title="One list ranking every company across all lenses">🏆 Best ranked</span>
         <span onClick={() => setTab('board')} style={pill(tab === 'board', C.cyan)}>☰ Scoreboard</span>
         <span onClick={() => setTab('analytics')} style={pill(tab === 'analytics', C.green)}>🎯 Decision Board</span>
         <span onClick={() => setTab('multibagger')} style={pill(tab === 'multibagger', C.violet)}>🚀 Multibagger</span>
@@ -640,8 +642,9 @@ export default function CapexTrackerPage() {
           {autoInfo.state !== 'loading' && <span onClick={() => setAutoGen((n) => n + 1)} style={pill(false, C.cyan)} title="Build the automatic list again now (normally kept 3 hours)">↻ Refresh automatic</span>}
         </div>)}
       {tab !== 'news' && allRows.length > 0 && <CapexNewsStrip names={allRows.map(nameOf)} onOpen={() => setTab('news')} />}
+      {tab === 'summary' && (intel.length > 0 ? <SummaryTab intel={intel as any} onOpenTab={(k) => setTab(k as any)} /> : <div style={{ color: C.dim, padding: 20 }}>Building the automatic company list…</div>)}
 
-      {!scored.length && tab !== 'news' && (
+      {!scored.length && tab !== 'news' && tab !== 'summary' && (
         <div style={{ ...card, textAlign: 'center', padding: 40 }}>
           <div style={{ fontSize: F.lg, fontWeight: 800 }}>{autoInfo.state === 'loading' ? 'Building the automatic capex list from stored company pages (about a minute the first time)…' : 'No companies here yet — the automatic list is empty or switched off. You can still upload a Screener.in Excel/CSV.'}</div>
           <div style={{ fontSize: F.sm, color: C.body, lineHeight: 1.65, marginTop: 8, maxWidth: 780, margin: '8px auto' }}>

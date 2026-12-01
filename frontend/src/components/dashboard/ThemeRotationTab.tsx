@@ -33,6 +33,7 @@ import { useBoard, useHistory, useDrill, useClientLists, useNseIndustry, useCata
 import { BreadthHeatmap, ChangeLogPanel, ClusterPanel, ExposurePanel } from './theme-rotation/AnalyticsPanels';
 import { SummaryStrip } from './theme-rotation/SummaryStrip';
 import { CyclePanel } from './theme-rotation/CyclePanel';
+import { Overview } from './theme-rotation/Overview';
 import { useThemeRotationModel } from './theme-rotation/useThemeModel';
 import { ThemeTable, THEME_ROTATION_CSS } from './theme-rotation/ThemeTable';
 import { EvidencePanel } from './theme-rotation/EvidencePanel';
@@ -42,11 +43,21 @@ import { card } from './theme-rotation/ui';
 import { T, tint } from './theme-rotation/tokens';
 
 export default function ThemeRotationTab() {
-  const [region, setRegion] = useState<Market>('us');
+  // zzz1316 — the market comes from the address (?region=india) or the last one used, read before the first fetch
+  const [region, setRegionState] = useState<Market>(() => {
+    try {
+      const r = new URLSearchParams(window.location.search).get('region');
+      if (r === 'india' || r === 'us') return r;
+      const saved = localStorage.getItem('mc:theme-rotation:region:v1');
+      if (saved === 'india' || saved === 'us') return saved;
+    } catch { /* server render */ }
+    return 'us';
+  });
+  const setRegion = useCallback((r: Market) => { setRegionState(r); try { localStorage.setItem('mc:theme-rotation:region:v1', r); const u = new URL(window.location.href); u.searchParams.set('region', r); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } }, []);
+  type Section = 'board' | 'cycle' | 'map' | 'names' | 'history';
+  const [section, setSectionState] = useState<Section>(() => { try { const s = localStorage.getItem('mc:theme-rotation:section:v1'); if (s === 'board' || s === 'cycle' || s === 'map' || s === 'names' || s === 'history') return s; } catch { /* ignore */ } return 'board'; });
+  const setSection = useCallback((s: Section) => { setSectionState(s); try { localStorage.setItem('mc:theme-rotation:section:v1', s); } catch { /* ignore */ } }, []);
   // A link like /multibagger?tab=theme-rotation&region=india opens that market.
-  useEffect(() => {
-    try { const r = new URLSearchParams(window.location.search).get('region'); if (r === 'india' || r === 'us') setRegion(r); } catch { /* ignore */ }
-  }, []);
   const [reloadKey, setReloadKey] = useState(0);
   const { drill, loadingKey, loadDrill, reset: resetDrill } = useDrill(region);
   const { board, history, lists, catalysts, nse, nsePending, payload, entries, secMap, graded, earningsSource, benchLoaded, capOf, extraFor, currentWeek, vm } = useThemeRotationModel(region, reloadKey);
@@ -91,10 +102,11 @@ export default function ThemeRotationTab() {
   const pick = useCallback((id: string) => {
     // Clear filters only if they are hiding the theme that was asked for.
     if (!shownIds.has(id)) setFilter(emptyFilter());
+    setSection('board');
     setExpanded((cur) => new Set(cur).add(id));
     void loadDrill(id, false, extraFor(id));
     setTimeout(() => { try { document.getElementById(`trt-row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ } }, 60);
-  }, [loadDrill, shownIds, extraFor]);
+  }, [loadDrill, shownIds, extraFor, setSection]);
   const expandAll = useCallback(() => {
     const ids = shown.map((v) => v.row.id);
     setExpanded(new Set(ids));
@@ -223,7 +235,24 @@ export default function ThemeRotationTab() {
 
       {vm && vm.themes.length > 0 && (
         <>
-          <CyclePanel region={region} payload={payload!} views={vm.themes} nameOf={nameOf} onPick={pick} benchName={benchName} />
+          {/* zzz1316 — sections instead of one very long page */}
+          <div role="tablist" aria-label="Theme Rotation sections" className="trt-sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12, borderBottom: `1px solid ${T.border}`, paddingBottom: 8 }}>
+            {([
+              ['board', '📊 Board', 'Overview tiles, what changed, and the ranked theme table'],
+              ['cycle', '🔄 Cycle & leadership', 'Past falls, who led after them, and the next-cycle watchlist'],
+              ['map', '🧭 Rotation map', 'Rotation map, breadth heat map and theme clusters'],
+              ['names', '📋 My names', 'Your holdings and lists by theme, exposure and TradingView export'],
+              ['history', '🗓 Changes', 'Week-by-week change log'],
+            ] as const).map(([k, l, hint]) => (
+              <button key={k} type="button" role="tab" aria-selected={section === k} title={hint} onClick={() => setSection(k)}
+                style={{ fontSize: 12.5, fontWeight: 800, padding: '7px 14px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${section === k ? T.accent : T.border2}`, background: section === k ? tint(T.accent, 20) : T.card, color: section === k ? T.text : T.dim }}>
+                {l}{k === 'names' && holdings.total ? <span style={{ marginLeft: 6, fontSize: 10.5, color: T.accent }}>{holdings.total}</span> : null}
+              </button>
+            ))}
+          </div>
+
+          {section === 'board' && <>
+          <Overview vm={vm} benchName={benchName} onPick={pick} yours={yours} holdingsTotal={holdings.total} heldThemes={new Set(entries.filter((e) => e.held && e.theme).map((e) => e.theme)).size} />
           <SummaryStrip vm={vm} benchName={benchName} nameOf={nameOf} onPick={pick} holdings={holdings.total ? holdings : null} historyLoaded={history.loaded} />
 
           <ThemeTable
@@ -240,13 +269,17 @@ export default function ThemeRotationTab() {
             )}
           />
 
-          {exposure ? <ExposurePanel model={exposure} nameOf={nameOf} onPick={pick} source={lists.holdingsSource} /> : null}
-          <BreadthHeatmap rows={heatRows} nameOf={nameOf} onPick={pick} />
-          <ClusterPanel groups={clusters} nameOf={nameOf} onPick={pick} />
-          <ChangeLogPanel weeks={log} stored={history.snapshots.length} nameOf={nameOf} onPick={pick} />
+          </>}
+
+          {section === 'cycle' && <CyclePanel region={region} payload={payload!} views={vm.themes} nameOf={nameOf} onPick={pick} benchName={benchName} />}
+
+          {section === 'names' && exposure ? <ExposurePanel model={exposure} nameOf={nameOf} onPick={pick} source={lists.holdingsSource} /> : null}
+          {section === 'map' && <BreadthHeatmap rows={heatRows} nameOf={nameOf} onPick={pick} />}
+          {section === 'map' && <ClusterPanel groups={clusters} nameOf={nameOf} onPick={pick} />}
+          {section === 'history' && <ChangeLogPanel weeks={log} stored={history.snapshots.length} nameOf={nameOf} onPick={pick} />}
 
           {/* The one chart */}
-          <div className="trt-rrg-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 420px) 1fr', gap: 12, alignItems: 'start', marginTop: 14 }}>
+          {section === 'map' && <div className="trt-rrg-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 420px) 1fr', gap: 12, alignItems: 'start', marginTop: 14 }}>
             <div style={card}>
               <div style={{ fontSize: 12.5, fontWeight: 900, color: T.text }}>Rotation map</div>
               <div style={{ fontSize: 10.5, color: T.faint, margin: '2px 0 6px', lineHeight: 1.45 }}>Relative strength (→) against its momentum (↑) with an 8-week tail. Themes travel clockwise. Ringed dots crossed a quadrant this week or carry an early-rotation / breakdown flag. Click a dot to open its evidence.</div>
@@ -261,14 +294,14 @@ export default function ThemeRotationTab() {
                 Data: prices and volume from Yahoo Finance{region === 'india' ? ' and NSE published index closes' : ''}; breadth from each theme's constituent stocks{payload?.coverage?.breadthSkipped ? ` (${payload.coverage.breadthSkipped} themes not reached this build — shown as no data)` : ''}; earnings from {earningsSource === 'graded' ? `the India graded results history (${graded.coverage?.withData ?? '?'} sessions on file${graded.coverage?.oldest ? ` since ${graded.coverage.oldest}` : ''}${graded.coverage?.pending ? `; ${graded.coverage.pending} older sessions still being read — until they are, the quarter before may read as "level only"` : ''})` : `your ${region === 'us' ? 'US' : 'India'} Conviction bench${benchLoaded ? '' : ' (not loaded on this device)'}`}; catalysts from {catalysts.sources.length ? catalysts.sources.join(' and ') : 'no feed this visit'} — last {CATALYST_WINDOW_DAYS} days vs the {CATALYST_WINDOW_DAYS} before (the feed reaches back {Math.round(catalysts.coverageDays)} days); P/E from graded bench rows{region === 'us' ? '; US holdings placed by SEC industry code where no sector is on file' : ''}. Educational, not investment advice.
               </p>
             </div>
-          </div>
+          </div>}
 
-          <ListsByTheme
+          {section === 'names' && <ListsByTheme
             region={region} entries={entries} groups={listGroups} unclassified={unclassified}
             holdings={holdings} holdingsSource={lists.holdingsSource} holdingsNote={lists.holdingsNote}
             best={best} nameOf={nameOf} onPick={pick} resolving={nsePending}
             tv={{ busy: tvBusy, done: tvDone, count: tvGroups.total, onCopy: copyTv, scope: tvScope, setScope: setTvScope }}
-          />
+          />}
         </>
       )}
     </div>

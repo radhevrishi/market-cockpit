@@ -212,6 +212,9 @@ export function AssetRichFilter({ universe, renderRow }: AssetRichFilterProps) {
       .filter((s) => s.verdict.verdict === mode)
       .sort((a, b) => b.verdict.score - a.verdict.score);
   }, [universe, mode, triggerFilter]);
+  // zzz1316 — when no company has cash or land above its market value, one quiet line instead of an empty panel
+  const triggered = useMemo(() => universe.filter((s) => scoreAssetRich(s).trigger !== 'NONE').length, [universe]);
+  if (triggered === 0) return <div style={{ color: 'var(--mc-text-3)', fontSize: 'var(--mc-text-sm)', padding: '4px 2px' }}>🪙 Asset-rich filter: none of these {universe.length} companies has net cash or land worth more than its market value.</div>;
 
   return (
     <div

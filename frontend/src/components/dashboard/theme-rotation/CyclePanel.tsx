@@ -69,7 +69,7 @@ function HistoryChart({ rows, benchName, market }: { rows: EpisodeRow[]; benchNa
   return (
     <div>
       <div style={{ overflowX: 'auto' }}>
-        <svg viewBox={`0 0 ${W} ${height}`} style={{ width: '100%', minWidth: 720, display: 'block' }} role="img" aria-label={`Past falls of ${benchName}: last boom's leaders, the benchmark and the sector that fell least`}>
+        <svg viewBox={`0 0 ${W} ${height}`} style={{ width: '100%', maxWidth: 1150, minWidth: 720, display: 'block', margin: '0 auto' }} role="img" aria-label={`Past falls of ${benchName}: last boom's leaders, the benchmark and the sector that fell least`}>
           {ticks.map((v) => (
             <g key={v}>
               <line x1={x(v)} x2={x(v)} y1={4} y2={height - 26} stroke={v === 0 ? T.dim : T.border} strokeWidth={v === 0 ? 1.4 : 1} />
@@ -92,7 +92,7 @@ function HistoryChart({ rows, benchName, market }: { rows: EpisodeRow[]; benchNa
                 {red != null ? (
                   <g>
                     <circle cx={x(red)} cy={cy} r={7.5} fill={T.down}><title>{`Last boom's leaders (strongest run-up ${fmtMon(r.runUpFrom)} → ${fmtMon(r.peak)}): ${r.leaders.join(', ')} — average ${pct(r.leadersFall)} over the fall${r.leadersNext12 != null ? `; next 12 months ${pct(r.leadersNext12)}` : ''}`}</title></circle>
-                    <text x={x(red) + 8} y={cy - 13} textAnchor="end" fontSize={13} fontWeight={800} fill={T.down}>{r.leaders.slice(0, 3).join(', ')} {pct(r.leadersFall)}</text>
+                    <text x={Math.max(x(red) + 8, L - 10 + (r.leaders.slice(0, 3).join(', ').length + 6) * 7)} y={cy - 13} textAnchor="end" fontSize={13} fontWeight={800} fill={T.down}>{r.leaders.slice(0, 3).join(', ')} {pct(r.leadersFall)}</text>
                   </g>
                 ) : null}
                 <circle cx={x(grey)} cy={cy} r={7.5} fill={T.flat}><title>{`${benchName} ${pct(r.bench.fall, 1)} from ${fmtDay(r.peak)} to ${fmtDay(r.trough)}`}</title></circle>
@@ -101,7 +101,7 @@ function HistoryChart({ rows, benchName, market }: { rows: EpisodeRow[]; benchNa
                   <g>
                     <circle cx={x(green)} cy={cy} r={7.5} fill={T.up}><title>{`Fell least over the same window: ${r.least.name} ${pct(r.least.fall, 1)}${r.least.kind === 'basket' ? ' (basket of large members — no index before 2011)' : ''}`}</title></circle>
                     <text x={x(green) - 8} y={cy - 13} textAnchor="start" fontSize={13} fontWeight={800} fill={T.up}>{r.least.name}{r.least.kind === 'basket' ? '*' : ''} {pct(r.least.fall)}</text>
-                    <text x={x(green) + 13} y={cy + 5} fontSize={12} fill={r.ongoing ? T.faint : r.leastVsBench === 'ahead' ? T.up : r.leastVsBench === 'behind' ? T.down : T.dim}>{thenTxt}</text>
+                    <text x={x(green) > 620 ? x(green) - 13 : x(green) + 13} textAnchor={x(green) > 620 ? 'end' : 'start'} y={x(green) > 620 ? cy + 24 : cy + 5} fontSize={12} fill={r.ongoing ? T.faint : r.leastVsBench === 'ahead' ? T.up : r.leastVsBench === 'behind' ? T.down : T.dim}>{thenTxt}</text>
                   </g>
                 ) : null}
               </g>
