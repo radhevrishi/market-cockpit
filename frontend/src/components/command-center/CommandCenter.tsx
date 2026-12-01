@@ -13,6 +13,8 @@ import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import type { GridCell } from '@/lib/multichart';
 import type { ScreenRow } from '@/lib/screener/types';
+import { rsRanks } from '@/lib/screener/rs-rank';
+import { keyStats } from '@/lib/command-center/key-stats';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
   CC_KEY, CC_SCREENS, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
@@ -52,6 +54,14 @@ export default function CommandCenter() {
     window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
   }, []);
   const m = L.market;
+  // zzz1321 — the page fills the window below the menus exactly (the volume / RSI panes were cut off under the fold)
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [fitH, setFitH] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => { const el = rootRef.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setFitH(window.innerWidth <= 1100 ? null : Math.max(560, window.innerHeight - top - 6)); };
+    fit(); const t = setTimeout(fit, 400);
+    window.addEventListener('resize', fit); return () => { clearTimeout(t); window.removeEventListener('resize', fit); };
+  }, []);
 
   // ── snapshot ──
   const [snap, setSnap] = useState<{ m: CcMarket; rows: ScreenRow[]; builtAt: string | null } | null>(null);
@@ -66,6 +76,8 @@ export default function CommandCenter() {
     return () => ctl.abort();
   }, [m]);
   const rows = snap && snap.m === m ? snap.rows : null;
+  const ranks = useMemo(() => rsRanks(rows), [rows]);
+  const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
 
   // ── screen choice ──
   const saved = useMemo(() => (typeof window === 'undefined' ? [] : readSavedScreens()), []);
@@ -163,12 +175,15 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
+  const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
+  const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
+  const stats = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow && ccScreen?.live ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
-    <div className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`}>
+    <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
       <style>{MULTICHART_CSS}{CC_CSS}</style>
       <div className="mc-cc-top">
         <h1>🛰 Command Center</h1>
@@ -232,7 +247,7 @@ export default function CommandCenter() {
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
                         <td className="n">{metric(r).text}</td>
-                        <td className="n">{fin(a.rsR) ? a.rsR : '—'}</td>
+                        <td className="n" title={fin(a.rsR) ? 'RS rating' : 'RS rank in this market (3 / 6 / 12 months)'}>{rsOf(r) ?? <span className="dim" title="Too little price history for an RS rank">new</span>}</td>
                         <td className="n dim">{fmtMoney(r.mc, m)}</td>
                       </tr>
                     );
@@ -250,12 +265,15 @@ export default function CommandCenter() {
         <section className="mc-cc-charts" aria-label="Charts">
           {sym && idx >= 0 && <div className="mc-cc-nav">
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
-            <span><b>{sym.t}</b> <span className="dim">{idx + 1} of {result.length}</span></span>
+            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {result.length}</span></span>
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
+          {stats && <div className="mc-cc-stats" aria-label="Key numbers">
+            {stats.map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+          </div>}
           <div className="mc-mgrid" data-n={L.charts}>
-            {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} onChange={(nc) => onCell(i, nc)} />)}
+            {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
           </div>
         </section>
 
@@ -272,7 +290,7 @@ export default function CommandCenter() {
 }
 
 const CC_CSS = `
-.mc-cc { grid-template-rows: auto 1fr; height: calc(100vh - 64px); min-height: 560px; padding: 10px clamp(8px, 1vw, 16px) 10px; gap: 8px; }
+.mc-cc { grid-template-rows: auto minmax(0,1fr); height: calc(100vh - 150px); min-height: 560px; overflow: hidden; padding: 10px clamp(8px, 1vw, 16px) 10px; gap: 8px; }
 .mc-cc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mc-cc-top h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
 .mc-cc-body { display: grid; min-height: 0; gap: 0; }
@@ -302,7 +320,16 @@ const CC_CSS = `
 .mc-cc-live { color: #089981; font-size: 9px; margin-left: 3px; vertical-align: super; }
 .mc-cc-foot { font-size: 11.5px; }
 .mc-cc .dim { color: var(--mc-text-3); }
-.mc-cc-charts { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-height: 0; min-width: 0; }
+.mc-cc-charts { display: grid; grid-template-rows: auto auto minmax(0,1fr); gap: 6px; min-height: 0; min-width: 0; overflow: hidden; }
+.mc-cc-charts .mc-mgrid[data-n="1"], .mc-cc-charts .mc-mgrid[data-n="2"] { grid-template-rows: minmax(0,1fr); }
+.mc-cc-charts .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
+.mc-cc-charts .mc-mcell { grid-template-rows: auto auto minmax(0,1fr); }
+.mc-cc-charts .mc-mcell-chart { min-height: 0; }
+.mc-cc-stats { display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-cc-stat { display: inline-flex; flex-direction: column; border: 1px solid var(--mc-border-3); border-radius: 7px; padding: 3px 8px; min-width: 64px; background: var(--mc-bg-0); }
+.mc-cc-stat i { font-style: normal; font-size: 10.5px; color: var(--mc-text-3); text-transform: uppercase; letter-spacing: .03em; }
+.mc-cc-stat b { font-size: 13px; color: var(--mc-text-0); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc-cc-stat.good b { color: #089981; } .mc-cc-stat.bad b { color: #F23645; } .mc-cc-stat.warn b { color: #D97706; }
 .mc-cc-charts .mc-mgrid { min-height: 0; height: 100%; }
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; }

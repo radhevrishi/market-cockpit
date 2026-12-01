@@ -4670,3 +4670,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   06 Stage 2 early, 07 Pocket pivots, 08 3 weeks tight; plus any built-in / saved Stock Screener screen. Small + mid caps by default
   (US $300M–$10B, India ₹500–30,000 Cr). Live screens (02, 04) re-check today's move with /api/v1/chart-quotes for the top 300 of the
   pool while the market is open (every 60 s). Layout in 'mc:command-center:v1' (synced, both key lists). "Copy list" = TradingView format.
+- zzz1321 (1 Dec): Command Center charts (owner: "volume missing, messy"). Page fits the window below the menus (height measured from
+  the page top; volume / RSI were cut off below the fold), chart cells shrink rows with minmax(0,1fr). `ChartCell pro` = decision set:
+  EMA 10 / 21 + SMA 50 / 200, volume with 50-session average (96 px pane), RSI 14 with 70/50/30 lines (MC_RSI); the multi-chart page
+  is unchanged. Key-numbers strip above the charts (`lib/command-center/key-stats.ts`): today, from 52w high, vs 50 / 200-day, RS rank,
+  stage, rel. volume, traded / day, ADR, RSI, market cap, sales / EPS Q YoY, last results, listing date, industry. RS column falls back
+  to rsRanks (India had blanks); "new" when too little history.

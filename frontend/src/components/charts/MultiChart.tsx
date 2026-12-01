@@ -55,7 +55,9 @@ async function chartLib() {
  *  is shown under the new name. */
 interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string }
 
-export function ChartCell({ cell, index, onChange, light }: { cell: GridCell; index: number; onChange: (c: GridCell) => void; light: boolean }) {
+/** zzz1321 — `pro`: the Command Center's decision set (TradingView-style): EMA 10 / 21 + SMA 50 / 200 on price, volume with its
+ *  50-session average, RSI 14 underneath. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
+export function ChartCell({ cell, index, onChange, light, pro = false }: { cell: GridCell; index: number; onChange: (c: GridCell) => void; light: boolean; pro?: boolean }) {
   const elRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const kcRef = useRef<any>(null);
@@ -92,9 +94,19 @@ export function ChartCell({ cell, index, onChange, light }: { cell: GridCell; in
         subscribeBar: ({ callback }) => { barUpdateRef.current = callback; },
         unsubscribeBar: () => { barUpdateRef.current = null; },
       });
-      chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: { bars: [{ upColor: 'rgba(8,153,129,0.45)', downColor: 'rgba(242,54,69,0.45)', noChangeColor: 'rgba(120,123,134,0.45)' }] } as any });
-      chart.setPaneOptions({ id: 'mc_vol', height: 70 });
-      chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [21, 50], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: '#F59E0B', size: 1.2 }] } as any });
+      const volBars = { bars: [{ upColor: 'rgba(8,153,129,0.55)', downColor: 'rgba(242,54,69,0.55)', noChangeColor: 'rgba(120,123,134,0.5)' }], lines: [{ color: '#F59E0B', size: 1.2 }] };
+      if (pro) {
+        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [50], styles: volBars } as any);
+        chart.setPaneOptions({ id: 'mc_vol', height: 96 });
+        chart.createIndicator({ name: 'MC_RSI', paneId: 'mc_rsi', calcParams: [14], styles: { lines: [{ color: '#7E57C2', size: 1.3 }, { color: 'rgba(242,54,69,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(120,123,134,0.35)', size: 1, style: 'dashed', dashedValue: [3, 3] }, { color: 'rgba(8,153,129,0.45)', size: 1, style: 'dashed', dashedValue: [3, 3] }] } } as any);
+        chart.setPaneOptions({ id: 'mc_rsi', height: 64 });
+        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [10, 21], styles: { lines: [{ color: '#22C55E', size: 1 }, { color: '#2962FF', size: 1.2 }] } as any });
+        chart.createIndicator({ name: 'MA', paneId: 'candle_pane', calcParams: [50, 200], styles: { lines: [{ color: '#F59E0B', size: 1.4 }, { color: '#EF4444', size: 1.6 }] } as any }, true);
+      } else {
+        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: volBars } as any);
+        chart.setPaneOptions({ id: 'mc_vol', height: 70 });
+        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [21, 50], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: '#F59E0B', size: 1.2 }] } as any });
+      }
       ro = new ResizeObserver(() => chart.resize());
       ro.observe(el);
       setReady(true);
@@ -230,7 +242,7 @@ export function ChartCell({ cell, index, onChange, light }: { cell: GridCell; in
           {current.last != null ? <span> · {fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
-          <span className="dim"> · EMA 21 / 50{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
+          <span className="dim"> · {pro ? 'EMA 10 / 21 · SMA 50 / 200 · Vol avg 50 · RSI 14' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>

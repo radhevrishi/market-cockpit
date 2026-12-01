@@ -53,3 +53,16 @@ test('layout cleaning', () => {
   assert.deepEqual(l.tfs, ['W', 'W', '60m', '15m']);
   assert.equal(cleanLayout(null).screen, 'rs-stage2');
 });
+
+import { keyStats } from '../command-center/key-stats';
+test('zzz1321 key numbers: distance from high / averages, RS, stage, money in market units', () => {
+  const s = keyStats({ t: 'ABC', n: 'Abc', px: 90, chg: 2, hi52: 100, sma50: 80, sma200: 60, mc: 2500, revQYoY: 30, twSt: 2, twH: 2, 'adv$': 12 } as any, 'US', 85, now);
+  const by = Object.fromEntries(s.map((x) => [x.k, x]));
+  assert.equal(by['From 52w high'].v, '-10.0%');
+  assert.equal(by['vs 50-day'].v, '+12.5%');
+  assert.equal(by['vs 200-day'].tone, 'warn');   // 50% above the 200-day = stretched
+  assert.equal(by['RS rank'].v, '85');
+  assert.equal(by['Stage'].v, '2 · uptrend');
+  assert.equal(by['Mkt cap'].v, '$2.5B');
+  assert.equal(keyStats({ t: 'X', n: 'X', px: 10, mc: 1200 } as any, 'IN', null, now).find((x) => x.k === 'Mkt cap')!.v, '₹1,200 Cr');
+});
