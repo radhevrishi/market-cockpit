@@ -28,10 +28,12 @@ test('a cancelled symbol never publishes late data',async()=>{
 test('all chart workspaces mount the visible shared score, outside collapsed stock details',()=>{
  const read=(p:string)=>readFileSync(resolve(process.cwd(),'src',p),'utf8');
  const cc=read('components/command-center/CommandCenter.tsx');
- assert.ok(cc.indexOf('<VolumeQualityStrip')>=0&&cc.indexOf('<VolumeQualityStrip')<cc.indexOf('<div id="mc-cc-stock-details"'));
+ assert.match(cc,/<ChartCell[^>]*\bpro\b/);
+ assert.doesNotMatch(cc,/<VolumeQualityStrip/);
  assert.match(read('components/charts/ChartWorkspace.tsx'),/<VolumeQualityStrip/);
  const grid=read('components/charts/MultiChart.tsx');
- assert.match(grid, /!pro&&<VolumeQualityStrip/);
+ assert.match(grid, /<VolumeQualityStrip[^>]*symbol=\{cell\}/);
+ assert.doesNotMatch(grid, /!pro\s*&&\s*<VolumeQualityStrip/);
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("</header>",grid.indexOf("mc-mcell-hd")));
  assert.match(grid,/grid-template-rows: auto auto 1fr; min-height: 340px/);
  assert.doesNotMatch(grid,/data-volume-strip/);
