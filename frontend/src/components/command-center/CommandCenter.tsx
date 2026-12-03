@@ -131,7 +131,7 @@ export default function CommandCenter() {
     const load = () => {
       const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
       fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-        if (!stop && j?.quotes) setLive((prev) => ({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf }));
+        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
       }).catch(() => { /* keep the last prices */ });
     };
     const off = pollWhenVisible(load, () => (marketOpen(m, new Date()) ? 60_000 : 600_000), { runImmediately: true });
@@ -188,12 +188,12 @@ export default function CommandCenter() {
   const [bothStrong,setBothStrong]=useState(false);
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
-  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>({ k: convergence?'convergence':'buy', d: -1 }));
   const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
     if (!sort || (sort.k==='convergence'&&!convergence)) return base;
-    const { k, d } = convergence&&sort.k==='buy' ? {k:'convergence',d:-1} : sort;
+    const { k, d } = sort;
     return [...base].sort((a, b) => {
       const x = sortVal(a, k), y = sortVal(b, k);
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
@@ -266,7 +266,7 @@ export default function CommandCenter() {
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
   const showMetric = !convergence && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
-  const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
+  const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
   const [lab, setLab] = useState<Record<string, any>>({});
   const labKey = sym ? `${sym.m}:${sym.t}` : '';
