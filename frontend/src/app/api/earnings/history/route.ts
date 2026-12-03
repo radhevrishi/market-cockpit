@@ -94,7 +94,7 @@ function poolQuarterly(gaap: any, concepts: string[]): EdgarQuarterRow[] {
   );
 }
 
-async function fetchEdgarQuarterlyHistory(ticker: string): Promise<any[] | null> {
+async function fetchEdgarQuarterlyHistory(ticker: string, count = 8): Promise<any[] | null> {
   const cik = await lookupEdgarCik(ticker);
   if (!cik) return null;
   let facts: any = null;
@@ -130,7 +130,7 @@ async function fetchEdgarQuarterlyHistory(ticker: string): Promise<any[] | null>
     arr.find((r) => r.end === end) || null;
 
   // Take 8 most recent quarters; compute YoY by looking 4 quarters back.
-  const top8 = revs.slice(0, 8);
+  const top8 = revs.slice(0, count);
   const allEnds = revs.map((r) => r.end);
 
   const findFourQuartersBack = (idx: number): string | null => {
@@ -211,6 +211,8 @@ async function fetchEdgarQuarterlyHistory(ticker: string): Promise<any[] | null>
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const ticker = (searchParams.get('ticker') || '').trim().toUpperCase();
+  const count = searchParams.get('quarters') === '12' ? 12 : 8;
+  const providerLimit = count === 12 ? 16 : 10;
   if (!ticker) {
     return NextResponse.json({ ok: false, error: 'Missing ticker parameter' }, { status: 400 });
   }
@@ -222,10 +224,10 @@ export async function GET(request: Request) {
     // GOOG / FB / AAPL all hit this — calendar-FY companies whose Q4 income
     // statement appears as period='FY' in /stable/, leaving gaps when limit
     // was too small.
-    safeJson<any[]>(`${STABLE}/income-statement?symbol=${t}&period=quarter&limit=10&apikey=${FMP_KEY}`),
-    safeJson<any[]>(`${STABLE}/cash-flow-statement?symbol=${t}&period=quarter&limit=10&apikey=${FMP_KEY}`),
-    safeJson<any[]>(`${STABLE}/balance-sheet-statement?symbol=${t}&period=quarter&limit=10&apikey=${FMP_KEY}`),
-    safeJson<any[]>(`${STABLE}/earnings?symbol=${t}&limit=10&apikey=${FMP_KEY}`),
+    safeJson<any[]>(`${STABLE}/income-statement?symbol=${t}&period=quarter&limit=${providerLimit}&apikey=${FMP_KEY}`),
+    safeJson<any[]>(`${STABLE}/cash-flow-statement?symbol=${t}&period=quarter&limit=${providerLimit}&apikey=${FMP_KEY}`),
+    safeJson<any[]>(`${STABLE}/balance-sheet-statement?symbol=${t}&period=quarter&limit=${providerLimit}&apikey=${FMP_KEY}`),
+    safeJson<any[]>(`${STABLE}/earnings?symbol=${t}&limit=${providerLimit}&apikey=${FMP_KEY}`),
     // /earnings-surprises is the canonical "actual vs consensus" feed.
     // For some tickers (Tesla being the obvious example) /stable/earnings
     // returns GAAP basic EPS while /stable/earnings-surprises returns the
@@ -239,7 +241,7 @@ export async function GET(request: Request) {
     // ── EDGAR fallback for small-caps with no FMP coverage ──
     // OSS, micro/small caps, and recent IPOs often have no FMP income data.
     // EDGAR companyfacts has 8+ quarters of revenue/EPS/NI from filed 10-Qs.
-    const edgarQuarters = await fetchEdgarQuarterlyHistory(ticker).catch(() => null);
+    const edgarQuarters = await fetchEdgarQuarterlyHistory(ticker, count).catch(() => null);
     if (edgarQuarters && edgarQuarters.length >= 2) {
       const revBeats = 0;
       const epsBeats = 0;
@@ -293,7 +295,7 @@ export async function GET(request: Request) {
     const bt = new Date(b.date || 0).getTime();
     return bt - at;
   });
-  const quarters = sortedIncome.slice(0, 8).map((row: any) => {
+  const quarters = sortedIncome.slice(0, count).map((row: any) => {
     const date = row.date;
     const cf = cfByDate.get(date) || {};
     const bs = bsByDate.get(date) || {};
