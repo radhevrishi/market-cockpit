@@ -61,7 +61,7 @@ export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:Pic
   const atr=raw.atrP!/100*(pos(raw.scanPx)?raw.scanPx:raw.px!);
   const row:ScreenRow={...raw,px:price,chg:quoted&&finite(quote.chgPct)?quote.chgPct:raw.chg,x50A:window.atrDistance,x10A:pos(raw.ema10)?(price!-raw.ema10)/atr:raw.x10A};
   const b=buyScore(row,rs,ctx.now),business=businessScore(row).score;
-  if(b.score<60)continue;
+  if(b.score<60||b.entryCheck.status==='EXTENDED'||b.entryCheck.status==='BELOW_PIVOT')continue;
   const group=industries.get(industryKey(row))?.rank??null;
   // 45 technical, 25 distinct families, 15 verified business, 10 entry proximity, 5 industry.
   const score=Math.round(.45*b.score+25*Math.min(fs.length,4)/4+.15*(business??0)+10*clamp(1-window.atrDistance/3,0,1)+(group===null?0:group<=10?5:group<=20?3:0));
