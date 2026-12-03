@@ -45,3 +45,19 @@ export function reconcileIndiaSnapshot(current:readonly SnapshotHolding[],positi
  const absent=current.filter(h=>!seen.has(key(h.symbol))).map(h=>h.symbol);
  return {holdings:[...bySymbol.values()],added,changed,unchanged,absent};
 }
+
+/** Preview is pure and binds the proposed import to a specific server revision
+ * and account. The caller must enforce the same checks inside an atomic write. */
+export interface SnapshotCursor {account:string;asOf:string;fingerprint:string}
+export function previewBrokerSnapshot(current:readonly SnapshotHolding[],text:string,account:string,revision:number,cursor:SnapshotCursor|null,now=Date.now()){
+ if(!/^[A-Za-z0-9_-]{1,80}$/.test(account)||!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid account or portfolio revision.');
+ const parsed=parseIndiaSnapshot(text,now);
+ if(!parsed.ok)throw Error(parsed.error);
+ const fingerprint=JSON.stringify([...parsed.positions].sort((a,b)=>a.symbol.localeCompare(b.symbol)));
+ if(cursor){
+  if(cursor.account!==account)throw Error('Snapshot belongs to a different account scope.');
+  if(parsed.asOf<cursor.asOf)throw Error('Snapshot predates the last accepted snapshot.');
+  if(parsed.asOf===cursor.asOf&&fingerprint!==cursor.fingerprint)throw Error('Conflicting snapshot at the same timestamp.');
+ }
+ return {...reconcileIndiaSnapshot(current,parsed.positions,new Date(now).toISOString()),revision,cursor:{account,asOf:parsed.asOf,fingerprint},duplicate:cursor?.asOf===parsed.asOf&&cursor.fingerprint===fingerprint};
+}
