@@ -1,6 +1,7 @@
 // zzz1321 — the Command Center's key-numbers strip for the chosen stock: what a decision needs at a glance (TradingView shows these
 // in its data window / symbol info). All from the screener snapshot row (live price laid over while the market is open). Pure.
 import type { ScreenRow } from '@/lib/screener/types';
+import { ruleOf40Usable } from '@/lib/screener/pine';
 
 export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string; /** zzz1325 — 'fund' = fundamentals row */ g?: 'fund' }
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -73,7 +74,7 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   mg('FCF margin', fcf, 10, 0, ttmFcf ? 'FCF margin, trailing 12 months' : fyFcf ? 'FCF margin, latest full year' : 'FCF unavailable or fiscal period stale');
   mg('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8, 'Return on capital employed');
   mg('ROE', fin(a.roeTTM) ? a.roeTTM : a.roeFY, 18, 5, 'Return on equity');
-  const r40 = fin(fcf) && fin(r.revQYoY) ? fcf + r.revQYoY : null;
+  const r40 = fin(fcf) && fin(r.revQYoY) && ruleOf40Usable(r.revQYoY, fcf) ? fcf + r.revQYoY : null;
   F('Rule of 40', r40 != null ? r40.toFixed(0) : null, r40 != null ? (r40 >= 40 ? 'good' : r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
   F('P/E', fin(a.pe) ? a.pe.toFixed(0) : null, fin(a.pe) && a.pe > 80 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' earnings (none for loss-makers)');
   F('P/S', fin(r.ps) ? r.ps.toFixed(1) : null, fin(r.ps) && r.ps > 15 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' sales');
