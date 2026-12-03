@@ -6,6 +6,7 @@ import { type SavedValuation, loadSavedValuations, deleteValuation } from '@/lib
 import { armBookFlag } from '@/lib/book-flags-client';
 import { BUY_UPSIDE, CARD, BORDER, DIM, TEXT } from './constants';
 import { enrichSaved } from './helpers';
+import {valuationMarketKey} from '@/lib/valuation-records';
 
 export function SavedValuationsPanel({ onLoad }: { onLoad?: (v: SavedValuation) => void }) {
   const [tick, setTick] = useState(0);
@@ -36,7 +37,7 @@ export function SavedValuationsPanel({ onLoad }: { onLoad?: (v: SavedValuation) 
           for (const s of stocks) {
             const t = String(s?.ticker || '').toUpperCase().trim();
             const p = Number(s?.price);
-            if (t && Number.isFinite(p) && p > 0) map[t] = p;
+            if (t && Number.isFinite(p) && p > 0) map[valuationMarketKey(m==='us'?'US':'IN',t)] = p;
           }
         } catch { /* ignore this market, never throw */ }
       }
@@ -55,13 +56,13 @@ export function SavedValuationsPanel({ onLoad }: { onLoad?: (v: SavedValuation) 
     for (const e of enriched) {
       const sym = String(e.v.ticker || '').toUpperCase().trim();
       if (!sym) continue;
-      const live = livePrices[sym];
+      const live = livePrices[valuationMarketKey(e.isUS?'US':'IN',sym)];
       const fair = e.fairValue;
       if (!live || !fair) continue;
       const liveUpside = ((fair - live) / live) * 100;
       const savedUpside = e.savedUpside;
       if (savedUpside === undefined) continue;
-      if (savedUpside < BUY_UPSIDE && liveUpside >= BUY_UPSIDE) {
+      if (!e.isUS && savedUpside < BUY_UPSIDE && liveUpside >= BUY_UPSIDE) {
         armBookFlag({
           kind: 'THESIS_DRIFT_REOPEN', ticker: sym, company: e.v.company, severity: 'warning',
           message: `${sym} valuation crossed into BUY zone — live upside +${Math.round(liveUpside)}% (fair ₹${Math.round(fair)} vs ₹${Math.round(live)})`,
@@ -89,7 +90,7 @@ export function SavedValuationsPanel({ onLoad }: { onLoad?: (v: SavedValuation) 
         {enriched.slice(0, 30).map(({ v, fairValue, priceAtSave, savedUpside, currency }) => {
           // PATCH 0858 — live upside recomputed against the live price.
           const sym = String(v.ticker || '').toUpperCase().trim();
-          const live = sym ? livePrices[sym] : undefined;
+          const live = sym ? livePrices[valuationMarketKey(currency==='$'?'US':'IN',sym)] : undefined;
           const hasLive = !!(live && fairValue);
           const liveUpside = hasLive ? ((fairValue! - live!) / live!) * 100 : undefined;
           const crossed = savedUpside !== undefined && liveUpside !== undefined

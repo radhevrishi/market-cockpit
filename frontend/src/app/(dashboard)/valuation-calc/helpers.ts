@@ -1,26 +1,6 @@
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import React from 'react';
-import { type SavedValuation, type CalculatorResult, calculatePS, calculatePE, calculateEvEbitda } from '@/lib/valuation-calculators';
-import { type EnrichedSaved } from './types';
-
-export function enrichSaved(v: SavedValuation): EnrichedSaved {
-  let result: CalculatorResult | null = null;
-  try {
-    if (v.calcKind === 'PS') result = calculatePS(v.inputs);
-    else if (v.calcKind === 'PE') result = calculatePE(v.inputs);
-    else result = calculateEvEbitda(v.inputs);
-  } catch { /* keep result null; row still renders without live chip */ }
-  const base = result?.cases.find(c => c.label === 'BASE');
-  const currency: '₹' | '$' = (v.inputs as any)?.currency === '$' ? '$' : '₹';
-  return {
-    v,
-    fairValue: base?.targetPrice,
-    priceAtSave: typeof (v.inputs as any)?.currentPrice === 'number' ? (v.inputs as any).currentPrice : undefined,
-    savedUpside: base?.upsidePct,
-    currency,
-    isUS: currency === '$',
-  };
-}
+export {enrichSaved} from '@/lib/valuation-records';
 // ═══════════════════════════════════════════════════════════════════════════
 // zzz499 — FORWARD FAIR VALUE (Excel-driven P&L waterfall).
 // Upload a Screener.in "Data Sheet" export → auto-fill the latest-year P&L →

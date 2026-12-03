@@ -33,6 +33,9 @@
 import { exchangeToday, exchangeClock, CURRENCY } from '@/lib/catalyst/exchange-time';
 import { useUrlParam } from '@/lib/use-url-param';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
+import ResearchArchive from '@/components/ResearchArchive';
+import {portfolioReview} from '@/lib/thesis/portfolio-review';
+import NavLink from '@/components/NavLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBook } from '@/lib/thesis/use-book';
 import { ThesisCard } from '@/components/thesis-card';
@@ -108,6 +111,7 @@ export default function PortfolioCatalystsPage() {
   // zzz1293 — watchlist-only names (not held, not on Conviction Beats) are read like every name but appear only in the
   // Watchlist view, so the book / bench / Conviction Beats counts are unchanged.
   const allRows = useMemo(() => Object.values(rows), [rows]);
+  const review=useMemo(()=>portfolioReview(allRows),[allRows]);
   const watchRows = useMemo(() => allRows.filter((r) => r.watch), [allRows]);
   const all0 = useMemo(() => (source === 'watch' ? watchRows : allRows.filter((r) => !r.watchOnly)), [allRows, watchRows, source]);
   // zzz811: bench names failing his Conviction Beats criteria are hidden
@@ -376,6 +380,8 @@ export default function PortfolioCatalystsPage() {
         </div>
       </div>
 
+      <section style={{border:'1px solid '+C.border,borderRadius:8,padding:10}}><b>My book · fundamental risk review</b><div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:6,fontSize:13}}><span>{review.held.length} held</span><span>{review.flagged.length} exit reviews</span><span>{review.capexWatch.length} stalled capex</span><span>{review.unassessed} unassessed</span><span>{review.incomplete} incomplete</span><NavLink href="/exit-radar" style={{color:C.cyan}}>Open full Exit Radar →</NavLink></div>{review.flagged.length>0&&<details style={{marginTop:8}}><summary>Review the same flagged holdings</summary>{review.flagged.map(r=><div key={r.market+':'+r.symbol} style={{padding:'4px 0',fontSize:12}}><b>{r.symbol}</b> · {r.assessment?.status.replace(/_/g,' ')} · {r.assessment?.triggered.length} fired conditions</div>)}</details>}<small style={{color:C.faint}}>Fundamental evidence only. Neither a price fall nor a candidate on the bench qualifies as an exit review.</small></section>
+      <ResearchArchive targets={review.held.map(r=>({market:r.market,ticker:r.symbol}))} title="My book · shared archived business evidence"/>
       {/* ── THE VIEWS. (zzz808) The catalyst board, or what is new. ─────── */}
       <div className="mc-wrap-mobile" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {([['board', 'Catalyst board'], ['new', newLabel]] as Array<[typeof view, string]>).map(([k, label]) => {
