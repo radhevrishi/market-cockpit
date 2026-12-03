@@ -34,9 +34,11 @@ const CHUNK = 300;   // the slim stock-screener answer takes a few hundred ticke
 const _deCache: Record<string, Record<string, { de: number; basis: string }>> = { IN: {}, US: {} };
 const _deAsked: Record<string, Set<string>> = { IN: new Set(), US: new Set() };
 const _deListeners = new Set<() => void>();
+const _deInflight: Record<string, Set<string>> = { IN: new Set(), US: new Set() };
 function askDe(market: 'IN' | 'US', list: string[]): void {
-  const todo = list.filter((t) => !_deAsked[market].has(t));
+  const todo = list.filter((t) => !_deAsked[market].has(t) && !_deInflight[market].has(t));
   if (!todo.length) return;
+  for (const t of todo) _deInflight[market].add(t);
   const chunks: string[][] = [];
   for (let i = 0; i < todo.length; i += CHUNK) chunks.push(todo.slice(i, i + CHUNK));
   for (const c of chunks) {
@@ -45,6 +47,7 @@ function askDe(market: 'IN' | 'US', list: string[]): void {
       .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market) } : null)).catch(() => null)
       .then((part) => {
         if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); for (const t of pending) _deAsked[market].add(t); _ver++; }
+        for (const t of pending) _deInflight[market].delete(t);
         for (const f of _deListeners) f();
       });
   }
@@ -80,7 +83,9 @@ export function useDebtEquityState(tickers: ReadonlyArray<string | undefined | n
 }
 export function useDebtEquityIndex(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): DeIndex {
   const { idx } = useDebtEquityState(tickers, market);
-  return useMemo(() => ({ ...idx }), [idx, Object.keys(idx).length]);   // a new object when answers arrive (consumers memo on it)
+  const version = _ver;
+  // Cache objects are mutated in place; a version change also covers updates to existing keys.
+  return useMemo(() => ({ ...idx }), [idx, version]);
 }
 
 export function useDebtEquityEntries<T extends { ticker?: string }>(entries: T[], market: 'IN' | 'US'): T[] {
