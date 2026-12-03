@@ -9,7 +9,8 @@
 // first sighting only records the value — a crossing that happened before the alert was watching never fires.
 // Missing data never fires: the condition is "unknown" and the alert waits.
 import { smaOf, emaOf, rsiOf } from '@/lib/screener/tech';
-import { isSignalCond, type AlertCondition, type AlertInterval } from './types';
+import { isSignalCond, type AlertCondition, type AlertInterval, type AlertMarket } from './types';
+import { trendlineAt } from './trendline';
 
 export interface LiveQuote {
   price: number;
@@ -121,11 +122,17 @@ export function moveBase(q: LiveQuote, f: DailyFigs | null, bars: number, interv
  * One condition for one ticker. `prev` is the remembered state for crossing conditions (undefined = first sighting).
  * `today` is the market's date, so a stale `open` from another day is never used for a gap.
  */
-export function evalCondition(cond: AlertCondition, q: LiveQuote, f: DailyFigs | null, prev: number | undefined, interval: AlertInterval, today: string): CondResult {
+export function evalCondition(cond: AlertCondition, q: LiveQuote, f: DailyFigs | null, prev: number | undefined, interval: AlertInterval, today: string, market?:AlertMarket, holiday?:(d:string)=>boolean): CondResult {
   const price = q.price;
   if (!fin(price) || price <= 0) return UNKNOWN;
   const v = cond.value ?? NaN;
   switch (cond.type) {
+    case 'trendline_cross_up': case 'trendline_cross_down': {
+      if(!cond.trendline||!market||interval!=='D')return UNKNOWN;
+      const level=trendlineAt(cond.trendline,market,today,holiday);
+      if(level===null)return UNKNOWN;
+      return {...crossing(cond.type==='trendline_cross_up'?'up':'down',prev,price-level),observed:level,note:'projected level '+level.toFixed(4)};
+    }
     case 'price_cross': return { ...crossing('any', prev, price - v), observed: price };
     case 'price_cross_up': return { ...crossing('up', prev, price - v), observed: price };
     case 'price_cross_down': return { ...crossing('down', prev, price - v), observed: price };
@@ -183,6 +190,7 @@ export function evalCondition(cond: AlertCondition, q: LiveQuote, f: DailyFigs |
 
 /** Does a condition need the daily figures? (price-level and 1-bar moves work from the live quote alone) */
 export function needsDaily(c: AlertCondition, interval: AlertInterval): boolean {
+  if(c.type==='trendline_cross_up'||c.type==='trendline_cross_down')return false;
   if (isSignalCond(c)) return false;   // zzz1061 — signals come from the screener snapshot / results / guidance (signals.ts)
   if (c.type === 'price_cross' || c.type === 'price_cross_up' || c.type === 'price_cross_down' || c.type === 'price_above' || c.type === 'price_below') return false;
   if ((c.type === 'move_up_pct' || c.type === 'move_down_pct') && interval === 'D' && (c.bars ?? 1) === 1) return false;
@@ -194,12 +202,12 @@ export interface AlertEval { met: boolean; known: boolean; states: Array<number 
 /** All conditions (AND). States are returned for every condition so the next check can see crossings.
  *  zzz1061 — signal (state-change) conditions are NOT checked here: they count as met in this AND, and evaluate.ts adds their own
  *  verdict from lib/alerts/signals.ts (their state lives there, not in this array). */
-export function evalAll(conds: readonly AlertCondition[], q: LiveQuote, f: DailyFigs | null, prev: ReadonlyArray<number | undefined>, interval: AlertInterval, today: string): AlertEval {
+export function evalAll(conds: readonly AlertCondition[], q: LiveQuote, f: DailyFigs | null, prev: ReadonlyArray<number | undefined>, interval: AlertInterval, today: string, market?:AlertMarket, holiday?:(d:string)=>boolean): AlertEval {
   let met = true, known = true;
   const states: Array<number | undefined> = [], observed: Array<number | undefined> = [], notes: Array<string | undefined> = [];
   conds.forEach((c, i) => {
     if (isSignalCond(c)) { states.push(undefined); observed.push(undefined); notes.push(undefined); return; }
-    const r = evalCondition(c, q, f, prev[i], interval, today);
+    const r = evalCondition(c, q, f, prev[i], interval, today,market,holiday);
     states.push(r.state); observed.push(r.observed); notes.push(r.note);
     if (!r.known) known = false;
     if (!r.met) met = false;
