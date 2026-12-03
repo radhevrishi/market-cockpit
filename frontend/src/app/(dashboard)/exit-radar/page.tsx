@@ -32,6 +32,7 @@
 
 'use client';
 
+import ResearchArchive from '@/components/ResearchArchive';
 import { useMemo } from 'react';
 import { useBook } from '@/lib/thesis/use-book';
 import { ThesisCard } from '@/components/thesis-card';
@@ -106,6 +107,7 @@ export default function ExitRadarPage() {
         </div>
       </div>
 
+      <ResearchArchive targets={all.filter(r=>r.origin==='book'||r.origin==='both').map(r=>({market:r.market,ticker:r.symbol}))} title="Evidence archive for current holdings"/>
       <div className="mc-grid-2-mobile" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {ORDER.map((s) => {
           const m = STATUS_META[s];
