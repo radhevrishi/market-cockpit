@@ -11,6 +11,7 @@ import { fcfVsPrice, passesFcfFilters, toggleFcfFilter, FCF_FILTERS, type FcfFil
 // ═══════════════════════════════════════════════════════════════════════════
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
+import ResearchArchive from '@/components/ResearchArchive';
 import { R, tint } from '@/components/special-situations/radar-tokens';
 import { WatchlistButton } from '@/app/(dashboard)/news/components';
 import type { LabCard } from '@/lib/company-lab/server';
@@ -308,6 +309,7 @@ function Card({ c, onRemove, rejected, onMark }: { c: LabCard; onRemove: () => v
       <ScoreStrip c={c} />
       <SignalStrip c={c} />
       <ExtrasStrip c={c} />
+      <ResearchArchive targets={[{market:c.market,ticker:c.ticker}]} title="Earnings, guidance & transformation evidence" compact/>
       <div style={{ fontSize: 14.5, lineHeight: 1.5 }}>{c.summary}</div>
       {!!c.notes?.length && <div style={{ fontSize: 12.5, color: R.amber, lineHeight: 1.45 }}>{c.notes.map((n) => <div key={n}>ⓘ {n}</div>)}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
