@@ -18,7 +18,8 @@ import { vwapRowFields } from '../anchored-vwap';
 import { resultsDatesFor } from '../anchored-vwap-server';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
-import { publishSnapshot } from './snapshot-publish';   // zzz1197 (was noteSnapshotWritten, zzz1053)
+import { publishSnapshot } from './snapshot-publish';
+import { archiveScoreDay } from '../command-center/score-history-server';   // zzz1197 (was noteSnapshotWritten, zzz1053)
 import { type ScreenRow, type ScreenSnapshot } from './types';
 
 const SEC_UA = process.env.SEC_USER_AGENT || 'market-cockpit research radhev.232@gmail.com';
@@ -376,5 +377,6 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   const snap: ScreenSnapshot = { market: 'US', builtAt: new Date().toISOString(), rows, notes, sources: ['Nasdaq stock list', 'SEC filings (XBRL frames)', 'Yahoo daily prices', 'Yahoo company profile'] };
   const pub = await publishSnapshot('US', rows, { notes, sources: snap.sources });   // zzz1197: unchanged rows are not re-written
   if (!pub.published) notes.push('No change since the last build: the published snapshot was kept');
+  await archiveScoreDay('US',rows,t=>tech.get(t)).catch(e=>{notes.push('Score archive unavailable: '+String(e?.message||e));console.warn('[score-history] US archive failed',e?.message||e);});
   return { ok: true, rows: rows.length, notes, ms: Date.now() - t0 };
 }
