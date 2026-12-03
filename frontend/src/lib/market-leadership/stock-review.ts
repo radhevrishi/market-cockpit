@@ -1,7 +1,7 @@
 import type {Leader,Emerging,LeaderState} from './core';
 export type ReviewState=LeaderState|'EMERGING'|'UNASSESSED';
 export type ReviewFilter='all'|'held'|'healthy'|'risk'|'emerging'|'unassessed';
-export type ReviewSort='priority'|'rs'|'relM1'|'dd';
+export type ReviewSort='priority'|'rs'|'relM1'|'dd'|'damage';
 export interface StockReview { t:string;n:string;ind:string|null;held:boolean;state:ReviewState;why:string;rs:number|null;dd:number|null;vs50:number|null;vs200:number|null;relM1:number|null;runUp:number|null;listedMonths?:number;stage:number|null;themes:string[] }
 const norm=(t:string)=>t.trim().toUpperCase();
 export function stockReview(leaders:readonly Leader[],emerging:readonly Emerging[],held:ReadonlySet<string>,themes:ReadonlyMap<string,readonly string[]>){
