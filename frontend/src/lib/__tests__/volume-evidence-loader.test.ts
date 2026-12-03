@@ -32,6 +32,12 @@ test('all chart workspaces mount the visible shared score, outside collapsed sto
  assert.match(read('components/charts/ChartWorkspace.tsx'),/<VolumeQualityStrip/);
  const grid=read('components/charts/MultiChart.tsx');
  assert.match(grid, /!pro&&<VolumeQualityStrip/);
- assert.match(grid,/data-volume-strip="yes"/);
- assert.match(read('components/command-center/VolumeQualityStrip.tsx'),/<b>Volume Score<\/b>/);
+ assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("</header>",grid.indexOf("mc-mcell-hd")));
+ assert.match(grid,/grid-template-rows: auto auto 1fr; min-height: 340px/);
+ assert.doesNotMatch(grid,/data-volume-strip/);
+ const strip=read('components/command-center/VolumeQualityStrip.tsx');
+ assert.match(strip,/<b>Volume Score<\/b>/);
+ assert.match(strip,/showModal\(\)/);
+ assert.match(strip,/<dialog/);
+ assert.doesNotMatch(strip,/<details/);
 });
