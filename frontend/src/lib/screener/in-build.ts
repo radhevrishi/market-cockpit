@@ -24,7 +24,8 @@ import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTv
 import type { NseDay } from './tech';
 import { deliveryFigures } from '../accumulation';
 import { tvSectorOf } from './tv-sectors';
-import { publishSnapshot } from './snapshot-publish';   // zzz1197 (was noteSnapshotWritten, zzz1053)
+import { publishSnapshot } from './snapshot-publish';
+import { archiveScoreDay } from '../command-center/score-history-server';   // zzz1197 (was noteSnapshotWritten, zzz1053)
 import { type ScreenRow } from './types';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
@@ -359,5 +360,6 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   const sources = ['NSE company list', 'NSE daily price files', 'screener.in company pages', 'Yahoo daily prices', 'Yahoo company profile'];
   const pub = await publishSnapshot('IN', rows, { notes, sources });   // zzz1197: unchanged rows are not re-written
   if (!pub.published) notes.push('No change since the last build: the published snapshot was kept');
+  await archiveScoreDay('IN',rows,t=>tech.get(t)).catch(e=>{notes.push('Score archive unavailable: '+String(e?.message||e));console.warn('[score-history] IN archive failed',e?.message||e);});
   return { ok: true, rows: rows.length, notes, ms: Date.now() - t0 };
 }

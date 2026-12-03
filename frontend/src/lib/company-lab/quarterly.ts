@@ -25,7 +25,7 @@ export interface SqueezeItem { id: string; label: string; state: Flag; value: st
 export interface QuarterReport {
   basis: 'quarterly' | 'yearly';
   points: QPoint[];                         // last 8 quarters, oldest first
-  r40: { value: number | null; revYoY: number | null; fcfMargin: number | null; fcfFrom: string; quarter: string | null; revFrom?: 'quarter' | 'year'; lowBase?: boolean };
+  r40: { value: number | null; revYoY: number | null; fcfMargin: number | null; fcfFrom: string; fcfEnd?: string | null; quarter: string | null; revFrom?: 'quarter' | 'year'; lowBase?: boolean };
   accel: { state: 'accelerating' | 'decelerating' | 'steady' | 'uneven' | 'unknown'; text: string; last: Array<number | null> };
   gm: { now: number | null; yearAgo: number | null; trend: 'up' | 'down' | 'flat' | 'unknown'; label: string };
   om: { now: number | null; yearAgo: number | null; trend: 'up' | 'down' | 'flat' | 'unknown'; label: string };
@@ -176,19 +176,20 @@ export function quarterReport(q: QIn, rows: AnnualRow[]): QuarterReport {
     accel.text += baseNote(points);
   }
   // FCF margin: last four quarters, else the latest full year
-  let fcfMargin: number | null = null, fcfFrom = 'not known';
+  let fcfMargin: number | null = null, fcfFrom = 'not known', fcfEnd: string | null = null;
+  const latestRevenueEnd = [...q.rev.map(x=>x.e), ...rows.filter(r=>fin(r.revenue)&&r.revenue!>0).map(r=>r.end)].filter((d): d is string => typeof d === 'string' && Number.isFinite(dt(d))).sort().at(-1);
+  const fresh = (end: string | null | undefined) => !!end && Number.isFinite(dt(end)) && (!latestRevenueEnd || (dt(latestRevenueEnd) - dt(end) <= 456 * DAY));
   if (q.basis === 'quarterly') {
     const c = ttmSum(q.cfo), x = c ? ttmSum(q.capex, c.e) : null, r = c ? ttmSum(q.rev, c.e) : null;
-    if (c && x && r && r.v > 0 && !x.parts.some((p) => p.v < 0)) { fcfMargin = r1(((c.v - x.v) / r.v) * 100); fcfFrom = `last 4 quarters to ${c.e}`; }
+    if (c && x && r && r.v > 0 && !x.parts.some((p) => p.v < 0) && fresh(c.e)) { fcfMargin = r1(((c.v - x.v) / r.v) * 100); fcfFrom = `last 4 quarters to ${c.e}`; fcfEnd = c.e; }
   }
   if (fcfMargin == null) {
-    const L = [...rows].reverse().find((r) => fin(r.fcf) && fin(r.revenue) && r.revenue! > 0);
+    const L = [...rows].reverse().find((r) => fin(r.fcf) && fin(r.revenue) && r.revenue! > 0 && !r.fcfApprox);
     // zzz1327 — a full year's FCF is used only when it is the latest reported year (or within 15 months of it): ACCO's Rule of 40
     // had used FY2022 FCF in late 2026 because its later filings carry no cash-flow lines we read.
-    const lastRev = [...rows].reverse().find((r) => fin(r.revenue) && r.revenue! > 0);
-    const stale = !!(L && lastRev && L.end && lastRev.end && (Date.parse(lastRev.end) - Date.parse(L.end)) > 456 * 86_400_000);
+    const stale = !!L && !fresh(L.end);
     if (stale) fcfFrom = `not known — the latest FCF we found is ${L!.label}, too old to use`;
-    if (L && !stale) { fcfMargin = r1((L.fcf! / L.revenue!) * 100); fcfFrom = `full year ${L.label}${L.fcfApprox ? ' (≈ operating cash)' : ''}${q.basis === 'yearly' ? ' — operating + investing cash' : ''}`; }
+    if (L && !stale) { fcfEnd = L.end || null; fcfMargin = r1((L.fcf! / L.revenue!) * 100); fcfFrom = `full year ${L.label}${L.fcfApprox ? ' (≈ operating cash)' : ''}${q.basis === 'yearly' ? ' — operating + investing cash' : ''}`; }
   }
   // zzz1293 — no quarters (a foreign filer that files only yearly, or quarters not tagged): the latest full year's revenue growth
   let revYoY = lastYoY, revFrom: 'quarter' | 'year' = 'quarter', quarter = [...points].reverse().find((p) => p.revYoY != null)?.label ?? null;
@@ -200,7 +201,7 @@ export function quarterReport(q: QIn, rows: AnnualRow[]): QuarterReport {
   // a quarter growing 100%+ off a year-earlier quarter that had itself fallen 20%+ (or a tiny base) is flagged, not trusted at face value
   const prevYoY = known.length >= 2 ? known[known.length - 2] : null;
   const lowBase = revYoY != null && (revYoY >= 100 || (revYoY >= 50 && prevYoY != null && prevYoY <= -20));
-  const r40 = { value: revYoY != null && fcfMargin != null ? r1(revYoY + fcfMargin) : null, revYoY, fcfMargin, fcfFrom, quarter, revFrom, lowBase };
+  const r40 = { value: revYoY != null && fcfMargin != null ? r1(revYoY + fcfMargin) : null, revYoY, fcfMargin, fcfFrom, fcfEnd, quarter, revFrom, lowBase };
   // margins: now vs the same quarter a year earlier
   const marg = (k: 'gm' | 'om') => {
     const p = [...points].reverse().find((x) => fin(x[k]));

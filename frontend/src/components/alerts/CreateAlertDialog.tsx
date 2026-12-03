@@ -37,6 +37,7 @@ const UNIT: Partial<Record<CondType, string>> = { move_up_pct: '%', move_down_pc
 
 function defaultCond(type: CondType): AlertCondition {
   const c: AlertCondition = { type };
+  if(type==='trendline_cross_up'||type==='trendline_cross_down')c.trendline={d0:'',d1:'',p0:NaN,p1:NaN,scale:'linear'};
   if (valueRange(type)) c.value = DEFAULT_VALUE[type];
   if (type === 'move_up_pct' || type === 'move_down_pct') c.bars = 1;
   if (type.startsWith('ma_')) { c.ma = 'SMA'; c.len = 50; }
@@ -262,6 +263,14 @@ export default function CreateAlertDialog({ onClose, onSaved, initialTarget, cha
                     <select aria-label={`Condition ${i + 1}`} value={c.type} onChange={(e) => setConds((cs) => cs.map((x, k) => (k === i ? defaultCond(e.target.value as CondType) : x)))}>
                       {TYPE_GROUPS.map((g) => <optgroup key={g.label} label={g.label}>{g.types.filter((t) => COND_TYPES.includes(t)).map((t) => <option key={t} value={t}>{condName(t)}</option>)}</optgroup>)}
                     </select>
+                    {c.trendline && <div style={{display:'grid',gap:6,width:'100%'}}>
+                      <label>First daily candle <input type="date" value={c.trendline.d0} onChange={e=>patch(i,{trendline:{...c.trendline!,d0:e.target.value}})}/></label>
+                      <label>First price <input aria-label="First anchor price" type="number" min="0.0001" step="any" value={Number.isFinite(c.trendline.p0)?c.trendline.p0:''} onChange={e=>patch(i,{trendline:{...c.trendline!,p0:e.target.value===''?NaN:Number(e.target.value)}})}/></label>
+                      <label>Second daily candle <input type="date" value={c.trendline.d1} onChange={e=>patch(i,{trendline:{...c.trendline!,d1:e.target.value}})}/></label>
+                      <label>Second price <input aria-label="Second anchor price" type="number" min="0.0001" step="any" value={Number.isFinite(c.trendline.p1)?c.trendline.p1:''} onChange={e=>patch(i,{trendline:{...c.trendline!,p1:e.target.value===''?NaN:Number(e.target.value)}})}/></label>
+                      <label>Scale <select value={c.trendline.scale} onChange={e=>patch(i,{trendline:{...c.trendline!,scale:e.target.value==='log'?'log':'linear'}})}><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
+                      <small>Use the exact dates and prices of two daily chart candles. A manual line is fixed, not a recalculated auto-trendline. Use Daily interval and a single ticker.</small>
+                    </div>}
                     {(c.type === 'pattern_breakout' || c.type === 'pattern_near_pivot') && (
                       <select aria-label="Pattern timeframe" value={c.tf ?? 'D'} onChange={(e) => patch(i, { tf: e.target.value as PatternTf })}>
                         <option value="D">daily</option><option value="W">weekly</option><option value="M">monthly</option>

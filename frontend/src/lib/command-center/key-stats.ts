@@ -1,6 +1,7 @@
 // zzz1321 — the Command Center's key-numbers strip for the chosen stock: what a decision needs at a glance (TradingView shows these
 // in its data window / symbol info). All from the screener snapshot row (live price laid over while the market is open). Pure.
 import type { ScreenRow } from '@/lib/screener/types';
+import { ruleOf40Usable } from '@/lib/screener/pine';
 
 export interface KeyStat { k: string; v: string; tone?: 'good' | 'bad' | 'warn'; tip?: string; /** zzz1325 — 'fund' = fundamentals row */ g?: 'fund' }
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -33,6 +34,7 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   ma('vs 200-day', r.sma200);
   if (rs != null) out.push({ k: 'RS rank', v: String(rs), tone: rs >= 80 ? 'good' : rs < 40 ? 'bad' : undefined, tip: 'Relative strength 1–99 within this market' });
   const st = fin(a.twSt) ? a.twSt : fin(a.stage) ? a.stage : null;
+  if (!fin(a.twSt)) out.push({ k: 'Weekly stage', v: 'Unknown', tone: 'warn', tip: 'No confirmed weekly Stage 2 reading; excluded from strict Screen 03' });
   if (st) out.push({ k: 'Stage', v: STAGE[st] || String(st), tone: st === 2 ? (a.twH === 0 ? 'warn' : 'good') : st === 4 ? 'bad' : st === 3 ? 'warn' : undefined, tip: a.twH === 0 ? 'Stage 2 but weakening' : fin(a.twWk) ? `${a.twWk} weeks in stage` : undefined });
   if (fin(a.rvol)) out.push({ k: 'Rel. volume', v: `${a.rvol.toFixed(2)}×`, tone: a.rvol >= 1.5 ? 'good' : undefined, tip: 'Last session volume ÷ 50-session average (low during the session)' });
   if (fin(a['adv$'])) out.push({ k: 'Traded / day', v: money(a['adv$'], m), tone: (m === 'US' ? a['adv$'] < 3 : a['adv$'] < 3) ? 'warn' : undefined, tip: 'Average daily traded value, 20 sessions' });
@@ -59,10 +61,20 @@ export function keyStats(r: ScreenRow, m: 'US' | 'IN', rs: number | null, now: D
   F('OPM', fin(opm) ? `${opm.toFixed(0)}%${opmMove != null && Math.abs(opmMove) >= 0.5 ? ` (${opmMove > 0 ? '+' : ''}${opmMove.toFixed(1)} pt)` : ''}` : null,
     fin(opm) ? (opmMove != null && opmMove <= -1 ? 'warn' : opm >= 15 ? 'good' : opm < 0 ? 'bad' : undefined) : undefined,
     fin(r.opmTTM) ? 'Operating margin, last 4 quarters (change vs the last full year in brackets)' : 'Operating margin, latest full year');
-  mg('FCF margin', fin(a.fcfmT) ? a.fcfmT : a.fcfmTTM, 10, 0, fin(a.fcfmT) ? 'FCF margin, trailing 12 months' : 'FCF margin, latest full year');
+  // Require a known, reasonably recent fiscal end before showing a cash-flow figure.
+  // Never combine a current revenue growth rate with an obsolete FCF margin.
+  const recent = (end: unknown) => {
+    if (typeof end !== 'string') return false;
+    const t = Date.parse(end);
+    return Number.isFinite(t) && t <= now.getTime() && now.getTime() - t <= 456 * DAY;
+  };
+  const ttmFcf = fin(a.fcfmT) && recent(a.fcfmTAt);
+  const fyFcf = fin(a.fcfmTTM) && recent(a.fcfmAt);
+  const fcf = ttmFcf ? a.fcfmT : fyFcf ? a.fcfmTTM : null;
+  mg('FCF margin', fcf, 10, 0, ttmFcf ? 'FCF margin, trailing 12 months' : fyFcf ? 'FCF margin, latest full year' : 'FCF unavailable or fiscal period stale');
   mg('ROCE', fin(a.roceTTM) ? a.roceTTM : a.roceFY, 20, 8, 'Return on capital employed');
   mg('ROE', fin(a.roeTTM) ? a.roeTTM : a.roeFY, 18, 5, 'Return on equity');
-  const r40 = fin(a.r40) ? a.r40 : fin(a.r40T) ? a.r40T : null;
+  const r40 = fin(fcf) && fin(r.revQYoY) && ruleOf40Usable(r.revQYoY, fcf) ? fcf + r.revQYoY : null;
   F('Rule of 40', r40 != null ? r40.toFixed(0) : null, r40 != null ? (r40 >= 40 ? 'good' : r40 < 20 ? 'bad' : undefined) : undefined, 'Quarterly revenue growth + FCF margin');
   F('P/E', fin(a.pe) ? a.pe.toFixed(0) : null, fin(a.pe) && a.pe > 80 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' earnings (none for loss-makers)');
   F('P/S', fin(r.ps) ? r.ps.toFixed(1) : null, fin(r.ps) && r.ps > 15 ? 'warn' : undefined, 'Price ÷ last 4 quarters\' sales');

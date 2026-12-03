@@ -5,10 +5,14 @@
 // Every ticker is market-qualified — "IN:HAL" and "US:HAL" are different companies and never share state.
 // Pure: no window, no server imports (the dialog, the API and the checker all use this file).
 
+import { cleanTrendline, trendlineAt, type TrendlineAnchors } from './trendline';
+import { marketDate } from '../exchange-calendar';
+
 export type AlertMarket = 'IN' | 'US';
 
 export type CondType =
   | 'price_cross' | 'price_cross_up' | 'price_cross_down'   // price crossing a level (either way / up / down)
+  | 'trendline_cross_up' | 'trendline_cross_down'
   | 'price_above' | 'price_below'                           // price greater than / less than a level
   | 'move_up_pct' | 'move_down_pct'                         // price moving up / down X% in N bars (D or W)
   | 'ma_cross' | 'ma_cross_up' | 'ma_cross_down'            // price crossing a daily moving average
@@ -42,6 +46,7 @@ export const COND_TYPES: readonly CondType[] = [
   'price_cross', 'price_cross_up', 'price_cross_down', 'price_above', 'price_below', 'move_up_pct', 'move_down_pct',
   'ma_cross', 'ma_cross_up', 'ma_cross_down', 'high_52w', 'low_52w', 'gap_up', 'gap_down', 'rel_volume',
   'rsi_cross_up', 'rsi_cross_down', 'near_52w_high',
+  'trendline_cross_up', 'trendline_cross_down',
   ...SIGNAL_COND_TYPES,
 ];
 
@@ -51,6 +56,7 @@ export type MaLen = (typeof MA_LENGTHS)[number];
 
 export interface AlertCondition {
   type: CondType;
+  trendline?: TrendlineAnchors;
   /** level (price / RSI), percent, or multiple — depends on the type */
   value?: number;
   /** moving % conditions: number of bars (1 = since the previous close) */
@@ -208,6 +214,11 @@ export function sanitizeCondition(raw: unknown): { ok: true; c: AlertCondition }
   const type = r.type as CondType;
   if (!COND_TYPES.includes(type)) return { ok: false, error: `unknown condition "${String(r.type).slice(0, 30)}"` };
   const c: AlertCondition = { type };
+  if(type==='trendline_cross_up'||type==='trendline_cross_down'){
+    const line=cleanTrendline(r.trendline);
+    if(!line)return {ok:false,error:'Enter two ordered trading dates (within two years), positive anchor prices, and a linear or log scale.'};
+    c.trendline=line;
+  }
   const range = valueRange(type);
   if (range) {
     const v = typeof r.value === 'string' ? Number(r.value) : r.value;
@@ -263,6 +274,15 @@ export function sanitizeAlertInput(raw: unknown, now: Date = new Date()): { ok: 
   const conditions: AlertCondition[] = [];
   for (const c of conds) { const s = sanitizeCondition(c); if (!s.ok) return s; conditions.push(s.c); }
   const interval: AlertInterval = r.interval === 'W' ? 'W' : 'D';
+  for(const c of conditions){if(c.trendline){
+    const p=tg.t.kind==='ticker'?parseMid(tg.t.id):null;
+    if(!p||interval!=='D')return {ok:false,error:'Trendline alerts require one ticker and daily interval.'};
+    if(trendlineAt(c.trendline,p.market,marketDate(p.market,now))===null) {
+      // A closed day may be a valid time to create an alert: validate against the last trading date instead.
+      const date=marketDate(p.market,now);
+      if(c.trendline.d1>date||Date.parse(date)-Date.parse(c.trendline.d0)>1096*86400000||trendlineAt(c.trendline,p.market,c.trendline.d1)===null)return {ok:false,error:'Trendline anchors must be past valid exchange sessions (at most three years old).'};
+    }
+  }}
   const trigger: TriggerMode = r.trigger === 'once' || r.trigger === 'per_minute' ? r.trigger : 'per_bar';
   const session: SessionMode = r.session === 'extended' ? 'extended' : 'regular';
   let expiresAt: string | null;
@@ -296,6 +316,7 @@ export function condLabel(c: AlertCondition, interval: AlertInterval = 'D'): str
   const v = num(c.value);
   const bar = interval === 'W' ? 'week' : 'bar';
   switch (c.type) {
+    case 'trendline_cross_up': case 'trendline_cross_down': return `Daily trendline crossing ${c.type.endsWith('up')?'up':'down'} (${c.trendline?.scale??'?'}; ${c.trendline?.d0??'?'} @ ${c.trendline?.p0??'?'} → ${c.trendline?.d1??'?'} @ ${c.trendline?.p1??'?'})`;
     case 'price_cross': return `Price crossing ${v}`;
     case 'price_cross_up': return `Price crossing up ${v}`;
     case 'price_cross_down': return `Price crossing down ${v}`;

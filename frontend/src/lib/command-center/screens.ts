@@ -43,8 +43,8 @@ const offHigh = (r: ScreenRow) => (fin(r.px) && fin((r as any).hi52) && (r as an
 export const rvolBar = (sessionDone: number) => Math.max(0.35, 0.8 * Math.min(1, Math.max(0, sessionDone)));
 
 /** zzz1327 — the weekly stage decides "Stage 2" (ADT / ALEC / BHC were weekly Stage 1, AXGN Stage 3 on the daily-only rule);
- *  a name without a weekly read passes on the daily rule alone. */
-const weeklyStage2 = (r: ScreenRow) => { const w = (r as any).twSt; return !fin(w) || w === 2; };
+ *  Unknown weekly stage is unconfirmed and must not pass a strict Stage 2 screen. */
+const weeklyStage2 = (r: ScreenRow) => (r as any).twSt === 2;
 export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'ipo-leaders', num: '01', name: 'IPO Leaders', sortKey: 'perf1M',
     plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month.',
@@ -53,7 +53,7 @@ export const CC_SCREENS: readonly CcScreen[] = [
     plain: 'Up 5%+ today, liquid, price above its 50-day average. No relative-volume rule (it is low mid-session).',
     test: (r, c) => fin(r.chg) && r.chg >= 5 && fin(r.px) && r.px >= minPx(c.market) && liquid(r, c.market) && above(r.px, r.sma50) },
   { id: 'rs-stage2', num: '03', name: 'RS Leaders · Stage 2', sortKey: 'perf6M',
-    plain: 'Within 10% of the 52-week high, above the 50 and 200-day averages, 50-day above 200-day, up 40%+ in 6 months, weekly Stage 2.',
+    plain: 'Within 10% of the 52-week high, above the 50 and 200-day averages, 50-day above 200-day, up 40%+ in 6 months, confirmed weekly Stage 2 (unknown weekly stage excluded).',
     test: (r) => { const h = offHigh(r); return h != null && h >= 0.9 && above(r.px, r.sma50) && above(r.px, r.sma200) && above(r.sma50, r.sma200) && fin(r.perf6M) && r.perf6M >= 40 && weeklyStage2(r); } },
   { id: 'volume-surge', num: '04', name: 'Volume Surge Breakouts', sortKey: 'rvol', live: true,
     plain: 'Up 3%+ today on relative volume 0.8x+ (scaled for time of day), above the 50-day, within 20% of the 52-week high.',

@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
 import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
-import { itemKey } from '@/lib/chart-watchlist';
+import { itemKey, activeList, addItem, findItem, updateList } from '@/lib/chart-watchlist';
+import { reviewId, REVIEW_COLORS, flagForKey, shortcutAllowed } from '@/lib/command-center/review';
+import { useReview } from './useReview';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
@@ -15,6 +17,12 @@ import type { GridCell } from '@/lib/multichart';
 import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
+import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
+import MarketContext from './MarketContext';
+import ScoreHistory from './ScoreHistory';
+import ResearchPanel from './ResearchPanel';
+import { businessScore } from '@/lib/command-center/business-score';
+import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -73,24 +81,34 @@ export default function CommandCenter() {
     setErr(null);
     fetch(`/api/v1/stock-screener?market=${m}`, { signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((j) => setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }))
+      .then((j) => { if (!ctl.signal.aborted) setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }); })
       .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
     return () => ctl.abort();
   }, [m]);
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const ranks = useMemo(() => rsRanks(rows), [rows]);
+  const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
+  const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
+  const [topGroups, setTopGroups] = useState(false);
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const review = useReview(m);
+  const reviewMap = review.reviews;
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
 
   // ── screen choice ──
   const saved = useMemo(() => (typeof window === 'undefined' ? [] : readSavedScreens()), []);
+  const convergence = L.screen === CONVERGENCE_ID;
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
-  const ssScreen: Screen | null = ccScreen ? null
+  const ssScreen: Screen | null = ccScreen || convergence ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
   const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly]);
   const open = marketOpen(m, ctx.now);
+  const evidence = useMemo(()=> convergence && rows ? collectEvidence(rows,ctx,saved,snap?.builtAt??null) : null,[convergence,rows,ctx,saved,snap?.builtAt]);
+  const candidates = useMemo(()=> evidence && rows ? rankConvergence(rows,ctx,evidence) : [],[rows,ctx,evidence]);
 
   // ── live prices for live screens while the market is open ──
   const [live, setLive] = useState<{ key: string; q: Record<string, LiveQuote>; at: string } | null>(null);
@@ -98,12 +116,13 @@ export default function CommandCenter() {
   // (today's move decides), any other screen the names it lists (+ the chosen stock). Polled each minute while the market is open.
   const snapResult = useMemo(() => {
     if (!rows) return [];
+    if (convergence) return candidates.map(c=>c.row);
     if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
     if (ssScreen) return runScreen(rows, ssScreen.filters, ctx.now).filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates]);
   const poolKey = useMemo(() => {
-    const t = snapResult.slice(0, LIVE_MAX).map((r) => r.t);
+    const t = snapResult.slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && !t.includes(sym.t)) t.push(sym.t);
     return t.join(',');
   }, [snapResult, sym, m]);
@@ -113,16 +132,27 @@ export default function CommandCenter() {
     const load = () => {
       const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
       fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-        if (!stop && j?.quotes) setLive((prev) => ({ key: `${m}|${poolKey}`, q: { ...(prev && prev.key.startsWith(`${m}|`) ? prev.q : {}), ...j.quotes }, at: j.asOf }));
+        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
       }).catch(() => { /* keep the last prices */ });
     };
     const off = pollWhenVisible(load, () => (marketOpen(m, new Date()) ? 60_000 : 600_000), { runImmediately: true });
     return () => { stop = true; off(); };
   }, [poolKey, m]);
-  const liveNow = live && live.key.startsWith(`${m}|`) ? live : null;
+  const liveNow = live && live.key === `${m}|${poolKey}` ? live : null;
+  const ranked = useMemo(()=> {
+    if(!convergence||!evidence||!rows)return [];
+    const fresh: Record<string,LiveQuote>={};
+    if(open&&liveNow)for(const [k,q] of Object.entries(liveNow.q)){
+      const mt=(q as LiveQuote & {marketTime?:number}).marketTime;
+      if(fin(mt)&&mt<=ctx.now.getTime()+60000&&ctx.now.getTime()-mt<=20*60000)fresh[k]=q;
+    }
+    return rankConvergence(rows,ctx,evidence,fresh);
+  },[convergence,evidence,rows,ctx,open,liveNow]);
+  const convergenceOf=useMemo(()=>new Map(ranked.map(c=>[c.row.t,c])),[ranked]);
 
   const result = useMemo(() => {
     if (!rows) return [];
+    if(convergence)return ranked.map(c=>c.row);
     if (ccScreen) {
       if (!ccScreen.live || !open) return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
       return runCc(liveNow ? withLive(snapResult, liveNow.q, m) : rows, ccScreen, ctx);
@@ -131,7 +161,7 @@ export default function CommandCenter() {
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked]);
 
   // ── active symbol + charts ──
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
@@ -156,12 +186,14 @@ export default function CommandCenter() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, ranks]);
   const [minBuy, setMinBuy] = useState(0);
+  const [bothStrong,setBothStrong]=useState(false);
+  const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
-  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>({ k: convergence?'convergence':'buy', d: -1 }));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = minBuy ? result.filter((r) => (buyOf.get(r.t)?.score ?? 0) >= minBuy) : result;
-    if (!sort) return base;
+    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
+    if (!sort || (sort.k==='convergence'&&!convergence)) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
       const x = sortVal(a, k), y = sortVal(b, k);
@@ -169,10 +201,10 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
-      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' ? 1 : -1 }))}>
+      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
       {label}{sort?.k === k ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
     </th>);
 
@@ -187,7 +219,28 @@ export default function CommandCenter() {
   };
 
   // ── watchlist ──
-  const [wl, wlUpdate] = useWatchlistStore();
+  const [wl, wlUpdate, wlError] = useWatchlistStore();
+  const [shortcutMessage, setShortcutMessage] = useState('');
+  const watchKeys = useMemo(() => new Set(wl?.lists.flatMap(l=>l.sections.filter(s=>!s.book).flatMap(s=>s.items.map(itemKey))) ?? []),[wl]);
+  const selectedReview = sym ? reviewId(sym.m,sym.t,sym.x) : '';
+  const handleReviewKey = (e: React.KeyboardEvent) => {
+    if (!sym || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !shortcutAllowed(e.target)) return;
+    const flag = flagForKey(e.key);
+    if (flag !== null) {e.preventDefault();review.save(selectedReview,{flag:flag||undefined});return;}
+    if (e.key.toLowerCase()==='n') {e.preventDefault();setNotesOpen(true);return;}
+    if (e.key.toLowerCase()==='w') {
+      e.preventDefault();
+      if (!wl) {setShortcutMessage('Watchlist is not loaded');return;}
+      const list=activeList(wl),section=list.sections.find(s=>!s.book);
+      if (!section) {setShortcutMessage('Choose a watchlist with a manual section');return;}
+      const item={m:sym.m,t:sym.t,...(sym.x?{x:sym.x}:{})};
+      if (findItem(list,itemKey(item))) {setShortcutMessage('Already in '+list.name);return;}
+      const next=addItem(list,section.id,item);
+      if(next===list){setShortcutMessage('Could not add symbol');return;}
+      wlUpdate(s=>updateList(s,list.id,l=>addItem(l,section.id,item)));
+      setShortcutMessage('Added to '+list.name);
+    }
+  };
 
   // ── resizing the side panels ──
   const drag = (side: 'l' | 'r') => (e: React.PointerEvent) => {
@@ -200,7 +253,7 @@ export default function CommandCenter() {
 
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
-    const txt = result.map((r) => `${pre}${r.t}`).join(',');
+    const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
     navigator.clipboard?.writeText(txt).catch(() => { /* clipboard blocked */ });
     setCopied(true); setTimeout(() => setCopied(false), 1500);
   };
@@ -212,26 +265,29 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
-  const showMetric = !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
+  const showMetric = !convergence && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
-  const liveRow = symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
+  const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
   const [lab, setLab] = useState<Record<string, any>>({});
   const labKey = sym ? `${sym.m}:${sym.t}` : '';
+  const labMarket = sym?.m;
+  const labTicker = sym?.t;
+  const labCached = lab[labKey];
   useEffect(() => {
-    if (!sym || lab[labKey] !== undefined) return;
-    let gone = false;
-    setLab((x) => ({ ...x, [labKey]: null }));
-    fetch(`/api/v1/company-lab?market=${sym.m}&tickers=${encodeURIComponent(sym.t)}&strict=1`).then((r) => r.json()).then((j) => {
-      if (!gone) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false }));
-    }).catch(() => { if (!gone) setLab((x) => ({ ...x, [labKey]: false })); });
-    return () => { gone = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [labKey]);
+    if (!labMarket || !labTicker || labCached !== undefined) return;
+    const ctl = new AbortController();
+    fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((j) => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
+      .catch(() => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: false })); });
+    return () => ctl.abort();
+  }, [labKey, labMarket, labTicker, labCached]);
   const stats0 = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
-  const stats = stats0 ? fillFromLab(stats0, lab[labKey]) : null;
-  const labLoading = !!sym && lab[labKey] === null;
-  const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
+  const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
+  const labLoading = !!sym && lab[labKey] === undefined;
+  const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
+  const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
@@ -253,6 +309,7 @@ export default function CommandCenter() {
         </span>
         <label className="mc-mchk" title="Picking a symbol changes every chart (each keeps its own timeframe)"><input type="checkbox" checked={L.sync} onChange={(e) => save({ sync: e.target.checked })} /> Symbol sync</label>
         <label className="mc-mchk"><input type="checkbox" checked={L.showList} onChange={(e) => save({ showList: e.target.checked })} /> Watchlist</label>
+        <MarketContext market={m} breadth={breadth} builtAt={snap?.m === m ? snap.builtAt : null} />
         <span style={{ flex: 1 }} />
         <span className="dim" style={{ fontSize: 12 }}>{open ? `${m === 'US' ? 'US' : 'India'} market open` : 'market closed'}{priceAt ? ` · ${priceAt}` : ''}</span>
         {sym && <AddToWatchlist store={wl} update={wlUpdate} market={sym.m} ticker={sym.t} exchange={sym.x} />}
@@ -264,25 +321,30 @@ export default function CommandCenter() {
         <section className="mc-cc-pane" aria-label="Screener">
           <div className="mc-cc-chips" role="group" aria-label="Screens">
             {CC_SCREENS.map((s) => (
-              <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => save({ screen: s.id })}>
+              <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => {save({ screen: s.id });setSort({k:'buy',d:-1})}}>
                 <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
               </button>
             ))}
+            <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>09</b> Prime Setups · All Screens</button>
           </div>
-          <select className="mc-min" value={ccScreen ? '' : L.screen} onChange={(e) => e.target.value && save({ screen: e.target.value })} aria-label="Any Stock Screener screen">
+          <select className="mc-min" value={ccScreen || convergence ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});setSort({k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
             <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
           </select>
+          <div><ScoreHistory market={m}/></div>
           <div className="mc-cc-plain">
-            {ccScreen ? <>{ccScreen.plain}{!NO_200_RULE.has(ccScreen.id) && <b> Price above the 200-day EMA.</b>}</> : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
+            {convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : ccScreen ? <>{ccScreen.plain}{!NO_200_RULE.has(ccScreen.id) && <b> Price above the 200-day EMA.</b>}</> : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
             {ccScreen?.id === 'volume-surge' && <> Bar now: {rvolBar(ctx.sessionDone).toFixed(2)}×{open ? ' (mid-session)' : ''}.</>}
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
           </div>
           <div className="mc-cc-count">
-            <b>{rows ? result.length : '…'}</b> {result.length === 1 ? 'company' : 'companies'}
+            <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
+            <label className="mc-mchk"><input type="checkbox" checked={flaggedOnly} onChange={e=>setFlaggedOnly(e.target.checked)} /> Flagged</label>
+            <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" checked={bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
+            <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
             <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
             </select>
@@ -290,12 +352,12 @@ export default function CommandCenter() {
           </div>
           {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
-            onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
+            onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
-            {result.length > 0 && (
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{th('buy', 'Buy')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -303,13 +365,16 @@ export default function CommandCenter() {
                     return (
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} onClick={() => { setSym({ t: r.t, m }); listRef.current?.focus(); }}>
                         <td className="dim">{i + 1}</td>
-                        <td><b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}</div></td>
+                        <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{reviewMap[reviewId(m,r.t)]?.rejected?' · REJECTED':''}{reviewMap[reviewId(m,r.t)]?.note?' · NOTE':''}</div></td>
+                        {convergence&&<><td className="n" title="45% technical + 25% independent family confirmation + 15% business + 10% entry + 5% industry">{convergenceOf.get(r.t)?.score??'—'}</td><td className="n" title={convergenceOf.get(r.t)?.hits.map(h=>h.name+' ('+(h.family??'context only')+')').join('\n')}>{convergenceOf.get(r.t)?.families.length??0}/{convergenceOf.get(r.t)?.hits.length??0}</td><td className="n" title={convergenceOf.get(r.t)?.quoted?'Fresh quote; snapshot indicators':'Snapshot price; not live-verified'}>{pct(convergenceOf.get(r.t)?.window.pct)}{convergenceOf.get(r.t)?.quoted?' ●':''}</td></>}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
+                        <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
                         {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
                         {showMetric && <td className="n">{metric(r).text}</td>}
                         <td className="n" title={fin(a.rsR) ? 'RS rating' : 'RS rank in this market (3 / 6 / 12 months)'}>{rsOf(r) ?? <span className="dim" title="Too little price history for an RS rank">new</span>}</td>
+                        <td className="n" title={groups.get(industryKey(r))?.name ?? 'Industry rank unavailable'}>{groups.get(industryKey(r))?.rank ?? '—'}</td>
                         <td className="n dim">{fmtMoney(r.mc, m)}</td>
                       </tr>
                     );
@@ -317,9 +382,9 @@ export default function CommandCenter() {
                 </tbody>
               </table>
             )}
-            {result.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
+            {sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
           </div>
-          <div className="mc-cc-foot dim">↑ ↓ moves through the list · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+          <div className="mc-cc-foot dim">↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
@@ -327,10 +392,20 @@ export default function CommandCenter() {
         <section className="mc-cc-charts" aria-label="Charts">
           {sym && idx >= 0 && <div className="mc-cc-nav">
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
-            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {result.length}</span></span>
-            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
+            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {sorted.length}</span></span>
+            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= sorted.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
+          {sym && <div className="mc-cc-plan" aria-label="Stock review">
+            <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)}>{notesOpen?'Hide note':'Stock note'}</button>
+            {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
+            <button type="button" className="mc-cc-btn" onClick={()=>review.save(selectedReview,{flag:undefined})}>Clear flag</button>
+            <label className="mc-mchk"><input type="checkbox" checked={!!reviewMap[selectedReview]?.rejected} onChange={e=>review.save(selectedReview,{rejected:e.target.checked})}/> Rejected</label>
+            {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
+          </div>}
+          {sym && notesOpen && <div style={{padding:6}}><label>Note for {sym.t} (saved on this browser)<textarea autoFocus={false} aria-label={'Note for '+sym.t} maxLength={4000} rows={3} style={{width:'100%'}} value={reviewMap[selectedReview]?.note??''} onChange={e=>review.save(selectedReview,{note:e.target.value})} placeholder="Thesis, catalyst, entry, stop, invalidation…"/></label></div>}
+          {convergence && sym && !selectedConvergence && <div className="mc-cc-plain" role="status" style={{color:'#D97706'}}>This selection is outside the current Prime Setups shortlist. Trade plan hidden; reselect a qualifying candidate.</div>}
+          {selectedConvergence && <div className="mc-cc-plain"><b>Prime {selectedConvergence.score}/100</b> · {selectedConvergence.families.join(' · ')} · {selectedConvergence.window.atrDistance.toFixed(1)} ATR above SMA50 · {selectedConvergence.quoted?'Fresh quote':'Snapshot only'}{selectedConvergence.ipo?' · IPO: limited history':''} · Business {selectedConvergence.business??'unknown'}<details><summary>{selectedConvergence.hits.length} matching screens — inspect evidence</summary>{selectedConvergence.hits.map(h=><div key={h.id}>{h.name} — {h.family??'context only'}</div>)}</details></div>}
           {symBuy && <div className="mc-cc-buyrow">
             <span className="mc-cc-buy big" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span>
             <span><b>{symBuy.verdict}</b>{symBuy.pattern ? <span className="dim"> · {symBuy.pattern}</span> : null}{symBuy.cap ? <span style={{ color: '#D97706' }}> · {symBuy.cap}</span> : null}
@@ -339,6 +414,7 @@ export default function CommandCenter() {
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
           {symBuy?.plan && liveRow && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {sym && <ResearchPanel key={selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
@@ -457,14 +533,17 @@ function TradePlanRow({ plan, m, t }: { plan: TradePlan; m: 'US' | 'IN'; t: stri
 }
 
 // zzz1327 — fill "—" fundamentals from the Company Lab card (company filings); filled cells say where the figure came from
-function fillFromLab(stats: ReturnType<typeof keyStats>, card: any): ReturnType<typeof keyStats> {
+function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): ReturnType<typeof keyStats> {
   if (!card) return stats;
   const q = card.quarter || {}, ex = card.extras || {};
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const p0 = (v: number) => `${v.toFixed(0)}%`;
+  const end = typeof q.r40?.fcfEnd === 'string' ? Date.parse(q.r40.fcfEnd) : NaN;
+  const fresh = Number.isFinite(end) && end <= now.getTime() && now.getTime() - end <= 456 * 86_400_000;
+  const fcfBlank = stats.find(x=>x.k==='FCF margin')?.v==='—';
   const fills: Record<string, { v: string; tip: string } | null> = {
-    'FCF margin': n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
-    'Rule of 40': n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
+    'FCF margin': fresh && n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
+    'Rule of 40': fresh && fcfBlank && n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
     'Gross margin': n(q.gm?.now) != null ? { v: p0(q.gm.now), tip: `Gross margin, quarter ${q.gm.label}` } : null,
     'OPM': n(q.om?.now) != null ? { v: p0(q.om.now), tip: `Operating margin, quarter ${q.om.label}` } : null,
     'ROCE': n(ex.roce) != null ? { v: p0(ex.roce), tip: 'Return on capital employed' } : null,

@@ -164,7 +164,7 @@ export function evaluateAlerts(alerts: readonly PriceAlert[], ctx: EvalCtx): Eva
       const f = ctx.daily.get(mid) ?? null;
       if (wantsDaily) { const why = dailyFreshness(f, p.market, today, ctx.isNseHoliday); if (why) { wait(why); continue; } }
       const sk = stateKey(a, mid);
-      const r = evalAll(a.conditions, q, f, ctx.prev.get(sk) ?? [], a.interval, today);
+      const r = evalAll(a.conditions, q, f, ctx.prev.get(sk) ?? [], a.interval, today,p.market,ctx.isNseHoliday);
       if (ctx.deferState) stateUpdates.push([sk, r.states]); else ctx.prev.set(sk, r.states);
       checked++;
       // zzz1061 — signal conditions: each one's state-change verdict (AND with the rest)
