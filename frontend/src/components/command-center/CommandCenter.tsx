@@ -20,6 +20,7 @@ import { keyStats } from '@/lib/command-center/key-stats';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
 import ResearchPanel from './ResearchPanel';
+import { businessScore } from '@/lib/command-center/business-score';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -168,11 +169,13 @@ export default function CommandCenter() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, ranks]);
   const [minBuy, setMinBuy] = useState(0);
+  const [bothStrong,setBothStrong]=useState(false);
+  const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag));
+    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
     if (!sort) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
@@ -181,7 +184,7 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -320,6 +323,7 @@ export default function CommandCenter() {
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
             <label className="mc-mchk"><input type="checkbox" checked={flaggedOnly} onChange={e=>setFlaggedOnly(e.target.checked)} /> Flagged</label>
+            <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" checked={bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
             <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
             <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
@@ -333,7 +337,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Group')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -343,6 +347,7 @@ export default function CommandCenter() {
                         <td className="dim">{i + 1}</td>
                         <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{reviewMap[reviewId(m,r.t)]?.rejected?' · REJECTED':''}{reviewMap[reviewId(m,r.t)]?.note?' · NOTE':''}</div></td>
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
+                        <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
                         {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
