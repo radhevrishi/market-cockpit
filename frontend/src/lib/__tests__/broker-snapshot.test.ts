@@ -8,8 +8,8 @@ const row = 'ABC,NSE,100,50,' + at;
 const existing = [{symbol:'ABC',quantity:20,entryPrice:40,weight:10,addedAt:at,notes:'keep'}, {symbol:'XYZ',quantity:5,entryPrice:10,weight:5,addedAt:at}];
 test('snapshot replaces quantity and cost, preserves notes and absent holdings, and is idempotent', () => {
  const result = parseIndiaSnapshot(header+'\n'+row, now);
- assert.equal(result.ok,true);
  if (!result.ok) throw Error(result.error);
+ assert.equal(result.ok,true);
  let reconciled = reconcileIndiaSnapshot(existing,result.positions,at);
  assert.deepEqual(reconciled.changed,['ABC']);
  assert.deepEqual(reconciled.absent,['XYZ']);
