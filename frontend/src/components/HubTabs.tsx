@@ -48,7 +48,7 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
           {extras.length>0&&<button type="button" aria-expanded={expanded} onClick={()=>setExpandedHub(expanded?null:at.hub.id)} style={{...chip(false),cursor:'pointer',flexShrink:0}}>{expanded?'Fewer tools':`More tools (${extras.length})`}</button>}
         </div>
       )}
-      {at?.tab.more?.length ? (
+      {pathname !== '/market-leadership' && at?.tab.more?.length ? (
         <div style={{ display: 'flex', gap: 10, overflowX: 'auto', alignItems: 'center', fontSize: 12 }}>
           <span style={{ color: 'var(--mc-text-4)', fontWeight: 800 }}>{at.tab.label.toUpperCase()} ›</span>
           <NavLink href={at.tab.href} style={{ color: linkOn(at.tab.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(at.tab.href) ? 900 : 600, textDecoration: 'none' }}>main</NavLink>
