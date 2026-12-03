@@ -15,6 +15,8 @@ import type { GridCell } from '@/lib/multichart';
 import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
+import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
+import MarketContext from './MarketContext';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -80,6 +82,9 @@ export default function CommandCenter() {
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const ranks = useMemo(() => rsRanks(rows), [rows]);
+  const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
+  const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
+  const [topGroups, setTopGroups] = useState(false);
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
 
   // ── screen choice ──
@@ -158,9 +163,9 @@ export default function CommandCenter() {
   const [minBuy, setMinBuy] = useState(0);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = minBuy ? result.filter((r) => (buyOf.get(r.t)?.score ?? 0) >= minBuy) : result;
+    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20));
     if (!sort) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
@@ -169,10 +174,10 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
-      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' ? 1 : -1 }))}>
+      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
       {label}{sort?.k === k ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
     </th>);
 
@@ -200,7 +205,7 @@ export default function CommandCenter() {
 
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
-    const txt = result.map((r) => `${pre}${r.t}`).join(',');
+    const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
     navigator.clipboard?.writeText(txt).catch(() => { /* clipboard blocked */ });
     setCopied(true); setTimeout(() => setCopied(false), 1500);
   };
@@ -255,6 +260,7 @@ export default function CommandCenter() {
         </span>
         <label className="mc-mchk" title="Picking a symbol changes every chart (each keeps its own timeframe)"><input type="checkbox" checked={L.sync} onChange={(e) => save({ sync: e.target.checked })} /> Symbol sync</label>
         <label className="mc-mchk"><input type="checkbox" checked={L.showList} onChange={(e) => save({ showList: e.target.checked })} /> Watchlist</label>
+        <MarketContext market={m} breadth={breadth} builtAt={snap?.m === m ? snap.builtAt : null} />
         <span style={{ flex: 1 }} />
         <span className="dim" style={{ fontSize: 12 }}>{open ? `${m === 'US' ? 'US' : 'India'} market open` : 'market closed'}{priceAt ? ` · ${priceAt}` : ''}</span>
         {sym && <AddToWatchlist store={wl} update={wlUpdate} market={sym.m} ticker={sym.t} exchange={sym.x} />}
@@ -282,9 +288,10 @@ export default function CommandCenter() {
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
           </div>
           <div className="mc-cc-count">
-            <b>{rows ? result.length : '…'}</b> {result.length === 1 ? 'company' : 'companies'}
+            <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
+            <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
             <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
             </select>
@@ -294,10 +301,10 @@ export default function CommandCenter() {
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && result.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
-            {result.length > 0 && (
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{th('buy', 'Buy')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -312,6 +319,7 @@ export default function CommandCenter() {
                         {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
                         {showMetric && <td className="n">{metric(r).text}</td>}
                         <td className="n" title={fin(a.rsR) ? 'RS rating' : 'RS rank in this market (3 / 6 / 12 months)'}>{rsOf(r) ?? <span className="dim" title="Too little price history for an RS rank">new</span>}</td>
+                        <td className="n" title={groups.get(industryKey(r))?.name ?? 'Industry rank unavailable'}>{groups.get(industryKey(r))?.rank ?? '—'}</td>
                         <td className="n dim">{fmtMoney(r.mc, m)}</td>
                       </tr>
                     );
@@ -319,7 +327,7 @@ export default function CommandCenter() {
                 </tbody>
               </table>
             )}
-            {result.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
+            {sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
           </div>
           <div className="mc-cc-foot dim">↑ ↓ moves through the list · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
         </section>
@@ -329,8 +337,8 @@ export default function CommandCenter() {
         <section className="mc-cc-charts" aria-label="Charts">
           {sym && idx >= 0 && <div className="mc-cc-nav">
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
-            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {result.length}</span></span>
-            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= result.length - 1}>Next ›</button>
+            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {sorted.length}</span></span>
+            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= sorted.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
           {symBuy && <div className="mc-cc-buyrow">
