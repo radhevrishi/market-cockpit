@@ -314,7 +314,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         </span> : null}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
-        {!pro&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
+        <VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>
         <NavLink href={fullChartHref(cell)} className="mc-mlink" title="Open on the full chart page (drawings, studies, patterns) — same listing">Full chart ↗</NavLink>
       </header>
       <div className="mc-mcell-info" data-identity={url}>
