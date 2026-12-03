@@ -294,7 +294,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const fmt = (x: number) => (Math.abs(x) < 1 ? x.toFixed(4) : x.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }));
   const err = error && (error.url === url || !error.url) ? error.text : null;
   return (
-    <section className="mc-mcell" aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
+    <section className="mc-mcell" data-volume-strip={!pro?"yes":"no"} aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
       <header className="mc-mcell-hd">
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'inline-flex', gap: 4 }}>
           <select aria-label="Market and listing" value={cell.m === 'US' ? 'US' : cell.x === 'BSE' ? 'BSE' : 'NSE'} className="mc-min"
@@ -352,7 +352,8 @@ export const MULTICHART_CSS = `
 .mc-mgrid[data-n="1"] { grid-template-columns: 1fr; }
 .mc-mgrid[data-n="2"] { grid-template-columns: 1fr 1fr; }
 .mc-mgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto auto minmax(260px,1fr); min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto minmax(260px,1fr); min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-mcell[data-volume-strip="yes"] { grid-template-rows: auto auto auto minmax(260px,1fr); }
 .mc-mcell-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--mc-border-3); flex-wrap: wrap; }
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }
