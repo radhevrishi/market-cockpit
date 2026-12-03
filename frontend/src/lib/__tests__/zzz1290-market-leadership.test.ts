@@ -76,7 +76,7 @@ test('zzz1290: leaders are chosen by run-up INTO the high, so a broken former le
   const st = leaderState(row('S', { px: 120, hi52: 200, sma50: 130, sma200: 95 }));
   assert.equal(st.state, 'UNDER_PRESSURE'); assert.match(st.why, /above its 200-day/);
   // no 200-day line yet: said, never read as broken on that alone
-  assert.match(leaderState(row('N', { px: 100, sma200: undefined as any })).why, /fewer than 200 sessions/);
+  assert.match(leaderState(row('N', { px: 100, sma200: undefined as any })).why, /200-day average unavailable/);
   // healthy first
   assert.equal(leaders[0].state, 'HEALTHY');
 });
@@ -98,12 +98,13 @@ test('zzz1290: regime needs several factors — one moving average alone never d
   // same price trend, but leaders broken and breadth thin → under pressure, not strong
   const weak = regimeOf(benchFrom(up), { n: 500, a20: 30, a50: 35, a200: 45, n200: 500, a50Prev: 40, nh: 5, nl: 20, nlKnown: true, adv: 100, dec: 400, unch: 0, stage2: 15, stage4: 30, nStage: 500 }, { n: 30, healthy: 5, pressure: 10, broken: 15, recovering: 0, above50: 8, above200: 12, newHighs: 1, newLows: 3, rsUp: 6, rsDown: 24, healthyPct: 17, deterioratingPct: 83, concentration: 'very narrow' }, 2);
   assert.equal(weak.regime, 'UPTREND_UNDER_PRESSURE');
-  assert.ok(weak.reasons.join(' ').includes('breadth') === false || true);
+  assert.ok(weak.reasons.some(x=>x.includes('stocks')||x.includes('leaders')));
   const down = Array.from({ length: 300 }, (_, i) => (i < 200 ? 100 + i * 0.2 : 140 - (i - 200) * 0.45));
   assert.equal(regimeOf(benchFrom(down), null, null, 30).regime, 'BEAR_MARKET');
   assert.equal(regimeOf(null, null, null, null).regime, 'INSUFFICIENT_DATA');
   const r = regimeOf(benchFrom(up), null, null, 2);
   assert.equal(r.complete, false, 'missing breadth / leaders is reported');
+  assert.notEqual(r.regime,'STRONG_UPTREND','missing confirmation cannot yield strong trend');
 });
 
 test('zzz1290: posture never prescribes a cash percentage and links its reminders to figures', () => {

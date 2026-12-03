@@ -4,11 +4,12 @@
 // breadth moved over 5 / 10 / 20 sessions as the record grows.
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { liveSessionBar } from '@/lib/screener/tech';
+import {marketDate,lastCompletedSession,isTradingDay} from '@/lib/exchange-calendar';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { kvGet, kvSet } from '@/lib/kv';
 import { benchRead, breadthOf, emergingNames, leaderHealth, pickLeaders, postureOf, recoveryChecks, regimeOf, type Bars, type BenchRead, type Breadth, type Emerging, type Leader, type LeaderHealth, type Mkt, type PostureRead, type RegimeRead, type Row, type Check } from './core';
 
-export const LR_VERSION = 4;
+export const LR_VERSION = 5;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 
 export const BENCHES: Record<Mkt, Array<{ symbol: string; name: string; primary?: boolean }>> = {
@@ -34,15 +35,18 @@ export async function benchBars(symbol: string, m: Mkt): Promise<{ bars: Bars | 
       const d: string[] = [], c: number[] = [], v: number[] = [];
       for (let i = 0; i < res.timestamp.length; i++) {
         const cl = q.close?.[i];
-        if (typeof cl !== 'number' || !Number.isFinite(cl)) continue;
-        const day = new Date(res.timestamp[i] * 1000 + (symbol === '^NSEI' || symbol === '^CRSLDX' ? 5.5 * 3600_000 : -5 * 3600_000)).toISOString().slice(0, 10);
+        if (typeof cl !== 'number' || !Number.isFinite(cl)||cl<=0||!Number.isFinite(res.timestamp[i])) continue;
+        const day = marketDate(m,new Date(res.timestamp[i]*1000));
+        if(!isTradingDay(m,day))continue;
         if (d.length && d[d.length - 1] === day) { c[c.length - 1] = cl; v[v.length - 1] = Number(q.volume?.[i]) || 0; continue; }
         d.push(day); c.push(cl); v.push(Number(q.volume?.[i]) || 0);
       }
       // A session still trading is left out: its volume is partial, so a distribution day cannot be judged until the close.
       let live: string | null = null;
       if (d.length && liveSessionBar(d[d.length - 1], m)) { live = d.pop()!; c.pop(); v.pop(); }
-      if (d.length >= 210) return { bars: { d, c, v }, why: null, live };
+      const cut=lastCompletedSession(m,new Date());
+      if(d.length>=210&&d[d.length-1]===cut)return {bars:{d,c,v},why:null,live};
+      if(d.length>=210){why.push(name+' stale benchmark '+d[d.length-1]+'; expected '+cut);continue;}
       why.push(`${name} ${d.length} bars`);
     } catch (e: any) { why.push(`${name} ${String(e?.name || e).slice(0, 24)}`); }
   }
