@@ -294,7 +294,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const fmt = (x: number) => (Math.abs(x) < 1 ? x.toFixed(4) : x.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }));
   const err = error && (error.url === url || !error.url) ? error.text : null;
   return (
-    <section className="mc-mcell" data-volume-strip={!pro?"yes":"no"} aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
+    <section className="mc-mcell" aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
       <header className="mc-mcell-hd">
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'inline-flex', gap: 4 }}>
           <select aria-label="Market and listing" value={cell.m === 'US' ? 'US' : cell.x === 'BSE' ? 'BSE' : 'NSE'} className="mc-min"
@@ -314,6 +314,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         </span> : null}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
+        <VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>
         <NavLink href={fullChartHref(cell)} className="mc-mlink" title="Open on the full chart page (drawings, studies, patterns) — same listing">Full chart ↗</NavLink>
       </header>
       <div className="mc-mcell-info" data-identity={url}>
@@ -327,7 +328,6 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>
-      {!pro&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
         {eventAllowed&&eventOn&&<details style={{position:'absolute',right:8,bottom:8,maxWidth:'min(440px,90%)',maxHeight:'55%',overflow:'auto',zIndex:12,background:'var(--mc-bg-0)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',padding:6,borderRadius:6}}><summary>{eventCurrent?eventCurrent.events.length+' archived events':'Reading events…'}</summary><small>BB blockbuster · E earnings · G guidance · O order · F filing/business event. Filing dates, not predicted market reaction dates. Archive coverage may be incomplete.</small>{eventCurrent?.unavailable.length?<p>Unavailable: {eventCurrent.unavailable.join(', ')}</p>:null}{eventCurrent?.events.slice().reverse().map(e=><div key={e.id} style={{padding:'4px 0'}}>{e.date} · {e.label} · {e.url?<a href={e.url} target="_blank" rel="noreferrer">{e.headline}</a>:e.headline}</div>)}</details>}
@@ -352,8 +352,7 @@ export const MULTICHART_CSS = `
 .mc-mgrid[data-n="1"] { grid-template-columns: 1fr; }
 .mc-mgrid[data-n="2"] { grid-template-columns: 1fr 1fr; }
 .mc-mgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto minmax(260px,1fr); min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
-.mc-mcell[data-volume-strip="yes"] { grid-template-rows: auto auto auto minmax(260px,1fr); }
+.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
 .mc-mcell-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--mc-border-3); flex-wrap: wrap; }
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }

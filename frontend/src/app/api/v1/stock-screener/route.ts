@@ -1,8 +1,8 @@
 // zzz938 — the stock screener snapshot for the page: every company with its figures, built once a day (lib/screener/us-build.ts).
 // Public market data only.
 // zzz1053 — read through the shared snapshot cache (lib/screener/snapshot-cache.ts: one read at a time, re-read only when a newer
-// snapshot exists). The JSON text (US ≈ 15 MB) is made ONCE per snapshot and sent pre-compressed (br ≈ 2.8 MB, compressed once,
-// not per request) with an ETag, so a revisit with an unchanged snapshot is a 304 that transfers nothing.
+// snapshot exists). Serialize once per snapshot and use an ETag. Send plain JSON on this route until
+// the production compression path is independently verified; prevent intermediary transformations.
 import { NextResponse } from 'next/server';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { ruleOf40Usable } from '@/lib/screener/pine';
@@ -15,7 +15,7 @@ import { serverTiming } from '@/lib/server-timing';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const CACHE_CONTROL = 'private, max-age=300';
+const CACHE_CONTROL = 'private, max-age=300, no-transform';
 /** the serialized body per market, for the snapshot it was made from */
 const bodies = new Map<string, { version: string; body: string }>();
 /** zzz1045 — `?tickers=A,B` (≤ 400): only those companies' moving averages (a few KB, for the /watchlists "% from average" columns),
@@ -59,6 +59,6 @@ export async function GET(req: Request) {
   }
   return sendText(req, {
     text: b.body, contentType: 'application/json', cacheControl: CACHE_CONTROL,
-    etag: version, compressKey: `stock-screener|${market}|${version}`, timing: t,
+    etag: version, timing: t,
   });
 }

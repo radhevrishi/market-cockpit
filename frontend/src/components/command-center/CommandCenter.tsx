@@ -25,7 +25,6 @@ import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-cent
 import MarketContext from './MarketContext';
 import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
-import VolumeQualityStrip from './VolumeQualityStrip';
 import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
@@ -98,15 +97,26 @@ export default function CommandCenter() {
   // ── snapshot ──
   const [snap, setSnap] = useState<{ m: CcMarket; rows: ScreenRow[]; builtAt: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [snapshotRetry,setSnapshotRetry]=useState(0);
   useEffect(() => {
     const ctl = new AbortController();
     setErr(null);
-    fetch(`/api/v1/stock-screener?market=${m}`, { signal: ctl.signal })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((j) => { if (!ctl.signal.aborted) setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }); })
-      .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
+    const url=`/api/v1/stock-screener?market=${m}`;
+    async function read(retry=false){
+      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
+      if(!r.ok)throw Error(`HTTP ${r.status}`);
+      if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
+      let j:any;
+      try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
+      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
+      if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
+    }
+    void read().catch(async()=>{
+      if(ctl.signal.aborted)return;
+      try{await read(true)}catch(e){if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')}
+    });
     return () => ctl.abort();
-  }, [m]);
+  }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const ranks = useMemo(() => rsRanks(rows), [rows]);
@@ -397,7 +407,7 @@ export default function CommandCenter() {
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
-          {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
+          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
@@ -445,7 +455,6 @@ export default function CommandCenter() {
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
-          {sym && <VolumeQualityStrip key={sym.m+':'+sym.t+':'+(sym.x||'')} symbol={sym}/>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
           {detailsOpen && sym && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">

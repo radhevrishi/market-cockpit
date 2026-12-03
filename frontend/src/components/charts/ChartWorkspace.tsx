@@ -1123,6 +1123,7 @@ export default function ChartWorkspace() {
           ))}
         </span>
         <span className="ct-spacer" />
+        {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
         <LayoutPicker L={L} />
         <div style={{ position: 'relative' }}>
           <button ref={indicatorsBtnRef} type="button" className="ct-btn" aria-expanded={showIndicators} aria-haspopup="dialog" aria-controls="mc-indicators-panel" onClick={() => setShowIndicators((v) => !v)}>
@@ -1211,7 +1212,6 @@ export default function ChartWorkspace() {
           <button type="button" className="ct-icon" aria-label={`Stop ${words.heading.toLowerCase()}`} title="Stop reviewing: ↑ / ↓ step through the watchlist again" onClick={() => setReview(null)}><Icon name="close" size={14} /></button>
         </div>
       )}
-      {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
       <div className="mc-charts-main">
       <div className="mc-charts-left">
         {/* drawing rail */}
