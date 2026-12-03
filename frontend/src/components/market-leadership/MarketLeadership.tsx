@@ -23,6 +23,7 @@ import { card } from '@/components/dashboard/theme-rotation/ui';
 import { T, tint } from '@/components/dashboard/theme-rotation/tokens';
 import { usePerf, PerformanceTab, CyclesTab, BestCompanies, useHeld, HeldDot } from './PerfTabs';
 import { CyclePanel } from '@/components/dashboard/theme-rotation/CyclePanel';
+import {stockReview,filterStockReview,type ReviewFilter,type ReviewSort,type ReviewState} from '@/lib/market-leadership/stock-review';
 
 type Tab = 'overview' | 'risk' | 'leaders' | 'themes' | 'performance' | 'cycles' | 'compare';
 type ThemeSection='radar'|'resilience'|'transitions'|'cycle';
@@ -210,8 +211,9 @@ function SurvivalMap({ side, region }: { side: ThemeSide; region: Market }) {
   const ref = side.ref;
   const rows = side.views.map((v) => v.row).filter((t) => t.cycle?.fall != null && t.cycle?.sincePeak != null);
   if (!ref || !rows.length) return <div style={{ ...card, color: T.faint, fontSize: 12.5 }}>{side.payloadOk ? `${side.benchName} has had no 5%+ correction in the last nine months, so there is no common fall to measure themes against. Section 05 compares them on relative strength instead.` : 'Theme Rotation is loading…'}</div>;
-  const cls = new Map(rows.map((t) => [t.id, survivalClass(t, side.reads.get(t.id)!)] as const));
-  const sorted = [...rows].sort((a, b) => SURV_ORDER.indexOf(cls.get(a.id)!) - SURV_ORDER.indexOf(cls.get(b.id)!) || b.cycle!.sincePeak! - a.cycle!.sincePeak!);
+  const cls = new Map(rows.flatMap(t=>{const r=side.reads.get(t.id);return r?[[t.id,survivalClass(t,r)] as const]:[]}));
+  const sorted = rows.filter(t=>cls.has(t.id)).sort((a, b) => SURV_ORDER.indexOf(cls.get(a.id)!) - SURV_ORDER.indexOf(cls.get(b.id)!) || b.cycle!.sincePeak! - a.cycle!.sincePeak!);
+  if(!sorted.length)return <div style={{...card,color:T.faint}}>Theme evidence unavailable for this window.</div>;
   const vals = sorted.flatMap((t) => [t.cycle!.fall!, t.cycle!.sincePeak!]).concat([ref.benchFall, ref.benchSincePeak]).map((v: number) => v * 100);
   const lo = Math.floor(Math.min(...vals) / 10) * 10, hi = Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10);
   const W = 900, L = 210, R = 120, RH = 22;
@@ -265,7 +267,9 @@ export default function MarketLeadership() {
   const [tab, setTab] = useState<Tab>('overview');
   const hist=useCycleHist(tab==='cycles',sel);
   const [themeQuery,setThemeQuery]=useState('');
-  const [leaderFilter,setLeaderFilter]=useState<'all'|'held'|'healthy'|'risk'>('all');
+  const [leaderFilter,setLeaderFilter]=useState<ReviewFilter>('all');
+  const [leaderQuery,setLeaderQuery]=useState('');
+  const [leaderSort,setLeaderSort]=useState<ReviewSort>('priority');
   const selectMarket=(m:Market)=>{setSel(m);setOpenTheme(null);setShowAllLeaders(false);try{const u=new URL(window.location.href);u.searchParams.set('market',m);window.history.replaceState(null,'',u.toString())}catch{}};
   useEffect(() => { try { const t = new URLSearchParams(window.location.search).get('tab'); if (t && TABS.some(([k]) => k === t)) setTab(t as Tab); } catch { /* ignore */ } }, []);
   const pickTab = (t: Tab) => { setTab(t); try { const u = new URL(window.location.href); u.searchParams.set('tab', t); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } };
@@ -291,7 +295,7 @@ export default function MarketLeadership() {
   };
   const briefs = useMemo(() => ({ us: dailyBrief(lr.us, themeBrief(us)), india: dailyBrief(lr.india, themeBrief(ind)) }), [lr, us, ind]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const themeRows = useMemo(() => side.views.map((v) => ({ v, r: side.reads.get(v.row.id)!, s: survivalClass(v.row, side.reads.get(v.row.id)!) })).filter((x) => x.r), [side]);
+  const themeRows = useMemo(() => side.views.flatMap(v=>{const r=side.reads.get(v.row.id);return r?[{v,r,s:survivalClass(v.row,r)}]:[]}), [side]);
   const radar = useMemo(() => themeRows.filter((x) => ['EMERGING_LEADER', 'EARLY_ROTATION', 'STABILISING', 'FAILED_TRANSITION'].includes(x.r.state)).sort((a, b) => watchlistOrder(a.r, b.r)), [themeRows]);
   const trans = useMemo(() => leadershipTransitions(side.views.map((v) => v.row), side.reads, 6), [side]);
   const cross = useMemo(() => CROSS_PAIRS.map((pr) => {
@@ -301,8 +305,13 @@ export default function MarketLeadership() {
     return { pr, a, b, ra, rb, verdict: crossVerdict(sum(ra), sum(rb)) };
   }), [us, ind]);
 
-  const filteredLeaders=(p?.leaders??[]).filter(l=>leaderFilter==='all'||(leaderFilter==='held'?held.has(l.t):leaderFilter==='healthy'?l.state==='HEALTHY'||l.state==='RECOVERING':l.state==='BROKEN'||l.state==='UNDER_PRESSURE'));
-  const leadersShown=showAllLeaders?filteredLeaders:filteredLeaders.slice(0,12);
+  const memberThemes=useMemo(()=>{const map=new Map<string,string[]>();for(const t of perf.d?.themes??[])for(const mm of t.members){const k=mm.t.trim().toUpperCase(),a=map.get(k)??[];a.push(t.name);map.set(k,a)}return map},[perf.d]);
+  const reviewRows=useMemo(()=>stockReview(p?.leaders??[],p?.emerging??[],held,memberThemes),[p,held,memberThemes]);
+  const filteredLeaders=filterStockReview(reviewRows,leaderFilter,leaderQuery,leaderSort);
+  const leadersShown=showAllLeaders?filteredLeaders:filteredLeaders.slice(0,20);
+  const label=(s:ReviewState)=>s==='EMERGING'?'Emerging':s==='UNASSESSED'?'Not on shortlist':LEADER_LABEL[s];
+  const tone=(s:ReviewState)=>s==='EMERGING'?T.info:s==='UNASSESSED'?T.absent:LEADER_TONE[s];
+  const pctKnown=(v:number|null)=>v==null?'—':fmtN(v)+'%';
   const eps = hist[sel]?.episodes || [];
 
   return (
@@ -364,6 +373,31 @@ export default function MarketLeadership() {
         {MK[sel].flag} {MK[sel].name} in detail <span style={{ fontWeight: 600, color: T.faint, fontSize: 12 }}>— switch with the buttons at the top</span>
       </div>}
 
+      {tab === 'risk' && p ? (
+        <>
+          <H2 n={10} hint="A reading of market conditions — not an allocation or a cash percentage.">Risk posture &amp; discipline</H2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
+            <div style={{ ...card, padding: '10px 12px', borderColor: tint(POSTURE_TONE[p.posture.posture], 45) }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><Pill c={POSTURE_TONE[p.posture.posture]} big>{p.posture.label}</Pill><span style={{ fontSize: 12, color: T.dim }}>Risk level: <b>{p.posture.level}</b></span></div>
+              <div style={{ fontSize: 12, color: T.dim, margin: '6px 0', lineHeight: 1.5 }}>{p.posture.evidence.map((e) => <div key={e}>• {e}</div>)}</div>
+              {([['Avoid', p.posture.avoid, T.down], ['Watch', p.posture.watch, T.info], ['Would improve the posture', p.posture.improve, T.up], ['Would worsen it', p.posture.worsen, T.warn]] as Array<[string, string[], string]>).map(([lab, list, c]) => list.length && list[0] !== '—' ? (
+                <div key={lab} style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}><b style={{ color: c }}>{lab}</b>{list.map((x) => <div key={x}>• {x}</div>)}</div>
+              ) : null)}
+            </div>
+            <div style={{ ...card, padding: '10px 12px' }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b>Recovery confirmation</b><Pill c={/Confirmed|Not in/.test(p.recovery.stage) ? T.up : /deteriorating/.test(p.recovery.stage) ? T.down : T.info}>{p.recovery.stage}</Pill></div>
+              <div style={{ fontSize: 11.5, color: T.faint, margin: '2px 0 6px' }}>Several independent checks — no single day or moving-average cross decides.</div>
+              {p.recovery.checks.map((c) => (
+                <div key={c.label} style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto', gap: 6, fontSize: 12.5, padding: '3px 0', borderTop: `1px solid ${T.border}` }}>
+                  <span style={{ color: c.state === 'met' ? T.up : c.state === 'not-met' ? T.down : T.absent, fontWeight: 900 }}>{c.state === 'met' ? '✓' : c.state === 'not-met' ? '✗' : '?'}</span>
+                  <span>{c.label}</span><span style={{ color: T.faint, fontSize: 11.5 }}>{c.detail}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
+
       {(tab==='risk'||tab==='leaders')&&(!p ? <div style={{ ...card, marginTop: 10, color: T.faint, fontSize: 12.5 }}>{err[sel] || 'Loading…'}</div> : (
         <>
           {tab === 'risk' && (<>
@@ -413,9 +447,9 @@ export default function MarketLeadership() {
           <H2 n={4} hint={p.breadth ? `${p.breadth.n} liquid ${sel === 'us' ? 'US' : 'Indian'} stocks from the stock screener (the Technicals data), as of ${p.snapshotAt?.slice(0, 10) ?? '—'}.` : undefined}>Breadth</H2>
           {p.breadth ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
-              <Stat label="Above 20-day" value={`${fmtN(p.breadth.a20)}%`} c={(p.breadth.a20 ?? 0) >= 50 ? T.up : T.down} sub={<Spark vals={p.breadthHistory.map((h) => h.a20)} color={T.info} />} />
-              <Stat label="Above 50-day" value={`${fmtN(p.breadth.a50)}%`} c={(p.breadth.a50 ?? 0) >= 50 ? T.up : T.down} sub={<>{p.breadth.a50Prev != null ? `yesterday ${p.breadth.a50Prev}%` : ''}<Spark vals={p.breadthHistory.map((h) => h.a50)} color={T.info} /></>} />
-              <Stat label="Above 200-day" value={`${fmtN(p.breadth.a200)}%`} c={(p.breadth.a200 ?? 0) >= 50 ? T.up : T.down} sub={<Spark vals={p.breadthHistory.map((h) => h.a200)} color={T.info} />} />
+              <Stat label="Above 20-day" value={pctKnown(p.breadth.a20)} c={p.breadth.a20==null?T.absent:p.breadth.a20>=50?T.up:T.down} sub={<Spark vals={p.breadthHistory.map((h) => h.a20)} color={T.info} />} />
+              <Stat label="Above 50-day" value={pctKnown(p.breadth.a50)} c={p.breadth.a50==null?T.absent:p.breadth.a50>=50?T.up:T.down} sub={<>{p.breadth.a50Prev != null ? `yesterday ${p.breadth.a50Prev}%` : ''}<Spark vals={p.breadthHistory.map((h) => h.a50)} color={T.info} /></>} />
+              <Stat label="Above 200-day" value={pctKnown(p.breadth.a200)} c={p.breadth.a200==null?T.absent:p.breadth.a200>=50?T.up:T.down} sub={<Spark vals={p.breadthHistory.map((h) => h.a200)} color={T.info} />} />
               <Stat label="52-wk highs / lows" value={<span><span style={{ color: T.up }}>{p.breadth.nh}</span> / <span style={{ color: T.down }}>{p.breadth.nlKnown ? p.breadth.nl : 'n/a'}</span></span>} sub="within 1% of the high / low" />
               <Stat label="Advancing / declining" value={<span><span style={{ color: T.up }}>{p.breadth.adv}</span> / <span style={{ color: T.down }}>{p.breadth.dec}</span></span>} sub="last session" />
               <Stat label="Weekly stage 2 / 4" value={<span><span style={{ color: T.up }}>{fmtN(p.breadth.stage2)}%</span> / <span style={{ color: T.down }}>{fmtN(p.breadth.stage4)}%</span></span>} sub={`advancing / declining stage, ${p.breadth.nStage} read`} />
@@ -424,66 +458,38 @@ export default function MarketLeadership() {
 
           </>)}
           {tab === 'leaders' && (<>
-          {held.size ? (() => {
-            const byT = new Map(p.leaders.map((l) => [l.t, l]));
-            const emer = new Set(p.emerging.map((e) => e.t));
-            const mine = [...held].map((t) => ({ t, l: byT.get(t), e: emer.has(t), th: (perf.d?.themes || []).filter((x) => x.members.some((mm) => mm.t === t)).map((x) => `${x.emoji} ${x.name}`) })).filter((x) => x.l || x.e || x.th.length);
-            const lead = mine.filter((x) => x.l), bad = lead.filter((x) => x.l!.state === 'BROKEN' || x.l!.state === 'UNDER_PRESSURE');
-            return (<>
-              <H2 n={5} hint="Your holdings in this market (portfolio in this browser + US book) — where each one sits in today's leadership.">Your holdings vs leadership</H2>
-              <div style={{ ...card, padding: '8px 10px' }}>
-                <div style={{ fontSize: 13, marginBottom: 6 }}><b>{held.size}</b> held · <b style={{ color: T.up }}>{lead.length}</b> on the leader list{bad.length ? <> · <b style={{ color: T.down }}>{bad.length} of them under pressure or broken</b></> : null} · <b>{mine.filter((x) => x.e).length}</b> on the emerging list</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 6 }}>
-                  {mine.sort((a, b) => (a.l ? 0 : a.e ? 1 : 2) - (b.l ? 0 : b.e ? 1 : 2)).slice(0, 40).map((x) => (
-                    <div key={x.t} style={{ fontSize: 12.5, borderTop: `1px solid ${T.border}`, padding: '4px 0' }}>
-                      <b>{x.t}</b>{' '}
-                      {x.l ? <span style={{ color: LEADER_TONE[x.l.state], fontWeight: 800 }} title={x.l.why}>leader · {LEADER_LABEL[x.l.state]}</span> : x.e ? <span style={{ color: T.up, fontWeight: 800 }}>emerging leader</span> : <span style={{ color: T.faint }}>not a leader</span>}
-                      {x.th.length ? <span style={{ color: T.dim }}> · {x.th.slice(0, 2).join(', ')}</span> : null}
-                    </div>))}
-                </div>
-                {held.size > mine.length ? <div style={{ fontSize: 11.5, color: T.faint, marginTop: 4 }}>{held.size - mine.length} other holdings are not on the leader / emerging lists and not in a tracked theme.</div> : null}
-              </div>
-            </>);
-          })() : null}
-          <H2 n={5} hint={p.leaderRule}>Leader health</H2>
-          {p.health ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(250px, 1fr) minmax(0, 2fr)', gap: 10 }} className="mlr-two">
-              <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
-                <div style={{ ...card, textAlign: 'center', padding: '12px' }}>
-                  <div style={{ fontSize: 34, fontWeight: 900, color: T.down, lineHeight: 1.1 }}>{p.health.n - p.health.above200} of {p.health.n}</div>
-                  <div style={{ fontSize: 12.5, color: T.dim }}>leaders below their 200-day line</div>
-                  <div style={{ fontSize: 26, fontWeight: 900, color: T.up, marginTop: 6 }}>{p.health.above200} above</div>
-                  <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', margin: '10px 0 4px' }}>
-                    {(['HEALTHY', 'RECOVERING', 'UNDER_PRESSURE', 'BROKEN'] as Leader['state'][]).map((s) => { const k = p.leaders.filter((l) => l.state === s).length; return k ? <div key={s} title={`${LEADER_LABEL[s]}: ${k}`} style={{ width: `${(k / p.health!.n) * 100}%`, background: LEADER_TONE[s] }} /> : null; })}
-                  </div>
-                  <div style={{ fontSize: 11, color: T.dim, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>{(['HEALTHY', 'RECOVERING', 'UNDER_PRESSURE', 'BROKEN'] as Leader['state'][]).map((s) => <span key={s}><Dot c={LEADER_TONE[s]} />{LEADER_LABEL[s]} {p.leaders.filter((l) => l.state === s).length}</span>)}</div>
-                  <div style={{ fontSize: 11.5, color: T.dim, marginTop: 6 }}>{p.health.newHighs} at new highs{p.health.newLows != null ? ` · ${p.health.newLows} at new lows` : ''} · {p.health.rsUp} beat the market last month, {p.health.rsDown} lagged · leadership <b>{p.health.concentration}</b></div>
-                </div>
-                <div style={{ ...card, borderColor: tint(T.up, 45), padding: '10px 12px' }}>
-                  <div style={{ fontWeight: 900, color: T.up }}>Still holding ({p.holding.length})</div>
-                  {p.holding.length ? p.holding.slice(0, 10).map((l) => <div key={l.t} style={{ fontSize: 12.5 }} title={l.why}>✓ <b>{l.t}</b> <span style={{ color: T.faint }}>{l.n.slice(0, 26)} · {l.dd != null ? `${l.dd}% off high` : ''}</span></div>) : <div style={{ fontSize: 12, color: T.faint }}>None — no leader is above both lines and near its high.</div>}
-                  {p.nearMiss.length ? <div style={{ fontSize: 11.5, color: T.faint, marginTop: 4 }}>Just under the 200-day: {p.nearMiss.slice(0, 5).map((l) => `${l.t} ${fmtP(l.vs200)}`).join(', ')}</div> : null}
-                  <div style={{ fontSize: 11, color: T.dim, marginTop: 6, fontStyle: 'italic' }}>{p.holding.length && p.health.healthyPct != null && p.health.healthyPct < 35 ? 'Few holding out of many — that is the clue, not the signal.' : ''}</div>
-                </div>
-              </div>
-              <div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
-                <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>{(['all','held','healthy','risk'] as const).map(k=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{k==='all'?'All leaders':k==='held'?'My holdings':k==='healthy'?'Healthy / recovering':'Under pressure / broken'}</Btn>)} <span style={{alignSelf:'center',color:T.faint,fontSize:12}}>{filteredLeaders.length} matches</span></div>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead><tr style={{ color: T.faint, fontSize: 10.5, textAlign: 'right' }}><th style={{ textAlign: 'left', padding: '3px 4px' }}>Leader</th><th style={{ textAlign: 'left' }}>State</th><th title="Price a year ago → 52-week high">Run-up</th><th>Off high</th><th>vs 50-day</th><th>vs 200-day</th><th>RS</th><th title="Last month vs the benchmark, points">vs mkt 1m</th></tr></thead>
-                  <tbody>{leadersShown.map((l) => (
-                    <tr key={l.t} style={{ borderTop: `1px solid ${T.border}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                      <td style={{ textAlign: 'left', padding: '4px', whiteSpace: 'nowrap' }}><Link href={`/charts?ticker=${encodeURIComponent(l.t)}&market=${MK[sel].code}`} style={{ color: T.text, fontWeight: 800, textDecoration: 'none' }}>{l.t}</Link><HeldDot on={held.has(l.t)} />{l.listedMonths ? <span title="Listed less than a year ago — the run-up starts at the listing price" style={{ fontSize: 10.5, color: T.warn, marginLeft: 4 }}>listed {l.listedMonths}m ago</span> : null} <span style={{ color: T.dim }}>{l.n}</span>{l.ind ? <div style={{ fontSize: 10.5, color: T.faint }}>{l.ind}</div> : null}</td>
-                      <td style={{ textAlign: 'left' }} title={l.why}><span style={{ color: LEADER_TONE[l.state], fontWeight: 800 }}>{LEADER_LABEL[l.state]}</span></td>
-                      <td>+{l.runUp}%</td><td>{l.dd != null ? `−${l.dd}%` : '—'}</td>
-                      <td style={{ color: (l.vs50 ?? 0) >= 0 ? T.up : T.down }}>{fmtP(l.vs50)}</td>
-                      <td style={{ color: (l.vs200 ?? 0) >= 0 ? T.up : T.down }}>{fmtP(l.vs200)}</td>
-                      <td>{l.rs ?? '—'}</td><td style={{ color: (l.relM1 ?? 0) >= 0 ? T.up : T.down }}>{pts(l.relM1)}</td>
-                    </tr>))}</tbody>
-                </table>
-                {!filteredLeaders.length&&<p style={{color:T.faint,fontSize:12}}>No matching leaders.</p>}{filteredLeaders.length > 12 ? <Btn onClick={() => setShowAllLeaders((s) => !s)}>{showAllLeaders ? 'Show 12' : `Show all ${filteredLeaders.length}`}</Btn> : null}
-              </div>
+          <H2 n={5}>Stock leadership &amp; portfolio watch</H2>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:8}}>
+            <Stat label="Tracked leaders" value={p.leaders.length} sub="Historical run-up universe"/>
+            <Stat label="Healthy / recovering" value={p.health?p.health.healthy+p.health.recovering:'—'} c={T.up}/>
+            <Stat label="Under pressure / broken" value={p.health?p.health.pressure+p.health.broken:'—'} c={T.down}/>
+            <Stat label="Emerging shortlist" value={p.emerging.length} c={T.info}/>
+            <Stat label="Holdings in review" value={reviewRows.filter(r=>r.held).length}/>
+            <Stat label="Holdings not assessed here" value={reviewRows.filter(r=>r.state==='UNASSESSED').length} c={T.dim}/>
+          </div>
+          <div style={{...card,marginTop:10,padding:12}}>
+            <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+              {([['all','All'],['held','My holdings'],['risk','Under pressure / broken'],['emerging','Emerging'],['healthy','Healthy / recovering'],['unassessed','Not on shortlist']] as Array<[ReviewFilter,string]>).map(([k,l])=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{l} · {filterStockReview(reviewRows,k,'','priority').length}</Btn>)}
             </div>
-          ) : <div style={{ ...card, color: T.faint, fontSize: 12.5 }}>Leader universe unavailable (no screener snapshot).</div>}
+            <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:10}}>
+              <input aria-label="Search leadership stocks" placeholder="Ticker, company, industry or theme" value={leaderQuery} onChange={e=>{setLeaderQuery(e.target.value);setShowAllLeaders(false)}} style={{minWidth:220,flex:'1 1 240px',maxWidth:420,padding:7,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/>
+              <label>Sort <select value={leaderSort} onChange={e=>{setLeaderSort(e.target.value as ReviewSort);setShowAllLeaders(false)}} style={{padding:6,marginLeft:5,background:T.bg,color:T.text,border:'1px solid '+T.border}}><option value="priority">Portfolio &amp; review priority</option><option value="rs">RS high to low</option><option value="relM1">Relative 1M strength</option><option value="dd">Closest to high</option></select></label>
+              <span style={{color:T.faint,fontSize:12}}>{filteredLeaders.length} unique stocks</span>
+            </div>
+            <div style={{overflowX:'auto'}}>
+            <table style={{width:'100%',minWidth:850,borderCollapse:'collapse',fontSize:12.5}}>
+              <thead><tr style={{textAlign:'right',color:T.faint,fontSize:11}}>{['Company / theme','Status','Run-up','Off high','vs 50DMA','vs 200DMA','RS','vs market 1M'].map((h,i)=><th key={h} style={{padding:8,textAlign:i<2?'left':'right'}}>{h}</th>)}</tr></thead>
+              <tbody>{leadersShown.map(l=><tr key={l.t} style={{borderTop:'1px solid '+T.border,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>
+                <td style={{textAlign:'left',padding:8,maxWidth:280,overflowWrap:'anywhere'}}><Link href={'/charts?ticker='+encodeURIComponent(l.t)+'&market='+MK[sel].code} style={{color:T.text,fontWeight:800}}>{l.t}</Link><HeldDot on={l.held}/><div style={{color:T.dim}}>{l.n!==l.t?l.n:''}{l.listedMonths?' · listed '+l.listedMonths+'m ago':''}</div><small style={{color:T.faint}}>{[l.ind,...l.themes.slice(0,2)].filter(Boolean).join(' · ')}</small></td>
+                <td style={{textAlign:'left',padding:8,maxWidth:230}}><b style={{color:tone(l.state)}}>{label(l.state)}</b><details style={{fontSize:11,color:T.dim,marginTop:3}}><summary style={{cursor:'pointer'}}>Evidence</summary>{l.why}{l.stage!==null?' · weekly Stage '+l.stage:''}</details></td>
+                <td>{l.runUp==null?'—':fmtP(l.runUp)}</td><td>{l.dd==null?'—':fmtP(-l.dd)}</td><td>{fmtP(l.vs50)}</td><td>{fmtP(l.vs200)}</td><td>{l.rs??'—'}</td><td>{pts(l.relM1)}</td>
+              </tr>)}</tbody>
+            </table></div>
+            {!filteredLeaders.length&&<p style={{color:T.faint}}>No matching stocks.</p>}
+            {filteredLeaders.length>20&&<Btn onClick={()=>setShowAllLeaders(v=>!v)}>{showAllLeaders?'Show 20':'Show all '+filteredLeaders.length}</Btn>}
+            <p style={{fontSize:11,color:T.faint,marginBottom:0}}>Emerging is a separate shortlist, not a confirmed buy. Unassessed holdings remain visible without inventing their trend or RS. {p.leaderRule}</p>
+          </div>
+          {p.health&&<details style={{...card,marginTop:8,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Leader health diagnostics</summary><div style={{display:'grid',gap:6,marginTop:8,fontSize:12}}><div>Above 200-day: {p.leaders.filter(l=>l.vs200!=null&&l.vs200>0).length} · Below: {p.leaders.filter(l=>l.vs200!=null&&l.vs200<0).length} · Exactly on line: {p.leaders.filter(l=>l.vs200===0).length} · Unknown: {p.leaders.filter(l=>l.vs200==null).length}</div><div>New highs: {p.health.newHighs} · New lows: {p.health.newLows??'—'} · RS improving: {p.health.rsUp} · RS weakening: {p.health.rsDown} · Concentration: {p.health.concentration??'—'}</div><div>Still holding: {p.holding.slice(0,10).map(l=>l.t).join(', ')||'None'}</div><div>Just below 200DMA: {p.nearMiss.slice(0,5).map(l=>l.t+' '+fmtP(l.vs200)).join(', ')||'None'}</div></div></details>}
           </>)}
         </>
       ))}
@@ -560,19 +566,7 @@ export default function MarketLeadership() {
             </div>
           )) : <div style={{ fontSize: 12, color: T.faint }}>{side.payloadOk ? 'No theme is improving on enough independent measures. Nothing is forced onto the list.' : 'Loading…'}</div>}
         </div>
-        <div style={{ ...card, padding: '8px 10px' }}>
-          <div style={{ fontWeight: 900, marginBottom: 4 }}>Stocks <span style={{ fontWeight: 600, color: T.faint, fontSize: 11 }}>— not on the leader list; RS ≥ 85, within 12% of the high, 50-day above 200-day, beating the market this month, weekly stage 2</span></div>
-          {p?.emerging.length ? (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead><tr style={{ color: T.faint, fontSize: 10.5, textAlign: 'right' }}><th style={{ textAlign: 'left' }}>Stock</th><th>RS</th><th>Off high</th><th>vs 50-day</th><th>vs mkt 1m</th></tr></thead>
-              <tbody>{p.emerging.map((e) => (
-                <tr key={e.t} title={e.why} style={{ borderTop: `1px solid ${T.border}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  <td style={{ textAlign: 'left', padding: '3px 0', whiteSpace: 'nowrap' }}><Link href={`/charts?ticker=${encodeURIComponent(e.t)}&market=${MK[sel].code}`} style={{ color: T.text, fontWeight: 800, textDecoration: 'none' }}>{e.t}</Link> <span style={{ color: T.faint }}>{(e.ind || e.n).slice(0, 24)}</span></td>
-                  <td>{e.rs}</td><td>−{e.dd}%</td><td>{fmtP(e.vs50)}</td><td style={{ color: T.up }}>{pts(e.relM1)}</td>
-                </tr>))}</tbody>
-            </table>
-          ) : <div style={{ fontSize: 12, color: T.faint }}>{p ? 'No stock passes all five checks right now.' : 'Loading…'}</div>}
-        </div>
+        <div style={{...card,padding:12,alignSelf:'start'}}><b>Emerging stock leadership</b><p style={{fontSize:13,color:T.dim}}>{p?p.emerging.length+' candidates in the current shortlist':'Stock leadership data not available yet.'} Review the same stocks, portfolio tags, relative strength and price distance in the unified stock table.</p><Btn onClick={()=>{setLeaderFilter('emerging');setLeaderQuery('');setShowAllLeaders(false);pickTab('leaders')}}>Review emerging stocks →</Btn>        </div>
       </div>
 
       </>}
@@ -598,31 +592,6 @@ export default function MarketLeadership() {
       </>}
       </>)}
       {tab === 'performance' && <PerformanceTab m={sel} d={perf.d} err={perf.err} />}
-      {tab === 'risk' && p ? (
-        <>
-          <H2 n={10} hint="A reading of market conditions — not an allocation or a cash percentage.">Risk posture &amp; discipline</H2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
-            <div style={{ ...card, padding: '10px 12px', borderColor: tint(POSTURE_TONE[p.posture.posture], 45) }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><Pill c={POSTURE_TONE[p.posture.posture]} big>{p.posture.label}</Pill><span style={{ fontSize: 12, color: T.dim }}>Risk level: <b>{p.posture.level}</b></span></div>
-              <div style={{ fontSize: 12, color: T.dim, margin: '6px 0', lineHeight: 1.5 }}>{p.posture.evidence.map((e) => <div key={e}>• {e}</div>)}</div>
-              {([['Avoid', p.posture.avoid, T.down], ['Watch', p.posture.watch, T.info], ['Would improve the posture', p.posture.improve, T.up], ['Would worsen it', p.posture.worsen, T.warn]] as Array<[string, string[], string]>).map(([lab, list, c]) => list.length && list[0] !== '—' ? (
-                <div key={lab} style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}><b style={{ color: c }}>{lab}</b>{list.map((x) => <div key={x}>• {x}</div>)}</div>
-              ) : null)}
-            </div>
-            <div style={{ ...card, padding: '10px 12px' }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b>Recovery confirmation</b><Pill c={/Confirmed|Not in/.test(p.recovery.stage) ? T.up : /deteriorating/.test(p.recovery.stage) ? T.down : T.info}>{p.recovery.stage}</Pill></div>
-              <div style={{ fontSize: 11.5, color: T.faint, margin: '2px 0 6px' }}>Several independent checks — no single day or moving-average cross decides.</div>
-              {p.recovery.checks.map((c) => (
-                <div key={c.label} style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto', gap: 6, fontSize: 12.5, padding: '3px 0', borderTop: `1px solid ${T.border}` }}>
-                  <span style={{ color: c.state === 'met' ? T.up : c.state === 'not-met' ? T.down : T.absent, fontWeight: 900 }}>{c.state === 'met' ? '✓' : c.state === 'not-met' ? '✗' : '?'}</span>
-                  <span>{c.label}</span><span style={{ color: T.faint, fontSize: 11.5 }}>{c.detail}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : null}
-
       {tab === 'cycles' && <CyclesTab m={sel} d={perf.d} err={perf.err} history={<>
       <H2 n={11} hint="Past 15%+ falls of the same benchmark, every figure over each fall's own dates. Later returns are shown only for completed falls.">Historical comparison</H2>
       {eps.length ? (
