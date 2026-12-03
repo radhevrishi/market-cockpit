@@ -19,6 +19,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
+import ResearchPanel from './ResearchPanel';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -385,6 +386,7 @@ export default function CommandCenter() {
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
           {symBuy?.plan && liveRow && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {sym && <ResearchPanel key={selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
