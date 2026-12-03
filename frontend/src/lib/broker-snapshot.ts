@@ -1,0 +1,47 @@
+/**
+ * Strict, local broker snapshot format. No credential fields, no network,
+ * no trade actions. Existing holdings are reconciled, never averaged in.
+ * Absent symbols are retained: a statement can cover only one account.
+ */
+export interface BrokerPosition {symbol:string;exchange:'NSE'|'BSE';entryPrice:number;quantity:number}
+export interface SnapshotHolding {symbol:string;entryPrice:number;quantity:number;weight:number;addedAt:string;notes?:string}
+export const SNAPSHOT_MAX_BYTES=200_000;
+export const SNAPSHOT_MAX_ROWS=500;
+export type SnapshotResult={ok:true;positions:BrokerPosition[];asOf:string}|{ok:false;error:string};
+const positive=(s:string)=>/^\d+(?:\.\d+)?$/.test(s)&&Number.isFinite(Number(s))&&Number(s)>0;
+const dateOk=(s:string)=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().replace('.000Z','Z')===s;
+export function parseIndiaSnapshot(text:string,now=Date.now()):SnapshotResult{
+ const fail=(error:string):SnapshotResult=>({ok:false,error});
+ if(typeof text!=='string'||text.length>SNAPSHOT_MAX_BYTES)return fail('Snapshot exceeds size limit.');
+ const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(s=>s.trim());
+ if(lines[0]!=='symbol,exchange,quantity,average_price,as_of')return fail('Expected the Market Cockpit Zerodha snapshot header.');
+ if(lines.length<2||lines.length>SNAPSHOT_MAX_ROWS+1)return fail('Snapshot is empty or exceeds 500 positions.');
+ const positions:BrokerPosition[]=[],seen=new Set<string>();let asOf='';
+ for(const [i,line] of lines.slice(1).entries()){
+  const cols=line.split(',');if(cols.length!==5)return fail('Invalid column count on row '+(i+2)+'.');
+  const [symbol,exchange,quantity,price,at]=cols;
+  if(!/^[A-Z0-9][A-Z0-9&-]{0,29}$/.test(symbol)||(exchange!=='NSE'&&exchange!=='BSE'))return fail('Invalid Indian listing on row '+(i+2)+'.');
+  if(seen.has(symbol))return fail('Duplicate symbol or exchange ambiguity on row '+(i+2)+'.');
+  if(!positive(quantity)||!Number.isSafeInteger(Number(quantity))||Number(quantity)>1e9||!positive(price)||Number(price)>1e9)return fail('Invalid quantity or average cost on row '+(i+2)+'.');
+  if(!dateOk(at)||Date.parse(at)>now+60_000||now-Date.parse(at)>7*86400_000||(asOf&&asOf!==at))return fail('Snapshot timestamp is stale, future-dated or inconsistent.');
+  // The legacy India book has no exchange discriminator. Do not silently
+  // map BSE-only instruments to an NSE quote.
+  if(exchange!=='NSE')return fail('BSE holding needs manual listing reconciliation; the India book uses NSE symbols.');
+  seen.add(symbol);asOf=at;positions.push({symbol,exchange,quantity:Number(quantity),entryPrice:Number(price)});
+ }
+ return {ok:true,positions,asOf};
+}
+export function reconcileIndiaSnapshot(current:readonly SnapshotHolding[],positions:readonly BrokerPosition[],now:string){
+ const key=(s:string)=>s.trim().toUpperCase();
+ const bySymbol=new Map<string,SnapshotHolding>();
+ for(const h of current){const k=key(h.symbol);if(bySymbol.has(k))throw Error('Existing duplicate holding requires manual reconciliation.');bySymbol.set(k,h);}
+ const seen=new Set<string>();const added:string[]=[],changed:string[]=[],unchanged:string[]=[];
+ for(const p of positions){
+  const k=key(p.symbol);if(seen.has(k))throw Error('Duplicate snapshot holding.');seen.add(k);
+  const old=bySymbol.get(k);
+  if(!old)added.push(k);else if(old.quantity!==p.quantity||old.entryPrice!==p.entryPrice)changed.push(k);else unchanged.push(k);
+  bySymbol.set(k,old?{...old,quantity:p.quantity,entryPrice:p.entryPrice}:{symbol:k,quantity:p.quantity,entryPrice:p.entryPrice,weight:0,addedAt:now});
+ }
+ const absent=current.filter(h=>!seen.has(key(h.symbol))).map(h=>h.symbol);
+ return {holdings:[...bySymbol.values()],added,changed,unchanged,absent};
+}
