@@ -18,6 +18,8 @@ import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
+import CreateAlertDialog from '@/components/alerts/CreateAlertDialog';
+import type {AlertCondition} from '@/lib/alerts/types';
 import {eventMarkers,type ChartEvent} from '@/lib/command-center/chart-events';
 import {sharedFetchJson} from '@/lib/tab-shared-fetch';
 
@@ -115,6 +117,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const atf = !intraday ? (cell.tf as 'D' | 'W' | 'M') : 'D';
   const aBars: Bar[] = useMemo(() => (current ? current.bars.map((d) => ({ t: d.timestamp, o: d.open, h: d.high, l: d.low, c: d.close, v: d.volume ?? 0 })) : []), [current]);
   const anaOn = pro && !intraday && aBars.length > 0;
+  const [lineAlert,setLineAlert]=useState<{url:string;condition:AlertCondition}|null>(null);
   const [eventOn,setEventOn]=useState(false);
   const [eventData,setEventData]=useState<{key:string;events:ChartEvent[];unavailable:string[]}|null>(null);
   const eventKey=cell.m+':'+cell.t+':'+(cell.x??'auto');
@@ -326,8 +329,9 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
         {eventAllowed&&eventOn&&<details style={{position:'absolute',right:8,bottom:8,maxWidth:'min(440px,90%)',maxHeight:'55%',overflow:'auto',zIndex:12,background:'var(--mc-bg-0)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',padding:6,borderRadius:6}}><summary>{eventCurrent?eventCurrent.events.length+' archived events':'Reading events…'}</summary><small>BB blockbuster · E earnings · G guidance · O order · F filing/business event. Filing dates, not predicted market reaction dates. Archive coverage may be incomplete.</small>{eventCurrent?.unavailable.length?<p>Unavailable: {eventCurrent.unavailable.join(', ')}</p>:null}{eventCurrent?.events.slice().reverse().map(e=><div key={e.id} style={{padding:'4px 0'}}>{e.date} · {e.label} · {e.url?<a href={e.url} target="_blank" rel="noreferrer">{e.headline}</a>:e.headline}</div>)}</details>}
-        {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay}
+        {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay} onLineAlert={current && cell.tf==='D' ? condition=>setLineAlert({url,condition}) : undefined}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
+        {lineAlert?.url===url&&<CreateAlertDialog key={url} currentTicker={{m:cell.m,t:cell.t,x:cell.x}} initialConditions={[lineAlert.condition]} onClose={()=>setLineAlert(null)} onSaved={()=>setLineAlert(null)} />}
         {err ? <div role="alert" className="mc-merr">{cellLabel(cell)}: {err} <button type="button" onClick={() => void load(url, cell)}>Retry</button></div> : null}
       </div>
     </section>

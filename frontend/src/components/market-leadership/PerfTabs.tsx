@@ -38,23 +38,25 @@ export function useHeld(m: Market): Set<string> {
 }
 export const HeldDot = ({ on }: { on: boolean }) => (on ? <span title="You hold this" style={{ fontSize: 10.5, fontWeight: 900, color: T.accent, border: `1px solid ${tint(T.accent, 45)}`, borderRadius: 4, padding: '0 4px', marginLeft: 4 }}>● HELD</span> : null);
 const cache: Partial<Record<Market, PP>> = {};
-export function usePerf(m: Market, reload: number): { d: PP | null; err: string | null } {
+export function usePerf(m: Market, reload: number, enabled=true): { d: PP | null; err: string | null } {
   const [d, setD] = useState<PP | null>(cache[m] ?? null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    let off = false; setD(cache[m] ?? null);
+    if(!enabled)return;
+    let off = false;const ctl=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;setD(cache[m] ?? null);setErr(null);
     const go = async (n: number) => {
+      if(off)return;
       try {
-        const r = await fetch(`/api/market/leadership-perf?market=${m}`, { cache: 'no-store' });
+        const r = await fetch(`/api/market/leadership-perf?market=${m}`, { cache: 'no-store',signal:ctl.signal });
         const j: PP = await r.json();
         if (off) return;
-        if (j.ok) { cache[m] = j; setD(j); setErr(null); } else if (n < 3) setTimeout(() => void go(n + 1), 20_000); else setErr(j.error || 'not available');
-      } catch { if (!off && n < 3) setTimeout(() => void go(n + 1), 20_000); }
+        if (j.ok) { cache[m] = j; setD(j); setErr(null); } else if (n < 3) (timer=setTimeout(() => void go(n + 1), 20_000)); else setErr(j.error || 'not available');
+      } catch { if (!off && n < 3) (timer=setTimeout(() => void go(n + 1), 20_000)); }
     };
     void go(0);
-    return () => { off = true; };
-  }, [m, reload]);
-  return { d, err };
+    return () => { off = true;ctl.abort();if(timer)clearTimeout(timer); };
+  }, [m, reload,enabled]);
+  return { d:enabled?(d===cache[m]?d:cache[m]??null):null, err:enabled?err:null };
 }
 
 const pc = (v: number | null | undefined) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`);
@@ -99,20 +101,24 @@ const td = { padding: '6px 8px', textAlign: 'right' as const, fontVariantNumeric
 export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; err: string | null; other?: React.ReactNode }) {
   const held = useHeld(m);
   const [sortK, setSortK] = useState<PerfKey>('m1');
+  const [section,setSection]=useState<'themes'|'indices'>('themes');
+  const [showAll,setShowAll]=useState(false);
+  const [heldOnly,setHeldOnly]=useState(false);
   const [kind, setKind] = useState<'All' | 'Broad' | 'Size' | 'Sector' | 'Style'>('All');
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const idx = useMemo(() => (d?.indices || []).filter((x) => kind === 'All' || x.kind === kind).sort((a, b) => (b.r[sortK] ?? -999) - (a.r[sortK] ?? -999)), [d, sortK, kind]);
-  const themes = useMemo(() => (d?.themes || []).filter((t) => t.found > 0 && (!q || `${t.name} ${t.group} ${t.members.map((x) => `${x.t} ${x.n}`).join(' ')}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => (b.med[sortK] ?? -999) - (a.med[sortK] ?? -999)), [d, sortK, q]);
+  const themes = useMemo(() => (d?.themes || []).filter((t) => t.found > 0 && (!heldOnly || t.members.some(x=>held.has(x.t))) && (!q || `${t.name} ${t.group} ${t.members.map((x) => `${x.t} ${x.n}`).join(' ')}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => (b.med[sortK] ?? -999) - (a.med[sortK] ?? -999)), [d, sortK, q,heldOnly,held]);
   if (!d) return <div style={{ ...card, color: T.faint, fontSize: 14 }}>{err || 'Building index and theme returns (first build of the hour can take a minute)…'}</div>;
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['themes','indices'] as const).map(s=><button type="button" key={s} aria-pressed={section===s} onClick={()=>{setSection(s);setShowAll(false)}} style={{padding:'6px 12px',border:'1px solid '+(section===s?T.accent:T.border),color:section===s?T.accent:T.text,background:'transparent',borderRadius:6,cursor:'pointer'}}>{s==='themes'?'Theme performance':'Index & sector performance'}</button>)}</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: T.dim }}>Sort by</span>
         {PERF_KEYS.map((k) => <button key={k} type="button" onClick={() => setSortK(k)} style={{ fontSize: 13, fontWeight: 900, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: `1px solid ${sortK === k ? T.accent : T.border}`, background: sortK === k ? tint(T.accent, 14) : 'transparent', color: sortK === k ? T.accent : T.dim }}>{PERF_LABEL[k]}</button>)}
         <span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>as of {d.indices.find((x) => x.at)?.at ?? '—'} close · built {new Date(d.builtAt).toLocaleTimeString()}{d.ageMin != null ? ` (${d.ageMin} min ago)` : ''}{d.missing.length ? ` · not available: ${d.missing.join(', ')}` : ''}</span>
       </div>
-      <div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
+      {section==='indices'&&<div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
           <b style={{ fontSize: 16 }}>Indices {m === 'us' ? '🇺🇸' : '🇮🇳'}</b>
           {(['All', 'Broad', 'Size', 'Style', 'Sector'] as const).filter((k) => k === 'All' || d.indices.some((x) => x.kind === k)).map((k) => <button key={k} type="button" onClick={() => setKind(k)} style={{ fontSize: 12, padding: '2px 9px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${kind === k ? T.accent : T.border}`, background: kind === k ? tint(T.accent, 12) : 'transparent', color: kind === k ? T.accent : T.dim }}>{k}</button>)}
@@ -127,16 +133,17 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
               <td style={td}><Spark v={x.spark} /></td>
             </tr>))}</tbody>
         </table>
-      </div>
-      <div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
+      </div>}
+      {section==='themes'&&<div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
           <b style={{ fontSize: 16 }}>Themes — median of their companies</b>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a theme or company (e.g. cyber, CRWD)" style={{ fontSize: 13, padding: '4px 9px', borderRadius: 7, border: `1px solid ${T.border}`, background: 'transparent', color: T.text, minWidth: 260 }} />
+          <label style={{fontSize:12}}><input type="checkbox" checked={heldOnly} onChange={e=>{setHeldOnly(e.target.checked);setShowAll(false)}}/> My holdings only</label><span style={{fontSize:12,color:T.faint}}>{themes.length} themes</span>
           <span style={{ fontSize: 12, color: T.faint }}>Click a theme for every company in it, best first (Stage 2, relative strength, current growth, distance from the high).</span>
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead><tr><th style={{ ...th, textAlign: 'left' }}>Theme</th><th style={th}>Companies</th>{PERF_KEYS.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? ' ▾' : ''}</th>)}<th style={{ ...th, textAlign: 'left' }}>Best companies</th></tr></thead>
-          <tbody>{themes.map((t) => (
+          <tbody>{(showAll?themes:themes.slice(0,20)).map((t) => (
             <React.Fragment key={t.id}>
               <tr onClick={() => setOpen(open === t.id ? null : t.id)} style={{ borderTop: `1px solid ${T.border}`, cursor: 'pointer', background: open === t.id ? tint(T.accent, 6) : undefined }}>
                 <td style={{ ...td, textAlign: 'left' }}><b>{t.emoji} {t.name}</b> <span style={{ color: T.faint, fontSize: 12 }}>{t.group}</span>{(() => { const k = t.members.filter((x) => held.has(x.t)).length; return k ? <span style={{ fontSize: 11, fontWeight: 900, color: T.accent, marginLeft: 6 }}>● {k} held</span> : null; })()}</td>
@@ -147,8 +154,9 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
               {open === t.id ? <tr><td colSpan={PERF_KEYS.length + 3} style={{ padding: '6px 10px', background: tint(T.accent, 3) }}><Members rows={t.members} m={m} /></td></tr> : null}
             </React.Fragment>))}</tbody>
         </table>
+        {themes.length>20&&<button type="button" style={{margin:'8px 0',padding:'6px 10px',color:T.accent,border:'1px solid '+T.border,borderRadius:6,background:'transparent'}} onClick={()=>setShowAll(v=>!v)}>{showAll?'Show top 20':`Show all ${themes.length} themes`}</button>}
         <div style={{ fontSize: 12, color: T.faint, marginTop: 6 }}>Members are the Theme Rotation lists; figures from the stock-screener snapshot (the Technicals data). Theme figure = median of its companies (not a fund price). Best-first order is a reading aid, not a buy signal.</div>
-      </div>
+      </div>}
       {other}
     </div>
   );

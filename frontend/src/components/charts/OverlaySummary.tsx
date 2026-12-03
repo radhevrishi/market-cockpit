@@ -10,6 +10,7 @@ import { PatternBanner, type PatternBannerP } from './PatternIndicator';
 import { StageBanner, type useStageIndicator } from './StageIndicator';
 import { SetupBanner, type SetupP } from './SetupIndicator';
 import { AutoLinesBanner, type AutoLinesP } from './AutoLinesIndicator';
+import type {AlertCondition} from '@/lib/alerts/types';
 import { AccBanner, type AccP } from './AccIndicator';
 
 /** The display preset, remembered per viewer ('mc:chart-display:v1'; Clean when storage is not readable). */
@@ -27,6 +28,7 @@ export interface OverlaySummaryProps {
   stage?: ReturnType<typeof useStageIndicator>;
   setups: SetupP;
   alines: AutoLinesP;
+  onLineAlert?: (condition:AlertCondition)=>void;
   /** zzz1046b — Volume & accumulation (optional so older callers keep working) */
   acc?: AccP;
   cur: string;
@@ -79,7 +81,7 @@ export function OverlaySummary(pr: OverlaySummaryProps) {
       {patterns && <PatternBanner p={patterns} cur={cur} light={light} tf={tf} onTurnOff={() => onTurnOff('patterns')} dock={docks.patterns} />}
       {stage && <StageBanner s={stage} light={light} shifted={false} onTurnOff={() => onTurnOff('stage')} dock={docks.stage} />}
       <SetupBanner s={setups} light={light} onTurnOff={() => onTurnOff('setups')} dock={docks.setups} />
-      <AutoLinesBanner s={alines} light={light} onTurnOff={() => onTurnOff('alines')} dock={docks.alines} />
+      <AutoLinesBanner s={alines} light={light} onTurnOff={() => onTurnOff('alines')} dock={docks.alines} onAlert={pr.onLineAlert} />
       {acc && <AccBanner s={acc} light={light} onTurnOff={() => onTurnOff('acc')} dock={docks.acc} />}
       <span role="group" aria-label="Chart labels" data-testid="display-toggle"
         style={{ flex: '0 0 auto', marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 1, padding: 2, height: 26, boxSizing: 'border-box', borderRadius: 8,

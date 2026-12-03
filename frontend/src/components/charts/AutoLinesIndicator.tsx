@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { Chart } from 'klinecharts';
 import type { Bar } from '@/lib/chart-math';
 import { autoLines, linePriceAt, type AutoLinesTf } from '@/lib/auto-lines';
+import {chartLineCondition} from '@/lib/alerts/chart-line';
+import type {AlertCondition} from '@/lib/alerts/types';
 import { bannerColors, barsRevision } from './pattern-view';
 import { overlayChipText, type ChartDisplay } from '@/lib/chart-display';
 import { DOCK_BOX, DOCK_PANEL, DOCK_PILL, type OverlayDock } from './overlay-dock';
@@ -140,17 +142,18 @@ export function useAutoLines(a: AutoLinesArgs) {
     return () => { cancelAnimationFrame(raf); try { chart.unsubscribeAction('onCrosshairChange', onMove); } catch { /* disposed */ } setHover(null); };
   }, [on, ready, chartRef, comp, prefs]);
 
+  const alertLines = useMemo(()=>{const map=new Map<string,AlertCondition>();if(tf==='D'&&comp?.res)for(const l of comp.res.trend){const c=chartLineCondition(comp.done,comp.res,l,mkt);if(c)map.set(lineId(l),c)}return map},[tf,comp,mkt]);
   const hoverRow = hover ? rows.find((r) => r.id === hover.id) ?? null : null;
   const toggleTrend = useCallback(() => setPrefs((p) => ({ ...p, trend: !p.trend })), [setPrefs]);
   const toggleLevels = useCallback(() => setPrefs((p) => ({ ...p, levels: !p.levels })), [setPrefs]);
-  return { on, status, headline, refText, rows, prefs, tf, dropped: !!comp?.dropped, log: !!comp?.res?.log, hover, hoverRow, toggleTrend, toggleLevels, display };
+  return { on, status, headline, refText, rows, prefs, tf, dropped: !!comp?.dropped, log: !!comp?.res?.log, hover, hoverRow, toggleTrend, toggleLevels, display, alertLines };
 }
 
 export type AutoLinesP = ReturnType<typeof useAutoLines>;
 const TF_BAR: Record<AutoLinesTf, string> = { D: 'daily', W: 'weekly', M: 'monthly' };
 const TF_UNIT: Record<AutoLinesTf, string> = { D: 'day', W: 'week', M: 'month' };
 
-export function AutoLinesBanner({ s, light, top = 4, onTurnOff, dock }: { s: AutoLinesP; light: boolean; top?: number; onTurnOff: () => void; /** zzz1029 — a chip in the overlay summary row */ dock?: OverlayDock }) {
+export function AutoLinesBanner({ s, light, top = 4, onTurnOff, dock, onAlert }: { s: AutoLinesP; light: boolean; top?: number; onTurnOff: () => void; /** zzz1029 — a chip in the overlay summary row */ dock?: OverlayDock; onAlert?: (condition:AlertCondition)=>void }) {
   const [openOwn, setOpenOwn] = useState(false);
   const open = dock ? dock.open : openOwn;
   const setOpen = useCallback((v: boolean | ((x: boolean) => boolean)) => {
@@ -184,6 +187,7 @@ export function AutoLinesBanner({ s, light, top = 4, onTurnOff, dock }: { s: Aut
         <div style={{ fontWeight: 650, color: 'var(--mc-text-0)' }}>{r.title}</div>
         <div style={{ color: 'var(--mc-text-2)', fontSize: 11.5 }}>{r.detail}</div>
       </div>
+      {onAlert && s.alertLines.has(r.id) && <button type="button" style={small} title="Create an alert from this fixed daily line" onClick={()=>{const cond=s.alertLines.get(r.id);if(cond){setOpen(false);onAlert(cond)}}}>Alert</button>}
       <span title={`Strength ${r.strength}/100 — touches, span, how tightly price reacted, how recent and how near price`}
         style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--mc-text-3)', whiteSpace: 'nowrap' }}>{r.strength}</span>
     </div>

@@ -6,6 +6,7 @@ import {buyScore} from './buy-score';
 import {businessScore} from './business-score';
 import {rsRanks} from '../screener/rs-rank';
 import {industryKey,rankIndustries} from './market-context';
+import {researchSnapshot,RS_LENSES,runResearchLens} from './research-lenses';
 export const CONVERGENCE_ID='convergence';
 type Family='Trend'|'Demand'|'Setup'|'Growth'|'Quality'|'IPO';
 export interface ScreenHit {id:string;name:string;family:Family|null}
@@ -35,20 +36,24 @@ export function qualifies(r:ScreenRow,c:CcCtx,hits:readonly ScreenHit[],price=r.
  return age>=0&&age<=365&&hits.some(h=>h.id==='ipo-leaders');
 }
 export interface Candidate {row:ScreenRow;hits:ScreenHit[];families:Family[];score:number;buy:number;business:number|null;rs:number;group:number|null;window:NonNullable<ReturnType<typeof entryWindow>>;ipo:boolean;quoted:boolean}
-export function collectEvidence(rows:readonly ScreenRow[],ctx:CcCtx,saved:readonly Screen[],builtAt:string|null){
+export function collectEvidence(rows:readonly ScreenRow[],ctx:CcCtx,saved:readonly Screen[],builtAt:string|null,research=researchSnapshot(rows,ctx.market,builtAt)){
  const stamp=builtAt&&Number.isFinite(Date.parse(builtAt))?new Date(builtAt):ctx.now;
  const c={...ctx,now:stamp,sessionDone:sessionDone(ctx.market,stamp),liquidOnly:true};
  const hits=new Map<string,ScreenHit[]>();
- const add=(rs:readonly ScreenRow[],hit:ScreenHit)=>{for(const r of rs){const a=hits.get(r.t)??[];if(!a.some(x=>x.id===hit.id)){a.push(hit);hits.set(r.t,a)}}};
+ const coverage: (ScreenHit & {matched:number})[]=[];
+ const add=(rs:readonly ScreenRow[],hit:ScreenHit)=>{coverage.push({...hit,matched:new Set(rs.map(r=>r.t)).size});for(const r of rs){const a=hits.get(r.t)??[];if(!a.some(x=>x.id===hit.id)){a.push(hit);hits.set(r.t,a)}}};
  for(const s of CC_SCREENS)add(runCc(rows,s,c),{id:s.id,name:s.name,family:screenFamily(s.id)});
+ // Relative-strength presets contribute the existing Trend family, not extra votes.
+ for(const s of RS_LENSES.filter(s=>s.id!=='rs:all'))add(runResearchLens(rows,s.id,c,research),{id:s.id,name:s.label,family:'Trend'});
+ // Support proximity alone is context, not a new Prime vote.
  // Saved screens are inspected but cannot create extra family votes without a classified strategy.
  for(const s of [...BUILT_IN_SCREENS,...saved]){
   if(s.market!==ctx.market||!s.filters.some(f=>!f.off))continue;
   add(runScreen(rows,s.filters,stamp),{id:'ss:'+s.id,name:s.name,family:s.builtIn?screenFamily(s.id):null});
  }
- return {hits,scanned:CC_SCREENS.length+[...BUILT_IN_SCREENS,...saved].filter(s=>s.market===ctx.market&&s.filters.some(f=>!f.off)).length};
+ return {hits,scanned:coverage.length,coverage};
 }
-export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:ReturnType<typeof collectEvidence>,quotes:Readonly<Record<string,{last:number|null;chgPct:number|null}>>={}):Candidate[]{
+export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:Pick<ReturnType<typeof collectEvidence>,'hits'|'scanned'>,quotes:Readonly<Record<string,{last:number|null;chgPct:number|null}>>={}):Candidate[]{
  const ranks=rsRanks(rows),industries=rankIndustries(rows),out:Candidate[]=[];
  for(const raw of rows){
   const hits=evidence.hits.get(raw.t)??[],fs=[...new Set(hits.flatMap(h=>h.family?[h.family]:[]))];
@@ -60,7 +65,7 @@ export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:Ret
   const atr=raw.atrP!/100*(pos(raw.scanPx)?raw.scanPx:raw.px!);
   const row:ScreenRow={...raw,px:price,chg:quoted&&finite(quote.chgPct)?quote.chgPct:raw.chg,x50A:window.atrDistance,x10A:pos(raw.ema10)?(price!-raw.ema10)/atr:raw.x10A};
   const b=buyScore(row,rs,ctx.now),business=businessScore(row).score;
-  if(b.score<60)continue;
+  if(b.score<60||b.entryCheck.status==='EXTENDED'||b.entryCheck.status==='BELOW_PIVOT')continue;
   const group=industries.get(industryKey(row))?.rank??null;
   // 45 technical, 25 distinct families, 15 verified business, 10 entry proximity, 5 industry.
   const score=Math.round(.45*b.score+25*Math.min(fs.length,4)/4+.15*(business??0)+10*clamp(1-window.atrDistance/3,0,1)+(group===null?0:group<=10?5:group<=20?3:0));

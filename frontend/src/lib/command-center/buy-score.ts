@@ -26,6 +26,7 @@ export interface BuyScore {
   plus: string[]; minus: string[]; cap: string | null;
   pattern: string | null;                // the best base, e.g. "VCP (W) · forming 3% under pivot"
   plan: TradePlan | null;
+  entryCheck: EntryCheck;
 }
 /** zzz1326 — a simple trade plan: buy point, stop from the daily range (ADR), risk, and position size at 1% account risk. */
 export interface TradePlan {
@@ -35,12 +36,26 @@ export interface TradePlan {
   target: number;                        // 3R
   earningsInDays: number | null; earningsWarn: boolean;   // next results ESTIMATED as last results + 91 days
 }
+export interface EntryCheck { status: 'WAIT_PIVOT'|'PIVOT_ZONE'|'EXTENDED'|'UNCONFIRMED'|'BELOW_PIVOT'|'WATCH'; pivot: number|null; distancePct: number|null; reason: string }
+/** Live price vs the snapshot's best pattern pivot, without changing historical score weights. */
+export function checkEntry(r: ScreenRow,pivot:number|null,forming:boolean):EntryCheck {
+  const base={pivot:null,distancePct:null};
+  if(!fin(r.px)||r.px<=0||!fin(pivot)||pivot<=0)return {...base,status:'WATCH',reason:'No validated pivot; review the chart.'};
+  const distancePct=100*(r.px/pivot-1),b={pivot,distancePct};
+  const atr=fin(r.atrP)&&r.atrP>0&&fin(r.scanPx??r.px)?r.atrP/100*(r.scanPx??r.px):null;
+  if(distancePct>5+1e-8||(atr!==null&&atr>0&&(r.px-pivot)/atr>1.5+1e-8))return {...b,status:'EXTENDED',reason:'More than 5% or 1.5 ATR above the pattern pivot.'};
+  if(forming)return distancePct<0?{...b,status:'WAIT_PIVOT',reason:'Forming base; wait for a confirmed breakout.'}:{...b,status:'UNCONFIRMED',reason:'Price has reached the pivot but the snapshot has not confirmed the breakout.'};
+  if(distancePct<0)return {...b,status:'BELOW_PIVOT',reason:'Price is below the last breakout pivot; inspect for failure.'};
+  return {...b,status:'PIVOT_ZONE',reason:'Within the breakout entry band; volume and market context still matter.'};
+}
 export function tradePlan(r: ScreenRow, pivot: number | null, forming: boolean, now = new Date()): TradePlan | null {
   const a = r as any;
-  if (!fin(r.px) || r.px <= 0) return null;
+  if (!fin(r.px) || r.px <= 0 || !fin(a.adrP) || a.adrP <= 0) return null;
+  // A forming base needs a usable future trigger. Never silently replace a distant or crossed pivot with a market entry.
+  if (forming && (!fin(pivot) || pivot <= r.px || pivot > r.px * 1.1)) return null;
   const usePivot = forming && pivot != null && pivot > r.px && pivot <= r.px * 1.1;
   const entry = usePivot ? pivot! : r.px;
-  const adr = fin(a.adrP) ? a.adrP : 3;
+  const adr = a.adrP;
   const riskPct = clamp(1.5 * adr, 3, 8);
   const stop = entry * (1 - riskPct / 100);
   const sizePct = Math.min(20, Math.round((1 / riskPct) * 1000) / 10);
@@ -167,10 +182,11 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
   score = Math.round(clamp(score, 0, 100));
   const grade: BuyGrade = score >= 75 ? 'A' : score >= 60 ? 'B' : score >= 45 ? 'C' : 'D';
   const extended = fin(a.x50A) && a.x50A > 5;
-  const verdict = grade === 'A' ? (extended ? 'Strong but extended — wait for a pullback' : 'Buy zone')
+  const verdict = grade === 'A' ? (extended ? 'Strong but extended — wait for a pullback' : bb.forming ? 'Strong setup — wait for the pivot breakout' : 'Buy zone')
     : grade === 'B' ? (extended ? 'Good stock, extended — wait' : bb.text?.includes('forming') ? 'Setup forming — buy on the pivot breakout' : 'Watch — close to a buy')
     : grade === 'C' ? 'Not ready' : 'Avoid for now';
-  return { score, grade, verdict, parts: { base: Math.round(base), trend: Math.round(trend), rs: Math.round(rsp), volume: Math.round(vol), entry: Math.round(entry) }, plus, minus, cap, pattern: bb.text, plan: tradePlan(r, bb.pivot, bb.forming, now) };
+  const entryCheck=checkEntry(r,bb.pivot,bb.forming);
+  return { score, grade, verdict: entryCheck.status==='EXTENDED'?'Extended above pivot — wait':entryCheck.status==='UNCONFIRMED'?'Pivot reached — confirmation pending':verdict, entryCheck, parts: { base: Math.round(base), trend: Math.round(trend), rs: Math.round(rsp), volume: Math.round(vol), entry: Math.round(entry) }, plus, minus, cap, pattern: bb.text, plan: ['EXTENDED','UNCONFIRMED','BELOW_PIVOT'].includes(entryCheck.status)?null:tradePlan(r, bb.pivot, bb.forming, now) };
 }
 
 export const BUY_COLOR: Record<BuyGrade, string> = { A: '#089981', B: '#2962FF', C: '#D97706', D: '#9CA3AF' };

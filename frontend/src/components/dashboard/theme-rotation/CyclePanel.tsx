@@ -62,61 +62,42 @@ function HistoryChart({ rows, benchName, market }: { rows: EpisodeRow[]; benchNa
   const vals = rows.flatMap((r) => [r.leadersFall, r.bench.fall, r.least?.fall].filter((x): x is number => typeof x === 'number').map((x) => x * 100));
   const lo = Math.min(-20, Math.floor(Math.min(...vals) / 20) * 20);
   const hi = Math.max(20, Math.ceil(Math.max(...vals) / 20) * 20);
-  const W = 1000, L = 230, R = 890, H = 70;
-  const x = (v: number) => L + ((v - lo) / (hi - lo)) * (R - L);
-  const ticks: number[] = []; for (let v = lo; v <= hi; v += 20) ticks.push(v);
-  const height = rows.length * H + 34;
+  const x = (v:number)=>12+((v-lo)/(hi-lo))*276;
+  const ticks:number[]=[];for(let v=lo;v<=hi;v+=20)ticks.push(v);
   return (
     <div>
-      <div style={{ overflowX: 'auto' }}>
-        <svg viewBox={`0 0 ${W} ${height}`} style={{ width: '100%', maxWidth: 1150, minWidth: 720, display: 'block', margin: '0 auto' }} role="img" aria-label={`Past falls of ${benchName}: last boom's leaders, the benchmark and the sector that fell least`}>
-          {ticks.map((v) => (
-            <g key={v}>
-              <line x1={x(v)} x2={x(v)} y1={4} y2={height - 26} stroke={v === 0 ? T.dim : T.border} strokeWidth={v === 0 ? 1.4 : 1} />
-              <text x={x(v)} y={height - 8} textAnchor="middle" fontSize={13} fill={T.faint}>{v > 0 ? '+' : ''}{v}%</text>
-            </g>
-          ))}
-          {rows.map((r, i) => {
-            const y0 = i * H, cy = y0 + 40;
-            const red = r.leadersFall != null ? r.leadersFall * 100 : null, grey = r.bench.fall * 100, green = r.least ? r.least.fall * 100 : null;
-            const pts2 = [red, grey, green].filter((v): v is number => v != null);
-            const thenTxt = r.ongoing
-              ? `next? — not a forecast${r.bench.sinceTrough != null ? ` · market ${pct(r.bench.sinceTrough)} from the low` : ''}`
-              : r.least?.next12 != null ? `then ${pct(r.least.next12)} in 12m${r.bench.next12 != null ? ` (market ${pct(r.bench.next12)}${r.leastVsBench === 'in line' ? ', in line' : r.leastVsBench === 'behind' ? ', behind' : ', ahead'})` : ''}` : '';
-            return (
-              <g key={r.peak} style={{ cursor: 'pointer' }} onClick={() => setOpen(open === r.peak ? null : r.peak)}>
-                <rect x={0} y={y0 + 2} width={W} height={H - 4} rx={8} fill={i % 2 === 0 ? tint(T.dim, 7) : 'transparent'} />
-                <text x={12} y={y0 + 32} fontSize={15} fontWeight={800} fill={T.text}>{r.name.split(' · ')[0]}{r.ongoing ? ' (now)' : ''}</text>
-                <text x={12} y={y0 + 50} fontSize={12} fill={T.faint}>{r.name.split(' · ')[1] || ''} · {fmtMon(r.peak)} → {fmtMon(r.trough)}</text>
-                {pts2.length >= 2 ? <line x1={x(Math.min(...pts2))} x2={x(Math.max(...pts2))} y1={cy} y2={cy} stroke={T.border2} strokeWidth={3} /> : null}
-                {red != null ? (
-                  <g>
-                    <circle cx={x(red)} cy={cy} r={7.5} fill={T.down}><title>{`Last boom's leaders (strongest run-up ${fmtMon(r.runUpFrom)} → ${fmtMon(r.peak)}): ${r.leaders.join(', ')} — average ${pct(r.leadersFall)} over the fall${r.leadersNext12 != null ? `; next 12 months ${pct(r.leadersNext12)}` : ''}`}</title></circle>
-                    <text x={Math.max(x(red) + 8, L - 10 + (r.leaders.slice(0, 3).join(', ').length + 6) * 7)} y={cy - 13} textAnchor="end" fontSize={13} fontWeight={800} fill={T.down}>{r.leaders.slice(0, 3).join(', ')} {pct(r.leadersFall)}</text>
-                  </g>
-                ) : null}
-                <circle cx={x(grey)} cy={cy} r={7.5} fill={T.flat}><title>{`${benchName} ${pct(r.bench.fall, 1)} from ${fmtDay(r.peak)} to ${fmtDay(r.trough)}`}</title></circle>
-                <text x={x(grey)} y={cy + 24} textAnchor="middle" fontSize={12.5} fill={T.dim}>{benchName.replace(/ 50$/, '')} {pct(r.bench.fall)}</text>
-                {green != null && r.least ? (
-                  <g>
-                    <circle cx={x(green)} cy={cy} r={7.5} fill={T.up}><title>{`Fell least over the same window: ${r.least.name} ${pct(r.least.fall, 1)}${r.least.kind === 'basket' ? ' (basket of large members — no index before 2011)' : ''}`}</title></circle>
-                    <text x={x(green) - 8} y={cy - 13} textAnchor="start" fontSize={13} fontWeight={800} fill={T.up}>{r.least.name}{r.least.kind === 'basket' ? '*' : ''} {pct(r.least.fall)}</text>
-                    <text x={x(green) > 620 ? x(green) - 13 : x(green) + 13} textAnchor={x(green) > 620 ? 'end' : 'start'} y={x(green) > 620 ? cy + 24 : cy + 5} fontSize={12} fill={r.ongoing ? T.faint : r.leastVsBench === 'ahead' ? T.up : r.leastVsBench === 'behind' ? T.down : T.dim}>{thenTxt}</text>
-                  </g>
-                ) : null}
-              </g>
-            );
-          })}
-        </svg>
+      <div style={{overflowX:'auto'}}>
+        <table style={{width:'100%',minWidth:900,borderCollapse:'collapse',tableLayout:'fixed',fontSize:12}}>
+          <colgroup><col style={{width:'19%'}}/><col style={{width:'19%'}}/><col style={{width:'30%'}}/><col style={{width:'16%'}}/><col style={{width:'16%'}}/></colgroup>
+          <thead><tr style={{textAlign:'left',color:T.dim}}>
+            <th style={{padding:8}}>Drawdown episode</th><th style={{padding:8}}>Previous leaders</th>
+            <th style={{padding:8}}>Same-window return<svg viewBox="0 0 300 24" style={{width:'100%',display:'block'}} aria-hidden="true">{ticks.map(v=><text key={v} x={x(v)} y={15} textAnchor="middle" fill={T.faint} fontSize={10}>{v>0?'+':''}{v}%</text>)}</svg></th>
+            <th style={{padding:8}}>Most resilient</th><th style={{padding:8}}>Next 12 months</th>
+          </tr></thead>
+          <tbody>{rows.map((r,i)=>{
+            const red=r.leadersFall==null?null:r.leadersFall*100,grey=r.bench.fall*100,green=r.least?r.least.fall*100:null;
+            const points=[{v:red,y:13,color:T.down,label:'Previous leaders'},{v:grey,y:31,color:T.flat,label:benchName},{v:green,y:49,color:T.up,label:'Most resilient'}];
+            return <tr key={r.peak} style={{borderTop:'1px solid '+T.border,verticalAlign:'middle',background:i%2===0?tint(T.dim,7):undefined}}>
+              <td style={{padding:8,overflowWrap:'anywhere'}}><button type="button" aria-expanded={open===r.peak} onClick={()=>setOpen(open===r.peak?null:r.peak)} style={{background:'transparent',border:0,padding:0,color:T.text,cursor:'pointer',textAlign:'left',fontWeight:900,fontSize:14}}>{open===r.peak?'▾':'▸'} {r.name.split(' · ')[0]}{r.ongoing?' (now)':''}</button><div style={{color:T.faint,marginTop:4}}>{r.name.split(' · ')[1]||''}</div><div style={{color:T.faint}}>{fmtMon(r.peak)} → {fmtMon(r.trough)}</div></td>
+              <td style={{padding:8,overflowWrap:'anywhere'}}><b style={{color:T.down,fontSize:15}}>{pct(r.leadersFall)}</b><div style={{color:T.dim,marginTop:3}}>{r.leaders.join(', ')||'Not available'}</div></td>
+              <td style={{padding:'4px 8px'}}><svg viewBox="0 0 300 62" style={{width:'100%',display:'block'}} role="img" aria-label={benchName+' '+pct(r.bench.fall)+', leaders '+pct(r.leadersFall)+', resilient '+pct(r.least?.fall)}>
+                {ticks.map(v=><line key={v} x1={x(v)} x2={x(v)} y1={2} y2={60} stroke={v===0?T.dim:T.border} strokeWidth={v===0?1.5:1}/>)}
+                {points.map(p=>p.v===null?null:<g key={p.label}><line x1={x(0)} x2={x(p.v)} y1={p.y} y2={p.y} stroke={p.color} strokeWidth={5} strokeLinecap="round" opacity={0.65}/><circle cx={x(p.v)} cy={p.y} r={5} fill={p.color}><title>{p.label+': '+pct(p.v/100,1)}</title></circle></g>)}
+              </svg><div style={{textAlign:'center',color:T.dim,fontVariantNumeric:'tabular-nums'}}>{benchName} <b>{pct(r.bench.fall)}</b></div></td>
+              <td style={{padding:8,overflowWrap:'anywhere'}}><b style={{color:T.up,fontSize:15}}>{pct(r.least?.fall)}</b><div style={{marginTop:3,color:T.dim}}>{r.least?r.least.name+(r.least.kind==='basket'?'*':''):'Not available'}</div></td>
+              <td style={{padding:8,overflowWrap:'anywhere'}}>{r.ongoing?<span style={{color:T.faint}}>Not mature{r.bench.sinceTrough!=null?' · market '+pct(r.bench.sinceTrough)+' from low':''}</span>:<><b style={{fontSize:15,color:r.leastVsBench==='ahead'?T.up:r.leastVsBench==='behind'?T.down:T.dim}}>{pct(r.least?.next12)}</b><div style={{color:T.dim}}>Market {pct(r.bench.next12)}</div><div style={{color:T.faint}}>{r.least?.next12!=null?r.leastVsBench??'Comparison unavailable':'Not available'}</div></>}</td>
+            </tr>
+          })}</tbody>
+        </table>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 11.5, color: T.dim, marginTop: 4 }}>
         <span><b style={{ color: T.down }}>●</b> Last boom's leaders (average — the 3 sectors with the strongest run-up before the peak)</span>
         <span><b style={{ color: T.flat }}>●</b> {benchName}</span>
         <span><b style={{ color: T.up }}>●</b> Fell least</span>
-        <span style={{ color: T.faint }}>Every dot uses the same two dates: {benchName}'s peak and its low. * = basket of large members (no index on file before 2011; chosen with hindsight). Click a row for every sector.</span>
+        <span style={{ color: T.faint }}>Every dot uses the same two dates: {benchName}'s peak and its low. * = basket of large members (no index on file before 2011; chosen with hindsight). Expand an episode for every sector.</span>
       </div>
       {open ? (() => {
-        const r = rows.find((x) => x.peak === open)!;
+        const r = rows.find((x) => x.peak === open); if(!r)return null;
         const byFall = [...r.sectors].sort((a, b) => b.fall - a.fall);
         return (
           <div style={{ ...card, marginTop: 8, background: T.card2 }}>
