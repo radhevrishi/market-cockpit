@@ -23,6 +23,8 @@ export interface Decision {
   market: DecisionMarket;
   status: DecisionStatus;
   reason: string;
+  chartNote?: string; // tactical chart research, distinct from the investment thesis
+  chartNoteAt?: string; // last explicit chart-note save; not the decision date
   company?: string;        // last-known company name
   date: string;            // ISO timestamp of last update
   scoreAtDecision?: number;// score on the row when the decision was recorded
@@ -109,7 +111,10 @@ export function setDecision(d: Omit<Decision, 'date'> & { date?: string }): Deci
   const market: DecisionMarket = d.market === 'US' ? 'US' : 'IN';
   const sym = normalizeDecisionSymbol(d.symbol);
   const key = decisionKey(sym, market);
+  const previous = decisionLookup(map,sym,market);
   const entry: Decision = {
+    // Existing mark editors may not know about chart research; preserve it unless explicitly changed.
+    ...(previous?.chartNote!==undefined?{chartNote:previous.chartNote,chartNoteAt:previous.chartNoteAt}:{}),
     ...d,
     symbol: sym,
     market,
