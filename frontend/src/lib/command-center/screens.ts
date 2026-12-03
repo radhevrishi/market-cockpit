@@ -4,6 +4,7 @@
 // Lesson from the TradingView session: relative volume is LOW in the middle of a session (half the day = about half the volume),
 // so the volume screens never ask for 1.5x+; "Volume Surge" asks for 0.8x of a full day, scaled down while the market is open.
 import type { ScreenRow } from '@/lib/screener/types';
+import {dayWindows,marketParts} from '../exchange-calendar';
 
 export type CcMarket = 'US' | 'IN';
 export interface CcCtx { market: CcMarket; now: Date; /** zzz1323 — liquid names only (default on) */ liquidOnly?: boolean; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
@@ -48,7 +49,7 @@ const weeklyStage2 = (r: ScreenRow) => (r as any).twSt === 2;
 export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'ipo-leaders', num: '01', name: 'IPO Leaders', sortKey: 'perf1M',
     plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month.',
-    test: (r, c) => fin(r.ipoD) && (c.now.getTime() / DAY - r.ipoD) <= 365 && above(r.px, r.sma50) && fin(r.perf1M) && r.perf1M >= 20 },
+    test: (r, c) => fin(r.ipoD) && (c.now.getTime() / DAY - r.ipoD) >= 0 && (c.now.getTime() / DAY - r.ipoD) <= 365 && above(r.px, r.sma50) && fin(r.perf1M) && r.perf1M >= 20 },
   { id: 'daily-gainers', num: '02', name: 'Daily Gainers (liquid)', sortKey: 'chg', live: true,
     plain: 'Up 5%+ today, liquid, price above its 50-day average. No relative-volume rule (it is low mid-session).',
     test: (r, c) => fin(r.chg) && r.chg >= 5 && fin(r.px) && r.px >= minPx(c.market) && liquid(r, c.market) && above(r.px, r.sma50) },
@@ -114,15 +115,11 @@ export function runCc(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): Screen
 
 /** share of the regular session gone (0 before the open, 1 after the close / weekends). US 9:30–16:00 New York, India 9:15–15:30. */
 export function sessionDone(m: CcMarket, now: Date): number {
-  const tz = m === 'US' ? 'America/New_York' : 'Asia/Kolkata';
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, weekday: 'short', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(now).map((x) => [x.type, x.value]));
-  if (p.weekday === 'Sat' || p.weekday === 'Sun') return 1;
-  const min = (Number(p.hour) % 24) * 60 + Number(p.minute);
-  const [o, cl] = m === 'US' ? [570, 960] : [555, 930];
-  if (min <= o) return 1;   // before the open: yesterday's full day is what the snapshot shows
-  if (min >= cl) return 1;
-  return (min - o) / (cl - o);
+  const {date,minutes}=marketParts(m,now);
+  const w=dayWindows(m,date);
+  if(!w)return 1;
+  const [o,cl]=w.regular;
+  return minutes<o||minutes>=cl?1:(minutes-o)/(cl-o);
 }
 export const marketOpen = (m: CcMarket, now: Date) => sessionDone(m, now) < 1;
 
