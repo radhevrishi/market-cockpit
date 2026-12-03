@@ -263,7 +263,7 @@ export default function CommandCenter() {
     return () => ctl.abort();
   }, [labKey, labMarket, labTicker, labCached]);
   const stats0 = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
-  const stats = stats0 ? fillFromLab(stats0, lab[labKey]) : null;
+  const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
   const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
@@ -503,14 +503,17 @@ function TradePlanRow({ plan, m, t }: { plan: TradePlan; m: 'US' | 'IN'; t: stri
 }
 
 // zzz1327 — fill "—" fundamentals from the Company Lab card (company filings); filled cells say where the figure came from
-function fillFromLab(stats: ReturnType<typeof keyStats>, card: any): ReturnType<typeof keyStats> {
+function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): ReturnType<typeof keyStats> {
   if (!card) return stats;
   const q = card.quarter || {}, ex = card.extras || {};
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const p0 = (v: number) => `${v.toFixed(0)}%`;
+  const end = typeof q.r40?.fcfEnd === 'string' ? Date.parse(q.r40.fcfEnd) : NaN;
+  const fresh = Number.isFinite(end) && end <= now.getTime() && now.getTime() - end <= 456 * 86_400_000;
+  const fcfBlank = stats.find(x=>x.k==='FCF margin')?.v==='—';
   const fills: Record<string, { v: string; tip: string } | null> = {
-    'FCF margin': n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
-    'Rule of 40': n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
+    'FCF margin': fresh && n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
+    'Rule of 40': fresh && fcfBlank && n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
     'Gross margin': n(q.gm?.now) != null ? { v: p0(q.gm.now), tip: `Gross margin, quarter ${q.gm.label}` } : null,
     'OPM': n(q.om?.now) != null ? { v: p0(q.om.now), tip: `Operating margin, quarter ${q.om.label}` } : null,
     'ROCE': n(ex.roce) != null ? { v: p0(ex.roce), tip: 'Return on capital employed' } : null,
