@@ -298,7 +298,7 @@ export default function MarketLeadership() {
 
   const themeRows = useMemo(() => side.views.flatMap(v=>{const r=side.reads.get(v.row.id);return r?[{v,r,s:survivalClass(v.row,r)}]:[]}), [side]);
   const radar = useMemo(() => themeRows.filter((x) => ['EMERGING_LEADER', 'EARLY_ROTATION', 'STABILISING', 'FAILED_TRANSITION'].includes(x.r.state)).sort((a, b) => watchlistOrder(a.r, b.r)), [themeRows]);
-  const filteredThemes=(themeSection==='radar'?radar:themeRows.filter(x=>themeSection==='all'||(themeSection==='held'?!!perfTheme.get(x.v.row.id)?.members.some(mm=>held.has(mm.t)):themeSection==='failed'?['BROKEN','FAILED_TRANSITION'].includes(x.r.state):['HOLDING_UP','FALLING_LESS','RECOVERING','CONFIRMED_LEADER','EMERGING_LEADER'].includes(x.s)))).filter(({v})=>!themeQuery.trim()||(v.row.name+' '+v.row.id).toLowerCase().includes(themeQuery.trim().toLowerCase()));
+  const filteredThemes=(themeSection==='radar'?radar.filter(x=>x.r.state!=='FAILED_TRANSITION'):themeRows.filter(x=>themeSection==='all'||(themeSection==='held'?!!perfTheme.get(x.v.row.id)?.members.some(mm=>held.has(mm.t)):themeSection==='failed'?['BROKEN','FAILED_TRANSITION'].includes(x.r.state):['HOLDING_UP','FALLING_LESS','RECOVERING','CONFIRMED_LEADER','EMERGING_LEADER'].includes(x.s)))).filter(({v})=>!themeQuery.trim()||(v.row.name+' '+v.row.id).toLowerCase().includes(themeQuery.trim().toLowerCase()));
   const visibleThemes=themeSection==='radar'?filteredThemes:filteredThemes.slice().sort((a,b)=>SURV_ORDER.indexOf(a.s)-SURV_ORDER.indexOf(b.s)||(b.r.rel12w??-Infinity)-(a.r.rel12w??-Infinity));
   const trans = useMemo(() => leadershipTransitions(side.views.map((v) => v.row), side.reads, 6), [side]);
   const cross = useMemo(() => CROSS_PAIRS.map((pr) => {
@@ -480,7 +480,7 @@ export default function MarketLeadership() {
             </div>
             <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:10}}>
               <input aria-label="Search leadership stocks" placeholder="Ticker, company, industry or theme" value={leaderQuery} onChange={e=>{setLeaderQuery(e.target.value);setShowAllLeaders(false)}} style={{minWidth:220,flex:'1 1 240px',maxWidth:420,padding:7,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/>
-              <label>Sort <select value={leaderSort} onChange={e=>{setLeaderSort(e.target.value as ReviewSort);setShowAllLeaders(false)}} style={{padding:6,marginLeft:5,background:T.bg,color:T.text,border:'1px solid '+T.border}}><option value="priority">Portfolio &amp; review priority</option><option value="rs">RS high to low</option><option value="relM1">Relative 1M strength</option><option value="dd">Closest to high</option></select></label>
+              <label>Sort <select value={leaderSort} onChange={e=>{setLeaderSort(e.target.value as ReviewSort);setShowAllLeaders(false)}} style={{padding:6,marginLeft:5,background:T.bg,color:T.text,border:'1px solid '+T.border}}><option value="priority">Portfolio &amp; review priority</option><option value="rs">RS high to low</option><option value="relM1">Relative 1M strength</option><option value="dd">Closest to high</option><option value="damage">Largest drawdown</option></select></label>
               <span style={{color:T.faint,fontSize:12}}>{filteredLeaders.length} unique stocks</span>
             </div>
             <div style={{overflowX:'auto'}}>
