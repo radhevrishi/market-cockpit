@@ -17,7 +17,8 @@ test('entry gates use actual price distance and ATR, not stale stored x50A',()=>
 });
 test('strict stage, liquidity, negative distribution and conflict gates',()=>{
  assert.equal(qualifies(base,ctx,hits),true);
- for(const p of [{twSt:null},{twSt:3},{twH:0},{distWarn:1},{pxConflict:1},{avgVol10:10}])assert.equal(qualifies({...base,...p},ctx,hits),false);
+ const failures: Partial<ScreenRow>[]=[{twSt:null},{twSt:3},{twH:0},{distWarn:1},{pxConflict:1},{avgVol10:10}];
+ for(const p of failures)assert.equal(qualifies({...base,...p},ctx,hits),false);
  const ipo={...base,ema200:null,sma200:null,twSt:null,ipoD:Math.floor(ctx.now.getTime()/86400000)-100};
  assert.equal(qualifies(ipo,ctx,hits),false);
  assert.equal(qualifies(ipo,ctx,[...hits,{id:'ipo-leaders',name:'IPO',family:'IPO'}]),true);
