@@ -296,6 +296,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   return (
     <section className="mc-mcell" aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
       <header className="mc-mcell-hd">
+        {!pro&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'inline-flex', gap: 4 }}>
           <select aria-label="Market and listing" value={cell.m === 'US' ? 'US' : cell.x === 'BSE' ? 'BSE' : 'NSE'} className="mc-min"
             onChange={(e) => { const v = e.target.value; const { x: _d, ...rest } = cell; void _d; onChange(v === 'US' ? { ...rest, m: 'US' } : { ...rest, m: 'IN', ...(v === 'BSE' ? { x: 'BSE' as const } : {}) }); }}>
@@ -314,7 +315,6 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         </span> : null}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
-        <VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>
         <NavLink href={fullChartHref(cell)} className="mc-mlink" title="Open on the full chart page (drawings, studies, patterns) — same listing">Full chart ↗</NavLink>
       </header>
       <div className="mc-mcell-info" data-identity={url}>

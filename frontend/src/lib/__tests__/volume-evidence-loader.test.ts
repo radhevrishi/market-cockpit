@@ -29,11 +29,12 @@ test('all chart workspaces mount the visible shared score, outside collapsed sto
  const read=(p:string)=>readFileSync(resolve(process.cwd(),'src',p),'utf8');
  const cc=read('components/command-center/CommandCenter.tsx');
  assert.match(cc,/<ChartCell[^>]*\bpro\b/);
- assert.doesNotMatch(cc,/<VolumeQualityStrip/);
- assert.match(read('components/charts/ChartWorkspace.tsx'),/<VolumeQualityStrip/);
+ assert.ok(cc.indexOf("<VolumeQualityStrip")>cc.indexOf('className="mc-cc-nav"') && cc.indexOf("<VolumeQualityStrip")<cc.indexOf('<div id="mc-cc-stock-details"'));
+ const workspace=read('components/charts/ChartWorkspace.tsx');
+ assert.ok(workspace.indexOf('<VolumeQualityStrip')>workspace.indexOf('className="ct-bar"') && workspace.indexOf('<VolumeQualityStrip')<workspace.indexOf('className="ct-search"'));
  const grid=read('components/charts/MultiChart.tsx');
- assert.match(grid, /<VolumeQualityStrip[^>]*symbol=\{cell\}/);
- assert.doesNotMatch(grid, /!pro\s*&&\s*<VolumeQualityStrip/);
+ assert.match(grid, /!pro&&<VolumeQualityStrip[^>]*symbol=\{cell\}/);
+ assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("<form onSubmit",grid.indexOf("mc-mcell-hd")));
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("</header>",grid.indexOf("mc-mcell-hd")));
  assert.match(grid,/grid-template-rows: auto auto 1fr; min-height: 340px/);
  assert.doesNotMatch(grid,/data-volume-strip/);

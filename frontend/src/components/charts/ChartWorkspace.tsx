@@ -1098,6 +1098,7 @@ export default function ChartWorkspace() {
       <style>{LAYOUT_CSS}</style>
       {/* zzz1013 — one toolbar: symbol · chart period · range | layout · indicators | view controls */}
       <div className="ct-bar">
+        {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
         <form onSubmit={submitSearch} className="ct-search" role="search" aria-label="Open a chart">
           <select aria-label="Market" value={queryMarket} onChange={(e) => setQueryMarket(e.target.value as Market)}>
             <option value="US">US</option>
@@ -1123,7 +1124,6 @@ export default function ChartWorkspace() {
           ))}
         </span>
         <span className="ct-spacer" />
-        {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
         <LayoutPicker L={L} />
         <div style={{ position: 'relative' }}>
           <button ref={indicatorsBtnRef} type="button" className="ct-btn" aria-expanded={showIndicators} aria-haspopup="dialog" aria-controls="mc-indicators-panel" onClick={() => setShowIndicators((v) => !v)}>

@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {lastCompletedSession,isTradingDay} from '@/lib/exchange-calendar';
 import {readVolumeEvidence,type VolumeSymbol,type VolumeEvidence} from '@/lib/command-center/volume-evidence-loader';
-import {completedVolumeBars,volumeQuality} from '@/lib/command-center/volume-quality';
+import {completedVolumeBars,volumeQualityWithFreshness} from '@/lib/command-center/volume-quality';
 type SymbolRef=VolumeSymbol;
 type Load=VolumeEvidence;
 export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
@@ -24,13 +24,13 @@ export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void read()},600000);
   return()=>{off=true;ctl?.abort();clearInterval(timer)};
  },[symbol.m,symbol.t,symbol.x,revision]);
- const report=useMemo(()=>load?volumeQuality(completedVolumeBars(load.raw,load.cut).filter(b=>isTradingDay(symbol.m,b.date)),symbol.m,load.cut,load.dates):null,[load,symbol.m]);
+ const report=useMemo(()=>load?volumeQualityWithFreshness(completedVolumeBars(load.raw,load.cut).filter(b=>isTradingDay(symbol.m,b.date)),symbol.m,load.cut,load.dates):null,[load,symbol.m]);
  const score=report?.score??null,hasEvent=report?.parts.some(p=>p.name==='Post-results demand'&&p.points!==null);
  const color=score===null?'inherit':score>=70?'#15803d':score<45?'#dc2626': '#b45309';
  const reason=error||report?.warnings[0]||'Reading completed sessions…';
  return <span style={{display:'inline-flex',flexShrink:0,alignItems:'center',verticalAlign:'middle'}}>
- <button type="button" aria-label="Volume Score details" aria-haspopup="dialog" data-testid="volume-score" title={score===null?reason:report?.verdict+' · through '+report?.asOf} onClick={()=>dialogRef.current?.showModal()} style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap',fontSize:12,lineHeight:1.3,padding:'4px 8px',border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:5,background:'var(--mc-bg-0,#fff)',color:'var(--mc-text-0,#111827)',cursor:'pointer'}}>
- <b>Volume Score</b><strong style={{color,fontVariantNumeric:'tabular-nums'}}>{score??'—'}/100</strong>
+ <button type="button" aria-label="Volume Score details" aria-haspopup="dialog" data-testid="volume-score" title={score===null?reason:report?.verdict+' · through '+report?.asOf+(report?.staleSessions?' · delayed history':'')} onClick={()=>dialogRef.current?.showModal()} style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap',fontSize:12,lineHeight:1.3,padding:'4px 8px',border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:5,background:'var(--mc-bg-0,#fff)',color:'var(--mc-text-0,#111827)',cursor:'pointer'}}>
+ <b>Volume Score</b><strong style={{color,fontVariantNumeric:'tabular-nums'}}>{score??'—'}/100</strong>{!!report?.staleSessions&&<small style={{color:'#b45309'}}>Delayed</small>}{score===null&&<small>{error||report?'N/A':'Loading'}</small>}
  </button>
  <dialog ref={dialogRef} aria-label="Volume Score evidence" onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close()}} style={{boxSizing:'border-box',width:'min(540px,calc(100vw - 32px))',maxHeight:'min(75vh,720px)',overflow:'auto',margin:'auto',padding:18,border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:10,background:'var(--mc-bg-0,#fff)',color:'var(--mc-text-0,#111827)',fontSize:13,lineHeight:1.5,boxShadow:'0 16px 60px #0005'}}>
  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}><h2 style={{fontSize:18,margin:0}}>{symbol.t} · Volume Score</h2><button type="button" autoFocus onClick={()=>dialogRef.current?.close()}>Close ✕</button></div>
