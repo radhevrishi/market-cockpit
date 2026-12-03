@@ -19,8 +19,8 @@
 //     up close of ≥ 1.25% on higher volume than the day before, on day 4 or later of a live attempt. A follow-through
 //     is ONE piece of evidence; the page never calls a recovery on it alone.
 //   Leaders — liquid companies with the strongest run-up INTO their 52-week high (price a year ago → 52-week high),
-//     top 5% of the liquid universe (15–60 names), run-up ≥ 50%. Chosen by what they did before the high, so a
-//     leader that has since broken is still counted (no survivorship). The count is whatever the data gives.
+//     6% target of the liquid universe (15–40 names), run-up ≥ 40%. Chosen by what they did before the high, so a
+//     leader that has since broken can remain counted. This is a current-universe screen, not a survivorship-free historical study. The count is whatever the data gives.
 // ═══════════════════════════════════════════════════════════════════════════
 
 export type Mkt = 'US' | 'IN';
@@ -157,6 +157,7 @@ export function liquid(r: Row, m: Mkt, lim: { mc: number; adv: number } = LIQ[m]
 
 export interface Breadth {
   n: number; a20: number | null; a50: number | null; a200: number | null; n200: number;
+  n21?: number; n50?: number; nHigh?: number; nLow?: number; // known evidence counts; a20 is legacy field name
   a50Prev: number | null;               // yesterday's share above the 50-day line (from yesterday's close + average)
   nh: number; nl: number; nlKnown: boolean; adv: number; dec: number; unch: number;
   stage2: number | null; stage4: number | null; nStage: number;
@@ -164,20 +165,20 @@ export interface Breadth {
 const share = (k: number, n: number) => (n ? +((k / n) * 100).toFixed(1) : null);
 export function breadthOf(rows: Row[], m: Mkt): Breadth {
   const u = rows.filter((r) => liquid(r, m));
-  let a20 = 0, n20 = 0, a50 = 0, n50 = 0, a200 = 0, n200 = 0, p50 = 0, np50 = 0, nh = 0, nl = 0, nlK = 0, adv = 0, dec = 0, unch = 0, s2 = 0, s4 = 0, ns = 0;
+  let a20 = 0, n20 = 0, a50 = 0, n50 = 0, a200 = 0, n200 = 0, p50 = 0, np50 = 0, nh = 0, nl = 0, nlK = 0, nhK = 0, adv = 0, dec = 0, unch = 0, s2 = 0, s4 = 0, ns = 0;
   for (const r of u) {
     const px = r.px!;
     if (num(r.sma21)&&r.sma21>0) { n20++; if (px > r.sma21) a20++; }
     if (num(r.sma50)&&r.sma50>0) { n50++; if (px > r.sma50) a50++; }
     if (num(r.sma200)&&r.sma200>0) { n200++; if (px > r.sma200) a200++; }
     if (num(r.sma50P) && r.sma50P>0 && num(r.chg) && r.chg>-100) { const prev = px / (1 + r.chg / 100); np50++; if (prev > r.sma50P) p50++; }
-    if (num(r.hi52) && px >= r.hi52 * 0.99) nh++;
-    if (num(r.lo52)) { nlK++; if (px <= r.lo52 * 1.01) nl++; }
+    if (num(r.hi52) && r.hi52>0 && r.hi52>=px*.98) {nhK++;if(px>=r.hi52*.99)nh++;}
+    if (num(r.lo52) && r.lo52>0 && r.lo52<=px*1.02 && (!num(r.hi52)||r.lo52<=r.hi52)) { nlK++; if (px <= r.lo52 * 1.01) nl++; }
     if (num(r.chg)) { if (r.chg > 0.05) adv++; else if (r.chg < -0.05) dec++; else unch++; }
     if (num(r.twSt)&&[1,2,3,4].includes(r.twSt)) { ns++; if (r.twSt === 2) s2++; if (r.twSt === 4) s4++; }
   }
-  return { n: u.length, a20: share(a20, n20), a50: share(a50, n50), a200: share(a200, n200), n200, a50Prev: np50 >= 50 ? share(p50, np50) : null,
-    nh, nl, nlKnown: nlK >= u.length * 0.5, adv, dec, unch, stage2: share(s2, ns), stage4: share(s4, ns), nStage: ns };
+  return { n: u.length, a20: share(a20, n20), a50: share(a50, n50), a200: share(a200, n200), n200, n21:n20,n50,nHigh:nhK,nLow:nlK,a50Prev: np50 >= 50 ? share(p50, np50) : null,
+    nh, nl, nlKnown: u.length>0&&nlK >= u.length * 0.5, adv, dec, unch, stage2: share(s2, ns), stage4: share(s4, ns), nStage: ns };
 }
 
 // ── leaders ────────────────────────────────────────────────────────────────
@@ -206,11 +207,11 @@ export function runUpOf(r: Row): number | null {
 export function leaderState(r: Row): { state: LeaderState; why: string } {
   const px = r.px!, dd = num(r.hi52) ? (1 - px / r.hi52) * 100 : null;
   const a50 = num(r.sma50)&&r.sma50>0 ? px > r.sma50 : null, a200 = num(r.sma200)&&r.sma200>0 ? px > r.sma200 : null;
-  const rising50 = num(r.sma50) && num(r.sma50P) ? r.sma50 > r.sma50P : null;
-  if (a200 === false && a50 === true && rising50 !== false) return { state: 'RECOVERING', why: 'below its 200-day line but back above a 50-day line that is not falling' };
+  const rising50 = num(r.sma50) && r.sma50>0 && num(r.sma50P) && r.sma50P>0 ? r.sma50 >= r.sma50P : null;
+  if (a200 === false && a50 === true && rising50 === true) return { state: 'RECOVERING', why: 'below its 200-day line but back above a 50-day line that is not falling' };
   // zzz1291 — "Broken" only below the 200-day line (or, with too little history for one, 35%+ off the high and below the 50-day).
   // A name 35%+ off its high but still above its 200-day line is under pressure, said with both facts (STLTECH).
-  const short = a200 == null ? ' (fewer than 200 sessions of history — no 200-day line yet)' : '';
+  const short = a200 == null ? ' (200-day average unavailable; insufficient history or missing data)' : '';
   if (a200 === false) return { state: 'BROKEN', why: `below its 200-day line${dd != null ? `, ${dd.toFixed(0)}% off its high` : ''}` };
   if (a200 == null && a50 === false && dd != null && dd >= 35) return { state: 'BROKEN', why: `${dd.toFixed(0)}% off its high and below its 50-day line${short}` };
   if (a50 === false || (dd != null && dd >= 15)) return { state: 'UNDER_PRESSURE', why: a50 === false ? `below its 50-day line${a200 ? ', still above its 200-day' : short}` : `${dd!.toFixed(0)}% off its high${a200 ? ', still above its 200-day line' : short}` };
@@ -244,7 +245,7 @@ export function pickLeaders(rows: Row[], m: Mkt, rsMap: Map<string, number>, ben
   const ORD: Record<LeaderState, number> = { HEALTHY: 0, RECOVERING: 1, UNDER_PRESSURE: 2, BROKEN: 3 };
   const leaders = leaders0.slice().sort((a, b) => ORD[a.state] - ORD[b.state] || b.runUp - a.runUp);
   const cap = m === 'US' ? '$10B and $100M traded a day' : '₹10,000 Cr and ₹25 Cr traded a day';
-  return { leaders, universe, rule: `Up to ${k} of ${universe} large, liquid companies (6% target, capped at 40; market cap ≥ ${cap}) by run-up into their 52-week high (price a year ago → high), run-up ≥ 40%. Candidates require a valid 50-day average; extreme run-ups require a consistent 52-week range. Chosen by the run-up, so leaders that have since broken stay counted. Companies listed under 6 months are left out${recentLeft ? ` (${recentLeft} now)` : ''}; one listed under a year is marked; the run-up uses the available reported return baseline.`, recentLeft };
+  return { leaders, universe, rule: `Up to ${k} of ${universe} large, liquid companies (6% target, 15–40 limit; market cap ≥ ${cap}) by run-up into their 52-week high (price a year ago → high), run-up ≥ 40%. Candidates require a valid 50-day average; extreme run-ups require a consistent 52-week range. Chosen by the run-up, so leaders that have since broken stay counted. Companies listed under 6 months are left out${recentLeft ? ` (${recentLeft} now)` : ''}; one listed under a year is marked; the run-up uses the available reported return baseline.`, recentLeft };
 }
 export interface LeaderHealth { n: number; healthy: number; pressure: number; broken: number; recovering: number; above50: number; above200: number; newHighs: number; newLows: number | null; rsUp: number; rsDown: number; healthyPct: number | null; deterioratingPct: number | null; concentration: 'broad' | 'narrow' | 'very narrow' | null }
 export function leaderHealth(L: Leader[]): LeaderHealth {
@@ -297,7 +298,7 @@ export interface RegimeRead { regime: Regime; label: string; factors: Factor[]; 
 export function regimeOf(b: BenchRead | null, br: Breadth | null, lh: LeaderHealth | null, maxDD6m: number | null): RegimeRead {
   const missing: string[] = [];
   if (!b) missing.push('benchmark prices');
-  if (!br || br.n < 100 || br.a50==null || br.a200==null) missing.push('breadth (screener snapshot)');
+  if (!br || br.n < 100 || br.a50==null || br.a200==null || (br.n50??br.n)<br.n*.8 || br.n200<br.n*.8) missing.push('breadth (screener snapshot)');
   if (!lh || lh.n < 10) missing.push('leader universe');
   if (b && !b.dist.volumeOk) missing.push('benchmark volume (distribution days)');
   if(b&&(b.vs50==null||b.vs200==null))missing.push('benchmark moving averages');
@@ -310,7 +311,7 @@ export function regimeOf(b: BenchRead | null, br: Breadth | null, lh: LeaderHeal
   f.push({ key: 'dist', label: 'Distribution', value: b.dist.volumeOk ? `${b.dist.count} days in 25 sessions (${b.dist.trend})` : 'volume not available',
     tone: !b.dist.volumeOk ? 'unknown' : b.dist.level === 'low' ? 'good' : b.dist.level === 'pressure' ? 'warn' : 'bad', note: '4–5 = pressure, 6+ = heavy; used with the other factors, never alone' });
   if (br && br.n >= 100) f.push({ key: 'breadth', label: 'Breadth', value: `${fmtN(br.a50)}% above 50-day · ${fmtN(br.a200)}% above 200-day`,
-    tone: (br.a50 ?? 0) >= 55 && (br.a200 ?? 0) >= 50 ? 'good' : (br.a50 ?? 0) >= 40 ? 'warn' : 'bad', note: `${br.n} liquid companies; ${br.nh} at 52-week highs${br.nlKnown ? ` vs ${br.nl} at lows` : ''}` });
+    tone: br.a50==null||br.a200==null||(br.n50??br.n)<br.n*.8||br.n200<br.n*.8?'unknown':(br.a50 ?? 0) >= 55 && (br.a200 ?? 0) >= 50 ? 'good' : (br.a50 ?? 0) >= 40 ? 'warn' : 'bad', note: `${br.n} liquid companies; ${br.nh} at 52-week highs${br.nlKnown ? ` vs ${br.nl} at lows` : ''}` });
   if (lh && lh.n >= 10) f.push({ key: 'leaders', label: 'Leaders', value: `${lh.healthy} of ${lh.n} healthy · ${lh.broken} broken`, tone: (lh.healthyPct ?? 0) >= 45 ? 'good' : (lh.healthyPct ?? 0) >= 25 ? 'warn' : 'bad', note: `${lh.above200} of ${lh.n} above their 200-day line` });
   if (b.vol20 != null && b.volMedian != null) f.push({ key: 'vol', label: 'Volatility', value: `${b.vol20.toFixed(0)}% (1-yr median ${b.volMedian.toFixed(0)}%)`, tone: b.vol20 <= b.volMedian * 1.15 ? 'good' : b.vol20 <= b.volMedian * 1.6 ? 'warn' : 'bad', note: '20-day, annualised' });
   if (b.rally.state !== 'no-correction' && b.rally.state !== 'none') f.push({ key: 'rally', label: 'Rally attempt', value: b.rally.state === 'follow-through' ? `follow-through ${b.rally.ftdDay} (+${b.rally.ftdGain}%)` : b.rally.state === 'attempt' ? `day ${b.rally.day}, no follow-through yet` : 'failed — undercut the low', tone: b.rally.state === 'follow-through' ? 'good' : b.rally.state === 'attempt' ? 'neutral' : 'bad', note: `low ${b.rally.lowDay}, ${fmtP(b.rally.fromLow)} since` });
@@ -323,11 +324,11 @@ export function regimeOf(b: BenchRead | null, br: Breadth | null, lh: LeaderHeal
   const hadCorrection = (maxDD6m ?? b.dd) >= 10;
   const lowBounce = b.rally.fromLow ?? 0;
   if (b.dd >= 20 && !above200 && b.slope200 === 'falling') { regime = 'BEAR_MARKET'; reasons.push(`${b.dd.toFixed(0)}% below the high, under a falling 200-day line`); }
-  else if (hadCorrection && b.rally.state === 'follow-through' && above50 && (bp50 ?? 0) >= 50 && (hp ?? 0) >= 35) { regime = 'CONFIRMED_RECOVERY'; reasons.push(`follow-through on ${b.rally.ftdDay}, back above the 50-day line, ${bp50}% of stocks above theirs, ${hp}% of leaders healthy`); }
+  else if (missing.length===0 && hadCorrection && b.rally.state === 'follow-through' && above50 && (bp50 ?? 0) >= 50 && (hp ?? 0) >= 35) { regime = 'CONFIRMED_RECOVERY'; reasons.push(`follow-through on ${b.rally.ftdDay}, back above the 50-day line, ${bp50}% of stocks above theirs, ${hp}% of leaders healthy`); }
   else if (hadCorrection && lowBounce >= 5 && (b.rally.state === 'follow-through' || b.rally.state === 'attempt') && (b.vs20 ?? -1) > 0) { regime = 'EARLY_RECOVERY'; reasons.push(`${lowBounce}% off the low with a live rally attempt (day ${b.rally.day})${b.rally.state === 'follow-through' ? ' and a follow-through' : ''}; breadth / leaders not yet confirming`); }
   else if (b.dd >= 15) { regime = 'SEVERE_CORRECTION'; reasons.push(`${b.dd.toFixed(0)}% below the high`); }
   else if (b.dd >= 8 || !above200 || (dist != null && dist >= 6 && !above50)) { regime = 'MARKET_CORRECTION'; reasons.push(!above200 ? 'below the 200-day line' : b.dd >= 8 ? `${b.dd.toFixed(0)}% below the high` : `${dist} distribution days and below the 50-day line`); }
-  else if (above50 && above200 && (dist == null || dist <= 4) && (bp50 == null || bp50 >= 55) && (hp == null || hp >= 45)) { regime = 'STRONG_UPTREND'; reasons.push('above both lines; available distribution, breadth and leadership checks support the trend'); }
+  else if (missing.length===0 && above50 && above200 && dist!==null && dist <= 4 && bp50!==null && bp50>=55 && br!.a200!>=50 && hp!==null && hp>=45) { regime = 'STRONG_UPTREND'; reasons.push('above both lines; distribution, breadth and leadership checks confirm the trend'); }
   else if (above200) {
     regime = 'UPTREND_UNDER_PRESSURE';
     if (!above50) reasons.push('below the 50-day line');
@@ -365,6 +366,7 @@ export function postureOf(r: RegimeRead, b: BenchRead | null, br: Breadth | null
     case 'EARLY_RECOVERY': case 'CONFIRMED_RECOVERY': posture = 'RECOVERY'; level = r.regime === 'CONFIRMED_RECOVERY' ? 'Moderate' : 'Elevated'; break;
     default: posture = 'CAUTIOUS'; level = 'Moderate';
   }
+  if(!r.complete&&(posture==='AGGRESSIVE'||posture==='NORMAL')){posture='CAUTIOUS';level='Moderate';ev.push('Incomplete market evidence: '+r.missing.join(', '));}
   if (posture === 'DEFENSIVE') {
     avoid.push(`New aggressive buying while ${lh ? `${lh.broken} of ${lh.n} leaders are broken` : 'leadership is weak'}${b.dist.volumeOk ? ` and ${b.dist.count} distribution days are live` : ''}.`);
     avoid.push('Averaging down into names below their 200-day line.');
@@ -375,8 +377,8 @@ export function postureOf(r: RegimeRead, b: BenchRead | null, br: Breadth | null
     worsen.push(`A close below the correction low${b.rally.lowDay ? ` (${b.rally.lowDay})` : ''}, or the remaining healthy leaders breaking their 50-day lines.`);
   } else if (posture === 'CAUTIOUS') {
     avoid.push('Chasing extended names; adding size before distribution eases.');
-    if (b.dist.volumeOk && b.dist.count >= 4) avoid.push(`Ignoring the ${b.dist.count} distribution days — they say large holders are selling into strength.`);
-    watch.push(`Whether the ${lh?.healthy ?? 0} healthy leaders hold their 50-day lines.`);
+    if (b.dist.volumeOk && b.dist.count >= 4) avoid.push(`Ignoring the ${b.dist.count} distribution days — they flag possible selling pressure; volume does not identify sellers.`);
+    watch.push(lh?`Whether the ${lh.healthy} healthy leaders hold their 50-day lines.`:'Leadership data unavailable; confirm before assessing risk.');
     improve.push('Distribution count falling below 4 and breadth widening (more stocks above their 50-day).');
     worsen.push('Benchmark closing below its 50-day line with breadth below 40%, or 6+ distribution days.');
   } else if (posture === 'RECOVERY') {
