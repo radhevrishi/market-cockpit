@@ -40,6 +40,10 @@ test('before a sector index exists, an equal-weight basket leads, marked *', () 
 test('wired: jobs, holdings marks', () => {
   const read = (p: string) => fs.readFileSync(path.join(__dirname, '..', '..', p), 'utf8');
   assert.match(read('lib/app-scheduler.ts'), /leadership-regime-in[\s\S]*leadership-regime-us/);
-  assert.match(read('components/market-leadership/MarketLeadership.tsx'), /Your holdings vs leadership/);
+  const ui=read('components/market-leadership/MarketLeadership.tsx');
+  assert.match(ui,/Stock leadership &amp; portfolio watch/);
+  assert.match(ui,/stockReview\(p\?\.leaders/);
+  assert.match(ui,/HeldDot on=\{l\.held\}/);
+  assert.match(ui,/Not on shortlist/);
   assert.match(read('components/market-leadership/PerfTabs.tsx'), /export function useHeld/);
 });

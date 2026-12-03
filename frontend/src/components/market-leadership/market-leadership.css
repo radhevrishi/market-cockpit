@@ -1,0 +1,31 @@
+/* Scoped workspace design: no global typography or layout changes. */
+.mlr-workspace{box-sizing:border-box;width:100%;min-width:0;max-width:none;margin:0;padding:16px clamp(12px,1.4vw,24px) 32px;font-family:inherit;font-size:14px;line-height:1.55;overflow-wrap:break-word}
+.mlr-workspace *{box-sizing:border-box}
+.mlr-workspace h1{font-size:clamp(22px,1.7vw,28px)!important;font-weight:700!important;letter-spacing:-.025em!important;line-height:1.2}
+.mlr-workspace h2{font-size:18px!important;font-weight:650!important;letter-spacing:-.015em!important;line-height:1.35}
+.mlr-workspace .mlr-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mlr-workspace .mlr-nav{position:sticky;top:0;z-index:5;display:flex;gap:4px;overflow-x:auto;flex-wrap:nowrap;align-items:center;padding:8px 0;margin:12px 0 16px;border-bottom:1px solid var(--mc-border-1);background:var(--mc-bg-0)}
+.mlr-workspace .mlr-nav button{flex:0 0 auto;white-space:nowrap;font-size:13px;font-weight:600;line-height:1.5;padding:9px 13px;border:0;border-bottom:2px solid transparent;border-radius:5px 5px 0 0;background:transparent;color:var(--mc-text-2);cursor:pointer}
+.mlr-workspace .mlr-nav button[aria-pressed=true]{border-bottom-color:var(--mc-cyan);color:var(--mc-cyan);background:color-mix(in srgb,var(--mc-cyan) 7%,transparent)}
+.mlr-workspace .mlr-asof{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12px;color:var(--mc-text-2);padding:8px 0}
+.mlr-workspace .mlr-section{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;margin:20px 0 10px}
+.mlr-workspace .mlr-stat{min-width:0;padding:12px 14px!important;border-radius:8px!important}
+.mlr-workspace .mlr-stat-label{font-size:12px!important;font-weight:600!important;letter-spacing:0!important;text-transform:none!important;color:var(--mc-text-2)!important}
+.mlr-workspace .mlr-stat-value{font-size:clamp(18px,1.4vw,24px)!important;font-weight:650!important;line-height:1.3!important;overflow-wrap:anywhere}
+.mlr-workspace .mlr-btn{font-family:inherit;font-size:13px!important;font-weight:600!important;line-height:1.45;padding:7px 12px!important;border-radius:6px!important}
+.mlr-workspace button,.mlr-workspace input,.mlr-workspace select{font-family:inherit;max-width:100%}
+.mlr-workspace input:not([type=checkbox]),.mlr-workspace select{font-size:13px!important;min-height:34px;border:1px solid var(--mc-border-2)!important;border-radius:6px;background:var(--mc-bg-1)!important;color:var(--mc-text-1)!important;padding:6px 9px!important}
+.mlr-workspace button:focus-visible,.mlr-workspace a:focus-visible,.mlr-workspace summary:focus-visible,.mlr-workspace input:focus-visible,.mlr-workspace select:focus-visible{outline:2px solid var(--mc-cyan);outline-offset:3px}
+.mlr-workspace table{width:100%;border-collapse:separate!important;border-spacing:0;font-size:13px!important;line-height:1.5;table-layout:auto}
+.mlr-workspace thead th{padding:10px 9px!important;font-size:12px!important;font-weight:650!important;background:var(--mc-bg-2);border-bottom:1px solid var(--mc-border-2);vertical-align:bottom;white-space:normal!important;line-height:1.3}
+.mlr-workspace tbody td{padding:9px!important;vertical-align:top;white-space:normal!important;overflow-wrap:anywhere}
+.mlr-workspace tbody tr:nth-child(even){background:color-mix(in srgb,var(--mc-bg-2) 40%,transparent)}
+.mlr-workspace tbody tr:hover{background:color-mix(in srgb,var(--mc-cyan) 5%,var(--mc-bg-1))}
+.mlr-workspace tbody td:not(:first-child){font-variant-numeric:tabular-nums}
+.mlr-workspace details{min-width:0}
+.mlr-workspace summary{cursor:pointer;line-height:1.5}
+.mlr-workspace .mlr-survival{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(200px,2fr) minmax(80px,.65fr) minmax(80px,.65fr) minmax(100px,1fr);gap:10px;align-items:center;font-size:13px;padding:8px 6px;border-bottom:1px solid var(--mc-border-1)}
+.mlr-workspace .mlr-survival-track{height:20px;position:relative;background:var(--mc-bg-2);border-radius:4px;min-width:0}
+.mlr-workspace .mlr-survival-scroll{overflow:auto;max-height:680px}
+.mlr-workspace .mlr-survival-inner{min-width:690px}
+@media(max-width:900px){.mlr-workspace .mlr-two{grid-template-columns:minmax(0,1fr)!important}.mlr-workspace{padding:12px 10px 24px}.mlr-workspace .mlr-nav{position:static}.mlr-workspace .mlr-stat{padding:10px!important}.mlr-workspace table{font-size:12px!important}.mlr-workspace tbody td{padding:7px!important}}
