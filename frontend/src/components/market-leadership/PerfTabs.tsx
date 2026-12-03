@@ -16,7 +16,7 @@ type PP = PerfPayload & { ok: boolean; error?: string; ageMin?: number };
 const heldCache: Partial<Record<Market, Set<string>>> = {};
 const clean = (s: unknown) => String(s || '').toUpperCase().trim().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX|US|IN):/, '').replace(/\.(NS|BO)$/, '').replace(/-(BE|EQ|SM|ST)$/, '');
 export function useHeld(m: Market): Set<string> {
-  const [held, setHeld] = useState<Set<string>>(heldCache[m] ?? new Set());
+  const [held, setHeld] = useState<{market:Market;keys:Set<string>}>(()=>({market:m,keys:heldCache[m]??new Set()}));
   useEffect(() => {
     let off = false;
     const out = new Set<string>();
@@ -24,17 +24,17 @@ export function useHeld(m: Market): Set<string> {
       const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
       if (Array.isArray(raw)) for (const h of raw) { const mk = h?.market === 'US' ? 'us' : 'india'; if (mk === m && h?.symbol) out.add(clean(h.symbol)); }
     } catch { /* none */ }
-    heldCache[m] = out; setHeld(new Set(out));
+    heldCache[m] = new Set(out); setHeld({market:m,keys:heldCache[m]!});
     if (m === 'us') {
       fetch('/api/v1/us-book', { cache: 'no-store' }).then((r) => r.json()).then((j: any) => {
         if (off) return;
         for (const h of j?.book?.holdings || j?.holdings || []) if (h?.ticker) out.add(clean(h.ticker));
-        heldCache[m] = out; setHeld(new Set(out));
+        heldCache[m] = new Set(out); setHeld({market:m,keys:heldCache[m]!});
       }).catch(() => { /* local only */ });
     }
     return () => { off = true; };
   }, [m]);
-  return held;
+  return held.market===m?held.keys:heldCache[m]??new Set();
 }
 export const HeldDot = ({ on }: { on: boolean }) => (on ? <span title="You hold this" style={{ fontSize: 10.5, fontWeight: 900, color: T.accent, border: `1px solid ${tint(T.accent, 45)}`, borderRadius: 4, padding: '0 4px', marginLeft: 4 }}>● HELD</span> : null);
 const cache: Partial<Record<Market, PP>> = {};
@@ -51,7 +51,7 @@ export function usePerf(m: Market, reload: number, enabled=true): { d: PP | null
         const j: PP = await r.json();
         if (off) return;
         if (j.ok) { cache[m] = j; setD(j); setErr(null); } else if (n < 3) (timer=setTimeout(() => void go(n + 1), 20_000)); else setErr(j.error || 'not available');
-      } catch { if (!off && n < 3) (timer=setTimeout(() => void go(n + 1), 20_000)); }
+      } catch { if (!off && n < 3) (timer=setTimeout(() => void go(n + 1), 20_000)); else if(!off)setErr('Performance data unavailable; refresh to retry.'); }
     };
     void go(0);
     return () => { off = true;ctl.abort();if(timer)clearTimeout(timer); };
@@ -120,7 +120,7 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: T.dim }}>Sort by</span>
         {PERF_KEYS.map((k) => <button key={k} type="button" onClick={() => setSortK(k)} style={{ fontSize: 13, fontWeight: 900, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: `1px solid ${sortK === k ? T.accent : T.border}`, background: sortK === k ? tint(T.accent, 14) : 'transparent', color: sortK === k ? T.accent : T.dim }}>{PERF_LABEL[k]}</button>)}
-        <select aria-label="Return ranking direction" value={direction} onChange={e=>{setDirection(e.target.value as typeof direction);setOpen(null);setShowAll(false)}}><option value="leaders">Strongest first</option><option value="laggards">Weakest first</option></select><label style={{fontSize:12}}><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Compact periods</label><span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>as of {d.indices.find((x) => x.at)?.at ?? '—'} close · built {new Date(d.builtAt).toLocaleTimeString()}{d.ageMin != null ? ` (${d.ageMin} min ago)` : ''}{d.missing.length ? ` · not available: ${d.missing.join(', ')}` : ''}</span>
+        <select aria-label="Return ranking direction" value={direction} onChange={e=>{setDirection(e.target.value as typeof direction);setOpen(null);setShowAll(false)}}><option value="leaders">Strongest first</option><option value="laggards">Weakest first</option></select><label style={{fontSize:12}}><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Compact periods</label><span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>index close {d.indices.find((x) => x.at)?.at ?? '—'} · built {new Date(d.builtAt).toLocaleTimeString()}{d.ageMin != null ? ` (${d.ageMin} min ago)` : ''}{d.missing.length ? ` · not available: ${d.missing.join(', ')}` : ''}</span>
       </div>
       {section==='indices'&&<div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
@@ -223,11 +223,11 @@ export function CyclesTab({ m, d, err, history }: { m: Market; d: PP | null; err
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <div style={{ ...card, padding: '10px 12px' }}>
-        <div style={{ fontSize: 18, fontWeight: 900 }}>{done.length} bull runs since {cy.from?.slice(0, 4)} — what led each one</div>
+        <h2 style={{margin:0}}>{done.length} bull runs since {cy.from?.slice(0, 4)} — what led each one</h2>
         <div style={{ fontSize: 13, color: T.dim, marginTop: 2 }}>{cy.benchName}, weekly closes, log scale. <span style={{ color: T.up, fontWeight: 800 }}>Green</span> = bull run (low → peak), <span style={{ color: T.down, fontWeight: 800 }}>red</span> = bust (a fall of 20%+). A new cycle is usually led by a different theme than the last one.</div>
         <CycleChart w={cy.weekly} list={cy.list} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px,100%), 1fr))', gap: 10 }}>
         {cy.list.slice().reverse().map((c, k) => (
           <div key={k} style={{ ...card, padding: '10px 12px', borderColor: c.current ? tint(T.accent, 50) : undefined }}>
             <div style={{ fontSize: 12, color: T.faint, fontWeight: 900 }}>{c.start.slice(0, 7)} → {c.current ? 'now' : c.peak.slice(0, 7)}{c.current ? ' · CURRENT' : ''}</div>
@@ -237,7 +237,7 @@ export function CyclesTab({ m, d, err, history }: { m: Market; d: PP | null; err
           </div>
         ))}
       </div>
-      <div style={{ fontSize: 12, color: T.faint }}>Turning points need a 20% move the other way to count. "Led by" = the sector indices / funds that rose most over that bull run, from the histories that existed then ({m === 'india' ? 'NSE sector indices start 2010–11; earlier India runs use equal-weight baskets of the large companies of the time, marked *' : 'US sector funds start 1998–99'}). Fall causes are short historical context, written by hand.</div>
+      <details style={{...card,padding:10,fontSize:12,color:T.faint}}><summary style={{fontWeight:600}}>Cycle methodology</summary>Turning points need a 20% move the other way to count. "Led by" = the sector indices / funds that rose most over that bull run, from the histories that existed then ({m === 'india' ? 'NSE sector indices start 2010–11; earlier India runs use equal-weight baskets of the large companies of the time, marked *' : 'US sector funds start 1998–99'}). Fall causes are short historical context, written by hand.</details>
       {history}
     </div>
   );
