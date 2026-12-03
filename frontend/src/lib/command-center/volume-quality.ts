@@ -31,7 +31,7 @@ function demandShare(b:readonly VolumeBar[],from:number,to:number){
  for(let i=Math.max(1,from);i<=to;i++){const ch=b[i].close-b[i-1].close;if(ch>0)up+=b[i].volume;if(ch<0)down+=b[i].volume;}
  return up+down>0?up/(up+down):null;
 }
-function earningsPart(b:readonly VolumeBar[],dates:readonly string[]):VolumePart{
+function earningsPart(b:readonly VolumeBar[],dates:readonly string[],market:Market):VolumePart{
  const max=20,n=b.length;
  // Only one latest archived result. Date-only event times cannot determine pre/post-market release.
  const d=[...dates].filter(dateOk).sort().reverse().find(x=>x<=b[n-1].date);
@@ -39,6 +39,10 @@ function earningsPart(b:readonly VolumeBar[],dates:readonly string[]):VolumePart
  const missing=(evidence:string):VolumePart=>({name:'Post-results demand',points:null,max,evidence});
  if(!d||i<20||i<n-65)return missing('No eligible archived result in the latest 65 completed sessions.');
  if(i+6>=n)return missing(d+' · reaction window not mature (needs 2 reaction and 5 following sessions).');
+ if(b[i].date>addDays(d,4))return missing('Result date cannot be aligned to a nearby trading session.');
+ const actual=new Set(b.slice(i-20,Math.min(n,i+22)).map(z=>z.date));
+ const end=b[Math.min(n-1,i+21)].date;
+ for(let day=b[i-20].date;day<=end;day=addDays(day,1))if(isTradingDay(market,day)&&!actual.has(day))return missing('Missing session in the archived-results reaction window.');
  const v=avg(b.slice(i-20,i).map(x=>x.volume)),base=b[i-1].close;
  const r=b[i+1].close/base-1,rv=avg(b.slice(i,i+2).map(x=>x.volume))/v;
  // Magnitude and volume must agree; high volume alone does not award demand.
@@ -49,11 +53,12 @@ function earningsPart(b:readonly VolumeBar[],dates:readonly string[]):VolumePart
  const has20=i+21<n,late=has20?demandShare(b,i+2,i+21):null;
  const follow=late===null?flow:(flow+clamp((late-.5)/.35,-1,1))/2;
  const points=round(20*clamp(.5+.22*shock+.16*follow+.12*retain));
- return {name:'Post-results demand',points,max,evidence:d+' · 2-session reaction '+pct(r)+' on '+round(rv)+'× prior 20-day volume; next 5 sessions up-volume share '+(u===null?'—':round(u*100)+'%')+'; retained return '+pct(ret)+(late===null?' · 20-session follow-through not yet available':' · 20-session up-volume '+round(late*100)+'%')+'. Archive is selective; not all releases are covered.'};
+ return {name:'Post-results demand',points,max,evidence:d+' · 2-session reaction '+pct(r)+' on '+round(rv)+'× prior 20-day volume; next 5 sessions up-volume share '+(u===null?'—':round(u*100)+'%')+'; retained return '+pct(ret)+(late===null?' · 20-session follow-through not yet available':' · 20-session up-volume '+round(late*100)+'%')+'. Archived result/filing date, not necessarily the actual announcement time; selective coverage.'};
 }
 export function volumeQuality(b:readonly VolumeBar[],market:Market,cut:string,earnings:readonly string[]=[]){
  const n=b.length,last=b[n-1]?.date??null;
  const missing=(reason:string)=>({version:VOLUME_SCORE_VERSION,score:null as number|null,technical:null as number|null,coverage:0,parts:[] as VolumePart[],asOf:last,verdict:'Unavailable',warnings:[reason],events:[] as string[]});
+ if(!dateOk(cut)||b.some((z,i)=>!dateOk(z.date)||!isTradingDay(market,z.date)||z.date>cut||(i>0&&z.date<=b[i-1].date)||![z.open,z.high,z.low,z.close,z.volume].every(v=>finite(v)&&v>0)||z.low>Math.min(z.open,z.close)||z.high<Math.max(z.open,z.close)))return missing('Invalid or non-trading-session OHLCV history.');
  if(n<110||last!==cut)return missing(n<110?'Need at least 110 valid completed daily OHLCV bars.':'Latest completed session missing; no stale score presented.');
  let expected=0,observed=0;const actual=new Set(b.map(x=>x.date));
  for(let d=b[n-110].date;d<=cut;d=addDays(d,1)){if(isTradingDay(market,d)){expected++;if(actual.has(d))observed++;}if(expected>260)return missing('Recent daily history has excessive gaps.');}
@@ -81,7 +86,7 @@ export function volumeQuality(b:readonly VolumeBar[],market:Market,cut:string,ea
  if(!above50)setup=Math.min(setup,.5);
  if(quiet)signals.push('Quiet pullback above 50DMA');if(recentBreak)signals.push('Recent volume breakout');if(pocket>=n-5)signals.push('Pocket-pivot volume signature');if(failed)warnings.push('Recent volume breakout lost its signal-bar low.');
  add('Constructive volume / breakout',10,setup,'Pullback '+(f.vdu===null?'not applicable':f.vdu===1?'quiet':'heavy')+' · breakout '+(f.vboD===null?'none':f.vboD+' sessions ago')+' · pocket-pivot volume '+(pocket<0?'none':L-pocket+' sessions ago')+' · '+(above50?'above':'below/on')+' 50DMA.');
- parts.push(earningsPart(b,earnings));
+ parts.push(earningsPart(b,earnings,market));
  const base=parts.slice(0,5),known=base.reduce((a,p)=>a+(p.points===null?0:p.max),0);
  if(known<70)return missing('Too little independent technical evidence to score.');
  const technicalRaw=base.reduce((a,p)=>a+(p.points??p.max/2),0);
