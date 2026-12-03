@@ -17,6 +17,7 @@ import type { Bar } from '@/lib/chart-math';
 import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
+import VolumeQualityStrip from '@/components/command-center/VolumeQualityStrip';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
 import CreateAlertDialog from '@/components/alerts/CreateAlertDialog';
 import type {AlertCondition} from '@/lib/alerts/types';
@@ -326,6 +327,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>
+      {!pro&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
         {eventAllowed&&eventOn&&<details style={{position:'absolute',right:8,bottom:8,maxWidth:'min(440px,90%)',maxHeight:'55%',overflow:'auto',zIndex:12,background:'var(--mc-bg-0)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',padding:6,borderRadius:6}}><summary>{eventCurrent?eventCurrent.events.length+' archived events':'Reading events…'}</summary><small>BB blockbuster · E earnings · G guidance · O order · F filing/business event. Filing dates, not predicted market reaction dates. Archive coverage may be incomplete.</small>{eventCurrent?.unavailable.length?<p>Unavailable: {eventCurrent.unavailable.join(', ')}</p>:null}{eventCurrent?.events.slice().reverse().map(e=><div key={e.id} style={{padding:'4px 0'}}>{e.date} · {e.label} · {e.url?<a href={e.url} target="_blank" rel="noreferrer">{e.headline}</a>:e.headline}</div>)}</details>}
@@ -350,7 +352,7 @@ export const MULTICHART_CSS = `
 .mc-mgrid[data-n="1"] { grid-template-columns: 1fr; }
 .mc-mgrid[data-n="2"] { grid-template-columns: 1fr 1fr; }
 .mc-mgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto auto minmax(260px,1fr); min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
 .mc-mcell-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--mc-border-3); flex-wrap: wrap; }
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }
