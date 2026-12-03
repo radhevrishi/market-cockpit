@@ -24,7 +24,7 @@ export function mergeArchive(events:readonly ArchiveEvent[],from:string,to:strin
   if(!archiveTicker(e.ticker)||!archiveDate(e.date)||e.date<from||e.date>to||!e.headline.trim())continue;
   // Same company, date, kind AND source document. Different claims or periods
   // on one date are not merged merely because their headlines resemble one another.
-  const key=JSON.stringify([e.market,e.ticker,e.date,e.kind,e.url??e.headline,e.kind==='EARNINGS'?e.headline:'']);
+  const key=JSON.stringify([e.market,e.ticker,e.date,e.kind,e.url??null,e.headline.trim().replace(/\s+/g,' ')]);
   const old=map.get(key);
   map.set(key,old?{...old,sources:[...new Set([...old.sources,...e.sources])],verification:old.verification??e.verification}:{...e});
  }
