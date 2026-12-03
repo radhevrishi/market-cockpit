@@ -1,10 +1,10 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';
 import {lastCompletedSession,isTradingDay} from '@/lib/exchange-calendar';
-import {archiveTicker} from '@/lib/research-archive';
-import {completedVolumeBars,volumeQuality,archivedEarnings} from '@/lib/command-center/volume-quality';
-type SymbolRef={t:string;m:'IN'|'US';x?:'NSE'|'BSE'};
-type Load={raw:any;cut:string;dates:string[];archiveStatus:string};
+import {readVolumeEvidence,type VolumeSymbol,type VolumeEvidence} from '@/lib/command-center/volume-evidence-loader';
+import {completedVolumeBars,volumeQuality} from '@/lib/command-center/volume-quality';
+type SymbolRef=VolumeSymbol;
+type Load=VolumeEvidence;
 export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
  const [load,setLoad]=useState<Load|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{
@@ -12,22 +12,10 @@ export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
   async function read(){
    if(busy||off)return;
    busy=true;ctl=new AbortController();
-   const signal=ctl.signal,cut=lastCompletedSession(symbol.m,new Date()),t=encodeURIComponent(symbol.t);
+   const signal=ctl.signal,cut=lastCompletedSession(symbol.m,new Date());
    try{
-    const chart='/api/v1/chart/'+t+'?market='+symbol.m+'&interval=1d&range=2y&basis=price'+(symbol.x?'&exchange='+symbol.x:'');
-    const archive='/api/v1/command-center/events?market='+symbol.m+'&ticker='+t;
     const get=async(url:string)=>{const child=new AbortController();const abort=()=>child.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const timeout=setTimeout(abort,25000);try{const r=await fetch(url,{signal:child.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timeout);signal.removeEventListener('abort',abort)}};
-    const archiveRead=get(archive).catch(()=>null);
-    const price=await get(chart);
-    if(off||signal.aborted)return;
-    if(!price?.ok||price.market!==symbol.m||archiveTicker(price.ticker)!==archiveTicker(symbol.t)||price.interval!=='1d'||price.basis!=='price'||(symbol.x&&price.requestedExchange!==symbol.x))throw Error('Daily history unavailable or listing mismatch.');
-    setLoad({raw:price,cut,dates:[],archiveStatus:'Reading results archive…'});setError('');
-    const e=await archiveRead;
-    if(off||signal.aborted)return;
-    const valid=e?.ok&&e.market===symbol.m&&Array.isArray(e.tickers)&&e.tickers.includes(archiveTicker(symbol.t));
-    const dates:string[]=valid?(Array.isArray(e.earningsDates)?e.earningsDates.filter((z:any)=>z.ticker===archiveTicker(symbol.t)&&typeof z.date==='string').map((z:any)=>z.date):archivedEarnings(Array.isArray(e.events)?e.events.filter((z:any)=>archiveTicker(z.ticker)===archiveTicker(symbol.t)):[])):[];
-    const status=!valid?'Results archive unavailable':e.unavailable?.length?'Selective results archive · partial sources':'Selective archived filing / results dates';
-    setLoad({raw:price,cut,dates,archiveStatus:status});setError('');
+    await readVolumeEvidence(symbol,cut,get,e=>{setLoad(e);setError('')},()=>!off&&!signal.aborted);
    }catch(e){if(!off&&!signal.aborted){setLoad(null);setError(e instanceof Error?e.message:'Volume history unavailable.');}}
    finally{busy=false;}
   }
