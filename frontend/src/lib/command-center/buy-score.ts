@@ -37,10 +37,12 @@ export interface TradePlan {
 }
 export function tradePlan(r: ScreenRow, pivot: number | null, forming: boolean, now = new Date()): TradePlan | null {
   const a = r as any;
-  if (!fin(r.px) || r.px <= 0) return null;
+  if (!fin(r.px) || r.px <= 0 || !fin(a.adrP) || a.adrP <= 0) return null;
+  // A forming base needs a usable future trigger. Never silently replace a distant or crossed pivot with a market entry.
+  if (forming && (!fin(pivot) || pivot <= r.px || pivot > r.px * 1.1)) return null;
   const usePivot = forming && pivot != null && pivot > r.px && pivot <= r.px * 1.1;
   const entry = usePivot ? pivot! : r.px;
-  const adr = fin(a.adrP) ? a.adrP : 3;
+  const adr = a.adrP;
   const riskPct = clamp(1.5 * adr, 3, 8);
   const stop = entry * (1 - riskPct / 100);
   const sizePct = Math.min(20, Math.round((1 / riskPct) * 1000) / 10);
@@ -167,7 +169,7 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
   score = Math.round(clamp(score, 0, 100));
   const grade: BuyGrade = score >= 75 ? 'A' : score >= 60 ? 'B' : score >= 45 ? 'C' : 'D';
   const extended = fin(a.x50A) && a.x50A > 5;
-  const verdict = grade === 'A' ? (extended ? 'Strong but extended — wait for a pullback' : 'Buy zone')
+  const verdict = grade === 'A' ? (extended ? 'Strong but extended — wait for a pullback' : bb.forming ? 'Strong setup — wait for the pivot breakout' : 'Buy zone')
     : grade === 'B' ? (extended ? 'Good stock, extended — wait' : bb.text?.includes('forming') ? 'Setup forming — buy on the pivot breakout' : 'Watch — close to a buy')
     : grade === 'C' ? 'Not ready' : 'Avoid for now';
   return { score, grade, verdict, parts: { base: Math.round(base), trend: Math.round(trend), rs: Math.round(rsp), volume: Math.round(vol), entry: Math.round(entry) }, plus, minus, cap, pattern: bb.text, plan: tradePlan(r, bb.pivot, bb.forming, now) };
