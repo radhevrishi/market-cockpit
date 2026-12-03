@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {CC_REVIEW_KEY,cleanReviews,patchReview,reviewId,type Review,type ReviewMap} from '@/lib/command-center/review';
+import {readDecisions,subscribeDecisions,setDecision,decisionLookup,type DecisionStatus} from '@/lib/decisions';
+import {chartRecord,chartDecisionInput} from '@/lib/command-center/decision-record';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
 import {readConvictionBeats} from '@/lib/conviction-beats';
 import {readUsConviction} from '@/lib/conviction-beats-us';
@@ -14,6 +16,8 @@ function benchKeys(m:'IN'|'US'):Set<string>{
 }
 export function useReview(m:'IN'|'US'){
  const [reviews,setReviews]=useState(readReviews);
+ const [decisions,setDecisions]=useState(readDecisions);
+ useEffect(()=>{const refresh=()=>setDecisions(readDecisions());refresh();const off=subscribeDecisions(refresh);window.addEventListener('mc:vault:restored',refresh);return()=>{off();window.removeEventListener('mc:vault:restored',refresh)}},[]);
  const [error,setError]=useState<string|null>(null);
  const [held,setHeld]=useState<{market:'IN'|'US';keys:Set<string>}|null>(null);
  const [bench,setBench]=useState(()=>({market:m,keys:benchKeys(m)}));
@@ -40,5 +44,12 @@ export function useReview(m:'IN'|'US'){
    setReviews(old=>patchReview(old,key,patch));setError('Review changes could not be saved to this browser.');
   }
  };
- return {reviews,save,error,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
+ const record=(t:string,x?:string)=>chartRecord(decisions,m,t,reviews[reviewId(m,t,x)]);
+ const saveRecord=(t:string,x:string|undefined,patch:{status?:DecisionStatus;note?:string})=>{
+  const input=chartDecisionInput(readDecisions(),m,t,patch,readReviews()[reviewId(m,t,x)]);
+  const written=setDecision(input),current=decisionLookup(readDecisions(),t,m);
+  if(!current||current.status!==written.status||current.chartNote!==written.chartNote||current.date!==written.date){setError('Journal change could not be saved. Existing local note has been preserved.');return false;}
+  setDecisions(readDecisions());setError(null);return true;
+ };
+ return {reviews,record,saveRecord,save,error,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
 }
