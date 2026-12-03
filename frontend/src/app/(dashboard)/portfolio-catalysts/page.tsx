@@ -33,6 +33,7 @@
 import { exchangeToday, exchangeClock, CURRENCY } from '@/lib/catalyst/exchange-time';
 import { useUrlParam } from '@/lib/use-url-param';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
+import ResearchArchive from '@/components/ResearchArchive';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBook } from '@/lib/thesis/use-book';
 import { ThesisCard } from '@/components/thesis-card';
@@ -376,6 +377,7 @@ export default function PortfolioCatalystsPage() {
         </div>
       </div>
 
+      <ResearchArchive targets={allRows.filter(r=>r.origin==='book'||r.origin==='both').map(r=>({market:r.market,ticker:r.symbol}))} title="My book · shared archived business evidence"/>
       {/* ── THE VIEWS. (zzz808) The catalyst board, or what is new. ─────── */}
       <div className="mc-wrap-mobile" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {([['board', 'Catalyst board'], ['new', newLabel]] as Array<[typeof view, string]>).map(([k, label]) => {
