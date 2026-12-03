@@ -18,6 +18,8 @@ import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
+import {eventMarkers,type ChartEvent} from '@/lib/command-center/chart-events';
+import {sharedFetchJson} from '@/lib/tab-shared-fetch';
 
 /** which overlays the Command Center charts show (kept per browser, synced) */
 export const CC_OVERLAYS_KEY = 'mc:command-center:overlays:v1';
@@ -113,6 +115,29 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const atf = !intraday ? (cell.tf as 'D' | 'W' | 'M') : 'D';
   const aBars: Bar[] = useMemo(() => (current ? current.bars.map((d) => ({ t: d.timestamp, o: d.open, h: d.high, l: d.low, c: d.close, v: d.volume ?? 0 })) : []), [current]);
   const anaOn = pro && !intraday && aBars.length > 0;
+  const [eventOn,setEventOn]=useState(false);
+  const [eventData,setEventData]=useState<{key:string;events:ChartEvent[];unavailable:string[]}|null>(null);
+  const eventKey=cell.m+':'+cell.t+':'+(cell.x??'auto');
+  const eventAllowed=pro&&cell.tf==='D'&&cell.x!=='BSE';
+  useEffect(()=>{
+    if(!eventOn||!eventAllowed)return;
+    const ctl=new AbortController();
+    sharedFetchJson<any>('/api/v1/command-center/events?market='+cell.m+'&ticker='+encodeURIComponent(cell.t),300000,ctl.signal).then(j=>{
+      if(!ctl.signal.aborted)setEventData({key:eventKey,events:Array.isArray(j?.events)?j.events:[],unavailable:j?.ok?j.unavailable??[]:['event feed']});
+    }).catch(()=>{if(!ctl.signal.aborted)setEventData({key:eventKey,events:[],unavailable:['event feed']})});
+    return()=>ctl.abort();
+  },[eventOn,eventAllowed,eventKey,cell.m,cell.t]);
+  const eventCurrent=eventData?.key===eventKey?eventData:null;
+  useEffect(()=>{
+    const chart=chartRef.current;if(!chart||!ready)return;
+    const groupId='mc-cc-events';
+    try{chart.removeOverlay({groupId});}catch{}
+    if(!eventOn||!eventAllowed||!current||!eventCurrent)return;
+    for(const mark of eventMarkers(eventCurrent.events,current.bars)){
+      try{chart.createOverlay({name:'mcPatternPoint',groupId,lock:true,points:[{timestamp:mark.timestamp,value:mark.value}],extendData:{color:mark.label.includes('BB')?'#087E65':'#6842B9',role:mark.label,below:true}})}catch{}
+    }
+    return()=>{try{chart.removeOverlay({groupId})}catch{}};
+  },[eventOn,eventAllowed,current,eventCurrent,ready]);
   const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
   const setupsInd = useSetupIndicator({ on: anaOn && ov.setups, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display });
   const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: true, volPane: 'mc_vol' });
@@ -280,6 +305,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         {pro && !intraday ? <span className="mc-mseg" role="group" aria-label="Analysis overlays">
           <button type="button" aria-pressed={ov.lines} onClick={() => toggleOv('lines')} title="Auto trendlines + support / resistance levels (3+ touches)">Lines</button>
           <button type="button" aria-pressed={ov.acc} onClick={() => toggleOv('acc')} title="Volume & accumulation: accumulation / distribution days marked on the volume bars">Vol marks</button>
+          {eventAllowed&&<button type="button" aria-pressed={eventOn} onClick={()=>setEventOn(v=>!v)} title="Archived graded earnings, filings, guidance and official business events">Events</button>}
           <button type="button" aria-pressed={ov.setups} onClick={() => toggleOv('setups')} title="Trader setups: 3 weeks tight, pocket pivots, squeezes, Darvas, NR7 …">Setups</button>
         </span> : null}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
@@ -299,6 +325,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       </div>
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
+        {eventAllowed&&eventOn&&<details style={{position:'absolute',right:8,bottom:8,maxWidth:'min(440px,90%)',maxHeight:'55%',overflow:'auto',zIndex:12,background:'var(--mc-bg-0)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',padding:6,borderRadius:6}}><summary>{eventCurrent?eventCurrent.events.length+' archived events':'Reading events…'}</summary><small>BB blockbuster · E earnings · G guidance · O order · F filing/business event. Filing dates, not predicted market reaction dates. Archive coverage may be incomplete.</small>{eventCurrent?.unavailable.length?<p>Unavailable: {eventCurrent.unavailable.join(', ')}</p>:null}{eventCurrent?.events.slice().reverse().map(e=><div key={e.id} style={{padding:'4px 0'}}>{e.date} · {e.label} · {e.url?<a href={e.url} target="_blank" rel="noreferrer">{e.headline}</a>:e.headline}</div>)}</details>}
         {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
         {err ? <div role="alert" className="mc-merr">{cellLabel(cell)}: {err} <button type="button" onClick={() => void load(url, cell)}>Retry</button></div> : null}
