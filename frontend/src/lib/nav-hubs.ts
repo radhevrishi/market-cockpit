@@ -23,6 +23,7 @@ export interface HubTab {
   /** further pages / presets that belong to this sub-tab (matched for highlighting, listed as small links) */
   more?: Array<{ href: string; label: string }>;
   ext?: boolean;
+  secondary?: boolean; // specialist tools remain accessible, but do not crowd the primary strip
 }
 export interface Hub { id: string; label: string; icon: string; home: string; blurb: string; tabs: HubTab[] }
 
@@ -32,11 +33,11 @@ export const HUBS: Hub[] = [
     tabs: [
       { href: '/cockpit', label: 'Action Cockpit' },
       { href: '/ideas', label: 'Daily Ideas', more: [{ href: '/ideas?view=ranking', label: 'Intelligence ranking' }, { href: '/ideas?view=picks', label: 'Best Picks email' }] },   // zzz1319 — Intelligence + Best Picks
-      { href: '/', label: 'Home Dashboard' },
-      { href: '/orders', label: 'Signals', more: [{ href: '/signals', label: 'Signals board' }] },
+      { href: '/', secondary: true, label: 'Home Dashboard' },
+      { href: '/orders', secondary: true, label: 'Signals', more: [{ href: '/signals', label: 'Signals board' }] },
       { href: '/alerts-center', label: 'Alerts' },
       { href: '/weekly-review', label: 'Weekly Review' },
-      { href: '/calendars', label: 'Calendar' },
+      { href: '/calendars', secondary: true, label: 'Calendar' },
     ],
   },
   {
@@ -44,27 +45,27 @@ export const HUBS: Hub[] = [
     tabs: [
       { href: '/earnings-opportunities', label: 'Earnings Ops', us: '/us-earnings-opportunities' },
       { href: '/watchlists?tab=conviction', label: 'Conviction Beats', us: '/us-conviction-beats' },
-      { href: '/guidance', label: 'Guidance' },
+      { href: '/guidance', secondary: true, label: 'Guidance' },
       { href: '/ai-gainers', label: 'AI Daily Gainers' },
       { href: '/transformational-gainers', label: 'Transformational Gainers' },
-      { href: '/concall-intel?tab=radar', label: 'Transformation Radar' },
+      { href: '/concall-intel?tab=radar', secondary: true, label: 'Transformation Radar' },
       { href: '/concall-intel', label: 'Concall Intelligence', more: [{ href: '/concall-intel?tab=library', label: 'Company library' }] },
-      { href: '/research', label: 'Research', more: [{ href: '/research?view=search', label: 'Document search' }, { href: '/research?view=desk', label: 'AI Research Desk' }] },   // zzz1319
-      { href: '/earnings-hub', label: 'Earnings Hub', more: [{ href: '/earnings-scan', label: 'Earnings Scan (new)' }] },
+      { href: '/research', secondary: true, label: 'Research', more: [{ href: '/research?view=search', label: 'Document search' }, { href: '/research?view=desk', label: 'AI Research Desk' }] },   // zzz1319
+      { href: '/earnings-hub', secondary: true, label: 'Earnings Hub', more: [{ href: '/earnings-scan', label: 'Earnings Scan (new)' }] },
     ],
   },
   {
     id: 'book', label: 'My Book', icon: '💼', home: '/portfolio', blurb: 'What you own, why, and what changed.',
     tabs: [
       { href: '/portfolio', label: 'Portfolio Book', us: '/us-portfolio-book' },
-      { href: '/portfolio?tab=tradebook', label: 'Tradebook' },
+      { href: '/portfolio?tab=tradebook', secondary: true, label: 'Tradebook' },
       { href: '/portfolio-catalysts', label: 'Portfolio Catalysts', us: '/us-portfolio-catalysts' },
       { href: '/exit-radar', label: 'Exit Radar' },
       { href: '/fundamentals?scope=portfolio', label: 'Portfolio Fundamentals', more: [{ href: '/fundamentals', label: 'Fundamentals' }, { href: '/fundamentals?scope=watchlist', label: 'Watchlist fundamentals' }] },
       { href: '/watchlists', label: 'Watchlist' },
-      { href: '/alerts-center?view=price', label: 'Price Alerts' },
+      { href: '/alerts-center?view=price', secondary: true, label: 'Price Alerts' },
       { href: '/journal', label: 'Journal' },
-      { href: '/book-tools', label: 'Risk & Book Tools', more: [{ href: '/book-tools?view=sizing', label: 'Position Sizing' }, { href: '/book-tools?view=coffee', label: 'Coffee Can' }, { href: '/book-tools?view=tax', label: 'Tax Planner' }, { href: '/book-tools?view=watch', label: 'Book Watch' }] },   // zzz1319
+      { href: '/book-tools', secondary: true, label: 'Risk & Book Tools', more: [{ href: '/book-tools?view=sizing', label: 'Position Sizing' }, { href: '/book-tools?view=coffee', label: 'Coffee Can' }, { href: '/book-tools?view=tax', label: 'Tax Planner' }, { href: '/book-tools?view=watch', label: 'Book Watch' }] },   // zzz1319
     ],
   },
   {
@@ -73,39 +74,39 @@ export const HUBS: Hub[] = [
       { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
       { href: '/company-lab', label: 'Company Lab', more: [{ href: '/stock-sheet', label: 'Stock Sheet' }] },
       { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }] },
-      { href: '/capex-tracker', label: 'Capex Tracker', more: [{ href: '/capex-tracker?tab=board', label: 'Capex scoring (uploads)' }, { href: '/capex-tracker?tab=verdict', label: 'Verdict' }] },   // zzz1310c — capex news ranked (home favourite)
-      { href: '/hundred-baggers', label: 'Future 100-baggers' },
-      { href: '/inflection-radar', label: 'Inflection Radar' },
-      { href: '/news?choke=1', label: 'Choke-Point Themes' },
+      { href: '/capex-tracker', secondary: true, label: 'Capex Tracker', more: [{ href: '/capex-tracker?tab=board', label: 'Capex scoring (uploads)' }, { href: '/capex-tracker?tab=verdict', label: 'Verdict' }] },   // zzz1310c — capex news ranked (home favourite)
+      { href: '/hundred-baggers', secondary: true, label: 'Future 100-baggers' },
+      { href: '/inflection-radar', secondary: true, label: 'Inflection Radar' },
+      { href: '/news?choke=1', secondary: true, label: 'Choke-Point Themes' },
       { href: '/special-situations', label: 'Special Situations', more: [{ href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
-      { href: '/event-trackers', label: 'Event Trackers' },   // zzz1319
+      { href: '/event-trackers', secondary: true, label: 'Event Trackers' },   // zzz1319
     ],
   },
   {
-    id: 'charts', label: 'Charts', icon: '📈', home: '/charts', blurb: 'Price action: charts, technicals, movers, entries.',
+    id: 'charts', label: 'Charts', icon: '📈', home: '/command-center', blurb: 'Price action: charts, technicals, movers, entries.',
     tabs: [
       { href: '/command-center', label: 'Command Center' },   // zzz1320 — screener + synced charts + watchlist on one screen
       { href: '/charts', label: 'Charts + Watchlist', more: [{ href: '/charts/grid', label: 'Multi-chart · Intraday' }] },
       { href: '/multibagger?tab=technicals-ind', label: 'Technicals', us: '/multibagger?tab=technicals-usa' },
-      { href: '/rs-scanner', label: 'RS Scanner' },   // zzz1310e
-      { href: '/market-snapshot?tab=movers', label: 'Movers' },
-      { href: '/options-ideas', label: 'Options Ideas' },
-      { href: '/cheat-entry', label: 'Entry Desk', more: [{ href: '/cheat-entry?lens=bounce', label: 'Oversold bounces' }, { href: '/cheat-entry?lens=retest', label: 'Breakout + retest' }] },
+      { href: '/rs-scanner', secondary: true, label: 'RS Scanner' },   // zzz1310e
+      { href: '/market-snapshot?tab=movers', secondary: true, label: 'Movers' },
+      { href: '/options-ideas', secondary: true, label: 'Options Ideas' },
+      { href: '/cheat-entry', secondary: true, label: 'Entry Desk', more: [{ href: '/cheat-entry?lens=bounce', label: 'Oversold bounces' }, { href: '/cheat-entry?lens=retest', label: 'Breakout + retest' }] },
     ],
   },
   {
     id: 'markets', label: 'Markets & News', icon: '🌐', home: '/market-leadership', blurb: 'The market regime, money flows, themes and the news.',
     tabs: [
-      { href: '/market-leadership', label: 'Market Leadership & Risk' },
-      { href: '/macro', label: 'Macro Cycle' },   // zzz1310f — RADHEV MACRO port
+      { href: '/market-leadership', label: 'Market Leadership & Risk', more: [{ href: '/market-leadership?tab=risk', label: 'Risk & breadth' }, { href: '/market-leadership?tab=leaders', label: 'Stock leadership' }, { href: '/market-leadership?tab=themes', label: 'Theme radar' }, { href: '/market-leadership?tab=performance', label: 'Performance' }, { href: '/market-leadership?tab=cycles', label: 'Historical cycles' }] },
+      { href: '/macro', secondary: true, label: 'Macro Cycle' },   // zzz1310f — RADHEV MACRO port
       { href: '/multibagger?tab=theme-rotation', label: 'Theme Rotation', more: [{ href: '/theme-library', label: 'Theme library' }] },
-      { href: '/market-cycles', label: 'Market Cycles' },
+      { href: '/market-cycles', secondary: true, label: 'Market Cycles' },
       { href: '/flows', label: 'Flows', more: [{ href: '/flows?view=smart', label: 'Smart Money' }, { href: '/flows?view=ipos', label: 'IPOs' }] },   // zzz1319 — FII/DII + Smart Money + IPOs
-      { href: '/market-snapshot', label: 'Market Snapshot' },
+      { href: '/market-snapshot', secondary: true, label: 'Market Snapshot' },
       { href: '/news', label: 'News Feed', more: [{ href: '/library?view=triage', label: 'News Triage' }] },
-      { href: '/bottlenecks', label: 'Bottlenecks' },
-      { href: '/budget-intel', label: 'Budget Intel' },
-      { href: 'https://www.ibef.org/news/past-news', label: 'IBEF', ext: true },
+      { href: '/bottlenecks', secondary: true, label: 'Bottlenecks' },
+      { href: '/budget-intel', secondary: true, label: 'Budget Intel' },
+      { href: 'https://www.ibef.org/news/past-news', secondary: true, label: 'IBEF', ext: true },
     ],
   },
   {
@@ -115,7 +116,7 @@ export const HUBS: Hub[] = [
       { href: '/simulators', label: 'Simulators' },
       { href: '/my-system', label: 'My System', more: [{ href: '/my-system?view=playbook#stress', label: 'Stress' }, { href: '/my-system?view=os', label: 'Investing OS' }, { href: '/my-system?view=journey', label: 'The Journey' }] },   // zzz1319 — Playbook + Investing OS + Journey
       { href: '/library', label: 'Library', more: [{ href: '/library?view=mastery', label: 'Earnings Mastery' }, { href: '/library?view=masterclass', label: 'ET Masterclass' }, { href: '/library?view=winning', label: 'Winning Playbook' }, { href: '/library?view=baid', label: 'Baid Playbook' }, { href: '/library?view=volume', label: 'Volume Rules' }, { href: '/library?view=bottoms', label: 'Bottom Picking' }] },   // zzz1319 — every guide in one place
-      { href: '/earnings-trigger', label: 'Earnings Trigger' },
+      { href: '/earnings-trigger', secondary: true, label: 'Earnings Trigger' },
     ],
   },
 ];
