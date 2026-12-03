@@ -97,15 +97,26 @@ export default function CommandCenter() {
   // ── snapshot ──
   const [snap, setSnap] = useState<{ m: CcMarket; rows: ScreenRow[]; builtAt: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [snapshotRetry,setSnapshotRetry]=useState(0);
   useEffect(() => {
     const ctl = new AbortController();
     setErr(null);
-    fetch(`/api/v1/stock-screener?market=${m}`, { signal: ctl.signal })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((j) => { if (!ctl.signal.aborted) setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }); })
-      .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
+    const url=`/api/v1/stock-screener?market=${m}`;
+    async function read(retry=false){
+      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
+      if(!r.ok)throw Error(`HTTP ${r.status}`);
+      if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
+      let j:any;
+      try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
+      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
+      if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
+    }
+    void read().catch(async()=>{
+      if(ctl.signal.aborted)return;
+      try{await read(true)}catch(e){if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')}
+    });
     return () => ctl.abort();
-  }, [m]);
+  }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
   const ranks = useMemo(() => rsRanks(rows), [rows]);
@@ -396,7 +407,7 @@ export default function CommandCenter() {
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
-          {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
+          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
