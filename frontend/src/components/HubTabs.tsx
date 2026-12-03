@@ -14,9 +14,12 @@ const chip = (on: boolean): React.CSSProperties => ({
 
 export default function HubTabs({ pathname, search }: { pathname: string; search: string }) {
   const [hash, setHash] = useState('');
+  const [expandedHub,setExpandedHub]=useState<string|null>(null);
   useEffect(() => { const f = () => setHash(window.location.hash || ''); f(); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, [pathname]);
   const at = hubFor(pathname, search, hash);
   const isOn = (t: HubTab) => at?.tab === t;
+  const extras=at?.hub.tabs.filter(t=>t.secondary&&!isOn(t))??[];
+  const expanded=!!at&&expandedHub===at.hub.id;
   const linkOn = (l: string) => linkMatch(l, pathname, search, hash) >= 0 && at?.link === l;
   return (
     <nav aria-label="Main hubs" data-testid="hub-tabs" style={{ borderBottom: '1px solid var(--mc-border-1)', background: 'var(--mc-bg-1)', padding: '6px 12px', display: 'grid', gap: 5 }}>
@@ -28,7 +31,7 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
       </div>
       {at && (
         <div style={{ display: 'flex', gap: 5, overflowX: 'auto', alignItems: 'center' }}>
-          {at.hub.tabs.map((t) => (
+          {at.hub.tabs.filter(t=>!t.secondary||isOn(t)||expanded).map((t) => (
             <span key={t.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
               {t.ext
                 ? <a href={t.href} target="_blank" rel="noopener noreferrer" style={chip(false)}>{t.label} ↗</a>
@@ -42,6 +45,7 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
               )}
             </span>
           ))}
+          {extras.length>0&&<button type="button" aria-expanded={expanded} onClick={()=>setExpandedHub(expanded?null:at.hub.id)} style={{...chip(false),cursor:'pointer',flexShrink:0}}>{expanded?'Fewer tools':`More tools (${extras.length})`}</button>}
         </div>
       )}
       {at?.tab.more?.length ? (
