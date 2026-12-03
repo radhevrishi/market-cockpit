@@ -34,6 +34,7 @@ import { stageOn, withStage } from './stage-view';
 import { useSetupIndicator } from './SetupIndicator';
 import { setupsOn, withSetups } from './setup-view';
 import { useAccIndicator } from './AccIndicator';
+import VolumeQualityStrip from '@/components/command-center/VolumeQualityStrip';
 import { accOn, obvValues, withAcc } from './acc-view';
 import { useAutoLines } from './AutoLinesIndicator';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
@@ -1210,6 +1211,7 @@ export default function ChartWorkspace() {
           <button type="button" className="ct-icon" aria-label={`Stop ${words.heading.toLowerCase()}`} title="Stop reviewing: ↑ / ↓ step through the watchlist again" onClick={() => setReview(null)}><Icon name="close" size={14} /></button>
         </div>
       )}
+      {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
       <div className="mc-charts-main">
       <div className="mc-charts-left">
         {/* drawing rail */}
