@@ -1,6 +1,6 @@
 // V1: a transparent, uncalibrated volume evidence model. No investor identity inferred.
 import {accumulationFigures,accumulationSeries} from '../accumulation';
-import {addDays,isTradingDay,lastTradingDayIn,type Market} from '../exchange-calendar';
+import {addDays,isTradingDay,lastTradingDayIn,prevTradingDay,type Market} from '../exchange-calendar';
 export const VOLUME_SCORE_VERSION=1;
 export interface VolumeBar {date:string;open:number;high:number;low:number;close:number;volume:number}
 export interface VolumeEvent {date:string;kind:string;sources?:readonly string[]}
@@ -100,4 +100,24 @@ export function volumeQuality(b:readonly VolumeBar[],market:Market,cut:string,ea
  technical=Math.min(technical,cap);score=Math.min(score,cap);
  const coverage=known+(ep===null?0:20);
  return {version:VOLUME_SCORE_VERSION,score,technical,coverage,parts,asOf:last,verdict:score>=85?'Strong confirmed demand':score>=70?'Constructive demand':score>=45?'Mixed / neutral':score>=30?'Distribution':'Heavy distribution',warnings,events:signals};
+}
+
+/** A delayed provider candle must not erase a valid recent historical score.
+ * Keep the strict current-session engine intact; only show a dated fallback
+ * within three exchange sessions, and never include synthetic or future bars. */
+export function volumeQualityWithFreshness(b:readonly VolumeBar[],market:Market,cut:string,earnings:readonly string[]=[]){
+ const current=volumeQuality(b,market,cut,earnings);
+ if(current.score!==null)return {...current,staleSessions:0};
+ const last=b[b.length-1]?.date;
+ if(!last||last>=cut||!dateOk(cut))return {...current,staleSessions:0};
+ let day=cut;
+ for(let lag=1;lag<=3;lag++){
+  day=prevTradingDay(market,day);
+  if(day===last){
+   const historical=volumeQuality(b,market,last,earnings.filter(d=>d<=last));
+   if(historical.score!==null)return {...historical,staleSessions:lag,warnings:[`Latest completed session ${cut} unavailable; score based on verified bars through ${last} (${lag} session(s) behind).`,...historical.warnings]};
+   break;
+  }
+ }
+ return {...current,staleSessions:0};
 }
