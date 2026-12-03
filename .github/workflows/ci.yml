@@ -44,16 +44,6 @@ jobs:
       - name: Security audit (high and critical only, report)
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
-      # Produce a reviewable lockfile candidate, never push or deploy it automatically.
-      - name: Prepare compatible dependency security patch
-        if: github.head_ref == 'fix/dependency-security-qa'
-        run: |
-          cp package-lock.json /tmp/market-lock-before.json
-          npm audit fix --package-lock-only --ignore-scripts --legacy-peer-deps --no-fund || true
-          node -e 'const fs=require("fs"),a=JSON.parse(fs.readFileSync("/tmp/market-lock-before.json")),b=JSON.parse(fs.readFileSync("package-lock.json"));for(const k of new Set([...Object.keys(a.packages),...Object.keys(b.packages)])){if(JSON.stringify(a.packages[k])!==JSON.stringify(b.packages[k]))console.log("MC_LOCK_CHANGE "+JSON.stringify([k,b.packages[k]??null]));}'
-          npm ci --no-audit --no-fund --legacy-peer-deps
-          npm audit --omit=dev --audit-level=high || true
-          cp /tmp/market-lock-before.json package-lock.json
       - name: Tests
         run: node scripts/run-tests.mjs
       - name: Type-check ratchet
