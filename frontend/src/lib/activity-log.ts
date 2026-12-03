@@ -72,6 +72,8 @@ export function collectActivity(): ActivityItem[] {
       detail: d.reason || undefined,
       href: `/decisions`,
     });
+    const noteTs=typeof d.chartNoteAt==='string'?Date.parse(d.chartNoteAt):NaN;
+    if(d.chartNote&&Number.isFinite(noteTs))out.push({id:'chart-note-'+key+'-'+noteTs,kind:'NOTE',...KIND_META.NOTE,ts:noteTs,ticker,label:'Chart research · '+ticker,detail:d.chartNote,href:'/journal?tab=decisions'});
   }
 
   // ── Auto-Valuations (mc:auto-val:v1) — PATCH 0649 ────────────────────
