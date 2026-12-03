@@ -18,6 +18,7 @@ export interface CreateAlertDialogProps {
   onSaved?: (a: PriceAlert) => void;
   /** pre-selected target (a list, or one ticker) */
   initialTarget?: AlertTarget;
+  initialConditions?: AlertCondition[];
   /** the /charts watchlists, so a chart list can be picked */
   chartLists?: ChartListOption[];
   /** the ticker on screen (offered as "This ticker") */
@@ -94,7 +95,7 @@ const CSS = `
 }
 `;
 
-export default function CreateAlertDialog({ onClose, onSaved, initialTarget, chartLists = [], currentTicker, editing }: CreateAlertDialogProps) {
+export default function CreateAlertDialog({ onClose, onSaved, initialTarget, initialConditions, chartLists = [], currentTicker, editing }: CreateAlertDialogProps) {
   const curMid = currentTicker ? toMid(currentTicker.m, currentTicker.t, currentTicker.x) : null;
   const startTarget: AlertTarget = editing?.target || initialTarget || (curMid ? { kind: 'ticker', id: curMid } : chartLists[0] ? { kind: 'chart-list', id: chartLists[0].id, label: chartLists[0].name } : { kind: 'watchlist' });
   const [target, setTarget] = useState<AlertTarget>(startTarget);
@@ -102,7 +103,7 @@ export default function CreateAlertDialog({ onClose, onSaved, initialTarget, cha
   const [tform, setTform] = useState<TickerForm>(() => tickerFormFrom(startTarget, currentTicker));
   const tickerText = tform.ticker;
   const tickerMkt = tform.market;
-  const [conds, setConds] = useState<AlertCondition[]>(editing?.conditions || [defaultCond('move_up_pct')]);
+  const [conds, setConds] = useState<AlertCondition[]>(editing?.conditions || initialConditions || [defaultCond('move_up_pct')]);
   const [interval, setInterval_] = useState<'D' | 'W'>(editing?.interval || 'D');
   const [trigger, setTrigger] = useState(editing?.trigger || 'per_bar');
   const [session, setSession] = useState(editing?.session || 'regular');
