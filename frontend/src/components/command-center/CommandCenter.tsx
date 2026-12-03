@@ -16,6 +16,8 @@ import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import type { GridCell } from '@/lib/multichart';
 import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
+import {readTechListLocal,loadTechListServer,type TechList} from '@/lib/screener/tech-lists';
+import {normTicker} from '@/lib/screener/pine-handoff';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
@@ -64,6 +66,21 @@ export default function CommandCenter() {
     window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
   }, []);
   const m = L.market;
+  const [techOnly,setTechOnly]=useState(false);
+  const [techList,setTechList]=useState<(TechList&{market:CcMarket})|null>(null);
+  useEffect(()=>{
+    const q=new URLSearchParams(window.location.search),market=q.get('market');
+    if(market==='US'||market==='IN')save({market,...(q.get('screen')==='convergence'?{screen:CONVERGENCE_ID}:{})});
+    if(q.get('scope')==='technicals')setTechOnly(true);
+  },[save]);
+  useEffect(()=>{
+    if(!techOnly)return;
+    const ctrl=new AbortController();const local=readTechListLocal(m);
+    if(local.length)setTechList({market:m,tickers:local,source:'tab'});
+    else void loadTechListServer(m,ctrl.signal).then(r=>{if(!ctrl.signal.aborted)setTechList({...r,market:m})});
+    return()=>ctrl.abort();
+  },[m,techOnly]);
+  const techKeys=useMemo(()=>new Set(techList?.market===m?techList.tickers.map(normTicker):[]),[techList,m]);
   // zzz1321 — the page fills the window below the menus exactly (the volume / RSI panes were cut off under the fold)
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fitH, setFitH] = useState<number | null>(null);
@@ -194,7 +211,7 @@ export default function CommandCenter() {
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>({ k: convergence?'convergence':'buy', d: -1 }));
   const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
+    const base = result.filter((r) => (!techOnly || techKeys.has(normTicker(r.t))) && (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
     if (!sort || (sort.k==='convergence'&&!convergence)) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
@@ -203,7 +220,7 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -300,6 +317,8 @@ export default function CommandCenter() {
       <div className="mc-cc-top">
         <NavLink href="/" className="mc-mlink" title="Home (the Command Center hides the site menus)">← Home</NavLink>
         <NavLink href="/charts" className="mc-mlink">Charts</NavLink>
+        <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
+        <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
@@ -345,6 +364,8 @@ export default function CommandCenter() {
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
+            <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" checked={techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
+            {techOnly&&<span className="dim" role="status">{techList?.market!==m?'Reading Technicals…':techList.tickers.length?techKeys.size+' symbols · '+techList.source:techList.error||'No Technicals symbols found'}</span>}
             <label className="mc-mchk"><input type="checkbox" checked={flaggedOnly} onChange={e=>setFlaggedOnly(e.target.checked)} /> Flagged</label>
             <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" checked={bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
             <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
@@ -396,7 +417,7 @@ export default function CommandCenter() {
           {sym && <div className="mc-cc-nav">
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
-            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx < 0 || idx >= sorted.length - 1}>Next ›</button>
+            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={!sorted.length || idx >= sorted.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
@@ -419,7 +440,8 @@ export default function CommandCenter() {
               <br /><span style={{ color: '#089981' }}>+ {symBuy.plus.slice(0, 5).join(' · ') || '—'}</span>
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
-          {symBuy?.plan && liveRow && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
+          {symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
           {sym && <ResearchPanel key={selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
