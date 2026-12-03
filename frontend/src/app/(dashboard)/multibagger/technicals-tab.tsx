@@ -1968,6 +1968,14 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
         </div>
       </div>
 
+      <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginBottom:14,padding:'10px 12px',border:'1px solid var(--mc-border-1)',borderRadius:8}}>
+        <b style={{color:TXT}}>Research workflow</b>
+        <a href={'/market-leadership?market='+(market==='USA'?'us':'india')} style={{color:'#2563eb'}}>1 · Market risk &amp; leadership</a>
+        <a href={'/command-center?market='+(market==='USA'?'US':'IN')+'&screen=convergence&scope=technicals'} style={{color:'#2563eb'}}>2 · Prime Setups from this Technicals list</a>
+        <a href={'/command-center?market='+(market==='USA'?'US':'IN')+'&screen=convergence'} style={{color:'#2563eb'}}>3 · Prime Setups across the market</a>
+        <span style={{fontSize:12,color:MUTED}}>The list handoff uses symbols, not imported scores. Market-wide ranking and strict entry filters use the screener snapshot.</span>
+      </div>
+
       {/* ADDITIVE (audit) — Market-breadth REGIME STRIP. Technical breakouts work
           best in risk-on regimes; this frames every setup below. Hides if breadth
           API is unreachable. */}
