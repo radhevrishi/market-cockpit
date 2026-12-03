@@ -26,3 +26,13 @@ test('RS history only accepted for matching market and snapshot',()=>{
  const other={...r.scan,market:'IN' as const,rows:[]};
  assert.equal(researchSnapshot(rows,'US',r.scan.builtAt,other).scan.rows.length,30);
 });
+
+test('missing or invalid RS-line high evidence cannot qualify as a new high',()=>{
+ const sample=row({t:'MISSING',px:90,hi52:100,perf3M:20,perf6M:30,rslD:1,rslG:null,twSt:2});
+ const r=researchSnapshot([sample],'US',null).scan.rows[0];
+ assert.equal(r.rslLead,null);assert.equal(matchesPreset(r,'rsl-lead'),false);assert.equal(matchesPreset(r,'rsl-new'),false);
+ const invalid=researchSnapshot([{...sample,rslD:-1,rslG:0}],'US',null).scan.rows[0];
+ assert.equal(matchesPreset(invalid,'rsl-new'),false);
+ const valid=researchSnapshot([{...sample,rslG:-1}],'US',null).scan.rows[0];
+ assert.equal(matchesPreset(valid,'rsl-new'),true);assert.equal(matchesPreset(valid,'rsl-lead'),true);
+});
