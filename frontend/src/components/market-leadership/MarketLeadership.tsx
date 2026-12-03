@@ -22,6 +22,7 @@ import { useThemeRotationModel } from '@/components/dashboard/theme-rotation/use
 import { card } from '@/components/dashboard/theme-rotation/ui';
 import { T, tint } from '@/components/dashboard/theme-rotation/tokens';
 import { usePerf, PerformanceTab, CyclesTab, BestCompanies, useHeld, HeldDot } from './PerfTabs';
+import './market-leadership.css';
 import { CyclePanel } from '@/components/dashboard/theme-rotation/CyclePanel';
 import {stockReview,filterStockReview,type ReviewFilter,type ReviewSort,type ReviewState} from '@/lib/market-leadership/stock-review';
 
@@ -117,21 +118,21 @@ const Pill = ({ c, children, title, big }: { c: string; children: React.ReactNod
   <span title={title} style={{ display: 'inline-block', fontSize: big ? 15 : 11, fontWeight: 900, padding: big ? '4px 10px' : '2px 7px', borderRadius: 6, color: c, background: tint(c, 13), border: `1px solid ${tint(c, 42)}`, whiteSpace: 'nowrap' }}>{children}</span>
 );
 const H2 = ({ n, children, hint }: { n: number; children: React.ReactNode; hint?: React.ReactNode }) => (
-  <div style={{ margin: '18px 0 8px', display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+  <div className="mlr-section">
     <h2 data-section={n} style={{fontSize:17,fontWeight:800,margin:0,letterSpacing:0.1}}>{children}</h2>
     {hint ? <span style={{ fontSize: 11.5, color: T.faint }}>{hint}</span> : null}
   </div>
 );
 const Dot = ({ c }: { c: string }) => <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: c, marginRight: 6, flex: '0 0 auto' }} />;
 const Stat = ({ label, value, sub, c }: { label: string; value: React.ReactNode; sub?: React.ReactNode; c?: string }) => (
-  <div style={{ ...card, padding: '8px 10px', minWidth: 0 }}>
-    <div style={{ fontSize: 10.5, fontWeight: 900, color: T.faint, letterSpacing: 0.4, textTransform: 'uppercase' }}>{label}</div>
-    <div style={{ fontSize: 20, fontWeight: 900, color: c || T.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 }}>{value}</div>
+  <div className="mlr-stat" style={{...card}}>
+    <div className="mlr-stat-label">{label}</div>
+    <div className="mlr-stat-value" style={{color:c||T.text,fontVariantNumeric:'tabular-nums'}}>{value}</div>
     {sub ? <div style={{ fontSize: 11.5, color: T.dim }}>{sub}</div> : null}
   </div>
 );
 const Btn = ({ on, onClick, children }: { on?: boolean; onClick: () => void; children: React.ReactNode }) => (
-  <button type="button" onClick={onClick} style={{ fontSize: 12.5, fontWeight: 800, padding: '5px 12px', borderRadius: 7, cursor: 'pointer', border: `1px solid ${on ? T.accent : T.border2}`, background: on ? tint(T.accent, 15) : 'transparent', color: on ? T.accent : T.dim }}>{children}</button>
+  <button className="mlr-btn" type="button" aria-pressed={on} onClick={onClick} style={{ fontSize: 12.5, fontWeight: 800, padding: '5px 12px', borderRadius: 7, cursor: 'pointer', border: `1px solid ${on ? T.accent : T.border2}`, background: on ? tint(T.accent, 15) : 'transparent', color: on ? T.accent : T.dim }}>{children}</button>
 );
 
 // ── 1. executive card ──────────────────────────────────────────────────────
@@ -161,8 +162,8 @@ function ExecCard({ m, p, err, sel, onSel }: { m: Market; p: LR | null; err: str
       </div>
       {h ? (
         <div style={{ marginTop: 10, display: 'flex', gap: 14, alignItems: 'baseline', flexWrap: 'wrap', borderTop: `1px dashed ${T.border}`, paddingTop: 8 }}>
-          <span style={{ fontSize: 22, fontWeight: 900, color: h.n - h.above200 > h.n / 2 ? T.down : T.up, fontVariantNumeric: 'tabular-nums' }}>{h.n - h.above200} of {h.n}</span>
-          <span style={{ fontSize: 12, color: T.dim }}>leaders below their 200-day line · <b style={{ color: T.up }}>{h.above200} above</b> · {h.healthy} healthy</span>
+          <span style={{ fontSize: 22, fontWeight: 900, color: p.leaders.filter(l=>l.vs200!=null&&l.vs200<0).length > h.n / 2 ? T.down : T.up, fontVariantNumeric: 'tabular-nums' }}>{p.leaders.filter(l=>l.vs200!=null&&l.vs200<0).length} of {h.n}</span>
+          <span style={{ fontSize: 12, color: T.dim }}>leaders below their 200-day line · <b style={{ color: T.up }}>{h.above200} above</b> · {p.leaders.filter(l=>l.vs200==null).length} unknown · {p.leaders.filter(l=>l.vs200===0).length} on line · {h.healthy} healthy</span>
         </div>
       ) : null}
     </div>
@@ -172,7 +173,7 @@ function ExecCard({ m, p, err, sel, onSel }: { m: Market; p: LR | null; err: str
 // ── 3. benchmark chart (price, 50 / 200-day, volume, distribution days) ───
 function BenchChart({ p }: { p: MarketPayload }) {
   const ch = p.chart; const b = p.bench;
-  if (!ch || !b) return <div style={{ color: T.faint, fontSize: 12.5 }}>No benchmark history.</div>;
+  if (!ch || !b || ch.c.length<2) return <div style={{ color: T.faint, fontSize: 12.5 }}>No benchmark history.</div>;
   const W = 760, H = 260, VH = 60, L = 8, R = 60;
   const n = ch.c.length;
   const vals = [...ch.c, ...ch.ma50.filter((x): x is number => x != null), ...ch.ma200.filter((x): x is number => x != null)];
@@ -190,7 +191,6 @@ function BenchChart({ p }: { p: MarketPayload }) {
       <path d={line(ch.c)} fill="none" stroke={T.text} strokeWidth={1.8} />
       {ch.d.map((d, i) => (distSet.has(d) ? <circle key={d} cx={x(i)} cy={y(ch.c[i])} r={3.6} fill={T.down}><title>{`Distribution day ${d}`}</title></circle> : null))}
       {b.rally.ftdDay && ch.d.indexOf(b.rally.ftdDay) >= 0 ? <g><circle cx={x(ch.d.indexOf(b.rally.ftdDay))} cy={y(ch.c[ch.d.indexOf(b.rally.ftdDay)])} r={5} fill="none" stroke={T.up} strokeWidth={2} /><title>Follow-through day</title></g> : null}
-      {[['Index', T.text, ch.c[n - 1]], ['50-day', T.info, ch.ma50[n - 1]], ['200-day', T.warn, ch.ma200[n - 1]]].map(([lab, c, v], k) => (v != null ? <text key={k} x={W - R + 4} y={y(v as number) + 4} fontSize={11} fill={c as string} fontWeight={800}>{lab as string}</text> : null))}
       <text x={L} y={H - 2} fontSize={10.5} fill={T.faint}>{fmtDay(ch.d[0])}</text>
       <text x={W - R} y={H - 2} fontSize={10.5} fill={T.faint} textAnchor="end">{fmtDay(ch.d[n - 1])}</text>
     </svg>
@@ -209,45 +209,28 @@ function Spark({ vals, color, w = 120, h = 26 }: { vals: Array<number | null>; c
 function SurvivalMap({ side, region }: { side: ThemeSide; region: Market }) {
   const ref = side.ref;
   const rows = side.views.map((v) => v.row).filter((t) => t.cycle?.fall != null && t.cycle?.sincePeak != null);
-  if (!ref || !rows.length) return <div style={{ ...card, color: T.faint, fontSize: 12.5 }}>{side.payloadOk ? `${side.benchName} has had no 5%+ correction in the last nine months, so there is no common fall to measure themes against. Section 05 compares them on relative strength instead.` : 'Theme Rotation is loading…'}</div>;
+  if (!ref || !rows.length) return <div style={{ ...card, color: T.faint, fontSize: 12.5 }}>{side.payloadOk ? `${side.benchName} has had no 5%+ correction in the last nine months, so there is no common fall to measure themes against. Use the theme evidence table for relative strength instead.` : 'Theme Rotation is loading…'}</div>;
   const cls = new Map(rows.flatMap(t=>{const r=side.reads.get(t.id);return r?[[t.id,survivalClass(t,r)] as const]:[]}));
   const sorted = rows.filter(t=>cls.has(t.id)).sort((a, b) => SURV_ORDER.indexOf(cls.get(a.id)!) - SURV_ORDER.indexOf(cls.get(b.id)!) || b.cycle!.sincePeak! - a.cycle!.sincePeak!);
   if(!sorted.length)return <div style={{...card,color:T.faint}}>Theme evidence unavailable for this window.</div>;
   const vals = sorted.flatMap((t) => [t.cycle!.fall!, t.cycle!.sincePeak!]).concat([ref.benchFall, ref.benchSincePeak]).map((v: number) => v * 100);
   const lo = Math.floor(Math.min(...vals) / 10) * 10, hi = Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10);
-  const W = 900, L = 210, R = 120, RH = 22;
-  const x = (v: number) => L + ((v * 100 - lo) / (hi - lo)) * (W - L - R);
-  const ticks: number[] = []; for (let v = lo; v <= hi; v += 10) ticks.push(v);
-  const H = sorted.length * RH + 44;
-  return (
-    <div style={{ ...card, padding: '10px 12px' }}>
-      <div style={{ fontSize: 11.5, color: T.faint, marginBottom: 4 }}>
-        Each theme: <b>○ in the fall</b> ({fmtDay(ref.peak)} → {fmtDay(ref.trough)}) → <b>● now</b> (since the same high). Grey lines: {side.benchName} {pct(ref.benchFall)} in the fall, {pct(ref.benchSincePeak)} now. Colour = how it has come through — holding up is not the same as leading.
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', minWidth: 680, display: 'block' }} role="img" aria-label="Leadership survival map">
-          {ticks.map((v) => <g key={v}><line x1={L + ((v - lo) / (hi - lo)) * (W - L - R)} x2={L + ((v - lo) / (hi - lo)) * (W - L - R)} y1={14} y2={H - 22} stroke={v === 0 ? T.dim : T.border} /><text x={L + ((v - lo) / (hi - lo)) * (W - L - R)} y={H - 6} fontSize={11} textAnchor="middle" fill={T.faint}>{v > 0 ? '+' : ''}{v}%</text></g>)}
-          <line x1={x(ref.benchFall)} x2={x(ref.benchFall)} y1={14} y2={H - 22} stroke={T.flat} strokeWidth={2} strokeDasharray="4 3" />
-          <line x1={x(ref.benchSincePeak)} x2={x(ref.benchSincePeak)} y1={14} y2={H - 22} stroke={T.flat} strokeWidth={2} />
-          <text x={x(ref.benchSincePeak)} y={11} fontSize={10.5} textAnchor="middle" fill={T.dim}>{side.benchName} now</text>
-          {sorted.map((t, i) => {
-            const c = SURV_TONE[cls.get(t.id)!]; const yy = 26 + i * RH;
-            return (
-              <g key={t.id}>
-                <title>{`${t.name}: ${pct(t.cycle!.fall)} in the fall (${pts(t.cycle!.relFall)} pts vs market), ${pct(t.cycle!.sincePeak)} since the high, ${pct(t.cycle!.fromTrough)} from the low — ${SURVIVAL_LABEL[cls.get(t.id)!]}`}</title>
-                <text x={L - 8} y={yy + 4} fontSize={12} textAnchor="end" fill={T.text}>{t.emoji} {t.name.length > 22 ? `${t.name.slice(0, 21)}…` : t.name}</text>
-                <line x1={x(t.cycle!.fall!)} x2={x(t.cycle!.sincePeak!)} y1={yy} y2={yy} stroke={tint(c, 55)} strokeWidth={3} />
-                <circle cx={x(t.cycle!.fall!)} cy={yy} r={4.5} fill={T.card} stroke={c} strokeWidth={2} />
-                <circle cx={x(t.cycle!.sincePeak!)} cy={yy} r={5} fill={c} />
-                <text x={W - R + 8} y={yy + 4} fontSize={11} fill={c} fontWeight={800}>{SURVIVAL_LABEL[cls.get(t.id)!].replace(' (early rotation)', '')}</text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-      <div style={{ fontSize: 11, color: T.faint }}>{region === 'india' ? 'Themes are NSE sector indices or baskets of their members.' : 'Themes are sector / theme ETFs.'} Same two dates for every theme and for the market.</div>
-    </div>
-  );
+  const x=(v:number)=>Math.max(0,Math.min(100,(v*100-lo)/(hi-lo)*100));
+  return <div style={{...card,padding:12}}>
+   <p style={{fontSize:13,color:T.dim,margin:'0 0 8px'}}>Common benchmark window: {fmtDay(ref.peak)} to {fmtDay(ref.trough)} and latest available close. Hollow marker = fall; filled marker = since high. Vertical guides = benchmark readings.</p>
+   <div className="mlr-survival-scroll"><div className="mlr-survival-inner">
+    <div className="mlr-survival" style={{fontWeight:650,color:T.dim}}><span>Theme</span><span style={{display:'flex',justifyContent:'space-between'}}><span>{lo}%</span><span>{hi}%</span></span><span>In fall</span><span>Since high</span><span>Evidence state</span></div>
+    {sorted.map(t=>{const state=cls.get(t.id)!,color=SURV_TONE[state],fall=t.cycle!.fall!,now=t.cycle!.sincePeak!,a=x(fall),b=x(now);return <div className="mlr-survival" key={t.id}>
+     <span style={{fontWeight:600}}>{t.emoji} {t.name}</span>
+     <div className="mlr-survival-track" role="img" aria-label={t.name+': '+pct(fall)+' in fall; '+pct(now)+' since high'}>
+      {[ref.benchFall,ref.benchSincePeak].map((v,i)=><span key={i} style={{position:'absolute',height:'100%',left:x(v)+'%',borderLeft:'1px dashed '+T.dim}}/>)}
+      <span style={{position:'absolute',top:8,height:4,left:Math.min(a,b)+'%',width:Math.abs(a-b)+'%',background:color,opacity:.45}}/>
+      <span style={{position:'absolute',top:4,left:a+'%',width:12,height:12,borderRadius:'50%',border:'2px solid '+color,background:T.card,transform:'translateX(-50%)'}}/>
+      <span style={{position:'absolute',top:4,left:b+'%',width:12,height:12,borderRadius:'50%',background:color,transform:'translateX(-50%)'}}/>
+     </div><span style={{fontVariantNumeric:'tabular-nums'}}>{pct(fall,1)}</span><span style={{fontVariantNumeric:'tabular-nums'}}>{pct(now,1)}</span><span style={{color,fontWeight:600}}>{SURVIVAL_LABEL[state]}</span>
+    </div>})}
+   </div></div><p style={{fontSize:12,color:T.faint,marginBottom:0}}>{region==='india'?'Indian sector indices or member baskets.':'US sector/theme ETFs.'} Dates are aligned across themes.</p>
+  </div>;
 }
 
 // ── main ───────────────────────────────────────────────────────────────────
@@ -318,8 +301,8 @@ export default function MarketLeadership() {
   const eps = hist[sel]?.episodes || [];
 
   return (
-    <div style={{ padding: '16px clamp(12px, 2vw, 28px) 40px', maxWidth: 1680, margin: '0 auto', color: T.text }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+    <div className="mlr-workspace" style={{color:T.text}}>
+      <div className="mlr-toolbar">
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 900, margin: 0, letterSpacing: 0.2 }}>Market Leadership &amp; Risk</h1>
           <div style={{fontSize:12.5,color:T.faint,marginTop:2}}>Market context → stock and theme leadership → evidence. Completed-session data; not a buy or sell signal.</div>
@@ -330,9 +313,9 @@ export default function MarketLeadership() {
           <Btn onClick={() => setReload((r) => r + 1)}>↻ Refresh</Btn>
         </div>
       </div>
-      <nav aria-label="Market analysis sections" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', margin: '12px 0 4px', borderBottom: `1px solid ${T.border}`, position: 'sticky', top: 0, zIndex: 5, background: T.bg, paddingTop: 4 }}>
-        {TABS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab===k} onClick={() => pickTab(k)} style={{ fontSize: 14, fontWeight: 900, padding: '8px 14px', cursor: 'pointer', border: 'none', borderBottom: `3px solid ${tab === k ? T.accent : 'transparent'}`, background: 'transparent', color: tab === k ? T.accent : T.dim }}>{l}</button>)}
-        <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 11.5, color: T.faint }}>{MK[sel].flag} {MK[sel].name} · {p?.ageMin != null ? `data ${p.ageMin} min old` : 'loading'} · re-reads every 10 min</span>
+      <div className="mlr-asof"><span><b>{MK[sel].flag} {MK[sel].name}</b></span><span>Benchmark close: {p?.bench?.last??'—'}</span><span>Stock snapshot: {p?.snapshotAt?new Date(p.snapshotAt).toLocaleString('en-GB',{timeZone:'UTC',hour12:false})+' UTC':'—'}</span><span>Cache age: {p?.ageMin!=null?p.ageMin+' min':'—'}</span>{err[sel]&&<span role="status" style={{color:T.warn}}>Refresh failed — retained data shown where available</span>}{p&&!p.regime.complete&&<span style={{color:T.warn}}>Partial evidence</span>}</div>
+      <nav className="mlr-nav" aria-label="Market analysis sections">
+        {TABS.map(([k,l])=><button key={k} type="button" aria-pressed={tab===k} onClick={()=>pickTab(k)}>{l}</button>)}
       </nav>
       {tab === 'overview' && (<>
 
@@ -376,10 +359,6 @@ export default function MarketLeadership() {
       </div>
       </details>
       </>)}
-      {tab!=='overview'&&<div style={{ margin: '14px 0 0', padding: '8px 12px', borderRadius: 8, background: tint(T.accent, 8), border: `1px solid ${tint(T.accent, 30)}`, fontSize: 13, fontWeight: 900 }}>
-        {MK[sel].flag} {MK[sel].name} in detail <span style={{ fontWeight: 600, color: T.faint, fontSize: 12 }}>— switch with the buttons at the top</span>
-      </div>}
-
       {tab === 'risk' && p ? (
         <>
           <H2 n={10} hint="A reading of market conditions — not an allocation or a cash percentage.">Risk posture &amp; discipline</H2>
@@ -637,7 +616,7 @@ export default function MarketLeadership() {
       <details style={{ fontSize: 11, color: T.faint, marginTop: 18, lineHeight: 1.6 }}><summary style={{cursor:'pointer'}}>Methodology and data sources</summary>
         <b>Method.</b> Regime: trend (benchmark vs 50 / 200-day lines and their slopes), drawdown from the 52-week high, distribution days, breadth (share of liquid stocks above their 50 / 200-day lines), leader health, volatility and the rally attempt are each shown; the label needs several of them to agree and says which data is missing. Leaders are picked by their run-up into the 52-week high, so leaders that have since broken stay in the count. Breadth and leaders come from the stock screener snapshot (the same data as the Technicals and Stock Screener pages); themes from Theme Rotation; past falls from Theme Cycle. Educational decision support — not investment advice.
       </details>
-      <style>{`@media (max-width: 900px) { .mlr-two { grid-template-columns: 1fr !important; } }`}</style>
+
     </div>
   );
 }
