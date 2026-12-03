@@ -152,7 +152,7 @@ export const LEADER_LIQ = { US: { mc: 10_000, adv: 100e6 }, IN: { mc: 10_000, ad
 export const EMERGE_LIQ = { US: { mc: 2000, adv: 20e6 }, IN: { mc: 2000, adv: 10e7 } } as const;
 export const traded = (r: Row) => (num(r.px) && num(r.avgVol30) ? r.px * r.avgVol30 : null);
 export function liquid(r: Row, m: Mkt, lim: { mc: number; adv: number } = LIQ[m]): boolean {
-  return num(r.px) && num(r.mc) && r.mc >= lim.mc && (traded(r) ?? 0) >= lim.adv;
+  return num(r.px) && r.px>0 && num(r.mc) && r.mc >= lim.mc && (traded(r) ?? 0) >= lim.adv;
 }
 
 export interface Breadth {
@@ -167,14 +167,14 @@ export function breadthOf(rows: Row[], m: Mkt): Breadth {
   let a20 = 0, n20 = 0, a50 = 0, n50 = 0, a200 = 0, n200 = 0, p50 = 0, np50 = 0, nh = 0, nl = 0, nlK = 0, adv = 0, dec = 0, unch = 0, s2 = 0, s4 = 0, ns = 0;
   for (const r of u) {
     const px = r.px!;
-    if (num(r.sma21)) { n20++; if (px > r.sma21) a20++; }
-    if (num(r.sma50)) { n50++; if (px > r.sma50) a50++; }
-    if (num(r.sma200)) { n200++; if (px > r.sma200) a200++; }
-    if (num(r.sma50P) && num(r.chg)) { const prev = px / (1 + r.chg / 100); np50++; if (prev > r.sma50P) p50++; }
+    if (num(r.sma21)&&r.sma21>0) { n20++; if (px > r.sma21) a20++; }
+    if (num(r.sma50)&&r.sma50>0) { n50++; if (px > r.sma50) a50++; }
+    if (num(r.sma200)&&r.sma200>0) { n200++; if (px > r.sma200) a200++; }
+    if (num(r.sma50P) && r.sma50P>0 && num(r.chg) && r.chg>-100) { const prev = px / (1 + r.chg / 100); np50++; if (prev > r.sma50P) p50++; }
     if (num(r.hi52) && px >= r.hi52 * 0.99) nh++;
     if (num(r.lo52)) { nlK++; if (px <= r.lo52 * 1.01) nl++; }
     if (num(r.chg)) { if (r.chg > 0.05) adv++; else if (r.chg < -0.05) dec++; else unch++; }
-    if (num(r.twSt)) { ns++; if (r.twSt === 2) s2++; if (r.twSt === 4) s4++; }
+    if (num(r.twSt)&&[1,2,3,4].includes(r.twSt)) { ns++; if (r.twSt === 2) s2++; if (r.twSt === 4) s4++; }
   }
   return { n: u.length, a20: share(a20, n20), a50: share(a50, n50), a200: share(a200, n200), n200, a50Prev: np50 >= 50 ? share(p50, np50) : null,
     nh, nl, nlKnown: nlK >= u.length * 0.5, adv, dec, unch, stage2: share(s2, ns), stage4: share(s4, ns), nStage: ns };
@@ -191,18 +191,21 @@ export interface Leader {
 }
 /** Price a year ago → 52-week high: the run-up the company made INTO its high. */
 export function runUpOf(r: Row): number | null {
-  if (!num(r.px) || !num(r.hi52) || !num(r.perf1Y) || r.perf1Y <= -100) return null;
+  if (!num(r.px) || r.px<=0 || !num(r.hi52) || r.hi52<=0 || !num(r.perf1Y) || r.perf1Y <= -100) return null;
   const yearAgo = r.px / (1 + r.perf1Y / 100);
   if (!(yearAgo > 0)) return null;
   // zzz1291 — the price a year ago is the start of the 52-week window, so it must sit inside that window's range. A one-year
   // change that puts it far below the 52-week low (MRNA +1,025% — a stale or split-broken figure) is not used.
   if (num(r.lo52) && r.lo52 > 0 && (yearAgo < r.lo52 * 0.85 || yearAgo > r.hi52 * 1.15)) return null;
-  if (r.hi52 < r.px * 0.98) return null;   // the high is older than today's price allows: a stale high
-  return (r.hi52 / yearAgo - 1) * 100;
+  if (r.hi52 < r.px * 0.98 || (num(r.lo52)&&r.lo52>r.hi52)) return null;   // the high is older than today's price allows: a stale high
+  const gain=(r.hi52/yearAgo-1)*100;
+  // Extreme inferred returns require an independently populated valid 52-week range.
+  if(gain>=500&&(!num(r.lo52)||r.lo52<=0||yearAgo<r.lo52*0.98||yearAgo>r.hi52*1.02))return null;
+  return Number.isFinite(gain)?gain:null;
 }
 export function leaderState(r: Row): { state: LeaderState; why: string } {
   const px = r.px!, dd = num(r.hi52) ? (1 - px / r.hi52) * 100 : null;
-  const a50 = num(r.sma50) ? px > r.sma50 : null, a200 = num(r.sma200) ? px > r.sma200 : null;
+  const a50 = num(r.sma50)&&r.sma50>0 ? px > r.sma50 : null, a200 = num(r.sma200)&&r.sma200>0 ? px > r.sma200 : null;
   const rising50 = num(r.sma50) && num(r.sma50P) ? r.sma50 > r.sma50P : null;
   if (a200 === false && a50 === true && rising50 !== false) return { state: 'RECOVERING', why: 'below its 200-day line but back above a 50-day line that is not falling' };
   // zzz1291 — "Broken" only below the 200-day line (or, with too little history for one, 35%+ off the high and below the 50-day).
@@ -211,6 +214,7 @@ export function leaderState(r: Row): { state: LeaderState; why: string } {
   if (a200 === false) return { state: 'BROKEN', why: `below its 200-day line${dd != null ? `, ${dd.toFixed(0)}% off its high` : ''}` };
   if (a200 == null && a50 === false && dd != null && dd >= 35) return { state: 'BROKEN', why: `${dd.toFixed(0)}% off its high and below its 50-day line${short}` };
   if (a50 === false || (dd != null && dd >= 15)) return { state: 'UNDER_PRESSURE', why: a50 === false ? `below its 50-day line${a200 ? ', still above its 200-day' : short}` : `${dd!.toFixed(0)}% off its high${a200 ? ', still above its 200-day line' : short}` };
+  if(a50===null)return {state:'UNDER_PRESSURE',why:'50-day average unavailable; healthy trend not confirmed (data gap, not an observed breakdown)'};
   return { state: 'HEALTHY', why: `above its 50-day${a200 ? ' and 200-day lines' : ` line${short}`}${dd != null ? `, ${dd.toFixed(0)}% off its high` : ''}` };
 }
 /** zzz1291 — days since listing (screener `ipoD` = first trading day, days since 1970), null when unknown. */
@@ -241,7 +245,7 @@ export function pickLeaders(rows: Row[], m: Mkt, rsMap: Map<string, number>, ben
   const ORD: Record<LeaderState, number> = { HEALTHY: 0, RECOVERING: 1, UNDER_PRESSURE: 2, BROKEN: 3 };
   const leaders = leaders0.slice().sort((a, b) => ORD[a.state] - ORD[b.state] || b.runUp - a.runUp);
   const cap = m === 'US' ? '$10B and $100M traded a day' : '₹10,000 Cr and ₹25 Cr traded a day';
-  return { leaders, universe, rule: `Top 6% (${k}) of ${universe} large, liquid companies (market cap ≥ ${cap}) by run-up into their 52-week high (price a year ago → high), run-up ≥ 40%. Chosen by the run-up, so leaders that have since broken stay counted. Companies listed under 6 months are left out${recentLeft ? ` (${recentLeft} now)` : ''}; one listed under a year is marked — its run-up starts at the listing price.`, recentLeft };
+  return { leaders, universe, rule: `Up to ${k} of ${universe} large, liquid companies (6% target, capped at 40; market cap ≥ ${cap}) by run-up into their 52-week high (price a year ago → high), run-up ≥ 40%. Chosen by the run-up, so leaders that have since broken stay counted. Companies listed under 6 months are left out${recentLeft ? ` (${recentLeft} now)` : ''}; one listed under a year is marked; the run-up uses the available reported return baseline.`, recentLeft };
 }
 export interface LeaderHealth { n: number; healthy: number; pressure: number; broken: number; recovering: number; above50: number; above200: number; newHighs: number; newLows: number | null; rsUp: number; rsDown: number; healthyPct: number | null; deterioratingPct: number | null; concentration: 'broad' | 'narrow' | 'very narrow' | null }
 export function leaderHealth(L: Leader[]): LeaderHealth {
@@ -264,17 +268,17 @@ export interface Emerging { t: string; n: string; ind: string | null; rs: number
 export function emergingNames(rows: Row[], m: Mkt, rsMap: Map<string, number>, leaderSet: Set<string>, benchM1: number | null, max = 15): Emerging[] {
   const out: Emerging[] = [];
   for (const r of rows) {
-    if (!liquid(r, m, EMERGE_LIQ[m]) || leaderSet.has(r.t)) continue;
+    if (!liquid(r, m, EMERGE_LIQ[m]) || leaderSet.has(r.t)||leaderSet.has(r.t.toUpperCase())) continue;
     const rs = rsMap.get(r.t.toUpperCase());
     if (rs == null || rs < 85 || !num(r.hi52) || !num(r.sma50) || !num(r.sma200)) continue;
     const dd = (1 - r.px! / r.hi52) * 100;
-    if (dd > 12 || !(r.px! > r.sma50 && r.sma50 > r.sma200)) continue;
+    if (dd < -2 || dd > 12 || r.hi52<=0 || r.sma200<=0 || !(r.px! > r.sma50 && r.sma50 > r.sma200)) continue;
     const relM1 = num(r.perf1M) && benchM1 != null ? r.perf1M - benchM1 : null;
-    if (relM1 != null && relM1 <= 0) continue;
-    if (num(r.twSt) && r.twSt !== 2) continue;
+    if (relM1 == null || !Number.isFinite(relM1) || relM1 <= 0) continue;
+    if (r.twSt !== 2) continue;
     out.push({ t: r.t, n: String(r.n || r.t), ind: (r.ind as string) || null, rs, dd: +dd.toFixed(1), relM1: relM1 != null ? +relM1.toFixed(1) : null,
       vs50: pctVs(r.px!, r.sma50), stage: num(r.twSt) ? r.twSt : null,
-      why: `RS ${rs}, ${dd.toFixed(0)}% off its high, above a rising trend (50 > 200-day)${relM1 != null ? `, ${relM1 >= 0 ? '+' : ''}${relM1.toFixed(1)} pts vs market in a month` : ''}${num(r.twSt) ? ', weekly Stage 2' : ''}` });
+      why: `RS ${rs}, ${dd.toFixed(0)}% off its high, above both averages (50 > 200-day)${relM1 != null ? `, ${relM1 >= 0 ? '+' : ''}${relM1.toFixed(1)} pts vs market in a month` : ''}${num(r.twSt) ? ', weekly Stage 2' : ''}` });
   }
   out.sort((a, b) => b.rs - a.rs || a.dd - b.dd);
   return out.slice(0, max);
@@ -294,11 +298,12 @@ export interface RegimeRead { regime: Regime; label: string; factors: Factor[]; 
 export function regimeOf(b: BenchRead | null, br: Breadth | null, lh: LeaderHealth | null, maxDD6m: number | null): RegimeRead {
   const missing: string[] = [];
   if (!b) missing.push('benchmark prices');
-  if (!br || br.n < 100) missing.push('breadth (screener snapshot)');
+  if (!br || br.n < 100 || br.a50==null || br.a200==null) missing.push('breadth (screener snapshot)');
   if (!lh || lh.n < 10) missing.push('leader universe');
   if (b && !b.dist.volumeOk) missing.push('benchmark volume (distribution days)');
+  if(b&&(b.vs50==null||b.vs200==null))missing.push('benchmark moving averages');
   const f: Factor[] = [];
-  if (!b) return { regime: 'INSUFFICIENT_DATA', label: REGIME_LABEL.INSUFFICIENT_DATA, factors: f, reasons: ['No benchmark history — the page does not guess the regime.'], complete: false, missing };
+  if (!b || b.vs50==null || b.vs200==null) return { regime: 'INSUFFICIENT_DATA', label: REGIME_LABEL.INSUFFICIENT_DATA, factors: f, reasons: ['Benchmark history or required moving averages unavailable — the page does not guess the regime.'], complete: false, missing };
   const above50 = (b.vs50 ?? 0) > 0, above200 = (b.vs200 ?? 0) > 0;
   f.push({ key: 'trend', label: 'Trend', value: `${above50 ? 'above' : 'below'} 50-day (${fmtP(b.vs50)}) · ${above200 ? 'above' : 'below'} 200-day (${fmtP(b.vs200)})`,
     tone: above50 && above200 ? 'good' : above200 ? 'warn' : 'bad', note: `50-day line ${b.slope50 ?? 'n/a'}, 200-day line ${b.slope200 ?? 'n/a'}` });
@@ -323,7 +328,7 @@ export function regimeOf(b: BenchRead | null, br: Breadth | null, lh: LeaderHeal
   else if (hadCorrection && lowBounce >= 5 && (b.rally.state === 'follow-through' || b.rally.state === 'attempt') && (b.vs20 ?? -1) > 0) { regime = 'EARLY_RECOVERY'; reasons.push(`${lowBounce}% off the low with a live rally attempt (day ${b.rally.day})${b.rally.state === 'follow-through' ? ' and a follow-through' : ''}; breadth / leaders not yet confirming`); }
   else if (b.dd >= 15) { regime = 'SEVERE_CORRECTION'; reasons.push(`${b.dd.toFixed(0)}% below the high`); }
   else if (b.dd >= 8 || !above200 || (dist != null && dist >= 6 && !above50)) { regime = 'MARKET_CORRECTION'; reasons.push(!above200 ? 'below the 200-day line' : b.dd >= 8 ? `${b.dd.toFixed(0)}% below the high` : `${dist} distribution days and below the 50-day line`); }
-  else if (above50 && above200 && (dist == null || dist <= 4) && (bp50 == null || bp50 >= 55) && (hp == null || hp >= 45)) { regime = 'STRONG_UPTREND'; reasons.push('above both lines with light distribution, broad breadth and healthy leaders'); }
+  else if (above50 && above200 && (dist == null || dist <= 4) && (bp50 == null || bp50 >= 55) && (hp == null || hp >= 45)) { regime = 'STRONG_UPTREND'; reasons.push('above both lines; available distribution, breadth and leadership checks support the trend'); }
   else if (above200) {
     regime = 'UPTREND_UNDER_PRESSURE';
     if (!above50) reasons.push('below the 50-day line');
