@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIndiaSnapshot, reconcileIndiaSnapshot } from '../broker-snapshot';
+import { parseIndiaSnapshot, reconcileIndiaSnapshot, previewBrokerSnapshot } from '../broker-snapshot';
 const at = '2026-12-03T10:00:00Z';
 const now = Date.parse(at);
 const header = 'symbol,exchange,quantity,average_price,as_of';
@@ -32,4 +32,14 @@ test('new holdings are added once and duplicate current holdings fail closed', (
  assert.deepEqual(a.added,['NEW']);
  assert.deepEqual(reconcileIndiaSnapshot(a.holdings,pos,at).holdings,a.holdings);
  assert.throws(()=>reconcileIndiaSnapshot([...existing,existing[0]],pos,at));
+});
+
+test('preview binds revision and account, rejects stale and conflicting snapshots',()=>{
+ const a=previewBrokerSnapshot(existing,header+'\n'+row,'account-A',4,null,now);
+ assert.equal(a.revision,4);assert.equal(a.cursor.account,'account-A');
+ assert.equal(a.holdings[0].quantity,100);assert.equal(existing[0].quantity,20);
+ assert.equal(previewBrokerSnapshot(a.holdings,header+'\n'+row,'account-A',5,a.cursor,now).duplicate,true);
+ assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row,'account-B',4,a.cursor,now),/account scope/);
+ assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row.replace(',100,',',101,'),'account-A',4,a.cursor,now),/Conflicting/);
+ assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row.replace(at,'2026-12-02T10:00:00Z'),'account-A',4,a.cursor,now),/predates/);
 });
