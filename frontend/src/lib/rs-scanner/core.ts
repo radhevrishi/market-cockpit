@@ -101,7 +101,7 @@ export function buildRsScan(market: RsMarket, rows: ReadonlyArray<any>, builtAt:
       px, chg: num(r.chg), rs,
       rs1w: rs != null && a5 != null ? rs - a5 : null, rs4w: rs != null && a20 != null ? rs - a20 : null,
       rslD, rslG: num(r.rslG), rsl1M: num(r.rsl1M),
-      rslLead: rslD == null || hiGap == null ? null : rslD <= 2 && hiGap >= 3 && (num(r.rslG) ?? 0) >= -RSL_NEAR_LEAD,
+      rslLead: rslD == null || hiGap == null || !fin(r.rslG) ? null : rslD >= 0 && rslD <= 2 && hiGap >= 3 && r.rslG >= -RSL_NEAR_LEAD,
       hiGap, stage: num(r.twSt), health: num(r.twH), adr: num(r.adrP),
       traded: px != null && vol != null ? Math.round((market === 'IN' ? px * vol / 1e7 : px * vol / 1e6) * 100) / 100 : null,
       grpMed: null, grpRank: null, grpN: null,
@@ -140,7 +140,7 @@ export function inTopGroups(r: Pick<RsRow, 'grpRank' | 'grpN'>, share = 0.2): bo
 export function matchesPreset(r: RsRow, p: RsPreset): boolean {
   switch (p) {
     case 'rsl-lead': return r.rslLead === true && r.stage !== 4;
-    case 'rsl-new': return r.rslD != null && r.rslD <= 10 && (r.rslG ?? 0) >= -RSL_NEAR_NEW;
+    case 'rsl-new': return r.rslD != null && r.rslD >= 0 && r.rslD <= 10 && r.rslG != null && r.rslG >= -RSL_NEAR_NEW;
     case 'rising': return r.rs4w != null && r.rs4w >= 15;
     case 'top-groups': return r.rs != null && r.rs >= 80 && r.stage !== 4 && inTopGroups(r);
     case 'rs80-high-s2': return r.rs != null && r.rs >= 80 && r.hiGap != null && r.hiGap <= 10 && r.stage === 2;
@@ -156,7 +156,7 @@ export function filterRows(rows: RsRow[], f: RsFilter): RsRow[] {
 export function rsWhy(r: RsRow): string[] {
   const w: string[] = [];
   if (r.rslLead) w.push(`RS line at a 52-week high while price is ${r.hiGap}% under its high`);
-  else if (r.rslD != null && r.rslD <= 10 && (r.rslG ?? 0) >= -RSL_NEAR_NEW) w.push(`RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`);
+  else if (r.rslD != null && r.rslD >= 0 && r.rslD <= 10 && r.rslG != null && r.rslG >= -RSL_NEAR_NEW) w.push(`RS line made a 52-week high ${r.rslD === 0 ? 'today' : `${r.rslD} session${r.rslD === 1 ? '' : 's'} ago`}`);
   if (r.rs4w != null && r.rs4w >= 15) w.push(`RS rank up ${r.rs4w} in 4 weeks (now ${r.rs})`);
   if (r.rs != null && r.rs >= 80 && inTopGroups(r)) w.push(`RS ${r.rs} in a top group (${r.ind}, group #${r.grpRank} of ${r.grpN})`);
   return w;
