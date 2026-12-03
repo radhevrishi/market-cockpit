@@ -453,7 +453,7 @@ export default function CommandCenter() {
             <NavLink href="/journal?tab=decisions" className="mc-mlink">Decision Logbook</NavLink>
             {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
           </div>}
-          {sym && notesOpen && selectedRecord && <StockDecisionNote key={selectedReview} ticker={sym.t} note={selectedRecord.note} legacyNote={selectedRecord.legacyNote} onSave={note=>review.saveRecord(sym.t,sym.x,{note})}/>}
+          {sym && notesOpen && selectedRecord && <StockDecisionNote key={selectedReview} ticker={sym.t} note={selectedRecord.note} legacyNote={selectedRecord.legacyNote} needsImport={selectedRecord.needsImport} onSave={note=>review.saveRecord(sym.t,sym.x,{note})}/>}
           {convergence && sym && !selectedConvergence && <div className="mc-cc-plain" role="status" style={{color:'#D97706'}}>This selection is outside the current Prime Setups shortlist. Trade plan hidden; reselect a qualifying candidate.</div>}
           {selectedConvergence && <div className="mc-cc-plain"><b>Prime {selectedConvergence.score}/100</b> · {selectedConvergence.families.join(' · ')} · {selectedConvergence.window.atrDistance.toFixed(1)} ATR above SMA50 · {selectedConvergence.quoted?'Fresh quote':'Snapshot only'}{selectedConvergence.ipo?' · IPO: limited history':''} · Business {selectedConvergence.business??'unknown'}<details><summary>{selectedConvergence.hits.length} matching screens — inspect evidence</summary>{selectedConvergence.hits.map(h=><div key={h.id}>{h.name} — {h.family??'context only'}</div>)}</details></div>}
           {symBuy && <div className="mc-cc-buyrow">
