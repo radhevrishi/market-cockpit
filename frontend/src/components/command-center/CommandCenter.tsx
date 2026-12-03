@@ -25,6 +25,7 @@ import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-cent
 import MarketContext from './MarketContext';
 import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
+import VolumeQualityStrip from './VolumeQualityStrip';
 import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
@@ -444,6 +445,7 @@ export default function CommandCenter() {
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
+          {sym && <VolumeQualityStrip key={sym.m+':'+sym.t+':'+(sym.x||'')} symbol={sym}/>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
           {detailsOpen && sym && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
