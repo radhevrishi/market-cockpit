@@ -5,7 +5,7 @@ import { parseMid, toMid } from './types';
 import type { AlertCondition, AlertTarget, CondType } from './types';
 
 export const COND_GROUPS: ReadonlyArray<{ label: string; types: CondType[] }> = [
-  { label: 'Price', types: ['price_cross', 'price_cross_up', 'price_cross_down', 'price_above', 'price_below', 'move_up_pct', 'move_down_pct', 'gap_up', 'gap_down', 'high_52w', 'low_52w', 'near_52w_high'] },
+  { label: 'Price', types: ['price_cross', 'price_cross_up', 'price_cross_down', 'trendline_cross_up', 'trendline_cross_down', 'price_above', 'price_below', 'move_up_pct', 'move_down_pct', 'gap_up', 'gap_down', 'high_52w', 'low_52w', 'near_52w_high'] },
   { label: 'Moving averages & momentum', types: ['ma_cross', 'ma_cross_up', 'ma_cross_down', 'rsi_cross_up', 'rsi_cross_down'] },
   { label: 'Stage Analysis', types: ['stage_2', 'stage_to', 'stage2_weak', 'stage_1_to_2', 'sata_cross_up', 'sata_cross_down', 'mrs_cross_up'] },
   { label: 'Setups & patterns', types: ['cheat_any', 'cheat_50', 'cheat_200', 'cheat_support', 'pattern_breakout', 'pattern_near_pivot', 'tight_3w', 'darvas_breakout', 'donchian_20', 'donchian_55', 'squeeze_up', 'episodic_pivot', 'pocket_pivot', 'trend_template', 'rs_rating'] },
@@ -16,6 +16,8 @@ export const COND_GROUPS: ReadonlyArray<{ label: string; types: CondType[] }> = 
 const LIVE = 'Checked every minute with the live price while the market is open.';
 const DAILY_LIVE = 'Checked every minute: daily bars with today’s live price as the current bar.';
 const PRICE_HELP: Partial<Record<CondType, { name: string; desc: string; updates: string }>> = {
+  trendline_cross_up: { name:'Daily trendline — crossing up',desc:'Price crosses above the two-anchor line, projected by exchange trading sessions. Single ticker, daily interval.',updates:LIVE },
+  trendline_cross_down: { name:'Daily trendline — crossing down',desc:'Price crosses below the two-anchor line, projected by exchange trading sessions. Single ticker, daily interval.',updates:LIVE },
   price_cross: { name: 'Price — crossing', desc: 'Price moves through the level, either way.', updates: LIVE },
   price_cross_up: { name: 'Price — crossing up', desc: 'Price moves from at / under the level to above it.', updates: LIVE },
   price_cross_down: { name: 'Price — crossing down', desc: 'Price moves from at / above the level to under it.', updates: LIVE },
