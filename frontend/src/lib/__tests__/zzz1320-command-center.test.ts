@@ -5,7 +5,7 @@ import { CC_SCREENS, runCc, rvolBar, sessionDone, cleanLayout, withLive, poolFor
 const now = new Date('2026-12-01T20:00:00Z');   // Tuesday 15:00 New York
 const ctx = (p: Partial<CcCtx> = {}): CcCtx => ({ market: 'US', now, sessionDone: 1, smallMid: true, ...p });
 const day = Math.floor(now.getTime() / 86_400_000);
-const row = (p: Record<string, unknown>) => ({ t: 'ABC', n: 'Abc Inc', px: 50, chg: 0, mc: 2_000, sma50: 40, sma200: 30, ema200: 32, avgVol10: 2_000_000, hi52: 52, perf1M: 5, perf6M: 10, ...p }) as any;
+const row = (p: Record<string, unknown>) => ({ t: 'ABC', n: 'Abc Inc', px: 50, chg: 0, mc: 2_000, sma50: 40, sma200: 30, ema200: 32, twSt: 2, avgVol10: 2_000_000, hi52: 52, perf1M: 5, perf6M: 10, ...p }) as any;
 const scr = (id: string) => CC_SCREENS.find((s) => s.id === id)!;
 
 test('01 IPO leaders: listed < 12 months, above 50-day, up 20%+ in a month', () => {
@@ -122,7 +122,8 @@ test('zzz1327: watchlist hidden by default, kept when ticked; screen 03 needs we
   assert.equal(cleanLayout({ v: 3, showList: true }).showList, true);
   const s03 = CC_SCREENS.find((s) => s.id === 'rs-stage2')!;
   const r: any = { t: 'X', px: 100, hi52: 105, sma50: 90, sma200: 70, perf6M: 60 };
-  assert.equal(s03.test(r, {} as any), true);
+  assert.equal(s03.test(r, {} as any), false);
+  for (const twSt of [null, undefined, NaN, 0, 4, '2']) assert.equal(s03.test({ ...r, twSt }, {} as any), false);
   assert.equal(s03.test({ ...r, twSt: 1 }, {} as any), false);
   assert.equal(s03.test({ ...r, twSt: 3 }, {} as any), false);
   assert.equal(s03.test({ ...r, twSt: 2 }, {} as any), true);
