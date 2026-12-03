@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addDays,isTradingDay} from '../exchange-calendar';
-import {completedVolumeBars,volumeQuality,archivedEarnings,type VolumeBar} from '../command-center/volume-quality';
+import {completedVolumeBars,volumeQuality,volumeQualityWithFreshness,archivedEarnings,type VolumeBar} from '../command-center/volume-quality';
 function fixture(bull=true,n=260):VolumeBar[]{
  const out:VolumeBar[]=[];let d='2025-01-02',c=100;
  while(out.length<n){
@@ -43,4 +43,16 @@ test('only observed mature archived results contribute to event score',()=>{
 });
 test('archive filter excludes fiscal period proxies and non-results events',()=>{
  assert.deepEqual(archivedEarnings([{date:'2025-01-02',kind:'EARNINGS',sources:['graded earnings']},{date:'2025-01-02',kind:'RESULTS',sources:['transformation archive']},{date:'2025-01-03',kind:'GUIDANCE',sources:['transformation archive']},{date:'2025-02-30',kind:'EARNINGS',sources:['graded earnings']}]),['2025-01-02']);
+});
+
+test('delayed completed session shows a dated score only within three sessions',()=>{
+ const b=fixture(),cut=b[b.length-1].date;
+ const old=b.slice(0,-1), report=volumeQualityWithFreshness(old,'US',cut);
+ assert.notEqual(report.score,null);assert.equal(report.staleSessions,1);
+ assert.equal(report.asOf,old[old.length-1].date);
+ assert.match(report.warnings[0],/unavailable/);
+ assert.equal(report.score,volumeQuality(old,'US',old[old.length-1].date).score);
+ assert.equal(volumeQualityWithFreshness(b.slice(0,-4),'US',cut).score,null);
+ assert.equal(volumeQualityWithFreshness(old.slice(-40),'US',cut).score,null);
+ assert.equal(volumeQualityWithFreshness(b,'US',cut).staleSessions,0);
 });
