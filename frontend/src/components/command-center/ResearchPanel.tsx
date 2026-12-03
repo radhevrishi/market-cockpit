@@ -3,20 +3,22 @@ import {useEffect,useMemo,useState} from 'react';
 import {monthlySeasonality} from '@/lib/command-center/analytics';
 import {compareExitRules} from '@/lib/command-center/exit-lab';
 import {periodDate,quarterGrowth,type QuarterPoint} from '@/lib/command-center/earnings-growth';
+import {lastCompletedSession,isTradingDay,marketDate} from '@/lib/exchange-calendar';
+import {archiveTicker} from '@/lib/research-archive';
 type SymbolRef={t:string;m:'US'|'IN';x?:'NSE'|'BSE'};
 type Candle={date:string;open:number;high:number;low:number;close:number};
 const finite=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
 const num=(x:unknown)=>finite(x)?x:null;
 const pct=(x:number|null)=>x===null?'—':(x>0?'+':'')+x.toFixed(1)+'%';
-const today=(m:SymbolRef['m'])=>new Intl.DateTimeFormat('sv-SE',{timeZone:m==='IN'?'Asia/Kolkata':'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-function candles(raw:any,cut:string):Candle[]{
+const today=(m:SymbolRef['m'])=>marketDate(m,new Date());
+function candles(raw:any,cut:string,market:SymbolRef['m']):Candle[]{
  const b=raw?.bars;if(!Array.isArray(b?.t))return [];
  const map=new Map<string,Candle>();
  for(let i=0;i<b.t.length;i++){
-  const t=b.t[i];if(!finite(t))continue;
+  const t=b.t[i];if(!finite(t)||(i===b.t.length-1&&raw.provenance?.lastBarFromQuote))continue;
   const dt=new Date(t);if(!Number.isFinite(dt.getTime()))continue;
   const date=dt.toISOString().slice(0,10),open=b.o?.[i],high=b.h?.[i],low=b.l?.[i],close=b.c?.[i];
-  if(date>=cut||![open,high,low,close].every(v=>finite(v)&&v>0)||low>Math.min(open,close)||high<Math.max(open,close))continue;
+  if(date>cut||!isTradingDay(market,date)||![open,high,low,close].every(v=>finite(v)&&v>0)||low>Math.min(open,close)||high<Math.max(open,close))continue;
   map.set(date,{date,open,high,low,close});
  }
  return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
@@ -28,16 +30,16 @@ export default function ResearchPanel({symbol,estimatedDays}:{symbol:SymbolRef;e
 }
 function ResearchDialog({symbol,view,estimatedDays,close}:{symbol:SymbolRef;view:'earnings'|'seasonality'|'replay'|'exit-lab';estimatedDays?:number|null;close:()=>void}){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[cursor,setCursor]=useState(59);
- const cut=today(symbol.m);
+ const cut=today(symbol.m),barCut=lastCompletedSession(symbol.m,new Date());
  useEffect(()=>{
   const ctrl=new AbortController();let alive=true;
   const t=encodeURIComponent(symbol.t);
   const url=view==='earnings'?(symbol.m==='US'?'/api/earnings/history?ticker='+t+'&quarters=12':'/api/earnings/india-screener?ticker='+t+'&stored=1'):'/api/v1/chart/'+t+'?market='+symbol.m+'&interval=1d&range=10y&basis=price'+(symbol.x?'&exchange='+symbol.x:'');
-  fetch(url,{signal:ctrl.signal}).then(async r=>{const j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'Data unavailable');if(alive)setData(j);}).catch(e=>{if(alive&&!ctrl.signal.aborted)setError(String(e.message||e));});
+  fetch(url,{signal:ctrl.signal}).then(async r=>{const j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'Data unavailable');if(view!=='earnings'&&(!j.ok||j.market!==symbol.m||archiveTicker(j.ticker)!==archiveTicker(symbol.t)||j.interval!=='1d'||j.basis!=='price'||(j.requestedExchange??null)!==(symbol.m==='IN'?symbol.x??null:null)))throw Error('Historical chart listing mismatch');if(alive)setData(j);}).catch(e=>{if(alive&&!ctrl.signal.aborted)setError(String(e.message||e));});
   return()=>{alive=false;ctrl.abort()};
  },[symbol.t,symbol.m,symbol.x,view]);
  useEffect(()=>{const on=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};window.addEventListener('keydown',on);return()=>window.removeEventListener('keydown',on)},[close]);
- const bars=useMemo(()=>candles(data,cut),[data,cut]);
+ const bars=useMemo(()=>candles(data,barCut,symbol.m),[data,barCut,symbol.m]);
  const quarters=useMemo(()=>{
   const raw=symbol.m==='IN'?data?.quarterly:data?.quarters;
   const points:QuarterPoint[]=[];
@@ -51,7 +53,8 @@ function ResearchDialog({symbol,view,estimatedDays,close}:{symbol:SymbolRef;view
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h2>{symbol.t} · {view==='earnings'?'Quarterly growth':view==='seasonality'?'Seasonality':view==='exit-lab'?'Exit Rule Lab':'Historical replay'}</h2><button type="button" autoFocus onClick={close}>Close ✕</button></div>
    {error?<p role="alert">{error}</p>:!data?<p role="status">Loading {view}…</p>:view==='earnings'?<>
     <p>Latest eight available fiscal quarters. YoY growth compares the same quarter a year earlier; nonpositive bases are not comparable. {estimatedDays!=null?'Next results estimate: '+(estimatedDays<=0?'due now':estimatedDays+' days')+' (not confirmed).':'Next results date unavailable.'}</p>
-    <table style={{width:'100%',textAlign:'right',borderCollapse:'collapse'}}><thead><tr><th>Fiscal end</th><th>Revenue YoY</th><th>EPS YoY</th><th>EPS</th></tr></thead><tbody>{quarters.map(q=><tr key={q.date}><td>{q.date}</td><td>{pct(q.revenueYoY)}</td><td>{pct(q.epsYoY)}</td><td>{q.eps?.toFixed(2)??'—'}</td></tr>)}</tbody></table>
+    <QuarterGrowthBars quarters={quarters}/>
+    <table style={{width:'100%',textAlign:'right',borderCollapse:'collapse',fontVariantNumeric:'tabular-nums'}}><thead><tr><th>Fiscal end</th><th>Revenue YoY</th><th>EPS YoY</th><th>EPS</th></tr></thead><tbody>{quarters.map(q=><tr key={q.date}><td>{q.date}</td><td>{pct(q.revenueYoY)}</td><td>{pct(q.epsYoY)}</td><td>{q.eps?.toFixed(2)??'—'}</td></tr>)}</tbody></table>
     {!quarters.length&&<p>No comparable quarterly data.</p>}<p>Coverage: {quarters.length}/8 quarters. Source: existing {symbol.m==='IN'?'India filings / screener':'US earnings / EDGAR'} endpoint. Historical EPS may not be consistently adjusted for splits.</p>
    </>:!bars.length?<p>No completed daily bars available.</p>:view==='seasonality'?<>
     <p>Split-adjusted price returns, not total returns. Current month excluded. Adjacent months with available closes only; data gaps can affect estimates.</p>
@@ -63,6 +66,14 @@ function ResearchDialog({symbol,view,estimatedDays,close}:{symbol:SymbolRef;view
     <p>Training only: modern split-adjusted historical series, not a reconstruction of historical fundamentals or market membership.</p>
    </>}
   </section></div>;
+}
+function QuarterGrowthBars({quarters}:{quarters:ReturnType<typeof quarterGrowth>}){
+ if(!quarters.length)return null;
+ const max=Math.max(10,...quarters.flatMap(q=>[q.revenueYoY,q.epsYoY]).filter((v):v is number=>v!==null).map(Math.abs));
+ return <div role="region" aria-label="Quarterly revenue and EPS growth bars" style={{margin:'12px 0 18px',overflowX:'auto'}}>
+ <div style={{minWidth:380,display:'grid',gap:9}}><div style={{display:'grid',gridTemplateColumns:'100px 1fr 1fr',gap:14,fontWeight:700,fontSize:13}}><span>Fiscal quarter</span><span>Revenue growth</span><span>EPS growth</span></div>
+ {quarters.map(q=><div key={q.date} style={{display:'grid',gridTemplateColumns:'100px 1fr 1fr',gap:14,alignItems:'center',fontSize:12}}><span>{q.date}</span>{[q.revenueYoY,q.epsYoY].map((v,i)=><div key={i} style={{display:'grid',gridTemplateColumns:'minmax(50px,1fr) 64px',gap:6,alignItems:'center'}}><div style={{height:15,position:'relative',background:'var(--mc-bg-2,#334155)',borderRadius:3}}><span style={{position:'absolute',height:'100%',left:'50%',borderLeft:'1px solid #94a3b8'}}/>{v!==null&&<span style={{position:'absolute',height:'100%',left:(v>=0?50:50-Math.abs(v)/max*50)+'%',width:Math.abs(v)/max*50+'%',background:v>=0?'#34d399':'#f87171',borderRadius:2}}/>}</div><span style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{pct(v)}</span></div>)}</div>)}
+ <small style={{opacity:.8}}>Shared scale ±{max.toFixed(1)}%; centre = zero. Missing or noncomparable quarters remain blank.</small></div></div>;
 }
 function ReplayChart({bars}:{bars:Candle[]}){
  if(!bars.length)return null;
