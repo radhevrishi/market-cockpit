@@ -226,7 +226,7 @@ export default function DecisionsPage() {
       if (statusFilter !== 'ALL' && d.status !== statusFilter) return false;
       if (marketFilter !== 'ALL' && d.market !== marketFilter) return false;
       if (q) {
-        const blob = `${d.symbol} ${d.company || ''} ${d.reason || ''}`.toLowerCase();
+        const blob = `${d.symbol} ${d.company || ''} ${d.reason || ''} ${d.chartNote || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;
@@ -618,7 +618,7 @@ export default function DecisionsPage() {
                             {d.date ? new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
                           </td>
                           <td style={{ ...td, color: DIM, fontStyle: 'italic', fontSize: 12, maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {d.reason || '—'}
+                            {d.reason || '—'}{d.chartNote&&<details style={{whiteSpace:'normal',marginTop:4,fontStyle:'normal'}}><summary>Chart research</summary><div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.chartNote}</div></details>}
                           </td>
                         </tr>
                       );
@@ -688,7 +688,7 @@ export default function DecisionsPage() {
                         {d.date ? new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
                       </td>
                       <td style={{ ...td, color: DIM, fontStyle: 'italic', fontSize: 12, maxWidth: 360 }}>
-                        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.reason || '—'}</div>
+                        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.reason || '—'}{d.chartNote&&<details style={{whiteSpace:'normal',marginTop:4,fontStyle:'normal'}}><summary>Chart research</summary><div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.chartNote}</div></details>}</div>
                         {/* PATCH 0852 — Buy-the-dip helper for REJECTED entries.
                             When live price has dropped >25% since rejection date,
                             surface a 'RE-EVALUATE?' chip with the price-drop %
