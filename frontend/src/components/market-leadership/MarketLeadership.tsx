@@ -26,7 +26,7 @@ import { CyclePanel } from '@/components/dashboard/theme-rotation/CyclePanel';
 import {stockReview,filterStockReview,type ReviewFilter,type ReviewSort,type ReviewState} from '@/lib/market-leadership/stock-review';
 
 type Tab = 'overview' | 'risk' | 'leaders' | 'themes' | 'performance' | 'cycles' | 'compare';
-type ThemeSection='radar'|'all'|'resilience'|'failed';
+type ThemeSection='radar'|'all'|'resilience'|'failed'|'held';
 const TABS: Array<[Tab, string]> = [['overview', 'Overview'], ['risk','Risk & breadth'], ['leaders', 'Stock leadership'], ['themes', 'Theme rotation'], ['performance', 'Performance'], ['cycles', 'Historical cycles'], ['compare', 'USA vs India']];
 
 type LR = MarketPayload & { ok: boolean; error?: string; detail?: string; ageMin?: number };
@@ -298,7 +298,7 @@ export default function MarketLeadership() {
 
   const themeRows = useMemo(() => side.views.flatMap(v=>{const r=side.reads.get(v.row.id);return r?[{v,r,s:survivalClass(v.row,r)}]:[]}), [side]);
   const radar = useMemo(() => themeRows.filter((x) => ['EMERGING_LEADER', 'EARLY_ROTATION', 'STABILISING', 'FAILED_TRANSITION'].includes(x.r.state)).sort((a, b) => watchlistOrder(a.r, b.r)), [themeRows]);
-  const filteredThemes=(themeSection==='radar'?radar:themeRows.filter(x=>themeSection==='all'||(themeSection==='failed'?['BROKEN','FAILED_TRANSITION'].includes(x.r.state):['HOLDING_UP','FALLING_LESS','RECOVERING','CONFIRMED_LEADER','EMERGING_LEADER'].includes(x.s)))).filter(({v})=>!themeQuery.trim()||(v.row.name+' '+v.row.id).toLowerCase().includes(themeQuery.trim().toLowerCase()));
+  const filteredThemes=(themeSection==='radar'?radar:themeRows.filter(x=>themeSection==='all'||(themeSection==='held'?!!perfTheme.get(x.v.row.id)?.members.some(mm=>held.has(mm.t)):themeSection==='failed'?['BROKEN','FAILED_TRANSITION'].includes(x.r.state):['HOLDING_UP','FALLING_LESS','RECOVERING','CONFIRMED_LEADER','EMERGING_LEADER'].includes(x.s)))).filter(({v})=>!themeQuery.trim()||(v.row.name+' '+v.row.id).toLowerCase().includes(themeQuery.trim().toLowerCase()));
   const visibleThemes=themeSection==='radar'?filteredThemes:filteredThemes.slice().sort((a,b)=>SURV_ORDER.indexOf(a.s)-SURV_ORDER.indexOf(b.s)||(b.r.rel12w??-Infinity)-(a.r.rel12w??-Infinity));
   const trans = useMemo(() => leadershipTransitions(side.views.map((v) => v.row), side.reads, 6), [side]);
   const cross = useMemo(() => CROSS_PAIRS.map((pr) => {
@@ -322,7 +322,7 @@ export default function MarketLeadership() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 900, margin: 0, letterSpacing: 0.2 }}>Market Leadership &amp; Risk</h1>
-          <div style={{ fontSize: 12.5, color: T.faint, marginTop: 2 }}>USA · India · regime · distribution · leaders · themes · rotation · risk — decision support, not buy or sell signals.</div>
+          <div style={{fontSize:12.5,color:T.faint,marginTop:2}}>Market context → stock and theme leadership → evidence. Completed-session data; not a buy or sell signal.</div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Btn on={sel === 'us'} onClick={() => selectMarket('us')}>🇺🇸 USA detail</Btn>
@@ -336,14 +336,9 @@ export default function MarketLeadership() {
       </nav>
       {tab === 'overview' && (<>
 
-      <H2 n={1} hint="Each market judged on its own data. Click a card for its detail below.">Executive market regime</H2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
-        <ExecCard m="us" p={lr.us} err={err.us} sel={sel === 'us'} onSel={() => selectMarket('us')} />
-        <ExecCard m="india" p={lr.india} err={err.india} sel={sel === 'india'} onSel={() => selectMarket('india')} />
-      </div>
-
       {p&&<>
       <H2 n={2}>Today’s decision context · {MK[sel].name}</H2>
+      <div style={{fontSize:12,color:T.faint,marginBottom:8}}>Benchmark through {p.bench?.last??'unknown'} · stock snapshot {p.snapshotAt?.slice(0,10)??'unknown'}{err[sel]?' · latest refresh failed; retained data shown':''}</div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:8}}>
       <Stat label="Risk posture" value={p.posture.label} c={POSTURE_TONE[p.posture.posture]}/>
       <Stat label="Above 50-day" value={p.breadth?.a50==null?'—':fmtN(p.breadth.a50)+'%'} sub={p.snapshotAt?.slice(0,10)}/>
@@ -355,6 +350,15 @@ export default function MarketLeadership() {
       <div style={{...card,marginTop:8,display:'grid',gap:8,padding:12}}>{briefs[sel].filter(l=>['What changed','Watch next','Invalidation','Data quality'].includes(l.label)).map(l=><div key={l.label} style={{display:'grid',gridTemplateColumns:'minmax(100px,150px) minmax(0,1fr)',gap:8,fontSize:13}}><b>{l.label}</b><span style={{color:T.dim}}>{l.text}</span></div>)}</div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><Btn onClick={()=>pickTab('risk')}>Review risk evidence →</Btn><Btn onClick={()=>pickTab('themes')}>Find leading themes →</Btn><Btn onClick={()=>pickTab('leaders')}>Review stock leadership →</Btn><Link href={'/command-center?market='+MK[sel].code+'&screen=convergence'} style={{color:T.accent,alignSelf:'center',fontWeight:800}}>Open Prime Setups →</Link></div>
       </>}
+      {!p&&<div role="status" style={{...card,padding:12,marginTop:12}}>{err[sel]||'Market snapshot unavailable or loading'}</div>}
+      <details style={{marginTop:12}}><summary style={{cursor:'pointer',fontWeight:800}}>Both markets · executive regime comparison</summary>
+      <H2 n={1} hint="Each market judged on its own data. Click a card for its detail below.">Executive market regime</H2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
+        <ExecCard m="us" p={lr.us} err={err.us} sel={sel === 'us'} onSel={() => selectMarket('us')} />
+        <ExecCard m="india" p={lr.india} err={err.india} sel={sel === 'india'} onSel={() => selectMarket('india')} />
+      </div>
+
+</details>
       <details style={{marginTop:12}}><summary style={{cursor:'pointer',fontWeight:800}}>Full daily market brief · both markets</summary>
       <H2 n={2} hint="Every line comes from a figure on this page. DATA = observed · CALC = calculated · READ = interpretation · UNKNOWN = not available.">Detailed brief</H2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
@@ -506,7 +510,7 @@ export default function MarketLeadership() {
         <Stat label="Failed transitions" value={themeRows.filter(x=>x.r.state==='FAILED_TRANSITION').length} c={T.down}/>
       </div>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',margin:'12px 0'}}>
-        {([['radar','Next leaders'],['all','All themes'],['resilience','Resilient / recovering'],['failed','Broken / failed']] as Array<[ThemeSection,string]>).map(([k,l])=><Btn key={k} on={themeSection===k} onClick={()=>{setThemeSection(k);setAllThemes(false);setOpenTheme(null)}}>{l}</Btn>)}
+        {([['radar','Next leaders'],['all','All themes'],['resilience','Resilient / recovering'],['failed','Broken / failed'],['held','My holdings']] as Array<[ThemeSection,string]>).map(([k,l])=><Btn key={k} on={themeSection===k} onClick={()=>{setThemeSection(k);setAllThemes(false);setOpenTheme(null)}}>{l}</Btn>)}
         <span style={{fontSize:12,color:T.faint}}>{visibleThemes.length} matching themes</span>
       </div>
             {side.payloadOk ? (
