@@ -39,16 +39,17 @@ export function collectEvidence(rows:readonly ScreenRow[],ctx:CcCtx,saved:readon
  const stamp=builtAt&&Number.isFinite(Date.parse(builtAt))?new Date(builtAt):ctx.now;
  const c={...ctx,now:stamp,sessionDone:sessionDone(ctx.market,stamp),liquidOnly:true};
  const hits=new Map<string,ScreenHit[]>();
- const add=(rs:readonly ScreenRow[],hit:ScreenHit)=>{for(const r of rs){const a=hits.get(r.t)??[];if(!a.some(x=>x.id===hit.id)){a.push(hit);hits.set(r.t,a)}}};
+ const coverage: (ScreenHit & {matched:number})[]=[];
+ const add=(rs:readonly ScreenRow[],hit:ScreenHit)=>{coverage.push({...hit,matched:new Set(rs.map(r=>r.t)).size});for(const r of rs){const a=hits.get(r.t)??[];if(!a.some(x=>x.id===hit.id)){a.push(hit);hits.set(r.t,a)}}};
  for(const s of CC_SCREENS)add(runCc(rows,s,c),{id:s.id,name:s.name,family:screenFamily(s.id)});
  // Saved screens are inspected but cannot create extra family votes without a classified strategy.
  for(const s of [...BUILT_IN_SCREENS,...saved]){
   if(s.market!==ctx.market||!s.filters.some(f=>!f.off))continue;
   add(runScreen(rows,s.filters,stamp),{id:'ss:'+s.id,name:s.name,family:s.builtIn?screenFamily(s.id):null});
  }
- return {hits,scanned:CC_SCREENS.length+[...BUILT_IN_SCREENS,...saved].filter(s=>s.market===ctx.market&&s.filters.some(f=>!f.off)).length};
+ return {hits,scanned:coverage.length,coverage};
 }
-export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:ReturnType<typeof collectEvidence>,quotes:Readonly<Record<string,{last:number|null;chgPct:number|null}>>={}):Candidate[]{
+export function rankConvergence(rows:readonly ScreenRow[],ctx:CcCtx,evidence:Pick<ReturnType<typeof collectEvidence>,'hits'|'scanned'>,quotes:Readonly<Record<string,{last:number|null;chgPct:number|null}>>={}):Candidate[]{
  const ranks=rsRanks(rows),industries=rankIndustries(rows),out:Candidate[]=[];
  for(const raw of rows){
   const hits=evidence.hits.get(raw.t)??[],fs=[...new Set(hits.flatMap(h=>h.family?[h.family]:[]))];
