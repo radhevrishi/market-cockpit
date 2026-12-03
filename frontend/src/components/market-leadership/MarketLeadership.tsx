@@ -117,7 +117,7 @@ const Pill = ({ c, children, title, big }: { c: string; children: React.ReactNod
 );
 const H2 = ({ n, children, hint }: { n: number; children: React.ReactNode; hint?: React.ReactNode }) => (
   <div style={{ margin: '18px 0 8px', display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-    <span style={{ fontSize: 11, fontWeight: 900, color: T.faint, fontFamily: T.mono }}>{String(n).padStart(2, '0')}</span>
+    <span aria-hidden="true" style={{width:3,height:16,background:T.accent,borderRadius:2,alignSelf:'center'}} />
     <span style={{ fontSize: 15, fontWeight: 900, letterSpacing: 0.2 }}>{children}</span>
     {hint ? <span style={{ fontSize: 11.5, color: T.faint }}>{hint}</span> : null}
   </div>
@@ -257,7 +257,11 @@ export default function MarketLeadership() {
   const [poll, setPoll] = useState(0);
   const { d: lr, err } = useLR(reload, poll);
   const us = useThemeSide('us'), ind = useThemeSide('india');
-  const [themeSection,setThemeSection]=useState<ThemeSection>('radar');
+  const [themeSection,setThemeSection]=useState<ThemeSection>('resilience');
+  const [themeFocus,setThemeFocus]=useState<'all'|'emerging'|'held'>('emerging');
+  const [leaderQuery,setLeaderQuery]=useState('');
+  const [leaderOrder,setLeaderOrder]=useState<'rs'|'damage'|'relative'>('rs');
+  const [compareFilter,setCompareFilter]=useState('all');
   const side = sel === 'us' ? us : ind;
   const p = lr[sel];
   const [showAllLeaders, setShowAllLeaders] = useState(false);
@@ -301,7 +305,7 @@ export default function MarketLeadership() {
     return { pr, a, b, ra, rb, verdict: crossVerdict(sum(ra), sum(rb)) };
   }), [us, ind]);
 
-  const filteredLeaders=(p?.leaders??[]).filter(l=>leaderFilter==='all'||(leaderFilter==='held'?held.has(l.t):leaderFilter==='healthy'?l.state==='HEALTHY'||l.state==='RECOVERING':l.state==='BROKEN'||l.state==='UNDER_PRESSURE'));
+  const filteredLeaders=(p?.leaders??[]).filter(l=>(!leaderQuery||`${l.t} ${l.n} ${l.ind??''}`.toLowerCase().includes(leaderQuery.trim().toLowerCase()))&&(leaderFilter==='all'||(leaderFilter==='held'?held.has(l.t):leaderFilter==='healthy'?l.state==='HEALTHY'||l.state==='RECOVERING':l.state==='BROKEN'||l.state==='UNDER_PRESSURE'))).sort((a,b)=>leaderOrder==='damage'?(b.dd??-Infinity)-(a.dd??-Infinity):leaderOrder==='relative'?(b.relM1??-Infinity)-(a.relM1??-Infinity):(b.rs??-Infinity)-(a.rs??-Infinity));
   const leadersShown=showAllLeaders?filteredLeaders:filteredLeaders.slice(0,12);
   const eps = hist[sel]?.episodes || [];
 
@@ -324,12 +328,8 @@ export default function MarketLeadership() {
       </nav>
       {tab === 'overview' && (<>
 
-      <H2 n={1} hint="Each market judged on its own data. Click a card for its detail below.">Executive market regime</H2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
-        <ExecCard m="us" p={lr.us} err={err.us} sel={sel === 'us'} onSel={() => selectMarket('us')} />
-        <ExecCard m="india" p={lr.india} err={err.india} sel={sel === 'india'} onSel={() => selectMarket('india')} />
-      </div>
 
+      {!p&&<div role="status" style={{...card,padding:12,marginTop:12}}>{err[sel]||'Market snapshot unavailable or loading'}</div>}
       {p&&<>
       <H2 n={2}>Today’s decision context · {MK[sel].name}</H2>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:8}}>
@@ -343,6 +343,12 @@ export default function MarketLeadership() {
       <div style={{...card,marginTop:8,display:'grid',gap:8,padding:12}}>{briefs[sel].filter(l=>['What changed','Watch next','Invalidation','Data quality'].includes(l.label)).map(l=><div key={l.label} style={{display:'grid',gridTemplateColumns:'minmax(100px,150px) minmax(0,1fr)',gap:8,fontSize:13}}><b>{l.label}</b><span style={{color:T.dim}}>{l.text}</span></div>)}</div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><Btn onClick={()=>pickTab('risk')}>Review risk evidence →</Btn><Btn onClick={()=>pickTab('themes')}>Find leading themes →</Btn><Btn onClick={()=>pickTab('leaders')}>Review stock leadership →</Btn><Link href={'/command-center?market='+MK[sel].code+'&screen=convergence'} style={{color:T.accent,alignSelf:'center',fontWeight:800}}>Open Prime Setups →</Link></div>
       </>}
+      <details style={{marginTop:12}}><summary style={{cursor:'pointer',fontWeight:800}}>Both markets · executive regime comparison</summary>      <H2 n={1} hint="Each market judged on its own data. Click a card for its detail below.">Executive market regime</H2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
+        <ExecCard m="us" p={lr.us} err={err.us} sel={sel === 'us'} onSel={() => selectMarket('us')} />
+        <ExecCard m="india" p={lr.india} err={err.india} sel={sel === 'india'} onSel={() => selectMarket('india')} />
+      </div>
+</details>
       <details style={{marginTop:12}}><summary style={{cursor:'pointer',fontWeight:800}}>Full daily market brief · both markets</summary>
       <H2 n={2} hint="Every line comes from a figure on this page. DATA = observed · CALC = calculated · READ = interpretation · UNKNOWN = not available.">Detailed brief</H2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
@@ -363,6 +369,31 @@ export default function MarketLeadership() {
       {tab!=='overview'&&<div style={{ margin: '14px 0 0', padding: '8px 12px', borderRadius: 8, background: tint(T.accent, 8), border: `1px solid ${tint(T.accent, 30)}`, fontSize: 13, fontWeight: 900 }}>
         {MK[sel].flag} {MK[sel].name} in detail <span style={{ fontWeight: 600, color: T.faint, fontSize: 12 }}>— switch with the buttons at the top</span>
       </div>}
+
+      {tab === 'risk' && p ? (
+        <>
+          <H2 n={10} hint="A reading of market conditions — not an allocation or a cash percentage.">Risk posture &amp; discipline</H2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
+            <div style={{ ...card, padding: '10px 12px', borderColor: tint(POSTURE_TONE[p.posture.posture], 45) }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><Pill c={POSTURE_TONE[p.posture.posture]} big>{p.posture.label}</Pill><span style={{ fontSize: 12, color: T.dim }}>Risk level: <b>{p.posture.level}</b></span></div>
+              <div style={{ fontSize: 12, color: T.dim, margin: '6px 0', lineHeight: 1.5 }}>{p.posture.evidence.map((e) => <div key={e}>• {e}</div>)}</div>
+              {([['Avoid', p.posture.avoid, T.down], ['Watch', p.posture.watch, T.info], ['Would improve the posture', p.posture.improve, T.up], ['Would worsen it', p.posture.worsen, T.warn]] as Array<[string, string[], string]>).map(([lab, list, c]) => list.length && list[0] !== '—' ? (
+                <div key={lab} style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}><b style={{ color: c }}>{lab}</b>{list.map((x) => <div key={x}>• {x}</div>)}</div>
+              ) : null)}
+            </div>
+            <div style={{ ...card, padding: '10px 12px' }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b>Recovery confirmation</b><Pill c={/Confirmed|Not in/.test(p.recovery.stage) ? T.up : /deteriorating/.test(p.recovery.stage) ? T.down : T.info}>{p.recovery.stage}</Pill></div>
+              <div style={{ fontSize: 11.5, color: T.faint, margin: '2px 0 6px' }}>Several independent checks — no single day or moving-average cross decides.</div>
+              {p.recovery.checks.map((c) => (
+                <div key={c.label} style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto', gap: 6, fontSize: 12.5, padding: '3px 0', borderTop: `1px solid ${T.border}` }}>
+                  <span style={{ color: c.state === 'met' ? T.up : c.state === 'not-met' ? T.down : T.absent, fontWeight: 900 }}>{c.state === 'met' ? '✓' : c.state === 'not-met' ? '✗' : '?'}</span>
+                  <span>{c.label}</span><span style={{ color: T.faint, fontSize: 11.5 }}>{c.detail}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
 
       {(tab==='risk'||tab==='leaders')&&(!p ? <div style={{ ...card, marginTop: 10, color: T.faint, fontSize: 12.5 }}>{err[sel] || 'Loading…'}</div> : (
         <>
@@ -431,9 +462,9 @@ export default function MarketLeadership() {
             const lead = mine.filter((x) => x.l), bad = lead.filter((x) => x.l!.state === 'BROKEN' || x.l!.state === 'UNDER_PRESSURE');
             return (<>
               <H2 n={5} hint="Your holdings in this market (portfolio in this browser + US book) — where each one sits in today's leadership.">Your holdings vs leadership</H2>
-              <div style={{ ...card, padding: '8px 10px' }}>
+              <details style={{ ...card, padding: '8px 10px' }}><summary style={{cursor:'pointer',fontWeight:800}}>Portfolio leadership coverage</summary>
                 <div style={{ fontSize: 13, marginBottom: 6 }}><b>{held.size}</b> held · <b style={{ color: T.up }}>{lead.length}</b> on the leader list{bad.length ? <> · <b style={{ color: T.down }}>{bad.length} of them under pressure or broken</b></> : null} · <b>{mine.filter((x) => x.e).length}</b> on the emerging list</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 6 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px,100%), 1fr))', gap: 6 }}>
                   {mine.sort((a, b) => (a.l ? 0 : a.e ? 1 : 2) - (b.l ? 0 : b.e ? 1 : 2)).slice(0, 40).map((x) => (
                     <div key={x.t} style={{ fontSize: 12.5, borderTop: `1px solid ${T.border}`, padding: '4px 0' }}>
                       <b>{x.t}</b>{' '}
@@ -442,7 +473,7 @@ export default function MarketLeadership() {
                     </div>))}
                 </div>
                 {held.size > mine.length ? <div style={{ fontSize: 11.5, color: T.faint, marginTop: 4 }}>{held.size - mine.length} other holdings are not on the leader / emerging lists and not in a tracked theme.</div> : null}
-              </div>
+              </details>
             </>);
           })() : null}
           <H2 n={5} hint={p.leaderRule}>Leader health</H2>
@@ -467,7 +498,7 @@ export default function MarketLeadership() {
                 </div>
               </div>
               <div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
-                <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>{(['all','held','healthy','risk'] as const).map(k=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{k==='all'?'All leaders':k==='held'?'My holdings':k==='healthy'?'Healthy / recovering':'Under pressure / broken'}</Btn>)} <span style={{alignSelf:'center',color:T.faint,fontSize:12}}>{filteredLeaders.length} matches</span></div>
+                <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>{(['all','held','healthy','risk'] as const).map(k=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{k==='all'?'All leaders':k==='held'?'My holdings':k==='healthy'?'Healthy / recovering':'Under pressure / broken'}</Btn>)} <span style={{alignSelf:'center',color:T.faint,fontSize:12}}>{filteredLeaders.length} matches</span></div><div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:8}}><input aria-label="Search stocks" placeholder="Ticker, company or industry" value={leaderQuery} onChange={e=>{setLeaderQuery(e.target.value);setShowAllLeaders(false)}} style={{minWidth:180,padding:6,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/><select aria-label="Order stock leadership" value={leaderOrder} onChange={e=>setLeaderOrder(e.target.value as typeof leaderOrder)} style={{padding:6,background:T.bg,color:T.text}}><option value="rs">Highest RS</option><option value="damage">Largest drawdown</option><option value="relative">Strongest 1-month relative return</option></select></div>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead><tr style={{ color: T.faint, fontSize: 10.5, textAlign: 'right' }}><th style={{ textAlign: 'left', padding: '3px 4px' }}>Leader</th><th style={{ textAlign: 'left' }}>State</th><th title="Price a year ago → 52-week high">Run-up</th><th>Off high</th><th>vs 50-day</th><th>vs 200-day</th><th>RS</th><th title="Last month vs the benchmark, points">vs mkt 1m</th></tr></thead>
                   <tbody>{leadersShown.map((l) => (
@@ -489,28 +520,28 @@ export default function MarketLeadership() {
       ))}
 
       {tab === 'themes' && (<>
-      <div style={{display:'flex',gap:6,flexWrap:'wrap',margin:'12px 0'}}>{(['radar','resilience','transitions','cycle'] as const).map(k=><Btn key={k} on={themeSection===k} onClick={()=>setThemeSection(k)}>{k==='radar'?'Emerging leaders':k==='resilience'?'Resilience & evidence':k==='transitions'?'Leadership transitions':'Cycle map'}</Btn>)}<Link href={'/multibagger?tab=theme-rotation&region='+sel} style={{color:T.accent,alignSelf:'center',fontSize:12}}>Full Theme Rotation research →</Link></div>
-      {themeSection==='cycle'&&side.payload ? <div style={{ marginTop: 10 }}><CyclePanel region={sel} payload={side.payload} views={side.views} nameOf={side.nameOf} onPick={(id) => {setOpenTheme(id);setThemeQuery('');setThemeSection('resilience')}} benchName={side.benchName} /></div> : null}
+      <div style={{display:'flex',gap:6,flexWrap:'wrap',margin:'12px 0'}}>{(['resilience','radar','transitions'] as const).map(k=><Btn key={k} on={themeSection===k} onClick={()=>setThemeSection(k)}>{k==='radar'?'Emerging stocks':k==='resilience'?'Theme research':'Leadership transitions'}</Btn>)}<Link href={'/multibagger?tab=theme-rotation&region='+sel} style={{color:T.accent,alignSelf:'center',fontSize:12}}>Full Theme Rotation research →</Link></div>
+
       {themeSection==='resilience'&&<>
       <H2 n={6} hint={side.ref ? `${side.benchName}: high ${fmtDay(side.ref.peak)} → low ${fmtDay(side.ref.trough)} → today. Same window for every theme.` : undefined}>Leadership survival map (themes)</H2>
-      <SurvivalMap side={side} region={sel} />
+      <details style={{...card,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Visual survival map · expand</summary><SurvivalMap side={side} region={sel} /></details>
 
       <H2 n={7} hint="From Theme Rotation's own evidence layers. Falling less ≠ stabilising ≠ improving RS ≠ improving breadth ≠ earnings — each is its own column.">Theme damage &amp; resilience</H2>
       {side.payloadOk ? (
         <div style={{ ...card, padding: '6px 8px', overflowX: 'auto' }}>
-          <label style={{display:'block',margin:'4px 0 10px'}}>Find theme <input value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="Name or group" style={{marginLeft:8,padding:6,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/></label>
+          <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:10}}>{(['emerging','all','held'] as const).map(k=><Btn key={k} on={themeFocus===k} onClick={()=>{setThemeFocus(k);setOpenTheme(null)}}>{k==='emerging'?'Emerging / early / failed':k==='held'?'My holdings':'All themes'}</Btn>)}</div><label style={{display:'block',margin:'4px 0 10px'}}>Find theme <input value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="Name or group" style={{marginLeft:8,padding:6,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/></label>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
             <thead><tr style={{ color: T.faint, fontSize: 10.5, textAlign: 'right' }}>
               <th style={{ textAlign: 'left', padding: '4px' }}>Theme</th><th style={{ textAlign: 'left' }}>Through the fall</th><th style={{ textAlign: 'left' }}>Cycle stage</th>
               <th title="Theme return over the benchmark's peak → trough">In the fall</th><th title="vs market, points">vs mkt</th><th>Since high</th><th>vs mkt 4w / 12w / 26w</th><th title="Share of members above their 50 / 200-day line">Breadth 50 / 200</th><th style={{ textAlign: 'left' }}>RS · BRD · ERN · CAT</th><th style={{ textAlign: 'left' }}>Verdict</th>
             </tr></thead>
-            <tbody>{themeRows.filter(({v})=>!themeQuery||`${v.row.name} ${v.row.id}`.toLowerCase().includes(themeQuery.toLowerCase())).sort((a, b) => SURV_ORDER.indexOf(a.s) - SURV_ORDER.indexOf(b.s) || (b.v.row.cycle?.relSincePeak ?? -99) - (a.v.row.cycle?.relSincePeak ?? -99)).map(({ v, r, s }) => {
+            <tbody>{themeRows.filter(({v,r})=>(themeFocus==='all'||(themeFocus==='held'?!!perfTheme.get(v.row.id)?.members.some(x=>held.has(x.t)):['EMERGING_LEADER','EARLY_ROTATION','STABILISING','FAILED_TRANSITION'].includes(r.state)))&&(!themeQuery||`${v.row.name} ${v.row.id}`.toLowerCase().includes(themeQuery.toLowerCase()))).sort((a,b)=>themeFocus==='emerging'?watchlistOrder(a.r,b.r):SURV_ORDER.indexOf(a.s)-SURV_ORDER.indexOf(b.s)||(b.v.row.cycle?.relSincePeak??-99)-(a.v.row.cycle?.relSincePeak??-99)).map(({ v, r, s }) => {
               const t = v.row, bs = t.breadthStats; const open = openTheme === t.id;
               const g = (d: CycleRead['dims'][keyof CycleRead['dims']]) => ({ up: ['▲', T.up], partial: ['◐', T.info], down: ['▼', T.down], flat: ['●', T.flat], unknown: ['○', T.absent] } as const)[d];
               return (
                 <React.Fragment key={t.id}>
                   <tr onClick={() => setOpenTheme(open ? null : t.id)} style={{ borderTop: `1px solid ${T.border}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', background: open ? tint(T.accent, 5) : undefined }}>
-                    <td style={{ textAlign: 'left', padding: '4px', whiteSpace: 'nowrap', fontWeight: 800 }}>{t.emoji} {t.name}</td>
+                    <td style={{ textAlign: 'left', padding: '4px', minWidth:160, fontWeight: 800 }}><button type="button" aria-expanded={open} onClick={e=>{e.stopPropagation();setOpenTheme(open?null:t.id)}} style={{border:0,background:'transparent',color:T.text,textAlign:'left',fontWeight:800,cursor:'pointer'}}>{open?'▾':'▸'} {t.emoji} {t.name}</button><div style={{fontSize:11,color:T.faint}}>{r.confidence} confidence · {r.improving} measures improving</div></td>
                     <td style={{ textAlign: 'left' }}><span style={{ color: SURV_TONE[s], fontWeight: 800 }}>{SURVIVAL_LABEL[s]}</span></td>
                     <td style={{ textAlign: 'left' }} title={STATE_HELP[r.state]}>{STATE_LABEL[r.state]}</td>
                     <td>{pct(t.cycle?.fall)}</td><td style={{ color: (t.cycle?.relFall ?? 0) >= 0 ? T.up : T.down }}>{pts(t.cycle?.relFall)}</td><td>{pct(t.cycle?.sincePeak)}</td>
@@ -520,7 +551,7 @@ export default function MarketLeadership() {
                     <td style={{ textAlign: 'left', color: T.dim }}>{t.verdict || '—'}</td>
                   </tr>
                   {open ? <tr><td colSpan={10} style={{ padding: '6px 10px', background: tint(T.accent, 4), fontSize: 12, lineHeight: 1.5 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px,100%), 1fr))', gap: 10 }}>
                       <div><b style={{ color: T.up }}>For</b>{r.forEvidence.map((e) => <div key={e}>• {e}</div>)}</div>
                       <div><b style={{ color: T.down }}>Against / missing</b>{r.againstEvidence.map((e) => <div key={e}>• {e}</div>)}</div>
                       <div><b>Next confirmation</b><div>{r.milestone}</div><b>Invalidation</b><div>{r.invalidation}</div>
@@ -538,28 +569,8 @@ export default function MarketLeadership() {
 
       </>}
       {themeSection==='radar'&&<>
-      <H2 n={8} hint="Potential emerging leaders based on improving evidence — not buy signals. Not picked for the deepest fall or the highest current strength.">Next leadership radar</H2>
+      <H2 n={8} hint="Emerging stocks use the same leadership snapshot; themes and their evidence are in Theme research.">Next leadership radar</H2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(440px, 100%), 1fr))', gap: 10 }}>
-        <div style={{ ...card, padding: '8px 10px' }}>
-          <div style={{ fontWeight: 900, marginBottom: 4 }}>Themes</div>
-          {radar.length ? radar.slice(0, 10).map(({ v, r }) => (
-            <div key={v.row.id} style={{ borderTop: `1px solid ${T.border}`, padding: '6px 0', fontSize: 12, lineHeight: 1.45 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <b>{v.row.emoji} {v.row.name}</b>
-                <Pill c={r.state === 'FAILED_TRANSITION' ? T.alarm : r.state === 'STABILISING' ? T.info : T.up}>{r.state === 'STABILISING' ? 'Early watch · stabilising' : STATE_LABEL[r.state]}</Pill>
-                <span style={{ color: r.confidence === 'High' ? T.up : r.confidence === 'Low' ? T.warn : T.dim, fontWeight: 800, fontSize: 11 }}>{r.confidence} confidence</span>
-                <span style={{ color: T.faint, fontSize: 11 }}>{r.improving} independent measure{r.improving === 1 ? '' : 's'} improving{r.dims.breadth === 'unknown' || r.dims.earnings === 'unknown' ? ' · some data missing' : ''}</span>
-              </div>
-              <div style={{ color: T.dim }}>What changed: {r.forEvidence.slice(0, 2).join('; ') || '—'}</div>
-              <div style={{ color: T.dim }}><span style={{ color: T.down }}>Risk:</span> {r.againstEvidence.slice(0, 2).join('; ') || '—'}</div>
-              <div style={{ color: T.dim }}><b>Confirms if:</b> {r.milestone} <b>Invalidated if:</b> {r.invalidation}</div>
-              {r.state !== 'FAILED_TRANSITION' ? <div style={{ marginTop: 5, padding: '6px 8px', borderRadius: 6, background: tint(T.up, 5), border: `1px solid ${tint(T.up, 22)}` }}>
-                <div style={{ fontSize: 11, fontWeight: 900, color: T.faint, marginBottom: 2 }}>BEST COMPANIES IN THIS THEME (Stage 2 · RS · current growth · near the high)</div>
-                <BestCompanies th={perfTheme.get(v.row.id)} m={sel} max={4} />
-              </div> : null}
-            </div>
-          )) : <div style={{ fontSize: 12, color: T.faint }}>{side.payloadOk ? 'No theme is improving on enough independent measures. Nothing is forced onto the list.' : 'Loading…'}</div>}
-        </div>
         <div style={{ ...card, padding: '8px 10px' }}>
           <div style={{ fontWeight: 900, marginBottom: 4 }}>Stocks <span style={{ fontWeight: 600, color: T.faint, fontSize: 11 }}>— not on the leader list; RS ≥ 85, within 12% of the high, 50-day above 200-day, beating the market this month, weekly stage 2</span></div>
           {p?.emerging.length ? (
@@ -598,31 +609,8 @@ export default function MarketLeadership() {
       </>}
       </>)}
       {tab === 'performance' && <PerformanceTab m={sel} d={perf.d} err={perf.err} />}
-      {tab === 'risk' && p ? (
-        <>
-          <H2 n={10} hint="A reading of market conditions — not an allocation or a cash percentage.">Risk posture &amp; discipline</H2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 10 }}>
-            <div style={{ ...card, padding: '10px 12px', borderColor: tint(POSTURE_TONE[p.posture.posture], 45) }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><Pill c={POSTURE_TONE[p.posture.posture]} big>{p.posture.label}</Pill><span style={{ fontSize: 12, color: T.dim }}>Risk level: <b>{p.posture.level}</b></span></div>
-              <div style={{ fontSize: 12, color: T.dim, margin: '6px 0', lineHeight: 1.5 }}>{p.posture.evidence.map((e) => <div key={e}>• {e}</div>)}</div>
-              {([['Avoid', p.posture.avoid, T.down], ['Watch', p.posture.watch, T.info], ['Would improve the posture', p.posture.improve, T.up], ['Would worsen it', p.posture.worsen, T.warn]] as Array<[string, string[], string]>).map(([lab, list, c]) => list.length && list[0] !== '—' ? (
-                <div key={lab} style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}><b style={{ color: c }}>{lab}</b>{list.map((x) => <div key={x}>• {x}</div>)}</div>
-              ) : null)}
-            </div>
-            <div style={{ ...card, padding: '10px 12px' }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b>Recovery confirmation</b><Pill c={/Confirmed|Not in/.test(p.recovery.stage) ? T.up : /deteriorating/.test(p.recovery.stage) ? T.down : T.info}>{p.recovery.stage}</Pill></div>
-              <div style={{ fontSize: 11.5, color: T.faint, margin: '2px 0 6px' }}>Several independent checks — no single day or moving-average cross decides.</div>
-              {p.recovery.checks.map((c) => (
-                <div key={c.label} style={{ display: 'grid', gridTemplateColumns: '20px 1fr auto', gap: 6, fontSize: 12.5, padding: '3px 0', borderTop: `1px solid ${T.border}` }}>
-                  <span style={{ color: c.state === 'met' ? T.up : c.state === 'not-met' ? T.down : T.absent, fontWeight: 900 }}>{c.state === 'met' ? '✓' : c.state === 'not-met' ? '✗' : '?'}</span>
-                  <span>{c.label}</span><span style={{ color: T.faint, fontSize: 11.5 }}>{c.detail}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : null}
 
+      {tab==='cycles'&&<><H2 n={11}>Drawdown resilience · historical episodes</H2>      {side.payload ? <div style={{ marginTop: 10 }}><CyclePanel region={sel} payload={side.payload} views={side.views} nameOf={side.nameOf} onPick={(id) => {setOpenTheme(id);setThemeQuery('');setThemeFocus('all');setThemeSection('resilience');pickTab('themes')}} benchName={side.benchName} /></div> : null}{!side.payload&&<p role="status">{side.error||'Theme history unavailable or loading'}</p>}</>}
       {tab === 'cycles' && <CyclesTab m={sel} d={perf.d} err={perf.err} history={<>
       <H2 n={11} hint="Past 15%+ falls of the same benchmark, every figure over each fall's own dates. Later returns are shown only for completed falls.">Historical comparison</H2>
       {eps.length ? (
@@ -655,11 +643,11 @@ export default function MarketLeadership() {
 
       </>} />}
       {tab === 'compare' && (<>
-      <H2 n={12} hint="Only themes with a real counterpart in both markets. US strength does not imply Indian strength.">USA vs India — leadership comparison</H2>
+      <H2 n={12} hint="Only themes with a real counterpart in both markets. US strength does not imply Indian strength.">USA vs India — leadership comparison</H2><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(380px,100%),1fr))',gap:8}}><ExecCard m="us" p={lr.us} err={err.us} sel={sel==='us'} onSel={()=>selectMarket('us')}/><ExecCard m="india" p={lr.india} err={err.india} sel={sel==='india'} onSel={()=>selectMarket('india')}/></div><div style={{display:'flex',gap:8,alignItems:'center',margin:'12px 0',flexWrap:'wrap'}}><label>Comparison filter <select value={compareFilter} onChange={e=>setCompareFilter(e.target.value)}><option value="all">All comparable themes</option>{[...new Set(cross.map(x=>x.verdict))].map(v=><option key={v}>{v}</option>)}</select></label><span style={{fontSize:12,color:T.faint}}>Both markets measured against their own benchmark.</span></div>
       <div style={{ ...card, padding: '6px 8px', overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
           <thead><tr style={{ color: T.faint, fontSize: 10.5, textAlign: 'right' }}><th style={{ textAlign: 'left', padding: 4 }}>Comparable theme</th><th style={{ textAlign: 'left' }}>🇺🇸 stage</th><th>🇺🇸 vs mkt 12w</th><th>🇺🇸 breadth</th><th style={{ textAlign: 'left' }}>🇮🇳 stage</th><th>🇮🇳 vs mkt 12w</th><th>🇮🇳 breadth</th><th style={{ textAlign: 'left' }}>Reading</th></tr></thead>
-          <tbody>{cross.map(({ pr, a, b, ra, rb, verdict }) => {
+          <tbody>{cross.filter(x=>compareFilter==='all'||x.verdict===compareFilter).map(({ pr, a, b, ra, rb, verdict }) => {
             const br = (v?: ThemeView) => (v?.row.breadthStats?.n ? `${Math.round((v.row.breadthStats.above50 / v.row.breadthStats.n) * 100)}%` : '—');
             const vc = verdict === 'Both improving' ? T.up : verdict === 'Both deteriorating' ? T.down : verdict === 'Divergence' ? T.warn : verdict === 'No comparable data' ? T.absent : T.info;
             return (
