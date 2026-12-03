@@ -6,6 +6,7 @@ import {buyScore} from './buy-score';
 import {businessScore} from './business-score';
 import {rsRanks} from '../screener/rs-rank';
 import {industryKey,rankIndustries} from './market-context';
+import {researchSnapshot,RS_LENSES,runResearchLens} from './research-lenses';
 export const CONVERGENCE_ID='convergence';
 type Family='Trend'|'Demand'|'Setup'|'Growth'|'Quality'|'IPO';
 export interface ScreenHit {id:string;name:string;family:Family|null}
@@ -35,13 +36,16 @@ export function qualifies(r:ScreenRow,c:CcCtx,hits:readonly ScreenHit[],price=r.
  return age>=0&&age<=365&&hits.some(h=>h.id==='ipo-leaders');
 }
 export interface Candidate {row:ScreenRow;hits:ScreenHit[];families:Family[];score:number;buy:number;business:number|null;rs:number;group:number|null;window:NonNullable<ReturnType<typeof entryWindow>>;ipo:boolean;quoted:boolean}
-export function collectEvidence(rows:readonly ScreenRow[],ctx:CcCtx,saved:readonly Screen[],builtAt:string|null){
+export function collectEvidence(rows:readonly ScreenRow[],ctx:CcCtx,saved:readonly Screen[],builtAt:string|null,research=researchSnapshot(rows,ctx.market,builtAt)){
  const stamp=builtAt&&Number.isFinite(Date.parse(builtAt))?new Date(builtAt):ctx.now;
  const c={...ctx,now:stamp,sessionDone:sessionDone(ctx.market,stamp),liquidOnly:true};
  const hits=new Map<string,ScreenHit[]>();
  const coverage: (ScreenHit & {matched:number})[]=[];
  const add=(rs:readonly ScreenRow[],hit:ScreenHit)=>{coverage.push({...hit,matched:new Set(rs.map(r=>r.t)).size});for(const r of rs){const a=hits.get(r.t)??[];if(!a.some(x=>x.id===hit.id)){a.push(hit);hits.set(r.t,a)}}};
  for(const s of CC_SCREENS)add(runCc(rows,s,c),{id:s.id,name:s.name,family:screenFamily(s.id)});
+ // Relative-strength presets contribute the existing Trend family, not extra votes.
+ for(const s of RS_LENSES.filter(s=>s.id!=='rs:all'))add(runResearchLens(rows,s.id,c,research),{id:s.id,name:s.label,family:'Trend'});
+ // Support proximity alone is context, not a new Prime vote.
  // Saved screens are inspected but cannot create extra family votes without a classified strategy.
  for(const s of [...BUILT_IN_SCREENS,...saved]){
   if(s.market!==ctx.market||!s.filters.some(f=>!f.off))continue;
