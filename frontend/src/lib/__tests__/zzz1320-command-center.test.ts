@@ -128,3 +128,19 @@ test('zzz1327: watchlist hidden by default, kept when ticked; screen 03 needs we
   assert.equal(s03.test({ ...r, twSt: 3 }, {} as any), false);
   assert.equal(s03.test({ ...r, twSt: 2 }, {} as any), true);
 });
+
+import { checkEntry } from '../command-center/buy-score';
+test('shared calendar excludes holidays and respects early closes',()=>{
+ assert.equal(sessionDone('US',new Date('2026-11-26T17:00:00Z')),1);
+ assert.ok(Math.abs(sessionDone('US',new Date('2026-11-27T17:00:00Z'))-150/210)<1e-9);
+ assert.equal(sessionDone('US',new Date('2026-11-27T18:00:00Z')),1);
+});
+test('entry readiness uses actual pivot and price without assuming a breakout',()=>{
+ const r=row({px:100,atrP:2,scanPx:100});
+ assert.equal(checkEntry(r,102,true).status,'WAIT_PIVOT');
+ assert.equal(checkEntry({...r,px:103},102,true).status,'UNCONFIRMED');
+ assert.equal(checkEntry({...r,px:103},102,false).status,'PIVOT_ZONE');
+ assert.equal(checkEntry({...r,px:108},102,false).status,'EXTENDED');
+ assert.equal(checkEntry(r,102,false).status,'BELOW_PIVOT');
+ assert.equal(checkEntry(r,null,false).status,'WATCH');
+});
