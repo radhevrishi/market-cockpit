@@ -38,6 +38,7 @@ export interface TechFigures {
   close?: number | null; perf5D?: number | null;
   /** zzz996 — the previous bar's close (to tell a quote that is a session behind) */
   prevClose?: number | null;
+  prevD?: string | null; // actual preceding daily candle date, for point-in-time return tracking
   /** zzz998 — the close two bars back: with prevClose it gives the PREVIOUS session's change, the evidence that a quote is a
    *  session behind (its change % matches that session's, not today's). 6 significant digits, like prevClose. */
   prev2Close?: number | null;
@@ -227,6 +228,7 @@ export function techFigures(b: DailyBars): TechFigures {
   out.close = pxFull(last);
   const p6 = (v: number) => (fin(v) ? Number(v.toPrecision(6)) : null);
   out.prevClose = n > 1 ? p6(c[n - 2]) : null;
+  out.prevD = n > 1 ? b.d[n-2] : null;
   out.prev2Close = n > 2 ? p6(c[n - 3]) : null;
   out.perf5D = n > 5 ? pct(last, c[n - 6]) : null;
   return out;
