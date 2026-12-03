@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
 import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
-import { itemKey } from '@/lib/chart-watchlist';
+import { itemKey, activeList, addItem, findItem, updateList } from '@/lib/chart-watchlist';
+import { reviewId, REVIEW_COLORS, flagForKey, shortcutAllowed } from '@/lib/command-center/review';
+import { useReview } from './useReview';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
@@ -85,6 +87,10 @@ export default function CommandCenter() {
   const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
   const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
   const [topGroups, setTopGroups] = useState(false);
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const review = useReview(m);
+  const reviewMap = review.reviews;
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
 
   // ── screen choice ──
@@ -165,7 +171,7 @@ export default function CommandCenter() {
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>({ k: 'buy', d: -1 });
   const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20));
+    const base = result.filter((r) => (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag));
     if (!sort) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
@@ -174,7 +180,7 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -192,7 +198,28 @@ export default function CommandCenter() {
   };
 
   // ── watchlist ──
-  const [wl, wlUpdate] = useWatchlistStore();
+  const [wl, wlUpdate, wlError] = useWatchlistStore();
+  const [shortcutMessage, setShortcutMessage] = useState('');
+  const watchKeys = useMemo(() => new Set(wl?.lists.flatMap(l=>l.sections.filter(s=>!s.book).flatMap(s=>s.items.map(itemKey))) ?? []),[wl]);
+  const selectedReview = sym ? reviewId(sym.m,sym.t,sym.x) : '';
+  const handleReviewKey = (e: React.KeyboardEvent) => {
+    if (!sym || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !shortcutAllowed(e.target)) return;
+    const flag = flagForKey(e.key);
+    if (flag !== null) {e.preventDefault();review.save(selectedReview,{flag:flag||undefined});return;}
+    if (e.key.toLowerCase()==='n') {e.preventDefault();setNotesOpen(true);return;}
+    if (e.key.toLowerCase()==='w') {
+      e.preventDefault();
+      if (!wl) {setShortcutMessage('Watchlist is not loaded');return;}
+      const list=activeList(wl),section=list.sections.find(s=>!s.book);
+      if (!section) {setShortcutMessage('Choose a watchlist with a manual section');return;}
+      const item={m:sym.m,t:sym.t,...(sym.x?{x:sym.x}:{})};
+      if (findItem(list,itemKey(item))) {setShortcutMessage('Already in '+list.name);return;}
+      const next=addItem(list,section.id,item);
+      if(next===list){setShortcutMessage('Could not add symbol');return;}
+      wlUpdate(s=>updateList(s,list.id,l=>addItem(l,section.id,item)));
+      setShortcutMessage('Added to '+list.name);
+    }
+  };
 
   // ── resizing the side panels ──
   const drag = (side: 'l' | 'r') => (e: React.PointerEvent) => {
@@ -291,6 +318,7 @@ export default function CommandCenter() {
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
+            <label className="mc-mchk"><input type="checkbox" checked={flaggedOnly} onChange={e=>setFlaggedOnly(e.target.checked)} /> Flagged</label>
             <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
             <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
@@ -299,7 +327,7 @@ export default function CommandCenter() {
           </div>
           {err && <div className="mc-cc-err">Could not read the screener: {err}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
-            onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
+            onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
@@ -312,7 +340,7 @@ export default function CommandCenter() {
                     return (
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} onClick={() => { setSym({ t: r.t, m }); listRef.current?.focus(); }}>
                         <td className="dim">{i + 1}</td>
-                        <td><b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}</div></td>
+                        <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{reviewMap[reviewId(m,r.t)]?.rejected?' · REJECTED':''}{reviewMap[reviewId(m,r.t)]?.note?' · NOTE':''}</div></td>
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
@@ -329,7 +357,7 @@ export default function CommandCenter() {
             )}
             {sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
           </div>
-          <div className="mc-cc-foot dim">↑ ↓ moves through the list · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+          <div className="mc-cc-foot dim">↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
@@ -341,6 +369,14 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= sorted.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
           </div>}
+          {sym && <div className="mc-cc-plan" aria-label="Stock review">
+            <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)}>{notesOpen?'Hide note':'Stock note'}</button>
+            {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
+            <button type="button" className="mc-cc-btn" onClick={()=>review.save(selectedReview,{flag:undefined})}>Clear flag</button>
+            <label className="mc-mchk"><input type="checkbox" checked={!!reviewMap[selectedReview]?.rejected} onChange={e=>review.save(selectedReview,{rejected:e.target.checked})}/> Rejected</label>
+            {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
+          </div>}
+          {sym && notesOpen && <div style={{padding:6}}><label>Note for {sym.t} (saved on this browser)<textarea autoFocus={false} aria-label={'Note for '+sym.t} maxLength={4000} rows={3} style={{width:'100%'}} value={reviewMap[selectedReview]?.note??''} onChange={e=>review.save(selectedReview,{note:e.target.value})} placeholder="Thesis, catalyst, entry, stop, invalidation…"/></label></div>}
           {symBuy && <div className="mc-cc-buyrow">
             <span className="mc-cc-buy big" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span>
             <span><b>{symBuy.verdict}</b>{symBuy.pattern ? <span className="dim"> · {symBuy.pattern}</span> : null}{symBuy.cap ? <span style={{ color: '#D97706' }}> · {symBuy.cap}</span> : null}
