@@ -93,6 +93,8 @@ export default function CommandCenter() {
   const [topGroups, setTopGroups] = useState(false);
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  // Chart-first layout: do not restore an expanded panel from a previous visit.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const review = useReview(m);
   const reviewMap = review.reviews;
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
@@ -227,7 +229,7 @@ export default function CommandCenter() {
     if (!sym || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !shortcutAllowed(e.target)) return;
     const flag = flagForKey(e.key);
     if (flag !== null) {e.preventDefault();review.save(selectedReview,{flag:flag||undefined});return;}
-    if (e.key.toLowerCase()==='n') {e.preventDefault();setNotesOpen(true);return;}
+    if (e.key.toLowerCase()==='n') {e.preventDefault();setDetailsOpen(true);setNotesOpen(true);return;}
     if (e.key.toLowerCase()==='w') {
       e.preventDefault();
       if (!wl) {setShortcutMessage('Watchlist is not loaded');return;}
@@ -275,15 +277,15 @@ export default function CommandCenter() {
   const labTicker = sym?.t;
   const labCached = lab[labKey];
   useEffect(() => {
-    if (!labMarket || !labTicker || labCached !== undefined) return;
+    if (!detailsOpen || !labMarket || !labTicker || labCached !== undefined) return;
     const ctl = new AbortController();
     fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((j) => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
       .catch(() => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: false })); });
     return () => ctl.abort();
-  }, [labKey, labMarket, labTicker, labCached]);
-  const stats0 = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
+  }, [detailsOpen, labKey, labMarket, labTicker, labCached]);
+  const stats0 = detailsOpen && liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
@@ -390,12 +392,15 @@ export default function CommandCenter() {
 
         {/* ── charts ── */}
         <section className="mc-cc-charts" aria-label="Charts">
-          {sym && idx >= 0 && <div className="mc-cc-nav">
+          {sym && <div className="mc-cc-nav">
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
-            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx + 1} of {sorted.length}</span></span>
-            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx >= sorted.length - 1}>Next ›</button>
+            <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
+            <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={idx < 0 || idx >= sorted.length - 1}>Next ›</button>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
+            <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
+          <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
+          {detailsOpen && sym && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
             <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)}>{notesOpen?'Hide note':'Stock note'}</button>
             {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
@@ -423,6 +428,8 @@ export default function CommandCenter() {
               {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
           </div>}
+          </>}
+          </div>
           <div className="mc-mgrid" data-n={L.charts}>
             {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
           </div>
@@ -494,13 +501,17 @@ const CC_CSS = `
 .mc-cc-stat.good b { color: #089981; } .mc-cc-stat.bad b { color: #F23645; } .mc-cc-stat.warn b { color: #D97706; }
 .mc-cc-charts .mc-mgrid { min-height: 0; }
 .mc-cc-charts .mc-mcell { min-height: 0; }
-.mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; flex-shrink: 0; }
+.mc-cc-detail-toggle { margin-left: auto; white-space: nowrap; }
+.mc-cc-details:not([hidden]) { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; max-height: 48%; min-height: 0; overflow: auto; padding: 2px 0; }
+.mc-cc-details[hidden] { display: none; }
 @media (max-width: 1100px) {
   .mc-cc { height: auto; }
   .mc-cc-body { grid-template-columns: 1fr !important; gap: 10px; }
   .mc-cc-split { display: none; }
   .mc-cc-pane { max-height: 460px; }
   .mc-cc-charts .mc-mcell { min-height: 380px; }
+  .mc-cc-details:not([hidden]) { max-height: 50vh; }
 }
 `;
 
