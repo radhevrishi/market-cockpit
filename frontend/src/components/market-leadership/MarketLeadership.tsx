@@ -305,7 +305,7 @@ export default function MarketLeadership() {
       <div className="mlr-toolbar">
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 900, margin: 0, letterSpacing: 0.2 }}>Market Leadership &amp; Risk</h1>
-          <div style={{fontSize:12.5,color:T.faint,marginTop:2}}>Market context → stock and theme leadership → evidence. Completed-session data; not a buy or sell signal.</div>
+          <div style={{fontSize:12.5,color:T.faint,marginTop:2}}>Market context → stock and theme leadership → evidence. Completed-session data; not buy or sell signals.</div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Btn on={sel === 'us'} onClick={() => selectMarket('us')}>🇺🇸 USA detail</Btn>
