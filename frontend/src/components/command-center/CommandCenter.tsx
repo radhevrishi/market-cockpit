@@ -73,7 +73,7 @@ export default function CommandCenter() {
     setErr(null);
     fetch(`/api/v1/stock-screener?market=${m}`, { signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((j) => setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }))
+      .then((j) => { if (!ctl.signal.aborted) setSnap({ m, rows: Array.isArray(j.rows) ? j.rows : [], builtAt: j.builtAt ?? null }); })
       .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
     return () => ctl.abort();
   }, [m]);
@@ -218,19 +218,21 @@ export default function CommandCenter() {
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
   const [lab, setLab] = useState<Record<string, any>>({});
   const labKey = sym ? `${sym.m}:${sym.t}` : '';
+  const labMarket = sym?.m;
+  const labTicker = sym?.t;
+  const labCached = lab[labKey];
   useEffect(() => {
-    if (!sym || lab[labKey] !== undefined) return;
-    let gone = false;
-    setLab((x) => ({ ...x, [labKey]: null }));
-    fetch(`/api/v1/company-lab?market=${sym.m}&tickers=${encodeURIComponent(sym.t)}&strict=1`).then((r) => r.json()).then((j) => {
-      if (!gone) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false }));
-    }).catch(() => { if (!gone) setLab((x) => ({ ...x, [labKey]: false })); });
-    return () => { gone = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [labKey]);
+    if (!labMarket || !labTicker || labCached !== undefined) return;
+    const ctl = new AbortController();
+    fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((j) => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
+      .catch(() => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: false })); });
+    return () => ctl.abort();
+  }, [labKey, labMarket, labTicker, labCached]);
   const stats0 = liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const stats = stats0 ? fillFromLab(stats0, lab[labKey]) : null;
-  const labLoading = !!sym && lab[labKey] === null;
+  const labLoading = !!sym && lab[labKey] === undefined;
   const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
