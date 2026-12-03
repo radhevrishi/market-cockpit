@@ -287,7 +287,7 @@ export default function CommandCenter() {
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
-  const symBuy = liveRow ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
+  const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
@@ -404,6 +404,7 @@ export default function CommandCenter() {
             {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
           </div>}
           {sym && notesOpen && <div style={{padding:6}}><label>Note for {sym.t} (saved on this browser)<textarea autoFocus={false} aria-label={'Note for '+sym.t} maxLength={4000} rows={3} style={{width:'100%'}} value={reviewMap[selectedReview]?.note??''} onChange={e=>review.save(selectedReview,{note:e.target.value})} placeholder="Thesis, catalyst, entry, stop, invalidation…"/></label></div>}
+          {convergence && sym && !selectedConvergence && <div className="mc-cc-plain" role="status" style={{color:'#D97706'}}>This selection is outside the current Prime Setups shortlist. Trade plan hidden; reselect a qualifying candidate.</div>}
           {selectedConvergence && <div className="mc-cc-plain"><b>Prime {selectedConvergence.score}/100</b> · {selectedConvergence.families.join(' · ')} · {selectedConvergence.window.atrDistance.toFixed(1)} ATR above SMA50 · {selectedConvergence.quoted?'Fresh quote':'Snapshot only'}{selectedConvergence.ipo?' · IPO: limited history':''} · Business {selectedConvergence.business??'unknown'}<details><summary>{selectedConvergence.hits.length} matching screens — inspect evidence</summary>{selectedConvergence.hits.map(h=><div key={h.id}>{h.name} — {h.family??'context only'}</div>)}</details></div>}
           {symBuy && <div className="mc-cc-buyrow">
             <span className="mc-cc-buy big" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span>
