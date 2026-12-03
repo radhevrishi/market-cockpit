@@ -101,14 +101,18 @@ const td = { padding: '6px 8px', textAlign: 'right' as const, fontVariantNumeric
 export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; err: string | null; other?: React.ReactNode }) {
   const held = useHeld(m);
   const [sortK, setSortK] = useState<PerfKey>('m1');
+  const [direction,setDirection]=useState<'leaders'|'laggards'>('leaders');
+  const [compact,setCompact]=useState(true);
+  const order=(a:number|null|undefined,b:number|null|undefined)=>a==null?(b==null?0:1):b==null?-1:direction==='leaders'?b-a:a-b;
+  const visibleKeys=compact?PERF_KEYS.filter(k=>k===sortK||['w1','m1','m3','m6'].includes(k)):PERF_KEYS;
   const [section,setSection]=useState<'themes'|'indices'>('themes');
   const [showAll,setShowAll]=useState(false);
   const [heldOnly,setHeldOnly]=useState(false);
   const [kind, setKind] = useState<'All' | 'Broad' | 'Size' | 'Sector' | 'Style'>('All');
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const idx = useMemo(() => (d?.indices || []).filter((x) => kind === 'All' || x.kind === kind).sort((a, b) => (b.r[sortK] ?? -999) - (a.r[sortK] ?? -999)), [d, sortK, kind]);
-  const themes = useMemo(() => (d?.themes || []).filter((t) => t.found > 0 && (!heldOnly || t.members.some(x=>held.has(x.t))) && (!q || `${t.name} ${t.group} ${t.members.map((x) => `${x.t} ${x.n}`).join(' ')}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => (b.med[sortK] ?? -999) - (a.med[sortK] ?? -999)), [d, sortK, q,heldOnly,held]);
+  const idx = useMemo(() => (d?.indices || []).filter((x) => kind === 'All' || x.kind === kind).sort((a,b)=>order(a.r[sortK],b.r[sortK])), [d,sortK,kind,direction]);
+  const themes = useMemo(() => (d?.themes || []).filter((t) => t.found > 0 && (!heldOnly || t.members.some(x=>held.has(x.t))) && (!q || `${t.name} ${t.group} ${t.members.map((x) => `${x.t} ${x.n}`).join(' ')}`.toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>order(a.med[sortK],b.med[sortK])), [d,sortK,q,heldOnly,held,direction]);
   if (!d) return <div style={{ ...card, color: T.faint, fontSize: 14 }}>{err || 'Building index and theme returns (first build of the hour can take a minute)…'}</div>;
   return (
     <div style={{ display: 'grid', gap: 12 }}>
@@ -116,7 +120,7 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: T.dim }}>Sort by</span>
         {PERF_KEYS.map((k) => <button key={k} type="button" onClick={() => setSortK(k)} style={{ fontSize: 13, fontWeight: 900, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: `1px solid ${sortK === k ? T.accent : T.border}`, background: sortK === k ? tint(T.accent, 14) : 'transparent', color: sortK === k ? T.accent : T.dim }}>{PERF_LABEL[k]}</button>)}
-        <span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>as of {d.indices.find((x) => x.at)?.at ?? '—'} close · built {new Date(d.builtAt).toLocaleTimeString()}{d.ageMin != null ? ` (${d.ageMin} min ago)` : ''}{d.missing.length ? ` · not available: ${d.missing.join(', ')}` : ''}</span>
+        <select aria-label="Return ranking direction" value={direction} onChange={e=>{setDirection(e.target.value as typeof direction);setOpen(null);setShowAll(false)}}><option value="leaders">Strongest first</option><option value="laggards">Weakest first</option></select><label style={{fontSize:12}}><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Compact periods</label><span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>as of {d.indices.find((x) => x.at)?.at ?? '—'} close · built {new Date(d.builtAt).toLocaleTimeString()}{d.ageMin != null ? ` (${d.ageMin} min ago)` : ''}{d.missing.length ? ` · not available: ${d.missing.join(', ')}` : ''}</span>
       </div>
       {section==='indices'&&<div style={{ ...card, padding: '8px 10px', overflowX: 'auto' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
@@ -124,12 +128,12 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
           {(['All', 'Broad', 'Size', 'Style', 'Sector'] as const).filter((k) => k === 'All' || d.indices.some((x) => x.kind === k)).map((k) => <button key={k} type="button" onClick={() => setKind(k)} style={{ fontSize: 12, padding: '2px 9px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${kind === k ? T.accent : T.border}`, background: kind === k ? tint(T.accent, 12) : 'transparent', color: kind === k ? T.accent : T.dim }}>{k}</button>)}
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-          <thead><tr><th style={{ ...th, textAlign: 'left' }}>Index</th><th style={th}>Last</th>{PERF_KEYS.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? ' ▾' : ''}</th>)}<th style={th}>6 months</th></tr></thead>
+          <thead><tr><th style={{ ...th, textAlign: 'left' }}>Index</th><th style={th}>Last</th>{visibleKeys.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? (direction==='leaders'?' ▾':' ▴') : ''}</th>)}<th style={th}>6 months</th></tr></thead>
           <tbody>{idx.map((x) => (
             <tr key={x.s} style={{ borderTop: `1px solid ${T.border}` }}>
               <td style={{ ...td, textAlign: 'left' }}><b>{x.name}</b> <span style={{ color: T.faint, fontSize: 12 }}>{x.kind} · {x.s}</span></td>
               <td style={td}>{x.last == null ? '—' : x.last.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td>
-              {PERF_KEYS.map((k) => <td key={k} style={{ ...td, background: heat(x.r[k], SCALE[k]), fontWeight: sortK === k ? 900 : 600 }}>{pc(x.r[k])}</td>)}
+              {visibleKeys.map((k) => <td key={k} style={{ ...td, background: heat(x.r[k], SCALE[k]), fontWeight: sortK === k ? 900 : 600 }}>{pc(x.r[k])}</td>)}
               <td style={td}><Spark v={x.spark} /></td>
             </tr>))}</tbody>
         </table>
@@ -142,16 +146,16 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
           <span style={{ fontSize: 12, color: T.faint }}>Click a theme for every company in it, best first (Stage 2, relative strength, current growth, distance from the high).</span>
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-          <thead><tr><th style={{ ...th, textAlign: 'left' }}>Theme</th><th style={th}>Companies</th>{PERF_KEYS.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? ' ▾' : ''}</th>)}<th style={{ ...th, textAlign: 'left' }}>Best companies</th></tr></thead>
+          <thead><tr><th style={{ ...th, textAlign: 'left' }}>Theme</th><th style={th}>Companies</th>{visibleKeys.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? (direction==='leaders'?' ▾':' ▴') : ''}</th>)}<th style={{ ...th, textAlign: 'left' }}>Best companies</th></tr></thead>
           <tbody>{(showAll?themes:themes.slice(0,20)).map((t) => (
             <React.Fragment key={t.id}>
               <tr onClick={() => setOpen(open === t.id ? null : t.id)} style={{ borderTop: `1px solid ${T.border}`, cursor: 'pointer', background: open === t.id ? tint(T.accent, 6) : undefined }}>
                 <td style={{ ...td, textAlign: 'left' }}><b>{t.emoji} {t.name}</b> <span style={{ color: T.faint, fontSize: 12 }}>{t.group}</span>{(() => { const k = t.members.filter((x) => held.has(x.t)).length; return k ? <span style={{ fontSize: 11, fontWeight: 900, color: T.accent, marginLeft: 6 }}>● {k} held</span> : null; })()}</td>
                 <td style={td}>{t.found}{t.found < t.n ? <span style={{ color: T.faint }}>/{t.n}</span> : ''}</td>
-                {PERF_KEYS.map((k) => <td key={k} style={{ ...td, background: heat(t.med[k], SCALE[k]), fontWeight: sortK === k ? 900 : 600 }}>{pc(t.med[k])}</td>)}
+                {visibleKeys.map((k) => <td key={k} style={{ ...td, background: heat(t.med[k], SCALE[k]), fontWeight: sortK === k ? 900 : 600 }}>{pc(t.med[k])}</td>)}
                 <td style={{ ...td, textAlign: 'left', fontSize: 13 }}>{t.best.slice(0, 3).map((x) => <span key={x.t} style={{ marginRight: 10 }}><b>{x.t}</b> <span style={{ color: T.faint }}>{x.n.slice(0, 18)}</span></span>)}</td>
               </tr>
-              {open === t.id ? <tr><td colSpan={PERF_KEYS.length + 3} style={{ padding: '6px 10px', background: tint(T.accent, 3) }}><Members rows={t.members} m={m} /></td></tr> : null}
+              {open === t.id ? <tr><td colSpan={visibleKeys.length + 3} style={{ padding: '6px 10px', background: tint(T.accent, 3) }}><Members rows={t.members} m={m} /></td></tr> : null}
             </React.Fragment>))}</tbody>
         </table>
         {themes.length>20&&<button type="button" style={{margin:'8px 0',padding:'6px 10px',color:T.accent,border:'1px solid '+T.border,borderRadius:6,background:'transparent'}} onClick={()=>setShowAll(v=>!v)}>{showAll?'Show top 20':`Show all ${themes.length} themes`}</button>}
