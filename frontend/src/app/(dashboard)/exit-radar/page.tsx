@@ -37,6 +37,7 @@ import { useMemo } from 'react';
 import { useBook } from '@/lib/thesis/use-book';
 import { ThesisCard } from '@/components/thesis-card';
 import { STATUS_META, exitReasonOf, type ThesisStatus } from '@/lib/thesis/status';
+import {portfolioReview,PORTFOLIO_STATUS_ORDER} from '@/lib/thesis/portfolio-review';
 import { CAPEX_META } from '@/lib/thesis/capex-chain';
 
 const C = {
@@ -48,18 +49,8 @@ const C = {
 // EVIDENCE_INCOMPLETE ranks ABOVE strengthening and neutral: an unchecked
 // holding is a piece of work outstanding, and burying it under the ones that
 // have been cleared is how it stays unchecked. (zzz717)
-const ORDER: ThesisStatus[] = [
-  'BROKEN', 'WEAKENING', 'NEGATIVE_EXPECTATION_GAP', 'POSITIVE_EXPECTATION_GAP',
-  // zzz775: ON TRACK sits between CONFIRMATION REQUIRED and STRENGTHENING.
-  'EVIDENCE_INCOMPLETE', 'CONFIRMATION_REQUIRED', 'ON_TRACK', 'STRENGTHENING', 'NEUTRAL',
-  // zzz782: no thesis set is its own state, not a thesis-status bucket.
-  'THESIS_NOT_SET',
-];
-// What belongs on the radar. EVIDENCE_INCOMPLETE is deliberately NOT here:
-// the radar answers "what has deteriorated", and an unchecked holding has not
-// been shown to do anything. It is counted in the header and called out in the
-// coverage banner instead, so it cannot be mistaken for an all-clear. (zzz717)
-const ACTIONABLE: ThesisStatus[] = ['BROKEN', 'WEAKENING', 'NEGATIVE_EXPECTATION_GAP'];
+const ORDER=PORTFOLIO_STATUS_ORDER;
+const ACTIONABLE:ThesisStatus[]=['BROKEN','WEAKENING','NEGATIVE_EXPECTATION_GAP'];
 
 export default function ExitRadarPage() {
   // BOOK ONLY. The conviction bench joined Portfolio Catalysts in zzz731,
@@ -68,32 +59,7 @@ export default function ExitRadarPage() {
   const { symbols, rows, loading, batch, readFiling, readAll, stop } = useBook({ includeBench: false });
   const all = useMemo(() => Object.values(rows), [rows]);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const r of all) {
-      const k = r.assessment?.status || 'NEUTRAL';
-      c[k] = (c[k] || 0) + 1;
-    }
-    return c;
-  }, [all]);
-
-  const flagged = useMemo(() => all
-    .filter((r) => ACTIONABLE.includes(r.assessment?.status as ThesisStatus) && !!r.assessment && exitReasonOf(r.assessment) != null)
-    .sort((a, b) => {
-      const ai = ORDER.indexOf(a.assessment!.status), bi = ORDER.indexOf(b.assessment!.status);
-      if (ai !== bi) return ai - bi;
-      return (b.assessment!.triggered.length) - (a.assessment!.triggered.length);
-    }), [all]);
-
-  // Capex that was spent and has not produced anything. It is not a thesis
-  // break on its own — but it is the single most expensive thing to leave
-  // unwatched, so it gets its own list whatever the thesis status says.
-  const capexWatch = useMemo(() => all.filter((r) =>
-    r.capex && (r.capex.state === 'disappointment' || r.capex.state === 'commissioned_not_earning')), [all]);
-
-  const readCount = all.filter((r) => r.state === 'done').length;
-  const unread = all.filter((r) => r.state !== 'done').length;
-  const incomplete = all.filter((r) => r.assessment?.status === 'EVIDENCE_INCOMPLETE').length;
+  const {counts,flagged,capexWatch,readCount,unread,incomplete,unassessed}=useMemo(()=>portfolioReview(all),[all]);
 
   return (
     <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -107,6 +73,7 @@ export default function ExitRadarPage() {
         </div>
       </div>
 
+      {unassessed>0&&<div role="status" style={{fontSize:12,color:C.amber}}>{unassessed} holdings have no thesis assessment yet; they are not counted as neutral.</div>}
       <ResearchArchive targets={all.filter(r=>r.origin==='book'||r.origin==='both').map(r=>({market:r.market,ticker:r.symbol}))} title="Evidence archive for current holdings"/>
       <div className="mc-grid-2-mobile" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {ORDER.map((s) => {
