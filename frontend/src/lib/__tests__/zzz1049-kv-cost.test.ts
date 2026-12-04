@@ -252,3 +252,18 @@ test('idle read-cache sweep retains unexpired hits, removes expired misses and n
  assert.equal(c.evictions,0);
  assert.deepEqual(c.pruneExpired(),{count:0,bytes:0});
 });
+
+test('concurrent identical market MGET requests share one batch; results stay independently mutable',()=>{
+ runKv(`
+  globalThis.store.set('fundamentals:v1:A',JSON.stringify({rows:[1]}));
+  globalThis.store.set('fundamentals:v1:B',JSON.stringify({rows:[2]}));
+  const keys=['fundamentals:v1:A','fundamentals:v1:B','fundamentals:v1:C'];
+  const results=await Promise.all(Array.from({length:12},()=>kv.kvMGet(keys)));
+  assert.equal(n('rest-mget'),1);
+  for(const rows of results)assert.deepEqual(rows,[{rows:[1]},{rows:[2]},null]);
+  results[0][0].rows.push(3);
+  assert.deepEqual(results[1][0],{rows:[1]});
+  await Promise.all([kv.kvMGet(['portfolio:synthetic']),kv.kvMGet(['portfolio:synthetic'])]);
+  assert.equal(n('rest-mget portfolio:'),2);
+ `);
+});
