@@ -983,8 +983,8 @@ export default function EarningsOpportunitiesPage() {
   const refetch = async () => {
     if (!resolvedDateForGrading || hardRefreshing) {
       // Soft refetch when no date resolved yet
-      await Promise.all([refetchHub(), refetchGraded()]);
-      return;
+      const [, result] = await Promise.all([refetchHub(), refetchGraded()]);
+      return result;
     }
     // PATCH 0450 BUG-056 / PATCH 0498 — Previously blocked Hard Refresh on
     // past dates, but user feedback (May 2026): "fix bugs, india companies
@@ -1021,7 +1021,8 @@ export default function EarningsOpportunitiesPage() {
         await fetch(`/api/v1/earnings/graded?date=${resolvedDateForGrading}&refreshMissing=1`, { cache: 'no-store' });
       } catch {}
       // Then refetch via React Query so the UI picks up the new data
-      await Promise.all([refetchHub(), refetchGraded()]);
+      const [, result] = await Promise.all([refetchHub(), refetchGraded()]);
+      return result;
       // zzz190: removed the "auto-jump to latest with filings" fallback.
       // If the user explicitly clicked Hard Refresh on a specific date, respect
       // that choice — don't yank them to another date. If the date is genuinely
@@ -2304,10 +2305,16 @@ export default function EarningsOpportunitiesPage() {
           )}
           <button onClick={async () => {
             // PATCH zzz90 (EO4) — show feedback toast after refresh completes
-            const r = await refetch();
-            const total = (r?.data as any)?.candidates_total ?? 0;
             const d = resolvedDateForGrading || 'today';
-            setRefreshFeedback(total > 0 ? `✓ Refreshed — ${total} filings for ${d}` : `✓ Refreshed — no NSE/BSE filings for ${d}`);
+            try {
+              const r = await refetch();
+              const total = r?.data?.candidates_total;
+              setRefreshFeedback(r?.isError || typeof total !== 'number' || (r?.data as any)?._hub_fail
+                ? `⚠ Refresh incomplete for ${d} — check source status`
+                : total > 0 ? `✓ Refreshed — ${total} filings for ${d}` : `✓ Refreshed — no NSE/BSE filings for ${d}`);
+            } catch {
+              setRefreshFeedback(`⚠ Refresh failed for ${d}`);
+            }
             setTimeout(() => setRefreshFeedback(null), 8000);
           }} disabled={hardRefreshing}
             title="Hard refresh — busts cache, re-fetches NSE/BSE feeds, pulls in newly-filed tickers (works for any date including weekends)"
