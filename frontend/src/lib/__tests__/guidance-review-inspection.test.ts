@@ -12,7 +12,7 @@ test('review inspection uses actual ingest validation and only read commands, re
   const args=JSON.parse(String(init?.body));commands.push(args);
   return Response.json({result:args[0]==='SMEMBERS'?[id]:encoded});
  };
- const result=await inspectGuidanceReview({fetcher,env:{UPSTASH_REDIS_REST_URL:'https://synthetic.invalid',UPSTASH_REDIS_REST_TOKEN:'synthetic-secret'} as NodeJS.ProcessEnv,log:(s:string)=>lines.push(s)});
+ const result=await inspectGuidanceReview({fetcher,env:{NODE_ENV:'test',UPSTASH_REDIS_REST_URL:'https://synthetic.invalid',UPSTASH_REDIS_REST_TOKEN:'synthetic-secret'},log:(s:string)=>lines.push(s)});
  assert.deepEqual(result,{batches:1,inspected:1,valid:1,invalid:1,missing:0,uninspected:0});
  assert.deepEqual(commands.map(x=>x[0]),['SMEMBERS','GET']);
  assert.ok(lines.some(x=>x.includes('ticker invalid')));
