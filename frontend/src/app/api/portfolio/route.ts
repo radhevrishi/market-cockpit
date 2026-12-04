@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
 import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
-import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision } from '@/lib/portfolio-durable';
+import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,16 +105,8 @@ export async function POST(request: NextRequest) {
     requirePortfolioRevision(existing.version, body.baseVersion, body.action === 'set');
     let holdings: PortfolioHolding[] = existing.holdings.map(h=>({...h}));
 
-    if (body.action === 'set' && Array.isArray(body.holdings)) {
-      // Full replacement
-      holdings = body.holdings.map((h: any) => ({
-        symbol: String(h.symbol).trim().toUpperCase(),
-        entryPrice: Number(h.entryPrice) || 0,
-        quantity: Number(h.quantity) || 0,
-        weight: Number(h.weight) || 0,
-        addedAt: h.addedAt || new Date().toISOString(),
-        notes: h.notes || '',
-      })).filter((h: PortfolioHolding) => h.symbol.length > 0 && /^[A-Z0-9&-]+$/.test(h.symbol));
+    if (body.action === 'set') {
+      holdings = normalizePortfolioReplacement(body.holdings);
     } else if (body.action === 'add' && body.holding) {
       // Add or update a single holding
       const h = body.holding;
@@ -194,6 +186,7 @@ export async function POST(request: NextRequest) {
       updatedAt: saved.updatedAt,
     });
   } catch (error) {
+    if(error instanceof InvalidPortfolioReplacement)return NextResponse.json({error:error.message}, {status:400});
     if(error instanceof PortfolioConflict)return NextResponse.json({error:error.message}, {status:409});
     if(error instanceof SyntaxError)return NextResponse.json({error:'Invalid JSON'}, {status:400});
     return NextResponse.json({error:'Portfolio write not confirmed'}, {status:503});
