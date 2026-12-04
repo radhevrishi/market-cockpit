@@ -8,6 +8,8 @@
 // `udv` only. India's delivery % (dlv10 / dlvChg) comes from NSE's price files, worked out at every build (in-build.ts), not from here.
 import { accumulationFigures, accExplain, ACC_HONESTY, ACC_RULES, ACC_VERSION, type AccFigures, type AccGrade } from '../accumulation';
 import { weekComplete } from '../completed-weeks';
+import {lastCompletedSession,isTradingDay} from '../exchange-calendar';
+import {volumeQualityWithFreshness,VOLUME_SCORE_VERSION} from '../command-center/volume-quality';
 import type { DailyBars } from './tech';
 import type { ScreenMarket, ScreenRow } from './types';
 
@@ -17,7 +19,7 @@ export const gradeOfRank = (r: unknown): AccGrade | null => (r === 5 ? 'A' : r =
 /** The numeric figures stored per company and carried on a row (nulls left out). */
 export const ACC_NUM_KEYS = ['accS', 'accR', 'accD', 'disD', 'chD', 'cmf21', 'cmf65', 'obvSlope', 'obvLead', 'bigUpW', 'bigDnW', 'vdu', 'vboD', 'vboX', 'distWarn'] as const;
 /** Every accumulation field on a row: the numbers, the grade letter (`accG`) and the score's parts (`accP`, for the explanation). */
-export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM'] as const satisfies ReadonlyArray<keyof ScreenRow>;
+export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM', 'volumeQuality', 'volumeQualityAt', 'volumeQualityV'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 /** India's delivery fields (from NSE's price files). */
 export const DLV_ROW_KEYS = ['dlv10', 'dlvChg'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 
@@ -37,6 +39,15 @@ export function accEntry(done: DailyBars, market?: ScreenMarket, now?: Date): Ac
     if (f.accG === 'C' && fin(f.accS) && f.accS >= 65 && f.accMiss?.length) out.accM = f.accMiss.join(' · ');   // zzz1047
     if (f.parts) { const p = f.parts; out.accP = [p.ad, p.days, p.udv, p.obv, p.weeks, p.pull]; }
   } catch { /* never costs the price figures */ }
+  // Same completed bars, no additional provider calls. No results archive in the screener build.
+  try {
+    if(market==='IN'||market==='US'){
+      const cut=lastCompletedSession(market,now??new Date());
+      const b=done.d.map((date,i)=>({date,open:done.o[i],high:done.h[i],low:done.l[i],close:done.c[i],volume:done.v[i]})).filter(z=>z.date<=cut&&isTradingDay(market,z.date)&&[z.open,z.high,z.low,z.close,z.volume].every(v=>fin(v)&&v>0)&&z.low<=Math.min(z.open,z.close)&&z.high>=Math.max(z.open,z.close));
+      const v=volumeQualityWithFreshness(b,market,cut);
+      if(v.score!==null&&v.asOf){out.volumeQuality=v.score;out.volumeQualityAt=v.asOf;out.volumeQualityV=VOLUME_SCORE_VERSION;}
+    }
+  }catch{/* never block screener build */}
   return out;
 }
 /** Is a stored entry's accumulation reading current? */

@@ -169,6 +169,9 @@ export interface ScreenRow {
   // ── zzz1046a: volume & accumulation (lib/accumulation.ts via acc-row.ts — our own version of the published O'Neil / Wyckoff rules),
   //    from the completed daily sessions. Present only when the company was read with the current ACC_VERSION. The 50-session up /
   //    down volume is `udv` above (the same figure).
+  volumeQuality?: number; // technical-only Volume Score, same engine as chart
+  volumeQualityAt?: string; // completed-session evidence date
+  volumeQualityV?: number; // score engine version
   accS?: number | null;      // accumulation score 0–100
   accR?: number | null;      // grade as a number: A 5 · B 4 · C 3 · D 2 · E 1
   accG?: string;             // grade letter A–E
