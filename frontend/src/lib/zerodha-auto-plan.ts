@@ -2,7 +2,21 @@
 import {previewBrokerSnapshot,parseIndiaSnapshot,type SnapshotHolding,type SnapshotCursor} from './broker-snapshot';
 export type AutoScope={accountHash:string;alias:string;revision:number;managed:string[];missing:Record<string,number>;lastSync:string};
 export type AutoBase={holdings:SnapshotHolding[];version:number;snapshotCursor?:SnapshotCursor;autoScope?:AutoScope};
-export const SYNC_INTERVAL_MS=15*60_000;
+// The minimum separation for deletion evidence is NOT a polling interval.
+export const MIN_ABSENCE_MS=15*60_000;
+const berlinClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+/** Strictly future 08:00/12:00 Berlin wall-clock slot; CET/CEST handled by IANA rules.
+ * Both Berlin offsets are whole hours. Search UTC hour boundaries, not fixed UTC cron hours.
+ */
+export function nextBerlinSync(now:number):number{
+ if(!Number.isFinite(now))throw Error('Invalid sync clock.');
+ const hour=3600_000;
+ for(let t=(Math.floor(now/hour)+1)*hour;t<=now+48*hour;t+=hour){
+  const time=berlinClock.format(t);
+  if(time==='08:00'||time==='12:00')return t;
+ }
+ throw Error('Could not resolve Berlin sync slot.');
+}
 export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now(),reenroll=false){
  let old=base.autoScope;
  if(old&&(old.accountHash!==accountHash||old.alias!==alias))throw Error('Different broker account; automatic sync paused.');
@@ -23,7 +37,7 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  for(const symbol of managed){
   if(present.has(symbol))continue;
   const since=old?.missing[symbol];
-  if(typeof since==='number'&&observed-since>=SYNC_INTERVAL_MS)removed.push(symbol);
+  if(typeof since==='number'&&observed-since>=MIN_ABSENCE_MS)removed.push(symbol);
   else missing[symbol]=since??observed;
  }
  if(removed.length>Math.max(1,Math.floor(managed.size/4)))throw Error('Large holdings disappearance; automatic sync paused for review.');
