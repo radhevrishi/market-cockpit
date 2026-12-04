@@ -238,3 +238,10 @@ test('zzz1046a a daily breakout tag carries its breakout-session volume ÷ the 5
   assert.ok((e.pat || []).filter((tag) => tag.s !== 'b').every((tag) => tag.bx == null), 'only breakout tags carry it');
   assert.ok([...(e.patW || []), ...(e.patM || [])].every((tag) => tag.bx == null), 'daily tags only');
 });
+
+// Regression: existing screener transport preserves the separately versioned Volume Score.
+test('volume quality fields survive row transport',()=>{
+ const stored={accV:ACC_VERSION,volumeQuality:72,volumeQualityAt:'2026-12-03',volumeQualityV:1};
+ const row=accRowFields(stored);assert.equal(row.volumeQuality,72);assert.equal(row.volumeQualityAt,'2026-12-03');
+ const lean=leanRow({t:'TEST',...row} as ScreenRow);assert.equal(lean.volumeQuality,72);assert.equal(lean.volumeQualityAt,'2026-12-03');assert.equal(lean.volumeQualityV,1);
+});
