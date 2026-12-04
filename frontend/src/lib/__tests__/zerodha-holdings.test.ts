@@ -7,8 +7,8 @@ const h={tradingsymbol:'SYNTH',exchange:'NSE',product:'CNC',quantity:12,realised
 test('Kite settled holding maps exactly into existing preview contract',()=>{
  const csv=normalizeKiteHoldings([h],now);
  const parsed=parseIndiaSnapshot(csv,now);
+ if(!parsed.ok)assert.fail(parsed.error);
  assert.equal(parsed.ok,true);
- if(!parsed.ok)throw Error(parsed.error);
  assert.deepEqual(parsed.positions,[{symbol:'SYNTH',exchange:'NSE',quantity:12,entryPrice:125.25}]);
  const p=previewBrokerSnapshot([{symbol:'OTHER',quantity:2,entryPrice:8,weight:1,addedAt:'2026-01-01'}],csv,'synthetic',1,null,now);
  assert.deepEqual(p.absent,['OTHER']);assert.equal(p.holdings.length,2);
