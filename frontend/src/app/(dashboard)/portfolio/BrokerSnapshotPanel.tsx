@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {SNAPSHOT_MAX_BYTES,type BrokerConfirmation,type previewBrokerSnapshot,type SnapshotHolding} from '@/lib/broker-snapshot';
+import {snapshotUploadError,parseIndiaSnapshot,type BrokerConfirmation,type previewBrokerSnapshot,type SnapshotHolding} from '@/lib/broker-snapshot';
 type Preview=ReturnType<typeof previewBrokerSnapshot>;
 type SyncStatus={state:string;lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Props={baseVersion:number|null;initialZerodha?:'ready'|'failed'|null;holdings:SnapshotHolding[];onClose:()=>void;onPreview:(csv:string,account:string)=>Promise<Preview>;onApply:(csv:string,account:string,confirmation:BrokerConfirmation)=>Promise<boolean>};
@@ -8,6 +8,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
  const dialog=useRef<HTMLDialogElement>(null);
  const [csv,setCsv]=useState(''),[account,setAccount]=useState(''),[scope,setScope]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [fileName,setFileName]=useState('');
+ const [manualOpen,setManualOpen]=useState(false);
  const [auto,setAuto]=useState(true),[autoConsent,setAutoConsent]=useState(false),[configured,setConfigured]=useState(false),[useConfigured,setUseConfigured]=useState(true),[status,setStatus]=useState<SyncStatus|null>(null),[lastSaved,setLastSaved]=useState<string|null>(null);
  const locked=useRef(false);
  const fileSeq=useRef(0);
@@ -51,7 +52,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
     if(!r.ok||d?.ok!==true)throw Error(typeof d?.error==='string'?d.error:'Could not retrieve Zerodha snapshot.');
     if(typeof d.autoResult==='string'){setStatus(d.status);return;}
     if(typeof d.csv!=='string')throw Error('Could not retrieve Zerodha snapshot.');
-    setCsv(d.csv);setFileName('Fetched directly from Zerodha');
+    setCsv(d.csv);setFileName('Fetched directly from Zerodha');setManualOpen(true);
    }catch(e){setError(e instanceof Error?e.message:'Could not retrieve Zerodha holdings.')}
    finally{locked.current=false;setBusy(false)}
   })();
@@ -76,8 +77,15 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
   const sequence=++fileSeq.current;
   reset();setCsv('');setFileName('');
   if(!file)return;
-  if(file.size>SNAPSHOT_MAX_BYTES){setError('Snapshot exceeds size limit.');return}
-  try{const text=await file.text();if(sequence===fileSeq.current){setCsv(text);setFileName(file.name)}}catch{if(sequence===fileSeq.current)setError('File could not be read.')}
+  const invalid=snapshotUploadError(file.name,file.size);
+  if(invalid){setError(invalid);return}
+  try{
+   const text=await file.text();
+   if(sequence!==fileSeq.current)return;
+   const parsed=parseIndiaSnapshot(text);
+   if(!parsed.ok){setError(parsed.error);return}
+   setCsv(text);setFileName(file.name);
+  }catch{if(sequence===fileSeq.current)setError('File could not be read.')}
  };
  const review=async()=>{
   if(locked.current)return;locked.current=true;setBusy(true);reset();
@@ -93,8 +101,8 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
  const old=new Map(holdings.map(h=>[h.symbol.toUpperCase(),h]));
  const changed=new Set([...(preview?.added??[]),...(preview?.changed??[])]);
  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!locked.current)onClose()}} style={{width:'min(760px,92vw)',maxHeight:'85vh',overflow:'auto',background:'var(--mc-bg-1)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',borderRadius:12,padding:24}}>
-  <h2 style={{marginTop:0}}>Broker holdings snapshot</h2>
-  <p>Manual snapshot imports replace quantities and average prices rather than adding them. Missing positions are retained. Automatic mode has separate account-scoped removal safeguards.</p>
+  <h2 style={{marginTop:0}}>Zerodha portfolio synchronization</h2>
+  <p><strong>No file attachment is required for automatic synchronization.</strong> Log in below to fetch holdings directly from Zerodha.</p>
   <section aria-label="Connect Zerodha" style={{border:'1px solid var(--mc-border-2)',borderRadius:8,padding:12,marginBottom:16}}>
    <h3 style={{marginTop:0}}>Connect Zerodha directly</h3>
    <p>One-time setup: in the Kite developer console set Redirect URL to the exact address below. Leave Postback URL blank.</p>
@@ -127,13 +135,20 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
    </form>
    <small>Automatic mode covers settled NSE holdings and daily NSE/BSE equity executions. No orders are placed. Empty, inconsistent or unsupported holdings never erase the portfolio. Trades executed after the noon check are not guaranteed to be captured; historical or missed executions can be imported in Tradebook.</small>
   </section>
-  <h3>Review holdings / manual CSV alternative</h3>
-  <p>Use a private, non-secret account alias. If you already imported a statement, reuse its exact alias.</p>
+  <section style={{border:'1px solid var(--mc-border-2)',borderRadius:8,padding:12,marginBottom:12}}>
+   <h3 style={{marginTop:0}}>Historical tradebook (Excel or CSV)</h3>
+   <p>Have a Zerodha tradebook Excel file? Upload it in the separate Tradebook tab, not in the holdings importer. A tradebook is historical transactions, not current holdings.</p>
+   <a href="/portfolio?tab=tradebook" style={{display:'inline-block',padding:'8px 0'}}>Open Tradebook — upload Excel / CSV</a>
+  </section>
+  <button type="button" disabled={busy} aria-expanded={manualOpen} onClick={()=>setManualOpen(v=>!v)}>{manualOpen?'Hide manual holdings preview':'Optional: manual holdings CSV / preview'}</button>
+  {manualOpen&&<section aria-label="Manual holdings preview">
+  <h3>Manual holdings preview only</h3>
+  <p>Not required for automatic sync. Quantities and average prices are replaced, not added; absent positions are retained. Use your existing account alias.</p>
   <fieldset disabled={busy} style={{display:'grid',gap:12,border:0,padding:0}}>
-   <label>Account alias <input value={account} onChange={e=>{setAccount(e.target.value);reset()}} maxLength={80} placeholder="e.g. main-broker" autoComplete="off"/></label>
-   <label>Snapshot CSV <input type="file" accept=".csv,text/csv" onChange={e=>void readFile(e.target.files?.[0])}/></label>
+   <label>Account alias <input value={account} onChange={e=>{setAccount(e.target.value);setAutoConsent(false);reset()}} maxLength={80} placeholder="e.g. main-broker" autoComplete="off"/></label>
+   <label>Normalized holdings CSV (not a tradebook) <input type="file" accept=".csv,text/csv" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void readFile(file)}}/></label>
    {fileName&&<small>{fileName}</small>}
-   <small>CSV is optional when holdings were fetched directly. Manual CSV header: symbol,exchange,quantity,average_price,as_of (recent UTC timestamp, same for all rows).</small>
+   <small>Manual holdings CSV only: maximum 200 KB and 500 positions. Required header: symbol,exchange,quantity,average_price,as_of (recent UTC timestamp, same for all rows). For historical trades use the Tradebook link above.</small>
    <label><input type="checkbox" checked={scope} onChange={e=>{setScope(e.target.checked);reset()}}/> I confirm all existing positions being matched belong to this single brokerage account. Do not combine accounts.</label>
    <button type="button" disabled={!csv||!scope||!account.trim()} onClick={()=>void review()}>Preview without saving</button>
    {preview&&<section aria-label="Snapshot preview">
@@ -144,6 +159,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
     <button type="button" onClick={()=>void apply()}>{preview.duplicate?'Acknowledge duplicate':'Confirm and save snapshot'}</button>
    </section>}
   </fieldset>
+  </section>}
   {error&&<p role="alert" style={{color:'var(--mc-bearish)'}}>{error}</p>}
   {busy&&<p role="status">Checking snapshot…</p>}
   <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
