@@ -7,8 +7,9 @@ import { createConnection } from 'node:net';
 const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v ?? null);
 export const backupHash = v => createHash('sha256').update(canonical(v)).digest('hex').slice(0, 24);
 
-export function verifyBackup(data) {
-  if (!data?.ok || data.formatVersion !== 2 || !Array.isArray(data.items) || !data.usBook) throw new Error('Incomplete backup: version 2 and explicit US book coverage required');
+export function verifyBackup(data, requireTradebook = false) {
+  if (!data?.ok || ![2, 3].includes(data.formatVersion) || !Array.isArray(data.items) || !data.usBook) throw new Error('Incomplete backup: supported version and explicit US book coverage required');
+  if (requireTradebook && data.formatVersion !== 3) throw new Error('Incomplete backup: explicit tradebook coverage required');
   const keys = new Set();
   for (const item of data.items) {
     if (typeof item.key !== 'string' || !item.key || keys.has(item.key) || !Object.hasOwn(item, 'value') || !Number.isSafeInteger(item.version) || item.version < 1 || !Number.isFinite(Date.parse(item.updatedAt))) throw new Error('Invalid or duplicate saved-state record');
@@ -18,6 +19,18 @@ export function verifyBackup(data) {
   const book = data.usBook;
   if (!/^us-book:v1:[A-Za-z0-9_-]+$/.test(book.key) || !Object.hasOwn(book, 'value') || book.hash !== backupHash(book.value)) throw new Error('US book integrity mismatch');
   if (book.value !== null && (book.value?.version !== 1 || !Array.isArray(book.value.holdings) || !Array.isArray(book.value.bench) || !book.value.cash || typeof book.value.cash !== 'object')) throw new Error('Invalid US book document');
+  if (data.formatVersion === 3) {
+    const snapshot = data.tradebook?.snapshot;
+    if (!Array.isArray(snapshot?.trades) || !Array.isArray(snapshot?.files) || data.tradebook.hash !== backupHash(snapshot)) throw new Error('Tradebook integrity mismatch');
+    for (const [rows, key] of [[snapshot.trades, 'key'], [snapshot.files, 'hash']]) {
+      const ids = new Set();
+      for (const row of rows) {
+        const id = row?.[key];
+        if (typeof id !== 'string' || !id || ids.has(id)) throw new Error('Invalid or duplicate tradebook row');
+        ids.add(id);
+      }
+    }
+  }
   return data;
 }
 
@@ -64,10 +77,21 @@ export async function restoreCheck(db, kv, data, migrations) {
       const want = expected.get(item.key);
       if (!want || backupHash(item.value) !== want.hash || item.hash !== want.hash || Number(item.version) !== want.version) throw new Error('Restored database record mismatch');
     }
+    let tradebookCounts;
+    if (data.formatVersion === 3) {
+      const { readTradebookSnapshot, TRADEBOOK_TRADE_COLUMNS, TRADEBOOK_FILE_COLUMNS } = await import('../../frontend/src/lib/tradebook/backup.ts');
+      const { snapshot, hash } = data.tradebook;
+      await db.query("SET LOCAL TIME ZONE 'UTC'");
+      await db.query(`INSERT INTO tradebook_trade (${TRADEBOOK_TRADE_COLUMNS}) SELECT ${TRADEBOOK_TRADE_COLUMNS} FROM jsonb_populate_recordset(NULL::tradebook_trade, $1::jsonb)`, [JSON.stringify(snapshot.trades)]);
+      await db.query(`INSERT INTO tradebook_file (${TRADEBOOK_FILE_COLUMNS}) SELECT ${TRADEBOOK_FILE_COLUMNS} FROM jsonb_populate_recordset(NULL::tradebook_file, $1::jsonb)`, [JSON.stringify(snapshot.files)]);
+      const result = await readTradebookSnapshot(db);
+      if (backupHash(result) !== hash) throw new Error('Restored tradebook mismatch');
+      tradebookCounts = { trades: result.trades.length, files: result.files.length };
+    }
     if (await kv.set(bookKey, JSON.stringify(data.usBook.value)) !== 'OK') throw new Error('Restore KV write was not acknowledged');
     const book = JSON.parse(await kv.get(bookKey));
     if (backupHash(book) !== data.usBook.hash) throw new Error('Restored US book mismatch');
-    return { records: restored.length, usBookPresent: data.usBook.value !== null };
+    return { records: restored.length, usBookPresent: data.usBook.value !== null, ...(tradebookCounts && { tradebook: tradebookCounts }) };
   } finally {
     try { if (begun) await db.query('ROLLBACK'); } finally { await kv.del(bookKey); }
   }
@@ -102,8 +126,12 @@ export function redisCommand(url, args) {
 async function main() {
   const [command, input, output] = process.argv.slice(2);
   if (command === 'decrypt') { writeFileSync(output, JSON.stringify(decryptBackup(readFileSync(input, 'utf8'), process.env.PASS)), { mode: 0o600 }); return; }
-  const data = verifyBackup(JSON.parse(readFileSync(input, 'utf8')));
-  if (command === 'verify') { console.log(`Verified ${data.items.length} state records; US book explicitly covered`); return; }
+  const data = verifyBackup(JSON.parse(readFileSync(input, 'utf8')), command === 'verify' && output === '--require-tradebook');
+  if (command === 'verify') {
+    const counts = data.formatVersion === 3 ? `, ${data.tradebook.snapshot.trades.length} trades and ${data.tradebook.snapshot.files.length} file records` : '';
+    console.log(`Verified ${data.items.length} state records${counts}. US book explicitly covered.`);
+    return;
+  }
   if (command === 'encrypt') {
     const encrypted = encryptBackup(data, process.env.PASS);
     // Authenticate and parse the actual artifact bytes before accepting it.
