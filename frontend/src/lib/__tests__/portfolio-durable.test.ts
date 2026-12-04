@@ -59,3 +59,17 @@ test('malformed full replacements reject the whole request instead of silently d
  }
  assert.throws(()=>normalizePortfolioReplacement(null),InvalidPortfolioReplacement);
 });
+
+import {finalizePortfolioMutation} from '../portfolio-durable';
+test('manual mutation finalization rejects invalid values and overflow without mutating input',()=>{
+ const at='2026-12-04T10:00:00Z';
+ const a={symbol:'SYNTH',entryPrice:10,quantity:2,weight:0,addedAt:at};
+ const b={symbol:'OTHER',entryPrice:30,quantity:2,weight:0,addedAt:at};
+ assert.deepEqual(finalizePortfolioMutation([a,b],at).map(h=>h.weight),[25,75]);
+ assert.equal(a.weight,0);
+ for(const bad of [{...a,quantity:-1},{...a,entryPrice:'bad'},{...a,entryPrice:Number.MAX_VALUE,quantity:2},{...a,weight:NaN}]){
+  assert.throws(()=>finalizePortfolioMutation([bad],at),InvalidPortfolioReplacement);
+ }
+ assert.throws(()=>finalizePortfolioMutation([{...a,entryPrice:Number.MAX_VALUE,quantity:1},{...b,entryPrice:Number.MAX_VALUE,quantity:1}],at),InvalidPortfolioReplacement);
+ assert.equal(finalizePortfolioMutation([{...a,weight:15},b],at)[0].weight,15);
+});
