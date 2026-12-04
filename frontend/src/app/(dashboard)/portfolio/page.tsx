@@ -1,5 +1,7 @@
 'use client';
 
+import BrokerSnapshotPanel from './BrokerSnapshotPanel';
+import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
 import TradebookTab from '@/components/tradebook/TradebookTab';   // zzz1231
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, Trash2, TrendingUp, TrendingDown, RefreshCw, Download, Upload, ArrowUpDown, Edit3 } from 'lucide-react';
@@ -28,11 +30,12 @@ export default function PortfolioPage() {
   const revisionRef=useRef<number|null>(null);
   const writeQueue=useRef<Promise<boolean>>(Promise.resolve(true));
   const writeSequence=useRef(0);
+  const brokerLock=useRef(false);
+  const [showBroker,setShowBroker]=useState(false);
   const [syncIssue,setSyncIssue]=useState('');
   const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
   const recoveryKey='mc:portfolio:recovery:v1:'+CHAT_ID;
   const retainLocal=(draft:PortfolioHolding[])=>{
-    if(!draft.length)return;
     setRecovery(draft);
     // Append only distinct drafts; never replace the earlier recovery copy.
     const raw=localStorage.getItem(recoveryKey);
@@ -109,7 +112,7 @@ export default function PortfolioPage() {
               return;
             }
             // Never auto-upload a stale local portfolio or resurrect deleted holdings.
-            if(local.length&&JSON.stringify(local)!==JSON.stringify(remote)){
+            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(local)!==JSON.stringify(remote)){
               try{retainLocal(local)}
               catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
               setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');
@@ -335,6 +338,12 @@ export default function PortfolioPage() {
     const sequence=++writeSequence.current;
     const draft=h.map(x=>({...x}));
     setStoredHoldings(draft);
+    if(brokerLock.current){
+      revisionRef.current=null;
+      setSyncIssue('An import was in progress. Your local edit is retained; reload before saving again.');
+      toast.error('Local edit not synced during snapshot confirmation.');
+      return false;
+    }
     const run=async():Promise<boolean>=>{
       const baseVersion=revisionRef.current;
       if(baseVersion===null){
@@ -370,6 +379,34 @@ export default function PortfolioPage() {
     writeQueue.current=pending;
     return pending;
   }, []);
+
+  const brokerRequest=async(action:'broker-preview'|'broker-confirm',csv:string,account:string,confirmation?:BrokerConfirmation)=>{
+    if(brokerLock.current)throw Error('An import is already in progress.');
+    brokerLock.current=true;
+    const seq=writeSequence.current;
+    try{
+      const prior=await writeQueue.current;
+      const baseVersion=revisionRef.current;
+      if(!prior||baseVersion===null||syncIssue||seq!==writeSequence.current)throw Error('Resolve local/server synchronization first.');
+      if(confirmation&&confirmation.revision!==baseVersion)throw Error('Portfolio changed after preview; preview again.');
+      const r=await fetch('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId:CHAT_ID,secret:BOT_SECRET,action,baseVersion,csv,account,singleAccount:true,confirmation}),signal:AbortSignal.timeout(15_000)});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok||data?.ok!==true)throw Error(typeof data?.error==='string'?data.error:'Server did not confirm snapshot request.');
+      if(seq!==writeSequence.current)throw Error('Local portfolio changed during snapshot request.');
+      if(action==='broker-preview'){
+        if(!data.preview||data.preview.revision!==baseVersion||!Array.isArray(data.preview.holdings))throw Error('Invalid snapshot preview.');
+        return data;
+      }
+      if(!Number.isSafeInteger(data.version)||data.version<baseVersion||!Array.isArray(data.holdings))throw Error('Invalid snapshot save acknowledgement.');
+      revisionRef.current=data.version;
+      setHoldings(data.holdings);setStoredHoldings(data.holdings);setSyncIssue('');
+      toast.success(data.applied?'Broker holdings snapshot saved.':'Duplicate snapshot — no changes made.');
+      return data;
+    }catch(e){
+      if(action==='broker-confirm'){revisionRef.current=null;setSyncIssue('Snapshot save not confirmed. Reload the server portfolio before another save.')}
+      throw e;
+    }finally{brokerLock.current=false}
+  };
 
   // PATCH 0446 BUG-021 v2 — Predicate used inside the row mapper to gate
   // the intraday-tone fallback for the TREND column. Lives above the
@@ -552,6 +589,7 @@ export default function PortfolioPage() {
         if (lines.length === 0) { toast.error('Empty file'); return; }
         // Detect header
         const first = lines[0].toLowerCase();
+        if(/exchange|average_price|as_of/.test(first)){toast.error('This looks like a holdings snapshot. Use Broker snapshot, not additive trade import.');return}
         const hasHeader = /symbol|ticker|qty|quantity|price/.test(first);
         const dataLines = hasHeader ? lines.slice(1) : lines;
         const parsed: PortfolioHolding[] = [];
@@ -711,6 +749,7 @@ export default function PortfolioPage() {
 
   return (
     <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
+      {showBroker&&<BrokerSnapshotPanel holdings={holdings} onClose={()=>setShowBroker(false)} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
         <div>
@@ -740,7 +779,7 @@ export default function PortfolioPage() {
           {/* AUDIT_100 #28 — bulk CSV import. Pastes a broker-export CSV. */}
           <button
             onClick={() => importInputRef.current?.click()}
-            title="Import a CSV: symbol,price,quantity[,notes]"
+            title="Additive trade import only: symbol,price,quantity[,notes]"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: '6px',
               backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px',
@@ -748,8 +787,9 @@ export default function PortfolioPage() {
               fontSize: '13px', fontWeight: '600',
             }}
           >
-            <Upload style={{ width: '14px', height: '14px' }} /> Import CSV
+            <Upload style={{ width: '14px', height: '14px' }} /> Import trades
           </button>
+          <button type="button" disabled={loading||!!syncIssue} onClick={()=>setShowBroker(true)} title="Preview and reconcile a broker holdings statement">Broker snapshot</button>
           <input
             ref={importInputRef}
             type="file"
