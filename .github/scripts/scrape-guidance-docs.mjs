@@ -260,13 +260,17 @@ export async function pdftotextCli(buf) {
 
 // ── ingest client ───────────────────────────────────────────────────────────
 
-async function postIngest(deps, body) {
+export async function postIngest(deps, body) {
   const r = await deps.delivery.post(body);
   deps.counts.ingestRejected += r.rejected || 0;
+  // Only continue when the delivery layer verified the accepted count and
+  // durably quarantined each rejected row. The run still fails at completion
+  // and coverage remains partial; malformed acknowledgements still stop it.
+  if (r.quarantined === true) return { ok: false, accepted: Number(r.stored), failed: r.rejected };
   if ([400, 401, 403, 404, 413].includes(r.status) || r.incomplete) {
     throw new Error(`Guidance ingest refused: HTTP ${r.status}${r.incomplete ? ' (incomplete acknowledgement)' : ''}. Check configuration; pending documents retained.`);
   }
-  return r.ok;
+  return { ok: r.ok, accepted: r.ok ? Number(r.stored) : 0, failed: r.ok ? 0 : (body.docs?.length || 0) };
 }
 
 /** Known docIds plus (zzz916) the server's pending intimations and, when asked, the India tickers waiting in the events queue. */
@@ -419,14 +423,14 @@ export async function run(d) {
     for (const [list, reextract] of [[pending, false], [pendingRe, true]]) {
       const batches = chunkBatches(list.splice(0), { maxDocs: MAX_BATCH_DOCS, maxBytes: Math.min(MAX_BATCH_BYTES, 600_000) });
       for (const b of batches) {
-        const ok = await postIngest(deps, { market: 'IN', collector: COLLECTOR, docs: b, ...(reextract ? { reextract: true } : {}), seen: seen.splice(0, 2000), intimations: intimations.splice(0, 500) });
-        if (ok) c.posted += b.length; else c.postFailed += b.length;
+        const result = await postIngest(deps, { market: 'IN', collector: COLLECTOR, docs: b, ...(reextract ? { reextract: true } : {}), seen: seen.splice(0, 2000), intimations: intimations.splice(0, 500) });
+        c.posted += result.accepted; c.postFailed += result.failed;
       }
     }
     if (final || seen.length >= 500 || intimations.length >= 200) {
       while (seen.length || intimations.length) {
-        const ok = await postIngest(deps, { market: 'IN', collector: COLLECTOR, docs: [], seen: seen.splice(0, 2000), intimations: intimations.splice(0, 500) });
-        if (!ok) break;
+        const result = await postIngest(deps, { market: 'IN', collector: COLLECTOR, docs: [], seen: seen.splice(0, 2000), intimations: intimations.splice(0, 500) });
+        if (!result.ok) { c.statusPostFailed = 1; break; }
       }
     }
   };
@@ -748,11 +752,11 @@ export async function run(d) {
   const atIso = new Date().toISOString();
   // Listing success alone is not delivery success. Keep every affected day partial until a later re-read succeeds.
   if (c.postFailed) for (const day of statusDays) if (day.status !== 'failed') { day.partial = true; day.note += '; documents awaiting delivery'; }
-  if (!recollectRequested && !await postIngest(deps, {
+  if (!recollectRequested && !(await postIngest(deps, {
     market: 'IN', collector: COLLECTOR, docs: [], seen: [],
     coverage: { market: 'IN', days: coverageRows(statusDays, atIso) },
     status: { days: statusDays, run: { at: new Date().toISOString(), days, stored: c.posted, skipped: c.unreadable + c.noCue + c.tooBig, failedDays } },
-  })) c.statusPostFailed = 1;
+  })).ok) c.statusPostFailed = 1;
   deps.log(`done: ${JSON.stringify({ ...c, days, daysRead: statusDays.length, failedDays, stoppedBy })}`);
   return { counts: c, statusDays, stoppedBy };
 }
