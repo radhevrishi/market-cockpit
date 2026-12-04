@@ -5,7 +5,8 @@ import {readVolumeEvidence,type VolumeSymbol,type VolumeEvidence} from '@/lib/co
 import {completedVolumeBars,volumeQualityWithFreshness} from '@/lib/command-center/volume-quality';
 type SymbolRef=VolumeSymbol;
 type Load=VolumeEvidence;
-export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
+export type VolumeScoreReport=ReturnType<typeof volumeQualityWithFreshness>;
+export default function VolumeQualityStrip({symbol,onReport}:{symbol:SymbolRef;onReport?:(symbol:SymbolRef,report:VolumeScoreReport|null)=>void}){
  const dialogRef=useRef<HTMLDialogElement>(null);
  const [load,setLoad]=useState<Load|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{
@@ -25,6 +26,7 @@ export default function VolumeQualityStrip({symbol}:{symbol:SymbolRef}){
   return()=>{off=true;ctl?.abort();clearInterval(timer)};
  },[symbol.m,symbol.t,symbol.x,revision]);
  const report=useMemo(()=>load?volumeQualityWithFreshness(completedVolumeBars(load.raw,load.cut).filter(b=>isTradingDay(symbol.m,b.date)),symbol.m,load.cut,load.dates):null,[load,symbol.m]);
+ useEffect(()=>{if(report||error)onReport?.(symbol,report)},[report,error,onReport,symbol]);
  const score=report?.score??null,hasEvent=report?.parts.some(p=>p.name==='Post-results demand'&&p.points!==null);
  const color=score===null?'inherit':score>=70?'#15803d':score<45?'#dc2626': '#b45309';
  const reason=error||report?.warnings[0]||'Reading completed sessions…';
