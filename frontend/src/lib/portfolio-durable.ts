@@ -61,3 +61,15 @@ export function normalizePortfolioReplacement(input:unknown,now=new Date().toISO
   return {symbol,entryPrice:number('entryPrice'),quantity:number('quantity'),weight:number('weight'),addedAt:raw.addedAt||now,notes:raw.notes||''};
  });
 }
+
+/** Normalize before deriving weights; reject overflow instead of persisting
+ * non-finite numbers (which JSON would silently serialize as null). */
+export function finalizePortfolioMutation(input:unknown,now=new Date().toISOString()):SnapshotHolding[]{
+ const holdings=normalizePortfolioReplacement(input,now);
+ const total=holdings.reduce((sum,h)=>sum+h.entryPrice*h.quantity,0);
+ if(!Number.isFinite(total))throw new InvalidPortfolioReplacement('Portfolio value exceeds numeric limits. No portfolio changes saved.');
+ if(total>0)for(const h of holdings){
+  if(h.weight===0)h.weight=Math.round((h.entryPrice*h.quantity/total)*10000)/100;
+ }
+ return holdings;
+}
