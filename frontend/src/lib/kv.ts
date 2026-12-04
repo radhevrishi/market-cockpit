@@ -371,6 +371,23 @@ export async function kvGetPortfolioDurable<T>(key:string):Promise<T|null>{
  * null for a missing key.
  * zzz1049: keys held in the memory read cache are answered from it; only the rest go into the MGET.
  */
+const MARKET_BATCH_INFLIGHT=new Map<string,Promise<{values:Array<string|null>;batched:boolean}>>();
+async function readSharedMarketBatch<T>(keys:string[]):Promise<{values:Array<T|null>;batched:boolean}>{
+  // Exact ordered keys avoid mixing markets, account scopes, duplicate positions,
+  // or response ordering. No persistence or added TTL.
+  if(keys.length===0||!keys.every(k=>READ_CACHE.canCache(k)))return kvMGetFromStore<T>(keys);
+  const id=JSON.stringify(keys);
+  let pending=MARKET_BATCH_INFLIGHT.get(id);
+  if(!pending){
+    const run=kvMGetFromStore<T>(keys).then(got=>({values:got.values.map(v=>v==null?null:JSON.stringify(v)),batched:got.batched}));
+    MARKET_BATCH_INFLIGHT.set(id,run);
+    const clear=()=>{if(MARKET_BATCH_INFLIGHT.get(id)===run)MARKET_BATCH_INFLIGHT.delete(id)};
+    run.then(clear,clear);
+    pending=run;
+  }
+  const got=await pending;
+  return {values:got.values.map(v=>v===null?null:JSON.parse(v) as T),batched:got.batched};
+}
 export async function kvMGet<T = any>(keys: string[]): Promise<Array<T | null>> {
   if (keys.length === 0) return [];
   if (!readCacheOn()) return (await kvMGetFromStore<T>(keys)).values;
@@ -384,7 +401,7 @@ export async function kvMGet<T = any>(keys: string[]): Promise<Array<T | null>> 
   });
   if (!need.length) return out;
   const needKeys = need.map((i) => keys[i]);
-  const got = await kvMGetFromStore<T>(needKeys);
+  const got = await readSharedMarketBatch<T>(needKeys);
   need.forEach((i, j) => {
     const v = got.values[j];
     out[i] = v;
