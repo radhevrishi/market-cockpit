@@ -1,11 +1,12 @@
 // zzz1231 — the owner's broker tradebook.
 //   GET                       → uploaded files
 //   GET ?analytics=1[&force=1] → returns, holdings, P&L, dividends (lib/tradebook)
-//   POST { file, trades, last } → stores the trades not stored yet (the same trade in two files is kept once)
+//   POST { file, trades, last, uploadId, offset } → stages chunks and commits complete files
 //   DELETE ?confirm=1         → forgets every uploaded trade
 import { NextRequest, NextResponse } from 'next/server';
-import { clearTradebook, saveTrades, tradebookAnalytics, tradebookFiles } from '@/lib/tradebook/server';
-import { validateTradebookBatch } from '@/lib/tradebook/import-validation';
+import { clearTradebook, saveTradebookUpload, tradebookAnalytics, tradebookFiles, TradebookUploadConflict } from '@/lib/tradebook/server';
+import { TradeExecutionConflict } from '@/lib/tradebook/identity-conflicts';
+import { validateTradebookUpload } from '@/lib/tradebook/import-validation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,13 +25,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let batch:ReturnType<typeof validateTradebookBatch>;
-  try { batch=validateTradebookBatch(await req.json()); }
+  let batch:ReturnType<typeof validateTradebookUpload>;
+  try { batch=validateTradebookUpload(await req.json()); }
   catch(e) { return NextResponse.json({ok:false,error:e instanceof SyntaxError?'Invalid JSON':e instanceof Error?e.message:'Invalid tradebook batch'},{status:400,headers:NO_STORE}); }
   try {
-    const r=await saveTrades(batch.file,batch.trades,batch.last);
+    const r=await saveTradebookUpload(batch);
     return NextResponse.json({ok:true,...r,received:batch.trades.length},{headers:NO_STORE});
-  } catch {
+  } catch (e) {
+    if (e instanceof TradebookUploadConflict || e instanceof TradeExecutionConflict) return NextResponse.json({ok:false,error:e.message},{status:409,headers:NO_STORE});
     return NextResponse.json({ok:false,error:'Tradebook write not confirmed'},{status:503,headers:NO_STORE});
   }
 }

@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { kvDel, kvGet, kvSet } from '../kv';
 import { ensureSchema } from '../db-migrate';
 import {assertCompatibleExecutions} from './identity-conflicts';
+import { TRADEBOOK_UPLOAD_CHUNK_SIZE, type validateTradebookUpload } from './import-validation';
 import { getDailySeries, type DailySeries } from '../chart-data';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
@@ -42,16 +43,23 @@ async function requireTradebookClient(){
   return pool.connect();
 }
 
-/** Adds the trades not stored yet. A file already uploaded (same content hash) adds nothing. */
-export async function saveTrades(file: { hash: string; name: string; from: string | null; to: string | null; rows: number }, trades: Trade[], last: boolean): Promise<{ added: number; duplicateFile: boolean }> {
-  if (!(await ensureSchema())) throw new Error('database not available');
-  const result = await withTradebookTransaction(await requireTradebookClient(), async (client) => {
+type Upload = ReturnType<typeof validateTradebookUpload>;
+type TradebookFile = Upload['file'];
+type TradebookClient = Pick<PoolClient, 'query' | 'release'>;
+
+export class TradebookUploadConflict extends Error {}
+
+async function completedFile(client: TradebookClient, hash: string): Promise<boolean> {
+  const result = await client.query('SELECT 1 FROM tradebook_file WHERE hash = $1 AND rows > 0', [hash]);
+  return result.rows.length > 0;
+}
+
+async function commitTradebookFile(client: TradebookClient, file: TradebookFile, trades: Trade[]) {
   assertCompatibleExecutions(trades);
   // Check under the same advisory lock as inserts; no race between archive and manual upload.
   const prior=(await client.query<Pick<Trade,'key'|'symbol'|'side'|'qty'|'price'>>('SELECT key,symbol,side,qty,price FROM tradebook_trade WHERE key = ANY($1::text[])',[trades.map(t=>t.key)])).rows;
   assertCompatibleExecutions(trades,prior);
-  const seen = (await client.query<{ hash: string }>(`SELECT hash FROM tradebook_file WHERE hash = $1 AND rows > 0`, [file.hash])).rows;
-  if (seen.length) return { added: 0, duplicateFile: true };
+  if (await completedFile(client, file.hash)) return { added: 0, duplicateFile: true };
   let added = 0;
   for (let i = 0; i < trades.length; i += 2000) {
     const c = trades.slice(i, i + 2000);
@@ -69,9 +77,63 @@ export async function saveTrades(file: { hash: string; name: string; from: strin
   await client.query(
     `INSERT INTO tradebook_file (hash, name, from_date, to_date, rows, added) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (hash) DO UPDATE SET added = tradebook_file.added + EXCLUDED.added, rows = GREATEST(tradebook_file.rows, EXCLUDED.rows)`,
-    [file.hash, file.name.slice(0, 200), file.from, file.to, last ? file.rows : 0, added],
+    [file.hash, file.name.slice(0, 200), file.from, file.to, file.rows, added],
   );
   return { added, duplicateFile: false };
+}
+
+export async function saveTrades(file: TradebookFile, trades: Trade[]) {
+  if (trades.length !== file.rows) throw Error('Tradebook file row count mismatch.');
+  if (!(await ensureSchema())) throw Error('database not available');
+  const result = await withTradebookTransaction(await requireTradebookClient(), client =>
+    commitTradebookFile(client, file, trades),
+  );
+  if (result.added) _cache = null;
+  return result;
+}
+
+export async function saveTradebookUpload({ file, trades, uploadId, offset, last }: Upload) {
+  if (!uploadId) return saveTrades(file, trades);
+  if (!(await ensureSchema())) throw Error('database not available');
+  const result = await withTradebookTransaction(await requireTradebookClient(), async client => {
+    if (offset === 0) {
+      await client.query("DELETE FROM tradebook_upload_chunk WHERE received_at < now() - interval '1 day'");
+    }
+    if (await completedFile(client, file.hash)) {
+      await client.query('DELETE FROM tradebook_upload_chunk WHERE upload_id = $1', [uploadId]);
+      return { added: 0, duplicateFile: true };
+    }
+
+    const metadata = JSON.stringify(file);
+    const staged = await client.query(
+      `INSERT INTO tradebook_upload_chunk (upload_id, row_offset, file, trades)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb)
+       ON CONFLICT (upload_id, row_offset) DO UPDATE SET received_at = now()
+       WHERE tradebook_upload_chunk.file = EXCLUDED.file AND tradebook_upload_chunk.trades = EXCLUDED.trades
+       RETURNING row_offset`,
+      [uploadId, offset, metadata, JSON.stringify(trades)],
+    );
+    if (!staged.rowCount) throw new TradebookUploadConflict('Upload data changed during retry. Select the file again.');
+    if (!last) return { added: 0, duplicateFile: false };
+
+    const { rows } = await client.query<{ row_offset: number; matches: boolean; trades: Trade[] }>(
+      `SELECT row_offset, file = $2::jsonb AS matches, trades
+       FROM tradebook_upload_chunk WHERE upload_id = $1 ORDER BY row_offset`,
+      [uploadId, metadata],
+    );
+    const wholeFile: Trade[] = [];
+    for (const chunk of rows) {
+      if (!chunk.matches || chunk.row_offset !== wholeFile.length ||
+          chunk.trades.length !== Math.min(TRADEBOOK_UPLOAD_CHUNK_SIZE, file.rows - wholeFile.length)) {
+        throw new TradebookUploadConflict('Upload is incomplete. Select the file again.');
+      }
+      wholeFile.push(...chunk.trades);
+    }
+    if (wholeFile.length !== file.rows) throw new TradebookUploadConflict('Upload is incomplete. Select the file again.');
+
+    const saved = await commitTradebookFile(client, file, wholeFile);
+    await client.query('DELETE FROM tradebook_upload_chunk WHERE upload_id = $1', [uploadId]);
+    return saved;
   });
   if (result.added) _cache = null;
   return result;
@@ -86,6 +148,7 @@ export async function loadTrades(): Promise<Trade[]> {
 export async function clearTradebook(): Promise<void> {
   if (!(await ensureSchema())) throw Error('database not available');
   await withTradebookTransaction(await requireTradebookClient(), async client=>{
+    await client.query('DELETE FROM tradebook_upload_chunk');
     await client.query('DELETE FROM tradebook_trade');
     await client.query('DELETE FROM tradebook_file');
   });

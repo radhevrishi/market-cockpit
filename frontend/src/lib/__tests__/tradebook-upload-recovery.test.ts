@@ -11,3 +11,9 @@ test('only full and consistent batch acknowledgements are accepted',()=>{
   assert.throws(()=>confirmedTradebookBatch(response,3));
  }
 });
+
+test('staging cannot report committed trades and final acknowledgement can include earlier chunks', () => {
+  const acknowledgement = { ok: true, duplicateFile: false, received: 1, added: 2001 };
+  assert.throws(() => confirmedTradebookBatch({ ...acknowledgement, added: 1 }, 1, 0));
+  assert.equal(confirmedTradebookBatch(acknowledgement, 1, 2001).added, 2001);
+});

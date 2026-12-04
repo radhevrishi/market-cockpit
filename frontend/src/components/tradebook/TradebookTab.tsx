@@ -2,6 +2,7 @@
 // zzz1231 — Portfolio (India) → 📒 Tradebook: upload Zerodha tradebook files (any number, any order; a file or trade seen
 // before is ignored), then returns (XIRR overall / this year / by fiscal year, against Nifty Smallcap 100), holdings
 // rebuilt from the trades (applied to the portfolio automatically, with Undo), estimated dividends, and trades / P&L.
+import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { applyHoldingsDiff, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
 import type { TradebookAnalytics } from '@/lib/tradebook/server';
@@ -286,15 +287,18 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         const p = parseTradebookRows(rows);
         if (!p.trades.length) { setLog((l) => [...l, `${file.name}: no trades found (is it a Zerodha equity tradebook?).`]); continue; }
         if(p.skipped>0)throw Error(p.skipped+' invalid trade rows detected. Correct the file before importing; no new batches submitted.');
+        if (p.trades.length > MAX_TRADEBOOK_FILE_ROWS) throw Error(`File exceeds ${MAX_TRADEBOOK_FILE_ROWS.toLocaleString()} trade rows. Export a shorter date range.`);
+        const uploadId = crypto.randomUUID();
         let added = 0, dup = false;
-        for (let i = 0; i < p.trades.length; i += 2000) {
-          const chunk: Trade[] = p.trades.slice(i, i + 2000);
-          setBusy(`Saving ${file.name} — ${Math.min(i + 2000, p.trades.length)} of ${p.trades.length} trades…`);
+        for (let i = 0; i < p.trades.length; i += TRADEBOOK_UPLOAD_CHUNK_SIZE) {
+          const chunk: Trade[] = p.trades.slice(i, i + TRADEBOOK_UPLOAD_CHUNK_SIZE);
+          const last = i + chunk.length === p.trades.length;
+          setBusy(last ? `Committing ${file.name}…` : `Preparing ${file.name} — ${i + chunk.length} of ${p.trades.length} trades…`);
           const r = await fetch('/api/v1/tradebook', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length }, trades: chunk, last: i + 2000 >= p.trades.length }) });
+            body: JSON.stringify({ file: { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length }, trades: chunk, last, uploadId, offset: i }) });
           const j = await r.json().catch(() => null);
           if(!r.ok)throw Error(j?.error||`HTTP ${r.status}`);
-          const ack=confirmedTradebookBatch(j,chunk.length);
+          const ack=confirmedTradebookBatch(j,chunk.length,last ? p.trades.length : 0);
           if(ack.duplicateFile){dup=true;break;}
           added+=ack.added;
         }
