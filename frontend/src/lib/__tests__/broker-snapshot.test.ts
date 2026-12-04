@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIndiaSnapshot, reconcileIndiaSnapshot, previewBrokerSnapshot } from '../broker-snapshot';
+import { parseIndiaSnapshot, reconcileIndiaSnapshot, previewBrokerSnapshot, confirmBrokerSnapshot } from '../broker-snapshot';
 const at = '2026-12-03T10:00:00Z';
 const now = Date.parse(at);
 const header = 'symbol,exchange,quantity,average_price,as_of';
@@ -42,4 +42,18 @@ test('preview binds revision and account, rejects stale and conflicting snapshot
  assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row,'account-B',4,a.cursor,now),/account scope/);
  assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row.replace(',100,',',101,'),'account-A',4,a.cursor,now),/Conflicting/);
  assert.throws(()=>previewBrokerSnapshot(existing,header+'\n'+row.replace(at,'2026-12-02T10:00:00Z'),'account-A',4,a.cursor,now),/predates/);
+});
+
+test('confirmation rejects changed revision, account and payload; replay cannot undo manual edits',()=>{
+ const csv=header+'\n'+row;
+ const preview=previewBrokerSnapshot(existing,csv,'account-A',4,null,now);
+ const confirmed=confirmBrokerSnapshot(existing,csv,'account-A',4,null,preview,now);
+ assert.equal(confirmed.apply,true);assert.equal(confirmed.holdings[0].quantity,100);
+ assert.throws(()=>confirmBrokerSnapshot(existing,csv,'account-A',5,null,preview,now),/Portfolio changed/);
+ assert.throws(()=>confirmBrokerSnapshot(existing,csv,'account-B',4,null,preview,now),/Snapshot changed/);
+ assert.throws(()=>confirmBrokerSnapshot(existing,csv.replace(',100,',',101,'),'account-A',4,null,preview,now),/Snapshot changed/);
+ const edited=confirmed.holdings.map(h=>h.symbol==='ABC'?{...h,quantity:75}:h);
+ const replay=previewBrokerSnapshot(edited,csv,'account-A',6,confirmed.cursor,now);
+ const result=confirmBrokerSnapshot(edited,csv,'account-A',6,confirmed.cursor,replay,now);
+ assert.equal(result.apply,false);assert.deepEqual(result.holdings,edited);assert.deepEqual(result.changed,[]);
 });
