@@ -391,11 +391,12 @@ export default function PortfolioPage() {
   // awaited, and a failure is SAID OUT LOUD. The position is still saved
   // on this device — that is true and worth knowing — but the user is
   // told it has not reached the server.
-  const syncToAPI = useCallback(async (h: PortfolioHolding[]): Promise<boolean> => {
+  const syncToAPI = useCallback(async (h: PortfolioHolding[], expectedVersion?: number): Promise<boolean> => {
+    if (expectedVersion !== undefined && (brokerLock.current || expectedVersion !== revisionRef.current)) return false;
     const sequence=++writeSequence.current;
     const draft=h.map(x=>({...x}));
     setReviewServerCopy(false);
-    setStoredHoldings(draft);
+    if (expectedVersion === undefined) setStoredHoldings(draft);
     if(brokerLock.current){
       revisionRef.current=null;
       preserveFailedDraft(draft,'An import was in progress. Reload before saving again.');
@@ -403,6 +404,7 @@ export default function PortfolioPage() {
     }
     const run=async():Promise<boolean>=>{
       const baseVersion=revisionRef.current;
+      if (expectedVersion !== undefined && (expectedVersion !== baseVersion || sequence !== writeSequence.current || brokerLock.current)) return false;
       if(baseVersion===null){
         preserveFailedDraft(draft,'Server revision unavailable. Reload the server portfolio before another save.');
         return false;
@@ -923,7 +925,10 @@ export default function PortfolioPage() {
       {!loading && holdings.length > 0 && viewTab === 'earnings' && <PortfolioEarningsTab tickers={holdings.map(h => h.symbol)} />}
       {/* zzz1231 — upload Zerodha tradebooks: XIRR, returns vs Nifty Smallcap 100, holdings applied automatically, dividends, P&L */}
       {!loading && viewTab === 'tradebook' && (
-        <TradebookTab holdings={holdings} onApply={async (next) => { setHoldings(next as PortfolioHolding[]); return syncToAPI(next as PortfolioHolding[]); }}
+        <TradebookTab holdings={holdings} portfolioVersion={loading || syncIssue ? null : revisionRef.current} onApply={async (next, expectedVersion) => {
+          if (loading || syncIssue) return null;
+          return await syncToAPI(next as PortfolioHolding[], expectedVersion) ? revisionRef.current : null;
+        }}
           portfolioAnalytics={holdings.length > 0 ? (<>{/* zzz1249 — the portfolio's own analytics, also inside the tradebook */}
             <PortfolioAnalytics rows={sortedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
             <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sortedRows} /></div></>) : undefined} />

@@ -1,7 +1,7 @@
 'use client';
 // zzz1231 — Portfolio (India) → 📒 Tradebook: upload Zerodha tradebook files (any number, any order; a file or trade seen
 // before is ignored), then returns (XIRR overall / this year / by fiscal year, against Nifty Smallcap 100), holdings
-// rebuilt from the trades (applied to the portfolio automatically, with Undo), estimated dividends, and trades / P&L.
+// inferred holdings with optional portfolio reconciliation, estimated dividends, and trades / P&L.
 import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { applyHoldingsDiff, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
@@ -224,14 +224,14 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
   );
 }
 
-export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: { holdings: H[]; onApply: (next: H[]) => Promise<boolean> | boolean; portfolioAnalytics?: React.ReactNode }) {
+export default function TradebookTab({ holdings, portfolioVersion, onApply, portfolioAnalytics }: { holdings: H[]; portfolioVersion: number | null; onApply: (next: H[], expectedVersion: number) => Promise<number | null>; portfolioAnalytics?: React.ReactNode }) {
   const [data, setData] = useState<TradebookAnalytics | null>(null);
   const [files, setFiles] = useState<TradebookAnalytics['files']>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [sub, setSub] = useState<'performance' | 'stocks' | 'holdings' | 'pnl' | 'dividends' | 'portfolio' | 'files'>('performance');
-  const [applied, setApplied] = useState<{ changes: HoldingChange[]; before: H[] } | null>(null);
+  const [applied, setApplied] = useState<{ changes: HoldingChange[]; before: H[]; version: number } | null>(null);
 
   const load = useCallback(async (force = false) => {
     setBusy(force ? 'Recomputing with fresh prices… (about a minute)' : 'Loading your last result…'); setErr(null);
@@ -259,11 +259,20 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
     if (!window.confirm('Tradebook history may be incomplete. This replaces current holdings with inferred tradebook balances and may pause automatic Zerodha synchronization. Continue?')) return;
     const today = new Date().toISOString();
     const next = applyHoldingsDiff(holdings, diff, (c) => ({ symbol: c.symbol, entryPrice: c.entryPrice, quantity: c.quantity, weight: 0, addedAt: today, notes: 'from tradebook' }));
+    if (portfolioVersion === null) return;
     const before = holdings;
-    const ok = await onApply(next);
-    setApplied({ changes, before });
-    setLog((l) => [...l, `Portfolio updated from the tradebook: ${changes.filter((c) => c.action === 'add').length} added, ${changes.filter((c) => c.action === 'update').length} quantity / price changed, ${changes.filter((c) => c.action === 'remove').length} sold out and removed${ok ? '' : ' (saved on this device only)'}.`]);
-  }, [holdings, onApply]);
+    setErr(null);
+    setBusy('Saving portfolio…');
+    try {
+      const version = await onApply(next, portfolioVersion);
+      if (version === null) {
+        setErr('Portfolio update could not be confirmed. Review the current portfolio before retrying.');
+        return;
+      }
+      setApplied({ changes, before, version });
+      setLog((l) => [...l, `Portfolio updated from the tradebook: ${changes.filter((c) => c.action === 'add').length} added, ${changes.filter((c) => c.action === 'update').length} quantity / price changed, ${changes.filter((c) => c.action === 'remove').length} sold out and removed.`]);
+    } finally { setBusy(null); }
+  }, [holdings, onApply, portfolioVersion]);
 
   const onFiles = useCallback(async (list: File[]) => {   // zzz1238 — an array copied at once (a FileList empties when the input is cleared)
     if (!list.length) { setErr('No file picked.'); return; }
@@ -314,9 +323,17 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
 
   const undo = useCallback(async () => {
     if (!applied) return;
-    await onApply(applied.before);
-    setLog((l) => [...l, 'Undone — the portfolio is back to what it was before the tradebook.']);
-    setApplied(null);
+    setErr(null);
+    setBusy('Restoring portfolio…');
+    try {
+      const version = await onApply(applied.before, applied.version);
+      if (version === null) {
+        setErr('Undo could not be confirmed. Review the current portfolio before restoring earlier holdings.');
+        return;
+      }
+      setLog((l) => [...l, 'Portfolio restored to its state before the tradebook update.']);
+      setApplied(null);
+    } finally { setBusy(null); }
   }, [applied, onApply]);
 
   const s = data?.summary;
@@ -343,7 +360,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         {log.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{log.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         {applied && (
           <div style={{ marginTop: 10, padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 12.5 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>Changes made to your portfolio</b><button onClick={undo} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>↶ Undo</button></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>Changes made to your portfolio</b><button onClick={undo} disabled={!!busy || portfolioVersion === null} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>↶ Undo</button></div>
             <div style={{ maxHeight: 180, overflowY: 'auto', marginTop: 6, color: C.mute }}>
               {applied.changes.map((c) => <div key={c.symbol}>{c.action === 'add' ? '＋' : c.action === 'remove' ? '－' : '✎'} {c.symbol}: {c.before ? `${c.before.quantity} @ ₹${c.before.entryPrice}` : 'new'} → {c.action === 'remove' ? 'sold out' : `${c.quantity} @ ₹${c.entryPrice}`}</div>)}
             </div>
@@ -351,7 +368,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         )}
         {!applied && data && pending.length > 0 && (
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.amber }}>
-            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook. <button onClick={() => data && autoApply(data)} disabled={!!busy} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
+            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook. <button onClick={() => data && autoApply(data)} disabled={!!busy || portfolioVersion === null} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
             {/* zzz1239 — what the button will change, before it is pressed (Undo stays available after) */}
             <div data-testid="tradebook-pending" style={{ maxHeight: 180, overflowY: 'auto', marginTop: 6, color: C.mute }}>
               {pending.map((c) => <div key={c.symbol}>{c.action === 'add' ? '＋ add' : c.action === 'remove' ? '－ remove (sold out)' : '✎ change'} <b>{c.symbol}</b>: {c.before ? `${c.before.quantity} @ ₹${c.before.entryPrice}` : 'not in portfolio'} → {c.action === 'remove' ? '0' : `${c.quantity} @ ₹${c.entryPrice}`}</div>)}
