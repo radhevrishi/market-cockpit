@@ -122,7 +122,7 @@ jobs:
 
       - name: Collect documents
         id: main
-        if: inputs.review_only != true && inputs.recover_review != true && steps.key.outputs.key_ok != '0'
+        if: steps.key.outputs.key_ok != '0' && inputs.review_only != true && inputs.recover_review != true
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
@@ -183,7 +183,7 @@ jobs:
 
       - name: Heartbeat (always run)
         # Targeted re-collection must not claim the complete scheduled collection ran.
-        if: always() && inputs.review_only != true && inputs.recover_review != true && github.event.inputs.recollect_tickers == ''
+        if: always() && github.event.inputs.recollect_tickers == '' && inputs.review_only != true && inputs.recover_review != true
         env:
           CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
           JOB_NAME: scrape-guidance-docs
@@ -200,10 +200,16 @@ jobs:
         run: node --experimental-strip-types --import ./.github/scripts/lib/kv-preload.mjs .github/scripts/inspect-guidance-review.mjs
 
       - name: Replay validated guidance review documents
-        if: inputs.recover_review == true && steps.key.outputs.key_ok != '0'
+        if: inputs.recover_review == true && inputs.review_only != true && steps.key.outputs.key_ok != '0'
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: node --experimental-strip-types --import ./.github/scripts/lib/kv-preload.mjs .github/scripts/inspect-guidance-review.mjs --recover
+
+      - name: Require an authorized recovery request
+        if: inputs.recover_review == true && (inputs.review_only == true || steps.key.outputs.key_ok == '0')
+        run: |
+          echo '::error::Recovery requires a valid service key and review-only mode turned off.'
+          exit 1
