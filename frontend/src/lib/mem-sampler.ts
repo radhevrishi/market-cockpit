@@ -39,7 +39,10 @@ export function startMemSampler(): void {
   state.started = true;
   void (async () => {
     try { const { kvGet } = await import('./kv'); const old = await kvGet<MemSample[]>(KEY); if (Array.isArray(old)) state.samples = old.slice(-MAX_SAMPLES); } catch { /* fresh history */ }
+    let sampling=false;
     const tick = async () => {
+      if(sampling)return; // telemetry must not queue multiple writes if storage is slow
+      sampling=true;
       try {
         const sample = await takeSample();
         state.samples.push(sample);
@@ -54,19 +57,25 @@ export function startMemSampler(): void {
             topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs, kvPinnedMb:sample.kvPinnedMb,kvRetainedMb:sample.kvRetainedMb,kvExpiredPruned:sample.kvExpiredPruned, swr: (await import('./swr-cache')).swrMemoryStats(), heapAfterGcMb: sample.heapAfterGc ?? null, loop: sample.loop ?? null }));
         }
         await kvSet(KEY, state.samples, 7 * 86_400);
-      } catch { /* best effort */ }
+      } catch { /* best effort */ } finally { sampling=false; }
     };
     await tick();
     const t = setInterval(() => { void tick(); }, EVERY_MS); (t as any).unref?.();
   })();
 }
 
+// Overlapping runs of the same job must keep the active marker until ALL finish.
+// This is accounting only: scheduling cadence, job inputs and outputs are unchanged.
+const jobCounts:Map<string,number>=G.__mcMemJobCounts||(G.__mcMemJobCounts=new Map());
+function beginJobMemory(job:string){jobCounts.set(job,(jobCounts.get(job)??0)+1);state.running.add(job)}
+function endJobMemory(job:string){const n=(jobCounts.get(job)??1)-1;if(n>0)jobCounts.set(job,n);else{jobCounts.delete(job);state.running.delete(job)}}
+
 /** Wraps one heavy background job: memory before / after, kept for the last 60 runs. */
 export async function withJobMemory<T extends { ok: boolean }>(job: string, fn: () => Promise<T>): Promise<T> {
-  const b = memNow(); const t0 = Date.now(); state.running.add(job);
+  const b = memNow(); const t0 = Date.now(); beginJobMemory(job);
   let out: T | undefined;
   try { out = await fn(); return out; } finally {
-    state.running.delete(job);
+    endJobMemory(job);
     const a = memNow();
     state.jobs.push({ job, at: new Date(t0).toISOString(), secs: Math.round((Date.now() - t0) / 1000), rssBefore: b.rss, rssAfter: a.rss, heapBefore: b.heapUsed, heapAfter: a.heapUsed, ok: !!out?.ok });
     if (state.jobs.length > 60) state.jobs.splice(0, state.jobs.length - 60);
