@@ -62,12 +62,25 @@ export class MemoryKvStore {
       }
     }
     // Expired entries that are never read should not accumulate indefinitely.
-    if (++this.writes % 64 === 0) {
-      const now = this.now();
-      for (const [k, entry] of this.entries) {
-        if (entry.expiresAt !== null && now >= entry.expiresAt) this.drop(k);
-      }
+    if (++this.writes % 64 === 0) this.pruneExpired();
+  }
+
+  /** Remove only already-expired entries, including during idle periods.
+   * Non-expiring and unexpired pinned values are never removed here. */
+  pruneExpired(): number {
+    const now=this.now(); let count=0;
+    for(const [key,entry] of this.entries){
+      if(entry.expiresAt!==null&&now>=entry.expiresAt){this.drop(key);count++;}
     }
+    return count;
+  }
+
+  /** UTF-16 upper estimate for value text, including pinned entries.
+   * Does not include JS object or Map overhead. */
+  retainedBytes(): {evictableBytes:number;pinnedBytes:number;totalBytes:number} {
+    let pinnedBytes=0;
+    for(const e of this.entries.values())if(e.bytes===0)pinnedBytes+=e.value.length*2;
+    return {evictableBytes:this.bytes,pinnedBytes,totalBytes:this.bytes+pinnedBytes};
   }
 
   delete(key: string): boolean { const had = this.entries.has(key); this.drop(key); return had; }
