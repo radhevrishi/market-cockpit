@@ -182,3 +182,10 @@ jobs:
           COLLECTION_DEFERRED: ${{ steps.main.outputs.deferred }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node .github/scripts/send-heartbeat.mjs
+
+      - name: Inspect retained guidance review documents (read-only)
+        if: always() && steps.key.outcome == 'success' && steps.key.outputs.key_ok != '0'
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: node --experimental-strip-types --import ./.github/scripts/lib/kv-preload.mjs .github/scripts/inspect-guidance-review.mjs
