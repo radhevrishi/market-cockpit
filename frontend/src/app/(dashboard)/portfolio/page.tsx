@@ -34,6 +34,7 @@ export default function PortfolioPage() {
   const [showBroker,setShowBroker]=useState(false);
   const [syncIssue,setSyncIssue]=useState('');
   const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
+  const [hasRecoveryHistory,setHasRecoveryHistory]=useState(false);
   const recoveryKey='mc:portfolio:recovery:v1:'+CHAT_ID;
   const retainLocal=(draft:PortfolioHolding[])=>{
     setRecovery(draft);
@@ -43,6 +44,7 @@ export default function PortfolioPage() {
     if(!Array.isArray(history))throw Error('Recovery history is unreadable');
     if(!history.some((x:any)=>JSON.stringify(x.holdings)===JSON.stringify(draft)))history.push({at:new Date().toISOString(),holdings:draft});
     localStorage.setItem(recoveryKey,JSON.stringify(history));
+    setHasRecoveryHistory(true);
   };
   /** The symbol whose row is open for editing, if any. (zzz756) */
   const [editSymbol, setEditSymbol] = useState<string | null>(null);
@@ -92,6 +94,7 @@ export default function PortfolioPage() {
   // Init: load from API, fallback to localStorage
   useEffect(() => {
     const init = async () => {
+      try{setHasRecoveryHistory(!!localStorage.getItem(recoveryKey))}catch{}
       // PATCH 0716 — 8s timeout + safe JSON parse + shape guards.
       try {
         const ctl = new AbortController();
@@ -885,8 +888,9 @@ export default function PortfolioPage() {
         <PortfolioRegimeExposure rows={sortedRows} />
       )}
 
-      {syncIssue&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
-        {syncIssue} <button type="button" onClick={()=>window.location.reload()}>Reload server portfolio</button>
+      {(syncIssue||hasRecoveryHistory||recovery)&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
+        {syncIssue||'Previous local recovery copies are available.'} {syncIssue&&<button type="button" onClick={()=>window.location.reload()}>Reload server portfolio</button>}
+        {hasRecoveryHistory&&<button type="button" onClick={()=>{try{const raw=localStorage.getItem(recoveryKey);if(!raw)throw Error('No recovery history');const blob=new Blob([raw],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-recovery-history.json';a.click();URL.revokeObjectURL(url)}catch{toast.error('Recovery history is unavailable.')}}}>Export recovery history</button>}
         {recovery&&<button type="button" onClick={()=>{const blob=new Blob([JSON.stringify(recovery,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-local-recovery.json';a.click();URL.revokeObjectURL(url)}}>Export retained local copy</button>}
       </div>}
       {/* ── Fetch error banner ──────────────────────────────────────── */}
