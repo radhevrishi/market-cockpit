@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { isRedisAvailable } from '@/lib/kv';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import { loadUsScanCriteria, saveUsScanCriteria } from '@/lib/ai-gainers/us-scan-criteria-store';
 import {
   DEFAULT_US_SCAN_CRITERIA, criteriaHash, describeCriteria, isDefaultCriteria, parseScreenerLink, parseUsScanCriteria,
@@ -22,15 +22,6 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-async function isOwner(req: NextRequest): Promise<boolean> {
-  try {
-    if (hasServiceKey(req.headers.get('x-mc-key')) || hasServiceKey(req.headers.get('x-cron-secret'))) return true;
-    const want = await expectedToken();
-    const got = req.cookies.get(SITE_COOKIE)?.value || '';
-    return !!want && !!got && safeEqual(want, got);
-  } catch { return false; }
-}
 
 function view(c: ReturnType<typeof parseUsScanCriteria>['criteria'], stored: boolean, extra: Record<string, unknown> = {}) {
   return {
@@ -52,7 +43,7 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
-  if (!(await isOwner(req))) {
+  if (!(await siteAuthOk(req))) {
     return NextResponse.json({ ok: false, error: 'Only the signed-in owner can change the scan criteria.' }, { status: 401 });
   }
   let body: any = null;

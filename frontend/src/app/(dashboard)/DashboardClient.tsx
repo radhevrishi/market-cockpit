@@ -13,6 +13,7 @@ import {
   TrendingUp, Grid3X3, RefreshCw, Filter, Globe, Rocket, Shield, LineChart, Star, Microscope, Factory, Zap, ScanSearch,
 } from 'lucide-react';
 import api from '@/lib/api';
+import toast from 'react-hot-toast';
 // zzz855 — the drawer (react-query + date-fns + its own fetches) only loads when a ticker is opened.
 const TickerDrawer = dynamic(() => import('@/components/TickerDrawer'), { ssr: false });
 import GlobalSearch from '@/components/GlobalSearch';
@@ -392,11 +393,16 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname === href || pathname?.startsWith(href + '/');
 
-  // zzz796 — also clear the owner cookie (before, Sign Out left you logged in).
   async function handleSignOut() {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Sign-out unavailable');
+    } catch {
+      toast.error('Could not sign out. Try again when the service is available.');
+      return;
+    }
     try { localStorage.removeItem('token'); } catch { /* ignore */ }
-    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* offline: still leave */ }
-    window.location.href = '/login';
+    window.location.replace('/login');
   }
 
   const openSearch = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true } as any));

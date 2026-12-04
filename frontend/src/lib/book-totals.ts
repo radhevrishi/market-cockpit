@@ -56,6 +56,16 @@ export function bookTotals(rows: BookRowLike[]): BookTotals {
   return { pricedInvested, investedAll, current, pnl, pnlPct, pricedCount, unpricedCount };
 }
 
+/** Price change since the previous close, in the position's currency. */
+export function positionDayPnl(quantity: number, price: number, change: number, changePercent: number): number {
+  if (!Number.isFinite(price) || price <= 0) return 0;
+  if (Number.isFinite(change) && change !== 0 && price - change > 0) return quantity * change;
+  if (!Number.isFinite(changePercent) || changePercent <= -100) return 0;
+  // The percentage is relative to the previous close, so undo the move first.
+  const previousClose = price / (1 + changePercent / 100);
+  return quantity * (price - previousClose);
+}
+
 /** Plain note for the screen; empty string when every holding is priced. */
 export function unpricedNote(n: number): string {
   if (!(n > 0)) return '';

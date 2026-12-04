@@ -24,7 +24,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import {
   readStatus, readIndex, readResults, realAvailability, realDeps, realKv, runExtraction, runMaxDocs, runMaxUsd, runBudgetMs, runConcurrency, runSinceDays,
   redact, usMode, GUIDANCE_EXTRACT_SCHEDULE,
@@ -80,13 +80,6 @@ export const maxDuration = 60;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const DOC_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 
-async function authorised(req: NextRequest): Promise<boolean> {
-  if (hasServiceKey(req.headers.get('x-cron-secret')) || hasServiceKey(req.headers.get('x-mc-key'))) return true;
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
-
 function clientIp(req: NextRequest): string {
   return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'anon';
 }
@@ -120,7 +113,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await authorised(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
+  if (!(await siteAuthOk(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
   const rl = checkRateLimit(`guidance-extract:post:${clientIp(req)}`, 4, 60_000);
   if (!rl.allowed) return NextResponse.json({ ok: false, error: 'rate limited' }, { status: 429, headers: NO_STORE });
   const sp = new URL(req.url).searchParams;

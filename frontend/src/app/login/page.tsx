@@ -15,10 +15,11 @@ export default function LoginPage() {
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) {
         const next = new URLSearchParams(window.location.search).get('next') || '/';
-        window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+        const destination = next.startsWith('/') ? new URL(next, window.location.origin) : null;
+        window.location.replace(destination?.origin === window.location.origin ? destination.href : '/');
         return;
       }
-      setMsg(j.error === 'not_configured' ? j.message : j.error === 'wrong_password' ? 'Wrong password.' : r.status === 429 ? `Too many attempts — wait ${Number(j.resetInSeconds) > 0 ? `${j.resetInSeconds} s` : 'a minute'}.` : 'Login failed.');
+      setMsg(j.error === 'not_configured' || j.error === 'session_unavailable' ? j.message : j.error === 'wrong_password' ? 'Wrong password.' : r.status === 429 ? `Too many attempts — wait ${Number(j.resetInSeconds) > 0 ? `${j.resetInSeconds} s` : 'a minute'}.` : 'Login failed.');
     } catch { setMsg('Network error — try again.'); }
     setBusy(false);
   };

@@ -26,14 +26,14 @@ export interface RiskPosition {
   symbol: string;
   quantity: number;
   entryPrice: number;
-  storedWeight: number;    // weight persisted on the holding (fallback)
   notes?: string;
   quote: QuoteLite | null;
   region: Region | null;   // inferred from which feed matched
   sector: string;
   livePrice: number | null;
-  marketValue: number;     // in native currency (₹ for india, $ for us)
-  weight: number;          // fraction 0..1 of TOTAL book market value (region-agnostic)
+  marketValue: number | null; // native currency (₹ or $)
+  marketValueInr: number | null;
+  weight: number | null;   // fraction of priced equity after currency conversion
   pnlPct: number | null;   // vs entry, using live price
   distFromHigh: number | null;
   liquidity: number | null;
@@ -126,6 +126,22 @@ export function extractQuoteRows(payload: any): any[] {
 }
 
 // ── concentration math ──────────────────────────────────────────────────────
+
+export function valueRiskPositions<T extends Pick<RiskPosition, 'quantity' | 'region' | 'livePrice'>>(positions: T[], usdToInr: number) {
+  const valued = positions.map(position => {
+    const { quantity, region, livePrice } = position;
+    const nativeValue = quantity * (livePrice ?? 0);
+    const inrValue = region === 'us' ? nativeValue * usdToInr : nativeValue;
+    const priced = region !== null && quantity > 0 && livePrice !== null && livePrice > 0
+      && Number.isFinite(inrValue) && inrValue > 0;
+    return { ...position, marketValue: priced ? nativeValue : null, marketValueInr: priced ? inrValue : null };
+  });
+  const totalValueInr = valued.reduce((sum, p) => sum + (p.marketValueInr ?? 0), 0);
+  return {
+    totalValueInr,
+    positions: valued.map(p => ({ ...p, weight: p.marketValueInr === null ? null : p.marketValueInr / totalValueInr })),
+  };
+}
 
 /** Herfindahl-Hirschman Index on a set of weight fractions (0..1). Returns 0..10000. */
 export function computeHHI(fractions: number[]): number {

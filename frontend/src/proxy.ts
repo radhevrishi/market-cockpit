@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { noteRequest } from '@/lib/fetch-meter';   // zzz1273 — request count by route family and caller kind
-import { SITE_COOKIE, PUBLIC_PAGE_PATHS, isProtectedApi, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { SITE_COOKIE, PUBLIC_PAGE_PATHS, isProtectedApi, hasServiceKey } from '@/lib/site-auth';
+import { hasSiteSession } from '@/lib/site-session';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Global Edge middleware — applies a per-IP rate ceiling to /api/*
@@ -73,12 +74,6 @@ function clientIp(req: NextRequest): string {
   );
 }
 
-// zzz778 — owner login. See lib/site-auth.ts.
-async function isOwner(req: NextRequest): Promise<boolean> {
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
 function isService(req: NextRequest): boolean {
   return hasServiceKey(req.headers.get('x-mc-key'))
     || hasServiceKey(req.headers.get('x-cron-secret'))
@@ -102,18 +97,19 @@ export async function proxy(req: NextRequest) {
   const merged = mergedTarget(normalisedPath, req.nextUrl.search);
   if (merged) return NextResponse.redirect(new URL(merged, req.url), 307);
 
-  if (path.startsWith('/api/')) noteRequest(path, isService(req) ? 'service' : req.cookies.get(SITE_COOKIE)?.value ? 'owner' : 'anon');
   if (!path.startsWith('/api/')) {
     // zzz778 — every page is the owner's. Static assets never reach here
     // (see the matcher); /login is the only public page.
-    if (PUBLIC_PAGE_PATHS.includes(normalisedPath) || await isOwner(req)) return NextResponse.next();
+    if (PUBLIC_PAGE_PATHS.includes(normalisedPath) || await hasSiteSession(req)) return NextResponse.next();
     const url = new URL('/login', req.url);
     url.searchParams.set('next', `${path}${req.nextUrl.search}`);
     return NextResponse.redirect(url, 307);
   }
 
   // zzz778 — personal data and paid AI: owner cookie or a service key.
-  if (isProtectedApi(path) && !(await isOwner(req)) && !isService(req)) {
+  const service = isService(req);
+  noteRequest(path, service ? 'service' : req.cookies.get(SITE_COOKIE)?.value ? 'owner' : 'anon');
+  if (isProtectedApi(path) && !service && !(await hasSiteSession(req))) {
     return NextResponse.json({ ok: false, error: 'login required', login: '/login' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
   }
 

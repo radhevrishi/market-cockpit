@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {expectedToken,safeEqual} from './site-auth';
+import {ownerCredentialFingerprint,safeEqual} from './site-auth';
 import {readKiteData,verifyKiteProfile,normalizeKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
 import {readPortfolioState,savePortfolioState} from './portfolio-durable';
 import {planAutoSnapshot,nextKiteExpiry,nextBerlinSync} from './zerodha-auto-plan';
@@ -83,7 +83,7 @@ async function run(s:Session){
  if(Date.now()>=s.expires){stop(s,'login-required','Zerodha session expired. Log in again.');return;}
  s.busy=true;
  try{
-  const owner=await expectedToken();
+  const owner=await ownerCredentialFingerprint();
   if(!owner||!safeEqual(owner,s.owner)){stop(s,'login-required','Market Cockpit login changed.');return;}
   const base=await readPortfolioState(key());
   if(base.version!==s.revision)throw Error('Portfolio revision changed.');

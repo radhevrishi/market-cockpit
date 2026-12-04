@@ -27,7 +27,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import { validateIngestBody, ingestDocs, knownDocIds, readCollectorStatus, readCoverage, storageStats, realDocsKv, pendingIntimations, DocsIndexUnreadableError } from '@/lib/guidance-docs-store';
 import { readQueue, collectorQueueTickers } from '@/lib/guidance-upgrades-queue';
 import { IN_NEED_CALL_KEY, needCallSlice } from '@/lib/need-call';   // zzz1151
@@ -40,15 +41,8 @@ export const maxDuration = 60;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
 
-async function authorised(req: NextRequest): Promise<boolean> {
-  if (hasServiceKey(req.headers.get('x-cron-secret')) || hasServiceKey(req.headers.get('x-mc-key'))) return true;
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
-
 export async function GET(req: NextRequest) {
-  if (!(await authorised(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
+  if (!(await siteAuthOk(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
   const sp = new URL(req.url).searchParams;
   const m = sp.get('market');
   const market = m === 'IN' || m === 'US' ? m : undefined;

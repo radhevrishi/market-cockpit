@@ -1,6 +1,7 @@
 // zzz778 — owner login. POST { password } → sets the HttpOnly site cookie.
 import { NextRequest, NextResponse } from 'next/server';
-import { SITE_COOKIE, SITE_COOKIE_MAX_AGE_S, sitePassword, expectedToken, safeEqual, sha256Hex } from '@/lib/site-auth';
+import { SITE_COOKIE, SITE_COOKIE_MAX_AGE_S, sitePassword, safeEqual, sha256Hex } from '@/lib/site-auth';
+import { createSiteSession } from '@/lib/site-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,9 +20,15 @@ export async function POST(req: NextRequest) {
     await new Promise((r) => setTimeout(r, 800));            // slows guessing on top of the 30/min/IP limit
     return NextResponse.json({ ok: false, error: 'wrong_password' }, { status: 401 });
   }
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(SITE_COOKIE, (await expectedToken())!, {
-    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SITE_COOKIE_MAX_AGE_S,
-  });
-  return res;
+  const headers = { 'Cache-Control': 'no-store' };
+  try {
+    const token = await createSiteSession(req);
+    const res = NextResponse.json({ ok: true }, { headers });
+    res.cookies.set(SITE_COOKIE, token, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SITE_COOKIE_MAX_AGE_S,
+    });
+    return res;
+  } catch {
+    return NextResponse.json({ ok: false, error: 'session_unavailable', message: 'Sign-in is temporarily unavailable. Try again shortly.' }, { status: 503, headers });
+  }
 }

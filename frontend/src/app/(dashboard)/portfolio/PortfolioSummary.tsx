@@ -1,14 +1,13 @@
 'use client';
-// Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import { useState } from 'react';
 import { Plus, Trash2, Edit3, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { isPricedRow, unpricedNote } from '@/lib/book-totals';
+import { bookTotals, isPricedRow } from '@/lib/book-totals';
 import { INCEPTION_CAPITAL_KEY, DEFAULT_INCEPTION_CAPITAL, INCEPTION_DATE_KEY, DEFAULT_INCEPTION_DATE } from './constants';
-import { loadCashPositions, saveCashPositions, computePortfolioCagr, topSector, fmt, fmtPct } from './helpers';
-import { type PortfolioRow, type PortfolioHolding, type CashPosition } from './types';
+import { loadCashPositions, saveCashPositions, topSector, fmt, fmtPct } from './helpers';
+import { type PortfolioRow, type CashPosition } from './types';
 
-export function PortfolioSummary({ rows, holdings }: { rows: PortfolioRow[]; holdings: PortfolioHolding[] }) {
+export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
   // Hooks must run unconditionally — keep them above the empty-rows guard.
   const [inceptionCapital, setInceptionCapital] = useState<number>(() => {
     try {
@@ -81,211 +80,70 @@ export function PortfolioSummary({ rows, holdings }: { rows: PortfolioRow[]; hol
 
   if (rows.length === 0 && cashPositions.length === 0) return null;
 
-  const totalInvested = rows.reduce((s, r) => s + r.investedValue, 0);
-  // Holdings without a live price must not pretend zero P&L — aggregate only priced rows.
-  const priced = rows.filter(r => isFinite(r.cmp) && r.cmp > 0);
-  const pricedInvested = priced.reduce((s, r) => s + r.investedValue, 0);
-  const totalCurrent = priced.reduce((s, r) => s + r.currentValue, 0);
-  const totalPnl = totalCurrent - pricedInvested;
-  const totalPnlPct = pricedInvested > 0 ? (totalPnl / pricedInvested) * 100 : 0;
-  const dayPnl = rows.reduce((s, r) => s + r.dayPnl, 0);
-  const gainers = rows.filter(r => r.cmp > 0 && r.pnl > 0).length;
-  const losers = rows.filter(r => r.cmp > 0 && r.pnl < 0).length;
-  const noData = rows.filter(r => !isPricedRow(r)).length; // zzz898: NaN / missing price counts too
-
+  const totals = bookTotals(rows);
+  const priced = rows.filter(isPricedRow);
+  const dayPnl = priced.reduce((sum, row) => sum + row.dayPnl, 0);
+  const gainers = priced.filter(row => row.pnl > 0).length;
+  const losers = priced.filter(row => row.pnl < 0).length;
+  const priceCoverage = `${totals.pricedCount} of ${rows.length} holdings priced`;
+  const incomplete = totals.unpricedCount > 0;
   const best = priced.length >= 2 ? priced.reduce((a, b) => a.pnlPercent > b.pnlPercent ? a : b) : null;
   const worst = priced.length >= 2 ? priced.reduce((a, b) => a.pnlPercent < b.pnlPercent ? a : b) : null;
-  const cagr = computePortfolioCagr(rows, holdings);
-  const top = topSector(rows);
+  const top = topSector(priced);
 
-  // PATCH 1101zzz27 — Stale-feed guard. When the quote feed is temporarily
-  // down (e.g. NSE refresh in progress, network blip), > 50% of holdings come
-  // back with cmp=0. The naive calculation then reports TOTAL WEALTH = cash
-  // only and Since-Inception drops to -97%, which looks catastrophic but is
-  // just a refresh artifact. Detect that and fall back to last-good cached
-  // numbers (only updated when priceCoverage >= 70%) so user sees their REAL
-  // wealth with a "Refreshing prices..." indicator instead of red panic.
-  const LAST_GOOD_KEY = 'mc_portfolio_last_good_summary_v1';
-  const priceCoverage = rows.length > 0 ? priced.length / rows.length : 1;
-  const feedIsStale = rows.length > 0 && priceCoverage < 0.5;
-  type LastGoodSummary = {
-    capturedAt: string;
-    totalCurrent: number;
-    totalPnl: number;
-    totalPnlPct: number;
-    dayPnl: number;
-    gainersCount: number;
-    losersCount: number;
-  };
-  let lastGood: LastGoodSummary | null = null;
-  try {
-    const raw = typeof window !== 'undefined' ? localStorage.getItem(LAST_GOOD_KEY) : null;
-    if (raw) lastGood = JSON.parse(raw);
-  } catch {}
-  // Write fresh data to cache when feed is healthy.
-  if (typeof window !== 'undefined' && rows.length > 0 && priceCoverage >= 0.7) {
-    try {
-      const next: LastGoodSummary = {
-        capturedAt: new Date().toISOString(),
-        totalCurrent, totalPnl, totalPnlPct, dayPnl,
-        gainersCount: gainers, losersCount: losers,
-      };
-      localStorage.setItem(LAST_GOOD_KEY, JSON.stringify(next));
-    } catch {}
-  }
-  // Use last-good values when feed is stale; live values otherwise.
-  const effectiveTotalCurrent = feedIsStale && lastGood?.totalCurrent ? lastGood.totalCurrent : totalCurrent;
-  const effectiveTotalPnl = feedIsStale && lastGood?.totalPnl !== undefined ? lastGood.totalPnl : totalPnl;
-  const effectiveTotalPnlPct = feedIsStale && lastGood?.totalPnlPct !== undefined ? lastGood.totalPnlPct : totalPnlPct;
-  const effectiveDayPnl = feedIsStale && lastGood?.dayPnl !== undefined ? lastGood.dayPnl : dayPnl;
-  const effectiveGainers = feedIsStale && lastGood?.gainersCount !== undefined ? lastGood.gainersCount : gainers;
-  const effectiveLosers = feedIsStale && lastGood?.losersCount !== undefined ? lastGood.losersCount : losers;
-  const showingStale = feedIsStale && !!lastGood;
-  // PATCH 1101zzz35 — When feed is stale AND we have NO last-good cache
-  // yet (first visit since deploy, or cache cleared), the Since-Inception
-  // math falls through to totalWealth = cash only and reports a ~-97%
-  // catastrophe even though the real portfolio is fine — we just haven't
-  // loaded prices yet. Suppress ALL wealth-dependent cards entirely in
-  // that window. They reappear automatically once either prices arrive
-  // or a healthy refresh populates the cache.
-  const noUsableWealthData = feedIsStale && !lastGood;
-
-  // PATCH 1101zzz9 + zzz10 — TOTAL WEALTH = equity current + cash.
-  const totalWealth = effectiveTotalCurrent + totalCash;
-  const hasWealthData =
-    !noUsableWealthData && (effectiveTotalCurrent > 0 || totalCash > 0);
-  const inceptionMs = new Date(inceptionDate + 'T00:00:00Z').getTime();
-  const yearsSince = isFinite(inceptionMs)
-    ? (Date.now() - inceptionMs) / (365.25 * 24 * 3600 * 1000)
-    : NaN;
-  const sinceInceptionGain = hasWealthData ? totalWealth - inceptionCapital : NaN;
-  const sinceInceptionPct = hasWealthData && inceptionCapital > 0
-    ? ((totalWealth / inceptionCapital) - 1) * 100
-    : NaN;
-  const sinceInceptionCagr = hasWealthData && inceptionCapital > 0 && yearsSince >= 1 && totalWealth > 0
-    ? (Math.pow(totalWealth / inceptionCapital, 1 / yearsSince) - 1) * 100
-    : NaN;
-  const yearsLabel = isFinite(yearsSince) && yearsSince > 0
-    ? `${yearsSince.toFixed(1)}y · since ${new Date(inceptionDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`
-    : 'set inception →';
-  const equityPct = totalWealth > 0 ? (totalCurrent / totalWealth) * 100 : 0;
-  const cashPct = totalWealth > 0 ? (totalCash / totalWealth) * 100 : 0;
+  const totalWealth = incomplete ? null : totals.current + totalCash;
+  const balanceChange = totalWealth === null ? null : totalWealth - inceptionCapital;
+  const equityPct = totalWealth ? (totals.current / totalWealth) * 100 : 0;
+  const signedValue = (amount: number) => `${amount < 0 ? '-' : ''}${fmt(Math.abs(amount))}`;
 
   const cards = [
-    // Since-inception cards lead — they're the user's primary "how am I doing overall" view.
-    { label: 'INITIAL CAPITAL', value: fmt(inceptionCapital), sub: `deposited ${new Date(inceptionDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`, color: '#F5F7FA' },
-    ...(isFinite(sinceInceptionGain) ? [{
-      label: 'TOTAL RETURN (since inception)',
-      value: `${sinceInceptionGain < 0 ? '-' : ''}${fmt(Math.abs(sinceInceptionGain))} (${fmtPct(sinceInceptionPct)})`,
-      sub: noData > 0 ? `${noData} unpriced · ${totalCash > 0 ? 'incl. cash · ' : ''}indicative` : (totalCash > 0 ? `incl. ${fmt(totalCash)} cash · ${yearsLabel}` : yearsLabel),
-      color: sinceInceptionGain >= 0 ? '#10B981' : '#EF4444',
-    }] : []),
-    ...(isFinite(sinceInceptionCagr) ? [{
-      label: 'CAGR (since inception)',
-      value: fmtPct(sinceInceptionCagr),
-      sub: totalCash > 0 ? `${yearsLabel} · incl. cash` : yearsLabel,
-      color: sinceInceptionCagr >= 0 ? '#10B981' : '#EF4444',
-    }] : []),
-    // PATCH 1101zzz10 + zzz35 — TOTAL WEALTH = equities + cash. Suppress
-    // when feed stale + no cache, so we don't show the misleading
-    // "₹97K wealth on a ₹62L portfolio" snapshot.
-    ...(totalCash > 0 && !noUsableWealthData ? [{
-      label: 'TOTAL WEALTH',
-      value: fmt(totalWealth),
-      sub: `${equityPct.toFixed(0)}% equity · ${cashPct.toFixed(0)}% cash`,
-      color: '#60A5FA',
-    }] : []),
+    { label: 'INITIAL CAPITAL', value: fmt(inceptionCapital), sub: new Date(inceptionDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), color: '#F5F7FA' },
+    {
+      label: 'CHANGE VS INITIAL CAPITAL',
+      value: balanceChange === null ? '—' : `${signedValue(balanceChange)} (${fmtPct(balanceChange / inceptionCapital * 100)})`,
+      sub: incomplete ? 'Requires a price for every holding' : 'Balance comparison · excludes cash-flow adjustments',
+      color: balanceChange === null ? '#F5F7FA' : balanceChange >= 0 ? '#10B981' : '#EF4444',
+    },
     ...(totalCash > 0 ? [{
+      label: 'TOTAL WEALTH',
+      value: totalWealth === null ? '—' : fmt(totalWealth),
+      sub: incomplete ? priceCoverage : `${equityPct.toFixed(0)}% equity · ${(100 - equityPct).toFixed(0)}% cash`,
+      color: '#60A5FA',
+    }, {
       label: 'CASH BALANCE',
       value: fmt(totalCash),
       sub: cashPositions.length === 1 ? cashPositions[0].label : `${cashPositions.length} buckets`,
       color: '#FBBF24',
     }] : []),
-    // PATCH 1101zzz35 — Refreshing placeholder card. When feed is stale
-    // AND no last-good cache exists, surface a single explicit "loading"
-    // card so the user sees WHY all wealth metrics are hidden, instead
-    // of mistaking the suppression for missing portfolio data.
-    ...(noUsableWealthData ? [{
-      label: 'WEALTH (loading)',
-      value: '🔄 …',
-      sub: 'Prices loading — refresh manually or wait ~30s',
-      color: '#FBBF24',
-    }] : []),
-    { label: 'INVESTED VALUE', value: fmt(totalInvested), color: '#F5F7FA' },
-    { label: 'CURRENT VALUE (equity)',
-      // PATCH 1101zzz27 — show last-good when feed stale, with refresh indicator.
-      value: priced.length > 0 ? fmt(totalCurrent) : (showingStale && lastGood ? fmt(lastGood.totalCurrent) : '—'),
-      sub: showingStale ? '🔄 refreshing prices…' : (noData > 0 ? unpricedNote(noData) : undefined), // zzz898
+    { label: 'INVESTED VALUE', value: fmt(totals.investedAll), color: '#F5F7FA' },
+    {
+      label: incomplete ? 'PRICED EQUITY VALUE' : 'CURRENT EQUITY VALUE',
+      value: priced.length > 0 ? fmt(totals.current) : '—',
+      sub: incomplete ? priceCoverage : undefined,
       color: '#F5F7FA',
     },
-    priced.length > 0
-      ? {
-          label: 'TOTAL P&L',
-          // PATCH 1101zzz11 — flag equity-only when cash exists so user
-          // doesn't compare it to wealth-level numbers above.
-          // PATCH 1101zzz27 — use effective values + stale indicator.
-          // zzz378 — removed duplicate `value:` key (the totalPnl one was dead — JS
-          // kept the effective* one below; TS1117). Effective values are intended.
-          sub: showingStale ? '🔄 refreshing prices…' : ([totalCash > 0 ? 'equity only' : '', unpricedNote(noData)].filter(Boolean).join(' · ') || undefined), // zzz898
-          value: `${effectiveTotalPnl < 0 ? '-' : ''}${fmt(Math.abs(effectiveTotalPnl))} (${fmtPct(effectiveTotalPnlPct)})`,
-          color: effectiveTotalPnl >= 0 ? '#10B981' : '#EF4444',
-        }
-      : showingStale && lastGood
-        ? {
-            label: 'TOTAL P&L',
-            value: `${lastGood.totalPnl < 0 ? '-' : ''}${fmt(Math.abs(lastGood.totalPnl))} (${fmtPct(lastGood.totalPnlPct)})`,
-            sub: '🔄 refreshing prices…',
-            color: lastGood.totalPnl >= 0 ? '#10B981' : '#EF4444',
-          }
-        : { label: 'TOTAL P&L', value: '—', sub: 'prices unavailable', color: '#F5F7FA' },
-    // PATCH 1101zzz7 — Honest label: TOTAL RETURN when held <1y, CAGR when >=1y.
-    // The number is the same compounded gain; the LABEL prevents the misread
-    // that a 1.5-month +30% means a sustainable +1269% annual run-rate.
-    // PATCH 1101zzz11 — sub-label honesty: cagr.years is computed from
-    // holding.addedAt, which is "when added to the tracker", NOT the real
-    // purchase date. A user importing a 4-year portfolio yesterday gets
-    // years=0.0027 here. Rename to "since added to tracker" so the period
-    // isn't misread as actual holding time.
-    ...(cagr !== null
-      ? (() => {
-          const monthsTracked = cagr.years * 12;
-          const periodLabel =
-            monthsTracked < 1
-              ? `~${(cagr.years * 365).toFixed(0)} days in tracker`
-              : monthsTracked < 12
-                ? `~${monthsTracked.toFixed(1)} months in tracker`
-                : `${cagr.years.toFixed(1)}y in tracker`;
-          return [{
-            label: cagr.mode === 'TOTAL' ? 'WEIGHTED RETURN' : 'WEIGHTED CAGR',
-            value: fmtPct(cagr.value),
-            sub: cagr.mode === 'TOTAL' ? periodLabel : `${periodLabel} · per-holding`,
-            color: cagr.value >= 0 ? '#10B981' : '#EF4444',
-          }];
-        })()
-      : []),
+    {
+      label: 'UNREALIZED P&L',
+      value: totals.pnl === null ? '—' : `${signedValue(totals.pnl)}${totals.pnlPct === null ? '' : ` (${fmtPct(totals.pnlPct)})`}`,
+      sub: incomplete ? priceCoverage : undefined,
+      color: totals.pnl === null ? '#F5F7FA' : totals.pnl >= 0 ? '#10B981' : '#EF4444',
+    },
     {
       label: 'DAY P&L',
-      // PATCH 1101zzz27 — effective + stale indicator.
-      value: `${effectiveDayPnl < 0 ? '-' : ''}${fmt(Math.abs(effectiveDayPnl))}`,
-      sub: showingStale ? '🔄 refreshing prices…' : (totalCash > 0 ? 'equity only' : undefined),
-      color: effectiveDayPnl >= 0 ? '#10B981' : '#EF4444',
+      value: priced.length > 0 ? signedValue(dayPnl) : '—',
+      sub: incomplete ? priceCoverage : undefined,
+      color: priced.length === 0 ? '#F5F7FA' : dayPnl >= 0 ? '#10B981' : '#EF4444',
     },
-    { label: 'HOLDINGS',
+    {
+      label: 'HOLDINGS',
       value: `${rows.length}`,
-      // PATCH 1101zzz27 — show effective gainers/losers + refresh hint.
-      sub: showingStale
-        ? `🔄 refreshing prices… (${rows.length} held)`
-        : `${effectiveGainers} ↑  ${effectiveLosers} ↓${noData > 0 ? `  ${noData} N/A` : ''}`,
+      sub: `${gainers} ↑  ${losers} ↓${incomplete ? `  ${totals.unpricedCount} unpriced` : ''}`,
       color: '#F5F7FA',
     },
-    // PATCH 1101zzz11 — TOP SECTOR honest sub-label: "% of mapped" so user
-    // sees that a chunk of the portfolio has no sector mapping. If <60%
-    // of value has a real sector, also flag "low coverage" so the user
-    // knows the leader is from a small base.
     ...(top ? [{
       label: 'TOP SECTOR',
       value: top.sector,
-      sub: `${top.pct.toFixed(0)}% of total${top.mappedPct < 60 ? ` · ${top.mappedPct.toFixed(0)}% of holdings mapped` : ''}`,
+      sub: `${top.pct.toFixed(0)}% of priced equity${top.mappedPct < 60 ? ` · ${top.mappedPct.toFixed(0)}% mapped` : ''}`,
       color: '#60A5FA',
     }] : []),
     { label: 'BEST PERFORMER', value: best ? best.symbol : '—', sub: best ? fmtPct(best.pnlPercent) : 'needs 2+ priced holdings', color: '#10B981' },
@@ -349,7 +207,7 @@ export function PortfolioSummary({ rows, holdings }: { rows: PortfolioRow[]; hol
       }}>
         <span style={{ fontSize: 11, fontWeight: 700, color: '#FBBF24', letterSpacing: '0.5px' }}>💵 CASH:</span>
         {cashPositions.length === 0 && !addingCash && (
-          <span style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>none — track savings, liquid funds, FDs so wealth + CAGR include them</span>
+          <span style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>Add savings, liquid funds or fixed deposits to your wealth total</span>
         )}
         {cashPositions.map(c => (
           <span key={c.id} style={{

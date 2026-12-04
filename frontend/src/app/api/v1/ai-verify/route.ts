@@ -24,7 +24,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import { readQueue, readStatus, realAvailability, realDeps, realKv, runVerification, runMaxClaims, runMaxUsd, runBudgetMs, runConcurrency, gateMode, redact, nextCronRun, AI_VERIFY_SCHEDULE, priorityOf } from '@/lib/ai-verify';
 
 export const runtime = 'nodejs';
@@ -32,13 +32,6 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
-
-async function authorised(req: NextRequest): Promise<boolean> {
-  if (hasServiceKey(req.headers.get('x-cron-secret')) || hasServiceKey(req.headers.get('x-mc-key'))) return true;
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
 
 function clientIp(req: NextRequest): string {
   return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'anon';
@@ -73,7 +66,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await authorised(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
+  if (!(await siteAuthOk(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
   // paid AI: at most 4 runs a minute per caller (the cron runs hourly, repeating up to 4 rounds while a run stopped on time)
   const rl = checkRateLimit(`ai-verify:post:${clientIp(req)}`, 4, 60_000);
   if (!rl.allowed) return NextResponse.json({ ok: false, error: 'rate limited' }, { status: 429, headers: NO_STORE });

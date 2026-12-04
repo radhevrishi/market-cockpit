@@ -6,15 +6,7 @@ export const STORAGE_KEY = 'mc_portfolio_holdings';
 
 /* ── Summary Cards ─────────────────────────────────────────────────── */
 
-// PATCH 1101zzz9 — Since-Inception tracking. Two extra fields the user
-// asked for: an editable INITIAL CAPITAL (deposit ₹) and an inception
-// DATE (when that capital was first committed). From those + current
-// portfolio value we derive:
-//   • TOTAL RETURN since inception (₹ gain and %)
-//   • CAGR since inception (annualized — meaningful because >1y of data)
-//
-// Defaults: ₹35,40,000 deposited Aug 2022 (user-supplied). User can edit
-// inline; values persist in localStorage so a refresh doesn't reset them.
+// Editable initial capital and date for the balance comparison.
 export const INCEPTION_CAPITAL_KEY = 'mc_portfolio_inception_capital_v1';
 
 export const INCEPTION_DATE_KEY = 'mc_portfolio_inception_date_v1';
@@ -23,10 +15,7 @@ export const DEFAULT_INCEPTION_CAPITAL = 3540000;
 
 export const DEFAULT_INCEPTION_DATE = '2022-08-01';
 
-// PATCH 1101zzz10 — Cash positions. Multiple labelled buckets (Savings,
-// Liquid Fund, FD, etc.) so the dashboard reflects TOTAL WEALTH (equities +
-// cash), not just equity value. Every summary metric — current value, total
-// P&L, since-inception return, CAGR, allocation — now folds cash in.
+// Labelled cash balances included in total wealth.
 export const CASH_POSITIONS_KEY = 'mc_portfolio_cash_positions_v1';
 
 /* ── Main Page ─────────────────────────────────────────────────────── */
