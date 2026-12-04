@@ -5,6 +5,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { applyHoldingsDiff, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
 import type { TradebookAnalytics } from '@/lib/tradebook/server';
+import {completedTradebookHashes,confirmedTradebookBatch} from '@/lib/tradebook/upload-recovery';
 import { C, inr, pct, tone, Card, Kpi, th, thL, td, tdL } from './tb-ui';
 import { StockAnalytics, SortTable } from './StockAnalytics';
 
@@ -267,7 +268,9 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
     if (!list.length) { setErr('No file picked.'); return; }
     setErr(null); setLog([]);
     const XLSX = await import('xlsx');
-    const known = new Set(files.map((f) => f.hash));
+    // Refresh completion metadata before skipping files; interrupted imports remain retryable.
+    const latest=await fetch('/api/v1/tradebook',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
+    const known=completedTradebookHashes(latest?.ok===true&&Array.isArray(latest.files)?latest.files:[]);
     let total = 0;
     for (const file of list) {
       setBusy(`Reading ${file.name}…`);
@@ -282,6 +285,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }) as unknown[][];
         const p = parseTradebookRows(rows);
         if (!p.trades.length) { setLog((l) => [...l, `${file.name}: no trades found (is it a Zerodha equity tradebook?).`]); continue; }
+        if(p.skipped>0)throw Error(p.skipped+' invalid trade rows detected. Correct the file before importing; no new batches submitted.');
         let added = 0, dup = false;
         for (let i = 0; i < p.trades.length; i += 2000) {
           const chunk: Trade[] = p.trades.slice(i, i + 2000);
@@ -289,9 +293,10 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
           const r = await fetch('/api/v1/tradebook', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ file: { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length }, trades: chunk, last: i + 2000 >= p.trades.length }) });
           const j = await r.json().catch(() => null);
-          if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-          if (j.duplicateFile) { dup = true; break; }
-          added += j.added;
+          if(!r.ok)throw Error(j?.error||`HTTP ${r.status}`);
+          const ack=confirmedTradebookBatch(j,chunk.length);
+          if(ack.duplicateFile){dup=true;break;}
+          added+=ack.added;
         }
         known.add(hash);
         total += added;
@@ -301,7 +306,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
     setBusy(null);
     await load(total > 0);
     if (total > 0) setLog(l => [...l, 'Historical trades saved. Current holdings were not changed; use the Zerodha holdings connection for authoritative balances.']);
-  }, [files, load]);
+  }, [load]);
 
   const undo = useCallback(async () => {
     if (!applied) return;
@@ -472,7 +477,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
               <Card title="Notes on these numbers"><ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{data.notes.map((n, i) => <li key={i} style={{ marginBottom: 4 }}>{n}</li>)}</ul>
                 {data.unmatched.symbols.length > 0 && <div style={{ fontSize: 12, color: C.dim, marginTop: 6 }}>Sold without an earlier buy in the files: {data.unmatched.symbols.join(', ')}</div>}
               </Card>
-              <Card title={`Uploaded files — ${files.length}`} right={<button onClick={async () => { if (!window.confirm('Forget every uploaded trade? Your portfolio is not changed.')) return; await fetch('/api/v1/tradebook?confirm=1', { method: 'DELETE' }); setData(null); setFiles([]); }} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.red}`, color: C.red, background: 'transparent', cursor: 'pointer' }}>Forget all trades</button>}>
+              <Card title={`Uploaded files — ${files.length}`} right={<button onClick={async () => { if (!window.confirm('Forget every uploaded trade? Your portfolio is not changed.')) return; try { const response=await fetch('/api/v1/tradebook?confirm=1', { method: 'DELETE' }); const result=await response.json().catch(()=>null); if(!response.ok||result?.ok!==true)throw Error('Tradebook deletion not confirmed; existing view retained.'); setData(null); setFiles([]); } catch(e) { setErr(e instanceof Error?e.message:'Tradebook deletion not confirmed.'); } }} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.red}`, color: C.red, background: 'transparent', cursor: 'pointer' }}>Forget all trades</button>}>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={thL}>File</th><th style={th}>From</th><th style={th}>To</th><th style={th}>Trades</th><th style={th}>New</th><th style={th}>Uploaded</th></tr></thead>
                   <tbody>{files.map((f) => <tr key={f.hash}><td style={tdL}>{f.name}</td><td style={td}>{f.from}</td><td style={td}>{f.to}</td><td style={td}>{f.rows}</td><td style={td}>{f.added}</td><td style={td}>{f.at.slice(0, 10)}</td></tr>)}</tbody></table>
               </Card>
