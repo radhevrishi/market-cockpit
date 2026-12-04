@@ -6,11 +6,11 @@ import { type NewTabKey } from './types';
 import { baselineDay, recordTickerDay, type TickerHistory } from './ticker-history';
 
 const NEW_WINDOW_DAYS = 7;
-function _newLoad(k, fallback) {
+function _newLoad<T>(k: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fallback; } catch { return fallback; }
 }
-function _newSave(k, v) {
+function _newSave(k: string, v: unknown) {
   if (typeof window === 'undefined') return;
   try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
 }

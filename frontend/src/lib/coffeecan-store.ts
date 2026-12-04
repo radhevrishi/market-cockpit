@@ -46,7 +46,7 @@ export function readCoffeeCan(): CoffeeCanState {
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return emptyState();
-    const tickers = Array.isArray(parsed.tickers)
+    const tickers: string[] = Array.isArray(parsed.tickers)
       ? parsed.tickers.map((t: any) => norm(String(t))).filter(Boolean)
       : [];
     // de-dupe defensively

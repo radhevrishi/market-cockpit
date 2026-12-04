@@ -189,6 +189,7 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
       window.addEventListener('focus', load);
       return () => window.removeEventListener('focus', load);
     }
+    return undefined;
   }, []);
   // Transformation radar (concall earnings-inflection screener) — India-centric API.
   React.useEffect(() => {
@@ -1868,6 +1869,7 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
       document.body.style.overflow = 'hidden';
       return () => { document.body.style.overflow = prev; };
     }
+    return undefined;
   }, [expandedSymbol]);
 
   // Data-quality summary
