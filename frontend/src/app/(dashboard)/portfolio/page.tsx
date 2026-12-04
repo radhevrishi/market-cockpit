@@ -22,7 +22,7 @@ import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
-import { getStoredHoldings, setStoredHoldings, fetchStockQuotes, fetchIndividualQuotes, normCapBucket, fmt, fmtPct, PORTFOLIO_QUOTE_FIELDS } from './helpers';
+import { getStoredHoldings, setStoredHoldings, isConfirmedLocalCopy, fetchStockQuotes, fetchIndividualQuotes, normCapBucket, fmt, fmtPct, PORTFOLIO_QUOTE_FIELDS } from './helpers';
 import { AddHoldingForm, EditableCell, EditHoldingRow } from './holding-forms';
 import { type PortfolioHolding, type StockQuote, type Signal, type SortField, type SortOrder, type PortfolioRow } from './types';
 
@@ -140,14 +140,14 @@ export default function PortfolioPage() {
               return;
             }
             // Never auto-upload a stale local portfolio or resurrect deleted holdings.
-            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(local)!==JSON.stringify(remote)){
+            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(local)!==JSON.stringify(remote)&&!isConfirmedLocalCopy(data.version)){
               try{retainLocal(local)}
               catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
               setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');
               setReviewServerCopy(true);
             }
             setHoldings(remote);
-            setStoredHoldings(remote);
+            setStoredHoldings(remote,data.version);
             return;
           }
         }
@@ -159,6 +159,34 @@ export default function PortfolioPage() {
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Follow server-side broker synchronization while the page is visible.
+  // Never auto-replace an unconfirmed local draft or race a queued edit.
+  useEffect(()=>{
+    if(loading||syncIssue||showBroker||editSymbol||showAdd)return;
+    let cancelled=false,busy=false;
+    const refresh=async()=>{
+      if(cancelled||busy||brokerLock.current||document.visibilityState!=='visible')return;
+      busy=true;
+      const seq=writeSequence.current,version=revisionRef.current;
+      try{
+        if(version===null||!(await writeQueue.current)||seq!==writeSequence.current||version!==revisionRef.current)return;
+        const r=await fetch('/api/portfolio?chatId='+encodeURIComponent(CHAT_ID),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(!r.ok)return;
+        const d=await r.json().catch(()=>null);
+        if(cancelled||brokerLock.current||seq!==writeSequence.current||version!==revisionRef.current||!d?.exists||!Array.isArray(d.holdings)||!Number.isSafeInteger(d.version)||d.version<=version)return;
+        if(!isConfirmedLocalCopy(d.version)&&JSON.stringify(getStoredHoldings())!==JSON.stringify(d.holdings)){
+          setSyncIssue('A newer server portfolio is available. Review or export the local copy before reloading.');
+          return;
+        }
+        revisionRef.current=d.version;
+        setHoldings(d.holdings);setStoredHoldings(d.holdings,d.version);
+      }catch{/* preserve the last confirmed portfolio */}
+      finally{busy=false;}
+    };
+    const timer=setInterval(()=>void refresh(),60_000);
+    return()=>{cancelled=true;clearInterval(timer)};
+  },[loading,syncIssue,showBroker,editSymbol,showAdd]);
 
   // Fetch live quotes — bulk first, then individual for missing
   const slowAtRef = useRef(0);   // zzz883: when signals + trend were last fetched
@@ -391,7 +419,7 @@ export default function PortfolioPage() {
         revisionRef.current=data.version;
         if(sequence===writeSequence.current){
           setHoldings(data.holdings);
-          setStoredHoldings(data.holdings);
+          setStoredHoldings(data.holdings,data.version);
           setSyncIssue('');
         }
         return true;
@@ -426,7 +454,7 @@ export default function PortfolioPage() {
       }
       if(!Number.isSafeInteger(data.version)||data.version<baseVersion||!Array.isArray(data.holdings))throw Error('Invalid snapshot save acknowledgement.');
       revisionRef.current=data.version;
-      setHoldings(data.holdings);setStoredHoldings(data.holdings);setSyncIssue('');
+      setHoldings(data.holdings);setStoredHoldings(data.holdings,data.version);setSyncIssue('');
       toast.success(data.applied?'Broker holdings snapshot saved.':'Duplicate snapshot — no changes made.');
       return data;
     }catch(e){
@@ -777,7 +805,7 @@ export default function PortfolioPage() {
 
   return (
     <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      {showBroker&&<BrokerSnapshotPanel initialZerodha={initialZerodha} holdings={holdings} onClose={()=>{setShowBroker(false);setInitialZerodha(null)}} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
+      {showBroker&&<BrokerSnapshotPanel initialZerodha={initialZerodha} baseVersion={loading||syncIssue?null:revisionRef.current} holdings={holdings} onClose={()=>{setShowBroker(false);setInitialZerodha(null)}} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
         <div>

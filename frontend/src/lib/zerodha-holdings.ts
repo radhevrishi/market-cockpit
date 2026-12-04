@@ -41,12 +41,11 @@ export function normalizeKiteHoldings(data:unknown,now=Date.now()):string{
  return csv;
 }
 
-export async function fetchKiteSnapshot(credentials:KiteSnapshotCredentials,fetcher:Fetcher=fetch,now:()=>number=Date.now):Promise<string>{
+export async function readKiteData(credentials:KiteSnapshotCredentials,path:'/user/profile'|'/portfolio/holdings'|'/trades',fetcher:Fetcher=fetch):Promise<unknown>{
  const {apiKey,accessToken,expectedUserId}=credentials;
  // Prevent header injection and accidental whitespace/empty credentials.
  if(!/^[A-Za-z0-9_-]{1,256}$/.test(apiKey)||!/^[A-Za-z0-9_-]{1,512}$/.test(accessToken)||!/^[A-Za-z0-9_-]{1,80}$/.test(expectedUserId))throw Error('Missing or invalid local Kite credentials.');
- async function get(path:'/user/profile'|'/portfolio/holdings'){
-  let response:Response;
+   let response:Response;
   try{
    response=await fetcher(origin+path,{method:'GET',headers:{'X-Kite-Version':'3',Authorization:'token '+apiKey+':'+accessToken},redirect:'error',signal:AbortSignal.timeout(20000),cache:'no-store'});
   }catch{throw Error('Kite request failed; no snapshot generated.');}
@@ -55,9 +54,12 @@ export async function fetchKiteSnapshot(credentials:KiteSnapshotCredentials,fetc
   try{payload=record(await response.json())}catch{throw Error('Kite response unreadable; no snapshot generated.');}
   if(payload.status!=='success')throw Error('Kite did not confirm success; no snapshot generated.');
   return payload.data;
- }
- const profile=record(await get('/user/profile'));
- if(profile.user_id!==expectedUserId||profile.broker!=='ZERODHA')throw Error('Kite account mismatch; no snapshot generated.');
- const holdings=await get('/portfolio/holdings');
- return normalizeKiteHoldings(holdings,now());
+}
+export async function verifyKiteProfile(credentials:KiteSnapshotCredentials,fetcher:Fetcher=fetch){
+ const profile=record(await readKiteData(credentials,'/user/profile',fetcher));
+ if(profile.user_id!==credentials.expectedUserId||profile.broker!=='ZERODHA')throw Error('Kite account mismatch; no snapshot generated.');
+}
+export async function fetchKiteSnapshot(credentials:KiteSnapshotCredentials,fetcher:Fetcher=fetch,now:()=>number=Date.now):Promise<string>{
+ await verifyKiteProfile(credentials,fetcher);
+ return normalizeKiteHoldings(await readKiteData(credentials,'/portfolio/holdings',fetcher),now());
 }

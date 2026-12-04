@@ -14,10 +14,26 @@ export const getStoredHoldings = (): PortfolioHolding[] => {
   } catch { return []; }
 };
 
-export const setStoredHoldings = (h: PortfolioHolding[]) => {
+const CONFIRMED_HOLDINGS_KEY = STORAGE_KEY + ':confirmed:v1';
+export const setStoredHoldings = (h: PortfolioHolding[],version?:number) => {
   if (typeof window === 'undefined') return;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(h)); } catch {}
+  try {
+    localStorage.removeItem(CONFIRMED_HOLDINGS_KEY);
+    const raw=JSON.stringify(h);
+    localStorage.setItem(STORAGE_KEY,raw);
+    if(typeof version==='number'&&Number.isSafeInteger(version)&&version>=0)
+      localStorage.setItem(CONFIRMED_HOLDINGS_KEY,JSON.stringify({version,raw}));
+  } catch {}
 };
+// A newer durable revision can supersede an exact, previously confirmed
+// browser copy. Never treat an unacknowledged draft as an old server copy.
+export function isConfirmedLocalCopy(remoteVersion:number):boolean{
+  try {
+    const raw=localStorage.getItem(STORAGE_KEY);
+    const mark=JSON.parse(localStorage.getItem(CONFIRMED_HOLDINGS_KEY)||'null');
+    return !!raw&&!!mark&&Number.isSafeInteger(mark.version)&&mark.version>=0&&mark.version<remoteVersion&&mark.raw===raw;
+  }catch{return false;}
+}
 
 /*
  * PATCH 0965 BUG #1 — Portfolio CMPs show N/A silently
