@@ -89,13 +89,15 @@ export function tradeIdentity(t: { exchange: string; date: string; tradeId: stri
 
 /** Sheet rows (arrays) → trades. Finds the header row ("Symbol", "Trade Date"…) wherever it sits. */
 export function parseTradebookRows(rows: unknown[][]): { trades: Trade[]; skipped: number; from: string | null; to: string | null } {
+  // Console CSV exports use snake_case; Excel exports use space-separated headers.
+  const header = (x:unknown) => cell(x).replace(/^\uFEFF/,'').toLowerCase().replace(/[_\s]+/g,' ');
   let h = -1;
   for (let i = 0; i < Math.min(rows.length, 60); i++) {
-    const r = (rows[i] || []).map((x) => cell(x).toLowerCase());
+    const r = (rows[i] || []).map(header);
     if (r.includes('symbol') && r.includes('trade date') && r.includes('quantity')) { h = i; break; }
   }
   if (h < 0) return { trades: [], skipped: 0, from: null, to: null };
-  const head = (rows[h] || []).map((x) => cell(x).toLowerCase());
+  const head = (rows[h] || []).map(header);
   const col = (...names: string[]) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
   const C = {
     sym: col('symbol'), isin: col('isin'), date: col('trade date'), ex: col('exchange'), seg: col('segment'),
