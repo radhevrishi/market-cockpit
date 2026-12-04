@@ -181,7 +181,9 @@ function hostOf(u: string): string | null {
   } catch { return null; }
 }
 function onHost(h: string, base: string): boolean { return h === base || h.endsWith(`.${base}`); }
-export function isExchangeHost(h: string | null): boolean { return !!h && EXCHANGE_HOSTS.some((b) => onHost(h, b)); }
+export function isExchangeHost(h: string | null): boolean {
+  return h === 'nsearchives.nseindia.in' || (!!h && EXCHANGE_HOSTS.some((b) => onHost(h, b)));
+}
 
 /** A plausible public company domain: a name, not an IP, not localhost/internal. */
 function isPublicDomain(h: string): boolean {

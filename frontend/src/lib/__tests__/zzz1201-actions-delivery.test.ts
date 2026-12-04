@@ -9,6 +9,7 @@ import { classifyRun, summarize } from '../../../../.github/scripts/actions-watc
 import { fetchFacts } from '../../components/guidance-upgrades/facts-request';
 import { run as collectGuidance, postIngest } from '../../../../.github/scripts/scrape-guidance-docs.mjs';
 import { gunzipSync } from 'node:zlib';
+import { validateIngestBody } from '../guidance-docs-store';
 
 const json = (value: any, status = 200) => new Response(JSON.stringify(value), { status });
 function deliveryFixture() {
@@ -89,6 +90,29 @@ test('validation rejections enter a separate review queue, without blocking all 
   assert.equal(f.members.get('collector-delivery:v1:US')?.size, 0);
   assert.equal(f.members.get('collector-delivery:v1:US:review')?.size, 1);
   assert.deepEqual(await f.client().replay('US'), { attempted: 0, recovered: 0, pending: 0 });
+});
+test('review recovery accepts the official NSE archive and retains unverified or unacknowledged documents', async () => {
+  const f = deliveryFixture();
+  const doc = {
+    docId: 'b'.repeat(20), market: 'IN', ticker: 'SYNTH', company: 'Synthetic company',
+    kind: 'TRANSCRIPT', title: 'Earnings call',
+    url: 'https://nsearchives.nseindia.in/corporate/synthetic.pdf', sourceHost: 'nsearchives.nseindia.in',
+    filedAt: '2026-12-04T10:00:00Z', text: 'Synthetic guidance for next year with a revenue growth target of 20 percent.',
+  };
+  const official = { ...payload, market: 'IN', docs: [doc] };
+  const imitator = { ...official, docs: [{ ...doc, docId: 'c'.repeat(20), url: 'https://nsearchives.nseindia.in.example.org/corporate/synthetic.pdf' }] };
+  const canReplay = (body: unknown) => {
+    const result = validateIngestBody(body);
+    return result.ok && result.rejected.length === 0;
+  };
+  f.mode('reject');
+  await f.client().post(official);
+  await f.client().post(imitator);
+  assert.deepEqual(await f.client().recoverReview('IN', canReplay), { batches: 0, docs: 0, retained: 2, pending: 2 });
+  f.mode('ok');
+  assert.deepEqual(await f.client().recoverReview('IN', canReplay), { batches: 1, docs: 1, retained: 1, pending: 1 });
+  assert.deepEqual(f.sent.at(-1), official);
+  assert.deepEqual(await f.client().recoverReview('IN', canReplay), { batches: 0, docs: 0, retained: 1, pending: 1 });
 });
 test('re-reading unchanged public text does not create a new pending batch just because collection time changed', async () => {
   const f = deliveryFixture();

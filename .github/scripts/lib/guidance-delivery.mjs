@@ -121,5 +121,41 @@ export function createGuidanceDelivery({ fetch: f, env = process.env, sleep = (m
       if (expired) throw new Error(`${expired} delivery journal entries expired; reconcile the original sources before claiming recovery`);
       return { attempted, recovered, pending };
     },
+    async recoverReview(market, canReplay) {
+      if (!durable || !env.CRON_SECRET) throw new Error('Review recovery credentials unavailable');
+      const reviewMarket = `${market}:review`;
+      const ids = await command(['SMEMBERS', queue(reviewMarket)]);
+      if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id))) {
+        throw new Error('Review journal index malformed');
+      }
+      let batches = 0, docs = 0, retained = 0;
+      for (const id of ids.slice(0, 25)) {
+        const text = await command(['GET', key(reviewMarket, id)]);
+        let body;
+        try {
+          if (typeof text === 'string' && text.length <= 900000) {
+            body = JSON.parse(gunzipSync(Buffer.from(text, 'base64'), { maxOutputLength: 6 * 1024 * 1024 }).toString('utf8'));
+          }
+        } catch { /* Leave unreadable entries in review. */ }
+        if (body?.market !== market || !Array.isArray(body.docs) || !body.docs.length || !canReplay(body)) {
+          retained++;
+          continue;
+        }
+        const payload = {
+          market, collector: body.collector, docs: body.docs,
+          ...(body.reextract === true ? { reextract: true } : {}),
+        };
+        const result = await send(payload);
+        if (!result.ok) {
+          retained++;
+          if (!result.status || [401, 403, 404, 429].includes(result.status) || result.status >= 500) break;
+          continue;
+        }
+        await acknowledge(reviewMarket, id);
+        batches++;
+        docs += Number(result.stored);
+      }
+      return { batches, docs, retained, pending: Number(await command(['SCARD', queue(reviewMarket)])) };
+    },
   };
 }
