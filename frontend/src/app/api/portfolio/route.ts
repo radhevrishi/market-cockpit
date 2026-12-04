@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
 import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
@@ -80,6 +81,24 @@ export async function POST(request: Request) {
     }
 
     const existing = await readPortfolioState(kvKey(chatId));
+    if(body.action==='broker-preview'||body.action==='broker-confirm'){
+      if(!isAdmin)return NextResponse.json({error:'Owner portfolio required'}, {status:403});
+      if(typeof body.csv!=='string'||typeof body.account!=='string'||body.singleAccount!==true)return NextResponse.json({error:'A snapshot and explicit single-account confirmation are required'}, {status:400});
+      requirePortfolioRevision(existing.version,body.baseVersion,true);
+      if(body.action==='broker-preview'){
+        try{
+          const preview=previewBrokerSnapshot(existing.holdings,body.csv,body.account,existing.version,existing.snapshotCursor??null);
+          // The client must confirm the same snapshot and revision; no write on preview.
+          return NextResponse.json({ok:true,preview});
+        }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Invalid snapshot'}, {status:400});}
+      }
+      let next:ReturnType<typeof confirmBrokerSnapshot>;
+      try{
+        next=confirmBrokerSnapshot(existing.holdings,body.csv,body.account,existing.version,existing.snapshotCursor??null,body.confirmation);
+      }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Invalid confirmation'}, {status:409});}
+      const saved=next.apply?await savePortfolioState(kvKey(chatId),existing,next.holdings,new Date().toISOString(),next.cursor):existing;
+      return NextResponse.json({ok:true,holdings:saved.holdings,version:saved.version,updatedAt:saved.updatedAt,applied:next.apply});
+    }
     requirePortfolioRevision(existing.version, body.baseVersion, body.action === 'set');
     let holdings: PortfolioHolding[] = existing.holdings.map(h=>({...h}));
 
