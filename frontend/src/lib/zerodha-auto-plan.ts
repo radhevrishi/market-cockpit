@@ -10,6 +10,9 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  const p=previewBrokerSnapshot(base.holdings,csv,alias,base.version,base.snapshotCursor??null,now);
  const parsed=parseIndiaSnapshot(csv,now);
  if(!parsed.ok)throw Error('Invalid holdings snapshot.');
+ const observed=Date.parse(parsed.asOf);
+ if(!Number.isFinite(observed)||Math.abs(now-observed)>120_000)throw Error('Automatic snapshot must be freshly observed.');
+ if(old&&(!Array.isArray(old.managed)||old.managed.length>500||new Set(old.managed).size!==old.managed.length||!old.managed.every(x=>typeof x==='string'&&/^[A-Z0-9][A-Z0-9&-]{0,29}$/.test(x))||!old.missing||typeof old.missing!=='object'||Array.isArray(old.missing)||!Object.entries(old.missing).every(([k,v])=>old!.managed.includes(k)&&Number.isSafeInteger(v)&&v>0&&v<=now)||!Number.isFinite(Date.parse(old.lastSync))))throw Error('Automatic scope revision metadata is invalid.');
  const present=new Set(parsed.positions.map(x=>x.symbol));
  const managed=new Set(old?.managed??[]);
  const missing:Record<string,number>={};
@@ -20,8 +23,8 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  for(const symbol of managed){
   if(present.has(symbol))continue;
   const since=old?.missing[symbol];
-  if(typeof since==='number'&&now-since>=SYNC_INTERVAL_MS)removed.push(symbol);
-  else missing[symbol]=since??now;
+  if(typeof since==='number'&&observed-since>=SYNC_INTERVAL_MS)removed.push(symbol);
+  else missing[symbol]=since??observed;
  }
  if(removed.length>Math.max(1,Math.floor(managed.size/4)))throw Error('Large holdings disappearance; automatic sync paused for review.');
  for(const symbol of removed)managed.delete(symbol);
