@@ -5,11 +5,13 @@
 // Mirror: Redis `user-state:v1:<key>` with NO expiry, so the data survives even when Postgres is down.
 // Personal data never goes in source code or logs: values are only read/written through the protected /api/v1/user-state route.
 import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { getPool } from './db';
 import { ensureSchema } from './db-migrate';
 import { kvGet, kvGetDurable, kvSet, kvSetVersioned } from './kv';
 import { US_BOOK_KEY, US_BOOK_OWNER } from './us-book-store';
 import type { UsBook } from './us-book/model';
+import { readTradebookSnapshot } from './tradebook/backup';
 
 /** The browser keys that hold personal data. Anything else is refused (no arbitrary storage). */
 export const USER_STATE_KEYS = [
@@ -145,18 +147,37 @@ export async function userStateHistory(key: UserStateKey, limit = 20): Promise<A
   return rows.map((r: any) => ({ version: Number(r.version), hash: r.hash, savedAt: new Date(r.saved_at).toISOString(), device: r.device, bytes: Number(r.bytes) }));
 }
 
+async function readBackupItems(db: Pick<PoolClient, 'query'>): Promise<UserStateRow[]> {
+  const { rows } = await db.query('SELECT key, value, version, device, updated_at FROM user_state WHERE key = ANY($1::text[]) ORDER BY key', [USER_STATE_KEYS]);
+  return rows.map(r => ({ key: r.key, value: r.value, hash: hashOf(r.value), version: Number(r.version), device: r.device, updatedAt: new Date(r.updated_at).toISOString() }));
+}
+
 /** Full export for the nightly off-site backup (protected route only). */
-export async function exportUserState() {
-  const items: UserStateRow[] = [];
+export async function exportUserState(includeTradebook = false) {
+  let items: UserStateRow[] = [];
   const postgres = await pgOk();
-  if (postgres) {
-    // One statement: a consistent snapshot, unaffected by concurrent device saves.
-    const rows = (await getPool()!.query('SELECT key, value, version, device, updated_at FROM user_state WHERE key = ANY($1::text[]) ORDER BY key', [USER_STATE_KEYS])).rows;
-    for (const r of rows) items.push({ key: r.key, value: r.value, hash: hashOf(r.value), version: Number(r.version), device: r.device, updatedAt: new Date(r.updated_at).toISOString() });
+  let tradebook;
+  if (includeTradebook) {
+    if (!postgres) throw new Error('Tradebook backup requires PostgreSQL');
+    const client = await getPool()!.connect();
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
+      items = await readBackupItems(client);
+      const snapshot = await readTradebookSnapshot(client);
+      await client.query('COMMIT');
+      tradebook = { snapshot, hash: hashOf(snapshot) };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
+  } else if (postgres) {
+    items = await readBackupItems(getPool()!);
   } else {
     for (const k of USER_STATE_KEYS) { const r = await kvGetDurable<UserStateRow>(kvKey(k)); if (r) items.push(r); }
   }
   const key = US_BOOK_KEY(US_BOOK_OWNER);
   const value = await kvGetDurable<UsBook>(key);
-  return { formatVersion: 2, exportedAt: new Date().toISOString(), store: postgres ? 'postgres' : 'redis', items, usBook: { key, value, hash: hashOf(value) } };
+  const backup = { exportedAt: new Date().toISOString(), store: postgres ? 'postgres' : 'redis', items, usBook: { key, value, hash: hashOf(value) } };
+  return tradebook ? { formatVersion: 3, ...backup, tradebook } : { formatVersion: 2, ...backup };
 }
