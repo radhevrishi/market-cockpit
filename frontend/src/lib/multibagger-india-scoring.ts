@@ -222,7 +222,7 @@ export interface ExcelRow {
   marketCapCr?: number; intrinsicValue?: number; price?: number;
   fii?: number; dii?: number;
   // Market/momentum
-  dma200?: number; return1m?: number; return1w?: number;
+  dma200?: number; dma50?: number; return1m?: number; return1w?: number;
   // ── Kill-switch metrics ──────────────────────────────────────────────────
   gpm?: number;   // Gross Profit Margin % (Screener "Gross profit margin" or custom)
   roic?: number;  // Return on Invested Capital % (Screener "Return on invested capital")
