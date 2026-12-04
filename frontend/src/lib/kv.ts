@@ -158,7 +158,14 @@ const MEM_STORE: MemoryKvStore = (globalThis as any).__MC_KV_STORE_V3__ || new M
 /** zzz1196: the fallback store's size, for the memory samples. */
 export function kvMemStoreSize() { return MEM_STORE.size(); }
 /** Periodic cleanup, no remote writes or eviction of usable data. */
-export function kvMemMaintenance() { const expired=MEM_STORE.pruneExpired();return {expired,...MEM_STORE.retainedBytes()}; }
+export function kvMemMaintenance() {
+  const expired=MEM_STORE.pruneExpired();
+  const readExpired=READ_CACHE.pruneExpired();
+  // Identical-write suppression cannot use a record older than this maximum window.
+  const now=Date.now();let fingerprintsPruned=0;
+  for(const [key,record] of LAST_WRITE)if(now-record.at>=SKIP_WINDOW_CAP_MS){LAST_WRITE.delete(key);fingerprintsPruned++}
+  return {expired,...MEM_STORE.retainedBytes(),readExpired,fingerprintsPruned};
+}
 
 // ── zzz1049: memory read cache + command counters ────────────────────────────
 const READ_CACHE: KvReadCache = (globalThis as any).__MC_KV_READ_CACHE__ || new KvReadCache({
@@ -185,7 +192,7 @@ export function kvUsageSnapshot() {
     migratingFromUpstash: MIG.done === null ? null : !MIG.done,
     ...KV_USAGE.snapshot(),
     restRetry: { skippedMisses: REST_LEARN.skipped, families: REST_LEARN.snapshot().sort((a, b) => b.tried - a.tried).slice(0, 15) },
-    readCache: { on: readCacheOn(), entries: s.entries, mb: Math.round(s.bytes / 1e4) / 100, hits: READ_CACHE.hits, knownMissingHits: READ_CACHE.missHits, storeReads: READ_CACHE.loads, evictions: READ_CACHE.evictions, ttlS: READ_CACHE.opts.hitTtlMs / 1000 },
+    readCache: { on: readCacheOn(), entries: s.entries, mb: Math.round(s.bytes / 1e4) / 100, hits: READ_CACHE.hits, knownMissingHits: READ_CACHE.missHits, storeReads: READ_CACHE.loads, evictions: READ_CACHE.evictions, expiredPruned:READ_CACHE.expiredPruned, ttlS: READ_CACHE.opts.hitTtlMs / 1000 },
   };
 }
 /** Test/admin helper: forget every cached read. */
@@ -810,7 +817,7 @@ export async function kvBackendStatus(): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { backend: kvBackend(), upstashConfigured: !!upstashCreds() };
   const pg = pgStore();
   if (pg) {
-    try { out.postgres = await pg.stats(); } catch (e: any) { out.postgres = { error: String(e?.message || e).slice(0, 160) }; }
+    try { out.postgres = await pg.stats(); out.pool=await pg.poolStats(); } catch (e: any) { out.postgres = { error: String(e?.message || e).slice(0, 160) }; }
     try { out.migration = await pg.metaGet(UPSTASH_MIGRATION_META); } catch { /* none */ }
   }
   return out;
