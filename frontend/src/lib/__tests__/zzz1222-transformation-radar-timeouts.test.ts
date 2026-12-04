@@ -53,7 +53,10 @@ test('KV lookup is bounded BEFORE the nine-second scan deadline, including fallb
   const swr = readFileSync(new URL('../swr-cache.ts', import.meta.url), 'utf8');
   assert.match(route, /readWaitMs:\s*2_000/);
   assert.match(swr, /readWaitMs\?: number/);
-  assert.match(swr, /boundedRead\(store\.get<Envelope<T>>\(kvKeyOf\(o\.key\)\), o\.readWaitMs\)/);
+  assert.match(swr, /const read = sharedStoreRead<T>\(store, kvKeyOf\(o\.key\)\)/);
+  assert.match(swr, /boundedRead\(read, o\.readWaitMs\)/);
+  assert.match(swr, /boundedRead\(sharedStoreRead<T>\(store, kvKeyOf\(o\.key\)\), o\.readWaitMs\)/);
+  assert.match(swr, /store\.get<Envelope<T>>\(key\)/);
 });
 
 

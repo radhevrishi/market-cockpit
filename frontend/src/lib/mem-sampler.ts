@@ -50,7 +50,7 @@ export function startMemSampler(): void {
           const u = kvUsageSnapshot();
           console.log('[cost-watch]', JSON.stringify({ at: sample.at, rssMb: sample.rss, heapMb: sample.heapUsed,
             kvCommandsSinceBoot: u.commands, kvPerDayAtRate: u.perDayAtThisRate,
-            topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs }));
+            topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs, swr: (await import('./swr-cache')).swrMemoryStats(), heapAfterGcMb: sample.heapAfterGc ?? null, loop: sample.loop ?? null }));
         }
         await kvSet(KEY, state.samples, 7 * 86_400);
       } catch { /* best effort */ }
