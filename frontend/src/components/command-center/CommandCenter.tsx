@@ -27,6 +27,8 @@ import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
 import VolumeQualityStrip, {type VolumeScoreReport} from './VolumeQualityStrip';
 import type {VolumeSymbol} from '@/lib/command-center/volume-evidence-loader';
+import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
+import {lastCompletedSession,prevTradingDay} from '@/lib/exchange-calendar';
 import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
@@ -127,6 +129,14 @@ export default function CommandCenter() {
     const key=volumeKey(symbol.m,symbol.t,symbol.x);
     setVolumeReports(old=>old[key]===report?old:{...old,[key]:report});
   },[]);
+  const volumeCut=lastCompletedSession(m,new Date());
+  const volumeDates=new Set([volumeCut]);let volumeDay=volumeCut;for(let i=0;i<3;i++){volumeDay=prevTradingDay(m,volumeDay);volumeDates.add(volumeDay)}
+  const volumeOf=(r:ScreenRow)=>{
+    const v=volumeReports[volumeKey(m,r.t)];
+    if(v?.score!=null&&v.asOf&&volumeDates.has(v.asOf))return {score:v.score,asOf:v.asOf,delayed:v.asOf!==volumeCut,source:v.coverage>80?'Technical + results':'Technical only'};
+    if(r.volumeQualityV===VOLUME_SCORE_VERSION&&fin(r.volumeQuality)&&r.volumeQuality>=0&&r.volumeQuality<=100&&r.volumeQualityAt&&volumeDates.has(r.volumeQualityAt))return {score:r.volumeQuality,asOf:r.volumeQualityAt,delayed:r.volumeQualityAt!==volumeCut,source:'Technical only · screener snapshot'};
+    return null;
+  };
   const ranks = useMemo(() => rsRanks(rows), [rows]);
   const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
   const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
@@ -245,7 +255,7 @@ export default function CommandCenter() {
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens?null:({ k: convergence?'convergence':'buy', d: -1 }));
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'volumeQuality' ? volumeReports[volumeKey(m,r.t)]?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const base = result.filter((r) => (!techOnly || techKeys.has(normTicker(r.t))) && (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
     if (!sort || (sort.k==='convergence'&&!convergence)) return base;
@@ -256,7 +266,7 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, volumeCut]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -434,7 +444,7 @@ export default function CommandCenter() {
                         {convergence&&<><td className="n" title="45% technical + 25% independent family confirmation + 15% business + 10% entry + 5% industry">{convergenceOf.get(r.t)?.score??'—'}</td><td className="n" title={convergenceOf.get(r.t)?.hits.map(h=>h.name+' ('+(h.family??'context only')+')').join('\n')}>{convergenceOf.get(r.t)?.families.length??0}/{convergenceOf.get(r.t)?.hits.length??0}</td><td className="n" title={convergenceOf.get(r.t)?.quoted?'Fresh quote; snapshot indicators':'Snapshot price; not live-verified'}>{pct(convergenceOf.get(r.t)?.window.pct)}{convergenceOf.get(r.t)?.quoted?' ●':''}</td></>}
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
-                        <td className="n">{(()=>{const v=volumeReports[volumeKey(m,r.t)];return v?.score!=null?<b title={v.verdict+' · through '+v.asOf+(v.staleSessions?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.staleSessions?'*':''}</b>:<span className="dim" title={v===undefined?'Select this stock to calculate Volume Score':v?.warnings[0]??'Volume evidence unavailable'}>{v===undefined?'—':'N/A'}</span>})()}</td>
+                        <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}</b>:<span className="dim" title="No recent verified score. Select this stock to read chart evidence.">N/A</span>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
@@ -451,7 +461,7 @@ export default function CommandCenter() {
             )}
             {sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
           </div>
-          <div className="mc-cc-foot dim">Vol. Score calculated when selected; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+          <div className="mc-cc-foot dim">Vol. Score from completed-session screener build; selected stock may include results evidence; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
