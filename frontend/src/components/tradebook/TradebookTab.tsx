@@ -303,7 +303,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           const chunk: Trade[] = p.trades.slice(i, i + TRADEBOOK_UPLOAD_CHUNK_SIZE);
           const last = i + chunk.length === p.trades.length;
           setBusy(last ? `Committing ${file.name}…` : `Preparing ${file.name} — ${i + chunk.length} of ${p.trades.length} trades…`);
-          const r = await fetch('/api/v1/tradebook', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          const r = await fetch('/api/v1/tradebook/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ file: { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length }, trades: chunk, last, uploadId, offset: i }) });
           const j = await r.json().catch(() => null);
           if(!r.ok)throw Error(j?.error||`HTTP ${r.status}`);

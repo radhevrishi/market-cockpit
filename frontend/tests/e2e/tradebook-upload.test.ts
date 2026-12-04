@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
-import { GET, POST } from '../../src/app/api/v1/tradebook/route';
+import { GET } from '../../src/app/api/v1/tradebook/route';
+import { POST } from '../../src/app/api/v1/tradebook/upload/route';
+import { isProtectedApi } from '../../src/lib/site-auth';
 import { getPool } from '../../src/lib/db';
 import { tradeIdentity, type Trade } from '../../src/lib/tradebook/core';
 import { TRADEBOOK_UPLOAD_CHUNK_SIZE as chunkSize } from '../../src/lib/tradebook/import-validation';
@@ -21,10 +23,11 @@ const trades: Trade[] = Array.from({ length: chunkSize + 1 }, (_, index) => {
 });
 
 function post(body: unknown) {
-  return POST(new NextRequest(url, { method: 'POST', body: JSON.stringify(body) }));
+  return POST(new NextRequest(url + '/upload', { method: 'POST', body: JSON.stringify(body) }));
 }
 
 test('tradebook route commits the whole synthetic file and rolls back rejected uploads', { skip: !database }, async () => {
+  assert.equal(isProtectedApi(new URL(url + '/upload').pathname), true);
   assert.ok(database);
   const target = new URL(database);
   assert.equal(target.hostname, '127.0.0.1');
