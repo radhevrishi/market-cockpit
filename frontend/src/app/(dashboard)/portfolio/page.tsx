@@ -1,6 +1,7 @@
 'use client';
 
 import BrokerSnapshotPanel from './BrokerSnapshotPanel';
+import {appendPortfolioRecovery} from '@/lib/portfolio-recovery';
 import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
 import TradebookTab from '@/components/tradebook/TradebookTab';   // zzz1231
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -35,17 +36,31 @@ export default function PortfolioPage() {
   const [syncIssue,setSyncIssue]=useState('');
   const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
   const [hasRecoveryHistory,setHasRecoveryHistory]=useState(false);
+  const [reviewServerCopy,setReviewServerCopy]=useState(false);
+  const [recoveryNotPersisted,setRecoveryNotPersisted]=useState(false);
   const recoveryKey='mc:portfolio:recovery:v1:'+CHAT_ID;
-  const retainLocal=(draft:PortfolioHolding[])=>{
-    setRecovery(draft);
-    // Append only distinct drafts; never replace the earlier recovery copy.
-    const raw=localStorage.getItem(recoveryKey);
-    const history=raw?JSON.parse(raw):[];
-    if(!Array.isArray(history))throw Error('Recovery history is unreadable');
-    if(!history.some((x:any)=>JSON.stringify(x.holdings)===JSON.stringify(draft)))history.push({at:new Date().toISOString(),holdings:draft});
-    localStorage.setItem(recoveryKey,JSON.stringify(history));
-    setHasRecoveryHistory(true);
-  };
+  const retainLocal=useCallback((draft:PortfolioHolding[])=>{
+    setRecovery(draft.map(h=>({...h})));
+    try {
+      appendPortfolioRecovery(localStorage,recoveryKey,draft);
+      setHasRecoveryHistory(true);
+    } catch (e) {
+      // Sticky warning: an earlier draft may not have reached browser storage.
+      setRecoveryNotPersisted(true);
+      throw e;
+    }
+  },[recoveryKey]);
+  const preserveFailedDraft=useCallback((draft:PortfolioHolding[],message:string)=>{
+    setReviewServerCopy(false);
+    try {
+      retainLocal(draft);
+      setSyncIssue(message+' Recovery copy saved on this device.');
+      toast.error('Server save not confirmed — local recovery available.');
+    } catch {
+      setSyncIssue(message+' Browser recovery storage failed. Export retained local copy before leaving or reloading.');
+      toast.error('Server save not confirmed; recovery storage failed.');
+    }
+  },[retainLocal]);
   /** The symbol whose row is open for editing, if any. (zzz756) */
   const [editSymbol, setEditSymbol] = useState<string | null>(null);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
@@ -119,6 +134,7 @@ export default function PortfolioPage() {
               try{retainLocal(local)}
               catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
               setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');
+              setReviewServerCopy(true);
             }
             setHoldings(remote);
             setStoredHoldings(remote);
@@ -340,18 +356,17 @@ export default function PortfolioPage() {
   const syncToAPI = useCallback(async (h: PortfolioHolding[]): Promise<boolean> => {
     const sequence=++writeSequence.current;
     const draft=h.map(x=>({...x}));
+    setReviewServerCopy(false);
     setStoredHoldings(draft);
     if(brokerLock.current){
       revisionRef.current=null;
-      setSyncIssue('An import was in progress. Your local edit is retained; reload before saving again.');
-      toast.error('Local edit not synced during snapshot confirmation.');
+      preserveFailedDraft(draft,'An import was in progress. Reload before saving again.');
       return false;
     }
     const run=async():Promise<boolean>=>{
       const baseVersion=revisionRef.current;
       if(baseVersion===null){
-        setSyncIssue('Local edits are not synced. Reload the server portfolio before another save.');
-        toast.error('Saved on this device only — server revision unavailable.');
+        preserveFailedDraft(draft,'Server revision unavailable. Reload the server portfolio before another save.');
         return false;
       }
       try {
@@ -373,15 +388,14 @@ export default function PortfolioPage() {
       }catch(e:any){
         // A timeout may have committed; never retry a replacement against a guessed revision.
         revisionRef.current=null;
-        setSyncIssue('Local edits retained but not confirmed by the server. Reload to review the latest server portfolio.');
-        toast.error(`Saved on this device only — ${String(e?.message||e).slice(0,100)}.`);
+        preserveFailedDraft(draft,'Local edit not confirmed by the server. Reload to review the latest server portfolio.');
         return false;
       }
     };
     const pending=writeQueue.current.then(run,run);
     writeQueue.current=pending;
     return pending;
-  }, []);
+  }, [preserveFailedDraft]);
 
   const brokerRequest=async(action:'broker-preview'|'broker-confirm',csv:string,account:string,confirmation?:BrokerConfirmation)=>{
     if(brokerLock.current)throw Error('An import is already in progress.');
@@ -890,7 +904,10 @@ export default function PortfolioPage() {
       )}
 
       {(syncIssue||hasRecoveryHistory||recovery)&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
-        {syncIssue||'Previous local recovery copies are available.'} {syncIssue&&<button type="button" onClick={()=>window.location.reload()}>Reload server portfolio</button>}
+        {syncIssue||'Previous local recovery copies are available.'}
+        {recoveryNotPersisted&&<div role="alert">Browser recovery storage failed during this session. Export the retained local copy before leaving this page.</div>}
+        {syncIssue&&<button type="button" onClick={()=>{if(!recoveryNotPersisted||window.confirm('Recovery storage failed. Reload only after exporting the retained local copy. Continue?'))window.location.reload()}}>Reload server portfolio</button>}
+        {reviewServerCopy&&!recoveryNotPersisted&&<button type="button" onClick={()=>{if(revisionRef.current!==null){setReviewServerCopy(false);setSyncIssue('')}}}>Use reviewed server copy</button>}
         {hasRecoveryHistory&&<button type="button" onClick={()=>{try{const raw=localStorage.getItem(recoveryKey);if(!raw)throw Error('No recovery history');const blob=new Blob([raw],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-recovery-history.json';a.click();URL.revokeObjectURL(url)}catch{toast.error('Recovery history is unavailable.')}}}>Export recovery history</button>}
         {recovery&&<button type="button" onClick={()=>{const blob=new Blob([JSON.stringify(recovery,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-local-recovery.json';a.click();URL.revokeObjectURL(url)}}>Export retained local copy</button>}
       </div>}
