@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {expectedToken,safeEqual} from './site-auth';
-import {fetchKiteSnapshot,type KiteSnapshotCredentials} from './zerodha-holdings';
+import {readKiteData,verifyKiteProfile,normalizeKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
 import {readPortfolioState,savePortfolioState} from './portfolio-durable';
 import {planAutoSnapshot,nextKiteExpiry,SYNC_INTERVAL_MS} from './zerodha-auto-plan';
 import {tradeIdentity,type Trade} from './tradebook/core';
@@ -36,10 +36,7 @@ export function normalizeKiteDayTrades(data:unknown,now=Date.now()):Trade[]{
 }
 async function archiveTrades(s:Session){
  const c=s.credentials;
- const r=await fetch('https://api.kite.trade/trades',{method:'GET',headers:{'X-Kite-Version':'3',Authorization:'token '+c.apiKey+':'+c.accessToken},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
- if(!r.ok)throw Error('Daily trade request failed.');
- const j=await r.json();if(j?.status!=='success')throw Error('Daily trade request not confirmed.');
- const trades=normalizeKiteDayTrades(j.data);
+ const trades=normalizeKiteDayTrades(await readKiteData(c,'/trades'));
  if(!trades.length)return;
  if(!(await ensureSchema()))throw Error('Tradebook storage unavailable.');
  // Before writing, verify that any prior Console-import execution with the
@@ -67,7 +64,7 @@ function schedule(s:Session){
  if(runtime.session!==s)return;
  s.timer=setTimeout(()=>{void run(s)},Math.max(1,Math.min(SYNC_INTERVAL_MS,s.expires-Date.now())));s.timer.unref?.();
 }
-async function run(s:Session,initialCsv?:string){
+async function run(s:Session){
  if(runtime.session!==s||s.busy)return;
  if(Date.now()>=s.expires){stop(s,'login-required','Zerodha session expired. Log in again.');return;}
  s.busy=true;
@@ -76,7 +73,14 @@ async function run(s:Session,initialCsv?:string){
   if(!owner||!safeEqual(owner,s.owner)){stop(s,'login-required','Market Cockpit login changed.');return;}
   const base=await readPortfolioState(key());
   if(base.version!==s.revision)throw Error('Portfolio revision changed.');
-  const csv=initialCsv??await fetchKiteSnapshot(s.credentials);
+  await verifyKiteProfile(s.credentials);
+  if(runtime.session!==s||Date.now()>=s.expires)return;
+  // Daily executions may be available even when holdings are unsettled.
+  // Never apply them to holdings; the settled holdings snapshot is authoritative.
+  let tradeSyncError=false;
+  try{await archiveTrades(s);s.status.lastTradeSync=new Date().toISOString();}
+  catch(e){if(/HTTP (401|403)\b/.test(e instanceof Error?e.message:''))throw e;tradeSyncError=true;}
+  const csv=normalizeKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
   if(runtime.session!==s||Date.now()>=s.expires)return;
   const p=planAutoSnapshot(base,csv,s.accountHash,s.alias);
   const old=base.autoScope;
@@ -86,29 +90,29 @@ async function run(s:Session,initialCsv?:string){
    s.revision=saved.version;
   }
   s.status={state:'active',lastSync:p.scope.lastSync,lastTradeSync:s.status.lastTradeSync,added:p.added,changed:p.changed,removed:p.removed,pending:p.pending};
-  try{await archiveTrades(s);s.status.lastTradeSync=new Date().toISOString();}
-  catch{s.status.message='Holdings synced; daily trade archive not confirmed. It will retry during this session.';}
+  if(tradeSyncError)s.status.message='Holdings synced; daily trade archive not confirmed. It will retry during this session.';
  }catch(e){
   const msg=e instanceof Error?e.message:'';
   // Distinguish auth expiration from settlement or concurrent edits. No raw
   // provider error bodies or credentials in logs or in owner-facing status.
   if(/HTTP (401|403)\b/.test(msg)){stop(s,'login-required','Zerodha login expired. Connect again.');return;}
-  if(/revision|edited outside|Different broker|Large holdings disappearance/i.test(msg)){stop(s,'paused','Portfolio or account changed unexpectedly. Automatic sync paused; review the portfolio.');return;}
+  if(/revision|edited outside|Different broker|account mismatch|Large holdings disappearance/i.test(msg)){stop(s,'paused','Portfolio or account changed unexpectedly. Automatic sync paused; review the portfolio.');return;}
   s.status={...s.status,state:'active',message:'Latest holdings check failed or contains unsettled/unsupported positions. Last confirmed portfolio retained; retry scheduled.'};
  }finally{s.busy=false;schedule(s);}
 }
-export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredentials,alias:string,initialCsv:string){
+export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredentials,alias:string,expectedRevision:number){
  if(!/^[A-Za-z0-9_-]{1,80}$/.test(alias))throw Error('Invalid account alias.');
  const accountHash=hash('zerodha-account:v1:'+credentials.expectedUserId);
  const old=runtime.session;
  if(old?.busy)throw Error('Previous synchronization still running.');
  if(old)stop(old,'stopped','Previous session replaced.');
  const base=await readPortfolioState(key());
+ if(base.version!==expectedRevision)throw Error('Portfolio changed during login; review before reconnecting.');
  // A legacy manual snapshot may have another alias. Never silently rebind it.
  if(base.snapshotCursor&&base.snapshotCursor.account!==alias)throw Error('Use the previously confirmed account alias.');
  if(base.autoScope&&(base.autoScope.accountHash!==accountHash||base.autoScope.alias!==alias||base.autoScope.revision!==base.version))throw Error('Existing automatic scope requires review.');
  const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,status:{state:'active'}};
  runtime.session=s;
- await run(s,initialCsv);
+ await run(s);
  return autoSyncStatus();
 }
