@@ -187,6 +187,20 @@ function refreshInBackground<T>(o: SwrOptions<T>, store: SwrStore, now: () => nu
 // observed by Promise.race; timer is cleared when the read completes early.
 /** Keys whose stored value was still arriving at the read deadline (zzz1230). */
 const LATE_READS = new Map<string, number>();
+const STORE_READS = new WeakMap<SwrStore, Map<string, Promise<Envelope<unknown> | null>>>();
+function sharedStoreRead<T>(store: SwrStore, key: string): Promise<Envelope<T> | null> {
+  let reads = STORE_READS.get(store);
+  if (!reads) { reads = new Map(); STORE_READS.set(store, reads); }
+  const existing = reads.get(key);
+  if (existing) return existing as Promise<Envelope<T> | null>;
+  const p = Promise.resolve().then(() => store.get<Envelope<T>>(key));
+  reads.set(key, p);
+  const clear = () => { if (reads!.get(key) === p) reads!.delete(key); };
+  p.then(clear, clear);
+  return p;
+}
+export function swrMemoryStats() { return { entries: MEM.size, builds: INFLIGHT.size, refreshing: REFRESHING.size, lateReads: LATE_READS.size }; }
+
 async function boundedRead<T>(read: Promise<T>, ms?: number): Promise<T | null> {
   if (ms == null || ms < 0) return read;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -219,7 +233,7 @@ export async function swrGet<T>(o: SwrOptions<T>): Promise<SwrResult<T>> {
         // the request then started a full cold rebuild and every poll timed out the same way, so the page spun "building"
         // for minutes. The read now keeps going after the deadline and fills memory when it lands; meanwhile, with nothing
         // in memory, the caller is told "pending" WITHOUT starting a rebuild (unless forced).
-        const read = store.get<Envelope<T>>(kvKeyOf(o.key));
+        const read = sharedStoreRead<T>(store, kvKeyOf(o.key));
         let settled = false;
         read.then((v) => { settled = true; return v; }, () => { settled = true; return null; });
         const k = await boundedRead(read, o.readWaitMs);
@@ -280,7 +294,7 @@ export async function swrGet<T>(o: SwrOptions<T>): Promise<SwrResult<T>> {
       const m = useMem ? (MEM.get(o.key) as Envelope<T> | undefined) : undefined;
       if (m) fallback = m;
       if (!fallback && useKv) {
-        try { const k = await boundedRead(store.get<Envelope<T>>(kvKeyOf(o.key)), o.readWaitMs); if (isEnvelope(k) && usable(k.value as T)) fallback = k as Envelope<T>; } catch { /* none */ }
+        try { const k = await boundedRead(sharedStoreRead<T>(store, kvKeyOf(o.key)), o.readWaitMs); if (isEnvelope(k) && usable(k.value as T)) fallback = k as Envelope<T>; } catch { /* none */ }
       }
     }
     if (fallback) {
@@ -317,6 +331,7 @@ export function __resetSwrForTests(): void {
   INFLIGHT.clear();
   REFRESHING.clear();
   FAILED_RETRY_AFTER.clear();
+  LATE_READS.clear();
 }
 
 /** Test hook: resolve once no build or background refresh is running. */
