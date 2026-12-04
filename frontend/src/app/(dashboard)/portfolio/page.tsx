@@ -33,6 +33,16 @@ export default function PortfolioPage() {
   const writeSequence=useRef(0);
   const brokerLock=useRef(false);
   const [showBroker,setShowBroker]=useState(false);
+  const [initialZerodha,setInitialZerodha]=useState<'ready'|'failed'|null>(null);
+  useEffect(()=>{
+    const url=new URL(window.location.href);
+    const result=url.searchParams.get('zerodha');
+    if(result==='ready'||result==='failed'){
+      setInitialZerodha(result);setShowBroker(true);
+      url.searchParams.delete('zerodha');
+      window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+    }
+  },[]);
   const [syncIssue,setSyncIssue]=useState('');
   const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
   const [hasRecoveryHistory,setHasRecoveryHistory]=useState(false);
@@ -767,7 +777,7 @@ export default function PortfolioPage() {
 
   return (
     <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      {showBroker&&<BrokerSnapshotPanel holdings={holdings} onClose={()=>setShowBroker(false)} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
+      {showBroker&&<BrokerSnapshotPanel initialZerodha={initialZerodha} holdings={holdings} onClose={()=>{setShowBroker(false);setInitialZerodha(null)}} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
         <div>
@@ -807,7 +817,7 @@ export default function PortfolioPage() {
           >
             <Upload style={{ width: '14px', height: '14px' }} /> Import trades
           </button>
-          <button type="button" disabled={loading||!!syncIssue} onClick={()=>setShowBroker(true)} title="Preview and reconcile a broker holdings statement">Broker snapshot</button>
+          <button type="button" disabled={loading||!!syncIssue} onClick={()=>setShowBroker(true)} title="Connect Zerodha or preview a broker holdings statement">Connect Zerodha / Broker snapshot</button>
           <input
             ref={importInputRef}
             type="file"
