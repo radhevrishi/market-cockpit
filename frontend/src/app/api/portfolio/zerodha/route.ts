@@ -40,7 +40,7 @@ export async function POST(req:NextRequest){
   }
   if(body?.action==='status'){
    const base=await readPortfolioState('portfolio:'+(process.env.NEXT_PUBLIC_CHAT_ID??'5057319640'));
-   return json({ok:true,status:autoSyncStatus(),alias:base.autoScope?.alias??base.snapshotCursor?.account??null,lastSaved:base.autoScope?.lastSync??null,configured:!!(process.env.KITE_API_KEY&&process.env.KITE_API_SECRET&&process.env.KITE_EXPECTED_USER_ID)});
+   return json({ok:true,status:autoSyncStatus(),alias:base.autoScope?.alias??base.snapshotCursor?.account??null,lastSaved:base.autoScope?.lastSync??null,enrolled:!!base.autoScope&&base.autoScope.revision===base.version,configured:!!(process.env.KITE_API_KEY&&process.env.KITE_API_SECRET&&process.env.KITE_EXPECTED_USER_ID)});
   }
   if(body?.action==='stop'){stopAutoSync();return json({ok:true,status:autoSyncStatus()});}
   if(body?.action==='result'){
