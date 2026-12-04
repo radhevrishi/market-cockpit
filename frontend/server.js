@@ -27,7 +27,9 @@ app
     const server = http.createServer((req, res) => {
       if (compressOn) attachCompression(req, res);
       Promise.resolve(handle(req, res)).catch((err) => {
-        console.error('[server] request failed', req.url, err);
+        if (String(req.url || '').split('?')[0] === '/api/portfolio/zerodha') {
+          console.error('[server] Zerodha request failed');
+        } else console.error('[server] request failed', req.url, err);
         if (!res.headersSent) {
           res.statusCode = 500;
           res.end('Internal Server Error');
