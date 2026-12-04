@@ -3,16 +3,28 @@
 //   GET  ?list=1          → versions and hashes of every saved key (cheap; the browser compares before it pulls)
 //   GET  ?key=<k>         → one value
 //   GET  ?history=<k>     → the saved versions of one key (newest first)
-//   GET  ?export=1        → everything (the nightly backup job)
+//   GET  ?export=1[&tradebook=1] → saved user data and optional tradebook (nightly backup)
 //   PUT  {key, value, baseVersion, device}
 import { NextRequest, NextResponse } from 'next/server';
 import { isUserStateKey, listUserState, getUserState, putUserState, userStateHistory, exportUserState, UserStateConflict } from '@/lib/user-state-store';
+import { safeEqual } from '@/lib/site-auth';
 
 export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
+  if (sp.get('export') === '1' && sp.get('tradebook') === '1') {
+    const secret = process.env.CRON_SECRET || '';
+    if (secret.length < 12 || !safeEqual(secret, req.headers.get('x-cron-secret') || '')) {
+      return NextResponse.json({ ok: false, error: 'Backup service authentication required' }, { status: 401, headers: noStore });
+    }
+    try {
+      return NextResponse.json({ ok: true, ...(await exportUserState(true)) }, { headers: noStore });
+    } catch {
+      return NextResponse.json({ ok: false, error: 'Tradebook backup export failed' }, { status: 500, headers: noStore });
+    }
+  }
   try {
     if (sp.get('list') === '1') return NextResponse.json({ ok: true, ...(await listUserState()) }, { headers: noStore });
     if (sp.get('export') === '1') return NextResponse.json({ ok: true, ...(await exportUserState()) }, { headers: noStore });

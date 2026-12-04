@@ -1,6 +1,6 @@
 name: Backup personal data (nightly, with restore drill)
 
-# Version 2 includes the US portfolio. Drill restores into disposable PostgreSQL
+# Version 3 includes the US portfolio and committed tradebook. Drill restores into disposable PostgreSQL
 # and Redis, then reads every record back. Only authenticated ciphertext is kept.
 # Decrypt new artifacts with:
 # PASS=... node .github/scripts/user-data-backup.mjs decrypt user-data.json.enc user-data.json
@@ -50,14 +50,14 @@ jobs:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           if [ -z "$PASS" ]; then echo '::error::Set BACKUP_PASSPHRASE in repository Actions secrets before exporting personal data.'; exit 1; fi
-      - name: Export including US book
+      - name: Export including US book and tradebook
         env:
           CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           BASE="${CRON_BASE_URL:-https://market-cockpit-production.up.railway.app}"
-          curl -fsS --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1" -o user-data.json
-          node .github/scripts/user-data-backup.mjs verify user-data.json
+          curl -fsS --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1&tradebook=1" -o user-data.json
+          node .github/scripts/user-data-backup.mjs verify user-data.json --require-tradebook
       - name: Restore into isolated databases and read back
         working-directory: frontend
         env:
