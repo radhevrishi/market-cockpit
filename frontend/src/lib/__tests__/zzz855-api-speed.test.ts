@@ -345,3 +345,12 @@ describe('routes are wired to the helpers (source checks)', () => {
     }
   });
 });
+
+ test('concurrent cold readers share one durable cache lookup and preserve complete output', async () => {
+    const {store,calls,data}=fakeStore();const c=clock();const key=uniq('shared-read');
+    data.set('swr:'+key,{v:1,ts:c.now(),value:{rows:[{symbol:'SYNTH',score:83}],extra:{fresh:true}}});
+    const o={key,freshMs:1000,maxStaleMs:10000,store,now:c.now,build:async()=>{throw Error('must not rebuild')}};
+    const results=await Promise.all(Array.from({length:20},()=>swrGet(o)));
+    assert.equal(calls.get,1);
+    for(const result of results){assert.deepEqual(result.value,{rows:[{symbol:'SYNTH',score:83}],extra:{fresh:true}});assert.equal(result.ageMs,0);}
+ });
