@@ -43,6 +43,7 @@ export class KvReadCache {
   private uncacheable = new Set<string>();
   readonly opts: Required<ReadCacheOpts>;
   hits = 0; missHits = 0; loads = 0; evictions = 0;
+  expiredPruned = 0;
 
   constructor(opts: ReadCacheOpts) { this.opts = { now: Date.now, ...opts }; }
 
@@ -75,6 +76,16 @@ export class KvReadCache {
       const [k0, e0] = this.m.entries().next().value as [string, Entry];
       this.drop(k0, e0); this.evictions++;
     }
+  }
+
+  /** Idle maintenance: remove only entries a read would already reject. */
+  pruneExpired(): {count:number;bytes:number} {
+    const now=this.opts.now();let count=0,bytes=0;
+    for(const [key,e] of this.m){
+      if(now>=e.exp){count++;bytes+=e.bytes;this.drop(key,e)}
+    }
+    this.expiredPruned+=count;
+    return {count,bytes};
   }
 
   invalidate(key: string): void { const e = this.m.get(key); if (e) this.drop(key, e); }

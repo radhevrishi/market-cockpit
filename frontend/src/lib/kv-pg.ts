@@ -260,6 +260,12 @@ export class PgKv {
   async metaSet(k: string, v: unknown): Promise<void> {
     await this.q(`INSERT INTO kv_meta (k, v, at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, at = now()`, [k, JSON.stringify(v)]);
   }
+  /** Observe the existing pool without opening new connections or issuing SQL. */
+  async poolStats():Promise<{total:number;idle:number;waiting:number;max:number}|null>{
+    if(!this.poolP)return null;
+    const pool=await this.poolP;
+    return {total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount,max:pool.options.max??6};
+  }
   async stats(): Promise<{ keys: number; mb: number; dbMb: number }> {
     const [a] = await this.q<{ n: string; b: string; d: string }>(`SELECT
       (SELECT count(*) FROM kv_store)::text AS n,
