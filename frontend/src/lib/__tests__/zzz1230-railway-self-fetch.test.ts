@@ -21,6 +21,11 @@ test('Railway internal requests prefer loopback; external hosts stay external', 
 
     await railwaySelfFetch('https://example.org/market-data');
     assert.equal(calls[1], 'https://example.org/market-data');
+    // Another Railway service must never be treated as this process.
+    await railwaySelfFetch('https://different-service.up.railway.app/api/data');
+    assert.equal(calls[2], 'https://different-service.up.railway.app/api/data');
+    await railwaySelfFetch('https://market-cockpit-production.up.railway.app.example.org/api/data');
+    assert.equal(calls[3], 'https://market-cockpit-production.up.railway.app.example.org/api/data');
   } finally {
     globalThis.fetch = beforeFetch;
     if (beforePort === undefined) delete process.env.PORT; else process.env.PORT = beforePort;

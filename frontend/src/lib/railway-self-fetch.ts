@@ -8,11 +8,19 @@ function localUrl(url: string): string | null {
   try {
     const u = new URL(url);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    const configured = [process.env.RAILWAY_PUBLIC_DOMAIN, process.env.NEXTAUTH_URL, process.env.NEXT_PUBLIC_API_URL]
-      .filter((v): v is string => !!v)
-      .flatMap((v) => { try { return [new URL(v.includes('://') ? v : 'https://' + v).host.toLowerCase()]; } catch { return []; } });
-    const host = u.host.toLowerCase();
-    if (!u.hostname.toLowerCase().endsWith('.up.railway.app') && !configured.includes(host)) return null;
+    // Only the known production service and explicitly configured self hosts.
+    // NEXT_PUBLIC_API_URL is a client API path (or possibly another service),
+    // not proof of self identity. A shared Railway DNS suffix is not identity.
+    if (u.username || u.password) return null;
+    const configured = new Set(['market-cockpit-production.up.railway.app']);
+    for (const v of [process.env.RAILWAY_PUBLIC_DOMAIN, process.env.NEXTAUTH_URL]) {
+      if (!v || v.startsWith('/')) continue;
+      try {
+        const self = new URL(v.includes('://') ? v : 'https://' + v);
+        if ((self.protocol === 'https:' || self.protocol === 'http:') && !self.username && !self.password) configured.add(self.host.toLowerCase());
+      } catch { /* ignore invalid configuration */ }
+    }
+    if (!configured.has(u.host.toLowerCase())) return null;
     return `http://127.0.0.1:${port}${u.pathname}${u.search}${u.hash}`;
   } catch { return null; }
 }
