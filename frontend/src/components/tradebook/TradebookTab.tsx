@@ -254,6 +254,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
     const diff = holdingsDiff({ positions: a.ledgerPositions, unmatchedIsins: a.unmatchedIsins, tradedSymbols: a.tradedSymbols }, holdings);
     const changes = diff.filter((d) => d.action !== 'keep');
     if (!changes.length) { setLog((l) => [...l, 'Portfolio already matches the tradebook — nothing to change.']); return; }
+    if (!window.confirm('Tradebook history may be incomplete. This replaces current holdings with inferred tradebook balances and may pause automatic Zerodha synchronization. Continue?')) return;
     const today = new Date().toISOString();
     const next = applyHoldingsDiff(holdings, diff, (c) => ({ symbol: c.symbol, entryPrice: c.entryPrice, quantity: c.quantity, weight: 0, addedAt: today, notes: 'from tradebook' }));
     const before = holdings;
@@ -274,7 +275,10 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         const buf = await file.arrayBuffer();
         const hash = await sha256(buf);
         if (known.has(hash)) { setLog((l) => [...l, `${file.name}: uploaded before — skipped.`]); continue; }
-        const wb = XLSX.read(buf, { type: 'array' });
+        // Console CSV order IDs can be 19 digits; keep them as exact text.
+        const wb = /\.csv$/i.test(file.name)
+          ? XLSX.read(new TextDecoder('utf-8').decode(buf), { type: 'string', raw: true })
+          : XLSX.read(buf, { type: 'array' });
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }) as unknown[][];
         const p = parseTradebookRows(rows);
         if (!p.trades.length) { setLog((l) => [...l, `${file.name}: no trades found (is it a Zerodha equity tradebook?).`]); continue; }
@@ -295,9 +299,9 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
       } catch (e: any) { setLog((l) => [...l, `${file.name}: failed — ${String(e?.message || e).slice(0, 120)}`]); }
     }
     setBusy(null);
-    const a = await load(total > 0);
-    if (a && total > 0) await autoApply(a);
-  }, [files, load, autoApply]);
+    await load(total > 0);
+    if (total > 0) setLog(l => [...l, 'Historical trades saved. Current holdings were not changed; use the Zerodha holdings connection for authoritative balances.']);
+  }, [files, load]);
 
   const undo = useCallback(async () => {
     if (!applied) return;
@@ -323,7 +327,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         <label style={{ display: 'block', border: `1.5px dashed ${C.line}`, borderRadius: 10, padding: 18, textAlign: 'center', cursor: busy ? 'wait' : 'pointer', color: C.mute, fontSize: 13 }}>
           <input type="file" accept=".xlsx,.xls,.csv" multiple disabled={!!busy} style={{ display: 'none' }} onChange={(e) => { const picked = Array.from(e.target.files || []); e.currentTarget.value = ''; void onFiles(picked); }} />
           <b style={{ color: C.txt }}>Choose tradebook files</b> (Console → Reports → Tradebook → Equity, one file per year is fine).<br />
-          Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. The portfolio list below shows any change before it is made.
+          Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. Historical uploads update trade history only, not current holdings. Use the Zerodha connection for holdings.
         </label>
         {busy && <div style={{ marginTop: 10, color: C.blue, fontSize: 12.5 }}>⏳ {busy}</div>}
         {err && <div style={{ marginTop: 10, color: C.red, fontSize: 12.5 }}>⚠ {err}</div>}
@@ -338,7 +342,7 @@ export default function TradebookTab({ holdings, onApply, portfolioAnalytics }: 
         )}
         {!applied && data && pending.length > 0 && (
           <div style={{ marginTop: 10, fontSize: 12.5, color: C.amber }}>
-            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook. <button onClick={() => data && autoApply(data)} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
+            {pending.length} holding{pending.length === 1 ? '' : 's'} differ from the tradebook. <button onClick={() => data && autoApply(data)} disabled={!!busy} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>Update portfolio from tradebook</button>
             {/* zzz1239 — what the button will change, before it is pressed (Undo stays available after) */}
             <div data-testid="tradebook-pending" style={{ maxHeight: 180, overflowY: 'auto', marginTop: 6, color: C.mute }}>
               {pending.map((c) => <div key={c.symbol}>{c.action === 'add' ? '＋ add' : c.action === 'remove' ? '－ remove (sold out)' : '✎ change'} <b>{c.symbol}</b>: {c.before ? `${c.before.quantity} @ ₹${c.before.entryPrice}` : 'not in portfolio'} → {c.action === 'remove' ? '0' : `${c.quantity} @ ₹${c.entryPrice}`}</div>)}
