@@ -239,3 +239,16 @@ test('personal data is read from and written to the store every time; an unchang
     assert.equal(n('get job:x'), 2);
   `);
 });
+
+test('idle read-cache sweep retains unexpired hits, removes expired misses and never queries storage',()=>{
+ let time=0;const c=cache(()=>time);
+ c.put('expired-value','{"value":1}',1);c.put('expired-miss',null);c.put('fresh-value','{"value":2}');
+ time=30_000;
+ const result=c.pruneExpired();
+ assert.equal(result.count,2);assert.ok(result.bytes>0);
+ assert.equal(c.size().entries,1);assert.equal(c.expiredPruned,2);
+ assert.deepEqual(c.get('fresh-value'),{found:true,text:'{"value":2}'});
+ assert.equal(c.get('expired-value').found,false);assert.equal(c.get('expired-miss').found,false);
+ assert.equal(c.evictions,0);
+ assert.deepEqual(c.pruneExpired(),{count:0,bytes:0});
+});
