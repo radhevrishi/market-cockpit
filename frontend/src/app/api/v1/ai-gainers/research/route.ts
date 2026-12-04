@@ -343,7 +343,7 @@ async function cachedRead(market: 'IN' | 'US', ticker: string, a: AnnouncementLi
       const ext = await extractPdfText(url, { signal: AbortSignal.timeout(20_000) });
       return ext?.text || '';
     },
-    opts,
+    { ...opts, readScope: market === 'US' ? 'us-edgar' : 'india-pdf' },
   );
 }
 
