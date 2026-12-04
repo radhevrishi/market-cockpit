@@ -157,6 +157,8 @@ const MEM_STORE: MemoryKvStore = (globalThis as any).__MC_KV_STORE_V3__ || new M
 (globalThis as any).__MC_KV_STORE_V3__ = MEM_STORE;
 /** zzz1196: the fallback store's size, for the memory samples. */
 export function kvMemStoreSize() { return MEM_STORE.size(); }
+/** Periodic cleanup, no remote writes or eviction of usable data. */
+export function kvMemMaintenance() { const expired=MEM_STORE.pruneExpired();return {expired,...MEM_STORE.retainedBytes()}; }
 
 // ── zzz1049: memory read cache + command counters ────────────────────────────
 const READ_CACHE: KvReadCache = (globalThis as any).__MC_KV_READ_CACHE__ || new KvReadCache({
