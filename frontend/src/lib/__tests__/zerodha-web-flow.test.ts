@@ -50,3 +50,27 @@ test('Kite exchange sends checksum only; verifies account and reads holdings wit
  assert.deepEqual(calls,['https://api.kite.trade/session/token','https://api.kite.trade/user/profile','https://api.kite.trade/portfolio/holdings']);
  calls.length=0;await assert.rejects(()=>exchangeAndReadKite({...creds,expectedUserId:'OTHER'},'request',fetcher),/could not be verified/);assert.equal(calls.length,1);
 });
+
+test('browser API rejects service-only and foreign-origin requests, with no credential or token exposure',async()=>{
+ const {NextRequest}=await import('next/server');
+ const {GET,POST}=await import('../../app/api/portfolio/zerodha/route');
+ const {expectedToken,SITE_COOKIE}=await import('../site-auth');
+ const old=process.env.MC_SITE_PASSWORD;
+ process.env.MC_SITE_PASSWORD='synthetic-owner-password';
+ try{
+  const owner=await expectedToken();
+  const endpoint=KITE_ORIGIN+'/api/portfolio/zerodha';
+  const make=(origin:string,cookie?:string)=>new NextRequest(endpoint,{method:'POST',headers:{origin,'content-type':'application/json',...(cookie?{cookie}:{}),'x-mc-key':'synthetic-service-only'},body:JSON.stringify({action:'start',...creds})});
+  const noOwner=await POST(make(KITE_ORIGIN));assert.equal(noOwner.status,403);
+  const badOrigin=await POST(make('https://foreign.test',SITE_COOKIE+'='+owner));assert.equal(badOrigin.status,403);
+  const invalid=await GET(new NextRequest(endpoint+'?status=success&request_token=synthetic-request',{headers:{cookie:SITE_COOKIE+'='+owner}}));
+  assert.equal(invalid.status,303);assert.equal(invalid.headers.get('location'),KITE_ORIGIN+'/portfolio?zerodha=failed');
+  assert.match(invalid.headers.get('cache-control')||'',/no-store/);
+  const result=await POST(make(KITE_ORIGIN,SITE_COOKIE+'='+owner));
+  assert.equal(result.status,200);
+  const body=await result.json();
+  assert.ok(body.loginUrl);assert.ok(!JSON.stringify(body).includes(creds.apiSecret));
+  const cookie=result.headers.get('set-cookie')||'';
+  assert.match(cookie,/HttpOnly/i);assert.match(cookie,/Secure/i);assert.match(cookie,/SameSite=lax/i);
+ }finally{if(old===undefined)delete process.env.MC_SITE_PASSWORD;else process.env.MC_SITE_PASSWORD=old;}
+});
