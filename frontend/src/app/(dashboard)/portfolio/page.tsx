@@ -25,6 +25,22 @@ import { type PortfolioHolding, type StockQuote, type Signal, type SortField, ty
 
 export default function PortfolioPage() {
   const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
+  const revisionRef=useRef<number|null>(null);
+  const writeQueue=useRef<Promise<boolean>>(Promise.resolve(true));
+  const writeSequence=useRef(0);
+  const [syncIssue,setSyncIssue]=useState('');
+  const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
+  const recoveryKey='mc:portfolio:recovery:v1:'+CHAT_ID;
+  const retainLocal=(draft:PortfolioHolding[])=>{
+    if(!draft.length)return;
+    setRecovery(draft);
+    // Append only distinct drafts; never replace the earlier recovery copy.
+    const raw=localStorage.getItem(recoveryKey);
+    const history=raw?JSON.parse(raw):[];
+    if(!Array.isArray(history))throw Error('Recovery history is unreadable');
+    if(!history.some((x:any)=>JSON.stringify(x.holdings)===JSON.stringify(draft)))history.push({at:new Date().toISOString(),holdings:draft});
+    localStorage.setItem(recoveryKey,JSON.stringify(history));
+  };
   /** The symbol whose row is open for editing, if any. (zzz756) */
   const [editSymbol, setEditSymbol] = useState<string | null>(null);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
@@ -83,40 +99,30 @@ export default function PortfolioPage() {
         if (res.ok) {
           let data: any = {};
           try { data = await res.json(); } catch { data = {}; }
-          if (Array.isArray(data?.holdings) && data.holdings.length > 0) {
-            // ── THE SERVER IS A UNION PARTNER, NOT A REPLACEMENT. (zzz756)
-            //
-            // The old line took the server list wholesale and wrote it
-            // over localStorage. Any position added while the server was
-            // unreachable was destroyed on the next load — silently, and
-            // by the code that was supposed to be restoring it. Both
-            // lists are now merged by symbol, and the LOCAL row wins on a
-            // conflict because it is the one the user edited most
-            // recently on this device.
-            const local = getStoredHoldings();
-            const byId = new Map<string, PortfolioHolding>();
-            for (const h of data.holdings as PortfolioHolding[]) {
-              if (h?.symbol) byId.set(String(h.symbol).toUpperCase(), h);
+          if (Array.isArray(data?.holdings) && Number.isSafeInteger(data.version) && data.version>=0 && typeof data.exists==='boolean') {
+            const local=getStoredHoldings();
+            const remote=data.holdings as PortfolioHolding[];
+            revisionRef.current=data.version;
+            if(!data.exists){
+              setHoldings(local);
+              if(local.length)setSyncIssue('No server portfolio exists yet. Your local holdings are retained; an explicit edit can save them.');
+              return;
             }
-            const localOnly: string[] = [];
-            for (const h of local) {
-              if (!h?.symbol) continue;
-              const k = String(h.symbol).toUpperCase();
-              if (!byId.has(k)) localOnly.push(h.symbol);
-              byId.set(k, h);
+            // Never auto-upload a stale local portfolio or resurrect deleted holdings.
+            if(local.length&&JSON.stringify(local)!==JSON.stringify(remote)){
+              try{retainLocal(local)}
+              catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
+              setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');
             }
-            const merged = Array.from(byId.values());
-            setHoldings(merged);
-            setStoredHoldings(merged);
-            if (localOnly.length) {
-              // Push the un-synced rows up so the two copies converge.
-              void syncToAPI(merged);
-            }
+            setHoldings(remote);
+            setStoredHoldings(remote);
             return;
           }
         }
       } catch (e) { console.error('Portfolio API fetch failed:', e); }
+      revisionRef.current=null;
       setHoldings(getStoredHoldings());
+      setSyncIssue('Server portfolio unavailable; displaying the local copy. Edits remain local until the server can be reloaded.');
     };
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -326,28 +332,43 @@ export default function PortfolioPage() {
   // on this device — that is true and worth knowing — but the user is
   // told it has not reached the server.
   const syncToAPI = useCallback(async (h: PortfolioHolding[]): Promise<boolean> => {
-    setStoredHoldings(h);
-    try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 10_000);
-      let r: Response;
-      try {
-        r = await fetch('/api/portfolio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chatId: CHAT_ID, secret: BOT_SECRET, action: 'set', holdings: h }),
-          signal: ctl.signal,
-        });
-      } finally { clearTimeout(timer); }
-      if (!r.ok) {
-        toast.error(`Saved on this device only — server refused the write (HTTP ${r.status}). It will not appear on your other devices yet.`);
+    const sequence=++writeSequence.current;
+    const draft=h.map(x=>({...x}));
+    setStoredHoldings(draft);
+    const run=async():Promise<boolean>=>{
+      const baseVersion=revisionRef.current;
+      if(baseVersion===null){
+        setSyncIssue('Local edits are not synced. Reload the server portfolio before another save.');
+        toast.error('Saved on this device only — server revision unavailable.');
         return false;
       }
-      return true;
-    } catch (e: any) {
-      toast.error(`Saved on this device only — could not reach the server (${String(e?.message || e).slice(0, 60)}).`);
-      return false;
-    }
+      try {
+        const ctl=new AbortController();
+        const timer=setTimeout(()=>ctl.abort(),10_000);
+        let r:Response;
+        try{
+          r=await fetch('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId:CHAT_ID,secret:BOT_SECRET,action:'set',baseVersion,holdings:draft}),signal:ctl.signal});
+        }finally{clearTimeout(timer)}
+        const data=await r.json().catch(()=>null);
+        if(!r.ok||data?.ok!==true||!Number.isSafeInteger(data.version)||data.version<baseVersion||!Array.isArray(data.holdings))throw Error(r.status===409?'Portfolio changed on another device':`Server did not confirm the save (HTTP ${r.status})`);
+        revisionRef.current=data.version;
+        if(sequence===writeSequence.current){
+          setHoldings(data.holdings);
+          setStoredHoldings(data.holdings);
+          setSyncIssue('');
+        }
+        return true;
+      }catch(e:any){
+        // A timeout may have committed; never retry a replacement against a guessed revision.
+        revisionRef.current=null;
+        setSyncIssue('Local edits retained but not confirmed by the server. Reload to review the latest server portfolio.');
+        toast.error(`Saved on this device only — ${String(e?.message||e).slice(0,100)}.`);
+        return false;
+      }
+    };
+    const pending=writeQueue.current.then(run,run);
+    writeQueue.current=pending;
+    return pending;
   }, []);
 
   // PATCH 0446 BUG-021 v2 — Predicate used inside the row mapper to gate
@@ -562,8 +583,7 @@ export default function PortfolioPage() {
         }
         const merged = Array.from(byId.values());
         setHoldings(merged);
-        syncToAPI(merged);
-        toast.success(`Imported ${parsed.length} rows${skipped.length ? ` (${skipped.length} skipped)` : ''}`);
+        void syncToAPI(merged).then(ok=>{if(ok)toast.success(`Imported ${parsed.length} rows${skipped.length ? ` (${skipped.length} skipped)` : ''}`)});
         setTimeout(fetchData, 500);
       } catch (err) {
         console.error('CSV import failed', err);
@@ -598,8 +618,7 @@ export default function PortfolioPage() {
     if (!confirm(`Remove ${symbol} from portfolio? This cannot be undone.`)) return;
     const updated = holdings.filter(h => h.symbol !== symbol);
     setHoldings(updated);
-    syncToAPI(updated);
-    toast.success(`${symbol} removed from portfolio`);
+    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} removed from portfolio`)});
   };
 
   // ── EDIT A WHOLE POSITION, NOT ONE CELL AT A TIME.             (zzz756)
@@ -624,8 +643,7 @@ export default function PortfolioPage() {
     if (value <= 0) return;
     const updated = holdings.map(h => h.symbol === symbol ? { ...h, [field]: value } : h);
     setHoldings(updated);
-    syncToAPI(updated);
-    toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`);
+    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`)});
   };
 
   const handleSort = (field: SortField) => {
@@ -827,6 +845,10 @@ export default function PortfolioPage() {
         <PortfolioRegimeExposure rows={sortedRows} />
       )}
 
+      {syncIssue&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
+        {syncIssue} <button type="button" onClick={()=>window.location.reload()}>Reload server portfolio</button>
+        {recovery&&<button type="button" onClick={()=>{const blob=new Blob([JSON.stringify(recovery,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-local-recovery.json';a.click();URL.revokeObjectURL(url)}}>Export retained local copy</button>}
+      </div>}
       {/* ── Fetch error banner ──────────────────────────────────────── */}
       {fetchError && !loading && (
         <div style={{ backgroundColor: '#1A1212', border: '1px solid #7F1D1D', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
