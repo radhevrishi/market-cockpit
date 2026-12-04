@@ -2,15 +2,41 @@
 import {useEffect,useRef,useState} from 'react';
 import {SNAPSHOT_MAX_BYTES,type BrokerConfirmation,type previewBrokerSnapshot,type SnapshotHolding} from '@/lib/broker-snapshot';
 type Preview=ReturnType<typeof previewBrokerSnapshot>;
-type Props={initialZerodha?:'ready'|'failed'|null;holdings:SnapshotHolding[];onClose:()=>void;onPreview:(csv:string,account:string)=>Promise<Preview>;onApply:(csv:string,account:string,confirmation:BrokerConfirmation)=>Promise<boolean>};
-export default function BrokerSnapshotPanel({initialZerodha,holdings,onClose,onPreview,onApply}:Props){
+type SyncStatus={state:string;lastSync?:string;lastTradeSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
+type Props={baseVersion:number|null;initialZerodha?:'ready'|'failed'|null;holdings:SnapshotHolding[];onClose:()=>void;onPreview:(csv:string,account:string)=>Promise<Preview>;onApply:(csv:string,account:string,confirmation:BrokerConfirmation)=>Promise<boolean>};
+export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings,onClose,onPreview,onApply}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
  const [csv,setCsv]=useState(''),[account,setAccount]=useState(''),[scope,setScope]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [fileName,setFileName]=useState('');
+ const [auto,setAuto]=useState(true),[autoConsent,setAutoConsent]=useState(false),[configured,setConfigured]=useState(false),[useConfigured,setUseConfigured]=useState(true),[status,setStatus]=useState<SyncStatus|null>(null),[lastSaved,setLastSaved]=useState<string|null>(null);
  const locked=useRef(false);
  const fileSeq=useRef(0);
  const retrieved=useRef(false);
  useEffect(()=>{dialog.current?.showModal()},[]);
+ useEffect(()=>{
+  let cancelled=false;
+  const refresh=async()=>{
+   try{
+    const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(8000)});
+    const d=await r.json().catch(()=>null);
+    if(cancelled||!r.ok||d?.ok!==true)return;
+    setStatus(d.status);setConfigured(d.configured===true);setLastSaved(d.lastSaved??null);
+    if(typeof d.alias==='string')setAccount(v=>v||d.alias);
+   }catch{/* never infer successful sync from an unavailable status */}
+  };
+  void refresh();const timer=setInterval(()=>void refresh(),30_000);
+  return()=>{cancelled=true;clearInterval(timer)};
+ },[]);
+ const stop=async()=>{
+  if(locked.current)return;locked.current=true;setBusy(true);
+  try{
+   const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stop'}),cache:'no-store',signal:AbortSignal.timeout(8000)});
+   const d=await r.json().catch(()=>null);
+   if(!r.ok||d?.ok!==true)throw Error('Sync could not be stopped. Try again.');
+   setStatus(d.status);
+  }catch(e){setError(e instanceof Error?e.message:'Stop failed.')}
+  finally{locked.current=false;setBusy(false)}
+ };
  useEffect(()=>{
   if(!initialZerodha||retrieved.current)return;
   retrieved.current=true;
@@ -20,7 +46,9 @@ export default function BrokerSnapshotPanel({initialZerodha,holdings,onClose,onP
    try{
     const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'result'}),cache:'no-store',signal:AbortSignal.timeout(15000)});
     const d=await r.json().catch(()=>null);
-    if(!r.ok||d?.ok!==true||typeof d.csv!=='string')throw Error(typeof d?.error==='string'?d.error:'Could not retrieve Zerodha snapshot.');
+    if(!r.ok||d?.ok!==true)throw Error(typeof d?.error==='string'?d.error:'Could not retrieve Zerodha snapshot.');
+    if(typeof d.autoResult==='string'){setStatus(d.status);return;}
+    if(typeof d.csv!=='string')throw Error('Could not retrieve Zerodha snapshot.');
     setCsv(d.csv);setFileName('Fetched directly from Zerodha');
    }catch(e){setError(e instanceof Error?e.message:'Could not retrieve Zerodha holdings.')}
    finally{locked.current=false;setBusy(false)}
@@ -30,9 +58,10 @@ export default function BrokerSnapshotPanel({initialZerodha,holdings,onClose,onP
   e.preventDefault();if(locked.current)return;
   const form=e.currentTarget,fields=new FormData(form);
   const apiKey=String(fields.get('apiKey')||'').trim(),apiSecret=String(fields.get('apiSecret')||'').trim(),expectedUserId=String(fields.get('expectedUserId')||'').trim();
+  if(auto&&(!autoConsent||!account.trim()||baseVersion===null)){setError('Confirm the account scope and load a reviewed portfolio before automatic sync.');return;}
   form.reset();locked.current=true;setBusy(true);setError('');setPreview(null);
   try{
-   const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',apiKey,apiSecret,expectedUserId}),cache:'no-store',signal:AbortSignal.timeout(15000)});
+   const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',apiKey,apiSecret,expectedUserId,configured:configured&&useConfigured,auto,singleAccount:autoConsent,alias:account.trim(),baseVersion}),cache:'no-store',signal:AbortSignal.timeout(15000)});
    const d=await r.json().catch(()=>null);
    if(!r.ok||d?.ok!==true||typeof d.loginUrl!=='string')throw Error(typeof d?.error==='string'?d.error:'Could not start Zerodha login.');
    const url=new URL(d.loginUrl);
@@ -63,21 +92,37 @@ export default function BrokerSnapshotPanel({initialZerodha,holdings,onClose,onP
  const changed=new Set([...(preview?.added??[]),...(preview?.changed??[])]);
  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!locked.current)onClose()}} style={{width:'min(760px,92vw)',maxHeight:'85vh',overflow:'auto',background:'var(--mc-bg-1)',color:'var(--mc-text-0)',border:'1px solid var(--mc-border-2)',borderRadius:12,padding:24}}>
   <h2 style={{marginTop:0}}>Broker holdings snapshot</h2>
-  <p>Import a normalized NSE holdings statement, not a tradebook. Quantities and average prices are replaced, not added. Positions missing from the statement are retained.</p>
+  <p>Manual snapshot imports replace quantities and average prices rather than adding them. Missing positions are retained. Automatic mode has separate account-scoped removal safeguards.</p>
   <section aria-label="Connect Zerodha" style={{border:'1px solid var(--mc-border-2)',borderRadius:8,padding:12,marginBottom:16}}>
    <h3 style={{marginTop:0}}>Connect Zerodha directly</h3>
    <p>One-time setup: in the Kite developer console set Redirect URL to the exact address below. Leave Postback URL blank.</p>
    <code style={{overflowWrap:'anywhere'}}>https://market-cockpit-production.up.railway.app/api/portfolio/zerodha</code>
-   <p>Enter your Kite application credentials and trading user ID. Your Zerodha trading password and OTP are entered only on Zerodha's website. Credentials are held temporarily on the server, not saved in your browser or portfolio.</p>
+   <p>Daily Zerodha login is required. Automatic mode keeps only the day's access token in server memory, expires it before 06:00 IST, and synchronizes every 15 minutes while valid. Restart or logout requires a fresh login. Trading password and OTP are entered only on Zerodha.</p>
    <form method="post" action="/api/portfolio/zerodha" onSubmit={e=>void connect(e)} autoComplete="off">
     <fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
-     <label>API key <input name="apiKey" type="password" autoComplete="off" maxLength={256} required/></label>
-     <label>API secret <input name="apiSecret" type="password" autoComplete="off" maxLength={256} required/></label>
-     <label>Zerodha trading user ID <input name="expectedUserId" autoComplete="off" maxLength={80} required/></label>
-     <button type="submit">Connect Zerodha</button>
+     {status&&<section aria-live="polite">
+      <strong>Automatic sync: {status.state==='active'?'Active — valid daily session':status.state==='paused'?'Paused — review required':status.state==='stopped'?'Stopped':'Daily login required'}</strong>
+      <p>Last confirmed holdings check: {status.lastSync??lastSaved??'None yet'} · Last trade capture: {status.lastTradeSync??'Not confirmed'}</p>
+      {status.lastSync&&<p>{status.added??0} added · {status.changed??0} changed · {status.removed??0} removed · {status.pending??0} awaiting a second absence check</p>}
+      {status.message&&<p role="status">{status.message}</p>}
+      {status.state==='active'&&<button type="button" onClick={()=>void stop()}>Stop automatic sync</button>}
+     </section>}
+     {configured&&<label><input type="checkbox" checked={useConfigured} onChange={e=>setUseConfigured(e.target.checked)}/> Use securely configured server credentials</label>}
+     {(!configured||!useConfigured)&&<>
+      <label>API key <input name="apiKey" type="password" autoComplete="off" maxLength={256} required/></label>
+      <label>API secret <input name="apiSecret" type="password" autoComplete="off" maxLength={256} required/></label>
+      <label>Zerodha trading user ID <input name="expectedUserId" autoComplete="off" maxLength={80} required/></label>
+     </>}
+     <label><input type="checkbox" checked={auto} onChange={e=>{setAuto(e.target.checked);setAutoConsent(false)}}/> Enable automatic holdings and daily trade synchronization</label>
+     {auto&&<>
+      <label>Existing account alias <input value={account} onChange={e=>{setAccount(e.target.value);setAutoConsent(false)}} maxLength={80} placeholder="e.g. Zerodha-India" required/></label>
+      <label><input type="checkbox" checked={autoConsent} onChange={e=>setAutoConsent(e.target.checked)} required/> I confirm all matched holdings and the existing tradebook belong to this single Zerodha account. Automatically update holdings and archive daily executions; remove only previously verified holdings after two complete snapshots confirm absence. Unknown positions remain untouched.</label>
+      {baseVersion===null&&<small>Load and review your server portfolio before enabling automatic mode.</small>}
+     </>}
+     <button type="submit" disabled={auto&&(!autoConsent||!account.trim()||baseVersion===null)}>{auto?'Log in & enable automatic sync':'Connect Zerodha — manual preview'}</button>
     </fieldset>
    </form>
-   <small>Fetches settled NSE holdings only; no trading or automatic saves. After login, review the fetched snapshot below.</small>
+   <small>Automatic mode covers settled NSE holdings and daily NSE/BSE equity executions. No orders are placed. Empty, inconsistent or unsupported holdings never erase the portfolio. Historical Console files can still be imported in Tradebook.</small>
   </section>
   <h3>Review holdings / manual CSV alternative</h3>
   <p>Use a private, non-secret account alias. If you already imported a statement, reuse its exact alias.</p>
