@@ -4,7 +4,7 @@ import { fetchQuotesWithFallback, US_TOP } from '@/lib/yahoo';
 // PATCH 0782 — KV blob primary source (populated by GH Actions scraper).
 import { kvGet, kvCountExternal, kvBackend, kvGetRaw } from '@/lib/kv';
 import { swrMemo, swrHeaders, privateCache, SwrUnusableError } from '@/lib/swr-cache';
-import { parseQuotesListOptions, shapeQuotesPayload } from '@/lib/lean-view';
+import { parseQuotesListOptions, shapeQuotesPayload, projectQuotePayload } from '@/lib/lean-view';
 
 // PATCH 0873 — Restore force-dynamic. PATCH 0819 dropped it to let
 // Cache-Control headers control edge caching, but Next.js can still
@@ -41,25 +41,7 @@ export async function GET(request: Request) {
   const limitN = (limitNRaw != null && Number.isFinite(limitNRaw))
     ? Math.max(1, Math.min(2500, Math.floor(limitNRaw)))
     : null;
-  function projectAndLimit(data: any): any {
-    if (!data || typeof data !== 'object') return data;
-    let out = data;
-    if (Array.isArray(out)) {
-      out = out.map((row) => allowFields ? Object.fromEntries(Object.entries(row).filter(([k]) => allowFields.has(k))) : row);
-      if (limitN != null) out = out.slice(0, limitN);
-      return out;
-    }
-    // Object shape (e.g. { stocks: [...], gainers: [...], losers: [...], summary: {...} })
-    const projected: any = {};
-    for (const [k, v] of Object.entries(out)) {
-      projected[k] = Array.isArray(v)
-        ? (limitN != null && (k === 'stocks' || k === 'gainers' || k === 'losers') ? v.slice(0, limitN) : v).map((row: any) => allowFields && row && typeof row === 'object'
-            ? Object.fromEntries(Object.entries(row).filter(([rk]) => allowFields.has(rk)))
-            : row)
-        : v;
-    }
-    return projected;
-  }
+  const projectAndLimit = (data: any) => projectQuotePayload(data, allowFields, limitN);
 
   // Build cache key based on market and index
   const cacheKey = `quotes:${market}:${index || 'all'}`;

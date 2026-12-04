@@ -83,3 +83,15 @@ test('idle cleanup removes only expired fallback records and measures pinned val
  assert.equal(s.size().evictions,0);
  assert.deepEqual(s.retainedBytes(),{evictableBytes:200,pinnedBytes:200,totalBytes:400});
 });
+
+import {withJobMemory,memoryReport} from '../mem-sampler';
+test('overlapping same-name jobs remain marked active until the last completes',async()=>{
+ let releaseA!:()=>void,releaseB!:()=>void;
+ const a=new Promise<void>(r=>{releaseA=r}),b=new Promise<void>(r=>{releaseB=r});
+ const name='synthetic-overlap';
+ const first=withJobMemory(name,async()=>{await a;return {ok:true}});
+ const second=withJobMemory(name,async()=>{await b;return {ok:true}});
+ try{releaseA();await first;assert.ok(memoryReport().running.includes(name))}
+ finally{releaseB();await second}
+ assert.ok(!memoryReport().running.includes(name));
+});

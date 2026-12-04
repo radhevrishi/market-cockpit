@@ -58,6 +58,35 @@ function rowsOf(rows: any[], o: ListOptions, leanKeys: readonly string[], leanRo
 
 // ─── /api/market/quotes ─────────────────────────────────────────────────────
 
+/** Preserve the route's projection semantics, without cloning full payloads
+ * or creating an intermediate [key,value] array for every stock field.
+ * Never mutate the shared last-good snapshot. */
+export function projectQuotePayload(data:any,fields:ReadonlySet<string>|null,limit:number|null):any {
+  if(!data||typeof data!=='object'||(!fields&&limit===null))return data;
+  const row=(v:any)=>{
+    if(!fields||!v||typeof v!=='object')return v;
+    // Keep source property order and own enumerable keys (including false/zero/null).
+    const projected:Record<string,unknown>={};
+    for(const k of Object.keys(v))if(fields.has(k))Object.defineProperty(projected,k,{value:v[k],enumerable:true,writable:true,configurable:true});
+    return projected;
+  };
+  if(Array.isArray(data)){
+    const selected=limit===null?data:data.slice(0,limit);
+    return fields?selected.map(row):selected;
+  }
+  const out:Record<string,unknown>={};
+  for(const [key,value] of Object.entries(data)){
+    let next=value;
+    if(Array.isArray(value)){
+      const selected=limit!==null&&['stocks','gainers','losers'].includes(key)?value.slice(0,limit):value;
+      next=fields?selected.map(row):selected;
+    }
+    Object.defineProperty(out,key,{value:next,enumerable:true,writable:true,configurable:true});
+  }
+  return out;
+}
+
+
 /** Row fields a movers / watchlist / ticker-bar list needs. */
 export const QUOTE_LEAN_FIELDS = [
   'ticker', 'company', 'sector', 'price', 'change', 'changePercent', 'volume', 'marketCap', 'previousClose',

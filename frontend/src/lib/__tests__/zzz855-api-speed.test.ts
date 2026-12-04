@@ -372,3 +372,22 @@ describe('routes are wired to the helpers (source checks)', () => {
     const result=await swrGet(o);
     assert.deepEqual(result.value,{rows:[1,2,3]});assert.equal(calls.get,1);assert.equal(builds,0);
  });
+
+import {projectQuotePayload} from '../lean-view';
+test('unprojected quote payload is reused without allocating row copies',()=>{
+ const data={stocks:[{ticker:'SYNTH',price:0,cap:null}],gainers:[],summary:{total:1}};
+ assert.strictEqual(projectQuotePayload(data,null,null),data);
+ const limited=projectQuotePayload(data,null,1);
+ assert.strictEqual(limited.stocks[0],data.stocks[0]);
+ assert.strictEqual(limited.summary,data.summary);
+});
+test('quote projection preserves values, field order, metadata and list limit semantics',()=>{
+ const data={stocks:[{ticker:'SYNTH',price:0,unknown:null,flag:false,extra:99},{ticker:'OTHER',price:1}],gainers:[],sectors:[{ticker:'X',price:1},{ticker:'Y',price:2}],summary:{total:2}};
+ const fields=new Set(['price','ticker','unknown','flag']);
+ const projected=projectQuotePayload(data,fields,1);
+ assert.deepEqual(projected.stocks,[{ticker:'SYNTH',price:0,unknown:null,flag:false}]);
+ assert.equal(JSON.stringify(projected.stocks[0]),'{"ticker":"SYNTH","price":0,"unknown":null,"flag":false}');
+ assert.equal(projected.sectors.length,2);
+ assert.strictEqual(projected.summary,data.summary);
+ assert.equal(data.stocks.length,2);assert.equal(data.stocks[0].extra,99);
+});
