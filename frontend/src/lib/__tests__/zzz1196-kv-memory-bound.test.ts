@@ -70,3 +70,16 @@ test('reservation: worst-case estimate, fits under the cap with others in flight
   await settleReservation(r); await settleReservation(undefined);
   assert.equal(r.settled, false);   // nothing reserved → nothing to give back
 });
+
+test('idle cleanup removes only expired fallback records and measures pinned values separately',()=>{
+ let time=1000;
+ const s=new MemoryKvStore(()=>time,{maxBytes:1000,pinned:k=>k.startsWith('personal:')});
+ s.set('personal:permanent','p'.repeat(100));s.set('personal:expired','x'.repeat(10),1);s.set('market:expired','e'.repeat(50),1);s.set('market:live','l'.repeat(100),10);
+ assert.deepEqual(s.retainedBytes(),{evictableBytes:300,pinnedBytes:220,totalBytes:520});
+ time=2000;
+ assert.equal(s.pruneExpired(),2);
+ assert.equal(s.size().entries,2);
+ assert.equal(s.get('personal:permanent'),'p'.repeat(100));assert.equal(s.get('market:live'),'l'.repeat(100));
+ assert.equal(s.size().evictions,0);
+ assert.deepEqual(s.retainedBytes(),{evictableBytes:200,pinnedBytes:200,totalBytes:400});
+});
