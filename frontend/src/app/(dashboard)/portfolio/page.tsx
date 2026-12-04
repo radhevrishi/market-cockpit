@@ -1,5 +1,7 @@
 'use client';
 
+import BrokerSnapshotPanel from './BrokerSnapshotPanel';
+import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
 import TradebookTab from '@/components/tradebook/TradebookTab';   // zzz1231
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, Trash2, TrendingUp, TrendingDown, RefreshCw, Download, Upload, ArrowUpDown, Edit3 } from 'lucide-react';
@@ -25,6 +27,25 @@ import { type PortfolioHolding, type StockQuote, type Signal, type SortField, ty
 
 export default function PortfolioPage() {
   const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
+  const revisionRef=useRef<number|null>(null);
+  const writeQueue=useRef<Promise<boolean>>(Promise.resolve(true));
+  const writeSequence=useRef(0);
+  const brokerLock=useRef(false);
+  const [showBroker,setShowBroker]=useState(false);
+  const [syncIssue,setSyncIssue]=useState('');
+  const [recovery,setRecovery]=useState<PortfolioHolding[]|null>(null);
+  const [hasRecoveryHistory,setHasRecoveryHistory]=useState(false);
+  const recoveryKey='mc:portfolio:recovery:v1:'+CHAT_ID;
+  const retainLocal=(draft:PortfolioHolding[])=>{
+    setRecovery(draft);
+    // Append only distinct drafts; never replace the earlier recovery copy.
+    const raw=localStorage.getItem(recoveryKey);
+    const history=raw?JSON.parse(raw):[];
+    if(!Array.isArray(history))throw Error('Recovery history is unreadable');
+    if(!history.some((x:any)=>JSON.stringify(x.holdings)===JSON.stringify(draft)))history.push({at:new Date().toISOString(),holdings:draft});
+    localStorage.setItem(recoveryKey,JSON.stringify(history));
+    setHasRecoveryHistory(true);
+  };
   /** The symbol whose row is open for editing, if any. (zzz756) */
   const [editSymbol, setEditSymbol] = useState<string | null>(null);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
@@ -73,6 +94,7 @@ export default function PortfolioPage() {
   // Init: load from API, fallback to localStorage
   useEffect(() => {
     const init = async () => {
+      try{setHasRecoveryHistory(!!localStorage.getItem(recoveryKey))}catch{}
       // PATCH 0716 — 8s timeout + safe JSON parse + shape guards.
       try {
         const ctl = new AbortController();
@@ -83,40 +105,30 @@ export default function PortfolioPage() {
         if (res.ok) {
           let data: any = {};
           try { data = await res.json(); } catch { data = {}; }
-          if (Array.isArray(data?.holdings) && data.holdings.length > 0) {
-            // ── THE SERVER IS A UNION PARTNER, NOT A REPLACEMENT. (zzz756)
-            //
-            // The old line took the server list wholesale and wrote it
-            // over localStorage. Any position added while the server was
-            // unreachable was destroyed on the next load — silently, and
-            // by the code that was supposed to be restoring it. Both
-            // lists are now merged by symbol, and the LOCAL row wins on a
-            // conflict because it is the one the user edited most
-            // recently on this device.
-            const local = getStoredHoldings();
-            const byId = new Map<string, PortfolioHolding>();
-            for (const h of data.holdings as PortfolioHolding[]) {
-              if (h?.symbol) byId.set(String(h.symbol).toUpperCase(), h);
+          if (Array.isArray(data?.holdings) && Number.isSafeInteger(data.version) && data.version>=0 && typeof data.exists==='boolean') {
+            const local=getStoredHoldings();
+            const remote=data.holdings as PortfolioHolding[];
+            revisionRef.current=data.version;
+            if(!data.exists){
+              setHoldings(local);
+              if(local.length)setSyncIssue('No server portfolio exists yet. Your local holdings are retained; an explicit edit can save them.');
+              return;
             }
-            const localOnly: string[] = [];
-            for (const h of local) {
-              if (!h?.symbol) continue;
-              const k = String(h.symbol).toUpperCase();
-              if (!byId.has(k)) localOnly.push(h.symbol);
-              byId.set(k, h);
+            // Never auto-upload a stale local portfolio or resurrect deleted holdings.
+            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(local)!==JSON.stringify(remote)){
+              try{retainLocal(local)}
+              catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
+              setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');
             }
-            const merged = Array.from(byId.values());
-            setHoldings(merged);
-            setStoredHoldings(merged);
-            if (localOnly.length) {
-              // Push the un-synced rows up so the two copies converge.
-              void syncToAPI(merged);
-            }
+            setHoldings(remote);
+            setStoredHoldings(remote);
             return;
           }
         }
       } catch (e) { console.error('Portfolio API fetch failed:', e); }
+      revisionRef.current=null;
       setHoldings(getStoredHoldings());
+      setSyncIssue('Server portfolio unavailable; displaying the local copy. Edits remain local until the server can be reloaded.');
     };
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -326,29 +338,78 @@ export default function PortfolioPage() {
   // on this device — that is true and worth knowing — but the user is
   // told it has not reached the server.
   const syncToAPI = useCallback(async (h: PortfolioHolding[]): Promise<boolean> => {
-    setStoredHoldings(h);
-    try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 10_000);
-      let r: Response;
-      try {
-        r = await fetch('/api/portfolio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chatId: CHAT_ID, secret: BOT_SECRET, action: 'set', holdings: h }),
-          signal: ctl.signal,
-        });
-      } finally { clearTimeout(timer); }
-      if (!r.ok) {
-        toast.error(`Saved on this device only — server refused the write (HTTP ${r.status}). It will not appear on your other devices yet.`);
-        return false;
-      }
-      return true;
-    } catch (e: any) {
-      toast.error(`Saved on this device only — could not reach the server (${String(e?.message || e).slice(0, 60)}).`);
+    const sequence=++writeSequence.current;
+    const draft=h.map(x=>({...x}));
+    setStoredHoldings(draft);
+    if(brokerLock.current){
+      revisionRef.current=null;
+      setSyncIssue('An import was in progress. Your local edit is retained; reload before saving again.');
+      toast.error('Local edit not synced during snapshot confirmation.');
       return false;
     }
+    const run=async():Promise<boolean>=>{
+      const baseVersion=revisionRef.current;
+      if(baseVersion===null){
+        setSyncIssue('Local edits are not synced. Reload the server portfolio before another save.');
+        toast.error('Saved on this device only — server revision unavailable.');
+        return false;
+      }
+      try {
+        const ctl=new AbortController();
+        const timer=setTimeout(()=>ctl.abort(),10_000);
+        let r:Response;
+        try{
+          r=await fetch('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId:CHAT_ID,secret:BOT_SECRET,action:'set',baseVersion,holdings:draft}),signal:ctl.signal});
+        }finally{clearTimeout(timer)}
+        const data=await r.json().catch(()=>null);
+        if(!r.ok||data?.ok!==true||!Number.isSafeInteger(data.version)||data.version<baseVersion||!Array.isArray(data.holdings))throw Error(r.status===409?'Portfolio changed on another device':`Server did not confirm the save (HTTP ${r.status})`);
+        revisionRef.current=data.version;
+        if(sequence===writeSequence.current){
+          setHoldings(data.holdings);
+          setStoredHoldings(data.holdings);
+          setSyncIssue('');
+        }
+        return true;
+      }catch(e:any){
+        // A timeout may have committed; never retry a replacement against a guessed revision.
+        revisionRef.current=null;
+        setSyncIssue('Local edits retained but not confirmed by the server. Reload to review the latest server portfolio.');
+        toast.error(`Saved on this device only — ${String(e?.message||e).slice(0,100)}.`);
+        return false;
+      }
+    };
+    const pending=writeQueue.current.then(run,run);
+    writeQueue.current=pending;
+    return pending;
   }, []);
+
+  const brokerRequest=async(action:'broker-preview'|'broker-confirm',csv:string,account:string,confirmation?:BrokerConfirmation)=>{
+    if(brokerLock.current)throw Error('An import is already in progress.');
+    brokerLock.current=true;
+    const seq=writeSequence.current;
+    try{
+      const prior=await writeQueue.current;
+      const baseVersion=revisionRef.current;
+      if(!prior||baseVersion===null||syncIssue||seq!==writeSequence.current)throw Error('Resolve local/server synchronization first.');
+      if(confirmation&&confirmation.revision!==baseVersion)throw Error('Portfolio changed after preview; preview again.');
+      const r=await fetch('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId:CHAT_ID,secret:BOT_SECRET,action,baseVersion,csv,account,singleAccount:true,confirmation}),signal:AbortSignal.timeout(15_000)});
+      const data=await r.json().catch(()=>null);
+      if(!r.ok||data?.ok!==true)throw Error(typeof data?.error==='string'?data.error:'Server did not confirm snapshot request.');
+      if(seq!==writeSequence.current)throw Error('Local portfolio changed during snapshot request.');
+      if(action==='broker-preview'){
+        if(!data.preview||data.preview.revision!==baseVersion||!Array.isArray(data.preview.holdings))throw Error('Invalid snapshot preview.');
+        return data;
+      }
+      if(!Number.isSafeInteger(data.version)||data.version<baseVersion||!Array.isArray(data.holdings))throw Error('Invalid snapshot save acknowledgement.');
+      revisionRef.current=data.version;
+      setHoldings(data.holdings);setStoredHoldings(data.holdings);setSyncIssue('');
+      toast.success(data.applied?'Broker holdings snapshot saved.':'Duplicate snapshot — no changes made.');
+      return data;
+    }catch(e){
+      if(action==='broker-confirm'){revisionRef.current=null;setSyncIssue('Snapshot save not confirmed. Reload the server portfolio before another save.')}
+      throw e;
+    }finally{brokerLock.current=false}
+  };
 
   // PATCH 0446 BUG-021 v2 — Predicate used inside the row mapper to gate
   // the intraday-tone fallback for the TREND column. Lives above the
@@ -531,6 +592,7 @@ export default function PortfolioPage() {
         if (lines.length === 0) { toast.error('Empty file'); return; }
         // Detect header
         const first = lines[0].toLowerCase();
+        if(/exchange|average_price|as_of/.test(first)){toast.error('This looks like a holdings snapshot. Use Broker snapshot, not additive trade import.');return}
         const hasHeader = /symbol|ticker|qty|quantity|price/.test(first);
         const dataLines = hasHeader ? lines.slice(1) : lines;
         const parsed: PortfolioHolding[] = [];
@@ -562,8 +624,7 @@ export default function PortfolioPage() {
         }
         const merged = Array.from(byId.values());
         setHoldings(merged);
-        syncToAPI(merged);
-        toast.success(`Imported ${parsed.length} rows${skipped.length ? ` (${skipped.length} skipped)` : ''}`);
+        void syncToAPI(merged).then(ok=>{if(ok)toast.success(`Imported ${parsed.length} rows${skipped.length ? ` (${skipped.length} skipped)` : ''}`)});
         setTimeout(fetchData, 500);
       } catch (err) {
         console.error('CSV import failed', err);
@@ -598,8 +659,7 @@ export default function PortfolioPage() {
     if (!confirm(`Remove ${symbol} from portfolio? This cannot be undone.`)) return;
     const updated = holdings.filter(h => h.symbol !== symbol);
     setHoldings(updated);
-    syncToAPI(updated);
-    toast.success(`${symbol} removed from portfolio`);
+    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} removed from portfolio`)});
   };
 
   // ── EDIT A WHOLE POSITION, NOT ONE CELL AT A TIME.             (zzz756)
@@ -624,8 +684,7 @@ export default function PortfolioPage() {
     if (value <= 0) return;
     const updated = holdings.map(h => h.symbol === symbol ? { ...h, [field]: value } : h);
     setHoldings(updated);
-    syncToAPI(updated);
-    toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`);
+    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`)});
   };
 
   const handleSort = (field: SortField) => {
@@ -693,6 +752,7 @@ export default function PortfolioPage() {
 
   return (
     <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
+      {showBroker&&<BrokerSnapshotPanel holdings={holdings} onClose={()=>setShowBroker(false)} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
         <div>
@@ -722,7 +782,7 @@ export default function PortfolioPage() {
           {/* AUDIT_100 #28 — bulk CSV import. Pastes a broker-export CSV. */}
           <button
             onClick={() => importInputRef.current?.click()}
-            title="Import a CSV: symbol,price,quantity[,notes]"
+            title="Additive trade import only: symbol,price,quantity[,notes]"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: '6px',
               backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px',
@@ -730,8 +790,9 @@ export default function PortfolioPage() {
               fontSize: '13px', fontWeight: '600',
             }}
           >
-            <Upload style={{ width: '14px', height: '14px' }} /> Import CSV
+            <Upload style={{ width: '14px', height: '14px' }} /> Import trades
           </button>
+          <button type="button" disabled={loading||!!syncIssue} onClick={()=>setShowBroker(true)} title="Preview and reconcile a broker holdings statement">Broker snapshot</button>
           <input
             ref={importInputRef}
             type="file"
@@ -827,6 +888,11 @@ export default function PortfolioPage() {
         <PortfolioRegimeExposure rows={sortedRows} />
       )}
 
+      {(syncIssue||hasRecoveryHistory||recovery)&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
+        {syncIssue||'Previous local recovery copies are available.'} {syncIssue&&<button type="button" onClick={()=>window.location.reload()}>Reload server portfolio</button>}
+        {hasRecoveryHistory&&<button type="button" onClick={()=>{try{const raw=localStorage.getItem(recoveryKey);if(!raw)throw Error('No recovery history');const blob=new Blob([raw],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-recovery-history.json';a.click();URL.revokeObjectURL(url)}catch{toast.error('Recovery history is unavailable.')}}}>Export recovery history</button>}
+        {recovery&&<button type="button" onClick={()=>{const blob=new Blob([JSON.stringify(recovery,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-local-recovery.json';a.click();URL.revokeObjectURL(url)}}>Export retained local copy</button>}
+      </div>}
       {/* ── Fetch error banner ──────────────────────────────────────── */}
       {fetchError && !loading && (
         <div style={{ backgroundColor: '#1A1212', border: '1px solid #7F1D1D', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>

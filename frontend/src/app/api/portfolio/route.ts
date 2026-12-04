@@ -1,5 +1,7 @@
-import { NextResponse } from 'next/server';
-import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { NextResponse, type NextRequest } from 'next/server';
+import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
+import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
+import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,15 +34,18 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const chatId = searchParams.get('chatId') || 'default';
 
-  const stored = await kvGet<PortfolioData>(kvKey(chatId));
+  try {
+  const stored = await readPortfolioState(kvKey(chatId));
   if (stored && stored.holdings && Array.isArray(stored.holdings)) {
     return NextResponse.json({
       chatId,
       holdings: stored.holdings,
       count: stored.holdings.length,
-      source: isRedisAvailable() ? 'redis' : 'memory',
+      source: 'durable',
+      version: stored.version,
+      exists: stored.exists,
       updatedAt: stored.updatedAt,
-    });
+    },{headers:{'Cache-Control':'private, no-store'}});
   }
 
   return NextResponse.json({
@@ -48,8 +53,11 @@ export async function GET(request: Request) {
     holdings: [],
     count: 0,
     source: 'default',
+    version: 0,
+    exists: false,
     updatedAt: new Date().toISOString(),
   });
+  } catch { return NextResponse.json({error:'Portfolio storage unavailable'}, {status:503}); }
 }
 
 /**
@@ -57,7 +65,7 @@ export async function GET(request: Request) {
  * Actions: 'set' (full replace), 'add', 'update', 'remove'
  * Body: { chatId, secret, action, holdings/holding/symbols }
  */
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { chatId = 'default', secret } = body;
@@ -73,8 +81,29 @@ export async function POST(request: Request) {
       }
     }
 
-    const existing = await kvGet<PortfolioData>(kvKey(chatId));
-    let holdings: PortfolioHolding[] = existing?.holdings || [];
+    const existing = await readPortfolioState(kvKey(chatId));
+    if(body.action==='broker-preview'||body.action==='broker-confirm'){
+      const want=await expectedToken();
+      const got=request.cookies.get(SITE_COOKIE)?.value||'';
+      if(!isAdmin||!want||!got||!safeEqual(want,got))return NextResponse.json({error:'Owner login required for brokerage import'}, {status:403});
+      if(typeof body.csv!=='string'||typeof body.account!=='string'||body.singleAccount!==true)return NextResponse.json({error:'A snapshot and explicit single-account confirmation are required'}, {status:400});
+      requirePortfolioRevision(existing.version,body.baseVersion,true);
+      if(body.action==='broker-preview'){
+        try{
+          const preview=previewBrokerSnapshot(existing.holdings,body.csv,body.account,existing.version,existing.snapshotCursor??null);
+          // The client must confirm the same snapshot and revision; no write on preview.
+          return NextResponse.json({ok:true,preview});
+        }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Invalid snapshot'}, {status:400});}
+      }
+      let next:ReturnType<typeof confirmBrokerSnapshot>;
+      try{
+        next=confirmBrokerSnapshot(existing.holdings,body.csv,body.account,existing.version,existing.snapshotCursor??null,body.confirmation);
+      }catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Invalid confirmation'}, {status:409});}
+      const saved=next.apply?await savePortfolioState(kvKey(chatId),existing,next.holdings,new Date().toISOString(),next.cursor):existing;
+      return NextResponse.json({ok:true,holdings:saved.holdings,version:saved.version,updatedAt:saved.updatedAt,applied:next.apply});
+    }
+    requirePortfolioRevision(existing.version, body.baseVersion, body.action === 'set');
+    let holdings: PortfolioHolding[] = existing.holdings.map(h=>({...h}));
 
     if (body.action === 'set' && Array.isArray(body.holdings)) {
       // Full replacement
@@ -152,7 +181,7 @@ export async function POST(request: Request) {
       updatedAt: new Date().toISOString(),
     };
 
-    await kvSet(kvKey(chatId), data); // no TTL: the user's Telegram portfolio (record)
+    const saved = await savePortfolioState(kvKey(chatId), existing, data.holdings, data.updatedAt);
 
     return NextResponse.json({
       ok: true,
@@ -160,10 +189,13 @@ export async function POST(request: Request) {
       holdings,
       count: holdings.length,
       action: body.action,
-      storage: isRedisAvailable() ? 'redis' : 'memory',
-      updatedAt: data.updatedAt,
+      storage: 'durable',
+      version: saved.version,
+      updatedAt: saved.updatedAt,
     });
   } catch (error) {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    if(error instanceof PortfolioConflict)return NextResponse.json({error:error.message}, {status:409});
+    if(error instanceof SyntaxError)return NextResponse.json({error:'Invalid JSON'}, {status:400});
+    return NextResponse.json({error:'Portfolio write not confirmed'}, {status:503});
   }
 }

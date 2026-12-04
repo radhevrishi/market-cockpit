@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {decodePortfolioState,requirePortfolioRevision,PortfolioConflict,savePortfolioState} from '../portfolio-durable';
+test('legacy holdings remain visible and version starts at zero',()=>{
+ const x=decodePortfolioState(['SYNTH']);
+ assert.equal(x.exists,true);assert.equal(x.version,0);assert.equal(x.holdings[0].symbol,'SYNTH');
+ assert.equal(decodePortfolioState(null).exists,false);
+ assert.equal(decodePortfolioState({holdings:[],updatedAt:'2026-12-04'}).exists,true);
+ assert.throws(()=>decodePortfolioState({holdings:null}),/Invalid/);
+});
+test('full replacement requires exact revision; stale or missing revisions fail closed',()=>{
+ for(const expected of [undefined,null,0,3,'4',NaN])assert.throws(()=>requirePortfolioRevision(4,expected,true),PortfolioConflict);
+ assert.doesNotThrow(()=>requirePortfolioRevision(4,4,true));
+ assert.doesNotThrow(()=>requirePortfolioRevision(4,undefined,false));
+ assert.throws(()=>requirePortfolioRevision(4,3,false),PortfolioConflict);
+});
+
+import {previewBrokerSnapshot,confirmBrokerSnapshot} from '../broker-snapshot';
+import type {kvSetVersioned} from '../kv';
+test('broker confirmation persists holdings and cursor together; stale revision cannot overwrite a concurrent edit',async()=>{
+ const now=Date.parse('2026-12-04T10:00:00Z');
+ const at='2026-12-04T10:00:00Z';
+ const csv='symbol,exchange,quantity,average_price,as_of\nSYNTH,NSE,12,100,'+at;
+ const original={symbol:'SYNTH',entryPrice:90,quantity:8,weight:25,addedAt:at,notes:'keep'};
+ const base=decodePortfolioState({holdings:[original],updatedAt:at});
+ let current:any=null;
+ let writes=0;
+ const write=(async(_key:string,row:any,version:number)=>{
+   if(current&&current.hash===row.hash)return {ok:true,unchanged:true,row:structuredClone(current)};
+   if(version!==(current?.version??0))return {ok:false,unchanged:false,row:structuredClone(current)};
+   current=structuredClone(row);writes++;return {ok:true,unchanged:false,row:structuredClone(current)};
+ }) as typeof kvSetVersioned;
+ const preview=previewBrokerSnapshot(base.holdings,csv,'test-account',base.version,null,now);
+ assert.equal(writes,0);
+ const next=confirmBrokerSnapshot(base.holdings,csv,'test-account',base.version,null,preview,now);
+ assert.equal(next.apply,true);
+ const applied=await savePortfolioState('synthetic-only',base,next.holdings,at,next.cursor,write);
+ assert.equal(applied.version,1);assert.equal(applied.holdings[0].quantity,12);assert.equal(applied.holdings[0].notes,'keep');
+ assert.deepEqual(applied.snapshotCursor,next.cursor);assert.equal(writes,1);
+ await assert.rejects(()=>savePortfolioState('synthetic-only',base,[original],at,undefined,write),PortfolioConflict);
+ const edited=await savePortfolioState('synthetic-only',applied,[{...applied.holdings[0],quantity:15}],at,applied.snapshotCursor,write);
+ const replay=previewBrokerSnapshot(edited.holdings,csv,'test-account',edited.version,edited.snapshotCursor!,now);
+ const result=confirmBrokerSnapshot(edited.holdings,csv,'test-account',edited.version,edited.snapshotCursor!,replay,now);
+ assert.equal(result.apply,false);assert.equal(result.holdings[0].quantity,15);assert.equal(writes,2);
+});

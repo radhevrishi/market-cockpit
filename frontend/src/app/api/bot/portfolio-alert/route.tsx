@@ -4,7 +4,7 @@ import { secretFromRequest } from '@/lib/request-secret';   // zzz883: header fi
 import { istNow as _istNow } from '@/lib/market-hours';
 import { ImageResponse } from 'next/og';
 import React from 'react';
-import { kvGet, kvSet } from '@/lib/kv';
+import { readPortfolioState, savePortfolioState } from '@/lib/portfolio-durable';
 import { fetchQuotesWithFallback } from '@/lib/yahoo';
 import { fetchNifty500, fetchNiftyMidcap250, fetchNiftySmallcap250, fetchNiftyMicrocap250, fetchNiftyTotalMarket, fetchGainers, fetchLosers, nseApiFetch } from '@/lib/nse';
 
@@ -63,79 +63,38 @@ interface Portfolio {
 // ── Portfolio Storage (direct Redis — no self-referencing HTTP calls) ───
 const portfolioStorage: Record<string, Portfolio> = {};
 
+// Read failures must not seed or replace the durable book. A saved empty book is authoritative.
 async function getPortfolio(chatId: string): Promise<string[]> {
-  // PATCH zzz81 — read PortfolioData (portal schema) OR legacy string[].
-  // Empty if neither — no more hardcoded DEFAULT_PORTFOLIO seed.
+  const key = `portfolio:${chatId}`;
   try {
-    const stored = await kvGet<any>(`portfolio:${chatId}`);
-    if (stored?.holdings && Array.isArray(stored.holdings)) {
-      const syms = stored.holdings
-        .map((h: any) => String(h.symbol || '').trim().toUpperCase())
-        .filter((s: string) => s.length > 0);
-      console.log(`[PORTFOLIO] Loaded ${syms.length} holdings from PortfolioData (portal sync) for ${chatId}`);
-      return syms;
+    let state = await readPortfolioState(key);
+    if (!state.exists && DEFAULT_PORTFOLIO.length) {
+      state = await savePortfolioState(key,state,DEFAULT_PORTFOLIO.map(symbol=>({symbol,entryPrice:0,quantity:0,weight:0,addedAt:new Date().toISOString()})));
     }
-    if (Array.isArray(stored) && stored.length > 0) {
-      const syms = stored.map((s: any) => String(s).trim().toUpperCase()).filter((s: string) => s.length > 0);
-      console.log(`[PORTFOLIO] Loaded ${syms.length} symbols from legacy string[] for ${chatId}`);
-      return syms;
-    }
+    const symbols=state.holdings.map(h=>h.symbol.trim().toUpperCase()).filter(Boolean);
+    setPortfolio(chatId,symbols);
+    return symbols;
   } catch (e) {
-    console.warn('[PORTFOLIO] KV read failed:', e);
+    console.warn('[PORTFOLIO] Durable read/initialization unavailable:',e);
+    return portfolioStorage[chatId]?.stocks ?? [];
   }
-  if (portfolioStorage[chatId] && portfolioStorage[chatId].stocks.length > 0) {
-    return portfolioStorage[chatId].stocks;
-  }
-  // PATCH zzz82 — first-time / empty KV: seed defaults into KV as PortfolioData
-  // so the /portfolio dashboard tab also sees them. User can /add or /remove
-  // to customize from here.
-  if (DEFAULT_PORTFOLIO.length > 0) {
-    try {
-      await savePortfolioToKv(chatId, [...DEFAULT_PORTFOLIO]);
-      portfolioStorage[chatId] = { stocks: [...DEFAULT_PORTFOLIO], addedAt: Date.now() };
-      console.log(`[PORTFOLIO] First-time seed: wrote ${DEFAULT_PORTFOLIO.length} DEFAULT_PORTFOLIO to KV for ${chatId}`);
-      return [...DEFAULT_PORTFOLIO];
-    } catch (e) {
-      console.warn('[PORTFOLIO] seed failed, returning defaults in-memory only:', e);
-      return [...DEFAULT_PORTFOLIO];
-    }
-  }
-  console.log(`[PORTFOLIO] No portfolio for ${chatId} and no defaults — empty`);
-  return [];
 }
 
-// PATCH zzz81 — write PortfolioData schema (portal-compat). Preserves existing
-// entryPrice/quantity for symbols that were already there.
-async function savePortfolioToKv(chatId: string, symbols: string[]): Promise<void> {
-  try {
-    const existing = await kvGet<any>(`portfolio:${chatId}`);
-    let existingHoldings: any[] = [];
-    if (existing?.holdings && Array.isArray(existing.holdings)) {
-      existingHoldings = existing.holdings;
-    } else if (Array.isArray(existing)) {
-      existingHoldings = existing.map((s: any) => ({
-        symbol: String(s).trim().toUpperCase(),
-        entryPrice: 0,
-        quantity: 0,
-        weight: 0,
-        addedAt: new Date().toISOString(),
-      }));
-    }
-    const symSet = new Set(symbols.map(s => s.toUpperCase()));
-    const merged: any[] = existingHoldings.filter((h: any) => symSet.has(String(h.symbol || '').toUpperCase()));
-    const existingSyms = new Set(merged.map((h: any) => String(h.symbol).toUpperCase()));
-    for (const sym of symbols) {
-      const up = sym.toUpperCase();
-      if (!existingSyms.has(up)) {
-        merged.push({ symbol: up, entryPrice: 0, quantity: 0, weight: 0, addedAt: new Date().toISOString() });
-      }
-    }
-    await kvSet(`portfolio:${chatId}`, { holdings: merged, updatedAt: new Date().toISOString() }); // no TTL: user portfolio (record)
-    console.log(`[PORTFOLIO] Saved ${merged.length} holdings to KV as PortfolioData`);
-  } catch (e) {
-    console.error('[PORTFOLIO] savePortfolioToKv failed:', e);
-    throw e;
-  }
+// A Telegram command is a targeted mutation of the latest durable revision, never
+// a full replacement derived from a potentially stale list or an in-memory fallback.
+async function mutatePortfolio(chatId:string, add:string[], remove:string[]) {
+  const key=`portfolio:${chatId}`;
+  const base=await readPortfolioState(key);
+  const old=base.holdings;
+  const removed=new Set(remove);
+  const next=old.filter(h=>!removed.has(h.symbol.toUpperCase()));
+  const existing=new Set(next.map(h=>h.symbol.toUpperCase()));
+  for(const symbol of add){if(!existing.has(symbol)){next.push({symbol,entryPrice:0,quantity:0,weight:0,addedAt:new Date().toISOString()});existing.add(symbol)}}
+  const changed=next.length!==old.length||next.some((h,i)=>h!==old[i]);
+  const saved=changed?await savePortfolioState(key,base,next):base;
+  const symbols=saved.holdings.map(h=>h.symbol.toUpperCase());
+  setPortfolio(chatId,symbols);
+  return {symbols,before:old.length};
 }
 
 function setPortfolio(chatId: string, stocks: string[]): void {
@@ -937,12 +896,11 @@ export async function POST(request: Request) {
       if (toAdd.length === 0) {
         await sendTelegramTo(chatId, '<b>/add</b> — Add holdings to your portfolio\n\nUsage:\n<code>/add TCS</code>\n<code>/add TCS INFY WIPRO</code>\n<code>/add TCS,INFY,WIPRO</code>\n\nUse /list to see your current portfolio.');
       } else {
-        const current = await getPortfolio(chatId);
-        const before = current.length;
-        const updated = [...new Set([...current, ...toAdd])];
-        setPortfolio(chatId, updated);
-        try { await savePortfolioToKv(chatId, updated); } catch (e) { console.error('[PORTFOLIO] /add KV save failed:', e); }
-        const added = updated.length - before;
+        let result: Awaited<ReturnType<typeof mutatePortfolio>>;
+        try { result=await mutatePortfolio(chatId,toAdd,[]); }
+        catch { await sendTelegramTo(chatId,'Portfolio save not confirmed. Reload /list and retry.'); return NextResponse.json({ok:true}); }
+        const updated=result.symbols;
+        const added=updated.length-result.before;
         await sendTelegramTo(chatId,
           `[OK] <b>Portfolio Updated</b>\n\n[+] Added: <code>${toAdd.join(', ')}</code>\nNew: <b>${added}</b> · Total: <b>${updated.length}</b>\n\n<i>Synced with /portfolio dashboard.</i>`
         );
@@ -956,13 +914,13 @@ export async function POST(request: Request) {
         const sample = pf.slice(0, 3).join(', ');
         await sendTelegramTo(chatId, `<b>/remove</b> — Remove a holding\n\nUsage:\n<code>/remove ${sample || 'RELIANCE'}</code>\n\nUse /list to see what you can remove.`);
       } else {
-        const current = await getPortfolio(chatId);
-        const updated = current.filter((t: string) => t !== toRemove);
-        if (updated.length === current.length) {
+        let result: Awaited<ReturnType<typeof mutatePortfolio>>;
+        try { result=await mutatePortfolio(chatId,[],[toRemove]); }
+        catch { await sendTelegramTo(chatId,'Portfolio save not confirmed. Reload /list and retry.'); return NextResponse.json({ok:true}); }
+        const updated=result.symbols;
+        if (updated.length === result.before) {
           await sendTelegramTo(chatId, `[X] <b>${toRemove}</b> not found in your portfolio.`);
         } else {
-          setPortfolio(chatId, updated);
-          try { await savePortfolioToKv(chatId, updated); } catch {}
           await sendTelegramTo(chatId,
             `[OK] <b>Removed</b>\n\n[-] Removed: <code>${toRemove}</code>\nTotal: <b>${updated.length}</b>\n\n<i>Synced with /portfolio dashboard.</i>`
           );
