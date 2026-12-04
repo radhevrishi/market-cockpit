@@ -43,3 +43,19 @@ test('broker confirmation persists holdings and cursor together; stale revision 
  const result=confirmBrokerSnapshot(edited.holdings,csv,'test-account',edited.version,edited.snapshotCursor!,replay,now);
  assert.equal(result.apply,false);assert.equal(result.holdings[0].quantity,15);assert.equal(writes,2);
 });
+
+import {normalizePortfolioReplacement,InvalidPortfolioReplacement} from '../portfolio-durable';
+test('valid full replacements retain canonical tickers, exact quantities, notes and zero-valued legacy positions',()=>{
+ const at='2026-12-04T10:00:00Z';
+ const rows=[{symbol:' synth&co ',entryPrice:'125.25',quantity:12,weight:'5',addedAt:at,notes:'keep'},{symbol:'LEGACY',quantity:0,entryPrice:0}];
+ assert.deepEqual(normalizePortfolioReplacement(rows,at),[{symbol:'SYNTH&CO',entryPrice:125.25,quantity:12,weight:5,addedAt:at,notes:'keep'},{symbol:'LEGACY',entryPrice:0,quantity:0,weight:0,addedAt:at,notes:''}]);
+ assert.deepEqual(normalizePortfolioReplacement([],at),[]);
+ assert.equal(rows[0].symbol,' synth&co ');
+});
+test('malformed full replacements reject the whole request instead of silently dropping a row',()=>{
+ const valid={symbol:'SYNTH',entryPrice:10,quantity:12,weight:5};
+ for(const bad of [null,{}, {symbol:'INVALID.X'},{symbol:' synth '},{symbol:123},{symbol:'OTHER',quantity:-1},{symbol:'OTHER',entryPrice:'garbage'},{symbol:'OTHER',weight:Infinity},{symbol:'OTHER',quantity:false}]){
+  assert.throws(()=>normalizePortfolioReplacement([valid,bad]),InvalidPortfolioReplacement);
+ }
+ assert.throws(()=>normalizePortfolioReplacement(null),InvalidPortfolioReplacement);
+});
