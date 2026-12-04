@@ -1,12 +1,12 @@
 import {createHash,randomBytes} from 'node:crypto';
-import {fetchKiteSnapshot} from './zerodha-holdings';
+import {fetchKiteSnapshot,type KiteSnapshotCredentials} from './zerodha-holdings';
 
 export const KITE_ORIGIN='https://market-cockpit-production.up.railway.app';
 export const KITE_CALLBACK=KITE_ORIGIN+'/api/portfolio/zerodha';
 export const KITE_FLOW_COOKIE='__Secure-mc_kite_flow';
 export const KITE_FLOW_TTL=10*60*1000;
-type Credentials={apiKey:string;apiSecret:string;expectedUserId:string};
-type Entry={owner:string;expires:number;credentials?:Credentials;csv?:string;error?:string};
+type Credentials={apiKey:string;apiSecret:string;expectedUserId:string;auto?:{alias:string;revision:number}};
+type Entry={owner:string;expires:number;credentials?:Credentials;csv?:string;error?:string;autoResult?:string};
 const token=(v:unknown,n=256):v is string=>typeof v==='string'&&v.length>=1&&v.length<=n&&/^[A-Za-z0-9_-]+$/.test(v);
 export function kiteCredentials(v:unknown):Credentials{
  if(!v||typeof v!=='object')throw Error('Enter the API key, API secret and Zerodha user ID.');
@@ -34,19 +34,19 @@ export function createKiteFlowStore(now=Date.now){
  }
  function take(id:string,owner:string,kind:'credentials'|'result'){
   prune();const e=entries.get(id);
-  if(!e||e.owner!==owner||(kind==='credentials'?!e.credentials:!e.csv&&!e.error))return null;
+  if(!e||e.owner!==owner||(kind==='credentials'?!e.credentials:!e.csv&&!e.error&&!e.autoResult))return null;
   entries.delete(id);return e;
  }
  return {
   start(owner:string,credentials:Credentials,previous?:string){prune();if(previous&&entries.get(previous)?.owner===owner)entries.delete(previous);
    const id=randomBytes(32).toString('hex');put(id,{owner,expires:now()+KITE_FLOW_TTL,credentials});return id;},
   takeCredentials(id:string,owner:string){return take(id,owner,'credentials')?.credentials??null},
-  complete(id:string,owner:string,result:{csv:string}|{error:string}){put(id,{owner,expires:now()+KITE_FLOW_TTL,...result})},
-  takeResult(id:string,owner:string){const e=take(id,owner,'result');return e?(e.csv?{csv:e.csv}:{error:e.error||'Connection failed.'}):null},
+  complete(id:string,owner:string,result:{csv:string}|{error:string}|{autoResult:string}){put(id,{owner,expires:now()+KITE_FLOW_TTL,...result})},
+  takeResult(id:string,owner:string){const e=take(id,owner,'result');return e?(e.csv?{csv:e.csv}:e.autoResult?{autoResult:e.autoResult}:{error:e.error||'Connection failed.'}):null},
  };
 }
 export const kiteFlows=createKiteFlowStore();
-export async function exchangeAndReadKite(credentials:Credentials,requestToken:string,fetcher:typeof fetch=fetch):Promise<string>{
+export async function exchangeKiteSession(credentials:Credentials,requestToken:string,fetcher:typeof fetch=fetch):Promise<KiteSnapshotCredentials>{
  if(!token(requestToken,512))throw Error('Invalid or expired Zerodha login. Connect again.');
  const {apiKey,apiSecret,expectedUserId}=credentials;
  const checksum=createHash('sha256').update(apiKey+requestToken+apiSecret).digest('hex');
@@ -57,6 +57,8 @@ export async function exchangeAndReadKite(credentials:Credentials,requestToken:s
  if(!response.ok)throw Error('Zerodha login exchange refused (HTTP '+response.status+'). Check your API credentials and connect again.');
  const j=await response.json().catch(()=>null);
  if(j?.status!=='success'||j.data?.user_id!==expectedUserId||j.data?.broker!=='ZERODHA'||j.data?.api_key!==apiKey||!token(j.data?.access_token,512))throw Error('Zerodha session or account could not be verified.');
- // No order endpoints; access token never leaves this request, and is not retained.
- return fetchKiteSnapshot({apiKey,accessToken:j.data.access_token,expectedUserId},fetcher);
+ return {apiKey,accessToken:j.data.access_token,expectedUserId};
+}
+export async function exchangeAndReadKite(credentials:Credentials,requestToken:string,fetcher:typeof fetch=fetch):Promise<string>{
+ return fetchKiteSnapshot(await exchangeKiteSession(credentials,requestToken,fetcher),fetcher);
 }
