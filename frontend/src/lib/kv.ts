@@ -326,6 +326,32 @@ export async function kvGetDurable<T = any>(key: string): Promise<T | null> {
   return await r.get<T>(key);
 }
 
+/** Financial records require confirmed absence, even during legacy migration.
+ * Unlike ordinary market data, a failed legacy lookup must not seed an empty book.
+ * Existing PostgreSQL values remain authoritative; only missing keys need the legacy check. */
+export async function kvGetPortfolioDurable<T>(key:string):Promise<T|null>{
+  const pg=pgStore();
+  if(!pg)return kvGetDurable<T>(key);
+  const raw=await pg.getRaw(key);
+  if(raw!==null)return decodeValue<T>(raw);
+  if(!upstashCreds()||process.env.KV_UPSTASH_MIGRATION==='0')return null;
+  const meta=await pg.metaGet<{done?:boolean}>(UPSTASH_MIGRATION_META);
+  if(meta?.done===true)return null;
+  const result=await upstashPipeline([['GET',key],['PTTL',key]],'get(portfolio-migration)');
+  if(!result||result.some(x=>!x||x.error||!Object.prototype.hasOwnProperty.call(x,'result')))throw Error('Legacy portfolio read unavailable');
+  const old=result[0].result;
+  const ttl=Number(result[1].result);
+  if(old===null&&ttl===-2){
+    // Recheck local storage after the legacy call in case another writer won.
+    return decodeValue<T>(await pg.getRaw(key));
+  }
+  if(typeof old!=='string'||ttl!==-1)throw Error('Legacy portfolio record needs reconciliation');
+  await pg.setIfAbsent(key,old,null);
+  const copied=await pg.getRaw(key);
+  if(copied===null)throw Error('Legacy portfolio copy not confirmed');
+  return decodeValue<T>(copied);
+}
+
 /**
  * zzz814 — read MANY keys in ONE Upstash command (MGET). A 60-day India
  * earnings window is ~84 graded days; reading them one GET at a time would be
