@@ -91,6 +91,7 @@ export interface AIForwardGuidance {
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   rationale: string;          // 1-2 sentence summary
   quotes: string[];           // up to 6 verbatim forward statements
+  headline_sources?: (string | null)[]; // aligned news source attribution (news fallback only)
   numbers?: Array<{ metric: string; value: string; period?: string }>;  // hard guidance figures
   catalysts?: Array<{ event: string; timing?: string }>;                 // forward catalysts with timing
   source: 'concall-transcript' | 'investor-presentation' | 'press-release';
@@ -1335,7 +1336,9 @@ async function tryNewsBasedFallback(ticker: string, period: string): Promise<AIF
       score,
       confidence: 'LOW',           // explicit: NOT transcript-grade
       rationale,
-      quotes: headlines.slice(0, 6),
+      quotes: headlines.slice(0, 6).map(h => h.quote),
+      // Preserve source attribution separately; quotes retain their string contract.
+      headline_sources: headlines.slice(0, 6).map(h => h.speaker ?? null),
       numbers: [],
       catalysts: [],
       source: 'press-release',
