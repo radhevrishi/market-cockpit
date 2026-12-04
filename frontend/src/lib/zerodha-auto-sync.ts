@@ -2,12 +2,12 @@ import {createHash} from 'node:crypto';
 import {expectedToken,safeEqual} from './site-auth';
 import {readKiteData,verifyKiteProfile,normalizeKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
 import {readPortfolioState,savePortfolioState} from './portfolio-durable';
-import {planAutoSnapshot,nextKiteExpiry,SYNC_INTERVAL_MS} from './zerodha-auto-plan';
+import {planAutoSnapshot,nextKiteExpiry,nextBerlinSync} from './zerodha-auto-plan';
 import {tradeIdentity,type Trade} from './tradebook/core';
 import {saveTrades} from './tradebook/server';
 import {dbQuery} from './db';
 import {ensureSchema} from './db-migrate';
-type Status={state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
+type Status={state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Session={owner:string;credentials:KiteSnapshotCredentials;accountHash:string;alias:string;expires:number;revision:number;timer?:ReturnType<typeof setTimeout>;busy:boolean;enrolling:boolean;status:Status};
 type Runtime={session?:Session;status:Status};
 const g=globalThis as typeof globalThis & {__mcKiteAutoV1?:Runtime};
@@ -56,7 +56,7 @@ async function archiveTrades(s:Session){
 function stop(s:Session,state:Status['state'],message:string){
  if(s.timer)clearTimeout(s.timer);
  if(runtime.session!==s)return;
- runtime.status={...s.status,state,message};
+ runtime.status={...s.status,state,message,nextSync:undefined};
  delete runtime.session;
 }
 export function autoSyncStatus():Status{
@@ -67,7 +67,16 @@ export function autoSyncStatus():Status{
 export function stopAutoSync(){const s=runtime.session;if(s?.busy)throw Error('Sync is in progress. Try again after this check.');if(s)stop(s,'stopped','Automatic synchronization stopped.');}
 function schedule(s:Session){
  if(runtime.session!==s)return;
- s.timer=setTimeout(()=>{void run(s)},Math.max(1,Math.min(SYNC_INTERVAL_MS,s.expires-Date.now())));s.timer.unref?.();
+ const now=Date.now(),next=nextBerlinSync(now);
+ s.status.nextSync=next<s.expires?new Date(next).toISOString():undefined;
+ const target=Math.min(next,s.expires);
+ // A late timer must not trigger an off-schedule catch-up hours after suspension.
+ s.timer=setTimeout(()=>{
+  const at=Date.now();
+  if(at>=s.expires){stop(s,'login-required','Zerodha session expired. Log in again.');return;}
+  if(at<target||at-target>5*60_000){schedule(s);return;}
+  void run(s);
+ },Math.max(1,target-now));s.timer.unref?.();
 }
 async function run(s:Session){
  if(runtime.session!==s||s.busy)return;
@@ -88,23 +97,23 @@ async function run(s:Session){
   const csv=normalizeKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
   if(runtime.session!==s||Date.now()>=s.expires)return;
   const p=planAutoSnapshot(base,csv,s.accountHash,s.alias,Date.now(),s.enrolling);
-  const old=base.autoScope;
-  const changed=s.enrolling||!old||p.added||p.changed||p.removed||JSON.stringify(old.managed)!==JSON.stringify(p.scope.managed)||JSON.stringify(old.missing)!==JSON.stringify(p.scope.missing);
-  if(changed){
+  // Persist the confirmed check timestamp even when holdings are unchanged.
+  // At two scheduled checks/day this is a small, bounded durable write.
+  {
    const saved=await savePortfolioState(key(),base,p.holdings,p.scope.lastSync,p.cursor,undefined,p.scope);
    s.revision=saved.version;
    if(saved.autoScope?.revision!==saved.version||saved.autoScope.accountHash!==s.accountHash)throw Error('Automatic scope revision not confirmed.');
   }
   s.enrolling=false;
   s.status={state:'active',lastSync:p.scope.lastSync,lastTradeSync:s.status.lastTradeSync,added:p.added,changed:p.changed,removed:p.removed,pending:p.pending};
-  if(tradeSyncError)s.status.message='Holdings synced; daily trade archive not confirmed. It will retry during this session.';
+  if(tradeSyncError)s.status.message='Holdings synced; daily trade archive not confirmed. It will retry at the next scheduled check.';
  }catch(e){
   const msg=e instanceof Error?e.message:'';
   // Distinguish auth expiration from settlement or concurrent edits. No raw
   // provider error bodies or credentials in logs or in owner-facing status.
   if(/HTTP (401|403)\b/.test(msg)){stop(s,'login-required','Zerodha login expired. Connect again.');return;}
   if(/revision|edited outside|Different broker|account mismatch|Large holdings disappearance/i.test(msg)){stop(s,'paused','Portfolio or account changed unexpectedly. Automatic sync paused; review the portfolio.');return;}
-  s.status={...s.status,state:'active',message:'Latest holdings check failed or contains unsettled/unsupported positions. Last confirmed portfolio retained; retry scheduled.'};
+  s.status={...s.status,state:'active',message:'Latest holdings check failed or contains unsettled/unsupported positions. Last confirmed portfolio retained; next scheduled check will retry.'};
  }finally{s.busy=false;schedule(s);}
 }
 export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredentials,alias:string,expectedRevision:number){
@@ -118,8 +127,10 @@ export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredent
  // A legacy manual snapshot may have another alias. Never silently rebind it.
  if(base.snapshotCursor&&base.snapshotCursor.account!==alias)throw Error('Use the previously confirmed account alias.');
  if(base.autoScope&&(base.autoScope.accountHash!==accountHash||base.autoScope.alias!==alias))throw Error('Existing automatic scope belongs to another account.');
- const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,enrolling:true,status:{state:'active'}};
+ const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,enrolling:!base.autoScope||base.autoScope.revision!==base.version,status:{state:'active',lastSync:base.autoScope?.lastSync}};
  runtime.session=s;
- await run(s);
+ // First enrollment (or explicit re-enrollment after edits) establishes a baseline
+ // immediately. Ordinary daily logins only arm the two scheduled checks.
+ if(s.enrolling)await run(s);else schedule(s);
  return autoSyncStatus();
 }
