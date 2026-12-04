@@ -69,7 +69,7 @@ export default function BrokerSnapshotPanel({initialZerodha,holdings,onClose,onP
    <p>One-time setup: in the Kite developer console set Redirect URL to the exact address below. Leave Postback URL blank.</p>
    <code style={{overflowWrap:'anywhere'}}>https://market-cockpit-production.up.railway.app/api/portfolio/zerodha</code>
    <p>Enter your Kite application credentials and trading user ID. Your Zerodha trading password and OTP are entered only on Zerodha's website. Credentials are held temporarily on the server, not saved in your browser or portfolio.</p>
-   <form onSubmit={e=>void connect(e)} autoComplete="off">
+   <form method="post" action="/api/portfolio/zerodha" onSubmit={e=>void connect(e)} autoComplete="off">
     <fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
      <label>API key <input name="apiKey" type="password" autoComplete="off" maxLength={256} required/></label>
      <label>API secret <input name="apiSecret" type="password" autoComplete="off" maxLength={256} required/></label>
