@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
 import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
-import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement } from '@/lib/portfolio-durable';
+import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement, finalizePortfolioMutation } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,20 +110,13 @@ export async function POST(request: NextRequest) {
     } else if (body.action === 'add' && body.holding) {
       // Add or update a single holding
       const h = body.holding;
-      const symbol = String(h.symbol).trim().toUpperCase();
+      const symbol = typeof h.symbol === 'string' ? h.symbol.trim().toUpperCase() : '';
       if (!symbol || !/^[A-Z0-9&-]+$/.test(symbol)) {
         return NextResponse.json({ error: 'Invalid symbol' }, { status: 400 });
       }
 
       const idx = holdings.findIndex(x => x.symbol === symbol);
-      const newHolding: PortfolioHolding = {
-        symbol,
-        entryPrice: Number(h.entryPrice) || 0,
-        quantity: Number(h.quantity) || 0,
-        weight: Number(h.weight) || 0,
-        addedAt: h.addedAt || new Date().toISOString(),
-        notes: h.notes || '',
-      };
+      const newHolding: PortfolioHolding = normalizePortfolioReplacement([{...h, symbol}])[0];
 
       if (idx >= 0) {
         // Update existing — average the entry price if quantity changes
@@ -139,16 +132,17 @@ export async function POST(request: NextRequest) {
       }
     } else if (body.action === 'update' && body.holding) {
       // Update specific fields of an existing holding
-      const symbol = String(body.holding.symbol).trim().toUpperCase();
+      const symbol = typeof body.holding.symbol === 'string' ? body.holding.symbol.trim().toUpperCase() : '';
       const idx = holdings.findIndex(x => x.symbol === symbol);
       if (idx < 0) {
         return NextResponse.json({ error: 'Holding not found' }, { status: 404 });
       }
       const updates = body.holding;
-      if (updates.entryPrice !== undefined) holdings[idx].entryPrice = Number(updates.entryPrice);
-      if (updates.quantity !== undefined) holdings[idx].quantity = Number(updates.quantity);
-      if (updates.weight !== undefined) holdings[idx].weight = Number(updates.weight);
-      if (updates.notes !== undefined) holdings[idx].notes = String(updates.notes);
+      const candidate = {...holdings[idx]};
+      for (const field of ['entryPrice','quantity','weight','notes'] as const) {
+        if (updates[field] !== undefined) Object.assign(candidate, {[field]:updates[field]});
+      }
+      holdings[idx] = normalizePortfolioReplacement([candidate])[0];
     } else if (body.action === 'remove' && Array.isArray(body.symbols)) {
       const toRemove = new Set(
         body.symbols.map((s: string) => String(s).trim().toUpperCase())
@@ -158,15 +152,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
-    // Auto-calculate weights if not set
-    const totalValue = holdings.reduce((sum, h) => sum + (h.entryPrice * h.quantity), 0);
-    if (totalValue > 0) {
-      for (const h of holdings) {
-        if (!h.weight || h.weight === 0) {
-          h.weight = Math.round(((h.entryPrice * h.quantity) / totalValue) * 10000) / 100;
-        }
-      }
-    }
+    holdings = finalizePortfolioMutation(holdings);
 
     const data: PortfolioData = {
       holdings,
