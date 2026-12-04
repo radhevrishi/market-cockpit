@@ -1,6 +1,6 @@
 /** Durable portfolio revision boundary. No production writes from tests. */
 import {createHash} from 'node:crypto';
-import {kvGetDurable,kvSetVersioned} from './kv';
+import {kvGetPortfolioDurable,kvSetVersioned} from './kv';
 import type {SnapshotHolding,SnapshotCursor} from './broker-snapshot';
 export class PortfolioConflict extends Error {}
 export interface PortfolioState {holdings:SnapshotHolding[];updatedAt:string;version:number;exists:boolean;snapshotCursor?:SnapshotCursor}
@@ -24,7 +24,7 @@ export function requirePortfolioRevision(current:number,expected:unknown,require
  if(typeof expected!=='number'||!Number.isSafeInteger(expected)||expected<0||expected!==current)throw new PortfolioConflict('Portfolio changed or revision missing; reload before saving.');
 }
 export async function readPortfolioState(key:string):Promise<PortfolioState>{
- return decodePortfolioState(await kvGetDurable(key));
+ return decodePortfolioState(await kvGetPortfolioDurable(key));
 }
 export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString(),snapshotCursor=base.snapshotCursor,write:typeof kvSetVersioned=kvSetVersioned):Promise<PortfolioState>{
  const hash=createHash('sha256').update(JSON.stringify({holdings,snapshotCursor})).digest('hex');
