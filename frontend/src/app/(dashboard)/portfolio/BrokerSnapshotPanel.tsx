@@ -8,13 +8,15 @@ export default function BrokerSnapshotPanel({holdings,onClose,onPreview,onApply}
  const [csv,setCsv]=useState(''),[account,setAccount]=useState(''),[scope,setScope]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [fileName,setFileName]=useState('');
  const locked=useRef(false);
+ const fileSeq=useRef(0);
  useEffect(()=>{dialog.current?.showModal()},[]);
  const reset=()=>{setPreview(null);setError('')};
  const readFile=async(file:File|undefined)=>{
+  const sequence=++fileSeq.current;
   reset();setCsv('');setFileName('');
   if(!file)return;
   if(file.size>SNAPSHOT_MAX_BYTES){setError('Snapshot exceeds size limit.');return}
-  try{const text=await file.text();setCsv(text);setFileName(file.name)}catch{setError('File could not be read.')}
+  try{const text=await file.text();if(sequence===fileSeq.current){setCsv(text);setFileName(file.name)}}catch{if(sequence===fileSeq.current)setError('File could not be read.')}
  };
  const review=async()=>{
   if(locked.current)return;locked.current=true;setBusy(true);reset();
