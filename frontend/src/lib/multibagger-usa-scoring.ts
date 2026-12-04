@@ -27,6 +27,8 @@ export interface USARow {
   ruleOf40RevBasis?: 'QTR' | 'ANN'; // zzz904 — which revenue growth the parsed ruleOf40 used (Quarterly YoY first, Annual fallback)
   grossMarginAnn?: number;        // Gross margin %, Annual (GPM)
   grossMarginTtm?: number;        // Gross margin %, TTM (more current, for expansion check)
+  fcfMarginTtm?: number; // optional trailing free cash flow margin
+  opmAnn?: number; // optional annual operating margin
   fcfMarginAnn?: number;          // Free cash flow margin %, Annual
   grossProfitGrowthQtr?: number;  // Gross profit growth %, Quarterly YoY
   pe?: number;                    // Price to earnings ratio
@@ -97,6 +99,11 @@ export interface USARow {
   epsGrowthQtr?: number;          // "Earnings per share diluted growth %, Quarterly YoY" — EPS quarterly accel
   targetPrice1y?: number;         // "Target price, 1 year" — analyst mean target
   ema50?: number;                 // "Exponential moving average, 50, 1 day"
+  ema21?: number; ema89?: number; ema100?: number;
+  perf1w?: number; perf1m?: number; atr14?: number;
+  sma50?: number; sma150?: number; sma200?: number;
+  vol1m?: number; vol1w?: number; low52w?: number; relVol1w?: number; vol1d?: number;
+  rsi?: number; avgVol30d?: number; industry?: string; high52w?: number;
   ema200?: number;                // "Exponential moving average, 200, 1 day"
   // Derived
   rsRating?: number;              // O'Neil-style 1-99 composite (3-horizon weighted)
