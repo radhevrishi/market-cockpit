@@ -26,8 +26,7 @@ export function requirePortfolioRevision(current:number,expected:unknown,require
 export async function readPortfolioState(key:string):Promise<PortfolioState>{
  return decodePortfolioState(await kvGetDurable(key));
 }
-export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString()):Promise<PortfolioState>{
- const snapshotCursor=base.snapshotCursor;
+export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString(),snapshotCursor=base.snapshotCursor):Promise<PortfolioState>{
  const hash=createHash('sha256').update(JSON.stringify({holdings,snapshotCursor})).digest('hex');
  const next:SavedPortfolio={holdings,updatedAt,version:base.version+1,hash,...(snapshotCursor?{snapshotCursor}:{})};
  const result=await kvSetVersioned(key,next,base.version);
