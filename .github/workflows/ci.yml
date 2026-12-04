@@ -38,7 +38,12 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install
-        run: npm ci --no-audit --no-fund --legacy-peer-deps
+        # TEMPORARY candidate-only lockfile generation. Restore immutable npm ci
+        # and commit the registry-generated lockfile before marking this PR ready.
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --legacy-peer-deps
+          git diff -- package-lock.json
+          npm ci --no-audit --no-fund --legacy-peer-deps
       # Reports high/critical advisories in runtime packages. continue-on-error keeps known,
       # not-yet-fixable advisories from blocking a deploy, but the step still shows as failed.
       - name: Security audit (high and critical only, report)
