@@ -3,10 +3,10 @@ import {previewBrokerSnapshot,parseIndiaSnapshot,type SnapshotHolding,type Snaps
 export type AutoScope={accountHash:string;alias:string;revision:number;managed:string[];missing:Record<string,number>;lastSync:string};
 export type AutoBase={holdings:SnapshotHolding[];version:number;snapshotCursor?:SnapshotCursor;autoScope?:AutoScope};
 export const SYNC_INTERVAL_MS=15*60_000;
-export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now()){
- const old=base.autoScope;
+export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now(),reenroll=false){
+ let old=base.autoScope;
  if(old&&(old.accountHash!==accountHash||old.alias!==alias))throw Error('Different broker account; automatic sync paused.');
- if(old&&old.revision!==base.version)throw Error('Portfolio edited outside auto-sync; review before resuming.');
+ if(old&&old.revision!==base.version){if(!reenroll)throw Error('Portfolio edited outside auto-sync; review before resuming.');old=undefined;}
  const p=previewBrokerSnapshot(base.holdings,csv,alias,base.version,base.snapshotCursor??null,now);
  const parsed=parseIndiaSnapshot(csv,now);
  if(!parsed.ok)throw Error('Invalid holdings snapshot.');
