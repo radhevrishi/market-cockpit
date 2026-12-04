@@ -26,6 +26,8 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  if(!parsed.ok)throw Error('Invalid holdings snapshot.');
  const observed=Date.parse(parsed.asOf);
  if(!Number.isFinite(observed)||Math.abs(now-observed)>120_000)throw Error('Automatic snapshot must be freshly observed.');
+ // A replay must not re-enroll or overwrite a manual edit at the same observation time.
+ if(p.duplicate)throw Error('Automatic snapshot already accepted; wait for a new observation.');
  if(old&&(!Array.isArray(old.managed)||old.managed.length>500||new Set(old.managed).size!==old.managed.length||!old.managed.every(x=>typeof x==='string'&&/^[A-Z0-9][A-Z0-9&-]{0,29}$/.test(x))||!old.missing||typeof old.missing!=='object'||Array.isArray(old.missing)||!Object.entries(old.missing).every(([k,v])=>old!.managed.includes(k)&&Number.isSafeInteger(v)&&v>0&&v<=now)||!Number.isFinite(Date.parse(old.lastSync))))throw Error('Automatic scope revision metadata is invalid.');
  const present=new Set(parsed.positions.map(x=>x.symbol));
  const managed=new Set(old?.managed??[]);

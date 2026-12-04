@@ -70,3 +70,14 @@ test('twice daily Berlin slots use CET and CEST including clock-change days',()=
  assert.equal(next('2026-10-24T10:00:00Z'),'2026-10-25T07:00:00.000Z');
  assert.throws(()=>nextBerlinSync(NaN),/Invalid sync clock/);
 });
+
+test('automatic replay cannot overwrite manual edits or advance absence evidence',()=>{
+ const first=saved(planAutoSnapshot(base,csv(['AAA','BBB','CCC','DDD']),'account','alias',now));
+ assert.throws(()=>planAutoSnapshot(first,csv(['AAA','BBB','CCC','DDD']),'account','alias',now+1000),/already accepted/);
+ const edited={...first,version:first.version+1,holdings:first.holdings.map(h=>h.symbol==='AAA'?{...h,quantity:25}:h)};
+ assert.throws(()=>planAutoSnapshot(edited,csv(['AAA','BBB','CCC','DDD']),'account','alias',now+1000,true),/already accepted/);
+ assert.equal(edited.holdings.find(h=>h.symbol==='AAA')?.quantity,25);
+ const next=planAutoSnapshot(edited,csv(['AAA','BBB','CCC','DDD'],now+2000),'account','alias',now+2000,true);
+ assert.equal(next.removed,0);
+ assert.equal(next.scope.revision,edited.version+1);
+});
