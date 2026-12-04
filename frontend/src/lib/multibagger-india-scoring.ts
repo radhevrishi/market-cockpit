@@ -274,6 +274,7 @@ export interface ExcelRow {
   // Derived
   marginOfSafety?: number;
   aboveDMA200?: number;
+  aboveDMA50?: number;
   netDebtEbitda?: number;
   fiiPlusDii?: number;
   opLeverageRatio?: number;    // profitCagr / revCagr (historical)
