@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
 import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
-import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement } from '@/lib/portfolio-durable';
+import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement, finalizePortfolioMutation } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,18 +152,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
-    // Validate the final state as well, including arithmetic overflow after averaging.
-    holdings = normalizePortfolioReplacement(holdings);
-
-    // Auto-calculate weights if not set
-    const totalValue = holdings.reduce((sum, h) => sum + (h.entryPrice * h.quantity), 0);
-    if (totalValue > 0) {
-      for (const h of holdings) {
-        if (!h.weight || h.weight === 0) {
-          h.weight = Math.round(((h.entryPrice * h.quantity) / totalValue) * 10000) / 100;
-        }
-      }
-    }
+    holdings = finalizePortfolioMutation(holdings);
 
     const data: PortfolioData = {
       holdings,
