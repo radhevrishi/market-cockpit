@@ -42,22 +42,26 @@ describe('shared shell requests', () => {
 });
 
 describe('timers that sleep while the tab is hidden', () => {
-  test('no ticks while hidden; one catch-up when visible again', async () => {
+  test('no ticks while hidden; one catch-up when visible again', ({ mock }) => {
+    mock.timers.enable({ apis: ['setInterval'] });
     const listeners: Record<string, () => void> = {};
     const doc = { hidden: false, addEventListener: (t: string, f: () => void) => { listeners[t] = f; }, removeEventListener: (t: string) => { delete listeners[t]; } };
     let n = 0;
     const stop = visibleInterval(() => { n++; }, 5, doc);
-    try {
-    await new Promise((r) => setTimeout(r, 22));
-    assert.ok(n >= 2, `ticks while visible (${n})`);
-    doc.hidden = true; const before = n;
-    await new Promise((r) => setTimeout(r, 25));
-    assert.equal(n, before, 'nothing runs while hidden');
-    doc.hidden = false; listeners.visibilitychange();
-    assert.equal(n, before + 1, 'one catch-up on return');
+    mock.timers.tick(5);
+    mock.timers.tick(5);
+    assert.equal(n, 2, 'ticks while visible');
+    doc.hidden = true;
+    mock.timers.tick(5);
+    mock.timers.tick(5);
+    assert.equal(n, 2, 'nothing runs while hidden');
+    doc.hidden = false;
+    listeners.visibilitychange();
+    assert.equal(n, 3, 'one catch-up on return');
     stop();
     assert.equal(listeners.visibilitychange, undefined, 'cleanup removes the listener');
-    } finally { stop(); }
+    mock.timers.tick(5);
+    assert.equal(n, 3, 'cleanup stops the interval');
   });
   test('service worker update check at most once an hour', () => {
     assert.equal(swUpdateDue(null, 1000), true);

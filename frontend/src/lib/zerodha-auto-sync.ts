@@ -51,7 +51,7 @@ async function archiveTrades(s:Session){
  const unseen=trades.filter(t=>!seen.has(t.key));
  if(!unseen.length)return;
  const fileHash=hash('kite-day-v1:'+s.accountHash+':'+JSON.stringify(unseen.map(t=>t.key).sort()));
- await saveTrades({hash:fileHash,name:'Zerodha automatic daily executions',from:unseen[0].date,to:unseen[0].date,rows:unseen.length},unseen,true);
+ await saveTrades({hash:fileHash,name:'Zerodha automatic daily executions',from:unseen[0].date,to:unseen[0].date,rows:unseen.length},unseen);
 }
 function stop(s:Session,state:Status['state'],message:string){
  if(s.timer)clearTimeout(s.timer);

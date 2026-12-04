@@ -451,6 +451,19 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS capex_event_date_idx ON capex_event (market, event_date DESC);
       CREATE INDEX IF NOT EXISTS capex_event_ticker_idx ON capex_event (market, ticker, event_date DESC);`,
   },
+  {
+    id: 15, name: 'tradebook-upload-staging',
+    sql: `
+      CREATE TABLE IF NOT EXISTS tradebook_upload_chunk (
+        upload_id UUID NOT NULL,
+        row_offset INTEGER NOT NULL,
+        file JSONB NOT NULL,
+        trades JSONB NOT NULL,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (upload_id, row_offset)
+      );
+      CREATE INDEX IF NOT EXISTS tradebook_upload_chunk_received_idx ON tradebook_upload_chunk (received_at);`,
+  },
 ] as const;
 
 const LOCK_ID = 88_301_883;   // advisory-lock id for migrations
