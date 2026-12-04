@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {SNAPSHOT_MAX_BYTES,type BrokerConfirmation,type previewBrokerSnapshot,type SnapshotHolding} from '@/lib/broker-snapshot';
 type Preview=ReturnType<typeof previewBrokerSnapshot>;
-type SyncStatus={state:string;lastSync?:string;lastTradeSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
+type SyncStatus={state:string;lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Props={baseVersion:number|null;initialZerodha?:'ready'|'failed'|null;holdings:SnapshotHolding[];onClose:()=>void;onPreview:(csv:string,account:string)=>Promise<Preview>;onApply:(csv:string,account:string,confirmation:BrokerConfirmation)=>Promise<boolean>};
 export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings,onClose,onPreview,onApply}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -99,12 +99,13 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
    <h3 style={{marginTop:0}}>Connect Zerodha directly</h3>
    <p>One-time setup: in the Kite developer console set Redirect URL to the exact address below. Leave Postback URL blank.</p>
    <code style={{overflowWrap:'anywhere'}}>https://market-cockpit-production.up.railway.app/api/portfolio/zerodha</code>
-   <p>Daily Zerodha login is required. Automatic mode keeps only the day's access token in server memory, expires it before 06:00 IST, and synchronizes every 15 minutes while valid. Restart or logout requires a fresh login. Trading password and OTP are entered only on Zerodha.</p>
+   <p>Daily Zerodha login is required. Automatic mode keeps only the day's access token in server memory, expires it before 06:00 IST, and synchronizes at 08:00 and 12:00 German time while valid, including daylight saving time. First enrollment checks holdings immediately; normal daily login only enables the two scheduled checks. Login before 08:00 to receive both checks. A missed slot is not replayed. Server restart or broker logout requires a fresh login. Trading password and OTP are entered only on Zerodha.</p>
    <form method="post" action="/api/portfolio/zerodha" onSubmit={e=>void connect(e)} autoComplete="off">
     <fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
      {status&&<section aria-live="polite">
       <strong>Automatic sync: {status.state==='active'?'Active — valid daily session':status.state==='paused'?'Paused — review required':status.state==='stopped'?'Stopped':'Daily login required'}</strong>
       <p>Last confirmed holdings check: {status.lastSync??lastSaved??'None yet'} · Last trade capture: {status.lastTradeSync??'Not confirmed'}</p>
+      {status.nextSync&&<p>Next scheduled check: {new Date(status.nextSync).toLocaleString('en-GB',{timeZone:'Europe/Berlin'})} (German time)</p>}
       {status.lastSync&&<p>{status.added??0} added · {status.changed??0} changed · {status.removed??0} removed · {status.pending??0} awaiting a second absence check</p>}
       {status.message&&<p role="status">{status.message}</p>}
       {status.state==='active'&&<button type="button" onClick={()=>void stop()}>Stop automatic sync</button>}
@@ -124,7 +125,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
      <button type="submit" disabled={auto&&(!autoConsent||!account.trim()||baseVersion===null)}>{auto?'Log in & enable automatic sync':'Connect Zerodha — manual preview'}</button>
     </fieldset>
    </form>
-   <small>Automatic mode covers settled NSE holdings and daily NSE/BSE equity executions. No orders are placed. Empty, inconsistent or unsupported holdings never erase the portfolio. Historical Console files can still be imported in Tradebook.</small>
+   <small>Automatic mode covers settled NSE holdings and daily NSE/BSE equity executions. No orders are placed. Empty, inconsistent or unsupported holdings never erase the portfolio. Trades executed after the noon check are not guaranteed to be captured; historical or missed executions can be imported in Tradebook.</small>
   </section>
   <h3>Review holdings / manual CSV alternative</h3>
   <p>Use a private, non-secret account alias. If you already imported a statement, reuse its exact alias.</p>
