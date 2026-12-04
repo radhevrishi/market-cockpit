@@ -4,6 +4,14 @@ import {gunzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {validateIngestBody} from '../../frontend/src/lib/guidance-docs-store.ts';
 
+function sourceOrigin(value){
+ try {
+  const url = new URL(value);
+  if ((url.protocol==='http:' || url.protocol==='https:') && /^[a-z0-9.-]+$/.test(url.hostname)) return url.protocol+'//'+url.hostname;
+ } catch { /* malformed URL */ }
+ return '(missing or invalid)';
+}
+
 export async function inspectGuidanceReview({fetcher=globalThis.fetch,env=process.env,log=console.log}={}){
  const endpoint=env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/,'');
  const token=env.UPSTASH_REDIS_REST_TOKEN;
@@ -32,8 +40,10 @@ export async function inspectGuidanceReview({fetcher=globalThis.fetch,env=proces
    if(!result.ok){invalid+=body.docs.length;log('::warning::Review batch envelope invalid: '+result.error);continue}
    invalid+=result.rejected.length;valid+=result.body.docs.length;
    for(const row of result.rejected){
-    const docId=body.docs[row.i]?.docId;
+    const doc=body.docs[row.i];
+    const docId=doc?.docId;
     log('::warning::Review document '+(typeof docId==='string'&&/^[a-f0-9]{20}$/.test(docId)?docId:'(invalid ID)')+': '+row.reason);
+    if(row.reason==='url host not allowed')log('Review origins: document '+sourceOrigin(doc?.url)+', exchange '+sourceOrigin(doc?.exchangeUrl));
    }
   }catch{missing++;log('::warning::Review batch unreadable; retain for source reconciliation.')}
  }
