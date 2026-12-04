@@ -12,6 +12,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
  const locked=useRef(false);
  const fileSeq=useRef(0);
  const retrieved=useRef(false);
+ const enrollmentLoaded=useRef(false);
  useEffect(()=>{dialog.current?.showModal()},[]);
  useEffect(()=>{
   let cancelled=false;
@@ -22,6 +23,7 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
     if(cancelled||!r.ok||d?.ok!==true)return;
     setStatus(d.status);setConfigured(d.configured===true);setLastSaved(d.lastSaved??null);
     if(typeof d.alias==='string')setAccount(v=>v||d.alias);
+    if(!enrollmentLoaded.current){enrollmentLoaded.current=true;if(d.enrolled===true&&typeof d.alias==='string')setAutoConsent(true);}
    }catch{/* never infer successful sync from an unavailable status */}
   };
   void refresh();const timer=setInterval(()=>void refresh(),30_000);
