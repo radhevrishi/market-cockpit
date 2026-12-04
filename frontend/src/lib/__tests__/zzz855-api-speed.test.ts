@@ -354,3 +354,21 @@ describe('routes are wired to the helpers (source checks)', () => {
     assert.equal(calls.get,1);
     for(const result of results){assert.deepEqual(result.value,{rows:[{symbol:'SYNTH',score:83}],extra:{fresh:true}});assert.equal(result.ageMs,0);}
  });
+
+ test('coalesced slow durable reads keep the bounded timeout and late last-good result', async () => {
+    const {store,data,calls}=fakeStore();const c=clock();const key=uniq('shared-slow-read');
+    let release!:()=>void;
+    const gate=new Promise<void>(r=>{release=r});
+    const slow:SwrStore={...store,async get<T>(k:string){await gate;return store.get<T>(k)}};
+    data.set('swr:'+key,{v:1,ts:c.now(),value:{rows:[1,2,3]}});
+    let builds=0;
+    const o={key,freshMs:1000,maxStaleMs:10000,readWaitMs:5,store:slow,now:c.now,build:async()=>({rows:[++builds]})};
+    try {
+      const results=await Promise.allSettled(Array.from({length:6},()=>swrGet(o)));
+      assert.ok(results.every(x=>x.status==='rejected'&&x.reason?.name==='SwrPendingError'));
+      assert.equal(builds,0);
+    } finally {release()}
+    await new Promise(r=>setImmediate(r));
+    const result=await swrGet(o);
+    assert.deepEqual(result.value,{rows:[1,2,3]});assert.equal(calls.get,1);assert.equal(builds,0);
+ });
