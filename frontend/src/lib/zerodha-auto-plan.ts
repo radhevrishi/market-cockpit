@@ -1,0 +1,40 @@
+/** Pure account-scoped reconciliation; never interpret an empty/invalid snapshot as a sell. */
+import {previewBrokerSnapshot,parseIndiaSnapshot,type SnapshotHolding,type SnapshotCursor} from './broker-snapshot';
+export type AutoScope={accountHash:string;alias:string;revision:number;managed:string[];missing:Record<string,number>;lastSync:string};
+export type AutoBase={holdings:SnapshotHolding[];version:number;snapshotCursor?:SnapshotCursor;autoScope?:AutoScope};
+export const SYNC_INTERVAL_MS=15*60_000;
+export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now()){
+ const old=base.autoScope;
+ if(old&&(old.accountHash!==accountHash||old.alias!==alias))throw Error('Different broker account; automatic sync paused.');
+ if(old&&old.revision!==base.version)throw Error('Portfolio edited outside auto-sync; review before resuming.');
+ const p=previewBrokerSnapshot(base.holdings,csv,alias,base.version,base.snapshotCursor??null,now);
+ const parsed=parseIndiaSnapshot(csv,now);
+ if(!parsed.ok)throw Error('Invalid holdings snapshot.');
+ const present=new Set(parsed.positions.map(x=>x.symbol));
+ const managed=new Set(old?.managed??[]);
+ const missing:Record<string,number>={};
+ const removed:string[]=[];
+ // Require a second complete nonempty snapshot at least 15 minutes later.
+ // Unknown positions, including any pre-existing positions absent at enrollment,
+ // are NEVER deleted by this integration.
+ for(const symbol of managed){
+  if(present.has(symbol))continue;
+  const since=old?.missing[symbol];
+  if(typeof since==='number'&&now-since>=SYNC_INTERVAL_MS)removed.push(symbol);
+  else missing[symbol]=since??now;
+ }
+ if(removed.length>Math.max(1,Math.floor(managed.size/4)))throw Error('Large holdings disappearance; automatic sync paused for review.');
+ for(const symbol of removed)managed.delete(symbol);
+ for(const symbol of present)managed.add(symbol);
+ const removeSet=new Set(removed);
+ const holdings=p.holdings.filter(h=>!removeSet.has(h.symbol.toUpperCase()));
+ const scope:AutoScope={accountHash,alias,revision:base.version+1,managed:[...managed].sort(),missing,lastSync:new Date(now).toISOString()};
+ return {holdings,cursor:p.cursor,scope,added:p.added.length,changed:p.changed.length,removed:removed.length,pending:Object.keys(missing).length};
+}
+export function nextKiteExpiry(now:number){
+ // Next 06:00 IST, with a conservative one-minute margin.
+ const ist=new Date(now+330*60_000);
+ let at=Date.UTC(ist.getUTCFullYear(),ist.getUTCMonth(),ist.getUTCDate(),0,29);
+ if(at<=now)at+=86400_000;
+ return Math.min(at,now+24*60*60_000);
+}
