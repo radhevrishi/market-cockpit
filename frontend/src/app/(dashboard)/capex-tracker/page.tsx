@@ -8,7 +8,7 @@ import { scoreTurnaround, type TurnaroundResult } from '@/lib/turnaround-scoring
 // PATCH 1081d — Acronym tooltips on table headers (HANDOFF §10 item E).
 import { AutoAcronyms } from '@/components/bottom-nav';
 // PATCH 1081g — moved from /multibagger page (this tab has the rich Fin series).
-import { AssetRichFilter, type AssetRichStock } from '@/components/asset-rich-filter';
+import { AssetRichFilter, AssetRichDetailCard, type AssetRichStock } from '@/components/asset-rich-filter';
 import { PromoterRisingFilter, type PromoterFilterRow } from '@/components/promoter-trajectory';
 import CapexPlaybook from './CapexPlaybook';
 // zzz1310c — capex NEWS ranked (server-collected filings / news / gainers / signals / concall lines) — the default tab
@@ -829,6 +829,7 @@ export default function CapexTrackerPage() {
                   structuralDecline: false,
                 };
               })}
+              renderRow={stock => <AssetRichDetailCard key={stock.ticker} stock={stock} title={stock.ticker} />}
             />
             {/* PATCH 1085 — PromoterRisingFilter hidden until a real promoter-holding
                 history data source is wired in. The Excel workbook doesn't carry
@@ -866,7 +867,7 @@ export default function CapexTrackerPage() {
                       {isOpen && (
                         <tr key={s.name + ':d'}><td colSpan={8} style={{ padding: '0 8px' }}>
                           <div style={{ background: C.panel2, border: '1px solid ' + C.line, borderRadius: 10, padding: 12, margin: '6px 0 10px', display: 'grid', gap: 8 }}>
-                            <MultibaggerStrips fin={fin} name={s.name} mbScore={mb.score} mbGrade={mb.grade} />
+                            {fin ? <MultibaggerStrips fin={fin} name={s.name} mbScore={mb.score} mbGrade={mb.grade} /> : <div style={{ color: C.dim, fontSize: F.xs }}>No financial series available — upload the Screener workbook.</div>}
                             {/* PATCH 1080 — Turnaround scorecard (consumes the same Fin series) */}
                             <TurnaroundStrips fin={fin} name={s.name} />
                             <div style={{ fontSize: F.xs, fontWeight: 800, color: C.violet }}>
