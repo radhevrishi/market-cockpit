@@ -25,6 +25,7 @@ test('only two complete separated snapshots remove a previously verified absent 
  const early=planAutoSnapshot(b,csv(['AAA','CCC','DDD'],t+1000),'account','alias',t+1000);
  assert.equal(early.removed,0);
  t+=SYNC_INTERVAL_MS;
+ assert.throws(()=>planAutoSnapshot(b,csv(['AAA','CCC','DDD'],t-SYNC_INTERVAL_MS),'account','alias',t),/freshly observed/);
  const second=planAutoSnapshot(b,csv(['AAA','CCC','DDD'],t),'account','alias',t);
  assert.equal(second.removed,1);assert.ok(!second.holdings.some(h=>h.symbol==='BBB'));
  assert.ok(second.holdings.some(h=>h.symbol==='UNVERIFIED'));
@@ -50,6 +51,8 @@ test('daily trades use the exact same execution identity as Console imports',()=
  assert.equal(rows.length,1);assert.equal(rows[0].key,tradeIdentity(rows[0]));
  const consoleRows=parseTradebookRows([['Symbol','ISIN','Trade Date','Exchange','Segment','Trade Type','Quantity','Price','Trade ID','Order ID','Order Execution Time'],['SYNTH','INE000A01001','2026-12-04','NSE','EQ','buy',2,100.25,'12345','123456789012345','2026-12-04 10:11:12']]);
  assert.equal(consoleRows.trades[0].key,rows[0].key);
+ assert.equal(normalizeKiteDayTrades([{...t,quantity:undefined,filled:2}],now)[0].qty,2);
+ assert.throws(()=>normalizeKiteDayTrades([{...t,filled:3}],now),/Inconsistent/);
  assert.throws(()=>normalizeKiteDayTrades([t,t],now),/Duplicate/);
  assert.throws(()=>normalizeKiteDayTrades([{...t,quantity:0}],now),/Invalid/);
  assert.throws(()=>normalizeKiteDayTrades([{...t,fill_timestamp:'2026-12-03 10:11:12'}],now),/Invalid/);
