@@ -2402,7 +2402,7 @@ function buildCardFromData(data: ScreenerData, guidanceData?: GuidanceData | nul
   // dampener, quality-of-growth flag, catastrophic-decline override, etc.).
   // This lets EXCELLENT Path 1 fire on strong metrics WITHOUT depending on
   // AI Guidance being present.
-  let effectiveGuidance: GuidanceData | null = guidanceData;
+  let effectiveGuidance: GuidanceData | null = guidanceData ?? null;
   if (!effectiveGuidance) {
     const m = guidanceFromMetrics({
       revYoY: revenueYoY, patYoY, epsYoY,
