@@ -2,7 +2,7 @@
 // sizes and active jobs; before / after heavy jobs"). Server-only. One sample every 10 minutes, kept in memory (72 h) and written to
 // Redis once per sample (one small key, so the history survives a restart); per-job before / after readings for the last 60 heavy
 // runs. Read by /api/v1/system-status → memory. Never logs personal data.
-export interface MemSample { at: string; rss: number; heapUsed: number; heapTotal: number; external: number; arrayBuffers: number; kvFallbackMb: number; kvFallbackEntries: number; readCacheMb: number; jobs: string[];
+export interface MemSample { at: string; rss: number; heapUsed: number; heapTotal: number; external: number; arrayBuffers: number; kvFallbackMb: number; kvFallbackEntries: number; readCacheMb: number; jobs: string[]; kvPinnedMb?:number; kvRetainedMb?:number; kvExpiredPruned?:number;
   /** zzz1262 — heap in MB right after a full collection (only taken when the heap was large and no heavy job was running) */
   heapAfterGc?: number; /** zzz1269: event-loop hold-ups since the previous sample (ms) */ loop?: { meanMs: number; p50Ms: number; p99Ms: number; maxMs: number } }
 export interface JobMem { job: string; at: string; secs: number; rssBefore: number; rssAfter: number; heapBefore: number; heapAfter: number; ok: boolean }
@@ -18,7 +18,8 @@ export function memNow() { const m = process.memoryUsage(); return { rss: mb(m.r
 
 async function takeSample(): Promise<MemSample> {
   let kvFallbackMb = 0, kvFallbackEntries = 0, readCacheMb = 0;
-  try { const kv = await import('./kv'); const s = kv.kvMemStoreSize(); kvFallbackMb = mb(s.bytes); kvFallbackEntries = s.entries; readCacheMb = Math.round(kv.kvUsageSnapshot().readCache.mb); } catch { /* sizes unknown */ }
+  let kvPinnedMb:number|undefined,kvRetainedMb:number|undefined,kvExpiredPruned:number|undefined;
+  try { const kv = await import('./kv'); const maintenance=kv.kvMemMaintenance();kvPinnedMb=mb(maintenance.pinnedBytes);kvRetainedMb=mb(maintenance.totalBytes);kvExpiredPruned=maintenance.expired;const s = kv.kvMemStoreSize(); kvFallbackMb = mb(s.bytes); kvFallbackEntries = s.entries; readCacheMb = Math.round(kv.kvUsageSnapshot().readCache.mb); } catch { /* sizes unknown */ }
   const before = memNow();
   // zzz1262 — heapUsed counts dead objects until V8 collects, and an idle server may not collect for hours: the heap sat at
   // ~1.3 GB after the first heavy job of each run and nobody could tell garbage from memory that is really kept (the open
@@ -29,7 +30,7 @@ async function takeSample(): Promise<MemSample> {
     try { const g = (await import('./force-gc')).forceFullGc(); if (g) heapAfterGc = g.afterMb; } catch { /* not available */ }
   }
   let loop: MemSample['loop']; try { loop = (await import('./heap-profile')).loopDelay(true) ?? undefined; } catch { /* not available */ }
-  return { at: new Date().toISOString(), ...before, kvFallbackMb, kvFallbackEntries, readCacheMb, jobs: Array.from(state.running), ...(heapAfterGc != null ? { heapAfterGc } : {}), ...(loop ? { loop } : {}) };
+  return { at: new Date().toISOString(), ...before, kvFallbackMb, kvFallbackEntries, readCacheMb, kvPinnedMb,kvRetainedMb,kvExpiredPruned, jobs: Array.from(state.running), ...(heapAfterGc != null ? { heapAfterGc } : {}), ...(loop ? { loop } : {}) };
 }
 
 /** Starts the 10-minute sampler once per process (instrumentation). */
@@ -50,7 +51,7 @@ export function startMemSampler(): void {
           const u = kvUsageSnapshot();
           console.log('[cost-watch]', JSON.stringify({ at: sample.at, rssMb: sample.rss, heapMb: sample.heapUsed,
             kvCommandsSinceBoot: u.commands, kvPerDayAtRate: u.perDayAtThisRate,
-            topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs, swr: (await import('./swr-cache')).swrMemoryStats(), heapAfterGcMb: sample.heapAfterGc ?? null, loop: sample.loop ?? null }));
+            topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs, kvPinnedMb:sample.kvPinnedMb,kvRetainedMb:sample.kvRetainedMb,kvExpiredPruned:sample.kvExpiredPruned, swr: (await import('./swr-cache')).swrMemoryStats(), heapAfterGcMb: sample.heapAfterGc ?? null, loop: sample.loop ?? null }));
         }
         await kvSet(KEY, state.samples, 7 * 86_400);
       } catch { /* best effort */ }

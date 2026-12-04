@@ -43,6 +43,8 @@ export class QuotesShapeError extends Error {
 // AUDIT_100 #3 — fetch BOTH India + US bulk feeds and merge.
 // Users hold mixed portfolios (NVDA + RELIANCE in one watchlist).
 // Previously only India quotes were fetched → US holdings showed cmp=0.
+// Request precisely the fields consumed by mapQuote; retain the complete stock universe.
+export const PORTFOLIO_QUOTE_FIELDS = 'ticker,company,sector,industry,price,change,changePercent,dayHigh,dayLow,indexGroup,cap,marketCap';
 export const fetchStockQuotes = async (): Promise<StockQuote[]> => {
   const mapQuote = (s: any): StockQuote => ({
     ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—',
@@ -57,7 +59,7 @@ export const fetchStockQuotes = async (): Promise<StockQuote[]> => {
     // 25s retry, then surrender. Catches transient slowness without making
     // the user wait the full 60s before seeing data.
     const tryOnce = async (timeoutMs: number) =>
-      fetch(`/api/market/quotes?market=${market}`, { signal: AbortSignal.timeout(timeoutMs) });
+      fetch(`/api/market/quotes?market=${market}&fields=${PORTFOLIO_QUOTE_FIELDS}`, { signal: AbortSignal.timeout(timeoutMs) });
     let res: Response;
     try {
       res = await tryOnce(20_000);
