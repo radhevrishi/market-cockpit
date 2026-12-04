@@ -50,4 +50,12 @@ if (worse.length) {
   for (const line of out.split('\n')) if (worse.some(([f]) => line.startsWith(f))) console.error('   ', line.trim());
   process.exit(1);
 }
+// List remaining located diagnostics in CI without weakening the gate.
+if(total>0){
+  console.log('Remaining baseline diagnostics:');
+  for(const line of out.split('\n')){
+    const m=/^(.+?)\(\d+,\d+\): error TS\d+/.exec(line.trim());
+    if(m&&counts[m[1].replace(/\\/g,'/')])console.log('  ',line.trim());
+  }
+}
 console.log('type gate OK');
