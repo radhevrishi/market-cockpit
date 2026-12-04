@@ -3,6 +3,7 @@ import { dbQuery, getPool } from '../db';
 import type { PoolClient } from 'pg';
 import { kvDel, kvGet, kvSet } from '../kv';
 import { ensureSchema } from '../db-migrate';
+import {assertCompatibleExecutions} from './identity-conflicts';
 import { getDailySeries, type DailySeries } from '../chart-data';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
@@ -45,6 +46,10 @@ async function requireTradebookClient(){
 export async function saveTrades(file: { hash: string; name: string; from: string | null; to: string | null; rows: number }, trades: Trade[], last: boolean): Promise<{ added: number; duplicateFile: boolean }> {
   if (!(await ensureSchema())) throw new Error('database not available');
   const result = await withTradebookTransaction(await requireTradebookClient(), async (client) => {
+  assertCompatibleExecutions(trades);
+  // Check under the same advisory lock as inserts; no race between archive and manual upload.
+  const prior=(await client.query<Pick<Trade,'key'|'symbol'|'side'|'qty'|'price'>>('SELECT key,symbol,side,qty,price FROM tradebook_trade WHERE key = ANY($1::text[])',[trades.map(t=>t.key)])).rows;
+  assertCompatibleExecutions(trades,prior);
   const seen = (await client.query<{ hash: string }>(`SELECT hash FROM tradebook_file WHERE hash = $1 AND rows > 0`, [file.hash])).rows;
   if (seen.length) return { added: 0, duplicateFile: true };
   let added = 0;
