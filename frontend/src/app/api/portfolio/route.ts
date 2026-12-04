@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision } from '@/lib/portfolio-durable';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,13 +32,16 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const chatId = searchParams.get('chatId') || 'default';
 
-  const stored = await kvGet<PortfolioData>(kvKey(chatId));
+  try {
+  const stored = await readPortfolioState(kvKey(chatId));
   if (stored && stored.holdings && Array.isArray(stored.holdings)) {
     return NextResponse.json({
       chatId,
       holdings: stored.holdings,
       count: stored.holdings.length,
-      source: isRedisAvailable() ? 'redis' : 'memory',
+      source: 'durable',
+      version: stored.version,
+      exists: stored.exists,
       updatedAt: stored.updatedAt,
     });
   }
@@ -48,8 +51,11 @@ export async function GET(request: Request) {
     holdings: [],
     count: 0,
     source: 'default',
+    version: 0,
+    exists: false,
     updatedAt: new Date().toISOString(),
   });
+  } catch { return NextResponse.json({error:'Portfolio storage unavailable'}, {status:503}); }
 }
 
 /**
@@ -73,8 +79,9 @@ export async function POST(request: Request) {
       }
     }
 
-    const existing = await kvGet<PortfolioData>(kvKey(chatId));
-    let holdings: PortfolioHolding[] = existing?.holdings || [];
+    const existing = await readPortfolioState(kvKey(chatId));
+    requirePortfolioRevision(existing.version, body.baseVersion, body.action === 'set');
+    let holdings: PortfolioHolding[] = existing.holdings.map(h=>({...h}));
 
     if (body.action === 'set' && Array.isArray(body.holdings)) {
       // Full replacement
@@ -152,7 +159,7 @@ export async function POST(request: Request) {
       updatedAt: new Date().toISOString(),
     };
 
-    await kvSet(kvKey(chatId), data); // no TTL: the user's Telegram portfolio (record)
+    const saved = await savePortfolioState(kvKey(chatId), existing, data.holdings, data.updatedAt);
 
     return NextResponse.json({
       ok: true,
@@ -160,10 +167,13 @@ export async function POST(request: Request) {
       holdings,
       count: holdings.length,
       action: body.action,
-      storage: isRedisAvailable() ? 'redis' : 'memory',
-      updatedAt: data.updatedAt,
+      storage: 'durable',
+      version: saved.version,
+      updatedAt: saved.updatedAt,
     });
   } catch (error) {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    if(error instanceof PortfolioConflict)return NextResponse.json({error:error.message}, {status:409});
+    if(error instanceof SyntaxError)return NextResponse.json({error:'Invalid JSON'}, {status:400});
+    return NextResponse.json({error:'Portfolio write not confirmed'}, {status:503});
   }
 }
