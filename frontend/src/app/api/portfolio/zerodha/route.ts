@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
-import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
+import {getSiteSessionOwner} from '@/lib/site-session';
 import {KITE_ORIGIN,KITE_FLOW_COOKIE,KITE_FLOW_TTL,kiteCredentials,kiteLoginUrl,kiteSameOrigin,kiteCallbackValid,kiteFlows,exchangeAndReadKite,exchangeKiteSession} from '@/lib/zerodha-web-flow';
 import {beginAutoSync,autoSyncStatus,stopAutoSync} from '@/lib/zerodha-auto-sync';
 import {readPortfolioState} from '@/lib/portfolio-durable';
@@ -10,14 +10,10 @@ const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referre
 const path='/api/portfolio/zerodha';
 const cookieOptions={httpOnly:true,secure:true,sameSite:'lax' as const,path,maxAge:KITE_FLOW_TTL/1000};
 const json=(body:object,status=200)=>NextResponse.json(body,{status,headers});
-async function owner(req:NextRequest){
- const want=await expectedToken(),got=req.cookies.get(SITE_COOKIE)?.value;
- return want&&got&&safeEqual(want,got)?want:null;
-}
 function clear(res:NextResponse){res.cookies.set(KITE_FLOW_COOKIE,'',{...cookieOptions,maxAge:0});return res}
 function back(status:'ready'|'failed'){return NextResponse.redirect(KITE_ORIGIN+'/portfolio?zerodha='+status,{status:303,headers});}
 export async function POST(req:NextRequest){
- const id=await owner(req);
+ const id=await getSiteSessionOwner(req);
  if(!id)return json({error:'Sign into Market Cockpit first.'},403);
  if(!kiteSameOrigin(req.headers.get('origin')))return json({error:'Invalid request origin.'},403);
  try{
@@ -55,7 +51,7 @@ export async function POST(req:NextRequest){
  }catch{return json({error:'Check the API key, API secret and user ID, then try again.'},400);}
 }
 export async function GET(req:NextRequest){
- const id=await owner(req);
+ const id=await getSiteSessionOwner(req);
  if(!id)return json({error:'Market Cockpit login expired. Sign in, then connect Zerodha again.'},403);
  const q=req.nextUrl.searchParams,state=req.cookies.get(KITE_FLOW_COOKIE)?.value;
  if(!kiteCallbackValid(q.get('mc_state'),state,q.get('status'),q.get('request_token')))return back('failed');

@@ -10,6 +10,7 @@ import {
   computeHHI,
   gradeHHI,
   topNConcentration,
+  valueRiskPositions,
   type QuoteLite,
   type RiskPosition,
   type Region,
@@ -49,7 +50,6 @@ interface Holding {
   symbol: string;
   entryPrice: number;
   quantity: number;
-  weight: number;
   addedAt: string;
   notes?: string;
 }
@@ -59,7 +59,7 @@ const SINGLE_NAME_FLAG = 0.15;   // 15% of book
 const SECTOR_FLAG = 0.35;        // 35% of book
 const DRAWDOWN_FLAG = 25;        // % off 52w high
 const THIN_LIQUIDITY_ABS = 50_000; // fallback abs threshold for volume-like proxy
-const FX_FALLBACK = 83.5;        // USD→INR fallback when no live rate is available — edit if stale
+const FX_FALLBACK = 83.5;
 
 // Quote sectors that are too generic to trust — a real sector source should win over these.
 const GENERIC_SECTORS = new Set(['other', 'unknown', '-', 'n/a', 'na']);
@@ -174,8 +174,7 @@ function Bar({
 // ── data hook ────────────────────────────────────────────────────────────────
 interface DeskData {
   positions: RiskPosition[];
-  totalValue: number;
-  quoteFields: { hasDrawdown: boolean; hasLiquidity: boolean };
+  totalValueInr: number;
   updatedAt: string;
 }
 
@@ -188,7 +187,7 @@ export default function RiskDeskPage() {
   const [loadingQuotes, setLoadingQuotes] = useState(true);
   const [quotesError, setQuotesError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string>('');
-  const [fx, setFx] = useState<{ rate: number; source: string; live: boolean }>({ rate: FX_FALLBACK, source: `fallback ${FX_FALLBACK} — edit if stale`, live: false });
+  const [fx, setFx] = useState<{ rate: number; source: string; live: boolean }>({ rate: FX_FALLBACK, source: 'fallback estimate', live: false });
 
   // 1) read holdings from localStorage (client only, in effect — SSR safe)
   useEffect(() => {
@@ -204,7 +203,6 @@ export default function RiskDeskPage() {
             symbol: String(h.symbol),
             entryPrice: Number(h.entryPrice) || 0,
             quantity: Number(h.quantity) || 0,
-            weight: Number(h.weight) || 0,
             addedAt: String(h.addedAt || ''),
             notes: h.notes ? String(h.notes) : undefined,
           }));
@@ -226,7 +224,6 @@ export default function RiskDeskPage() {
     (async () => {
       setLoadingQuotes(true);
       setQuotesError(null);
-      const map = new Map<string, QuoteLite>();
       let usJson: any = null;
       const load = async (market: Region) => {
         try {
@@ -234,22 +231,21 @@ export default function RiskDeskPage() {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
           if (market === 'us') usJson = json;
-          const rows = extractQuoteRows(json);
-          for (const row of rows) {
-            const q = toQuoteLite(row, market);
-            if (q && q.symbol && !map.has(q.symbol)) map.set(q.symbol, q);
-          }
-          return json?.updatedAt as string | undefined;
+          return { rows: extractQuoteRows(json).map(row => toQuoteLite(row, market)), updatedAt: json?.updatedAt as string | undefined };
         } catch (e) {
           return undefined;
         }
       };
-      // india first — it populates the map, so a symbol on both feeds infers ₹.
-      const [uIndia, uUs] = await Promise.all([load('india'), load('us')]);
+      const [india, us] = await Promise.all([load('india'), load('us')]);
       if (cancelled) return;
-      if (map.size === 0) setQuotesError('Live quotes are unavailable right now — showing entry-price estimates.');
+      // Merge in a fixed order so a quote response race cannot change a holding's currency.
+      const map = new Map<string, QuoteLite>();
+      for (const q of [...(india?.rows ?? []), ...(us?.rows ?? [])]) {
+        if (q?.symbol && !map.has(q.symbol)) map.set(q.symbol, q);
+      }
+      if (map.size === 0) setQuotesError('Live quotes are unavailable right now.');
       setQuotesBySymbol(map);
-      setUpdatedAt(uIndia || uUs || new Date().toISOString());
+      setUpdatedAt(india?.updatedAt || us?.updatedAt || (map.size > 0 ? new Date().toISOString() : ''));
 
       // ── earnings-grade sector enrichment (best-effort) ───────────────────
       // Many holdings get a generic "Other"/"Unknown" sector from the quotes
@@ -298,7 +294,7 @@ export default function RiskDeskPage() {
       const resolved = await resolveFx();
       if (cancelled) return;
       if (resolved) setFx(resolved);
-      else setFx({ rate: FX_FALLBACK, source: `fallback ${FX_FALLBACK} — edit if stale`, live: false });
+      else setFx({ rate: FX_FALLBACK, source: 'fallback estimate', live: false });
 
       setLoadingQuotes(false);
     })();
@@ -334,11 +330,10 @@ export default function RiskDeskPage() {
 
     const rows = holdings.map((h) => {
       const sym = normalizeSymbol(h.symbol);
-      const quote = quotesBySymbol.get(sym) || null;
-      const region: Region | null = quote ? quote.region : null;
-      const livePrice = quote?.price ?? null;
-      const effPrice = livePrice != null && livePrice > 0 ? livePrice : (h.entryPrice || 0);
-      const marketValue = (h.quantity || 0) * effPrice;
+      const matched = quotesBySymbol.get(sym);
+      const quote = matched?.region === 'us' && /\.(NS|BO)$/i.test(h.symbol) ? null : matched ?? null;
+      const region = quote?.region ?? null;
+      const livePrice = quote?.price && quote.price > 0 ? quote.price : null;
       // Sector priority: a usable (non-generic) quote sector wins; else the
       // earnings-grade sector, then conviction, then the raw quote sector as a
       // last resort before 'Unknown'. Prevents a generic "Other" from burying
@@ -358,31 +353,22 @@ export default function RiskDeskPage() {
         symbol: sym,
         quantity: h.quantity || 0,
         entryPrice: h.entryPrice || 0,
-        storedWeight: h.weight || 0,
         notes: h.notes,
         quote,
         region,
         sector,
         livePrice,
-        marketValue,
-        weight: 0, // filled below
         pnlPct,
         distFromHigh: quote?.distFromHigh ?? null,
         liquidity: quote?.liquidity ?? null,
-      } as RiskPosition;
+      };
     });
 
-    const totalValue = rows.reduce((a, r) => a + r.marketValue, 0);
-    for (const r of rows) {
-      r.weight = totalValue > 0 ? r.marketValue / totalValue : (r.storedWeight || 0) / 100;
-    }
-    rows.sort((a, b) => b.weight - a.weight);
+    const { positions, totalValueInr } = valueRiskPositions(rows, fx.rate);
+    positions.sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
 
-    const hasDrawdown = rows.some((r) => r.distFromHigh != null);
-    const hasLiquidity = rows.some((r) => r.liquidity != null);
-
-    return { positions: rows, totalValue, quoteFields: { hasDrawdown, hasLiquidity }, updatedAt };
-  }, [holdings, quotesBySymbol, gradeSector, convictionSector, screenerSector, updatedAt]);
+    return { positions, totalValueInr, updatedAt };
+  }, [holdings, quotesBySymbol, gradeSector, convictionSector, screenerSector, updatedAt, fx.rate]);
 
   // ── render: empty state ────────────────────────────────────────────────────
   if (holdings != null && holdings.length === 0) {
@@ -461,93 +447,76 @@ function Header({ updatedAt, loading }: { updatedAt: string; loading: boolean })
 
 // ── the main body (only rendered when we have positions) ─────────────────────
 function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: boolean; fx: { rate: number; source: string; live: boolean } }) {
-  const { positions, totalValue } = desk;
-  const n = positions.length;
-  const weights = positions.map((p) => p.weight);
-  const largest = positions[0];
-  const hhi = computeHHI(weights);
-  const grade = gradeHHI(hhi);
-  const top5 = topNConcentration(weights, 5);
+  const { positions, totalValueInr } = desk;
+  const priced = positions.filter((p): p is RiskPosition & { weight: number } => p.weight !== null);
+  const pricedCount = priced.length;
+  const unavailable = positions.length - pricedCount;
+  const weights = priced.map(p => p.weight);
+  const largest = priced[0];
+  const hhi = pricedCount > 0 ? computeHHI(weights) : null;
+  const grade = hhi === null ? null : gradeHHI(hhi);
+  const top5 = pricedCount > 0 ? topNConcentration(weights, 5) : null;
 
-  // region / currency split by market value
-  const byRegion = { india: 0, us: 0, unknown: 0 };
-  for (const p of positions) {
-    if (p.region === 'india') byRegion.india += p.marketValue;
-    else if (p.region === 'us') byRegion.us += p.marketValue;
-    else byRegion.unknown += p.marketValue;
-  }
-  const inrPct = totalValue > 0 ? (byRegion.india / totalValue) * 100 : 0;
-  const usdPct = totalValue > 0 ? (byRegion.us / totalValue) * 100 : 0;
-  const unkPct = totalValue > 0 ? (byRegion.unknown / totalValue) * 100 : 0;
-
-  // ── US sleeve (currency-adjusted) ─────────────────────────────────────────
-  // US names are those matched via the ?market=us feed (marketValue is in USD).
   const usPositions = positions.filter((p) => p.region === 'us');
-  const usSleeveUsd = usPositions.reduce((a, p) => a + p.marketValue, 0);      // native USD
-  const usSleeveInr = usSleeveUsd * fx.rate;                                    // converted
-  // FX-consistent book value in ₹: India & unmatched are already ₹, US converted.
-  const bookInr = byRegion.india + byRegion.unknown + usSleeveInr;
-  const usSleevePctOfBook = bookInr > 0 ? (usSleeveInr / bookInr) * 100 : 0;
+  const indiaValue = priced.filter(p => p.region === 'india').reduce((sum, p) => sum + (p.marketValue ?? 0), 0);
+  const usSleeveUsd = usPositions.reduce((sum, p) => sum + (p.marketValue ?? 0), 0);
+  const usSleeveInr = usPositions.reduce((sum, p) => sum + (p.marketValueInr ?? 0), 0);
+  const inrPct = totalValueInr > 0 ? (indiaValue / totalValueInr) * 100 : 0;
+  const usdPct = totalValueInr > 0 ? (usSleeveInr / totalValueInr) * 100 : 0;
 
   // sector aggregation
   const sectorMap = new Map<string, number>();
-  for (const p of positions) sectorMap.set(p.sector, (sectorMap.get(p.sector) || 0) + p.weight);
+  for (const p of priced) sectorMap.set(p.sector, (sectorMap.get(p.sector) || 0) + p.weight);
   const sectors = [...sectorMap.entries()].map(([name, w]) => ({ name, w })).sort((a, b) => b.w - a.w);
-  const topSector = sectors[0];
 
   // drawdown stats
-  const hasDrawdown = desk.quoteFields.hasDrawdown;
-  const drawdownRows = positions.filter((p) => p.distFromHigh != null).sort((a, b) => (b.distFromHigh || 0) - (a.distFromHigh || 0));
-  const bookOffHighsPct = hasDrawdown
-    ? positions.filter((p) => (p.distFromHigh || 0) > DRAWDOWN_FLAG).reduce((a, p) => a + p.weight, 0) * 100
-    : 0;
-  const deepDrawCount = drawdownRows.filter((p) => (p.distFromHigh || 0) > DRAWDOWN_FLAG).length;
+  const drawdownRows = priced.filter((p) => p.distFromHigh != null).sort((a, b) => (b.distFromHigh || 0) - (a.distFromHigh || 0));
+  const deepDrawRows = drawdownRows.filter((p) => (p.distFromHigh || 0) > DRAWDOWN_FLAG);
+  const bookOffHighsPct = deepDrawRows.reduce((a, p) => a + p.weight, 0) * 100;
+  const deepDrawCount = deepDrawRows.length;
 
   // liquidity — relative flag (bottom quartile of the proxy) + absolute floor
-  const hasLiquidity = desk.quoteFields.hasLiquidity;
-  const liqVals = positions.map((p) => p.liquidity).filter((v): v is number => v != null && v > 0).sort((a, b) => a - b);
+  const liqVals = priced.map((p) => p.liquidity).filter((v): v is number => v != null && v > 0).sort((a, b) => a - b);
   const liqQuartile = liqVals.length >= 4 ? liqVals[Math.floor(liqVals.length * 0.25)] : (liqVals[0] ?? 0);
-  const thinRows = hasLiquidity
-    ? positions.filter((p) => p.liquidity != null && p.liquidity > 0 && (p.liquidity <= liqQuartile || p.liquidity < THIN_LIQUIDITY_ABS))
-    : [];
+  const thinRows = priced.filter((p) => p.liquidity != null && p.liquidity > 0 && (p.liquidity <= liqQuartile || p.liquidity < THIN_LIQUIDITY_ABS));
 
   // ── risk flags ──────────────────────────────────────────────────────────
   const flags: { tone: 'bad' | 'warn'; text: string }[] = [];
-  for (const p of positions) {
+  if (unavailable > 0) flags.push({ tone: 'warn', text: `${unavailable} of ${positions.length} positions lack a usable market value. Exposure figures cover priced holdings.` });
+  for (const p of priced) {
     if (p.weight > SINGLE_NAME_FLAG) {
-      flags.push({ tone: p.weight > 0.25 ? 'bad' : 'warn', text: `${p.symbol} is ${(p.weight * 100).toFixed(0)}% of the book — single-name risk.` });
+      flags.push({ tone: p.weight > 0.25 ? 'bad' : 'warn', text: `${p.symbol} is ${(p.weight * 100).toFixed(0)}% of priced equity.` });
     }
   }
   for (const s of sectors) {
-    if (s.w > SECTOR_FLAG) flags.push({ tone: 'bad', text: `${s.name} sector is ${(s.w * 100).toFixed(0)}% of the book — sector concentration.` });
+    if (s.w > SECTOR_FLAG) flags.push({ tone: 'bad', text: `${s.name} is ${(s.w * 100).toFixed(0)}% of priced equity.` });
   }
-  if (hhi > 2500) flags.push({ tone: 'warn', text: `Portfolio HHI is ${Math.round(hhi)} (${grade.label}) — low effective diversification.` });
-  if (top5 > 70 && n > 5) flags.push({ tone: 'warn', text: `Top-5 names are ${top5.toFixed(0)}% of the book.` });
-  if (hasDrawdown && deepDrawCount > 0) {
+  if (hhi !== null && hhi > 2500) flags.push({ tone: 'warn', text: `HHI for priced equity is ${Math.round(hhi)}.` });
+  if (top5 !== null && top5 > 70 && pricedCount > 5) flags.push({ tone: 'warn', text: `Top-5 names are ${top5.toFixed(0)}% of priced equity.` });
+  if (deepDrawCount > 0) {
     flags.push({ tone: deepDrawCount >= 3 ? 'bad' : 'warn', text: `${deepDrawCount} holding${deepDrawCount > 1 ? 's sit' : ' sits'} >${DRAWDOWN_FLAG}% below the 52-week high.` });
   }
-  if (hasLiquidity && thinRows.length > 0) {
+  if (thinRows.length > 0) {
     flags.push({ tone: 'warn', text: `${thinRows.length} holding${thinRows.length > 1 ? 's show' : ' shows'} thin liquidity — harder to exit at size.` });
   }
-  if (unkPct > 0) flags.push({ tone: 'warn', text: `${unkPct.toFixed(0)}% of the book could not be matched to a live quote — figures use entry price.` });
 
   return (
     <>
       {/* 1. SUMMARY TILES */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginTop: 16 }}>
-        <Tile label="Positions" value={n} sub={`across ${sectors.length} sector${sectors.length === 1 ? '' : 's'}`} />
+        <Tile label="Positions" value={positions.length} sub={`${pricedCount} priced`} />
         <Tile
           label="Largest position"
           value={largest ? pct(largest.weight * 100, 0) : '—'}
           sub={largest ? largest.symbol : undefined}
-          tone={largest && largest.weight > SINGLE_NAME_FLAG ? 'bad' : 'good'}
+          tone={largest ? (largest.weight > SINGLE_NAME_FLAG ? 'bad' : 'good') : undefined}
         />
-        <Tile label="Top-5 concentration" value={pct(top5, 0)} sub={n <= 5 ? 'entire book' : `of ${n} names`} tone={top5 > 70 ? 'warn' : undefined} />
-        <Tile label="HHI" value={Math.round(hhi)} sub={grade.label} tone={grade.tone} />
+        <Tile label="Top-5 concentration" value={pct(top5, 0)} sub={pricedCount > 0 ? `of ${pricedCount} priced holdings` : undefined} tone={top5 !== null && top5 > 70 ? 'warn' : undefined} />
+        <Tile label="HHI" value={hhi === null ? '—' : Math.round(hhi)} sub={grade?.label} tone={grade?.tone} />
         <Tile
           label="Currency split"
-          value={<span style={{ fontSize: 18 }}>{`₹${inrPct.toFixed(0)} / $${usdPct.toFixed(0)}`}</span>}
-          sub="INR / USD"
+          value={pricedCount > 0 ? <span style={{ fontSize: 18 }}>{`${inrPct.toFixed(0)}% / ${usdPct.toFixed(0)}%`}</span> : '—'}
+          sub={usSleeveInr > 0 && !fx.live ? `INR / USD · FX estimate ₹${fx.rate.toFixed(2)}/$` : 'INR / USD'}
           tone="info"
         />
       </div>
@@ -556,8 +525,9 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 16, marginTop: 16 }}>
         {/* 2. CONCENTRATION */}
         <Card>
-          <SectionTitle hint="By live market value (qty × price). Names over 15% flagged.">Position concentration</SectionTitle>
-          {positions.map((p, i) => (
+          <SectionTitle hint="Share of priced equity in INR. Names over 15% flagged.">Position concentration</SectionTitle>
+          {pricedCount === 0 && <span style={{ color: C.t3 }}>Waiting for usable prices.</span>}
+          {priced.map((p, i) => (
             <Bar
               key={p.symbol}
               label={<span>{flag(p.region)} {p.symbol}</span>}
@@ -572,6 +542,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
         {/* 3. SECTOR */}
         <Card>
           <SectionTitle hint="Aggregated by sector. Any sector over 35% flagged.">Sector exposure</SectionTitle>
+          {pricedCount === 0 && <span style={{ color: C.t3 }}>Waiting for usable prices.</span>}
           {sectors.map((s) => (
             <Bar
               key={s.name}
@@ -586,8 +557,8 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
       </div>
 
       {/* 4. REGION / CURRENCY SPLIT */}
-      <Card style={{ marginTop: 16 }}>
-        <SectionTitle hint="Share of book market value by listing currency.">Region / currency split</SectionTitle>
+      {pricedCount > 0 && <Card style={{ marginTop: 16 }}>
+        <SectionTitle hint="Share of priced equity by listing currency, on an INR basis.">Region / currency split</SectionTitle>
         <div style={{ display: 'flex', height: 26, borderRadius: 6, overflow: 'hidden', border: `1px solid ${C.b1}` }}>
           {inrPct > 0 ? (
             <div style={{ width: `${inrPct}%`, background: C.saffron, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#111', fontSize: 11, fontWeight: 700, ...NUM }}>
@@ -599,18 +570,12 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
               {usdPct >= 8 ? `🇺🇸 ${usdPct.toFixed(0)}%` : ''}
             </div>
           ) : null}
-          {unkPct > 0 ? (
-            <div style={{ width: `${unkPct}%`, background: C.bg4, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.t3, fontSize: 11, ...NUM }}>
-              {unkPct >= 8 ? `? ${unkPct.toFixed(0)}%` : ''}
-            </div>
-          ) : null}
         </div>
         <div style={{ display: 'flex', gap: 18, marginTop: 10, fontSize: 12, color: C.t2, ...NUM }}>
-          <span>🇮🇳 INR {money(byRegion.india, 'india')} · {inrPct.toFixed(1)}%</span>
-          <span>🇺🇸 USD {money(byRegion.us, 'us')} · {usdPct.toFixed(1)}%</span>
-          {byRegion.unknown > 0 ? <span style={{ color: C.t3 }}>Unmatched · {unkPct.toFixed(1)}%</span> : null}
+          <span>🇮🇳 INR {money(indiaValue, 'india')} · {inrPct.toFixed(1)}%</span>
+          <span>🇺🇸 USD {money(usSleeveUsd, 'us')} · {usdPct.toFixed(1)}%</span>
         </div>
-      </Card>
+      </Card>}
 
       {/* 4b. CURRENCY-ADJUSTED RETURNS — US SLEEVE (only when US names held) */}
       {usPositions.length > 0 ? (
@@ -618,14 +583,14 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
           <SectionTitle
             hint={`USD→INR ${fx.rate.toFixed(2)} · ${fx.source}. Native return is USD-vs-USD; ₹ value converts at the current rate.`}
           >
-            Currency-adjusted returns — US sleeve
+            US holdings and currency exposure
           </SectionTitle>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginBottom: 14 }}>
-            <Tile label="US sleeve (USD)" value={money(usSleeveUsd, 'us')} sub={`${usPositions.length} name${usPositions.length === 1 ? '' : 's'}`} tone="info" />
-            <Tile label="US sleeve (INR)" value={money(usSleeveInr, 'india')} sub={`@ ₹${fx.rate.toFixed(2)}/$`} tone="info" />
-            <Tile label="US % of book" value={pct(usSleevePctOfBook, 0)} sub="FX-consistent ₹ basis" />
-            <Tile label="USD/INR" value={fx.rate.toFixed(2)} sub={fx.live ? 'live' : 'fallback — edit if stale'} tone={fx.live ? 'good' : 'warn'} />
+            <Tile label="Priced US equity (USD)" value={usSleeveUsd > 0 ? money(usSleeveUsd, 'us') : '—'} sub={`${usPositions.filter(p => p.weight !== null).length} of ${usPositions.length} holdings priced`} tone="info" />
+            <Tile label="Priced US equity (INR)" value={usSleeveInr > 0 ? money(usSleeveInr, 'india') : '—'} sub={`@ ₹${fx.rate.toFixed(2)}/$`} tone="info" />
+            <Tile label="US % of priced equity" value={pct(totalValueInr > 0 ? usdPct : null, 0)} sub="INR basis" />
+            <Tile label="USD/INR" value={fx.rate.toFixed(2)} sub={fx.live ? 'live' : 'fallback estimate'} tone={fx.live ? 'good' : 'warn'} />
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -647,7 +612,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
                       {p.pnlPct == null ? '—' : `${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(1)}%`}
                     </td>
                     <td style={{ padding: '8px 12px', textAlign: 'right', color: C.t1, ...NUM }}>{money(p.marketValue, 'us')}</td>
-                    <td style={{ padding: '8px 12px', textAlign: 'right', color: C.saffron, ...NUM }}>{money(p.marketValue * fx.rate, 'india')}</td>
+                    <td style={{ padding: '8px 12px', textAlign: 'right', color: C.saffron, ...NUM }}>{money(p.marketValueInr, 'india')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -655,19 +620,15 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
           </div>
 
           <div style={{ marginTop: 12, padding: '10px 12px', background: C.bg2, border: `1px solid ${C.b2}`, borderRadius: 8, fontSize: 11.5, color: C.t3, lineHeight: 1.5 }}>
-            <strong style={{ color: C.t2 }}>FX contribution.</strong> Native returns above are USD-vs-USD and carry no currency effect.
-            Your rupee outcome on this sleeve — worth {money(usSleeveInr, 'india')} today at ₹{fx.rate.toFixed(2)}/$ — also moves with USD/INR:
-            a stronger rupee erodes it, a weaker rupee lifts it, independent of the underlying stocks.
-            We don&apos;t store the exchange rate at purchase, so a precise ₹ P&amp;L (with its FX split) can&apos;t be shown — treat the ₹ figure as a current-rate snapshot, not a locked-in gain.
-            {fx.live ? '' : ` Rate shown is a fallback (${fx.rate.toFixed(2)}) — no live USD/INR was available; edit ${'FX_FALLBACK'} if stale.`}
+            Returns are shown in USD. The INR column values each holding at the displayed exchange rate. Calculating INR returns requires the exchange rate at purchase.
           </div>
         </Card>
       ) : null}
 
       {/* 5. DRAWDOWN (only if data available) */}
-      {hasDrawdown ? (
+      {drawdownRows.length > 0 ? (
         <Card style={{ marginTop: 16 }}>
-          <SectionTitle hint={`Distance below 52-week high. ${pct(bookOffHighsPct, 0)} of the book sits >${DRAWDOWN_FLAG}% off highs.`}>
+          <SectionTitle hint={`Distance below 52-week high. ${pct(bookOffHighsPct, 0)} of priced equity sits >${DRAWDOWN_FLAG}% off highs.`}>
             Drawdown / distance from 52-week high
           </SectionTitle>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: '0 24px' }}>
@@ -686,7 +647,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
       ) : null}
 
       {/* 6. LIQUIDITY (only if data available) */}
-      {hasLiquidity && thinRows.length > 0 ? (
+      {thinRows.length > 0 ? (
         <Card style={{ marginTop: 16 }}>
           <SectionTitle hint="Holdings in the thinnest-liquidity quartile of your book — costlier to exit at size.">
             Liquidity / thin-float watch
@@ -694,7 +655,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {thinRows.map((p) => (
               <span key={p.symbol} style={{ ...NUM, fontSize: 12, background: C.bg2, border: `1px solid ${C.warn}`, color: C.t1, borderRadius: 6, padding: '4px 10px' }}>
-                {flag(p.region)} {p.symbol} · {pct(p.weight * 100, 0)} of book
+                {flag(p.region)} {p.symbol} · {pct(p.weight * 100, 0)} of priced equity
               </span>
             ))}
           </div>
@@ -741,7 +702,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
                   <td style={{ padding: '8px 12px', textAlign: 'right', color: C.t2, ...NUM }}>{price(p.entryPrice, p.region)}</td>
                   <td style={{ padding: '8px 12px', textAlign: 'right', color: p.livePrice == null ? C.t4 : C.t1, ...NUM }}>{p.livePrice == null ? '—' : price(p.livePrice, p.region)}</td>
                   <td style={{ padding: '8px 12px', textAlign: 'right', color: C.t1, ...NUM }}>{money(p.marketValue, p.region)}</td>
-                  <td style={{ padding: '8px 12px', textAlign: 'right', color: p.weight > SINGLE_NAME_FLAG ? C.err : C.t1, fontWeight: p.weight > SINGLE_NAME_FLAG ? 700 : 400, ...NUM }}>{pct(p.weight * 100)}</td>
+                  <td style={{ padding: '8px 12px', textAlign: 'right', color: (p.weight ?? 0) > SINGLE_NAME_FLAG ? C.err : C.t1, fontWeight: (p.weight ?? 0) > SINGLE_NAME_FLAG ? 700 : 400, ...NUM }}>{p.weight === null ? '—' : pct(p.weight * 100)}</td>
                   <td style={{ padding: '8px 12px', textAlign: 'right', color: p.pnlPct == null ? C.t4 : p.pnlPct >= 0 ? C.bull : C.bear, ...NUM }}>
                     {p.pnlPct == null ? '—' : `${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(1)}%`}
                   </td>
@@ -756,8 +717,7 @@ function DeskBody({ desk, loadingQuotes, fx }: { desk: DeskData; loadingQuotes: 
       </Card>
 
       <div style={{ fontSize: 11, color: C.t4, marginTop: 14, lineHeight: 1.5 }}>
-        Weights are computed from live market value (quantity × live price; entry price when a live quote is unavailable).
-        Region and currency are inferred from which feed each symbol matched. Not investment advice.
+        Weights use the latest available prices and convert US holdings to INR. Listing currency comes from the matched quote feed.
       </div>
     </>
   );

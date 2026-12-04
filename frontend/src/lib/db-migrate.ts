@@ -464,6 +464,16 @@ export const MIGRATIONS: readonly Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS tradebook_upload_chunk_received_idx ON tradebook_upload_chunk (received_at);`,
   },
+  {
+    id: 16, name: 'revocable-owner-sessions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS owner_site_session (
+        token_hash TEXT PRIMARY KEY,
+        owner_binding TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS owner_site_session_expiry_idx ON owner_site_session (expires_at);`,
+  },
 ] as const;
 
 const LOCK_ID = 88_301_883;   // advisory-lock id for migrations

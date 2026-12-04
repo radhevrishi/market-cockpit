@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
+import {hasSiteSession} from '@/lib/site-session';
 import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
 import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision, normalizePortfolioReplacement, InvalidPortfolioReplacement, finalizePortfolioMutation } from '@/lib/portfolio-durable';
 
@@ -83,9 +83,7 @@ export async function POST(request: NextRequest) {
 
     const existing = await readPortfolioState(kvKey(chatId));
     if(body.action==='broker-preview'||body.action==='broker-confirm'){
-      const want=await expectedToken();
-      const got=request.cookies.get(SITE_COOKIE)?.value||'';
-      if(!isAdmin||!want||!got||!safeEqual(want,got))return NextResponse.json({error:'Owner login required for brokerage import'}, {status:403});
+      if(!isAdmin||!(await hasSiteSession(request)))return NextResponse.json({error:'Owner login required for brokerage import'}, {status:403});
       if(typeof body.csv!=='string'||typeof body.account!=='string'||body.singleAccount!==true)return NextResponse.json({error:'A snapshot and explicit single-account confirmation are required'}, {status:400});
       requirePortfolioRevision(existing.version,body.baseVersion,true);
       if(body.action==='broker-preview'){

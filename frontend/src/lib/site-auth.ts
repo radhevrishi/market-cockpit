@@ -14,14 +14,12 @@
 //   · public market-data APIs stay open (the scheduled Claude briefs read
 //     /api/v1/earnings/graded*).
 //
-// Edge-safe: Web Crypto only, no Node imports — middleware imports this.
-// The cookie holds SHA-256("mc-site:v1:" + password), never the password;
-// changing MC_SITE_PASSWORD on Railway logs every browser out.
-// NOT SET → FAIL CLOSED: pages send you to /login, which says what to set.
+// Browser sessions use opaque tokens validated by site-session.ts. Owner
+// credentials also bind server-side integrations to the configured owner.
 // ═══════════════════════════════════════════════════════════════════════════
 
 export const SITE_COOKIE = 'mc_site';
-export const SITE_COOKIE_MAX_AGE_S = 180 * 24 * 3600;
+export const SITE_COOKIE_MAX_AGE_S = 30 * 24 * 3600;
 
 /** Personal data or paid AI. Cookie or service key required. */
 export const PROTECTED_API_PREFIXES = [
@@ -84,7 +82,7 @@ export function sitePassword(): string | null {
   return p.length >= 8 ? p : null;
 }
 
-export async function expectedToken(): Promise<string | null> {
+export async function ownerCredentialFingerprint(): Promise<string | null> {
   const p = sitePassword();
   return p ? sha256Hex(`mc-site:v1:${p}`) : null;
 }

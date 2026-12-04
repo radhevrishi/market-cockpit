@@ -2,7 +2,7 @@
 // See lib/india-results-pdf.ts for what it does and why.
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import { runResultsPdf, RESULTS_TOOL, RP_MODEL, RP_FEATURE, type RpDeps, type RpKv } from '@/lib/india-results-pdf-run';
 import { RP_QUEUE_KEY, RP_STATUS_KEY, type RpQueueItem } from '@/lib/india-results-pdf';
 
@@ -15,12 +15,6 @@ const CF_WORKER_URL = process.env.CF_WORKER_URL || 'https://mc-scraper.radhev-23
 const RESULTS_SUBJECT = /financial result|results? for the (quarter|period)|outcome of (the )?board meeting|un-?audited|audited/i;
 const NOT_RESULTS = /intimation|newspaper|advertisement|trading window|record date|investor (meet|call)|transcript/i;
 
-async function authorised(req: NextRequest): Promise<boolean> {
-  if (hasServiceKey(req.headers.get('x-cron-secret')) || hasServiceKey(req.headers.get('x-mc-key'))) return true;
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
 const ipOf = (req: NextRequest) => req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
 
 function realKv(timeoutMs = 5_000): RpKv {
@@ -119,7 +113,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await authorised(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
+  if (!(await siteAuthOk(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
   if (!checkRateLimit(`results-pdf:post:${ipOf(req)}`, 4, 60_000).allowed) return NextResponse.json({ ok: false, error: 'rate limited' }, { status: 429, headers: NO_STORE });
   const sp = new URL(req.url).searchParams;
   const maxItems = Math.max(1, Math.min(60, Number(sp.get('max_items')) || 12));   // zzz1221: 60 (4 read at once)

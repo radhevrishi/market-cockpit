@@ -10,7 +10,8 @@
 // Responses carry counts only — never a key.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from 'next/server';
-import { SITE_COOKIE, expectedToken, safeEqual, hasServiceKey } from '@/lib/site-auth';
+import { hasServiceKey } from '@/lib/site-auth';
+import { siteAuthOk } from '@/lib/site-auth-request';
 import { realDocsKv } from '@/lib/guidance-docs-store';
 import { ingestNseResults, NSE_RESULTS_COVERAGE_KEY, NSE_RESULTS_MAX_DAYS_PER_REQUEST, type NseResultsCoverage } from '@/lib/nse-results-store';
 
@@ -23,15 +24,8 @@ const MAX_BODY_BYTES = 6 * 1024 * 1024;
 const MAX_ROWS = 8_000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-async function authorised(req: NextRequest): Promise<boolean> {
-  if (hasServiceKey(req.headers.get('x-cron-secret')) || hasServiceKey(req.headers.get('x-mc-key'))) return true;
-  const want = await expectedToken();
-  const got = req.cookies.get(SITE_COOKIE)?.value || '';
-  return !!want && !!got && safeEqual(want, got);
-}
-
 export async function GET(req: NextRequest) {
-  if (!(await authorised(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
+  if (!(await siteAuthOk(req))) return NextResponse.json({ ok: false, error: 'login required' }, { status: 401, headers: NO_STORE });
   const cov = await realDocsKv().get<NseResultsCoverage>(NSE_RESULTS_COVERAGE_KEY);
   return NextResponse.json({ ok: true, coverage: cov ?? null }, { headers: NO_STORE });
 }

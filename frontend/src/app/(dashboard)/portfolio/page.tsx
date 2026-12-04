@@ -16,7 +16,7 @@ import PortfolioEarningsTab from '../watchlists/PortfolioEarningsTab'; // zzz285
 import TickerExportToolbar from '@/components/TickerExportToolbar';
 import ReturnVsIndexCard from '@/components/ReturnVsIndexCard';
 import CockpitHero from '@/components/CockpitHero'; // zzz533 — premium market-context band
-import { isPricedRow, bookTotals, unpricedNote, neutralSignalLabel } from '@/lib/book-totals'; // zzz898
+import { isPricedRow, bookTotals, unpricedNote, neutralSignalLabel, positionDayPnl } from '@/lib/book-totals';
 import { openPassport } from '@/lib/engines';
 import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
@@ -81,6 +81,7 @@ export default function PortfolioPage() {
   // doesn't carry sectorTrend (the common case for portfolio holdings).
   const [trendMap, setTrendMap] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [portfolioLoaded, setPortfolioLoaded] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [sortField, setSortField] = useState<SortField>('weight');
@@ -156,7 +157,7 @@ export default function PortfolioPage() {
       setHoldings(getStoredHoldings());
       setSyncIssue('Server portfolio unavailable; displaying the local copy. Edits remain local until the server can be reloaded.');
     };
-    init();
+    void init().finally(() => setPortfolioLoaded(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -194,23 +195,22 @@ export default function PortfolioPage() {
     setIsRefreshing(true);
     setFetchError(null);
     try {
-      const bulkQuotes = await fetchStockQuotes();
-      const bulkTickers = new Set(bulkQuotes.map(q => q.ticker));
+      let bulkQuotes: StockQuote[] = [];
+      let bulkError: unknown;
+      try { bulkQuotes = await fetchStockQuotes(); }
+      catch (error) { bulkError = error; }
       const holdingSymbols = holdings.map(h => h.symbol);
-      // PATCH zzz90 (EO5) — also fall back when bulk HAS ticker but price <= 0
-      // (handles the case where /api/market/quotes?market=india aborted under cold-build
-      // and Promise.allSettled kept the US-only success bucket → all 17 IN holdings missing prices)
-      const bulkByTicker = new Map(bulkQuotes.map((q: any) => [String(q.ticker).toUpperCase(), q]));
+      const bulkByTicker = new Map(bulkQuotes.map(q => [String(q.ticker).toUpperCase(), q]));
       const missing = holdingSymbols.filter((s: string) => {
         const q = bulkByTicker.get(s.toUpperCase()) || bulkByTicker.get(normalizeTicker(s).toUpperCase());
-        return !q || !(Number(q.price) > 0);
+        return !isPricedRow({ cmp: q?.price });
       });
 
       let allQuotes = bulkQuotes;
       if (missing.length > 0) {
         // PATCH zzz92 — when bulk had many holdings missing, retry bulk India ONCE
         // before falling to per-symbol (per-symbol can't handle batches reliably).
-        if (missing.length >= 5) {
+        if (!bulkError && missing.length >= 5) {
           try {
             const retryRes = await fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}&_=${Date.now()}`, {
               signal: AbortSignal.timeout(60_000)
@@ -228,7 +228,7 @@ export default function PortfolioPage() {
                   indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0,
                 }));
                 // Merge unique by ticker
-                const seen = new Set(bulkQuotes.map(q => q.ticker.toUpperCase()));
+                const seen = new Set(bulkQuotes.filter(q => isPricedRow({ cmp: q.price })).map(q => q.ticker.toUpperCase()));
                 for (const q of mapped) {
                   if (!seen.has(q.ticker.toUpperCase()) && (Number(q.price) || 0) > 0) {
                     bulkQuotes.push(q);
@@ -258,6 +258,7 @@ export default function PortfolioPage() {
         }
       }
 
+      if (bulkError && !allQuotes.some(q => isPricedRow({ cmp: q.price }))) throw bulkError;
       setQuotes(allQuotes);
 
       // zzz883: signals and trend change slowly — fetched together (not one after the other) and at most every 15 minutes;
@@ -482,20 +483,20 @@ export default function PortfolioPage() {
       const upperNorm = String(normalized || '').toUpperCase();
       // zzz296 — also try base ticker (strip NSE trading-segment suffix)
       const upperNoSuffix = upperSym.replace(/-(BE|BZ|BL|EQ|SM|T)$/i, '');
-      const quote = quotes.find(q => {
+      const matches = (q: StockQuote) => {
         const qt = String(q.ticker || '').toUpperCase();
         return qt === upperSym || qt === upperNorm || (upperNoSuffix !== upperSym && qt === upperNoSuffix);
-      });
-      const cmp = quote?.price || 0;
+      };
+      const quote = quotes.find(q => matches(q) && isPricedRow({ cmp: q.price })) ?? quotes.find(matches);
+      const rawPrice = Number(quote?.price ?? 0);
+      const cmp = isPricedRow({ cmp: rawPrice }) ? rawPrice : 0;
       const change = quote?.change || 0;
       const changePercent = quote?.changePercent || 0;
       const investedValue = h.entryPrice * h.quantity;
-      const currentValue = cmp > 0 ? cmp * h.quantity : investedValue; // fallback to invested if no live price
-      const pnl = currentValue - investedValue;
+      const currentValue = cmp * h.quantity;
+      const pnl = cmp > 0 ? currentValue - investedValue : 0;
       const pnlPercent = investedValue > 0 ? (pnl / investedValue) * 100 : 0;
-      // Correct: day P&L = (changePercent/100) × current_market_value
-      // Old formula (change × qty) was wrong: absolute price change varies across stocks
-      const dayPnl = cmp > 0 ? (changePercent / 100) * currentValue : 0;
+      const dayPnl = positionDayPnl(h.quantity, cmp, change, changePercent);
       const signal = intelligence.get(h.symbol) || intelligence.get(normalized);
       // PATCH 0437 BUG-021 — fallback Score from Multibagger localStorage when
       // intelligence signal is missing. Reads mb_excel_scored_v2 (India) and
@@ -885,7 +886,7 @@ export default function PortfolioPage() {
       <div style={{ marginBottom: 16 }}><CockpitHero /></div>
 
       {/* ── Summary ─────────────────────────────────────────────────── */}
-      <PortfolioSummary rows={sortedRows} holdings={holdings} />
+      {portfolioLoaded && <PortfolioSummary rows={sortedRows} />}
       <div style={{ marginTop: 16 }}><ReturnVsIndexCard /></div>{/* zzz514 */}
 
       {/* PATCH 1100 — view tabs + market-cap filter */}

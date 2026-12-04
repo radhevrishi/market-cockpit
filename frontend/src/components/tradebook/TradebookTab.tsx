@@ -3,10 +3,11 @@
 // before is ignored), then returns (XIRR overall / this year / by fiscal year, against Nifty Smallcap 100), holdings
 // inferred holdings with optional portfolio reconciliation, estimated dividends, and trades / P&L.
 import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { parseCsv } from '@/lib/csv';
 import { applyHoldingsDiff, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
 import type { TradebookAnalytics } from '@/lib/tradebook/server';
-import {completedTradebookHashes,confirmedTradebookBatch} from '@/lib/tradebook/upload-recovery';
+import { confirmedTradebookBatch } from '@/lib/tradebook/upload-recovery';
 import { C, inr, pct, tone, Card, Kpi, th, thL, td, tdL } from './tb-ui';
 import { StockAnalytics, SortTable } from './StockAnalytics';
 
@@ -232,6 +233,8 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const [log, setLog] = useState<string[]>([]);
   const [sub, setSub] = useState<'performance' | 'stocks' | 'holdings' | 'pnl' | 'dividends' | 'portfolio' | 'files'>('performance');
   const [applied, setApplied] = useState<{ changes: HoldingChange[]; before: H[]; version: number } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploading = useRef(false);
 
   const load = useCallback(async (force = false) => {
     setBusy(force ? 'Recomputing with fresh prices… (about a minute)' : 'Loading your last result…'); setErr(null);
@@ -245,11 +248,14 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   }, []);
 
   useEffect(() => {
+    let active = true;
     (async () => {
-      const r = await fetch('/api/v1/tradebook').then((x) => x.json()).catch(() => null);
+      const r = await fetch('/api/v1/tradebook', { signal: AbortSignal.timeout(30_000) }).then((x) => x.json()).catch(() => null);
+      if (!active || uploading.current) return;
       if (r?.files) setFiles(r.files);
       if (r?.files?.length) void load();
     })();
+    return () => { active = false; };
   }, [load]);
 
   const autoApply = useCallback(async (a: TradebookAnalytics) => {
@@ -274,51 +280,65 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
     } finally { setBusy(null); }
   }, [holdings, onApply, portfolioVersion]);
 
-  const onFiles = useCallback(async (list: File[]) => {   // zzz1238 — an array copied at once (a FileList empties when the input is cleared)
-    if (!list.length) { setErr('No file picked.'); return; }
+  const onFiles = useCallback(async (list: File[]) => {
+    if (!list.length || uploading.current) return;
+    uploading.current = true;
     setErr(null); setLog([]);
-    const XLSX = await import('xlsx');
-    // Refresh completion metadata before skipping files; interrupted imports remain retryable.
-    const latest=await fetch('/api/v1/tradebook',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
-    const known=completedTradebookHashes(latest?.ok===true&&Array.isArray(latest.files)?latest.files:[]);
+    setBusy('Reading tradebook files…');
     let total = 0;
-    for (const file of list) {
-      setBusy(`Reading ${file.name}…`);
-      try {
-        const buf = await file.arrayBuffer();
-        const hash = await sha256(buf);
-        if (known.has(hash)) { setLog((l) => [...l, `${file.name}: uploaded before — skipped.`]); continue; }
-        // Console CSV order IDs can be 19 digits; keep them as exact text.
-        const wb = /\.csv$/i.test(file.name)
-          ? XLSX.read(new TextDecoder('utf-8').decode(buf), { type: 'string', raw: true })
-          : XLSX.read(buf, { type: 'array' });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true }) as unknown[][];
-        const p = parseTradebookRows(rows);
-        if (!p.trades.length) { setLog((l) => [...l, `${file.name}: no trades found (is it a Zerodha equity tradebook?).`]); continue; }
-        if(p.skipped>0)throw Error(p.skipped+' invalid trade rows detected. Correct the file before importing; no new batches submitted.');
-        if (p.trades.length > MAX_TRADEBOOK_FILE_ROWS) throw Error(`File exceeds ${MAX_TRADEBOOK_FILE_ROWS.toLocaleString()} trade rows. Export a shorter date range.`);
-        const uploadId = crypto.randomUUID();
-        let added = 0, dup = false;
-        for (let i = 0; i < p.trades.length; i += TRADEBOOK_UPLOAD_CHUNK_SIZE) {
-          const chunk: Trade[] = p.trades.slice(i, i + TRADEBOOK_UPLOAD_CHUNK_SIZE);
-          const last = i + chunk.length === p.trades.length;
-          setBusy(last ? `Committing ${file.name}…` : `Preparing ${file.name} — ${i + chunk.length} of ${p.trades.length} trades…`);
-          const r = await fetch('/api/v1/tradebook/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length }, trades: chunk, last, uploadId, offset: i }) });
-          const j = await r.json().catch(() => null);
-          if(!r.ok)throw Error(j?.error||`HTTP ${r.status}`);
-          const ack=confirmedTradebookBatch(j,chunk.length,last ? p.trades.length : 0);
-          if(ack.duplicateFile){dup=true;break;}
-          added+=ack.added;
+    let confirmedFile = false;
+    try {
+      for (const file of list) {
+        setBusy(`Reading ${file.name}…`);
+        try {
+          const buf = await file.arrayBuffer();
+          const hash = await sha256(buf);
+          const csv = /\.csv$/i.test(file.name) ? new TextDecoder().decode(buf) : null;
+          // Keep long execution IDs as text. Use SheetJS for Excel and alternate CSV delimiters.
+          let p = csv === null ? null : parseTradebookRows(parseCsv(csv));
+          if (p === null || (p.trades.length === 0 && p.skipped === 0)) {
+            const xlsx = await import('xlsx');
+            const workbook = csv === null ? xlsx.read(buf, { type: 'array' }) : xlsx.read(csv, { type: 'string', raw: true });
+            const rows = xlsx.utils.sheet_to_json<unknown[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1, raw: true });
+            p = parseTradebookRows(rows);
+          }
+          if (p.skipped > 0) throw new Error(`${p.skipped} invalid trade ${p.skipped === 1 ? 'row' : 'rows'}. Correct the file before importing.`);
+          if (!p.trades.length) throw new Error('No trades found. Select a Zerodha equity tradebook.');
+          if (p.trades.length > MAX_TRADEBOOK_FILE_ROWS) throw new Error(`File exceeds ${MAX_TRADEBOOK_FILE_ROWS.toLocaleString()} trade rows. Export a shorter date range.`);
+          const uploadId = crypto.randomUUID();
+          const metadata = { hash, name: file.name, from: p.from, to: p.to, rows: p.trades.length };
+          let added = 0;
+          let duplicate = false;
+          for (let i = 0; i < p.trades.length; i += TRADEBOOK_UPLOAD_CHUNK_SIZE) {
+            const chunk: Trade[] = p.trades.slice(i, i + TRADEBOOK_UPLOAD_CHUNK_SIZE);
+            const last = i + chunk.length === p.trades.length;
+            setBusy(last ? `Committing ${file.name}…` : `Preparing ${file.name} · ${i + chunk.length} of ${p.trades.length} trades…`);
+            const r = await fetch('/api/v1/tradebook/upload', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(last ? 290_000 : 60_000),
+              body: JSON.stringify({ file: metadata, trades: chunk, last, uploadId, offset: i }),
+            });
+            const j = await r.json().catch(() => null);
+            if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+            const ack = confirmedTradebookBatch(j, chunk.length, last ? p.trades.length : 0);
+            if (ack.duplicateFile) { duplicate = true; break; }
+            added += ack.added;
+          }
+          confirmedFile = true;
+          total += added;
+          const tradeCount = `${p.trades.length} ${p.trades.length === 1 ? 'trade' : 'trades'}`;
+          const priorCount = p.trades.length - added;
+          setLog((l) => [...l, duplicate ? `${file.name} · Already uploaded.` : `${file.name} · ${tradeCount}, ${added} new${priorCount ? ` (${priorCount} already stored)` : ''}.`]);
+        } catch (e: unknown) {
+          const message = e instanceof Error ? e.message : String(e);
+          setLog((l) => [...l, `${file.name} · ${message.slice(0, 180)}`]);
         }
-        known.add(hash);
-        total += added;
-        setLog((l) => [...l, dup ? `${file.name}: uploaded before — skipped.` : `${file.name}: ${p.from} → ${p.to}, ${p.trades.length} trades, ${added} new${added < p.trades.length ? ` (${p.trades.length - added} already stored)` : ''}.`]);
-      } catch (e: any) { setLog((l) => [...l, `${file.name}: failed — ${String(e?.message || e).slice(0, 120)}`]); }
+      }
+      if (confirmedFile) await load(total > 0);
+    } finally {
+      uploading.current = false;
+      setBusy(null);
     }
-    setBusy(null);
-    await load(total > 0);
-    if (total > 0) setLog(l => [...l, 'Historical trades saved. Current holdings were not changed; use the Zerodha holdings connection for authoritative balances.']);
   }, [load]);
 
   const undo = useCallback(async () => {
@@ -350,14 +370,15 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
             {(data as any).stale ? ' Trades have changed since then — press ↻ Recompute.' : (data as any).outdated ? ' The site\'s calculation has been improved since — press ↻ Recompute to apply it.' : ''}
           </div>
         )}
-        <label style={{ display: 'block', border: `1.5px dashed ${C.line}`, borderRadius: 10, padding: 18, textAlign: 'center', cursor: busy ? 'wait' : 'pointer', color: C.mute, fontSize: 13 }}>
-          <input type="file" accept=".xlsx,.xls,.csv" multiple disabled={!!busy} style={{ display: 'none' }} onChange={(e) => { const picked = Array.from(e.target.files || []); e.currentTarget.value = ''; void onFiles(picked); }} />
-          <b style={{ color: C.txt }}>Choose tradebook files</b> (Console → Reports → Tradebook → Equity, one file per year is fine).<br />
+        <div style={{ border: `1.5px dashed ${C.line}`, borderRadius: 10, padding: 18, textAlign: 'center', color: C.mute, fontSize: 13 }}>
+          <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv" multiple disabled={!!busy} hidden onChange={(e) => { const picked = Array.from(e.target.files || []); e.currentTarget.value = ''; void onFiles(picked); }} />
+          <button type="button" disabled={!!busy} onClick={() => fileInput.current?.click()} style={{ padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.txt, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Choose tradebook files</button>
+          <p>Console → Reports → Tradebook → Equity. One file per year is fine.</p>
           Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. Historical uploads update trade history only, not current holdings. Use the Zerodha connection for holdings.
-        </label>
-        {busy && <div style={{ marginTop: 10, color: C.blue, fontSize: 12.5 }}>⏳ {busy}</div>}
-        {err && <div style={{ marginTop: 10, color: C.red, fontSize: 12.5 }}>⚠ {err}</div>}
-        {log.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{log.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+        </div>
+        {busy && <div role="status" style={{ marginTop: 10, color: C.blue, fontSize: 12.5 }}>{busy}</div>}
+        {err && <div role="alert" style={{ marginTop: 10, color: C.red, fontSize: 12.5 }}>{err}</div>}
+        <div aria-live="polite">{log.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{log.map((x, i) => <li key={i}>{x}</li>)}</ul>}</div>
         {applied && (
           <div style={{ marginTop: 10, padding: 10, border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 12.5 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>Changes made to your portfolio</b><button onClick={undo} disabled={!!busy || portfolioVersion === null} style={{ fontSize: 11.5, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.amber}`, color: C.amber, background: 'transparent', cursor: 'pointer' }}>↶ Undo</button></div>

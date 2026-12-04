@@ -95,8 +95,8 @@ describe('manifest', () => {
 });
 
 describe('login cookie survives in the installed app', () => {
-  test('180 days, HttpOnly, SameSite=Lax, Secure in production', () => {
-    assert.ok(SITE_COOKIE_MAX_AGE_S >= 180 * 24 * 3600);
+  test('30 days, HttpOnly, SameSite=Lax, Secure in production', () => {
+    assert.equal(SITE_COOKIE_MAX_AGE_S, 30 * 24 * 3600);
     const route = readFileSync(join(APP, 'api', 'auth', 'login', 'route.ts'), 'utf8');
     assert.match(route, /httpOnly: true/);
     assert.match(route, /sameSite: 'lax'/);

@@ -2,7 +2,8 @@
 // EO earlier-day label, results-PDF figures tied to their quoted row (+ disagreements recorded), Small & mid toggle.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPricedRow, pricedValue, bookTotals, unpricedNote, neutralSignalLabel } from '../book-totals';
+import { isPricedRow, pricedValue, bookTotals, unpricedNote, neutralSignalLabel, positionDayPnl } from '../book-totals';
+import { computeHHI, valueRiskPositions } from '../risk-metrics';
 import { eoFallbackLabel } from '../eo-fallback-label';
 import { checkResultsAnswer, overlayResultsPdf, figureOnRow, quoteSupport, resultsPdfDisagreements } from '../india-results-pdf';
 import { passesSmallMid, smallMidCounts, knownCapCr, SMALL_MID_MAX_CR } from '../small-mid-filter';
@@ -11,7 +12,7 @@ import { CB_SMALL_MID_MAX_CR } from '../conviction-filter-india';
 describe('zzz898 — My Book totals', () => {
   const rows = [
     { cmp: 110, investedValue: 1000, currentValue: 1100 },
-    { cmp: 0, investedValue: 500, currentValue: 500 },          // no price: page falls back to cost
+    { cmp: 0, investedValue: 500, currentValue: 500 },          // legacy input valued at cost
     { cmp: NaN, investedValue: 300, currentValue: 300 },
     { cmp: 50, investedValue: 1000, currentValue: 900 },
   ];
@@ -35,6 +36,25 @@ describe('zzz898 — My Book totals', () => {
     assert.equal(t.pnl, null);
     assert.equal(t.pnlPct, null);
     assert.equal(t.current, 0);
+  });
+  test('day P&L uses the quote change or a previous close implied by its percent', () => {
+    assert.equal(positionDayPnl(10, 110, 10, 10), 100);
+    assert.ok(Math.abs(positionDayPnl(10, 110, 0, 10) - 100) < 1e-8);
+    assert.equal(positionDayPnl(10, 80, 0, -20), -200);
+    assert.equal(positionDayPnl(10, 0, 0, 0), 0);
+  });
+  test('risk weights normalize currency and omit positions without usable values', () => {
+    const positions = [
+      { quantity: 1, livePrice: 1000, region: 'india' },
+      { quantity: 1, livePrice: 10, region: 'us' },
+      { quantity: 1000, livePrice: null, region: 'india' },
+      { quantity: 1, livePrice: 100, region: null },
+    ] as const;
+    const risk = valueRiskPositions([...positions], 100);
+    assert.equal(risk.totalValueInr, 2000);
+    assert.deepEqual(risk.positions.map(p => p.marketValue), [1000, 10, null, null]);
+    assert.deepEqual(risk.positions.map(p => p.weight), [0.5, 0.5, null, null]);
+    assert.equal(computeHHI(risk.positions.flatMap(p => p.weight === null ? [] : [p.weight])), 5000);
   });
   test('note wording', () => {
     assert.equal(unpricedNote(0), '');
