@@ -122,6 +122,10 @@ export function isUnreadableText(text) {
   return letters < 400;
 }
 
+export function isIndiaExchangeHost(host) {
+  return host === 'nsearchives.nseindia.in' || /(^|\.)(bseindia\.com|nseindia\.com)$/.test(host);
+}
+
 /** A cover letter whose real document lives on the company site: the first
  *  https PDF link that is not an exchange host. Only for short texts.
  *  zzz916: see findLinkedPdfs (also transcript-named links without ".pdf"). */
@@ -141,7 +145,7 @@ export function findLinkedPdfs(text) {
     let x;
     try { x = new URL(u); } catch { continue; }
     const h = x.hostname.toLowerCase();
-    if (/(^|\.)(bseindia\.com|nseindia\.com|sec\.gov)$/.test(h)) continue;
+    if (isIndiaExchangeHost(h) || /(^|\.)sec\.gov$/.test(h)) continue;
     if (/^\d+(\.\d+)+$/.test(h) || !/\.[a-z]{2,}$/.test(h)) continue;
     x.protocol = 'https:';
     if (/\.pdf$/i.test(x.pathname)) pdfs.push(x.toString());
@@ -180,7 +184,7 @@ export function normaliseExchangePdfUrl(u) {
     const p = x.searchParams.get('Pname') || x.searchParams.get('pname') || '';
     return /^[A-Za-z0-9._-]+\.pdf$/i.test(p) ? `https://www.bseindia.com/xml-data/corpfiling/AttachHis/${p}` : null;
   }
-  if (/(^|\.)(bseindia\.com|nseindia\.com)$/.test(h)) x.protocol = 'https:';
+  if (isIndiaExchangeHost(h)) x.protocol = 'https:';
   if (x.protocol !== 'https:' && x.protocol !== 'http:') return null;
   return x.toString();
 }

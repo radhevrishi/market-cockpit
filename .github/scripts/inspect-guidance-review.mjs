@@ -3,6 +3,7 @@
 import {gunzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {validateIngestBody} from '../../frontend/src/lib/guidance-docs-store.ts';
+import {createGuidanceDelivery} from './lib/guidance-delivery.mjs';
 
 function sourceOrigin(value){
  try {
@@ -53,5 +54,22 @@ export async function inspectGuidanceReview({fetcher=globalThis.fetch,env=proces
  return summary;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- inspectGuidanceReview().catch(()=>{console.error('::error::Guidance review inspection failed; no queue changes made.');process.exitCode=1});
+ if (process.argv.includes('--recover')) {
+  const delivery = createGuidanceDelivery({fetch: globalThis.fetch});
+  delivery.recoverReview('IN', body => {
+   const result = validateIngestBody(body);
+   return result.ok && result.rejected.length === 0;
+  }).then(summary => {
+   console.log('Guidance review recovery: '+JSON.stringify(summary));
+   if (summary.pending) {
+    console.error('::error::Some review entries remain pending; no unacknowledged entries were removed.');
+    process.exitCode = 1;
+   }
+  }).catch(() => {
+   console.error('::error::Guidance review recovery stopped; inspect the queue for remaining entries.');
+   process.exitCode = 1;
+  });
+ } else {
+  inspectGuidanceReview().catch(()=>{console.error('::error::Guidance review inspection failed; no queue changes made.');process.exitCode=1});
+ }
 }

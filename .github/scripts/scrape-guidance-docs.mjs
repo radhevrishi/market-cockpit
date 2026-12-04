@@ -50,7 +50,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  classifySubject, extractPeriodHint, hasGuidanceCue, isUnreadableText, findLinkedPdfs, isIntimationText,
+  classifySubject, extractPeriodHint, hasGuidanceCue, isUnreadableText, findLinkedPdfs, isIntimationText, isIndiaExchangeHost,
   bseRowToFiling, nseRowToFiling, parseEquityL, parseBseScripList, parseCuratedMap, resolveTicker,
   buildDoc, chunkBatches, docIdFor, dayList, MAX_BATCH_DOCS, MAX_BATCH_BYTES,
   parseScreenerCompany, screenerSearchPath, normaliseExchangePdfUrl, pickConcallFor, concallsSince, callDateFrom, parseTickerList, sweepTarget,
@@ -542,7 +542,7 @@ export async function run(d) {
       let host = '';
       try { host = new URL(url).hostname; } catch { continue; }
       // a company-site link needs an exchange filing to vouch for it (store host policy); the sweep has none
-      if (!/(^|\.)(bseindia\.com|nseindia\.com)$/.test(host)) { c.screenerOffHost++; continue; }
+      if (!isIndiaExchangeHost(host)) { c.screenerOffHost++; continue; }
       const id = docIdFor(url);
       if (isKnown(id)) { c.known++; continue; }
       markKnown(id);
