@@ -39,6 +39,10 @@ on:
     - cron: '50 13,21 * 3,6,9,12 *'
   workflow_dispatch:
     inputs:
+      review_only:
+        description: 'Inspect the retained India review queue without collecting or publishing coverage'
+        type: boolean
+        default: false
       days:
         description: 'Days to read back from today (1-210; 210 = the one-off backfill that reaches the previous quarter''s calls, zzz874)'
         required: false
@@ -81,7 +85,7 @@ on:
         default: '120'
 
 concurrency:
-  group: scrape-guidance-docs
+  group: ${{ inputs.review_only && 'guidance-review' || 'scrape-guidance-docs' }}
   cancel-in-progress: false
 
 permissions:
@@ -101,6 +105,7 @@ jobs:
           node-version: '22'
 
       - name: Install pdftotext
+        if: inputs.review_only != true
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null && pdftotext -v 2>&1 | head -1
 
       - name: Service key check (one failure a day, not one per run)
@@ -113,7 +118,7 @@ jobs:
 
       - name: Collect documents
         id: main
-        if: steps.key.outputs.key_ok != '0'
+        if: inputs.review_only != true && steps.key.outputs.key_ok != '0'
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
@@ -174,7 +179,7 @@ jobs:
 
       - name: Heartbeat (always run)
         # Targeted re-collection must not claim the complete scheduled collection ran.
-        if: always() && github.event.inputs.recollect_tickers == ''
+        if: always() && inputs.review_only != true && github.event.inputs.recollect_tickers == ''
         env:
           CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
           JOB_NAME: scrape-guidance-docs
