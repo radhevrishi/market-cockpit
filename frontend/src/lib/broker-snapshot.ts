@@ -7,6 +7,14 @@ export interface BrokerPosition {symbol:string;exchange:'NSE'|'BSE';entryPrice:n
 export interface SnapshotHolding {symbol:string;entryPrice:number;quantity:number;weight:number;addedAt:string;notes?:string}
 export const SNAPSHOT_MAX_BYTES=200_000;
 export const SNAPSHOT_MAX_ROWS=500;
+/** Check file type BEFORE size: a Console Excel tradebook belongs in Tradebook. */
+export function snapshotUploadError(name:string,size:number):string|null{
+ if(/\.(xlsx|xls|xlsm)$/i.test(name)||/tradebook/i.test(name))return 'This is a tradebook or Excel file. Open Portfolio → Tradebook to upload historical trades. Automatic Zerodha sync needs no file.';
+ if(!/\.csv$/i.test(name))return 'Select a normalized holdings CSV, or use Connect Zerodha without an attachment.';
+ if(!Number.isFinite(size)||size<=0)return 'The holdings CSV is empty or invalid.';
+ if(size>SNAPSHOT_MAX_BYTES)return 'Holdings CSV exceeds 200 KB. For historical tradebooks use Portfolio → Tradebook; for current holdings use Connect Zerodha without a file.';
+ return null;
+}
 export type SnapshotResult={ok:true;positions:BrokerPosition[];asOf:string}|{ok:false;error:string};
 const positive=(s:string)=>/^\d+(?:\.\d+)?$/.test(s)&&Number.isFinite(Number(s))&&Number(s)>0;
 const dateOk=(s:string)=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().replace('.000Z','Z')===s;
@@ -14,7 +22,7 @@ export function parseIndiaSnapshot(text:string,now=Date.now()):SnapshotResult{
  const fail=(error:string):SnapshotResult=>({ok:false,error});
  if(typeof text!=='string'||text.length>SNAPSHOT_MAX_BYTES)return fail('Snapshot exceeds size limit.');
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(s=>s.trim());
- if(lines[0]!=='symbol,exchange,quantity,average_price,as_of')return fail('Expected the Market Cockpit Zerodha snapshot header.');
+ if(lines[0]!=='symbol,exchange,quantity,average_price,as_of')return fail('Expected the normalized holdings CSV header (symbol,exchange,quantity,average_price,as_of). For historical trades use Portfolio → Tradebook; direct Zerodha sync needs no file.');
  if(lines.length<2||lines.length>SNAPSHOT_MAX_ROWS+1)return fail('Snapshot is empty or exceeds 500 positions.');
  const positions:BrokerPosition[]=[],seen=new Set<string>();let asOf='';
  for(const [i,line] of lines.slice(1).entries()){
