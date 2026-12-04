@@ -1,5 +1,5 @@
-/** Local-only Kite Connect holdings adapter. Never imported by a browser or API route.
- * No trades, token exchange, automatic portfolio writes, or credential persistence.
+/** Server/local-only Kite Connect holdings adapter. Never imported by a browser.
+ * No trades, automatic portfolio writes, or credential persistence.
  */
 import {parseIndiaSnapshot,SNAPSHOT_MAX_ROWS} from './broker-snapshot';
 
