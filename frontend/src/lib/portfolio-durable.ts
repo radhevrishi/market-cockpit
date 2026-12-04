@@ -33,3 +33,30 @@ export async function savePortfolioState(key:string,base:PortfolioState,holdings
  if(!result.ok||!result.row)throw new PortfolioConflict('Concurrent portfolio update; reload before saving.');
  return decodePortfolioState(result.row);
 }
+
+export class InvalidPortfolioReplacement extends Error {}
+/** Full replacement is all-or-nothing. Preserve the existing canonical format,
+ * numeric strings, zero-valued watch-only holdings and explicit empty lists.
+ * Never turn a malformed row into a missing holding or a fabricated ticker. */
+export function normalizePortfolioReplacement(input:unknown,now=new Date().toISOString()):SnapshotHolding[]{
+ if(!Array.isArray(input))throw new InvalidPortfolioReplacement('Expected a complete holdings array.');
+ const seen=new Set<string>();
+ return input.map((raw,i)=>{
+  const fail=(field:string):never=>{throw new InvalidPortfolioReplacement('Invalid '+field+' on holding row '+(i+1)+'. No portfolio changes saved.');};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return fail('holding');
+  const symbol=typeof raw.symbol==='string'?raw.symbol.trim().toUpperCase():'';
+  if(!/^[A-Z0-9&-]+$/.test(symbol)||seen.has(symbol))return fail('or duplicate symbol');
+  seen.add(symbol);
+  const number=(field:string)=>{
+   const value=raw[field];
+   if(value==null||value==='')return 0;
+   if(typeof value!=='number'&&typeof value!=='string')return fail(field);
+   const n=Number(value);
+   if(!Number.isFinite(n)||n<0)return fail(field);
+   return n;
+  };
+  if(raw.addedAt&&typeof raw.addedAt!=='string')return fail('addedAt');
+  if(raw.notes&&typeof raw.notes!=='string')return fail('notes');
+  return {symbol,entryPrice:number('entryPrice'),quantity:number('quantity'),weight:number('weight'),addedAt:raw.addedAt||now,notes:raw.notes||''};
+ });
+}
