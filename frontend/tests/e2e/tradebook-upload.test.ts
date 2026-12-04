@@ -32,7 +32,7 @@ test('tradebook route commits the whole synthetic file and rolls back rejected u
   const target = new URL(database);
   assert.equal(target.hostname, '127.0.0.1');
   assert.equal(target.pathname, '/market_cockpit_synthetic');
-  const schema = 'upload_' + randomUUID().replaceAll('-', '');
+  const schema = 'upload_' + randomUUID().replace(/-/g, '');
   const admin = new Pool({ connectionString: database });
   await admin.query(`CREATE SCHEMA "${schema}"`);
   target.searchParams.set('options', '-c search_path=' + schema);
