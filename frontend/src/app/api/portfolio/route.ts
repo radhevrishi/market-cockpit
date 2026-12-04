@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import {expectedToken,safeEqual,SITE_COOKIE} from '@/lib/site-auth';
 import {previewBrokerSnapshot,confirmBrokerSnapshot} from '@/lib/broker-snapshot';
 import { readPortfolioState, savePortfolioState, PortfolioConflict, requirePortfolioRevision } from '@/lib/portfolio-durable';
 
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
       version: stored.version,
       exists: stored.exists,
       updatedAt: stored.updatedAt,
-    });
+    },{headers:{'Cache-Control':'private, no-store'}});
   }
 
   return NextResponse.json({
@@ -64,7 +65,7 @@ export async function GET(request: Request) {
  * Actions: 'set' (full replace), 'add', 'update', 'remove'
  * Body: { chatId, secret, action, holdings/holding/symbols }
  */
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { chatId = 'default', secret } = body;
@@ -82,7 +83,9 @@ export async function POST(request: Request) {
 
     const existing = await readPortfolioState(kvKey(chatId));
     if(body.action==='broker-preview'||body.action==='broker-confirm'){
-      if(!isAdmin)return NextResponse.json({error:'Owner portfolio required'}, {status:403});
+      const want=await expectedToken();
+      const got=request.cookies.get(SITE_COOKIE)?.value||'';
+      if(!isAdmin||!want||!got||!safeEqual(want,got))return NextResponse.json({error:'Owner login required for brokerage import'}, {status:403});
       if(typeof body.csv!=='string'||typeof body.account!=='string'||body.singleAccount!==true)return NextResponse.json({error:'A snapshot and explicit single-account confirmation are required'}, {status:400});
       requirePortfolioRevision(existing.version,body.baseVersion,true);
       if(body.action==='broker-preview'){
