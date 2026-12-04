@@ -28,11 +28,17 @@ export async function readPortfolioState(key:string):Promise<PortfolioState>{
  return decodePortfolioState(await kvGetPortfolioDurable(key));
 }
 export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString(),snapshotCursor=base.snapshotCursor,write:typeof kvSetVersioned=kvSetVersioned,autoScope=base.autoScope):Promise<PortfolioState>{
- const hash=createHash('sha256').update(JSON.stringify({holdings,snapshotCursor,autoScope})).digest('hex');
+ // Validate every writer at the persistence boundary without rewriting notes or weights.
+ normalizePortfolioReplacement(holdings);
+ if(!Number.isFinite(holdings.reduce((sum,h)=>sum+h.entryPrice*h.quantity,0)))throw new InvalidPortfolioReplacement('Portfolio value exceeds numeric limits. No portfolio changes saved.');
+ const digest=(h:SnapshotHolding[],c?:SnapshotCursor,a?:AutoScope)=>createHash('sha256').update(JSON.stringify({holdings:h,snapshotCursor:c,autoScope:a})).digest('hex');
+ const hash=digest(holdings,snapshotCursor,autoScope);
  const next:SavedPortfolio={holdings,updatedAt,version:base.version+1,hash,...(snapshotCursor?{snapshotCursor}:{}),...(autoScope?{autoScope}:{})};
  const result=await write(key,next,base.version);
  if(!result.ok||!result.row)throw new PortfolioConflict('Concurrent portfolio update; reload before saving.');
- return decodePortfolioState(result.row);
+ const saved=decodePortfolioState(result.row);
+ if(result.row.hash!==hash||digest(saved.holdings,saved.snapshotCursor,saved.autoScope)!==hash||(!result.unchanged&&saved.version!==next.version)||(result.unchanged&&saved.version<base.version))throw Error('Durable portfolio acknowledgement does not match the requested state.');
+ return saved;
 }
 
 export class InvalidPortfolioReplacement extends Error {}

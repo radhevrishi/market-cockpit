@@ -73,3 +73,20 @@ test('manual mutation finalization rejects invalid values and overflow without m
  assert.throws(()=>finalizePortfolioMutation([{...a,entryPrice:Number.MAX_VALUE,quantity:1},{...b,entryPrice:Number.MAX_VALUE,quantity:1}],at),InvalidPortfolioReplacement);
  assert.equal(finalizePortfolioMutation([{...a,weight:15},b],at)[0].weight,15);
 });
+
+test('shared persistence rejects invalid holdings before any write and refuses inconsistent acknowledgements',async()=>{
+ const at='2026-12-04T10:00:00Z';
+ const base=decodePortfolioState(null);
+ const good={symbol:'SYNTH',entryPrice:10,quantity:2,weight:0,addedAt:at};
+ let writes=0;
+ const write=(async(_key:string,row:any)=>{writes++;return {ok:true,unchanged:false,row:structuredClone(row)}}) as typeof kvSetVersioned;
+ await assert.rejects(()=>savePortfolioState('synthetic-only',base,[{...good,quantity:-1}],at,undefined,write),InvalidPortfolioReplacement);
+ await assert.rejects(()=>savePortfolioState('synthetic-only',base,[{...good,entryPrice:Number.MAX_VALUE}],at,undefined,write),InvalidPortfolioReplacement);
+ assert.equal(writes,0);
+ const saved=await savePortfolioState('synthetic-only',base,[good],at,undefined,write);
+ assert.equal(saved.version,1);assert.deepEqual(saved.holdings,[good]);
+ for(const alter of [(r:any)=>({...r,hash:'wrong'}),(r:any)=>({...r,version:2}),(r:any)=>({...r,holdings:[{...good,quantity:99}]})]){
+  const inconsistent=(async(_key:string,row:any)=>({ok:true,unchanged:false,row:alter(row)})) as typeof kvSetVersioned;
+  await assert.rejects(()=>savePortfolioState('synthetic-only',base,[good],at,undefined,inconsistent),/acknowledgement/);
+ }
+});
