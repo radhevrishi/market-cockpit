@@ -1,5 +1,6 @@
 // zzz1231 — tradebook storage (Postgres) + the analytics run (prices from the chart data cache, Yahoo). Server only.
-import { dbQuery } from '../db';
+import { dbQuery, getPool } from '../db';
+import type { PoolClient } from 'pg';
 import { kvDel, kvGet, kvSet } from '../kv';
 import { ensureSchema } from '../db-migrate';
 import { getDailySeries, type DailySeries } from '../chart-data';
@@ -20,15 +21,36 @@ export async function tradebookFiles(): Promise<Array<{ hash: string; name: stri
   return r.map((x) => ({ hash: x.hash, name: x.name, from: x.f, to: x.t, rows: Number(x.rows), added: Number(x.added), at: new Date(x.uploaded_at).toISOString() }));
 }
 
+/** Serialize tradebook mutations and commit each submitted batch and its file
+ * metadata together. The injected client is used by synthetic transaction tests. */
+export async function withTradebookTransaction<T>(client:Pick<PoolClient,'query'|'release'>, work:(client:Pick<PoolClient,'query'|'release'>)=>Promise<T>):Promise<T>{
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(1231, 1)');
+    const result=await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch(e) {
+    await client.query('ROLLBACK').catch(()=>{});
+    throw e;
+  } finally { client.release(); }
+}
+async function requireTradebookClient(){
+  const pool=getPool();
+  if(!pool)throw Error('database not available');
+  return pool.connect();
+}
+
 /** Adds the trades not stored yet. A file already uploaded (same content hash) adds nothing. */
 export async function saveTrades(file: { hash: string; name: string; from: string | null; to: string | null; rows: number }, trades: Trade[], last: boolean): Promise<{ added: number; duplicateFile: boolean }> {
   if (!(await ensureSchema())) throw new Error('database not available');
-  const seen = await dbQuery<{ hash: string }>(`SELECT hash FROM tradebook_file WHERE hash = $1 AND rows > 0`, [file.hash]);
+  const result = await withTradebookTransaction(await requireTradebookClient(), async (client) => {
+  const seen = (await client.query<{ hash: string }>(`SELECT hash FROM tradebook_file WHERE hash = $1 AND rows > 0`, [file.hash])).rows;
   if (seen.length) return { added: 0, duplicateFile: true };
   let added = 0;
   for (let i = 0; i < trades.length; i += 2000) {
     const c = trades.slice(i, i + 2000);
-    const r = await dbQuery<{ n: number }>(
+    const r = (await client.query<{ n: number }>(
       `WITH ins AS (
          INSERT INTO tradebook_trade (key, isin, symbol, trade_date, exchange, segment, side, qty, price, order_id, trade_id, exec_time, file_hash)
          SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::date[], $5::text[], $6::text[], $7::text[], $8::float8[], $9::float8[], $10::text[], $11::text[], $12::text[], $13::text[])
@@ -36,16 +58,18 @@ export async function saveTrades(file: { hash: string; name: string; from: strin
        SELECT count(*)::int AS n FROM ins`,
       [c.map((t) => t.key), c.map((t) => t.isin), c.map((t) => t.symbol), c.map((t) => t.date), c.map((t) => t.exchange), c.map((t) => t.segment),
         c.map((t) => t.side), c.map((t) => t.qty), c.map((t) => t.price), c.map((t) => t.orderId || null), c.map((t) => t.tradeId || null), c.map((t) => t.time), c.map(() => file.hash)],
-    );
+    )).rows;
     added += Number(r[0]?.n || 0);
   }
-  await dbQuery(
+  await client.query(
     `INSERT INTO tradebook_file (hash, name, from_date, to_date, rows, added) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (hash) DO UPDATE SET added = tradebook_file.added + EXCLUDED.added, rows = GREATEST(tradebook_file.rows, EXCLUDED.rows)`,
     [file.hash, file.name.slice(0, 200), file.from, file.to, last ? file.rows : 0, added],
   );
-  if (added) _cache = null;
   return { added, duplicateFile: false };
+  });
+  if (result.added) _cache = null;
+  return result;
 }
 
 export async function loadTrades(): Promise<Trade[]> {
@@ -55,9 +79,11 @@ export async function loadTrades(): Promise<Trade[]> {
 }
 
 export async function clearTradebook(): Promise<void> {
-  if (!(await ensureSchema())) return;
-  await dbQuery(`DELETE FROM tradebook_trade`);
-  await dbQuery(`DELETE FROM tradebook_file`);
+  if (!(await ensureSchema())) throw Error('database not available');
+  await withTradebookTransaction(await requireTradebookClient(), async client=>{
+    await client.query('DELETE FROM tradebook_trade');
+    await client.query('DELETE FROM tradebook_file');
+  });
   _cache = null;
   await kvDel(STORE_KEY).catch(() => undefined);
 }
