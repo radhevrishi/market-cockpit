@@ -8,7 +8,7 @@ import {saveTrades} from './tradebook/server';
 import {dbQuery} from './db';
 import {ensureSchema} from './db-migrate';
 type Status={state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
-type Session={owner:string;credentials:KiteSnapshotCredentials;accountHash:string;alias:string;expires:number;revision:number;timer?:ReturnType<typeof setTimeout>;busy:boolean;status:Status};
+type Session={owner:string;credentials:KiteSnapshotCredentials;accountHash:string;alias:string;expires:number;revision:number;timer?:ReturnType<typeof setTimeout>;busy:boolean;enrolling:boolean;status:Status};
 type Runtime={session?:Session;status:Status};
 const g=globalThis as typeof globalThis & {__mcKiteAutoV1?:Runtime};
 const runtime=g.__mcKiteAutoV1??=( {status:{state:'login-required'}} );
@@ -82,13 +82,15 @@ async function run(s:Session){
   catch(e){if(/HTTP (401|403)\b/.test(e instanceof Error?e.message:''))throw e;tradeSyncError=true;}
   const csv=normalizeKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
   if(runtime.session!==s||Date.now()>=s.expires)return;
-  const p=planAutoSnapshot(base,csv,s.accountHash,s.alias);
+  const p=planAutoSnapshot(base,csv,s.accountHash,s.alias,Date.now(),s.enrolling);
   const old=base.autoScope;
-  const changed=!old||p.added||p.changed||p.removed||JSON.stringify(old.managed)!==JSON.stringify(p.scope.managed)||JSON.stringify(old.missing)!==JSON.stringify(p.scope.missing);
+  const changed=s.enrolling||!old||p.added||p.changed||p.removed||JSON.stringify(old.managed)!==JSON.stringify(p.scope.managed)||JSON.stringify(old.missing)!==JSON.stringify(p.scope.missing);
   if(changed){
    const saved=await savePortfolioState(key(),base,p.holdings,p.scope.lastSync,p.cursor,undefined,p.scope);
    s.revision=saved.version;
+   if(saved.autoScope?.revision!==saved.version||saved.autoScope.accountHash!==s.accountHash)throw Error('Automatic scope revision not confirmed.');
   }
+  s.enrolling=false;
   s.status={state:'active',lastSync:p.scope.lastSync,lastTradeSync:s.status.lastTradeSync,added:p.added,changed:p.changed,removed:p.removed,pending:p.pending};
   if(tradeSyncError)s.status.message='Holdings synced; daily trade archive not confirmed. It will retry during this session.';
  }catch(e){
@@ -110,8 +112,8 @@ export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredent
  if(base.version!==expectedRevision)throw Error('Portfolio changed during login; review before reconnecting.');
  // A legacy manual snapshot may have another alias. Never silently rebind it.
  if(base.snapshotCursor&&base.snapshotCursor.account!==alias)throw Error('Use the previously confirmed account alias.');
- if(base.autoScope&&(base.autoScope.accountHash!==accountHash||base.autoScope.alias!==alias||base.autoScope.revision!==base.version))throw Error('Existing automatic scope requires review.');
- const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,status:{state:'active'}};
+ if(base.autoScope&&(base.autoScope.accountHash!==accountHash||base.autoScope.alias!==alias))throw Error('Existing automatic scope belongs to another account.');
+ const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,enrolling:true,status:{state:'active'}};
  runtime.session=s;
  await run(s);
  return autoSyncStatus();
