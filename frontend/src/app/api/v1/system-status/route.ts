@@ -33,7 +33,7 @@ const probesNow = (): Probe[] => [
   { name: 'EO graded (today)',     url: `/api/v1/earnings/graded?date=${istToday()}&cache_only=1`, category: 'earnings', expectedField: 'by_tier', timeoutMs: 15_000 },   // a graded day is a large stored record: reading it takes ~6 s
   { name: 'EO calendar',           url: '/api/v1/calendar?days=7',                     category: 'earnings', expectedField: 'buckets' },
   { name: 'Earnings scan',         url: `/api/market/earnings?market=india&month=${istToday().slice(0, 7)}`, category: 'earnings', expectedField: 'results' },
-  { name: 'Quotes (movers)',       url: '/api/market/quotes?market=india',             category: 'movers',   expectedField: 'stocks' },
+  { name: 'Quotes (movers)',       url: '/api/market/quotes?market=india&fields=ticker',             category: 'movers',   expectedField: 'stocks' },
   { name: 'Mover reasons',         url: '/api/market/mover-reasons?tickers=RELIANCE',  category: 'movers',   expectedField: 'reasons' },
   { name: 'Fundamentals',          url: '/api/market/fundamentals?tickers=RELIANCE',   category: 'movers',   expectedField: 'fundamentals' },
   { name: 'News feed',             url: '/api/v1/news?limit=10',                       category: 'news' },
@@ -80,7 +80,17 @@ const MEMO_MS = 90_000;   // zzz1049: 30 s → 90 s (each build fires eleven pro
 // zzz1194 — the running process's memory (Railway bills memory by the GB-hour): rss = what the host counts, heap = JavaScript objects
 const procMem = () => { try { const m = process.memoryUsage(); const mb = (v: number) => Math.round(v / 1048576); return { rssMb: mb(m.rss), heapUsedMb: mb(m.heapUsed), heapTotalMb: mb(m.heapTotal), externalMb: mb(m.external), uptimeH: Math.round(process.uptime() / 360) / 10 }; } catch { return null; } };
 // zzz1230: which key-value store is live, its size, and the Upstash → Postgres copy progress
-const kvStoreStatus = async () => { try { return await Promise.race([kvBackendStatus(), new Promise((r) => setTimeout(() => r({ error: 'timeout' }), 4000))]); } catch { return null; } };
+let kvStatusInFlight:ReturnType<typeof kvBackendStatus>|null=null;
+const kvStoreStatus=async()=>{
+  // Concurrent status viewers share the same live SQL check; no new freshness window.
+  if(!kvStatusInFlight){
+    const run=kvBackendStatus();
+    kvStatusInFlight=run;
+    const clear=()=>{if(kvStatusInFlight===run)kvStatusInFlight=null};
+    run.then(clear,clear);
+  }
+  try{return await capped(kvStatusInFlight,4000,{error:'timeout'})}catch{return null}
+};
 const withKv = async (body: any) => ({ ...body, kvUsage: kvUsageSnapshot(), kvStore: await kvStoreStatus(), processMemory: procMem(), memory: memReport(), fetchMeter: meterReport(), aiSwitches: aiSwitches() });
 // zzz1274 — which optional AI jobs are on (Railway variables), so the owner can see the switch took effect
 const aiSwitches = () => { const n = (k: string) => { const r = process.env[k]; const v = Number(r); return r != null && r !== '' && Number.isFinite(v) ? v : null; }; const g = n('US_GUIDE_CHECK_DAILY_USD'); return { usGuideCheck: { on: (g ?? 0) > 0, dailyUsd: g ?? 0, howToTurnOn: 'Railway → market-cockpit → Variables: US_GUIDE_CHECK_DAILY_USD = 0.40 (0 or removed = off)' } }; };
@@ -88,7 +98,8 @@ const meterReport = () => { try { return fetchMeterReport(); } catch { return nu
 const memReport = () => { try { return memoryReport(); } catch { return null; } };
 /** Optional extras must never hold the status answer up: give each at most `ms`. */
 function capped<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  return Promise.race([p,new Promise<T>(r=>{timer=setTimeout(()=>r(fallback),ms)})]).finally(()=>{if(timer)clearTimeout(timer)});
 }
 
 export async function GET(request: Request) {

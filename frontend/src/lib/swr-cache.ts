@@ -199,7 +199,40 @@ function sharedStoreRead<T>(store: SwrStore, key: string): Promise<Envelope<T> |
   p.then(clear, clear);
   return p;
 }
-export function swrMemoryStats() { return { entries: MEM.size, builds: INFLIGHT.size, refreshing: REFRESHING.size, lateReads: LATE_READS.size }; }
+/** Bound diagnostic work; estimate retained object size without serializing large
+ * cached payloads or retaining references after the sample. This is not RSS. */
+export function estimateSwrRetained(values:Iterable<unknown>,nodeBudget=25000){
+  let bytes=0,visited=0,truncated=false;
+  const seen=new WeakSet<object>();
+  function visit(v:unknown,depth:number):void{
+    if(visited>=nodeBudget||depth>32){truncated=true;return}
+    visited++;
+    if(typeof v==='string'){bytes+=v.length*2+16;return}
+    if(v===null||typeof v!=='object'){bytes+=8;return}
+    if(seen.has(v))return;
+    seen.add(v);bytes+=32;
+    if(ArrayBuffer.isView(v)){bytes+=v.byteLength;return}
+    if(v instanceof ArrayBuffer){bytes+=v.byteLength;return}
+    if(Array.isArray(v)){
+      for(let i=0;i<v.length;i++){if(visited>=nodeBudget){truncated=true;break}visit(v[i],depth+1)}
+    }else{
+      for(const key in v){
+        if(!Object.prototype.hasOwnProperty.call(v,key))continue;
+        if(visited>=nodeBudget){truncated=true;break}
+        bytes+=key.length*2+8;
+        const desc=Object.getOwnPropertyDescriptor(v,key);
+        if(desc&&'value' in desc)visit(desc.value,depth+1);
+      }
+    }
+  }
+  for(const value of values){if(visited>=nodeBudget){truncated=true;break}visit(value,0)}
+  return {estimatedBytes:bytes,visited,truncated};
+}
+export function swrMemoryStats() {
+  const size=estimateSwrRetained(MEM.values());
+  return { entries: MEM.size, builds: INFLIGHT.size, refreshing: REFRESHING.size, lateReads: LATE_READS.size,
+    estimatedMb:Math.round(size.estimatedBytes/1048576*10)/10,estimateTruncated:size.truncated,estimateVisited:size.visited };
+}
 
 async function boundedRead<T>(read: Promise<T>, ms?: number): Promise<T | null> {
   if (ms == null || ms < 0) return read;

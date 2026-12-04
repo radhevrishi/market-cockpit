@@ -391,3 +391,18 @@ test('quote projection preserves values, field order, metadata and list limit se
  assert.strictEqual(projected.summary,data.summary);
  assert.equal(data.stocks.length,2);assert.equal(data.stocks[0].extra,99);
 });
+
+import {estimateSwrRetained} from '../swr-cache';
+test('SWR memory estimate counts shared references once and handles cycles without serialization',()=>{
+ const child={payload:'x'.repeat(1000)};
+ const cyclic:any={left:child,right:child};cyclic.self=cyclic;
+ const one=estimateSwrRetained([cyclic]);assert.equal(one.truncated,false);
+ assert.ok(one.estimatedBytes>=2000&&one.estimatedBytes<4000);
+ assert.equal(estimateSwrRetained([cyclic,cyclic]).estimatedBytes,one.estimatedBytes);
+});
+test('SWR memory sampling has a fixed traversal budget and does not invoke object getters',()=>{
+ const value:any={rows:Array.from({length:500},(_,i)=>({i}))};
+ Object.defineProperty(value,'unsafe',{enumerable:true,get(){throw Error('must not invoke getter')}});
+ const bounded=estimateSwrRetained([value],10);assert.equal(bounded.truncated,true);assert.ok(bounded.visited<=10);
+ assert.doesNotThrow(()=>estimateSwrRetained([value],5000));
+});
