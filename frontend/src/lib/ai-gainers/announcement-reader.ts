@@ -331,10 +331,34 @@ export const readCacheKey = (url: string) => `ai-gainers:annread:v2:${urlHash(ur
 
 export interface CachedRead { read: ReadAnnouncement | null; cached: boolean; skipped?: boolean }
 
+// Only explicitly equivalent extractors may share a pending paid read. Use the full
+// input tuple (not the persisted URL hash) to distinguish different prompts.
+export type FilingReadScope = 'india-pdf' | 'us-edgar';
+export function createFilingReadCoalescer(maxPending=200){
+  const pending=new Map<string,Promise<CachedRead>>();
+  return async(a:AnnouncementItem,scope:FilingReadScope|undefined,run:()=>Promise<CachedRead>):Promise<CachedRead>=>{
+    if(!scope)return run();
+    const key=JSON.stringify([scope,a.attachment_url,a.symbol,a.subject??null,a.filing_date??null]);
+    let p=pending.get(key);
+    if(!p){
+      if(pending.size>=maxPending)return run();
+      const started=Promise.resolve().then(run);
+      pending.set(key,started);
+      const clear=()=>{if(pending.get(key)===started)pending.delete(key)};
+      started.then(clear,clear);
+      p=started;
+    }
+    // Preserve independent result objects and conservative caller-side budget
+    // accounting: a shared cold read is still not labelled as a cache hit.
+    return structuredClone(await p);
+  };
+}
+const sharedFilingRead=createFilingReadCoalescer();
+
 export async function readAnnouncementCached(
   a: AnnouncementItem,
   fetchText: (url: string) => Promise<string>,
-  opts: { cacheOnly?: boolean } = {},
+  opts: { cacheOnly?: boolean; readScope?: FilingReadScope } = {},
 ): Promise<CachedRead> {
   const url = String(a.attachment_url || '');
   if (!url) return { read: null, cached: false };
@@ -351,9 +375,17 @@ export async function readAnnouncementCached(
   // No model key: nothing is read, nothing is paid, nothing is cached — the
   // filing is read the day a key is set, not 30 days later. (zzz782)
   if (!modelConfigured()) return { read: null, cached: true };
-  const { read, definitive } = await readAnnouncementDetailed(a, fetchText);
-  if (definitive) {
-    try { await kvSet(k, { read, at: new Date().toISOString() }, READ_CACHE_TTL_S); } catch { /* the read still counts; only the next one pays again */ }
-  }
-  return { read, cached: false };
+  return sharedFilingRead(a,opts.readScope,async()=>{
+    // Recheck because another reader may have finished while our first cache
+    // lookup was pending. Never write a non-definitive failure to the cache.
+    if(opts.readScope){
+      try{const hit=await kvGet<{read:ReadAnnouncement|null}>(k);if(hit&&'read' in hit)return {read:hit.read,cached:true}}
+      catch{/* continue to the normal read */}
+    }
+    const { read, definitive } = await readAnnouncementDetailed(a, fetchText);
+    if (definitive) {
+      try { await kvSet(k, { read, at: new Date().toISOString() }, READ_CACHE_TTL_S); } catch { /* the read still counts; only the next one pays again */ }
+    }
+    return { read, cached: false };
+  });
 }

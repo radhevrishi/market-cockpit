@@ -561,7 +561,7 @@ async function scan(req: NextRequest) {
         const { read, skipped } = await readAnnouncementCached(a, async (url) => {
           const ext = await extractPdfText(url, { signal: AbortSignal.timeout(20_000) });
           return ext?.text || '';
-        }, { cacheOnly: !fresh });
+        }, { cacheOnly: !fresh, readScope: 'india-pdf' });
         if (skipped) { announcementsUnread++; continue; }
         if (!read) continue;
         announcementsRead++;
