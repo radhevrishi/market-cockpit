@@ -61,3 +61,17 @@ export function previewBrokerSnapshot(current:readonly SnapshotHolding[],text:st
  }
  return {...reconcileIndiaSnapshot(current,parsed.positions,new Date(now).toISOString()),revision,cursor:{account,asOf:parsed.asOf,fingerprint},duplicate:cursor?.asOf===parsed.asOf&&cursor.fingerprint===fingerprint};
 }
+
+/** Recompute a confirmed preview against the locked, authoritative state.
+ * This pure contract does not persist anything. Callers must hold the same
+ * transaction/version guard across this check and the holdings/cursor write.
+ * A replay is a no-op even if manual edits followed the original import.
+ */
+export interface BrokerConfirmation {revision:number;cursor:SnapshotCursor}
+export function confirmBrokerSnapshot(current:readonly SnapshotHolding[],text:string,account:string,revision:number,cursor:SnapshotCursor|null,confirmation:BrokerConfirmation,now=Date.now()){
+ if(confirmation.revision!==revision)throw Error('Portfolio changed after preview; preview again.');
+ const next=previewBrokerSnapshot(current,text,account,revision,cursor,now);
+ if(confirmation.cursor.account!==next.cursor.account||confirmation.cursor.asOf!==next.cursor.asOf||confirmation.cursor.fingerprint!==next.cursor.fingerprint)throw Error('Snapshot changed after preview; preview again.');
+ if(next.duplicate)return { ...next,holdings:[...current],added:[],changed:[],apply:false as const };
+ return {...next,apply:true as const};
+}
