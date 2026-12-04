@@ -406,3 +406,16 @@ test('SWR memory sampling has a fixed traversal budget and does not invoke objec
  const bounded=estimateSwrRetained([value],10);assert.equal(bounded.truncated,true);assert.ok(bounded.visited<=10);
  assert.doesNotThrow(()=>estimateSwrRetained([value],5000));
 });
+
+test('portfolio cap map projection preserves every classified ticker and drops unused quote data',()=>{
+ const full={stocks:Array.from({length:2350},(_,i)=>({ticker:'SYNTH'+i,indexGroup:i%2?'mid':'small',price:100+i,industry:'Synthetic industry',company:'Synthetic company '+i,sector:'Synthetic sector',dayHigh:200+i,dayLow:50+i,marketCap:1000+i,volume:100000+i})),summary:{total:2350}};
+ const capMap=(rows:any[])=>Object.fromEntries(rows.filter(x=>x&&x.indexGroup).map(x=>[String(x.ticker||'').toUpperCase(),x.indexGroup]));
+ const projected=projectQuotePayload(full,new Set(['ticker','indexGroup']),null);
+ assert.equal(projected.stocks.length,2350);assert.deepEqual(capMap(projected.stocks),capMap(full.stocks));assert.deepEqual(projected.summary,full.summary);
+ assert.ok(JSON.stringify(projected).length<JSON.stringify(full).length/2);
+});
+test('portfolio bulk retry and cap map request only the fields consumed by their readers',()=>{
+ const source=readFileSync(join(__dirname,'../../app/(dashboard)/portfolio/page.tsx'),'utf8');
+ assert.match(source,/market=india&fields=\$\{PORTFOLIO_QUOTE_FIELDS\}/);
+ assert.match(source,/market=india&fields=ticker,indexGroup/);
+});

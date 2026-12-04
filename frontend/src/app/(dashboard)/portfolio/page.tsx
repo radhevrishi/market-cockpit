@@ -21,7 +21,7 @@ import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
-import { getStoredHoldings, setStoredHoldings, fetchStockQuotes, fetchIndividualQuotes, normCapBucket, fmt, fmtPct } from './helpers';
+import { getStoredHoldings, setStoredHoldings, fetchStockQuotes, fetchIndividualQuotes, normCapBucket, fmt, fmtPct, PORTFOLIO_QUOTE_FIELDS } from './helpers';
 import { AddHoldingForm, EditableCell, EditHoldingRow } from './holding-forms';
 import { type PortfolioHolding, type StockQuote, type Signal, type SortField, type SortOrder, type PortfolioRow } from './types';
 
@@ -158,7 +158,7 @@ export default function PortfolioPage() {
         // before falling to per-symbol (per-symbol can't handle batches reliably).
         if (missing.length >= 5) {
           try {
-            const retryRes = await fetch(`/api/market/quotes?market=india&_=${Date.now()}`, {
+            const retryRes = await fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}&_=${Date.now()}`, {
               signal: AbortSignal.timeout(60_000)
             });
             if (retryRes.ok) {
@@ -561,7 +561,8 @@ export default function PortfolioPage() {
     } catch {}
     const loadCaps = async (attempt = 0) => {
       try {
-        const r = await fetch(`/api/market/quotes?market=india&_=${Date.now()}`);
+        // Only ticker and indexGroup are consumed; retain the full universe and existing freshness.
+        const r = await fetch(`/api/market/quotes?market=india&fields=ticker,indexGroup&_=${Date.now()}`);
         const j = await r.json();
         const st: any[] = Array.isArray(j?.stocks) ? j.stocks : [];
         const withCap = st.filter(x => x && x.indexGroup);
