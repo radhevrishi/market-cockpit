@@ -25,7 +25,8 @@ export async function POST(req:NextRequest){
   if(raw.length>4096)return json({error:'Invalid login request.'},400);
   const body=JSON.parse(raw);
   if(body?.action==='start'){
-   const credentials=kiteCredentials(body);
+   const useConfigured=body.configured===true;
+   const credentials=kiteCredentials(useConfigured?{apiKey:process.env.KITE_API_KEY,apiSecret:process.env.KITE_API_SECRET,expectedUserId:process.env.KITE_EXPECTED_USER_ID}:body);
    if(body.auto===true){
     if(body.singleAccount!==true||typeof body.alias!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(body.alias))return json({error:'Automatic sync requires single-account consent and a valid alias.'},400);
     const base=await readPortfolioState('portfolio:'+(process.env.NEXT_PUBLIC_CHAT_ID??'5057319640'));
@@ -37,7 +38,10 @@ export async function POST(req:NextRequest){
    const res=json({ok:true,loginUrl:kiteLoginUrl(credentials.apiKey,state)});
    res.cookies.set(KITE_FLOW_COOKIE,state,cookieOptions);return res;
   }
-  if(body?.action==='status')return json({ok:true,status:autoSyncStatus()});
+  if(body?.action==='status'){
+   const base=await readPortfolioState('portfolio:'+(process.env.NEXT_PUBLIC_CHAT_ID??'5057319640'));
+   return json({ok:true,status:autoSyncStatus(),alias:base.autoScope?.alias??base.snapshotCursor?.account??null,lastSaved:base.autoScope?.lastSync??null,configured:!!(process.env.KITE_API_KEY&&process.env.KITE_API_SECRET&&process.env.KITE_EXPECTED_USER_ID)});
+  }
   if(body?.action==='stop'){stopAutoSync();return json({ok:true,status:autoSyncStatus()});}
   if(body?.action==='result'){
    const state=req.cookies.get(KITE_FLOW_COOKIE)?.value;
