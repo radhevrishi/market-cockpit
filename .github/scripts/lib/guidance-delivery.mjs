@@ -62,14 +62,23 @@ export function createGuidanceDelivery({ fetch: f, env = process.env, sleep = (m
   async function quarantineRejected(payload, result, id) {
     const rejected = result.rejectedRows;
     if (!durable || !result.validEnvelope || !Array.isArray(rejected) || !rejected.length) return false;
+    if (!Array.isArray(payload.docs) || rejected.some(r => !r || typeof r !== 'object')) return false;
     const indexes = new Set(rejected.map((r) => r.i));
-    if ([...indexes].some((i) => !Number.isInteger(i) || i < 0 || i >= payload.docs.length)) return false;
+    if (indexes.size !== rejected.length || [...indexes].some((i) => !Number.isInteger(i) || i < 0 || i >= payload.docs.length)) return false;
     const accepted = new Set(payload.docs.filter((_, i) => !indexes.has(i)).map((d) => d.docId)).size;
     if (Number(result.stored) !== accepted) return false;
     // Keep rejected public documents for inspection without blocking all new market collection forever.
-    await enqueue({ market: payload.market, collector: payload.collector, docs: payload.docs.filter((_, i) => indexes.has(i)) }, true);
+    // Keep only fixed server validation messages in logs/journal, never arbitrary
+    // response text or document content. The original doc ID identifies the row.
+    const allowedReasons = new Set(['not an object','docId must be 20 lowercase hex chars','market must be IN or US','ticker invalid','bseCode invalid','cik invalid','company required','kind invalid','title required','url required','exchangeUrl invalid','url host not allowed','sourceHost required','filedAt invalid','periodHint invalid','text required','collectedAt invalid','market differs from the request']);
+    const reviewReasons = rejected.map(row => {
+      const docId = payload.docs[row.i]?.docId;
+      return { docId: typeof docId === 'string' && /^[a-f0-9]{20}$/.test(docId) ? docId : null, reason: allowedReasons.has(row.reason) ? row.reason : 'unrecognized validation reason' };
+    });
+    await enqueue({ market: payload.market, collector: payload.collector, docs: payload.docs.filter((_, i) => indexes.has(i)), ...(payload.reextract === true ? { reextract: true } : {}), reviewReasons }, true);
     await acknowledge(payload.market, id);
     log(`::error::${indexes.size} rejected documents retained in the market delivery review queue; accepted documents acknowledged.`);
+    for (const row of reviewReasons) log(`review document ${row.docId || '(invalid ID)'}: ${row.reason}`);
     return true;
   }
   return {

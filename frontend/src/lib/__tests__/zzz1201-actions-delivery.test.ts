@@ -7,7 +7,8 @@ import { mergeFilings, run as collectFilings } from '../../../../.github/scripts
 import { run as collectResults } from '../../../../.github/scripts/scrape-nse-results.mjs';
 import { classifyRun, summarize } from '../../../../.github/scripts/actions-watchdog.mjs';
 import { fetchFacts } from '../../components/guidance-upgrades/facts-request';
-import { run as collectGuidance } from '../../../../.github/scripts/scrape-guidance-docs.mjs';
+import { run as collectGuidance, postIngest } from '../../../../.github/scripts/scrape-guidance-docs.mjs';
+import { gunzipSync } from 'node:zlib';
 
 const json = (value: any, status = 200) => new Response(JSON.stringify(value), { status });
 function deliveryFixture() {
@@ -162,4 +163,26 @@ test('public backups have a separate required passphrase before export, with no 
   const s = readFileSync('../.github/workflows/backup-user-data.yml', 'utf8');
   assert.doesNotMatch(s, /BACKUP_PASSPHRASE \|\|/);
   assert.ok(s.indexOf('Verify dedicated backup passphrase') < s.indexOf('Export including US book'));
+});
+
+test('verified partial India delivery continues collecting, counts accepted and rejected rows separately, and keeps review reason and reextract intent', async () => {
+  const f = deliveryFixture();
+  const lines: string[] = [];
+  const client = createGuidanceDelivery({ fetch: f.f, env: f.env, sleep: async () => {}, log: (s: string) => lines.push(s) });
+  const doc = {docId: 'b'.repeat(20), text: 'Synthetic public filing.'};
+  const deps = {delivery:client, counts:{ingestRejected:0}};
+  f.mode('reject');
+  const result = await postIngest(deps,{...payload,market:'IN',docs:[doc],reextract:true});
+  assert.deepEqual(result,{ok:false,accepted:0,failed:1});
+  assert.equal(deps.counts.ingestRejected,1);
+  const review = JSON.parse(gunzipSync(Buffer.from([...f.values.values()][0],'base64')).toString());
+  assert.equal(review.reextract,true);
+  assert.deepEqual(review.reviewReasons,[{docId:doc.docId,reason:'unrecognized validation reason'}]);
+  assert.ok(lines.some(s=>s.includes(doc.docId)));
+  assert.ok(lines.every(s=>!s.includes('bad company document')));
+  f.mode('ok');
+  assert.deepEqual(await postIngest(deps,{...payload,market:'IN'}),{ok:true,accepted:1,failed:0});
+  assert.equal(f.members.get('collector-delivery:v1:IN:review')?.size,1);
+  f.mode('malformed');
+  await assert.rejects(()=>postIngest(deps,{...payload,market:'IN'}),/incomplete acknowledgement/);
 });
