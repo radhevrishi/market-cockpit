@@ -434,7 +434,7 @@ async function fetchIndianDataWithCache() {
         fetchGainers().catch(() => null),
         fetchLosers().catch(() => null),
       ])
-    : [await buildDynamicSectorMap().catch(() => ({})), null, null, null, null, null, null, null];
+    : [await buildDynamicSectorMap().catch((): Record<string, string> => ({})), null, null, null, null, null, null, null];
 
   let stocks: any[] = [];
   const tickerSet = new Set<string>();

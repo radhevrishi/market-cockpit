@@ -633,7 +633,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
       setSyncStatus(fresh);
       try {
         if (fresh?.lastSync) {
-          localStorage.setItem(LAST_SYNC_SEEN_KEY, fresh.lastSync);
+          localStorage.setItem(LAST_SYNC_SEEN_KEY, String(fresh.lastSync));
         }
       } catch {}
     } finally {
