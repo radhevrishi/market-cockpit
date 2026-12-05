@@ -32,18 +32,26 @@ const pos = (v: any): number | null => (typeof v === 'number' && Number.isFinite
  */
 export function parseYahooChart(json: any, symbol: string): UsQuote {
   const meta = json?.chart?.result?.[0]?.meta;
-  const price = pos(meta?.regularMarketPrice);
-  const t = typeof meta?.regularMarketTime === 'number' && meta.regularMarketTime > 0 ? new Date(meta.regularMarketTime * 1000).toISOString() : null;
+  const currency = typeof meta?.currency === 'string' ? meta.currency.trim() : '';
+  // London quotes can be in pence while the broker records cost in pounds.
+  const pence = currency === 'GBp' || currency.toUpperCase() === 'GBX';
+  const marked = pos(meta?.regularMarketPrice);
+  const price = marked === null ? null : pence ? marked / 100 : marked;
+  const priceTime = pos(meta?.regularMarketTime);
+  const time = priceTime === null ? null : new Date(priceTime * 1000);
+  const t = time && Number.isFinite(time.getTime()) ? time.toISOString() : null;
   const range = String(meta?.range || '');
   const prev = pos(meta?.previousClose) ?? (range === '1d' ? pos(meta?.chartPreviousClose) : null);
   return {
     symbol,
     price,
-    currency: meta?.currency ? String(meta.currency).toUpperCase() : null,
+    currency: pence ? 'GBP' : currency.toUpperCase() || null,
     source: price != null ? 'Yahoo Finance' : 'unavailable',
     asOf: t,
     marketTime: t,
-    prevClose: price != null ? prev : null,
+    prevClose: price !== null && prev !== null ? (pence ? prev / 100 : prev) : null,
+    week52High: pos(meta?.fiftyTwoWeekHigh) !== null ? Number(meta.fiftyTwoWeekHigh) / (pence ? 100 : 1) : null,
+    volume: pos(meta?.regularMarketVolume),
     name: meta?.longName || meta?.shortName || null,
     exchangeName: meta?.fullExchangeName || meta?.exchangeName || null,
     error: price != null ? null : (json?.chart?.error?.description || (meta ? 'Yahoo sent no price' : 'Yahoo does not know this symbol')),

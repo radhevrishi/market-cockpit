@@ -8,13 +8,15 @@ import { TRADEBOOK_UPLOAD_CHUNK_SIZE, type validateTradebookUpload } from './imp
 import { getDailySeries, type DailySeries } from '../chart-data';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
+import { istDateIso } from '../calendar-dates';
 import {
-  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, qtyAt, valueAt, windowReturn, xirr, fyOf,
-  type Flow, type Ledger, type Split, type Trade, type WindowReturn,
+  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, tradebookValuationDate, windowReturn, fyOf,
+  type Flow, type Ledger, type Split, type Trade, type TradebookGrowthPoint, type WindowReturn,
   stockScorecard, holdBuckets, afterSale, type StockScore, type HoldBucket, type AfterSale,
 } from './core';
 
 const DAY = 86_400_000;
+const MAX_CLOSE_AGE = 7 * DAY;
 export const BENCH_NAME = 'NIFTY Smallcap 100';   // NSE's daily index file (Yahoo ^CNXSC has no history)
 
 export async function tradebookFiles(): Promise<Array<{ hash: string; name: string | null; from: string | null; to: string | null; rows: number; added: number; at: string }>> {
@@ -163,11 +165,12 @@ function compact(s: DailySeries | null): Px | null {
   if (!s || !s.bars.length) return null;
   return { t: Float64Array.from(s.bars.map((b) => b.t)), c: Float64Array.from(s.bars.map((b) => b.c)), splits: s.splits, divs: s.divs, at: isoDay(s.bars[s.bars.length - 1].t) };
 }
-function closeAt(p: Px | null | undefined, t: number): number | null {
+function closeAt(p: Px | null | undefined, t: number, maxAge = MAX_CLOSE_AGE): number | null {
   if (!p || !p.t.length || t < p.t[0]) return null;
   let lo = 0, hi = p.t.length - 1;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p.t[m] <= t) lo = m; else hi = m - 1; }
-  return p.c[lo];
+  const close = p.c[lo];
+  return t - p.t[lo] <= maxAge && Number.isFinite(close) && close > 0 ? close : null;
 }
 
 /** zzz1239 — every instrument tries its symbols in turn (today's NSE symbol first, then the names it traded under). */
@@ -200,14 +203,14 @@ export interface TradebookAnalytics {
   ok: true; builtAt: string; tradeCount: number; firstDate: string | null; lastDate: string | null; priceDate: string | null;
   files: Awaited<ReturnType<typeof tradebookFiles>>;
   summary: {
-    invested: number; value: number; unrealized: number; realized: number; dividends: number;
+    invested: number; pricedCost: number; pricedCount: number; value: number | null; unrealized: number | null; realized: number; dividends: number;
     xirrAll: number | null; xirrYtd: number | null; xirrFytd: number | null; benchXirrAll: number | null;
-    totalGain: number; netInvested: number;
+    xirrAllAnnualised: boolean; totalGain: number | null; netInvested: number;
   };
   trailing: WindowReturn[];
   byFy: WindowReturn[];
   byYear: WindowReturn[];
-  growth: Array<{ d: string; value: number; cost: number; bench: number | null; net: number; ix: number | null }>;
+  growth: TradebookGrowthPoint[];
   holdings: Array<{ isin: string; symbol: string; qty: number; avgCost: number; cost: number; price: number | null; value: number | null; pnl: number | null; pnlPct: number | null; weight: number | null; firstBuy: string | null; daysHeld: number | null; ltcgPct: number }>;
   pnl: ReturnType<typeof pnlStats>;
   pnlByFy: ReturnType<typeof pnlByFy>;
@@ -229,14 +232,16 @@ export interface TradebookAnalytics {
 // are worked out again only when the owner asks (↻ Recompute → force) or uploads new trades (the upload asks with force).
 // A stored result built from fewer trades or by an older version is still served, marked `stale` / `outdated`.
 const STORE_KEY = 'tradebook:analytics:v1';
-export const ANALYTICS_VERSION = 'zzz1251';
+export const ANALYTICS_VERSION = 'zzz1252';
 type Stored = { sig: string; version: string; data: TradebookAnalytics };
 let _cache: Stored | null = null;
-let _running: Promise<TradebookAnalytics> | null = null;
+let _running: { sig: string; promise: Promise<TradebookAnalytics> } | null = null;
 
 export async function tradebookAnalytics(force = false): Promise<TradebookAnalytics & { stale?: boolean; outdated?: boolean }> {
   const trades = await loadTrades();
-  const sig = `${trades.length}|${trades.reduce((m, t) => (t.date > m ? t.date : m), '')}`;
+  const marketDate = istDateIso();
+  const datedCount = trades.reduce((count, t) => count + (t.date <= marketDate ? 1 : 0), 0);
+  const sig = `${trades.length}|${datedCount}|${trades.reduce((m, t) => (t.date > m ? t.date : m), '')}`;
   if (!force) {
     const hit = _cache ?? (await kvGet<Stored>(STORE_KEY).catch(() => null));
     if (hit?.data?.ok) {
@@ -245,17 +250,24 @@ export async function tradebookAnalytics(force = false): Promise<TradebookAnalyt
       return { ...hit.data, files, stale: hit.sig !== sig, outdated: hit.version !== ANALYTICS_VERSION };
     }
   }
-  if (_running) return _running;
-  _running = build(trades).then(async (data) => {
+  if (_running) {
+    if (_running.sig === sig) return _running.promise;
+    await _running.promise.catch(() => null);
+    return tradebookAnalytics(force);
+  }
+  const promise = build(trades, marketDate).then(async (data) => {
     _cache = { sig, version: ANALYTICS_VERSION, data };
     await kvSet(STORE_KEY, _cache, 730 * 86_400).catch(() => undefined);
     return data;
   }).finally(() => { _running = null; });
-  return _running;
+  _running = { sig, promise };
+  return promise;
 }
 
-async function build(rawTrades: Trade[]): Promise<TradebookAnalytics> {
+async function build(storedTrades: Trade[], marketDate: string): Promise<TradebookAnalytics> {
   const files = await tradebookFiles();
+  const today = dayMs(marketDate);
+  const rawTrades = storedTrades.filter(t => t.date <= marketDate);
   // zzz1239 — one company = one instrument (missing BSE ISINs, split-changed ISINs, renames, mergers)
   const nseIsin = await nseEquityIsins().catch(() => ({} as Record<string, string>));
   const trades = normalizeTrades(rawTrades, (sym) => nseIsin[sym] ?? null);
@@ -266,6 +278,7 @@ async function build(rawTrades: Trade[]): Promise<TradebookAnalytics> {
     'Splits and bonus issues are applied from Yahoo\'s records, checked against your own trade prices, so quantities are in today\'s share units.',
     'Gains and XIRR include estimated cash dividends (shares held before each ex-date × dividend per share). Nifty Smallcap 100 is a price index — its dividends are not in it, so the comparison slightly favours the book.',
   ];
+  if (rawTrades.length < storedTrades.length) notes.push(`${storedTrades.length - rawTrades.length} trades dated after ${marketDate} are awaiting their trade date and are excluded from this valuation.`);
   // first pass without splits, only to know the instruments and their latest symbols
   const pre = buildLedger(trades);
   const cands = new Map<string, string[]>();
@@ -279,7 +292,7 @@ async function build(rawTrades: Trade[]): Promise<TradebookAnalytics> {
   let bench: Px | null = null;
   let benchPending = 0;
   if (pre.firstDate) {
-    const fill = await ensureIndexHistory(isoDay(dayMs(pre.firstDate) - 7 * DAY), isoDay(Date.now()), 100_000).catch(() => ({ fetched: 0, pending: -1 }));
+    const fill = await ensureIndexHistory(isoDay(dayMs(pre.firstDate) - 7 * DAY), marketDate, 100_000).catch(() => ({ fetched: 0, pending: -1 }));
     const ic = await indexCloses(BENCH_NAME).catch(() => []);
     if (ic.length) bench = { t: Float64Array.from(ic.map((x) => x.t)), c: Float64Array.from(ic.map((x) => x.c)), at: isoDay(ic[ic.length - 1].t) };
     benchPending = fill.pending;
@@ -310,67 +323,69 @@ async function build(rawTrades: Trade[]): Promise<TradebookAnalytics> {
   if (fromTrades.length) notes.push(`Split / bonus records that did not match your trade prices were read from the trades instead (price ÷ that day's adjusted close): ${fromTrades.slice(0, 20).join('; ')}${fromTrades.length > 20 ? ' …' : ''}.`);
   const l: Ledger = buildLedger(trades, splitsOf, openAt);
   const benchAt = bench ? (t: number) => closeAt(bench, t) : undefined;
-  if (missing.length) notes.push(`No price history for ${missing.length} instrument${missing.length === 1 ? '' : 's'} (renamed, merged or delisted) — valued at their last trade price: ${missing.slice(0, 12).join(', ')}${missing.length > 12 ? ' …' : ''}.`);
+  const benchmarkFlowClose = bench ? (t: number) => closeAt(bench, t, 0) : undefined;
+  if (missing.length) notes.push(`Price history is unavailable for ${missing.length} instruments (${missing.slice(0, 12).join(', ')}${missing.length > 12 ? ' …' : ''}).`);
+  notes.push('Price marks use a close from the last seven calendar days. Window returns require usable opening and closing values. Benchmark returns also require an index close on each cash-flow date.');
 
-  const now = Date.now();
-  const today = dayMs(isoDay(now));
   const first = l.firstDate ? dayMs(l.firstDate) : today;
   const lastPriceT = Math.max(...Array.from(px.values()).map((p) => p.t[p.t.length - 1] || 0), 0);
-  const asOf = lastPriceT > 0 ? Math.min(today, lastPriceT) : today;
+  const asOf = tradebookValuationDate(today, l.lastDate, lastPriceT);
 
   // holdings
-  const cur = valueAt(l, asOf, priceAt);
   const showSym = (isin: string, sym: string) => nowSymbol.get(isin) ?? sym;   // zzz1239 — today's NSE symbol for a renamed company
-  const holdings = l.positions.map((p) => {
+  const marked = l.positions.map((p) => {
     const price = priceAt(p.isin, asOf);
     const value = price != null ? p.qty * price : null;
     const lt = p.lots.filter((lot) => dayMs(lot.date) < asOf - 365 * DAY).reduce((s, lot) => s + lot.qty, 0);
     return {
       isin: p.isin, symbol: showSym(p.isin, p.symbol), qty: p.qty, avgCost: p.avgCost, cost: p.cost, price, value,
       pnl: value != null ? value - p.cost : null, pnlPct: value != null && p.cost > 0 ? (value - p.cost) / p.cost : null,
-      weight: value != null && cur.value > 0 ? value / cur.value : null,
       firstBuy: p.lots[0]?.date ?? p.firstBuy, daysHeld: p.lots[0] ? Math.round((asOf - dayMs(p.lots[0].date)) / DAY) : null,
       ltcgPct: p.qty > 0 ? lt / p.qty : 0,
     };
   }).sort((a, b) => (b.value ?? b.cost) - (a.value ?? a.cost));
 
-  const invested = l.positions.reduce((s, p) => s + p.cost, 0);
+  const priced = marked.filter(p => p.value !== null);
+  const pricedCost = priced.reduce((s, p) => s + p.cost, 0);
+  const pricedValue = priced.reduce((s, p) => s + (p.value ?? 0), 0);
+  const holdings = marked.map(p => ({ ...p, weight: p.value !== null && pricedValue > 0 ? p.value / pricedValue : null }));
+  const invested = holdings.reduce((s, p) => s + p.cost, 0);
   const pnlAll = pnlStats(l.realized);
   const netInvested = -l.flows.reduce((s, f) => s + f.amt, 0);
-  const divs = dividendsByFy(l, (isin) => px.get(isin)?.divs);
+  const divs = dividendsByFy(l, (isin) => px.get(isin)?.divs?.filter(d => d.t <= asOf));
   const divTotal = divs.byFy.reduce((s, x) => s + x.amount, 0);
   // zzz1242 — estimated dividends are cash received: in every period's gain and XIRR
   const divFlows: Flow[] = divs.items.map((d) => ({ t: dayMs(d.exDate), amt: d.amount }));
-  const allFlows: Flow[] = [...l.flows, ...divFlows, { t: asOf, amt: cur.value }];
+  const returns = (label: string, from: number, to: number) => windowReturn(l, label, from, to, priceAt, benchAt, divFlows, benchmarkFlowClose);
 
   // windows
   const yr = new Date(asOf).getUTCFullYear();
   const fyStartYear = new Date(asOf).getUTCMonth() >= 3 ? yr : yr - 1;
-  const ytd = windowReturn(l, `${yr} so far`, Date.UTC(yr, 0, 1), asOf, priceAt, benchAt, divFlows);
-  const fytd = windowReturn(l, `${fyOf(isoDay(asOf))} so far`, Date.UTC(fyStartYear, 3, 1), asOf, priceAt, benchAt, divFlows);
-  const sinceStart = windowReturn(l, 'Since start', first, asOf, priceAt, benchAt, divFlows);
+  const ytd = returns(`${yr} so far`, Math.max(first, Date.UTC(yr, 0, 1)), asOf);
+  const fytd = returns(`${fyOf(isoDay(asOf))} so far`, Math.max(first, Date.UTC(fyStartYear, 3, 1)), asOf);
+  const sinceStart = returns('Since start', first, asOf);
   const trailing: WindowReturn[] = [];
   for (const [label, yrs] of [['1 year', 1], ['3 years', 3]] as const) {
     const from = Date.UTC(new Date(asOf).getUTCFullYear() - yrs, new Date(asOf).getUTCMonth(), new Date(asOf).getUTCDate()) + DAY;
-    if (from >= first) trailing.push(windowReturn(l, label, from, asOf, priceAt, benchAt, divFlows));
+    if (from >= first) trailing.push(returns(label, from, asOf));
   }
   trailing.push(sinceStart);
   const byFy: WindowReturn[] = [];
   for (let y = new Date(first).getUTCMonth() >= 3 ? new Date(first).getUTCFullYear() : new Date(first).getUTCFullYear() - 1; y <= fyStartYear; y++) {
     const from = Math.max(first, Date.UTC(y, 3, 1)), to = Math.min(asOf, Date.UTC(y + 1, 2, 31));
-    byFy.push(windowReturn(l, fyOf(isoDay(Date.UTC(y, 3, 1))) + (to === asOf ? ' (so far)' : ''), from, to, priceAt, benchAt, divFlows));
+    byFy.push(returns(fyOf(isoDay(Date.UTC(y, 3, 1))) + (to === asOf ? ' (so far)' : ''), from, to));
   }
   const byYear: WindowReturn[] = [];
   for (let y = new Date(first).getUTCFullYear(); y <= yr; y++) {
     const from = Math.max(first, Date.UTC(y, 0, 1)), to = Math.min(asOf, Date.UTC(y, 11, 31));
-    byYear.push(windowReturn(l, String(y) + (to === asOf ? ' (so far)' : ''), from, to, priceAt, benchAt, divFlows));
+    byYear.push(returns(String(y) + (to === asOf ? ' (so far)' : ''), from, to));
   }
 
   // zzz1242 — growth day by day (weekdays): value, cost of the shares held, net money put in, and the same money in the index
   const days: number[] = [];
-  for (let t = first; t <= asOf; t += DAY) { const wd = new Date(t).getUTCDay(); if (wd !== 0 && wd !== 6) days.push(t); }
+  for (let t = first; t <= asOf; t += DAY) { const wd = new Date(t).getUTCDay(); if (t === first || (wd !== 0 && wd !== 6)) days.push(t); }
   if (days[days.length - 1] !== asOf) days.push(asOf);
-  const growth: TradebookAnalytics['growth'] = dailySeries(l, days, priceAt, benchAt);
+  const growth = dailySeries(l, days, priceAt, benchAt, benchmarkFlowClose);
 
   const bySym = new Map<string, { realized: number; trades: number }>();
   for (const r of l.realized) { const x = bySym.get(r.symbol) || { realized: 0, trades: 0 }; x.realized += r.pnl; x.trades++; bySym.set(r.symbol, x); }
@@ -379,14 +394,14 @@ async function build(rawTrades: Trade[]): Promise<TradebookAnalytics> {
   if (l.demerged.length) notes.push(`Shares received in demergers (no money paid; their cost stays with the parent): ${Array.from(new Set(l.demerged.map((d) => `${d.symbol} from ${d.parent}`))).join(', ')}.`);
   const mergedSeen = MERGERS.filter((m) => rawTrades.some((t) => t.symbol === m.from));
   if (mergedSeen.length) notes.push(`Mergers applied: ${mergedSeen.map((m) => m.note).join('; ')}.`);
-  if (l.unmatched.length) notes.push(`${new Set(l.unmatched.map((u) => u.isin)).size} instruments were sold without an earlier buy in the uploaded files (bought before the first file, or received outside the market). For returns those shares count as held from the first day at that day's price; they get no P&L (their cost is not in the files) — upload older tradebooks to include them.`);
-  void qtyAt;
+  if (l.unmatched.length) notes.push(`${new Set(l.unmatched.map((u) => u.isin)).size} instruments have sells without a recorded buy. Performance uses available opening market values for these shares. Realised gains require the original cost basis.`);
   return {
     ok: true, builtAt: new Date().toISOString(), tradeCount: l.tradeCount, firstDate: l.firstDate, lastDate: l.lastDate, priceDate: isoDay(asOf), files,
     summary: {
-      invested, value: cur.value, unrealized: cur.value - invested, realized: pnlAll.total, dividends: divTotal,
-      xirrAll: xirr(allFlows), xirrYtd: ytd.xirr, xirrFytd: fytd.xirr, benchXirrAll: benchAll,
-      totalGain: cur.value + divTotal - netInvested, netInvested,
+      invested, pricedCost, pricedCount: priced.length, value: priced.length || holdings.length === 0 ? pricedValue : null,
+      unrealized: priced.length ? pricedValue - pricedCost : null, realized: pnlAll.total, dividends: divTotal,
+      xirrAll: sinceStart.xirr, xirrAllAnnualised: sinceStart.annualised, xirrYtd: ytd.xirr, xirrFytd: fytd.xirr, benchXirrAll: benchAll,
+      totalGain: sinceStart.gain, netInvested,
     },
     trailing, byFy, byYear, growth, holdings,
     pnl: pnlAll, pnlByFy: pnlByFy(l.realized),

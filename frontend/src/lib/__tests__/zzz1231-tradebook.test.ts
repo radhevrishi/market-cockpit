@@ -1,7 +1,7 @@
 // zzz1231 — tradebook engine: parsing, duplicates, splits, intraday, FIFO STCG/LTCG, XIRR, PME benchmark, holdings diff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTradebookRows, dedupeTrades, buildLedger, xirr, pnlStats, windowReturn, dividendsByFy, holdingsDiff, applyHoldingsDiff, dayMs, fyOf, splitFactor, type Trade } from '../tradebook/core';
+import { parseTradebookRows, dedupeTrades, buildLedger, dailySeries, growthPeriod, tradebookValuationDate, xirr, pnlStats, windowReturn, dividendsByFy, holdingsDiff, applyHoldingsDiff, dayMs, fyOf, splitFactor, type Trade } from '../tradebook/core';
 
 const head = [null, 'Symbol', 'ISIN', 'Trade Date', 'Exchange', 'Segment', 'Series', 'Trade Type', 'Auction', 'Quantity', 'Price', 'Trade ID', 'Order ID', 'Order Execution Time'];
 const row = (sym: string, isin: string, d: string, side: string, q: number, p: number, id: string) => [null, sym, isin, d, 'NSE', 'EQ', 'EQ', side, false, q, p, id, 'o' + id, `${d}T10:00:00`];
@@ -57,6 +57,52 @@ test('XIRR: 100 out, 110 back a year later = 10%; benchmark mirrors the same flo
   assert.ok(Math.abs(w.bench!.endValue - 1100) < 1e-6);
   const d = dividendsByFy(l, () => [{ t: dayMs('2025-08-10'), amount: 5 }]);
   assert.equal(d.byFy[0].fy, 'FY26'); assert.equal(d.byFy[0].amount, 50);
+});
+
+test('valuation includes the latest dated trade when prices are older', () => {
+  const today = dayMs('2026-12-05');
+  assert.equal(tradebookValuationDate(today, '2026-12-04', dayMs('2026-11-30')), dayMs('2026-12-04'));
+  assert.equal(tradebookValuationDate(today, '2026-12-08', dayMs('2026-11-30')), today);
+  assert.equal(xirr([{ t: today, amt: -100 }, { t: today, amt: 100 }]), null);
+});
+
+test('benchmark covers every trade at its session close and needs no opening mark for an empty book', () => {
+  const from = dayMs('2026-01-02'), to = dayMs('2026-06-02');
+  const extraBuy = dayMs('2026-02-02');
+  const ledger = buildLedger([T('I1', 'AAA', '2026-01-02', 'buy', 1, 100, 'a'), T('I1', 'AAA', '2026-02-02', 'buy', 1, 100, 'b')]);
+  const index = (t: number) => t >= from ? t === to ? 120 : 100 : null;
+  const covered = windowReturn(ledger, 'Period', from, to, () => 110, index);
+  assert.equal(covered.bench?.endValue, 240);
+  assert.equal(covered.annualised, false);
+  const incomplete = windowReturn(ledger, 'Period', from, to, () => 110, index, [], t => t === extraBuy ? null : index(t));
+  assert.equal(incomplete.bench, null);
+  assert.equal(incomplete.gain, 20);
+  const missingMark = windowReturn(ledger, 'Period', from, to, () => null, index);
+  assert.deepEqual([missingMark.gain, missingMark.xirr, missingMark.simple, missingMark.bench], [null, null, null, null]);
+  assert.deepEqual(missingMark.estimatedSymbols, ['AAA']);
+});
+
+test('a later quote cannot price an inferred opening before its recorded sale', () => {
+  const ledger = buildLedger([T('I1', 'AAA', '2026-01-02', 'sell', 1, 100, 'a')],
+    undefined, () => ({ t: dayMs('2026-03-01'), px: 500 }));
+  const window = windowReturn(ledger, 'Period', dayMs('2026-01-02'), dayMs('2026-05-01'), () => 100);
+  assert.equal(window.gain, null);
+  assert.deepEqual(window.estimatedSymbols, ['AAA']);
+  assert.equal(ledger.flows[0].amt, 0);
+});
+
+test('chart uses dated flows and the same money in the index without capping a positive move', () => {
+  const start = dayMs('2026-01-02'), mid = dayMs('2026-01-07'), end = dayMs('2026-01-12');
+  const ledger = buildLedger([T('I1', 'AAA', '2026-01-02', 'buy', 1, 100, 'a'), T('I1', 'AAA', '2026-01-07', 'buy', 1, 200, 'b')]);
+  const series = dailySeries(ledger, [start, mid, end], (_, t) => t === end ? 300 : t === mid ? 200 : 100, () => 100);
+  const p = growthPeriod(series[0], series[2]);
+  assert.equal(p.priceReturn, 1.5);
+  assert.equal(p.indexReturn, 0);
+  assert.equal(p.indexValue, 300);
+  const missing = dailySeries(ledger, [start, end], (_, t) => t === end ? null : 100, () => 100);
+  assert.equal(growthPeriod(missing[0], missing[1]).priceReturn, null);
+  const indexGap = dailySeries(ledger, [start, end], () => 100, () => 100, t => t === mid ? null : 100);
+  assert.equal(growthPeriod(indexGap[0], indexGap[1]).indexReturn, null);
 });
 
 test('holdings diff: adds, updates, removes only names the tradebook traded; others kept; Undo-able list', () => {

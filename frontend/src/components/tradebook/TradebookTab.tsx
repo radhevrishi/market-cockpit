@@ -5,7 +5,7 @@
 import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCsv } from '@/lib/csv';
-import { applyHoldingsDiff, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
+import { applyHoldingsDiff, growthPeriod, holdingsDiff, parseTradebookRows, reconcilePortfolio, type HoldingChange, type Trade } from '@/lib/tradebook/core';
 import type { TradebookAnalytics } from '@/lib/tradebook/server';
 import { confirmedTradebookBatch } from '@/lib/tradebook/upload-recovery';
 import { C, inr, pct, tone, Card, Kpi, th, thL, td, tdL } from './tb-ui';
@@ -18,21 +18,6 @@ async function sha256(buf: ArrayBuffer): Promise<string> {
 }
 
 
-/**
- * zzz1245 — time-weighted return of the book from the first day of `view`: each day's change in value with that day's buys and
- * sells taken out (money put in is not a gain), chained. Days that start from almost nothing are left flat (no huge % on ₹1,000).
- */
-function twrSeries(view: TradebookAnalytics['growth']): number[] {
-  const out = [0];
-  let cum = 0;
-  for (let i = 1; i < view.length; i++) {
-    const prev = view[i - 1].value, flow = view[i].net - view[i - 1].net;
-    const r = prev >= 10_000 ? (view[i].value - flow) / prev - 1 : 0;
-    cum = (1 + cum) * (1 + (Number.isFinite(r) ? Math.max(-0.5, Math.min(0.5, r)) : 0)) - 1;
-    out.push(cum);
-  }
-  return out;
-}
 const pctTxt = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%`);
 
 function TipRow({ color, label, value, sub, bold, dashed }: { color?: string; label: string; value: string; sub?: string; bold?: boolean; dashed?: boolean }) {
@@ -45,9 +30,6 @@ function TipRow({ color, label, value, sub, bold, dashed }: { color?: string; la
   );
 }
 
-// zzz1242 — day-by-day chart with periods (3M … Max), a hover read-out, value vs cost of the holdings, and the index line.
-// zzz1245 — Value / % switch: in % the book is a time-weighted return from the period start (buys and sells taken out),
-// against the index's own % move; the read-out is a card with colour keys, the gap to the index and the change in the period.
 const RANGES = [['3M', 91], ['6M', 182], ['YTD', -1], ['1Y', 365], ['3Y', 1095], ['5Y', 1826], ['Max', 0]] as const;
 function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
   const [range, setRange] = useState<string>('1Y');
@@ -61,36 +43,32 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
     const from = r[1] === 0 ? -Infinity : r[1] === -1 ? Date.UTC(new Date(last).getUTCFullYear(), 0, 1) : last - r[1] * 86_400_000;
     return pts.filter((p) => Date.parse(p.d) >= from);
   }, [pts, range]);
-  const twr = useMemo(() => twrSeries(view), [view]);
+  const measures = useMemo(() => view.map(point => growthPeriod(view[0], point)), [view]);
   if (pts.length < 2) return null;
   if (view.length < 2) return <div style={{ fontSize: 12, color: C.mute }}>Not enough days in this period.</div>;
   const pct = mode === 'pct';
   const W = 1000, H = 320, L = 74, R = 14, T = 14, B = 28;
-  // the index line for THIS period: the book's value on its first day put in the index, plus the same buys and sells after
-  const i0 = view[0].ix, u0 = view[0].bench != null && i0 ? view[0].bench / i0 : null;
-  const benchVal = view.map((p) => (p.bench != null && p.ix && i0 && u0 != null ? p.ix * (view[0].value / i0 + p.bench / p.ix - u0) : null));
-  const benchPct = view.map((p) => (p.ix && i0 ? p.ix / i0 - 1 : null));
   const series = {
-    main: (i: number) => (pct ? twr[i] : view[i].value),
-    bench: (i: number) => (!showBench ? null : pct ? benchPct[i] : benchVal[i]),
-    cost: (i: number) => (pct ? null : view[i].cost),
+    main: (i: number) => pct ? measures[i].priceReturn : view[i].estimated ? null : view[i].value,
+    bench: (i: number) => !showBench ? null : pct ? measures[i].indexReturn : measures[i].indexValue,
+    cost: (i: number) => pct ? null : view[i].cost,
   };
   const vals: number[] = [];
   view.forEach((_, i) => { for (const f of [series.main, series.bench, series.cost]) { const v = f(i); if (v != null && Number.isFinite(v)) vals.push(v); } });
-  let max = Math.max(...vals), min = Math.min(...vals);
-  if (pct) { max = Math.max(max, 0); min = Math.min(min, 0); }
-  const pad = (max - min) * 0.08 || Math.abs(max) * 0.05 || 0.01; max += pad; min = pct ? min - pad : Math.max(0, min - pad);
+  let max = Math.max(0, ...vals), min = Math.min(0, ...vals);
+  const pad = (max - min) * 0.08 || Math.abs(max) * 0.05 || 0.01; max += pad; min = pct || min < 0 ? min - pad : 0;
   const x = (i: number) => L + (i / (view.length - 1)) * (W - L - R);
   const y = (v: number) => T + (1 - (v - min) / (max - min || 1)) * (H - T - B);
   const line = (get: (i: number) => number | null) => view.map((_, i) => { const v = get(i); return v == null ? '' : `${i && get(i - 1) != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; }).join(' ');
   const base = pct ? y(0) : H - B;
-  const area = `${line(series.main)} L${x(view.length - 1).toFixed(1)},${base.toFixed(1)} L${x(0).toFixed(1)},${base.toFixed(1)} Z`;
+  const area = view.every((_, i) => series.main(i) !== null)
+    ? `${line(series.main)} L${x(view.length - 1).toFixed(1)},${base.toFixed(1)} L${x(0).toFixed(1)},${base.toFixed(1)} Z` : null;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((k) => min + k * (max - min));
   const fmtY = (v: number) => (pct ? pctTxt(v, Math.abs(max - min) < 0.2 ? 1 : 0) : inr(v));
   const first = view[0], last = view[view.length - 1], n = view.length - 1;
-  const gain = last.value - first.value - (last.net - first.net);
+  const { gain, priceReturn: bookP, indexReturn: idxP } = measures[n];
   const putIn = last.net - first.net;
-  const bookP = twr[n], idxP = benchPct[n];
+  const lead = showBench && bookP !== null && idxP !== null ? bookP - idxP : null;
   const fmtD = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
   const labelIdx = [0, Math.round(n / 4), Math.round(n / 2), Math.round((3 * n) / 4), n];
   const h = hover != null ? view[hover] : null;
@@ -102,36 +80,38 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
   const seg = (on: boolean) => ({ padding: '4px 12px', fontSize: 11.5, fontWeight: 800, border: 'none', cursor: 'pointer', background: on ? C.blue : 'transparent', color: on ? '#fff' : C.mute } as const);
   const tipLeft = hover != null ? (x(hover) / W) * 100 : 0;
   return (
-    <div>
+    <div role="region" aria-label="Tradebook growth chart">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ display: 'flex', border: `1px solid ${C.line}`, borderRadius: 8, overflow: 'hidden' }}>
-            <button onClick={() => setMode('value')} style={seg(!pct)}>₹ Value</button>
-            <button onClick={() => setMode('pct')} style={seg(pct)}>% Return</button>
+            <button onClick={() => setMode('value')} style={seg(!pct)} aria-pressed={!pct}>₹ Value</button>
+            <button onClick={() => setMode('pct')} style={seg(pct)} aria-pressed={pct}>% Return</button>
           </div>
           <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-            {RANGES.map(([k]) => <button key={k} onClick={() => { setRange(k); setHover(null); }} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 800, borderRadius: 6, cursor: 'pointer', border: `1px solid ${range === k ? C.blue : C.line}`, background: range === k ? `${C.blue}22` : 'transparent', color: range === k ? C.blue : C.mute }}>{k}</button>)}
+            {RANGES.map(([k]) => <button key={k} aria-pressed={range === k} onClick={() => { setRange(k); setHover(null); }} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 800, borderRadius: 6, cursor: 'pointer', border: `1px solid ${range === k ? C.blue : C.line}`, background: range === k ? `${C.blue}22` : 'transparent', color: range === k ? C.blue : C.mute }}>{k}</button>)}
           </div>
         </div>
         <div style={{ textAlign: 'right' }}>
           {pct ? (
             <>
               <div style={{ fontSize: 22, fontWeight: 900, color: tone(bookP) }}>{pctTxt(bookP)}</div>
-              <div style={{ fontSize: 11.5, color: C.mute }}>your book over {range === 'Max' ? 'all years' : range} · <span style={{ color: C.violet }}>index {pctTxt(idxP)}</span>{idxP != null ? <> · <b style={{ color: tone(bookP - idxP) }}>{bookP - idxP >= 0 ? 'ahead' : 'behind'} by {Math.abs((bookP - idxP) * 100).toFixed(1)} pts</b></> : null}</div>
+              <div style={{ fontSize: 11.5, color: C.mute }}>Price return from {fmtD(first.d)}{showBench && <> · <span style={{ color: C.violet }}>index {pctTxt(idxP)}</span></>}{lead !== null && <> · <b style={{ color: tone(lead) }}>{lead >= 0 ? 'ahead' : 'behind'} by {Math.abs(lead * 100).toFixed(1)} pts</b></>}</div>
             </>
           ) : (
             <>
-              <div style={{ fontSize: 22, fontWeight: 900, color: tone(gain) }}>{gain >= 0 ? '+' : ''}{inr(gain)}</div>
-              <div style={{ fontSize: 11.5, color: C.mute }}>gain over {range === 'Max' ? 'all years' : range} · {putIn >= 0 ? `${inr(putIn)} put in` : `${inr(-putIn)} taken out`} · return {pctTxt(bookP)}</div>
+              <div style={{ fontSize: 22, fontWeight: 900, color: tone(gain) }}>{gain !== null && gain >= 0 ? '+' : ''}{inr(gain)}</div>
+              <div style={{ fontSize: 11.5, color: C.mute }}>Price gain since {fmtD(first.d)} · {putIn >= 0 ? `${inr(putIn)} put in` : `${inr(-putIn)} taken out`} · return {pctTxt(bookP)}</div>
             </>
           )}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 11.5, color: C.mute, alignItems: 'center', marginBottom: 4 }}>
-        <span><span style={{ display: 'inline-block', width: 14, height: 3, background: C.blue, verticalAlign: 'middle', marginRight: 5, borderRadius: 2 }} />{pct ? 'Your book (time-weighted — buys and sells taken out)' : 'Value'}</span>
+        <span><span style={{ display: 'inline-block', width: 14, height: 3, background: C.blue, verticalAlign: 'middle', marginRight: 5, borderRadius: 2 }} />{pct ? 'Price return (Modified Dietz)' : 'Value'}</span>
         {!pct && <span><span style={{ display: 'inline-block', width: 14, borderTop: '2px dashed #94A3B8', verticalAlign: 'middle', marginRight: 5 }} />Invested (cost of the shares held)</span>}
-        <label style={{ cursor: 'pointer' }}><input type="checkbox" checked={showBench} onChange={(e) => setShowBench(e.target.checked)} style={{ verticalAlign: 'middle' }} /> <span style={{ color: C.violet }}>{pct ? 'Nifty Smallcap 100' : 'Same money in Nifty Smallcap 100'}</span></label>
+        <label style={{ cursor: 'pointer' }}><input type="checkbox" checked={showBench} onChange={(e) => setShowBench(e.target.checked)} style={{ verticalAlign: 'middle' }} /> <span style={{ color: C.violet }}>Same money in Nifty Smallcap 100</span></label>
       </div>
+      {gain === null && <p style={{ fontSize: 12, color: C.amber, margin: '6px 0' }}>The selected period has incomplete valuation coverage.</p>}
+      {showBench && idxP === null && <p style={{ fontSize: 12, color: C.dim, margin: '6px 0' }}>A benchmark return requires matched index closes and a positive capital base.</p>}
       <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={pct ? 'Book return in % against the index' : 'Book value and invested amount over time'}>
           <defs>
@@ -139,7 +119,7 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
           </defs>
           {ticks.map((v, i) => (<g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--mc-border-2)" strokeWidth={0.6} /><text x={L - 8} y={y(v) + 4} fontSize={11} textAnchor="end" fill="var(--mc-text-3)">{fmtY(v)}</text></g>))}
           {pct && <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} stroke="var(--mc-text-4)" strokeWidth={1} />}
-          <path d={area} fill="url(#tbg)" stroke="none" />
+          {area && <path d={area} fill="url(#tbg)" stroke="none" />}
           {!pct && <path d={line(series.cost)} fill="none" stroke="#94A3B8" strokeWidth={1.4} strokeDasharray="5 4" />}
           {showBench && <path d={line(series.bench)} fill="none" stroke={C.violet} strokeWidth={1.6} />}
           <path d={line(series.main)} fill="none" stroke={C.blue} strokeWidth={2.2} strokeLinejoin="round" />
@@ -149,13 +129,14 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
               <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--mc-text-4)" strokeDasharray="3 3" />
               {series.cost(hover) != null && <circle cx={x(hover)} cy={y(series.cost(hover)!)} r={3.5} fill="#94A3B8" stroke="var(--mc-bg-1)" strokeWidth={1.5} />}
               {series.bench(hover) != null && <circle cx={x(hover)} cy={y(series.bench(hover)!)} r={3.5} fill={C.violet} stroke="var(--mc-bg-1)" strokeWidth={1.5} />}
-              <circle cx={x(hover)} cy={y(series.main(hover))} r={4.5} fill={C.blue} stroke="var(--mc-bg-1)" strokeWidth={2} />
+              {series.main(hover) !== null && <circle cx={x(hover)} cy={y(series.main(hover)!)} r={4.5} fill={C.blue} stroke="var(--mc-bg-1)" strokeWidth={2} />}
             </g>
           )}
         </svg>
         {h && hover != null && (() => {
-          const unreal = h.value - h.cost, bv = benchVal[hover], bp = benchPct[hover], mp = twr[hover];
-          const chg = h.value - first.value - (h.net - first.net);
+          const { gain: chg, indexValue: bv, indexReturn: bp, priceReturn: mp } = measures[hover];
+          const value = h.estimated ? null : h.value;
+          const unreal = value === null ? null : value - h.cost;
           return (
             <div style={{ position: 'absolute', top: 10, ...(tipLeft > 55 ? { right: `${Math.max(1, 100 - tipLeft + 2)}%` } : { left: `${tipLeft + 2}%` }), background: 'var(--mc-bg-0)', border: `1px solid ${C.line}`, borderRadius: 10, padding: '9px 12px', fontSize: 12, pointerEvents: 'none', minWidth: 230, boxShadow: '0 8px 24px rgba(0,0,0,.28)' }}>
               <div style={{ color: C.txt, fontWeight: 800, fontSize: 12, marginBottom: 5 }}>{new Date(h.d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</div>
@@ -163,18 +144,18 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
                 <>
                   <TipRow color={C.blue} label="Your book" value={pctTxt(mp)} bold />
                   {showBench && <TipRow color={C.violet} label="Nifty Smallcap 100" value={pctTxt(bp)} />}
-                  {showBench && bp != null && <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 5, paddingTop: 5 }}><TipRow label={mp - bp >= 0 ? 'Ahead of index' : 'Behind index'} value={`${Math.abs((mp - bp) * 100).toFixed(1)} pts`} /></div>}
-                  <div style={{ fontSize: 10.5, color: C.dim, marginTop: 4 }}>From {fmtD(first.d)} · value {inr(h.value)}</div>
+                  {showBench && bp != null && mp != null && <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 5, paddingTop: 5 }}><TipRow label={mp - bp >= 0 ? 'Ahead of index' : 'Behind index'} value={`${Math.abs((mp - bp) * 100).toFixed(1)} pts`} /></div>}
+                  <div style={{ fontSize: 10.5, color: C.dim, marginTop: 4 }}>From {fmtD(first.d)} · value {inr(value)}</div>
                 </>
               ) : (
                 <>
-                  <TipRow color={C.blue} label="Value" value={inr(h.value)} bold />
+                  <TipRow color={C.blue} label="Value" value={inr(value)} bold />
                   <TipRow color="#94A3B8" dashed label="Invested" value={inr(h.cost)} />
-                  <TipRow label="Unrealised" value={`${unreal >= 0 ? '+' : ''}${inr(unreal)}`} sub={h.cost > 0 ? pctTxt(unreal / h.cost) : undefined} />
+                  <TipRow label="Unrealised" value={`${unreal !== null && unreal >= 0 ? '+' : ''}${inr(unreal)}`} sub={h.cost > 0 && unreal !== null ? pctTxt(unreal / h.cost) : undefined} />
                   {showBench && bv != null && <TipRow color={C.violet} label="Same money in index" value={inr(bv)} />}
                   <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 5, paddingTop: 5 }}>
-                    <TipRow label={`Gain since ${fmtD(first.d)}`} value={`${chg >= 0 ? '+' : ''}${inr(chg)}`} sub={pctTxt(mp)} />
-                    {showBench && bv != null && <TipRow label={h.value - bv >= 0 ? 'Ahead of index' : 'Behind index'} value={inr(Math.abs(h.value - bv))} />}
+                    <TipRow label={`Gain since ${fmtD(first.d)}`} value={`${chg !== null && chg >= 0 ? '+' : ''}${inr(chg)}`} sub={pctTxt(mp)} />
+                    {showBench && bv != null && value != null && <TipRow label={value - bv >= 0 ? 'Ahead of index' : 'Behind index'} value={inr(Math.abs(value - bv))} />}
                   </div>
                 </>
               )}
@@ -199,8 +180,8 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
             return (
               <Fragment key={r.label}>
                 <tr onClick={() => setOpen(isOpen ? null : r.label)} style={{ cursor: r.top?.length ? 'pointer' : 'default' }} title="Click: what the value at the end is made of">
-                  <td style={tdL}><b>{r.top?.length ? (isOpen ? '▾ ' : '▸ ') : ''}{r.label}</b><div style={{ fontSize: 10.5, color: C.dim }}>{r.from} → {r.to}{r.estimated ? ` · valued at last trade price (no price history): ${(r.estimatedSymbols || []).join(', ') || r.estimated}` : ''}</div></td>
-                  <td style={td}>{inr(r.startValue)}</td><td style={td}>{inr(r.invested)}</td><td style={td}>{inr(r.withdrawn)}</td><td style={td}>{inr(r.endValue)}</td>
+                  <td style={tdL}><b>{r.top?.length ? (isOpen ? '▾ ' : '▸ ') : ''}{r.label}</b><div style={{ fontSize: 10.5, color: C.dim }}>{r.from} → {r.to}{r.estimated ? ` · incomplete price coverage for ${r.estimatedSymbols.join(', ')}` : ''}</div></td>
+                  <td style={td}>{inr(r.estimated ? null : r.startValue)}</td><td style={td}>{inr(r.invested)}</td><td style={td}>{inr(r.withdrawn)}</td><td style={td}>{inr(r.estimated ? null : r.endValue)}</td>
                   <td style={{ ...td, color: C.mute }}>{r.dividends ? inr(r.dividends) : '—'}</td>
                   <td style={{ ...td, color: tone(r.gain), fontWeight: 700 }}>{inr(r.gain)}</td>
                   <td style={{ ...td, color: tone(r.simple) }}>{pct(r.simple)}</td>
@@ -212,7 +193,7 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
                   <tr key={r.label + ':top'}><td colSpan={11} style={{ padding: '6px 10px 10px 22px', borderBottom: `1px solid ${C.line}` }}>
                     <div style={{ fontSize: 11, color: C.dim, fontWeight: 800, marginBottom: 4 }}>LARGEST HOLDINGS ON {r.to} — check these against your broker&apos;s holdings for that day</div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {r.top.map((h) => <span key={h.symbol} style={{ fontSize: 11.5, padding: '3px 8px', borderRadius: 6, border: `1px solid ${h.estimated ? C.amber : C.line}`, color: C.txt }}><b>{h.symbol}</b> {h.qty} × {h.price != null ? `₹${h.price.toFixed(1)}` : '—'} = {inr(h.value)}{h.estimated ? <span style={{ color: C.amber }}> (last trade price)</span> : null}</span>)}
+                      {r.top.map((h) => <span key={h.symbol} style={{ fontSize: 11.5, padding: '3px 8px', borderRadius: 6, border: `1px solid ${h.estimated ? C.amber : C.line}`, color: C.txt }}><b>{h.symbol}</b> {h.qty} × {h.price != null ? `₹${h.price.toFixed(1)}` : '—'} = {inr(h.value)}{h.estimated ? <span style={{ color: C.amber }}> (estimate)</span> : null}</span>)}
                     </div>
                   </td></tr>
                 ) : null}
@@ -226,7 +207,7 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
 }
 
 export default function TradebookTab({ holdings, portfolioVersion, onApply, portfolioAnalytics }: { holdings: H[]; portfolioVersion: number | null; onApply: (next: H[], expectedVersion: number) => Promise<number | null>; portfolioAnalytics?: React.ReactNode }) {
-  const [data, setData] = useState<TradebookAnalytics | null>(null);
+  const [data, setData] = useState<(TradebookAnalytics & { stale?: boolean; outdated?: boolean }) | null>(null);
   const [files, setFiles] = useState<TradebookAnalytics['files']>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -356,18 +337,20 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
     } finally { setBusy(null); }
   }, [applied, onApply]);
 
-  const s = data?.summary;
+  const calculationsReady = !!data && !data.stale && !data.outdated;
+  const s = data && calculationsReady ? data.summary : null;
   // zzz1240 — why the portfolio's invested value is not the tradebook's cost
-  const recon = useMemo(() => (data ? reconcilePortfolio({ positions: data.ledgerPositions, unmatchedIsins: data.unmatchedIsins, tradedSymbols: data.tradedSymbols }, holdings) : null), [data, holdings]);
-  const pending = useMemo(() => (data ? holdingsDiff({ positions: data.ledgerPositions, unmatchedIsins: data.unmatchedIsins, tradedSymbols: data.tradedSymbols }, holdings).filter((d) => d.action !== 'keep') : []), [data, holdings]);
+  const recon = useMemo(() => (data && calculationsReady ? reconcilePortfolio({ positions: data.ledgerPositions, unmatchedIsins: data.unmatchedIsins, tradedSymbols: data.tradedSymbols }, holdings) : null), [data, holdings, calculationsReady]);
+  const pending = useMemo(() => (data && calculationsReady ? holdingsDiff({ positions: data.ledgerPositions, unmatchedIsins: data.unmatchedIsins, tradedSymbols: data.tradedSymbols }, holdings).filter((d) => d.action !== 'keep') : []), [data, holdings, calculationsReady]);
 
   return (
     <div data-testid="tradebook-tab">
       <Card title="📒 Tradebook — upload your Zerodha equity tradebooks" right={data && <button onClick={() => load(true)} disabled={!!busy} style={{ fontSize: 11.5, padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.mute, cursor: 'pointer' }}>↻ Recompute with latest prices</button>}>
         {data && (
-          <div style={{ fontSize: 11.5, color: (data as any).stale || (data as any).outdated ? C.amber : C.dim, marginBottom: 8 }}>
-            Last computed {new Date(data.builtAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} with prices of {data.priceDate}. It is kept as it is — it recomputes only when you press ↻ Recompute or upload new trades.
-            {(data as any).stale ? ' Trades have changed since then — press ↻ Recompute.' : (data as any).outdated ? ' The site\'s calculation has been improved since — press ↻ Recompute to apply it.' : ''}
+          <div style={{ fontSize: 11.5, color: data.stale || data.outdated ? C.amber : C.dim, marginBottom: 8 }}>
+            {calculationsReady
+              ? `Valuation through ${data.priceDate} · computed ${new Date(data.builtAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`
+              : 'Recompute to see returns and holdings using the current calculation and trade history.'}
           </div>
         )}
         <div style={{ border: `1.5px dashed ${C.line}`, borderRadius: 10, padding: 18, textAlign: 'center', color: C.mute, fontSize: 13 }}>
@@ -401,11 +384,11 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       {data && s && (
         <>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-            <Kpi label="CURRENT VALUE" value={inr(s.value)} sub={`cost ${inr(s.invested)} · prices ${data.priceDate}`} />
-            <Kpi label="UNREALISED" value={inr(s.unrealized)} color={tone(s.unrealized)} sub={pct(s.invested ? s.unrealized / s.invested : null)} />
+            <Kpi label="PRICED EQUITY VALUE" value={inr(s.value)} sub={`${s.pricedCount} of ${data.holdings.length} holdings priced · ${data.priceDate}`} />
+            <Kpi label="UNREALISED" value={inr(s.unrealized)} color={tone(s.unrealized)} sub={s.pricedCost > 0 && s.unrealized !== null ? `${pct(s.unrealized / s.pricedCost)} on priced cost` : undefined} />
             <Kpi label="REALISED (all years)" value={inr(s.realized)} color={tone(s.realized)} sub="before charges and tax" />
-            <Kpi label="XIRR — OVERALL" value={pct(s.xirrAll)} color={tone(s.xirrAll)} sub={`Nifty Smallcap 100: ${pct(s.benchXirrAll)}`} />
-            <Kpi label={`${new Date().getFullYear()} SO FAR`} value={pct(s.xirrYtd)} color={tone(s.xirrYtd)} sub={`this fiscal year so far: ${pct(s.xirrFytd)} · money-weighted, not stretched to a year`} />
+            <Kpi label="XIRR — OVERALL" value={pct(s.xirrAll)} color={tone(s.xirrAll)} sub={`${s.xirrAllAnnualised ? 'Annualised' : 'Period rate'} · Nifty Smallcap 100 ${pct(s.benchXirrAll)}`} />
+            <Kpi label={`${data.priceDate?.slice(0, 4) ?? 'YEAR'} SO FAR`} value={pct(s.xirrYtd)} color={tone(s.xirrYtd)} sub={`this fiscal year so far: ${pct(s.xirrFytd)} · money-weighted, not stretched to a year`} />
             <Kpi label="DIVIDENDS (estimated)" value={inr(s.dividends)} sub={`${data.tradeCount.toLocaleString('en-IN')} trades · ${data.firstDate} → ${data.lastDate}`} />
           </div>
           <div style={{ display: 'flex', gap: 4, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -416,7 +399,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
 
           {sub === 'performance' && (
             <>
-              <Card title="Portfolio value" right={<span style={{ fontSize: 11, color: C.dim }}>point at the chart for any day</span>}>
+              <Card title="Portfolio value and price returns" right={<span style={{ fontSize: 11, color: C.dim }}>Cash flows matched to the index. Period tables include estimated dividends.</span>}>
                 <GrowthChart pts={data.growth} />
               </Card>
               <Card title="Trailing returns"><ReturnsTable rows={data.trailing} title="Period" /></Card>
@@ -519,13 +502,16 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
               <Card title="Notes on these numbers"><ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{data.notes.map((n, i) => <li key={i} style={{ marginBottom: 4 }}>{n}</li>)}</ul>
                 {data.unmatched.symbols.length > 0 && <div style={{ fontSize: 12, color: C.dim, marginTop: 6 }}>Sold without an earlier buy in the files: {data.unmatched.symbols.join(', ')}</div>}
               </Card>
-              <Card title={`Uploaded files — ${files.length}`} right={<button onClick={async () => { if (!window.confirm('Forget every uploaded trade? Your portfolio is not changed.')) return; try { const response=await fetch('/api/v1/tradebook?confirm=1', { method: 'DELETE' }); const result=await response.json().catch(()=>null); if(!response.ok||result?.ok!==true)throw Error('Tradebook deletion not confirmed; existing view retained.'); setData(null); setFiles([]); } catch(e) { setErr(e instanceof Error?e.message:'Tradebook deletion not confirmed.'); } }} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.red}`, color: C.red, background: 'transparent', cursor: 'pointer' }}>Forget all trades</button>}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={thL}>File</th><th style={th}>From</th><th style={th}>To</th><th style={th}>Trades</th><th style={th}>New</th><th style={th}>Uploaded</th></tr></thead>
-                  <tbody>{files.map((f) => <tr key={f.hash}><td style={tdL}>{f.name}</td><td style={td}>{f.from}</td><td style={td}>{f.to}</td><td style={td}>{f.rows}</td><td style={td}>{f.added}</td><td style={td}>{f.at.slice(0, 10)}</td></tr>)}</tbody></table>
-              </Card>
+
             </>
           )}
         </>
+      )}
+      {files.length > 0 && (!s || sub === 'files') && (
+              <Card title={`Uploaded files — ${files.length}`} right={<button onClick={async () => { if (!window.confirm('Permanently remove every uploaded trade and its file history?')) return; try { const response=await fetch('/api/v1/tradebook?confirm=1', { method: 'DELETE' }); const result=await response.json().catch(()=>null); if(!response.ok||result?.ok!==true)throw Error('Tradebook deletion not confirmed; existing view retained.'); setData(null); setFiles([]); } catch(e) { setErr(e instanceof Error?e.message:'Tradebook deletion not confirmed.'); } }} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.red}`, color: C.red, background: 'transparent', cursor: 'pointer' }}>Forget all trades</button>}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={thL}>File</th><th style={th}>From</th><th style={th}>To</th><th style={th}>Trades</th><th style={th}>New</th><th style={th}>Uploaded</th></tr></thead>
+                  <tbody>{files.map((f) => <tr key={f.hash}><td style={tdL}>{f.name}</td><td style={td}>{f.from}</td><td style={td}>{f.to}</td><td style={td}>{f.rows}</td><td style={td}>{f.added}</td><td style={td}>{f.at.slice(0, 10)}</td></tr>)}</tbody></table>
+              </Card>
       )}
     </div>
   );

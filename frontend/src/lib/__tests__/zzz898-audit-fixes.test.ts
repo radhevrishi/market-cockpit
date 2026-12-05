@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { isPricedRow, pricedValue, bookTotals, unpricedNote, neutralSignalLabel, positionDayPnl } from '../book-totals';
-import { computeHHI, valueRiskPositions } from '../risk-metrics';
+import { computeHHI, recentRiskMark, valueRiskPositions } from '../risk-metrics';
 import { eoFallbackLabel } from '../eo-fallback-label';
 import { checkResultsAnswer, overlayResultsPdf, figureOnRow, quoteSupport, resultsPdfDisagreements } from '../india-results-pdf';
 import { passesSmallMid, smallMidCounts, knownCapCr, SMALL_MID_MAX_CR } from '../small-mid-filter';
@@ -45,16 +45,27 @@ describe('zzz898 — My Book totals', () => {
   });
   test('risk weights normalize currency and omit positions without usable values', () => {
     const positions = [
-      { quantity: 1, livePrice: 1000, region: 'india' },
-      { quantity: 1, livePrice: 10, region: 'us' },
-      { quantity: 1000, livePrice: null, region: 'india' },
-      { quantity: 1, livePrice: 100, region: null },
+      { quantity: 1, livePrice: 1000, region: 'india', currency: 'INR' },
+      { quantity: -1, livePrice: 10, region: 'us', currency: 'USD' },
+      { quantity: 1000, livePrice: null, region: 'india', currency: 'INR' },
+      { quantity: 1, livePrice: 100, region: null, currency: null },
+      { quantity: 1, livePrice: 50, region: 'us', currency: 'EUR' },
     ] as const;
-    const risk = valueRiskPositions([...positions], 100);
+    const risk = valueRiskPositions([...positions], { USD: 100 });
     assert.equal(risk.totalValueInr, 2000);
-    assert.deepEqual(risk.positions.map(p => p.marketValue), [1000, 10, null, null]);
-    assert.deepEqual(risk.positions.map(p => p.weight), [0.5, 0.5, null, null]);
+    assert.deepEqual(risk.positions.map(p => p.marketValue), [1000, -10, null, null, 50]);
+    assert.deepEqual(risk.positions.map(p => p.weight), [0.5, 0.5, null, null, null]);
     assert.equal(computeHHI(risk.positions.flatMap(p => p.weight === null ? [] : [p.weight])), 5000);
+    const converted = valueRiskPositions([...positions], { USD: 100, EUR: 120 });
+    assert.equal(converted.totalValueInr, 8000);
+    assert.equal(converted.positions[4].weight, 0.75);
+  });
+  test('risk marks require a plausible reporting time and expire after one week', () => {
+    const now = Date.parse('2026-12-05T13:00:00Z');
+    assert.equal(recentRiskMark('2026-12-04T20:00:00Z', now), true);
+    for (const at of ['2026-11-27T20:00:00Z', '2026-12-06T14:00:00Z', 'unknown', null]) {
+      assert.equal(recentRiskMark(at, now), false);
+    }
   });
   test('note wording', () => {
     assert.equal(unpricedNote(0), '');

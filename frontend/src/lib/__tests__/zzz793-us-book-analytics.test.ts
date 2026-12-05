@@ -153,6 +153,11 @@ describe('prices', () => {
     const none = parseYahooChart({ chart: { result: null, error: { description: 'No data found, symbol may be delisted' } } }, 'NOPE');
     assert.equal(none.price, null); assert.match(none.error!, /delisted/);
   });
+  test('London pence prices and comparison marks are converted to pounds', () => {
+    const meta = { currency: 'GBp', regularMarketPrice: 2535, previousClose: 2500, fiftyTwoWeekHigh: 2900, range: '1d' };
+    const quote = parseYahooChart({ chart: { result: [{ meta }] } }, 'DEMO.L');
+    assert.deepEqual([quote.price, quote.prevClose, quote.week52High, quote.currency], [25.35, 25, 29, 'GBP']);
+  });
 });
 
 describe('tickers → Yahoo / SEC symbols', () => {
@@ -163,6 +168,14 @@ describe('tickers → Yahoo / SEC symbols', () => {
       assert.equal(quoteSymbolFor({ ticker: t, exchange: 'NYSE', listing: 'US' }), want);
     }
     assert.equal(quoteSymbolFor({ ticker: 'EEE', exchange: 'FWB2', listing: 'NON_US' }), 'EEE.F');
+  });
+  test('Frankfurt holdings require a quote under their exchange-specific symbol', () => {
+    const book = fixtureBook();
+    const quotes = { ...QUOTES, EEE: q('EEE', 120, 'EUR', 100), 'EEE.F': q('EEE', 120, 'EUR', 100) };
+    const rejected = buildUsBookView({ book, quotes, fx: FX, now: NOW });
+    assert.equal(rejected.rows.find(r => r.ticker === 'EEE')?.price, null);
+    const matched = buildUsBookView({ book, quotes: { ...quotes, 'EEE.F': q('EEE.F', 30, 'EUR', 25) }, fx: FX, now: NOW });
+    assert.equal(matched.rows.find(r => r.ticker === 'EEE')?.price, 30);
   });
 });
 

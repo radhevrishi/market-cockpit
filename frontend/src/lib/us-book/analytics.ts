@@ -22,7 +22,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import type { UsBook, UsHolding } from './model';
-import { quoteSymbolFor, type UsQuote } from './valuation';
+import { quoteForHolding, quoteSymbolFor, type UsQuote } from './valuation';
 import type { UsProfile } from './profile';
 
 export const STALE_PRICE_DAYS = 5;
@@ -146,7 +146,7 @@ export function buildUsBookView({ book, quotes, fx, profiles = {}, now = Date.no
   const leftOut: UsBookView['leftOut'] = [];
   const rows: UsBookRow[] = book.holdings.map((h) => {
     const qs = quoteSymbolFor(h);
-    const q = quotes[qs] || quotes[h.ticker];
+    const q = quoteForHolding(h, quotes);
     const p = priceFor(h, q, now);
     const { rate, reason: fxReason } = fxFor(h.currency, fx);
     const marketValue = p.price != null ? r2(p.price * h.quantity) : null;
