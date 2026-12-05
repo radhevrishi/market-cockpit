@@ -415,7 +415,7 @@ test('portfolio cap map projection preserves every classified ticker and drops u
  assert.ok(JSON.stringify(projected).length<JSON.stringify(full).length/2);
 });
 test('portfolio bulk retry and cap map request only the fields consumed by their readers',()=>{
- const source=readFileSync(join(__dirname,'../../app/(dashboard)/portfolio/page.tsx'),'utf8');
- assert.match(source,/market=india&fields=\$\{PORTFOLIO_QUOTE_FIELDS\}/);
- assert.match(source,/market=india&fields=ticker,indexGroup/);
+ const portfolio=join(__dirname,'../../app/(dashboard)/portfolio');
+ assert.match(readFileSync(join(portfolio,'helpers.ts'),'utf8'),/market=india&fields=\$\{PORTFOLIO_QUOTE_FIELDS\}/);
+ assert.match(readFileSync(join(portfolio,'page.tsx'),'utf8'),/market=india&fields=ticker,indexGroup/);
 });

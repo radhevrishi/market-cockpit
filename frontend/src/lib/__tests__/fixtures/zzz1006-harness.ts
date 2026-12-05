@@ -65,12 +65,18 @@ export async function runScreens(driver: Driver, only?: string[], prefs: Record<
       const root = createRoot(document.getElementById('root')!);
       await act(async () => { root.render(React.createElement(Screener)); await settle(); });
       const match = (document.body.textContent || '').match(/\d[\d,]* of \d[\d,]* companies match/)?.[0] || '';
-      const order = Array.from(document.querySelectorAll('a[title^="Open the chart"]')).map((a) => a.textContent || '');
+      const readOrder = () => Array.from(document.querySelectorAll('a[title^="Open the chart"]')).map((a) => a.textContent || '');
+      const order = readOrder();
       clip.length = 0; blobs.length = 0;
       let copy = '', csv = '';
       if (order.length) {
         await driver.copy({ act, settle, click }); copy = clip.at(-1) || '';
         await driver.csv({ act, settle, click }); csv = blobs.at(-1) || '';
+      }
+      // The golden records the first 200 results, which now span two pages.
+      if (document.querySelector('[aria-label="Screener results pages"]')) {
+        await click((button) => button.textContent === 'Next page');
+        order.push(...readOrder());
       }
       out[id] = { match, order, copy: sha(copy), csv: sha(csv), csvRows: csv ? csv.split('\n').length : 0 };
       await act(async () => { root.unmount(); });

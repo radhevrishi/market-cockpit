@@ -1,12 +1,13 @@
 import {archiveTicker,archiveDate} from '../research-archive';
 import {archivedEarnings} from './volume-quality';
+import {chartApiUrl} from '../chart-load-cache';
 export type VolumeSymbol={t:string;m:'IN'|'US';x?:'NSE'|'BSE'};
 export type VolumeEvidence={raw:any;cut:string;dates:string[];archiveStatus:string};
 export async function readVolumeEvidence(symbol:VolumeSymbol,cut:string,get:(url:string)=>Promise<any>,publish:(e:VolumeEvidence)=>void,active:()=>boolean=()=>true){
  const key=archiveTicker(symbol.t);
  if(!key)throw Error('Invalid stock symbol.');
  const t=encodeURIComponent(symbol.t),exchange=symbol.m==='IN'?symbol.x:undefined;
- const chart='/api/v1/chart/'+t+'?market='+symbol.m+'&interval=1d&range=2y&basis=price'+(exchange?'&exchange='+exchange:'');
+ const chart=chartApiUrl(symbol.t,symbol.m,exchange,'D','2y','price');
  const archive='/api/v1/command-center/events?market='+symbol.m+'&ticker='+t;
  const archiveRead=Promise.resolve().then(()=>get(archive)).catch(()=>null);
  const price=await get(chart);

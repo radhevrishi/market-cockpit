@@ -50,14 +50,14 @@ export function writeReviewState(market: ScreenMarket, t: string, st: ReviewStat
 
 // ── the view to come back to (this tab only) ──────────────────────────────────────────────────────────────────────────
 export const VIEW_KEY = 'mc:screener-view:v1';
-export interface ViewState { sort?: { key: string; dir: 1 | -1 }; find?: string; scrollY?: number; showAll?: boolean }
+export interface ViewState { sort?: { key: string; dir: 1 | -1 }; find?: string; scrollY?: number; page?: number }
 export function cleanView(v: any): ViewState | null {
   if (!v || typeof v !== 'object') return null;
   const out: ViewState = {};
   if (v.sort && typeof v.sort.key === 'string' && (v.sort.dir === 1 || v.sort.dir === -1)) out.sort = { key: v.sort.key.slice(0, 40), dir: v.sort.dir };
   if (typeof v.find === 'string') out.find = v.find.slice(0, 60);
   if (typeof v.scrollY === 'number' && Number.isFinite(v.scrollY) && v.scrollY >= 0) out.scrollY = v.scrollY;
-  if (typeof v.showAll === 'boolean') out.showAll = v.showAll;
+  if (Number.isSafeInteger(v.page) && v.page >= 1) out.page = v.page;
   return out;
 }
 export function readViewState(screenId: string): ViewState | null {

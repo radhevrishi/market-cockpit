@@ -37,7 +37,9 @@ test('workspace UI: failed saves, restore, refresh, market errors and quote reco
   try {
     let version = 1;
     let failIndia = false;
-    globalThis.fetch = (async (url: string) => ({ ok: !(failIndia && url.includes('market=IN')), json: async () => failIndia && url.includes('market=IN') ? { ok: false, error: 'India fixture unavailable' } : { ok: true, builtAt: '2026-10-07T12:00:00Z', rows: [{ t: `TEST${version}`, n: 'Fixture', px: 10, mc: 100 }], notes: [], sources: [] } })) as any;
+    globalThis.fetch = (async (url: string) => failIndia && url.includes('market=IN')
+      ? Response.json({ ok: false, error: 'India fixture unavailable' }, { status: 503 })
+      : Response.json({ ok: true, builtAt: '2026-10-07T12:00:00Z', rows: [{ t: `TEST${version}`, n: 'Fixture', px: 10, mc: 100 }], notes: [], sources: [] })) as any;
     localStorage.setItem(SCREENS_KEY, JSON.stringify([{ id: 'local-screen', name: 'Local', market: 'US', filters: [] }]));
     localStorage.setItem('mc:stock-screener:last:v1', 'local-screen');
     await mount(React.createElement(Screener));

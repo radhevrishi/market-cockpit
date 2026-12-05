@@ -3,6 +3,9 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {lastCompletedSession,isTradingDay} from '@/lib/exchange-calendar';
 import {readVolumeEvidence,type VolumeSymbol,type VolumeEvidence} from '@/lib/command-center/volume-evidence-loader';
 import {completedVolumeBars,volumeQualityWithFreshness} from '@/lib/command-center/volume-quality';
+import {chartFetch,sharedChartCache} from '@/lib/chart-load-cache';
+import {freshChart} from '@/lib/chart-refresh';
+import {fetchJson} from '@/lib/client-fetch';
 type SymbolRef=VolumeSymbol;
 type Load=VolumeEvidence;
 export type VolumeScoreReport=ReturnType<typeof volumeQualityWithFreshness>;
@@ -11,17 +14,28 @@ export default function VolumeQualityStrip({symbol,onReport}:{symbol:SymbolRef;o
  const [load,setLoad]=useState<Load|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{
   let off=false,ctl:AbortController|null=null,busy=false;
-  async function read(){
+  async function read(force=false){
    if(busy||off)return;
    busy=true;ctl=new AbortController();
    const signal=ctl.signal,cut=lastCompletedSession(symbol.m,new Date());
    try{
-    const get=async(url:string)=>{const child=new AbortController();const abort=()=>child.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const timeout=setTimeout(abort,25000);try{const r=await fetch(url,{signal:child.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timeout);signal.removeEventListener('abort',abort)}};
+    const get=async(url:string)=>{
+      if(!url.startsWith('/api/v1/chart/')){
+       const {data,error}=await fetchJson(url,{signal,timeoutMs:25_000,ttlMs:0});
+       if(error)throw Error('Results archive unavailable.');
+       return data;
+      }
+      const cached=force?null:freshChart(sharedChartCache(),url,60_000);
+      if(cached)return cached;
+      const result=await chartFetch(url,{signal});
+      if(!result.ok)throw Error('HTTP '+result.status);
+      return result.json();
+    };
     await readVolumeEvidence(symbol,cut,get,e=>{setLoad(e);setError('')},()=>!off&&!signal.aborted);
    }catch(e){if(!off&&!signal.aborted){setLoad(null);setError(e instanceof Error?e.message:'Volume history unavailable.');}}
    finally{busy=false;}
   }
-  void read();
+  void read(revision>0);
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void read()},600000);
   return()=>{off=true;ctl?.abort();clearInterval(timer)};
  },[symbol.m,symbol.t,symbol.x,revision]);

@@ -29,6 +29,8 @@ export type FetchErrorKind = 'timeout' | 'network' | 'parse' | 'aborted' | `http
 export interface FetchJsonResult<T> {
   data: T | null;
   error?: FetchErrorKind;
+  /** Error text supplied by a JSON API response, when present. */
+  errorMessage?: string;
   status?: number;
   /** true when served from the TTL cache without touching the network */
   fromCache?: boolean;
@@ -95,7 +97,14 @@ export function createClientFetch(deps?: Partial<ClientFetchDeps>) {
     e.promise = (async (): Promise<FetchJsonResult<unknown>> => {
       try {
         const r = await d.fetchImpl(url, { cache: reqCache, signal: ctl.signal });
-        if (!r.ok) return { data: null, error: `http_${r.status}`, status: r.status };
+        if (!r.ok) {
+          const failure: FetchJsonResult<never> = { data: null, error: `http_${r.status}`, status: r.status };
+          if (r.headers?.get('content-type')?.includes('application/json')) {
+            const body = await r.json().catch(() => null);
+            if (typeof body?.error === 'string') failure.errorMessage = body.error;
+          }
+          return failure;
+        }
         let body: unknown;
         try { body = await r.json(); }
         catch (err: any) {

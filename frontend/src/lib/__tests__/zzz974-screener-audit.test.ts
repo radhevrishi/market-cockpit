@@ -89,4 +89,6 @@ test('find in results, review states and the remembered view', () => {
   assert.equal(st['IN:TCS'], undefined);
   assert.deepEqual(cleanReviewStates({ 'IN:TCS': 'parked', bad: 'chart', 'US:X': 'nope' }), { 'IN:TCS': 'parked' });
   assert.deepEqual(cleanView({ sort: { key: 'epsQYoY', dir: -1 }, scrollY: 400, junk: 1 }), { sort: { key: 'epsQYoY', dir: -1 }, scrollY: 400 });
+  assert.deepEqual(cleanView({ page: 5, showAll: true }), { page: 5 });
+  assert.deepEqual(cleanView({ page: 2.5 }), {});
 });

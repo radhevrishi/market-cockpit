@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { invalidateJson } from '../client-fetch';
 import { unitSuffix, median, columnMedians, breadth, compareRows, shortcutAction } from '../screener/column-views';
 import { SCREENS_KEY, filterLabel, type Filter } from '../screener/filters';
 
@@ -79,6 +80,7 @@ async function withDom<T>(fn: (h: { React: any; act: any; root: any; settle: () 
   const root = createRoot(document.getElementById('root')!);
   const settle = () => new Promise<void>((r) => setTimeout(r, 25));
   const key = async (k: string, target: EventTarget = document.body) => { await act(async () => { target.dispatchEvent(new (dom.window as any).KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await settle(); }); };
+  invalidateJson('/api/v1/stock-screener?market=');
   try { return await fn({ React, act, root, settle, text: () => document.body.textContent || '', dom, key }); } finally {
     await act(async () => { root.unmount(); });
     await new Promise<void>((r) => setTimeout(r, 3100));
