@@ -44,7 +44,7 @@ test('research priority requires fresh financials and direct or enabling exposur
     row('APPROX', { approx: ['epsQYoY'] }), row('NOPRICE', { perf3M: null, perf1Y: null, perf6M: undefined }),
   ], TODAY, report(['DIRECT', 'PROXY', 'THIN', 'APPROX', 'NOPRICE'].map(t => candidate(t, t === 'PROXY' ? 'PROXY' : 'DIRECT'))), NOW);
   assert.deepEqual(result.ideas.filter(idea => idea.lane === 'research').map(idea => idea.ticker), ['DIRECT']);
-  assert.ok(result.ideas.find(idea => idea.ticker === 'DIRECT')?.peers?.total === 6);
+  assert.deepEqual(result.ideas.find(idea => idea.ticker === 'DIRECT')?.peers, { total: 5, accelerating: 5 });
   assert.equal(result.ideas.find(idea => idea.ticker === 'FUNNEL')?.thesis, null);
   assert.match(result.ideas.find(idea => idea.ticker === 'THIN')?.risks.join(' ') ?? '', /liquidity/);
 });

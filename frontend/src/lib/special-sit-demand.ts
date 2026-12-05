@@ -168,7 +168,10 @@ export function buildDemandBoard(
     const liquidity = px !== null && px > 0 && vol !== null && vol > 0 ? finite(px * vol) : null;
     const liquid = liquidity !== null && liquidity >= MARKET_FLOORS[market].traded;
     const breadth = c.ind ? peers.get(c.ind) : undefined;
-    const peerEvidence = breadth && breadth.total >= 4 ? breadth : null;
+    const included = c.mc >= MARKET_FLOORS[market].cap && acceleration !== null ? 1 : 0;
+    const peerEvidence = breadth && breadth.total - included >= 3
+      ? { total: breadth.total - included, accelerating: breadth.accelerating - (growth ? included : 0) }
+      : null;
     const opm = finite(row.opmTTM);
     const facts = { ...c, opm, cap: c.mc };
     const earnings = c.epsQ !== null && c.epsQ > 0 && opm !== null && opm > 0;
