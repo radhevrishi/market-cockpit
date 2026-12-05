@@ -2,6 +2,8 @@
 // button says which rows it writes (the filtered rows on screen, or the whole list). Pure functions; the page and its tests use
 // the same code.
 
+import { parseListSymbol } from './instrument-id';
+
 /** A finite number, else null. `positive` also turns 0 / negatives into null (a price, high or low of 0 means "not given"). */
 export function numOrNull(v: unknown, opts: { positive?: boolean } = {}): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
@@ -29,7 +31,7 @@ export type ExportScope = 'filtered' | 'all';
 /** With a search / filter on, Export writes what the table shows; the whole list stays one explicit click away. */
 export function defaultExportScope(filterActive: boolean): ExportScope { return filterActive ? 'filtered' : 'all'; }
 
-export interface ExportItem { ticker: string; company: string; sector: string; price: number | null; changePercent: number | null; dayHigh: number | null; dayLow: number | null }
+export interface ExportItem { ticker: string; company: string; sector: string; price: number | null; changePercent: number | null; dayHigh: number | null; dayLow: number | null; market?: 'IN' | 'US' }
 export interface ExportMeta { search?: string; sortField?: string; sortOrder?: string; quotesAt?: Date | null; exportedAt?: Date }
 export interface WatchlistExport { rows: Array<Record<string, string | number | null>>; info: Array<[string, string]>; scope: ExportScope; count: number; total: number }
 
@@ -39,16 +41,20 @@ const round2 = (n: number | null) => (n == null ? null : Math.round(n * 100) / 1
  *  `all` and `visible` are both in the table's sort order, so the exported order matches the screen. */
 export function buildWatchlistExport(all: ExportItem[], visible: ExportItem[], scope: ExportScope, meta: ExportMeta = {}): WatchlistExport {
   const items = scope === 'filtered' ? visible : all;
-  const rows = items.map((item, i) => ({
-    '#': i + 1,
-    'Ticker': item.ticker,
-    'Company': item.company,
-    'Sector': item.sector,
-    'CMP': numOrNull(item.price, { positive: true }),
-    'Change %': round2(numOrNull(item.price, { positive: true }) == null ? null : numOrNull(item.changePercent)),
-    'Day High': numOrNull(item.dayHigh, { positive: true }),
-    'Day Low': numOrNull(item.dayLow, { positive: true }),
-  }));
+  const rows = items.map((item, i) => {
+    const market = parseListSymbol(item.ticker).m ?? item.market;
+    return {
+      '#': i + 1,
+      'Ticker': item.ticker,
+      'Company': item.company,
+      'Sector': item.sector,
+      'CMP': numOrNull(item.price, { positive: true }),
+      'Change %': round2(numOrNull(item.price, { positive: true }) == null ? null : numOrNull(item.changePercent)),
+      'Day High': numOrNull(item.dayHigh, { positive: true }),
+      'Day Low': numOrNull(item.dayLow, { positive: true }),
+      'Currency': market === 'US' ? 'USD' : market === 'IN' ? 'INR' : null,
+    };
+  });
   const search = (meta.search || '').trim();
   const info: Array<[string, string]> = [
     ['Scope', scope === 'filtered' ? `Filtered rows: ${items.length} of ${all.length}` : `All rows: ${all.length}`],

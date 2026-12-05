@@ -64,7 +64,7 @@ test('CW-01: unknown quote numbers stay null; a real 0% change stays 0; a missin
 test('CW-01: the XLSX export writes unknown numbers as blank cells and genuine zeros as 0', () => {
   const items: ExportItem[] = [
     { ticker: 'AXISBANK', company: 'Axis Bank', sector: 'Banks', price: 1268.4, changePercent: 1.23, dayHigh: null, dayLow: null },
-    { ticker: 'FLAT', company: 'Flat Co', sector: '—', price: 50, changePercent: 0, dayHigh: 51, dayLow: 49 },
+    { ticker: 'US:FLAT', company: 'Flat Co', sector: '—', price: 50, changePercent: 0, dayHigh: 51, dayLow: 49 },
     { ticker: 'NOQ', company: 'No Quote', sector: '—', price: null, changePercent: null, dayHigh: null, dayLow: null },
   ];
   const out = buildWatchlistExport(items, items, 'all');
@@ -77,6 +77,7 @@ test('CW-01: the XLSX export writes unknown numbers as blank cells and genuine z
   assert.equal(rows[0]['CMP'], 1268.4); assert.equal(rows[0]['Change %'], 1.23);
   assert.equal(rows[1]['Change %'], 0, 'a genuine 0% change stays numeric 0');
   assert.equal(rows[1]['Day High'], 51); assert.equal(rows[1]['Day Low'], 49);
+  assert.equal(rows[1].Currency, 'USD');
   assert.equal(rows[2]['CMP'], null); assert.equal(rows[2]['Change %'], null, 'missing price is not exported as a 0% (flat) day');
   const cell = back.Sheets.Watchlist['F3'];   // FLAT's Change %
   assert.equal(cell?.t, 'n'); assert.equal(cell?.v, 0);
@@ -100,6 +101,12 @@ test('CW-01: the table shows — for unknown values and the summary leaves unkno
     // zzz1013 — one figures strip with sentence-case labels (was four cards in capitals)
     assert.match(document.body.textContent!, /Average change\+0\.61%/, 'average over the two known changes only');
     assert.match(document.body.textContent!, /Gainers1/); assert.match(document.body.textContent!, /Losers0/);
+
+    await mount(h(WatchlistTable, {
+      items: [{ ...items[2], ticker: 'US:NVDA', price: 50, changePercent: 0, dayHigh: 51, dayLow: 49 }],
+      sortField: 'ticker', sortOrder: 'asc', onSort: () => {}, onRemove: () => {},
+    }));
+    assert.deepEqual(cells('US:NVDA').slice(4, 8), ['$50.00', '+0.00%', '$51.00', '$49.00']);
   });
 });
 

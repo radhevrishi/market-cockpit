@@ -4,7 +4,8 @@ import BrokerSnapshotPanel from './BrokerSnapshotPanel';
 import {appendPortfolioRecovery} from '@/lib/portfolio-recovery';
 import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
 import TradebookTab from '@/components/tradebook/TradebookTab';   // zzz1231
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Plus, Trash2, TrendingUp, TrendingDown, RefreshCw, Download, Upload, ArrowUpDown, Edit3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { normalizeTicker } from '@/lib/tickers';
@@ -26,12 +27,20 @@ import { getStoredHoldings, setStoredHoldings, isConfirmedLocalCopy, fetchStockQ
 import { AddHoldingForm, EditableCell, EditHoldingRow } from './holding-forms';
 import { type PortfolioHolding, type StockQuote, type Signal, type SortField, type SortOrder, type PortfolioRow } from './types';
 
+const PORTFOLIO_VIEWS = ['holdings', 'analytics', 'regime', 'fundamentals', 'earnings', 'tradebook'] as const;
+type PortfolioView = typeof PORTFOLIO_VIEWS[number];
+
 export default function PortfolioPage() {
+  const searchParams = useSearchParams();
   const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
   const revisionRef=useRef<number|null>(null);
   const writeQueue=useRef<Promise<boolean>>(Promise.resolve(true));
   const writeSequence=useRef(0);
   const brokerLock=useRef(false);
+  const holdingSaveLock = useRef(false);
+  const [savingHolding, setSavingHolding] = useState(false);
+  const addTrigger = useRef<HTMLButtonElement>(null);
+  const restoreHoldingFocus = useRef<(() => void) | null>(null);
   const [showBroker,setShowBroker]=useState(false);
   const [initialZerodha,setInitialZerodha]=useState<'ready'|'failed'|null>(null);
   useEffect(()=>{
@@ -84,18 +93,23 @@ export default function PortfolioPage() {
   const [portfolioLoaded, setPortfolioLoaded] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  useLayoutEffect(() => {
+    if (savingHolding || !restoreHoldingFocus.current) return;
+    const restore = restoreHoldingFocus.current;
+    restoreHoldingFocus.current = null;
+    restore();
+  }, [savingHolding, showAdd, editSymbol]);
   const [sortField, setSortField] = useState<SortField>('weight');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [viewTab, setViewTab] = useState<'holdings' | 'analytics' | 'regime' | 'fundamentals' | 'earnings' | 'tradebook'>('holdings'); // PATCH 1100 + zzz285 + PATCH 1103
-  // zzz1237 — /portfolio?tab=tradebook (nav "Tradebook" + home favourite) opens that tab directly
-  useEffect(() => {
-    try {
-      const t = new URLSearchParams(window.location.search).get('tab');
-      if (t === 'tradebook' || t === 'analytics' || t === 'regime' || t === 'fundamentals' || t === 'earnings' || t === 'holdings') setViewTab(t);
-    } catch { /* no URL */ }
-  }, []);
+  const viewTab = PORTFOLIO_VIEWS.find(tab => tab === searchParams?.get('tab')) ?? 'holdings';
+  function setViewTab(view: PortfolioView) {
+    const url = new URL(window.location.href);
+    if (view === 'holdings') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', view);
+    window.history.pushState(null, '', url);
+  }
   const [capFilter, setCapFilter] = useState<'all' | 'large' | 'mid' | 'small' | 'micro'>('all'); // PATCH 1100
   // zzz311 — tier filter driven from Analytics tier-mix chips. '' = no filter.
   const [tierFilter, setTierFilter] = useState<'' | 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID' | 'NONE'>('');
@@ -164,7 +178,7 @@ export default function PortfolioPage() {
   // Follow server-side broker synchronization while the page is visible.
   // Never auto-replace an unconfirmed local draft or race a queued edit.
   useEffect(()=>{
-    if(loading||syncIssue||showBroker||editSymbol||showAdd)return;
+    if(loading||syncIssue||showBroker||editSymbol||showAdd||savingHolding)return;
     let cancelled=false,busy=false;
     const refresh=async()=>{
       if(cancelled||busy||brokerLock.current||document.visibilityState!=='visible')return;
@@ -187,7 +201,7 @@ export default function PortfolioPage() {
     };
     const timer=setInterval(()=>void refresh(),60_000);
     return()=>{cancelled=true;clearInterval(timer)};
-  },[loading,syncIssue,showBroker,editSymbol,showAdd]);
+  },[loading,syncIssue,showBroker,editSymbol,showAdd,savingHolding]);
 
   // Fetch live quotes — bulk first, then individual for missing
   const slowAtRef = useRef(0);   // zzz883: when signals + trend were last fetched
@@ -393,7 +407,7 @@ export default function PortfolioPage() {
   // on this device — that is true and worth knowing — but the user is
   // told it has not reached the server.
   const syncToAPI = useCallback(async (h: PortfolioHolding[], expectedVersion?: number): Promise<boolean> => {
-    if (expectedVersion !== undefined && (brokerLock.current || expectedVersion !== revisionRef.current)) return false;
+    if (expectedVersion !== undefined && (holdingSaveLock.current || brokerLock.current || expectedVersion !== revisionRef.current)) return false;
     const sequence=++writeSequence.current;
     const draft=h.map(x=>({...x}));
     setReviewServerCopy(false);
@@ -439,7 +453,7 @@ export default function PortfolioPage() {
   }, [preserveFailedDraft]);
 
   const brokerRequest=async(action:'broker-preview'|'broker-confirm',csv:string,account:string,confirmation?:BrokerConfirmation)=>{
-    if(brokerLock.current)throw Error('An import is already in progress.');
+    if (holdingSaveLock.current || brokerLock.current) throw Error('Wait for the current portfolio save or import to finish.');
     brokerLock.current=true;
     const seq=writeSequence.current;
     try{
@@ -642,6 +656,10 @@ export default function PortfolioPage() {
   const handleImportCsv = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
+      if (holdingSaveLock.current || brokerLock.current) {
+        toast.error('Wait for the current portfolio save or import to finish.');
+        return;
+      }
       try {
         const text = String(reader.result || '');
         const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -690,57 +708,69 @@ export default function PortfolioPage() {
     reader.readAsText(file);
   }, [holdings]);
 
-  // Handlers
-  const handleAdd = async (h: PortfolioHolding) => {
-    const exists = holdings.find(x => x.symbol === h.symbol);
-    if (exists) {
-      // Average in
-      const totalQty = exists.quantity + h.quantity;
-      const avgPrice = ((exists.entryPrice * exists.quantity) + (h.entryPrice * h.quantity)) / totalQty;
-      const updated = holdings.map(x => x.symbol === h.symbol ? { ...x, entryPrice: avgPrice, quantity: totalQty } : x);
-      setHoldings(updated);
-      const ok = await syncToAPI(updated);
-      if (ok) toast.success(`${h.symbol} averaged in — ${totalQty} shares @ ₹${avgPrice.toFixed(2)}`);
-    } else {
-      const updated = [...holdings, h];
-      setHoldings(updated);
-      const ok = await syncToAPI(updated);
-      if (ok) toast.success(`${h.symbol} added to portfolio`);
+  async function saveHoldingChanges(updated: PortfolioHolding[]) {
+    if (holdingSaveLock.current || brokerLock.current || !portfolioLoaded) return false;
+    if (!Number.isFinite(updated.reduce((sum, h) => sum + h.entryPrice * h.quantity, 0))) {
+      toast.error('Use smaller values for the price or quantity.');
+      return false;
     }
+    holdingSaveLock.current = true;
+    setSavingHolding(true);
+    try {
+      return await syncToAPI(updated);
+    } finally {
+      holdingSaveLock.current = false;
+      setSavingHolding(false);
+    }
+  }
+
+  function closeAdd() {
+    restoreHoldingFocus.current = () => addTrigger.current?.focus();
     setShowAdd(false);
-    setTimeout(fetchData, 500);
+  }
+
+  function closeEdit(symbol: string) {
+    restoreHoldingFocus.current = () => document.getElementById(`edit-holding-${symbol}`)?.focus();
+    setEditSymbol(null);
+  }
+
+  const handleAdd = async (holding: PortfolioHolding) => {
+    const existing = holdings.find(h => h.symbol === holding.symbol);
+    const quantity = (existing?.quantity ?? 0) + holding.quantity;
+    if (!Number.isFinite(quantity) || quantity <= 0) return false;
+    const entryPrice = existing
+      ? existing.entryPrice * (existing.quantity / quantity) + holding.entryPrice * (holding.quantity / quantity)
+      : holding.entryPrice;
+    const updated = existing
+      ? holdings.map(h => h.symbol === holding.symbol ? { ...h, entryPrice, quantity } : h)
+      : [...holdings, holding];
+    if (!(await saveHoldingChanges(updated))) return false;
+    toast.success(existing ? `${holding.symbol} averaged in` : `${holding.symbol} added to portfolio`);
+    closeAdd();
+    return true;
   };
 
   const handleRemove = (symbol: string) => {
+    if (holdingSaveLock.current || brokerLock.current) return;
     if (!confirm(`Remove ${symbol} from portfolio? This cannot be undone.`)) return;
     const updated = holdings.filter(h => h.symbol !== symbol);
     setHoldings(updated);
-    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} removed from portfolio`)});
+    void syncToAPI(updated).then(ok => { if (ok) toast.success(`${symbol} removed from portfolio`); });
   };
 
-  // ── EDIT A WHOLE POSITION, NOT ONE CELL AT A TIME.             (zzz756)
-  //
-  // Entry price and quantity were already editable, but only by clicking a
-  // dashed underline that nothing announced, and `notes` could be set when
-  // the position was created and never afterwards. One EDIT button per row
-  // opens all three together and saves them in one write.
   const handleSaveRow = async (symbol: string, patch: { entryPrice: number; quantity: number; notes: string }) => {
-    if (!(patch.entryPrice > 0)) { toast.error('Entry price must be greater than zero'); return; }
-    if (!(patch.quantity > 0)) { toast.error('Quantity must be greater than zero'); return; }
-    const updated = holdings.map(h => h.symbol === symbol
-      ? { ...h, entryPrice: patch.entryPrice, quantity: patch.quantity, notes: patch.notes.trim() || undefined }
-      : h);
-    setHoldings(updated);
-    setEditSymbol(null);
-    const ok = await syncToAPI(updated);
-    if (ok) toast.success(`${symbol} updated`);
+    const updated = holdings.map(h => h.symbol === symbol ? { ...h, ...patch, notes: patch.notes.trim() || undefined } : h);
+    if (!(await saveHoldingChanges(updated))) return false;
+    toast.success(`${symbol} updated`);
+    closeEdit(symbol);
+    return true;
   };
 
-  const handleUpdateField = (symbol: string, field: 'entryPrice' | 'quantity', value: number) => {
-    if (value <= 0) return;
+  const handleUpdateField = async (symbol: string, field: 'entryPrice' | 'quantity', value: number) => {
     const updated = holdings.map(h => h.symbol === symbol ? { ...h, [field]: value } : h);
-    setHoldings(updated);
-    void syncToAPI(updated).then(ok=>{if(ok)toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`)});
+    if (!(await saveHoldingChanges(updated))) return false;
+    toast.success(`${symbol} ${field === 'entryPrice' ? 'entry price' : 'quantity'} updated`);
+    return true;
   };
 
   const handleSort = (field: SortField) => {
@@ -807,7 +837,7 @@ export default function PortfolioPage() {
   };
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 24px)', maxWidth: '1400px', margin: '0 auto' }}>
       {showBroker&&<BrokerSnapshotPanel initialZerodha={initialZerodha} baseVersion={loading||syncIssue?null:revisionRef.current} holdings={holdings} onClose={()=>{setShowBroker(false);setInitialZerodha(null)}} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
@@ -827,17 +857,17 @@ export default function PortfolioPage() {
           </div>
           <p style={{ fontSize: '12px', color: 'var(--mc-text-3)', margin: '4px 0 0' }}>Active holdings · Capital deployed · P&L tracking</p>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button onClick={() => setShowAdd(!showAdd)} style={{
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', maxWidth: '100%' }}>
+          <button ref={addTrigger} type="button" aria-expanded={showAdd} disabled={!portfolioLoaded || savingHolding} onClick={() => showAdd ? closeAdd() : setShowAdd(true)} style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
-            backgroundColor: 'var(--mc-bullish)', border: 'none', borderRadius: '10px',
+            backgroundColor: 'var(--mc-accent-dark)', border: 'none', borderRadius: '10px',
             padding: '10px 16px', color: 'white', cursor: 'pointer', fontSize: '13px', fontWeight: '600',
           }}>
             <Plus style={{ width: '14px', height: '14px' }} /> Add Holding
           </button>
           {/* AUDIT_100 #28 — bulk CSV import. Pastes a broker-export CSV. */}
           <button
-            onClick={() => importInputRef.current?.click()}
+            disabled={savingHolding} onClick={() => importInputRef.current?.click()}
             title="Additive trade import only: symbol,price,quantity[,notes]"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: '6px',
@@ -848,7 +878,7 @@ export default function PortfolioPage() {
           >
             <Upload style={{ width: '14px', height: '14px' }} /> Import trades
           </button>
-          <button type="button" disabled={loading||!!syncIssue} onClick={()=>setShowBroker(true)} title="Connect Zerodha or preview a broker holdings statement">Connect Zerodha / Broker snapshot</button>
+          <button type="button" disabled={loading||!!syncIssue||savingHolding} onClick={()=>setShowBroker(true)} title="Connect Zerodha or preview a broker holdings statement">Connect Zerodha / Broker snapshot</button>
           <input
             ref={importInputRef}
             type="file"
@@ -880,7 +910,7 @@ export default function PortfolioPage() {
       </div>
 
       {/* ── Add Form ────────────────────────────────────────────────── */}
-      {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={() => setShowAdd(false)} quotes={quotes} />}
+      {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={closeAdd} quotes={quotes} />}
 
       {/* zzz533 — premium market-context band */}
       <div style={{ marginBottom: 16 }}><CockpitHero /></div>
@@ -892,9 +922,9 @@ export default function PortfolioPage() {
       {/* PATCH 1100 — view tabs + market-cap filter */}
       {!loading && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', margin: '8px 0 14px' }}>
-          <div style={{ display: 'flex', gap: 4, background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)', borderRadius: 10, padding: 4 }}>
-            {(['holdings', 'analytics', 'regime', 'fundamentals', 'earnings', 'tradebook'] as const).map(t => (
-              <button key={t} onClick={() => setViewTab(t)} style={{
+          <div role="group" aria-label="Portfolio views" style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '100%', gap: 4, background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)', borderRadius: 10, padding: 4 }}>
+            {PORTFOLIO_VIEWS.map(t => (
+              <button type="button" key={t} aria-pressed={viewTab === t} onClick={() => setViewTab(t)} style={{
                 padding: '7px 16px', border: 'none', borderRadius: 7, cursor: 'pointer', fontSize: 12.5, fontWeight: 800, letterSpacing: '0.3px',
                 background: viewTab === t ? '#1D4ED8' : 'transparent', color: viewTab === t ? '#fff' : 'var(--mc-text-3)',
               }}>{t === 'holdings' ? '\ud83d\udc0b Holdings' : t === 'analytics' ? '\ud83d\udcca Analytics' : t === 'regime' ? '\ud83c\udf00 Regime' : t === 'fundamentals' ? 'Fundamentals' : t === 'tradebook' ? '\ud83d\udcd2 Tradebook' : '\ud83d\udcc8 Earnings'}</button>
@@ -910,7 +940,7 @@ export default function PortfolioPage() {
                 const active = capFilter === k;
                 const col = CAP_COLORS[k] || '#8BA3C1';
                 return (
-                  <button key={k} onClick={() => setCapFilter(k)} style={{
+                  <button type="button" key={k} aria-pressed={active} onClick={() => setCapFilter(k)} style={{
                     padding: '5px 11px', borderRadius: 7, cursor: 'pointer', fontSize: 11.5, fontWeight: 700,
                     border: `1px solid ${active ? col : 'var(--mc-border-2)'}`, background: active ? `${col}22` : 'transparent', color: active ? col : 'var(--mc-text-3)',
                   }}>{lbl} <span style={{ opacity: 0.7, fontFamily: 'ui-monospace, monospace', fontSize: 10 }}>{cnt}</span></button>
@@ -1064,10 +1094,10 @@ export default function PortfolioPage() {
                         )}
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'right', color: 'var(--mc-text-3)', fontVariantNumeric: 'tabular-nums' }}>
-                        <EditableCell value={r.entryPrice} onSave={v => handleUpdateField(r.symbol, 'entryPrice', v)} />
+                        <EditableCell symbol={r.symbol} fieldLabel="Entry price" value={r.entryPrice} onSave={v => handleUpdateField(r.symbol, 'entryPrice', v)} />
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'right', color: 'var(--mc-text-3)', fontVariantNumeric: 'tabular-nums' }}>
-                        <EditableCell value={r.quantity} onSave={v => handleUpdateField(r.symbol, 'quantity', v)} type="qty" />
+                        <EditableCell symbol={r.symbol} fieldLabel="Quantity" value={r.quantity} onSave={v => handleUpdateField(r.symbol, 'quantity', v)} type="qty" />
                       </td>
                       {/* PATCH 0455 TIER1-D — Rebalancing overlay. Read
                           Multibagger USA suggestedMaxPositionPct from LS;
@@ -1182,13 +1212,13 @@ export default function PortfolioPage() {
                       </td>
                       <td data-testid={`edit-cell-${r.symbol}`} style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0, zIndex: 1, backgroundColor: 'var(--mc-bg-0, var(--mc-bg-1))', boxShadow: '-6px 0 8px -6px rgba(0,0,0,0.25)' }}>
                         {/* zzz838: a visible, labelled Edit button on EVERY holding (was a dim icon-only button that sat off-screen on a wide table). Sticky at the right edge so it is always reachable. */}
-                        <button data-testid={`edit-btn-${r.symbol}`} onClick={() => setEditSymbol(editSymbol === r.symbol ? null : r.symbol)}
+                        <button type="button" id={`edit-holding-${r.symbol}`} data-testid={`edit-btn-${r.symbol}`} disabled={savingHolding} aria-expanded={editSymbol === r.symbol} onClick={() => setEditSymbol(editSymbol === r.symbol ? null : r.symbol)}
                           title={`Edit ${r.symbol} — entry price, quantity, notes`}
                           aria-label={`Edit ${r.symbol}`}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: editSymbol === r.symbol ? 'rgba(34,211,238,0.15)' : 'transparent', border: '1px solid var(--mc-info)', color: 'var(--mc-info)', cursor: 'pointer', padding: '3px 9px', borderRadius: 6, fontSize: 11, fontWeight: 800, marginRight: 6 }}>
                           <Edit3 style={{ width: '12px', height: '12px' }} />Edit
                         </button>
-                        <button data-testid={`remove-btn-${r.symbol}`} onClick={() => handleRemove(r.symbol)} title="Remove from portfolio" aria-label={`Remove ${r.symbol}`}
+                        <button type="button" data-testid={`remove-btn-${r.symbol}`} disabled={savingHolding} onClick={() => handleRemove(r.symbol)} title="Remove from portfolio" aria-label={`Remove ${r.symbol}`}
                           style={{ background: 'none', border: '1px solid var(--mc-border-2)', color: 'var(--mc-text-3)', cursor: 'pointer', padding: '3px 6px', borderRadius: 6 }}>
                           <Trash2 style={{ width: '13px', height: '13px' }} />
                         </button>
@@ -1196,7 +1226,7 @@ export default function PortfolioPage() {
                     </tr>
                   );
                   return editSymbol === r.symbol
-                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={15} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => setEditSymbol(null)} /></React.Fragment>)
+                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={15} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => closeEdit(r.symbol)} /></React.Fragment>)
                     : row;
                 })}
               </tbody>

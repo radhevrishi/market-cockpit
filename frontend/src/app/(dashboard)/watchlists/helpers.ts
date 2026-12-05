@@ -6,6 +6,7 @@ import { COL_PREFS_KEY, DEFAULT_TICKERS, STORAGE_KEY, RICH_LS_KEY, RICH_TTL_MS }
 import { type OptionalCol, type StockQuote, type RichCache, type HubFilters } from './types';
 import { sharedFetchJson } from '@/lib/tab-shared-fetch';
 import { quoteNumbers } from '@/lib/watchlist-export';
+import { readExactChartQuotes } from '@/lib/stock-directory';
 
 export function loadColPrefs(): Set<OptionalCol> {
   if (typeof window === 'undefined') return new Set();
@@ -65,6 +66,7 @@ export const fetchStockQuotes = async (market: string = 'india'): Promise<StockQ
       // zzz1000 (CW-01) — unknown stays null (was `|| 0`, which exported a missing high / low as 0)
       ...quoteNumbers(stock),
       market: market === 'us' ? 'US' as const : 'IN' as const,
+      exchange: typeof stock.exchange === 'string' ? stock.exchange.toUpperCase() : undefined,
       // zzz1045d — when the price is from (Yahoo time, or the last NSE close); null when the source did not say
       quoteTime: typeof stock.quoteTime === 'string' ? stock.quoteTime : null,
       priceSource: typeof stock.priceSource === 'string' ? stock.priceSource : null,
@@ -134,6 +136,27 @@ export const fetchIndividualQuotes = async (symbols: string[]): Promise<StockQuo
     return [];
   }
 };
+
+export async function fetchQualifiedQuotes(keys: string[]): Promise<StockQuote[]> {
+  const quotes: StockQuote[] = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    const rows = await readExactChartQuotes(batch, AbortSignal.timeout(8000)).catch(() => ({} as Awaited<ReturnType<typeof readExactChartQuotes>>));
+    for (const key of batch) {
+      const row = rows[key];
+      if (!row || row.last == null || !Number.isFinite(row.last) || row.last <= 0) continue;
+      const ticker = key.split(':').at(-1)!;
+      const market = key.startsWith('US:') ? 'US' : 'IN';
+      quotes.push({
+        ticker, company: row.name || ticker, market, exchange: market === 'IN' ? 'BSE' : undefined,
+        sector: '—', industry: '—', price: row.last, changePercent: row.chgPct, change: null,
+        dayHigh: null, dayLow: null, priceSource: 'Yahoo Finance',
+        quoteTime: row.marketTime && Number.isFinite(row.marketTime) ? new Date(row.marketTime).toISOString() : null,
+      });
+    }
+  }
+  return quotes;
+}
 
 export function readRichCache(): RichCache {
   if (typeof window === 'undefined') return { cards: {} };

@@ -1,0 +1,98 @@
+.palette {
+  position: fixed;
+  inset: clamp(12px, 10dvh, 96px) 0 auto;
+  margin: 0 auto;
+  padding: 0;
+  width: min(620px, calc(100% - 24px));
+  max-width: none;
+  max-height: min(690px, 82dvh);
+  overflow: auto;
+  background: var(--mc-bg-1);
+  border: 1px solid var(--mc-border-2);
+  border-radius: 14px;
+  color: var(--mc-text-0);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 35%);
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 16px;
+  color: var(--mc-text-2);
+  background: var(--mc-bg-1);
+  border-bottom: 1px solid var(--mc-border-2);
+}
+
+.bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--mc-text-0);
+  font-size: 16px;
+}
+
+.bar input::placeholder {
+  color: var(--mc-text-3);
+}
+
+.close {
+  display: grid;
+  place-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  flex: none;
+  background: transparent;
+  color: var(--mc-text-2);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.results {
+  margin: 0;
+  list-style: none;
+  padding: 5px 8px;
+}
+
+.results li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  scroll-margin-top: 68px;
+  cursor: pointer;
+}
+
+.close:hover,
+.results li:hover,
+.results li[aria-selected="true"] {
+  background: var(--mc-bg-3);
+}
+
+.label, .detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.detail, .status {
+  color: var(--mc-text-2);
+  font-size: 12px;
+}
+
+.status {
+  padding: 12px 18px;
+}

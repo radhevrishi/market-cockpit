@@ -207,10 +207,31 @@ body {
 }
 
 /* ─── Better focus ring for accessibility ────────────────────────── */
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 2px solid var(--mc-accent);
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--mc-info) !important;
   outline-offset: 2px;
 }
+
+.mc-skip-link {
+  position: fixed;
+  inset: max(8px, env(safe-area-inset-top)) auto auto 12px;
+  z-index: 9999;
+  padding: 10px 14px;
+  border: 1px solid var(--mc-border-2);
+  border-radius: 8px;
+  background: var(--mc-bg-1);
+  color: var(--mc-text-0);
+  transform: translateY(calc(-100% - 24px));
+}
+.mc-skip-link:focus { transform: none; }
+
+.mc-modal-dialog {
+  color: var(--mc-text-0);
+  overscroll-behavior: contain;
+}
+.mc-modal-dialog:not([open]) { display: none; }
+.mc-modal-dialog::backdrop { background: rgb(2 8 23 / 62%); }
 
 /* ─── Smooth page transitions ─────────────────────────────────────── */
 .page-enter {

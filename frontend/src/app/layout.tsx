@@ -1,16 +1,23 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Providers } from '@/app/providers';
 import '@/app/globals.css';
 import '@/styles/design-system.css';
-import { ToastProvider, CommandPalette } from '@/components/design-system';
+import { ToastProvider } from '@/components/design-system';
 import PwaRegister from '@/components/pwa/PwaRegister';
 import { pwaBuildVersion } from '@/components/pwa/build-version';
 import { SCREEN_THEME_EARLY } from '@/lib/theme';
 import { safeStorageEarlyScript } from '@/lib/safe-storage';
 
 export const metadata: Metadata = {
-  title: 'Market Cockpit — Bloomberg-lite for India + US Markets',
+  title: 'Market Cockpit | India and US markets',
   description: 'Real-time financial dashboard for active equity investors',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#0A0E1A',
 };
 
 // zzz796 — runs before React: remembers Chrome's install offer (it fires once,
@@ -31,8 +38,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <meta charSet="utf-8" />
         <script dangerouslySetInnerHTML={{ __html: SAFE_STORAGE_EARLY }} />
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#0A0E1A" />
         {/* PWA / iOS Home Screen (zzz796) */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -53,7 +58,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       }}>
         <Providers>
           <ToastProvider>
-            <CommandPalette />
             {children}
             <PwaRegister version={pwaVersion} />
           </ToastProvider>

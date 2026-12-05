@@ -277,7 +277,7 @@ export default function EarningsTriggerMasterclassPage() {
       </aside>
 
       {/* ─── Body ──────────────────────────────────────────────────── */}
-      <main
+      <div
         ref={scrollRef}
         style={{
           maxWidth: 980,
@@ -463,7 +463,7 @@ export default function EarningsTriggerMasterclassPage() {
           End of masterclass · PATCH 1076 · Source markdown:{' '}
           <code style={{ color: 'var(--mc-text-3)' }}>{SOURCE_URL}</code>
         </footer>
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus, Trash2, Edit3, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { bookTotals, isPricedRow } from '@/lib/book-totals';
@@ -8,6 +8,7 @@ import { loadCashPositions, saveCashPositions, topSector, fmt, fmtPct } from './
 import { type PortfolioRow, type CashPosition } from './types';
 
 export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
+  const id = useId();
   // Hooks must run unconditionally — keep them above the empty-rows guard.
   const [inceptionCapital, setInceptionCapital] = useState<number>(() => {
     try {
@@ -25,7 +26,7 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
   const [tmpDate, setTmpDate] = useState<string>(inceptionDate);
 
   const saveInception = () => {
-    const n = parseFloat(tmpCapital);
+    const n = Number(tmpCapital);
     if (!isFinite(n) || n <= 0) { toast.error('Initial capital must be > 0'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tmpDate)) { toast.error('Date must be YYYY-MM-DD'); return; }
     setInceptionCapital(n);
@@ -55,7 +56,7 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
   };
   const addCashPosition = () => {
     const label = newCashLabel.trim();
-    const amount = parseFloat(newCashAmount);
+    const amount = Number(newCashAmount);
     if (!label) { toast.error('Cash label required (e.g. Savings, Liquid Fund)'); return; }
     if (!isFinite(amount) || amount <= 0) { toast.error('Amount must be > 0'); return; }
     const pos: CashPosition = {
@@ -165,7 +166,7 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
             <span style={{ fontSize: 13, color: 'var(--mc-text-1)', fontWeight: 700 }}>
               {fmt(inceptionCapital)} · {new Date(inceptionDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
             </span>
-            <button onClick={() => { setTmpCapital(String(inceptionCapital)); setTmpDate(inceptionDate); setEditingInception(true); }}
+            <button type="button" aria-label="Edit portfolio inception" onClick={() => { setTmpCapital(String(inceptionCapital)); setTmpDate(inceptionDate); setEditingInception(true); }}
               style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 5,
                 background: 'transparent', border: '1px solid var(--mc-border-2)', color: 'var(--mc-text-2)', cursor: 'pointer' }}>
               <Edit3 size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />Edit
@@ -173,13 +174,13 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
           </>
         ) : (
           <>
-            <label style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>Capital ₹</label>
-            <input value={tmpCapital} onChange={e => setTmpCapital(e.target.value.replace(/[^\d.]/g, ''))}
+            <label htmlFor={`${id}-capital`} style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>Initial capital (₹)</label>
+            <input id={`${id}-capital`} type="number" step="any" inputMode="decimal" value={tmpCapital} onChange={e => setTmpCapital(e.target.value)}
               style={{ fontSize: 13, padding: '4px 8px', background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)',
                 borderRadius: 5, color: 'var(--mc-text-1)', fontFamily: 'ui-monospace, monospace', width: 130 }}
               placeholder="3540000" />
-            <label style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>Date</label>
-            <input type="date" value={tmpDate} onChange={e => setTmpDate(e.target.value)}
+            <label htmlFor={`${id}-date`} style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>Inception date</label>
+            <input id={`${id}-date`} type="date" value={tmpDate} onChange={e => setTmpDate(e.target.value)}
               style={{ fontSize: 13, padding: '4px 8px', background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)',
                 borderRadius: 5, color: 'var(--mc-text-1)', fontFamily: 'ui-monospace, monospace' }} />
             <button onClick={saveInception}
@@ -219,6 +220,8 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
             <span style={{ color: '#FBBF24' }}>{c.label}</span>
             <input
               type="number"
+              step="any"
+              aria-label={`Cash amount for ${c.label} in rupees`}
               value={c.amount}
               onChange={e => updateCashAmount(c.id, parseFloat(e.target.value) || 0)}
               style={{ width: 100, fontSize: 12, fontWeight: 700, padding: '2px 6px',
@@ -227,7 +230,7 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
                 fontFamily: 'ui-monospace, monospace' }}
               title={`Editable. Added ${new Date(c.addedAt).toLocaleDateString('en-IN')}`}
             />
-            <button onClick={() => removeCashPosition(c.id)} title="Remove"
+            <button type="button" onClick={() => removeCashPosition(c.id)} aria-label={`Remove cash position ${c.label}`}
               style={{ background: 'transparent', border: 'none', color: '#EF4444',
                 cursor: 'pointer', padding: 2, display: 'inline-flex', alignItems: 'center' }}>
               <Trash2 size={12} />
@@ -236,12 +239,12 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
         ))}
         {addingCash ? (
           <>
-            <input value={newCashLabel} onChange={e => setNewCashLabel(e.target.value)}
+            <input aria-label="Cash position label" value={newCashLabel} onChange={e => setNewCashLabel(e.target.value)}
               placeholder="Label (Savings, Liquid Fund...)"
               style={{ fontSize: 12, padding: '4px 8px', background: 'var(--mc-bg-1)',
                 border: '1px solid var(--mc-border-2)', borderRadius: 5,
                 color: 'var(--mc-text-1)', width: 180 }} />
-            <input value={newCashAmount} onChange={e => setNewCashAmount(e.target.value.replace(/[^\d.]/g, ''))}
+            <input aria-label="Cash amount in rupees" type="number" step="any" inputMode="decimal" value={newCashAmount} onChange={e => setNewCashAmount(e.target.value)}
               placeholder="Amount ₹"
               style={{ fontSize: 12, padding: '4px 8px', background: 'var(--mc-bg-1)',
                 border: '1px solid var(--mc-border-2)', borderRadius: 5,

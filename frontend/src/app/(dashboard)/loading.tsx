@@ -2,7 +2,7 @@
 // A skeleton never invents prices, ranking scores or a successful connection.
 export default function DashboardRouteLoading() {
   return (
-    <main role="status" aria-live="polite" aria-busy="true"
+    <div role="status" aria-live="polite" aria-busy="true"
       style={{ width: '100%', maxWidth: 1240, margin: '0 auto', padding: 'clamp(14px,3vw,28px)', color: 'var(--mc-text-3)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
@@ -21,6 +21,6 @@ export default function DashboardRouteLoading() {
         ))}
       </div>
       <p style={{ fontSize: 12, marginTop: 18 }}>Financial figures are shown only after the data source responds.</p>
-    </main>
+    </div>
   );
 }

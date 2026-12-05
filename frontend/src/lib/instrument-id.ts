@@ -21,7 +21,7 @@ export function parseListSymbol(raw: string): Instrument {
   if (ip) { m = 'IN'; x = ip[1] === 'NSE' ? 'NSE' : 'BSE'; s = s.slice(ip[0].length); }
   else if (up) { m = 'US'; x = up[1] === 'US' ? undefined : up[1]; s = s.slice(up[0].length); }
   else if (/\.(NS|BO)$/.test(s)) { m = 'IN'; x = s.endsWith('.BO') ? 'BSE' : 'NSE'; s = s.replace(/\.(NS|BO)$/, ''); }
-  if (/^\d{6}$/.test(s)) { m = 'IN'; x = 'BSE'; }
+  if (!m && /^\d{6}$/.test(s)) { m = 'IN'; x = 'BSE'; }
   return { m, ...(x ? { x } : {}), t: s };
 }
 
@@ -44,15 +44,17 @@ export const validFor = (m: Market, t: string) => (m === 'IN' ? IN_TICKER_RE : U
 /** Pick the quote for a standalone-list symbol from quotes of both markets. A prefixed symbol only takes its own
  *  market's quote. A bare symbol quoted in BOTH markets is ambiguous: the India quote is shown (as before — this list is
  *  mostly NSE names) and `ambiguous` says the market is not certain. */
-export function resolveListQuote<Q extends { ticker: string; market?: Market }>(raw: string, quotes: readonly Q[], norm: (s: string) => string): { quote: Q | undefined; market: Market | undefined; ambiguous: boolean } {
+export function resolveListQuote<Q extends { ticker: string; market?: Market; exchange?: string }>(raw: string, quotes: readonly Q[], norm: (s: string) => string): { quote: Q | undefined; market: Market | undefined; ambiguous: boolean } {
   const inst = parseListSymbol(raw);
   const t = norm(inst.t);
   const hits = quotes.filter((q) => norm(q.ticker) === t);
   if (inst.m) {
-    const q = hits.find((h) => (h.market || 'IN') === inst.m);
+    const q = hits.find((h) => (h.market || 'IN') === inst.m
+      && (inst.m !== 'IN' || !inst.x || (h.exchange ?? 'NSE') === inst.x));
     return { quote: q, market: inst.m, ambiguous: false };
   }
-  const inQ = hits.find((h) => (h.market || 'IN') === 'IN');
+  const inQ = hits.find((h) => (h.market || 'IN') === 'IN' && h.exchange !== 'BSE')
+    ?? hits.find((h) => (h.market || 'IN') === 'IN');
   const usQ = hits.find((h) => h.market === 'US');
   if (inQ && usQ) return { quote: inQ, market: undefined, ambiguous: true };
   const q = inQ || usQ;
@@ -77,10 +79,10 @@ export function checkListSymbol(raw: unknown): ListSymbolCheck {
   if (i.m && !(validFor(i.m, i.t) || (i.m === 'IN' && /^\d{6}$/.test(i.t)))) return { ok: false, value, reason: `not a valid ${i.m === 'IN' ? 'India' : 'USA'} ticker` };
   return { ok: true, value };
 }
-/** Same instrument? ("NSE:HAL" = "HAL.NS"; "US:HAL" = "NYSE:HAL"; bare "HAL" only equals bare "HAL"). */
+/** Match explicit exchange aliases while preserving the market of every qualified symbol. */
 export function sameListSymbol(a: string, b: string): boolean {
   const x = parseListSymbol(a), y = parseListSymbol(b);
-  return x.t === y.t && x.m === y.m;
+  return x.t === y.t && x.m === y.m && (x.m !== 'IN' || x.x === y.x);
 }
 /** The India symbols of a stored list, for readers that only know India (Telegram alerts, guidance ingest, India pages):
  *  "NSE:HAL" → "HAL", "532067" stays, bare names stay (the list's old meaning), USA entries are left out. */

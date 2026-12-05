@@ -31,7 +31,7 @@ import { SummaryBar, WatchlistTable, EmptyState, WatchlistExportControl, SaveSta
 import { buildWatchlistExport, type ExportScope } from '@/lib/watchlist-export';
 import { writeReviewQueue } from '@/lib/screener/workflow';
 import { STANDALONE_WATCHLIST_ID, chartReviewUrl, watchlistReviewItems } from '@/lib/watchlist-chart-handoff';
-import { setStoredTickers, getStoredTickers, fetchStockQuotes, fetchIndividualQuotes } from './helpers';
+import { setStoredTickers, getStoredTickers, fetchStockQuotes, fetchIndividualQuotes, fetchQualifiedQuotes } from './helpers';
 import { type StockQuote, type SortField, type SortOrder, type WatchlistItem } from './types';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
@@ -44,7 +44,8 @@ import { standaloneSource } from '@/lib/watchlist-compare';
 import { indexAverages, pctFrom, screenerKey, type AvgRow } from '@/lib/watchlist-averages';
 import { quoteTimeOf, quoteTimeSummary, unresolvedSymbols, tradedValue, buildReview, changesSinceReview, loadReview, saveReview, DEFAULT_REVIEW_THRESHOLD, type ReviewSnapshot } from '@/lib/watchlist-review';
 import { ComparePanel } from './ComparePanel';
-import { parseListSymbol, resolveListQuote } from '@/lib/instrument-id';   // zzz1076 (B01)
+import { checkListSymbol, parseListSymbol, resolveListQuote } from '@/lib/instrument-id';
+import { alreadyOnList, resolveManualWatchlistAdd, watchlistSymbol } from './manual-add';
 import { fmtClock } from './components';
 import nextDynamic from 'next/dynamic';
 import { chartListOptions } from '@/lib/alerts/chart-lists';
@@ -75,8 +76,9 @@ export default function WatchlistsPage() {
     return () => clearTimeout(t);
   }, []);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
+  const quoteRequest = useRef(0);
   const [loading, setLoading] = useState(true);
-  const [tickerInput, setTickerInput] = useState('');
+  const [addIssue, setAddIssue] = useState('');
   const [findQuery, setFindQuery] = useState(''); // zzz972 — the search box also narrows the rows already in the list
   const [sortField, setSortField] = useState<SortField>('ticker');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
@@ -339,6 +341,7 @@ export default function WatchlistsPage() {
 
   // Fetch quotes — bulk first, then individual for missing tickers
   const fetchData = useCallback(async () => {
+    const request = ++quoteRequest.current;
     setIsRefreshing(true);
     try {
       // AUDIT_100 #3 — fetch BOTH markets in parallel so US holdings
@@ -353,29 +356,29 @@ export default function WatchlistsPage() {
       const bulkTickers = new Set(bulkQuotes.map(q => `${q.market || 'IN'}:${q.ticker}`));
       // zzz1076 (B01) — a "US:X" name is never sent to the NSE single-quote fallback; a bare name is missing only when
       // neither market has it
-      const missingTickers = tickers.filter(t => {
-        const i = parseListSymbol(t);
-        if (i.m === 'US') return false;
-        return !bulkTickers.has(`IN:${i.t}`) && (i.m === 'IN' || !bulkTickers.has(`US:${i.t}`));
-      }).map(t => parseListSymbol(t).t);
-
-      // Step 3: Fetch individual quotes for missing tickers (small/micro-cap)
-      let allQuotes = bulkQuotes;
-      if (missingTickers.length > 0) {
-        console.log(`[Watchlist] Fetching ${missingTickers.length} individual quotes: ${missingTickers.join(', ')}`);
-        const individualQuotes = await fetchIndividualQuotes(missingTickers);
-        allQuotes = [...bulkQuotes, ...individualQuotes];
+      const missingNse = new Set<string>();
+      const qualified = new Set<string>();
+      for (const ticker of tickers) {
+        const i = parseListSymbol(ticker);
+        if (i.x === 'BSE') qualified.add(`IN:BSE:${i.t}`);
+        else if (i.m === 'US') {
+          if (!bulkTickers.has(`US:${i.t}`)) qualified.add(`US:${i.t}`);
+        } else if (!bulkTickers.has(`IN:${i.t}`) && (i.m === 'IN' || !bulkTickers.has(`US:${i.t}`))) {
+          missingNse.add(i.t);
+        }
       }
-
-      setQuotes(allQuotes);
+      const [nse, other] = await Promise.all([fetchIndividualQuotes([...missingNse]), fetchQualifiedQuotes([...qualified])]);
+      if (request !== quoteRequest.current) return;
+      setQuotes([...bulkQuotes, ...nse, ...other]);
       setLastRefresh(new Date());
       setLoading(false);
     } catch (error) {
+      if (request !== quoteRequest.current) return;
       console.error('Error fetching quotes:', error);
       toast.error('Failed to fetch stock quotes');
       setLoading(false);
     } finally {
-      setIsRefreshing(false);
+      if (request === quoteRequest.current) setIsRefreshing(false);
     }
   }, [tickers]);
 
@@ -473,7 +476,7 @@ export default function WatchlistsPage() {
         staleEOD: quote?.staleEOD ?? null,
         tradedValue: tradedValue(quoteNumbers(quote).price, (quote as any)?.volume ?? null),
         ...(() => {
-          const a = avgs[`${quote?.market === 'US' ? 'US' : 'IN'}:${screenerKey(ticker)}`];
+          const a = parseListSymbol(ticker).x === 'BSE' ? undefined : avgs[`${quote?.market === 'US' ? 'US' : 'IN'}:${screenerKey(ticker)}`];
           const p = quoteNumbers(quote).price;
           return { pct50: pctFrom(p, a?.sma50), pct200: pctFrom(p, a?.sma200) };
         })(),
@@ -529,111 +532,50 @@ export default function WatchlistsPage() {
     return sorted;
   }, [reviewedItems, sortField, sortOrder]);
 
-  // Handle add ticker — supports comma/space separated, strips exchange prefixes, bulk paste
-  const handleAddTicker = useCallback(() => {
-    const raw = tickerInput.trim();
-    if (!raw) return;
+  const searchSuggestions = useMemo((): TickerSuggestion[] => quotes.map(q => ({
+    ticker: q.ticker,
+    company: q.company || q.ticker,
+    sector: q.sector || '—',
+    price: q.price ?? 0,
+    changePercent: q.changePercent ?? 0,
+    market: q.market ?? 'IN',
+    exchange: q.exchange ?? (q.market === 'US' ? undefined : 'NSE'),
+  })), [quotes]);
 
-    // Split by comma, space, newline, semicolon — handle "NSE:CCL", "BOM:532067" prefixes
-    const parsed = raw
-      .toUpperCase()
-      .split(/[\s,;\n\r]+/)
-      .map(t => t.replace(/^(NSE|BSE|BOM|MCX):/, '').trim())
-      // zzz1076 (B01) — a USA prefix keeps the market: NYSE:HAL / NASDAQ:X / AMEX:X / US:X are stored as "US:X"
-      .map(t => t.replace(/^(NYSE|NASDAQ|AMEX|ARCA|US):/, 'US:'))
-      .filter(t => t.length > 0 && t.length < 33 && /^(US:)?[A-Z0-9&.-]+$/.test(t));
+  const symbolForSuggestion = (suggestion: TickerSuggestion) => watchlistSymbol({
+    ticker: suggestion.ticker,
+    exchange: suggestion.exchange ?? (suggestion.market === 'US' ? 'US' : 'NSE'),
+    market: suggestion.market === 'US' ? 'us' : 'india',
+  });
 
-    if (parsed.length === 0) {
-      toast.error('No valid ticker symbols found');
-      setTickerInput('');
-      return;
+  async function handleSearchSelect(raw: string, suggestion: TickerSuggestion | undefined, signal: AbortSignal) {
+    setAddIssue('');
+    if (!listOrigin.readFrom) {
+      setAddIssue('The watchlist is still loading. Try again in a moment.');
+      return false;
     }
-
-    // Deduplicate against existing AND within the input itself
-    const existing = new Set(tickers);
-    const seen = new Set<string>();
-    const toAdd: string[] = [];
-    const skipped: string[] = [];
-
-    for (const t of parsed) {
-      if (existing.has(t) || seen.has(t)) {
-        skipped.push(t);
-      } else {
-        toAdd.push(t);
-        seen.add(t);
-      }
+    const result = suggestion
+      ? { ok: true as const, symbols: [symbolForSuggestion(suggestion)] }
+      : await resolveManualWatchlistAdd(raw, searchSuggestions.map(item => ({
+        ticker: item.ticker,
+        market: item.market === 'US' ? 'us' as const : 'india' as const,
+        exchange: item.exchange ?? (item.market === 'US' ? 'US' : 'NSE'),
+      })), signal);
+    if (!result.ok) {
+      setAddIssue(result.message);
+      return false;
     }
-
-    if (toAdd.length === 0) {
-      toast.error(`All ${parsed.length} tickers already in watchlist`);
-      setTickerInput('');
-      return;
+    const current = listQueue.snapshot().tickers;
+    const additions = result.symbols.map(checkListSymbol).filter(symbol => symbol.ok)
+      .map(symbol => symbol.value).filter(symbol => !alreadyOnList(symbol, current));
+    if (!additions.length) {
+      setAddIssue('Those tickers are already on this watchlist.');
+      return false;
     }
-
-    // zzz1044c (F10) — one queued change; a failed save undoes only this change (later ones stay).
-    const total = tickers.length + toAdd.length;
-    listQueue.enqueue('add', toAdd);
-    setTickerInput('');
-
-    const msg = skipped.length > 0
-      ? `Added ${toAdd.length}, skipped ${skipped.length} (already in list). Total: ${total}`
-      : `${toAdd.length} ticker${toAdd.length > 1 ? 's' : ''} added. Total: ${total}`;
-    toast.success(msg);
-
-    setTimeout(() => fetchData(), 500);
-  }, [tickerInput, tickers, fetchData, listQueue]);
-
-  // Handle ticker search selection (single ticker from autocomplete)
-  const handleSearchSelect = useCallback((rawTicker: string, suggestion?: TickerSuggestion) => {
-    // If it looks like bulk paste (has commas), delegate to bulk handler
-    if (rawTicker.includes(',') || rawTicker.includes(' ') || rawTicker.includes('\n')) {
-      setTickerInput(rawTicker);
-      // Trigger bulk add after state update
-      setTimeout(() => {
-        const parsed = rawTicker.toUpperCase().split(/[\s,;\n\r]+/)
-          .map(t => t.replace(/^(NSE|BSE|BOM|MCX):/, '').trim())
-          .filter(t => t.length > 0 && t.length < 30 && /^[A-Z0-9&-]+$/.test(t));
-        const current = listQueue.snapshot().tickers;   // zzz1044c — the latest list, not this render's copy
-        const existing = new Set(current);
-        const toAdd = [...new Set(parsed.filter(t => !existing.has(t)))];
-        if (toAdd.length === 0) { toast.error('All tickers already in watchlist'); return; }
-        listQueue.enqueue('add', toAdd);   // zzz1044c (F10) — was fire-and-forget with no rollback
-        toast.success(`${toAdd.length} ticker${toAdd.length > 1 ? 's' : ''} added. Total: ${current.length + toAdd.length}`);
-        setTimeout(() => fetchData(), 500);
-      }, 0);
-      return;
-    }
-
-    // Single ticker add
-    const symbol = rawTicker.toUpperCase().replace(/^(NSE|BSE|BOM|MCX):/, '').trim();
-    if (!symbol || !/^[A-Z0-9&-]+$/.test(symbol)) { toast.error('Invalid ticker'); return; }
-    if (tickers.includes(symbol)) { toast.error(`${symbol} already in watchlist`); return; }
-
-    listQueue.enqueue('add', [symbol]);   // zzz1044c (F10)
-    toast.success(`${symbol} added to watchlist. Total: ${tickers.length + 1}`);
-    // AUDIT_100 #27 — scroll the new row into view. With 60+ stocks the user
-    // has to manually search for what they just added; data-ticker attribute
-    // on each row lets us find + scroll the freshly-inserted one.
-    setTimeout(() => {
-      try {
-        const el = document.querySelector(`[data-watchlist-ticker="${symbol}"]`) as HTMLElement | null;
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      } catch {}
-    }, 600);
-
-    setTimeout(() => fetchData(), 500);
-  }, [tickers, fetchData, listQueue]);
-
-  // Build suggestions from quotes for autocomplete
-  const searchSuggestions = useMemo((): TickerSuggestion[] => {
-    return quotes.map(q => ({
-      ticker: q.ticker,
-      company: q.company || q.ticker,
-      sector: q.sector || '—',
-      price: q.price ?? 0,
-      changePercent: q.changePercent ?? 0,
-    }));
-  }, [quotes]);
+    signal.throwIfAborted();
+    listQueue.enqueue('add', additions);
+    return true;
+  }
 
   // zzz972 — rows matching the search box (ticker or company); empty box = all rows.
   const findActive = findQuery.trim().length > 0 && !isBulkQuery(findQuery);
@@ -799,16 +741,21 @@ export default function WatchlistsPage() {
           <TickerSearch
             onSelect={handleSearchSelect}
             quotes={searchSuggestions}
-            existingTickers={tickers}
+            isAdded={item => alreadyOnList(symbolForSuggestion(item), tickers)}
+            inputLabel="Find or add watchlist stocks"
+            invalid={!!addIssue}
+            describedBy={addIssue ? 'watchlist-add-issue' : undefined}
             placeholder="Find in list or add: company name or ticker... (or paste bulk: INFY, TCS, RELIANCE)"
             allowBulk={true}
             clearOnSelect={true}
-            onQueryChange={setFindQuery}
+            onQueryChange={query => { setFindQuery(query); setAddIssue(''); }}
             dropdownLabel="Add to list"
             membershipFor={membershipFor}
           />
         </div>
       </div>
+
+      {addIssue && <p id="watchlist-add-issue" role="alert" style={{ color: 'var(--mc-bearish)', fontSize: 13 }}>{addIssue}</p>}
 
       {/* zzz1044c (F10) — changes not yet saved / not saved */}
       <SaveStatusStrip pending={listSync.pending} failed={listSync.failed} onRetry={(id) => listQueue.retry(id)} onDismiss={(id) => listQueue.dismiss(id)} />

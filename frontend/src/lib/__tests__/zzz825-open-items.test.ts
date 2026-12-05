@@ -272,8 +272,7 @@ describe('7 · ☀/🌙 light screens', () => {
   test('a persisted header toggle drives data-theme on <html>; default dark; storage wrapped', () => {
     const ctx = read('contexts/ThemeContext.tsx');
     assert.match(ctx, /SCREEN_THEME_KEY/);
-    assert.match(ctx, /saved === 'light' \|\| saved === 'dark'/);
-    assert.match(ctx, /try \{[\s\S]*localStorage\.getItem\(SCREEN_THEME_KEY\)[\s\S]*\} catch/);
+    assert.match(ctx, /try \{ setThemeState\(readScreenTheme\(window\.localStorage\)\); \} catch/);
     assert.match(ctx, /document\.documentElement\.dataset\.theme = theme/);
     assert.match(read('lib/theme.ts'), /DEFAULT_THEME: ThemeName = 'dark'/);
     assert.match(read('app/(dashboard)/DashboardClient.tsx'), /<ScreenThemeToggle \/>/);

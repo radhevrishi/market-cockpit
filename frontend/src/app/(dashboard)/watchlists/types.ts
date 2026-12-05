@@ -15,6 +15,7 @@ export interface StockQuote {
   dayHigh: number | null;
   dayLow: number | null;
   market?: 'IN' | 'US';      // which quote feed it came from (US bulk list → US; everything else → India)
+  exchange?: string;
   // zzz1045d — when the price is from (null = the source did not say), and whether it is the last NSE close
   quoteTime?: string | null;
   priceSource?: string | null;

@@ -65,7 +65,7 @@ test('quote lookup by market: US:HAL takes the USA quote; bare HAL in both → I
 test('the page: quotes by instrument, US prefixes kept on add, chart links without the prefix, unclear marker', () => {
   const page = readFileSync(join(__dirname, '..', '..', 'app', '(dashboard)', 'watchlists', 'page.tsx'), 'utf8');
   assert.match(page, /resolveListQuote\(ticker, quotes, normalize\)/);
-  assert.match(page, /replace\(\/\^\(NYSE\|NASDAQ\|AMEX\|ARCA\|US\):\/, 'US:'\)/);
+  assert.match(page, /await resolveManualWatchlistAdd\(raw,/);
   assert.doesNotMatch(page, /quotes\.find\(q => normalize\(q\.ticker\) === norm\)/);
   const comp = readFileSync(join(__dirname, '..', '..', 'app', '(dashboard)', 'watchlists', 'components.tsx'), 'utf8');
   assert.match(comp, /India or USA\?/);

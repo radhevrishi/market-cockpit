@@ -35,11 +35,12 @@
 
 import { Component, ErrorInfo, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Search, Save, Trash2, FileDown, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 import api from '@/lib/api';
 // PATCH 0455 — Surface Company Intelligence guidance items on every stock sheet.
 import { CompanyIntelGuidance } from '@/components/CompanyIntelGuidance';
+import { readExactChartQuotes, readNseQuotes } from '@/lib/stock-directory';
 
 // PATCH 0108 — BUG-01 fix: defensive scalar extraction.  Some quote APIs
 // return signed-numeric fields as `{direction, magnitude}` objects (their
@@ -349,39 +350,24 @@ const SECTIONS: ReadonlyArray<SectionSpec> = [
 
 // ─── Hooks ──────────────────────────────────────────────────────────────────
 
-function useTickerQuote(ticker: string) {
+function useTickerQuote(ticker: string, india: boolean) {
   return useQuery({
-    queryKey: ['ticker-quote', ticker],
-    queryFn: async () => {
-      // PATCH 0690 — was POSTing to /api/v1/market/quotes which doesn't
-      // exist as a Next.js file route and fell through to the Render
-      // backend rewrite (cold/down). Switched to GET /api/market/quote
-      // (singular) — same endpoint Portfolio + Movers fallback uses
-      // successfully. Remap changePercent → change_pct so the existing
-      // safeScalar consumers keep working without per-call changes.
-      if (!ticker) return null;
-      const t = String(ticker).toUpperCase();
-      // PATCH 0716 — 10s timeout + safe JSON parse + array guard.
+    queryKey: ['ticker-quote', ticker, india],
+    queryFn: async ({ signal }) => {
+      const cap = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const symbol = ticker.replace(/\.(NS|BO)$/, '');
       try {
-        const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), 20_000); // PATCH 1037
-        let r: Response;
-        try { r = await fetch(`/api/market/quote?symbols=${encodeURIComponent(t.replace(/\.(NS|BO)$/, ''))}`, { cache: 'no-store', signal: ctl.signal }); } // PATCH 1101 — /api/market/quote rejects dotted symbols (it is NSE-first by design); strip .NS/.BO
-        finally { clearTimeout(timer); }
-        if (!r.ok) return null;
-        let json: any = {};
-        try { json = await r.json(); } catch { return null; }
-        const stocksArr = Array.isArray(json?.stocks) ? json.stocks : [];
-        const stock = stocksArr[0];
-        if (!stock || typeof stock !== 'object') return null;
-        return {
-          ticker: stock.ticker,
-          price: stock.price,
-          change_pct: stock.changePercent ?? stock.change_pct,
-          currency: stock.currency,
-          exchange: stock.exchange,
-          name: stock.name ?? stock.company,
-        };
+        if (india && !ticker.endsWith('.BO')) {
+          const quote = (await readNseQuotes([symbol], cap)).find(row => row.ticker === symbol);
+          return quote && (quote.price ?? 0) > 0
+            ? { price: quote.price, change: quote.changePercent, currency: 'INR', name: quote.company }
+            : null;
+        }
+        const key = india ? `IN:BSE:${symbol}` : `US:${ticker}`;
+        const quote = (await readExactChartQuotes([key], cap))[key];
+        return quote?.last && quote.last > 0
+          ? { price: quote.last, change: quote.chgPct, currency: india ? 'INR' : 'USD', name: quote.name }
+          : null;
       } catch {
         return null;
       }
@@ -391,9 +377,9 @@ function useTickerQuote(ticker: string) {
   });
 }
 
-function useTickerNews(ticker: string, companyName?: string) {
+function useTickerNews(ticker: string, market: 'IN' | 'US' | 'GLOBAL', companyName?: string) {
   return useQuery({
-    queryKey: ['ticker-news', ticker, companyName || ''],
+    queryKey: ['ticker-news', ticker, market, companyName || ''],
     queryFn: async () => {
       if (!ticker) return [] as any[];
       // PATCH 0095: default /news returns ARRAY (not { articles }).  Use
@@ -408,12 +394,12 @@ function useTickerNews(ticker: string, companyName?: string) {
       // typically get hits from the India fallback, so the merge is a
       // no-op for them.
       const [primaryRes, indiaRes] = await Promise.allSettled([
-        api.get('/news', { params: { watchlist: ticker.replace(/\.(NS|BO)$/, '') } }),
+        api.get('/news', { params: { watchlist: ticker.replace(/\.(NS|BO)$/, ''), region: market } }),
         // /api/v1/news-india/<ticker> — direct fetch, this endpoint isn't
         // under the api.get baseURL prefix the way /news is.
-        fetch(`/api/v1/news-india/${encodeURIComponent(ticker.replace(/\.(NS|BO)$/, ''))}${companyName ? `?company=${encodeURIComponent(companyName)}` : ''}`, { cache: 'no-store' })
+        market === 'IN' ? fetch(`/api/v1/news-india/${encodeURIComponent(ticker.replace(/\.(NS|BO)$/, ''))}${companyName ? `?company=${encodeURIComponent(companyName)}` : ''}`, { cache: 'no-store' })
           .then((r) => r.ok ? r.json() : { articles: [] })
-          .catch(() => ({ articles: [] })),
+          .catch(() => ({ articles: [] })) : Promise.resolve({ articles: [] }),
       ]);
 
       const primary: any[] = primaryRes.status === 'fulfilled'
@@ -855,10 +841,11 @@ const VERDICT_COLOR: Record<Score['verdict'], string> = {
 
 export default function StockSheetPage() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const initialTicker = (searchParams?.get('ticker') || '').toUpperCase();
-  const [tickerInput, setTickerInput] = useState(initialTicker);
-  const [activeTicker, setActiveTicker] = useState(initialTicker);
+  const activeTicker = (searchParams?.get('ticker') || '').toUpperCase();
+  const marketParam = searchParams?.get('market')?.toUpperCase();
+  const explicitUs = marketParam === 'US';
+  const explicitIndia = marketParam === 'IN' || marketParam === 'INDIA';
+  const [tickerInput, setTickerInput] = useState(activeTicker);
   const [state, setState] = useState<SheetState>({});
   const [openSections, setOpenSections] = useState<Record<number, boolean>>({});
   const [savedList, setSavedList] = useState<string[]>([]);
@@ -888,49 +875,49 @@ export default function StockSheetPage() {
     // from polluting the recents ring.
   }, [activeTicker]);
 
-  // Sync URL
-  useEffect(() => {
-    if (!activeTicker) return;
-    const sp = new URLSearchParams(searchParams?.toString() || '');
-    if (sp.get('ticker') !== activeTicker) {
-      sp.set('ticker', activeTicker);
-      router.replace(`/stock-sheet?${sp.toString()}`, { scroll: false });
-    }
-  }, [activeTicker, searchParams, router]);
+  // The URL also changes when global search selects another ticker on this page.
+  useEffect(() => { setTickerInput(activeTicker); }, [activeTicker]);
 
-  const region = useMemo(() => activeTicker ? inferRegionFromTicker(activeTicker) : 'GLOBAL', [activeTicker]);
+  function selectTicker(ticker: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('ticker', ticker);
+    url.searchParams.delete('market');
+    window.history.replaceState(null, '', url);
+  }
+
+  const region = explicitIndia ? 'IN' : inferRegionFromTicker(activeTicker);
+  const newsMarket = explicitUs ? 'US' : region;
   // PATCH 1101 — NSE-first resolution of bare tickers (see loadNseUniverse).
   const [nseCompany, setNseCompany] = useState<string>('');
-  const [resolvingNse, setResolvingNse] = useState(false);
+  const [resolvedTicker, setResolvedTicker] = useState('');
+  const resolvingNse = !!activeTicker && !explicitUs && !explicitIndia && !activeTicker.includes('.') && resolvedTicker !== activeTicker;
   useEffect(() => {
     let cancelled = false;
     setNseCompany('');
-    const T = (activeTicker || '').toUpperCase();
-    if (!T) return;
+    const T = activeTicker;
+    if (!T || explicitUs) return;
     const hasNseSuffix = /\.(NS|BO)$/.test(T);
-    if (!hasNseSuffix && T.includes('.')) return; // explicit non-NSE suffix (e.g. BRK.B) — leave as Global
+    if (!hasNseSuffix && T.includes('.')) return;
     const base = T.replace(/\.(NS|BO)$/, '');
-    if (!hasNseSuffix) setResolvingNse(true);
     loadNseUniverse().then((map) => {
       if (cancelled) return;
       if (map && map.has(base)) {
         setNseCompany(map.get(base) || '');
         if (!hasNseSuffix) {
-          setActiveTicker(`${base}.NS`);
-          setTickerInput(`${base}.NS`);
+          const url = new URL(window.location.href);
+          if (url.searchParams.get('ticker')?.toUpperCase() === T && url.searchParams.get('market')?.toUpperCase() !== 'US') {
+            url.searchParams.set('ticker', `${base}.NS`);
+            window.history.replaceState(null, '', url);
+          }
         }
       }
-      setResolvingNse(false);
-    }).catch(() => { if (!cancelled) setResolvingNse(false); });
+    }).finally(() => { if (!cancelled) setResolvedTicker(T); });
     return () => { cancelled = true; };
-  }, [activeTicker]);
-  const { data: quote } = useTickerQuote(activeTicker);
-  // PATCH 1101 — hold the news probe while NSE resolution is pending so the
-  // checklist never auto-fills from a misresolved feed (Netflix-Lupin class);
-  // for NSE names pass the company name so common-English-word tickers query
-  // news by company, not by the bare word.
-  const { data: news } = useTickerNews(resolvingNse ? '' : activeTicker, region === 'IN' ? (nseCompany || (quote as any)?.name || '') : '');
-  const { data: earningsData } = useTickerEarnings(activeTicker);
+  }, [activeTicker, explicitUs]);
+  const dataTicker = resolvingNse ? '' : activeTicker;
+  const { data: quote } = useTickerQuote(dataTicker, newsMarket === 'IN');
+  const { data: news } = useTickerNews(dataTicker, newsMarket, region === 'IN' ? (nseCompany || quote?.name || '') : '');
+  const { data: earningsData } = useTickerEarnings(region === 'IN' && !activeTicker.endsWith('.BO') ? dataTicker : '');
 
   // PATCH 0127 — save to Recently Viewed only AFTER at least one data probe
   // settles for the active ticker.  Crashed render = no quote arrives = no
@@ -987,7 +974,7 @@ export default function StockSheetPage() {
   const handleSubmit = () => {
     const T = tickerInput.trim().toUpperCase();
     if (!T) return;
-    setActiveTicker(T);
+    selectTicker(T);
   };
 
   return (
@@ -1006,6 +993,7 @@ export default function StockSheetPage() {
           <div style={{ position: 'relative', flex: '1 1 320px', minWidth: 220 }}>
             <Search style={{ position: 'absolute', left: 10, top: 12, width: 14, height: 14, color: 'var(--mc-text-4)' }} />
             <input
+              aria-label="Stock sheet ticker"
               value={tickerInput}
               onChange={(e) => setTickerInput(e.target.value)}
               placeholder="Enter ticker (e.g. LEU, NBIS, RELIANCE.NS, POWERGRID.NS)"
@@ -1039,7 +1027,7 @@ export default function StockSheetPage() {
           <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: 'var(--mc-text-4)' }}>SAVED:</span>
             {savedList.map((t) => (
-              <button key={t} onClick={() => { setTickerInput(t); setActiveTicker(t); }}
+              <button key={t} onClick={() => { selectTicker(t); }}
                 style={{ padding: '3px 10px', borderRadius: 4, border: t === activeTicker ? '1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)' : '1px solid var(--mc-bg-4)', backgroundColor: t === activeTicker ? 'color-mix(in srgb, var(--mc-cyan) 8%, transparent)' : 'var(--mc-bg-0)', color: t === activeTicker ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
                 {t}
               </button>
@@ -1072,14 +1060,14 @@ export default function StockSheetPage() {
                     <div style={{ fontSize: 12, color: '#FACC15', fontWeight: 800, letterSpacing: '0.6px' }}>⭐ FROM YOUR MULTIBAGGER UPLOAD</div>
                     <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginTop: 2 }}>Top {mbTopList.length} by composite score</div>
                   </div>
-                  <button onClick={() => { setTickerInput(mbTopList[0].symbol); setActiveTicker(mbTopList[0].symbol); }}
+                  <button onClick={() => { selectTicker(mbTopList[0].symbol); }}
                     style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #FACC1560', backgroundColor: '#FACC1520', color: '#FACC15', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
                     RUN #1
                   </button>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
                   {mbTopList.map((p) => (
-                    <button key={p.symbol} onClick={() => { setTickerInput(p.symbol); setActiveTicker(p.symbol); }}
+                    <button key={p.symbol} onClick={() => { selectTicker(p.symbol); }}
                       style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--mc-bg-4)', backgroundColor: 'var(--mc-bg-0)', color: 'var(--mc-text-1)', cursor: 'pointer', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
                       <div style={{ fontSize: 13, fontWeight: 700, color: '#FACC15' }}>{p.symbol}</div>
                       <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginTop: 2 }}>
@@ -1097,7 +1085,7 @@ export default function StockSheetPage() {
                 <div style={{ fontSize: 12, color: 'var(--mc-cyan)', fontWeight: 800, letterSpacing: '0.6px', marginBottom: 8 }}>🕒 RECENTLY VIEWED</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {recentList.map((t) => (
-                    <button key={t} onClick={() => { setTickerInput(t); setActiveTicker(t); }}
+                    <button key={t} onClick={() => { selectTicker(t); }}
                       style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--mc-cyan) 25%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-cyan) 8%, transparent)', color: 'var(--mc-cyan)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
                       {t}
                     </button>
@@ -1112,7 +1100,7 @@ export default function StockSheetPage() {
                 <div style={{ fontSize: 12, color: 'var(--mc-bullish)', fontWeight: 800, letterSpacing: '0.6px', marginBottom: 8 }}>💾 SAVED SHEETS</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {savedList.map((t) => (
-                    <button key={t} onClick={() => { setTickerInput(t); setActiveTicker(t); }}
+                    <button key={t} onClick={() => { selectTicker(t); }}
                       style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--mc-bullish) 25%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-bullish) 8%, transparent)', color: 'var(--mc-bullish)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
                       {t}
                     </button>
@@ -1126,7 +1114,7 @@ export default function StockSheetPage() {
               <div style={{ fontSize: 12, color: 'var(--mc-text-3)', fontWeight: 800, letterSpacing: '0.6px', marginBottom: 8 }}>🚀 START WITH AN EXAMPLE</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
                 {EXAMPLE_TICKERS.map((e) => (
-                  <button key={e.sym} onClick={() => { setTickerInput(e.sym); setActiveTicker(e.sym); }}
+                  <button key={e.sym} onClick={() => { selectTicker(e.sym); }}
                     style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--mc-bg-4)', backgroundColor: 'var(--mc-bg-0)', color: 'var(--mc-text-1)', cursor: 'pointer' }}>
                     <div style={{ fontSize: 13, fontWeight: 700, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{e.sym}</div>
                     <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginTop: 2 }}>{e.label}</div>
@@ -1145,15 +1133,15 @@ export default function StockSheetPage() {
                 {activeTicker}
               </span>
               <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 4, backgroundColor: region === 'IN' ? 'color-mix(in srgb, var(--mc-warn) 13%, transparent)' : 'color-mix(in srgb, var(--mc-cyan) 13%, transparent)', color: region === 'IN' ? 'var(--mc-warn)' : 'var(--mc-cyan)', border: `1px solid ${region === 'IN' ? 'color-mix(in srgb, var(--mc-warn) 25%, transparent)' : 'color-mix(in srgb, var(--mc-cyan) 25%, transparent)'}` }}>
-                {region === 'IN' ? '🇮🇳 India' : '🌐 Global'}
+                {newsMarket === 'US' ? 'United States' : region === 'IN' ? (activeTicker.endsWith('.BO') ? 'BSE' : 'NSE') : 'Global'}
               </span>
               {(() => {
-                const px = safeScalar((quote as any)?.price);
-                const ch = safeScalar((quote as any)?.change_pct);
+                const px = safeScalar(quote?.price);
+                const ch = safeScalar(quote?.change);
                 if (px == null) return null;
                 return (
                   <span style={{ fontSize: 13, color: 'var(--mc-text-3)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-                    {px.toLocaleString()}
+                    {px.toLocaleString(quote?.currency === 'INR' ? 'en-IN' : 'en-US', { style: 'currency', currency: quote?.currency ?? 'USD' })}
                     {ch != null && (
                       <span style={{ marginLeft: 8, color: ch >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>
                         {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%
@@ -1185,7 +1173,7 @@ export default function StockSheetPage() {
           {/* PATCH 0455 — Surface uploaded Company Intelligence guidance.
               If the user has pasted concall transcripts for this ticker via
               /company-intel, all extracted guidance items render here. */}
-          {activeTicker && <CompanyIntelGuidance ticker={activeTicker} compact={false} />}
+          {dataTicker && !explicitUs && <CompanyIntelGuidance ticker={dataTicker} compact={false} />}
 
           {/* Sections */}
           {SECTIONS.map((sec) => {

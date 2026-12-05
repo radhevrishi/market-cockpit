@@ -1,5 +1,6 @@
 'use client';
 
+import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Key, ExternalLink, Check, Info, RefreshCw, Globe, Shield, User, Save, Moon, Sun } from 'lucide-react';
@@ -37,10 +38,10 @@ interface UserProfile {
 
 function Section({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
   return (
-    <div className="bg-[#1A2B3C] border border-[#2A3B4C] rounded-xl overflow-hidden">
-      <div className="flex items-center gap-2.5 px-5 py-4 border-b border-[#2A3B4C] bg-[#0D1B2E]/40">
-        <Icon className="w-4 h-4 text-[#0F7ABF]" />
-        <h2 className="text-sm font-semibold text-white">{title}</h2>
+    <div className="bg-[var(--mc-bg-1)] border border-[var(--mc-border-2)] rounded-xl overflow-hidden">
+      <div className="flex items-center gap-2.5 px-5 py-4 border-b border-[var(--mc-border-2)] bg-[var(--mc-bg-2)]">
+        <Icon className="w-4 h-4 text-[var(--mc-info)]" />
+        <h2 className="text-sm font-semibold text-[var(--mc-text-0)]">{title}</h2>
       </div>
       <div className="p-5">{children}</div>
     </div>
@@ -49,12 +50,12 @@ function Section({ title, icon: Icon, children }: { title: string; icon: React.E
 
 function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between py-3 border-b border-[#1E2D45] last:border-0 gap-4">
+    <div className="flex flex-wrap items-start justify-between py-3 border-b border-[var(--mc-border-1)] last:border-0 gap-4">
       <div className="min-w-0">
-        <p className="text-sm text-white font-medium">{label}</p>
-        {description && <p className="text-xs text-[#4A5B6C] mt-0.5">{description}</p>}
+        <p className="text-sm text-[var(--mc-text-0)] font-medium">{label}</p>
+        {description && <p className="text-xs text-[var(--mc-text-3)] mt-0.5">{description}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="min-w-0 max-w-full">{children}</div>
     </div>
   );
 }
@@ -105,7 +106,8 @@ function saveLocalPrefs(p: Record<string, string>) {
 function DisplayPrefs() {
   const qc = useQueryClient();
   const [prefs, setPrefs] = useState<Record<string, string>>({});
-  const [isDark, setIsDark] = useState(true);
+  const { theme, setTheme } = useTheme();
+  const isDark = theme !== 'light';
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   // Get browser's local timezone
@@ -125,14 +127,6 @@ function DisplayPrefs() {
       ...localPrefs,
       timezone: localPrefs.timezone || getBrowserTimezone(),
     }));
-  }, []);
-
-  // Load theme preference
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const isDarkMode = document.documentElement.classList.contains('dark');
-      setIsDark(isDarkMode);
-    }
   }, []);
 
   // Load backend profile and merge into prefs
@@ -162,14 +156,7 @@ function DisplayPrefs() {
 
   const set = (key: string, value: string) => setPrefs(p => ({ ...p, [key]: value }));
 
-  const toggleTheme = () => {
-    const newVal = !isDark;
-    setIsDark(newVal);
-    if (typeof window !== 'undefined') {
-      document.documentElement.classList.toggle('dark', newVal);
-      localStorage.setItem('theme', newVal ? 'dark' : 'light');
-    }
-  };
+  const toggleTheme = () => setTheme(isDark ? 'light' : 'dark');
 
   const handleSave = async () => {
     setSaveState('saving');
@@ -191,13 +178,13 @@ function DisplayPrefs() {
   };
 
   const chips = (key: string, options: { value: string; label: string }[]) => (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       {options.map(o => (
-        <button key={o.value} onClick={() => set(key, o.value)}
+        <button type="button" key={o.value} aria-pressed={(prefs[key] ?? options[0].value) === o.value} onClick={() => set(key, o.value)}
           className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
             (prefs[key] ?? options[0].value) === o.value
-              ? 'bg-[#0F7ABF] border-[#0F7ABF] text-white'
-              : 'bg-[#0D1B2E] border-[#2A3B4C] text-[#8899AA] hover:border-[#0F7ABF]'
+              ? 'bg-[var(--mc-accent-dark)] border-[var(--mc-accent-dark)] text-white'
+              : 'bg-[var(--mc-bg-2)] border-[var(--mc-border-2)] text-[var(--mc-text-2)] hover:border-[var(--mc-info)]'
           }`}>
           {o.label}
         </button>
@@ -215,9 +202,10 @@ function DisplayPrefs() {
       </Row>
       <Row label="Timezone" description="Used for market hours and scheduling">
         <select
+          aria-label="Timezone"
           value={prefs.timezone || getBrowserTimezone()}
           onChange={e => set('timezone', e.target.value)}
-          className="bg-[#0D1B2E] border border-[#2A3B4C] text-white rounded-lg px-3 py-1.5 text-xs focus:border-[#0F7ABF] outline-none max-w-sm"
+          className="bg-[var(--mc-bg-2)] border border-[var(--mc-border-2)] text-[var(--mc-text-0)] rounded-lg px-3 py-1.5 text-xs focus:border-[var(--mc-info)] outline-none max-w-full"
         >
           {TIMEZONE_OPTIONS.map(tz => (
             <option key={tz.value} value={tz.value}>{tz.label}</option>
@@ -226,20 +214,24 @@ function DisplayPrefs() {
       </Row>
       <Row label="Price refresh interval" description="How often prices update">
         <select 
+          aria-label="Price refresh interval"
           value={prefs.refreshInterval || '60000'}
           onChange={e => set('refreshInterval', e.target.value)}
-          className="bg-[#0D1B2E] border border-[#2A3B4C] text-white rounded-lg px-3 py-1.5 text-xs focus:border-[#0F7ABF] outline-none"
+          className="bg-[var(--mc-bg-2)] border border-[var(--mc-border-2)] text-[var(--mc-text-0)] rounded-lg px-3 py-1.5 text-xs focus:border-[var(--mc-info)] outline-none"
         >
           {REFRESH_INTERVALS.map(interval => (
             <option key={interval.value} value={interval.value}>{interval.label}</option>
           ))}
         </select>
       </Row>
-      <Row label="Theme" description="Dark or light mode">
+      <Row label="Appearance" description="Applies across this browser">
         <button
+          type="button"
+          role="switch"
+          aria-label="Light appearance"
+          aria-checked={!isDark}
           onClick={toggleTheme}
-          className="flex items-center gap-2 bg-[#0D1B2E] border border-[#2A3B4C] rounded-lg px-3 py-1.5 text-white hover:border-[#0F7ABF] transition-colors"
-          title="Toggle theme"
+          className="flex min-h-11 items-center gap-2 bg-[var(--mc-bg-2)] border border-[var(--mc-border-2)] rounded-lg px-3 py-1.5 text-[var(--mc-text-0)] hover:border-[var(--mc-info)] transition-colors"
         >
           {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
           <span className="text-xs font-medium">{isDark ? 'Dark' : 'Light'}</span>
@@ -263,7 +255,7 @@ function DisplayPrefs() {
         <button
           onClick={handleSave}
           disabled={saveState === 'saving'}
-          className="flex items-center gap-2 bg-[#0F7ABF] hover:bg-[#0E6DAD] disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          className="flex items-center gap-2 bg-[var(--mc-accent-dark)] hover:bg-[var(--mc-accent)] disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
         >
           {saveState === 'saving' ? (
             <><RefreshCw className="w-4 h-4 animate-spin" /> Saving…</>
@@ -274,8 +266,8 @@ function DisplayPrefs() {
           )}
         </button>
         {profile?.display_name && (
-          <p className="text-[#4A5B6C] text-xs mt-2">
-            Signed in as <span className="text-[#8899AA]">{profile.display_name}</span>
+          <p className="text-[var(--mc-text-3)] text-xs mt-2">
+            Signed in as <span className="text-[var(--mc-text-2)]">{profile.display_name}</span>
           </p>
         )}
       </div>
@@ -338,10 +330,10 @@ function ProfileSection() {
 
   // PATCH 0287 — Bounded loading state. After 5s, fall through to a
   // graceful fallback rendering "Guest User" so the page never feels broken.
-  if (isLoading) return <p className="text-[#4A5B6C] text-sm py-2">Loading profile…</p>;
+  if (isLoading) return <p className="text-[var(--mc-text-3)] text-sm py-2">Loading profile…</p>;
   if (isError || !profile) {
     return (
-      <div className="text-[#8A95A3] text-xs py-2">
+      <div className="text-[var(--mc-text-2)] text-xs py-2">
         Profile unavailable (auth backend offline or anonymous session).
         {' '}You can still adjust preferences below — they save to your browser.
       </div>
@@ -357,26 +349,29 @@ function ProfileSection() {
         <div className="flex items-center gap-2">
           <input
             type="text"
+            aria-label="Display name"
             value={displayName}
             onChange={e => setDisplayName(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleSaveName()}
             placeholder="Your name"
-            className="bg-[#0D1B2E] border border-[#2A3B4C] rounded-lg px-3 py-1.5 text-white text-xs w-36 focus:outline-none focus:border-[#0F7ABF] transition-colors placeholder-[#4A5B6C]"
+            className="bg-[var(--mc-bg-2)] border border-[var(--mc-border-2)] rounded-lg px-3 py-1.5 text-[var(--mc-text-0)] text-xs w-36 focus:outline-none focus:border-[var(--mc-info)] transition-colors placeholder-[#4A5B6C]"
           />
           <button
+            type="button"
+            aria-label="Save display name"
             onClick={handleSaveName}
             disabled={saveState === 'saving' || !displayName.trim()}
-            className="text-[#0F7ABF] hover:text-[#38A9E8] disabled:opacity-40 transition-colors"
+            className="text-[var(--mc-info)] hover:text-[var(--mc-info)] disabled:opacity-40 transition-colors"
           >
             {saveState === 'saved' ? <Check className="w-4 h-4 text-green-400" /> : <Save className="w-4 h-4" />}
           </button>
         </div>
       </Row>
       <Row label="Timezone" description="Used for brief scheduling">
-        <span className="text-[#8899AA] text-xs font-mono">{displayTimezone}</span>
+        <span className="text-[var(--mc-text-2)] text-xs font-mono">{displayTimezone}</span>
       </Row>
       <Row label="Preferred markets">
-        <span className="text-[#8899AA] text-xs">{profile?.preferred_markets?.join(', ') ?? '—'}</span>
+        <span className="text-[var(--mc-text-2)] text-xs">{profile?.preferred_markets?.join(', ') ?? '—'}</span>
       </Row>
     </div>
   );
@@ -386,7 +381,7 @@ function ProfileSection() {
 
 function StatusBadgeWithBackend({ status, isLoading, label }: { status: 'present' | 'configured' | 'not_configured' | 'offline' | 'checking'; isLoading?: boolean; label?: string }) {
   if (status === 'checking' || isLoading) {
-    return <span className="text-[#4A5B6C] text-xs">Checking…</span>;
+    return <span className="text-[var(--mc-text-3)] text-xs">Checking…</span>;
   }
 
   if (status === 'offline') {
@@ -478,14 +473,14 @@ function ApiKeysSection() {
       <Row label="AI model key (OpenAI)" description="Powers AI summaries, AI Guidance, filing reads and scanned-PDF OCR">
         <div className="flex items-center gap-2">
           <StatusBadgeWithBackend status={apiKeyStatus} isLoading={isLoadingHealth} />
-          <button onClick={handleRefresh} className="text-[#4A5B6C] hover:text-[#8899AA] transition-colors" title="Recheck">
+          <button onClick={handleRefresh} className="text-[var(--mc-text-3)] hover:text-[var(--mc-text-2)] transition-colors" title="Recheck">
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHealth ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </Row>
       {aiModel && (
         <Row label="AI usage this month" description="Metered by the app for every AI call. AI runs only when you click (reads, OCR, guidance) — the ranking logic itself uses no AI.">
-          <span className="text-xs text-[#8899AA]">{aiModel.provider} · {aiModel.model} · {aiModel.month_calls} calls · ${aiModel.month_usd.toFixed(4)}{aiModel.monthly_cap_usd ? ` of $${aiModel.monthly_cap_usd} cap` : ''}</span>
+          <span className="text-xs text-[var(--mc-text-2)]">{aiModel.provider} · {aiModel.model} · {aiModel.month_calls} calls · ${aiModel.month_usd.toFixed(4)}{aiModel.monthly_cap_usd ? ` of $${aiModel.monthly_cap_usd} cap` : ''}</span>
         </Row>
       )}
       <Row label="Alpha Vantage key" description="Enhanced fundamental data (optional)">
@@ -497,23 +492,23 @@ function ApiKeysSection() {
           deploy, secrets live in the cloud project config, so the
           instructions were misleading. Replaced with an admin-managed
           notice. */}
-      <div className="mt-4 bg-[#0D1B2E]/60 border border-[#2A3B4C] rounded-xl p-4">
+      <div className="mt-4 bg-[var(--mc-bg-2)]/60 border border-[var(--mc-border-2)] rounded-xl p-4">
         <div className="flex items-start gap-2 mb-3">
-          <Info className="w-4 h-4 text-[#0F7ABF] shrink-0 mt-0.5" />
-          <p className="text-xs text-[#8899AA] font-semibold">About API keys</p>
+          <Info className="w-4 h-4 text-[var(--mc-info)] shrink-0 mt-0.5" />
+          <p className="text-xs text-[var(--mc-text-2)] font-semibold">About API keys</p>
         </div>
-        <p className="text-xs text-[#4A5B6C] leading-relaxed">
+        <p className="text-xs text-[var(--mc-text-3)] leading-relaxed">
           API keys are managed by the server administrator. If a key reads
-          <strong className="text-[#8899AA]"> Not set</strong> above, contact the admin to enable that feature.
+          <strong className="text-[var(--mc-text-2)]"> Not set</strong> above, contact the admin to enable that feature.
           You don&apos;t need to (and cannot) configure keys from this page.
         </p>
         <div className="flex flex-wrap gap-4 mt-4">
           <a href="https://platform.openai.com" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-[#0F7ABF] hover:text-[#38A9E8] transition-colors">
+            className="flex items-center gap-1.5 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
             About OpenAI <ExternalLink className="w-3 h-3" />
           </a>
           <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-[#0F7ABF] hover:text-[#38A9E8] transition-colors">
+            className="flex items-center gap-1.5 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
             About Alpha Vantage <ExternalLink className="w-3 h-3" />
           </a>
         </div>
@@ -528,8 +523,8 @@ export default function SettingsPage() {
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-5">
       <div className="mb-2">
-        <h1 className="text-lg font-bold text-white">Settings</h1>
-        <p className="text-[#4A5B6C] text-sm mt-0.5">Configure your Market Cockpit experience</p>
+        <h1 className="text-lg font-bold text-[var(--mc-text-0)]">Settings</h1>
+        <p className="text-[var(--mc-text-3)] text-sm mt-0.5">Configure your Market Cockpit experience</p>
       </div>
       {/* PATCH 0557 — backend-degraded banner. */}
       <DegradedBanner />
@@ -551,10 +546,10 @@ export default function SettingsPage() {
           <span className="text-xs text-green-400 font-semibold">Local only</span>
         </Row>
         <Row label="External connections" description="Services Market Cockpit contacts">
-          <span className="text-[#8899AA] text-xs">Yahoo Finance, OpenAI (if key set)</span>
+          <span className="text-[var(--mc-text-2)] text-xs">Yahoo Finance, OpenAI (if key set)</span>
         </Row>
         <Row label="Account" description="Your portfolio data never leaves your machine">
-          <span className="text-[#4A5B6C] text-xs">No cloud sync</span>
+          <span className="text-[var(--mc-text-3)] text-xs">No cloud sync</span>
         </Row>
         {/* AUDIT_100 #66 — data export. Download every localStorage key as JSON
             so the user can audit what's persisted (privacy hygiene). */}
@@ -586,7 +581,7 @@ export default function SettingsPage() {
                 toast.error('Export failed');
               }
             }}
-            className="bg-[#0F7ABF]/15 border border-[#0F7ABF]/40 text-[#38A9E8] text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-[#0F7ABF]/25 transition-colors"
+            className="bg-[#0F7ABF]/15 border border-[var(--mc-info)]/40 text-[var(--mc-info)] text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-[#0F7ABF]/25 transition-colors"
           >
             ↓ Download JSON
           </button>
@@ -595,14 +590,14 @@ export default function SettingsPage() {
 
       <Section title="About Market Cockpit" icon={Info}>
         <Row label="Version">
-          <span className="text-[#4A5B6C] text-xs font-mono">v1.0.0</span>
+          <span className="text-[var(--mc-text-3)] text-xs font-mono">v1.0.0</span>
         </Row>
         <Row label="Stack">
-          <span className="text-[#4A5B6C] text-xs">FastAPI · Next.js · PostgreSQL · Redis · Claude AI</span>
+          <span className="text-[var(--mc-text-3)] text-xs">FastAPI · Next.js · PostgreSQL · Redis · Claude AI</span>
         </Row>
         <Row label="Market data">
           <a href="https://finance.yahoo.com" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1 text-xs text-[#0F7ABF] hover:text-[#38A9E8] transition-colors">
+            className="flex items-center gap-1 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
             Yahoo Finance <ExternalLink className="w-2.5 h-2.5" />
           </a>
         </Row>

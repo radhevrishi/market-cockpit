@@ -122,5 +122,14 @@ export const DEFAULT_THEME: ThemeName = 'dark';
 export const THEME_STORAGE_KEY = 'mc-theme';
 /** zzz825: the header ☀/🌙 toggle — 'light' | 'dark' (default dark). */
 export const SCREEN_THEME_KEY = 'mc:screen-theme:v1';
-/** zzz825: runs before React paints, so a light choice never flashes dark. No data, no network. */
-export const SCREEN_THEME_EARLY = "try{var t=window.localStorage.getItem('mc:screen-theme:v1');if(t==='light'){var h=document.documentElement;h.setAttribute('data-theme','light');h.classList.remove('dark');h.style.colorScheme='light';}}catch(e){}";
+/** Older Settings pages used this key for the same display preference. */
+export const LEGACY_DISPLAY_THEME_KEY = 'theme';
+
+export function readScreenTheme(storage: Pick<Storage, 'getItem'>): 'light' | 'dark' {
+  const saved = storage.getItem(SCREEN_THEME_KEY);
+  if (saved === 'light' || saved === 'dark') return saved;
+  return storage.getItem(LEGACY_DISPLAY_THEME_KEY) === 'light' ? 'light' : 'dark';
+}
+
+/** Apply the saved appearance before React paints. */
+export const SCREEN_THEME_EARLY = `try{var s=window.localStorage,t=s.getItem(${JSON.stringify(SCREEN_THEME_KEY)});if(t!=='light'&&t!=='dark')t=s.getItem(${JSON.stringify(LEGACY_DISPLAY_THEME_KEY)});var h=document.documentElement,light=t==='light';h.dataset.theme=light?'light':'dark';h.classList.toggle('dark',!light);h.style.colorScheme=light?'light':'dark';}catch(e){}`;

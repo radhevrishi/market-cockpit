@@ -41,13 +41,14 @@ export async function GET(request: Request) {
   const stored = await kvGet<string[]>(kvKey(chatId));
   const meta = await kvGet<WatchlistMeta>(kvMetaKey(chatId));
 
-  const watchlist = (stored && Array.isArray(stored) && stored.length > 0) ? stored : DEFAULT_WATCHLIST;
+  const hasSavedList = Array.isArray(stored);
+  const watchlist = hasSavedList ? stored : DEFAULT_WATCHLIST;
 
   return NextResponse.json({
     chatId,
     watchlist,
     count: watchlist.length,
-    source: stored ? (isRedisAvailable() ? 'redis' : 'memory') : 'default',
+    source: hasSavedList ? (isRedisAvailable() ? 'redis' : 'memory') : 'default',
     updatedAt: new Date().toISOString(),
     flags: meta?.flags || {},
     addedDates: meta?.addedDates || {},

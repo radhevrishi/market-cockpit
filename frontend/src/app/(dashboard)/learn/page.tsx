@@ -213,7 +213,7 @@ export default function InvestingPlaybookPage() {
           })}
         </nav>
       </aside>
-      <main ref={mainRef} style={{ flex: 1, padding: '30px 40px 90px', overflow: 'auto', minWidth: 0 }}>
+      <div ref={mainRef} style={{ flex: 1, padding: '30px 40px 90px', overflow: 'auto', minWidth: 0 }}>
         {searchHits ? (
           <div style={{ maxWidth: 820, margin: '0 auto' }}>
             <div style={{ fontSize: 13, color: C.text2, marginBottom: 12 }}>{searchHits.length}{searchHits.length >= 250 ? '+' : ''} results for "{q}"</div>
@@ -351,7 +351,7 @@ export default function InvestingPlaybookPage() {
             </div>
           </article>
         )}
-      </main>
+      </div>
     </div>
   );
 }
