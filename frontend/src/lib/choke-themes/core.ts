@@ -251,7 +251,7 @@ export function scenarioMultiples(s: ScenarioIn | null, currentPe: number | null
 
 /** Does the stock-screener data back the AI's stage? Revenue accelerating / growing with margins = CONFIRMS; shrinking revenue
  *  for a claimed J2 / J3 = CONTRADICTS. Missing data is NO_DATA (never a positive). Pure. */
-export function dataCheck(c: ChokeCandidate): ChokeCandidate['dataCheck'] {
+export function dataCheck(c: Pick<ChokeCandidate, 'jstage' | 'facts'>): ChokeCandidate['dataCheck'] {
   const f = c.facts;
   if (!f || (f.revQ == null && f.revA == null)) return 'NO_DATA';
   const q = f.revQ ?? f.revA!, a = f.revA ?? f.revQ!;

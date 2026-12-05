@@ -359,11 +359,12 @@ describe('radar tab: same count model, hints reach the card', () => {
       { event_id: 'e3', event_type: 'TENDER_OFFER', region: 'US', tier: 'TIER_2', category: 'MA', primary_source: true, primary_filing: pf('SC TO-I - Zephyr Private Credit Fund (0009990003) (Subject)', 3), filings: [pf('SC TO-I - Zephyr Private Credit Fund (0009990003) (Subject)', 3)] },
     ];
     const cm = feedCountModelFromEvents(events);
-    const t = html(React.createElement(MultibaggerRadar, { events, holdings: [], countModel: cm }));
-    assert.match(t, /✓ Radar sections \d+( \+ \d+ merged into another card for the same deal)? = shown events \d+ \(the same count model/);
+    const confirmedIds = new Set(['e1']);
+    const t = html(React.createElement(MultibaggerRadar, { events, holdings: [], countModel: cm, confirmedIds }));
+    assert.match(t, /Radar diagnostics.*Radar sections \d+( \+ \d+ merged into another card for the same deal)? = shown events \d+/);
     assert.ok(!/No ticker/.test(t));
-    assert.ok(!/✕ Radar sections/.test(t));
-    const off = html(React.createElement(MultibaggerRadar, { events, holdings: [] }));
+    assert.ok(!/Counts differ/.test(t));
+    const off = html(React.createElement(MultibaggerRadar, { events, holdings: [], confirmedIds }));
     assert.ok(!/Radar sections/.test(off), 'no count model (older payload): no check line, no false alarm');
   });
 });

@@ -1,33 +1,14 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════════════
-// SPECIAL SITUATIONS — FULLY AUTOMATED (patch 0099)
-//
-// NO HARDCODED EVENTS.  Everything on this page is either (a) live data
-// pulled from /api/v1/special-situations/feed, (b) algorithmic
-// classification logic, or (c) universal investing rules / pure-math
-// calculators.
-//
-// Removed in 0099: the 5-event CURATED_EVENTS hardcoded array (Vedanta /
-// Wipro / Honeywell / QXO / Adobe).  Per-company analysis was institutional
-// quality but inherently stale.
-//
-// Tabs:
-//   ALL SITUATIONS — algorithmically tier-grouped live events
-//   WHEN TO BUY/SELL — universal investing rules (not per-company)
-//   POST-EVENT PLAYBOOK — universal J-curve + hold/sell rules
-//   ACCEPTANCE / DEAL MATH — interactive calculators (pure formulae)
-//   DISCOVER — raw RSS scanner with source health diagnostics
-// ═══════════════════════════════════════════════════════════════════════════
-
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import MultibaggerRadar from '@/components/special-situations/MultibaggerRadar';
+import dynamic from 'next/dynamic';
+import DemandResearch from '@/components/special-situations/DemandResearch';
 import { ShowMoreBar } from '@/components/guidance-upgrades/GuMore';
 import { PendingContext, pendingMapOf, NotCheckedChip } from '@/components/special-situations/pending-context';
 import { SsCountPanel, SsVerifyBanner, ShowUnverifiedToggle, UnverifiedSection, useShowUnverified, type SsCountFeed } from '@/components/special-situations/SsCountPanel';
-import { headerFromModel, splitZeroBoxes } from '@/components/special-situations/ss-counts';
-import { useRouter, useSearchParams } from 'next/navigation';
+import pageStyles from './SpecialSituations.module.css';
+import { useSearchParams } from 'next/navigation';
 import { ExternalLink, AlertTriangle } from 'lucide-react';
 import api from '@/lib/api';
 import { computeMergerArb, fmtPct } from '@/lib/merger-arb';
@@ -46,6 +27,10 @@ import { type SpecSitFinalMeta, type FinalCounts } from '@/lib/special-sit-final
 import { computeDealAnalytics, milestoneFor, rankEstablished, effectiveEventType, type DealAnalytics } from '@/lib/special-sit-analytics';
 import { FEED_QUARANTINE_LABEL } from '@/lib/special-sit-feed-quality';
 import { finalListOf, archivedListOf, evidenceFilterCounts, applyEvidenceFilter, type EvidenceFilter } from '@/components/special-situations/final-set';
+
+const MultibaggerRadar = dynamic(() => import('@/components/special-situations/MultibaggerRadar'), {
+  loading: () => <p role="status">Loading catalysts…</p>,
+});
 
 // zzz1066: next-milestone estimates moved to lib/special-sit-analytics.ts (milestoneFor), anchored to the event date.
 
@@ -249,11 +234,20 @@ interface LiveFeedResp {
 // serve it as initialData; React Query then refetches in background.
 const SPECSIT_LS_KEY = 'mc:specsit:lastfeed:v1';
 
-function useLiveFeed() {
+function useLiveFeed(enabled: boolean) {
+  const cached = useMemo((): { data?: LiveFeedResp; ts?: number } | undefined => {
+    if (!enabled || typeof window === 'undefined') return undefined;
+    try {
+      const saved = JSON.parse(localStorage.getItem(SPECSIT_LS_KEY) ?? 'null');
+      if (saved?.data && Number.isFinite(saved.ts) && Date.now() - saved.ts < 6 * 3600_000) return saved;
+    } catch { /* The next feed request can replace an unusable copy. */ }
+    return undefined;
+  }, [enabled]);
   return useQuery<LiveFeedResp>({
     queryKey: ['special-situations', 'live-feed'],
-    queryFn: async () => {
-      const { data } = await api.get('/special-situations/feed');
+    enabled,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get('/special-situations/feed', { signal });
       // Prime LS cache for next cold load
       try {
         if (typeof window !== 'undefined') {
@@ -262,19 +256,8 @@ function useLiveFeed() {
       } catch {}
       return data;
     },
-    initialData: (() => {
-      // PATCH 0437 BUG-029 — read last known feed from LS so initial render
-      // is never "all zeros". Eliminates the 5-second blank-cockpit window.
-      if (typeof window === 'undefined') return undefined;
-      try {
-        const raw = window.localStorage.getItem(SPECSIT_LS_KEY);
-        if (!raw) return undefined;
-        const parsed = JSON.parse(raw);
-        // Only use if less than 6 hours old — older than that, prefer fresh
-        if (Date.now() - (parsed.ts || 0) > 6 * 3600_000) return undefined;
-        return parsed.data;
-      } catch { return undefined; }
-    })(),
+    initialData: cached?.data,
+    initialDataUpdatedAt: cached?.ts,
     staleTime: 30 * 60_000,
     refetchInterval: 30 * 60_000,
     refetchOnMount: 'always',
@@ -363,28 +346,42 @@ const TIER_META: Record<Tier, { label: string; color: string; tagline: string }>
 // PAGE
 // ═══════════════════════════════════════════════════════════════════════════
 
-type Tab = 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
+type Tab = 'demand' | 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
-  // zzz841 — Multibagger / structural-inflection radar. First tab and the default.
-  { id: 'radar',     label: '★ Multibagger Radar' },
-  { id: 'all',       label: 'All Situations' },
+  { id: 'demand',    label: 'Demand Research' },
+  { id: 'radar',     label: 'Event Radar' },
+  { id: 'all',       label: 'Event List' },
   // PATCH 0584 — Special Situations Analytics (mirrors Multibagger Analytics).
   // Wraps the existing merger-arb / deal-probability / playbook libs into a
   // single ranked dashboard: best risk/reward, break-risk flags, catalyst
   // timeline, category distribution, source-tier mix, position sizing.
-  { id: 'analytics', label: '📊 Analytics' },
-  { id: 'timing',    label: 'When to Buy / Sell' },
-  { id: 'playbook',  label: 'Post-Event Playbook' },
-  { id: 'math',      label: 'Acceptance / Deal Math' },
-  { id: 'discover',  label: 'Discover (raw RSS)' },
+  { id: 'analytics', label: 'Deal Analytics' },
+  { id: 'timing',    label: 'Timing guide' },
+  { id: 'playbook',  label: 'Event playbook' },
+  { id: 'math',      label: 'Deal calculators' },
+  { id: 'discover',  label: 'Source headlines' },
 ];
 
 export default function SpecialSituationsPage() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const initial = (searchParams?.get('tab') as Tab) || 'radar';
-  const [active, setActive] = useState<Tab>(TABS.some((t) => t.id === initial) ? initial : 'radar');
+  const tab = searchParams?.get('tab');
+  const active = TABS.find(t => t.id === tab)?.id ?? (searchParams?.has('event') ? 'all' : 'demand');
+  const demandView = active === 'demand';
+  const eventView = ['radar', 'all', 'analytics', 'discover'].includes(active);
+  const primaryTabs = TABS.slice(0, 4);
+  const tools = TABS.slice(4);
+  const activeTool = tools.find(t => t.id === active);
+
+  function selectTab(next: Tab) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    if (next !== 'all') {
+      url.searchParams.delete('issuer');
+      url.searchParams.delete('event');
+    }
+    window.history.pushState(null, '', url);
+  }
   const [region, setRegion] = useState<'ALL' | 'IN' | 'US' | 'GLOBAL'>('ALL');
   // PATCH 0252 — Clickable tier/category filters. Clicking a Stat box toggles
   // the filter; multiple categories may be selected (OR semantics).
@@ -419,18 +416,10 @@ export default function SpecialSituationsPage() {
     if (next.has(bucket)) next.delete(bucket); else next.add(bucket);
     return next;
   });
-  const clearFilters = () => { setTierFilter('ALL'); setCatFilterSet(new Set()); setCoverageFilterSet(new Set()); setEvidenceFilter('ALL'); };
+  const clearFilters = () => { setTierFilter('ALL'); setCatFilterSet(new Set()); setCoverageFilterSet(new Set()); setEvidenceFilter('CONFIRMED'); setIncludeRoutine(false); };
   const anyFilterActive = tierFilter !== 'ALL' || catFilterSet.size > 0 || coverageFilterSet.size > 0;
 
-  useEffect(() => {
-    const sp = new URLSearchParams(searchParams?.toString() || '');
-    if (sp.get('tab') !== active) {
-      sp.set('tab', active);
-      router.replace(`/special-situations?${sp.toString()}`, { scroll: false });
-    }
-  }, [active, searchParams, router]);
-
-  const { data: feed, isLoading, error, dataUpdatedAt, refetch, isFetching } = useLiveFeed();
+  const { data: feed, isLoading, error, dataUpdatedAt, refetch, isFetching } = useLiveFeed(eventView);
 
   // PATCH 0105: PRIMARY data source is now feed.events (canonical events with
   // catalyst scoring, tradability filter, why_tradable blocks).  Old by_category
@@ -464,13 +453,32 @@ export default function SpecialSituationsPage() {
   // on `canonicalEvents` so the Stat boxes always show the total available;
   // only the rendered list shrinks.
   // zzz1066 — default research view: Confirmed / Pending / Archived chips (counts are for the whole final set of this region)
-  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('ALL');
-  const focusEventId = searchParams?.get('event') || null;
-  const archivedEvents: CanonicalEvent[] = useMemo(() => archivedListOf(feed as any, region) as CanonicalEvent[], [feed, region]);
+  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('CONFIRMED');
+  const [includeRoutine, setIncludeRoutine] = useState(false);
+  const focusEventId = active === 'all' ? searchParams?.get('event') || null : null;
+  const issuerFilter = active === 'all' ? searchParams?.get('issuer')?.toUpperCase() || null : null;
+  const issuerMarket = searchParams?.get('market');
+  const selectedEvidence = focusEventId ? 'ALL' : evidenceFilter;
+  function changeEvidence(next: EvidenceFilter) {
+    if (focusEventId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('event');
+      window.history.replaceState(null, '', url);
+    }
+    setEvidenceFilter(next);
+  }
+  const matchesIssuer = useCallback((event: CanonicalEvent) => {
+    const issuer = event.final?.issuer;
+    return !issuerFilter || (issuer?.state === 'RESOLVED' && issuer.ticker === issuerFilter
+      && (!issuerMarket || issuer.market === issuerMarket));
+  }, [issuerFilter, issuerMarket]);
+  const archivedEvents: CanonicalEvent[] = useMemo(() => (archivedListOf(feed, region) as CanonicalEvent[]).filter(matchesIssuer), [feed, region, matchesIssuer]);
   const evidenceCounts = useMemo(() => evidenceFilterCounts(canonicalEvents as any, archivedEvents as any), [canonicalEvents, archivedEvents]);
   const filteredCanonicalEvents: CanonicalEvent[] = useMemo(() => {
-    return applyEvidenceFilter(canonicalEvents as any, evidenceFilter).filter((e: any) => {
-      if (focusEventId && e.event_id !== focusEventId) return false;
+    return applyEvidenceFilter(canonicalEvents, selectedEvidence).filter(e => {
+      if (focusEventId) return e.event_id === focusEventId;
+      if (!matchesIssuer(e)) return false;
+      if (!includeRoutine && tierFilter !== 'NOISE' && e.tier === 'NOISE') return false;
       if (tierFilter !== 'ALL' && e.tier !== tierFilter) return false;
       if (catFilterSet.size > 0 && !catFilterSet.has(e.category as Category)) return false;
       if (coverageFilterSet.size > 0) {
@@ -484,7 +492,7 @@ export default function SpecialSituationsPage() {
       }
       return true;
     });
-  }, [canonicalEvents, evidenceFilter, focusEventId, tierFilter, catFilterSet, coverageFilterSet, monitoredOnly, monitoredMap]) as CanonicalEvent[];
+  }, [canonicalEvents, selectedEvidence, includeRoutine, focusEventId, matchesIssuer, tierFilter, catFilterSet, coverageFilterSet, monitoredOnly, monitoredMap]);
 
   // zzz855: memoised so the All tab (and its risk/reward board) is not rebuilt on every unrelated render
   const { tier1Canonical, tier2Canonical, watchlistCanonical, lowSignalCanonical } = useMemo(() => ({
@@ -513,256 +521,98 @@ export default function SpecialSituationsPage() {
     archive: allEvents.filter((e) => e.tier === 'ARCHIVE'),
   }), [allEvents]);
 
-  const last = dataUpdatedAt ? Math.max(0, Math.round((Date.now() - dataUpdatedAt) / 60000)) : null;
-  const liveColor = last == null ? '#6B7A8D'
-    : last <= 30 ? '#10B981' : last <= 120 ? '#F59E0B' : '#EF4444';
-
-  // Aggregate stats per Category for the header
-  // PATCH 0109 — BUG-03 fix: badges read from canonical events when populated
-  // (otherwise the top counters showed 0 while the list rendered items below).
-  const catCounts: Record<Category, number> = { SPIN: 0, MA: 0, TURN: 0, DISTRESS: 0, CAP: 0, CAPEX: 0, CONCALL: 0 };
-  // PATCH 0550 — guard against a runtime payload whose `e.category` isn't in
-  // the Category union (e.g. a stale cache predating Patch 0532). Previously
-  // `catCounts[unknown]++` produced NaN which then rendered as the string
-  // "NaN" in chip labels.
-  if (canonicalEvents.length > 0) {
-    for (const e of canonicalEvents) {
-      const c = e.category as Category;
-      if (c in catCounts) catCounts[c]++;
-    }
-  } else {
-    for (const e of allEvents) {
-      if (e.category in catCounts) catCounts[e.category]++;
-    }
-  }
-  // zzz854 — header boxes come from the feed's ONE count model (verified, shown set) when it is present and no region filter
-  // is applied; the radar checks its sections against the same model. Otherwise the older per-list counts are used.
-  const fromModel = headerFromModel(feed?.count_model, region);
-  if (fromModel) for (const c of Object.keys(catCounts) as Category[]) catCounts[c] = Number(fromModel.categories[c]) || 0;
-  // Tier counts that sync with whichever pipeline is rendering
-  const tier1Count = fromModel ? fromModel.tiers.TIER_1 : canonicalEvents.length > 0 ? tier1Canonical.length : tier1.length;
-  const tier2Count = fromModel ? fromModel.tiers.TIER_2 : canonicalEvents.length > 0 ? tier2Canonical.length : tier2.length;
-  const tier3Count = fromModel ? fromModel.tiers.WATCHLIST : canonicalEvents.length > 0 ? watchlistCanonical.length : archive.length;
-  // zzz1057 — the tier boxes add up to the shown count: the remainder (NOISE tier) gets a "Low signal" box when there is any.
-  const lowSignalCount = fromModel ? fromModel.lowSignal : canonicalEvents.filter((e) => e.tier === 'NOISE').length;
-  // zzz1057 — category boxes: zero boxes are not drawn (named once in one line); a category with no box of its own
-  // (e.g. UNCATEGORISED) gets an "Other" box so the boxes add up to the shown count.
-  const otherCatCount = fromModel ? Object.entries(fromModel.categories).filter(([k]) => !(k in CAT_META)).reduce((a, [, n]) => a + (Number(n) || 0), 0) : 0;
-  const catBoxes = splitZeroBoxes((Object.keys(CAT_META) as Category[]).map((c) => ({ key: c, count: catCounts[c] })), (r) => CAT_META[r.key].label);
-  const coverageBoxes = splitZeroBoxes(((feed as any)?.coverage_diagnostic || []) as Array<{ bucket: string; emoji: string; count: number; note: string }>, (b) => b.bucket);
-  // zzz854 — the radar reads the route's events as sent (the adapter merges duplicates itself), so its sections reconcile with the count model.
-  // zzz855: memoised — a new array here made the radar rebuild every card's analysis on each page re-render.
+  const confirmed = useMemo(() => applyEvidenceFilter(canonicalEvents, 'CONFIRMED'), [canonicalEvents]);
+  const confirmedIds = useMemo(() => new Set(confirmed.map(e => e.event_id)), [confirmed]);
+  const coverage = ((feed as any)?.coverage_diagnostic || []) as Array<{ bucket: string; count: number }>;
   const radarEvents: CanonicalEvent[] = useMemo(() => (feed?.events || []).filter((e) => region === 'ALL' || e.region === region), [feed, region]);
-  const tier3Label = canonicalEvents.length > 0 ? 'Watchlist' : 'Archive';
-  // zzz856 — opt-in, labelled view of events awaiting the company-document check (default OFF, this tab only). Never counted.
   const [showUnverified, setShowUnverified] = useShowUnverified();
   const pendingMap = useMemo(() => pendingMapOf(feed?.events as any), [feed]);
-  const awaitingEventCount = useMemo(() => (feed?.events || []).filter((e) => (e as any).quarantine_reason === 'AWAITING_VERIFICATION').length, [feed]);
+  const awaitingEventCount = useMemo(() => (feed?.events || []).filter(e => e.quarantine_reason === 'AWAITING_VERIFICATION').length, [feed]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: 'var(--mc-bg-0)' }}>
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      <div style={{ backgroundColor: 'var(--mc-bg-1)', borderBottom: '1px solid var(--mc-border-1)', padding: '14px 18px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
-          <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--mc-warn)', letterSpacing: '0.5px' }}>
-            ⚡ SPECIAL SITUATIONS
-          </span>
-          <span style={{ fontSize: 11, color: 'var(--mc-text-4)' }}>
-            Fully automated · Live RSS discovery · Algorithmic tiering · No hardcoded events
-          </span>
-          <span
-            title={dataUpdatedAt ? `Last refresh: ${new Date(dataUpdatedAt).toLocaleString()}` : 'Live'}
-            style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.4px', color: liveColor, border: `1px solid ${liveColor}50`, backgroundColor: `${liveColor}15`, padding: '2px 8px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-          >
-            <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: liveColor, boxShadow: `0 0 6px ${liveColor}` }} />
-            {last == null ? 'LIVE' : last === 0 ? 'LIVE · just now' : last < 60 ? `LIVE · ${last}m ago` : `${Math.round(last / 60)}h ago`}
-          </span>
-        </div>
-
-        {/* Aggregate counts */}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-          {/* PATCH 0252 — Clickable filters. Toggle on click; visual active state. */}
-          {/* PATCH 0445 BUG-029 — `loading` prop drives shimmer on cold-load zeros. */}
-          {/*
-            PATCH 0965 UX — Tier 1/2 "why is this 0" tooltips.
-            Root cause: a fresh "Tier 1: 0" with no explanation made
-            users assume the page was broken when in reality it
-            reflects strict eligibility (confirmed ticker + primary
-            source + decay date ≤ 30d). Tooltip surfaces the exact
-            gating criteria so the zero is interpretable at a glance.
-          */}
-          <Stat label="Tier 1 (hard catalyst)" value={tier1Count} color="#EF4444" loading={isLoading}
-            active={tierFilter === 'TIER_1'}
-            tooltip={tier1Count === 0
-              ? 'Tier 1 requires a confirmed ticker + primary source + decay date within 30 days. 0 events currently qualify these criteria.'
-              : 'Tier 1: confirmed ticker, primary-source filing, decay date within 30 days.'}
-            onClick={() => setTierFilter(tierFilter === 'TIER_1' ? 'ALL' : 'TIER_1')} />
-          <Stat label="Tier 2 (tradable)" value={tier2Count} color="#F59E0B" loading={isLoading}
-            active={tierFilter === 'TIER_2'}
-            tooltip={tier2Count === 0
-              ? 'Tier 2 requires a tradable event (named ticker + recent filing) but does not need a primary source. 0 events currently qualify.'
-              : 'Tier 2: tradable (named ticker + recent filing), primary source not required.'}
-            onClick={() => setTierFilter(tierFilter === 'TIER_2' ? 'ALL' : 'TIER_2')} />
-          <Stat label={tier3Label} value={tier3Count} color="#6B7A8D" loading={isLoading}
-            active={tierFilter === 'WATCHLIST'}
-            tooltip={tier3Label === 'Watchlist'
-              ? 'Watchlist: events older than the tradable window or without a confirmed ticker yet.'
-              : 'Archive: events older than 30 days, kept for pattern reference.'}
-            onClick={() => setTierFilter(tierFilter === 'WATCHLIST' ? 'ALL' : 'WATCHLIST')} />
-          {lowSignalCount > 0 && (
-            <Stat label="Low signal" value={lowSignalCount} color="#6B7A8D" loading={isLoading}
-              active={tierFilter === 'NOISE'}
-              tooltip="Shown events the tiering scores as low signal (amendment-only filings, rumours, non-catalyst items). Counted so the tier boxes add up to the shown events."
-              onClick={() => setTierFilter(tierFilter === 'NOISE' ? 'ALL' : 'NOISE')} />
-          )}
-          <span style={{ width: 1, backgroundColor: 'var(--mc-bg-4)', margin: '4px 4px' }} />
-          {(isLoading ? (Object.keys(CAT_META) as Category[]).map((c) => ({ key: c, count: 0 })) : catBoxes.shown).map(({ key: c }) => (
-            <Stat key={c} label={CAT_META[c].label} value={catCounts[c]} color={CAT_META[c].color} icon={CAT_META[c].icon} loading={isLoading}
-              active={catFilterSet.has(c)}
-              onClick={() => toggleCat(c)} />
+    <div className={pageStyles.shell}>
+      <header className={pageStyles.header}>
+        <h1>Special Situations</h1>
+        <nav className={pageStyles.tabs} aria-label="Special Situations views">
+          {primaryTabs.map(({ id, label }) => (
+            <button type="button" key={id} aria-pressed={id === active} onClick={() => selectTab(id)}>{label}</button>
           ))}
-          {!isLoading && otherCatCount > 0 && (
-            <Stat label="Other (no category)" value={otherCatCount} color="#94A3B8" loading={false}
-              tooltip="Shown events whose type fits none of the category boxes (financing, guidance plans and the like)." />
-          )}
-          {!isLoading && catBoxes.emptyLine && (
-            <span data-ss-empty-cats style={{ alignSelf: 'center', fontSize: 11, color: 'var(--mc-text-4)' }}>{catBoxes.emptyLine}</span>
-          )}
-          {anyFilterActive && (
-            <button onClick={clearFilters} style={{ marginLeft: 6, alignSelf: 'center', backgroundColor: 'transparent', border: '1px solid var(--mc-bg-4)', color: 'var(--mc-text-3)', borderRadius: 5, padding: '4px 10px', fontSize: 11, cursor: 'pointer', fontWeight: 600 }}>Clear filters ×</button>
-          )}
-          {/* AUDIT_100 #32 — show-monitored toggle. Surfaces the items the user
-              previously flagged so they can audit / restore their bench. */}
-          {monitoredCount > 0 && (
-            <button
-              onClick={() => setMonitoredOnly(v => !v)}
-              title="Show only events you previously marked MONITOR"
-              style={{
-                marginLeft: 6, alignSelf: 'center',
-                backgroundColor: monitoredOnly ? 'rgba(148,163,184,0.15)' : 'transparent',
-                border: `1px solid ${monitoredOnly ? 'var(--mc-text-3)' : 'var(--mc-bg-4)'}`,
-                color: monitoredOnly ? 'var(--mc-text-1)' : 'var(--mc-text-3)',
-                borderRadius: 5, padding: '4px 10px', fontSize: 11, cursor: 'pointer', fontWeight: 600,
-              }}
-            >◯ {monitoredOnly ? 'Showing monitored' : 'Show monitored'} ({monitoredCount})</button>
-          )}
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--mc-text-4)', marginRight: 6 }}>Region:</span>
-            {(['ALL','IN','US','GLOBAL'] as const).map((r) => {
-              const isA = region === r;
-              return (
-                <button key={r} onClick={() => setRegion(r)} style={{ padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, border: isA ? '1px solid #38A9E860' : '1px solid var(--mc-bg-4)', backgroundColor: isA ? 'color-mix(in srgb, var(--mc-accent) 13%, transparent)' : 'transparent', color: isA ? '#38A9E8' : 'var(--mc-text-4)', cursor: 'pointer' }}>
-                  {r === 'IN' ? '🇮🇳 IN' : r === 'US' ? '🇺🇸 US' : r === 'GLOBAL' ? '🌐 GL' : 'ALL'}
-                </button>
-              );
-            })}
-            <button onClick={() => refetch()} disabled={isFetching} style={{ marginLeft: 8, padding: '4px 12px', fontSize: 11, fontWeight: 700, borderRadius: 6, border: '1px solid var(--mc-bg-4)', color: 'var(--mc-text-3)', cursor: isFetching ? 'not-allowed' : 'pointer', backgroundColor: 'transparent', opacity: isFetching ? 0.5 : 1 }}>
-              {isFetching ? 'Refreshing…' : '↻ Refresh'}
+          <details className={pageStyles.tools}>
+            <summary>{activeTool?.label ?? 'Research tools'}</summary>
+            <div className={pageStyles.toolMenu}>
+              {tools.map(({ id, label }) => (
+                <button type="button" key={id} aria-pressed={id === active} onClick={event => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  selectTab(id);
+                }}>{label}</button>
+              ))}
+            </div>
+          </details>
+        </nav>
+      </header>
+      <PendingContext.Provider value={pendingMap}>
+      <div className={pageStyles.body}>
+        {eventView && (
+          <div className={pageStyles.eventBar}>
+            <label>Market
+              <select value={region} onChange={event => setRegion(event.target.value as typeof region)}>
+                <option value="ALL">All markets</option>
+                <option value="IN">India</option>
+                <option value="US">United States</option>
+                <option value="GLOBAL">Global</option>
+              </select>
+            </label>
+            {issuerFilter && <button type="button" onClick={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('issuer');
+              window.history.replaceState(null, '', url);
+            }}>Clear {issuerFilter} filter ×</button>}
+            {active === 'all' && <details className={pageStyles.filters}>
+              <summary>Event filters{anyFilterActive || monitoredOnly || includeRoutine ? ' · on' : ''}</summary>
+              <div className={pageStyles.filterBody}>
+                <label>Priority
+                  <select value={tierFilter} onChange={event => setTierFilter(event.target.value as typeof tierFilter)}>
+                    <option value="ALL">All priorities</option>
+                    <option value="TIER_1">Hard catalyst</option>
+                    <option value="TIER_2">Potential catalyst</option>
+                    <option value="WATCHLIST">Watchlist</option>
+                    <option value="NOISE">Low signal</option>
+                  </select>
+                </label>
+                <fieldset><legend>Event types</legend>
+                  {(Object.keys(CAT_META) as Category[]).map(c => <label key={c}>
+                    <input type="checkbox" checked={catFilterSet.has(c)} onChange={() => toggleCat(c)} /> {CAT_META[c].label}
+                  </label>)}
+                </fieldset>
+                {coverage.some(b => b.count > 0) && <fieldset><legend>Coverage categories</legend>
+                  {coverage.filter(b => b.count > 0).map(b => <label key={b.bucket}>
+                    <input type="checkbox" checked={coverageFilterSet.has(b.bucket)} onChange={() => toggleCoverageBucket(b.bucket)} /> {b.bucket}
+                  </label>)}
+                </fieldset>}
+                {monitoredCount > 0 && <label><input type="checkbox" checked={monitoredOnly} onChange={() => setMonitoredOnly(v => !v)} /> Monitored only</label>}
+                <label><input type="checkbox" checked={includeRoutine} onChange={() => setIncludeRoutine(v => !v)} /> Include low-signal events</label>
+                <button type="button" onClick={() => { clearFilters(); setMonitoredOnly(false); changeEvidence('CONFIRMED'); }}>Reset filters</button>
+              </div>
+            </details>}
+            <button type="button" className={pageStyles.refresh} disabled={isFetching} onClick={() => void refetch()}>
+              {isFetching ? 'Refreshing…' : 'Refresh events'}
             </button>
           </div>
-        </div>
-
-        {/* zzz856 — nothing verified yet: say so plainly instead of a page of zeros; opt-in labelled view of the waiting items */}
-        <SsVerifyBanner feed={feed} />
-        {awaitingEventCount > 0 && <ShowUnverifiedToggle on={showUnverified} onChange={setShowUnverified} count={awaitingEventCount} />}
-        {/* zzz854 — how the counts add up, what was held back, and the AI verification state (never silent) */}
-        <SsCountPanel feed={feed} knownCategories={[...Object.keys(CAT_META), 'UNCATEGORISED', 'HELD_BACK']} regionNote={feed?.count_model && region !== 'ALL' ? `Region filter ${region}: the boxes count this region only; the line above is for all regions.` : null} />
-
-        {/* PATCH 0431 — INSTITUTIONAL COVERAGE DIAGNOSTIC.
-            User asked: "if something is missing reupdate logic — 3 months
-            it should show all such". This panel shows per-bucket counts
-            so they can see which institutional categories the engine is
-            detecting in the active window, and which categories are
-            empty (= either no events occurred OR detector needs more work). */}
-        {feed && (feed as any).coverage_diagnostic && (feed as any).coverage_diagnostic.length > 0 && (
-          <div style={{ marginTop: 8, marginBottom: 8, padding: 10, background: 'linear-gradient(135deg, color-mix(in srgb, var(--mc-accent) 8%, transparent), color-mix(in srgb, var(--mc-warn) 6%, transparent))', border: '1px solid #38A9E840', borderRadius: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-              <span style={{ fontSize: 11, fontWeight: 800, color: '#38A9E8', letterSpacing: '0.4px' }}>
-                📋 INSTITUTIONAL COVERAGE — {coverageBoxes.shown.length} with events today{feed?.count_model ? ' · shown events after checks' : ''}
-                {coverageFilterSet.size > 0 && (
-                  <span style={{ marginLeft: 8, color: 'var(--mc-bullish)', fontSize: 10 }}>
-                    · filtering on {coverageFilterSet.size} bucket{coverageFilterSet.size === 1 ? '' : 's'}
-                  </span>
-                )}
-              </span>
-              <span style={{ fontSize: 9, color: 'var(--mc-text-4)', fontStyle: 'italic' }}>
-                click bucket to filter list
-              </span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 6 }}>
-              {coverageBoxes.shown.map((b, i) => {
-                const has = b.count > 0;
-                const isActive = coverageFilterSet.has(b.bucket);
-                const baseColor = has ? '#10B981' : '#6B7A8D';
-                const color = isActive ? '#38A9E8' : baseColor;
-                const bg = isActive ? '#38A9E825' : (has ? `${baseColor}15` : '#0A0E1A');
-                const border = isActive ? '#38A9E8' : `${baseColor}40`;
-                return (
-                  <button
-                    key={'cov-' + i}
-                    onClick={() => toggleCoverageBucket(b.bucket)}
-                    disabled={!has}
-                    title={`${b.note}${has ? ' · click to filter list' : ' · no events to filter'}`}
-                    style={{
-                      padding: '5px 8px',
-                      background: bg,
-                      border: `1px solid ${border}`,
-                      borderRadius: 5,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 6,
-                      cursor: has ? 'pointer' : 'not-allowed',
-                      opacity: has ? 1 : 0.55,
-                      transition: 'all 0.15s ease',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <span style={{ fontSize: 10, color: isActive ? '#FFFFFF' : (has ? 'var(--mc-text-1)' : 'var(--mc-text-4)'), fontWeight: isActive ? 800 : 500 }}>
-                      {isActive ? '✓ ' : ''}{b.emoji} {b.bucket}
-                    </span>
-                    <span style={{ fontSize: 11, fontWeight: 800, color }}>{b.count}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {coverageBoxes.emptyLine && <div data-ss-empty-coverage style={{ marginTop: 6, fontSize: 10, color: 'var(--mc-text-4)' }}>{coverageBoxes.emptyLine}</div>}
-          </div>
         )}
-
-        {/* Tab nav */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--mc-bg-4)' }}>
-          {TABS.map(({ id, label }) => {
-            const isA = active === id;
-            return (
-              <button key={id} onClick={() => setActive(id)}
-                style={{ padding: '7px 14px', borderRadius: 6, fontSize: 12, fontWeight: 700, letterSpacing: '0.4px', border: isA ? '1px solid color-mix(in srgb, var(--mc-warn) 38%, transparent)' : '1px solid var(--mc-bg-4)', backgroundColor: isA ? 'color-mix(in srgb, var(--mc-warn) 9%, transparent)' : 'transparent', color: isA ? 'var(--mc-warn)' : 'var(--mc-text-3)', cursor: 'pointer' }}>
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── Body ─────────────────────────────────────────────────────────── */}
-      <PendingContext.Provider value={pendingMap}>
-      <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {showUnverified && awaitingEventCount > 0 && (
-          <UnverifiedSection events={feed?.events as any} awaiting={feed?.awaitingVerification} region={region} />
-        )}
+        {demandView && <DemandResearch />}
         {active === 'radar' && (
-          <MultibaggerRadar events={radarEvents} region={region} onRegionChange={setRegion} isLoading={isLoading} error={error} countModel={feed?.count_model} />
+          <MultibaggerRadar events={radarEvents} region={region} isLoading={isLoading} error={error} countModel={feed?.count_model} confirmedIds={confirmedIds} />
         )}
         {active === 'all' && (
-          <EvidenceFilterBar value={evidenceFilter} onChange={setEvidenceFilter} counts={evidenceCounts}
-            shown={evidenceFilter === 'ARCHIVED' ? archivedEvents.length : filteredCanonicalEvents.length}
+          <EvidenceFilterBar value={selectedEvidence} onChange={changeEvidence} counts={evidenceCounts}
+            shown={selectedEvidence === 'ARCHIVED' ? archivedEvents.length : filteredCanonicalEvents.length}
             total={evidenceFilter === 'ARCHIVED' ? archivedEvents.length : canonicalEvents.length}
             filtersOn={anyFilterActive || monitoredOnly} region={region} focusEventId={focusEventId} />
         )}
         {active === 'all' && (
-          evidenceFilter === 'ARCHIVED'
+          selectedEvidence === 'ARCHIVED'
             ? <ArchivedList events={archivedEvents} />
-            : canonicalEvents.length > 0 || Array.isArray(feed?.final_events)
+            : selectedEvidence !== 'ALL' || canonicalEvents.length > 0 || Array.isArray(feed?.final_events)
               ? <AllSituationsCanonical isLoading={isLoading} error={error} tier1={tier1Canonical} tier2={tier2Canonical} watchlist={watchlistCanonical} lowSignal={lowSignalCanonical} />
               : <AllSituations isLoading={isLoading} error={error} tier1={tier1} tier2={tier2} archive={archive} />
         )}
@@ -770,78 +620,27 @@ export default function SpecialSituationsPage() {
             + playbook + lifecycle dashboard. Mirrors the Multibagger Analytics
             philosophy of "tell me what to do given everything I have". */}
         {active === 'analytics' && (
-          <SpecsitAnalytics events={canonicalEvents} isLoading={isLoading} />
+          <SpecsitAnalytics events={confirmed} isLoading={isLoading} />
         )}
         {active === 'timing' && <TimingRules />}
         {active === 'playbook' && <Playbook />}
         {active === 'math' && <MathPanels />}
         {active === 'discover' && <DiscoverScanner feed={feed} isLoading={isLoading} error={error} refetch={refetch} isFetching={isFetching} region={region} setRegion={setRegion} />}
+        {eventView && feed && (
+          <details className={pageStyles.diagnostics}>
+            <summary>Feed details</summary>
+            {dataUpdatedAt > 0 && <p>Last read {new Date(dataUpdatedAt).toLocaleString()}</p>}
+            <SsVerifyBanner feed={feed} />
+            <SsCountPanel feed={feed} knownCategories={[...Object.keys(CAT_META), 'UNCATEGORISED', 'HELD_BACK']} />
+            {awaitingEventCount > 0 && <ShowUnverifiedToggle on={showUnverified} onChange={setShowUnverified} count={awaitingEventCount} />}
+            {showUnverified && awaitingEventCount > 0 && <UnverifiedSection events={feed.events as any} awaiting={feed.awaitingVerification} region={region} />}
+          </details>
+        )}
       </div>
       </PendingContext.Provider>
     </div>
   );
 }
-
-function Stat({ label, value, color, icon, onClick, active, loading, tooltip }: { label: string; value: number | string; color: string; icon?: string; onClick?: () => void; active?: boolean; loading?: boolean; tooltip?: string }) {
-  // PATCH 0252 — Clickable Stat boxes. When onClick is supplied, render as
-  // button; active state lifts the box visually (fill + bolder border).
-  // PATCH 0445 BUG-029 — When loading, render a shimmer skeleton in place
-  // of the literal '0' so the cold-load doesn't flash zeros that look like
-  // genuine empty results.
-  /*
-   * PATCH 0965 UX — Optional `tooltip` prop.
-   * Root cause: tier counters routinely render "Tier 1: 0" with no
-   * explanation of the gating criteria. Users misread the zero as a
-   * data pipeline failure rather than a strict-eligibility result.
-   * Adding an optional `tooltip` prop lets callers attach a `title=`
-   * with the explicit criteria so the explanation is one hover away.
-   * Rendered as native `title=` so it works on every Stat instance
-   * with no extra DOM cost.
-   */
-  const baseStyle: React.CSSProperties = {
-    backgroundColor: active ? `${color}25` : '#0A1422',
-    border: `1px solid ${active ? color : `${color}30`}`,
-    borderLeft: `3px solid ${color}`,
-    borderRadius: 6, padding: '6px 12px',
-    cursor: onClick ? 'pointer' : 'default',
-    fontFamily: 'inherit', color: 'inherit', textAlign: 'left',
-    transition: 'background-color 120ms, border-color 120ms',
-  };
-  const shimmer = (
-    <>
-      <div style={{
-        width: 28, height: 18, borderRadius: 3,
-        background: `linear-gradient(90deg, ${color}15 0%, ${color}40 50%, ${color}15 100%)`,
-        backgroundSize: '200% 100%',
-        animation: 'specsitShim 1.4s linear infinite',
-      }} />
-      <div style={{ fontSize: 9.5, color: 'var(--mc-text-4)', textTransform: 'uppercase', letterSpacing: '0.4px', marginTop: 6, fontWeight: 500 }}>{label}</div>
-      <style>{`@keyframes specsitShim { 0%{background-position:-200% 0;} 100%{background-position:200% 0;} }`}</style>
-    </>
-  );
-  const inner = (loading && (value === 0 || value === '0')) ? shimmer : (
-    <>
-      <div style={{ fontSize: 18, fontWeight: 800, color, lineHeight: 1.1 }}>{icon ? `${icon} ` : ''}{value}</div>
-      <div style={{ fontSize: 9.5, color: active ? color : 'var(--mc-text-4)', textTransform: 'uppercase', letterSpacing: '0.4px', marginTop: 2, fontWeight: active ? 700 : 500 }}>{label}{active ? ' ✓' : ''}</div>
-    </>
-  );
-  return onClick
-    ? <button onClick={onClick} title={tooltip} style={baseStyle}>{inner}</button>
-    : <div title={tooltip} style={baseStyle}>{inner}</div>;
-}
-
-// zzz1066 (audit S03): computeEventAnalytics (playbook spread × heuristic probability shown as a deal's EV) was removed.
-// Deal maths now live in lib/special-sit-analytics.ts: sourced terms / labelled illustration / historical prior.
-
-// ═══════════════════════════════════════════════════════════════════════════
-// ALL SITUATIONS — pure data-driven event cards
-// ═══════════════════════════════════════════════════════════════════════════
-
-// ═══════════════════════════════════════════════════════════════════════════
-// PATCH 0105b: ALL SITUATIONS — canonical event rendering
-// Renders events from feed.events (event-intelligence pipeline output) with
-// catalyst score, amendment count, "why tradable" expandable block.
-// ═══════════════════════════════════════════════════════════════════════════
 
 const TIER_COLOR: Record<'TIER_1' | 'TIER_2' | 'WATCHLIST' | 'NOISE', string> = {
   TIER_1: '#EF4444', TIER_2: '#F59E0B', WATCHLIST: '#94A3B8', NOISE: '#6B7A8D',
@@ -1030,9 +829,9 @@ function DealMathsStrip({ deal, cmp, currency }: { deal: DealAnalytics; cmp: num
 
 function EvidenceFilterBar({ value, onChange, counts, shown, total, filtersOn, region, focusEventId }: { value: EvidenceFilter; onChange: (f: EvidenceFilter) => void; counts: Record<EvidenceFilter, number>; shown: number; total: number; filtersOn: boolean; region: string; focusEventId: string | null }) {
   const opts: Array<{ k: EvidenceFilter; label: string; tip: string; color: string }> = [
-    { k: 'ALL', label: 'All final', tip: 'Every event in the final set (confirmed + pending check)', color: 'var(--mc-text-2)' },
+    { k: 'ALL', label: 'All events', tip: 'Every event in the final set (confirmed + pending check)', color: 'var(--mc-text-2)' },
     { k: 'CONFIRMED', label: 'Confirmed', tip: 'Checked: the company document or the primary source states it', color: 'var(--mc-bullish)' },
-    { k: 'PENDING', label: 'Pending check', tip: 'Shown while the check against the company document is still to run — not a confirmed hard catalyst', color: 'var(--mc-warn)' },
+    { k: 'PENDING', label: 'Unchecked', tip: 'Shown while the check against the company document is still to run — not a confirmed hard catalyst', color: 'var(--mc-warn)' },
     { k: 'ARCHIVED', label: 'Archived', tip: 'Held back from the final set: contradicted, closed unverified, not an equity event, or waiting for a check (not shown)', color: 'var(--mc-text-4)' },
   ];
   return (
@@ -1040,14 +839,14 @@ function EvidenceFilterBar({ value, onChange, counts, shown, total, filtersOn, r
       {opts.map((o) => {
         const on = value === o.k;
         return (
-          <button key={o.k} data-ss-evidence-chip={o.k} onClick={() => onChange(o.k)} title={o.tip}
+          <button type="button" key={o.k} aria-pressed={on} data-ss-evidence-chip={o.k} onClick={() => onChange(o.k)} title={o.tip}
             style={{ padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', color: on ? o.color : 'var(--mc-text-3)', border: `1px solid ${on ? o.color : 'var(--mc-bg-4)'}`, background: on ? 'var(--mc-bg-2)' : 'transparent' }}>
             {o.label} ({counts[o.k]})
           </button>
         );
       })}
       <span data-ss-shown-of-total style={{ fontSize: 11, color: 'var(--mc-text-4)', marginLeft: 6 }}>
-        {focusEventId ? `One event (link from home) · ` : ''}Showing {shown} of {total}{value === 'ARCHIVED' ? ' archived' : ' final'} events{region !== 'ALL' ? ` · region ${region}` : ''}{filtersOn && shown !== total ? ' · filters on (tier / category / coverage)' : ''}
+        {focusEventId ? 'Linked event · ' : ''}{shown} shown · {total} {value === 'ARCHIVED' ? 'archived' : 'in this market'}{filtersOn ? ' · filtered' : ''}
       </span>
     </div>
   );
@@ -1100,12 +899,11 @@ function AllSituationsCanonical({ isLoading, error, tier1, tier2, watchlist, low
       </div>
     );
   }
-  if (!tier1.length && !tier2.length && !watchlist.length) {
+  if (!tier1.length && !tier2.length && !watchlist.length && !lowSignal.length) {
     return (
       <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 10, padding: 24, color: 'var(--mc-text-4)', fontSize: 13, textAlign: 'center' }}>
         <AlertTriangle style={{ width: 20, height: 20, marginBottom: 8, color: 'var(--mc-warn)' }} />
-        <div>No canonical events yet — RSS pipeline still warming up.</div>
-        <div style={{ fontSize: 11, marginTop: 4 }}>The event-intelligence engine collapses amendments under one event, scores catalysts (+30 definitive / -20 amendment), filters fund housekeeping, and auto-generates "why tradable" blocks.</div>
+        <div>No events match these filters.</div>
       </div>
     );
   }
@@ -1114,7 +912,7 @@ function AllSituationsCanonical({ isLoading, error, tier1, tier2, watchlist, low
       {/* PATCH 0353 — Top-of-feed leaderboard. Combines Tier 1 + Tier 2 so
           the best risk/reward events surface regardless of which tier the
           classifier landed them in. */}
-      <BestRiskRewardBoard events={[...tier1, ...tier2]} />
+      <BestRiskRewardBoard events={applyEvidenceFilter([...tier1, ...tier2], 'CONFIRMED')} />
       {tier1.length > 0 && <CanonicalSection meta={TIER_LABEL.TIER_1} color={TIER_COLOR.TIER_1} events={tier1} defaultExpanded />}
       {tier2.length > 0 && <CanonicalSection meta={TIER_LABEL.TIER_2} color={TIER_COLOR.TIER_2} events={tier2} defaultExpanded />}
       {watchlist.length > 0 && <CanonicalSection meta={TIER_LABEL.WATCHLIST} color={TIER_COLOR.WATCHLIST} events={watchlist} defaultExpanded={false} />}

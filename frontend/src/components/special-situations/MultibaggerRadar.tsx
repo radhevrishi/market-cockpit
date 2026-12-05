@@ -19,8 +19,8 @@ import {
 } from '@/lib/multibagger-ledger-store';
 import { normSymbol } from '@/lib/portfolio-symbols';
 import { readLocalBookInput, fetchSavedHoldings } from '@/lib/thesis/book-sources';
-import { BUCKET_MEANING, EVIDENCE_ORDER, KIND_LEGEND, PRIORITY_RANK, QUARANTINE_HEADER, R, box, isOneLine, isQuarantined, type RadarCardHints } from './radar-tokens';
-import { radarReconcile, splitZeroBoxes, type CountModelIn } from './ss-counts';
+import { BUCKET_MEANING, EVIDENCE_ORDER, PRIORITY_RANK, QUARANTINE_HEADER, R, box, isOneLine, isQuarantined, type RadarCardHints } from './radar-tokens';
+import { radarReconcile, type CountModelIn } from './ss-counts';
 import { Chip, btn, input } from './RadarBits';
 import { RadarCard, RadarRow } from './RadarCard';
 import { LedgerPanel } from './LedgerPanel';
@@ -73,14 +73,14 @@ export interface MultibaggerRadarProps {
   events: ReadonlyArray<RadarFeedEvent>;
   holdings?: string[];
   region?: Region;
-  onRegionChange?: (r: Region) => void;
   isLoading?: boolean;
   error?: unknown;
   /** zzz854: the feed's one count model. When the region is ALL the radar checks that its sections add up to the same shown count. */
   countModel?: CountModelIn;
+  confirmedIds: ReadonlySet<string>;
 }
 
-export default function MultibaggerRadar({ events, holdings: holdingsProp, region = 'ALL', onRegionChange, isLoading, error, countModel }: MultibaggerRadarProps) {
+export default function MultibaggerRadar({ events, holdings: holdingsProp, region = 'ALL', isLoading, error, countModel, confirmedIds }: MultibaggerRadarProps) {
   const { holdings, loaded } = useHoldings(holdingsProp);
   const { entries, tags, refresh } = useLedgerState();
   const [now] = useState(() => new Date().toISOString());
@@ -90,6 +90,7 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
   const [evF, setEvF] = useState<EvidenceStatus | 'ALL'>('ALL');
   const [kindF, setKindF] = useState<CatalystKind | 'ALL'>('ALL');
   const [heldOnly, setHeldOnly] = useState(false);
+  const [includeExtras, setIncludeExtras] = useState(false);
   // zzz855: per-bucket render limit (30, then 30 more); counts always come from the full bucket.
   const [limits, setLimits] = useState<Record<string, number>>({});
   const printing = usePrinting();
@@ -108,6 +109,7 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
   const ledgerIds = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
 
   const passes = (i: RadarItem) =>
+    (includeExtras || confirmedIds.has(i.id)) &&
     (minPri === 'ALL' || PRIORITY_RANK[i.priority] >= PRIORITY_RANK[minPri]) &&
     (evF === 'ALL' || i.evidence.status === evF) &&
     (kindF === 'ALL' || i.kind === kindF) &&
@@ -116,26 +118,17 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
   const sectionCounts: Record<string, number> = {};
   if (built.radar) for (const b of BUCKET_ORDER) sectionCounts[b] = (built.radar.byBucket[b] || []).length;
   const reconcile = built.radar && region === 'ALL' && countModel && typeof countModel.shown === 'number' ? radarReconcile(sectionCounts, countModel.shown, built.radar.counts?.duplicatesMerged ?? 0) : null;
-  const banner = (
-    <div style={{ fontSize: 12, color: R.dim, lineHeight: 1.5, border: `1px solid ${R.border}`, borderRadius: 8, padding: '8px 12px', background: R.bg2 }}>
-      Built from filings and headlines in the feed; where the feed has no numbers the card says Not established. Existing Special Situations views are unchanged in the other tabs.
-      {built.heldBackLine ? <div style={{ marginTop: 4 }}>{built.heldBackLine}</div> : null}
-      {reconcile ? <div data-radar-reconcile style={{ marginTop: 4, color: reconcile.holds ? R.dim : R.red, fontWeight: reconcile.holds ? 400 : 700 }}>{reconcile.holds ? '✓' : '✕'} {reconcile.text}{reconcile.holds ? ' (the same count model as the boxes above).' : '. The radar and the boxes above disagree; do not rely on the counts until this is fixed.'}</div> : null}
-    </div>
-  );
-  const footer = <div style={{ fontSize: 11, color: R.faint, textAlign: 'center', padding: '8px 0' }}>Not investment advice. Research priority tells you what to read first. It is not a recommendation.</div>;
+  if (isLoading && !events.length) return <p role="status" style={{ color: R.dim }}>Loading catalysts…</p>;
+  if (error && !events.length) return <p role="alert" style={{ color: R.red }}>Catalysts could not be loaded. Use Refresh events to try again.</p>;
+  if (!built.radar) return <p role="alert" style={{ color: R.red }}>Radar data is unavailable.</p>;
 
-  if (isLoading && !(events && events.length)) {
-    return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{banner}<div style={{ fontSize: 13, color: R.dim }}>Loading the feed...</div>{footer}</div>;
-  }
-  if (error && !(events && events.length)) {
-    return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{banner}<div style={{ fontSize: 13, color: R.red }}>The feed could not be loaded. Try again in a moment. Nothing here is a sign about any company.</div>{footer}</div>;
-  }
-  if (built.failed || !built.radar) {
-    return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{banner}<div style={{ fontSize: 13, color: R.red }}>The radar could not be built from this feed ({built.failed || 'unknown error'}).</div>{footer}</div>;
-  }
   const radar = built.radar;
-  const zeroSplit = splitZeroBoxes(BUCKET_ORDER.map((b) => ({ key: b, count: (radar.byBucket[b] || []).length })), (r) => BUCKET_LABEL[r.key]);
+  const order = includeExtras ? BUCKET_ORDER : BUCKET_ORDER.filter(b => b !== 'EVENT_DRIVEN' && !isQuarantined(b));
+  const sections = order.filter(b => bucketF === 'ALL' || bucketF === b)
+    .map(b => ({ b, all: radar.byBucket[b] || [], list: (radar.byBucket[b] || []).filter(passes) }))
+    .filter(({ list }) => list.length > 0);
+  const initialLimit = includeExtras ? CARD_CAP : 6;
+  const shownCount = sections.reduce((sum, group) => sum + group.list.length, 0);
 
   const onSave = (e: LedgerEntry) => { saveEntry(e); refresh(); };
   const onStatus = (id: string, to: ThesisStatus, reason: string, extra?: { postMortem?: { detectionFailureWhy?: string; failurePoint?: string } }) => { const r = updateStatus(id, to, reason, new Date(), undefined, extra || {}); refresh(); return r.error; };
@@ -148,68 +141,53 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {banner}
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {subBtn('radar', `Radar (${radar.items.length})`)}
-        {subBtn('holdings', 'Your holdings - catalyst monitor')}
+        {subBtn('radar', 'Catalysts')}
+        {subBtn('holdings', 'Holdings monitor')}
         {/* zzz1057: an empty ledger is not a tab of its own (entries are saved from the radar cards); it appears once it has entries */}
         {(entries.length > 0 || view === 'ledger') && subBtn('ledger', `Thesis ledger (${entries.length})`)}
       </div>
 
       {view === 'radar' && (
         <>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} aria-label="Counts per bucket">
-            {/* zzz1057: zero buckets are not drawn; they are named once in the line below */}
-            {zeroSplit.shown.map(({ key: b }) => (
-              <button key={b} type="button" onClick={() => setBucketF(bucketF === b ? 'ALL' : b)} aria-pressed={bucketF === b}
-                style={{ ...btn(bucketF === b ? R.cyan : R.dim, bucketF === b), fontSize: 11 }}>
-                {BUCKET_LABEL[b]} <b>{(radar.byBucket[b] || []).length}</b>
-              </button>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 750 }}>{includeExtras ? 'All radar signals' : 'Confirmed catalysts'}</h2>
+            <span style={{ fontSize: 12, color: R.dim }}>{shownCount} shown</span>
+            <button type="button" aria-pressed={includeExtras} onClick={() => { setIncludeExtras(v => !v); setBucketF('ALL'); }} style={btn(R.dim, includeExtras)}>
+              {includeExtras ? 'Show confirmed catalysts' : 'Include routine and unchecked'}
+            </button>
           </div>
-          {zeroSplit.emptyLine && <div data-radar-empty-buckets style={{ fontSize: 11, color: R.dim }}>{zeroSplit.emptyLine}</div>}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <select aria-label="Minimum research priority" value={minPri} onChange={(e) => setMinPri(e.target.value as any)} style={{ ...input, width: 'auto' }}>
-              <option value="ALL">Any priority</option>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]} or higher</option>)}
-            </select>
-            <select aria-label="Evidence status" value={evF} onChange={(e) => setEvF(e.target.value as any)} style={{ ...input, width: 'auto' }}>
-              <option value="ALL">Any evidence</option>
-              {EVIDENCE_ORDER.map((s) => <option key={s} value={s}>{EVIDENCE_LABEL[s]}</option>)}
-            </select>
-            <select aria-label="Catalyst type" value={kindF} onChange={(e) => setKindF(e.target.value as any)} style={{ ...input, width: 'auto' }}>
-              <option value="ALL">Any catalyst type</option>
-              {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-            </select>
-            <select aria-label="Region" value={region} onChange={(e) => onRegionChange?.(e.target.value as Region)} style={{ ...input, width: 'auto' }} disabled={!onRegionChange}>
-              <option value="ALL">All regions</option><option value="IN">India</option><option value="US">US</option><option value="GLOBAL">Global</option>
-            </select>
-            <label style={{ fontSize: 12, color: R.dim, display: 'flex', gap: 4, alignItems: 'center' }}>
-              <input type="checkbox" checked={heldOnly} onChange={(e) => setHeldOnly(e.target.checked)} /> Holdings only
-            </label>
-          </div>
-          <div style={{ fontSize: 12, color: R.dim }}><b>Ranked by research value - price never used.</b> A price move, volume spike or analyst target never puts a name on this list.</div>
-
-          <details style={{ fontSize: 12, color: R.dim }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Legend: kinds of catalyst</summary>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4 }}>
-              {KIND_LEGEND.map((g) => <div key={g.group}><b>{g.group}:</b> {g.kinds.map((k) => KIND_LABEL[k]).join(', ')}</div>)}
+          <details style={{ color: R.dim, fontSize: 12 }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 650 }}>Radar filters</summary>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', paddingTop: 6 }}>
+              <select aria-label="Radar category" value={bucketF} onChange={event => setBucketF(event.target.value as RadarBucket | 'ALL')} style={{ ...input, width: 'auto' }}>
+                <option value="ALL">All categories</option>
+                {order.map(b => <option key={b} value={b}>{BUCKET_LABEL[b]}</option>)}
+              </select>
+              <select aria-label="Minimum research priority" value={minPri} onChange={event => setMinPri(event.target.value as ResearchPriority | 'ALL')} style={{ ...input, width: 'auto' }}>
+                <option value="ALL">Any priority</option>
+                {PRIORITIES.map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]} or higher</option>)}
+              </select>
+              <select aria-label="Evidence status" value={evF} onChange={event => setEvF(event.target.value as EvidenceStatus | 'ALL')} style={{ ...input, width: 'auto' }}>
+                <option value="ALL">Any evidence level</option>
+                {EVIDENCE_ORDER.map(status => <option key={status} value={status}>{EVIDENCE_LABEL[status]}</option>)}
+              </select>
+              <select aria-label="Catalyst type" value={kindF} onChange={event => setKindF(event.target.value as CatalystKind | 'ALL')} style={{ ...input, width: 'auto' }}>
+                <option value="ALL">Any catalyst type</option>
+                {KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}
+              </select>
+              <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                <input type="checkbox" checked={heldOnly} onChange={event => setHeldOnly(event.target.checked)} /> Holdings only
+              </label>
+              <button type="button" style={btn(R.dim)} onClick={() => {
+                setBucketF('ALL'); setMinPri('ALL'); setEvF('ALL'); setKindF('ALL'); setHeldOnly(false);
+              }}>Reset filters</button>
             </div>
           </details>
-
-          {radar.items.length === 0 && (
-            <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-              No events in the feed right now to build a radar from.{' '}
-              <a href="/special-situations?tab=all" style={{ color: R.cyan }}>Open All Situations</a>
-            </div>
-          )}
-
-          {/* zzz1057: with no bucket filter, empty buckets get no section (they are named in the "Nothing today in" line) */}
-          {radar.items.length > 0 && BUCKET_ORDER.filter((b) => (bucketF === 'ALL' ? (radar.byBucket[b] || []).length > 0 : bucketF === b)).map((b) => {
-            const all = radar.byBucket[b] || [];
-            const list = all.filter(passes);
-            const limit = printing ? list.length : (limits[b] ?? CARD_CAP);
+          {shownCount === 0 && <p style={box({ padding: 14, fontSize: 13, color: R.dim })}>No catalysts match the current filters.</p>}
+          {sections.map(({ b, all, list }, index) => {
+            const limit = printing ? list.length : (limits[b] ?? initialLimit);
             const shown = list.slice(0, limit);
             const quarantined = isQuarantined(b);
             const secondary = b === 'SPECIAL_SITUATION';
@@ -222,18 +200,16 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
             );
             const body = (
               <>
-                {list.length === 0 && <div style={{ fontSize: 12, color: R.faint }}>Nothing here{all.length ? ' with these filters' : ' right now'}.{!all.length && radar.diagnostics && (b === 'BOTTLENECK' || b === 'MULTIBAGGER') ? <span data-radar-empty-reason> {b === 'BOTTLENECK' ? radar.diagnostics.lines.bottleneck : radar.diagnostics.lines.structural}.</span> : null}</div>}
                 {shown.map((i) => (isOneLine(i)
                   ? <RadarRow key={i.id} item={i} hints={built.hints.get(i.id)} />
                   : <RadarCard key={i.id} item={i} held={isHeld(i)} ownerTag={i.ticker ? tags[normSymbol(i.ticker)] : undefined} ledgerIds={ledgerIds} onSaveLedger={onSave} now={now} hints={built.hints.get(i.id)} />))}
                 <ShowMoreBar shown={shown.length} total={list.length} step={CARD_CAP} color={R.cyan}
-                  onMore={() => setLimits((s) => ({ ...s, [b]: (s[b] ?? CARD_CAP) + CARD_CAP }))} onAll={() => setLimits((s) => ({ ...s, [b]: list.length }))} />
+                  onMore={() => setLimits((s) => ({ ...s, [b]: (s[b] ?? initialLimit) + CARD_CAP }))} onAll={() => setLimits((s) => ({ ...s, [b]: list.length }))} />
               </>
             );
             return (
               <section key={b} data-radar-bucket={b} data-radar-tier={quarantined ? 'quarantine' : secondary ? 'secondary' : 'primary'} aria-label={BUCKET_LABEL[b]} style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: quarantined ? 0.9 : 1 }}>
-                {/* zzz858 — owner: every section collapsed; its cards show only when opened */}
-                <LazyDetails open={printing || bucketF === b} summary={<summary style={{ cursor: 'pointer', listStyle: 'revert' }}>{heading}</summary>}>
+                <LazyDetails open={printing || bucketF === b || (!includeExtras && index === 0)} summary={<summary style={{ cursor: 'pointer', listStyle: 'revert' }}>{heading}</summary>}>
                   {quarantined && <div style={{ fontSize: 12, color: R.faint, padding: '6px 0' }}>{QUARANTINE_HEADER}</div>}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: quarantined ? 6 : 8, paddingTop: 6 }}>{body}</div>
                 </LazyDetails>
@@ -244,7 +220,8 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
             <details data-radar-diagnostics style={{ fontSize: 12, color: R.dim }}>
               <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Radar diagnostics</summary>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4 }}>
-                <div>These lines only explain what was screened. They do not change what is promoted.</div>
+                {built.heldBackLine && <div>{built.heldBackLine}</div>}
+                {reconcile && <div data-radar-reconcile>{reconcile.holds ? reconcile.text : `Counts differ. ${reconcile.text.replace(' = ', ' vs ')}`}</div>}
                 <div>{radar.diagnostics.lines.bottleneck}.</div>
                 <div>{radar.diagnostics.lines.structural}.</div>
                 <div>{radar.diagnostics.lines.noLink}.</div>
@@ -261,7 +238,6 @@ export default function MultibaggerRadar({ events, holdings: holdingsProp, regio
       {view === 'ledger' && (
         <LedgerPanel entries={entries} onEdit={onSave} onDelete={(id) => { removeEntry(id); refresh(); }} onStatus={onStatus} now={now} />
       )}
-      {footer}
     </div>
   );
 }
