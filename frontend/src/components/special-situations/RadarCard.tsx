@@ -23,7 +23,6 @@ import { Chip, Field, btn } from './RadarBits';
 import { LedgerForm } from './LedgerForm';
 import { LazyDetails, usePrinting } from '@/components/guidance-upgrades/GuMore';
 import { PORTFOLIO_TAG_LABEL } from '@/lib/multibagger-radar-types';
-import { NotCheckedChip } from './pending-context';
 
 const say = orNotYet;
 void NOT_ESTABLISHED;
@@ -59,7 +58,7 @@ export function RadarCard({ item, held, ownerTag, ledgerIds, onSaveLedger, now, 
   const portfolio = held ? (ownerTag ? PORTFOLIO_TAG_LABEL[ownerTag] + ' - in your holdings' : 'In your holdings') : 'Not in your holdings';
   const govNote = item.governance.status === 'NOT_CHECKED' ? 'Not checked' : item.governance.status === 'CLEAR' ? 'Clear' : 'Flagged';
   const govColor = item.governance.status === 'FLAGGED' ? R.red : item.governance.status === 'CLEAR' ? R.green : R.faint;
-  const feedHref = item.feedEventId ? `/special-situations?tab=all#${encodeURIComponent(item.feedEventId)}` : '/special-situations?tab=all';
+  const feedHref = item.feedEventId ? `/special-situations?tab=all&event=${encodeURIComponent(item.feedEventId)}` : '/special-situations?tab=all';
   const badges = statusBadges(item);
   const links = item.catalystChain || [];
   const chainView = collapseChain(links, (c) => LINK_KEY_LABEL[c.link]);
@@ -83,7 +82,6 @@ export function RadarCard({ item, held, ownerTag, ledgerIds, onSaveLedger, now, 
         <span data-radar-security={sec.resolved ? 'resolved' : 'unresolved'} style={{ fontSize: sec.resolved ? 15 : 13, fontWeight: 900, color: sec.resolved ? R.text : R.dim }}>{sec.head}</span>
         <span style={{ fontSize: 13, color: R.dim }}>{item.company}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <NotCheckedChip id={item.feedEventId || item.id} />
           <Chip color={ev.color} dashed={ev.dashed} title={item.evidence.why}>{ev.mark} Evidence: {item.evidenceLabel || EVIDENCE_LABEL[item.evidence.status]}</Chip>
           <Chip color={PRIORITY_COLOR[item.priority]} title={item.priorityReason}>Research priority: {PRIORITY_LABEL[item.priority]}</Chip>
         </span>

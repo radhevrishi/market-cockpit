@@ -53,16 +53,6 @@
 .eventBar label { display: inline-flex; gap: 5px; align-items: center; }
 .eventBar select { background: var(--mc-bg-1); }
 .eventBar button:disabled { opacity: .6; cursor: default; }
-.diagnostics {
-  padding: 9px 12px;
-  border: 1px solid var(--mc-border-2);
-  border-radius: 8px;
-  font-size: 12px;
-  background: var(--mc-bg-1);
-  color: var(--mc-text-2);
-}
-.diagnostics summary { font-weight: 650; cursor: pointer; color: var(--mc-text-0); }
-.diagnostics p { margin: 6px 0; }
 
 @media (max-width: 500px) {
   .header { align-items: flex-start; }

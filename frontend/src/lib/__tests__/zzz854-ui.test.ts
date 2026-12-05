@@ -348,23 +348,19 @@ describe('events: header partition, review queue, verification lists, coverage',
   });
 });
 
-describe('radar tab: same count model, hints reach the card', () => {
-  test('sections reconcile with the feed count model; SEC form-title cards show the security state, never "No ticker"', async () => {
+describe('radar tab: confirmed catalysts', () => {
+  test('SEC form-title cards show the security state without exposing feed verification counts', async () => {
     const { default: MultibaggerRadar } = await import('../../components/special-situations/MultibaggerRadar');
-    const { feedCountModelFromEvents } = await import('../multibagger-radar-adapter');
     const pf = (title: string, i: number, source = 'SEC EDGAR', region: 'US' | 'IN' = 'US') => ({ title, source, link: `https://example.test/${i}`, pub_date: '2026-09-30T00:00:00Z', region });
     const events: any[] = [
       { event_id: 'e1', event_type: 'TENDER_OFFER', region: 'US', tier: 'TIER_2', category: 'MA', primary_source: true, primary_filing: pf('SC TO-T - ZETAWIDGET CORP (0009990001) (Subject)', 1), filings: [pf('SC TO-T - ZETAWIDGET CORP (0009990001) (Subject)', 1)] },
       { event_id: 'e2', event_type: 'OTHER', region: 'IN', tier: 'WATCHLIST', category: 'TURN', primary_filing: pf('Omegaplast Ltd profit jumps 35% in Q2', 2, 'ET Industry', 'IN'), filings: [pf('Omegaplast Ltd profit jumps 35% in Q2', 2, 'ET Industry', 'IN')] },
       { event_id: 'e3', event_type: 'TENDER_OFFER', region: 'US', tier: 'TIER_2', category: 'MA', primary_source: true, primary_filing: pf('SC TO-I - Zephyr Private Credit Fund (0009990003) (Subject)', 3), filings: [pf('SC TO-I - Zephyr Private Credit Fund (0009990003) (Subject)', 3)] },
     ];
-    const cm = feedCountModelFromEvents(events);
     const confirmedIds = new Set(['e1']);
-    const t = html(React.createElement(MultibaggerRadar, { events, holdings: [], countModel: cm, confirmedIds }));
-    assert.match(t, /Radar diagnostics.*Radar sections \d+( \+ \d+ merged into another card for the same deal)? = shown events \d+/);
+    const t = html(React.createElement(MultibaggerRadar, { events, holdings: [], confirmedIds }));
+    assert.match(t, /Confirmed catalysts/);
+    assert.doesNotMatch(t, /Radar diagnostics|Radar sections|Omegaplast|Zephyr Private Credit/);
     assert.ok(!/No ticker/.test(t));
-    assert.ok(!/Counts differ/.test(t));
-    const off = html(React.createElement(MultibaggerRadar, { events, holdings: [], confirmedIds }));
-    assert.ok(!/Radar sections/.test(off), 'no count model (older payload): no check line, no false alarm');
   });
 });
