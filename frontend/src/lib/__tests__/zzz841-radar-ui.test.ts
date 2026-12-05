@@ -11,7 +11,7 @@ import {
 } from '../multibagger-ledger-store';
 import { buildRadar } from '../multibagger-radar';
 import { BUCKET_ORDER, BUCKET_LABEL, EVIDENCE_LABEL, type RadarItem } from '../multibagger-radar-types';
-import MultibaggerRadar from '../../components/special-situations/MultibaggerRadar';
+import MultibaggerRadar, { type MultibaggerRadarProps } from '../../components/special-situations/MultibaggerRadar';
 import { sharedDriversForHoldings } from '../../components/special-situations/HoldingsMonitor';
 
 const strip = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
@@ -179,25 +179,24 @@ describe('zzz841 ledger store', () => {
 });
 
 describe('zzz841 rendered tab', () => {
-  const render = (events: RadarFeedEvent[], props: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(React.createElement(MultibaggerRadar as any, { events, holdings: [], region: 'ALL', ...props }));
+  const confirmedIds = new Set(['e1', 'e2', 'e3']);
+  const render = (events: RadarFeedEvent[], props: Partial<MultibaggerRadarProps> = {}) =>
+    renderToStaticMarkup(React.createElement(MultibaggerRadar, { events, holdings: [], region: 'ALL', confirmedIds, ...props }));
 
-  // zzz1057: a bucket with events is its own section (in order); an empty bucket gets no section and is named once in the
-  // "Nothing today in" line. The Thesis ledger tab appears once it has entries (none in this render).
-  test('every non-empty bucket is its own section, in order, with a plain meaning and a count; empty ones are named once', () => {
+  test('the default view orders confirmed catalyst sections and keeps routine and unchecked signals opt-in', () => {
     const h = render(EVENTS);
     const present = BUCKET_ORDER.filter((b) => h.includes(`data-radar-bucket="${b}"`));
     assert.ok(present.length > 0);
     const pos = present.map((b) => h.indexOf(`data-radar-bucket="${b}"`));
     assert.deepEqual([...pos].sort((a, b) => a - b), pos);
     const t = strip(h);
-    for (const b of BUCKET_ORDER) assert.ok(t.toUpperCase().includes(BUCKET_LABEL[b].toUpperCase()), b);
-    const empty = BUCKET_ORDER.filter((b) => !present.includes(b));
-    if (empty.length) assert.match(t, /Nothing today in:/);
-    assert.match(t, /Ranked by research value - price never used/);
-    assert.match(t, /Not investment advice/);
-    assert.match(t, /Built from filings and headlines in the feed/);
-    assert.match(t, /catalyst monitor/);
+    for (const b of present) assert.ok(t.toUpperCase().includes(BUCKET_LABEL[b].toUpperCase()), b);
+    assert.match(t, /Confirmed catalysts/);
+    assert.match(t, /Include routine and unchecked/);
+    assert.match(t, /Holdings monitor/);
+    assert.doesNotMatch(t, /Sigma Fund|Lambda Ltd|Nothing today in:/);
+    assert.doesNotMatch(h, /data-radar-tier="quarantine"/);
+    assert.doesNotMatch(render(EVENTS, { confirmedIds: new Set() }), /data-radar-bucket=/);
   });
   test('cards show the spec fields', () => {
     const t = strip(render(EVENTS));
@@ -222,13 +221,15 @@ describe('zzz841 rendered tab', () => {
   });
   test('empty, loading and error states', () => {
     const e = strip(render([]));
-    assert.match(e, /All Situations/);
-    assert.ok(render([]).includes('href="/special-situations?tab=all"'));
-    assert.match(strip(render([], { isLoading: true })), /Loading the feed/);
+    assert.match(e, /No catalysts match the current filters/);
+    assert.match(strip(render([], { isLoading: true })), /Loading catalysts/);
     assert.match(strip(render([], { error: new Error('x') })), /could not be loaded/);
   });
   test('region prop filters events', () => {
-    const t = strip(render(EVENTS, { region: 'IN' }));
+    const indiaOrder = ev('in-order', 'Kappa Industries signs a multi-year supply agreement for power systems', {
+      target_name: 'Kappa Industries', tickers: ['KAPA'], region: 'IN', event_type: 'LARGE_ORDER',
+    });
+    const t = strip(render([...EVENTS, indiaOrder], { region: 'IN', confirmedIds: new Set([...confirmedIds, 'in-order']) }));
     assert.ok(!t.includes('Zetacorp'));
     assert.ok(t.includes('Kappa Industries'));
   });
