@@ -10,6 +10,7 @@ import { type WatchlistItem, type SortField, type SortOrder, type OptionalCol } 
 import { type ListOp, type FailedListOp } from '@/lib/watchlist-sync';
 import { describeListOp } from './watchlist-save';
 import { quoteTimeOf, formatTradedValue } from '@/lib/watchlist-review';
+import { parseListSymbol } from '@/lib/instrument-id';
 
 /** zzz1045d — a quote time as HH:MM today, or "15 Oct HH:MM" on another day (the viewer's own clock). */
 export function fmtClock(ms: number): string {
@@ -199,6 +200,10 @@ export function WatchlistTable({
         <tbody>
           {items.map((item) => {
             const isPositive = (item.changePercent ?? 0) >= 0;
+            const listing = parseListSymbol(item.ticker);
+            const market = listing.m ?? item.market ?? 'IN';
+            const chart = new URLSearchParams({ m: market, t: listing.t });
+            if (listing.x === 'BSE') chart.set('x', 'BSE');
             const price = item.price != null && item.price > 0 ? item.price : null;   // zzz1000 (CW-01)
             const qt = quoteTimeOf({ price, quoteTime: item.quoteTime, priceSource: item.priceSource, staleEOD: item.staleEOD }, fmtClock);
             return (
@@ -216,9 +221,9 @@ export function WatchlistTable({
                       title={`${item.flagFailed || 'No flag'} was not saved — click to retry`} aria-label={`Flag for ${item.ticker} not saved, retry`}>⚠</button>
                   )}
                 </td>
-                {/* zzz967 (WL-02) — the ticker opens the same instrument on Charts (India list → NSE) */}
+                {/* Carry the listing's market and exchange into Charts. */}
                 <td>
-                  <a className="wlp-tk" href={`/charts?m=${item.market === 'US' ? 'US' : 'IN'}&t=${encodeURIComponent(item.ticker.replace(/^(US|NSE|BSE|BOM|NYSE|NASDAQ|AMEX):/, ''))}`} title={`Open ${item.ticker} on Charts`} aria-label={`Open ${item.ticker} chart`}>{item.ticker}<span aria-hidden className="go">↗</span></a>
+                  <a className="wlp-tk" href={`/charts?${chart}`} aria-label={`Open ${item.ticker} chart`}>{item.ticker}<span aria-hidden className="go">↗</span></a>
                   {(item as any).marketAmbiguous && (
                     /* zzz1076 (B01) — the same symbol trades in India and the USA; the India quote is shown */
                     <span className="wlp-mkt-q" title={`${item.ticker} is listed in India and the USA (different companies). The India quote is shown. To use the USA one, remove it and add US:${item.ticker}; to keep India, add NSE:${item.ticker}.`}

@@ -1,0 +1,99 @@
+.card {
+  padding: clamp(12px, 3vw, 20px);
+  margin-bottom: 20px;
+  background: var(--mc-bg-1);
+  border: 1px solid var(--mc-border-2);
+  border-radius: 12px;
+}
+
+.card h2, .editorRow h2 {
+  margin: 0 0 14px;
+  color: var(--mc-text-0);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.card fieldset, .rowFields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.stockField { margin-bottom: 12px; }
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+}
+
+.card label, .editorRow label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--mc-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fields input, .cell input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--mc-border-2);
+  background: var(--mc-bg-2);
+  color: var(--mc-text-0);
+  padding: 8px 10px;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.priceHint {
+  margin-top: 5px;
+  padding: 4px;
+  color: var(--mc-info);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+.actions button, .cell button {
+  min-height: 38px;
+  border: 1px solid var(--mc-border-2);
+  border-radius: 7px;
+  padding: 5px 12px;
+  color: var(--mc-text-0);
+  background: var(--mc-bg-2);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.actions .primary {
+  background: var(--mc-accent-dark);
+  color: #fff;
+  border-color: var(--mc-accent-dark);
+}
+
+.actions button:disabled, .cell button:disabled { opacity: .6; cursor: default; }
+
+.issue { margin: 10px 0 0; color: var(--mc-bearish); font-size: 13px; white-space: normal; }
+
+.cellTrigger {
+  cursor: pointer;
+  min-height: 26px;
+  padding: 2px 3px;
+  border-bottom: 1px dashed currentColor;
+  color: inherit;
+  font: inherit;
+}
+
+.cell input { width: 90px; }
+.cell button { min-width: 32px; padding: 4px; display: grid; place-content: center; }
+.cellFields { display: flex; align-items: center; gap: 4px; }
+
+.editorRow { padding: 12px; background: var(--mc-bg-1); }
+.editorRow form { width: min(680px, calc(100vw - 56px)); }

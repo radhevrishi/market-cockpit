@@ -16,7 +16,7 @@ export default function DashboardError({
   }, [error]);
 
   return (
-    <main role="alert" style={{ maxWidth: 620, margin: 'min(12vh, 90px) auto', padding: '24px 18px', color: 'var(--mc-text-1)' }}>
+    <div role="alert" style={{ maxWidth: 620, margin: 'min(12vh, 90px) auto', padding: '24px 18px', color: 'var(--mc-text-1)' }}>
       <section style={{ background: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 14, padding: '24px clamp(18px, 4vw, 32px)' }}>
         <h1 style={{ margin: '0 0 12px', fontSize: 22, fontWeight: 800 }}>This view could not load</h1>
         <p style={{ lineHeight: 1.6, color: 'var(--mc-text-3)', fontSize: 14 }}>
@@ -33,6 +33,6 @@ export default function DashboardError({
         </div>
         {error.digest && <p style={{ margin: '18px 0 0', fontSize: 11, color: 'var(--mc-text-4)' }}>Support reference: {error.digest}</p>}
       </section>
-    </main>
+    </div>
   );
 }

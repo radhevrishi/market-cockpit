@@ -2,6 +2,7 @@
 // table order) become the chart's review queue (lib/chart-review-queue), so ↑ / ↓ on /charts step through exactly those rows.
 // The standalone list is the tracking universe synced with the Telegram bot; it is NOT merged into the chart page's own lists.
 import { cleanTicker } from './chart-math';
+import { parseListSymbol } from './instrument-id';
 
 /** The standalone list has one id: its storage key (lib/watchlists constants STORAGE_KEY). */
 export const STANDALONE_WATCHLIST_ID = 'mc_watchlist_tickers';
@@ -9,14 +10,15 @@ export const STANDALONE_WATCHLIST_ID = 'mc_watchlist_tickers';
 export interface HandoffRow { ticker: string; company?: string | null; market?: 'IN' | 'US' }
 export interface HandoffItem { symbol: string; exchange: string; name?: string }
 
-/** One queue entry per row, duplicates dropped. India rows open on NSE (as the table's ticker link does); US rows by market. */
+/** One queue entry per listing, with the exchange used by Charts. */
 export function watchlistReviewItems(rows: HandoffRow[]): HandoffItem[] {
   const seen = new Set<string>();
   const out: HandoffItem[] = [];
   for (const r of rows) {
-    const symbol = cleanTicker(String(r.ticker || '').replace(/^(NSE|BSE|BOM):/i, ''));
+    const listing = parseListSymbol(r.ticker);
+    const symbol = cleanTicker(listing.t);
     if (!symbol) continue;
-    const exchange = r.market === 'US' ? 'US' : 'NSE';
+    const exchange = listing.m === 'US' || (!listing.m && r.market === 'US') ? 'US' : listing.x === 'BSE' ? 'BSE' : 'NSE';
     const k = `${exchange}:${symbol}`;
     if (seen.has(k)) continue;
     seen.add(k);

@@ -10,6 +10,7 @@ import { useInstallState } from './pwa-state';
 import s from './pwa.module.css';
 import { navPrefetch } from '@/lib/shell-fetch';
 import { filterMenuGroups } from '@/lib/home-tools';   // zzz1065 — phone Menu filter
+import { ModalDialog } from '@/components/ModalDialog';
 
 export interface MobileNavItem { href: string; label: string; icon: ReactNode }
 export interface MobileNavGroup { id: string; label: string; items: MobileNavItem[] }
@@ -20,7 +21,7 @@ interface Props {
   pathname: string | null;
   isActive: (href: string) => boolean;
   onToggleFav: (href: string) => void;
-  onSearch: () => void;
+  onSearch: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onSignOut: () => void;
 }
 
@@ -52,16 +53,20 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
   useEffect(() => { setOpen(null); }, [pathname]);
   useEffect(() => { if (open !== 'menu') setMenuQuery(''); }, [open]);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+    const desktop = window.matchMedia('(min-width: 769px)');
+    const onResize = (event: MediaQueryListEvent) => { if (event.matches) setOpen(null); };
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, []);
 
   const favList = useMemo(() => favouriteEntries(groups, favs), [groups, favs]);
   const menuGroups = useMemo(() => filterMenuGroups(groups, menuQuery), [groups, menuQuery]);
   const homeActive = pathname === '/';
   const closeOnLink = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('a')) setOpen(null); };
+  const openSheet = (event: React.MouseEvent<HTMLButtonElement>, sheet: 'favs' | 'menu') => {
+    event.currentTarget.focus({ preventScroll: true });
+    setOpen(sheet);
+  };
 
   return (
     <>
@@ -71,29 +76,27 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
           <span>Home</span>
         </NavLink>
         <button type="button" className={`${s.tab} ${open === 'favs' ? s.tabActive : ''}`} aria-haspopup="dialog" aria-expanded={open === 'favs'}
-          onClick={() => setOpen((o) => (o === 'favs' ? null : 'favs'))}>
+          onClick={event => openSheet(event, 'favs')}>
           <Star size={22} aria-hidden className={s.tabStar} fill={open === 'favs' ? 'currentColor' : 'none'} />
           <span>Favourites</span>
         </button>
-        <button type="button" className={s.tab} onClick={() => { setOpen(null); onSearch(); }}>
+        <button type="button" className={s.tab} aria-haspopup="dialog" onClick={onSearch}>
           <Search size={22} aria-hidden />
           <span>Search</span>
         </button>
         <button type="button" className={`${s.tab} ${open === 'menu' ? s.tabActive : ''}`} aria-haspopup="dialog" aria-expanded={open === 'menu'}
-          onClick={() => setOpen((o) => (o === 'menu' ? null : 'menu'))}>
+          onClick={event => openSheet(event, 'menu')}>
           <MenuIcon size={22} aria-hidden />
           <span>Menu</span>
         </button>
       </nav>
 
-      {open && <div className={s.backdrop} onClick={() => setOpen(null)} aria-hidden />}
-
       {open === 'favs' && (
-        <div className={s.sheet} role="dialog" aria-modal="true" aria-label="Favourites" onClick={closeOnLink}>
+        <ModalDialog className={s.sheet} aria-label="Favourites" onClick={closeOnLink} onDismiss={() => setOpen(null)}>
           <div className={s.sheetHandle} aria-hidden />
           <div className={s.sheetHead}>
             <h2 className={s.sheetTitle}>★ Favourites</h2>
-            <button type="button" className={s.closeBtn} aria-label="Close" onClick={() => setOpen(null)}>✕</button>
+            <button type="button" data-dialog-focus className={s.closeBtn} aria-label="Close favourites" onClick={() => setOpen(null)}>✕</button>
           </div>
           <div className={s.sheetBody}>
             {favList.length === 0 ? (
@@ -111,14 +114,14 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
               </div>
             )}
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {open === 'menu' && (
-        <div className={s.drawer} role="dialog" aria-modal="true" aria-label="Menu" onClick={closeOnLink}>
+        <ModalDialog className={s.drawer} aria-label="Menu" onClick={closeOnLink} onDismiss={() => setOpen(null)}>
           <div className={s.sheetHead}>
             <h2 className={s.sheetTitle}>Menu</h2>
-            <button type="button" className={s.closeBtn} aria-label="Close" onClick={() => setOpen(null)}>✕</button>
+            <button type="button" data-dialog-focus className={s.closeBtn} aria-label="Close menu" onClick={() => setOpen(null)}>✕</button>
           </div>
           <div className={s.sheetBody}>
             <div className={s.menuFilter}>
@@ -156,7 +159,7 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
             )}
             <button type="button" className={s.signOut} onClick={onSignOut}><LogOut size={18} aria-hidden /> Sign out</button>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </>
   );

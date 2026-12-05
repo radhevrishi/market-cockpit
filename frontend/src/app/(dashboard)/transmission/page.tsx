@@ -690,7 +690,7 @@ export default function TransmissionPage() {
       </aside>
 
       {/* ── Main column ──────────────────────────── */}
-      <main>
+      <div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 8 }}>
           <h1 style={{ fontSize: 22, fontWeight: 900, margin: 0 }}>⚙️ Input Cost → Equity Transmission</h1>
           <span title={`Last successful fetch: ${freshDate?.toLocaleString() || '—'}`} style={{
@@ -847,7 +847,7 @@ export default function TransmissionPage() {
             </div>
           )}
         </div>
-      </main>
+      </div>
 
       {/* ── Right rail: Transmission Intelligence ─────────────────────── */}
       <aside>

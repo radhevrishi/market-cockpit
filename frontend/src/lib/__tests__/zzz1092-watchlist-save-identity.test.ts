@@ -54,3 +54,9 @@ test('incremental add / remove keep qualified identities; a server that drops on
   // client check: a reply that lost a requested symbol is a failure
   assert.match((interpretWriteResponse(true, 200, { ok: true, watchlist: ['INFY'] }, ['INFY', 'US:HAL']) as any).error || '', /did not keep US:HAL/);
 });
+
+test('a saved empty watchlist stays empty when read again', { skip: realKv }, async () => {
+  const response = await post({ watchlist: [] });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await get(), []);
+});

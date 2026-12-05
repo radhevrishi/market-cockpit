@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useEffect, useState, useMemo } from 'react';
+import { ReactNode, type MouseEvent, useEffect, useState, useMemo } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 // zzz855 — the drawer (react-query + date-fns + its own fetches) only loads when a ticker is opened.
 const TickerDrawer = dynamic(() => import('@/components/TickerDrawer'), { ssr: false });
 import GlobalSearch from '@/components/GlobalSearch';
+import { OPEN_PORTAL_SEARCH } from '@/lib/portal-search';
 import { PdfExportButton } from '@/components/PdfExportButton';
 import ScreenThemeToggle from '@/components/ScreenThemeToggle';
 import MarketHours from '@/components/MarketHours';
@@ -290,6 +291,10 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   // exchange from the LIVE quote response (currency: 'INR' => NSE) rather
   // than mis-labelling every non-allowlisted Indian ticker as NASDAQ.
   useEffect(() => {
+    if (pathname === '/stock-sheet') {
+      setDrawerTicker(null);
+      return;
+    }
     const tickerParam = searchParams?.get('ticker');
     if (tickerParam) {
       const indianTickers = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'WIPRO', 'BAJFINANCE',
@@ -301,9 +306,9 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
       const exchange = indianTickers.includes(tickerParam.toUpperCase()) ? 'NSE' : undefined;
       setDrawerTicker({ symbol: tickerParam, exchange });
     }
-  }, [searchParams]);
+  }, [pathname, searchParams]);
 
-  // Handle custom openTicker event from GlobalSearch
+  // Open the quote drawer for callers that dispatch a ticker event.
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -405,10 +410,14 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
     window.location.replace('/login');
   }
 
-  const openSearch = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true } as any));
+  const openSearch = (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    window.dispatchEvent(new Event(OPEN_PORTAL_SEARCH));
+  };
 
   return (
     <div className={pwa.shell}>
+      <a className="mc-skip-link" href="#main-content">Skip to main content</a>
 
       {/* ── Desktop Sidebar ───────────────────────────────────────────── */}
       {/*
@@ -631,6 +640,9 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
               <PdfExportButton />
 
               <button
+                type="button"
+                aria-label="Search Market Cockpit"
+                aria-haspopup="dialog"
                 className={pwa.desktopOnly}
                 onClick={openSearch}
                 style={{
@@ -647,7 +659,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
                   minWidth: '36px',
                   justifyContent: 'center',
                 }}
-                title="Search tickers (Cmd+K)"
+                title="Search pages and stocks (Ctrl+K / Cmd+K)"
               >
                 <Search className="w-4 h-4" />
               </button>
@@ -689,7 +701,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         {/* zzz1324 — the Command Center is a full-screen workspace: no header, no hub tabs (it has its own way back) */}
         {pathname !== '/command-center' && <HubTabs pathname={pathname || '/'} search={searchParams?.toString() || ''} />}
         <VaultSyncNotice />
-        <main className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
+        <main id="main-content" tabIndex={-1} className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
           {/* zzz796 — "Install app" help on Settings (kept here so the page itself is untouched). */}
           {pathname?.startsWith('/settings') && (
             <div id="install-app"><InstallAppCard /></div>
