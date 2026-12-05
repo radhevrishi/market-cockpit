@@ -1,0 +1,73 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  color: var(--mc-text-0);
+  background: var(--mc-bg-0);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 9px clamp(10px, 2vw, 22px);
+  border-bottom: 1px solid var(--mc-border-2);
+  background: var(--mc-bg-1);
+}
+
+.header h1 { font-size: 19px; line-height: 1.15; font-weight: 750; margin: 0; }
+.tabs, .eventBar, .filterBody, .filterBody fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.tabs button, .tabs summary, .eventBar button, .eventBar select, .eventBar summary {
+  min-height: 36px;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--mc-text-1);
+  border-radius: 6px;
+  border: 1px solid var(--mc-border-2);
+  cursor: pointer;
+}
+.tabs button:hover, .eventBar button:hover { background: var(--mc-bg-3); }
+.tabs button[aria-pressed="true"] { background: var(--mc-accent-dark); border-color: var(--mc-accent-dark); color: #fff; }
+.tabs summary { display: revert; }
+.tools, .filters { position: relative; }
+.toolMenu, .filterBody {
+  position: absolute;
+  top: calc(100% + 5px);
+  z-index: 4;
+  padding: 8px;
+  border: 1px solid var(--mc-border-2);
+  border-radius: 8px;
+  background: var(--mc-bg-1);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 23%);
+}
+.toolMenu { right: 0; display: grid; width: min(185px, 80vw); gap: 4px; }
+.toolMenu button { text-align: left; }
+.filterBody { left: 0; width: min(380px, 72vw); padding: 10px; }
+.filterBody fieldset { border: 1px solid var(--mc-border-2); padding: 5px 8px; border-radius: 7px; width: 100%; }
+.filterBody legend { padding: 0 3px; font-size: 12px; font-weight: 650; }
+
+.body { width: 100%; padding: 12px clamp(8px, 2vw, 22px); display: grid; gap: 12px; }
+.eventBar { font-size: 12px; color: var(--mc-text-2); justify-content: flex-start; }
+.eventBar label { display: inline-flex; gap: 5px; align-items: center; }
+.eventBar select { background: var(--mc-bg-1); }
+.eventBar button:disabled { opacity: .6; cursor: default; }
+.diagnostics {
+  padding: 9px 12px;
+  border: 1px solid var(--mc-border-2);
+  border-radius: 8px;
+  font-size: 12px;
+  background: var(--mc-bg-1);
+  color: var(--mc-text-2);
+}
+.diagnostics summary { font-weight: 650; cursor: pointer; color: var(--mc-text-0); }
+.diagnostics p { margin: 6px 0; }
+
+@media (max-width: 500px) {
+  .header { align-items: flex-start; }
+  .tabs { gap: 4px; }
+  .tabs button, .tabs summary { font-size: 11px; }
+  .tools[open], .filters[open] { flex-basis: 100%; }
+  .toolMenu, .filterBody { position: static; width: 100%; margin-top: 5px; box-shadow: none; }
+}

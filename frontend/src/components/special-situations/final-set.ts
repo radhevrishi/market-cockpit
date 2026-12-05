@@ -2,8 +2,10 @@
 // Every final view (header, coverage, Radar, All Situations, Analytics, home) works on the same final set. The Archived view
 // lists what was held back, labelled; raw discovery stays on its own tab.
 
+import { isFilingDocUrl } from '@/lib/special-sit-final';
+
 export type EvidenceFilter = 'ALL' | 'CONFIRMED' | 'PENDING' | 'ARCHIVED';
-type Ev = { event_id: string; region?: string | null; quarantine_reason?: string | null; merged_into?: string | null; verification_pending?: unknown; final?: { evidence_state?: string } | null };
+type Ev = { event_id: string; region?: string | null; quarantine_reason?: string | null; merged_into?: string | null; verification_pending?: unknown; primary_filing?: { link?: string | null } | null; final?: { evidence_state?: string } | null };
 type FeedIn = { final_events?: Ev[] | null; events?: Ev[] | null } | null | undefined;
 
 const inRegion = (e: Ev, region: string) => region === 'ALL' || e.region === region;
@@ -21,7 +23,11 @@ export function archivedListOf(feed: FeedIn, region = 'ALL'): Ev[] {
   return (feed.events || []).filter((e) => e && !!e.quarantine_reason && !e.merged_into && inRegion(e, region));
 }
 
-export const evidenceOf = (e: Ev): 'CONFIRMED' | 'PENDING' => (e.final?.evidence_state === 'PENDING' || (!e.final && !!e.verification_pending) ? 'PENDING' : 'CONFIRMED');
+export function evidenceOf(e: Ev): 'CONFIRMED' | 'PENDING' {
+  if (e.verification_pending) return 'PENDING';
+  if (e.final) return e.final.evidence_state === 'CONFIRMED' ? 'CONFIRMED' : 'PENDING';
+  return isFilingDocUrl(e.primary_filing?.link) ? 'CONFIRMED' : 'PENDING';
+}
 
 export function evidenceFilterCounts(finalList: ReadonlyArray<Ev>, archived: ReadonlyArray<Ev>): Record<EvidenceFilter, number> {
   let c = 0, p = 0;

@@ -58,6 +58,7 @@ export const PROTECTED_API_PREFIXES = [
   '/api/v1/tradebook',           // zzz1231 — the owner's broker tradebook (personal data)
   '/api/v1/screener-data',       // zzz1234 — screener.in screens from our data (includes the portfolio list)
   '/api/v1/choke-themes',       // zzz1174 — Choke-Point Themes (POST is paid AI, on the owner's click)
+  '/api/v1/special-situations/demand', // includes the owner's saved bottleneck research
   '/api/v1/hundred-baggers',     // zzz1178 — Future 100-baggers (POST is paid AI, on the owner's click)
   '/api/v1/search',              // zzz1051 — document search (paid embeddings / rerank within small daily ceilings)
   '/api/v1/ai-runs',             // zzz1050 — AI call records (models, costs, outcomes, document ids)
