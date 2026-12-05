@@ -660,7 +660,7 @@ function CanonicalEventCard({ ev }: { ev: CanonicalEvent }) {
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '3px 9px', flexWrap: 'wrap' }}>
           {issuer && <strong style={{ color: 'var(--mc-text-1)', fontSize: 14 }}>{issuer}</strong>}
           {identity && <IdentityChip id={identity} />}
-          <span style={{ color: meta.color, fontSize: 12, textTransform: 'capitalize' }}>{ev.event_type.toLowerCase().replaceAll('_', ' ')}</span>
+          <span style={{ color: meta.color, fontSize: 12, textTransform: 'capitalize' }}>{ev.event_type.toLowerCase().replace(/_/g, ' ')}</span>
           <EvidenceStatus evidence={evidenceOf(ev)} />
         </div>
         <p style={{ margin: '5px 0 0', color: 'var(--mc-text-1)', fontSize: 13 }}>{ev.why_tradable?.what_happened || ev.primary_filing.title}</p>
@@ -1206,7 +1206,7 @@ function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isL
           {MARKET_FLAG[market] ?? '🌐'} {name}{issuer?.ticker && ` · ${issuer.ticker}`}
         </span>
         <span style={{ fontSize: 11, color: 'var(--mc-text-2)', textTransform: 'capitalize' }}>
-          {e.ev.event_type.toLowerCase().replaceAll('_', ' ')}
+          {e.ev.event_type.toLowerCase().replace(/_/g, ' ')}
           {e.catalyst && !e.catalyst.overdue && ` · ${e.catalyst.estimated ? 'Est. ' : ''}${e.catalyst.daysOut}d`}
         </span>
       </a>
