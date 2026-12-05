@@ -5,6 +5,7 @@ import {readVolumeEvidence,type VolumeSymbol,type VolumeEvidence} from '@/lib/co
 import {completedVolumeBars,volumeQualityWithFreshness} from '@/lib/command-center/volume-quality';
 import {chartFetch,sharedChartCache} from '@/lib/chart-load-cache';
 import {freshChart} from '@/lib/chart-refresh';
+import {fetchJson} from '@/lib/client-fetch';
 type SymbolRef=VolumeSymbol;
 type Load=VolumeEvidence;
 export type VolumeScoreReport=ReturnType<typeof volumeQualityWithFreshness>;
@@ -19,11 +20,14 @@ export default function VolumeQualityStrip({symbol,onReport}:{symbol:SymbolRef;o
    const signal=ctl.signal,cut=lastCompletedSession(symbol.m,new Date());
    try{
     const get=async(url:string)=>{
-      const chart=url.startsWith('/api/v1/chart/');
-      const cached=chart&&!force?freshChart(sharedChartCache(),url,60_000):null;
+      if(!url.startsWith('/api/v1/chart/')){
+       const {data,error}=await fetchJson(url,{signal,timeoutMs:25_000,ttlMs:0});
+       if(error)throw Error('Results archive unavailable.');
+       return data;
+      }
+      const cached=force?null:freshChart(sharedChartCache(),url,60_000);
       if(cached)return cached;
-      const options={signal:AbortSignal.any([signal,AbortSignal.timeout(25_000)])};
-      const result=chart?await chartFetch(url,options):await fetch(url,options);
+      const result=await chartFetch(url,{signal});
       if(!result.ok)throw Error('HTTP '+result.status);
       return result.json();
     };

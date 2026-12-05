@@ -1,5 +1,6 @@
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import { isPricedRow } from '@/lib/book-totals';
+import { fetchJson } from '@/lib/client-fetch';
 import { normalizeTicker } from '@/lib/tickers';
 import { STORAGE_KEY, CASH_POSITIONS_KEY, REGIME_PHASES_PF } from './constants';
 import { type PortfolioHolding, type StockQuote, type PortfolioRow, type CashPosition, type RegimeBucket } from './types';
@@ -52,13 +53,12 @@ function stockQuote(s: StockQuote & { cap?: string }): StockQuote {
 }
 
 async function bulkQuotes(signal: AbortSignal, refresh = false): Promise<StockQuote[]> {
-  const response = await fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}${refresh ? '&refresh=1' : ''}`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+  const { data, error } = await fetchJson<{ stocks?: StockQuote[] }>(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}${refresh ? '&refresh=1' : ''}`, {
+    signal, timeoutMs: 20_000, ttlMs: 0,
   });
-  if (!response.ok) throw new Error(`India quotes responded with HTTP ${response.status}`);
-  const data = await response.json().catch(() => null);
   signal.throwIfAborted();
-  if (!Array.isArray(data?.stocks)) throw new QuotesShapeError();
+  if (error === 'parse' || (!error && !Array.isArray(data?.stocks))) throw new QuotesShapeError();
+  if (!data?.stocks) throw new Error('India quote feed unavailable');
   if (!data.stocks.length) throw new Error('India quote feed returned no prices');
   return data.stocks.map(stockQuote);
 }
@@ -85,14 +85,11 @@ export async function fetchPortfolioQuotes(symbols: readonly string[], signal: A
   const supplemental: StockQuote[] = [];
   for (let i = 0; i < missing.length; i += 3) {
     const batch = missing.slice(i, i + 3).map(s => encodeURIComponent(normalizeTicker(s)));
-    try {
-      const response = await fetch(`/api/market/quote?symbols=${batch.join(',')}`, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-      });
-      if (!response.ok) continue;
-      const data = await response.json();
-      if (Array.isArray(data?.stocks)) supplemental.push(...data.stocks.map(stockQuote));
-    } catch { signal.throwIfAborted(); }
+    const { data } = await fetchJson<{ stocks?: StockQuote[] }>(`/api/market/quote?symbols=${batch.join(',')}`, {
+      signal, timeoutMs: 10_000, ttlMs: 0,
+    });
+    signal.throwIfAborted();
+    if (Array.isArray(data?.stocks)) supplemental.push(...data.stocks.map(stockQuote));
   }
   if (bulkError && !supplemental.some(q => isPricedRow({ cmp: q.price }))) throw bulkError;
   return [...quotes, ...supplemental];
