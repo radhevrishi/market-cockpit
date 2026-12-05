@@ -14,7 +14,7 @@ import { fcfmSourceText,
 import { makeHandoff, PINE_HANDOFF_KEY } from '@/lib/screener/pine-handoff';
 import { tvSectorOf, tvSectorMapping } from '@/lib/screener/tv-sectors';
 import { writeReviewQueue, REVIEW_STATES, readReviewStates, writeReviewState, reviewKey, readViewState, writeViewState, findInResults, type ReviewState } from '@/lib/screener/workflow';
-import { fetchJson, pollWhenVisible } from '@/lib/client-fetch';
+import { fetchJson, invalidateJson, pollWhenVisible } from '@/lib/client-fetch';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import { useWatchlistStore } from '@/components/charts/WatchlistPanel';
@@ -99,6 +99,8 @@ export default function StockScreener() {
   const [errors, setErrors] = useState<Partial<Record<ScreenMarket, string | null>>>({});
   const err = errors[market] || null;
   const [refresh, setRefresh] = useState(0);
+  const snapshotUrl = `/api/v1/stock-screener?market=${market}`;
+  const refreshSnapshot = () => { invalidateJson(snapshotUrl); setRefresh((v) => v + 1); };
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState<Screen[]>(() => readSaved());   // the page loads in the browser only (ssr:false)
   const [screenId, setScreenId] = useState<string>(first.id);
@@ -179,18 +181,18 @@ export default function StockScreener() {
   }, [dirty, screenId, loadScreen]);
 
   useEffect(() => {
-    let stopped = false, empty = false;
+    let stopped = false, empty = false, firstRead = true;
     let ctrl: AbortController | null = null;
     const load = () => {
       ctrl?.abort();
       ctrl = new AbortController();
       const signal = ctrl.signal;
       setLoading(true);
-      fetchJson<Snap & { ok: boolean; error?: string }>(`/api/v1/stock-screener?market=${market}`, {
-        signal, timeoutMs: 40_000, ttlMs: 5 * 60_000, force: refresh > 0 || empty,
+      fetchJson<Snap & { ok: boolean; error?: string }>(snapshotUrl, {
+        signal, timeoutMs: 40_000, ttlMs: 5 * 60_000, force: !firstRead,
       })
-        .then(({ data }) => {
-          if (!data?.ok || !Array.isArray(data.rows)) throw new Error(data?.error || 'Could not load the screener data');
+        .then(({ data, errorMessage }) => {
+          if (!data?.ok || !Array.isArray(data.rows)) throw new Error(data?.error || errorMessage || 'Could not load the screener data');
           return data;
         })
         .then((j) => {
@@ -201,10 +203,11 @@ export default function StockScreener() {
         })
         .catch((e) => { if (!stopped && !signal.aborted) setErrors((p) => ({ ...p, [market]: e?.message || 'Could not load the screener data' })); })
         .finally(() => { if (!stopped && !signal.aborted) setLoading(false); });
+      firstRead = false;
     };
     const stop = pollWhenVisible(load, () => empty ? 90_000 : 300_000, { runImmediately: true });
     return () => { stopped = true; stop(); ctrl?.abort(); };
-  }, [market, refresh]);
+  }, [market, refresh, snapshotUrl]);
 
   const snap = snaps[market];
   // zzz974 (N-01) — sectors are worked out again here so a corrected mapping applies before the next snapshot build
@@ -607,7 +610,11 @@ export default function StockScreener() {
       const i = curT ? shown.findIndex((r) => r.t === curT) : -1;
       if (a === 'down' || a === 'up') {
         e.preventDefault();
-        const next = shown[Math.max(0, Math.min(shown.length - 1, i < 0 ? 0 : i + (a === 'down' ? 1 : -1)))];
+        const pageStart = (page - 1) * RESULTS_PER_PAGE;
+        const target = pageStart + (i < 0 ? 0 : i + (a === 'down' ? 1 : -1));
+        const nextIndex = Math.max(0, Math.min(narrowed.length - 1, target));
+        const next = narrowed[nextIndex];
+        setResultsPage(Math.floor(nextIndex / RESULTS_PER_PAGE) + 1);
         setCurT(next.t);
         if (detailT) setDetailT(next.t);
         requestAnimationFrame(() => tableRef.current?.querySelector(`tr[data-row="${CSS.escape(next.t)}"]`)?.scrollIntoView({ block: 'nearest' }));
@@ -736,7 +743,7 @@ export default function StockScreener() {
         <label className={`mcss-check${closeOnly ? ' on' : ''}`} title="On: for companies read during today's trading session, price, change and moving averages are taken from the last completed session (a close-confirmed breakout), not the live price">
           <input type="checkbox" checked={closeOnly} onChange={toggleClose} aria-label="Completed sessions only" /> Close only
         </label>
-        <button type="button" className="mcss-btn sm" disabled={loading} onClick={() => setRefresh((v) => v + 1)} title={refreshText} aria-label={err ? 'Retry loading the stored snapshot' : 'Reload the stored snapshot (does not rebuild the data)'}>{loading ? 'Refreshing…' : err ? 'Retry' : 'Refresh'}</button>
+        <button type="button" className="mcss-btn sm" disabled={loading} onClick={refreshSnapshot} title={refreshText} aria-label={err ? 'Retry loading the stored snapshot' : 'Reload the stored snapshot (does not rebuild the data)'}>{loading ? 'Refreshing…' : err ? 'Retry' : 'Refresh'}</button>
       </div>
       {uLine ? <div className="mcss-warn" data-universe-line style={{ color: uSet.error ? C.red : C.amber }}>◎ {uLine}{uSet.error ? ` (${uSet.error})` : ''} <button type="button" className="mcss-btn sm" onClick={() => setUniverse('all')}>Screen all companies</button></div> : null}
       {err ? <div role="alert" className="mcss-note" style={{ color: C.red, borderColor: 'color-mix(in srgb, var(--ss-down) 35%, transparent)', background: 'var(--ss-down-tint)' }}>{err}{snap ? ' — showing the last loaded snapshot' : ''}</div> : null}
@@ -1030,7 +1037,7 @@ export default function StockScreener() {
             <div role="status" className="mcss-empty">
               <h3>No companies in this market yet</h3>
               <p>{snap?.notes[0] || 'No data yet — the first build of this market has not finished.'}</p>
-              <div className="acts"><button type="button" className="mcss-btn sm" onClick={() => setRefresh((v) => v + 1)}>Check again</button></div>
+              <div className="acts"><button type="button" className="mcss-btn sm" onClick={refreshSnapshot}>Check again</button></div>
             </div>
           ) : null}
           {empty === 'no-filter-match' ? (
