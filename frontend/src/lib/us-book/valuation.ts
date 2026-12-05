@@ -18,6 +18,8 @@ export interface UsQuote {
   marketTime?: string | null;
   /** Previous session close, only when Yahoo states it. */
   prevClose?: number | null;
+  week52High?: number | null;
+  volume?: number | null;
   name?: string | null;
   exchangeName?: string | null;
   /** Why there is no price, in words. */
@@ -35,6 +37,13 @@ export function quoteSymbolFor(h: Pick<UsHolding, 'ticker' | 'exchange' | 'listi
   if (x === 'SBF') return `${h.ticker}.PA`;
   if (x === 'AEB') return `${h.ticker}.AS`;
   return h.ticker;
+}
+
+export function quoteForHolding(h: UsHolding, quotes: Record<string, UsQuote | null | undefined>): UsQuote | null {
+  const symbol = quoteSymbolFor(h);
+  if (h.listing === 'NON_US' && symbol === h.ticker) return null;
+  const quote = quotes[symbol];
+  return quote?.symbol === symbol ? quote : null;
 }
 
 export interface HoldingValue {
@@ -76,7 +85,7 @@ export function valueHolding(h: UsHolding, q: UsQuote | null | undefined): Holdi
 }
 
 export function valueBook(book: Pick<UsBook, 'holdings' | 'cash'>, quotes: Record<string, UsQuote | null | undefined>, fxToUsd?: Record<string, number> | null): BookValuation {
-  const rows = book.holdings.map((h) => valueHolding(h, quotes[quoteSymbolFor(h)] || quotes[h.ticker]));
+  const rows = book.holdings.map(h => valueHolding(h, quoteForHolding(h, quotes)));
   const byCurrency: BookValuation['byCurrency'] = {};
   for (const r of rows) {
     const b = byCurrency[r.currency] || (byCurrency[r.currency] = { cost: 0, marketValue: 0, pnl: 0, priced: 0, unpriced: 0 });

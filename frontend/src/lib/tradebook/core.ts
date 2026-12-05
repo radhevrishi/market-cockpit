@@ -396,6 +396,7 @@ export interface Ledger {
   lastPx: Map<string, Array<{ t: number; px: number }>>;       // isin → trade prices in today's units (fallback valuation)
   symbolOf: Map<string, string>;
   unmatched: Array<{ isin: string; symbol: string; date: string; qty: number }>;
+  estimatedOpenings: Array<{ symbol: string; from: number; to: number }>;
   demerged: Array<{ symbol: string; parent: string; qty: number; date: string }>;
   costChanges: Array<{ t: number; d: number }>;   // zzz1242 — cost of the shares held: + on a buy, − the sold lots' cost
   firstDate: string | null; lastDate: string | null;
@@ -413,6 +414,7 @@ export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split
   const trades = dedupeTrades(tradesIn).slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')));
   const startT = trades.length ? dayMs(trades[0].date) : 0;
   const opening: Flow[] = [];
+  const estimatedOpenings: Ledger['estimatedOpenings'] = [];
   const symbolOf = new Map<string, string>();
   for (const t of trades) {   // the latest symbol, NSE preferred on the same day
     const prev = symbolOf.get(t.isin);
@@ -482,9 +484,12 @@ export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split
           unmatchedQty += left; unmatched.push({ isin, symbol, date, qty: r2(left) });
           // held since before the first file (or received later outside the market — a demerger, an IPO allotment): in the book
           // from the first day, or from its listing day when that is later, at that day's price (else the sell price)
-          const op = openPrice?.(isin, startT) ?? null;
-          const ot = op && op.t > startT && op.t <= dayMs(date) ? op.t : startT;
-          const opx = op && op.px > 0 ? op.px : spx;
+          const sellDay = dayMs(date);
+          const mark = openPrice?.(isin, startT);
+          const op = mark && mark.t <= sellDay && Number.isFinite(mark.px) && mark.px > 0 ? mark : null;
+          const ot = op && op.t > startT ? op.t : startT;
+          const opx = op?.px ?? spx;
+          if (!op) estimatedOpenings.push({ symbol, from: ot, to: sellDay });
           ch.push({ t: ot, dq: left }, { t: dayMs(date), dq: -left });
           opening.push({ t: ot, amt: -left * opx });
           costCh.push({ t: ot, d: left * opx }, { t: dayMs(date), d: -left * opx });
@@ -514,7 +519,7 @@ export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split
   const flows = Array.from(flowsByDay.entries()).map(([d, amt]) => ({ t: dayMs(d), amt })).sort((a, b) => a.t - b.t);
   positions.sort((a, b) => b.cost - a.cost);
   return {
-    positions, realized, flows, qtyChanges, lastPx, symbolOf, unmatched, demerged, costChanges: costCh.sort((a, b) => a.t - b.t),
+    positions, realized, flows, qtyChanges, lastPx, symbolOf, unmatched, estimatedOpenings, demerged, costChanges: costCh.sort((a, b) => a.t - b.t),
     firstDate: trades[0]?.date ?? null, lastDate: trades[trades.length - 1]?.date ?? null, tradeCount: trades.length,
   };
 }
@@ -530,7 +535,11 @@ export function qtyAt(l: Ledger, isin: string, t: number): number {
 
 /** Annual internal rate of return of dated flows (money out negative). Null when it does not exist. */
 export function xirr(flowsIn: Flow[]): number | null {
-  const flows = flowsIn.filter((f) => Number.isFinite(f.amt) && f.amt !== 0).sort((a, b) => a.t - b.t);
+  const netByDay = new Map<number, number>();
+  for (const { t, amt } of flowsIn) {
+    if (Number.isFinite(t) && Number.isFinite(amt)) netByDay.set(t, (netByDay.get(t) ?? 0) + amt);
+  }
+  const flows = Array.from(netByDay, ([t, amt]) => ({ t, amt })).filter(f => f.amt !== 0).sort((a, b) => a.t - b.t);
   if (flows.length < 2 || !flows.some((f) => f.amt > 0) || !flows.some((f) => f.amt < 0)) return null;
   const t0 = flows[0].t;
   const yrs = flows.map((f) => (f.t - t0) / (365 * DAY));
@@ -549,6 +558,24 @@ export function xirr(flowsIn: Flow[]): number | null {
 
 export type PriceAt = (isin: string, t: number) => number | null;
 
+function usableClose(price: number | null | undefined): number | null {
+  return price != null && Number.isFinite(price) && price > 0 ? price : null;
+}
+
+function lastTradeClose(l: Ledger, isin: string, t: number): number | null {
+  const prices = l.lastPx.get(isin) ?? [];
+  for (let i = prices.length - 1; i >= 0; i--) {
+    if (prices[i].t <= t && usableClose(prices[i].px) !== null) return prices[i].px;
+  }
+  return null;
+}
+
+/** Use the latest recorded trade or close through the current exchange date. */
+export function tradebookValuationDate(today: number, lastTrade: string | null, lastClose: number): number {
+  const latest = Math.max(lastTrade ? dayMs(lastTrade) : 0, lastClose);
+  return latest > 0 ? Math.min(today, latest) : today;
+}
+
 /** The book's value at the end of day t; `estimated` counts holdings valued at their last trade price. */
 export function valueAt(l: Ledger, t: number, priceAt: PriceAt): { value: number; estimated: number; estimatedSymbols: string[] } {
   let value = 0, estimated = 0;
@@ -556,10 +583,9 @@ export function valueAt(l: Ledger, t: number, priceAt: PriceAt): { value: number
   for (const isin of l.qtyChanges.keys()) {
     const q = qtyAt(l, isin, t);
     if (!q) continue;
-    let p = priceAt(isin, t);
-    if (p == null || !(p > 0)) {
-      const tp = (l.lastPx.get(isin) || []).filter((x) => x.t <= t && x.px > 0);
-      p = tp.length ? tp[tp.length - 1].px : null;
+    let p = usableClose(priceAt(isin, t));
+    if (p === null) {
+      p = lastTradeClose(l, isin, t);
       estimated++;
       estimatedSymbols.push(l.symbolOf.get(isin) || isin);
     }
@@ -574,8 +600,9 @@ export function holdingsAt(l: Ledger, t: number, priceAt: PriceAt, n = 8): Windo
   for (const isin of l.qtyChanges.keys()) {
     const q = qtyAt(l, isin, t);
     if (!q) continue;
-    let p = priceAt(isin, t), estimated = false;
-    if (p == null || !(p > 0)) { const tp = (l.lastPx.get(isin) || []).filter((x) => x.t <= t && x.px > 0); p = tp.length ? tp[tp.length - 1].px : null; estimated = true; }
+    const close = usableClose(priceAt(isin, t));
+    const p = close ?? lastTradeClose(l, isin, t);
+    const estimated = close === null;
     out.push({ symbol: l.symbolOf.get(isin) || isin, qty: Math.round(q * 100) / 100, price: p, value: p ? q * p : 0, estimated });
   }
   return out.sort((a, b) => b.value - a.value).slice(0, n);
@@ -585,11 +612,26 @@ export function holdingsAt(l: Ledger, t: number, priceAt: PriceAt, n = 8): Windo
  * zzz1242 — the book day by day (weekdays): value, cost of the shares held, net money put in, and the same money in the
  * index. One pass, so ~1,200 days × the holdings of each day.
  */
-export function dailySeries(l: Ledger, days: number[], priceAt: PriceAt, benchAt?: (t: number) => number | null): Array<{ d: string; value: number; cost: number; net: number; bench: number | null; ix: number | null }> {
+export interface TradebookGrowthPoint {
+  d: string;
+  value: number;
+  cost: number;
+  net: number;
+  /** Contributions multiplied by their dates in days, accumulated through this point. */
+  netDays: number;
+  estimated: number;
+  openingEstimates: number;
+  ix: number | null;
+  indexUnits: number;
+  missingIndexFlows: number;
+}
+
+export function dailySeries(l: Ledger, days: number[], priceAt: PriceAt, benchAt?: (t: number) => number | null, benchmarkFlowClose = benchAt): TradebookGrowthPoint[] {
   const isins = Array.from(l.qtyChanges.keys());
   const ptr = new Map<string, number>(), qty = new Map<string, number>();
-  let ci = 0, cost = 0, fi = 0, net = 0, units = 0;
-  const out: Array<{ d: string; value: number; cost: number; net: number; bench: number | null; ix: number | null }> = [];
+  const openings = l.estimatedOpenings.slice().sort((a, b) => a.from - b.from);
+  let ci = 0, cost = 0, fi = 0, net = 0, netDays = 0, indexUnits = 0, missingIndexFlows = 0, openingEstimates = 0;
+  const out: TradebookGrowthPoint[] = [];
   for (const t of days) {
     for (const isin of isins) {
       const ch = l.qtyChanges.get(isin)!;
@@ -598,27 +640,53 @@ export function dailySeries(l: Ledger, days: number[], priceAt: PriceAt, benchAt
       ptr.set(isin, i); qty.set(isin, q);
     }
     for (; ci < l.costChanges.length && l.costChanges[ci].t <= t; ci++) cost += l.costChanges[ci].d;
-    for (; fi < l.flows.length && l.flows[fi].t <= t; fi++) { const f = l.flows[fi]; net -= f.amt; const ix = benchAt?.(f.t); if (ix) units += -f.amt / ix; }
-    let value = 0;
+    for (; fi < l.flows.length && l.flows[fi].t <= t; fi++) {
+      const f = l.flows[fi];
+      if (f.amt === 0) continue;
+      net -= f.amt;
+      netDays -= f.amt * (f.t / DAY);
+      const ix = usableClose(benchmarkFlowClose?.(f.t));
+      if (ix === null) missingIndexFlows++;
+      else indexUnits -= f.amt / ix;
+    }
+    while (openingEstimates < openings.length && openings[openingEstimates].from <= t) openingEstimates++;
+    let value = 0, estimated = 0;
     for (const [isin, q] of qty) {
       if (!(q > 1e-9)) continue;
-      let p = priceAt(isin, t);
-      if (p == null || !(p > 0)) { const tp = l.lastPx.get(isin) || []; let k = -1; for (let j = 0; j < tp.length && tp[j].t <= t; j++) if (tp[j].px > 0) k = j; p = k >= 0 ? tp[k].px : null; }
-      if (p) value += q * p;
+      const close = usableClose(priceAt(isin, t));
+      if (close === null) estimated++;
+      value += q * (close ?? lastTradeClose(l, isin, t) ?? 0);
     }
-    const ix = benchAt?.(t);
-    out.push({ d: isoDay(t), value: Math.round(value), cost: Math.round(Math.max(0, cost)), net: Math.round(net), bench: ix ? Math.round(units * ix) : null, ix: ix ?? null });
+    out.push({ d: isoDay(t), value, cost: Math.max(0, cost), net, netDays, estimated, openingEstimates,
+      ix: usableClose(benchAt?.(t)), indexUnits, missingIndexFlows });
   }
   return out;
+}
+
+/** Price returns from the selected opening close. Modified Dietz weights each flow by time in the book. */
+export function growthPeriod(start: TradebookGrowthPoint, end: TradebookGrowthPoint) {
+  const complete = start.estimated === 0 && end.estimated === 0 && start.openingEstimates === end.openingEstimates;
+  const days = (dayMs(end.d) - dayMs(start.d)) / DAY;
+  const net = end.net - start.net;
+  const capital = days > 0 ? start.value + (net * (dayMs(end.d) / DAY) - (end.netDays - start.netDays)) / days : start.value;
+  const gain = complete ? end.value - start.value - net : null;
+  const indexValue = complete && start.ix !== null && end.ix !== null && start.missingIndexFlows === end.missingIndexFlows
+    ? ((start.value / start.ix) + end.indexUnits - start.indexUnits) * end.ix : null;
+  const indexGain = indexValue === null ? null : indexValue - start.value - net;
+  return {
+    gain, indexValue, indexGain,
+    priceReturn: gain !== null && capital > 0 ? gain / capital : null,
+    indexReturn: indexGain !== null && capital > 0 ? indexGain / capital : null,
+  };
 }
 
 export interface WindowReturn {
   label: string; from: string; to: string;
   startValue: number; endValue: number; invested: number; withdrawn: number;
-  gain: number;                // end + withdrawn + dividends − start − invested
+  gain: number | null;         // available with complete opening and ending valuations
   dividends: number;           // zzz1242 — estimated cash dividends received inside the window (in the gain and the XIRR)
   top: Array<{ symbol: string; qty: number; price: number | null; value: number; estimated: boolean }>;   // zzz1242 — largest holdings at the end
-  xirr: number | null;         // annual
+  xirr: number | null;         // annual for a year or longer, period rate for a shorter window
   simple: number | null;       // Modified Dietz, for the window (not annualised)
   bench: { xirr: number | null; endValue: number; gain: number } | null;
   estimated: number;
@@ -627,38 +695,51 @@ export interface WindowReturn {
 }
 
 /** Returns over [from, to]: the book at the close before `from`, the trade flows inside, the book at `to`. */
-export function windowReturn(l: Ledger, label: string, from: number, to: number, priceAt: PriceAt, benchAt?: (t: number) => number | null, divs?: Flow[]): WindowReturn {
+export function windowReturn(l: Ledger, label: string, from: number, to: number, priceAt: PriceAt, benchAt?: (t: number) => number | null, divs?: Flow[], benchmarkFlowClose = benchAt): WindowReturn {
   const start = valueAt(l, from - DAY, priceAt), end = valueAt(l, to, priceAt);
+  const estimatedSymbols = Array.from(new Set([
+    ...start.estimatedSymbols, ...end.estimatedSymbols,
+    ...l.estimatedOpenings.filter(o => o.from <= to && o.to >= from).map(o => o.symbol),
+  ]));
+  const complete = estimatedSymbols.length === 0;
   const divIn = (divs || []).filter((f) => f.t >= from && f.t <= to && f.amt > 0);
   const dividends = divIn.reduce((s, f) => s + f.amt, 0);
   const inside = l.flows.filter((f) => f.t >= from && f.t <= to);
   const invested = -inside.filter((f) => f.amt < 0).reduce((s, f) => s + f.amt, 0);
   const withdrawn = inside.filter((f) => f.amt > 0).reduce((s, f) => s + f.amt, 0);
-  const gain = end.value + withdrawn + dividends - start.value - invested;
+  const gain = complete ? end.value + withdrawn + dividends - start.value - invested : null;
   const flows: Flow[] = [...(start.value > 0 ? [{ t: from, amt: -start.value }] : []), ...inside, ...divIn, ...(end.value > 0 ? [{ t: to, amt: end.value }] : [])];
   const span = Math.max(1, to - from);
   // zzz1239 — an annual rate over a few days is meaningless (2 days of FY22 showed +1149% a year): under 60 days, none
   const shortWindow = to - from < 60 * DAY;
   // zzz1240 — under a year, an annual rate overstates (FY27 so far: +47% real, +88% "a year"); show the rate for the window itself
-  const annualised = to - from >= 360 * DAY;
-  const perWindow = (r: number | null) => (r == null || annualised ? r : Math.pow(1 + r, (to - from + DAY) / (365 * DAY)) - 1);
-  const weighted = start.value + inside.reduce((s, f) => s + (-f.amt) * ((to - f.t) / span), 0);
+  const annualised = to - from >= 365 * DAY;
+  const perWindow = (r: number | null) => (r == null || annualised ? r : Math.expm1(Math.log1p(r) * (to - from) / (365 * DAY)));
+  const weighted = start.value + [...inside, ...divIn].reduce((s, f) => s + (-f.amt) * ((to - f.t) / span), 0);
   let bench: WindowReturn['bench'] = null;
-  if (benchAt) {
-    // the same money in the index on the same days (PME)
-    const i0 = benchAt(from - DAY), i1 = benchAt(to);
-    if (i0 && i1) {
+  if (benchAt && complete) {
+    // Invest or withdraw the same amounts on the same dates at index closes.
+    const i0 = start.value > 0 ? usableClose(benchAt(from - DAY)) : 1;
+    const i1 = usableClose(benchAt(to));
+    if (i0 !== null && i1 !== null) {
       let units = start.value / i0;
-      for (const f of inside) { const ix = benchAt(f.t); if (ix) units += -f.amt / ix; }
+      for (const f of inside) {
+        if (f.amt === 0) continue;
+        const ix = usableClose(benchmarkFlowClose?.(f.t));
+        if (ix === null) { units = NaN; break; }
+        units -= f.amt / ix;
+      }
       const bEnd = units * i1;
-      const bFlows: Flow[] = [...(start.value > 0 ? [{ t: from, amt: -start.value }] : []), ...inside, ...(bEnd > 0 ? [{ t: to, amt: bEnd }] : [{ t: to, amt: bEnd }])];
-      bench = { xirr: shortWindow ? null : perWindow(xirr(bFlows)), endValue: bEnd, gain: bEnd + withdrawn - start.value - invested };
+      if (Number.isFinite(bEnd)) {
+        const bFlows: Flow[] = [...(start.value > 0 ? [{ t: from, amt: -start.value }] : []), ...inside, { t: to, amt: bEnd }];
+        bench = { xirr: shortWindow ? null : perWindow(xirr(bFlows)), endValue: bEnd, gain: bEnd + withdrawn - start.value - invested };
+      }
     }
   }
   return {
     label, from: isoDay(from), to: isoDay(to), startValue: start.value, endValue: end.value, invested, withdrawn, gain, dividends, top: holdingsAt(l, to, priceAt, 8),
-    xirr: shortWindow ? null : perWindow(xirr(flows)), simple: weighted > 0 ? gain / weighted : null, bench, estimated: Math.max(start.estimated, end.estimated),
-    estimatedSymbols: Array.from(new Set([...start.estimatedSymbols, ...end.estimatedSymbols])), annualised,
+    xirr: !complete || shortWindow ? null : perWindow(xirr(flows)), simple: gain !== null && weighted > 0 ? gain / weighted : null,
+    bench, estimated: estimatedSymbols.length, estimatedSymbols, annualised,
   };
 }
 

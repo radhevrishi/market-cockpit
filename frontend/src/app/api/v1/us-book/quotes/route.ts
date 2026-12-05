@@ -22,7 +22,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-export async function GET() {
+export async function GET(req: Request) {
   const { book, error } = await readUsBook(US_BOOK_OWNER);
   if (error) return NextResponse.json({ ok: false, error }, { status: 503 });
   const symbols = Array.from(new Set(book.holdings.map((h) => quoteSymbolFor(h))));
@@ -31,7 +31,8 @@ export async function GET() {
   const currencies = Array.from(new Set(['EUR', ...book.holdings.map((h) => h.currency), ...Object.keys(book.cash)]))
     .filter((c) => /^[A-Z]{3}$/.test(c) && c !== 'USD');
   const fxSymbols = currencies.map((c) => `${c}USD=X`);
-  const got = await fetchUsBookQuotes([...symbols, ...fxSymbols]);
+  const includeInr = new URL(req.url).searchParams.get('includeInr') === '1';
+  const got = await fetchUsBookQuotes([...symbols, ...fxSymbols, ...(includeInr ? ['USDINR=X'] : [])]);
 
   const quotes: Record<string, any> = {};
   for (const s of symbols) quotes[s] = got[s];
@@ -40,12 +41,14 @@ export async function GET() {
   const fxDetail: Record<string, { rate: number | null; at: string | null; source: string; symbol: string; error: string | null }> = {};
   for (const c of currencies) {
     const q = got[`${c}USD=X`];
-    const rate = q && q.price != null && (q.currency == null || q.currency === 'USD') ? q.price : null;
+    const rate = q && q.price != null && q.currency === 'USD' ? q.price : null;
     if (rate != null) fx[c] = rate;
     fxDetail[c] = { rate, at: q?.marketTime ?? null, source: 'Yahoo Finance', symbol: `${c}USD=X`, error: rate != null ? null : (q?.error || 'no rate returned') };
   }
+  const inr = got['USDINR=X'];
   return NextResponse.json({
     ok: true, at: new Date().toISOString(), quotes, fx, fxDetail,
+    ...(includeInr ? { usdToInr: { rate: inr?.currency === 'INR' ? inr.price : null, at: inr?.marketTime ?? null } } : {}),
     priced: Object.values(quotes).filter((q: any) => q?.price != null).length, requested: symbols.length,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

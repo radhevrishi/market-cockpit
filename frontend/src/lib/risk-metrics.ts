@@ -23,20 +23,22 @@ export interface QuoteLite {
 
 /** A holding joined to its live quote and derived risk numbers. */
 export interface RiskPosition {
+  id: string;
   symbol: string;
+  venue: string;
+  currency: string | null;
   quantity: number;
-  entryPrice: number;
-  notes?: string;
-  quote: QuoteLite | null;
-  region: Region | null;   // inferred from which feed matched
+  entryPrice: number | null;
+  region: Region | null;   // source book
   sector: string;
   livePrice: number | null;
-  marketValue: number | null; // native currency (₹ or $)
+  marketValue: number | null; // signed native value
   marketValueInr: number | null;
-  weight: number | null;   // fraction of priced equity after currency conversion
+  weight: number | null;   // fraction of gross priced exposure in INR
   pnlPct: number | null;   // vs entry, using live price
   distFromHigh: number | null;
   liquidity: number | null;
+  quoteTime: string | null;
 }
 
 // ── symbol helpers ──────────────────────────────────────────────────────────
@@ -127,20 +129,27 @@ export function extractQuoteRows(payload: any): any[] {
 
 // ── concentration math ──────────────────────────────────────────────────────
 
-export function valueRiskPositions<T extends Pick<RiskPosition, 'quantity' | 'region' | 'livePrice'>>(positions: T[], usdToInr: number) {
+export function valueRiskPositions<T extends Pick<RiskPosition, 'quantity' | 'currency' | 'region' | 'livePrice'>>(positions: T[], ratesToInr: Record<string, number>) {
   const valued = positions.map(position => {
-    const { quantity, region, livePrice } = position;
+    const { quantity, currency, region, livePrice } = position;
     const nativeValue = quantity * (livePrice ?? 0);
-    const inrValue = region === 'us' ? nativeValue * usdToInr : nativeValue;
-    const priced = region !== null && quantity > 0 && livePrice !== null && livePrice > 0
-      && Number.isFinite(inrValue) && inrValue > 0;
-    return { ...position, marketValue: priced ? nativeValue : null, marketValueInr: priced ? inrValue : null };
+    const marketValue = region !== null && currency && livePrice !== null && livePrice > 0
+      && Number.isFinite(nativeValue) && nativeValue !== 0 ? nativeValue : null;
+    const rate = currency === 'INR' ? 1 : ratesToInr[currency ?? ''];
+    const inrValue = marketValue !== null && rate > 0 ? marketValue * rate : null;
+    return { ...position, marketValue, marketValueInr: inrValue !== null && Number.isFinite(inrValue) ? inrValue : null };
   });
-  const totalValueInr = valued.reduce((sum, p) => sum + (p.marketValueInr ?? 0), 0);
+  const totalValueInr = valued.reduce((sum, p) => sum + Math.abs(p.marketValueInr ?? 0), 0);
   return {
     totalValueInr,
-    positions: valued.map(p => ({ ...p, weight: p.marketValueInr === null ? null : p.marketValueInr / totalValueInr })),
+    positions: valued.map(p => ({ ...p, weight: p.marketValueInr === null ? null : Math.abs(p.marketValueInr) / totalValueInr })),
   };
+}
+
+/** A one-week bound allows for weekends and normal market holidays. */
+export function recentRiskMark(at: unknown, now = Date.now()): at is string {
+  const time = typeof at === 'string' ? Date.parse(at) : NaN;
+  return Number.isFinite(time) && time <= now + 5 * 60_000 && now - time <= 7 * 86_400_000;
 }
 
 /** Herfindahl-Hirschman Index on a set of weight fractions (0..1). Returns 0..10000. */

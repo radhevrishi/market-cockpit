@@ -54,6 +54,7 @@ test('dividends are in a period\'s gain; the series carries the cost of the shar
   const pa = () => 110;
   const w = windowReturn(l, 'FY26', dayMs('2025-04-01'), dayMs('2026-03-31'), pa, undefined, [{ t: dayMs('2025-08-01'), amt: 500 }]);
   assert.equal(w.dividends, 500);
+  assert.ok(w.gain !== null);
   assert.equal(Math.round(w.gain), 50 * 110 + 50 * 120 + 500 - 100 * 100);
   assert.equal(w.top[0].qty, 50);
   const s = dailySeries(l, [dayMs('2025-04-01'), dayMs('2025-10-01')], pa);
