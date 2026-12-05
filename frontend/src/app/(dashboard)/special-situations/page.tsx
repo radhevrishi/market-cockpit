@@ -5,104 +5,23 @@ import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import DemandResearch from '@/components/special-situations/DemandResearch';
 import { ShowMoreBar } from '@/components/guidance-upgrades/GuMore';
-import { PendingContext, pendingMapOf, NotCheckedChip } from '@/components/special-situations/pending-context';
-import { SsCountPanel, SsVerifyBanner, ShowUnverifiedToggle, UnverifiedSection, useShowUnverified, type SsCountFeed } from '@/components/special-situations/SsCountPanel';
 import pageStyles from './SpecialSituations.module.css';
 import { useSearchParams } from 'next/navigation';
-import { ExternalLink, AlertTriangle } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import api from '@/lib/api';
 import { computeMergerArb, fmtPct } from '@/lib/merger-arb';
-// PATCH 0328 — Wire lifecycle + playbook intelligence into event cards
-import { getPlaybook } from '@/lib/specsit-playbooks';
-import type { LifecycleState } from '@/lib/special-sit-lifecycle';
-import { LIFECYCLE_CONFIG } from '@/lib/special-sit-lifecycle';
-// PATCH 0353 — Phase 1 institutional rebuild: wire deal-probability for
-// per-row prob chip + the Best Risk/Reward leaderboard at top of feed.
 import { computeDealProbability } from '@/lib/deal-probability';
 import type { FilingTier } from '@/lib/deal-probability';
-// PATCH 0254 — Source-tier classifier (PRIMARY / SPECIALIST / SECONDARY / AGGREGATOR)
-import { classifySource, TIER_VISUAL } from '@/lib/source-tiers';
 // zzz1066 — one final event set (S01/S04), issuer identity + provenance (S02), separated deal maths (S03)
 import { type SpecSitFinalMeta, type FinalCounts } from '@/lib/special-sit-final';
 import { computeDealAnalytics, milestoneFor, rankEstablished, effectiveEventType, type DealAnalytics } from '@/lib/special-sit-analytics';
-import { FEED_QUARANTINE_LABEL } from '@/lib/special-sit-feed-quality';
-import { finalListOf, archivedListOf, evidenceFilterCounts, applyEvidenceFilter, type EvidenceFilter } from '@/components/special-situations/final-set';
+import { finalListOf, evidenceOf, applyEvidenceFilter } from '@/components/special-situations/final-set';
 
 const MultibaggerRadar = dynamic(() => import('@/components/special-situations/MultibaggerRadar'), {
   loading: () => <p role="status">Loading catalysts…</p>,
 });
 
 // zzz1066: next-milestone estimates moved to lib/special-sit-analytics.ts (milestoneFor), anchored to the event date.
-
-/** PATCH 0259 — Decay color for the age chip based on event-specific
- *  half-life. Tender offers decay fastest, mergers slowest. */
-function ageColorFor(eventType: string, ageHours: number): string {
-  const halfLifeDays: Record<string, number> = {
-    TENDER_OFFER: 15, BUYBACK_TENDER: 15, OPEN_OFFER: 21, GOING_PRIVATE: 30,
-    MERGER_DEFINITIVE: 60, ACQUISITION_PUBLIC: 60,
-    SPIN_OFF: 45, DEMERGER_INDIA: 45, IPO_SUBSIDIARY: 30,
-    BUYBACK: 30, NCLT_RESOLUTION: 30, INDEX_INCLUSION: 14,
-    PREFERENTIAL_ALLOTMENT: 30, PROMOTER_STAKE_UP: 60,
-  };
-  const hl = (halfLifeDays[eventType] || 30) * 24;
-  const ratio = ageHours / hl;
-  if (ratio < 0.3) return '#10B981';  // fresh
-  if (ratio < 0.7) return '#22D3EE';  // warm
-  if (ratio < 1.0) return '#F59E0B';  // aging
-  return '#EF4444';                    // expired
-}
-
-/** PATCH 0260 — India-specific sub-category refinement from headline. */
-function inferIndiaSubcategory(title: string, eventType: string): string | null {
-  const t = (title || '').toLowerCase();
-  if (/preferential\s+allotment|preferential\s+issue/.test(t)) return 'Preferential allotment';
-  if (/warrant.*convert|warrants?\s+conversion/.test(t)) return 'Warrants conversion';
-  if (/\bofs\b|offer for sale/.test(t)) return 'OFS (offer for sale)';
-  if (/promoter.*(stake|holding).*(increase|up|hike|rise)|promoter\s+buy/.test(t)) return 'Promoter stake hike';
-  if (/(nclt|insolvency|resolution\s+plan|cirp)/.test(t)) return 'NCLT / CIRP';
-  if (/delist(ing)?/.test(t)) return 'Delisting attempt';
-  if (/sme\s+(migration|to\s+main)/.test(t)) return 'SME → Main Board';
-  if (/(index\s+inclusion|added to|joining\s+nifty|joining\s+bse)/.test(t)) return 'Index inclusion';
-  if (/(index\s+exclusion|removed from)/.test(t)) return 'Index exclusion';
-  if (/holding\s+company|hold\s*co|holdco/.test(t)) return 'HoldCo discount';
-  if (/sum.?of.?parts|sotp/.test(t)) return 'SoP arbitrage';
-  if (/qip|qualified\s+institutional/.test(t)) return 'QIP';
-  if (/rights\s+issue/.test(t)) return 'Rights issue';
-  return null;
-}
-
-/** PATCH 0254 — Map an event_type to its likely institutional alpha source.
- *  Surfaced as a single inline tag so users know WHY this event is tradable
- *  before reading the full card. */
-function expectedAlphaFor(eventType: string): { label: string; tone: { solid: string; bg: string; border: string }; typicalIRR?: string } | null {
-  // AUDIT_100 #74 — surface historical typical-IRR per event_type for
-  // institutional benchmarking. Numbers are static lookups from common
-  // arbitrage research (p25/p50/p75 of net IRR after close); not live.
-  const yellow = { solid: '#F59E0B', bg: '#F59E0B15', border: '#F59E0B40' };
-  const cyan   = { solid: '#22D3EE', bg: '#22D3EE15', border: '#22D3EE40' };
-  const green  = { solid: '#10B981', bg: '#10B98115', border: '#10B98140' };
-  const violet = { solid: '#A78BFA', bg: '#A78BFA15', border: '#A78BFA40' };
-  const map: Record<string, { label: string; tone: typeof yellow; typicalIRR?: string }> = {
-    OPEN_OFFER:           { label: 'Spread capture',         tone: cyan,   typicalIRR: '6-12-20% (p25-p50-p75)' },
-    TENDER_OFFER:         { label: 'Spread capture',         tone: cyan,   typicalIRR: '5-10-18%' },
-    BUYBACK_TENDER:       { label: 'Spread + odd-lot capture', tone: cyan, typicalIRR: '4-9-16%' },
-    BUYBACK:              { label: 'Float reduction',        tone: green,  typicalIRR: '2-5-12% over 60-90d' },
-    GOING_PRIVATE:        { label: 'Spread + forced exit',   tone: cyan,   typicalIRR: '8-15-25%' },
-    MERGER_DEFINITIVE:    { label: 'Spread capture',         tone: cyan,   typicalIRR: '4-8-15%' },
-    ACQUISITION_PUBLIC:   { label: 'Spread capture',         tone: cyan,   typicalIRR: '5-10-18%' },
-    SPIN_OFF:             { label: 'SoP unlock + re-rating', tone: violet, typicalIRR: '12-25-45% over 6-12mo' },
-    DEMERGER_INDIA:       { label: 'HoldCo discount → SoP',  tone: violet, typicalIRR: '10-20-40% over 6-12mo' },
-    IPO_SUBSIDIARY:       { label: 'SoP unlock',             tone: violet, typicalIRR: '8-15-30%' },
-    PREFERENTIAL_ALLOTMENT: { label: 'Conviction signal · float +', tone: yellow, typicalIRR: '5-15-35% over 12mo' },
-    PROMOTER_STAKE_UP:    { label: 'Insider conviction',     tone: yellow, typicalIRR: '8-18-30% over 12mo' },
-    INDEX_INCLUSION:      { label: 'Forced buying',          tone: green,  typicalIRR: '3-8-15% in 30d window' },
-    INDEX_EXCLUSION:      { label: 'Forced selling',         tone: green,  typicalIRR: '-12 to -5 to -2% in 30d (mean-revert after)' },
-    DELISTING:            { label: 'Forced delisting price', tone: cyan,   typicalIRR: '10-25-50% over 6-18mo' },
-    NCLT_RESOLUTION:      { label: 'Distressed re-rating',   tone: violet, typicalIRR: '-50 to 30 to 150% (wide variance)' },
-    REVERSE_MERGER:       { label: 'Backdoor listing',       tone: violet, typicalIRR: '10-30-70% wide variance' },
-  };
-  return map[eventType] || null;
-}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PATCH 0167 — Rejected Reasons (persistent per-event notes)
@@ -204,24 +123,6 @@ interface LiveFeedResp {
   // PATCH 0105
   events?: CanonicalEvent[];
   by_tier?: Record<'TIER_1' | 'TIER_2' | 'WATCHLIST' | 'NOISE', number>;
-  // PATCH 0431 — institutional diagnostics
-  coverage_diagnostic?: Array<{
-    bucket: string;
-    emoji: string;
-    event_types: string[];
-    count: number;
-    note: string;
-  }>;
-  event_type_counts?: Record<string, number>;
-  // zzz854 — one count model + AI verification state (all optional: an older cached payload lacks them)
-  count_model?: SsCountFeed['count_model'];
-  held_back?: SsCountFeed['held_back'];
-  verification?: SsCountFeed['verification'];
-  awaitingVerification?: SsCountFeed['awaitingVerification'];
-  awaitingVerificationCount?: number;
-  verificationAudit?: SsCountFeed['verificationAudit'];
-  by_tier_before_verification?: Record<string, number> | null;
-  coverage_diagnostic_raw?: SsCountFeed['coverage_diagnostic_raw'];
   // zzz1066 — the one final set (S01)
   final_contract?: string;
   final_events?: CanonicalEvent[];
@@ -266,65 +167,6 @@ function useLiveFeed(enabled: boolean) {
   });
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// ALGORITHMIC TIER CLASSIFICATION (no hardcoding)
-//
-// Tier 1 (Hard catalyst): event within last 14 days AND has ≥1 ticker AND
-//                         type ∈ {SPIN, MA, CAP-tender}
-// Tier 2 (Watchlist):     event within 30 days (anything else)
-// Archive:                older — kept for pattern reference
-//
-// Pure algorithmic scoring — no per-company logic.
-// ═══════════════════════════════════════════════════════════════════════════
-
-type Tier = 'TIER_1' | 'TIER_2' | 'ARCHIVE';
-
-interface ScoredEvent extends LiveFeedItem {
-  score: number;        // 0-100, algorithmic
-  tier: Tier;
-  freshness: 'TODAY' | 'THIS_WEEK' | 'RECENT' | 'OLDER';
-}
-
-function scoreEvent(it: LiveFeedItem): { score: number; tier: Tier; freshness: ScoredEvent['freshness'] } {
-  let score = 0;
-  // Freshness component (0-40)
-  let freshness: ScoredEvent['freshness'] = 'OLDER';
-  if (it.age_hours <= 24) { score += 40; freshness = 'TODAY'; }
-  else if (it.age_hours <= 7 * 24) { score += 30; freshness = 'THIS_WEEK'; }
-  else if (it.age_hours <= 30 * 24) { score += 18; freshness = 'RECENT'; }
-  else { score += 5; freshness = 'OLDER'; }
-
-  // Type component (0-30)
-  if (it.category === 'SPIN') score += 30;        // hardest catalyst — fixed record date
-  else if (it.category === 'MA') score += 28;     // hard cash spread / open offer
-  else if (it.category === 'CAP') score += 22;    // tender buybacks have date; open-market doesn't
-  else score += 15;                                // TURN — softer
-
-  // Ticker specificity (0-20)
-  score += Math.min(20, it.tickers.length * 7);
-
-  // Source institutional weight (0-10)
-  const SRC_WEIGHT: Record<string, number> = {
-    'Reuters Business': 10, 'Reuters Tech': 9, 'BS Companies': 9,
-    'BS Markets': 8, 'Livemint Companies': 8, 'ET Markets': 8,
-    'ET Industry': 7, 'NDTV Profit': 7, 'MarketWatch Top': 7,
-    'CNBC Top': 7, 'CNBC Finance': 7, 'MarketWatch Mkts': 6,
-    'SeekingAlpha News': 6, 'Yahoo Finance': 5,
-  };
-  score += SRC_WEIGHT[it.source] ?? 5;
-
-  // Tier assignment — pure thresholds
-  let tier: Tier = 'ARCHIVE';
-  const isHardCatalyst = (it.category === 'SPIN' || it.category === 'MA' || it.category === 'CAP') &&
-                         it.age_hours <= 14 * 24 &&
-                         it.tickers.length >= 1;
-  if (isHardCatalyst) tier = 'TIER_1';
-  else if (it.age_hours <= 30 * 24) tier = 'TIER_2';
-  else tier = 'ARCHIVE';
-
-  return { score, tier, freshness };
-}
-
 const CAT_META: Record<Category, { label: string; color: string; icon: string }> = {
   SPIN:    { label: 'Spin-off / Demerger',                color: '#22D3EE', icon: '🔀' },
   MA:      { label: 'M&A / Open Offer / Acquisition',     color: '#FBBF24', icon: '🤝' },
@@ -334,12 +176,6 @@ const CAT_META: Record<Category, { label: string; color: string; icon: string }>
   // PATCH 0532 — new categories
   CAPEX:   { label: 'Capacity Expansion / New Venture',   color: '#F97316', icon: '🏭' },
   CONCALL: { label: 'First Presentation / Concall',       color: '#60A5FA', icon: '🎙' },
-};
-
-const TIER_META: Record<Tier, { label: string; color: string; tagline: string }> = {
-  TIER_1:  { label: 'Tier 1 — Hard Catalyst (≤14d, has ticker)', color: '#EF4444', tagline: 'Recent + named ticker + actionable type' },
-  TIER_2:  { label: 'Tier 2 — Watchlist (≤30d)',                  color: '#F59E0B', tagline: 'Recent but lower signal' },
-  ARCHIVE: { label: 'Archive (>30d)',                              color: '#6B7A8D', tagline: 'Reference / pattern catalogue' },
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -370,8 +206,8 @@ export default function SpecialSituationsPage() {
   const demandView = active === 'demand';
   const eventView = ['radar', 'all', 'analytics', 'discover'].includes(active);
   const primaryTabs = TABS.slice(0, 4);
-  const tools = TABS.slice(4);
-  const activeTool = tools.find(t => t.id === active);
+  const tools = TABS.slice(4).filter(t => t.id !== 'discover');
+  const activeTool = TABS.slice(4).find(t => t.id === active);
 
   function selectTab(next: Tab) {
     const url = new URL(window.location.href);
@@ -383,9 +219,7 @@ export default function SpecialSituationsPage() {
     window.history.pushState(null, '', url);
   }
   const [region, setRegion] = useState<'ALL' | 'IN' | 'US' | 'GLOBAL'>('ALL');
-  // PATCH 0252 — Clickable tier/category filters. Clicking a Stat box toggles
-  // the filter; multiple categories may be selected (OR semantics).
-  const [tierFilter, setTierFilter] = useState<'ALL' | 'TIER_1' | 'TIER_2' | 'WATCHLIST' | 'NOISE'>('ALL');
+  const [tierFilter, setTierFilter] = useState<'ALL' | 'TIER_1' | 'TIER_2' | 'WATCHLIST'>('ALL');
   // AUDIT_100 #32 — show-only-monitored toggle so users can review what they
   // previously flagged-for-monitor without restoring each one. Pure UI filter,
   // reads from the same REJECTED_LS_KEY localStorage map the card uses.
@@ -404,22 +238,14 @@ export default function SpecialSituationsPage() {
   }, []);
   const monitoredCount = useMemo(() => Object.keys(monitoredMap || {}).length, [monitoredMap]);
   const [catFilterSet, setCatFilterSet] = useState<Set<Category>>(new Set());
-  // PATCH 0433 — Coverage-bucket filter (clickable institutional categories)
-  const [coverageFilterSet, setCoverageFilterSet] = useState<Set<string>>(new Set());
   const toggleCat = (c: Category) => setCatFilterSet(prev => {
     const next = new Set(prev);
     if (next.has(c)) next.delete(c); else next.add(c);
     return next;
   });
-  const toggleCoverageBucket = (bucket: string) => setCoverageFilterSet(prev => {
-    const next = new Set(prev);
-    if (next.has(bucket)) next.delete(bucket); else next.add(bucket);
-    return next;
-  });
-  const clearFilters = () => { setTierFilter('ALL'); setCatFilterSet(new Set()); setCoverageFilterSet(new Set()); setEvidenceFilter('CONFIRMED'); setIncludeRoutine(false); };
-  const anyFilterActive = tierFilter !== 'ALL' || catFilterSet.size > 0 || coverageFilterSet.size > 0;
+  const anyFilterActive = tierFilter !== 'ALL' || catFilterSet.size > 0 || monitoredOnly;
 
-  const { data: feed, isLoading, error, dataUpdatedAt, refetch, isFetching } = useLiveFeed(eventView);
+  const { data: feed, isLoading, error, refetch, isFetching } = useLiveFeed(eventView);
 
   // PATCH 0105: PRIMARY data source is now feed.events (canonical events with
   // catalyst scoring, tradability filter, why_tradable blocks).  Old by_category
@@ -429,62 +255,23 @@ export default function SpecialSituationsPage() {
   // Older cached payloads without final_events fall back to the events that are neither held back nor merged copies.
   const canonicalEvents: CanonicalEvent[] = useMemo(() => finalListOf(feed as any, region) as CanonicalEvent[], [feed, region]);
 
-  // PATCH 0433 — Map each event_type to its institutional coverage bucket
-  // (mirrors lib/specsit-institutional.ts computeCoverageDiagnostic).
-  const eventTypeToBucket = (et: string): string => {
-    if (['TENDER_OFFER','MERGER_DEFINITIVE','MERGER_RECOMMENDATION','GOING_PRIVATE','OPEN_OFFER','ACQUISITION_PUBLIC'].includes(et)) return 'M&A / Merger Arb';
-    if (['SPIN_OFF','DEMERGER_INDIA','IPO_SUBSIDIARY'].includes(et)) return 'Spin-offs / Demergers';
-    if (['RIGHTS_ISSUE','RIGHTS_ISSUE_DEEP','CONVERTIBLE_PIPE','PROMOTER_BACKSTOP','QIP_PLACEMENT'].includes(et)) return 'Rights / Warrants / PIPE';
-    if (['BUYBACK_TENDER','BUYBACK_OPEN_MARKET','DIVIDEND_HIKE'].includes(et)) return 'Buybacks / Capital Return';
-    if (['ASSET_SALE_MONETIZATION','STAKE_SALE'].includes(et)) return 'Asset Sales / Monetization';
-    if (['NCLT_IBC_ADMISSION','NCLT_IBC_RESOLUTION'].includes(et)) return 'NCLT / IBC / Distressed';
-    if (['TURNAROUND_OPERATING','TURNAROUND_NARRATIVE'].includes(et)) return 'Operating Turnaround';
-    if (et === 'CAPEX_EXPANSION') return 'Capacity / New Ventures';
-    if (et === 'FIRST_CONCALL') return 'First Concall / Presentation';
-    if (['INDEX_INCLUSION','INDEX_EXCLUSION'].includes(et)) return 'Index Arbitrage';
-    if (['HOLDCO_ARB_TRIGGER','STUB_TRADE_TRIGGER'].includes(et)) return 'HoldCo / Stub Trades';
-    if (['GOVERNANCE_CRISIS','SEBI_REGULATORY_ACTION','AUDITOR_QUALIFIED','PROMOTER_PLEDGE_UNWIND'].includes(et)) return 'Governance / Regulatory';
-    if (['BONUS_ISSUE','STOCK_SPLIT'].includes(et)) return 'Bonus / Split / Other';
-    return 'Other';
-  };
-
-  // PATCH 0252/0433 — Apply user-selected tier + category + coverage-bucket
-  // filters before deriving tier1/tier2/watchlist lists. Counts stay computed
-  // on `canonicalEvents` so the Stat boxes always show the total available;
-  // only the rendered list shrinks.
-  // zzz1066 — default research view: Confirmed / Pending / Archived chips (counts are for the whole final set of this region)
-  const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('CONFIRMED');
-  const [includeRoutine, setIncludeRoutine] = useState(false);
   const focusEventId = active === 'all' ? searchParams?.get('event') || null : null;
   const issuerFilter = active === 'all' ? searchParams?.get('issuer')?.toUpperCase() || null : null;
   const issuerMarket = searchParams?.get('market');
-  const selectedEvidence = focusEventId ? 'ALL' : evidenceFilter;
-  function changeEvidence(next: EvidenceFilter) {
-    if (focusEventId) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('event');
-      window.history.replaceState(null, '', url);
-    }
-    setEvidenceFilter(next);
-  }
+  const focusEvent = focusEventId ? (finalListOf(feed) as CanonicalEvent[]).find(event => event.event_id === focusEventId) : undefined;
   const matchesIssuer = useCallback((event: CanonicalEvent) => {
     const issuer = event.final?.issuer;
     return !issuerFilter || (issuer?.state === 'RESOLVED' && issuer.ticker === issuerFilter
       && (!issuerMarket || issuer.market === issuerMarket));
   }, [issuerFilter, issuerMarket]);
-  const archivedEvents: CanonicalEvent[] = useMemo(() => (archivedListOf(feed, region) as CanonicalEvent[]).filter(matchesIssuer), [feed, region, matchesIssuer]);
-  const evidenceCounts = useMemo(() => evidenceFilterCounts(canonicalEvents as any, archivedEvents as any), [canonicalEvents, archivedEvents]);
+  const confirmed = useMemo(() => applyEvidenceFilter(canonicalEvents, 'CONFIRMED').filter(e => e.tier !== 'NOISE')
+    .sort((a, b) => Number(b.final?.issuer.state === 'RESOLVED') - Number(a.final?.issuer.state === 'RESOLVED')), [canonicalEvents]);
+  const confirmedIds = useMemo(() => new Set(confirmed.map(e => e.event_id)), [confirmed]);
   const filteredCanonicalEvents: CanonicalEvent[] = useMemo(() => {
-    return applyEvidenceFilter(canonicalEvents, selectedEvidence).filter(e => {
-      if (focusEventId) return e.event_id === focusEventId;
+    return confirmed.filter(e => {
       if (!matchesIssuer(e)) return false;
-      if (!includeRoutine && tierFilter !== 'NOISE' && e.tier === 'NOISE') return false;
       if (tierFilter !== 'ALL' && e.tier !== tierFilter) return false;
       if (catFilterSet.size > 0 && !catFilterSet.has(e.category as Category)) return false;
-      if (coverageFilterSet.size > 0) {
-        const bucket = eventTypeToBucket(String(e.event_type));
-        if (!bucket || !coverageFilterSet.has(bucket)) return false;
-      }
       // AUDIT_100 #32 — when toggled, render ONLY events the user previously
       // moved to MONITOR. Event id matches the localStorage key used by the card.
       if (monitoredOnly) {
@@ -492,42 +279,14 @@ export default function SpecialSituationsPage() {
       }
       return true;
     });
-  }, [canonicalEvents, selectedEvidence, includeRoutine, focusEventId, matchesIssuer, tierFilter, catFilterSet, coverageFilterSet, monitoredOnly, monitoredMap]);
+  }, [confirmed, matchesIssuer, tierFilter, catFilterSet, monitoredOnly, monitoredMap]);
 
   // zzz855: memoised so the All tab (and its risk/reward board) is not rebuilt on every unrelated render
-  const { tier1Canonical, tier2Canonical, watchlistCanonical, lowSignalCanonical } = useMemo(() => ({
+  const { tier1Canonical, tier2Canonical, watchlistCanonical } = useMemo(() => ({
     tier1Canonical: filteredCanonicalEvents.filter((e) => e.tier === 'TIER_1'),
     tier2Canonical: filteredCanonicalEvents.filter((e) => e.tier === 'TIER_2'),
     watchlistCanonical: filteredCanonicalEvents.filter((e) => e.tier === 'WATCHLIST'),
-    // zzz1057: shown events in the NOISE tier were counted in the header but rendered nowhere. Listed (collapsed) as Low signal.
-    lowSignalCanonical: filteredCanonicalEvents.filter((e) => e.tier === 'NOISE'),
   }), [filteredCanonicalEvents]);
-  // NOISE tier hidden from primary view (fund housekeeping, rumors, unclassified)
-
-  // Legacy fallback: if events array is empty (cache pre-0105 deploy), fall back
-  // to the old per-item algorithmic tier classification so the page never blanks.
-  const allEvents: ScoredEvent[] = useMemo(() => {
-    if (!feed || (feed.events && feed.events.length > 0)) return [];
-    const flat = (Object.keys(feed.by_category) as Category[]).flatMap((c) => feed.by_category[c]);
-    return flat
-      .filter((it) => region === 'ALL' || it.region === region)
-      .map((it) => ({ ...it, ...scoreEvent(it) }))
-      .sort((a, b) => b.score - a.score);
-  }, [feed, region]);
-
-  const { tier1, tier2, archive } = useMemo(() => ({
-    tier1: allEvents.filter((e) => e.tier === 'TIER_1'),
-    tier2: allEvents.filter((e) => e.tier === 'TIER_2'),
-    archive: allEvents.filter((e) => e.tier === 'ARCHIVE'),
-  }), [allEvents]);
-
-  const confirmed = useMemo(() => applyEvidenceFilter(canonicalEvents, 'CONFIRMED'), [canonicalEvents]);
-  const confirmedIds = useMemo(() => new Set(confirmed.map(e => e.event_id)), [confirmed]);
-  const coverage = ((feed as any)?.coverage_diagnostic || []) as Array<{ bucket: string; count: number }>;
-  const radarEvents: CanonicalEvent[] = useMemo(() => (feed?.events || []).filter((e) => region === 'ALL' || e.region === region), [feed, region]);
-  const [showUnverified, setShowUnverified] = useShowUnverified();
-  const pendingMap = useMemo(() => pendingMapOf(feed?.events as any), [feed]);
-  const awaitingEventCount = useMemo(() => (feed?.events || []).filter(e => e.quarantine_reason === 'AWAITING_VERIFICATION').length, [feed]);
 
   return (
     <div className={pageStyles.shell}>
@@ -550,25 +309,30 @@ export default function SpecialSituationsPage() {
           </details>
         </nav>
       </header>
-      <PendingContext.Provider value={pendingMap}>
       <div className={pageStyles.body}>
         {eventView && (
           <div className={pageStyles.eventBar}>
-            <label>Market
+            {!focusEventId && <label>Market
               <select value={region} onChange={event => setRegion(event.target.value as typeof region)}>
                 <option value="ALL">All markets</option>
                 <option value="IN">India</option>
                 <option value="US">United States</option>
                 <option value="GLOBAL">Global</option>
               </select>
-            </label>
+            </label>}
             {issuerFilter && <button type="button" onClick={() => {
               const url = new URL(window.location.href);
               url.searchParams.delete('issuer');
               window.history.replaceState(null, '', url);
             }}>Clear {issuerFilter} filter ×</button>}
-            {active === 'all' && <details className={pageStyles.filters}>
-              <summary>Event filters{anyFilterActive || monitoredOnly || includeRoutine ? ' · on' : ''}</summary>
+            {focusEventId && <button type="button" onClick={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('event');
+              url.searchParams.set('tab', 'all');
+              window.history.replaceState(null, '', url);
+            }}>Back to confirmed events</button>}
+            {active === 'all' && !focusEventId && <details className={pageStyles.filters}>
+              <summary>Event filters{anyFilterActive ? ' · on' : ''}</summary>
               <div className={pageStyles.filterBody}>
                 <label>Priority
                   <select value={tierFilter} onChange={event => setTierFilter(event.target.value as typeof tierFilter)}>
@@ -576,7 +340,6 @@ export default function SpecialSituationsPage() {
                     <option value="TIER_1">Hard catalyst</option>
                     <option value="TIER_2">Potential catalyst</option>
                     <option value="WATCHLIST">Watchlist</option>
-                    <option value="NOISE">Low signal</option>
                   </select>
                 </label>
                 <fieldset><legend>Event types</legend>
@@ -584,14 +347,8 @@ export default function SpecialSituationsPage() {
                     <input type="checkbox" checked={catFilterSet.has(c)} onChange={() => toggleCat(c)} /> {CAT_META[c].label}
                   </label>)}
                 </fieldset>
-                {coverage.some(b => b.count > 0) && <fieldset><legend>Coverage categories</legend>
-                  {coverage.filter(b => b.count > 0).map(b => <label key={b.bucket}>
-                    <input type="checkbox" checked={coverageFilterSet.has(b.bucket)} onChange={() => toggleCoverageBucket(b.bucket)} /> {b.bucket}
-                  </label>)}
-                </fieldset>}
                 {monitoredCount > 0 && <label><input type="checkbox" checked={monitoredOnly} onChange={() => setMonitoredOnly(v => !v)} /> Monitored only</label>}
-                <label><input type="checkbox" checked={includeRoutine} onChange={() => setIncludeRoutine(v => !v)} /> Include low-signal events</label>
-                <button type="button" onClick={() => { clearFilters(); setMonitoredOnly(false); changeEvidence('CONFIRMED'); }}>Reset filters</button>
+                <button type="button" onClick={() => { setTierFilter('ALL'); setCatFilterSet(new Set()); setMonitoredOnly(false); }}>Reset filters</button>
               </div>
             </details>}
             <button type="button" className={pageStyles.refresh} disabled={isFetching} onClick={() => void refetch()}>
@@ -601,24 +358,14 @@ export default function SpecialSituationsPage() {
         )}
         {demandView && <DemandResearch />}
         {active === 'radar' && (
-          <MultibaggerRadar events={radarEvents} region={region} isLoading={isLoading} error={error} countModel={feed?.count_model} confirmedIds={confirmedIds} />
+          <MultibaggerRadar events={canonicalEvents} region={region} isLoading={isLoading} error={error} confirmedIds={confirmedIds} />
         )}
         {active === 'all' && (
-          <EvidenceFilterBar value={selectedEvidence} onChange={changeEvidence} counts={evidenceCounts}
-            shown={selectedEvidence === 'ARCHIVED' ? archivedEvents.length : filteredCanonicalEvents.length}
-            total={evidenceFilter === 'ARCHIVED' ? archivedEvents.length : canonicalEvents.length}
-            filtersOn={anyFilterActive || monitoredOnly} region={region} focusEventId={focusEventId} />
+          focusEvent
+            ? <CanonicalEventCard key={focusEvent.event_id} ev={focusEvent} />
+            : <AllSituationsCanonical isLoading={isLoading} error={error} tier1={focusEventId ? [] : tier1Canonical}
+                tier2={focusEventId ? [] : tier2Canonical} watchlist={focusEventId ? [] : watchlistCanonical} linked={!!focusEventId} />
         )}
-        {active === 'all' && (
-          selectedEvidence === 'ARCHIVED'
-            ? <ArchivedList events={archivedEvents} />
-            : selectedEvidence !== 'ALL' || canonicalEvents.length > 0 || Array.isArray(feed?.final_events)
-              ? <AllSituationsCanonical isLoading={isLoading} error={error} tier1={tier1Canonical} tier2={tier2Canonical} watchlist={watchlistCanonical} lowSignal={lowSignalCanonical} />
-              : <AllSituations isLoading={isLoading} error={error} tier1={tier1} tier2={tier2} archive={archive} />
-        )}
-        {/* PATCH 0584 — Analytics view: unified merger-arb + deal-probability
-            + playbook + lifecycle dashboard. Mirrors the Multibagger Analytics
-            philosophy of "tell me what to do given everything I have". */}
         {active === 'analytics' && (
           <SpecsitAnalytics events={confirmed} isLoading={isLoading} />
         )}
@@ -626,32 +373,13 @@ export default function SpecialSituationsPage() {
         {active === 'playbook' && <Playbook />}
         {active === 'math' && <MathPanels />}
         {active === 'discover' && <DiscoverScanner feed={feed} isLoading={isLoading} error={error} refetch={refetch} isFetching={isFetching} region={region} setRegion={setRegion} />}
-        {eventView && feed && (
-          <details className={pageStyles.diagnostics}>
-            <summary>Feed details</summary>
-            {dataUpdatedAt > 0 && <p>Last read {new Date(dataUpdatedAt).toLocaleString()}</p>}
-            <SsVerifyBanner feed={feed} />
-            <SsCountPanel feed={feed} knownCategories={[...Object.keys(CAT_META), 'UNCATEGORISED', 'HELD_BACK']} />
-            {awaitingEventCount > 0 && <ShowUnverifiedToggle on={showUnverified} onChange={setShowUnverified} count={awaitingEventCount} />}
-            {showUnverified && awaitingEventCount > 0 && <UnverifiedSection events={feed.events as any} awaiting={feed.awaitingVerification} region={region} />}
-          </details>
-        )}
       </div>
-      </PendingContext.Provider>
     </div>
   );
 }
 
-const TIER_COLOR: Record<'TIER_1' | 'TIER_2' | 'WATCHLIST' | 'NOISE', string> = {
-  TIER_1: '#EF4444', TIER_2: '#F59E0B', WATCHLIST: '#94A3B8', NOISE: '#6B7A8D',
-};
-
-const TIER_LABEL: Record<'TIER_1' | 'TIER_2' | 'WATCHLIST' | 'NOISE', { label: string; tagline: string }> = {
-  TIER_1:    { label: 'Tier 1 — Hard Catalyst',  tagline: 'Definitive filing · named ticker · primary source · time-bounded' },
-  TIER_2:    { label: 'Tier 2 — Tradable',         tagline: 'Hard catalyst missing one of: ticker / primary source / decay' },
-  WATCHLIST: { label: 'Watchlist',                  tagline: 'Capital allocation / operating commentary — not actionable solo' },
-  NOISE:     { label: 'Noise (filtered)',           tagline: 'Fund housekeeping · rumours · unclassified' },
-};
+const TIER_COLOR = { TIER_1: '#EF4444', TIER_2: '#F59E0B', WATCHLIST: '#94A3B8' };
+const TIER_LABEL = { TIER_1: 'Hard catalysts', TIER_2: 'Potential catalysts', WATCHLIST: 'Watchlist' };
 
 const EVENT_TYPE_META: Record<string, { icon: string; color: string }> = {
   TENDER_OFFER:           { icon: '🤝', color: '#FBBF24' },
@@ -691,15 +419,7 @@ function BestRiskRewardBoard({ events }: { events: CanonicalEvent[] }) {
   // zzz1066 (S03): only events with ALL inputs established (live price, stated per-share consideration, stated completion date,
   // downside assumption) are ranked. Playbook spreads × heuristic probabilities are no longer shown as a deal's return.
   const ranked = useMemo(() => rankEstablished(events.map((ev) => ({ item: ev, a: computeDealAnalytics(dealInputOf(ev)) }))).slice(0, 5), [events]);
-  if (ranked.length === 0) {
-    return (
-      <div data-ss-rr-not-established style={{ marginBottom: 14, padding: '8px 12px', border: '1px dashed var(--mc-bg-4)', borderRadius: 8, fontSize: 11, color: 'var(--mc-text-3)', lineHeight: 1.5 }}>
-        <strong style={{ color: 'var(--mc-text-2)' }}>Risk / reward ranking: Not established.</strong> No event here has all four inputs — a live price, a stated
-        per-share consideration, a stated completion date and a downside if the deal fails. Typical spreads for an event type are shown on each
-        card as an illustration only. Enter real terms in the Acceptance / Deal Math tab to get a return.
-      </div>
-    );
-  }
+  if (ranked.length === 0) return null;
   return (
     <div style={{ marginBottom: 14 }}>
       <div style={{ fontSize: 13, fontWeight: 900, color: 'var(--mc-warn)', letterSpacing: '0.5px', marginBottom: 8 }}>🏆 RISK / REWARD — established terms only</div>
@@ -728,7 +448,7 @@ function dealInputOf(ev: CanonicalEvent) {
   };
 }
 
-// zzz1066 — event-card evidence UI (design row "Event card"): roles, source link, reported terms, missing fields, last checked
+// Issuer identity, reported terms, and the original source for each event.
 const MARKET_FLAG: Record<string, string> = { IN: '🇮🇳 IN', US: '🇺🇸 US' };
 function IdentityChip({ id }: { id: SpecSitFinalMeta['issuer'] }) {
   const resolved = id.state === 'RESOLVED' && !!id.ticker;
@@ -741,24 +461,13 @@ function IdentityChip({ id }: { id: SpecSitFinalMeta['issuer'] }) {
     </span>
   );
 }
-function EvidenceChips({ meta }: { meta: SpecSitFinalMeta }) {
-  const conf = meta.evidence_state === 'CONFIRMED';
-  const filed = meta.provenance === 'FILED';
-  return (
-    <>
-      <span data-ss-evidence={meta.evidence_state} title={meta.evidence_basis}
-        style={{ fontSize: 9.5, fontWeight: 800, padding: '1px 6px', borderRadius: 3, letterSpacing: 0.3, color: conf ? 'var(--mc-bullish)' : 'var(--mc-warn)', border: `1px solid ${conf ? 'color-mix(in srgb, var(--mc-bullish) 35%, transparent)' : 'color-mix(in srgb, var(--mc-warn) 35%, transparent)'}` }}>
-        {conf ? 'CONFIRMED' : 'PENDING CHECK'}
-      </span>
-      <span data-ss-provenance={meta.provenance} title={meta.provenance_basis}
-        style={{ fontSize: 9.5, fontWeight: 800, padding: '1px 6px', borderRadius: 3, letterSpacing: 0.3, color: filed ? 'var(--mc-bullish)' : 'var(--mc-state-persistent)', border: '1px solid var(--mc-bg-4)' }}>
-        {meta.provenance}
-      </span>
-    </>
-  );
+function EvidenceStatus({ evidence }: { evidence: ReturnType<typeof evidenceOf> }) {
+  const color = evidence === 'CONFIRMED' ? 'var(--mc-bullish)' : 'var(--mc-warn)';
+  return <span data-ss-evidence={evidence} style={{ color, fontSize: 11, fontWeight: 700 }}>
+    {evidence === 'CONFIRMED' ? 'Confirmed' : 'Source unverified'}
+  </span>;
 }
 function EvidenceBlock({ meta }: { meta: SpecSitFinalMeta }) {
-  const when = meta.last_checked ? new Date(meta.last_checked).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
   const row = { display: 'flex', gap: 6, flexWrap: 'wrap' as const, alignItems: 'baseline' };
   return (
     <div data-ss-evidence-block onClick={(e) => e.stopPropagation()} style={{ marginTop: 6, fontSize: 11, color: 'var(--mc-text-3)', display: 'flex', flexDirection: 'column', gap: 3, cursor: 'default' }}>
@@ -777,7 +486,6 @@ function EvidenceBlock({ meta }: { meta: SpecSitFinalMeta }) {
       <div style={row}>
         <span style={{ color: 'var(--mc-text-4)' }}>Source:</span>
         {meta.source_url ? <a href={meta.source_url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-cyan)' }}>{meta.provenance === 'FILED' ? 'filing document' : meta.source_label || 'news report'} ↗</a> : <span>—</span>}
-        <span style={{ color: 'var(--mc-text-4)' }}>· Last checked:</span><span>{when || 'not checked yet'}</span>
       </div>
     </div>
   );
@@ -813,122 +521,38 @@ function DealMathsStrip({ deal, cmp, currency }: { deal: DealAnalytics; cmp: num
           Return: Not established — missing {deal.notEstablished.join(', ')}
         </span>
       ) : null}
-      {deal.illustrative && (
-        <span style={{ ...chip, borderStyle: 'dotted', color: 'var(--mc-text-4)' }} title={deal.prior?.source || ''}>
-          Illustration (typical deal, not this one): spread {deal.illustrative.spreadPct}% over ~{deal.illustrative.closeDays}d
-        </span>
-      )}
-      {deal.prior && (
-        <span style={{ ...chip, color: 'var(--mc-text-4)' }} title={deal.prior.source}>
-          Prior (event type): {deal.prior.successRatePct}% completed · ~{deal.prior.avgCloseDays}d
-        </span>
-      )}
     </div>
   );
 }
 
-function EvidenceFilterBar({ value, onChange, counts, shown, total, filtersOn, region, focusEventId }: { value: EvidenceFilter; onChange: (f: EvidenceFilter) => void; counts: Record<EvidenceFilter, number>; shown: number; total: number; filtersOn: boolean; region: string; focusEventId: string | null }) {
-  const opts: Array<{ k: EvidenceFilter; label: string; tip: string; color: string }> = [
-    { k: 'ALL', label: 'All events', tip: 'Every event in the final set (confirmed + pending check)', color: 'var(--mc-text-2)' },
-    { k: 'CONFIRMED', label: 'Confirmed', tip: 'Checked: the company document or the primary source states it', color: 'var(--mc-bullish)' },
-    { k: 'PENDING', label: 'Unchecked', tip: 'Shown while the check against the company document is still to run — not a confirmed hard catalyst', color: 'var(--mc-warn)' },
-    { k: 'ARCHIVED', label: 'Archived', tip: 'Held back from the final set: contradicted, closed unverified, not an equity event, or waiting for a check (not shown)', color: 'var(--mc-text-4)' },
-  ];
-  return (
-    <div data-ss-evidence-filter style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      {opts.map((o) => {
-        const on = value === o.k;
-        return (
-          <button type="button" key={o.k} aria-pressed={on} data-ss-evidence-chip={o.k} onClick={() => onChange(o.k)} title={o.tip}
-            style={{ padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', color: on ? o.color : 'var(--mc-text-3)', border: `1px solid ${on ? o.color : 'var(--mc-bg-4)'}`, background: on ? 'var(--mc-bg-2)' : 'transparent' }}>
-            {o.label} ({counts[o.k]})
-          </button>
-        );
-      })}
-      <span data-ss-shown-of-total style={{ fontSize: 11, color: 'var(--mc-text-4)', marginLeft: 6 }}>
-        {focusEventId ? 'Linked event · ' : ''}{shown} shown · {total} {value === 'ARCHIVED' ? 'archived' : 'in this market'}{filtersOn ? ' · filtered' : ''}
-      </span>
-    </div>
-  );
-}
-
-function ArchivedList({ events }: { events: CanonicalEvent[] }) {
-  const [limit, setLimit] = useState(50);
-  if (!events.length) return <div style={{ fontSize: 12, color: 'var(--mc-text-4)', padding: 12 }}>Nothing archived.</div>;
-  return (
-    <div data-ss-archived style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <div style={{ fontSize: 11, color: 'var(--mc-text-4)', lineHeight: 1.5 }}>Archived = held back from the final set. These are never counted as Special Situations; each shows why it was held back.</div>
-      {events.slice(0, limit).map((e) => (
-        <a key={e.event_id} href={e.primary_filing?.link || '#'} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', gap: 8, fontSize: 11, padding: '5px 8px', border: '1px solid var(--mc-bg-4)', borderRadius: 4, textDecoration: 'none', color: 'var(--mc-text-2)' }}>
-          <span style={{ color: 'var(--mc-text-4)', minWidth: 170 }}>{(FEED_QUARANTINE_LABEL as Record<string, string>)[String(e.quarantine_reason)]?.split(':')[0] || String(e.quarantine_reason)}</span>
-          <span style={{ flex: 1 }}>{e.primary_filing?.title}</span>
-          <span style={{ color: 'var(--mc-text-4)' }}>{e.primary_filing?.source}</span>
-        </a>
-      ))}
-      <ShowMoreBar shown={Math.min(limit, events.length)} total={events.length} step={50} color="var(--mc-text-4)" onMore={() => setLimit((l) => l + 50)} onAll={() => setLimit(events.length)} />
-    </div>
-  );
-}
-
-function AllSituationsCanonical({ isLoading, error, tier1, tier2, watchlist, lowSignal = [] }: { isLoading: boolean; error: any; tier1: CanonicalEvent[]; tier2: CanonicalEvent[]; watchlist: CanonicalEvent[]; lowSignal?: CanonicalEvent[] }) {
-  // PATCH 0109 — BUG-04: 10-second timeout state.  If still loading after
-  // 10s, surface a hint so user knows fetch is slow rather than broken.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!isLoading) { setSlow(false); return; }
-    const t = setTimeout(() => setSlow(true), 10000);
-    return () => clearTimeout(t);
-  }, [isLoading]);
-  if (isLoading) return (
-    <div style={{ color: 'var(--mc-text-4)', fontSize: 12, padding: 14 }}>
-      Loading event-intelligence pipeline…
-      {slow && (
-        <div style={{ marginTop: 6, color: 'var(--mc-warn)', fontSize: 11 }}>
-          ⏳ RSS fetch taking longer than expected. Click the Refresh button (top-right) to retry.
-        </div>
-      )}
-    </div>
-  );
-  // PATCH 0714 — surface error message + retry hint.
-  if (error) {
-    const msg = (error as any)?.message || String(error || 'unknown');
-    return (
-      <div style={{ color: 'var(--mc-bearish)', fontSize: 12, padding: 14, lineHeight: 1.5 }}>
-        ⚠ Failed to load event-intelligence pipeline: <code style={{ color: '#FCA5A5' }}>{msg}</code>.
-        <div style={{ color: 'var(--mc-text-3)', marginTop: 4 }}>Try ↻ Refresh now or check System Status.</div>
-      </div>
-    );
-  }
-  if (!tier1.length && !tier2.length && !watchlist.length && !lowSignal.length) {
-    return (
-      <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 10, padding: 24, color: 'var(--mc-text-4)', fontSize: 13, textAlign: 'center' }}>
-        <AlertTriangle style={{ width: 20, height: 20, marginBottom: 8, color: 'var(--mc-warn)' }} />
-        <div>No events match these filters.</div>
-      </div>
-    );
+function AllSituationsCanonical({ isLoading, error, tier1, tier2, watchlist, linked }: {
+  isLoading: boolean; error: unknown; tier1: CanonicalEvent[]; tier2: CanonicalEvent[]; watchlist: CanonicalEvent[]; linked: boolean;
+}) {
+  if (isLoading) return <p role="status">Loading events…</p>;
+  if (error && !tier1.length && !tier2.length && !watchlist.length) return <p role="alert">Events could not be loaded. Use Refresh events to try again.</p>;
+  if (!tier1.length && !tier2.length && !watchlist.length) {
+    return <p role="status">{linked ? 'This event is no longer available.' : 'No confirmed events match these filters.'}</p>;
   }
   return (
     <>
       {/* PATCH 0353 — Top-of-feed leaderboard. Combines Tier 1 + Tier 2 so
           the best risk/reward events surface regardless of which tier the
           classifier landed them in. */}
-      <BestRiskRewardBoard events={applyEvidenceFilter([...tier1, ...tier2], 'CONFIRMED')} />
-      {tier1.length > 0 && <CanonicalSection meta={TIER_LABEL.TIER_1} color={TIER_COLOR.TIER_1} events={tier1} defaultExpanded />}
-      {tier2.length > 0 && <CanonicalSection meta={TIER_LABEL.TIER_2} color={TIER_COLOR.TIER_2} events={tier2} defaultExpanded />}
-      {watchlist.length > 0 && <CanonicalSection meta={TIER_LABEL.WATCHLIST} color={TIER_COLOR.WATCHLIST} events={watchlist} defaultExpanded={false} />}
-      {lowSignal.length > 0 && <CanonicalSection meta={{ label: 'Low signal', tagline: 'Shown but scored low signal: amendment-only filings, rumours, non-catalyst items' }} color={TIER_COLOR.NOISE} events={lowSignal} defaultExpanded={false} />}
+      <BestRiskRewardBoard events={[...tier1, ...tier2]} />
+      {tier1.length > 0 && <CanonicalSection label={TIER_LABEL.TIER_1} color={TIER_COLOR.TIER_1} events={tier1} defaultExpanded />}
+      {tier2.length > 0 && <CanonicalSection label={TIER_LABEL.TIER_2} color={TIER_COLOR.TIER_2} events={tier2} defaultExpanded />}
+      {watchlist.length > 0 && <CanonicalSection label={TIER_LABEL.WATCHLIST} color={TIER_COLOR.WATCHLIST} events={watchlist} defaultExpanded={false} />}
     </>
   );
 }
 
-function CanonicalSection({ meta, color, events, defaultExpanded }: { meta: { label: string; tagline: string }; color: string; events: CanonicalEvent[]; defaultExpanded?: boolean }) {
+function CanonicalSection({ label, color, events, defaultExpanded }: { label: string; color: string; events: CanonicalEvent[]; defaultExpanded?: boolean }) {
   const [collapsed, setCollapsed] = useState(!defaultExpanded);
   const [limit, setLimit] = useState(30); // zzz855: 30 cards, then "Show 30 more" (was a dead end at 30)
   return (
     <div>
       <button onClick={() => setCollapsed(!collapsed)} style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', borderLeft: `3px solid ${color}`, paddingLeft: 12, marginBottom: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 800, color, letterSpacing: '0.4px' }}>{collapsed ? '▸' : '▾'} {meta.label} · {events.length}</div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginTop: 2 }}>{meta.tagline}</div>
+        <div style={{ fontSize: 14, fontWeight: 800, color, letterSpacing: '0.4px' }}>{collapsed ? '▸' : '▾'} {label}</div>
       </button>
       {!collapsed && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -965,9 +589,6 @@ function CanonicalEventCard({ ev }: { ev: CanonicalEvent }) {
   const [expanded, setExpanded] = useState(false);
   const meta = EVENT_TYPE_META[ev.event_type] || EVENT_TYPE_META.UNCLASSIFIED;
   const ageLabel = ev.age_hours < 24 ? `${ev.age_hours}h` : `${Math.round(ev.age_hours / 24)}d`;
-  // PATCH 0259 — decay color, 0258 — next catalyst, 0260 — india subcat
-  const ageColor = ageColorFor(ev.event_type, ev.age_hours);
-  const indiaSubcat = ev.region === 'IN' ? inferIndiaSubcategory(ev.primary_filing?.title || '', ev.event_type) : null;
   // PATCH 0167 — Rejected reason persistence
   const [rejection, setRejection] = useState<RejectionRecord | null>(null);
   const [showRejectInput, setShowRejectInput] = useState(false);
@@ -996,23 +617,15 @@ function CanonicalEventCard({ ev }: { ev: CanonicalEvent }) {
     saveRejections(all);
     setRejection(null);
   };
-  // zzz1066 (audit S03): deal maths from SOURCED terms only. The card used to read "$10M" from a headline as a per-share
-  // offer, fill missing spreads / durations from the playbook, and multiply by a heuristic probability. Now: a live price
-  // is fetched only for a resolved issuer; spread / return show only when price, per-share consideration, completion date and
-  // a downside assumption all exist; the playbook appears as a labelled illustration + historical prior.
-  const identity = ev.final?.issuer || null;
-  const primaryTicker = identity && identity.state === 'RESOLVED' ? identity.ticker || undefined : undefined;
-  const dealIn = useMemo(() => ({
-    event_type: ev.event_type, title: ev.primary_filing?.title, description: ev.primary_filing?.description,
-    event_date: ev.final?.event_date || ev.primary_filing?.pub_date || null, region: ev.region,
-    terms_fields: ev.final?.terms_fields || null, terms_kind: ev.final?.terms_kind || null,
-    sec_form: /\bSC\s*TO-I\b/i.test(ev.primary_filing?.title || '') ? 'SC TO-I' : null,
-  }), [ev]);
+  const identity = ev.final?.issuer;
+  const primaryTicker = identity?.state === 'RESOLVED' ? identity.ticker || undefined : undefined;
+  const issuer = identity?.name || ev.target_name || primaryTicker;
+  const source = ev.final?.source_url || ev.primary_filing.link;
+  const dealIn = useMemo(() => dealInputOf(ev), [ev]);
   const isArbType = ['OPEN_OFFER', 'TENDER_OFFER', 'GOING_PRIVATE', 'MERGER_DEFINITIVE', 'ACQUISITION_PUBLIC', 'BUYBACK_TENDER'].includes(effectiveEventType(dealIn));
   const { data: dealQuote } = useDealQuote(isArbType && (ev.tier === 'TIER_1' || ev.tier === 'TIER_2') ? primaryTicker : undefined);
   const cmp = dealQuote?.price ?? null;
   const deal = useMemo(() => computeDealAnalytics(dealIn, { cmp }), [dealIn, cmp]);
-  const alphaType = effectiveEventType(dealIn);
   return (
     <div style={{
       backgroundColor: rejection ? '#1A0E10' : 'var(--mc-bg-1)',
@@ -1043,192 +656,27 @@ function CanonicalEventCard({ ev }: { ev: CanonicalEvent }) {
           <button onClick={saveRejection} style={{ padding: '4px 10px', borderRadius: 4, border: '1px solid color-mix(in srgb, var(--mc-text-3) 38%, transparent)', background: 'color-mix(in srgb, var(--mc-text-3) 8%, transparent)', color: 'var(--mc-text-3)', fontSize: 11, cursor: 'pointer', fontWeight: 700 }}>Save</button>
         </div>
       )}
-      <button onClick={() => setExpanded((s) => !s)} style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: '12px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
-          <span style={{ fontSize: 11, fontWeight: 800, color: meta.color, padding: '2px 8px', borderRadius: 4, backgroundColor: `${meta.color}18`, border: `1px solid ${meta.color}40` }}>
-            {meta.icon} {ev.event_type.replace(/_/g, ' ')}
-          </span>
-          <span style={{ fontSize: 11, fontWeight: 700, color: ev.region === 'IN' ? 'var(--mc-warn)' : 'var(--mc-cyan)' }}>
-            {ev.region === 'IN' ? '🇮🇳' : ev.region === 'US' ? '🇺🇸' : '🌐'}
-          </span>
-          {ev.target_name && (
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--mc-text-1)' }}>{ev.target_name}</span>
-          )}
-          <NotCheckedChip id={ev.event_id} />
-          {/* zzz1066 (S02): issuer identity confirmed in a security list, or said to be unresolved — never a headline token */}
-          {identity ? <IdentityChip id={identity} /> : ev.tickers.slice(0, 4).map((t) => (
-            <span key={t} title="Ticker from the feed (older payload, not checked against a security list)" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', border: '1px dashed var(--mc-bg-4)', padding: '1px 6px', borderRadius: 3, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-              {t}?
-            </span>
-          ))}
-          {ev.final && <EvidenceChips meta={ev.final} />}
-          {ev.amendment_count > 0 && (
-            <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--mc-warn)', padding: '1px 7px', borderRadius: 3, backgroundColor: 'color-mix(in srgb, var(--mc-warn) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-warn) 25%, transparent)' }}>
-              + {ev.amendment_count} amendment{ev.amendment_count > 1 ? 's' : ''}
-            </span>
-          )}
-          {/* PATCH 0257 — '×N sources' chip when the event was deduplicated
-              from multiple syndicated reports. Higher count = stronger
-              corroboration. */}
-          {/* zzz1066 (S04): linked records of THIS event (syndicated copies + amendments the server merged), not a collision bucket */}
-          {ev.final && ev.final.linked_records > 1 && (
-            <span title={`${ev.final.linked_records} linked records for this one event (syndicated copies, follow-ups and amendments merged by the server)`}
-              style={{ fontSize: 10, fontWeight: 700, color: 'var(--mc-cyan)', padding: '1px 7px', borderRadius: 3, backgroundColor: 'color-mix(in srgb, var(--mc-cyan) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-cyan) 25%, transparent)' }}>
-              {ev.final.linked_records} linked records
-            </span>
-          )}
-          {ev.lifecycle && ev.lifecycle !== 'unknown' && (
-            <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--mc-text-3)', padding: '1px 6px', borderRadius: 3, backgroundColor: 'var(--mc-bg-4)' }}>
-              {ev.lifecycle}
-            </span>
-          )}
-          {/* PATCH 0254 — Expected-alpha tag derived from event_type. Tells the
-              user WHAT KIND of trade this is before they read the full card. */}
-          {(() => {
-            // zzz1066: a buyback is "spread + odd-lot capture" only when the source says it is a tender
-            const alpha = expectedAlphaFor(alphaType === 'BUYBACK_OPEN_MARKET' ? 'BUYBACK' : alphaType);
-            if (!alpha) return null;
-            // AUDIT_100 #74 — tooltip surfaces historical p25-p50-p75 IRR
-            const tip = alpha.typicalIRR
-              ? `Usual source of return for this event type: ${alpha.label}. Historical prior (not this deal): ${alpha.typicalIRR}`
-              : 'Expected source of alpha for this event type';
-            return (
-              <span title={tip}
-                style={{ fontSize: 10, fontWeight: 700,
-                  color: alpha.tone.solid, backgroundColor: alpha.tone.bg,
-                  border: `1px solid ${alpha.tone.border}`,
-                  padding: '1px 7px', borderRadius: 3, cursor: 'help',
-                }}>
-                α {alpha.label}
-              </span>
-            );
-          })()}
-          {/* PATCH 0260 — India sub-category tag */}
-          {indiaSubcat && (
-            <span title="India-specific event sub-type inferred from headline keywords"
-              style={{ fontSize: 10, fontWeight: 700, color: 'var(--mc-warn)', padding: '1px 7px', borderRadius: 3, backgroundColor: 'color-mix(in srgb, var(--mc-warn) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-warn) 25%, transparent)' }}>
-              🇮🇳 {indiaSubcat}
-            </span>
-          )}
-          <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--mc-text-4)' }}>
-            <span title="Catalyst score (decay-adjusted)">Score {ev.catalyst_score.decay_score.toFixed(0)}</span>
-            {/* PATCH 0254 — Source-tier badge (PRIMARY/SPECIALIST/SECONDARY/AGGREGATOR) */}
-            {(() => {
-              const src = ev.primary_filing.source || '';
-              const url = (ev.primary_filing as any).url || '';
-              const tier = classifySource(src, url);
-              const v = TIER_VISUAL[tier];
-              return (
-                <span title={`${v.label} source — ${v.description}`}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3,
-                    fontSize: 9, fontWeight: 700, fontFamily: 'ui-monospace, monospace',
-                    color: v.tone.solid, backgroundColor: v.tone.bg,
-                    border: `1px solid ${v.tone.border}`,
-                    padding: '1px 5px', borderRadius: 3, letterSpacing: '0.3px',
-                  }}>{v.glyph} {v.label}</span>
-              );
-            })()}
-            {/* PATCH 0259 — Decay-color age chip */}
-            <span title={`Age vs typical half-life for ${ev.event_type}`}
-              style={{ fontFamily: 'ui-monospace, monospace', color: ageColor, fontWeight: 700 }}>
-              {ageLabel}
-            </span>
-            <span>{ev.primary_filing.source}</span>
-            <ExternalLink style={{ width: 11, height: 11 }} />
-          </span>
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(s => !s)} style={{ width: '100%', textAlign: 'left', cursor: 'pointer', padding: '10px 14px' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '3px 9px', flexWrap: 'wrap' }}>
+          {issuer && <strong style={{ color: 'var(--mc-text-1)', fontSize: 14 }}>{issuer}</strong>}
+          {identity && <IdentityChip id={identity} />}
+          <span style={{ color: meta.color, fontSize: 12, textTransform: 'capitalize' }}>{ev.event_type.toLowerCase().replace(/_/g, ' ')}</span>
+          <EvidenceStatus evidence={evidenceOf(ev)} />
         </div>
-        {/* zzz1066 (S03): next milestone — a stated date, or an estimate anchored to the EVENT date; overdue says overdue */}
-        {deal.milestone && <MilestoneLine m={deal.milestone} />}
-        <div style={{ display: 'none' }}>{/* placeholder to keep JSX shape from previous code */}
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--mc-text-1)', fontWeight: 500, lineHeight: 1.4 }}>{ev.primary_filing.title}</div>
-        {ev.final && <EvidenceBlock meta={ev.final} />}
-        <DealMathsStrip deal={deal} cmp={cmp} currency={deal.sourced.perShare?.currency || (identity?.market === 'IN' || ev.region === 'IN' ? '₹' : '$')} />
-        {!expanded && (
-          <div style={{ fontSize: 11, color: 'var(--mc-text-3)', marginTop: 4, fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ flex: 1 }}>{ev.tradability_rationale}</span>
-            {!rejection && !showRejectInput && (
-              <span
-                role="button"
-                onClick={(e) => { e.stopPropagation(); setShowRejectInput(true); }}
-                title="Mark as Monitor — defers acting on this event without deleting it"
-                style={{ fontSize: 10, padding: '1px 7px', borderRadius: 3, border: '1px solid color-mix(in srgb, var(--mc-text-3) 38%, transparent)', color: 'var(--mc-text-3)', cursor: 'pointer', fontWeight: 700, letterSpacing: '0.4px' }}>
-                ◯ MONITOR
-              </span>
-            )}
-          </div>
-        )}
+        <p style={{ margin: '5px 0 0', color: 'var(--mc-text-1)', fontSize: 13 }}>{ev.why_tradable?.what_happened || ev.primary_filing.title}</p>
+        {deal.milestone && (!deal.milestone.overdue || deal.milestone.kind === 'SOURCED') && <MilestoneLine m={deal.milestone} />}
+        <span style={{ display: 'inline-block', marginTop: 5, fontSize: 11, color: 'var(--mc-text-2)' }}>{expanded ? 'Hide event details' : 'Event details'}</span>
       </button>
+      <div className={pageStyles.eventActions}>
+        {source && <a href={source} target="_blank" rel="noopener noreferrer">{ev.final?.provenance === 'FILED' ? 'Filing' : 'Source'} <ExternalLink size={12} aria-hidden /></a>}
+        <span>{ageLabel} ago</span>
+        {!rejection && !showRejectInput && <button type="button" onClick={() => setShowRejectInput(true)}>Monitor</button>}
+      </div>
       {expanded && (
-        <div style={{ padding: '0 16px 14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {/* PATCH 0328 — Playbook intelligence: institutional priors for
-              this event type (avg close, success rate, typical spread,
-              dominant failure modes, retail-overhang flag). */}
-          {(() => {
-            const pb = getPlaybook(alphaType);
-            if (!pb) return null;
-            return (
-              <div style={{ backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-bg-4)', borderLeft: '3px solid var(--mc-state-persistent)', borderRadius: 6, padding: '10px 14px' }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-state-persistent)', letterSpacing: '0.4px', marginBottom: 8 }}>
-                  📐 HISTORICAL PRIOR — {pb.label} (event type, not this deal)
-                </div>
-                <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginBottom: 8, lineHeight: 1.4 }}>{deal.prior?.source}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 8 }}>
-                  <div style={{ backgroundColor: 'var(--mc-bg-1)', padding: '6px 10px', borderRadius: 4 }}>
-                    <div style={{ fontSize: 9, color: 'var(--mc-text-4)', fontWeight: 700, letterSpacing: '0.5px' }}>AVG CLOSE</div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-text-1)' }}>{pb.avg_close_days}d</div>
-                    <div style={{ fontSize: 9, color: 'var(--mc-text-4)' }}>p25–p75: {pb.close_days_range[0]}–{pb.close_days_range[1]}d</div>
-                  </div>
-                  <div style={{ backgroundColor: 'var(--mc-bg-1)', padding: '6px 10px', borderRadius: 4 }}>
-                    <div style={{ fontSize: 9, color: 'var(--mc-text-4)', fontWeight: 700, letterSpacing: '0.5px' }}>SUCCESS RATE</div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: pb.success_rate_pct >= 90 ? 'var(--mc-bullish)' : pb.success_rate_pct >= 75 ? 'var(--mc-warn)' : 'var(--mc-bearish)' }}>
-                      {pb.success_rate_pct}%
-                    </div>
-                  </div>
-                  <div style={{ backgroundColor: 'var(--mc-bg-1)', padding: '6px 10px', borderRadius: 4 }}>
-                    <div style={{ fontSize: 9, color: 'var(--mc-text-4)', fontWeight: 700, letterSpacing: '0.5px' }}>TYPICAL SPREAD</div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-cyan)' }}>{pb.typical_spread_pct >= 0 ? '+' : ''}{pb.typical_spread_pct}%</div>
-                  </div>
-                  <div style={{ backgroundColor: 'var(--mc-bg-1)', padding: '6px 10px', borderRadius: 4 }}>
-                    <div style={{ fontSize: 9, color: 'var(--mc-text-4)', fontWeight: 700, letterSpacing: '0.5px' }}>RETAIL OVERHANG</div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: pb.retail_overhang === 'YES' ? 'var(--mc-bullish)' : pb.retail_overhang === 'SOMETIMES' ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>
-                      {pb.retail_overhang === 'YES' ? 'YES — arb capture' : pb.retail_overhang}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--mc-text-2)', lineHeight: 1.5, marginBottom: 6 }}>
-                  <strong style={{ color: 'var(--mc-cyan)' }}>Tactics:</strong> {pb.tactics}
-                </div>
-                {pb.failure_modes.length > 0 && (
-                  <div style={{ fontSize: 10, color: 'var(--mc-text-3)', lineHeight: 1.5 }}>
-                    <strong style={{ color: 'var(--mc-bearish)' }}>Failure modes:</strong> {pb.failure_modes.join(' · ')}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-          {/* Why tradable */}
-          <div style={{ backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-bg-4)', borderRadius: 6, padding: '10px 14px' }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-cyan)', letterSpacing: '0.4px', marginBottom: 6 }}>WHY TRADABLE</div>
-            <div style={{ fontSize: 11.5, color: 'var(--mc-text-2)', lineHeight: 1.6 }}>
-              <p style={{ margin: '0 0 6px' }}><strong style={{ color: 'var(--mc-bullish)' }}>What happened:</strong> {ev.why_tradable.what_happened}</p>
-              <p style={{ margin: '0 0 6px' }}><strong style={{ color: 'var(--mc-warn)' }}>What matters:</strong> {ev.why_tradable.what_matters}</p>
-              <p style={{ margin: '0 0 6px' }}><strong style={{ color: 'var(--mc-cyan)' }}>What to watch:</strong> {ev.why_tradable.what_to_watch}</p>
-              <p style={{ margin: 0 }}><strong style={{ color: 'var(--mc-bearish)' }}>What breaks thesis:</strong> {ev.why_tradable.what_breaks_thesis}</p>
-            </div>
-          </div>
-          {/* Catalyst score breakdown */}
-          <div style={{ backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-bg-4)', borderRadius: 6, padding: '10px 14px' }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-cyan)', letterSpacing: '0.4px', marginBottom: 6 }}>
-              CATALYST SCORE — raw {ev.catalyst_score.raw_score} · decay-adjusted {ev.catalyst_score.decay_score.toFixed(1)}
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}>
-              {/* AUDIT_100 #8 — stable key (label) instead of array index. */}
-              {ev.catalyst_score.components.map((c) => (
-                <div key={`${c.label}-${c.pts}`} style={{ color: c.pts > 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{c.label}</div>
-              ))}
-            </div>
-          </div>
+        <div style={{ padding: '0 14px 12px', display: 'grid', gap: 7 }}>
+          {ev.final && <EvidenceBlock meta={ev.final} />}
+          <DealMathsStrip deal={deal} cmp={cmp} currency={deal.sourced.perShare?.currency || (identity?.market === 'IN' || ev.region === 'IN' ? '₹' : '$')} />
+          {ev.why_tradable?.what_to_watch && <div style={{ fontSize: 12 }}><strong>Next check</strong> {ev.why_tradable.what_to_watch}</div>}
           {/* Filings list */}
           {ev.filings.length > 1 && (
             <div style={{ backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-bg-4)', borderRadius: 6, padding: '10px 14px' }}>
@@ -1248,98 +696,6 @@ function CanonicalEventCard({ ev }: { ev: CanonicalEvent }) {
         </div>
       )}
     </div>
-  );
-}
-
-function AllSituations({ isLoading, error, tier1, tier2, archive }: { isLoading: boolean; error: any; tier1: ScoredEvent[]; tier2: ScoredEvent[]; archive: ScoredEvent[] }) {
-  if (isLoading) return <div style={{ color: 'var(--mc-text-4)', fontSize: 12, padding: 14 }}>Loading live RSS feeds…</div>;
-  // PATCH 0714 — surface error message + retry hint so users can diagnose.
-  if (error) {
-    const msg = (error as any)?.message || String(error || 'unknown');
-    return (
-      <div style={{ color: 'var(--mc-bearish)', fontSize: 12, padding: 14, lineHeight: 1.5 }}>
-        ⚠ Failed to load corporate-action feed: <code style={{ color: '#FCA5A5' }}>{msg}</code>.
-        <div style={{ color: 'var(--mc-text-3)', marginTop: 4 }}>Try ↻ Refresh now or check System Status.</div>
-      </div>
-    );
-  }
-
-  if (!tier1.length && !tier2.length && !archive.length) {
-    return (
-      <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 10, padding: 24, color: 'var(--mc-text-4)', fontSize: 13, textAlign: 'center' }}>
-        <AlertTriangle style={{ width: 20, height: 20, marginBottom: 8, color: 'var(--mc-warn)' }} />
-        <div>No corporate-action events in the live RSS pull yet.</div>
-        <div style={{ fontSize: 11, marginTop: 4 }}>The /api/v1/special-situations/feed endpoint refreshes every 30 min — stories will surface as classifiers fire on incoming RSS items.</div>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      {tier1.length > 0 && <TierSection meta={TIER_META.TIER_1} events={tier1} />}
-      {tier2.length > 0 && <TierSection meta={TIER_META.TIER_2} events={tier2} defaultCollapsed={false} />}
-      {archive.length > 0 && <TierSection meta={TIER_META.ARCHIVE} events={archive} defaultCollapsed />}
-    </>
-  );
-}
-
-function TierSection({ meta, events, defaultCollapsed }: { meta: { label: string; color: string; tagline: string }; events: ScoredEvent[]; defaultCollapsed?: boolean }) {
-  const [collapsed, setCollapsed] = useState(!!defaultCollapsed);
-  const [limit, setLimit] = useState(50); // zzz855: 50 rows, then "Show 50 more"
-  return (
-    <div>
-      <button onClick={() => setCollapsed(!collapsed)} style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', borderLeft: `3px solid ${meta.color}`, paddingLeft: 12, marginBottom: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 800, color: meta.color, letterSpacing: '0.4px' }}>
-          {collapsed ? '▸' : '▾'} {meta.label} · {events.length}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginTop: 2 }}>{meta.tagline}</div>
-      </button>
-      {!collapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {events.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} />)}
-          <ShowMoreBar shown={Math.min(limit, events.length)} total={events.length} step={50} color="var(--mc-text-4)" onMore={() => setLimit((l) => l + 50)} onAll={() => setLimit(events.length)} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function EventRow({ ev }: { ev: ScoredEvent }) {
-  const meta = CAT_META[ev.category];
-  const fresh = ev.freshness === 'TODAY' || ev.freshness === 'THIS_WEEK';
-  const ageLabel = ev.age_hours < 24 ? `${ev.age_hours}h` : `${Math.round(ev.age_hours / 24)}d`;
-  return (
-    <a href={ev.link} target="_blank" rel="noopener noreferrer" style={{ display: 'block', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderLeft: `3px solid ${meta.color}`, borderRadius: 10, padding: '12px 16px', textDecoration: 'none', color: 'inherit' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 800, color: meta.color, padding: '2px 8px', borderRadius: 4, backgroundColor: `${meta.color}18`, border: `1px solid ${meta.color}40` }}>
-          {meta.icon} {meta.label}
-        </span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: ev.region === 'IN' ? 'var(--mc-warn)' : 'var(--mc-cyan)' }}>
-          {ev.region === 'IN' ? '🇮🇳' : ev.region === 'US' ? '🇺🇸' : '🌐'}
-        </span>
-        {ev.tickers.slice(0, 5).map((t) => (
-          <span key={t} style={{ fontSize: 11, fontWeight: 700, color: '#38A9E8', backgroundColor: 'color-mix(in srgb, var(--mc-accent) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-accent) 25%, transparent)', padding: '2px 6px', borderRadius: 3, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-            {t}
-          </span>
-        ))}
-        {fresh && (
-          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--mc-bg-0)', backgroundColor: 'var(--mc-warn)', padding: '1px 7px', borderRadius: 3 }}>
-            🆕 {ageLabel}
-          </span>
-        )}
-        <span style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>Score {ev.score}/100</span>
-        <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--mc-text-4)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {ev.source}
-          <ExternalLink style={{ width: 11, height: 11 }} />
-        </span>
-      </div>
-      <div style={{ fontSize: 13, color: 'var(--mc-text-1)', fontWeight: 500, lineHeight: 1.5 }}>{ev.title}</div>
-      {ev.description && (
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', lineHeight: 1.55, marginTop: 6 }}>
-          {ev.description.slice(0, 200)}{ev.description.length > 200 ? '…' : ''}
-        </div>
-      )}
-    </a>
   );
 }
 
@@ -1769,22 +1125,6 @@ function DiscoverScanner({ feed, isLoading, error, refetch, isFetching, region, 
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// SPECIAL SITUATIONS ANALYTICS — PATCH 0584
-//
-// Mirrors the Multibagger Analytics philosophy of "tell me what to do given
-// everything I have". Wraps the already-shipped libraries (merger-arb,
-// deal-probability, playbooks, lifecycle, source-tiers) into one ranked
-// dashboard so the analyst sees:
-//   • BEST RISK/REWARD — sorted by EV × probability / break-risk proxy
-//   • BREAK-RISK FLAGS — high-probability of failure (regulatory / stalled)
-//   • CATALYST TIMELINE — upcoming hard catalysts in 30 / 60 / 90 day windows
-//   • CATEGORY DISTRIBUTION — count + tradable-share per event_type
-//   • SOURCE TIER MIX — PRIMARY filings vs aggregator (institutional moat)
-//   • QUALITY FILTER — surface vs noise (microcap / no-ticker / SPAC drop)
-//   • POSITION SIZING — Core / Tactical / Optionality / Avoid buckets
-// ═══════════════════════════════════════════════════════════════════════════
-
 function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isLoading: boolean }) {
   // Map raw event_type to a coarse filing-tier for the deal-probability engine.
   const filingTierFor = (ev: CanonicalEvent): FilingTier => {
@@ -1820,23 +1160,16 @@ function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isL
     });
     // zzz1066 (S03): milestone anchored to the event date (overdue = no countdown), never rolled forward to today
     const ms = milestoneFor(dealInputOf(ev));
-    const catalyst = ms ? { label: ms.overdue ? `${ms.label} — overdue` : ms.label, daysOut: ms.overdue ? null : ms.daysOut } : null;
-    const playbook = getPlaybook(ev.event_type);
-    const lifecycle = ev.lifecycle as LifecycleState;
-    const lifecycleMeta = LIFECYCLE_CONFIG[lifecycle] || null;
-    const sourceTier = classifySource(ev.primary_filing?.source || '');
-    const isMicrocapNoise = ev.tickers.length === 0 && (ev.target_name || '').length < 4;
-    return { ev, tier, prob, catalyst, playbook, lifecycle, lifecycleMeta, sourceTier, isMicrocapNoise };
+    const catalyst = ms ? { label: ms.label, daysOut: ms.overdue ? null : ms.daysOut, overdue: ms.overdue, estimated: ms.kind === 'ESTIMATE' } : null;
+    return { ev, tier, prob, catalyst };
   }), [events]);
 
-  // ── BEST RISK/REWARD ────────────────────────────────────────────────────
-  // For events without a real spread we approximate EV via catalyst_score ×
-  // probability / time-to-catalyst. Events ranked descending.
-  // zzz1066 (S03): no synthetic EV. Ranked by the catalyst score (how definitive / fresh / sourced the event is), labelled as such.
-  const ranked = useMemo(() => [...enriched].map((e) => ({ ...e, evScore: e.ev.catalyst_score?.decay_score ?? 0 })).sort((a, b) => b.evScore - a.evScore), [enriched]);
+  // Rank by the event classifier’s catalyst score.
+  const ranked = useMemo(() => [...enriched].map((e) => ({ ...e, evScore: e.ev.catalyst_score?.decay_score ?? 0 })).sort((a, b) => Number(b.ev.final?.issuer.state === 'RESOLVED') - Number(a.ev.final?.issuer.state === 'RESOLVED') || b.evScore - a.evScore), [enriched]);
 
   // ── BREAK-RISK FLAGS ────────────────────────────────────────────────────
   const breakRisk = useMemo(() => enriched
+    .filter(e => e.ev.lifecycle !== 'closed' && (e.tier === 'BINDING_AGREEMENT' || e.tier === 'BOARD_APPROVED'))
     .filter((e) => e.prob.label === 'LOW' || e.prob.label === 'VERY_LOW' || (e.ev.age_hours / 24) > 90)
     .sort((a, b) => a.prob.score - b.prob.score)
     .slice(0, 8),
@@ -1855,165 +1188,27 @@ function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isL
     };
   }, [enriched]);
 
-  // ── CATEGORY DISTRIBUTION ───────────────────────────────────────────────
-  const byType = useMemo(() => {
-    const m = new Map<string, { count: number; tradable: number; avgProb: number; probSum: number }>();
-    for (const e of enriched) {
-      const k = e.ev.event_type || 'UNKNOWN';
-      const cur = m.get(k) || { count: 0, tradable: 0, avgProb: 0, probSum: 0 };
-      cur.count++;
-      if (e.ev.is_tradable) cur.tradable++;
-      cur.probSum += e.prob.score;
-      m.set(k, cur);
-    }
-    return Array.from(m.entries()).map(([k, v]) => ({
-      type: k,
-      count: v.count,
-      tradable: v.tradable,
-      avgProb: Math.round(v.probSum / Math.max(1, v.count)),
-    })).sort((a, b) => b.count - a.count);
-  }, [enriched]);
-
-  // ── SOURCE TIER MIX ─────────────────────────────────────────────────────
-  const sourceMix = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of enriched) {
-      const tier = e.sourceTier || 'UNKNOWN';
-      m.set(tier, (m.get(tier) || 0) + 1);
-    }
-    const total = enriched.length || 1;
-    return Array.from(m.entries()).map(([tier, count]) => ({
-      tier, count, pct: Math.round((count / total) * 100),
-    })).sort((a, b) => b.count - a.count);
-  }, [enriched]);
-
-  // ── QUALITY FILTER — surface vs noise ───────────────────────────────────
-  const surface = useMemo(() => enriched.filter((e) => {
-    if (!e.ev.is_tradable) return false;
-    if (e.isMicrocapNoise) return false;
-    if (e.ev.tickers.length === 0) return false;
-    if (e.prob.score < 35) return false;
-    return true;
-  }), [enriched]);
-  const noiseDropped = enriched.length - surface.length;
-
-  // ── POSITION SIZING — Core / Tactical / Optionality / Avoid ─────────────
-  // Heuristic without live ADV: filing tier × probability × tradability.
-  const positionBuckets = useMemo(() => {
-    const core: typeof enriched = [];
-    const tactical: typeof enriched = [];
-    const optionality: typeof enriched = [];
-    const avoid: typeof enriched = [];
-    for (const e of enriched) {
-      if (!e.ev.is_tradable || e.ev.tickers.length === 0) {
-        avoid.push(e); continue;
-      }
-      const isBindingOrApproved = e.tier === 'BINDING_AGREEMENT' || e.tier === 'BOARD_APPROVED';
-      if (isBindingOrApproved && e.prob.score >= 75) core.push(e);
-      else if (e.prob.score >= 60) tactical.push(e);
-      else if (e.prob.score >= 35) optionality.push(e);
-      else avoid.push(e);
-    }
-    return { core, tactical, optionality, avoid };
-  }, [enriched]);
-
-  // ── STATS STRIP ─────────────────────────────────────────────────────────
-  const tradableCount = enriched.filter((e) => e.ev.is_tradable).length;
-  const tier1Count = enriched.filter((e) => e.ev.tier === 'TIER_1').length;
-  const avgAge = enriched.length
-    ? Math.round(enriched.reduce((a, b) => a + b.ev.age_hours, 0) / enriched.length / 24)
-    : 0;
-  const avgProb = enriched.length
-    ? Math.round(enriched.reduce((a, b) => a + b.prob.score, 0) / enriched.length)
-    : 0;
-  const inEvents = enriched.filter((e) => e.ev.region === 'IN').length;
-  const usEvents = enriched.filter((e) => e.ev.region === 'US').length;
-
   const cardStyle: React.CSSProperties = {
-    backgroundColor: '#0D1623', border: '1px solid #1A2540',
+    backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)',
     borderRadius: 6, padding: '12px 14px',
   };
-  const labelStyle: React.CSSProperties = {
-    fontSize: 11, color: '#6B7A8D', letterSpacing: '0.3px', marginBottom: 4,
-  };
+  if (isLoading && !enriched.length) return <p role="status">Loading deal analytics…</p>;
+  if (!enriched.length) return <p role="status">No confirmed events in this market.</p>;
 
-  if (isLoading && enriched.length === 0) {
-    return <div style={{ padding: 30, textAlign: 'center', color: 'var(--mc-text-3)' }}>📡 Loading special-situations analytics…</div>;
-  }
-  if (enriched.length === 0) {
+  const EventRow = ({ e, accent }: { e: typeof enriched[number]; accent: string }) => {
+    const issuer = e.ev.final?.issuer;
+    const market = issuer?.market || e.ev.region;
+    const name = issuer?.name || e.ev.target_name || e.ev.primary_filing.title;
     return (
-      <div style={{ padding: 30, textAlign: 'center', color: 'var(--mc-text-3)' }}>
-        <div style={{ fontSize: 36, marginBottom: 12 }}>📊</div>
-        <p style={{ margin: 0, fontWeight: 700, color: 'var(--mc-text-1)' }}>No events to analyze yet</p>
-        <p style={{ margin: '8px 0 0', fontSize: 12, lineHeight: 1.5, maxWidth: 480, marginLeft: 'auto', marginRight: 'auto' }}>
-          The live RSS feed hasn't produced canonical events for analytics yet.
-          Switch to "Discover (raw RSS)" to inspect source health.
-        </p>
-      </div>
-    );
-  }
-
-  // Per-row card builder used everywhere.
-  const EventRow = ({ e, accent, extra }: { e: typeof enriched[number]; accent: string; extra?: React.ReactNode }) => {
-    const primaryTicker = e.ev.tickers[0] || '';
-    // PATCH 1086 — market flag bug. The canonical event's `region` field was
-    // missing/defaulted on most analytics rows, so every card fell through to
-    // 🇺🇸 US. Derive the flag from the ticker exchange suffix first
-    // (NSE: / BSE: / .NS / .BO → 🇮🇳 IN) and only fall back to ev.region if
-    // no ticker hint exists. This matches the user-visible rule:
-    // NSE/BSE → 🇮🇳 IN, else 🇺🇸 US.
-    const tickerStr = e.ev.tickers.join(' ').toUpperCase();
-    const isIndianTicker = /\b(NSE|BSE):/.test(tickerStr) || /\.(NS|BO)\b/.test(tickerStr);
-    const market: 'IN' | 'US' = isIndianTicker || e.ev.region === 'IN' ? 'IN' : 'US';
-    const marketFlag = market === 'IN' ? '🇮🇳' : '🇺🇸';
-    return (
-      <a
-        href={e.ev.primary_filing?.link || '#'}
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{
-          display: 'flex', flexDirection: 'column', gap: 3, padding: '7px 10px', borderRadius: 4,
-          border: `1px solid ${accent}30`, background: `${accent}08`, textDecoration: 'none',
-        }}
-        title={[
-          `Filing tier: ${e.tier}`,
-          `Completion prior: ${e.prob.score}/100 (${e.prob.label}) — event-type heuristic, not this deal`,
-          e.catalyst ? `Catalyst: ${e.catalyst.label}` : '',
-          e.lifecycleMeta ? `Lifecycle: ${e.lifecycleMeta.label}` : '',
-          `Source: ${e.ev.primary_filing?.source || '—'} (${e.sourceTier || 'UNK'})`,
-          `Market: ${market}`,
-        ].filter(Boolean).join('\n')}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11 }} title={`Market: ${market}`}>{marketFlag}</span>
-          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--mc-text-1)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-            {primaryTicker || (e.ev.target_name || '—')}
-          </span>
-          <span style={{ fontSize: 9, color: 'var(--mc-text-3)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {e.ev.target_name || ''}
-          </span>
-          <span style={{
-            fontSize: 9, fontWeight: 800,
-            color: e.prob.color, background: `${e.prob.color}20`,
-            border: `1px solid ${e.prob.color}40`, padding: '1px 5px', borderRadius: 3,
-          }}>
-            prior {e.prob.score}
-          </span>
-          {extra}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: 'var(--mc-text-3)' }}>
-          <span>{e.ev.event_type?.replace(/_/g, ' ')}</span>
-          <span style={{ color: 'var(--mc-bg-4)' }}>·</span>
-          <span>{e.tier}</span>
-          {e.catalyst && (
-            <>
-              <span style={{ color: 'var(--mc-bg-4)' }}>·</span>
-              <span style={{ color: 'var(--mc-warn)' }}>{e.catalyst.daysOut != null ? `${e.catalyst.daysOut}d` : 'catalyst pending'}</span>
-            </>
-          )}
-          <span style={{ color: 'var(--mc-bg-4)' }}>·</span>
-          <span style={{ color: (e.sourceTier && TIER_VISUAL[e.sourceTier]?.tone.solid) || 'var(--mc-text-4)' }}>{e.sourceTier || 'UNK'}</span>
-        </div>
+      <a href={`/special-situations?tab=all&event=${encodeURIComponent(e.ev.event_id)}`}
+        style={{ display: 'grid', gap: 3, minWidth: 0, padding: '7px 10px', borderRadius: 4, border: `1px solid ${accent}30`, background: `${accent}08`, textDecoration: 'none' }}>
+        <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--mc-text-1)', overflowWrap: 'anywhere' }}>
+          {MARKET_FLAG[market] ?? '🌐'} {name}{issuer?.ticker && ` · ${issuer.ticker}`}
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--mc-text-2)', textTransform: 'capitalize' }}>
+          {e.ev.event_type.toLowerCase().replace(/_/g, ' ')}
+          {e.catalyst && !e.catalyst.overdue && ` · ${e.catalyst.estimated ? 'Est. ' : ''}${e.catalyst.daysOut}d`}
+        </span>
       </a>
     );
   };
@@ -2021,63 +1216,11 @@ function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isL
   return (
     <div style={{ padding: 4, display: 'flex', flexDirection: 'column', gap: 18 }}>
 
-      {/* ── STATS STRIP ───────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Total events</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-cyan)', fontVariantNumeric: 'tabular-nums' }}>{enriched.length}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Tradable</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-bullish)', fontVariantNumeric: 'tabular-nums' }}>{tradableCount}</div>
-          <div style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>{enriched.length ? Math.round((tradableCount / enriched.length) * 100) : 0}% pass quality bar</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Tier-1 hard catalyst</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-bearish)', fontVariantNumeric: 'tabular-nums' }}>{tier1Count}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Avg probability</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-cyan)', fontVariantNumeric: 'tabular-nums' }}>{avgProb}</div>
-          <div style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>across all events</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Avg age</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-state-persistent)', fontVariantNumeric: 'tabular-nums' }}>{avgAge}d</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Regions</div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--mc-text-1)' }}>🇮🇳 {inEvents} · 🇺🇸 {usEvents}</div>
-        </div>
-        <div style={cardStyle}>
-          <div style={labelStyle}>Surface (post-filter)</div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--mc-bullish)', fontVariantNumeric: 'tabular-nums' }}>{surface.length}</div>
-          <div style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>{noiseDropped} filtered as noise</div>
-        </div>
-      </div>
-
       {/* ── 🎯 BEST RISK/REWARD ─────────────────────────────────────────── */}
       <div style={{ ...cardStyle, borderColor: 'color-mix(in srgb, var(--mc-warn) 25%, transparent)', background: 'linear-gradient(180deg, color-mix(in srgb, var(--mc-warn) 6%, transparent) 0%, transparent 100%)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-          <div style={{ fontSize: 13, color: 'var(--mc-warn)', fontWeight: 800, letterSpacing: '0.4px' }}>
-            🎯 STRONGEST CATALYSTS ({ranked.slice(0, 12).length})
-          </div>
-          <span style={{ fontSize: 10, color: 'var(--mc-warn)', background: 'color-mix(in srgb, var(--mc-warn) 13%, transparent)', padding: '1px 6px', borderRadius: 3, fontWeight: 700 }}>
-            CATALYST SCORE — NOT A RETURN
-          </span>
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.5 }}>
-          Ranked by catalyst score (definitive filing, named issuer, primary source, freshness). This is not an expected return:
-          a return needs a live price, a stated per-share consideration, a stated completion date and a downside — enter them in the Acceptance / Deal Math tab.
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 6 }}>
-          {ranked.slice(0, 12).map((e, i) => (
-            <EventRow key={e.ev.event_id + i} e={e} accent="#F59E0B" extra={
-              <span style={{ fontSize: 9, color: 'var(--mc-warn)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                score {Math.round(e.evScore)}
-              </span>
-            } />
-          ))}
+        <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Leading catalysts</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(310px, 100%), 1fr))', gap: 6 }}>
+          {ranked.slice(0, 6).map(e => <EventRow key={e.ev.event_id} e={e} accent="#F59E0B" />)}
         </div>
       </div>
 
@@ -2085,177 +1228,32 @@ function SpecsitAnalytics({ events, isLoading }: { events: CanonicalEvent[]; isL
       {breakRisk.length > 0 && (
         <div style={{ ...cardStyle, borderColor: 'color-mix(in srgb, var(--mc-bearish) 25%, transparent)' }}>
           <div style={{ fontSize: 13, color: 'var(--mc-bearish)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-            ⚠ BREAK-RISK FLAGS ({breakRisk.length})
+            Deals to check for delays or approval risk
           </div>
-          <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.5 }}>
-            Low-probability deals (regulatory hurdles / rumor-tier / stalled past expected close).
-            Spread-positive trades here often have asymmetric downside if the deal breaks — size accordingly.
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 6 }}>
-            {breakRisk.map((e, i) => (
-              <EventRow key={e.ev.event_id + i} e={e} accent="#EF4444" extra={
-                <span style={{ fontSize: 9, color: 'var(--mc-bearish)', fontWeight: 800 }}>{e.prob.label}</span>
-              } />
-            ))}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(310px, 100%), 1fr))', gap: 6 }}>
+            {breakRisk.map(e => <EventRow key={e.ev.event_id} e={e} accent="#EF4444" />)}
           </div>
         </div>
       )}
 
       {/* ── 🕒 CATALYST TIMELINE ───────────────────────────────────────── */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, color: 'var(--mc-cyan)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-          🕒 CATALYST TIMELINE
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.5 }}>
-          Hard catalysts grouped by time-to-event. Earliest deals get scaled position first (capital efficiency).
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
+      {(timeline.next30.length > 0 || timeline.next60.length > 0 || timeline.next90.length > 0) && <div style={cardStyle}>
+        <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Upcoming milestones</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))', gap: 12 }}>
           {([
             { key: 'next30', label: 'NEXT 30 DAYS',     color: '#EF4444', items: timeline.next30 },
             { key: 'next60', label: 'NEXT 31-60 DAYS',  color: '#F59E0B', items: timeline.next60 },
             { key: 'next90', label: 'NEXT 61-90 DAYS',  color: '#22D3EE', items: timeline.next90 },
-          ] as const).map((b) => (
+          ] as const).filter(b => b.items.length > 0).map(b => (
             <div key={b.key} style={{ border: '1px solid var(--mc-bg-4)', borderRadius: 4, padding: '8px 10px' }}>
               <div style={{ fontSize: 11, color: b.color, fontWeight: 800, marginBottom: 6 }}>{b.label} ({b.items.length})</div>
-              {b.items.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--mc-text-3)', fontStyle: 'italic' }}>No catalysts in window.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  {b.items.slice(0, 6).map((e, i) => (
-                    <EventRow key={e.ev.event_id + i} e={e} accent={b.color} />
-                  ))}
-                </div>
-              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {b.items.slice(0, 6).map(e => <EventRow key={e.ev.event_id} e={e} accent={b.color} />)}
+              </div>
             </div>
           ))}
         </div>
-      </div>
-
-      {/* ── 📊 CATEGORY DISTRIBUTION ──────────────────────────────────── */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, color: 'var(--mc-cyan)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-          📊 CATEGORY DISTRIBUTION
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10 }}>
-          What event types dominate today's pipeline. Tradable-share + avg probability per type tells you which buckets are quality vs noise.
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {byType.map((t) => {
-            const maxC = Math.max(1, ...byType.map(x => x.count));
-            const widthPct = Math.round((t.count / maxC) * 100);
-            const tradablePct = Math.round((t.tradable / Math.max(1, t.count)) * 100);
-            const tone = t.avgProb >= 70 ? '#10B981' : t.avgProb >= 50 ? '#22D3EE' : t.avgProb >= 35 ? '#F59E0B' : '#EF4444';
-            return (
-              <div key={t.type} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 11, color: 'var(--mc-text-4)', fontWeight: 700, minWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.type.replace(/_/g, ' ')}</span>
-                <span style={{ fontSize: 11, color: 'var(--mc-text-3)', minWidth: 30, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{t.count}</span>
-                <div style={{ flex: 1, height: 8, background: 'var(--mc-bg-4)', borderRadius: 4, overflow: 'hidden' }}>
-                  <div style={{ width: `${widthPct}%`, height: '100%', background: tone }} />
-                </div>
-                <span style={{ fontSize: 10, color: tone, fontWeight: 700, minWidth: 70, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>P {t.avgProb}</span>
-                <span style={{ fontSize: 10, color: 'var(--mc-text-4)', minWidth: 90, textAlign: 'right' }}>{tradablePct}% tradable</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── 🏛 SOURCE TIER MIX ─────────────────────────────────────────── */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, color: 'var(--mc-state-persistent)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-          🏛 SOURCE TIER MIX
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.5 }}>
-          PRIMARY = exchange filings / regulators (highest confidence).
-          AGGREGATOR = reprints + blogs (lowest). Institutional desks ignore aggregator-only events.
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {sourceMix.map((s) => {
-            const meta = TIER_VISUAL[s.tier as keyof typeof TIER_VISUAL];
-            const color = meta?.tone.solid || '#6B7A8D';
-            const label = meta?.label || s.tier;
-            const glyph = meta?.glyph || '·';
-            return (
-              <div key={s.tier} style={{
-                padding: '6px 12px', borderRadius: 4,
-                border: `1px solid ${color}40`, background: `${color}10`,
-                fontSize: 11, fontWeight: 700, color,
-              }}>
-                {glyph} {label} · {s.count} ({s.pct}%)
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── 🎯 POSITION SIZING ─────────────────────────────────────────── */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 13, color: 'var(--mc-bullish)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-          🎯 POSITION SIZING SUGGESTIONS
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.5 }}>
-          Allocation tier per event. <strong>Core</strong> = binding/approved with high probability.
-          <strong> Tactical</strong> = mid-conviction with hard catalyst.
-          <strong> Optionality</strong> = lottery-ticket / lower probability.
-          <strong> Avoid</strong> = not tradable, no ticker, very-low probability.
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-          {([
-            { key: 'core',        label: '💎 CORE',         color: '#10B981', items: positionBuckets.core,        hint: '≥75% prob · binding/approved' },
-            { key: 'tactical',    label: '⚡ TACTICAL',     color: '#22D3EE', items: positionBuckets.tactical,    hint: '60-75% prob · hard catalyst' },
-            { key: 'optionality', label: '🎲 OPTIONALITY',  color: '#A78BFA', items: positionBuckets.optionality, hint: '35-60% prob · asymmetric upside' },
-            { key: 'avoid',       label: '🚫 AVOID',        color: '#EF4444', items: positionBuckets.avoid,       hint: 'Not tradable / no ticker / very low prob' },
-          ] as const).map((b) => (
-            <div key={b.key} style={{ border: `1px solid ${b.color}40`, borderRadius: 4, padding: '8px 10px', background: `${b.color}08` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <span style={{ fontSize: 12, color: b.color, fontWeight: 800 }}>{b.label}</span>
-                <span style={{ fontSize: 11, color: b.color, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>({b.items.length})</span>
-              </div>
-              <div style={{ fontSize: 10, color: 'var(--mc-text-4)', marginBottom: 8 }}>{b.hint}</div>
-              {b.items.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--mc-text-3)', fontStyle: 'italic' }}>—</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {b.items.slice(0, 6).map((e, i) => (
-                    <EventRow key={e.ev.event_id + i} e={e} accent={b.color} />
-                  ))}
-                  {b.items.length > 6 && (
-                    <div style={{ fontSize: 10, color: 'var(--mc-text-4)', fontStyle: 'italic' }}>+ {b.items.length - 6} more</div>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── 🚫 QUALITY FILTER TRANSPARENCY ─────────────────────────────── */}
-      {noiseDropped > 0 && (
-        <div style={cardStyle}>
-          <div style={{ fontSize: 13, color: 'var(--mc-text-3)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 4 }}>
-            🚫 NOISE FILTERED ({noiseDropped})
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--mc-text-4)', lineHeight: 1.5 }}>
-            Surfaced events ({surface.length}) pass: <strong>is_tradable</strong> + at-least-one-ticker
-            + probability ≥ 35 + non-microcap-noise. The remaining {noiseDropped} events failed one or more
-            gates — review them on the All Situations tab if you want to see what was filtered out.
-          </div>
-        </div>
-      )}
-
-      {/* ── 📚 INSTITUTIONAL GAPS (transparent disclosure) ─────────────── */}
-      <div style={{ ...cardStyle, borderColor: 'var(--mc-bg-4)' }}>
-        <div style={{ fontSize: 12, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.4px', marginBottom: 6 }}>
-          📚 KNOWN INSTITUTIONAL GAPS (this view, today)
-        </div>
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: 'var(--mc-text-3)', lineHeight: 1.6 }}>
-          <li><strong>No real spread engine yet</strong> — payloads don&apos;t carry offerPrice/spotPrice. Use the Acceptance/Deal Math tab to enter terms manually and get IRR / annualized return / break-downside.</li>
-          <li><strong>No quantitative break-risk model</strong> — break-risk shown is rule-based (regulatory hurdles + age past expected close). Bayesian failure-rate per category needs the historical backtest layer.</li>
-          <li><strong>No ADV / liquidity yet on this surface</strong> — &quot;Avoid&quot; bucket catches no-ticker / non-tradable. Per-row liquidity gating arrives when /api/market/quotes is wired into the events.</li>
-          <li><strong>RSS-dependent</strong> — filings-first ingestion (NSE / BSE / SEC EDGAR direct) is blocked on the parser pipeline (§17.4 D). EDGAR submissions adapter shipped in Patch 0318; deeper SC TO-T / DEFM14A extraction is the next module.</li>
-          <li><strong>No historical backtest yet</strong> — playbook priors (avg close days, success-rate, dominant failure modes) are shipped per event type in lib/specsit-playbooks.ts; statistical calibration from 500+ realized deals needs the Postgres layer.</li>
-        </ul>
-      </div>
+      </div>}
     </div>
   );
 }

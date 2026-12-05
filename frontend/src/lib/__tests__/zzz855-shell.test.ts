@@ -212,10 +212,10 @@ describe('capped lists', () => {
     const radar = read('components/special-situations/MultibaggerRadar.tsx');
     assert.match(radar, /const CARD_CAP = 30/);
     assert.match(radar, /<ShowMoreBar shown=\{shown\.length\} total=\{list\.length\}/);
-    assert.match(radar, /\{list\.length\}\{list\.length !== all\.length \? ` of \$\{all\.length\}` : ''\}/, 'bucket chip counts the full bucket');
+    assert.doesNotMatch(radar, /data-radar-diagnostics/);
     const ss = read('app/(dashboard)/special-situations/page.tsx');
-    assert.match(ss, /const radarEvents: CanonicalEvent\[\] = useMemo\(/);
-    assert.equal((ss.match(/<ShowMoreBar /g) || []).length, 3);   // zzz1066: + the Archived list
+    assert.match(ss, /<MultibaggerRadar events=\{canonicalEvents\}/);
+    assert.equal((ss.match(/<ShowMoreBar /g) || []).length, 1);
     assert.match(read('components/special-situations/RadarCard.tsx'), /<LazyDetails summary=/);
   });
 });

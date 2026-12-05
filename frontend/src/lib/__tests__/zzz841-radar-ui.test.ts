@@ -183,7 +183,7 @@ describe('zzz841 rendered tab', () => {
   const render = (events: RadarFeedEvent[], props: Partial<MultibaggerRadarProps> = {}) =>
     renderToStaticMarkup(React.createElement(MultibaggerRadar, { events, holdings: [], region: 'ALL', confirmedIds, ...props }));
 
-  test('the default view orders confirmed catalyst sections and keeps routine and unchecked signals opt-in', () => {
+  test('the radar lists confirmed catalysts and omits the feed audit and unchecked controls', () => {
     const h = render(EVENTS);
     const present = BUCKET_ORDER.filter((b) => h.includes(`data-radar-bucket="${b}"`));
     assert.ok(present.length > 0);
@@ -192,9 +192,8 @@ describe('zzz841 rendered tab', () => {
     const t = strip(h);
     for (const b of present) assert.ok(t.toUpperCase().includes(BUCKET_LABEL[b].toUpperCase()), b);
     assert.match(t, /Confirmed catalysts/);
-    assert.match(t, /Include routine and unchecked/);
     assert.match(t, /Holdings monitor/);
-    assert.doesNotMatch(t, /Sigma Fund|Lambda Ltd|Nothing today in:/);
+    assert.doesNotMatch(t, /Sigma Fund|Lambda Ltd|Nothing today in:|Radar diagnostics|Include routine and unchecked/);
     assert.doesNotMatch(h, /data-radar-tier="quarantine"/);
     assert.doesNotMatch(render(EVENTS, { confirmedIds: new Set() }), /data-radar-bucket=/);
   });
