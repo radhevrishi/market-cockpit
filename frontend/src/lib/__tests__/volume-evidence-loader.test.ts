@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {readVolumeEvidence,type VolumeEvidence} from '../command-center/volume-evidence-loader';
+import {chartApiUrl} from '../chart-load-cache';
 const price={ok:true,market:'US',ticker:'ABC',requestedExchange:null,interval:'1d',basis:'price'};
 const sym={t:'ABC',m:'US' as const};
 test('technical evidence arrives before a slow earnings archive',async()=>{
  let finish:(v:unknown)=>void=()=>{};const delayed=new Promise(r=>{finish=r});
  let first:()=>void=()=>{};const published=new Promise<void>(r=>{first=r});const seen:VolumeEvidence[]=[];
- const done=readVolumeEvidence(sym,'2026-12-03',url=>url.includes('/chart/')?Promise.resolve(price):delayed,e=>{seen.push(e);first()});
+ const done=readVolumeEvidence(sym,'2026-12-03',url=>{
+  if(!url.includes('/chart/'))return delayed;
+  assert.equal(url,chartApiUrl(sym.t,sym.m,undefined,'D','2y','price'));
+  return Promise.resolve(price);
+ },e=>{seen.push(e);first()});
  await published;assert.equal(seen.length,1);assert.deepEqual(seen[0].dates,[]);
  finish({ok:true,market:'US',tickers:['ABC'],earningsDates:[{ticker:'ABC',date:'2026-11-01'},{ticker:'ABC',date:'2026-11-01'},{ticker:'XYZ',date:'2026-11-02'},{ticker:'ABC',date:'2027-01-01'}]});await done;
  assert.deepEqual(seen[1].dates,['2026-11-01']);
