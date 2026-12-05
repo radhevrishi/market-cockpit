@@ -206,13 +206,24 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
   );
 }
 
-export default function TradebookTab({ holdings, portfolioVersion, onApply, portfolioAnalytics }: { holdings: H[]; portfolioVersion: number | null; onApply: (next: H[], expectedVersion: number) => Promise<number | null>; portfolioAnalytics?: React.ReactNode }) {
+export default function TradebookTab({ holdings, portfolioVersion, onApply, portfolioAnalytics, onPortfolioAnalyticsActive }: {
+  holdings: H[];
+  portfolioVersion: number | null;
+  onApply: (next: H[], expectedVersion: number) => Promise<number | null>;
+  portfolioAnalytics?: React.ReactNode;
+  onPortfolioAnalyticsActive?: (active: boolean) => void;
+}) {
   const [data, setData] = useState<(TradebookAnalytics & { stale?: boolean; outdated?: boolean }) | null>(null);
   const [files, setFiles] = useState<TradebookAnalytics['files']>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [sub, setSub] = useState<'performance' | 'stocks' | 'holdings' | 'pnl' | 'dividends' | 'portfolio' | 'files'>('performance');
+  useEffect(() => {
+    if (sub !== 'portfolio' || !onPortfolioAnalyticsActive) return;
+    onPortfolioAnalyticsActive(true);
+    return () => onPortfolioAnalyticsActive(false);
+  }, [sub, onPortfolioAnalyticsActive]);
   const [applied, setApplied] = useState<{ changes: HoldingChange[]; before: H[]; version: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);

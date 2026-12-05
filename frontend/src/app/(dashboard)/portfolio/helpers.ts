@@ -1,4 +1,5 @@
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { isPricedRow } from '@/lib/book-totals';
 import { normalizeTicker } from '@/lib/tickers';
 import { STORAGE_KEY, CASH_POSITIONS_KEY, REGIME_PHASES_PF } from './constants';
 import { type PortfolioHolding, type StockQuote, type PortfolioRow, type CashPosition, type RegimeBucket } from './types';
@@ -34,85 +35,68 @@ export function isConfirmedLocalCopy(remoteVersion:number):boolean{
   }catch{return false;}
 }
 
-/*
- * PATCH 0965 BUG #1 — Portfolio CMPs show N/A silently
- * --------------------------------------------------
- * ROOT CAUSE: Both fetchStockQuotes and fetchIndividualQuotes used a
- * try/catch that swallowed every error and returned []. fetchData
- * therefore NEVER hit its outer catch — the user saw 43 rows of "N/A"
- * with no banner explaining why, and Best/Worst pinned to the first
- * alphabetic holding (HFCL) at +0.00%.
- *
- * FIX: Bubble fetch failures up to fetchData as typed exceptions so the
- * outer catch can render a red banner with a Retry button. We also:
- *   - bump per-request timeout to AbortSignal.timeout(60_000)  // PATCH zzz90 (EO5)
- *   - distinguish "network/timeout" vs "200 with malformed shape"
- *   - log malformed payloads to console so users can self-diagnose
- *   - expose `QuotesShapeError` so fetchData can surface a distinct
- *     "Price data malformed — check console" banner.
- */
-export class QuotesShapeError extends Error {
-  constructor(msg: string) { super(msg); this.name = 'QuotesShapeError'; }
+class QuotesShapeError extends Error {
+  constructor() { super('India quotes must contain a stocks array'); this.name = 'QuotesShapeError'; }
 }
 
 // The India book is valued in INR. The US book has its own quote and cost basis.
-export const PORTFOLIO_QUOTE_FIELDS = 'ticker,company,sector,industry,price,change,changePercent,dayHigh,dayLow,indexGroup,cap,marketCap';
-export const fetchStockQuotes = async (): Promise<StockQuote[]> => {
-  const tryOnce = (timeoutMs: number) =>
-    fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}`, { signal: AbortSignal.timeout(timeoutMs) });
-  let response: Response;
-  try {
-    response = await tryOnce(20_000);
-  } catch (e: any) {
-    if (e?.name !== 'TimeoutError' && !/abort|timeout/i.test(String(e?.message || ''))) throw e;
-    response = await tryOnce(25_000);
-  }
+const PORTFOLIO_QUOTE_FIELDS = 'ticker,company,sector,industry,price,change,changePercent,dayHigh,dayLow,indexGroup,cap,marketCap';
+
+function stockQuote(s: StockQuote & { cap?: string }): StockQuote {
+  return {
+    ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—', industry: s.industry || '—',
+    price: s.price || 0, change: s.change || 0, changePercent: s.changePercent || 0,
+    dayHigh: s.dayHigh || s.price || 0, dayLow: s.dayLow || s.price || 0,
+    indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0,
+  };
+}
+
+async function bulkQuotes(signal: AbortSignal, refresh = false): Promise<StockQuote[]> {
+  const response = await fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}${refresh ? '&refresh=1' : ''}`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+  });
   if (!response.ok) throw new Error(`India quotes responded with HTTP ${response.status}`);
   const data = await response.json().catch(() => null);
-  if (!Array.isArray(data?.stocks)) throw new QuotesShapeError('India quotes must contain a stocks array');
-  if (data.stocks.length === 0) throw new Error('India quote feed returned no prices');
-  return data.stocks.map((s: any) => ({
-    ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—',
-    industry: s.industry || '—', price: s.price || 0, change: s.change || 0,
-    changePercent: s.changePercent || 0, dayHigh: s.dayHigh || s.price || 0,
-    dayLow: s.dayLow || s.price || 0,
-    indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0,
-  }));
-};
+  signal.throwIfAborted();
+  if (!Array.isArray(data?.stocks)) throw new QuotesShapeError();
+  if (!data.stocks.length) throw new Error('India quote feed returned no prices');
+  return data.stocks.map(stockQuote);
+}
 
-export const fetchIndividualQuotes = async (symbols: string[]): Promise<StockQuote[]> => {
-  if (symbols.length === 0) return [];
-  try {
-    const results: StockQuote[] = [];
-    // PATCH zzz92 — per-symbol endpoint can't handle 17+ at once (returns 0 stocks).
-    // Smaller batches (3) succeed where 20-batches fail entirely.
-    for (let i = 0; i < symbols.length; i += 3) {
-      const batch = symbols.slice(i, i + 3);
-      // Normalize tickers and URL-encode them to handle special chars like &
-      const normalizedBatch = batch.map(s => encodeURIComponent(normalizeTicker(s)));
-      // PATCH 0465 — per-batch 10s timeout (matches watchlist pattern)
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 10_000);
-      let res: Response;
-      try {
-        res = await fetch(`/api/market/quote?symbols=${normalizedBatch.join(',')}`, { signal: ctl.signal });
-      } catch {
-        clearTimeout(timer);
-        continue;
-      }
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const data = await res.json();
-      results.push(...(data.stocks || []).map((s: any) => ({
-        ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—', indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0, // PATCH 1100
-        industry: s.industry || '—', price: s.price || 0, change: s.change || 0,
-        changePercent: s.changePercent || 0, dayHigh: s.dayHigh || s.price || 0,
-        dayLow: s.dayLow || s.price || 0,
-      })));
-    }
-    return results;
-  } catch { return []; }
-};
+function missingPrices(symbols: readonly string[], quotes: readonly StockQuote[]) {
+  const priced = new Set(quotes.filter(q => isPricedRow({ cmp: q.price })).map(q => q.ticker.toUpperCase()));
+  return symbols.filter(symbol => !priced.has(symbol) && !priced.has(normalizeTicker(symbol).toUpperCase()));
+}
+
+export async function fetchPortfolioQuotes(symbols: readonly string[], signal: AbortSignal): Promise<StockQuote[]> {
+  let quotes: StockQuote[] = [];
+  let bulkError: unknown;
+  try { quotes = await bulkQuotes(signal); }
+  catch (error) { signal.throwIfAborted(); bulkError = error; }
+
+  let missing = missingPrices(symbols, quotes);
+  if (quotes.length > 0 && quotes.length < 500 && missing.length >= 5) {
+    // A cold market cache can return only the index fallback at first.
+    try {
+      quotes = [...quotes, ...await bulkQuotes(signal, true)];
+      missing = missingPrices(missing, quotes);
+    } catch { signal.throwIfAborted(); }
+  }
+  const supplemental: StockQuote[] = [];
+  for (let i = 0; i < missing.length; i += 3) {
+    const batch = missing.slice(i, i + 3).map(s => encodeURIComponent(normalizeTicker(s)));
+    try {
+      const response = await fetch(`/api/market/quote?symbols=${batch.join(',')}`, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (Array.isArray(data?.stocks)) supplemental.push(...data.stocks.map(stockQuote));
+    } catch { signal.throwIfAborted(); }
+  }
+  if (bulkError && !supplemental.some(q => isPricedRow({ cmp: q.price }))) throw bulkError;
+  return [...quotes, ...supplemental];
+}
 
 export const fmt = (n: number) => n >= 10000000 ? `₹${(n / 10000000).toFixed(2)} Cr` : n >= 100000 ? `₹${(n / 100000).toFixed(2)} L` : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 

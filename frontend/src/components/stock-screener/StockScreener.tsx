@@ -14,7 +14,7 @@ import { fcfmSourceText,
 import { makeHandoff, PINE_HANDOFF_KEY } from '@/lib/screener/pine-handoff';
 import { tvSectorOf, tvSectorMapping } from '@/lib/screener/tv-sectors';
 import { writeReviewQueue, REVIEW_STATES, readReviewStates, writeReviewState, reviewKey, readViewState, writeViewState, findInResults, type ReviewState } from '@/lib/screener/workflow';
-import { pollWhenVisible } from '@/lib/client-fetch';
+import { fetchJson, pollWhenVisible } from '@/lib/client-fetch';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import { useWatchlistStore } from '@/components/charts/WatchlistPanel';
@@ -56,6 +56,7 @@ const LAST_BY_MARKET_KEY = 'mc:stock-screener:last-by-market:v1';
 function readLastByMarket(): Partial<Record<'US' | 'IN', string>> {
   try { const v = JSON.parse(localStorage.getItem(LAST_BY_MARKET_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
+const RESULTS_PER_PAGE = 100;
 const PATCOL_KEY = 'mc:screener-patcol:v1';   // zzz1006: show the chart-pattern column on fundamental views (display preference)
 
 function readSaved(): Screen[] {
@@ -107,10 +108,12 @@ export default function StockScreener() {
   const [editIdx, setEditIdx] = useState<number | null>(null);
   // zzz974 — coming back from a chart keeps the sort, the find text and the place on the page (this tab only)
   const [sort, setSortRaw] = useState<{ key: string; dir: 1 | -1 }>(() => readViewState(first.id)?.sort || { key: 'mc', dir: -1 });
-  const [findText, setFindText] = useState<string>(() => readViewState(first.id)?.find || '');
-  const [reviewFilter, setReviewFilter] = useState<ReviewState | 'all'>('all');
+  const [findText, setFindTextRaw] = useState<string>(() => readViewState(first.id)?.find || '');
+  const [resultsPage, setResultsPage] = useState(() => readViewState(first.id)?.page ?? 1);
+  const setFindText = (value: string) => { setFindTextRaw(value); setResultsPage(1); };
+  const [reviewFilter, setReviewRaw] = useState<ReviewState | 'all'>('all');
+  const setReviewFilter = (value: ReviewState | 'all') => { setReviewRaw(value); setResultsPage(1); };
   const [reviewStates, setReviewStates] = useState<Record<string, ReviewState>>(() => readReviewStates());
-  const [showAll, setShowAll] = useState(() => !!readViewState(first.id)?.showAll);
   const [msg, setMsg] = useState<string | null>(null);
   const [watchlists, updateWatchlists, watchlistSaveError, retryWatchlistSave] = useWatchlistStore();
   const [addingMatches, setAddingMatches] = useState(false);
@@ -154,8 +157,8 @@ export default function StockScreener() {
   const loadScreen = useCallback((id: string, list = screens) => {
     const s = list.find((x) => x.id === id);
     if (!s) return;
-    setScreenId(s.id); setMarket(s.market); setFilters(JSON.parse(JSON.stringify(s.filters))); setName(s.name); setDirty(false); setEditIdx(null); setShowAll(false);
-    const vs = readViewState(s.id); setSortRaw(vs?.sort || { key: 'mc', dir: -1 }); setFindText(vs?.find || '');
+    setScreenId(s.id); setMarket(s.market); setFilters(JSON.parse(JSON.stringify(s.filters))); setName(s.name); setDirty(false); setEditIdx(null);
+    const vs = readViewState(s.id); setSortRaw(vs?.sort || { key: 'mc', dir: -1 }); setFindTextRaw(vs?.find || ''); setResultsPage(vs?.page ?? 1);
     try { localStorage.setItem(LAST_KEY, s.id); localStorage.setItem(LAST_BY_MARKET_KEY, JSON.stringify({ ...readLastByMarket(), [s.market]: s.id })); } catch { /* blocked */ }
   }, [screens]);
   const note = BUILT_IN_SCREENS.find((s) => s.id === screenId)?.note;
@@ -183,8 +186,13 @@ export default function StockScreener() {
       ctrl = new AbortController();
       const signal = ctrl.signal;
       setLoading(true);
-      fetch(`/api/v1/stock-screener?market=${market}`, { cache: 'no-store', signal })
-        .then(async (r) => { const j = await r.json(); if (!r.ok || !j?.ok || !Array.isArray(j.rows)) throw new Error(j?.error || 'Could not load the screener data'); return j; })
+      fetchJson<Snap & { ok: boolean; error?: string }>(`/api/v1/stock-screener?market=${market}`, {
+        signal, timeoutMs: 40_000, ttlMs: 5 * 60_000, force: refresh > 0 || empty,
+      })
+        .then(({ data }) => {
+          if (!data?.ok || !Array.isArray(data.rows)) throw new Error(data?.error || 'Could not load the screener data');
+          return data;
+        })
         .then((j) => {
           if (stopped || signal.aborted) return;
           empty = !j.rows.length;
@@ -215,7 +223,7 @@ export default function StockScreener() {
   // zzz1083 — "Companies": all, or only one of the owner's lists (AND with the rules). Per market, this browser only.
   const [universeBy, setUniverseBy] = useState<Record<ScreenMarket, string>>(() => ({ IN: readUniverse('IN'), US: readUniverse('US') }));
   const universe = universeBy[market] || 'all';
-  const setUniverse = (id: string) => { setUniverseBy((p) => ({ ...p, [market]: id })); writeUniverse(market, id); };
+  const setUniverse = (id: string) => { setUniverseBy((p) => ({ ...p, [market]: id })); setResultsPage(1); writeUniverse(market, id); };
   const [standalone, setStandalone] = useState<string[]>([]);
   const [cbList, setCbList] = useState<string[]>([]);
   useEffect(() => {
@@ -261,7 +269,7 @@ export default function StockScreener() {
   const scopedRows = scoped.rows;
   const uLine = universeLine(uSet, scoped, market);
   const valuationDropped = useMemo(() => (closeOnly ? rows.filter((r) => r.ccBasis === 'unavailable').length : 0), [rows, closeOnly]);
-  const setSort = (s2: { key: string; dir: 1 | -1 }) => { setSortRaw(s2); writeViewState(screenId, { sort: s2 }); };
+  const setSort = (s2: { key: string; dir: 1 | -1 }) => { setSortRaw(s2); setResultsPage(1); writeViewState(screenId, { sort: s2 }); };
   const result = useMemo(() => runScreen(scopedRows, filters, new Date(), exactOnly), [scopedRows, filters, exactOnly]);
   const counts = useMemo(() => filterCounts(scopedRows, filters, new Date(), exactOnly), [scopedRows, filters, exactOnly]);
   // how many companies have each field yet (a field still filling shows a note on its filter)
@@ -295,7 +303,9 @@ export default function StockScreener() {
   const ordered = useMemo(() => stableOrder(frozen && frozen.ctx === ctx ? frozen.keys : null, sorted, (r) => r.t), [sorted, ctx, frozen]);
   if (sorted.length && (!frozen || frozen.ctx !== ctx)) setFrozen({ ctx, keys: sorted.map((r) => r.t) });   // a new view: its own order
   const narrowed = useMemo(() => findInResults(ordered.rows, findText).filter((r) => reviewFilter === 'all' || (reviewStates[reviewKey(market, r.t)] || 'unreviewed') === reviewFilter), [ordered.rows, findText, reviewFilter, reviewStates, market]);
-  const shown = showAll ? narrowed : narrowed.slice(0, 200);
+  const pageCount = Math.max(1, Math.ceil(narrowed.length / RESULTS_PER_PAGE));
+  const page = Math.min(resultsPage, pageCount);
+  const shown = useMemo(() => narrowed.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE), [narrowed, page]);
   // zzz994 (MC-04 / MC-06) — action scope + the counts kept apart (shown / search matches / filter matches)
   const searching = !!findText.trim() || reviewFilter !== 'all';
   const scopeSets = useMemo(() => ({ results: narrowed, all: ordered.rows, selected }), [narrowed, ordered.rows, selected]);
@@ -332,14 +342,14 @@ export default function StockScreener() {
   };
   const pxVsMa = filters.some((f) => !f.off && (f.kind === 'cmp' || f.kind === 'near') && (f.key === 'px' || f.other === 'px'));
   const pxDiffCount = useMemo(() => (pxVsMa ? sorted.filter(pxDiffers).length : 0), [sorted, pxVsMa]);
-  useEffect(() => { writeViewState(screenId, { find: findText }); }, [screenId, findText]);
+  useEffect(() => { writeViewState(screenId, { find: findText, page: resultsPage }); }, [screenId, findText, resultsPage]);
   // the place on the page: remembered on leaving, restored once when the rows are back
   const scrollRestored = useRef(false);
   useEffect(() => {
-    const save = () => writeViewState(screenId, { scrollY: window.scrollY, showAll });
+    const save = () => writeViewState(screenId, { scrollY: window.scrollY });
     window.addEventListener('pagehide', save);
     return () => { save(); window.removeEventListener('pagehide', save); };
-  }, [screenId, showAll]);
+  }, [screenId]);
   useEffect(() => {
     if (scrollRestored.current || !sorted.length) return;
     scrollRestored.current = true;
@@ -350,7 +360,7 @@ export default function StockScreener() {
   /** zzz974 — open a chart in "review the screen's results" mode: Next / Previous step through this result, in this order */
   const openForReview = (t: string, exch?: string | null) => {
     writeReviewQueue(name, narrowed.map((r) => ({ symbol: r.t, exchange: market === 'IN' ? (r.exch?.[0] || 'NSE') : (r.exch?.[0] || 'US'), name: r.n })));
-    writeViewState(screenId, { scrollY: window.scrollY, showAll });
+    writeViewState(screenId, { scrollY: window.scrollY });
     const ex = market === 'IN' ? (exch || 'NSE') : (exch || '');
     return `/charts?symbol=${encodeURIComponent(t)}&exchange=${encodeURIComponent(ex)}&t=${encodeURIComponent(t)}&m=${market}&tf=D&review=screener`;
   };
@@ -370,7 +380,7 @@ export default function StockScreener() {
     setAddingMatches(false);
   };
 
-  const change = (next: Filter[]) => { setFilters(next); setDirty(true); };
+  const change = (next: Filter[]) => { setFilters(next); setResultsPage(1); setDirty(true); };
 
   // ── zzz969 — drafts: unsaved filters survive a reload, and switching screens asks first ──────────────────────────────
   useEffect(() => { if (dirty) writeDraft(screenId, { market, name, filters }); }, [dirty, screenId, market, name, filters]);
@@ -918,14 +928,26 @@ export default function StockScreener() {
             </div>
           </div>
         ) : null}
+        {pageCount > 1 && <nav className="mcss-pages" aria-label="Screener results pages">
+          <button type="button" className="mcss-btn sm" onClick={() => setResultsPage(page - 1)} disabled={page === 1}>Previous page</button>
+          <span aria-live="polite">Page {page} of {pageCount}</span>
+          <select className="mcss-input" aria-label="Jump to results page" value={page} onChange={event => setResultsPage(Number(event.target.value))}>
+            {Array.from({ length: pageCount }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
+          </select>
+          <button type="button" className="mcss-btn sm" onClick={() => setResultsPage(page + 1)} disabled={page === pageCount}>Next page</button>
+        </nav>}
         <div ref={tableRef} className="mcss-tablewrap" style={selected.size ? { borderTopColor: 'var(--ss-accent)' } : undefined}>
           <table className={`mcss-table${density === 'compact' ? ' compact' : ''}`} aria-busy={skeleton}>
             <thead>
               <tr>
                 <th className="pin">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                    <input type="checkbox" aria-label={allShownTicked ? 'Clear the selection' : `Select the ${shown.length} rows shown`} checked={allShownTicked} disabled={!shown.length}
-                      onChange={() => setSelected(allShownTicked ? new Set() : new Set(shown.map((r) => r.t)))} />
+                    <input type="checkbox" aria-label={allShownTicked ? 'Clear selection on this page' : `Select the ${shown.length} rows shown`} checked={allShownTicked} disabled={!shown.length}
+                      onChange={() => setSelected(current => {
+                        const next = new Set(current);
+                        for (const row of shown) { if (allShownTicked) next.delete(row.t); else next.add(row.t); }
+                        return next;
+                      })} />
                     <Th bare label="Company" k="t" sort={sort} setSort={setSort} />
                   </span>
                 </th>
@@ -1004,9 +1026,6 @@ export default function StockScreener() {
               })}
             </tbody>
           </table>
-          {narrowed.length > 200 ? (
-            <div className="mcss-more"><button type="button" className="mcss-btn sm" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Show the first 200' : `Show all ${narrowed.length}`}</button></div>
-          ) : null}
           {empty === 'no-data' ? (
             <div role="status" className="mcss-empty">
               <h3>No companies in this market yet</h3>

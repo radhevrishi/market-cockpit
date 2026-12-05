@@ -3,8 +3,10 @@
 import BrokerSnapshotPanel from './BrokerSnapshotPanel';
 import {appendPortfolioRecovery} from '@/lib/portfolio-recovery';
 import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
-import TradebookTab from '@/components/tradebook/TradebookTab';   // zzz1231
+import dynamic from 'next/dynamic';
 import React, { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/client-fetch';
 import { useSearchParams } from 'next/navigation';
 import { Plus, Trash2, TrendingUp, TrendingDown, RefreshCw, Download, Upload, ArrowUpDown, Edit3 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -12,8 +14,6 @@ import { normalizeTicker } from '@/lib/tickers';
 import { CHAT_ID, BOT_SECRET } from '@/lib/config';
 // PATCH 0300 — Shared freshness chip for the quote refresh state.
 import { PanelFreshness } from '@/components/PanelFreshness';
-import FundamentalsAnalyzerPage from '../fundamentals/page';
-import PortfolioEarningsTab from '../watchlists/PortfolioEarningsTab'; // zzz285
 import TickerExportToolbar from '@/components/TickerExportToolbar';
 import ReturnVsIndexCard from '@/components/ReturnVsIndexCard';
 import CockpitHero from '@/components/CockpitHero'; // zzz533 — premium market-context band
@@ -23,12 +23,19 @@ import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
-import { getStoredHoldings, setStoredHoldings, isConfirmedLocalCopy, fetchStockQuotes, fetchIndividualQuotes, normCapBucket, fmt, fmtPct, PORTFOLIO_QUOTE_FIELDS } from './helpers';
+import { getStoredHoldings, setStoredHoldings, isConfirmedLocalCopy, fetchPortfolioQuotes, normCapBucket, fmt, fmtPct } from './helpers';
 import { AddHoldingForm, EditableCell, EditHoldingRow } from './holding-forms';
 import { type PortfolioHolding, type StockQuote, type Signal, type SortField, type SortOrder, type PortfolioRow } from './types';
 
+const TradebookTab = dynamic(() => import('@/components/tradebook/TradebookTab'), { loading: () => <p role="status">Loading Tradebook…</p> });
+const FundamentalsAnalyzerPage = dynamic(() => import('../fundamentals/page'), { loading: () => <p role="status">Loading portfolio fundamentals…</p> });
+const PortfolioEarningsTab = dynamic(() => import('../watchlists/PortfolioEarningsTab'), { loading: () => <p role="status">Loading portfolio earnings…</p> });
+
 const PORTFOLIO_VIEWS = ['holdings', 'analytics', 'regime', 'fundamentals', 'earnings', 'tradebook'] as const;
 type PortfolioView = typeof PORTFOLIO_VIEWS[number];
+const NO_QUOTES: StockQuote[] = [];
+const NO_SIGNALS = new Map<string, Signal>();
+const NO_TRENDS = new Map<string, string>();
 
 export default function PortfolioPage() {
   const searchParams = useSearchParams();
@@ -82,16 +89,8 @@ export default function PortfolioPage() {
   },[retainLocal]);
   /** The symbol whose row is open for editing, if any. (zzz756) */
   const [editSymbol, setEditSymbol] = useState<string | null>(null);
-  const [quotes, setQuotes] = useState<StockQuote[]>([]);
-  const [intelligence, setIntelligence] = useState<Map<string, Signal>>(new Map());
-  // PATCH 0445 BUG-021 — Per-symbol RRG trend label cache (LEADING /
-  // IMPROVING / WEAKENING / LAGGING) from the new /api/portfolio/trend
-  // endpoint. Hydrates the TREND column when the intelligence service
-  // doesn't carry sectorTrend (the common case for portfolio holdings).
-  const [trendMap, setTrendMap] = useState<Map<string, string>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [portfolioLoaded, setPortfolioLoaded] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const loading = !portfolioLoaded;
   const [showAdd, setShowAdd] = useState(false);
   useLayoutEffect(() => {
     if (savingHolding || !restoreHoldingFocus.current) return;
@@ -101,8 +100,6 @@ export default function PortfolioPage() {
   }, [savingHolding, showAdd, editSymbol]);
   const [sortField, setSortField] = useState<SortField>('weight');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const viewTab = PORTFOLIO_VIEWS.find(tab => tab === searchParams?.get('tab')) ?? 'holdings';
   function setViewTab(view: PortfolioView) {
     const url = new URL(window.location.href);
@@ -203,191 +200,45 @@ export default function PortfolioPage() {
     return()=>{cancelled=true;clearInterval(timer)};
   },[loading,syncIssue,showBroker,editSymbol,showAdd,savingHolding]);
 
-  // Fetch live quotes — bulk first, then individual for missing
-  const slowAtRef = useRef(0);   // zzz883: when signals + trend were last fetched
-  const fetchData = useCallback(async () => {
-    setIsRefreshing(true);
-    setFetchError(null);
-    try {
-      let bulkQuotes: StockQuote[] = [];
-      let bulkError: unknown;
-      try { bulkQuotes = await fetchStockQuotes(); }
-      catch (error) { bulkError = error; }
-      const holdingSymbols = holdings.map(h => h.symbol);
-      const bulkByTicker = new Map(bulkQuotes.map(q => [String(q.ticker).toUpperCase(), q]));
-      const missing = holdingSymbols.filter((s: string) => {
-        const q = bulkByTicker.get(s.toUpperCase()) || bulkByTicker.get(normalizeTicker(s).toUpperCase());
-        return !isPricedRow({ cmp: q?.price });
-      });
+  const [tradebookPortfolioOpen, setTradebookPortfolioOpen] = useState(false);
+  const showHoldingContext = viewTab !== 'tradebook';
+  const quoteSymbols = useMemo(() => [...new Set(holdings.map(h => h.symbol.trim().toUpperCase()).filter(Boolean))].sort(), [holdings]);
+  const wantsQuotes = showHoldingContext || tradebookPortfolioOpen || showAdd;
+  const prices = useQuery({
+    queryKey: ['portfolio', 'india-quotes', wantsQuotes ? quoteSymbols : []],
+    queryFn: ({ signal }) => fetchPortfolioQuotes(quoteSymbols, signal),
+    enabled: wantsQuotes && portfolioLoaded && quoteSymbols.length > 0,
+    staleTime: 45_000,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const quotes = prices.data ?? NO_QUOTES;
+  const isRefreshing = prices.isFetching;
+  const lastRefresh = prices.dataUpdatedAt ? new Date(prices.dataUpdatedAt) : null;
+  const fetchError = prices.isError ? (prices.error.name === 'QuotesShapeError' ? 'The price feed returned an unreadable response.' : 'Current prices could not be refreshed.') : null;
+  const fetchData = () => { void prices.refetch({ cancelRefetch: false }); };
 
-      let allQuotes = bulkQuotes;
-      if (missing.length > 0) {
-        // PATCH zzz92 — when bulk had many holdings missing, retry bulk India ONCE
-        // before falling to per-symbol (per-symbol can't handle batches reliably).
-        if (!bulkError && missing.length >= 5) {
-          try {
-            const retryRes = await fetch(`/api/market/quotes?market=india&fields=${PORTFOLIO_QUOTE_FIELDS}&_=${Date.now()}`, {
-              signal: AbortSignal.timeout(60_000)
-            });
-            if (retryRes.ok) {
-              const retryData = await retryRes.json();
-              const retryStocks = Array.isArray(retryData?.stocks) ? retryData.stocks : [];
-              console.log(`[portfolio] zzz92 retry bulk India returned ${retryStocks.length} stocks`);
-              if (retryStocks.length > 0) {
-                const mapped = retryStocks.map((s: any) => ({
-                  ticker: s.ticker, company: s.company || s.ticker, sector: s.sector || '—',
-                  industry: s.industry || '—', price: s.price || 0, change: s.change || 0,
-                  changePercent: s.changePercent || 0, dayHigh: s.dayHigh || s.price || 0,
-                  dayLow: s.dayLow || s.price || 0,
-                  indexGroup: s.indexGroup || s.cap || '', marketCap: s.marketCap || 0,
-                }));
-                // Merge unique by ticker
-                const seen = new Set(bulkQuotes.filter(q => isPricedRow({ cmp: q.price })).map(q => q.ticker.toUpperCase()));
-                for (const q of mapped) {
-                  if (!seen.has(q.ticker.toUpperCase()) && (Number(q.price) || 0) > 0) {
-                    bulkQuotes.push(q);
-                    seen.add(q.ticker.toUpperCase());
-                  }
-                }
-                // Recompute missing after retry
-                const bulkByTicker2 = new Map(bulkQuotes.map((q: any) => [String(q.ticker).toUpperCase(), q]));
-                const stillMissing = missing.filter((s: string) => {
-                  const q = bulkByTicker2.get(s.toUpperCase()) || bulkByTicker2.get(normalizeTicker(s).toUpperCase());
-                  return !q || !(Number(q.price) > 0);
-                });
-                missing.length = 0;
-                missing.push(...stillMissing);
-                console.log(`[portfolio] zzz92 after retry, still missing: ${missing.length}`);
-              }
-            }
-          } catch (e) {
-            console.warn('[portfolio] zzz92 retry bulk failed:', e);
-          }
-        }
-        if (missing.length > 0) {
-          const individual = await fetchIndividualQuotes(missing);
-          allQuotes = [...bulkQuotes, ...individual];
-        } else {
-          allQuotes = bulkQuotes;
-        }
-      }
-
-      if (bulkError && !allQuotes.some(q => isPricedRow({ cmp: q.price }))) throw bulkError;
-      setQuotes(allQuotes);
-
-      // zzz883: signals and trend change slowly — fetched together (not one after the other) and at most every 15 minutes;
-      // prices keep their 60-second refresh.
-      if (Date.now() - slowAtRef.current >= 15 * 60_000) {
-        slowAtRef.current = Date.now();
-        const loadIntel = async () => {
-      try {
-        const intelCtl = new AbortController();
-        const intelTimer = setTimeout(() => intelCtl.abort(), 15_000);
-        let intelRes: Response;
-        try {
-          intelRes = await fetch('/api/market/intelligence?days=90', { signal: intelCtl.signal });
-        } finally { clearTimeout(intelTimer); }
-        if (intelRes.ok) {
-          const intelData = await intelRes.json();
-          const signalMap = new Map<string, Signal>();
-          if (intelData.signals && Array.isArray(intelData.signals)) {
-            // Build map from first/highest-scored signal per symbol
-            for (const signal of intelData.signals) {
-              if (!signalMap.has(signal.symbol)) {
-                signalMap.set(signal.symbol, signal);
-              }
-            }
-          }
-          setIntelligence(signalMap);
-        }
-      } catch (e) { console.error('Intelligence fetch failed:', e); }
-
-        };
-        const loadTrend = async () => {
-      // PATCH 0445 BUG-021 — fetch RRG trend labels in parallel.
-      // PATCH 0465 — bounded with 15s timeout (trend endpoint can be slow).
-      try {
-        const syms = holdings.map(h => h.symbol).filter(Boolean);
-        if (syms.length > 0) {
-          const trendCtl = new AbortController();
-          const trendTimer = setTimeout(() => trendCtl.abort(), 15_000);
-          let trendRes: Response;
-          try {
-            trendRes = await fetch(`/api/portfolio/trend?symbols=${syms.join(',')}`, { signal: trendCtl.signal });
-          } finally { clearTimeout(trendTimer); }
-          if (trendRes.ok) {
-            const j = await trendRes.json();
-            const m = new Map<string, string>();
-            for (const r of (j.rows || [])) {
-              if (r?.ticker && r?.label) m.set(String(r.ticker).toUpperCase(), r.label);
-            }
-            setTrendMap(m);
-          }
-        }
-      } catch (e) { console.error('Trend fetch failed:', e); }
-
-        };
-        await Promise.allSettled([loadIntel(), loadTrend()]);
-      }
-      setLastRefresh(new Date());
-      setLoading(false);
-    } catch (e: any) {
-      setLoading(false);
-      // PATCH 0965 BUG #1 — distinguish malformed payload from network/timeout
-      // so the banner tells the user WHY the fetch failed. The fetchStockQuotes
-      // helper now throws (rather than silently returning []) so this branch
-      // actually runs when the quote feed is broken.
-      const stamp = new Date().toLocaleTimeString();
-      if (e?.name === 'QuotesShapeError') {
-        setFetchError(`Price data malformed — check console for /api/market/quotes payload (last attempt ${stamp}).`);
-      } else if (e?.name === 'TimeoutError' || /abort|timeout/i.test(String(e?.message || ''))) {
-        // PATCH zzz100 — fixed misleading "45s" message + auto-retry once after 5s.
-        setFetchError(`Price data unavailable — Railway is slow right now (last attempt ${stamp}). Auto-retrying in 5s.`);
-        setTimeout(() => { try { fetchData(); } catch {} }, 5_000);
-      } else {
-        setFetchError(`Price data unavailable — last attempt failed at ${stamp}. ${e?.message ? `(${e.message})` : ''} Click Retry.`);
-      }
-      // PATCH 0435 BUG-032 — Always stamp lastRefresh even on error so the
-      // header shows "Last refreshed: HH:MM:SS" instead of permanent "—".
-      // Indicates last attempt time, not last successful fetch.
-      setLastRefresh(new Date());
-    }
-    finally { setIsRefreshing(false); }
-  }, [holdings]);
-
-  useEffect(() => { if (holdings.length > 0) fetchData(); else setLoading(false); }, [holdings, fetchData]);
-
-  // Auto-refresh every 60s
-  useEffect(() => {
-    if (holdings.length === 0) return;
-    // AUDIT_100 #7 — skip poll when tab is hidden
-    const i = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      fetchData();
-    }, 60000);
-    return () => clearInterval(i);
-  }, [holdings.length, fetchData]);
-
-  // PATCH 0446 BUG-053 — Belt-and-braces auto-fetch on mount + a backup
-  // poll after 2.5s. The primary useEffect above re-derives fetchData when
-  // holdings change which sometimes left a window where the first quote
-  // fetch never fired (Strict Mode double-mount + dep churn). This guarantees
-  // the user lands on the Portfolio page and prices appear without having
-  // to click Refresh.
-  useEffect(() => {
-    const t1 = setTimeout(() => {
-      if (holdings.length > 0 && !lastRefresh) {
-        fetchData();
-      }
-    }, 200);
-    const t2 = setTimeout(() => {
-      if (holdings.length > 0 && !lastRefresh) {
-        fetchData();
-      }
-    }, 2500);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [holdings.length]);
+  const enrichmentEnabled = wantsQuotes && portfolioLoaded && quoteSymbols.length > 0 && prices.isFetched;
+  const { data: intelligence = NO_SIGNALS } = useQuery({
+    queryKey: ['portfolio', 'signals', wantsQuotes],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await fetchJson<{ signals?: Signal[] }>('/api/market/intelligence?days=90', { signal, timeoutMs: 15_000 });
+      if (error) throw new Error('Market signals unavailable');
+      const signals = new Map<string, Signal>();
+      for (const item of data?.signals || []) if (!signals.has(item.symbol)) signals.set(item.symbol, item);
+      return signals;
+    },
+    enabled: enrichmentEnabled, staleTime: 15 * 60_000, refetchInterval: 15 * 60_000, retry: false,
+  });
+  const { data: trendMap = NO_TRENDS } = useQuery({
+    queryKey: ['portfolio', 'trend', wantsQuotes ? quoteSymbols : []],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await fetchJson<{ rows?: { ticker: string; label: string }[] }>(`/api/portfolio/trend?symbols=${quoteSymbols.map(encodeURIComponent).join(',')}`, { signal, timeoutMs: 15_000 });
+      if (error) throw new Error('Portfolio trends unavailable');
+      return new Map((data?.rows || []).filter(r => r?.ticker && r?.label).map(r => [r.ticker.toUpperCase(), r.label]));
+    },
+    enabled: enrichmentEnabled, staleTime: 15 * 60_000, refetchInterval: 15 * 60_000, retry: false,
+  });
 
   // Sync holdings to API
   // ── A WRITE THAT DID NOT LAND MUST NOT TOAST "ADDED".          (zzz756)
@@ -572,7 +423,7 @@ export default function PortfolioPage() {
         score: signal?.weightedScore ?? fallbackScore,
         sectorTrend: signal?.sectorTrend ?? rrgTone ?? intradayTone ?? positionTone,
         decision: signal?.action ?? fallbackDecision,
-        cap: capMap[upperSym] || capMap[upperNorm] || quote?.indexGroup || '', marketCap: quote?.marketCap || 0 }; // PATCH 1100/1101
+        cap: quote?.indexGroup || capMap[upperSym] || capMap[upperNorm] || '', marketCap: quote?.marketCap || 0 }; // PATCH 1100/1101
     });
     // Second pass: weight by current value (proper risk weighting).
     // zzz378 — denominator = priced holdings only; an unpriced holding valued at cost
@@ -609,44 +460,40 @@ export default function PortfolioPage() {
     return out;
   }, [sortedRows, capFilter, tierFilter, tickerToTier]);
 
-  // PATCH 1101 — Market-cap is the user's #1 requirement and must never be empty.
-  // The per-ticker quote endpoint that prices small/mid holdings returns NO cap,
-  // so we pull cap labels from the FULL NSE universe blob (every ticker carries
-  // indexGroup). The universe can be cold on first hit (returns a 49-name
-  // fallback); retry a few times until it returns the full set, then build a
-  // ticker -> cap map used to tag every holding regardless of how it was priced.
+  // The bulk quote already carries classification for most holdings.
   useEffect(() => {
-    let cancelled = false;
-    // PATCH 1102 — cache the cap map locally (6h) so we DON'T re-read the ~1MB
-    // universe on every portfolio open. This was driving up KV read volume.
-    const CACHE_KEY = 'mc:cap-map:v1';
-    const TTL_MS = 6 * 3600 * 1000;
+    if (!wantsQuotes || !prices.isFetched || !quoteSymbols.length) return;
+    const classified = new Set(quotes.filter(q => q.indexGroup).map(q => q.ticker.toUpperCase()));
+    if (quoteSymbols.every(t => classified.has(t) || classified.has(normalizeTicker(t).toUpperCase()))) return;
+
+    const cacheKey = 'mc:cap-map:v1';
     try {
-      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-      if (cached && cached.map && (Date.now() - (cached.ts || 0)) < TTL_MS && Object.keys(cached.map).length >= 500) {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (cached?.map && Date.now() - cached.ts < 6 * 3600_000 && Object.keys(cached.map).length >= 500) {
         setCapMap(cached.map);
-        return; // fresh local cache — skip the network/KV read entirely
+        return;
       }
-    } catch {}
-    const loadCaps = async (attempt = 0) => {
-      try {
-        // Only ticker and indexGroup are consumed; retain the full universe and existing freshness.
-        const r = await fetch(`/api/market/quotes?market=india&fields=ticker,indexGroup&_=${Date.now()}`);
-        const j = await r.json();
-        const st: any[] = Array.isArray(j?.stocks) ? j.stocks : [];
-        const withCap = st.filter(x => x && x.indexGroup);
-        if (withCap.length >= 500) {
-          const m: Record<string, string> = {};
-          for (const x of withCap) m[String(x.ticker || '').toUpperCase()] = x.indexGroup;
-          if (!cancelled) { setCapMap(m); try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), map: m })); } catch {} }
-          return;
-        }
-      } catch { /* fall through to retry */ }
-      if (attempt < 4 && !cancelled) setTimeout(() => loadCaps(attempt + 1), 4000);
+    } catch { /* a storage failure should not stop the quote */ }
+
+    const ctrl = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = async (attempt: number) => {
+      const { data } = await fetchJson<{ stocks?: { ticker: string; indexGroup: string }[] }>(
+        '/api/market/quotes?market=india&fields=ticker,indexGroup', { signal: ctrl.signal, ttlMs: 0, timeoutMs: 12_000 },
+      );
+      if (ctrl.signal.aborted) return;
+      const caps = (Array.isArray(data?.stocks) ? data.stocks : []).filter(v => v?.ticker && v.indexGroup);
+      if (caps.length >= 500) {
+        const map = Object.fromEntries(caps.map(q => [q.ticker.toUpperCase(), q.indexGroup]));
+        setCapMap(map);
+        try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), map })); } catch { /* optional cache */ }
+      } else if (attempt < 4) {
+        retry = setTimeout(() => { void load(attempt + 1); }, 4000);
+      }
     };
-    loadCaps();
-    return () => { cancelled = true; };
-  }, []);
+    void load(0);
+    return () => { ctrl.abort(); clearTimeout(retry); };
+  }, [wantsQuotes, prices.isFetched, quoteSymbols, quotes]);
 
   // AUDIT_100 #28 — bulk CSV import. Pastes / drops a broker-export CSV with
   // columns symbol,price,quantity[,notes]. Header row is optional (auto-detect).
@@ -845,12 +692,12 @@ export default function PortfolioPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--mc-text-0)', margin: 0 }}>Portfolio</h1>
             {/* PATCH 0300 — Quote freshness chip from existing lastRefresh state. */}
-            <PanelFreshness
+            {wantsQuotes && <PanelFreshness
               dataUpdatedAt={lastRefresh ? lastRefresh.getTime() : 0}
               isFetching={isRefreshing}
               staleAfterMs={5 * 60_000}
               label="quotes"
-            />
+            />}
             {/* zzz999 — every holding's chart patterns and distance to the 21 / 50 / 200-day averages (Pine Screener) */}
             <a href="/pine-screener?view=portfolio&market=IN" title="Every holding: chart patterns (daily / weekly / monthly) and how far the close is from the 21, 50 and 200-day averages"
               style={{ fontSize: 13, fontWeight: 600, color: 'var(--mc-accent)', textDecoration: 'underline', textUnderlineOffset: 2 }}>Chart check</a>
@@ -890,34 +737,33 @@ export default function PortfolioPage() {
               if (importInputRef.current) importInputRef.current.value = '';
             }}
           />
-          <button onClick={fetchData} disabled={isRefreshing} style={{
+          {wantsQuotes && <button onClick={fetchData} disabled={isRefreshing} style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px',
             padding: '10px 14px', color: 'var(--mc-text-3)', cursor: isRefreshing ? 'not-allowed' : 'pointer',
             fontSize: '13px', fontWeight: '600', opacity: isRefreshing ? 0.6 : 1,
           }}>
             <RefreshCw style={{ width: '14px', height: '14px' }} /> Refresh
-          </button>
-          <button onClick={handleExportXLSX} disabled={sortedRows.length === 0} style={{
+          </button>}
+          {wantsQuotes && <button onClick={handleExportXLSX} disabled={sortedRows.length === 0} style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px',
             padding: '10px 14px', color: 'var(--mc-text-3)', cursor: sortedRows.length === 0 ? 'not-allowed' : 'pointer',
             fontSize: '13px', fontWeight: '600', opacity: sortedRows.length === 0 ? 0.4 : 1,
           }}>
             <Download style={{ width: '14px', height: '14px' }} /> Export
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* ── Add Form ────────────────────────────────────────────────── */}
       {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={closeAdd} quotes={quotes} />}
 
-      {/* zzz533 — premium market-context band */}
-      <div style={{ marginBottom: 16 }}><CockpitHero /></div>
-
-      {/* ── Summary ─────────────────────────────────────────────────── */}
-      {portfolioLoaded && <PortfolioSummary rows={sortedRows} />}
-      <div style={{ marginTop: 16 }}><ReturnVsIndexCard /></div>{/* zzz514 */}
+      {showHoldingContext && <>
+        <div style={{ marginBottom: 16 }}><CockpitHero /></div>
+        {portfolioLoaded && <PortfolioSummary rows={sortedRows} />}
+        <div style={{ marginTop: 16 }}><ReturnVsIndexCard /></div>
+      </>}
 
       {/* PATCH 1100 — view tabs + market-cap filter */}
       {!loading && (
@@ -956,7 +802,7 @@ export default function PortfolioPage() {
       {!loading && holdings.length > 0 && viewTab === 'earnings' && <PortfolioEarningsTab tickers={holdings.map(h => h.symbol)} />}
       {/* zzz1231 — upload Zerodha tradebooks: XIRR, returns vs Nifty Smallcap 100, holdings applied automatically, dividends, P&L */}
       {!loading && viewTab === 'tradebook' && (
-        <TradebookTab holdings={holdings} portfolioVersion={loading || syncIssue ? null : revisionRef.current} onApply={async (next, expectedVersion) => {
+        <TradebookTab onPortfolioAnalyticsActive={setTradebookPortfolioOpen} holdings={holdings} portfolioVersion={loading || syncIssue ? null : revisionRef.current} onApply={async (next, expectedVersion) => {
           if (loading || syncIssue) return null;
           return await syncToAPI(next as PortfolioHolding[], expectedVersion) ? revisionRef.current : null;
         }}
@@ -986,17 +832,17 @@ export default function PortfolioPage() {
         {recovery&&<button type="button" onClick={()=>{const blob=new Blob([JSON.stringify(recovery,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='portfolio-local-recovery.json';a.click();URL.revokeObjectURL(url)}}>Export retained local copy</button>}
       </div>}
       {/* ── Fetch error banner ──────────────────────────────────────── */}
-      {fetchError && !loading && (
+      {wantsQuotes && fetchError && !loading && (
         <div style={{ backgroundColor: '#1A1212', border: '1px solid #7F1D1D', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '12px', color: '#FCA5A5' }}>⚠ {fetchError}</span>
-          <button onClick={() => { setFetchError(null); fetchData(); }} style={{ padding: '5px 12px', borderRadius: '5px', border: '1px solid #7F1D1D', backgroundColor: '#7F1D1D30', color: '#FCA5A5', cursor: 'pointer', fontSize: '11px', fontWeight: '700', flexShrink: 0 }}>
+          <button onClick={fetchData} style={{ padding: '5px 12px', borderRadius: '5px', border: '1px solid #7F1D1D', backgroundColor: '#7F1D1D30', color: '#FCA5A5', cursor: 'pointer', fontSize: '11px', fontWeight: '700', flexShrink: 0 }}>
             ↻ Retry
           </button>
         </div>
       )}
 
       {/* ── Loading ─────────────────────────────────────────────────── */}
-      {loading && holdings.length > 0 && (
+      {loading && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {[1, 2, 3, 4, 5].map(i => (
             <div key={i} style={{ height: '44px', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px', animation: 'pulse 2s cubic-bezier(0.4,0,0.6,1) infinite', display: 'flex', alignItems: 'center', padding: '0 16px', gap: '12px' }}>

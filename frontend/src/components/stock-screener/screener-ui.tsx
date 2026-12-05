@@ -188,7 +188,8 @@ th[aria-sort] .mcss-th .ar, .mcss-th.on .ar { opacity: 1; color: var(--ss-accent
 .mcss-pat.u { color: var(--ss-up); background: color-mix(in srgb, var(--ss-up) 10%, transparent); }
 .mcss-pat.d { color: var(--ss-down); background: var(--ss-down-tint); }
 .mcss-pat .s { font-weight: 400; opacity: .8; }
-.mcss-more { padding: 10px; text-align: center; border-top: 1px solid var(--ss-rule); background: var(--ss-sunk); }
+.mcss-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; color: var(--ss-ink-2); font-size: 12px; }
+.mcss-pages select { width: auto; min-height: 34px; }
 
 /* ── review badge ─────────────────────────────────────────────────────────────────────────────────────────────── */
 .mcss-badge { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px; border-radius: 4px; font-size: 11.5px; font-weight: 500;
