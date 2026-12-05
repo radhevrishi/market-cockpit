@@ -405,6 +405,7 @@ export default function SpecialSituationsPage() {
             {focusEventId && <button type="button" onClick={() => {
               const url = new URL(window.location.href);
               url.searchParams.delete('event');
+              url.searchParams.set('tab', 'all');
               window.history.replaceState(null, '', url);
             }}>Back to confirmed events</button>}
             {active === 'all' && !focusEventId && <details className={pageStyles.filters}>
