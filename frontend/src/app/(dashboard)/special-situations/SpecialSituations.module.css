@@ -53,6 +53,9 @@
 .eventBar label { display: inline-flex; gap: 5px; align-items: center; }
 .eventBar select { background: var(--mc-bg-1); }
 .eventBar button:disabled { opacity: .6; cursor: default; }
+.eventActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 0 14px 10px; font-size: 11px; color: var(--mc-text-2); }
+.eventActions a { display: inline-flex; gap: 4px; align-items: center; color: var(--mc-info); }
+.eventActions button { min-height: 28px; padding: 3px 6px; border: 1px solid var(--mc-border-2); border-radius: 5px; }
 
 @media (max-width: 500px) {
   .header { align-items: flex-start; }
