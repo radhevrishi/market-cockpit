@@ -12,6 +12,8 @@ import { describeListOp } from './watchlist-save';
 import { quoteTimeOf, formatTradedValue } from '@/lib/watchlist-review';
 import { parseListSymbol } from '@/lib/instrument-id';
 
+const usdMarketCap = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
+
 /** zzz1045d — a quote time as HH:MM today, or "15 Oct HH:MM" on another day (the viewer's own clock). */
 export function fmtClock(ms: number): string {
   const d = new Date(ms);
@@ -125,8 +127,9 @@ export function WatchlistTable({
     if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
     return v.toFixed(0);
   };
-  const formatMcap = (v: number | null | undefined) => {
-    if (v == null || !Number.isFinite(v)) return '—';
+  const formatMcap = (v: number | null | undefined, market: 'IN' | 'US') => {
+    if (v == null || !Number.isFinite(v) || v <= 0) return '—';
+    if (market === 'US') return usdMarketCap.format(v);
     if (v >= 1e12) return `₹${(v / 1e12).toFixed(2)}T`;
     if (v >= 1e9) return `₹${(v / 1e9).toFixed(2)}B`;
     if (v >= 1e7) return `₹${(v / 1e7).toFixed(0)} Cr`;
@@ -167,7 +170,7 @@ export function WatchlistTable({
             {th({ field: 'ticker', label: 'Ticker' })}
             {th({ field: 'company', label: 'Company' })}
             {th({ field: 'sector', label: 'Sector' })}
-            {th({ field: 'price', label: 'CMP (₹)', num: true })}
+            {th({ field: 'price', label: 'Local price', num: true })}
             {th({ field: 'changePercent', label: 'Change%', num: true })}
             {showHigh ? th({ field: 'dayHigh', label: 'Day High', num: true }) : null}
             {showLow ? th({ field: 'dayLow', label: 'Day Low', num: true }) : null}
@@ -202,6 +205,7 @@ export function WatchlistTable({
             const isPositive = (item.changePercent ?? 0) >= 0;
             const listing = parseListSymbol(item.ticker);
             const market = listing.m ?? item.market ?? 'IN';
+            const formatPrice = (value: number) => `${market === 'US' ? '$' : '₹'}${value.toFixed(2)}`;
             const chart = new URLSearchParams({ m: market, t: listing.t });
             if (listing.x === 'BSE') chart.set('x', 'BSE');
             const price = item.price != null && item.price > 0 ? item.price : null;   // zzz1000 (CW-01)
@@ -244,13 +248,13 @@ export function WatchlistTable({
                       a muted em-dash with a tooltip instead of ₹0.00. */}
                   {price == null ? (
                     <span className="wlp-noq" title="No quote — the data source returned no price for this symbol. Check the symbol (old or demerged?)">no quote</span>
-                  ) : isPriceSuspect(item.ticker, price) ? (
+                  ) : market === 'IN' && isPriceSuspect(listing.t, price) ? (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--mc-warn)' }} title="Suspect price - may be incorrect or stale">
                       <AlertTriangle style={{ width: '12px', height: '12px' }} />
-                      ₹{price.toFixed(2)}
+                      {formatPrice(price)}
                     </span>
                   ) : (
-                    `₹${price.toFixed(2)}`
+                    formatPrice(price)
                   )}
                 </td>
                 <td className="num">
@@ -265,10 +269,10 @@ export function WatchlistTable({
                   )}
                 </td>
                 {showHigh ? <td className="num" style={{ fontSize: '12.5px' }}>
-                  {item.dayHigh != null && item.dayHigh > 0 ? `₹${item.dayHigh.toFixed(2)}` : <span className="wlp-dim" title="Day high not given by the quote source">—</span>}
+                  {item.dayHigh != null && item.dayHigh > 0 ? formatPrice(item.dayHigh) : <span className="wlp-dim" title="Day high not given by the quote source">—</span>}
                 </td> : null}
                 {showLow ? <td className="num" style={{ fontSize: '12.5px' }}>
-                  {item.dayLow != null && item.dayLow > 0 ? `₹${item.dayLow.toFixed(2)}` : <span className="wlp-dim" title="Day low not given by the quote source">—</span>}
+                  {item.dayLow != null && item.dayLow > 0 ? formatPrice(item.dayLow) : <span className="wlp-dim" title="Day low not given by the quote source">—</span>}
                 </td> : null}
                 <td className="num" style={{ fontSize: '12px' }}>
                   <span className={qt.kind === 'time' ? undefined : 'wlp-dim'} title={qt.title}>{qt.kind === 'none' ? '—' : qt.label}</span>
@@ -279,11 +283,11 @@ export function WatchlistTable({
                   let txt = '—';
                   if (val != null && Number.isFinite(val)) {
                     if (c.id === 'volume' || c.id === 'avgVolume') txt = formatVolume(val);
-                    else if (c.id === 'marketCap') txt = formatMcap(val);
+                    else if (c.id === 'marketCap') txt = formatMcap(val, market);
                     else if (c.id === 'peRatio') txt = val.toFixed(1) + 'x';
-                    else if (c.id === 'tradedValue') txt = formatTradedValue(val, item.market);
+                    else if (c.id === 'tradedValue') txt = formatTradedValue(val, market);
                     else if (c.id === 'pct50' || c.id === 'pct200') txt = `${val > 0 ? '+' : ''}${val.toFixed(1)}%`;
-                    else txt = `₹${val.toFixed(2)}`;
+                    else txt = formatPrice(val);
                   }
                   return (
                     <td key={c.id} className={`num${txt === '—' ? ' wlp-dim' : ''}`} style={{ fontSize: '12.5px' }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, type MouseEvent, useEffect, useState, useMemo } from 'react';
+import { ReactNode, type MouseEvent as ReactMouseEvent, useEffect, useState, useMemo } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -410,7 +410,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
     window.location.replace('/login');
   }
 
-  const openSearch = (event: MouseEvent<HTMLButtonElement>) => {
+  const openSearch = (event: ReactMouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus({ preventScroll: true });
     window.dispatchEvent(new Event(OPEN_PORTAL_SEARCH));
   };
