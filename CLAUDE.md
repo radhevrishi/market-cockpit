@@ -4713,3 +4713,14 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   ROE, P/E, P/S, D/E; tip says 'from the company's filings'); remaining blanks say why; EBITDA falls back to TTM, Rule of 40 to r40T.
   Company Lab Rule of 40 no longer uses a full year's FCF more than 15 months older than the latest reported year (ACCO used FY2022:
   it files no capex line with SEC since 2022 — FCF really unknown).
+
+## 33 · 7 Dec 2026 — zzz1329 → zzz1330b (Claude, after ChatGPT's PRs #28–#73)
+- zzz1329a — Next 16.5 (lockfile, 3 Dec) drops a route's own Content-Encoding → pre-compressed answers were compressed twice ("The answer
+  was not in the expected format" on Guidance). sendText adds X-MC-Content-Encoding; compress-policy restores the header and never
+  re-compresses (also with COMPRESS=0). Never set Content-Encoding in a route without that marker.
+- zzz1329b — Command Center Events: `lib/command-center/event-feed(.ts|-server.ts)`, `components/command-center/EventsPanel.tsx`,
+  `/api/v1/command-center/events?feed=1&market=&ticker=&days=730[&debug=1]` — NSE/SEC filings classified, reaction per event, summary,
+  unexplained moves, next results. Old `chart-events.ts` kept for its test only.
+- zzz1330 — Guidance decision per company (`lib/gu-decision.ts`): delivery vs guide, freshness, PEG, Sky Gold band → Top setup / Good —
+  price ahead / Re-confirm / Watch / Behind plan / Weak; default focus order = decision order; stale guides (>75 d) added to
+  `guidance-pipeline:wanted:v1` (`staleWanted`). zzz1330b: NSE time-stamp forms. Handoff: `NEXT_SESSION.md`. Learning guide: `docs/MarketCockpit_Learning_Guide.docx`.
