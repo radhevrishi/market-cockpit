@@ -12,7 +12,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { kvGet, kvSet, kvMGet, isRedisAvailable } from '@/lib/kv';
 import { swrGet, swrHeaders, privateCache, SwrPendingError, SwrUnusableError } from '@/lib/swr-cache';   // zzz1070
 import { fetchNSEAnnouncements, fetchBSEAnnouncements, type FilingRecord } from '@/lib/nse-bse-feed';
 import { isUsableSubwindow } from '@/lib/concall-feed';
@@ -333,18 +333,30 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
   // Phase 2: extract PDFs for top candidates (warrant details + concall context)
   // PATCH 0420 — bail PDF extraction entirely if already over budget
   const extracts = new Map<string, string>();
+  // zzz1332 — every PDF read is kept (KV `warrant-pdf:v1:<hash>`, 150 days; a PDF with no text 3 days), so each build reads up to
+  // MAX_PDF_EXTRACTS NEW documents instead of the same 40 again: coverage of issue prices / terms grows with every warm run.
+  const withPdf = candidates.filter(c => c.filing.attachment_urls.length > 0);
+  const pdfKey = (h: string) => `warrant-pdf:v1:${h}`;
+  const known = new Set<string>();
+  for (let i = 0; i < withPdf.length && !overBudget(); i += 200) {
+    const part = withPdf.slice(i, i + 200);
+    const got = await kvMGet<{ t: string }>(part.map(c => pdfKey(c.filing.content_hash))).catch(() => [] as Array<{ t: string } | null>);
+    part.forEach((c, j) => { const v = got[j]; if (v && typeof v.t === 'string') { known.add(c.filing.content_hash); if (v.t) extracts.set(c.filing.content_hash, v.t); } });
+  }
   if (!overBudget()) {
-    const dynamicPdfCap = overBudget() ? 0 : MAX_PDF_EXTRACTS;
-    const toExtract = candidates.slice(0, dynamicPdfCap).filter(c => c.filing.attachment_urls.length > 0);
+    const toExtract = withPdf.filter(c => !known.has(c.filing.content_hash)).slice(0, MAX_PDF_EXTRACTS);
     if (toExtract.length > 0) {
       const results = await Promise.allSettled(
         toExtract.map(async c => {
+          if (overBudget()) return null;
           const ext = await extractFirstPdf(c.filing.attachment_urls);
-          return { hash: c.filing.content_hash, text: ext?.text || '' };
+          const text = (ext?.text || '').slice(0, 20_000);
+          await kvSet(pdfKey(c.filing.content_hash), { t: text }, text ? 150 * 86_400 : 3 * 86_400).catch(() => {});
+          return { hash: c.filing.content_hash, text };
         }),
       );
       for (const r of results) {
-        if (r.status === 'fulfilled' && r.value.text) extracts.set(r.value.hash, r.value.text);
+        if (r.status === 'fulfilled' && r.value && r.value.text) extracts.set(r.value.hash, r.value.text);
       }
     }
   }

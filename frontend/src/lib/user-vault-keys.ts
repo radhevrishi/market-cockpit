@@ -7,6 +7,7 @@ export const USER_STATE_KEYS_CLIENT = [
   'mc:conviction-beats:v1', 'mc:conviction-beats-us:v1', 'mc:saved-views:v1', 'mc:news-alerts:v1', NOTES_BUNDLE,
   'mc:chart-drawings:v1', 'mc:chart-settings:v1',   // zzz937 — /charts drawings (per ticker) + moving-average settings
   'mc:command-center:v1',
+  'mc:command-center:review:v1',   // zzz1332: Command Center flags / notes / status, synced across devices
   'mc:command-center:overlays:v1',                  // zzz1326 — Command Center chart overlays (lines / vol marks / setups)                           // zzz1320 — Command Center layout (market, screen, charts, panel sizes)
   'mc:chart-watchlists:v1',                         // zzz940 — /charts watchlist panel (lists, sections, flags)
   'mc:chart-layouts:v1',                            // zzz944 — /charts named layouts (indicator sets)
