@@ -30,3 +30,19 @@ describe('zzz1335 results table', () => {
     assert.equal(rows[1].pe, null);                 // no price at that date
   });
 });
+
+// zzz1336 — Command Center golden cross screen + Prime Setups family
+import { CC_SCREENS } from '../command-center/screens';
+import { screenFamily } from '../command-center/convergence';
+describe('zzz1336 golden cross', () => {
+  const s = CC_SCREENS.find((x) => x.id === 'golden-cross')!;
+  const ctx = { market: 'US' as const, now: new Date('2026-12-07T20:00:00Z'), sessionDone: 1, smallMid: true };
+  const base: any = { t: 'X', px: 50, sma50: 45, sma200: 44, gcD: 3, avgVol10: 2_000_000 };
+  test('fresh cross, still above, price above the 50-day → in', () => { assert.equal(s.test(base, ctx), true); });
+  test('old cross / no cross / back under → out', () => {
+    assert.equal(s.test({ ...base, gcD: null }, ctx), false);
+    assert.equal(s.test({ ...base, sma50: 43 }, ctx), false);
+    assert.equal(s.test({ ...base, px: 44.5 }, ctx), false);
+  });
+  test('Prime Setups counts it as Trend evidence', () => { assert.equal(screenFamily('golden-cross'), 'Trend'); });
+});

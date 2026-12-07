@@ -11,7 +11,7 @@ export const CONVERGENCE_ID='convergence';
 type Family='Trend'|'Demand'|'Setup'|'Growth'|'Quality'|'IPO';
 export interface ScreenHit {id:string;name:string;family:Family|null}
 const families:Record<string,Family>={
- 'ipo-leaders':'IPO','daily-gainers':'Demand','rs-stage2':'Trend','volume-surge':'Demand','trend-template':'Trend','stage2-early':'Trend','pocket-pivot':'Demand','tight':'Setup',
+ 'ipo-leaders':'IPO','daily-gainers':'Demand','rs-stage2':'Trend','volume-surge':'Demand','trend-template':'Trend','stage2-early':'Trend','pocket-pivot':'Demand','tight':'Setup','golden-cross':'Trend','tv-golden-cross':'Trend',
  'zachs':'Quality','small-cap-crushed':'Growth','future-nvda':'Growth','super-scalers-full':'Growth','bonde-ep':'Growth','super-scalers-main':'Growth','super-scalers':'Growth','pead':'Growth','momentum-bursts':'Trend','future-nvda-india2':'Growth','future-nvda-2':'Growth','breakout':'Setup','all-growth':'Growth','ath':'Trend','cash-up-price-flat':'Quality','qullamaggie-leaders':'Trend','minervini':'Trend','episodic-pivot':'Demand','liquidity-leaders':'Trend','volume-accumulation':'Demand','weekly-gainer-usa':'Demand','debt-reduction':'Quality','rsi-m-over-w':'Trend','ipo-winners':'IPO','overall-good':'Quality','leaders-correction':'Trend','weekly-gainers':'Demand','rsi-55':'Trend','growth-margins':'Growth','growth-stocks':'Growth','tv-rule-of-40':'Quality','tv-rule-of-40-in':'Quality'
 };
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);

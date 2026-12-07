@@ -60,6 +60,7 @@ function metricOf(s: CcScreen | null, r: ScreenRow): { label: string; text: stri
     case 'tight': return { label: 'To pivot', text: fin(a.wt3P) && fin(r.px) ? pct((r.px / a.wt3P - 1) * 100) : '—' };
     case 'pocket-pivot': return { label: 'Pivot', text: fin(a.ppD) ? (a.ppD === 0 ? 'today' : `${a.ppD}d ago`) : '—' };
     case 'stage2-early': return { label: 'Weeks', text: fin(a.twWk) ? String(a.twWk) : '—' };
+    case 'golden-cross': return { label: 'Crossed', text: fin(a.gcD) ? (a.gcD === 0 ? 'today' : `${a.gcD}d ago`) : '—' };   // zzz1336
     default: return { label: '6 months', text: pct(r.perf6M, 0) };
   }
 }
