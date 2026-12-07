@@ -2,10 +2,10 @@
 // lib/command-center/event-feed. Kept 30 minutes per company in memory; a failed read is reported, never shown as "no events".
 import { classifyNse, classifySec, nseTimeToIso, type FeedEvent } from './event-feed';
 
-const memo = new Map<string, { at: number; v: { events: FeedEvent[]; error: string | null } }>();
+const memo = new Map<string, { at: number; v: { events: FeedEvent[]; error: string | null; raw?: number; sample?: unknown[] } }>();
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 
-export async function officialEvents(market: 'IN' | 'US', ticker: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {
+export async function officialEvents(market: 'IN' | 'US', ticker: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null; raw?: number; sample?: unknown[] }> {
   const key = `${market}:${ticker}:${from}`;
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < (hit.v.error ? 2 * 60_000 : 30 * 60_000)) return hit.v;
@@ -15,7 +15,7 @@ export async function officialEvents(market: 'IN' | 'US', ticker: string, from: 
   return v;
 }
 
-async function nseEvents(symbol: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {
+async function nseEvents(symbol: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null; raw?: number; sample?: unknown[] }> {
   try {
     const { nseApiFetch } = await import('@/lib/nse');
     const rows: any[] = [];
@@ -42,7 +42,9 @@ async function nseEvents(symbol: string, from: string, to: string): Promise<{ ev
       events.push({ id: `nse:${r.seq_id || r.an_dt}:${String(r.desc || '').slice(0, 20)}`, date, at, kind: c.kind, title: c.title, tone: c.tone, importance: c.importance,
         detail: String(r.attchmntText || '').replace(/\s+/g, ' ').trim().slice(0, 400) || null, url: file, source: 'NSE' });
     }
-    return { events, error: null };
+    // the shape NSE sent (field names + time stamps), for the ?debug=1 view
+    const sample = rows.slice(0, 3).map((r) => ({ keys: Object.keys(r || {}).slice(0, 20), an_dt: r?.an_dt, sort_date: r?.sort_date, dt: r?.dt, desc: r?.desc }));
+    return { events, error: rows.length && !events.length ? 'NSE answered but no filing date could be read' : null, raw: rows.length, sample };
   } catch (e: any) {
     return { events: [], error: `NSE announcements could not be read (${String(e?.message || e).slice(0, 80)})` };
   }

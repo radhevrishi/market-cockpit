@@ -217,12 +217,16 @@ export function futureDateIn(text: string, today: string): string | null {
   return found.filter((d) => d >= today).sort()[0] ?? null;
 }
 
-/** NSE's "05-Dec-2026 18:30:12" (IST) → ISO UTC. */
+/** NSE's time stamps (IST) → ISO UTC. Seen forms: "05-Dec-2026 18:30:12", "2026-12-05 18:30:12", "05-12-2026 18:30:12", "05/12/2026". */
 export function nseTimeToIso(s: string): string | null {
-  const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec((s || '').trim());
-  if (!m) return null;
-  const mo = MON[m[2].toLowerCase()]; if (!mo) return null;
-  const ms = Date.UTC(+m[3], mo - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - 330 * 60_000;
+  const t = (s || '').trim();
+  let y = 0, mo = 0, d = 0, hh = 0, mi = 0, ss = 0;
+  let m = /^(\d{1,2})[-/ ]([A-Za-z]{3})[a-z]*[-/ ](\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(t);
+  if (m) { d = +m[1]; mo = MON[m[2].toLowerCase()] || 0; y = +m[3]; hh = +(m[4] || 0); mi = +(m[5] || 0); ss = +(m[6] || 0); }
+  else if ((m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(t))) { y = +m[1]; mo = +m[2]; d = +m[3]; hh = +(m[4] || 0); mi = +(m[5] || 0); ss = +(m[6] || 0); }
+  else if ((m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(t))) { d = +m[1]; mo = +m[2]; y = +m[3]; hh = +(m[4] || 0); mi = +(m[5] || 0); ss = +(m[6] || 0); }
+  if (!y || !mo || mo > 12 || !d || d > 31) return null;
+  const ms = Date.UTC(y, mo - 1, d, hh, mi, ss) - 330 * 60_000;
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 /** The same filing reported twice (NSE often files an outcome and its attachment separately) is one event. */

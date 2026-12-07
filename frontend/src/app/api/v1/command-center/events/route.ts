@@ -74,7 +74,7 @@ async function feedGET(req:NextRequest){
  sources['app archives']=arch.unavailable.length?arch.unavailable.join('; '):`${arch.events.length} records`;
  if(market==='IN')sources['results grades']=grades?`${gradeByDate.size} graded quarters`:'not readable';
  const events=dedupeFeed(ev);
- return NextResponse.json({ok:true,market,ticker,from:since,to:now,events,sources,error:off.error},{headers:{'Cache-Control':'private, max-age=600'}});
+ return NextResponse.json({ok:true,market,ticker,from:since,to:now,events,sources,error:off.error,...(req.nextUrl.searchParams.get('debug')==='1'?{raw:off.raw,sample:off.sample}:{})},{headers:{'Cache-Control':'private, max-age=600'}});
 }
 async function archiveFeed(market:'IN'|'US',ticker:string,since:string,now:string){
  const events:any[]=[],unavailable:string[]=[];
