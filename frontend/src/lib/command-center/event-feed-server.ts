@@ -19,20 +19,22 @@ async function nseEvents(symbol: string, from: string, to: string): Promise<{ ev
   try {
     const { nseApiFetch } = await import('@/lib/nse');
     const rows: any[] = [];
-    // NSE answers a dated range per symbol; read it in yearly slices (one long range can come back cut short)
-    let a = from;
-    while (a <= to) {
-      const bDate = new Date(Math.min(Date.parse(a) + 364 * 86_400_000, Date.parse(to)));
-      const b = bDate.toISOString().slice(0, 10);
-      const j = await nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}&from_date=${ddmmyyyy(a)}&to_date=${ddmmyyyy(b)}`, 1_800_000);
-      const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : null;
-      if (!list) return { events: [], error: 'NSE did not answer for this company' };
-      rows.push(...list);
-      a = new Date(Date.parse(b) + 86_400_000).toISOString().slice(0, 10);
+    // zzz1330d: the per-symbol call WITHOUT dates is the one NSE filters by company (a dated call ignores the symbol and returns the
+    // whole exchange for the range — 7,000+ rows for one day). Read the per-symbol list; add the issuer-named dated call as a second try.
+    const j = await nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}`, 1_800_000);
+    const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : null;
+    if (!list) return { events: [], error: 'NSE did not answer for this company' };
+    rows.push(...list);
+    const issuer = list.find((r: any) => r?.sm_name && String(r?.symbol || '').toUpperCase() === symbol.toUpperCase())?.sm_name;
+    if (issuer) {
+      const j2 = await nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}&issuer=${encodeURIComponent(issuer)}&from_date=${ddmmyyyy(from)}&to_date=${ddmmyyyy(to)}`, 1_800_000).catch(() => null);
+      const l2 = Array.isArray(j2) ? j2 : Array.isArray(j2?.data) ? j2.data : [];
+      const seen = new Set(rows.map((r) => String(r.seq_id || '')));
+      for (const r of l2) if (String(r?.symbol || '').toUpperCase() === symbol.toUpperCase() && !seen.has(String(r.seq_id || ''))) rows.push(r);
     }
     const events: FeedEvent[] = [];
     for (const r of rows) {
-      if (String(r.symbol || symbol).toUpperCase() !== symbol.toUpperCase()) continue;
+      if (r.symbol && String(r.symbol).toUpperCase() !== symbol.toUpperCase()) continue;
       const at = nseTimeToIso(String(r.an_dt || r.sort_date || r.dt || ''));
       if (!at) continue;
       const c = classifyNse(String(r.desc || ''), String(r.attchmntText || ''));
@@ -43,7 +45,7 @@ async function nseEvents(symbol: string, from: string, to: string): Promise<{ ev
         detail: String(r.attchmntText || '').replace(/\s+/g, ' ').trim().slice(0, 400) || null, url: file, source: 'NSE' });
     }
     // the shape NSE sent (field names + time stamps), for the ?debug=1 view
-    const sample = rows.slice(0, 3).map((r) => ({ keys: Object.keys(r || {}).slice(0, 20), an_dt: r?.an_dt, sort_date: r?.sort_date, dt: r?.dt, desc: r?.desc }));
+    const sample = rows.slice(0, 3).map((r) => ({ keys: Object.keys(r || {}), symbol: r?.symbol, sm_name: r?.sm_name, an_dt: r?.an_dt, sort_date: r?.sort_date, dt: r?.dt, desc: r?.desc }));
     return { events, error: rows.length && !events.length ? 'NSE answered but no filing date could be read' : null, raw: rows.length, sample };
   } catch (e: any) {
     return { events: [], error: `NSE announcements could not be read (${String(e?.message || e).slice(0, 80)})` };
