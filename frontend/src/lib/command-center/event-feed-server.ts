@@ -1,0 +1,71 @@
+// zzz1329 — official event history for ONE company (server side): NSE announcements (India) or SEC filings (USA), classified by
+// lib/command-center/event-feed. Kept 30 minutes per company in memory; a failed read is reported, never shown as "no events".
+import { classifyNse, classifySec, nseTimeToIso, type FeedEvent } from './event-feed';
+
+const memo = new Map<string, { at: number; v: { events: FeedEvent[]; error: string | null } }>();
+const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
+
+export async function officialEvents(market: 'IN' | 'US', ticker: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {
+  const key = `${market}:${ticker}:${from}`;
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < (hit.v.error ? 2 * 60_000 : 30 * 60_000)) return hit.v;
+  const v = market === 'IN' ? await nseEvents(ticker, from, to) : await secEvents(ticker, from, to);
+  memo.set(key, { at: Date.now(), v });
+  if (memo.size > 400) memo.delete(memo.keys().next().value!);
+  return v;
+}
+
+async function nseEvents(symbol: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {
+  try {
+    const { nseApiFetch } = await import('@/lib/nse');
+    const rows: any[] = [];
+    // NSE answers a dated range per symbol; read it in yearly slices (one long range can come back cut short)
+    let a = from;
+    while (a <= to) {
+      const bDate = new Date(Math.min(Date.parse(a) + 364 * 86_400_000, Date.parse(to)));
+      const b = bDate.toISOString().slice(0, 10);
+      const j = await nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}&from_date=${ddmmyyyy(a)}&to_date=${ddmmyyyy(b)}`, 1_800_000);
+      const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : null;
+      if (!list) return { events: [], error: 'NSE did not answer for this company' };
+      rows.push(...list);
+      a = new Date(Date.parse(b) + 86_400_000).toISOString().slice(0, 10);
+    }
+    const events: FeedEvent[] = [];
+    for (const r of rows) {
+      if (String(r.symbol || symbol).toUpperCase() !== symbol.toUpperCase()) continue;
+      const at = nseTimeToIso(String(r.an_dt || r.sort_date || r.dt || ''));
+      if (!at) continue;
+      const c = classifyNse(String(r.desc || ''), String(r.attchmntText || ''));
+      const date = new Date(Date.parse(at) + 330 * 60_000).toISOString().slice(0, 10);
+      if (date < from || date > to) continue;
+      const file = typeof r.attchmntFile === 'string' && /^https?:\/\//.test(r.attchmntFile) ? r.attchmntFile : null;
+      events.push({ id: `nse:${r.seq_id || r.an_dt}:${String(r.desc || '').slice(0, 20)}`, date, at, kind: c.kind, title: c.title, tone: c.tone, importance: c.importance,
+        detail: String(r.attchmntText || '').replace(/\s+/g, ' ').trim().slice(0, 400) || null, url: file, source: 'NSE' });
+    }
+    return { events, error: null };
+  } catch (e: any) {
+    return { events: [], error: `NSE announcements could not be read (${String(e?.message || e).slice(0, 80)})` };
+  }
+}
+
+async function secEvents(ticker: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {
+  try {
+    const { cikForTicker, submissions } = await import('@/lib/us-edgar');
+    const { cik } = await cikForTicker(ticker);
+    if (!cik) return { events: [], error: 'Not an SEC filer (no CIK for this symbol)' };
+    const s = await submissions(cik);
+    if (!s) return { events: [], error: 'SEC filings could not be read' };
+    const events: FeedEvent[] = [];
+    for (const f of s.recent) {
+      if (!f.filingDate || f.filingDate < from || f.filingDate > to) continue;
+      const c = classifySec(f.form, f.items || []);
+      if (!c) continue;
+      const acc = f.accession.replace(/-/g, '');
+      events.push({ id: `sec:${f.accession}`, date: f.filingDate, kind: c.kind, title: c.title, tone: c.tone, importance: c.importance,
+        detail: f.items?.length ? `${f.form} items ${f.items.join(', ')}` : f.form, url: acc ? `https://www.sec.gov/Archives/edgar/data/${cik}/${acc}/` : null, source: 'SEC' });
+    }
+    return { events, error: null };
+  } catch (e: any) {
+    return { events: [], error: `SEC filings could not be read (${String(e?.message || e).slice(0, 80)})` };
+  }
+}
