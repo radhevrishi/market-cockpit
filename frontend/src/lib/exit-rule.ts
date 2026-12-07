@@ -218,3 +218,22 @@ export const EXIT_STATUS_META: Record<ExitStatus, { label: string; color: string
   OK: { label: 'OK', color: '#16A34A', rank: 5, help: 'Comfortably above the line.' },
   NO_DATA: { label: 'NO DATA', color: '#6B7280', rank: 6, help: 'Not enough daily history.' },
 };
+
+/** zzz1334c — Indian prices from Yahoo are sometimes NOT adjusted for a demerger / split (HEGAM: closed ₹728 on 4 Sep 2026,
+ *  opened ₹260 on 7 Sep — every EMA was then wrong, 200-EMA ₹438 vs TradingView ₹236). Indian stocks cannot move 30% in a
+ *  session (circuit limits are 20% or less), so an overnight jump of 30%+ is a corporate action: earlier bars are scaled by
+ *  open ÷ previous close. India only — US stocks can genuinely gap that much. Returns the bars and the dates adjusted. */
+export const CORP_ACTION_GAP = 0.30;
+export function adjustIndiaGaps<T extends { t: number; o: number; h: number; l: number; c: number }>(bars: T[]): { bars: T[]; adjusted: string[] } {
+  const out = bars.map((b) => ({ ...b }));
+  const adjusted: string[] = [];
+  for (let i = out.length - 1; i > 0; i--) {
+    const prev = out[i - 1].c, open = out[i].o;
+    if (!(prev > 0) || !(open > 0)) continue;
+    const r = open / prev;
+    if (Math.abs(r - 1) < CORP_ACTION_GAP) continue;
+    for (let j = 0; j < i; j++) { out[j].o *= r; out[j].h *= r; out[j].l *= r; out[j].c *= r; }
+    adjusted.push(day(out[i].t));
+  }
+  return { bars: out, adjusted: adjusted.reverse() };
+}

@@ -1,7 +1,7 @@
 // zzz1334 — the owner's EMA exit rule (lib/exit-rule).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { exitRule, extendedThreshold, type ExitBar } from '../exit-rule';
+import { exitRule, extendedThreshold, adjustIndiaGaps, type ExitBar } from '../exit-rule';
 
 const D0 = Date.parse('2025-01-01T00:00:00Z');
 const mk = (closes: number[], lows?: number[]): ExitBar[] =>
@@ -55,5 +55,15 @@ describe('zzz1334 EMA exit rule', () => {
     assert.equal(r.ref, 'EMA200');
     assert.ok((r.refPct ?? 0) > 0);
     assert.ok(r.status === 'OK' || r.status === 'WATCH', r.status + ' ' + r.note);
+  });
+
+  test('zzz1334c: a 30%+ overnight jump in India is a corporate action — earlier bars are scaled', () => {
+    const bars = mk([700, 710, 728.25, 272, 260]);
+    bars[3].o = 260;                                         // HEGAM 4 → 7 Sep 2026
+    const { bars: a, adjusted } = adjustIndiaGaps(bars);
+    assert.equal(adjusted.length, 1);
+    assert.ok(Math.abs(a[2].c - 260) < 0.01);                 // the old close now sits at the new level
+    assert.equal(a[4].c, 260);                                // later bars unchanged
+    assert.equal(adjustIndiaGaps(mk([100, 104, 96, 101])).adjusted.length, 0);   // normal days untouched
   });
 });

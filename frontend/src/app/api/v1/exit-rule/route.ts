@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cleanTicker, validTicker, type Market } from '@/lib/chart-math';
 import { getDailySeries } from '@/lib/chart-data';
-import { exitRule, type ExitRead } from '@/lib/exit-rule';
+import { exitRule, adjustIndiaGaps, type ExitRead } from '@/lib/exit-rule';
 import { marketDate, sessionCloseUtc } from '@/lib/exchange-calendar';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const today = marketDate(market, now);
   const closeAt = sessionCloseUtc(market, today);
   const unfinished = closeAt != null && now.getTime() < closeAt + 20 * 60_000;
-  const results: Record<string, ExitRead & { live: number | null; liveAt: string | null; src: string | null }> = {};
+  const results: Record<string, ExitRead & { live: number | null; liveAt: string | null; src: string | null; adjusted: string[] }> = {};
   const failed: string[] = [];
   const deadline = Date.now() + 50_000;
   let i = 0;
@@ -41,7 +41,11 @@ export async function GET(req: NextRequest) {
       let live: number | null = null, liveAt: string | null = null;
       const last = bars[bars.length - 1];
       if (unfinished && day(last.t) === today) { live = last.c; liveAt = today; bars = bars.slice(0, -1); }
-      results[t] = { ...exitRule(bars), live, liveAt, src: s.symbol || null };
+      let adjusted: string[] = [];
+      if (market === 'IN') { const a = adjustIndiaGaps(bars); bars = a.bars; adjusted = a.adjusted; }
+      const read = exitRule(bars);
+      if (adjusted.length) read.note = `${read.note} (Old prices adjusted for a corporate action on ${adjusted.join(', ')}.)`;
+      results[t] = { ...read, live, liveAt, src: s.symbol || null, adjusted };
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
