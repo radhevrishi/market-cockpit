@@ -25,6 +25,7 @@ import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-cent
 import MarketContext from './MarketContext';
 import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
+import ResultsTable from './ResultsTable';   // zzz1335
 import VolumeQualityStrip, {type VolumeScoreReport} from './VolumeQualityStrip';
 import type {VolumeSymbol} from '@/lib/command-center/volume-evidence-loader';
 import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
@@ -509,6 +510,7 @@ export default function CommandCenter() {
               {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
           </div>}
+          {sym && <ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} />}
           </>}
           </div>
           <div className="mc-mgrid" data-n={L.charts}>

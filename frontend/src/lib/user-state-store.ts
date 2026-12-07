@@ -21,6 +21,7 @@ export const USER_STATE_KEYS = [
   'mc:chart-drawings:v1', 'mc:chart-settings:v1',   // zzz937 — /charts
   'mc:command-center:v1',
   'mc:command-center:review:v1',   // zzz1332: Command Center flags / notes / status, synced across devices
+  'mc:command-center:results:v1',   // zzz1335: Command Center results table — quarterly / yearly and how many periods
   'mc:command-center:overlays:v1',                  // zzz1326 — Command Center chart overlays (lines / vol marks / setups)                           // zzz1320 — Command Center layout (market, screen, charts, panel sizes)
   'mc:chart-watchlists:v1',                         // zzz940 — /charts watchlist panel
   'mc:chart-layouts:v1',                            // zzz944 — /charts named layouts

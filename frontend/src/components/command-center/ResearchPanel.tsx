@@ -25,7 +25,7 @@ function candles(raw:any,cut:string,market:SymbolRef['m']):Candle[]{
 }
 export default function ResearchPanel({symbol,estimatedDays}:{symbol:SymbolRef;estimatedDays?:number|null}){
  const [view,setView]=useState<'earnings'|'seasonality'|'replay'|'exit-lab'|null>(null);
- return <><div className="mc-cc-plan" aria-label="Research tools">{(['earnings','seasonality','replay','exit-lab'] as const).map(v=><button key={v} type="button" className="mc-cc-btn" onClick={()=>setView(v)}>{v==='earnings'?'Quarterly earnings':v==='seasonality'?'Seasonality':v==='exit-lab'?'Exit Rule Lab':'Bar replay'}</button>)}</div>
+ return <><div className="mc-cc-plan" aria-label="Research tools">{(['seasonality','replay','exit-lab'] as const).map(v=><button key={v} type="button" className="mc-cc-btn" onClick={()=>setView(v)}>{v==='seasonality'?'Seasonality':v==='exit-lab'?'Exit Rule Lab':'Bar replay'}</button>)}</div>
  {view&&<ResearchDialog key={view+symbol.m+symbol.t+(symbol.x||'')} view={view} symbol={symbol} estimatedDays={estimatedDays} close={()=>setView(null)}/>}</>;
 }
 function ResearchDialog({symbol,view,estimatedDays,close}:{symbol:SymbolRef;view:'earnings'|'seasonality'|'replay'|'exit-lab';estimatedDays?:number|null;close:()=>void}){
