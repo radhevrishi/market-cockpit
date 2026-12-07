@@ -145,29 +145,36 @@ export interface Required {
 }
 const MON: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
 function plabel(l: string): { m: number; y: number } | null { const x = /([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(l || ''); const m = x ? MON[x[1].toUpperCase()] : 0; return x && m ? { m, y: Number(x[2]) } : null; }
-const fyOfMonth = (m: number, y: number) => (m >= 4 ? y + 1 : y);
-const slotOf = (m: number): number | null => (m === 6 ? 1 : m === 9 ? 2 : m === 12 ? 3 : m === 3 ? 4 : null);
+// zzz1332: any fiscal-year end (India March = 3; a US company's own month). A quarter ending E+3 / E+6 / E+9 / E months after the year
+// end is quarter 1 / 2 / 3 / 4; a month past E belongs to the fiscal year that ends next calendar year.
+const fyOfMonth = (m: number, y: number, E = 3) => (m > E ? y + 1 : y);
+const slotOf = (m: number, E = 3): number | null => { const a = (m - E + 12) % 12; return a === 0 ? 4 : a === 3 ? 1 : a === 6 ? 2 : a === 9 ? 3 : null; };
 const noReq = (reason: string): Required => ({ computed: false, reason, needPct: null, pacePct: null, quartersDone: null, far: false, text: reason });
-/** Pure. India (FY April–March): the quarters of the guided year reported so far against the same quarters a year earlier, and the growth the
- *  remaining quarters must show to reach last year's total grown at the guided rate. The USA shows nothing: only the latest quarter is read there. */
+/** Pure. The quarters of the guided year reported so far against the same quarters a year earlier, and the growth the remaining quarters
+ *  must show to reach last year's total grown at the guided rate. India: FY April–March (screener.in). USA (zzz1332): the company's own
+ *  fiscal year from SEC filings (lib/gu-us-quarters), sales and net income only. */
 export function requiredRemaining(r: OppRow, f: SkyFacts | null): Required {
   if (!f) return noReq('company figures not read');
-  if (f.market !== 'IN') return noReq('USA: only the latest quarter is read, so the year-to-date cannot be worked out');
+  const us = f.market === 'US';
+  if (us && (!f.quarters || !f.years || !f.fyEndMonth)) return noReq('USA: the SEC quarters are not read yet, so the year-to-date cannot be worked out');
+  const E = us ? (f.fyEndMonth ?? 12) : 3;
   if (r.growthCohort === 'MULTI_YEAR_CAGR') return noReq('a multi-year plan — no single year to check');
   const g = statedGrowth(r as any);
   if (!g || g.cls === 'other') return noReq('no sales or profit growth rate guided for a year');
-  const fy = parseFy(r.growthPeriod);
+  let fy = parseFy(r.growthPeriod);
+  if (us && fy.endYear == null) { const y4 = /\b(20\d\d)\b/.exec(String(r.growthPeriod || '')); if (y4 && !/[-–]\s*20\d\d|20\d\d\s*[-–]/.test(String(r.growthPeriod))) fy = { endYear: Number(y4[1]), span: 1, part: /\bQ[1-4]\b|\bH[12]\b/i.test(String(r.growthPeriod)) }; }
   if (fy.endYear == null || fy.part || fy.span !== 1) return noReq('the guided period is not one full fiscal year');
   const metric = String(r.growthMetric || '');
   const key: 'sales' | 'op' | 'pat' | null = g.cls === 'revenue' ? 'sales' : /EBITDA|EBIT/.test(metric) ? 'op' : /PAT|NET_PROFIT|EPS/.test(metric) ? 'pat' : null;
   if (!key) return noReq('the guided measure has no quarterly figure here');
+  if (us && key === 'op') return noReq('USA: EBITDA / operating profit guidance — the SEC quarters read here are sales and net income only');
   const q: PeriodSeries | null = f.quarters, y: PeriodSeries | null = f.years;
   if (!q || !y) return noReq('quarterly figures not read');
   const cur = new Map<number, number>(), prev = new Map<number, number>();
   q.labels.forEach((l, i) => {
     const p = plabel(l); const v = q[key][i]; if (!p || !fin(v)) return;
-    const slot = slotOf(p.m); if (slot == null) return;
-    const fyq = fyOfMonth(p.m, p.y);
+    const slot = slotOf(p.m, E); if (slot == null) return;
+    const fyq = fyOfMonth(p.m, p.y, E);
     if (fyq === fy.endYear) cur.set(slot, v); else if (fyq === (fy.endYear as number) - 1) prev.set(slot, v);
   });
   const n = cur.size;
@@ -175,7 +182,7 @@ export function requiredRemaining(r: OppRow, f: SkyFacts | null): Required {
   if (n >= 4) return noReq(`all four quarters of FY${String(fy.endYear).slice(2)} are reported`);
   let ytd = 0, pytd = 0;
   for (let s = 1; s <= n; s++) { const a = cur.get(s), b = prev.get(s); if (!fin(a) || !fin(b)) return noReq('a quarter of the guided year or of the year before is missing from the figures'); ytd += a; pytd += b; }
-  const yi = y.labels.findIndex((l) => { const p = plabel(l); return !!p && p.m === 3 && p.y === (fy.endYear as number) - 1; });
+  const yi = y.labels.findIndex((l) => { const p = plabel(l); return !!p && p.m === E && p.y === (fy.endYear as number) - 1; });
   const priorFy = yi >= 0 ? y[key][yi] : null;
   if (!fin(priorFy) || priorFy <= 0 || pytd <= 0) return noReq("last year's full-year figure is not read, or is zero or negative");
   if (priorFy - pytd <= 0) return noReq('the quarters left in last year had no figure to compare with');

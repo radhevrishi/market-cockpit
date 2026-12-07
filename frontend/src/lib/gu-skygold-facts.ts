@@ -37,6 +37,8 @@ export interface SkyFacts {
   /** zzz929 (India only, screener.in): the last quarters and last full years as printed — header ('Jun 2026', 'Mar 2026') with sales, operating profit and net profit (₹ Cr).
    *  Used to work out how much growth is still needed in the rest of the guided year. null when the table is missing. */
   quarters: PeriodSeries | null; years: PeriodSeries | null;
+  /** zzz1332: the month the fiscal year ends (India 3; USA the company's own, from SEC). Missing = India March / USA December. */
+  fyEndMonth?: number | null;
   /** zzz929 (USA, Yahoo estimate trend): the street's EPS growth for the NEXT fiscal year over the current one (+1y estimate ÷ 0y estimate − 1), and the calendar year that next fiscal year ends in */
   streetEpsGrowthPct: number | null; streetEpsEndYear: number | null;
   /** zzz931 (USA, Yahoo estimate trend): the street's EPS estimate for the next fiscal year, $ a share (fair value: a P/E for a company with no current profit) */

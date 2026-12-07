@@ -21,6 +21,7 @@ import { OppCells, OppHead, OppBreakdownRow, OPP_COLS } from './GuOpportunity';
 import { GuAiCheckPanel, useGuAiCheck } from './GuAiCheck';
 import { aiFocusRows, type AiCheckTarget } from '@/lib/gu-ai-check';
 import { guDecision, DECISION_META, DELIVERY_META, type GuDecision, type Decision } from '@/lib/gu-decision';
+import { trackRecord, TRACK_META, type TrackEntry, type TrackRecord } from '@/lib/gu-track-record';
 
 /** zzz1142 (evening verification E1) — every header and cell carries its column's NAME (`data-c`), and Compact hides columns by name
  *  (price, EPS estimate, source), never by position: a "no fair value" cell spanning two columns shifted the positions, so Compact hid
@@ -67,6 +68,7 @@ function VerdictCell({ r, td, fv, dec }: { r: FocusRow; td: React.CSSProperties;
       <td style={{ ...td, minWidth: 230 }} data-decision={dec.decision}>
         <b style={{ color: m.color, whiteSpace: 'nowrap' }} title={m.help}>{m.label}</b> <span style={{ fontSize: 11, color: R.dim }} title="Guidance conviction: delivery 30 · business 30 · valuation 20 · freshness 10 · guidance quality 10">{dec.conviction}</span>
         <div style={{ fontSize: 11.5, color: dm.color, fontWeight: 700 }} title={dec.deliveryText}>{dm.label}</div>
+        {dec.track && dec.track.label !== 'NEW' && <div data-track={dec.track.label} style={{ fontSize: 11.5, color: TRACK_META[dec.track.label].color, fontWeight: 700 }} title={dec.track.years.map((y) => `${y.period} ${y.metric}: guided ${y.low}${y.high != null && y.high !== y.low ? `–${y.high}` : ''}%, actual ${y.actual}% → ${y.result}`).join('\n') || dec.track.text}>{TRACK_META[dec.track.label].label} <span style={{ fontWeight: 400, color: R.dim }}>{dec.track.text.replace(/^[A-Za-z]+ track record in 2 years: /, '')}</span></div>}
         <div style={{ fontSize: 11.5, color: R.dim }}>{dec.deliveryText}</div>
         {dec.pegText && <div style={{ fontSize: 11.5, color: dec.peg != null && dec.peg > 2.5 ? R.amber : R.dim }}>{dec.pegText}</div>}
         <div style={{ fontSize: 11.5, color: dec.fresh.stale ? R.amber : R.dim }}>{dec.fresh.text}</div>
@@ -263,17 +265,37 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
   const rwIn = useRewardedIndex(rwTickers.IN, 'IN'), rwUs = useRewardedIndex(rwTickers.US, 'US');
   const rwOf = (r: FocusRow) => (r.ticker ? (r.market === 'US' ? rwUs : rwIn)[rewardedKey(r.ticker)] : undefined);
   const lastIfRewarded = (rows: FocusRow[]) => { const a: FocusRow[] = [], b: FocusRow[] = []; for (const r of rows) (rwOf(r)?.rewarded === true ? b : a).push(r); return b.length ? [...a, ...b] : rows; };
+  // zzz1332 — guidance track record per company (raised / repeated / cut in 2 years; finished guided years met or missed)
+  const trackSig = useMemo(() => { const a: { IN: string[]; US: string[] } = { IN: [], US: [] }; for (const r of listed) if (r.ticker) a[r.market].push(r.ticker.toUpperCase()); return `${a.IN.sort().join(',')}|${a.US.sort().join(',')}`; }, [listed]);
+  const [trackEntries, setTrackEntries] = useState<{ IN: Record<string, TrackEntry[]>; US: Record<string, TrackEntry[]> }>({ IN: {}, US: {} });
+  useEffect(() => {
+    const [i, u] = trackSig.split('|'); if (!i && !u) return;
+    const ctl = new AbortController();
+    fetch(`/api/v1/guidance-track?in=${encodeURIComponent(i)}&us=${encodeURIComponent(u)}`, { signal: ctl.signal }).then((x) => (x.ok ? x.json() : null))
+      .then((j) => { if (j?.ok) setTrackEntries({ IN: j.IN || {}, US: j.US || {} }); }).catch(() => {});
+    return () => ctl.abort();
+  }, [trackSig]);
+  const tracks = useMemo(() => {
+    const m = new Map<string, TrackRecord>(); const now = new Date();
+    for (const r of listed) {
+      if (!r.ticker) continue;
+      const es = trackEntries[r.market][r.ticker.toUpperCase()]; const k = skyKey(r); const f = k ? facts[k] ?? null : null;
+      if (!es && !f) continue;
+      m.set(r.key, trackRecord(es || [], f?.years ?? null, f?.fyEndMonth ?? (r.market === 'IN' ? 3 : null), now));
+    }
+    return m;
+  }, [listed, trackEntries, facts]);
   // zzz1330 — one decision per row (delivery against the guide, freshness, PEG, business band)
   const decs = useMemo(() => {
     const m = new Map<string, GuDecision | null>();
     for (const r of listed) {
       const k = skyKey(r);
       if (k && !(k in facts) && !skyFailed) { m.set(r.key, null); continue; }
-      m.set(r.key, guDecision(r, k ? facts[k] ?? null : null, scores.get(r.key) ?? null, fvs.get(r.key) ?? null, opps.get(r.key) ?? null, { rewarded: rwOf(r)?.rewarded === true }));
+      m.set(r.key, guDecision(r, k ? facts[k] ?? null : null, scores.get(r.key) ?? null, fvs.get(r.key) ?? null, opps.get(r.key) ?? null, { rewarded: rwOf(r)?.rewarded === true, track: tracks.get(r.key) ?? null }));
     }
     return m;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, facts, skyFailed, scores, fvs, opps, rwIn, rwUs]);
+  }, [listed, facts, skyFailed, scores, fvs, opps, rwIn, rwUs, tracks]);
   const byConv = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i, d: decs.get(r.key) })).sort((a, b) => (a.d ? DECISION_META[a.d.decision].order : 9) - (b.d ? DECISION_META[b.d.decision].order : 9) || (b.d?.conviction ?? -1) - (a.d?.conviction ?? -1) || a.i - b.i).map((x) => x.r);
   const decOk = (r: FocusRow) => !decFilter || decs.get(r.key)?.decision === decFilter;
   const raisedSorted = (sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk);

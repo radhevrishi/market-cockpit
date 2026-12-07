@@ -20,6 +20,7 @@ import { proxiedFetch } from '@/lib/proxy-fetch';
 import { nasdaqMarketCapMusd, nasdaqQuoteFields, pickScreenerSlug, fillUsQuoteFromSnapshot } from '@/lib/gu-skygold-lookup';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { waitForFacts } from '@/lib/gu-facts-deadline';
+import { usDeliveryFor } from '@/lib/gu-us-quarters-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -162,7 +163,7 @@ export async function GET(req: NextRequest) {
 
   const usa = (async () => {
     if (!US.length) return;
-    const [batch, trends, usCaps] = await Promise.all([
+    const [batch, trends, usCaps, usDel] = await Promise.all([
       usFactsBatch(US, { concurrency: 4, deadlineMs: DEADLINE_MS - 8_000 }).catch(() => null),
       (async () => {
         const out: Record<string, EstimateTrendRow[]> = {};
@@ -187,6 +188,8 @@ export async function GET(req: NextRequest) {
         });
         return out;
       })().catch(() => ({} as Record<string, UsQuote>)),
+      // zzz1332: SEC quarters for the year-to-date delivery check (cached 24 h; names not reached are read next visit)
+      usDeliveryFor(US, t0 + DEADLINE_MS - 6_000).catch(() => ({} as Awaited<ReturnType<typeof usDeliveryFor>>)),
     ]);
     // zzz1141 — Nasdaq often answers nothing from the server (owner's page, 19 Oct: Bloom Energy, Celestica, Aehr, MaxCyte "size not
     // known" / "price not read yet"). The app's own US screener snapshot (built nightly from Nasdaq's list + Yahoo prices) fills the
@@ -203,6 +206,8 @@ export async function GET(req: NextRequest) {
       if (capSkipped.has(t)) { pending.push(`US:${t}`); continue; }
       facts[`US:${t}`] = usFactsFromRow(t, row, trends[t]);
       const uf = facts[`US:${t}`], uq = usCaps[t];
+      const ud = usDel[t];
+      if (uf && ud) { uf.quarters = ud.quarters; uf.years = ud.years; uf.fyEndMonth = ud.fyEndMonth; }
       if (uf && uq) {
         if (uq.cap != null) uf.mcap = uq.cap;
         // zzz927: the share price, sector and industry for the fair-value estimate (same Nasdaq read as the market cap)

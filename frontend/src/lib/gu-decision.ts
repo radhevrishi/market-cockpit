@@ -15,9 +15,11 @@ import type { SkyScore } from './gu-skygold-score';
 import type { FvResult } from './gu-fair-value';
 import type { Opportunity } from './gu-opportunity';
 
+import type { TrackRecord } from '@/lib/gu-track-record';
 export type Delivery = 'AHEAD' | 'ON_TRACK' | 'BEHIND' | 'FAR_BEHIND' | 'UNKNOWN';
 export type Decision = 'TOP' | 'GOOD_WAIT_PRICE' | 'RECHECK' | 'WATCH' | 'BEHIND_PLAN' | 'WEAK';
 export interface GuDecision {
+  /** zzz1332: guidance track record over 2 years (raised / repeated / cut, finished years delivered or missed); null when not read */ track?: TrackRecord | null;
   decision: Decision; conviction: number;
   delivery: Delivery; deliveryText: string;
   fresh: { docAgeDays: number | null; newerQuarter: string | null; text: string; stale: boolean };
@@ -78,7 +80,7 @@ export function freshnessOf(r: FocusRow, f: SkyFacts | null, now: Date): GuDecis
   return { docAgeDays: age, newerQuarter: newer, text, stale };
 }
 
-export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null, fv: FvResult | null, opp: Opportunity | null, opts: { rewarded?: boolean; now?: Date } = {}): GuDecision {
+export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null, fv: FvResult | null, opp: Opportunity | null, opts: { rewarded?: boolean; now?: Date; track?: TrackRecord | null } = {}): GuDecision {
   const now = opts.now ?? new Date();
   const fresh = freshnessOf(r, f, now);
   const { d: delivery, text: deliveryText } = deliveryOf(r, f, opp, r.raiseDate || r.growthDate || null);
@@ -99,6 +101,9 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
   c += fresh.docAgeDays == null ? 3 : fresh.newerQuarter && (delivery === 'AHEAD' || delivery === 'ON_TRACK') ? 8 : fresh.docAgeDays <= 45 ? 10 : fresh.docAgeDays <= 90 ? 6 : 2;
   c += r.raised && !r.smallRaise ? 10 : r.growthTrust === 'verified' && (r.growthType == null || r.growthType === 'EXPLICIT') ? 6 : 2;
   if (opts.rewarded) c -= 4;
+  // zzz1332: a company that delivers what it guides earns trust; one that cuts or misses loses it
+  const tl = opts.track?.label;
+  if (tl === 'RELIABLE') c += 5; else if (tl === 'UNRELIABLE') c -= 8;
   const conviction = Math.round(Math.max(0, Math.min(100, c)));
 
   let decision: Decision;
@@ -107,7 +112,7 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
   if (r.cutDate || delivery === 'FAR_BEHIND') decision = 'BEHIND_PLAN';
   else if (skyS != null && skyS < 45) decision = 'WEAK';
   else if (delivery === 'UNKNOWN' && fresh.stale) decision = 'RECHECK';
-  else if (goodDelivery && (skyS ?? 0) >= 65 && !priced && (up == null || up >= 0 || (peg != null && peg <= 1.5))) decision = 'TOP';
+  else if (goodDelivery && (skyS ?? 0) >= 65 && !priced && (up == null || up >= 0 || (peg != null && peg <= 1.5)) && tl !== 'UNRELIABLE') decision = 'TOP';
   else if (goodDelivery && (skyS ?? 0) >= 55 && priced) decision = 'GOOD_WAIT_PRICE';
   else if (delivery === 'BEHIND') decision = fresh.stale ? 'RECHECK' : 'WATCH';
   else decision = 'WATCH';
@@ -117,6 +122,7 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
   if (pegText) reasons.push(pegText);
   if (up != null) reasons.push(`model fair value ${up >= 0 ? '+' : ''}${Math.round(up)}% from the price`);
   reasons.push(fresh.text);
+  if (opts.track && tl !== 'NEW') reasons.push(opts.track.text);
   if (opts.rewarded) reasons.push('already rewarded — the price has run; a pullback entry is safer');
 
   const exit = 'Stop / exit if guidance is cut, if two reported quarters run well behind the guided rate, or if cash stops following profit.';
@@ -126,7 +132,7 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
     : decision === 'BEHIND_PLAN' ? 'No new money: the company is behind its own plan. It returns to the list only when a quarter catches up or guidance is reset to a level it is beating.'
     : decision === 'WEAK' ? 'The plan is bigger than what the business shows (margins, returns, cash or debt). Wait for the figures to improve.'
     : 'Track the next quarter against the guided rate; it decides between "top setup" and "behind plan".';
-  return { decision, conviction, delivery, deliveryText, fresh, peg, pegText, plan, reasons };
+  return { decision, conviction, delivery, deliveryText, fresh, peg, pegText, plan, reasons, track: opts.track ?? null };
 }
 
 export const DELIVERY_META: Record<Delivery, { label: string; color: string }> = {
