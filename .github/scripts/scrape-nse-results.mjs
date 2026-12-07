@@ -103,7 +103,11 @@ export async function run(d) {
     else log(`latest list: FAILED (${r.error})`);
     await pause(400);
   }
+  let emptyWeekdays = 0;
   for (const day of list) {
+    // zzz1332: NSE answers blocked callers with an EMPTY list (no error). After two weekdays empty on every route, the rest would be
+    // the same — stop instead of spending 3–4 minutes a day and being cancelled at the 20-minute limit (every run since 28 Oct).
+    if (emptyWeekdays >= 2 && !rows.length) { failed.push(day); log(`${day}: skipped — NSE gave empty lists for 2 weekdays (soft block)`); continue; }
     // one day per call: the list is small per day and a failure stays local to that day. The website's own query first
     // (DD-MM-YYYY with period=Quarterly), then the other spellings.
     const urls = [
@@ -131,7 +135,7 @@ export async function run(d) {
     }
     if (got == null) { failed.push(day); log(`${day}: FAILED (${last?.error || 'no answer'})`); await pause(400); continue; }
     // zero rows on a trading day cannot be told from a soft block ("no data found" is what a refused query says too): NOT a read day
-    if (got.length || isWeekend(day)) readDays.push(day); else failed.push(day);
+    if (got.length || isWeekend(day)) readDays.push(day); else { failed.push(day); emptyWeekdays++; }
     rows.push(...got);
     log(`${day}: ${got.length} results rows${!got.length && !isWeekend(day) ? ' (weekday with zero rows: not counted as read)' : ''}`);
     await pause(400);

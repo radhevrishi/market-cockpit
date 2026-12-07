@@ -191,7 +191,10 @@ export async function GET(req: Request) {
       // zzz907: jobs the app schedules itself get their threshold from their schedule (longest normal gap between slots
       // + 6 h, never stricter than the global one) — a weekly job is not stale after 25 h. Others keep SLOW_JOB_HOURS.
       const fromSchedule = staleAfterHoursFor(name, staleHours, now);
-      const slowCadence = fromSchedule ?? SLOW_JOB_HOURS[name];
+      // zzz1332: a GitHub job whose schedule the app cannot see (weekday-only collectors) is not stale on Monday because the weekend
+      // passed: the hours of Saturday and Sunday (UTC) since its last success are added to its allowance.
+      const wkndH = fromSchedule === null && freshest ? weekendHoursBetween(freshest, Date.now()) : 0;
+      const slowCadence = fromSchedule ?? (SLOW_JOB_HOURS[name] != null || wkndH ? (SLOW_JOB_HOURS[name] ?? staleHours) + wkndH : undefined);
       const rowCutoff = slowCadence ? Math.min(cutoff, Date.now() - slowCadence * 3600 * 1000) : cutoff;
       const rawStale = !freshest || freshest < rowCutoff;
       const stale = rawStale && !isTestName(name);
@@ -244,4 +247,11 @@ export async function DELETE(req: Request) {
   await kvSet(ROW_KEY(name), null, 1);
 
   return NextResponse.json({ ok: true, deleted: name });
+}
+
+/** zzz1332 — hours of Saturday and Sunday (UTC) between two instants. */
+function weekendHoursBetween(fromMs: number, toMs: number): number {
+  let h = 0;
+  for (let t = fromMs; t < toMs; t += 3600_000) { const w = new Date(t).getUTCDay(); if (w === 0 || w === 6) h++; }
+  return h;
 }

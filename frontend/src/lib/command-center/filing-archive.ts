@@ -10,7 +10,7 @@ const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.
 const istDay = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Pure: NSE rows of one day → archive rows (only importance ≥ 1, only rows dated on that day). */
-export function archiveRowsOf(rows: readonly any[], day: string): { rows: Array<[string, string, string, string, string, string, number, string | null, string, string | null, string | null]>; offDay: number } {
+export function archiveRowsOf(rows: readonly any[], day: string | null): { rows: Array<[string, string, string, string, string, string, number, string | null, string, string | null, string | null]>; offDay: number } {
   const out: Array<[string, string, string, string, string, string, number, string | null, string, string | null, string | null]> = [];
   let offDay = 0;
   for (const r of rows) {
@@ -18,7 +18,7 @@ export function archiveRowsOf(rows: readonly any[], day: string): { rows: Array<
     const at = nseTimeToIso(String(r?.an_dt || r?.sort_date || ''));
     if (!sym || !at) continue;
     const d = istDay(Date.parse(at));
-    if (d !== day) { offDay++; continue; }
+    if (day && d !== day) { offDay++; continue; }
     const c = classifyNse(String(r.desc || ''), String(r.attchmntText || ''));
     if (c.importance < 1) continue;
     const url = typeof r.attchmntFile === 'string' && /^https?:\/\//.test(r.attchmntFile) ? r.attchmntFile : null;
@@ -28,21 +28,23 @@ export function archiveRowsOf(rows: readonly any[], day: string): { rows: Array<
   return { rows: out, offDay };
 }
 
-async function storeDay(day: string): Promise<{ ok: boolean; stored: number; read: number; note?: string }> {
+async function storeDay(day: string): Promise<{ ok: boolean; stored: number; read: number; note?: string; ignored?: boolean }> {
   const { nseApiFetch } = await import('@/lib/nse');
   const { dbQuery } = await import('@/lib/db');
   const j = await nseApiFetch(`/api/corporate-announcements?index=equities&from_date=${ddmmyyyy(day)}&to_date=${ddmmyyyy(day)}`, 600_000);
   const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : null;
   if (!list) return { ok: false, stored: 0, read: 0, note: 'NSE did not answer' };
-  const { rows, offDay } = archiveRowsOf(list, day);
-  // NSE ignoring the date range would show as rows from other days: then nothing is trusted
-  if (list.length && offDay > list.length * 0.5) return { ok: false, stored: 0, read: list.length, note: `NSE sent ${offDay} of ${list.length} rows from other days — date filter ignored` };
+  let { rows, offDay } = archiveRowsOf(list, day);
+  // zzz1332 — NSE now ignores the date range and sends its latest ~2,500 filings (2–3 days). Those rows are still real filings with
+  // their own time stamps: each is filed under ITS OWN date (was: the whole answer thrown away, so the archive never filled).
+  const ignored = list.length > 0 && offDay > list.length * 0.5;
+  if (ignored) rows = archiveRowsOf(list, null).rows;
   for (let i = 0; i < rows.length; i += 200) {
     const part = rows.slice(i, i + 200);
     const vals = part.map((_, k) => `(${Array.from({ length: 11 }, (_, c) => `$${k * 11 + c + 1}`).join(',')})`).join(',');
     await dbQuery(`INSERT INTO filing_archive (id,market,symbol,at,d,kind,importance,tone,title,text,url) VALUES ${vals} ON CONFLICT (id) DO NOTHING`, part.flat());
   }
-  return { ok: true, stored: rows.length, read: list.length };
+  return { ok: true, stored: rows.length, read: list.length, ignored, note: ignored ? `NSE ignored the date (${offDay} of ${list.length} rows from other days) — filed under their own dates` : undefined };
 }
 
 export async function runFilingArchive(budgetMs = 6 * 60_000): Promise<{ ok: boolean; days: string[]; stored: number; notes: string[] }> {
@@ -53,22 +55,29 @@ export async function runFilingArchive(budgetMs = 6 * 60_000): Promise<{ ok: boo
   let stored = 0;
   const today = istDay(Date.now());
   const recent = [today, istDay(Date.now() - 86_400_000), istDay(Date.now() - 2 * 86_400_000)];
-  for (const d of recent) { const r = await storeDay(d).catch((e) => ({ ok: false, stored: 0, read: 0, note: String(e?.message || e) })); days.push(d); stored += r.stored; if (!r.ok) notes.push(`${d}: ${r.note}`); }
+  let nseIgnores = false;
+  for (const d of recent) {
+    if (nseIgnores) break;   // one whole-exchange answer already filed every day it covers
+    const r: { ok: boolean; stored: number; read: number; note?: string; ignored?: boolean } = await storeDay(d).catch((e) => ({ ok: false, stored: 0, read: 0, note: String(e?.message || e) }));
+    days.push(d); stored += r.stored; if (!r.ok) notes.push(`${d}: ${r.note}`); else if (r.ignored) { nseIgnores = true; notes.push(r.note!); }
+  }
   // back-fill older days, newest first, weekdays only (no filings at weekends worth a call)
   let cur = (await kvGet<string>(BACKFILL_KEY).catch(() => null)) || recent[2];
   const oldest = istDay(Date.now() - KEEP_DAYS * 86_400_000);
-  while (Date.now() - t0 < budgetMs && cur > oldest) {
+  while (!nseIgnores && Date.now() - t0 < budgetMs && cur > oldest) {
     cur = istDay(Date.parse(cur) - 86_400_000 + 1);
     const wd = new Date(cur + 'T00:00:00Z').getUTCDay();
     if (wd === 0 || wd === 6) continue;
-    const r = await storeDay(cur).catch((e) => ({ ok: false, stored: 0, read: 0, note: String(e?.message || e) }));
+    const r: { ok: boolean; stored: number; read: number; note?: string; ignored?: boolean } = await storeDay(cur).catch((e) => ({ ok: false, stored: 0, read: 0, note: String(e?.message || e) }));
     if (!r.ok) { notes.push(`back-fill ${cur}: ${r.note}`); cur = istDay(Date.parse(cur) + 86_400_000); break; }
+    // NSE sends only its latest days whatever date is asked, so asking further back adds nothing: stop and keep the cursor
+    if (r.ignored) { notes.push(`back-fill stopped at ${cur}: NSE serves only its latest days; history fills forward from now`); cur = istDay(Date.parse(cur) + 86_400_000); break; }
     days.push(cur); stored += r.stored;
   }
   await kvSet(BACKFILL_KEY, cur, 400 * 86_400).catch(() => 0);
   // keep one year
   await (await import('@/lib/db')).dbQuery('DELETE FROM filing_archive WHERE d < $1::date', [oldest]).catch(() => 0);
-  return { ok: notes.length < days.length || stored > 0, days, stored, notes };
+  return { ok: stored > 0 || notes.every((n) => !/did not answer|Error|error/.test(n)), days, stored, notes };
 }
 
 /** A company's archived filings since `from` (YYYY-MM-DD), as feed events. */

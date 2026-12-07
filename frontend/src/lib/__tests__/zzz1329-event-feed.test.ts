@@ -132,3 +132,15 @@ test('filing archive: keeps the day\'s filings that matter, drops noise and rows
   assert.equal(id, 'NSE:1'); assert.equal(mk, 'IN'); assert.equal(sym, 'ABC'); assert.equal(d, '2026-12-04'); assert.equal(kind, 'ORDER'); assert.equal(imp, 2);
   assert.equal(at, '2026-12-04T13:00:12.000Z');
 });
+
+// zzz1332 — NSE ignores the date range: rows are filed under their own dates instead of the whole answer being thrown away
+import { archiveRowsOf as zzz1332Rows } from '../command-center/filing-archive';
+test('zzz1332: archiveRowsOf(null) keeps every dated row under its own day; a day filter still counts other days', () => {
+  const rows = [
+    { symbol: 'MTARTECH', an_dt: '05-Dec-2026 18:10:00', desc: 'Bagging/Receiving of orders/contracts', attchmntText: 'order worth Rs 200 crore', seq_id: 1 },
+    { symbol: 'KAYNES', an_dt: '07-Dec-2026 10:00:00', desc: 'Bagging/Receiving of orders/contracts', attchmntText: 'order', seq_id: 2 },
+  ];
+  const one = zzz1332Rows(rows, '2026-12-07'); assert.equal(one.offDay, 1);
+  const all = zzz1332Rows(rows, null); assert.equal(all.offDay, 0);
+  assert.deepEqual(all.rows.map((r) => r[4]).sort(), ['2026-12-05', '2026-12-07']);
+});
