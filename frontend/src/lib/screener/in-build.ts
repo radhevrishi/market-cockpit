@@ -256,7 +256,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     ...(f?.approx?.length ? { approx: f.approx } : {}),
     tvSec: tvSectorOf('IN', f?.sector, f?.industry, t), exch: f ? (f.bse ? ['NSE', 'BSE'] : ['NSE']) : ['NSE'],
     ...(tf ? {
-      sma21: tf.sma21, sma100: tf.sma100, sma150: tf.sma150, ema10: tf.ema10, ema21: tf.ema21, ema50: tf.ema50, rsi: tf.rsi, rsiW: tf.rsiW, rsiM: tf.rsiM,
+      sma21: tf.sma21, sma100: tf.sma100, sma150: tf.sma150, ema10: tf.ema10, ema21: tf.ema21, ema50: tf.ema50, ema200: tf.ema200, rsi: tf.rsi, rsiW: tf.rsiW, rsiM: tf.rsiM,
       atrP: tf.atrP, adrP: tf.adrP, chgOpen: tf.chgOpen, chg1W: tf.chg1W, perf1W: tf.perf1W, perf1M: tf.perf1M, perf3M: tf.perf3M,
       perf6M: tf.perf6M, perfYTD: tf.perfYTD, perf1Y: tf.perf1Y, perf5Y: tf.perf5Y, perfAll: tf.perfAll, avgVol30: tf.avgVol30, avgVol60: tf.avgVol60, vol1W: tf.vol1W, hi52: tf.hi52,
       ipoD: tf.ipoD, perf5D: tf.perf5D ?? null,

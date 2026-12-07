@@ -61,6 +61,7 @@ export const HUBS: Hub[] = [
       { href: '/portfolio?tab=tradebook', secondary: true, label: 'Tradebook' },
       { href: '/portfolio-catalysts', label: 'Portfolio Catalysts', us: '/us-portfolio-catalysts' },
       { href: '/exit-radar', label: 'Exit Radar' },
+      { href: '/exit-rules', label: 'Exit Rule (EMA)' },   // zzz1334 — price exit rule, every holding
       { href: '/fundamentals?scope=portfolio', label: 'Portfolio Fundamentals', more: [{ href: '/fundamentals', label: 'Fundamentals' }, { href: '/fundamentals?scope=watchlist', label: 'Watchlist fundamentals' }] },
       { href: '/watchlists', label: 'Watchlist' },
       { href: '/alerts-center?view=price', secondary: true, label: 'Price Alerts' },

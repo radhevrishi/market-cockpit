@@ -1,0 +1,41 @@
+// zzz1334 — the owner's EMA exit rule (lib/exit-rule).
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { exitRule, extendedThreshold, type ExitBar } from '../exit-rule';
+
+const D0 = Date.parse('2025-01-01T00:00:00Z');
+const mk = (closes: number[], lows?: number[]): ExitBar[] =>
+  closes.map((c, i) => ({ t: D0 + i * 86_400_000, o: c, h: c * 1.01, l: lows?.[i] ?? c * 0.99, c }));
+const flat = (n: number, v: number) => Array.from({ length: n }, (_, i) => v - (n - 1 - i) * 0.05);   // gently rising, ends at v
+
+describe('zzz1334 EMA exit rule', () => {
+  test('needs 210 bars', () => { assert.equal(exitRule(mk(flat(100, 10))).status, 'NO_DATA'); });
+
+  test('extended threshold: floor 20, cap 50, 4x typical range', () => {
+    assert.equal(extendedThreshold(2), 20);
+    assert.equal(extendedThreshold(7), 28);
+    assert.equal(extendedThreshold(20), 50);
+  });
+
+  test('one or two closes below only count; a close back above resets', () => {
+    const r = exitRule(mk([...flat(260, 100), 85, 86]));
+    assert.equal(r.status, 'COUNTING'); assert.equal(r.count, 2); assert.equal(r.ref, 'EMA200');
+    const back = exitRule(mk([...flat(260, 100), 85, 101]));
+    assert.equal(back.count, 0); assert.ok(['OK', 'WATCH'].includes(back.status));
+  });
+
+  test('three closes below arm the lowest low of those three; a later break exits', () => {
+    const closes = [...flat(260, 100), 85, 84, 86];
+    const lows = [...flat(260, 99), 83, 82.5, 84];
+    const armed = exitRule(mk(closes, lows));
+    assert.equal(armed.status, 'ARMED'); assert.equal(armed.level, 82.5);
+    const out = exitRule(mk([...closes, 82], [...lows, 81.5]));
+    assert.equal(out.status, 'EXIT'); assert.equal(out.exit?.level, 82.5); assert.equal(out.exit?.price, 82);
+  });
+
+  test('a stock far above its 200-EMA watches the 50-EMA', () => {
+    const rise = Array.from({ length: 120 }, (_, i) => 100 + i * 1.5);
+    const r = exitRule(mk([...flat(160, 100), ...rise]));
+    assert.equal(r.extended, true); assert.equal(r.ref, 'EMA50');
+  });
+});

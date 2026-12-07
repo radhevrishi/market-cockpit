@@ -74,6 +74,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/portfolio?tab=tradebook': { sources: ['book'] },
   '/portfolio-catalysts': { sources: ['book', 'earnings'] },
   '/exit-radar': { sources: ['book'], note: 'Exit signals for holdings — vetoes here come from the stage / trend checks.' },
+  '/exit-rules': { sources: ['book'], note: 'EMA exit rule per holding — price only; the Intelligence vetoes already use stage / trend.' },   // zzz1334
   '/fundamentals?scope=portfolio': { sources: ['snap'] },
   '/watchlists': { sources: ['watch'] },
   '/alerts-center?view=price': { sources: [], note: 'Your price alerts — not a stock source.' },
