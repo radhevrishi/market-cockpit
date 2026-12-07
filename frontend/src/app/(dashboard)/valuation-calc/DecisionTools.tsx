@@ -43,7 +43,7 @@ function useSaved() {
 }
 
 /** Trailing figures from our stock-screener snapshot (slim answer) — P/E, P/S, market cap, growth. */
-export interface ScreenerFigures { pe?: number; ps?: number; mc?: number; niFY?: number; epsTTMYoY?: number; revTTMYoY?: number; ebitdaTTMYoY?: number }
+export interface ScreenerFigures { pe?: number; ps?: number; mc?: number; px?: number; scanPx?: number; niFY?: number; epsTTMYoY?: number; revTTMYoY?: number; ebitdaTTMYoY?: number }
 
 function TickerRow({ ticker, setTicker, onFill, onFigures }: { ticker: string; setTicker: (t: string) => void; onFill: (q: QuoteAutoFill) => void; onFigures?: (f: ScreenerFigures) => void }) {
   // zzz1331d — "live price" only after a real fill (it used to show the default typed in the box, e.g. ₹100)
@@ -225,11 +225,16 @@ export function SensitivityGridCalculator() {
   const applyFigs = (f: ScreenerFigures | null, k: 'PE' | 'PS' | 'EV') => {
     if (!f?.mc) return;
     const round5 = (v: number) => Math.round(v / 5) * 5;
+    // shares = market cap ÷ price from the same snapshot (auto-fill does not always send a share count)
+    const px = f.px ?? f.scanPx;
+    if (px && px > 0) setShares(Math.round((f.mc / px) * 1000) / 1000);
     if (k === 'PE' && f.pe && f.pe > 0) {
       setDriver(Math.round((f.mc / f.pe) * 10) / 10);
-      setMult(Math.min(80, Math.max(5, round5(f.pe))));
+      // centre = today's P/E (not capped — a 160× stock must show where the market stands); steps ~15% of it
+      setMult(Math.max(5, round5(f.pe)));
+      setMStep(Math.max(2, round5(f.pe * 0.15) || 2));
       if (f.epsTTMYoY != null) setGrowth(Math.min(40, Math.max(0, round5(f.epsTTMYoY))));
-      setFigNote(`Filled from our screener: profit (last 12 months) ₹${Math.round(f.mc / f.pe).toLocaleString('en-IN')} Cr = market cap ÷ P/E ${f.pe.toFixed(1)}; centre multiple = today's P/E${f.epsTTMYoY != null ? `; centre growth = last year's EPS growth ${f.epsTTMYoY.toFixed(0)}%, kept within 0–40%` : ''}.`);
+      setFigNote(`Filled from our screener: profit (last 12 months) ₹${Math.round(f.mc / f.pe).toLocaleString('en-IN')} Cr = market cap ÷ P/E ${f.pe.toFixed(1)}; shares = market cap ÷ price; centre multiple = today's P/E${f.epsTTMYoY != null ? `; centre growth = last year's EPS growth ${f.epsTTMYoY.toFixed(0)}%, kept within 0–40%` : ''}.`);
     } else if (k === 'PS' && f.ps && f.ps > 0) {
       setDriver(Math.round((f.mc / f.ps) * 10) / 10);
       setMult(Math.max(0.5, Math.round(f.ps * 2) / 2));
