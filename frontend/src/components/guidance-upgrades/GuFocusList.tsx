@@ -20,6 +20,7 @@ import { opportunityScore, type Opportunity } from '@/lib/gu-opportunity';
 import { OppCells, OppHead, OppBreakdownRow, OPP_COLS } from './GuOpportunity';
 import { GuAiCheckPanel, useGuAiCheck } from './GuAiCheck';
 import { aiFocusRows, type AiCheckTarget } from '@/lib/gu-ai-check';
+import { guDecision, DECISION_META, DELIVERY_META, type GuDecision, type Decision } from '@/lib/gu-decision';
 
 /** zzz1142 (evening verification E1) — every header and cell carries its column's NAME (`data-c`), and Compact hides columns by name
  *  (price, EPS estimate, source), never by position: a "no fair value" cell spanning two columns shifted the positions, so Compact hid
@@ -56,9 +57,23 @@ function CompanyCell({ r, td, rw }: { r: FocusRow; td: React.CSSProperties; rw?:
     </td>
   );
 }
-function VerdictCell({ r, td, fv }: { r: FocusRow; td: React.CSSProperties; fv?: FvResult | null }) {
+function VerdictCell({ r, td, fv, dec }: { r: FocusRow; td: React.CSSProperties; fv?: FvResult | null; dec?: GuDecision | null }) {
   // zzz934: the verdict is about the GUIDANCE; the price is a separate question — said in one line when the price already runs far ahead
   const st = fv?.ok && fv.base ? fvStatus(fv.base.upsidePct) : null;
+  // zzz1330: the five guidance questions answered as one decision (lib/gu-decision) — delivery, freshness, PEG, and a plain plan
+  if (dec) {
+    const m = DECISION_META[dec.decision], dm = DELIVERY_META[dec.delivery];
+    return (
+      <td style={{ ...td, minWidth: 230 }} data-decision={dec.decision}>
+        <b style={{ color: m.color, whiteSpace: 'nowrap' }} title={m.help}>{m.label}</b> <span style={{ fontSize: 11, color: R.dim }} title="Guidance conviction: delivery 30 · business 30 · valuation 20 · freshness 10 · guidance quality 10">{dec.conviction}</span>
+        <div style={{ fontSize: 11.5, color: dm.color, fontWeight: 700 }} title={dec.deliveryText}>{dm.label}</div>
+        <div style={{ fontSize: 11.5, color: R.dim }}>{dec.deliveryText}</div>
+        {dec.pegText && <div style={{ fontSize: 11.5, color: dec.peg != null && dec.peg > 2.5 ? R.amber : R.dim }}>{dec.pegText}</div>}
+        <div style={{ fontSize: 11.5, color: dec.fresh.stale ? R.amber : R.dim }}>{dec.fresh.text}</div>
+        <details style={{ fontSize: 11.5 }}><summary style={{ cursor: 'pointer', color: R.cyan }}>Plan</summary><div style={{ color: R.text }}>{dec.plan}</div><div style={{ color: R.dim, marginTop: 2 }}>{r.verdict} · {r.why}</div></details>
+      </td>
+    );
+  }
   return (
     <td style={td}>
       <b style={{ color: VERDICT_COLOR[r.verdict], whiteSpace: 'nowrap' }}>{r.verdict}</b>
@@ -67,12 +82,11 @@ function VerdictCell({ r, td, fv }: { r: FocusRow; td: React.CSSProperties; fv?:
     </td>
   );
 }
-
 const VERDICT_COLOR: Record<FocusVerdict, string> = { 'TOP FOCUS': R.green, 'STRONG RAISE': R.green, 'HIGH GROWTH': R.cyan, RAISED: R.violet, WATCH: R.grey };
 const FLAG = { IN: '🇮🇳', US: '🇺🇸' } as const;
 type Mk = 'ALL' | 'IN' | 'US';
 const FOCUS_STEP = 20;
-type SortBy = 'rank' | 'score' | 'opp' | 'new' | 'old';   // zzz927: 'new' / 'old' = by the date the news was reported
+type SortBy = 'rank' | 'score' | 'opp' | 'new' | 'old' | 'conv';   // zzz927: 'new' / 'old' = by the date the news was reported
 // zzz1223 — section C said "+15% · +20%" with no measure, and long worked-out texts; each figure now names its measure and is short
 const METRIC_WORD_C: Record<string, string> = { REVENUE: 'Revenue', EBITDA: 'EBITDA', NET_PROFIT: 'PAT', PAT: 'PAT', EPS: 'EPS', ADJ_EPS: 'Adj. EPS', EBIT: 'EBIT', FCF: 'FCF', OP_MARGIN: 'Op. margin', EBITDA_MARGIN: 'EBITDA margin' };
 const metricWord = (m: unknown) => METRIC_WORD_C[String(m || '')] || (m ? String(m).replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : '');
@@ -112,6 +126,14 @@ function DateHead({ sort, onSort }: { sort: SortBy; onSort: () => void }) {
     <button type="button" onClick={onSort} aria-pressed={on} title="Sort by the date the news was reported; click again to flip newest / oldest"
       style={{ all: 'unset', cursor: 'pointer', color: on ? R.green : R.dim, fontWeight: 800 }}>
       Reported {sort === 'new' ? '▼' : sort === 'old' ? '▲' : '⇅'}
+    </button>
+  );
+}
+function DecHead({ sort, onSort }: { sort: SortBy; onSort: () => void }) {
+  return (
+    <button type="button" onClick={onSort} aria-pressed={sort === 'conv'} title="Decision order: top setups first, then by guidance conviction"
+      style={{ all: 'unset', cursor: 'pointer', color: sort === 'conv' ? R.green : R.dim, fontWeight: 800 }}>
+      Decision {sort === 'conv' ? '▼' : '⇅'}
     </button>
   );
 }
@@ -231,8 +253,9 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
     }
     return m;
   }, [listed, facts, fvs, skyFailed]);
-  const [sortA, setSortA] = useState<SortBy>('rank');
-  const [sortB, setSortB] = useState<SortBy>('rank');
+  const [sortA, setSortA] = useState<SortBy>('conv');
+  const [sortB, setSortB] = useState<SortBy>('conv');
+  const [decFilter, setDecFilter] = useState<Decision | null>(null);
   const [openSky, setOpenSky] = useState<string | null>(null);
   // zzz1262 — "already rewarded" (owner, 11 Nov): a name up 40%+ in 3 months with a rising year stays on the list with a
   // chip, but in the focus order it goes after the names whose price has not moved yet. A chosen sort is left as chosen.
@@ -240,8 +263,21 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
   const rwIn = useRewardedIndex(rwTickers.IN, 'IN'), rwUs = useRewardedIndex(rwTickers.US, 'US');
   const rwOf = (r: FocusRow) => (r.ticker ? (r.market === 'US' ? rwUs : rwIn)[rewardedKey(r.ticker)] : undefined);
   const lastIfRewarded = (rows: FocusRow[]) => { const a: FocusRow[] = [], b: FocusRow[] = []; for (const r of rows) (rwOf(r)?.rewarded === true ? b : a).push(r); return b.length ? [...a, ...b] : rows; };
-  const raisedSorted = sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll);
-  const growthSorted = sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll);
+  // zzz1330 — one decision per row (delivery against the guide, freshness, PEG, business band)
+  const decs = useMemo(() => {
+    const m = new Map<string, GuDecision | null>();
+    for (const r of listed) {
+      const k = skyKey(r);
+      if (k && !(k in facts) && !skyFailed) { m.set(r.key, null); continue; }
+      m.set(r.key, guDecision(r, k ? facts[k] ?? null : null, scores.get(r.key) ?? null, fvs.get(r.key) ?? null, opps.get(r.key) ?? null, { rewarded: rwOf(r)?.rewarded === true }));
+    }
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed, facts, skyFailed, scores, fvs, opps, rwIn, rwUs]);
+  const byConv = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i, d: decs.get(r.key) })).sort((a, b) => (a.d ? DECISION_META[a.d.decision].order : 9) - (b.d ? DECISION_META[b.d.decision].order : 9) || (b.d?.conviction ?? -1) - (a.d?.conviction ?? -1) || a.i - b.i).map((x) => x.r);
+  const decOk = (r: FocusRow) => !decFilter || decs.get(r.key)?.decision === decFilter;
+  const raisedSorted = (sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk);
+  const growthSorted = (sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk);
   const fvCell = (r: FocusRow) => <FvCells fv={fvs.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} td={td} />;
   const raisedRows = allA ? raisedSorted : raisedSorted.slice(0, FOCUS_STEP);
   const growthRows = allB ? growthSorted : growthSorted.slice(0, FOCUS_STEP);
@@ -288,7 +324,7 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
       .sort((a, b) => Number(b.noGrowth) - Number(a.noGrowth) || b.d.localeCompare(a.d));
     return cands.slice(0, 12).map(({ market, ticker, company }) => ({ market, ticker, company }));
   })();
-  const aiEvidenceTargets: AiCheckTarget[] = bySky([...raisedAll, ...growthAll], scores)
+  const aiEvidenceTargets: AiCheckTarget[] = [...bySky([...raisedAll, ...growthAll], scores)].sort((a, b) => Number(decs.get(b.key)?.decision === 'RECHECK') - Number(decs.get(a.key)?.decision === 'RECHECK'))
     .filter((r) => { const t = checkedAt.get(r.key); return !(t && Date.now() - t < 30 * 86_400_000 && aic.evidence.has(r.key)); })
     .slice(0, 12).map((r) => ({ market: r.market, ticker: r.ticker, company: r.company, growthText: r.growth }));
   return (
@@ -345,11 +381,26 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
           {uniLine.tone !== 'info' && <button type="button" onClick={uni.retry} style={{ fontSize: 12, padding: '2px 10px', borderRadius: 6, border: `1px solid ${R.border}`, background: 'transparent', color: R.text, cursor: 'pointer' }}>Retry</button>}
         </div>
       )}
+      {raisedAll.length + growthAll.length > 0 && (() => {
+        const cnt = new Map<Decision, number>();
+        for (const r of [...raisedAll, ...growthAll]) { const d = decs.get(r.key); if (d) cnt.set(d.decision, (cnt.get(d.decision) || 0) + 1); }
+        return (
+          <div role="group" aria-label="Decision filter" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '6px 8px', border: `1px solid ${R.border}`, borderRadius: 8 }}>
+            <b style={{ fontSize: 12.5 }}>The bet:</b>
+            <button type="button" aria-pressed={!decFilter} style={pillStyle(!decFilter, R.green)} onClick={() => setDecFilter(null)}>All</button>
+            {(Object.keys(DECISION_META) as Decision[]).filter((d) => cnt.get(d)).map((d) => (
+              <button key={d} type="button" aria-pressed={decFilter === d} title={DECISION_META[d].help} style={{ ...pillStyle(decFilter === d, DECISION_META[d].color) }} onClick={() => setDecFilter((v) => (v === d ? null : d))}>
+                {DECISION_META[d].label} ({cnt.get(d)})
+              </button>))}
+            <span style={{ fontSize: 11.5, color: R.dim }}>Delivery = the quarters reported since the guide against the guided rate. "Re-confirm" = newer results are out — let the 🤖 AI check read the newest call.</span>
+          </div>
+        );
+      })()}
       {raisedAll.length + growthAll.length === 0 ? (
         <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : 'No names for this market in the current data.'}</div>
       ) : (<>
         <FocusTable tableId="A" title={`A. Raised their guidance (${raisedAll.length})`} sub={`Old and new figures both read from the company's own filing, ${window} window.${smallRaises ? ` ${smallRaises} small raise${smallRaises === 1 ? '' : 's'} (under 5%, or only EPS from a small base) left out.` : ''}`}
-          head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, 'Verdict']} colIds={COLS_A} empty="No raise of 5% or more in this window for this market.">
+          head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, <DecHead key="v" sort={sortA} onSort={() => setSortA('conv')} />]} colIds={COLS_A} empty="No raise of 5% or more in this window for this market.">
           {raisedRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
@@ -362,7 +413,7 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               </td>
               <td style={{ ...td, whiteSpace: 'nowrap' }} data-reported>{reportedLabel(r.raiseDate)}</td>
               {figuresCells(r)}
-              <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} />
+              <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} dec={decs.get(r.key) ?? null} />
             </tr>
             {skyOpen(r, COLS_A.length - hiddenIn(COLS_A))}
             {oppOpen(r, COLS_A.length - hiddenIn(COLS_A))}
@@ -370,7 +421,7 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
           {raisedAll.length > FOCUS_STEP && <MoreRow shown={raisedRows.length} total={raisedAll.length} open={allA} onToggle={() => setAllA((v) => !v)} cols={COLS_A.length - hiddenIn(COLS_A)} />}
         </FocusTable>
         <FocusTable tableId="B" title={`B. Guiding 30%+ growth — no qualifying raise in this window (${growthAll.length})`} sub="Active guidance with 30%+ growth and no raise qualifying for table A in the selected window. This can include first guidance, repeats, older raises, or a small raise."
-          head={[<RankHead key="n" sort={sortB} onReset={() => setSortB('rank')} />, 'Company', 'Growth guided', 'Source', <DateHead key="d" sort={sortB} onSort={() => setSortB((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortB} onSort={() => setSortB((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortB} onSort={() => setSortB((v) => (v === 'score' ? 'rank' : 'score'))} />, 'Verdict']} colIds={COLS_B} empty="No 30%+ growth guidance for this market.">
+          head={[<RankHead key="n" sort={sortB} onReset={() => setSortB('rank')} />, 'Company', 'Growth guided', 'Source', <DateHead key="d" sort={sortB} onSort={() => setSortB((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortB} onSort={() => setSortB((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortB} onSort={() => setSortB((v) => (v === 'score' ? 'rank' : 'score'))} />, <DecHead key="v" sort={sortB} onSort={() => setSortB('conv')} />]} colIds={COLS_B} empty="No 30%+ growth guidance for this market.">
           {growthRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
@@ -384,7 +435,7 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               </td>
               <td style={{ ...td, whiteSpace: 'nowrap' }} data-reported>{reportedLabel(r.growthDate)}</td>
               {figuresCells(r)}
-              <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} />
+              <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} dec={decs.get(r.key) ?? null} />
             </tr>
             {skyOpen(r, COLS_B.length - hiddenIn(COLS_B))}
             {oppOpen(r, COLS_B.length - hiddenIn(COLS_B))}

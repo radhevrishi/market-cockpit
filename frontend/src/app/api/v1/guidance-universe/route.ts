@@ -94,7 +94,11 @@ async function universeGET(req: NextRequest): Promise<Response> {
         const pv = pipelineView(ev, claimsBefore.filter((r) => !promotedKeys.has(r.entityKey)), { IN: act('IN'), US: act('US') }, new Date(), contra, vc);
         body.extractCoverage = { ...(body.extractCoverage || { docs: 0, extracted: 0, rows: 0, lastExtractAt: null }), quality: pv.quality };
         // the collectors read this list (GET /api/v1/guidance-pipeline) so they go and fetch the company documents the claims are waiting on
-        import('@/lib/kv').then((k) => k.kvSet('guidance-pipeline:wanted:v1', { at: new Date().toISOString(), wanted: pv.wanted }, 7 * 86_400)).catch(() => 0);
+        // zzz1330: plus the companies whose active guidance is older than one results season (their newest call should be read)
+        const stale = (await import('@/lib/guidance-claims')).staleWanted((gb.build.defaultRecords ?? []).map((r: any) => ({ market: r.record.market, ticker: r.tickers?.[0] || r.record.ticker || null, company: String(r.record.company || ''), date: String(r.sourceDate || r.record?.sources?.[0]?.date || '').slice(0, 10) || null })), new Date());
+        const have = new Set(pv.wanted.map((w: any) => `${w.market}:${String(w.ticker || w.company).toUpperCase()}`));
+        const wantedAll = [...pv.wanted, ...stale.filter((w) => !have.has(`${w.market}:${String(w.ticker || w.company).toUpperCase()}`))];
+        import('@/lib/kv').then((k) => k.kvSet('guidance-pipeline:wanted:v1', { at: new Date().toISOString(), wanted: wantedAll }, 7 * 86_400)).catch(() => 0);
         // zzz862: every company that has a guidance record is on the watch set: its new filings are queued first and read first (see lib/guidance-watch.ts)
         import('@/lib/guidance-watch').then(async (w) => w.writeWatch(w.withRequested(w.watchOf([...(gb.build.defaultRecords ?? []), ...(gb.build.reviewQueue ?? []), ...claimsBefore].map((r: any) => ({ market: r.record.market, ticker: r.tickers?.[0] || r.record.ticker, company: r.record.company }))), await w.readRequested()))).catch(() => 0);
         body.pipeline = { claims: pv.claims.slice(0, 600), claimCounts: pv.claimCounts, wanted: pv.wanted, queueStages: pv.queueStages, evidenceErrors: ev.errors };

@@ -136,7 +136,7 @@ export function claimCountsOf(claims: GuidanceClaim[], verifiedGuidance: Record<
   return { IN: f('IN'), US: f('US') };
 }
 /** What the collectors should go and fetch: companies whose claim has no primary document yet (or one not yet read). Names come from the claims, never from a list in code. */
-export interface WantedCompany { market: 'IN' | 'US'; ticker: string | null; company: string; claims: number; since: string | null; why: 'PRIMARY_NOT_FOUND' | 'PRIMARY_NOT_READ' }
+export interface WantedCompany { market: 'IN' | 'US'; ticker: string | null; company: string; claims: number; since: string | null; why: 'PRIMARY_NOT_FOUND' | 'PRIMARY_NOT_READ' | 'GUIDANCE_STALE' }
 export function wantedFromClaims(claims: GuidanceClaim[], max = 200): WantedCompany[] {
   const m = new Map<string, WantedCompany>();
   for (const c of claims) {
@@ -152,4 +152,19 @@ export function queueStageCounts(items: Array<GuQueueItem & { doc_id?: string | 
   const out = Object.fromEntries(ORDER.map((s) => [s, 0])) as Record<QueueStage, number>;
   for (const x of items) if (!market || x.market === market) out[stageOfQueueItem(x, extracted)]++;
   return out;
+}
+
+/** zzz1330 — active guidance from a document older than one results season (75 days): the company has most likely reported since, so the
+ *  collectors are asked to read its newest results / call filings too (same wanted list). Newest-stale first is not needed — oldest first. */
+export function staleWanted(rows: ReadonlyArray<{ market: 'IN' | 'US'; ticker: string | null; company: string; date: string | null }>, now: Date, max = 120): WantedCompany[] {
+  const cut = new Date(now.getTime() - 75 * 86_400_000).toISOString().slice(0, 10);
+  const m = new Map<string, WantedCompany>();
+  for (const r of rows) {
+    if (!r.date || r.date >= cut || !r.company) continue;
+    const k = `${r.market}:${r.ticker ?? normCompanyName(r.company)}`;
+    const w = m.get(k);
+    if (w) { w.claims++; if (r.date < (w.since || r.date)) w.since = r.date; }
+    else m.set(k, { market: r.market, ticker: r.ticker, company: r.company, claims: 1, since: r.date, why: 'GUIDANCE_STALE' });
+  }
+  return [...m.values()].sort((a, b) => String(a.since).localeCompare(String(b.since))).slice(0, max);
 }
