@@ -195,14 +195,14 @@ export function sendText(req: Request, o: SendTextOpts): Response {
   const enc = o.compressKey && status === 200 && o.text.length >= PRECOMPRESS_MIN_BYTES ? pickEncoding(req.headers.get('accept-encoding')) : null;
   if (enc) {
     const body = compressedFor(o.compressKey!, o.text, enc);
-    return new Response(new Uint8Array(body), { status, headers: { ...base, 'Content-Type': o.contentType, 'Content-Encoding': enc, Vary: 'Accept-Encoding', 'Content-Length': String(body.length) } });
+    return new Response(new Uint8Array(body), { status, headers: { ...base, 'Content-Type': o.contentType, 'Content-Encoding': enc, 'X-MC-Content-Encoding': enc, Vary: 'Accept-Encoding', 'Content-Length': String(body.length) } });
   }
   return new Response(o.text, { status, headers: { ...base, 'Content-Type': o.contentType } });
 }
 
 // ── whole-route memo ────────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface CachedAnswer { status: number; headers: Array<[string, string]>; text: string; etag: string }
-const DROP_HEADERS = new Set(['content-length', 'set-cookie', 'content-encoding', 'transfer-encoding', 'connection', 'etag', 'server-timing']);
+const DROP_HEADERS = new Set(['content-length', 'set-cookie', 'content-encoding', 'x-mc-content-encoding', 'transfer-encoding', 'connection', 'etag', 'server-timing']);
 const _routeCache = new MemoLru<CachedAnswer>({ maxEntries: 300, maxBytes: 64 * 1024 * 1024, sizeOf: (a) => a.text.length + 256 });
 const _routeInflight = new Map<string, Promise<CachedAnswer>>();
 export const defaultCacheable = (a: CachedAnswer) => a.status === 200 && !a.headers.some(([k, v]) => k === 'cache-control' && /no-store/i.test(v));

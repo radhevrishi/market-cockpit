@@ -261,3 +261,52 @@ describe('attachCompression (http)', () => {
     });
   });
 });
+
+// zzz1329 — Next 16.5 strips a route handler's own Content-Encoding. A body the app compressed itself carries
+// X-MC-Content-Encoding; the wrapper restores Content-Encoding and must NOT compress it again (br inside br broke
+// the Guidance page on 4–7 Dec 2026: "The answer was not in the expected format").
+describe('pre-compressed bodies (zzz1329)', () => {
+  for (const enc of ['br', 'gzip'] as const) {
+    test(`app-compressed ${enc} body is sent once-encoded with its header restored`, async () => {
+      const packed = enc === 'br' ? zlib.brotliCompressSync(Buffer.from(bigJson)) : zlib.gzipSync(Buffer.from(bigJson));
+      await withServer((_q, res) => {
+        // what Next 16.5 does: copies headers except content-encoding / content-length, then pipes the body
+        res.setHeader('content-type', 'application/json');
+        res.setHeader('x-mc-content-encoding', enc);
+        res.flushHeaders();
+        res.write(packed.subarray(0, 500));
+        setImmediate(() => { res.write(packed.subarray(500)); res.end(); });
+      }, async (port) => {
+        const r = await get(port, '/', { 'accept-encoding': 'gzip, deflate, br' });
+        assert.equal(r.headers['content-encoding'], enc);
+        assert.equal(r.headers['x-mc-content-encoding'], undefined);
+        assert.deepEqual(JSON.parse(decode(enc, r.raw).toString()), JSON.parse(bigJson));   // ONE decode gives JSON
+      });
+    });
+  }
+  test('policy reports pre-encoded and never asks to compress', () => {
+    const d = shouldCompress(AE, { ...JSON_H, 'x-mc-content-encoding': 'br' }, 200, { bodyLength: 100_000 }) as any;
+    assert.equal(d.encoding, null); assert.equal(d.preEncoded, 'br');
+  });
+  test('compression switched off still restores the header of an app-compressed body', async () => {
+    const packed = zlib.gzipSync(Buffer.from(bigJson));
+    const server = http.createServer((rq, rs) => {
+      (attachCompression as any)(rq, rs, { compress: false });
+      rs.setHeader('content-type', 'application/json'); rs.setHeader('x-mc-content-encoding', 'gzip'); rs.end(packed);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const r = await get((server.address() as AddressInfo).port, '/', { 'accept-encoding': 'gzip' });
+      assert.equal(r.headers['content-encoding'], 'gzip');
+      assert.deepEqual(JSON.parse(zlib.gunzipSync(r.raw).toString()), JSON.parse(bigJson));
+    } finally { server.closeAllConnections?.(); await new Promise<void>((r) => server.close(() => r())); }
+  });
+  test('compression switched off leaves ordinary bodies plain', async () => {
+    const server = http.createServer((rq, rs) => { (attachCompression as any)(rq, rs, { compress: false }); rs.setHeader('content-type', 'application/json'); rs.end(bigJson); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const r = await get((server.address() as AddressInfo).port, '/', { 'accept-encoding': 'gzip, br' });
+      assert.equal(r.headers['content-encoding'], undefined); assert.equal(r.raw.toString(), bigJson);
+    } finally { server.closeAllConnections?.(); await new Promise<void>((r) => server.close(() => r())); }
+  });
+});

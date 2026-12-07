@@ -25,7 +25,8 @@ app
   .prepare()
   .then(() => {
     const server = http.createServer((req, res) => {
-      if (compressOn) attachCompression(req, res);
+      // with compression off we still restore Content-Encoding on bodies the app compressed itself
+      attachCompression(req, res, { compress: compressOn });
       Promise.resolve(handle(req, res)).catch((err) => {
         if (String(req.url || '').split('?')[0] === '/api/portfolio/zerodha') {
           console.error('[server] Zerodha request failed');

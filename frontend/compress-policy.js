@@ -13,6 +13,7 @@
 const zlib = require('node:zlib');
 
 const MIN_BYTES = 1024;
+const PRE_ENCODED_HEADER = 'x-mc-content-encoding';
 
 // Types worth compressing. Anything not matched (images, fonts like woff2,
 // zip, pdf, octet-stream, audio/video) is already compressed or binary.
@@ -115,6 +116,11 @@ function shouldCompress(reqHeaders, resHeaders, status, opts) {
   if (!compressible) return no('type-not-compressible', false);
   if (status === 204 || status === 304 || status === 206 || (status >= 100 && status < 200)) return no('status-' + status, false);
 
+  // Next 16.5 drops a route handler's own Content-Encoding header (send-response FORBIDDEN_HEADERS), so a body the app
+  // compressed itself (lib/server-memo sendText) says so in X-MC-Content-Encoding; we restore the real header and never
+  // compress it a second time (the 7 Dec 2026 "answer not in the expected format" — browsers got br inside br).
+  const pre = headerValue(resHeaders, PRE_ENCODED_HEADER);
+  if (pre && /^(br|gzip)$/i.test(pre.trim())) return { encoding: null, vary: true, reason: 'pre-encoded', preEncoded: pre.trim().toLowerCase() };
   const existing = headerValue(resHeaders, 'content-encoding');
   if (existing && existing.trim().toLowerCase() !== 'identity') return no('already-encoded', false);
   if (headerValue(resHeaders, 'content-range')) return no('range', false);
@@ -172,7 +178,8 @@ function byteLength(chunk, enc) {
  * writeHead / flushHeaders / write / end). `res.flush()` is provided so
  * Next's streaming (RSC/HTML) flushes each chunk to the client.
  */
-function attachCompression(req, res) {
+function attachCompression(req, res, opts) {
+  const compressOn = !opts || opts.compress !== false;
   const origWrite = res.write;
   const origEnd = res.end;
   const origWriteHead = res.writeHead;
@@ -188,7 +195,8 @@ function attachCompression(req, res) {
     try {
       const d = shouldCompress(req.headers, res.getHeaders(), res.statusCode, { method: req.method, bodyLength });
       if (d.vary) addVary(res);
-      if (!d.encoding) return;
+      if (d.preEncoded) { res.setHeader('Content-Encoding', d.preEncoded); res.removeHeader(PRE_ENCODED_HEADER); res.removeHeader('Content-Length'); return; }
+      if (!d.encoding || !compressOn) return;
       const cl = Number(res.getHeader('Content-Length'));
       encoder = createEncoder(d.encoding, Number.isFinite(cl) ? cl : bodyLength || 0);
       res.setHeader('Content-Encoding', d.encoding);
