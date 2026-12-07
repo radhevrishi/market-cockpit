@@ -117,3 +117,18 @@ test('wiring: Command Center charts use the new panel and the route has the feed
   const rt = readFileSync('src/app/api/v1/command-center/events/route.ts', 'utf8');
   assert.match(rt, /feed'\)==='1'/); assert.match(rt, /officialEvents/);
 });
+
+import { archiveRowsOf } from '../command-center/filing-archive';
+test('filing archive: keeps the day\'s filings that matter, drops noise and rows from other days', () => {
+  const rows = [
+    { symbol: 'ABC', an_dt: '04-Dec-2026 18:30:12', desc: 'Bagging/Receiving of orders/contracts', attchmntText: 'LoA worth Rs 120 crore', seq_id: 1, attchmntFile: 'https://nsearchives.nseindia.com/x.pdf' },
+    { symbol: 'ABC', an_dt: '04-Dec-2026 10:00:00', desc: 'Copy of Newspaper Publication', attchmntText: '', seq_id: 2 },
+    { symbol: 'XYZ', an_dt: '03-Dec-2026 10:00:00', desc: 'Financial Result Updates', attchmntText: '', seq_id: 3 },
+    { symbol: '', an_dt: '04-Dec-2026 10:00:00', desc: 'Financial Result Updates', seq_id: 4 },
+  ];
+  const r = archiveRowsOf(rows, '2026-12-04');
+  assert.equal(r.rows.length, 1); assert.equal(r.offDay, 1);
+  const [id, mk, sym, at, d, kind, imp] = r.rows[0];
+  assert.equal(id, 'NSE:1'); assert.equal(mk, 'IN'); assert.equal(sym, 'ABC'); assert.equal(d, '2026-12-04'); assert.equal(kind, 'ORDER'); assert.equal(imp, 2);
+  assert.equal(at, '2026-12-04T13:00:12.000Z');
+});

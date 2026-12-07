@@ -474,6 +474,27 @@ export const MIGRATIONS: readonly Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS owner_site_session_expiry_idx ON owner_site_session (expires_at);`,
   },
+  {
+    // zzz1330e — India company filings, kept day by day (NSE's per-company list no longer filters by company, so a company's history
+    // is read from this archive). Only filings that matter (importance ≥ 1, see lib/command-center/event-feed classifyNse).
+    id: 17, name: 'filing_archive',
+    sql: `
+      CREATE TABLE IF NOT EXISTS filing_archive (
+        id          TEXT PRIMARY KEY,
+        market      TEXT NOT NULL,
+        symbol      TEXT NOT NULL,
+        at          TIMESTAMPTZ NOT NULL,
+        d           DATE NOT NULL,
+        kind        TEXT NOT NULL,
+        importance  SMALLINT NOT NULL,
+        tone        TEXT,
+        title       TEXT NOT NULL,
+        text        TEXT,
+        url         TEXT
+      );
+      CREATE INDEX IF NOT EXISTS filing_archive_sym_idx ON filing_archive (market, symbol, d DESC);
+      CREATE INDEX IF NOT EXISTS filing_archive_d_idx ON filing_archive (d);`,
+  },
 ] as const;
 
 const LOCK_ID = 88_301_883;   // advisory-lock id for migrations

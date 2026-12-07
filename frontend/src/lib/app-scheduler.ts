@@ -555,6 +555,12 @@ export const APP_JOBS: readonly AppJob[] = [
   // zzz1310c — Capex Tracker news: capex sightings from the app's own feeds (NSE / BSE filing windows, news archive, gainers
   // CAPACITY events, Signals, Transformation Radar lines) → Postgres capex_event. No AI; ≤ 12 filing PDFs read a run.
   // First run backfills 120 days of filings + 180 days of news. By hand: POST /api/v1/capex?run=1.
+  // zzz1330e — India filing archive for Command Center Events (NSE whole-exchange day lists → Postgres filing_archive; back-fills a year)
+  { name: 'filing-archive-in', crons: ['37 4,7,10,13,16 * * 1-5', '37 2 * * 0,6'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/command-center/filing-archive runFilingArchive (today + 2 days, then back-fill to 365 days)', run: async () => {
+    const r = await (await import('./command-center/filing-archive')).runFilingArchive(6 * MIN);
+    console.log('[filing-archive-in]', r.days.length, 'days', r.stored, 'stored', r.notes.slice(0, 4).join(' | '));
+    return { ok: r.ok, status: r.ok ? 200 : 503, error: r.ok ? null : r.notes[0] || null };
+  } },
   { name: 'capex-news', crons: ['19 4,10,16 * * *'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/capex/server collectCapex (filings + news + gainers + signals + radar → capex_event); by hand: POST /api/v1/capex?run=1', run: async () => {
     const r = await (await import('./capex/server')).collectCapex({ budgetMs: 7 * MIN });
     console.log('[capex-news]', r.days, 'days', JSON.stringify(r.bySource), r.notes.join(' | '));

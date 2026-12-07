@@ -9,7 +9,12 @@ export async function officialEvents(market: 'IN' | 'US', ticker: string, from: 
   const key = `${market}:${ticker}:${from}`;
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < (hit.v.error ? 2 * 60_000 : 30 * 60_000)) return hit.v;
-  const v = market === 'IN' ? await nseEvents(ticker, from, to) : await secEvents(ticker, from, to);
+  let v = market === 'IN' ? await nseEvents(ticker, from, to) : await secEvents(ticker, from, to);
+  if (market === 'IN') {
+    // zzz1330e — the day-by-day archive is the company's real history (NSE's per-company list is not filtered by company any more)
+    const arch = await (await import('./filing-archive')).archivedFilings(ticker, from);
+    if (arch?.length) { const ids = new Set(v.events.map((e) => e.id.replace(/^nse:/, 'NSE:').split(':').slice(0, 2).join(':'))); v = { ...v, events: [...arch, ...v.events.filter((e) => !ids.has(e.id))], error: null }; }
+  }
   memo.set(key, { at: Date.now(), v });
   if (memo.size > 400) memo.delete(memo.keys().next().value!);
   return v;
