@@ -96,7 +96,9 @@ export function screenerInColumns(raw: InRaw | null | undefined, r: any, industr
   o['RSI'] = num('rsi'); o['DMA 50 previous day'] = num('sma50P'); o['DMA 200 previous day'] = num('sma200P');
   o['Down from 52w high'] = fin(px) && fin(r?.hi52) && r.hi52 > 0 ? r2((1 - px / r.hi52) * 100) : null;
   // listed at least 3 years → a value (only "is there one" matters in the owner's IPO-bases query); listed later → none
-  const ipo = typeof r?.ipoD === 'string' ? Date.parse(`${r.ipoD.slice(0, 10)}T00:00:00Z`) : NaN;
+  // zzz1333: ipoD is stored as DAYS since 1970 (tech-fetch: the first daily bar); a string date is also accepted. Before, only a string
+  // was read, so every company counted as listed 3+ years ago and the IPO-bases screen could never match anything.
+  const ipo = typeof r?.ipoD === 'number' && Number.isFinite(r.ipoD) ? r.ipoD * 86_400_000 : typeof r?.ipoD === 'string' ? Date.parse(`${r.ipoD.slice(0, 10)}T00:00:00Z`) : NaN;
   o['Market Capitalization 3years back'] = Number.isFinite(ipo) && Date.now() - ipo < 3 * 365.25 * 86_400_000 ? null : (o['Market Capitalization'] as number | null);
   o['Return on equity'] = num('roeFY');
   o['Cash Equivalents'] = num('cash');
@@ -176,7 +178,10 @@ export function screenerInColumns(raw: InRaw | null | undefined, r: any, industr
     const chg = (a: (number | null)[], back: number) => { const now = lastN(a), was = lastN(a, back); return fin(now) && fin(was) ? r2(now - was) : null; };
     o['FII holding'] = lastN(sh.fii); o['DII holding'] = lastN(sh.dii);
     if (o['Promoter holding'] == null) o['Promoter holding'] = lastN(sh.prom);
-    o['Change in promoter holding 3Years'] = chg(sh.prom, 12); o['Change in FII holding 3Years'] = chg(sh.fii, 12); o['Change in DII holding 3Years'] = chg(sh.dii, 12);
+    // zzz1333: the company page prints 12 quarters, so "12 quarters back" (13 points) never exists — use the oldest printed quarter
+    // when it is at least 11 quarters back (2.75 years; screener.in's own "3Years" is the same idea). Was always blank → DII screen empty.
+    const chg3 = (a: (number | null)[]) => chg(a, 12) ?? (a.filter((v) => v != null).length >= 12 ? chg(a, 11) : null);
+    o['Change in promoter holding 3Years'] = chg3(sh.prom); o['Change in FII holding 3Years'] = chg3(sh.fii); o['Change in DII holding 3Years'] = chg3(sh.dii);
     o['Change in FII holding'] = chg(sh.fii, 1);
   } else if (raw.shp) { o['FII holding'] = raw.shp.fii; o['DII holding'] = raw.shp.dii; }
   // zzz1238 — quarter / year / balance-sheet names used by the queries

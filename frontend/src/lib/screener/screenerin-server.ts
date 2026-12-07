@@ -9,6 +9,7 @@ import type { InRaw } from './in-assemble';
 import { industryPeMap, screenerInColumns, screenerInCsv, type ScreenerInRow } from './screenerin-columns';
 import { compileQuery } from './screenerin-query';
 import { SCREENERIN_FROZEN } from './screenerin-frozen';
+import { INDIA_LARGE_CAPS } from '../india-large-caps';
 import { DEFAULT_QUERY_BY_SLUG, SCREENERIN_DEFAULT_SCREENS } from './screenerin-defaults';
 
 // zzz1238 — every screen of the owner's screener.in account (screenerin-defaults), then his three lists
@@ -35,6 +36,9 @@ async function appList(key: 'mc_portfolio_holdings' | 'mc_watchlist_tickers'): P
     const { getUserState } = await import('../user-state-store');
     const r = await getUserState(key as any);
     let v: any = r?.value;
+    // zzz1333: synced browser values are stored wrapped as { __raw: "<the localStorage string>" } — unwrap first (the lists were
+    // never read, so the Portfolio / Watchlist screens always fell back to the 6 Nov screener.in export)
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.__raw === 'string') v = v.__raw;
     if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = v.split(','); } }
     const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.holdings) ? v.holdings : [];
     return Array.from(new Set(arr.map((x) => String(typeof x === 'string' ? x : x?.symbol || x?.ticker || '').toUpperCase().replace(/^(NSE|BSE):/, '').replace(/\.(NS|BO)$/, '').trim()).filter((t) => /^[A-Z0-9&_-]{1,20}$/.test(t))));
@@ -83,7 +87,9 @@ export async function buildScreenerInFiles(force = false) {
     }
     if (!members.length && !(f.kind === 'screen' && q && !note)) {
       if (f.kind === 'portfolio') { const p = await appList('mc_portfolio_holdings'); if (p.length) { members = p; source = 'your portfolio in this app'; } }
-      if (f.kind === 'watchlist' && f.slug === 'watchlist-10432585') { const w = await appList('mc_watchlist_tickers'); if (w.length) { members = w; source = 'your watchlist in this app'; } }
+      // the app's watchlist replaces the exported one only when it is the owner's own list — not the large-cap starter list the app
+      // ships with (RELIANCE, TCS …): most names large caps = the untouched starter list, so the last screener.in export stays
+      if (f.kind === 'watchlist' && f.slug === 'watchlist-10432585') { const w = await appList('mc_watchlist_tickers'); const large = w.filter((t) => INDIA_LARGE_CAPS.has(t)).length; if (w.length && large < w.length * 0.7) { members = w; source = 'your watchlist in this app'; } }
       if (!members.length) members = SCREENERIN_FROZEN[f.slug] || [];
     }
     const out = members.map((t) => colsFor(String(t).toUpperCase())).filter((c): c is ScreenerInRow => !!c);

@@ -67,3 +67,14 @@ test('zzz1277 calendar fallback: results board meetings from NSE intimations', (
   ]);
   assert.deepEqual(got.map((m) => [m.bm_symbol, m.bm_date]), [['ACME', '21-Nov-2026']]);
 });
+
+// zzz1333 — listing date stored as days since 1970; 3-year shareholding change from the 12 printed quarters
+import { readFileSync as zzz1333Read } from 'node:fs';
+import { join as zzz1333Join } from 'node:path';
+test('zzz1333: screener.in columns read ipoD as days and use the oldest of 12 quarters for 3-year holding change', () => {
+  const src = zzz1333Read(zzz1333Join(__dirname, '..', 'screener', 'screenerin-columns.ts'), 'utf8');
+  assert.match(src, /typeof r\?\.ipoD === 'number'/);
+  assert.match(src, /chg\(a, 12\) \?\? /);
+  const srv = zzz1333Read(zzz1333Join(__dirname, '..', 'screener', 'screenerin-server.ts'), 'utf8');
+  assert.match(srv, /__raw/);
+});
