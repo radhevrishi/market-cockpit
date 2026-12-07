@@ -23,6 +23,7 @@ import {
   classifyWarrantFiling, extractWarrantDetails, scoreWarrantConviction,
   type WarrantFilingType, type WarrantDetails, type WarrantConvictionScore,
 } from '@/lib/warrant-momentum';
+import { warrantSignal, type WarrantStage } from '@/lib/warrant-register';   // zzz1331
 
 // PATCH 0430 — bumped v8 → v9 to flush the corrupt v8 payload that had
 // count_relevant=0 due to over-budget early-break bug.
@@ -119,6 +120,12 @@ interface ScoredWarrantFiling extends FilingRecord {
   conviction: WarrantConvictionScore;
   business_momentum_score: number | null;
   prior_warrants: PriorWarrant[];
+  /** zzz1331 — where the issue is (board → approval → allotment → conversion) and what proved it is a warrant filing */
+  stage: WarrantStage;
+  evidence: 'SUBJECT' | 'DETAIL' | 'PDF';
+  shares_only: boolean;
+  /** zzz1331 — other filings of the same company in the same fortnight, folded into this row by the de-duplication */
+  related?: Array<{ subject: string; detail?: string; filing_datetime: string; source_url: string; stage: WarrantStage }>;
 }
 
 interface WarrantFeedPayload {
@@ -127,6 +134,8 @@ interface WarrantFeedPayload {
   count_relevant: number;
   count_passing: number;
   filings: ScoredWarrantFiling[];
+  /** zzz1331 — umbrella filings (board outcomes, EGM notices) whose PDF was not read, so they could not be checked */
+  count_unchecked?: number;
   ranked_all?: ScoredWarrantFiling[];   // PATCH 0411 — full ranked list (ignores passingOnly filter) for Top-N
   sources: { nse: string; bse: string };
 }
@@ -269,11 +278,21 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
   const bseResult = { filings: [] as FilingRecord[], source: bseStatus as any };
 
   // Phase 1: filter to warrant-relevant filings
-  const candidates: Array<{ filing: FilingRecord; warrant_type: WarrantFilingType }> = [];
+  // zzz1331 — the subject alone let every "Outcome of Board Meeting" and every ESOP allotment in (959 rows, 956 noise,
+  // 7 Dec 2026). Now: subject + the exchange's detail line must name warrants / a preferential issue (CONFIRMED); a
+  // generic umbrella subject (board outcome, EGM notice, issue of securities) whose detail says nothing is only POSSIBLE —
+  // it is kept only if its PDF, read after every confirmed one, names warrants near a stage word.
+  const UMBRELLA = /\b(?:outcome|notice|intimation)\s+of\s+(?:the\s+)?(?:e?gm|board\s+meeting|extra[-\s]?ordinary|postal\s+ballot)|\bissue\s+of\s+securities|\bpostal\s+ballot|\bfund[-\s]?rais/i;
+  const candidates: Array<{ filing: FilingRecord; warrant_type: WarrantFilingType; possible: boolean; stage: WarrantStage | null; evidence: 'SUBJECT' | 'DETAIL' | 'PDF'; shares_only: boolean }> = [];
   for (const f of merged.values()) {
-    const wt = classifyWarrantFiling(f.subject);
-    if (!wt) continue;
-    candidates.push({ filing: f, warrant_type: wt });
+    const sig = warrantSignal(f.subject, f.detail || '');
+    if (sig) {
+      candidates.push({ filing: f, warrant_type: classifyWarrantFiling(`${f.subject}\n${f.detail || ''}`) || 'PREFERENTIAL_ALLOTMENT', possible: false, stage: sig.stage, evidence: sig.evidence, shares_only: sig.sharesOnly });
+      continue;
+    }
+    if (UMBRELLA.test(f.subject) && classifyWarrantFiling(f.subject)) {
+      candidates.push({ filing: f, warrant_type: 'OTHER_WARRANT', possible: true, stage: null, evidence: 'PDF', shares_only: false });
+    }
   }
   // PATCH 0425 — Extraction priority. User reported STLTECH/Sterlite
   // (4.5Cr promoter warrants @ ₹24, ₹108 Cr to Twin Star Overseas) was
@@ -293,6 +312,7 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
     OTHER_WARRANT:           5,   // generic fallback — extract last
   };
   candidates.sort((a, b) => {
+    if (a.possible !== b.possible) return a.possible ? 1 : -1;   // zzz1331 — confirmed filings get the PDF budget first
     const pa = TYPE_PRIORITY[a.warrant_type];
     const pb = TYPE_PRIORITY[b.warrant_type];
     if (pa !== pb) return pa - pb;
@@ -330,9 +350,24 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
   // text, no Yahoo price fetch, no history. Result: user sees the universe
   // of warrants in the window even when fundamentals can't be fully scored.
   const all: ScoredWarrantFiling[] = [];
-  for (const { filing: f, warrant_type } of candidates) {
+  let unchecked = 0;
+  for (const cand of candidates) {
+    const { filing: f, warrant_type } = cand;
     const isOverBudget = overBudget();
     const pdfText = isOverBudget ? '' : (extracts.get(f.content_hash) || '');
+    // zzz1331 — a POSSIBLE filing stays only when its PDF names warrants / a preferential issue
+    let stage = cand.stage;
+    let shares_only = cand.shares_only;
+    if (cand.possible) {
+      if (!pdfText) { unchecked++; continue; }
+      const sig = warrantSignal(f.subject, f.detail || '', pdfText);
+      if (!sig) continue;
+      stage = sig.stage; shares_only = sig.sharesOnly;
+    } else if (pdfText && stage === 'PROPOSED') {
+      // the PDF may say more than the one-line detail (e.g. "allotment" on a filing headed "Issue of Securities")
+      const deeper = warrantSignal('', '', pdfText);
+      if (deeper && deeper.stage !== 'PROPOSED') stage = deeper.stage;
+    }
     const combinedText = `${f.subject}\n\n${pdfText}`;
 
     // Extract warrant-specific details from full text
@@ -383,6 +418,9 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
       conviction,
       business_momentum_score: momentum,
       prior_warrants: history,
+      stage: stage || 'PROPOSED',
+      evidence: cand.evidence,
+      shares_only,
     });
 
     // Append to history (for future runs to compare against) — skip when
@@ -448,6 +486,10 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
     groupAliases.get(key)!.add(sym);
     const existing = dedupBuckets.get(key);
     if (!existing) { dedupBuckets.set(key, sf); continue; }
+    // zzz1331 — keep the folded filing on the winner's time line (board approval + allotment in one fortnight are two stages)
+    const fold = (into: typeof sf, from: typeof sf) => {
+      into.related = [...(into.related || []), ...(from.related || []), { subject: from.subject, detail: from.detail, filing_datetime: from.filing_datetime, source_url: from.source_url, stage: from.stage }];
+    };
     // Prefer higher conviction; tie-break on extraction richness
     const richness = (s: typeof sf) =>
       (s.conviction.diagnostics.pdf_extracted ? 1 : 0) +
@@ -457,8 +499,9 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
       (s.conviction.diagnostics.total_size_found ? 1 : 0);
     if (sf.conviction.conviction > existing.conviction.conviction ||
         (sf.conviction.conviction === existing.conviction.conviction && richness(sf) > richness(existing))) {
+      fold(sf, existing);
       dedupBuckets.set(key, sf);
-    }
+    } else fold(existing, sf);
   }
   const deduped = Array.from(dedupBuckets.entries()).map(([key, sf]) => {
     const aliases = Array.from(groupAliases.get(key) || []);
@@ -480,6 +523,7 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
     count_total: merged.size,
     count_relevant: deduped.length,
     count_passing: deduped.filter(x => x.conviction.passes_gate).length,
+    count_unchecked: unchecked,
     filings: deduped,
     sources: { nse: nseResult.source, bse: bseResult.source },
   };
@@ -515,7 +559,7 @@ export async function GET(req: NextRequest) {
   try {
     // force=1 (the warm job, "rescan"): rebuild now, wait for it, and write it as the new last good copy.
     const r = await swrGet<WarrantFeedPayload>({
-      key: `warrant-feed:swr:v1:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
+      key: `warrant-feed:swr:v2:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
       build: () => buildWarrantPayload(days, force), isUsable: (p) => !!p && Array.isArray(p.filings) && p.count_total > 0,
       force, waitMs: force ? undefined : WARRANT_WAIT_MS,
     });

@@ -4116,6 +4116,7 @@ const FAVS: Array<{ href: string; label: string; color: string; ext?: boolean }>
   { href: '/cockpit', label: '🛩️ Action Cockpit', color: '#F59E0B' },
   { href: '/intelligence', label: '🧠 Intelligence', color: '#22D3EE' },   // zzz1310e — every hub in one ranking
   { href: '/rs-scanner', label: '💪 RS Scanner', color: '#10B981' },   // zzz1310e
+  { href: '/warrants', label: '🎟️ Warrants', color: '#22D3EE' },   // zzz1331
   { href: '/cheat-entry', label: '🥷 Entry Desk', color: '#10B981' },
   { href: '/options-ideas', label: '🎯 Options Ideas', color: '#F59E0B' },
   { href: '/cheat-entry?lens=bounce', label: '🌊 Oversold Bounces', color: '#A78BFA' },

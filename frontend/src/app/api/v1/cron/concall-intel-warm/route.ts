@@ -93,6 +93,18 @@ export async function GET(req: NextRequest) {
     results.warrant_feed_home = { ok: false, error: e?.message || String(e) };
   }
 
+  // zzz1331 — and the Warrants page's register window (180 days: a warrant lives up to 18 months after allotment)
+  try {
+    const r = await railwaySelfFetch(`${origin}/api/v1/concall-intel/warrant-feed?days=180&force=1`, {
+      cache: 'no-store',
+      headers: { 'User-Agent': 'MC-Cron-ConcallWarm/1.0' },
+      signal: AbortSignal.timeout(90_000),
+    });
+    results.warrant_feed_register = r.ok ? { ok: true, count_relevant: (await r.json())?.count_relevant } : { ok: false, status: r.status };
+  } catch (e: any) {
+    results.warrant_feed_register = { ok: false, error: e?.message || String(e) };
+  }
+
   // Warm the keyword-watch feed
   try {
     const r = await railwaySelfFetch(`${origin}/api/v1/concall-intel/keyword-watch?days=14&force=1`, {

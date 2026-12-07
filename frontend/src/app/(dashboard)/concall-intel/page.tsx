@@ -249,6 +249,7 @@ export default function ConcallIntelPage() {
           MOVERS / LIVE BULLISH / KEYWORD WATCH all surface signals that need
           interpretation; warrant gate is binary (pass / fail) so it belongs
           at the top of the decision funnel. */}
+      <div style={{ fontSize: 12.5, margin: '0 0 6px' }}>🎟️ <a href="/warrants" style={{ color: 'var(--mc-cyan)', fontWeight: 800 }}>Open the Warrants register →</a> <span style={{ color: 'var(--mc-text-3)' }}>one row per company: stage, in the money, money still to come, 18-month deadline (zzz1331)</span></div>
       <WarrantMomentumFeed />
 
       {/* PATCH 0400 — MOVERS panel (daily delta detection) */}

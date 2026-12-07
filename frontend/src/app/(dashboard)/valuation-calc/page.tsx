@@ -1,96 +1,109 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════════════
-// VALUATION CALCULATORS (PATCH 0628)
+// VALUATION CALCULATORS (PATCH 0628) — zzz1331 v2: six groups with sub-tabs
 //
-// Institutional P/S, P/E, EV/EBITDA target-multiple calculators.
-// Each takes management guidance + multiple band → projects market cap +
-// bull/base/bear cases with annualized upside.
+//   🎯 Multiples  · P/E · P/S · EV/EBITDA · PEG · P/B
+//   🧠 Intrinsic  · DCF · Reverse DCF · Fair value (Excel) · Sum of parts · Dividend model · FCF yield
+//   ⚖️ Decide     · Scenarios & expected value · Entry price for a target return · Sensitivity grid   (new)
+//   🏁 Football field — every saved method for one company on one chart, blended value                (new)
+//   📊 My valuations · Saved · Analytics
+//   📚 Learn · Guidance patterns & worked examples · Sector → method map
 //
-// Worked examples ship in /lib/valuation-calculators.ts (Rubicon, Bajaj
-// Consumer, TD Power, Sterlite, Aeroflex, Atlanta Electricals, DEE Dev).
+// The sub-tab lives in the address (?calc=…), so refresh and bookmarks keep it. Old calculators are unchanged.
+// Worked examples ship in /lib/valuation-calculators.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { useState, useEffect } from 'react';
-import {
-  type SavedValuation,
-} from '@/lib/valuation-calculators';
-import { SectorLookupPanel, MoreMethodsTab, LearnTab } from './methodPanels';
+import { useState, useEffect, useCallback } from 'react';
+import { type SavedValuation } from '@/lib/valuation-calculators';
+import { SectorLookupPanel, LearnTab, DCFCalculator, PEGCalculator, PBCalculator, FCFYieldCalculator, SumOfPartsCalculator, DividendDiscountCalculator } from './methodPanels';
 import { ForwardFairValueCalculator } from './ForwardFairValueCalculator';
 import { ReverseDcfCalculator } from './ReverseDcfCalculator';
 import { SavedValuationsPanel } from './SavedValuationsPanel';
 import { ValuationAnalyticsPanel } from './ValuationAnalyticsPanel';
 import { PSCalculator, PECalculator, EvEbitdaCalculator } from './components';
+import { ScenarioCalculator, EntryPriceCalculator, SensitivityGridCalculator, FootballFieldPanel } from './DecisionTools';
 import { BG, CARD, BORDER, TEXT, DIM } from './constants';
-import { type CalcKind } from './types';
+import { CALC_GROUPS, groupOf, subFromQuery, type CalcSub } from './groups';
 
 export default function ValuationCalcPage() {
-  const [tab, setTab] = useState<CalcKind>('PE');
-  // PATCH 0636 — switch tab when EDIT is clicked on a saved valuation
+  const [sub, setSubState] = useState<CalcSub>('PE');
+  // the address decides the first sub-tab (?calc=…); old links without it open P/E as before
+  useEffect(() => { const s = subFromQuery(window.location.search); if (s) setSubState(s); }, []);
+  const setSub = useCallback((s: CalcSub) => {
+    setSubState(s);
+    try { const q = new URLSearchParams(window.location.search); q.set('calc', s.toLowerCase()); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${q.toString()}${window.location.hash}`); } catch {}
+  }, []);
+  // PATCH 0636 — EDIT on a saved valuation opens its calculator. zzz1331: the calculator mounts after the switch, so the
+  // event is sent again once it is on screen (before, an edit from another tab opened an empty calculator).
   useEffect(() => {
     const h = (e: any) => {
-      const v = e?.detail as SavedValuation | undefined;
-      if (!v) return;
-      setTab(v.calcKind);
+      const v = e?.detail as (SavedValuation & { _replay?: boolean }) | undefined;
+      if (!v || v._replay) return;
+      setSub(v.calcKind);
+      setTimeout(() => window.dispatchEvent(new CustomEvent('mc:load-valuation', { detail: { ...v, _replay: true } })), 60);
     };
     window.addEventListener('mc:load-valuation', h);
     return () => window.removeEventListener('mc:load-valuation', h);
-  }, []);
+  }, [setSub]);
+
+  const g = groupOf(sub);
+  const tabBtn = (on: boolean, big: boolean): React.CSSProperties => ({
+    fontSize: big ? 13.5 : 12.5, padding: big ? '10px 16px' : '5px 12px', cursor: 'pointer', fontWeight: big ? 800 : 700,
+    background: !big && on ? 'color-mix(in srgb, var(--mc-cyan) 12%, transparent)' : 'transparent',
+    border: big ? 'none' : `1px solid ${on ? 'var(--mc-cyan)' : BORDER}`, borderRadius: big ? 0 : 999,
+    borderBottom: big ? (on ? '2px solid var(--mc-cyan)' : '2px solid transparent') : undefined,
+    color: on ? 'var(--mc-cyan)' : DIM,
+  });
   return (
     <div style={{ minHeight: '100%', background: BG, color: TEXT, padding: '24px 28px' }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 28, fontWeight: 900, color: TEXT }}>🧮 Valuation Calculators</h1>
           <div style={{ marginTop: 4, fontSize: 13, color: DIM, lineHeight: 1.55 }}>
-            Project market cap from management guidance + a sector-appropriate multiple band. Always run before sizing entry.
+            Value a company three ways — by multiples, by its cash flows, and by the odds — then decide what price is worth paying. Save a result and it shows up on the football field next to your other methods.
           </div>
         </div>
 
-        {/* Tabs */}
-        <div style={{ display: 'flex', gap: 6, borderBottom: `1px solid ${BORDER}`, flexWrap: 'wrap' }}>
-          {([
-            { id: 'FAIR_VALUE', label: 'Fair Value (Excel)', emoji: '🧾' },
-            { id: 'PE',         label: 'P/E Target',        emoji: '📈' },
-            { id: 'PS',         label: 'P/S Target',        emoji: '💰' },
-            { id: 'EV_EBITDA',  label: 'EV / EBITDA',       emoji: '🏭' },
-            { id: 'REVERSE_DCF', label: 'Reverse-DCF',      emoji: '🔎' },
-            { id: 'MORE',       label: 'More Methods',      emoji: '🧬' },
-            { id: 'ANALYTICS',  label: 'Analytics',         emoji: '📊' },
-            { id: 'LEARN',      label: 'Learn',             emoji: '📚' },
-          ] as const).map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} style={{
-              fontSize: 13, padding: '10px 18px',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: tab === t.id ? '2px solid var(--mc-cyan)' : '2px solid transparent',
-              color: tab === t.id ? 'var(--mc-cyan)' : DIM,
-              cursor: 'pointer',
-              fontWeight: 700,
-            }}>
-              {t.emoji} {t.label}
-            </button>
+        <div style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${BORDER}`, flexWrap: 'wrap' }}>
+          {CALC_GROUPS.map((gr) => (
+            <button key={gr.id} type="button" title={gr.hint} onClick={() => setSub(gr.id === g.id ? sub : gr.subs[0].id)} style={tabBtn(gr.id === g.id, true)}>{gr.emoji} {gr.label}</button>
           ))}
         </div>
+        {g.subs.length > 1 && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {g.subs.map((s) => <button key={s.id} type="button" title={s.hint} onClick={() => setSub(s.id)} style={tabBtn(s.id === sub, false)}>{s.label}</button>)}
+            <span style={{ fontSize: 12, color: DIM, marginLeft: 6 }}>{g.subs.find((s) => s.id === sub)?.hint}</span>
+          </div>
+        )}
 
         <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 8, padding: '20px 22px' }}>
-          {tab === 'FAIR_VALUE' && <ForwardFairValueCalculator />}
-          {tab === 'PS' && <PSCalculator />}
-          {tab === 'PE' && <PECalculator />}
-          {tab === 'EV_EBITDA' && <EvEbitdaCalculator />}
-          {tab === 'REVERSE_DCF' && <ReverseDcfCalculator />}
-          {tab === 'MORE' && <MoreMethodsTab />}
-          {tab === 'ANALYTICS' && <ValuationAnalyticsPanel />}
-          {tab === 'LEARN' && <LearnTab />}
+          {sub === 'PE' && <PECalculator />}
+          {sub === 'PS' && <PSCalculator />}
+          {sub === 'EV_EBITDA' && <EvEbitdaCalculator />}
+          {sub === 'PEG' && <PEGCalculator />}
+          {sub === 'PB' && <PBCalculator />}
+          {sub === 'DCF' && <DCFCalculator />}
+          {sub === 'REVERSE_DCF' && <ReverseDcfCalculator />}
+          {sub === 'FAIR_VALUE' && <ForwardFairValueCalculator />}
+          {sub === 'SOTP' && <SumOfPartsCalculator />}
+          {sub === 'DDM' && <DividendDiscountCalculator />}
+          {sub === 'FCF_YIELD' && <FCFYieldCalculator />}
+          {sub === 'SCENARIO' && <ScenarioCalculator />}
+          {sub === 'ENTRY' && <EntryPriceCalculator />}
+          {sub === 'GRID' && <SensitivityGridCalculator />}
+          {sub === 'FIELD' && <FootballFieldPanel />}
+          {sub === 'SAVED' && <SavedValuationsPanel />}
+          {sub === 'ANALYTICS' && <ValuationAnalyticsPanel />}
+          {sub === 'LEARN' && <LearnTab />}
+          {sub === 'SECTORS' && <SectorLookupPanel />}
         </div>
 
-        {/* PATCH 0633 — Saved valuations panel */}
-        <SavedValuationsPanel />
-
-        {/* Sector → calculator map */}
-        <SectorLookupPanel />
+        {/* PATCH 0633 — saved valuations stay one glance away under the multiples calculators */}
+        {g.id === 'multiples' && <SavedValuationsPanel />}
 
         <div style={{ fontSize: 11, color: DIM, padding: '12px 0', lineHeight: 1.6, fontStyle: 'italic' }}>
-          All calculators run client-side — no data leaves your browser. Edit assumptions freely. Worked examples (Rubicon, Bajaj Consumer, TD Power, Sterlite, Aeroflex, Atlanta Electricals, DEE Dev) are built in — load any to see the inputs and tweak.
+          All calculators run in your browser — no data leaves it. Edit assumptions freely. Worked examples (Rubicon, Bajaj Consumer, TD Power, Sterlite, Aeroflex, Atlanta Electricals, DEE Dev) are built in. These are maths on your own inputs, not advice.
         </div>
       </div>
     </div>

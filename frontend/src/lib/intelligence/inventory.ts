@@ -87,6 +87,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/inflection-radar': { sources: ['inflection'] },
   '/news?choke=1': { sources: ['choke'] },
   '/special-situations': { sources: ['specsit'] },
+  '/warrants': { sources: [], note: 'Preferential warrant issues from filings (stage, in the money, money still to come) — shown on their own page, not yet scored here.' },   // zzz1331
   '/event-trackers': { sources: [], note: 'Hires, marquee investors and pharma approvals from filings — shown on their own tabs, not yet scored here.' },
   '/capex-tracker': { sources: ['capex'] },
   // Charts

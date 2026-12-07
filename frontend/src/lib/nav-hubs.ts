@@ -78,6 +78,7 @@ export const HUBS: Hub[] = [
       { href: '/hundred-baggers', secondary: true, label: 'Future 100-baggers' },
       { href: '/inflection-radar', secondary: true, label: 'Inflection Radar' },
       { href: '/news?choke=1', secondary: true, label: 'Choke-Point Themes' },
+      { href: '/warrants', label: 'Warrants' },   // zzz1331 — preferential warrant register (was only a lane inside Concall Intelligence)
       { href: '/special-situations', label: 'Special Situations', more: [{ href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
       { href: '/event-trackers', secondary: true, label: 'Event Trackers' },   // zzz1319
     ],
