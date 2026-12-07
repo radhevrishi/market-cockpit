@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { warrantSignal, warrantStage, parseConvertedShares, buildWarrantRegister, plausibleIssuePrice, type RegisterFiling } from '../warrant-register';
+import { warrantSignal, warrantStage, parseConvertedShares, buildWarrantRegister, plausibleIssuePrice, plausibleAtFiling, closeOnOrBefore, type RegisterFiling } from '../warrant-register';
 
 // Real NSE subject / detail lines seen in the live feed on 7 Dec 2026
 test('signal: real warrant filings are kept, with the right stage', () => {
@@ -134,4 +134,22 @@ test('live misreads (7 Dec): face value and stray numbers are not warrant prices
   const [r] = buildWarrantRegister([f({ detail: 'allotment of convertible warrants', details: { issue_price: 1851 }, price: { cmp: 27.1 } })]);
   assert.equal(r.issuePrice, null);
   assert.equal(r.inTheMoneyPct, null);
+});
+
+test('zzz1331c: close on the filing day; misreads judged against it; premium is at issue, not vs today', () => {
+  const d = (s: string) => Date.parse(s) / 1000;
+  const ts = [d('2026-07-27T03:45:00Z'), d('2026-07-28T03:45:00Z'), d('2026-07-30T03:45:00Z')];
+  const cl = [1400, 1410, 1450];
+  assert.equal(closeOnOrBefore(ts, cl, '2026-07-29T12:00:00Z'), 1410);   // a holiday: the day before
+  assert.equal(closeOnOrBefore(ts, cl, '2026-07-30T13:00:00Z'), 1450);   // the filing day itself
+  assert.equal(closeOnOrBefore(ts, cl, '2026-01-01T00:00:00Z'), null);   // before the series
+  assert.equal(plausibleAtFiling(295.83, 1450), false);   // RANEHOLDIN live: a misread
+  assert.equal(plausibleAtFiling(1500, 1450), true);
+  assert.equal(plausibleAtFiling(1500, null), null);
+  // a share that fell after a fair issue: priced AT market then, under water now — not "issued at a premium"
+  const [r] = buildWarrantRegister([f({ detail: 'allotment of convertible warrants', details: { issue_price: 111.5 }, price: { cmp: 49.7, at_filing: 110 } })]);
+  assert.equal(Math.round(r.premiumAtIssuePct!), 1);
+  assert.ok(r.inTheMoneyPct! < -50);
+  const [m] = buildWarrantRegister([f({ detail: 'allotment of convertible warrants', details: { issue_price: 295.83 }, price: { cmp: 1523.6, at_filing: 1450 } })]);
+  assert.equal(m.issuePrice, null);
 });

@@ -27,11 +27,13 @@ const SLIM_STAGE = ['twSt', 'twH', 'twWk', 'twDd', 'stage'] as const;   // zzz12
 const SLIM_CB = ['gpQYoY', 'gpAYoY', 'revQYoY', 'fcfmTTM', 'fcfmAt', 'fcfmT', 'fcfmTAt', 'roceFY', 'roceP', 'flt', 'prom', 'px', 'mc', 'avgVol30', 'avgVol10',
   'perf3M', 'perf1Y', 'ema21', 'hi52', 'chg'] as const;   // zzz1303: + today's change for the Entry Desk   // zzz1300: + 21-day EMA / 52-week high for the cockpit's moving-average entries   // zzz1262: 3-month / 1-year price move for the "already rewarded" check (lib/use-rewarded)
 // zzz1310d — anchored VWAP (IPO / Earnings) for the Entry Desk and Company Lab
+// zzz1331d — valuation figures for the Valuation Calculators' auto-fill (profit = market cap ÷ P/E, sales = market cap ÷ P/S)
+const SLIM_VAL = ['pe', 'ps', 'niFY', 'revTTMYoY', 'epsTTMYoY', 'ebitdaTTMYoY'] as const;
 const SLIM_VWAP = ['avwapIpo', 'avwapIpoD', 'avwapIpoSt', 'pctFromIpoVwap', 'avwapErn', 'avwapErnD', 'avwapErnR', 'avwapErnSrc', 'avwapErnHow', 'avwapErnSt', 'avwapErnX', 'pctFromErnVwap'] as const;
 function slim(rows: any[] | undefined, builtAt: string | null | undefined, market: string, tickers: string[]) {
   const want = new Set(tickers);
   const rs = rsRanks(rows);   // zzz1263: relative-strength rank (1–99) inside this market's snapshot
-  const out = (rows || []).filter((r) => r && want.has(String(r.t).toUpperCase())).map((r) => { const o: Record<string, unknown> = Object.fromEntries([...SLIM_KEYS, ...SLIM_EXTRA, ...SLIM_STAGE, ...SLIM_CB, ...SLIM_VWAP].filter((k) => r[k] != null).map((k) => [k, r[k]])); const k = rs.get(String(r.t).toUpperCase()); if (k != null) o.rs = k; return o; });
+  const out = (rows || []).filter((r) => r && want.has(String(r.t).toUpperCase())).map((r) => { const o: Record<string, unknown> = Object.fromEntries([...SLIM_KEYS, ...SLIM_EXTRA, ...SLIM_STAGE, ...SLIM_CB, ...SLIM_VWAP, ...SLIM_VAL].filter((k) => r[k] != null).map((k) => [k, r[k]])); const k = rs.get(String(r.t).toUpperCase()); if (k != null) o.rs = k; return o; });
   return NextResponse.json({ ok: true, market, builtAt: builtAt ?? null, rows: out }, { headers: { 'Cache-Control': 'private, max-age=300' } });
 }
 export async function GET(req: Request) {

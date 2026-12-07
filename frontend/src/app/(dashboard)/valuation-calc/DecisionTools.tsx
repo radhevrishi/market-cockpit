@@ -42,14 +42,28 @@ function useSaved() {
   return useMemo(() => loadSavedValuations(), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-function TickerRow({ ticker, setTicker, onFill, cmp }: { ticker: string; setTicker: (t: string) => void; onFill: (q: QuoteAutoFill) => void; cmp?: number }) {
+/** Trailing figures from our stock-screener snapshot (slim answer) — P/E, P/S, market cap, growth. */
+export interface ScreenerFigures { pe?: number; ps?: number; mc?: number; niFY?: number; epsTTMYoY?: number; revTTMYoY?: number; ebitdaTTMYoY?: number }
+
+function TickerRow({ ticker, setTicker, onFill, onFigures }: { ticker: string; setTicker: (t: string) => void; onFill: (q: QuoteAutoFill) => void; onFigures?: (f: ScreenerFigures) => void }) {
+  // zzz1331d — "live price" only after a real fill (it used to show the default typed in the box, e.g. ₹100)
+  const [livePx, setLivePx] = useState<number | undefined>();
+  useEffect(() => { setLivePx(undefined); }, [ticker]);
+  const fill = (q: QuoteAutoFill) => {
+    if (q.currentPrice) setLivePx(q.currentPrice);
+    onFill(q);
+    if (onFigures && q.ticker) {
+      fetch(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(norm(q.ticker))}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null)).then((j) => { const row = j?.rows?.[0]; if (row) onFigures(row); }).catch(() => {});
+    }
+  };
   return (
     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
       <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
         <span style={{ color: DIM, fontWeight: 700 }}>Company (optional)</span>
         <TickerCombo value={ticker} onChange={setTicker} onSelect={(h) => setTicker(h.ticker)} />
       </label>
-      <AutoFillBtn ticker={ticker} market="india" onFill={onFill} currentPrice={cmp} />
+      <AutoFillBtn ticker={ticker} market="india" onFill={fill} currentPrice={livePx} />
     </div>
   );
 }
@@ -64,16 +78,23 @@ export function ScenarioCalculator() {
   const [sc, setSc] = useState<Scenario[]>([
     { label: 'Bear', price: 70, prob: 25 }, { label: 'Base', price: 150, prob: 50 }, { label: 'Bull', price: 250, prob: 25 },
   ]);
+  const [touched, setTouched] = useState(false);   // zzz1331d — the demo outcomes follow a filled price until you edit one
   const r = useMemo(() => scenarioExpectedValue(sc, cmp, years, hurdle), [sc, cmp, years, hurdle]);
   const mine = saved.filter((v) => !ticker || norm(v.ticker) === norm(ticker)).map((v) => ({ v, rg: savedPriceRange(v) })).filter((x) => x.rg);
-  const set = (i: number, k: keyof Scenario, val: string | number) => setSc((s) => s.map((x, j) => (j === i ? { ...x, [k]: k === 'label' ? val : val === '' ? NaN : Number(val) } : x)));
+  const set = (i: number, k: keyof Scenario, val: string | number) => { setTouched(true); setSc((s) => s.map((x, j) => (j === i ? { ...x, [k]: k === 'label' ? val : val === '' ? NaN : Number(val) } : x))); };
   const shown = (v: number) => (Number.isFinite(v) ? v : '');
   const maxP = Math.max(cmp, ...sc.map((s) => (Number.isFinite(s.price) ? s.price : 0))) * 1.05 || 1;
   return (
     <div>
       <h2 style={h2}>⚖️ Scenarios &amp; expected value</h2>
       <div style={lead}>Give each outcome a price and a chance. The page weighs them, tells you the return you can expect, how likely a loss is, and how much upside you get for each unit of downside. A good idea at the wrong price shows up here.</div>
-      <TickerRow ticker={ticker} setTicker={setTicker} cmp={cmp} onFill={(q) => { if (q.currentPrice) setCmp(Math.round(q.currentPrice * 100) / 100); }} />
+      <TickerRow ticker={ticker} setTicker={setTicker} onFill={(q) => {
+        if (!q.currentPrice) return;
+        const p = Math.round(q.currentPrice * 100) / 100;
+        setCmp(p);
+        if (!touched) setSc((s) => s.map((x, i) => ({ ...x, price: Math.round(p * ([0.7, 1.5, 2.5][i] ?? 1)) })));
+      }} />
+      {!touched && <div style={{ fontSize: 12.5, color: AMBER, marginBottom: 8 }}>The three outcomes are placeholders (−30% / +50% / +150% of today&apos;s price). Type your own targets, or fill them from a saved valuation.</div>}
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 10 }}>
         <NumberInput label="Price today" value={cmp} onChange={setCmp} suffix="₹" />
         <NumberInput label="Years to the target" value={years} onChange={setYears} suffix="yrs" />
@@ -83,7 +104,7 @@ export function ScenarioCalculator() {
         <div style={{ fontSize: 12.5, marginBottom: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ color: DIM }}>Fill from a saved valuation:</span>
           {mine.slice(0, 6).map(({ v, rg }) => (
-            <button key={v.id} type="button" onClick={() => { setSc((s) => [{ label: s[0]?.label || 'Bear', prob: s[0]?.prob ?? 25, price: Math.round(rg!.bear) }, { label: s[1]?.label || 'Base', prob: s[1]?.prob ?? 50, price: Math.round(rg!.base) }, { label: s[2]?.label || 'Bull', prob: s[2]?.prob ?? 25, price: Math.round(rg!.bull) }, ...s.slice(3)]); if (rg!.cmp) setCmp(rg!.cmp); if (v.inputs?.horizonMonths) setYears(Math.round((v.inputs.horizonMonths / 12) * 10) / 10); if (v.ticker) setTicker(v.ticker); }}
+            <button key={v.id} type="button" onClick={() => { setTouched(true); setSc((s) => [{ label: s[0]?.label || 'Bear', prob: s[0]?.prob ?? 25, price: Math.round(rg!.bear) }, { label: s[1]?.label || 'Base', prob: s[1]?.prob ?? 50, price: Math.round(rg!.base) }, { label: s[2]?.label || 'Bull', prob: s[2]?.prob ?? 25, price: Math.round(rg!.bull) }, ...s.slice(3)]); if (rg!.cmp) setCmp(rg!.cmp); if (v.inputs?.horizonMonths) setYears(Math.round((v.inputs.horizonMonths / 12) * 10) / 10); if (v.ticker) setTicker(v.ticker); }}
               style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: `1px solid ${BORDER}`, background: 'transparent', color: CYAN, cursor: 'pointer' }}>{v.ticker || v.company} · {KIND_LABEL[v.calcKind]}</button>
           ))}
         </div>
@@ -104,13 +125,13 @@ export function ScenarioCalculator() {
                   <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, (s.price / maxP) * 100)}%`, background: s.price >= cmp ? GREEN : RED, opacity: 0.55, borderRadius: 5 }} />
                   <div title="Price today" style={{ position: 'absolute', left: `${(cmp / maxP) * 100}%`, top: -3, bottom: -3, width: 2, background: TEXT }} />
                 </div></td>
-                <td style={td}>{sc.length > 1 && <button type="button" onClick={() => setSc((x) => x.filter((_, j) => j !== i))} style={{ background: 'none', border: 'none', color: DIM, cursor: 'pointer' }} title="Remove">✕</button>}</td>
+                <td style={td}>{sc.length > 1 && <button type="button" onClick={() => { setTouched(true); setSc((x) => x.filter((_, j) => j !== i)); }} style={{ background: 'none', border: 'none', color: DIM, cursor: 'pointer' }} title="Remove">✕</button>}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <button type="button" onClick={() => setSc((s) => [...s, { label: `Case ${s.length + 1}`, price: cmp, prob: 10 }])} style={{ fontSize: 12, padding: '4px 10px', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'transparent', color: CYAN, cursor: 'pointer', marginBottom: 12 }}>+ Add an outcome</button>
+      <button type="button" onClick={() => { setTouched(true); setSc((s) => [...s, { label: `Case ${s.length + 1}`, price: cmp, prob: 10 }]); }} style={{ fontSize: 12, padding: '4px 10px', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'transparent', color: CYAN, cursor: 'pointer', marginBottom: 12 }}>+ Add an outcome</button>
       {r.probRescaled && <div style={{ fontSize: 12.5, color: AMBER, marginBottom: 8 }}>The chances add up to {r.probTypedPct.toFixed(0)}%, not 100% — they were scaled to 100% for the maths.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
         {[
@@ -138,6 +159,7 @@ export function EntryPriceCalculator() {
   const [hurdle, setHurdle] = useState(15);
   const [div, setDiv] = useState(0);
   const [cmp, setCmp] = useState(120);
+  const [targetTouched, setTargetTouched] = useState(false);
   const r = useMemo(() => maxEntryPrice({ targetPrice: target, years, hurdlePct: hurdle, dividendPerYear: div, cmp }), [target, years, hurdle, div, cmp]);
   const ok = r && r.marginOfSafetyPct != null && r.marginOfSafetyPct >= 0;
   const noCmp = !(cmp > 0);
@@ -145,9 +167,15 @@ export function EntryPriceCalculator() {
     <div>
       <h2 style={h2}>🎯 Entry price for the return you want</h2>
       <div style={lead}>Start from where you think the share will be, and the yearly return you demand. The page works back to the most you can pay today. Below that price you have a margin of safety; above it you are paying for hope.</div>
-      <TickerRow ticker={ticker} setTicker={setTicker} cmp={cmp} onFill={(q) => { if (q.currentPrice) setCmp(Math.round(q.currentPrice * 100) / 100); }} />
+      <TickerRow ticker={ticker} setTicker={setTicker} onFill={(q) => {
+        if (!q.currentPrice) return;
+        const p = Math.round(q.currentPrice * 100) / 100;
+        setCmp(p);
+        if (!targetTouched) setTarget(Math.round(p * 1.5));
+      }} />
+      {!targetTouched && <div style={{ fontSize: 12.5, color: AMBER, marginBottom: 8 }}>The target is a placeholder (+50% of today&apos;s price). Type your own — from a P/E or DCF valuation.</div>}
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 12 }}>
-        <NumberInput label="Target price" value={target} onChange={setTarget} suffix="₹" />
+        <NumberInput label="Target price" value={target} onChange={(v) => { setTargetTouched(true); setTarget(v); }} suffix="₹" />
         <NumberInput label="In how many years" value={years} onChange={setYears} suffix="yrs" />
         <NumberInput label="Return you want" value={hurdle} onChange={setHurdle} suffix="%/yr" />
         <NumberInput label="Dividend per share per year" value={div} onChange={setDiv} suffix="₹" />
@@ -190,6 +218,28 @@ export function SensitivityGridCalculator() {
   const [shares, setShares] = useState(10);
   const [netDebt, setNetDebt] = useState(0);
   const [cmp, setCmp] = useState(250);
+  const [figs, setFigs] = useState<ScreenerFigures | null>(null);
+  const [figNote, setFigNote] = useState('');
+  useEffect(() => { setFigs(null); setFigNote(''); }, [ticker]);
+  // zzz1331d — the company's own trailing profit / sales and P/E (from the screener snapshot) replace the demo inputs
+  const applyFigs = (f: ScreenerFigures | null, k: 'PE' | 'PS' | 'EV') => {
+    if (!f?.mc) return;
+    const round5 = (v: number) => Math.round(v / 5) * 5;
+    if (k === 'PE' && f.pe && f.pe > 0) {
+      setDriver(Math.round((f.mc / f.pe) * 10) / 10);
+      setMult(Math.min(80, Math.max(5, round5(f.pe))));
+      if (f.epsTTMYoY != null) setGrowth(Math.min(40, Math.max(0, round5(f.epsTTMYoY))));
+      setFigNote(`Filled from our screener: profit (last 12 months) ₹${Math.round(f.mc / f.pe).toLocaleString('en-IN')} Cr = market cap ÷ P/E ${f.pe.toFixed(1)}; centre multiple = today's P/E${f.epsTTMYoY != null ? `; centre growth = last year's EPS growth ${f.epsTTMYoY.toFixed(0)}%, kept within 0–40%` : ''}.`);
+    } else if (k === 'PS' && f.ps && f.ps > 0) {
+      setDriver(Math.round((f.mc / f.ps) * 10) / 10);
+      setMult(Math.max(0.5, Math.round(f.ps * 2) / 2));
+      setMStep(Math.max(0.5, Math.round(f.ps * 0.25 * 2) / 2));
+      if (f.revTTMYoY != null) setGrowth(Math.min(40, Math.max(0, round5(f.revTTMYoY))));
+      setFigNote(`Filled from our screener: sales (last 12 months) ₹${Math.round(f.mc / f.ps).toLocaleString('en-IN')} Cr = market cap ÷ P/S ${f.ps.toFixed(1)}; centre multiple = today's P/S.`);
+    } else if (k === 'EV') {
+      setFigNote('EBITDA is not in our screener data — type the company\'s last-12-month EBITDA and net debt.');
+    } else setFigNote(k === 'PE' ? 'No P/E for this company (loss or not in our data) — try P/S, or type the figures.' : 'No P/S for this company in our data — type the figures.');
+  };
   const growths = useMemo(() => axisAround(growth, gStep, 2, -50), [growth, gStep]);
   const mults = useMemo(() => axisAround(mult, mStep, 2, 0.5), [mult, mStep]);
   const g = useMemo(() => sensitivityGrid({ driverNowCr: driver, years, sharesCr: shares, cmp, netDebtCr: netDebt, isEv: kind === 'EV', growthsPct: growths, multiples: mults }), [driver, years, shares, cmp, netDebt, kind, growths, mults]);
@@ -200,10 +250,12 @@ export function SensitivityGridCalculator() {
     <div>
       <h2 style={h2}>🧊 Sensitivity grid</h2>
       <div style={lead}>Most valuation mistakes come from two guesses: how fast profits grow and what multiple the market pays at the end. This grid shows the price and the yearly return for every mix of the two. The outlined cell is the break-even mix: at that growth and multiple you only get your money back.</div>
-      <TickerRow ticker={ticker} setTicker={setTicker} cmp={cmp} onFill={(q) => { if (q.currentPrice) setCmp(Math.round(q.currentPrice * 100) / 100); if (q.sharesOutstandingCr) setShares(Math.round(q.sharesOutstandingCr * 1000) / 1000); else if (q.currentMarketCapCr && q.currentPrice) setShares(Math.round((q.currentMarketCapCr / q.currentPrice) * 1000) / 1000); }} />
+      <TickerRow ticker={ticker} setTicker={setTicker} onFill={(q) => { if (q.currentPrice) setCmp(Math.round(q.currentPrice * 100) / 100); if (q.sharesOutstandingCr) setShares(Math.round(q.sharesOutstandingCr * 1000) / 1000); else if (q.currentMarketCapCr && q.currentPrice) setShares(Math.round((q.currentMarketCapCr / q.currentPrice) * 1000) / 1000); }}
+        onFigures={(f) => { setFigs(f); applyFigs(f, kind); }} />
+      {figNote && <div style={{ fontSize: 12.5, color: DIM, marginBottom: 8 }}>{figNote}</div>}
       <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
         {([['PE', 'P/E (profit)'], ['PS', 'P/S (revenue)'], ['EV', 'EV/EBITDA']] as const).map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setKind(k)} style={{ fontSize: 12.5, padding: '4px 11px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${kind === k ? CYAN : BORDER}`, color: kind === k ? CYAN : DIM, background: 'transparent', fontWeight: 800 }}>{l}</button>
+          <button key={k} type="button" onClick={() => { setKind(k); applyFigs(figs, k); }} style={{ fontSize: 12.5, padding: '4px 11px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${kind === k ? CYAN : BORDER}`, color: kind === k ? CYAN : DIM, background: 'transparent', fontWeight: 800 }}>{l}</button>
         ))}
       </div>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 12 }}>

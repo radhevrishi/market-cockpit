@@ -114,7 +114,7 @@ export interface RegisterFiling {
     promoter_participation_pct?: number | null; total_size_cr?: number | null; is_promoter_subscribed?: boolean;
     capital_use?: string; promoter_intent?: string; has_external_investor?: boolean;
   };
-  price?: { cmp?: number | null; perf_90d_pct?: number | null; perf_52w_high_pct?: number | null };
+  price?: { cmp?: number | null; perf_90d_pct?: number | null; perf_52w_high_pct?: number | null; at_filing?: number | null };
   conviction?: { conviction?: number; premium_pct?: number | null; red_flags?: string[]; signals?: string[] };
   business_momentum_score?: number | null;
   related?: Array<{ subject: string; detail?: string; filing_datetime: string; source_url?: string; stage?: WarrantStage | null }>;
@@ -163,6 +163,29 @@ export interface WarrantIssue {
 const DAY = 86_400_000;
 const addMonths = (iso: string, m: number) => { const d = new Date(iso); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString(); };
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Close on the given day, or the last trading day before it (ts = Unix seconds). null when the series starts later. */
+export function closeOnOrBefore(ts: number[] | undefined, cl: number[] | undefined, iso: string): number | null {
+  if (!ts?.length || !cl?.length) return null;
+  const end = new Date(iso);
+  if (Number.isNaN(end.getTime())) return null;
+  // the whole filing day counts (a filing at 18:00 IST is judged against that day's close)
+  const limit = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate(), 23, 59, 59) / 1000;
+  if (ts[0] > limit) return null;
+  let lo = 0, hi = ts.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ts[mid] <= limit) lo = mid; else hi = mid - 1; }
+  const v = cl[lo];
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** SEBI's formula prices a warrant close to the market of the weeks before the relevant date, so against the close on the
+ *  filing day a real issue sits within about −50% … +100%. Outside that the number is a misread (face value, share count). */
+export function plausibleAtFiling(price: number, atFiling: number | null | undefined): boolean | null {
+  if (!fin(price) || price <= 0) return false;
+  if (!fin(atFiling) || atFiling <= 0) return null;   // not known — the caller falls back to the check against today's price
+  const r = price / atFiling;
+  return r >= 0.5 && r <= 2;
+}
 
 /** A warrant price far from the share price is almost always a misread number. Face values (1/2/5/10) on a share
  *  above ₹100 and anything over 4× / under ⅛ of the current price are rejected; a real issue is priced near market. */
@@ -251,7 +274,17 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
     const pick = <T,>(fn: (f: RegisterFiling) => T | null | undefined): T | null => { for (const f of newest) { const v = fn(f); if (v != null && (typeof v !== 'number' || Number.isFinite(v))) return v; } return null; };
     const cmp = pick((f) => (fin(f.price?.cmp) && f.price!.cmp! > 0 ? f.price!.cmp : null));
     // a PDF misread (face value ₹10, a share count, a year) must not become a "−98% under water" red flag
-    const issuePrice = pick((f) => (fin(f.details?.issue_price) && f.details!.issue_price! > 0 && plausibleIssuePrice(f.details!.issue_price!, f.price?.cmp ?? cmp) ? f.details!.issue_price : null));
+    const okPrice = (f: RegisterFiling): number | null => {
+      const p = f.details?.issue_price;
+      if (!fin(p) || p <= 0) return null;
+      const byFiling = plausibleAtFiling(p, f.price?.at_filing);
+      if (byFiling === false) return null;
+      if (byFiling === null && !plausibleIssuePrice(p, f.price?.cmp ?? cmp)) return null;
+      return p;
+    };
+    const issuePrice = pick(okPrice);
+    // premium / discount at issue = warrant price vs the close on that filing's day (never vs today's price)
+    const premiumAtIssue = pick((f) => { const p = okPrice(f); const a = f.price?.at_filing; return p != null && fin(a) && a > 0 ? (p / a - 1) * 100 : null; });
     const warrants = pick((f) => (fin(f.details?.warrant_count) && f.details!.warrant_count! > 0 ? f.details!.warrant_count : null));
     const sizeStated = pick((f) => (fin(f.details?.total_size_cr) && f.details!.total_size_cr! > 0 ? f.details!.total_size_cr : null));
     const sizeCr = sizeStated ?? (issuePrice && warrants ? (issuePrice * warrants) / 1e7 : null);
@@ -286,7 +319,7 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
       promoterPct: pick((f) => (fin(f.details?.promoter_participation_pct) ? f.details!.promoter_participation_pct : null)),
       externalInvestor: rows.some((f) => !!f.details?.has_external_investor),
       capitalUse: pick((f) => (f.details?.capital_use && f.details.capital_use !== 'UNKNOWN' ? f.details.capital_use : null)) || 'UNKNOWN',
-      premiumAtIssuePct: pick((f) => (fin(f.conviction?.premium_pct) ? f.conviction!.premium_pct : null)),
+      premiumAtIssuePct: premiumAtIssue,
       perf90dPct: pick((f) => (fin(f.price?.perf_90d_pct) ? f.price!.perf_90d_pct : null)),
       offHighPct: pick((f) => (fin(f.price?.perf_52w_high_pct) ? f.price!.perf_52w_high_pct : null)),
       momentum: pick((f) => (fin(f.business_momentum_score) ? f.business_momentum_score : null)),

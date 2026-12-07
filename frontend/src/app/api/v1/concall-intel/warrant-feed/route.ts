@@ -23,7 +23,7 @@ import {
   classifyWarrantFiling, extractWarrantDetails, scoreWarrantConviction,
   type WarrantFilingType, type WarrantDetails, type WarrantConvictionScore,
 } from '@/lib/warrant-momentum';
-import { warrantSignal, type WarrantStage } from '@/lib/warrant-register';   // zzz1331
+import { warrantSignal, closeOnOrBefore, type WarrantStage } from '@/lib/warrant-register';   // zzz1331
 
 // PATCH 0430 — bumped v8 → v9 to flush the corrupt v8 payload that had
 // count_relevant=0 due to over-budget early-break bug.
@@ -74,11 +74,16 @@ interface PriceContext {
   cmp: number | null;
   perf_90d_pct: number | null;
   perf_52w_high_pct: number | null;
+  /** zzz1331c — close on (or just before) the filing day: the market price the warrant was priced against */
+  at_filing?: number | null;
+  /** internal only (never sent): day stamps (s) and closes of the last year, to find the close on a filing day */
+  ts?: number[];
+  cl?: number[];
 }
 
 async function fetchPriceContext(symbol: string, signal?: AbortSignal): Promise<PriceContext> {
   if (!symbol) return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
-  const cacheKey = `price-context:v1:${symbol.toUpperCase()}`;
+  const cacheKey = `price-context:v2:${symbol.toUpperCase()}`;   // zzz1331c — v2 keeps the daily series
   if (isRedisAvailable()) {
     const cached = await kvGet<PriceContext>(cacheKey);
     if (cached) return cached;
@@ -92,6 +97,11 @@ async function fetchPriceContext(symbol: string, signal?: AbortSignal): Promise<
     const j = await res.json();
     const result = j?.chart?.result?.[0];
     const closes: number[] = result?.indicators?.quote?.[0]?.close || [];
+    const stamps: number[] = result?.timestamp || [];
+    const ts: number[] = []; const cl: number[] = [];
+    for (let i = 0; i < Math.min(stamps.length, closes.length); i++) {
+      if (closes[i] != null && closes[i] > 0 && stamps[i]) { ts.push(stamps[i]); cl.push(Math.round(closes[i] * 100) / 100); }
+    }
     const validCloses = closes.filter((c: number) => c != null && c > 0);
     if (validCloses.length < 30) return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
     const cmp = validCloses[validCloses.length - 1];
@@ -103,6 +113,7 @@ async function fetchPriceContext(symbol: string, signal?: AbortSignal): Promise<
       cmp,
       perf_90d_pct: perf90 != null ? Math.round(perf90 * 10) / 10 : null,
       perf_52w_high_pct: dist52 != null ? Math.round(dist52 * 10) / 10 : null,
+      ts, cl,
     };
     if (isRedisAvailable()) await kvSet(cacheKey, out, 30 * 60);
     return out;
@@ -390,6 +401,10 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
           fetchPriceContext(f.symbol),
         ]);
 
+    // zzz1331c — the price the warrant was priced against is the close on the filing day, not today's price
+    const atFiling = closeOnOrBefore(price.ts, price.cl, f.filing_datetime);
+    const priceOut: PriceContext = { cmp: price.cmp, perf_90d_pct: price.perf_90d_pct, perf_52w_high_pct: price.perf_52w_high_pct, at_filing: atFiling };
+
     // Compute prior_warrant_perf using stored prices + current price
     const prior_warrant_perf = history.map(h => ({
       date: h.date,
@@ -400,7 +415,7 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
 
     const conviction = scoreWarrantConviction({
       details,
-      cmp: price.cmp,
+      cmp: atFiling ?? price.cmp,   // premium / discount at issue (was measured against today's price)
       perf_90d_pct: price.perf_90d_pct,
       perf_52w_high_pct: price.perf_52w_high_pct,
       market_cap_cr: null,        // we don't have mcap from filings; would need a second lookup
@@ -414,7 +429,7 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
       ...f,
       warrant_type,
       details,
-      price,
+      price: priceOut,   // zzz1331c — no daily series in the answer
       conviction,
       business_momentum_score: momentum,
       prior_warrants: history,
@@ -428,7 +443,7 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
     if (!isOverBudget && price.cmp != null) {
       await appendWarrantHistory(f.symbol, {
         date: f.filing_datetime,
-        price_at_filing: price.cmp,
+        price_at_filing: atFiling ?? price.cmp,
         current_perf_pct: null,
       });
     }
@@ -559,7 +574,7 @@ export async function GET(req: NextRequest) {
   try {
     // force=1 (the warm job, "rescan"): rebuild now, wait for it, and write it as the new last good copy.
     const r = await swrGet<WarrantFeedPayload>({
-      key: `warrant-feed:swr:v2:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
+      key: `warrant-feed:swr:v3:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
       build: () => buildWarrantPayload(days, force), isUsable: (p) => !!p && Array.isArray(p.filings) && p.count_total > 0,
       force, waitMs: force ? undefined : WARRANT_WAIT_MS,
     });
