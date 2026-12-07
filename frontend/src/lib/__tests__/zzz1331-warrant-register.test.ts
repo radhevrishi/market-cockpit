@@ -153,3 +153,12 @@ test('zzz1331c: close on the filing day; misreads judged against it; premium is 
   const [m] = buildWarrantRegister([f({ detail: 'allotment of convertible warrants', details: { issue_price: 295.83 }, price: { cmp: 1523.6, at_filing: 1450 } })]);
   assert.equal(m.issuePrice, null);
 });
+
+test('zzz1331e: the warrant price is judged against the close when the issue was PROPOSED, not at a later allotment', () => {
+  const [r] = buildWarrantRegister([
+    f({ subject: 'Preferential issue', detail: 'Board approved issue of convertible warrants', filing_datetime: '2026-07-01T10:00:00Z', price: { cmp: 49.7, at_filing: 108 } }),
+    f({ detail: 'allotment of convertible warrants', filing_datetime: '2026-10-12T10:00:00Z', details: { issue_price: 111.51 }, price: { cmp: 49.7, at_filing: 40 } }),
+  ]);
+  assert.equal(r.issuePrice, 111.51);                 // 2.8× the allotment-day close, but ~1× the proposal-day close
+  assert.equal(Math.round(r.premiumAtIssuePct!), 3);
+});

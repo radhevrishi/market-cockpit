@@ -179,12 +179,13 @@ export function closeOnOrBefore(ts: number[] | undefined, cl: number[] | undefin
 }
 
 /** SEBI's formula prices a warrant close to the market of the weeks before the relevant date, so against the close on the
- *  filing day a real issue sits within about −50% … +100%. Outside that the number is a misread (face value, share count). */
+ *  filing day a real issue sits within about −50% … +150% (the reference is the FIRST filing of the issue — the price is fixed
+ *  at the proposal; an allotment months later can follow a big move). Outside that the number is a misread (face value, share count). */
 export function plausibleAtFiling(price: number, atFiling: number | null | undefined): boolean | null {
   if (!fin(price) || price <= 0) return false;
   if (!fin(atFiling) || atFiling <= 0) return null;   // not known — the caller falls back to the check against today's price
   const r = price / atFiling;
-  return r >= 0.5 && r <= 2;
+  return r >= 0.5 && r <= 2.5;
 }
 
 /** A warrant price far from the share price is almost always a misread number. Face values (1/2/5/10) on a share
@@ -274,23 +275,28 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
     const pick = <T,>(fn: (f: RegisterFiling) => T | null | undefined): T | null => { for (const f of newest) { const v = fn(f); if (v != null && (typeof v !== 'number' || Number.isFinite(v))) return v; } return null; };
     const cmp = pick((f) => (fin(f.price?.cmp) && f.price!.cmp! > 0 ? f.price!.cmp : null));
     // a PDF misread (face value ₹10, a share count, a year) must not become a "−98% under water" red flag
+    // the current issue starts at the last proposal that follows a finished (converted / lapsed) issue
+    let cycle = 0;
+    timeline.forEach((e, i) => { if (e.stage === 'PROPOSED' && timeline.slice(0, i).some((p) => p.stage === 'CONVERTED' || p.stage === 'LAPSED')) cycle = i; });
+    // the price was fixed when the issue was proposed: judge every filing's warrant price against the close on the first
+    // filing of the current issue that has a price (falls back to the filing's own day)
+    const cycleStart = timeline[cycle]?.date ?? '';
+    const refPx = [...rows].filter((f) => f.filing_datetime >= cycleStart && fin(f.price?.at_filing) && f.price!.at_filing! > 0)
+      .sort((a, b) => a.filing_datetime.localeCompare(b.filing_datetime))[0]?.price?.at_filing ?? null;
     const okPrice = (f: RegisterFiling): number | null => {
       const p = f.details?.issue_price;
       if (!fin(p) || p <= 0) return null;
-      const byFiling = plausibleAtFiling(p, f.price?.at_filing);
+      const byFiling = plausibleAtFiling(p, refPx ?? f.price?.at_filing);
       if (byFiling === false) return null;
       if (byFiling === null && !plausibleIssuePrice(p, f.price?.cmp ?? cmp)) return null;
       return p;
     };
     const issuePrice = pick(okPrice);
     // premium / discount at issue = warrant price vs the close on that filing's day (never vs today's price)
-    const premiumAtIssue = pick((f) => { const p = okPrice(f); const a = f.price?.at_filing; return p != null && fin(a) && a > 0 ? (p / a - 1) * 100 : null; });
+    const premiumAtIssue = pick((f) => { const p = okPrice(f); const a = refPx ?? f.price?.at_filing; return p != null && fin(a) && a > 0 ? (p / a - 1) * 100 : null; });
     const warrants = pick((f) => (fin(f.details?.warrant_count) && f.details!.warrant_count! > 0 ? f.details!.warrant_count : null));
     const sizeStated = pick((f) => (fin(f.details?.total_size_cr) && f.details!.total_size_cr! > 0 ? f.details!.total_size_cr : null));
     const sizeCr = sizeStated ?? (issuePrice && warrants ? (issuePrice * warrants) / 1e7 : null);
-    // the current issue starts at the last proposal that follows a finished (converted / lapsed) issue
-    let cycle = 0;
-    timeline.forEach((e, i) => { if (e.stage === 'PROPOSED' && timeline.slice(0, i).some((p) => p.stage === 'CONVERTED' || p.stage === 'LAPSED')) cycle = i; });
     const allot = timeline.slice(cycle).find((e) => e.stage === 'ALLOTTED');
     const allottedOn = allot ? allot.date : null;
     const deadline = allottedOn ? addMonths(allottedOn, CONVERSION_MONTHS) : null;
