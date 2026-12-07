@@ -1,3 +1,4 @@
+import { ownAnnouncements } from '@/lib/nse';
 import { NextResponse } from 'next/server';
 import { nseApiFetch } from '@/lib/nse';
 import { normalizeTicker } from '@/lib/tickers';
@@ -637,9 +638,7 @@ export async function GET(request: Request): Promise<NextResponse<CorporateOrder
                 300000
               );
 
-              if (data) {
-                return Array.isArray(data) ? data : (data?.data || []);
-              }
+              if (data) return ownAnnouncements(data, sym);   // zzz1330f: NSE no longer filters this list by company
               return [];
             } catch (e) {
               console.log(`[CorporateOrders] Error fetching symbol ${sym}:`, e);

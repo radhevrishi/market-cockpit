@@ -1,3 +1,4 @@
+import { ownAnnouncements } from '@/lib/nse';
 import { NextResponse } from 'next/server';
 import { nseApiFetch, fetchNseLargeDeals } from '@/lib/nse';
 
@@ -49,7 +50,7 @@ export async function GET(request: Request, props: { params: Promise<{ symbol: s
     const [blockData, bulkData, announcementsData] = await Promise.all([
       fetchNseLargeDeals(60000).then((d) => d.block),
       fetchNseLargeDeals(60000).then((d) => d.bulk),
-      nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}`, 300000),
+      nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}`, 300000).then((d: any) => ownAnnouncements(d, symbol)),
     ]);
 
     // Filter deals for this symbol
@@ -87,7 +88,7 @@ export async function GET(request: Request, props: { params: Promise<{ symbol: s
 
     // Process announcements
     const news: NewsEvent[] = [];
-    const announcementItems = announcementsData?.data || (Array.isArray(announcementsData) ? announcementsData : []);
+    const announcementItems = announcementsData;
 
     const NOISE = ['trading window', 'lodr', 'compliance', 'notice', 'reminder', 'intimation'];
 

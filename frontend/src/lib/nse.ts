@@ -649,9 +649,16 @@ export async function fetchStockChart(symbol: string) {
   return nseApiFetch(`/api/chart-databyindex?index=${encodeURIComponent(symbol)}EQN`, 300000);
 }
 
+/** zzz1330f — NSE's per-symbol announcement list stopped filtering by company (Dec 2026: it returns the whole exchange). Keep only the
+ *  company's own rows; a row without a symbol field is kept (older answer shapes). */
+export function ownAnnouncements(data: any, symbol: string): any[] {
+  const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+  const want = String(symbol || '').toUpperCase();
+  return list.filter((r: any) => !r?.symbol || String(r.symbol).toUpperCase() === want);
+}
 // Fetch corporate announcements for a company
 export async function fetchCorporateAnnouncements(symbol: string) {
-  return nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}`, 1800000);
+  return ownAnnouncements(await nseApiFetch(`/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(symbol)}`, 1800000), symbol);
 }
 
 // Fetch corporate announcements filtered by category (Board Meetings with Financial Results)
