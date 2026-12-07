@@ -293,7 +293,37 @@ export function searchTickerUniverse(query: string, market: 'india' | 'us' = 'in
     .map(x => x.h);
 }
 
+// zzz1331g — the stock-screener snapshot (our own data) as the source of market cap when the live quote list has a price but
+// no market cap (AEGISLOG: ₹1,408.6, cap 0), and of price + cap when the quote list misses the company altogether.
+async function screenerFigures(t: string, market: 'india' | 'us'): Promise<{ mc?: number; px?: number; n?: string } | null> {
+  try {
+    const r = await fetch(`/api/v1/stock-screener?market=${market === 'us' ? 'US' : 'IN'}&tickers=${encodeURIComponent(t)}`, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const row = (await r.json())?.rows?.[0];
+    return row ? { mc: row.mc > 0 ? row.mc : undefined, px: (row.px ?? row.scanPx) > 0 ? (row.px ?? row.scanPx) : undefined, n: row.n } : null;
+  } catch { return null; }
+}
+
 export async function fetchQuoteAutofill(ticker: string, market: 'india' | 'us' = 'india'): Promise<QuoteAutoFill | null> {
+  const q = await fetchQuoteAutofillLive(ticker, market);
+  if (q?.currentPrice && q.currentMarketCapCr) return q;
+  const t = (ticker || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
+  const sc = t ? await screenerFigures(q?.ticker || t, market) : null;
+  if (!sc?.mc) return q;
+  // US screener market cap is in $ million; the calculators work in ₹ Cr / $ Cr-equivalent units of the page — keep India only
+  if (market === 'us') return q;
+  const price = q?.currentPrice ?? sc.px;
+  if (!price) return q;
+  // the snapshot's cap is at the snapshot's price: rescale to today's price so shares stay right
+  const mcNow = sc.px ? sc.mc * (price / sc.px) : sc.mc;
+  return {
+    ticker: q?.ticker || t, company: q?.company || sc.n, currentPrice: price,
+    currentMarketCapCr: Math.round(mcNow), sharesOutstandingCr: mcNow / price,
+    currency: q?.currency || '₹', source: q ? `${q.source} + market cap from our screener` : 'our screener snapshot',
+  };
+}
+
+async function fetchQuoteAutofillLive(ticker: string, market: 'india' | 'us' = 'india'): Promise<QuoteAutoFill | null> {
   if (!ticker) return null;
   const t = ticker.trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
   const currency: '₹' | '$' = market === 'us' ? '$' : '₹';
