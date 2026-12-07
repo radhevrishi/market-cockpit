@@ -124,7 +124,7 @@ export const HUBS: Hub[] = [
 
 /** Not a hub — reachable from the sidebar's System group only. */
 export const SYSTEM_PAGES: Array<{ href: string; label: string }> = [
-  { href: '/system', label: 'System' }, { href: '/system?view=pipelines', label: 'Pipeline status' }, { href: '/system?view=health', label: 'System Health' }, { href: '/system?view=ai', label: 'AI runs' }, { href: '/system?view=sync', label: 'Screener sync' },   // zzz1319
+  { href: '/system', label: 'System' }, { href: '/system?view=pipelines', label: 'Pipeline status' }, { href: '/system?view=health', label: 'System Health' }, { href: '/system?view=ai', label: 'AI runs' }, { href: '/system?view=sync', label: 'Screens' },   // zzz1319
   { href: '/guidance-diagnostics', label: 'Guidance diagnostics' }, { href: '/settings', label: 'Settings' },
 ];
 

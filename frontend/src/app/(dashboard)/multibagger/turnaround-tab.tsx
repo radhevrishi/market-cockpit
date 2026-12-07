@@ -124,7 +124,7 @@ export function TurnaroundCompare() {
     try {
       const files = await fetchCsvsAsFiles(SYNC_ROUTING.turnaroundsIndia);
       if (files.length === 0) {
-        setParseError('Auto-sync: no turnaround CSVs on the server yet — run the "Sync Screener.in CSVs" GitHub Action once.');
+        setParseError('No turnaround screen rows yet: the screen is built from our own India Stock Screener — try again in a minute (System → Screens shows its status).');
         return;
       }
       await handleFiles(files);

@@ -1,6 +1,6 @@
 // PATCH 1101qqq — Shared loader for auto-synced screener.in CSVs.
 //
-// The GitHub Action workflow `screener-sync.yml` commits CSV exports to
+// zzz1333: the screens are built by our own Stock Screener (/api/v1/screener-data); the old GitHub workflow that committed CSV exports to
 // /data/screener/<filename>.csv daily. This module reads the manifest +
 // fetches CSVs, then exposes them in shapes the existing upload handlers
 // already understand:
@@ -199,7 +199,7 @@ export type SyncStatus = {
 // owner had to interpret into a statement: on time, or this many runs missed.
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** UTC hours at which screener-sync.yml is scheduled. Keep in step with it. */
+/** Former schedule of the removed screener-sync.yml (kept only for missedSyncRuns, which is no longer used for the status). */
 const SYNC_CRON_UTC_HOURS = [4, 5.5, 8, 12] as const;
 /** GitHub's own scheduling delay, per the workflow's comments. */
 const STARVATION_GRACE_H = 4;
@@ -242,13 +242,15 @@ export async function getSyncStatus(): Promise<SyncStatus> {
   // least one attempted. Symptom of expired SCREENER_SESSION secret: workflow
   // runs, all POST /api/export requests return HTTP 403 HTML, IS_HTML guard
   // refuses to overwrite good CSVs, files rot in place while lastSync ticks.
-  const syncBroken = m.ok === 0 && m.fail > 0;
-  const missedRuns = missedSyncRuns(lastSync);
+  // zzz1333: the screens are built from our own Stock Screener (no screener.in login, no GitHub schedule), so there is no
+  // "session expired" and no missed scheduled run to report: only the age of the data.
+  const syncBroken = false;
+  const missedRuns = 0;
   return {
     hasManifest: true,
     lastSync,
     hoursOld,
-    isStale: hoursOld > 36 || syncBroken || missedRuns > 0,
+    isStale: hoursOld > 36,
     syncBroken,
     okCount: m.ok,
     failCount: m.fail,

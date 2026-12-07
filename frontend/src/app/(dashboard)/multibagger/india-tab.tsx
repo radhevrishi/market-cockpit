@@ -591,7 +591,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ── PATCH 1101qqq — AUTO-SYNC FROM screener.in via GitHub Action ──────────
-  // Loads 12 screen CSVs from /data/screener/ (committed daily by the
+  // Loads the screen CSVs from /api/v1/screener-data (built from our own India Stock Screener, zzz1333; formerly committed by the
   // workflow) and runs them through handleFiles(). One-shot on mount when
   // storage is empty + always-available manual refresh button.
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);

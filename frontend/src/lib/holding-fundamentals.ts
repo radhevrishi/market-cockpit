@@ -1,11 +1,8 @@
 // zzz914 — the two stores the Portfolio Catalysts page reads for EVERY holding (moved here unchanged from
 // app/api/v1/portfolio/thesis-data/route.ts so the scheduled owner briefs read exactly the same rows, no second copy):
 // the graded bench (KV) and the screener.in CSV exports (public/data/screener). The graded row wins where it exists.
-import { promises as fs } from 'fs';
-import path from 'path';
 import { kvGet } from '@/lib/kv';
 
-const SCREENER_DIR = path.join(process.cwd(), 'public', 'data', 'screener');
 
 /** In-process cache. The CSVs change once a day; re-parsing 20 files on every
  *  page load is waste, and a cold Railway instance pays it once. */
@@ -46,13 +43,10 @@ export async function loadScreener(): Promise<Map<string, any>> {
   if (_screener && Date.now() - _screener.at < SCREENER_TTL_MS) return _screener.byTicker;
   const byTicker = new Map<string, any>();
   try {
-    // zzz1234 — the screener.in files are made from our own Stock Screener now; the committed copies are the fallback
+    // zzz1234 / zzz1333 — the screener.in-shaped files are made from our own Stock Screener only
     let texts: string[] = [];
     try { const { buildScreenerInFiles } = await import('./screener/screenerin-server'); const b = await buildScreenerInFiles(); texts = Array.from(b.built.values()).filter((x) => x.rows > 0).map((x) => x.csv); } catch { texts = []; }
-    if (!texts.length) {
-      const files = (await fs.readdir(SCREENER_DIR)).filter((f) => f.endsWith('.csv'));
-      for (const f of files) { try { texts.push(await fs.readFile(path.join(SCREENER_DIR, f), 'utf8')); } catch { /* skip */ } }
-    }
+    // zzz1333: no fallback to the frozen screener.in download — an empty build means no screener rows (said honestly downstream)
     for (const text of texts) {
       let rows: Record<string, string>[] = [];
       try { rows = parseCsv(text); }

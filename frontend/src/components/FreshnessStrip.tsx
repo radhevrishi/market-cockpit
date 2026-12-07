@@ -154,17 +154,17 @@ export default function FreshnessStrip() {
 
       // ── 🧾 Screener CSVs (manifest date, defensive) ───────────────────────
       {
-        const title = 'Screener CSV bundle served from /data/screener. Regenerate and redeploy the screener export to refresh.';
+        const title = 'Screener screens built from our own India Stock Screener data (zzz1333; no screener.in login). Rebuilt hourly.';
         let ts: number | null = null;
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 10_000);
-          const res = await fetch('/data/screener/manifest.json', { signal: ctrl.signal });
+          const res = await fetch('/api/v1/screener-data', { signal: ctrl.signal });
           clearTimeout(timer);
           if (res.ok) ts = manifestDate(await res.json());
         } catch { /* silent */ }
         const a = ageChip(ts);
-        out.push({ label: '🧾 Screener CSVs', value: a.value, tone: a.tone, title });
+        out.push({ label: '🧾 Screens', value: a.value, tone: a.tone, title });
       }
 
       out.push(...local.filter((c) => c.label.startsWith('🏆')));

@@ -46,7 +46,6 @@ export const PROTECTED_API_PREFIXES = [
   '/api/v1/us/ai-summary',       // paid AI + fetches a filing URL
   '/api/v1/ai/desk',             // paid AI (score-ai-ledger cron sends x-cron-secret)
   '/api/v1/ai-gainers',          // paid AI (daily-research sends x-mc-key)
-  '/api/v1/cron/trigger-screener-sync',   // starts a GitHub workflow
   '/api/v1/user-state',          // zzz883 — the owner's personal data (book, decisions, theses, ledgers)
   '/api/v1/intel-archive',
   '/api/v1/company/',            // zzz892 — one record per company (reads the Postgres record of truth)
