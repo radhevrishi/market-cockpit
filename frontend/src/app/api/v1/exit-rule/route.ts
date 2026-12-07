@@ -23,20 +23,25 @@ export async function GET(req: NextRequest) {
   const today = marketDate(market, now);
   const closeAt = sessionCloseUtc(market, today);
   const unfinished = closeAt != null && now.getTime() < closeAt + 20 * 60_000;
-  const results: Record<string, ExitRead & { live: number | null; liveAt: string | null }> = {};
+  const results: Record<string, ExitRead & { live: number | null; liveAt: string | null; src: string | null }> = {};
   const failed: string[] = [];
   const deadline = Date.now() + 50_000;
   let i = 0;
   const worker = async () => {
     while (i < tickers.length && Date.now() < deadline) {
       const t = tickers[i++];
-      const s = await getDailySeries(market, t, '2y').catch(() => null);
-      if (!s || s.bars.length < 60) { failed.push(t); continue; }
+      let s = await getDailySeries(market, t, '2y').catch(() => null);
+      // zzz1334b — a company that moved from BSE to NSE has a short NSE history (FREDUN: 75 vs 494 BSE sessions): take the longer one
+      if (market === 'IN' && (!s || s.bars.length < 210)) {
+        const bse = await getDailySeries(market, t, '2y', 'BSE').catch(() => null);
+        if (bse && bse.bars.length > (s?.bars.length ?? 0)) s = bse;
+      }
+      if (!s || s.bars.length < 2) { failed.push(t); continue; }
       let bars = s.bars;
       let live: number | null = null, liveAt: string | null = null;
       const last = bars[bars.length - 1];
       if (unfinished && day(last.t) === today) { live = last.c; liveAt = today; bars = bars.slice(0, -1); }
-      results[t] = { ...exitRule(bars), live, liveAt };
+      results[t] = { ...exitRule(bars), live, liveAt, src: s.symbol || null };
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));

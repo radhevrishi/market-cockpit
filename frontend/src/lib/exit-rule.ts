@@ -19,12 +19,14 @@
 // Choices the owner's text leaves open (each one stated on the page):
 //   • The reference is chosen on the close BEFORE the first close below and is kept for that
 //     count, so a stock falling toward its 50-day EMA does not switch line half way through.
-//   • "Breaks the level" = a later candle's LOW goes under it (a stop order would fill there;
-//     on a gap down, at the open).
+//   • zzz1334b (owner, 7 Dec): a later candle's LOW under the level is a WARNING (touched);
+//     the SELL is a later DAILY CLOSE under the level, at that close.
 //   • An armed level is dropped when the price closes back above the reference line (a failed
 //     breakdown), so a months-old level cannot fire in a later, unrelated fall.
 //   • After an exit, a new count starts only after a close back above the reference.
 //   • Only COMPLETED sessions are used (the caller drops today's unfinished bar).
+//   • zzz1334b — a new listing (55–209 sessions) has no 200-day EMA yet: it watches the 50-day EMA,
+//     said on the row. Under 55 sessions = not enough history.
 // ═══════════════════════════════════════════════════════════════════════════
 
 export interface ExitBar { t: number; o: number; h: number; l: number; c: number }
@@ -35,8 +37,9 @@ export const EXTENDED_CAP_PCT = 50;
 export const TYPICAL_RANGE_SESSIONS = 100;
 export const EXIT_CONFIRM_CLOSES = 3;
 export const WATCH_BAND_PCT = 3;
+export const YOUNG_MIN_BARS = 55;
 
-export type ExitStatus = 'EXIT' | 'ARMED' | 'COUNTING' | 'WATCH' | 'OK' | 'NO_DATA';
+export type ExitStatus = 'EXIT' | 'TOUCHED' | 'ARMED' | 'COUNTING' | 'WATCH' | 'OK' | 'NO_DATA';
 export type RefLine = 'EMA50' | 'EMA200';
 
 export interface ExitEvent { date: string; level: number; price: number; ref: RefLine }
@@ -62,6 +65,9 @@ export interface ExitRead {
   sessionsSinceExit: number | null;
   history: ExitEvent[];              // every exit the rule gave in the bars read (newest last)
   note: string;
+  touchedAt?: string;                // zzz1334b — the low went under the armed level, close held above
+  young?: boolean;                   // zzz1334b — new listing: 50-day EMA only
+  sessions?: number;
 }
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -115,30 +121,32 @@ const EMPTY = (note: string): ExitRead => ({
 /** Run the rule over completed daily bars (oldest first). */
 export function exitRule(barsIn: ExitBar[]): ExitRead {
   const b = barsIn.filter((x) => [x.o, x.h, x.l, x.c].every((v) => Number.isFinite(v) && v > 0));
-  if (b.length < 210) return EMPTY(`Needs 210 daily bars for the 200-day EMA, has ${b.length}.`);
+  if (b.length < YOUNG_MIN_BARS) return EMPTY(`Listed ${b.length} sessions ago — needs ${YOUNG_MIN_BARS} for the 50-day EMA.`);
+  const young = b.length < 210;
   const c = b.map((x) => x.c);
   const e50 = emaLine(c, 50), e200 = emaLine(c, 200), atr = typicalLine(atrPctLine(b));
 
-  type S = { mode: 'free' | 'count' | 'armed' | 'out'; ref: RefLine; count: number; low: number; since: number; exitIdx: number };
-  const s: S = { mode: 'free', ref: 'EMA200', count: 0, low: Infinity, since: -1, exitIdx: -1 };
+  type S = { mode: 'free' | 'count' | 'armed' | 'out'; ref: RefLine; count: number; low: number; since: number; exitIdx: number; touch: number };
+  const s: S = { mode: 'free', ref: 'EMA200', count: 0, low: Infinity, since: -1, exitIdx: -1, touch: -1 };
   const history: ExitEvent[] = [];
   const refAt = (r: RefLine, i: number) => (r === 'EMA50' ? e50[i] : e200[i]);
   const extendedAt = (i: number) => {
+    if (young) return true;                                   // new listing: the 50-day EMA is the only line
     const m = e200[i]; if (m == null) return false;
     return pct(c[i], m) >= extendedThreshold(atr[i]);
   };
 
-  for (let i = 200; i < b.length; i++) {
+  for (let i = young ? 50 : 200; i < b.length; i++) {
     const bar = b[i];
     if (s.mode === 'armed') {
-      if (bar.l < s.low) {                                   // a later candle broke the level → exit
-        const price = r2(Math.min(bar.o, s.low));
-        history.push({ date: day(bar.t), level: r2(s.low), price, ref: s.ref });
+      if (bar.c < s.low) {                                   // a later CLOSE under the level → sell at that close
+        history.push({ date: day(bar.t), level: r2(s.low), price: r2(bar.c), ref: s.ref });
         s.mode = 'out'; s.exitIdx = i;
         continue;
       }
+      if (bar.l < s.low) s.touch = i;                        // low under the level, close above → warning only
       const m = refAt(s.ref, i);
-      if (m != null && bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; }   // failed breakdown → level dropped
+      if (m != null && bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; s.touch = -1; }   // failed breakdown → level dropped
       continue;
     }
     if (s.mode === 'out') {
@@ -150,7 +158,7 @@ export function exitRule(barsIn: ExitBar[]): ExitRead {
       const m = refAt(s.ref, i);
       if (m == null || bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; continue; }   // closed back above → reset
       s.count++; s.low = Math.min(s.low, bar.l);
-      if (s.count >= EXIT_CONFIRM_CLOSES) s.mode = 'armed';
+      if (s.count >= EXIT_CONFIRM_CLOSES) { s.mode = 'armed'; s.touch = -1; }
       continue;
     }
     // free: the line is chosen on the previous close, then kept for the whole count
@@ -161,44 +169,50 @@ export function exitRule(barsIn: ExitBar[]): ExitRead {
   }
 
   const n = b.length - 1, close = c[n];
-  const m50 = e50[n] as number, m200 = e200[n] as number, a = atr[n];
-  const thr = extendedThreshold(a), ext = pct(close, m200), isExt = ext >= thr;
+  const m50 = e50[n] as number, m200 = e200[n], a = atr[n];
+  const thr = extendedThreshold(a), ext = m200 != null ? pct(close, m200) : null, isExt = young || (ext != null && ext >= thr);
   const ref: RefLine = s.mode === 'free' ? (isExt ? 'EMA50' : 'EMA200') : s.ref;
-  const refValue = ref === 'EMA50' ? m50 : m200;
+  const refValue = ref === 'EMA50' ? m50 : (m200 as number);
   const refPct = pct(close, refValue);
   const lineName = ref === 'EMA50' ? '50-day EMA' : '200-day EMA';
   const base = {
-    at: day(b[n].t), close: r2(close), ema50: r2(m50), ema200: r2(m200), atrPct: a != null ? r2(a) : null,
-    extPct: ext, extThresholdPct: r2(thr), extended: isExt, ref, refValue: r2(refValue), refPct, history,
+    at: day(b[n].t), close: r2(close), ema50: r2(m50), ema200: m200 != null ? r2(m200) : null, atrPct: a != null ? r2(a) : null,
+    extPct: ext, extThresholdPct: young ? null : r2(thr), extended: young ? null : isExt, ref, refValue: r2(refValue), refPct, history,
+    young, sessions: b.length,
   };
+  const pre = young ? `New listing (${b.length} sessions, no 200-day EMA yet) — watching the 50-day EMA. ` : '';
 
   if (s.mode === 'out') {
     const ev = history[history.length - 1];
     return { ...base, status: 'EXIT', count: 0, countSince: null, level: ev.level, levelPct: pct(close, ev.level), exit: ev,
       sessionsSinceExit: n - s.exitIdx,
-      note: `Exit signal on ${ev.date}: the low went under ${ev.level} after 3 closes below the ${lineName}. Still below the line since.` };
+      note: pre + `Sell signal on ${ev.date}: closed at ${ev.price}, under the exit level ${ev.level} (set by 3 closes below the ${lineName}). Not back above the line since.` };
   }
   if (s.mode === 'armed') {
+    if (s.touch >= 0) return { ...base, status: 'TOUCHED', count: EXIT_CONFIRM_CLOSES, countSince: day(b[s.since].t), level: r2(s.low), levelPct: pct(close, s.low),
+      exit: null, sessionsSinceExit: null, touchedAt: day(b[s.touch].t),
+      note: pre + `Warning: the low went under ${r2(s.low)} on ${day(b[s.touch].t)} but it closed above. Sell on a daily close under ${r2(s.low)}.` };
     return { ...base, status: 'ARMED', count: EXIT_CONFIRM_CLOSES, countSince: day(b[s.since].t), level: r2(s.low), levelPct: pct(close, s.low),
       exit: null, sessionsSinceExit: null,
-      note: `3 closes below the ${lineName} since ${day(b[s.since].t)}. Exit if a later candle trades under ${r2(s.low)}.` };
+      note: pre + `3 closes below the ${lineName} since ${day(b[s.since].t)}. Sell on a daily close under ${r2(s.low)}; a dip under it is a warning.` };
   }
   if (s.mode === 'count') {
     return { ...base, status: 'COUNTING', count: s.count, countSince: day(b[s.since].t), level: r2(s.low), levelPct: pct(close, s.low),
       exit: null, sessionsSinceExit: null,
-      note: `${s.count} of 3 closes below the ${lineName}. A close back above ${r2(refValue)} resets the count.` };
+      note: pre + `${s.count} of 3 closes below the ${lineName}. A close back above ${r2(refValue)} resets the count.` };
   }
   const near = refPct < WATCH_BAND_PCT;
   return { ...base, status: near ? 'WATCH' : 'OK', count: 0, countSince: null, level: null, levelPct: null, exit: null, sessionsSinceExit: null,
-    note: near ? `Within ${WATCH_BAND_PCT}% of the ${lineName} (${r2(refValue)}). The count starts on a close below it.`
-      : `${refPct}% above the ${lineName}. No count running.` };
+    note: pre + (near ? `Within ${WATCH_BAND_PCT}% of the ${lineName} (${r2(refValue)}). The count starts on a close below it.`
+      : `${refPct}% above the ${lineName}. No count running.`) };
 }
 
 export const EXIT_STATUS_META: Record<ExitStatus, { label: string; color: string; rank: number; help: string }> = {
-  EXIT: { label: 'EXIT', color: '#DC2626', rank: 0, help: 'The rule has given an exit and the price has not closed back above the line.' },
-  ARMED: { label: 'ARMED', color: '#EA580C', rank: 1, help: '3 closes below the line are done. Exit on a trade under the level.' },
-  COUNTING: { label: 'COUNTING', color: '#D97706', rank: 2, help: '1 or 2 closes below the line. Not an exit yet.' },
-  WATCH: { label: 'WATCH', color: '#2563EB', rank: 3, help: 'Above the line, but within 3%.' },
-  OK: { label: 'OK', color: '#16A34A', rank: 4, help: 'Comfortably above the line.' },
-  NO_DATA: { label: 'NO DATA', color: '#6B7280', rank: 5, help: 'Not enough daily history.' },
+  EXIT: { label: 'SELL', color: '#DC2626', rank: 0, help: 'Closed under the exit level. Not back above the line since.' },
+  TOUCHED: { label: 'WARNING', color: '#E11D48', rank: 1, help: 'Dipped under the exit level but closed above. Sell on a close under it.' },
+  ARMED: { label: 'ARMED', color: '#EA580C', rank: 2, help: '3 closes below the line done. Exit level set.' },
+  COUNTING: { label: 'COUNTING', color: '#D97706', rank: 3, help: '1 or 2 closes below the line. Not an exit yet.' },
+  WATCH: { label: 'WATCH', color: '#2563EB', rank: 4, help: 'Above the line, but within 3%.' },
+  OK: { label: 'OK', color: '#16A34A', rank: 5, help: 'Comfortably above the line.' },
+  NO_DATA: { label: 'NO DATA', color: '#6B7280', rank: 6, help: 'Not enough daily history.' },
 };

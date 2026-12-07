@@ -20,7 +20,7 @@ import {
 } from '@/lib/exit-rule';
 
 type Mk = 'IN' | 'US';
-type Row = ExitRead & { live: number | null; liveAt: string | null };
+type Row = ExitRead & { live: number | null; liveAt: string | null; src?: string | null };
 interface Held { sym: string; market: Mk; qty: number | null; cost: number | null }
 
 const C = {
@@ -64,8 +64,9 @@ async function readUs(): Promise<Held[]> {
 /** One plain sentence: what to do. */
 function action(r: Row, m: Mk): string {
   switch (r.status) {
-    case 'EXIT': return `Exit given on ${r.exit?.date} at ${money(m, r.exit?.price)}. Still below the ${lineName(r)}.`;
-    case 'ARMED': return `Sell if it trades under ${money(m, r.level)} (${signed(r.levelPct)} away).`;
+    case 'EXIT': return `Sell signal ${r.exit?.date}: closed at ${money(m, r.exit?.price)}, under the level ${money(m, r.exit?.level)}. Not back above the ${lineName(r)} since.`;
+    case 'TOUCHED': return `Warning: dipped under ${money(m, r.level)} on ${r.touchedAt}, closed above. Sell on a daily close under ${money(m, r.level)} (${signed(r.levelPct)} away).`;
+    case 'ARMED': return `Sell on a daily close under ${money(m, r.level)} (${signed(r.levelPct)} away). A dip under it is only a warning.`;
     case 'COUNTING': return `${r.count} of 3 closes below the ${lineName(r)}. Hold — needs ${3 - r.count} more close${3 - r.count === 1 ? '' : 's'} below ${money(m, r.refValue)}.`;
     case 'WATCH': return `Hold. Close below ${money(m, r.refValue)} starts the count.`;
     case 'OK': return 'Hold. No count running.';
@@ -127,48 +128,65 @@ export default function ExitRulesPage() {
   const shown = filter === 'ALL' ? list : list.filter((x) => x.r.status === filter);
   const missing = failed.filter((k) => market === 'BOTH' || k.startsWith(`${market}:`));
 
-  const th: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 12, color: C.muted, fontWeight: 700, whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}` };
-  const td: React.CSSProperties = { padding: '9px 10px', fontSize: 13.5, color: C.text, borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' };
+  const th: React.CSSProperties = { textAlign: 'left', padding: '9px 12px', fontSize: 12, color: C.muted, fontWeight: 800, whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}`, background: 'var(--mc-bg-2)', position: 'sticky', top: 0, letterSpacing: 0.3 };
+  const td: React.CSSProperties = { padding: '10px 12px', fontSize: 13.5, color: C.text, borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' };
+  const sub: React.CSSProperties = { fontSize: 11.5, color: C.dim, marginTop: 2 };
+  const ORDER: ExitStatus[] = ['EXIT', 'TOUCHED', 'ARMED', 'COUNTING', 'WATCH', 'OK', 'NO_DATA'];
+  const groups = ORDER.map((st) => ({ st, items: shown.filter((x) => x.r.status === st) })).filter((g) => g.items.length);
 
   return (
-    <div style={{ padding: '18px 22px', maxWidth: 1500 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+    <div style={{ padding: '16px 20px', width: '100%', boxSizing: 'border-box' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 12 }}>
         <h1 style={{ fontSize: 22, fontWeight: 800, color: C.text0, margin: 0 }}>🚪 Exit Rule — EMA</h1>
         <span style={{ fontSize: 13, color: C.muted }}>Every holding, India + USA. Price only — the thesis check stays on <Link href="/exit-radar" style={{ color: 'var(--mc-cyan)' }}>Exit Radar</Link>.</span>
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap', alignItems: 'center' }}>
-        {(['BOTH', 'IN', 'US'] as const).map((v) => (
-          <button key={v} onClick={() => pickMarket(v)} style={{ padding: '6px 14px', borderRadius: 6, fontSize: 13, fontWeight: 700, cursor: 'pointer',
-            border: `1px solid ${market === v ? 'var(--mc-cyan)' : C.border}`, background: market === v ? 'var(--mc-bg-3)' : C.card, color: C.text }}>
-            {v === 'BOTH' ? 'India + USA' : v === 'IN' ? 'India' : 'USA'}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {(['BOTH', 'IN', 'US'] as const).map((v) => (
+            <button key={v} onClick={() => pickMarket(v)} style={{ padding: '6px 14px', borderRadius: 6, fontSize: 13, fontWeight: 700, cursor: 'pointer',
+              border: `1px solid ${market === v ? 'var(--mc-cyan)' : C.border}`, background: market === v ? 'var(--mc-bg-3)' : C.card, color: C.text }}>
+              {v === 'BOTH' ? 'India + USA' : v === 'IN' ? 'India' : 'USA'}
+            </button>
+          ))}
+          <button onClick={() => void load()} disabled={loading} style={{ padding: '6px 14px', borderRadius: 6, fontSize: 13, border: `1px solid ${C.border}`, background: C.card, color: C.text, cursor: 'pointer' }}>
+            {loading ? 'Reading prices…' : '↻ Refresh'}
           </button>
-        ))}
-        <button onClick={() => void load()} disabled={loading} style={{ padding: '6px 14px', borderRadius: 6, fontSize: 13, border: `1px solid ${C.border}`, background: C.card, color: C.text, cursor: 'pointer' }}>
-          {loading ? 'Reading prices…' : '↻ Refresh'}
-        </button>
-        {stamp && <span style={{ fontSize: 12, color: C.dim }}>Read {new Date(stamp).toLocaleTimeString()}</span>}
+          {stamp && <span style={{ fontSize: 12, color: C.dim }}>Read {new Date(stamp).toLocaleTimeString()}</span>}
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
-        {(['EXIT', 'ARMED', 'COUNTING', 'WATCH', 'OK'] as ExitStatus[]).map((s) => {
-          const meta = EXIT_STATUS_META[s];
-          const on = filter === s;
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 10, marginBottom: 12 }}>
+        {ORDER.map((st) => {
+          const meta = EXIT_STATUS_META[st];
+          const on = filter === st;
           return (
-            <button key={s} onClick={() => setFilter(on ? 'ALL' : s)} title={meta.help}
-              style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 8, cursor: 'pointer', background: C.card,
-                border: `1px solid ${on ? meta.color : C.border}`, borderLeft: `4px solid ${meta.color}` }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: meta.color, letterSpacing: 0.4 }}>{meta.label}</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: C.text0 }}>{counts[s] || 0}</div>
-              <div style={{ fontSize: 11.5, color: C.muted }}>{meta.help}</div>
+            <button key={st} onClick={() => setFilter(on ? 'ALL' : st)} title={meta.help}
+              style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 8, cursor: 'pointer', background: on ? 'var(--mc-bg-3)' : C.card,
+                border: `1px solid ${on ? meta.color : C.border}`, borderTop: `4px solid ${meta.color}` }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: meta.color, letterSpacing: 0.4 }}>{meta.label}</span>
+                <span style={{ fontSize: 24, fontWeight: 800, color: C.text0 }}>{counts[st] || 0}</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.35 }}>{meta.help}</div>
             </button>
           );
         })}
       </div>
 
+      <details style={{ marginBottom: 12, padding: '8px 12px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.card2, fontSize: 13, color: C.text, lineHeight: 1.6 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 800 }}>The rule — line → 3 closes below → exit level → dip = warning, close under = sell</summary>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '6px 24px', marginTop: 8 }}>
+          <div><b>1. Which line.</b> Far above the 200-day EMA → watch the 50-day EMA. Otherwise the 200-day EMA. New listings (under 210 sessions) watch the 50-day EMA.</div>
+          <div><b>"Far above"</b> = at least {EXTENDED_ATR_MULT}× the stock's typical daily range above the 200-day EMA, never under {EXTENDED_FLOOR_PCT}%, never over {EXTENDED_CAP_PCT}% (typical range = middle value of the 14-day ATR over {TYPICAL_RANGE_SESSIONS} sessions). A 3%-a-day stock: 20%. A 7%-a-day stock: 28%.</div>
+          <div><b>2. Count.</b> 3 daily closes in a row below the line. A close back above before the third resets it.</div>
+          <div><b>3. Exit level.</b> The lowest low of those 3 candles.</div>
+          <div><b>4. Warning.</b> A later day dips under the level but closes above it.</div>
+          <div><b>5. Sell.</b> A later daily close under the level.</div>
+          <div style={{ color: C.muted }}>The line is fixed when a count starts. An armed level is dropped on a close back above the line. After a sell, the rule waits for a close back above the line. Only finished daily closes count.</div>
+        </div>
+      </details>
+
       {(unfinished.IN || unfinished.US) && (
         <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>
-          ⏱ {unfinished.IN && unfinished.US ? 'Both markets are' : unfinished.IN ? 'India is' : 'USA is'} still trading: the rule uses completed closes only. Today's live price is shown in grey and is not counted yet.
+          ⏱ {unfinished.IN && unfinished.US ? 'Both markets are' : unfinished.IN ? 'India is' : 'USA is'} still trading: only completed closes count. Today's live price is shown in grey.
         </div>
       )}
 
@@ -178,66 +196,80 @@ export default function ExitRulesPage() {
         </div>
       )}
 
-      {shown.length > 0 && (
+      {groups.length > 0 && (
         <div style={{ overflowX: 'auto', border: `1px solid ${C.border}`, borderRadius: 8, background: C.card }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }}>
             <thead>
               <tr>
                 <th style={th}>Company</th>
-                <th style={th}>Status</th>
-                <th style={th}>What to do</th>
-                <th style={th} title="The line the rule watches for this stock now">Line</th>
+                <th style={{ ...th, width: '30%' }}>What to do</th>
+                <th style={th} title="The line the rule watches now, and the last close against it">Line</th>
                 <th style={{ ...th, textAlign: 'right' }}>Last close</th>
-                <th style={{ ...th, textAlign: 'right' }} title="Last close vs that line">vs line</th>
-                <th style={{ ...th, textAlign: 'right' }} title="Lowest low of the 3 closes below the line (the low so far while counting)">Exit level</th>
-                <th style={{ ...th, textAlign: 'right' }} title="Distance from the 200-day EMA, and this stock's line for 'far above'">vs 200-EMA</th>
-                <th style={{ ...th, textAlign: 'right' }} title="Your average cost and the gain or loss at the exit level">At exit level</th>
-                <th style={th} title="Exits the rule gave in the last ~2 years">Past exits</th>
+                <th style={{ ...th, textAlign: 'right' }} title="Lowest low of the 3 closes below the line">Exit level</th>
+                <th style={{ ...th, textAlign: 'right' }} title="Distance from the 200-day EMA, and this stock's 'far above' line">vs 200-EMA</th>
+                <th style={{ ...th, textAlign: 'right' }} title="Your average cost, gain now, and gain at the exit level">Your position</th>
+                <th style={th} title="Sell signals the rule gave over the last ~2 years">Past sells</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map(({ h, r }) => {
-                const meta = EXIT_STATUS_META[r.status];
-                const atLevel = r.status === 'EXIT' ? r.exit?.price ?? null : r.level;
-                const pnl = atLevel != null && h.cost ? ((atLevel - h.cost) / h.cost) * 100 : null;
-                return (
-                  <tr key={`${h.market}:${h.sym}`} style={{ background: r.status === 'EXIT' ? 'rgba(220,38,38,0.06)' : r.status === 'ARMED' ? 'rgba(234,88,12,0.05)' : undefined }}>
-                    <td style={td}>
-                      <Link href={`/charts?m=${h.market}&t=${encodeURIComponent(h.sym)}`} style={{ color: 'var(--mc-cyan)', fontWeight: 800 }}>{h.sym}</Link>
-                      <span style={{ fontSize: 11, color: C.dim, marginLeft: 6 }}>{h.market === 'IN' ? 'IN' : 'US'}</span>
+              {groups.map(({ st, items }) => {
+                const meta = EXIT_STATUS_META[st];
+                return [
+                  <tr key={`h-${st}`}>
+                    <td colSpan={8} style={{ padding: '8px 12px', background: 'var(--mc-bg-2)', borderBottom: `1px solid ${C.border}`, borderLeft: `4px solid ${meta.color}` }}>
+                      <span style={{ fontWeight: 800, color: meta.color, fontSize: 13 }}>{meta.label} · {items.length}</span>
+                      <span style={{ fontSize: 12, color: C.muted, marginLeft: 10 }}>{meta.help}</span>
                     </td>
-                    <td style={td}>
-                      <span title={meta.help} style={{ fontSize: 12, fontWeight: 800, color: meta.color, border: `1px solid ${meta.color}`, borderRadius: 4, padding: '1px 6px', whiteSpace: 'nowrap' }}>
-                        {meta.label}{r.status === 'COUNTING' ? ` ${r.count}/3` : ''}
-                      </span>
-                    </td>
-                    <td style={{ ...td, minWidth: 260 }}>
-                      <div>{action(r, h.market)}</div>
-                      {r.live != null && <div style={{ fontSize: 11.5, color: C.dim }}>Live now {money(h.market, r.live)}{r.level != null ? ` (${signed(((r.live - r.level) / r.level) * 100)} vs level)` : ''} — not counted until the close.</div>}
-                    </td>
-                    <td style={td}>
-                      <div style={{ fontWeight: 700 }}>{r.ref === 'EMA50' ? '50-EMA' : r.ref === 'EMA200' ? '200-EMA' : '—'}</div>
-                      <div style={{ fontSize: 12, color: C.muted }}>{money(h.market, r.refValue)}</div>
-                    </td>
-                    <td style={{ ...td, textAlign: 'right' }}>{money(h.market, r.close)}<div style={{ fontSize: 11, color: C.dim }}>{r.at}</div></td>
-                    <td style={{ ...td, textAlign: 'right', color: (r.refPct ?? 0) < 0 ? '#DC2626' : '#16A34A', fontWeight: 700 }}>{signed(r.refPct)}</td>
-                    <td style={{ ...td, textAlign: 'right' }}>
-                      {r.status === 'EXIT' ? <><div style={{ fontWeight: 700 }}>{money(h.market, r.exit?.level)}</div><div style={{ fontSize: 11, color: C.dim }}>broken {r.exit?.date}</div></>
-                        : r.level != null ? <><div style={{ fontWeight: 700 }}>{money(h.market, r.level)}</div><div style={{ fontSize: 11, color: C.dim }}>{r.status === 'ARMED' ? 'armed' : 'low so far'} · {signed(r.levelPct)}</div></>
-                        : <span style={{ color: C.dim }}>—</span>}
-                    </td>
-                    <td style={{ ...td, textAlign: 'right' }}>
-                      <div>{signed(r.extPct)}</div>
-                      <div style={{ fontSize: 11, color: r.extended ? '#D97706' : C.dim }}>{r.extended ? 'far above' : 'normal'} · line {r.extThresholdPct != null ? `${r.extThresholdPct.toFixed(0)}%` : '—'}</div>
-                    </td>
-                    <td style={{ ...td, textAlign: 'right' }}>
-                      {h.cost ? <><div style={{ fontSize: 12, color: C.muted }}>cost {money(h.market, h.cost)}</div>{pnl != null && <div style={{ fontWeight: 700, color: pnl < 0 ? '#DC2626' : '#16A34A' }}>{signed(pnl)}</div>}</> : <span style={{ color: C.dim }}>—</span>}
-                    </td>
-                    <td style={{ ...td, fontSize: 12, color: C.muted }} title={r.history.map((e) => `${e.date} at ${e.price} (${e.ref === 'EMA50' ? '50' : '200'}-EMA)`).join('\n')}>
-                      {r.history.length ? `${r.history.length} · last ${r.history[r.history.length - 1].date}` : 'none'}
-                    </td>
-                  </tr>
-                );
+                  </tr>,
+                  ...items.map(({ h, r }) => {
+                    const lvl = r.status === 'EXIT' ? r.exit?.level ?? null : r.level;
+                    const pnlNow = r.close != null && h.cost ? ((r.close - h.cost) / h.cost) * 100 : null;
+                    const pnlLvl = r.status !== 'EXIT' && lvl != null && h.cost ? ((lvl - h.cost) / h.cost) * 100 : null;
+                    const beforeBuy = r.status === 'EXIT' && h.cost != null && r.exit != null && r.exit.price > h.cost * 1.02;
+                    return (
+                      <tr key={`${h.market}:${h.sym}`} style={{ borderLeft: `4px solid ${meta.color}` }}>
+                        <td style={td}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <Link href={`/charts?m=${h.market}&t=${encodeURIComponent(h.sym)}`} style={{ color: 'var(--mc-cyan)', fontWeight: 800 }}>{h.sym}</Link>
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 4, padding: '0 5px' }}>{h.market === 'IN' ? 'India' : 'USA'}</span>
+                            <span style={{ fontSize: 11, fontWeight: 800, color: meta.color }}>{meta.label}{r.status === 'COUNTING' ? ` ${r.count}/3` : ''}</span>
+                          </div>
+                          {r.young && <div style={sub}>New listing · {r.sessions} sessions</div>}
+                          {r.src?.endsWith('.BO') && <div style={sub}>BSE price history</div>}
+                        </td>
+                        <td style={td}>
+                          <div>{action(r, h.market)}</div>
+                          {beforeBuy && <div style={{ ...sub, color: '#B45309' }}>This sell signal came above your cost — likely before you bought. You hold it below the line.</div>}
+                          {r.live != null && <div style={sub}>Live {money(h.market, r.live)}{lvl != null ? ` (${signed(((r.live - lvl) / lvl) * 100)} vs level)` : ''} — counts at the close.</div>}
+                        </td>
+                        <td style={td}>
+                          <div style={{ fontWeight: 700 }}>{r.ref === 'EMA50' ? '50-EMA' : r.ref === 'EMA200' ? '200-EMA' : '—'} {money(h.market, r.refValue)}</div>
+                          <div style={{ ...sub, color: (r.refPct ?? 0) < 0 ? '#DC2626' : '#16A34A', fontWeight: 700 }}>{signed(r.refPct)} vs line</div>
+                        </td>
+                        <td style={{ ...td, textAlign: 'right' }}>{money(h.market, r.close)}<div style={sub}>{r.at ?? '—'}</div></td>
+                        <td style={{ ...td, textAlign: 'right' }}>
+                          {lvl != null ? <><div style={{ fontWeight: 700 }}>{money(h.market, lvl)}</div>
+                            <div style={sub}>{r.status === 'EXIT' ? `closed under ${r.exit?.date}` : r.status === 'COUNTING' ? `low so far · ${signed(r.levelPct)}` : `${signed(r.levelPct)} away`}</div></>
+                            : <span style={{ color: C.dim }}>—</span>}
+                        </td>
+                        <td style={{ ...td, textAlign: 'right' }}>
+                          <div>{r.extPct != null ? signed(r.extPct) : '—'}</div>
+                          <div style={{ ...sub, color: r.extended ? '#D97706' : C.dim }}>{r.young ? 'too new' : `${r.extended ? 'far above' : 'normal'} · line ${r.extThresholdPct != null ? `${r.extThresholdPct.toFixed(0)}%` : '—'}`}</div>
+                        </td>
+                        <td style={{ ...td, textAlign: 'right' }}>
+                          {h.cost ? <>
+                            <div style={{ fontSize: 12, color: C.muted }}>cost {money(h.market, h.cost)}</div>
+                            {pnlNow != null && <div style={{ fontWeight: 700, color: pnlNow < 0 ? '#DC2626' : '#16A34A' }}>{signed(pnlNow)} now</div>}
+                            {pnlLvl != null && <div style={sub}>{signed(pnlLvl)} at exit level</div>}
+                          </> : <span style={{ color: C.dim }}>—</span>}
+                        </td>
+                        <td style={{ ...td, fontSize: 12, color: C.muted }} title={r.history.map((e) => `${e.date} close ${e.price} under ${e.level} (${e.ref === 'EMA50' ? '50' : '200'}-EMA)`).join('\n')}>
+                          {r.history.length ? <>{r.history.length}<div style={sub}>last {r.history[r.history.length - 1].date}</div></> : 'none'}
+                        </td>
+                      </tr>
+                    );
+                  }),
+                ];
               })}
             </tbody>
           </table>
@@ -246,19 +278,9 @@ export default function ExitRulesPage() {
 
       {missing.length > 0 && (
         <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10 }}>
-          No daily prices for {missing.length}: {missing.map((k) => k.split(':')[1]).join(', ')}.
+          No daily prices yet for {missing.length}: {missing.map((k) => k.split(':')[1]).join(', ')} (just listed, or not on Yahoo).
         </div>
       )}
-
-      <div style={{ marginTop: 18, padding: '12px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.card2, fontSize: 13, color: C.text, lineHeight: 1.6 }}>
-        <div style={{ fontWeight: 800, marginBottom: 4 }}>The rule</div>
-        <div>1. <b>Which line.</b> If the stock is far above its 200-day EMA, watch the 50-day EMA. Otherwise watch the 200-day EMA.</div>
-        <div style={{ paddingLeft: 16, color: C.muted }}>"Far above" = at least {EXTENDED_ATR_MULT}× the stock's typical daily range above the 200-day EMA, never under {EXTENDED_FLOOR_PCT}% and never over {EXTENDED_CAP_PCT}%. Typical daily range = the middle value of its 14-day average true range over the last {TYPICAL_RANGE_SESSIONS} sessions. Example: a stock moving 3% a day is "far above" at 20%; one moving 7% a day at 28%.</div>
-        <div>2. <b>Count.</b> Wait for 3 daily closes in a row below that line. Never act on the first one. A close back above the line before the third resets the count.</div>
-        <div>3. <b>Exit level.</b> The lowest low of those 3 candles.</div>
-        <div>4. <b>Exit.</b> When a later candle trades under that level (a stop there; on a gap down, the open).</div>
-        <div style={{ color: C.muted, marginTop: 6 }}>Choices made where the rule is silent: the line is picked on the close before the count starts and kept for that count; an armed level is dropped if the price closes back above the line; after an exit the rule waits for a close back above the line. Only finished daily closes count.</div>
-      </div>
     </div>
   );
 }

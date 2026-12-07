@@ -9,7 +9,7 @@ const mk = (closes: number[], lows?: number[]): ExitBar[] =>
 const flat = (n: number, v: number) => Array.from({ length: n }, (_, i) => v - (n - 1 - i) * 0.05);   // gently rising, ends at v
 
 describe('zzz1334 EMA exit rule', () => {
-  test('needs 210 bars', () => { assert.equal(exitRule(mk(flat(100, 10))).status, 'NO_DATA'); });
+  test('needs 55 bars', () => { assert.equal(exitRule(mk(flat(50, 10))).status, 'NO_DATA'); });
 
   test('extended threshold: floor 20, cap 50, 4x typical range', () => {
     assert.equal(extendedThreshold(2), 20);
@@ -29,8 +29,16 @@ describe('zzz1334 EMA exit rule', () => {
     const lows = [...flat(260, 99), 83, 82.5, 84];
     const armed = exitRule(mk(closes, lows));
     assert.equal(armed.status, 'ARMED'); assert.equal(armed.level, 82.5);
-    const out = exitRule(mk([...closes, 82], [...lows, 81.5]));
+    const warn = exitRule(mk([...closes, 83], [...lows, 81.5]));        // dipped under, closed above → warning only
+    assert.equal(warn.status, 'TOUCHED'); assert.equal(warn.level, 82.5);
+    const out = exitRule(mk([...closes, 82], [...lows, 81.5]));          // closed under → sell at the close
     assert.equal(out.status, 'EXIT'); assert.equal(out.exit?.level, 82.5); assert.equal(out.exit?.price, 82);
+  });
+
+  test('new listing (under 210 sessions) watches the 50-EMA; under 55 = no data', () => {
+    assert.equal(exitRule(mk(flat(40, 100))).status, 'NO_DATA');
+    const r = exitRule(mk([...flat(120, 100), 90, 89, 88]));
+    assert.equal(r.young, true); assert.equal(r.ref, 'EMA50'); assert.equal(r.status, 'ARMED');
   });
 
   test('a stock far above its 200-EMA watches the 50-EMA', () => {
