@@ -46,4 +46,14 @@ describe('zzz1334 EMA exit rule', () => {
     const r = exitRule(mk([...flat(160, 100), ...rise]));
     assert.equal(r.extended, true); assert.equal(r.ref, 'EMA50');
   });
+
+  test('zzz1334c: a stock that stops being far above switches to the 200-EMA (IOLCP case) — no 50-EMA sell', () => {
+    const base = flat(220, 100);
+    const up = Array.from({ length: 40 }, (_, i) => 100 + (i + 1) * 1);       // to 140: far above the 200-EMA
+    const down = Array.from({ length: 22 }, (_, i) => 140 - (i + 1) * 1.2);    // slow slide to ~114: under the 50-EMA, still above the 200-EMA
+    const r = exitRule(mk([...base, ...up, ...down]));
+    assert.equal(r.ref, 'EMA200');
+    assert.ok((r.refPct ?? 0) > 0);
+    assert.ok(r.status === 'OK' || r.status === 'WATCH', r.status + ' ' + r.note);
+  });
 });

@@ -17,13 +17,13 @@
 //   extended after a small rise; the cap keeps the 50-day line in use for very wild names.
 //
 // Choices the owner's text leaves open (each one stated on the page):
-//   • The reference is chosen on the close BEFORE the first close below and is kept for that
-//     count, so a stock falling toward its 50-day EMA does not switch line half way through.
+//   • zzz1334c — the line is re-decided EVERY day from the previous close. A stock that is no
+//     longer far above watches the 200-day EMA: a 50-EMA count or armed level in progress is dropped.
 //   • zzz1334b (owner, 7 Dec): a later candle's LOW under the level is a WARNING (touched);
 //     the SELL is a later DAILY CLOSE under the level, at that close.
 //   • An armed level is dropped when the price closes back above the reference line (a failed
 //     breakdown), so a months-old level cannot fire in a later, unrelated fall.
-//   • After an exit, a new count starts only after a close back above the reference.
+//   • After a sell, a new count starts only after a close back above the line in force that day.
 //   • Only COMPLETED sessions are used (the caller drops today's unfinished bar).
 //   • zzz1334b — a new listing (55–209 sessions) has no 200-day EMA yet: it watches the 50-day EMA,
 //     said on the row. Under 55 sessions = not enough history.
@@ -136,8 +136,16 @@ export function exitRule(barsIn: ExitBar[]): ExitRead {
     return pct(c[i], m) >= extendedThreshold(atr[i]);
   };
 
-  for (let i = young ? 50 : 200; i < b.length; i++) {
+  // zzz1334c (owner, 7 Dec): the line is decided EVERY day from the previous close's distance to the 200-day EMA.
+  // When a stock stops being far above, the 50-day EMA no longer applies: any 50-EMA count or armed level is dropped
+  // and the 200-day EMA takes over (IOLCP: far above on 19 Nov, only +22% on 20 Nov, +12% now — not a sell).
+  const reset = () => { s.mode = 'free'; s.count = 0; s.low = Infinity; s.touch = -1; };
+  const start = young ? 50 : 200;
+  for (let i = start; i < b.length; i++) {
     const bar = b[i];
+    const line: RefLine = extendedAt(i - 1) ? 'EMA50' : 'EMA200';
+    if (s.mode !== 'free' && s.mode !== 'out' && line !== s.ref) reset();   // line changed under a count / armed level
+    const m = refAt(line, i);
     if (s.mode === 'armed') {
       if (bar.c < s.low) {                                   // a later CLOSE under the level → sell at that close
         history.push({ date: day(bar.t), level: r2(s.low), price: r2(bar.c), ref: s.ref });
@@ -145,27 +153,21 @@ export function exitRule(barsIn: ExitBar[]): ExitRead {
         continue;
       }
       if (bar.l < s.low) s.touch = i;                        // low under the level, close above → warning only
-      const m = refAt(s.ref, i);
-      if (m != null && bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; s.touch = -1; }   // failed breakdown → level dropped
+      if (m != null && bar.c >= m) reset();                  // closed back above the line → level dropped
       continue;
     }
     if (s.mode === 'out') {
-      const m = refAt(s.ref, i);
-      if (m != null && bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; }   // recovered → rule live again
-      continue;
+      if (m != null && bar.c >= m) reset();                  // above today's line again → rule live again
+      else { s.ref = line; continue; }
     }
     if (s.mode === 'count') {
-      const m = refAt(s.ref, i);
-      if (m == null || bar.c >= m) { s.mode = 'free'; s.count = 0; s.low = Infinity; continue; }   // closed back above → reset
+      if (m == null || bar.c >= m) { reset(); continue; }    // closed back above → reset
       s.count++; s.low = Math.min(s.low, bar.l);
       if (s.count >= EXIT_CONFIRM_CLOSES) { s.mode = 'armed'; s.touch = -1; }
       continue;
     }
-    // free: the line is chosen on the previous close, then kept for the whole count
-    const ref: RefLine = extendedAt(i - 1) ? 'EMA50' : 'EMA200';
-    const m = refAt(ref, i);
-    if (m != null && bar.c < m) { s.mode = 'count'; s.ref = ref; s.count = 1; s.low = bar.l; s.since = i; }
-    else s.ref = ref;
+    s.ref = line;
+    if (m != null && bar.c < m) { s.mode = 'count'; s.count = 1; s.low = bar.l; s.since = i; }
   }
 
   const n = b.length - 1, close = c[n];

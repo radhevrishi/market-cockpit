@@ -180,7 +180,7 @@ export default function ExitRulesPage() {
           <div><b>3. Exit level.</b> The lowest low of those 3 candles.</div>
           <div><b>4. Warning.</b> A later day dips under the level but closes above it.</div>
           <div><b>5. Sell.</b> A later daily close under the level.</div>
-          <div style={{ color: C.muted }}>The line is fixed when a count starts. An armed level is dropped on a close back above the line. After a sell, the rule waits for a close back above the line. Only finished daily closes count.</div>
+          <div style={{ color: C.muted }}>The line is checked every day: once a stock is no longer far above its 200-day EMA, a 50-day EMA count or level is dropped and the 200-day EMA applies. An armed level is dropped on a close back above the line. After a sell, the rule waits for a close back above the line. Only finished daily closes count.</div>
         </div>
       </details>
 
