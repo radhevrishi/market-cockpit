@@ -103,7 +103,7 @@ export default function ResultsTable({ symbol }: { symbol: Sym }) {
 }
 
 const RT_CSS = `
-.mc-rt { border: 1px solid var(--mc-border-2); border-radius: 8px; padding: 6px 8px; background: var(--mc-bg-0); font-size: 12.5px; }
+.mc-rt { flex: 0 0 auto; max-height: 45%; overflow: auto; border: 1px solid var(--mc-border-2); border-radius: 8px; padding: 6px 8px; background: var(--mc-bg-0); font-size: 12.5px; }
 .mc-rt .dim { color: var(--mc-text-3); font-size: 12px; }
 .mc-rt-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mc-rt-bar select { font-size: 12px; background: var(--mc-bg-0); color: var(--mc-text-0); border: 1px solid var(--mc-border-2); border-radius: 5px; padding: 1px 4px; }
@@ -113,7 +113,7 @@ const RT_CSS = `
 .mc-rt-head { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 6px 0; text-align: center; }
 .mc-rt-head b { font-size: 14px; color: var(--mc-text-0); }
 .mc-rt-head span { color: var(--mc-text-3); font-size: 12px; }
-.mc-rt-scroll { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+.mc-rt-scroll { overflow-x: auto; max-height: 300px; overflow-y: auto; }
 .mc-rt-tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .mc-rt-tbl th { position: sticky; top: 0; background: var(--mc-bg-2, var(--mc-bg-1)); color: var(--mc-text-2); font-weight: 650; font-size: 12px; padding: 5px 8px; border: 1px solid var(--mc-border-3); white-space: nowrap; text-align: center; }
 .mc-rt-tbl td { padding: 4px 8px; border: 1px solid var(--mc-border-3); text-align: right; white-space: nowrap; color: var(--mc-text-1); }

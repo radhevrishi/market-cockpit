@@ -510,9 +510,9 @@ export default function CommandCenter() {
               {stats.filter((x) => x.g === 'fund').map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}${x.v === '—' ? ' na' : ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             </div>
           </div>}
-          {sym && <ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} />}
           </>}
           </div>
+          {sym && <ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} />}
           <div className="mc-mgrid" data-n={L.charts}>
             {shownCells.map((c, i) => <ChartCell key={i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
           </div>
