@@ -164,6 +164,15 @@ const DAY = 86_400_000;
 const addMonths = (iso: string, m: number) => { const d = new Date(iso); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString(); };
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** A warrant price far from the share price is almost always a misread number. Face values (1/2/5/10) on a share
+ *  above ₹100 and anything over 4× / under ⅛ of the current price are rejected; a real issue is priced near market. */
+export function plausibleIssuePrice(price: number, cmp: number | null | undefined): boolean {
+  if (!fin(price) || price <= 0) return false;
+  if (!fin(cmp) || cmp <= 0) return true;
+  if ([1, 2, 5, 10].includes(price) && cmp > 100) return false;
+  return price / cmp <= 4 && cmp / price <= 8;
+}
+
 /** Score 0–100 and a verdict for one issue. Exported for tests. */
 export function scoreIssue(x: Omit<WarrantIssue, 'score' | 'verdict' | 'reasons' | 'incomplete'> & { incomplete?: boolean }): { score: number; verdict: IssueVerdict; reasons: string[] } {
   const reasons: string[] = [];
@@ -240,8 +249,9 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
     }
     const newest = [...rows].sort((a, b) => b.filing_datetime.localeCompare(a.filing_datetime));
     const pick = <T,>(fn: (f: RegisterFiling) => T | null | undefined): T | null => { for (const f of newest) { const v = fn(f); if (v != null && (typeof v !== 'number' || Number.isFinite(v))) return v; } return null; };
-    const issuePrice = pick((f) => (fin(f.details?.issue_price) && f.details!.issue_price! > 0 ? f.details!.issue_price : null));
     const cmp = pick((f) => (fin(f.price?.cmp) && f.price!.cmp! > 0 ? f.price!.cmp : null));
+    // a PDF misread (face value ₹10, a share count, a year) must not become a "−98% under water" red flag
+    const issuePrice = pick((f) => (fin(f.details?.issue_price) && f.details!.issue_price! > 0 && plausibleIssuePrice(f.details!.issue_price!, f.price?.cmp ?? cmp) ? f.details!.issue_price : null));
     const warrants = pick((f) => (fin(f.details?.warrant_count) && f.details!.warrant_count! > 0 ? f.details!.warrant_count : null));
     const sizeStated = pick((f) => (fin(f.details?.total_size_cr) && f.details!.total_size_cr! > 0 ? f.details!.total_size_cr : null));
     const sizeCr = sizeStated ?? (issuePrice && warrants ? (issuePrice * warrants) / 1e7 : null);

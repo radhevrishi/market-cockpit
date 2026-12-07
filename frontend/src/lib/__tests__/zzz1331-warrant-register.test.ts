@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { warrantSignal, warrantStage, parseConvertedShares, buildWarrantRegister, type RegisterFiling } from '../warrant-register';
+import { warrantSignal, warrantStage, parseConvertedShares, buildWarrantRegister, plausibleIssuePrice, type RegisterFiling } from '../warrant-register';
 
 // Real NSE subject / detail lines seen in the live feed on 7 Dec 2026
 test('signal: real warrant filings are kept, with the right stage', () => {
@@ -123,4 +123,15 @@ test('QA: a PDF-confirmed warrant issue is not shares-only; deadline uses the fi
   ], now);
   assert.equal(r.sharesOnly, false);
   assert.equal(r.deadline, '2027-08-01T00:00:00.000Z');
+});
+
+test('live misreads (7 Dec): face value and stray numbers are not warrant prices; real deep-discount issues stay', () => {
+  assert.equal(plausibleIssuePrice(1851, 27.1), false);   // NECCLTD
+  assert.equal(plausibleIssuePrice(10, 1524), false);     // RANEHOLDIN face value
+  assert.equal(plausibleIssuePrice(2, 1826), false);      // PIRAMALFIN
+  assert.equal(plausibleIssuePrice(73.5, 38.4), true);    // IMAGICAA, genuinely under water
+  assert.equal(plausibleIssuePrice(45, null), true);
+  const [r] = buildWarrantRegister([f({ detail: 'allotment of convertible warrants', details: { issue_price: 1851 }, price: { cmp: 27.1 } })]);
+  assert.equal(r.issuePrice, null);
+  assert.equal(r.inTheMoneyPct, null);
 });
