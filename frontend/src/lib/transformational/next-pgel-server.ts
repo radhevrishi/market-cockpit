@@ -126,6 +126,67 @@ async function filingTexts(tickers: string[]): Promise<Map<string, { texts: stri
   } catch { /* not known */ }
   return out;
 }
+// zzz1351 — the US scan had no filing text at all (Next Cupid read only figures for US companies). Source: each company's own
+// SEC 8-K press releases (Item 2.02 results / 7.01 / 8.01, the EX-99.1 exhibit), last ~200 days, newest 3. A filing's useful
+// sentences are kept in KV for 120 days (a filing never changes), the company's filing list for a day, so a nightly scan fetches
+// only what is new; each run has a time budget and fills the rest on later nights. SEC requests go through the shared helpers
+// (same client name, pacing and retries as the rest of the app).
+const US_TEXT_RE = /\b(?:guid(?:ance|e)|outlook|expects?|raised?|record|backlog|orders?|bookings?|contract|award|capacity|expan(?:d|sion)|new (?:facility|plant|product|segment|market)|launch|international|export|customers?|demand|grew|growth|increased?)\b/i;
+export function usPressLines(text: string, cap = 30): string[] {
+  const out: string[] = [];
+  const sentences = String(text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z“"(])/);
+  for (const sn of sentences) {
+    const t = sn.trim();
+    if (t.length < 40 || t.length > 600) continue;
+    if (/forward[- ]looking statements?|safe harbou?r|risks? and uncertainties|non-gaap|reconciliation/i.test(t)) continue;
+    if (!US_TEXT_RE.test(t)) continue;
+    out.push(t.slice(0, 320));
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+const US_8K_ITEMS = /\b(?:2\.02|7\.01|8\.01)\b/;
+let usTextDeadline = 0;
+async function usFilingTexts(tickers: string[], budgetMs = 4 * 60_000): Promise<Map<string, { texts: string[]; orders: number }>> {
+  const out = new Map<string, { texts: string[]; orders: number }>();
+  if (!tickers.length) return out;
+  try {
+    const [{ fetchEdgarResearch, fetchEdgarText }, { kvGet, kvSet }, { createHash }] = await Promise.all([import('../ai-gainers/edgar-research'), import('../kv'), import('crypto')]);
+    if (!usTextDeadline || Date.now() > usTextDeadline + 30 * 60_000) usTextDeadline = Date.now() + budgetMs;   // one budget per scan run
+    const h = (u: string) => createHash('sha1').update(u).digest('hex').slice(0, 20);
+    let i = 0;
+    const worker = async () => {
+      while (i < tickers.length) {
+        const t = tickers[i++];
+        const listKey = `cupid-us-8k:list:v1:${t}`;
+        let urls = await race(kvGet<string[]>(listKey), 3_000, null);
+        if (!urls) {
+          if (Date.now() > usTextDeadline) continue;
+          const r = await race(fetchEdgarResearch(t, 200, new Date(), { timeoutMs: 10_000 }), 25_000, null as any);
+          if (!r || r.failure) continue;
+          urls = (r.recentFilings || []).filter((f: any) => /^8-K/.test(String(f.form)) && (f.items || []).some((x: string) => US_8K_ITEMS.test(String(x)))).slice(0, 3).map((f: any) => String(f.url));
+          kvSet(listKey, urls, 86_400).catch(() => null);
+        }
+        const o = { texts: [] as string[], orders: 0 };
+        for (const u of urls || []) {
+          const key = `cupid-us-8k:doc:v1:${h(u)}`;
+          let lines = await race(kvGet<string[]>(key), 3_000, null);
+          if (!lines) {
+            if (Date.now() > usTextDeadline) continue;
+            const text = await race(fetchEdgarText(u, 12_000), 25_000, '');
+            if (!text) continue;
+            lines = usPressLines(text);
+            kvSet(key, lines, 120 * 86_400).catch(() => null);
+          }
+          for (const l of lines) { if (o.texts.length < 30) o.texts.push(l); if (ORDER_FILING_RE.test(l)) o.orders++; }
+        }
+        if (o.texts.length) out.set(t, o);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  } catch { /* not known */ }
+  return out;
+}
 let radarMemo: { at: number; v: Map<string, string[]> } | null = null;
 async function radarLines(): Promise<Map<string, string[]>> {
   if (radarMemo && Date.now() - radarMemo.at < 30 * 60_000) return radarMemo.v;
@@ -242,7 +303,7 @@ export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgI
   const set = new Set(tickers);
   const [snaps, pages, guide, guides, capex, heads, files, radar] = await Promise.all([
     snapRows(m), m === 'IN' ? indiaPages(tickers) : Promise.resolve(new Map()), guidance(tickers), guidesFor(m, tickers), capexFor(m, set), officialHeadlines(tickers),
-    m === 'IN' ? filingTexts(tickers) : Promise.resolve(new Map<string, { texts: string[]; orders: number }>()), m === 'IN' ? radarLines() : Promise.resolve(new Map<string, string[]>()),
+    m === 'IN' ? filingTexts(tickers) : usFilingTexts(tickers), m === 'IN' ? radarLines() : Promise.resolve(new Map<string, string[]>()),
   ]);
   const boardBy = new Map<string, TgItem[]>();
   for (const x of boardItems) if (x.market === m && set.has(x.ticker)) boardBy.set(x.ticker, [...(boardBy.get(x.ticker) || []), x]);

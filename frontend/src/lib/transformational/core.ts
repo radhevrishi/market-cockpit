@@ -27,6 +27,8 @@ export const aiIsCurrent = (ai: AiMb | null | undefined): ai is AiMb => !!ai && 
 
 export interface TgItem {
   id: string; market: TgMarket; ticker: string; company: string;
+  /** zzz1352 — US quality filters (owner 8 Dec): rules failed, and checks that could not be made for missing data */
+  usGate?: { fails: string[]; missing: string[] } | null;
   sessionDate: string; eventDate: string | null;
   movePct: number | null; moveWindow: '1D' | '1W'; returns: { w1: number | null; m1: number | null; m3: number | null };
   marketCap: number | null;   // ₹ Cr (IN) / $ M (US)
@@ -429,7 +431,32 @@ const NOT_ORDER_RE = /\b(?:refund|high court|supreme court|tribunal|nclt order|a
 const RESULTS_TEXT_RE = /\b(?:results?|quarter(?:ly)?|Q[1-4]\s?FY|net (?:income|profit)|EBITDA|PBT|revenue (?:of|rose|grew|was|up)|news release|financial news)\b/i;
 const ORDER_WORD_RE = /\b(?:orders?|contracts?|LoA|LoI|letter of (?:award|acceptance|intent)|awarded|bagged|won|wins?|purchase orders?)\b/i;
 
-export interface SnapFacts { revQYoY?: number | null; epsQYoY?: number | null; q?: string | null; ind?: string | null; sec?: string | null; ps?: number | null; pe?: number | null; de?: number | null }
+export interface SnapFacts { revQYoY?: number | null; epsQYoY?: number | null; q?: string | null; ind?: string | null; sec?: string | null; ps?: number | null; pe?: number | null; de?: number | null;
+  px?: number | null; avgVol10?: number | null; avgVol30?: number | null; exch?: string[] | null; nmTTM?: number | null; revAYoY?: number | null }
+
+/**
+ * zzz1352 — the owner's US quality filters for Transformational Gainers (8 Dec): market cap $300M–$10B, price ≥ $5, ≥ $5M traded a
+ * day, NYSE / Nasdaq (incl. NYSE American) only, sales growth ≥ 15% or already profitable, no pre-revenue biotech. A rule whose data
+ * is missing is listed in `missing` (the row stays, marked) — never silently failed. Pure. India rows: null.
+ */
+export function usQualityGate(x: Pick<TgItem, 'market' | 'marketCap' | 'facts'> & { industry?: string | null }, s: SnapFacts | null): { fails: string[]; missing: string[] } | null {
+  if (x.market !== 'US') return null;
+  const fails: string[] = [], missing: string[] = [];
+  const mc = x.marketCap;
+  if (mc == null) missing.push('market cap'); else if (mc < 300 || mc > 10_000) fails.push(mc < 300 ? 'under $300M' : 'over $10B');
+  const px = s?.px ?? null;
+  if (px == null) missing.push('price'); else if (px < 5) fails.push('price under $5');
+  const vol = s?.avgVol30 ?? s?.avgVol10 ?? null;
+  if (px == null || vol == null) missing.push('traded value'); else if (px * vol < 5e6) fails.push('under $5M traded a day');
+  const ex = (s?.exch || []).map((e) => String(e).toUpperCase());
+  if (!ex.length) missing.push('exchange'); else if (!ex.some((e) => /^(?:NASDAQ|NYSE|AMEX|NYSE ?AMERICAN|ARCA|NYSEARCA)$/.test(e))) fails.push('not on NYSE / Nasdaq');
+  const g = x.facts?.revenueYoY ?? s?.revQYoY ?? s?.revAYoY ?? null, nm = s?.nmTTM ?? null;
+  if (g == null && nm == null) missing.push('sales growth / profit');
+  else if (!((g != null && g >= 15) || (nm != null && nm > 0))) fails.push('sales growth under 15% and not profitable');
+  const ind = `${s?.ind || ''} ${x.industry || ''}`;
+  if (/biotech/i.test(ind) && (s?.ps == null || s.ps > 50) && !(nm != null && nm > 0)) fails.push('pre-revenue biotech');
+  return { fails, missing };
+}
 
 // zzz1170 — EVIDENCE GATE (ChatGPT audit, owner 26 Oct): the shown text must support the event it is labelled as. A share
 // issue is not a licence, a valuation report is not commissioning, an existing JV in a monthly update is not a new deal.

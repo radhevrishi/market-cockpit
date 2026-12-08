@@ -31,6 +31,8 @@ const FILTER_KEY = 'mc:transformational:filters:v2';
 const fmtCap = (x: TgItem) => (x.marketCap == null ? 'size n/a' : x.market === 'IN' ? `₹${Math.round(x.marketCap).toLocaleString('en-IN')} Cr` : x.marketCap >= 1000 ? `$${(x.marketCap / 1000).toFixed(1)}B` : `$${Math.round(x.marketCap)}M`);
 // zzz1350 (owner, 8 Dec: "strong events only, both markets") — the default board: Transformational rows or High multibagger potential
 const isStrong = (x: TgItem) => x.strength === 'TRANSFORMATIONAL' || chanceOf(x).label === 'HIGH';
+// zzz1352 — owner's US quality filters (lib/transformational/core usQualityGate); a row with only MISSING data stays, marked
+const usFails = (x: TgItem) => x.market === 'US' && (x.usGate?.fails.length ?? 0) > 0;
 const isSmallMid = (x: TgItem) => x.marketCap != null && (x.market === 'IN' ? x.marketCap < 25_000 : x.marketCap < 10_000);
 const pct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 
@@ -53,6 +55,7 @@ export default function TransformationalGainersPage() {
   const [strength, setStrength] = useState<TgStrength | null>(null);
   const [smallMid, setSmallMid] = useState(true);
   const [strongOnly, setStrongOnly] = useState(true);
+  const [usQuality, setUsQuality] = useState(true);
   const [onlyNew, setOnlyNew] = useState(false);
   const [chainMin, setChainMin] = useState<number | null>(null);   // zzz1190 — evidence chain: stages met at least
   const [turnOnly, setTurnOnly] = useState(false);   // zzz1227 — Turnaround → Compounder only
@@ -66,9 +69,9 @@ export default function TransformationalGainersPage() {
   const [aiNote, setAiNote] = useState<string | null>(null);
 
   useEffect(() => {
-    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setStrongOnly(s.strongOnly !== false); setSort(['newest', 'move', 'since', 'pgel'].includes(s.sort) ? s.sort : 'chance'); } } catch { /* defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setStrongOnly(s.strongOnly !== false); setUsQuality(s.usQuality !== false); setSort(['newest', 'move', 'since', 'pgel'].includes(s.sort) ? s.sort : 'chance'); } } catch { /* defaults */ }
   }, []);
-  useEffect(() => { try { localStorage.setItem(FILTER_KEY, JSON.stringify({ mkt, smallMid, strongOnly, sort })); } catch { /* optional */ } }, [mkt, smallMid, strongOnly, sort]);
+  useEffect(() => { try { localStorage.setItem(FILTER_KEY, JSON.stringify({ mkt, smallMid, strongOnly, usQuality, sort })); } catch { /* optional */ } }, [mkt, smallMid, strongOnly, usQuality, sort]);
 
   const load = useCallback(async () => {
     setState('loading'); setErr(null);
@@ -92,12 +95,12 @@ export default function TransformationalGainersPage() {
   const filtered = useMemo(() => (data?.items || []).filter((x) =>
     (mkt === 'ALL' || x.market === mkt) && (!theme || x.theme === theme) && (!strength || x.strength === strength)
     && (!mbMin || rank[chanceOf(x).label] >= rank[mbMin])
-    && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
+    && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x)) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
     && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
     && (!turnOnly || taById.has(x.id))
     && (!pgelOnly || (!data?.pgel?.[`${x.market}:${x.ticker}`]?.na && (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER))
     && (!cupidOnly || (!data?.cupid?.[`${x.market}:${x.ticker}`]?.na && (data?.cupid?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= CUPID_MIN_FILTER))
-    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, strongOnly, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
+    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -267,7 +270,7 @@ export default function TransformationalGainersPage() {
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           {(['ALL', 'IN', 'US'] as Mkt[]).map((m) => {
             // zzz1349 — the counts follow "Small & mid only" (owner: no large caps), like the list below them
-            const n = new Set((data.items || []).filter((x) => (m === 'ALL' || x.market === m) && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x))).map((x) => `${x.market}:${x.ticker}`)).size;
+            const n = new Set((data.items || []).filter((x) => (m === 'ALL' || x.market === m) && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x))).map((x) => `${x.market}:${x.ticker}`)).size;
             const on = mkt === m;
             return (
               <button key={m} type="button" onClick={() => setMkt(m)}
@@ -318,6 +321,7 @@ export default function TransformationalGainersPage() {
               <div><div style={sectionTitle}>Show</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" style={chip(smallMid, R.green)} onClick={() => setSmallMid((v) => !v)} title="India under ₹25,000 Cr, USA under $10B">Small & mid only</button>
                 <button type="button" style={chip(strongOnly, R.green)} onClick={() => setStrongOnly((v) => !v)} title="Only Transformational events or High multibagger potential (both markets). Click to see every event.">💪 Strong only</button>
+                <button type="button" style={chip(usQuality, R.green)} onClick={() => setUsQuality((v) => !v)} title="USA: $300M–$10B, price ≥ $5, ≥ $5M traded a day, NYSE / Nasdaq only, sales growth ≥ 15% or profitable, no pre-revenue biotech. Rows whose data is missing stay, marked.">🇺🇸 US quality</button>
                 <button type="button" style={chip(onlyNew, R.violet)} onClick={() => setOnlyNew((v) => !v)}>🆕 New this week</button>
                 <button type="button" style={chip(turnOnly, R.violet)} onClick={() => setTurnOnly((v) => !v)}
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
@@ -427,6 +431,11 @@ export default function TransformationalGainersPage() {
                                 <div className="tg-clamp" style={{ fontSize: 12, color: R.dim, marginTop: 2 }}>{x.signals.slice(0, 3).join(' · ')}</div>
                                 {x.orderToRevenuePct != null && <div style={{ fontSize: 12, fontWeight: 700, color: x.orderToRevenuePct >= 25 ? R.green : R.dim, marginTop: 2 }}>Order ≈ {x.orderToRevenuePct}% of a year’s revenue</div>}
                                 {x.chain && <ChainChips chain={x.chain} />}
+                                {x.market === 'US' && x.usGate && (x.usGate.missing.length > 0 || x.usGate.fails.length > 0) && (
+                                  <div style={{ fontSize: 11, marginTop: 4, color: x.usGate.fails.length ? R.red : R.amber }} title="US quality filters">
+                                    {x.usGate.fails.length ? `US quality: fails ${x.usGate.fails.join(', ')}` : `US quality: no data for ${x.usGate.missing.join(', ')} (not checked)`}
+                                  </div>
+                                )}
                                 {taById.has(x.id) && <div style={{ marginTop: 4 }} onClick={(e) => e.stopPropagation()}><TurnaroundBadge ta={taById.get(x.id)!} compact /></div>}
                               </td>
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
