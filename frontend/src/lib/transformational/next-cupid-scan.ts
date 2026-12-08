@@ -2,12 +2,14 @@
 // Not only the Transformational Gainers board: every small / mid company in our stock screener (India ₹200–15,000 Cr, USA
 // $100M–4B, traded ≥ ₹1 Cr / $2M a day, still growing) is read with the same Next Cupid rules, using its stored screener.in page
 // (India), guidance points, capex news, official headlines and any board events. The best are stored for the page, and new
-// strong names (score ≥ 75, or a score up 15+ after a new quarter) are sent to the owner once. No AI. Server-only.
+// strong names (score ≥ 75, 65+ with demand and capacity converging, or up 15+ after a new quarter) are sent to the owner once. No AI. Server-only.
 import type { TgMarket } from './core';
 import { nextCupidOf, type NextCupid } from './next-cupid';
 
 export const CUPID_SCAN_KEY = (m: TgMarket) => `next-cupid:v1:scan:${m}`;
 export const CUPID_ALERT_MIN = 75;
+/** zzz1341d — with the evidence our data holds, the strongest real names read in the 60s: 65+ with demand AND capacity converging also alerts */
+export const CUPID_ALERT_CONVERGING = 65;
 const KEEP = 80;
 
 export interface CupidScanRow {
@@ -63,7 +65,7 @@ export async function runNextCupidScan(m: TgMarket, log: (s: string) => void = (
   await kvSet(CUPID_SCAN_KEY(m), res, 30 * 86_400).catch(() => null);
   // alert: strong names the owner has not been sent for this quarter
   try {
-    const strong = kept.filter((r) => r.score >= CUPID_ALERT_MIN || (r.prev && r.score - r.prev.s >= 15 && r.score >= 65));
+    const strong = kept.filter((r) => r.score >= CUPID_ALERT_MIN || (r.converging && r.score >= CUPID_ALERT_CONVERGING) || (r.prev && r.score - r.prev.s >= 15 && r.score >= 60));
     if (strong.length) {
       const { notifyOwnerOnceMany } = await import('../owner-notify');
       const byKey = new Map(strong.map((r) => [`next-cupid:${m}:${r.t}:${r.quarter || 'na'}`, r]));
