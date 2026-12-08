@@ -191,7 +191,8 @@ export function nextCupidOf(x: CupidInput): NextCupid {
       if (ft) { const a = num(ft[1]), c = num(ft[3]); const sameUnit = !ft[2] || ft[2].toLowerCase().slice(0, 2) === ft[4].toLowerCase().slice(0, 2); if (a > 0 && c > a && sameUnit) r = c / a; }
       const mult = /\b(doubl(?:e|es|ed|ing)|tripl(?:e|es|ed|ing))\s+(?:its |our |the )?(?:installed |production |manufacturing |plant )?capacit|\bcapacit\w*[^.]{0,40}\b(?:(?:will|to|is set to|be) )?(doubl(?:ed|es|ing|e)|tripl(?:ed|es|ing|e))\b(?!\s+(?:wall|digit|shift|line|-))|\b(\d(?:\.\d)?)\s?(?:x|times)\s+(?:the |its |our )?(?:existing |current )?capacit/i.exec(t);
       if (r == null && mult) { const w = (mult[1] || mult[2] || '').toLowerCase(); r = w.startsWith('doubl') ? 2 : w.startsWith('tripl') ? 3 : mult[3] ? Number(mult[3]) : null; }
-      if (r != null && r <= 20 && (txtRatio == null || r > txtRatio)) { txtRatio = r; txtLine = t; }
+      const at = (ft && r != null && ft.index != null ? ft.index : mult?.index) ?? 0;
+      if (r != null && r <= 20 && (txtRatio == null || r > txtRatio)) { txtRatio = r; txtLine = (at > 30 ? '…' : '') + t.slice(Math.max(0, at - 30)); }
     }
     const step = Math.max(fin(best) ? best : 0, fin(txtRatio) ? txtRatio : 0) || null;
     const plan = lineWith(capS, CAP_PLAN_RE);
