@@ -12,6 +12,16 @@ const mk = (v: string | null) => (String(v || '').toUpperCase() === 'US' ? 'US' 
 export async function GET(req: NextRequest) {
   const { kvGet } = await import('@/lib/kv');
   const sp = new URL(req.url).searchParams;
+  const probe = (sp.get('probe') || '').toUpperCase();
+  if (probe) {   // what one company's read is built from (owner debugging)
+    const m = mk(sp.get('market'));
+    const { scanInputs } = await import('@/lib/transformational/next-pgel-server');
+    const { nextCupidOf } = await import('@/lib/transformational/next-cupid');
+    const [x] = await scanInputs(m, [probe], []);
+    const i = x.input;
+    return NextResponse.json({ ok: true, sizes: { texts: i.base.texts.length, extra: i.extraTexts.length, capex: i.capex.length, guides: i.guides.length, quarters: i.quarters.length, years: i.base.years.length, prom: i.base.promHistory.length, snap: !!i.base.snap, mc: i.base.marketCap },
+      guides: i.guides.slice(-6), quarters: i.quarters.slice(-6), extra: i.extraTexts.slice(0, 8), capex: i.capex.slice(0, 4), read: nextCupidOf(i) });
+  }
   const ms = sp.get('market') ? [mk(sp.get('market'))] : (['IN', 'US'] as const);
   const out: Record<string, CupidScan | null> = {};
   for (const m of ms) out[m] = await kvGet<CupidScan>(CUPID_SCAN_KEY(m)).catch(() => null);
