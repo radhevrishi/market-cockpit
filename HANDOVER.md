@@ -257,7 +257,7 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
 
 1. **Server freezes: mostly fixed (zzz1344–1346), a few left.** Measured 8 Dec in the owner's browser.
    - Fixed: radar (:07) 5.5 s → 0.76 s; guidance (:10) 4.2 s → ~1.5 s (rest is mostly garbage collection); special-situations (:11), its page build and the news feed build now yield.
-   - Still over 1 s: the guidance run (~1.5 s); a ~3 s stall around :05 from a screener build writing / reading one very large KV value (JSON.stringify + Postgres row parse of a huge blob; needs the value split, not a yield); other jobs at :27–:47 (4–6 s windows seen 13:37 / 13:47 UTC) not yet named.
+   - Still over 1 s: the guidance run (~1.5 s); a ~3–3.7 s stall at the :05 / :25 screener builds (seen 14:04 and 14:25 UTC) from a screener build writing / reading one very large KV value (JSON.stringify + Postgres row parse of a huge blob; needs the value split, not a yield); other jobs at :27–:47 (4–6 s windows seen 13:37 / 13:47 UTC) not yet named.
    - Method that works: in Chrome run back-to-back `fetch('/api/v1/ops/heap?cpu=60&top=25')` (don't await — CDP times out at 45 s) plus a `/api/healthz` probe every 1.5 s; match slow probes to the profile window. Map minified frames (`chunk._.js:line:col`) with a local `npx next build` — chunk hashes match production — and `@jridgewell/trace-mapping` on `.next/server/chunks/*.js.map`.
 2. **Next Cupid scan has thin evidence.**
    - India filing archive is only days deep (NSE gives no history).
