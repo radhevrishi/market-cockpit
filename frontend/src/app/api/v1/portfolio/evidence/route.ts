@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
 import { loadLedgers, persistStatus, loadBatch, saveBatch, type BatchHeader } from '@/lib/thesis/evidence-store';
 import { applyUserType, IN_AI_TYPES_KEY, type AiMap } from '@/lib/thesis/ai-type-store';
+import { slimLedgerForCard } from '@/lib/thesis/evidence-slim';
 import { freshnessOf, batchProgress, type CompanyLedger, type CompanyEvidenceState } from '@/lib/thesis/evidence-ledger';
 
 export const dynamic = 'force-dynamic';
@@ -65,8 +66,11 @@ export async function GET(req: NextRequest) {
   // The prior-quarter backfill (zzz765): same header, same derivation.
   const priorBatchView = priorBatch ? { ...priorBatch, ...batchProgress(priorBatch, ledgers) } : null;
 
+  // zzz1355 — the browser gets each ledger cut to what the cards read (stored ledgers unchanged).
+  const sent: Record<string, CompanyLedger> = {};
+  for (const [t, l] of Object.entries(ledgers)) { const s = slimLedgerForCard(l); if (s) sent[t] = s; }
   return NextResponse.json({
-    ok: true, tickers: tickers.length, ledgers, freshness,
+    ok: true, tickers: tickers.length, ledgers: sent, freshness,
     counts: { requested: tickers.length, with_evidence: withEvidence, remaining: tickers.length - withEvidence, source_unavailable: sourceUnavailable, no_disclosure: noDisclosure, new_evidence_available: newEvidence, by_state: byState },
     batch: batchView,
     prior_batch: priorBatchView,

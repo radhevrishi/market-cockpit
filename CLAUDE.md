@@ -4793,3 +4793,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   priorEmployerOf, personOf, hireOf), `lib/strategic-hires-server.ts` (filing_archive kind MGMT title Appointment, 365 days; PDF text
   kept in KV `hire-pdf:v1:<sha1>` 180 days / empty 3 days; 20-min memo), route `/api/v1/strategic-hires`, job `strategic-hires`
   (11:43 / 15:43 UTC weekdays, 60 PDFs). Page merges archive hires with the news detector; default = tier-1 employer only.
+- zzz1355 (8 Dec): `/api/v1/portfolio/evidence` GET sends `slimLedgerForCard` (lib/thesis/evidence-slim.ts): no run_log, no
+  summary.events where period.events exists (and on older periods), listed-only (not_selected) documents once per ledger with
+  id/url/label/kind/source/tier/period/date_iso/outcome. Never write a ledger the browser sent back — it is the cut copy.
