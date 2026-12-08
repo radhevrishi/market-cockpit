@@ -21,8 +21,10 @@ const th: React.CSSProperties = { padding: '7px 8px', fontSize: 11.5, color: C.d
 const td: React.CSSProperties = { padding: '7px 8px', fontSize: 13, textAlign: 'right', borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' };
 
 type View = 'register' | 'money' | 'learn';
-interface Prefs { days: number; verdicts: IssueVerdict[]; stages: WarrantStage[]; promoterOnly: boolean; itmOnly: boolean; warrantsOnly: boolean }
-const DEF: Prefs = { days: 180, verdicts: [], stages: [], promoterOnly: false, itmOnly: false, warrantsOnly: true };
+interface Prefs { days: number; verdicts: IssueVerdict[]; stages: WarrantStage[]; promoterOnly: boolean; itmOnly: boolean; warrantsOnly: boolean; smallMid: boolean }
+// zzz1360: the owner's small/mid line (India ₹30,000 Cr). A company with no known market value stays in the list.
+const SMALL_MID_MAX_CR = 30_000;
+const DEF: Prefs = { days: 180, verdicts: [], stages: [], promoterOnly: false, itmOnly: false, warrantsOnly: true, smallMid: true };
 
 export default function WarrantsRegister() {
   const [view, setView] = useState<View>('register');
@@ -62,6 +64,29 @@ export default function WarrantsRegister() {
   useEffect(() => () => { if (retry.current) clearTimeout(retry.current); }, []);
 
   const all = useMemo(() => buildWarrantRegister(raw?.filings || []), [raw]);
+  // market value (₹ Cr) from the stock-screener snapshot, slim answer, 80 names a call
+  const [mcap, setMcap] = useState<Record<string, number>>({});
+  const symKey = useMemo(() => Array.from(new Set(all.map((x) => x.symbol))).sort().join(','), [all]);
+  useEffect(() => {
+    if (!symKey) return;
+    const syms = symKey.split(',').filter((t) => !(t in mcap));
+    if (!syms.length) return;
+    let live = true;
+    const parts: string[][] = [];
+    for (let i = 0; i < syms.length; i += 80) parts.push(syms.slice(i, i + 80));
+    Promise.all(parts.map((c) => fetch(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(30_000) })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)))
+      .then((answers) => {
+        if (!live) return;
+        const add: Record<string, number> = {};
+        for (const j of answers) for (const r of (j?.rows || [])) if (r?.t && typeof r.mc === 'number' && r.mc > 0) add[String(r.t).toUpperCase()] = r.mc;
+        if (Object.keys(add).length) setMcap((m) => ({ ...m, ...add }));
+      });
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symKey]);
+  const isLarge = useCallback((sym: string) => (mcap[sym] ?? 0) > SMALL_MID_MAX_CR, [mcap]);
+  const largeCount = useMemo(() => all.filter((x) => !x.sharesOnly && isLarge(x.symbol)).length, [all, isLarge]);
   const rows = useMemo(() => {
     const qq = q.trim().toUpperCase();
     let r = all.filter((x) =>
@@ -69,6 +94,7 @@ export default function WarrantsRegister() {
       (!p.verdicts.length || p.verdicts.includes(x.verdict)) &&
       (!p.stages.length || p.stages.includes(x.stage)) &&
       (!p.promoterOnly || x.promoter) &&
+      (!p.smallMid || !isLarge(x.symbol)) &&
       (!p.itmOnly || (x.inTheMoneyPct ?? -1) >= 0) &&
       (!qq || x.symbol.includes(qq) || x.company.toUpperCase().includes(qq)));
     const n = (v: number | null, d = -Infinity) => (v == null ? d : v);
@@ -77,7 +103,7 @@ export default function WarrantsRegister() {
     if (sort === 'deadline') r = [...r].sort((a, b) => n(a.daysLeft, Infinity) - n(b.daysLeft, Infinity));
     if (sort === 'recent') r = [...r].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
     return r;
-  }, [all, p, q, sort]);
+  }, [all, p, q, sort, isLarge]);
 
   const stats = useMemo(() => {
     const w = all.filter((x) => !x.sharesOnly);
@@ -141,6 +167,7 @@ export default function WarrantsRegister() {
             {STAGES.map((s) => <button key={s} type="button" onClick={() => toggle('stages', s)} style={chip(p.stages.includes(s))}>{STAGE_LABEL[s]}</button>)}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" onClick={() => setP((s) => ({ ...s, smallMid: !s.smallMid }))} style={chip(p.smallMid)} title="Leaves out companies worth more than ₹30,000 Cr (from our stock-screener data). A company with no known value stays in.">Small + mid only{largeCount ? ` (${largeCount} large hidden)` : ''}</button>
             <button type="button" onClick={() => setP((s) => ({ ...s, promoterOnly: !s.promoterOnly }))} style={chip(p.promoterOnly)}>Promoter-backed only</button>
             <button type="button" onClick={() => setP((s) => ({ ...s, itmOnly: !s.itmOnly }))} style={chip(p.itmOnly)}>In the money only</button>
             <button type="button" onClick={() => setP((s) => ({ ...s, warrantsOnly: !s.warrantsOnly }))} style={chip(!p.warrantsOnly)}>Include share-only preferential issues</button>

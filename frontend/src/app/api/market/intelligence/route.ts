@@ -2464,7 +2464,8 @@ export async function GET(request: Request): Promise<NextResponse<IntelligenceRe
                 if (vs.isPortfolio && vs.portfolioCritical) pAlerts++;
                 if (vs.isNegative) negCount++;
                 if (vs.sentiment === 'Bullish') bullish++;
-                if (vs.sentiment === 'Bearish') bearish++;
+                // zzz1360: a negative event counts against the bias even when its sentiment label says Neutral
+                if (vs.sentiment === 'Bearish' || (vs.isNegative && vs.sentiment !== 'Bullish')) bearish++;
                 if (vs.source === 'order' && vs.valueCr) totOrd += vs.valueCr;
                 if (vs.source === 'deal' && vs.valueCr) totDeal += vs.valueCr;
               }

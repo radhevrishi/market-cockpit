@@ -17,7 +17,8 @@ import { T, VERDICT_TONE, fmtPct, tint } from './tokens';
 
 const head: React.CSSProperties = { width: '100%', display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' };
 
-function Section({ title, hint, children, defaultOpen = false }: { title: string; hint?: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean }) {
+// zzz1360: each panel sits in its own section tab now (zzz1316), so it opens by default — a closed panel looked like an empty page.
+function Section({ title, hint, children, defaultOpen = true }: { title: string; hint?: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div style={{ ...card, marginTop: 12 }}>
@@ -34,7 +35,7 @@ function Section({ title, hint, children, defaultOpen = false }: { title: string
 export function ExposurePanel({ model, nameOf, onPick, source }: { model: ExposureModel; nameOf: (id: string) => string; onPick: (id: string) => void; source: string }) {
   const hint = model.total ? `${model.total} holding${model.total === 1 ? '' : 's'} · ${model.atRisk.length} in breakdown / TRIM / AVOID themes · ${model.unmatched.length} without a theme` : 'no holdings on this device';
   return (
-    <Section title="Your exposure" hint={hint} defaultOpen={model.atRisk.length > 0}>
+    <Section title="Your exposure" hint={hint}>
       {!model.total ? <div style={{ fontSize: 11.5, color: T.faint }}>No holdings found for this market ({source || 'no portfolio source'}). Lists are research, not positions, and are not counted here.</div> : (
         <div style={{ display: 'grid', gap: 10 }}>
           <div>

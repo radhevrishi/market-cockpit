@@ -4814,3 +4814,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1359 (8 Dec, tab audit — Discover + Charts): Company Lab loads companies 3 batches (of 4) at a time (was one batch after another);
   ContractionStrip + vcp-live ask the chart through `chartApiUrl(..., 'D', '2y', 'price')` so the shared chart cache serves one
   request (three different query strings had fetched the same chart three times).
+- zzz1360 (8 Dec, tab audit — Markets & News + Warrants): Theme Rotation panels in AnalyticsPanels open by default (each has its own
+  section tab since zzz1316; a closed "Weekly change log" / "Your exposure" made the section look empty). Signals bias: a negative
+  event counts as bearish even when labelled Neutral (bias said Bullish with 40 negatives); tile "High impact (any tier)". Warrants:
+  "Small + mid only" filter (default on, ≤ ₹30,000 Cr from the slim screener `mc`; unknown value stays; pref `smallMid` in mc:warrants:v1).

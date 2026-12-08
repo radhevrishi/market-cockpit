@@ -570,7 +570,7 @@ export default function CompanyIntelligencePage() {
             {/* Decision-ready stats */}
             <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
               {[
-                { label: 'High Impact', value: bias.highImpactCount, color: GREEN, filter: 'HIGH_IMPACT' as FilterType | null },
+                { label: 'High impact (any tier)', value: bias.highImpactCount, color: GREEN, filter: 'HIGH_IMPACT' as FilterType | null },
                 { label: 'Actionable', value: stats?.actionable ?? bias.buyCount ?? 0, color: GREEN, filter: 'BUY' as FilterType | null },
                 { label: 'Notable', value: stats?.notable ?? notableSignals.length ?? 0, color: '#3B82F6', filter: 'NOTABLE' as FilterType | null },
                 { label: 'Monitor', value: (stats?.monitor ?? 0) + (stats?.notable ?? 0), color: ACCENT, filter: 'HOLD' as FilterType | null },
