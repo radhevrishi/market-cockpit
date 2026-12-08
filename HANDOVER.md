@@ -93,7 +93,7 @@ Detailed history of every patch is in `CLAUDE.md`, starting at §24; one line pe
    - `curl -s https://market-cockpit-production.up.railway.app/api/healthz` shows a small `up_s` (fresh start);
    - `/api/v1/system-status` `build.commit` = your commit.
 5. Add one line for the patch to the bottom of `CLAUDE.md`, and update this file's sections 7–8.
-   - **Patch numbering:** last used **zzz1343** → next is **zzz1344**.
+   - **Patch numbering:** last used **zzz1347** → next is **zzz1348**.
    - A push of only `CLAUDE.md` / `HANDOVER.md` also redeploys (harmless).
 
 ### Hard rules that bite (tests enforce most)
@@ -241,6 +241,8 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1347 | 8 Dec | Transformational Gainers: 114 rows from 1 Dec carried Larsen & Toubro's order filing as their own event (the old NSE fault fixed in zzz1330f). A row or catalyst whose filing subject names another company ("X Limited has informed the Exchange…") is now dropped, also for stored rows when the board is read (`namesOtherCompany` in `lib/transformational/core.ts`). "Next Cupid ≥ 65 · 0" is correct: the top score is 64. | Live |
+| zzz1344–1346 | 8 Dec | **Server freezes.** Profiled each slot live and fixed the cause: radar (:07) re-classified every concall filing 4–5× through ~25 long regexes (now remembered + yields; 5.5 s → 0.76 s); guidance (:10) one `[^.]{0,80}` regex backtracking over whole documents + company names re-normalised per pair (4.2 s → ~1.5 s); special-situations refresh (:11, ~3.3 s) and its page build, and the news RSS build (~3.6 s) now yield; large KV values gzip off the main thread. | Live |
 | zzz1343 | 8 Dec | **Speed + cost pass over all 106 tabs.** Stock screener compressed (13 MB → 2.5 MB a visit; Command Center the same). Server freezes of 3–6 s every ~10 min fixed: the screener builds' per-company figure reads now yield. NSE's 12 MB latest-filings list reused 3 min instead of re-downloaded per date window. Entry Desk chart reads 98 → ~30 calls. Conviction tab reads the bench once (was 3×). Technicals refresh checks at most every 10 min. Multi-chart grid fits the window (volume pane was cut off). Weekly Review readable. Portfolio Catalysts explanation folds away. | Live (commit 598b62d75) |
 | zzz1342 | 8 Dec | Next Cupid v2: evidence read sentence by sentence; board labels are not evidence; a US company's home market is not export; "double wall lines", industry / national capacity, "capacity to" are not a capacity step. | Live |
 | zzz1338–1341 | 8 Dec | India charts adjusted for unadjusted corporate actions (HEGAM fix). Results table fills standalone years/quarters (CUPID). VCP score at new highs uses the base it broke out of. Drawings + auto-fit on Command Center and multi-chart. **Next Cupid score** (12 traits from Cupid's 36x run) + whole-market scan jobs `next-cupid-in/us`; score history per quarter for Cupid and PGEL. Next PGEL v5. | Live |
@@ -253,16 +255,10 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
 
 ## 8. Open work (do in this order when the owner says "continue")
 
-1. **Two server freezes are left** (measured 8 Dec after zzz1343).
-   - Fixed already: the India screener build slot (:25) went from a 4.2 s freeze to 0.55 s.
-   - Still freezing:
-     - `refresh-guidance-upgrades` (:10, ~60 s job): **4.2 s**;
-     - `radar-coverage` (:07 / :27 / :47): **5.5 s**.
-   - Fix both the same way: find the long synchronous loops and `await yieldToServer()` inside them.
-     - Guidance: `app/api/v1/guidance-upgrades/route.ts` and the universe build.
-     - Radar: `app/api/v1/concall-intel/transformation-screener/route.ts` + `lib/radar-*`.
-   - Profile across the slot with `/api/v1/ops/heap?cpu=60` (owner-only, in the browser).
-   - Check with `system-status → memory.samples[].loop.maxMs`. The goal is under 1,000 ms.
+1. **Server freezes: mostly fixed (zzz1344–1346), a few left.** Measured 8 Dec in the owner's browser.
+   - Fixed: radar (:07) 5.5 s → 0.76 s; guidance (:10) 4.2 s → ~1.5 s (rest is mostly garbage collection); special-situations (:11), its page build and the news feed build now yield.
+   - Still over 1 s: the guidance run (~1.5 s); a ~3 s stall around :05 from a screener build writing / reading one very large KV value (JSON.stringify + Postgres row parse of a huge blob; needs the value split, not a yield); other jobs at :27–:47 (4–6 s windows seen 13:37 / 13:47 UTC) not yet named.
+   - Method that works: in Chrome run back-to-back `fetch('/api/v1/ops/heap?cpu=60&top=25')` (don't await — CDP times out at 45 s) plus a `/api/healthz` probe every 1.5 s; match slow probes to the profile window. Map minified frames (`chunk._.js:line:col`) with a local `npx next build` — chunk hashes match production — and `@jridgewell/trace-mapping` on `.next/server/chunks/*.js.map`.
 2. **Next Cupid scan has thin evidence.**
    - India filing archive is only days deep (NSE gives no history).
    - Some companies have no growth guidance on file (CUPID shows 0 guides).

@@ -202,6 +202,20 @@ const BAD_CLASS = new Set(['NEGATIVE', 'NO_CATALYST', 'MARKET_MOVE_ONLY', 'LISTI
 
 interface Hit { id: string; label: string; kind: TgKind; strong: boolean; official: boolean; date: string | null; sentence: string; url: string | null }
 
+// zzz1347 — NSE's per-company announcement list returned the WHOLE exchange for a while (fixed at the source in zzz1330f), so
+// on 1 Dec 114 gainers were stored with Larsen & Toubro's order filing as their own event. A filing subject that names another
+// company ("Larsen & Toubro Limited has informed the Exchange about …") is never this company's event. Pure.
+const INFORMED_RE = /^\s*(.{2,120}?)\s+has\s+informed\s+the\s+exchange\b/i;
+const coNorm = (s: string) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(?:limited|ltd|pvt|private|the|india|co|company|corp(?:oration)?|inc|industries|and)\b/g, ' ').replace(/[^a-z0-9]+/g, '');
+export function namesOtherCompany(text: string | null | undefined, company: string, ticker: string): boolean {
+  const m = INFORMED_RE.exec(String(text || ''));
+  if (!m) return false;
+  const who = coNorm(m[1]), me = coNorm(company), tk = String(ticker || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!who) return false;
+  if (who === tk || (me && (who === me || who.includes(me) || me.includes(who)))) return false;
+  return true;
+}
+
 function hitsOf(it: AnyItem): Hit[] {
   const out: Hit[] = [];
   // zzz1168 — "only the most important": a deal counts as STRONG only when it is material to the company (an associate stake
@@ -219,6 +233,7 @@ function hitsOf(it: AnyItem): Hit[] {
     if (strong && kind === 'STRATEGIC' && !material) strong = false;
     if (strong && kind === 'ORDERS' && small) strong = false;
     if (id === 'guidance' && !/rais|upgrad|increas|higher|improv/i.test(String(c.sentence || ''))) continue;   // India: only a RAISED guide
+    if (namesOtherCompany(c.sentence, String(it.companyName || it.company || ''), String(it.ticker || '')) || namesOtherCompany(c.label, String(it.companyName || it.company || ''), String(it.ticker || ''))) continue;   // zzz1347
     const official = it.market === 'US' ? c.source === 'SEC' : (c.source === 'FILING' || c.confirmedByFiling === true);
     out.push({ id, label: String(c.label || id), kind, strong, official, date: c.date ?? null, sentence: String(c.sentence || ''), url: c.url ?? null });
   }
@@ -620,6 +635,8 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
     if (stated != null && x.facts.revenueYoY != null && Math.abs(x.facts.revenueYoY - stated) > Math.max(2, Math.abs(stated) * 0.15)) x.facts.revenueYoY = stated;
     if (x.whatChanged) x.whatChanged = x.whatChanged.replace(/\s*·\s*outlook:\s*[^·]*?\d+(?:\.\d+)?%\s*[–-]\s*\$[^·]*/i, '') || null;
   }
+  // zzz1347 — another company's filing stored as this company's event (1 Dec NSE leak): not this company's event, drop the row
+  if (namesOtherCompany(x.headline, x.company, x.ticker) || namesOtherCompany(x.quote, x.company, x.ticker)) return null;
   const texts = `${x.headline} \n ${x.whatChanged || ''} \n ${x.quote || ''} \n ${x.signals.join(' ; ')}`;
   const inflect = x.signals.some((g) => /^Earnings inflection/.test(g));
   // zzz1278 — quarter labels and junk headlines on rows that stand on their filed figures

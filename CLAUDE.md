@@ -4763,3 +4763,16 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Multi-chart fits the window (`data-fit`, measured top). Weekly Review uses the app font. Portfolio Catalysts (IN + US)
   explanation in a closed <details>. AI spend Dec 1–8 = $3.94 — no AI change needed. Use /api/v1/ops/heap?cpu=60 across a
   job's slot to find freezes; system-status → memory.heavyJobs gives the job times.
+- zzz1344 (8 Dec): radar + guidance freezes, profiled live. Concall feed: `classifyConcallFiling` memoised (bounded map, copy
+  returned) — each filing was classified 4–5× per build through ~25 long regexes (~5 s); `dedupeConcallFilingsAsync`,
+  `countConcallsAsync`, `yieldEvery` used in live-feed + transformation-screener loops. Guidance: `timingEffectsOf`'s
+  `[^.]{0,80}\b(cue)` regex backtracked at every character of whole documents — `timingSnippets` finds the cue first, same matches
+  (600-text equivalence test); `mergeExtractedEvents` normalises names once per event. kv: `packLargeAsync` (gzip in thread pool).
+  Radar slot 5.5 s → 0.76 s; guidance 4.2 s → ~1.5 s.
+- zzz1345/1346 (8 Dec): special-situations `buildFeed` loops yield every 40 items; radar adapter `splitRadarInputs` /
+  `assembleGatedFeed` are pausable generators (`*Async` runners, sync wrappers unchanged); news RSS item loop yields every 3 items.
+  Profile frames map to source: local `npx next build` gives the same chunk hashes as production; use the .js.map files.
+- zzz1347 (8 Dec): Transformational Gainers — 114 rows (session 1 Dec) carried "Larsen & Toubro Limited has informed the Exchange…"
+  (NSE per-symbol list leak, fixed at source in zzz1330f). `namesOtherCompany` drops such catalysts in `hitsOf` and such rows in
+  `reviewItem` (so stored rows are cleaned on read). Next Cupid ≥ 65 = 0 is real (top 64, KANOHAR).
+
