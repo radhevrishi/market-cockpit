@@ -110,6 +110,9 @@ const marginOf = (q: CupidQuarter | undefined) => (q && fin(q.op) && fin(q.sales
 export function nextCupidOf(x: CupidInput): NextCupid {
   const b = x.base, m = b.market, snap = b.snap || {};
   const texts = [...b.texts, ...x.extraTexts, ...x.capex.flatMap((c) => [c.headline, c.text])].filter(Boolean);
+  // zzz1341e — an MoU / tie-up / letter of intent or a line our own reader marked "not an order" is never demand evidence
+  const NOT_ORDER_RE = /\b(?:MoU|memorandum of understanding|tie-?up|not an order|non-binding|letter of intent|LoI|to explore)\b/i;
+  const demandTexts = texts.filter((t) => !NOT_ORDER_RE.test(t));
   const Y = readYears(b.years);
   const qs = x.quarters.filter((q) => fin(q.sales));
   const traits: CupidTrait[] = [];
@@ -144,7 +147,7 @@ export function nextCupidOf(x: CupidInput): NextCupid {
   }
   // 2. exports / international / institutional demand
   {
-    const exportTexts = texts.filter((t) => new RegExp(EXPORT_RE.source, 'i').test(t));
+    const exportTexts = demandTexts.filter((t) => new RegExp(EXPORT_RE.source, 'i').test(t));
     const exportOrders = exportTexts.filter((t) => LEAD_ORDER_RE.test(t));
     const n = countDistinct(exportTexts, EXPORT_RE);
     const big = fin(b.orderToRevenuePct) && b.orderToRevenuePct >= 10 && exportOrders.length > 0;
@@ -169,7 +172,7 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     let otr = b.orderToRevenuePct;
     if (!fin(otr) && m === 'IN' && fin(salesYear) && salesYear > 0) {
       let best = 0;
-      for (const t of texts) {
+      for (const t of demandTexts) {
         if (!/\b(?:orders?|contracts?|letters? of (?:award|intent)|LoA|work orders?|purchase orders?)\b/i.test(t) || /order ?book|outstanding|cumulative|total orders/i.test(t)) continue;
         for (const mm of t.matchAll(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d+)?)\s?(crores?|cr\b|lakhs?|lacs?)/gi)) {
           let v = Number(mm[1].replace(/,/g, '')); if (!fin(v)) continue;
@@ -199,11 +202,13 @@ export function nextCupidOf(x: CupidInput): NextCupid {
   if (!fin(qSales)) qSales = fin(b.facts.revenueYoY) ? b.facts.revenueYoY : fin(snap.revQYoY) ? snap.revQYoY : null;
   if (!fin(qProfit)) qProfit = fin(b.facts.patYoY) ? b.facts.patYoY : fin(snap.epsQYoY) ? snap.epsQYoY : null;
   if (fin(qProfit)) qProfit = Math.max(-100, Math.min(400, qProfit));
+  const lastNp = qs[qs.length - 1]?.np;
+  const profitWord = (v: number) => (fin(lastNp) && lastNp < 0 ? 'profit swung to a loss' : `profit ${pctS(v)}`);
   {
     const mNow = marginOf(qs[qs.length - 1]), mYa = qs.length ? marginOf(yearAgo(qs, qs.length - 1) ?? undefined) : null;
     const dm = fin(mNow) && fin(mYa) ? mNow - mYa : fin(b.facts.marginNow) && fin(b.facts.marginPrior) ? b.facts.marginNow - b.facts.marginPrior : fin(snap.opmTTM) && fin(snap.opmFY) ? snap.opmTTM - snap.opmFY : null;
     const lev = fin(qSales) && fin(qProfit) && qSales >= 15 && qProfit >= qSales * 1.3;
-    const bits = [fin(qSales) ? `sales ${pctS(qSales)}` : null, fin(qProfit) ? `profit ${pctS(qProfit)}` : null, fin(dm) ? `margin ${dm >= 0 ? '+' : ''}${dm.toFixed(1)} pts` : null].filter(Boolean).join(', ');
+    const bits = [fin(qSales) ? `sales ${pctS(qSales)}` : null, fin(qProfit) ? profitWord(qProfit) : null, fin(dm) ? `margin ${dm >= 0 ? '+' : ''}${dm.toFixed(1)} pts` : null].filter(Boolean).join(', ');
     if (lev || (fin(dm) && dm >= 3 && fin(qSales) && qSales >= 15)) add('leverage', 'PASS', `latest quarter: ${bits}`);
     else if ((fin(qSales) && fin(qProfit) && qSales > 0 && qProfit > qSales) || (fin(dm) && dm >= 1.5)) add('leverage', 'PARTIAL', `latest quarter: ${bits}`);
     else if (fin(dm) && dm <= -3) add('leverage', 'FAIL', `margins shrinking — ${bits}`);
@@ -286,7 +291,7 @@ export function nextCupidOf(x: CupidInput): NextCupid {
   let proof: NextCupid['proof'];
   const accel = fin(qSales) && qSales >= 25 && fin(qProfit) && qProfit >= qSales;
   if (accel) proof = { state: 'PROVEN', why: `latest quarter sales ${pctS(qSales as number)}, profit ${pctS(qProfit as number)} — the plan is showing in the results` };
-  else if (fin(qSales) && qSales >= 15) proof = { state: 'EARLY', why: `latest quarter sales ${pctS(qSales)}${fin(qProfit) ? `, profit ${pctS(qProfit)}` : ''} — growing, not yet the step-up` };
+  else if (fin(qSales) && qSales >= 15) proof = { state: 'EARLY', why: `latest quarter sales ${pctS(qSales)}${fin(qProfit) ? `, ${profitWord(qProfit)}` : ''} — growing, not yet the step-up` };
   else if (fin(qSales)) proof = { state: 'NONE', why: `latest quarter sales ${pctS(qSales)} — the results do not show the change yet` };
   else proof = { state: 'NOT_KNOWN', why: 'latest quarter figures not known' };
   if (proof.state === 'EARLY' && score > 72) { score = 72; caps.push('results growing but not yet accelerating — capped at 72'); }
