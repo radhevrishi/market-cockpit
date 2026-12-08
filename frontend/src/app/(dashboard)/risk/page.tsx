@@ -188,7 +188,7 @@ async function loadDesk(signal: AbortSignal): Promise<DeskData> {
   const usTickers = Array.from(new Set(foreignHoldings.filter(h => h.listing === 'US').map(h => h.ticker)));
   const tickerQuery = (tickers: string[]) => encodeURIComponent(tickers.join(','));
   const [indiaQuotes, foreignQuotes, usSectors, screener, grades] = await Promise.all([
-    indiaTickers.length ? read(`/api/market/quotes?market=india&fields=${INDIA_FIELDS}`) : null,
+    indiaTickers.length ? read(`/api/market/quotes?market=india&fields=${INDIA_FIELDS}&tickers=${tickerQuery(indiaTickers)}`) : null,
     foreignHoldings.length ? read('/api/v1/us-book/quotes?includeInr=1') : null,
     usTickers.length ? read(`/api/market/quotes?market=us&fields=${US_FIELDS}&tickers=${tickerQuery(usTickers)}`) : null,
     indiaTickers.length ? read('/api/market/sector-map') : null,
@@ -223,7 +223,9 @@ async function loadDesk(signal: AbortSignal): Promise<DeskData> {
     const quantity = Number(h.quantity);
     if (!symbol || !Number.isFinite(quantity) || quantity <= 0) continue;
     const raw = indiaMarks.get(symbol);
-    const quote = !recentIndiaSnapshot || raw?.staleEOD ? null : toQuoteLite(raw, 'india');
+    // zzz1361: the last close (staleEOD = the exchange's end-of-day price) is a fair mark for weights and risk;
+    // dropping it left every India holding without a value outside market hours.
+    const quote = !recentIndiaSnapshot ? null : toQuoteLite(raw, 'india');
     const livePrice = quote?.price && quote.price > 0 ? quote.price : null;
     const cost = Number(h.entryPrice);
     const entryPrice = Number.isFinite(cost) && cost > 0 ? cost : null;

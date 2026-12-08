@@ -4818,3 +4818,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   section tab since zzz1316; a closed "Weekly change log" / "Your exposure" made the section look empty). Signals bias: a negative
   event counts as bearish even when labelled Neutral (bias said Bullish with 40 negatives); tile "High impact (any tier)". Warrants:
   "Small + mid only" filter (default on, ≤ ₹30,000 Cr from the slim screener `mc`; unknown value stays; pref `smallMid` in mc:warrants:v1).
+- zzz1361 (8 Dec, tab audit — Tools & Learn): Risk desk (/book-tools?view=risk) dropped every India holding whose quote was the
+  exchange's end-of-day price (staleEOD) — outside market hours all India rows showed "—" and weights counted the US book only. The last
+  close is now used as the mark (still ≤ 7 days old), and the quote call names the holdings (`tickers=`). Other Tools & Learn tabs
+  (valuation, simulators, my-system, library, earnings-trigger, research, journal) loaded clean in the live check.
