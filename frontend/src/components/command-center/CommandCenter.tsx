@@ -27,6 +27,7 @@ import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
 import ResultsTable from './ResultsTable';   // zzz1335
 import ContractionStrip from './ContractionStrip';   // zzz1337
+import { useVcpLive } from '@/lib/command-center/vcp-live';
 import VolumeQualityStrip, {type VolumeScoreReport} from './VolumeQualityStrip';
 import type {VolumeSymbol} from '@/lib/command-center/volume-evidence-loader';
 import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
@@ -61,7 +62,7 @@ function metricOf(s: CcScreen | null, r: ScreenRow): { label: string; text: stri
     case 'tight': return { label: 'To pivot', text: fin(a.wt3P) && fin(r.px) ? pct((r.px / a.wt3P - 1) * 100) : '—' };
     case 'pocket-pivot': return { label: 'Pivot', text: fin(a.ppD) ? (a.ppD === 0 ? 'today' : `${a.ppD}d ago`) : '—' };
     case 'stage2-early': return { label: 'Weeks', text: fin(a.twWk) ? String(a.twWk) : '—' };
-    case 'vcp': return { label: 'Footprint', text: fin(a.ctrT) && fin(a.ctrW) ? `${a.ctrW}W ${Math.round(a.ctrD1 ?? 0)}/${Math.round(a.ctrDL ?? 0)} ${a.ctrT}T` : '—' };   // zzz1337
+    case 'vcp': return { label: 'Base', text: fin(a.ctrT) && fin(a.ctrW) ? `${a.ctrW} wk · ${a.ctrT} contr. · ${Math.round(a.ctrD1 ?? 0)}%→${Math.round(a.ctrDL ?? 0)}%` : '—' };   // zzz1337
     case 'golden-cross': {   // zzz1336 — when, and how far the 50-day now sits above the 200-day (a hair-thin cross can flip back)
       const gap = fin(r.sma50) && fin(r.sma200) && r.sma200 > 0 ? (r.sma50 / r.sma200 - 1) * 100 : null;
       return { label: 'Crossed · gap', text: fin(a.gcD) ? `${a.gcD === 0 ? 'today' : `${a.gcD}d ago`}${gap != null ? ` · +${gap.toFixed(1)}%` : ''}${gap != null && gap < 0.5 ? ' thin' : ''}` : '—' };
@@ -260,9 +261,18 @@ export default function CommandCenter() {
   const [minBuy, setMinBuy] = useState(0);
   const [bothStrong,setBothStrong]=useState(false);
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
+  // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
+  const vcpNeed = useMemo(() => result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result]);
+  const vcpLive = useVcpLive(vcpNeed, m, 200);
+  const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; live: boolean } | null => {
+    const a = r as any;
+    if (fin(a.ctrS)) return { s: a.ctrS, T: a.ctrT ?? null, W: a.ctrW ?? null, D1: a.ctrD1 ?? null, DL: a.ctrDL ?? null, Tp: a.ctrTp ?? null, Pv: a.ctrPv ?? null, Vd: a.ctrVd ?? null, live: false };
+    const v = vcpLive.get(r.t);
+    return v && v.score != null ? { s: v.score, T: v.count, W: v.weeks, D1: v.firstDepth, DL: v.lastDepth, Tp: v.toPivot, Pv: v.pivot, Vd: v.volDry, live: true } : null;
+  };
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens?null:({ k: convergence?'convergence':'buy', d: -1 }));
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const base = result.filter((r) => (!techOnly || techKeys.has(normTicker(r.t))) && (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
     if (!sort || (sort.k==='convergence'&&!convergence)) return base;
@@ -439,7 +449,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -452,7 +462,7 @@ export default function CommandCenter() {
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}</b>:<span className="dim" title="No recent verified score. Select this stock to read chart evidence.">N/A</span>})()}</td>
-                        <td className="n">{(()=>{const a=r as any;if(!fin(a.ctrS))return <span className="dim" title="No base to read (new high in the last 3 weeks, or too little history)">—</span>;const v=a.ctrS as number;const fp=fin(a.ctrT)&&a.ctrT>=2&&fin(a.ctrW)?`${a.ctrW}W ${Math.round(a.ctrD1??0)}/${Math.round(a.ctrDL??0)} ${a.ctrT}T`:'no contraction run';return <b title={`Contraction (VCP) Score · ${fp}${fin(a.ctrTp)?` · ${a.ctrTp>0?a.ctrTp+'% above':Math.abs(a.ctrTp)+'% below'} pivot ${a.ctrPv}`:''}${fin(a.ctrVd)?` · volume ${a.ctrVd}×`:''}`} style={{color:v>=80?'#15803d':v>=65?'#16a34a':v>=50?'#b45309':'#dc2626'}}>{v}{fin(a.ctrT)&&a.ctrT>=2?<small style={{fontWeight:500}}> {a.ctrT}T</small>:null}</b>})()}</td>
+                        <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/new high/i.test(why)?'at highs':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small></span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>

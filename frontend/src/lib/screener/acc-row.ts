@@ -48,8 +48,8 @@ export function accEntry(done: DailyBars, market?: ScreenMarket, now?: Date): Ac
       const v=volumeQualityWithFreshness(b,market,cut);
       if(v.score!==null&&v.asOf){out.volumeQuality=v.score;out.volumeQualityAt=v.asOf;out.volumeQualityV=VOLUME_SCORE_VERSION;}
       // zzz1337 — Contraction (VCP) Score from the same completed bars
-      const cr=contractionScore(b);
-      if(cr.score!==null){const o:any=out;o.ctrS=cr.score;o.ctrT=cr.count;o.ctrV=CONTRACTION_VERSION;
+      const cr=contractionScore(b);(out as any).ctrV=CONTRACTION_VERSION;   // stamped even with no base, so the company is not re-read for it
+      if(cr.score!==null){const o:any=out;o.ctrS=cr.score;o.ctrT=cr.count;
         if(fin(cr.weeks))o.ctrW=cr.weeks;if(fin(cr.firstDepth))o.ctrD1=cr.firstDepth;if(fin(cr.lastDepth))o.ctrDL=cr.lastDepth;
         if(fin(cr.pivot))o.ctrPv=cr.pivot;if(fin(cr.toPivot))o.ctrTp=cr.toPivot;if(fin(cr.volDry))o.ctrVd=cr.volDry;}
     }

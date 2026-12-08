@@ -15,10 +15,14 @@
 //                  higher lows 10 · prior rise 10 · position to pivot 5.
 // Caps: under the 200-day average ≤ 40 (not a Stage 2 base) · under the 50-day ≤ 70 · fewer than 2 contractions ≤ 35 ·
 //       more than 8% above the pivot ≤ 60 (already broke out — late).
-// Swings: a zig-zag on highs / lows that turns on a move of max(2.5%, the stock's typical daily range).
+// Swings: a zig-zag on highs / lows that turns on a move of 1.2× the stock's typical daily range, kept between 3% and 7%.
+// Volume: middle values (median) of daily volume, so a few odd days cannot swing it.
+// zzz1337c fixes after a 500-stock test + an independent review: pivot frozen at the last real contraction (a dip after a
+// breakout is not a contraction), the forming leg must be 3%+, footprint from the counted run, broken bars dropped, caps for
+// < 200 days of history (60), a 50%+ crash (40) and only 2 contractions (79 — grade A needs 3+).
 // ═══════════════════════════════════════════════════════════════════════════
 
-export const CONTRACTION_VERSION = 1;
+export const CONTRACTION_VERSION = 3;
 export interface CBar { date: string; open: number; high: number; low: number; close: number; volume: number }
 export interface Contraction { hiDate: string; hi: number; loDate: string; lo: number; depth: number; open: boolean }
 export interface CPart { name: string; points: number; max: number; evidence: string }
@@ -30,7 +34,7 @@ export interface ContractionRead {
   depths: number[];                  // % per contraction, oldest first (the sequence only)
   all: Contraction[];                // every pullback since the base began
   weeks: number | null;              // base length
-  firstDepth: number | null; lastDepth: number | null;   // firstDepth = the deepest pullback of the base
+  firstDepth: number | null; lastDepth: number | null;   // first and last pullback of the counted run
   footprint: string | null;          // "14W 22/5 3T"
   pivot: number | null; toPivot: number | null;   // % from the close to the pivot (negative = below)
   volDry: number | null;             // average volume in the last contraction ÷ 50-day average before the base
@@ -42,6 +46,7 @@ export interface ContractionRead {
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const r1 = (v: number) => Math.round(v * 10) / 10;
+const r2 = (v: number) => Math.round(v * 100) / 100;
 const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 /** linear 0..1 between a (0 points) and b (full points); works in either direction */
 const ramp = (v: number, a: number, b: number) => clamp((v - a) / (b - a));
@@ -69,7 +74,8 @@ export function zigzag(b: CBar[], from: number, th: number): Piv[] {
 }
 
 export function contractionScore(barsIn: CBar[]): ContractionRead {
-  const b = barsIn.filter((x) => [x.open, x.high, x.low, x.close, x.volume].every((v) => fin(v) && v >= 0) && x.high >= x.low && x.close > 0);
+  const b = barsIn.filter((x) => [x.open, x.high, x.low, x.close].every((v) => fin(v) && v > 0) && fin(x.volume) && x.volume >= 0
+    && x.low <= Math.min(x.open, x.close) && x.high >= Math.max(x.open, x.close));   // zzz1337c: no zero / broken bars
   const empty = (verdict: string): ContractionRead => ({ score: null, grade: null, verdict, count: 0, depths: [], all: [], weeks: null, firstDepth: null, lastDepth: null,
     footprint: null, pivot: null, toPivot: null, volDry: null, higherLows: null, priorRise: null, parts: [], caps: [] });
   if (b.length < 80) return empty(`Needs 80 daily bars, has ${b.length}.`);
@@ -90,13 +96,16 @@ export function contractionScore(barsIn: CBar[]): ContractionRead {
   for (let k = 0; k < zz.length; k++) {
     if (!zz[k].hi) continue;
     const next = zz[k + 1];
-    if (next && !next.hi) cs.push({ hiDate: b[zz[k].i].date, hi: zz[k].p, loDate: b[next.i].date, lo: next.p, depth: r1((1 - next.p / zz[k].p) * 100), open: false });
+    if (next && !next.hi) cs.push({ hiDate: b[zz[k].i].date, hi: r2(zz[k].p), loDate: b[next.i].date, lo: r2(next.p), depth: r1((1 - next.p / zz[k].p) * 100), open: false });
     else if (!next && k === zz.length - 1 && zz[k].i < n - 1) {
       // the current leg, still open: from the last swing high to the lowest low since
       let m = Infinity, mi = -1;
       for (let i = zz[k].i + 1; i < n; i++) if (b[i].low < m) { m = b[i].low; mi = i; }
       const d = (1 - m / zz[k].p) * 100;
-      if (mi >= 0 && d >= 1) cs.push({ hiDate: b[zz[k].i].date, hi: zz[k].p, loDate: b[mi].date, lo: m, depth: r1(d), open: true });
+      // zzz1337c: the still-forming leg counts only when it is a real pullback (3%+) AND its high is not a breakout above
+      // the last contraction's high (a dip after a breakout is not a new contraction — the pivot stays where it was)
+      const prevHi = cs.length ? cs[cs.length - 1].hi : b[L].high;
+      if (mi >= 0 && d >= 3 && zz[k].p <= prevHi * 1.005) cs.push({ hiDate: b[zz[k].i].date, hi: zz[k].p, loDate: b[mi].date, lo: m, depth: r1(d), open: true });
     }
   }
   // the shrinking sequence: the longest run ending at the latest pullback where each is ≤ 85% of the one before
@@ -139,7 +148,7 @@ export function contractionScore(barsIn: CBar[]): ContractionRead {
   add('Prior rise into the base', 10, priorRise == null ? 0 : ramp(priorRise, 15, 30), priorRise == null ? 'not enough history before the base' : `+${Math.round(priorRise)}% in the 6 months before it (30%+ wanted)`);
   // within 3% under the pivot = full; 3–15% under = less; above it, less the further it ran (8%+ = late)
   const posFrac = toPivot > 0 ? ramp(toPivot, 8, 0) : toPivot >= -3 ? 1 : ramp(toPivot, -15, -3);
-  add('Near the pivot', 5, posFrac, `${toPivot > 0 ? `${toPivot}% above` : `${Math.abs(toPivot)}% below`} the pivot ${r1(pivot)}`);
+  add('Near the pivot', 5, posFrac, `${toPivot > 0 ? `${toPivot}% above` : `${Math.abs(toPivot)}% below`} the pivot ${r2(pivot)}`);
   let score = Math.round(parts.reduce((s, p) => s + p.points, 0));
   const caps: string[] = [];
   const s200 = sma(c, 200, n - 1), s50 = sma(c, 50, n - 1);
@@ -149,12 +158,24 @@ export function contractionScore(barsIn: CBar[]): ContractionRead {
   if (count < 2) cap(35, 'fewer than 2 contractions (max 35)');
   if (toPivot > 8) cap(60, 'already more than 8% above the pivot — late (max 60)');
   if (dd != null && dd < 8) cap(50, 'deepest pullback under 8% — a tight flag, not a VCP (max 50)');
+  if (count >= 2 && first && first.depth < 8) cap(50, `the counted pullbacks start at only ${first.depth}% — a tight flag, not a VCP (first one should be 8%+) (max 50)`);
+  if (dd != null && dd > 50) cap(40, 'a pullback of more than 50% — a crash, not a base (max 40)');
+  if (!fin(s200)) cap(60, 'under 200 days of history — the 200-day trend cannot be checked (max 60)');
+  if (count === 2) cap(79, 'only 2 contractions — grade A needs 3 or more (max 79)');
+  if (volDry != null && volDry > 1.2) cap(64, `volume is ${volDry}× the pre-base level — not drying up (max 64)`);
+  // zzz1337d — a VCP tightens NEAR THE TOP of its base: the last contraction's high (the pivot) within 10% of the base's top,
+  // and the shrinking run starting in the upper part of the base. Wiggles low in a base are not a VCP.
+  const top = b[L].high;
+  if (count >= 2 && pivot < top * 0.9) cap(45, `the tightening is ${Math.round((1 - pivot / top) * 100)}% below the base's top — not near the highs (max 45)`);
+  if (count >= 2 && first && first.hi < top * 0.85) cap(45, 'the shrinking pullbacks start low in the base, not from its top (max 45)');
   const grade = score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 50 ? 'C' : 'D';
   const verdict = count < 2 ? 'No contraction sequence yet'
+    : caps.some((c) => c.includes('below the base') || c.includes('low in the base')) ? 'Not a VCP — tightening is low in the base'
+    : toPivot > 8 ? 'Extended — already broke out'
     : toPivot > 0 && toPivot <= 8 ? (grade === 'A' || grade === 'B' ? 'Breaking out of a good VCP' : 'Through the pivot of a weak base')
-    : dd != null && dd < 8 ? 'Tight flag — too shallow for a VCP'
+    : (dd != null && dd < 8) || (count >= 2 && first && first.depth < 8) ? 'Tight flag — too shallow for a VCP'
     : grade === 'A' ? 'Textbook VCP' : grade === 'B' ? 'Good VCP forming' : grade === 'C' ? 'VCP forming — not tight yet' : 'Weak / not a VCP';
-  const footprint = count >= 2 && deepest && last ? `${weeks}W ${Math.round(deepest.depth)}/${Math.round(last.depth)} ${count}T` : null;
-  return { score, grade, verdict, count, depths: seq.map((x) => x.depth), all: cs, weeks, firstDepth: deepest?.depth ?? null, lastDepth: last?.depth ?? null,
-    footprint, pivot: r1(pivot), toPivot, volDry, higherLows, priorRise, parts, caps };
+  const footprint = count >= 2 && first && last ? `${weeks}W ${Math.round(first.depth)}/${Math.round(last.depth)} ${count}T` : null;   // zzz1337c: the counted run
+  return { score, grade, verdict, count, depths: seq.map((x) => x.depth), all: cs, weeks, firstDepth: count >= 2 ? first?.depth ?? null : deepest?.depth ?? null, lastDepth: last?.depth ?? null,
+    footprint, pivot: r2(pivot), toPivot, volDry, higherLows, priorRise, parts, caps };
 }

@@ -35,3 +35,20 @@ describe('zzz1337 contraction score', () => {
     assert.ok(CC_SCREENS.some((s) => s.id === 'vcp')); assert.equal(screenFamily('vcp'), 'Setup');
   });
 });
+
+describe('zzz1337c review fixes', () => {
+  const base: Array<[number, number, number, number]> = [[50, 100, 100, 1200], [100, 76, 15, 1300], [76, 98, 15, 900], [98, 86.2, 10, 800], [86.2, 97, 10, 700], [97, 92.2, 6, 500], [92.2, 96, 5, 450]];
+  test('a dip after a breakout does not move the pivot or add a contraction', () => {
+    const before = contractionScore(build(base));
+    const r = contractionScore(build([...base, [96, 99.6, 3, 900], [99.6, 98.2, 2, 500]]));   // through the pivot, then a 1.4% dip
+    assert.equal(r.count, 3); assert.equal(r.pivot, before.pivot); assert.ok((r.toPivot ?? 0) > 0, String(r.toPivot));
+  });
+  test('a bar with low 0 is dropped', () => {
+    const b = build(base); b[230] = { ...b[230], low: 0 };
+    assert.ok(Math.max(...contractionScore(b).depths) < 30);
+  });
+  test('2 contractions cannot be grade A', () => {
+    const r = contractionScore(build([[50, 100, 100, 1200], [100, 80, 15, 1300], [80, 98, 15, 700], [98, 93, 8, 500], [93, 97, 4, 450]]));
+    assert.equal(r.count, 2); assert.ok((r.score ?? 0) <= 79);
+  });
+});

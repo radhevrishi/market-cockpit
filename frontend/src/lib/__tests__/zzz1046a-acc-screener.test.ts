@@ -66,7 +66,7 @@ test('zzz1046a techEntry: accumulation figures from the COMPLETED sessions only,
 
 test('zzz1046a accEntry: short history stores only the version (blank figures, never zeros); coverage note', () => {
   const e = accEntry(make(40, () => [0.5, 1, 0.5]), 'US', NOW);
-  assert.deepEqual(e, { accV: ACC_VERSION });
+  assert.deepEqual({ ...e, ctrV: undefined }, { accV: ACC_VERSION, ctrV: undefined });   // zzz1337: + the VCP score version stamp
   const note = accCoverageNote(new Map<string, any>([['AAA', { accV: ACC_VERSION, accS: 70 }], ['BBB', { accV: ACC_VERSION }], ['CCC', {}]]));
   assert.match(note, /2 of 3 companies read with version \d+, 1 with enough history for a grade — 1 wait for their next price read/);
 });
