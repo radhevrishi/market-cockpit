@@ -275,7 +275,9 @@ export function pitEvents(rows: readonly any[], symbol: string, from: string, to
     const role = cats.some((c) => /promoter/i.test(c)) ? 'Promoter group' : cats.some((c) => /director/i.test(c)) ? 'Director' : cats.some((c) => /key managerial|kmp/i.test(c)) ? 'Key manager' : cats.length ? cats[0] : 'Insider';
     const insider = /Promoter|Director|Key manager/.test(role);
     const verb = g.dir === 'buy' ? 'bought' : g.dir === 'sell' ? 'sold' : 'pledge / other change in';
-    const modeTxt = g.open ? (g.dir === 'sell' ? 'market sale' : 'market purchase') : [...g.modes][0]?.toLowerCase() || '';
+    const rawMode = [...g.modes][0]?.toLowerCase() || '';
+    // zzz1370 — NSE's "Others" mode is an off-market / other transfer; say so in words
+    const modeTxt = g.open ? (g.dir === 'sell' ? 'market sale' : 'market purchase') : /^others?$/.test(rawMode) ? 'off-market / other transfer' : rawMode;
     const title = `${role} ${verb} ${g.shares > 0 ? fmtShares(g.shares) : 'shares'}${g.value > 0 ? ` (${fmtRs(g.value)})` : ''}${modeTxt ? ` · ${modeTxt}` : ''}`;
     const big = g.value >= 5e7;
     const importance: FeedEvent['importance'] = g.dir === 'other' ? 1 : g.open && insider ? (big ? 3 : 2) : g.open ? 1 : 0;

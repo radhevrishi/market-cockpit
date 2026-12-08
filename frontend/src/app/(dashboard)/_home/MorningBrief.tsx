@@ -11,6 +11,7 @@ import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-cataly
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
 import { NewsCard, TransformCard, useMyNames } from './BriefFeeds';
+import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
@@ -60,9 +61,11 @@ function readIndia(): Held[] {
     return [...out.values()];
   } catch { return []; }
 }
+let usCashRead: Record<string, number> | null = null;
 async function readUs(): Promise<Held[]> {
   try {
     const j = await fetch('/api/v1/us-book', { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null));
+    usCashRead = (j?.book?.cash && typeof j.book.cash === 'object') ? j.book.cash : (j?.cash && typeof j.cash === 'object' ? j.cash : null);
     const hs = j?.book?.holdings || j?.holdings || [];
     return hs.filter((h: any) => h?.ticker && (h.listing == null || h.listing === 'US') && Number(h.quantity) > 0)
       .map((h: any) => ({ sym: norm(h.ticker), market: 'US' as Mk, qty: Number(h.quantity), cost: Number(h.avgPrice) > 0 ? Number(h.avgPrice) : null }));
@@ -119,32 +122,45 @@ async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
 }
 
 // ── small UI pieces ────────────────────────────────────────────────────────
-const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 12, background: 'var(--mc-bg-1)', padding: '12px 14px', minWidth: 0 };
-function Card({ title, link, linkLabel = 'Open →', children, note }: { title: string; link?: string; linkLabel?: string; children: ReactNode; note?: string }) {
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
+function Card({ title, link, linkLabel = 'Open →', children, note }: { title: string; link?: string; linkLabel?: string; children: ReactNode; note?: ReactNode }) {
   return (
     <section style={card}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-        <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h2>
-        {note ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{note}</span> : null}
-        {link ? <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 12.5, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink> : null}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: note ? 2 : 10 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--mc-text-1)' }}>{title}</h2>
+        {link ? <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 15, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink> : null}
       </div>
+      {note ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.4 }}>{note}</div> : null}
       {children}
     </section>
   );
 }
-const Empty = ({ children }: { children: ReactNode }) => <div style={{ fontSize: 13, color: 'var(--mc-text-4)', padding: '4px 0' }}>{children}</div>;
-const Loading = ({ what }: { what: string }) => <div style={{ fontSize: 13, color: 'var(--mc-text-4)', padding: '4px 0' }}>Reading {what}…</div>;
+const Empty = ({ children }: { children: ReactNode }) => <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', padding: '4px 0' }}>{children}</div>;
+const Loading = ({ what }: { what: string }) => <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', padding: '4px 0' }}>Reading {what}…</div>;
 function Line({ left, right, sub, color, href }: { left: ReactNode; right?: ReactNode; sub?: ReactNode; color?: string; href?: string }) {
   const body = (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 10px', padding: '6px 0', borderTop: '1px solid var(--mc-border-1)', alignItems: 'baseline' }}>
-      <div style={{ fontSize: 13.5, fontWeight: 800, color: color || 'var(--mc-text-1)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{left}</div>
-      <div style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{right}</div>
-      {sub ? <div style={{ gridColumn: '1 / -1', fontSize: 12.5, color: 'var(--mc-text-3)', marginTop: 1, lineHeight: 1.35 }}>{sub}</div> : null}
+      <div style={{ fontSize: 15, fontWeight: 800, color: color || 'var(--mc-text-1)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{left}</div>
+      <div style={{ fontSize: 14.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{right}</div>
+      {sub ? <div style={{ gridColumn: '1 / -1', fontSize: 14, color: 'var(--mc-text-3)', marginTop: 1, lineHeight: 1.35 }}>{sub}</div> : null}
     </div>
   );
   return href ? <NavLink href={href} style={{ textDecoration: 'none', display: 'block' }}>{body}</NavLink> : body;
 }
-const Flag = ({ m }: { m: Mk }) => <span title={m === 'IN' ? 'India' : 'USA'} style={{ fontSize: 12 }}>{m === 'IN' ? '🇮🇳' : '🇺🇸'}</span>;
+// zzz1370 — extended names are left out; the rule is stated and one click shows them
+function ExtNote({ n, on, set }: { n: number; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <span style={{ display: 'block', marginTop: 3 }}>
+      Extended names left out: {EXTENDED_RULE}.{' '}
+      {n > 0 || on ? (
+        <button type="button" onClick={() => set(!on)} style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '1px 9px', fontSize: 14, fontWeight: 700, cursor: 'pointer', background: on ? 'var(--mc-warn)' : 'transparent', color: on ? '#000' : 'var(--mc-text-2)' }}>
+          {on ? 'Hide extended names' : `${n} hidden · show`}
+        </button>
+      ) : <span>None hidden now.</span>}
+    </span>
+  );
+}
+const Flag = ({ m }: { m: Mk }) => <span title={m === 'IN' ? 'India' : 'USA'} style={{ fontSize: 13.5 }}>{m === 'IN' ? '🇮🇳' : '🇺🇸'}</span>;
 
 const REGIME_COLOR: Record<string, string> = { BULL: 'var(--mc-bullish)', RECOVERY: 'var(--mc-cyan)', PULLBACK: 'var(--mc-cyan)', CORRECTION: 'var(--mc-warn)', BEAR: 'var(--mc-bearish)' };
 const REGIME_PLAIN: Record<string, string> = {
@@ -170,6 +186,10 @@ export default function MorningBrief() {
   const [grades, setGrades] = useState<any[] | null>(null);
   const [soon, setSoon] = useState<Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> | null>(null);
   const [beats, setBeats] = useState<Array<{ m: Mk; e: any; held: boolean }> | null>(null);
+  // zzz1370 — price vs its averages for the names shown (extended names are hidden), and cash per market
+  const [tech, setTech] = useState<Map<string, any>>(new Map());
+  const [showExt, setShowExt] = useState(false);
+  const [cash, setCash] = useState<{ IN: number | null; US: { usd: number; other: Array<[string, number]> } | null }>({ IN: null, US: null });
   // zzz1364: India / USA / Both for the whole page (default Both, remembered).
   const [mk, setMk] = useState<'BOTH' | 'IN' | 'US'>('BOTH');
   const [tool, setTool] = useState<string>('ALL');
@@ -189,9 +209,19 @@ export default function MorningBrief() {
       .then((j) => { if (alive) setRegimeFallback(j); });
     (async () => {
       const us = await readUs();
+      if (usCashRead) {
+        const c = usCashRead;
+        const other = Object.entries(c).filter(([k, v]) => k !== 'USD' && k !== 'BASE' && Number(v)) as Array<[string, number]>;
+        setCash((x) => ({ ...x, US: { usd: Number(c.USD) || 0, other } }));
+      }
       const all = [...india, ...us];
       if (!alive) return;
       setHeld(all);
+      try {
+        const cp = JSON.parse(localStorage.getItem('mc_portfolio_cash_positions_v1') || '[]');
+        const inCash = (Array.isArray(cp) ? cp : []).reduce((a: number, c: any) => a + (Number(c?.amount) || 0), 0);
+        setCash((c) => ({ ...c, IN: Array.isArray(cp) && cp.length ? inCash : null }));
+      } catch { /* */ }
       const inSyms = india.map((h) => h.sym);
       const usSyms = us.map((h) => h.sym);
       // ── quotes ──
@@ -302,8 +332,26 @@ export default function MorningBrief() {
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
   const rows: any[] = intel?.rows || [];
   const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
-  const atEntry = useMemo(() => rows.filter((r) => show(r.market) && r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length)
+  useEffect(() => {
+    if (!rows.length) return;
+    let alive = true;
+    for (const m of ['IN', 'US'] as Mk[]) {
+      const ts = [...new Set(rows.filter((r) => r.market === m && (r.list === 'READY' || r.list === 'WATCH')).map((r) => String(r.ticker)))].slice(0, 500);
+      if (!ts.length) continue;
+      fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(ts.join(','))}`, { signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((j) => { if (!alive || !Array.isArray(j?.rows)) return; setTech((old) => { const n = new Map(old); for (const x of j.rows) n.set(`${m}:${String(x.t).toUpperCase()}`, x); return n; }); });
+    }
+    return () => { alive = false; };
+  }, [rows]);
+  const extOf = (r: any): string | null => {
+    const t = tech.get(`${r.market}:${String(r.ticker).toUpperCase()}`);
+    if (!t) return null;
+    return extendedReason({ px: t.px ?? r.px, ema21: t.ema21, sma50: t.sma50, atrP: t.atrP, trigger: r.entry?.trigger });
+  };
+  const atEntryAll = useMemo(() => rows.filter((r) => show(r.market) && r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), [rows, mk, heldSet]);
+  const atEntry = useMemo(() => (showExt ? atEntryAll : atEntryAll.filter((r) => isHeldRow(r) || !extOf(r))), [atEntryAll, tech, showExt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const extHiddenEntries = useMemo(() => atEntryAll.filter((r) => !isHeldRow(r) && extOf(r)), [atEntryAll, tech]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Names you do NOT own, at an entry, with the tools that flagged them.
   const newEntries = useMemo(() => atEntry.filter((r) => !isHeldRow(r)), [atEntry]);
   const heldEntries = useMemo(() => atEntry.filter((r) => isHeldRow(r)).slice(0, 8), [atEntry]);
@@ -321,8 +369,10 @@ export default function MorningBrief() {
     return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
   }, [newEntries, tool, multiMin]);
   // zzz1367 — names at an entry AND clean names still waiting for one (no vetoes); never names you own.
-  const catalysts = useMemo(() => pickDiverseCatalysts(rows.filter((r) => show(r.market) && !isHeldRow(r)
-    && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), 8, 2), [rows, mk, heldSet]);
+  const catPool = useMemo(() => rows.filter((r) => show(r.market) && !isHeldRow(r)
+    && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), [rows, mk, heldSet]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const catExtHidden = useMemo(() => catPool.filter((r) => extOf(r)).length, [catPool, tech]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const catalysts = useMemo(() => pickDiverseCatalysts(showExt ? catPool : catPool.filter((r) => !extOf(r)), 8, 2), [catPool, tech, showExt]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the share's move since the catalyst's day (free daily prices, same source as Transformational Gainers "Since added")
   const [since, setSince] = useState<Record<string, any>>({});
   const sinceKeys = useMemo(() => catalysts.filter((r) => r.cat.ev.date).map((r) => `${r.market}:${r.ticker}:${String(r.cat.ev.date).slice(0, 10)}`), [catalysts]);
@@ -363,19 +413,19 @@ export default function MorningBrief() {
   const actionCount = exitAlerts.length + gradesShown.filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + soonHeld.filter((s) => s.days <= 2).length;
 
   return (
-    <div data-testid="morning-brief" style={{ display: 'grid', gap: 12, marginBottom: 14 }}>
+    <div data-testid="morning-brief" style={{ display: 'grid', gap: 16, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
       {/* ── header + market ── */}
       <section style={{ ...card, display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
-          <span style={{ fontSize: 13, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
-          <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: actionCount ? 'var(--mc-warn)' : 'var(--mc-bullish)' }}>
+          <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
+          <span style={{ fontSize: 14.5, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
+          <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: actionCount ? 'var(--mc-warn)' : 'var(--mc-bullish)' }}>
             {held == null ? '' : actionCount ? `${actionCount} thing${actionCount === 1 ? '' : 's'} need${actionCount === 1 ? 's' : ''} you today` : 'Nothing urgent on your book'}
           </span>
           <span role="group" aria-label="Market" style={{ display: 'inline-flex', border: '1px solid var(--mc-border-2)', borderRadius: 999, overflow: 'hidden' }}>
             {([['BOTH', '🌐 Both'], ['IN', '🇮🇳 India'], ['US', '🇺🇸 USA']] as const).map(([v, label]) => (
               <button key={v} type="button" data-testid={`home-mk-${v}`} onClick={() => pickMk(v)}
-                style={{ border: 0, padding: '4px 12px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
+                style={{ border: 0, padding: '4px 12px', fontSize: 14, fontWeight: 800, cursor: 'pointer',
                   background: mk === v ? 'var(--mc-cyan)' : 'transparent', color: mk === v ? '#000' : 'var(--mc-text-2)' }}>{label}</button>
             ))}
           </span>
@@ -389,14 +439,14 @@ export default function MorningBrief() {
               <div key={m} style={{ border: `1px solid color-mix(in srgb, ${c} 45%, var(--mc-border-2))`, borderRadius: 10, padding: '8px 10px', background: `color-mix(in srgb, ${c} 7%, transparent)` }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                   <Flag m={m} />
-                  <b style={{ fontSize: 14, color: 'var(--mc-text-1)' }}>{r?.indexName || (m === 'IN' ? 'Nifty 50' : 'S&P 500')}</b>
-                  <span style={{ fontSize: 13, fontWeight: 900, color: c }}>{r?.kind || '…'}</span>
-                  <span style={{ fontSize: 12, color: open ? 'var(--mc-bullish)' : 'var(--mc-text-4)', fontWeight: 700 }}>{open ? '● market open' : '○ market closed'}</span>
-                  {r?.indexChg != null ? <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: tone(r.indexChg) }}>{pct(r.indexChg)} today</span> : null}
+                  <b style={{ fontSize: 15.5, color: 'var(--mc-text-1)' }}>{r?.indexName || (m === 'IN' ? 'Nifty 50' : 'S&P 500')}</b>
+                  <span style={{ fontSize: 14.5, fontWeight: 900, color: c }}>{r?.kind || '…'}</span>
+                  <span style={{ fontSize: 13.5, color: open ? 'var(--mc-bullish)' : 'var(--mc-text-4)', fontWeight: 700 }}>{open ? '● market open' : '○ market closed'}</span>
+                  {r?.indexChg != null ? <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: tone(r.indexChg) }}>{pct(r.indexChg)} today</span> : null}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--mc-text-2)', marginTop: 4 }}>{REGIME_PLAIN[r?.kind] || 'Reading the market…'}</div>
+                <div style={{ fontSize: 14.5, color: 'var(--mc-text-2)', marginTop: 4 }}>{REGIME_PLAIN[r?.kind] || 'Reading the market…'}</div>
                 {r ? (
-                  <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 3 }}>
+                  <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 3 }}>
                     {r.drawdownPct != null ? `${Math.abs(r.drawdownPct).toFixed(1)}% under its high` : ''}
                     {r.above200 != null ? ` · ${r.above200}% of stocks above their 200-day` : ''}
                     {r.vix != null ? ` · VIX ${Number(r.vix).toFixed(1)}${r.vixBand ? ` (${r.vixBand})` : ''}` : ''}
@@ -424,17 +474,37 @@ export default function MorningBrief() {
               return (
                 <div key={m} style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                    <Flag m={m} /><b style={{ fontSize: 13, color: 'var(--mc-text-2)' }}>{m === 'IN' ? 'India' : 'USA'} · {b.n} holdings</b>
-                    {b.priced < b.n ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{b.priced} priced</span> : null}
-                    {(() => { const c = (held || []).filter((h) => h.market === m && px?.get(`${m}:${h.sym}`)?.close).length; return c ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }} title="Live quote not available: the last close from our own daily data">{c} at last close</span> : null; })()}
+                    <Flag m={m} /><b style={{ fontSize: 14.5, color: 'var(--mc-text-2)' }}>{m === 'IN' ? 'India' : 'USA'} · {b.n} holdings</b>
+                    {b.priced < b.n ? <span style={{ fontSize: 13.5, color: 'var(--mc-text-4)' }}>{b.priced} priced</span> : null}
+                    {(() => { const c = (held || []).filter((h) => h.market === m && px?.get(`${m}:${h.sym}`)?.close).length; return c ? <span style={{ fontSize: 13.5, color: 'var(--mc-text-4)' }} title="Live quote not available: the last close from our own daily data">{c} at last close</span> : null; })()}
                   </div>
                   <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', margin: '4px 0 6px' }}>
-                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>VALUE</div><div style={{ fontSize: 20, fontWeight: 900, color: 'var(--mc-text-1)' }}>{px ? money(m, b.value, true) : '…'}</div></div>
-                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>{open ? 'TODAY' : 'LAST SESSION'}</div><div style={{ fontSize: 20, fontWeight: 900, color: tone(b.day) }}>{px ? `${money(m, b.day, true)} ` : '…'}<span style={{ fontSize: 14 }}>{px ? pct(dayPct, 2) : ''}</span></div></div>
-                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>GAIN ON COST</div><div style={{ fontSize: 20, fontWeight: 900, color: tone(gain) }}>{px ? `${money(m, gain, true)} ` : '…'}<span style={{ fontSize: 14 }}>{px ? pct(gainPct, 1) : ''}</span></div></div>
+                    <div><div style={{ fontSize: 13, color: 'var(--mc-text-4)', fontWeight: 700 }}>VALUE</div><div style={{ fontSize: 24, fontWeight: 900, color: 'var(--mc-text-1)' }}>{px ? money(m, b.value, true) : '…'}</div></div>
+                    <div><div style={{ fontSize: 13, color: 'var(--mc-text-4)', fontWeight: 700 }}>{open ? 'TODAY' : 'LAST SESSION'}</div><div style={{ fontSize: 24, fontWeight: 900, color: tone(b.day) }}>{px ? `${money(m, b.day, true)} ` : '…'}<span style={{ fontSize: 15.5 }}>{px ? pct(dayPct, 2) : ''}</span></div></div>
+                    <div><div style={{ fontSize: 13, color: 'var(--mc-text-4)', fontWeight: 700 }}>GAIN ON COST</div><div style={{ fontSize: 24, fontWeight: 900, color: tone(gain) }}>{px ? `${money(m, gain, true)} ` : '…'}<span style={{ fontSize: 15.5 }}>{px ? pct(gainPct, 1) : ''}</span></div></div>
                   </div>
+                  {(() => {
+                    // zzz1370 — cash and its share of the whole book (holdings + cash); unpriced holdings named
+                    const c = m === 'IN' ? cash.IN : cash.US ? cash.US.usd : null;
+                    const other = m === 'US' ? (cash.US?.other || []).filter(([, a]) => Math.abs(a) >= 1) : [];
+                    const unpriced = px ? (held || []).filter((h) => h.market === m && !px.get(`${m}:${h.sym}`)).map((h) => h.sym) : [];
+                    const cashPct = c != null && px && b.value + c > 0 ? (c / (b.value + c)) * 100 : null;
+                    return (
+                      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline', margin: '0 0 8px', fontSize: 15, color: 'var(--mc-text-3)' }}>
+                        {c != null ? (
+                          <span>💵 Cash <b style={{ color: 'var(--mc-text-1)', fontSize: 17 }}>{money(m, c, true)}</b>
+                            {cashPct != null ? <> · <b style={{ color: 'var(--mc-text-1)' }}>{cashPct.toFixed(1)}%</b> of book{px ? <> · total {money(m, b.value + c, true)}</> : null}</> : null}
+                            {other.length ? <span title="Other currencies in the US account, not added to the USD figure"> · also {other.map(([k, a]) => `${k} ${a.toLocaleString('en-US', { maximumFractionDigits: 0 })}`).join(', ')}</span> : null}
+                          </span>
+                        ) : (
+                          <span>💵 Cash: not entered — <NavLink href="/portfolio" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>add it in Portfolio →</NavLink></span>
+                        )}
+                        {unpriced.length ? <span title="No live quote and no last close in our data">⚠ No price: <b style={{ color: 'var(--mc-warn)' }}>{unpriced.join(', ')}</b> (not in the value)</span> : null}
+                      </div>
+                    );
+                  })()}
                   {px ? (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
                       {[...up, ...down].map((x) => (
                         <NavLink key={x.sym} href={`/command-center?symbol=${x.sym}&market=${m}`} title={x.name || x.sym} style={{ textDecoration: 'none', border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 8px', color: tone(x.chg), fontWeight: 800 }}>
                           {x.sym} {pct(x.chg)}
@@ -450,7 +520,7 @@ export default function MorningBrief() {
       </Card>
 
       {/* ── action + opportunity columns ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 12, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: 14, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 12 }}>
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
@@ -486,17 +556,17 @@ export default function MorningBrief() {
                 {soonHeld.slice(0, 8).map((s) => (
                   <Line key={`s-${s.m}:${s.sym}`} href={s.m === 'US' ? '/us-earnings-opportunities' : '/earnings-hub?tab=calendar'}
                     left={<><Flag m={s.m} /> {s.sym} {s.m === 'IN' ? 'files results' : 'reports'} {whenText(s.days)}{s.when ? ` ${s.when}` : ''}</>}
-                    right={<span style={{ fontSize: 12, color: 'var(--mc-cyan)' }}>you own this</span>}
+                    right={<span style={{ fontSize: 13.5, color: 'var(--mc-cyan)' }}>you own this</span>}
                     sub={s.name} />
                 ))}
                 {gradesShown.length === 0 && soonHeld.length === 0 ? <Empty>None of your holdings reported in the last week, and none are due in the next 10 days.</Empty> : null}
                 {soonBench.length ? (
                   <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--mc-border-2)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-text-3)', marginBottom: 4 }}>Conviction Beats bench — you do not own these</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--mc-text-3)', marginBottom: 4 }}>Conviction Beats bench — you do not own these</div>
                     {soonBench.slice(0, 6).map((s) => (
                       <Line key={`sb-${s.m}:${s.sym}`} href={s.m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
                         left={<><Flag m={s.m} /> {s.sym} {s.m === 'IN' ? 'files results' : 'reports'} {whenText(s.days)}{s.when ? ` ${s.when}` : ''}</>}
-                        right={<span style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>bench · not owned</span>}
+                        right={<span style={{ fontSize: 13.5, color: 'var(--mc-text-3)' }}>bench · not owned</span>}
                         sub={s.name} />
                     ))}
                   </div>
@@ -505,8 +575,11 @@ export default function MorningBrief() {
             )}
           </Card>
 
+        </div>
+
+        <div style={{ display: 'grid', gap: 12 }}>
           <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →"
-            note={`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}>
+            note={<>{`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}<ExtNote n={catExtHidden} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
               const c = r.cat;
               const sk = c.ev.date ? `${r.market}:${r.ticker}:${String(c.ev.date).slice(0, 10)}` : '';
@@ -514,21 +587,21 @@ export default function MorningBrief() {
               const age = c.ageDays == null ? '' : c.ageDays === 0 ? 'today' : c.ageDays === 1 ? 'yesterday' : `${c.ageDays} d ago`;
               const dateTxt = c.ev.date ? `${new Date(String(c.ev.date).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} · ${age}` : 'date not known';
               const at = r.list === 'READY' && r.entry;
-              const chip = (txt: ReactNode, col: string, title?: string) => <span title={title} style={{ fontSize: 11, fontWeight: 800, border: `1px solid ${col}`, color: col, borderRadius: 6, padding: '0 6px', whiteSpace: 'nowrap' }}>{txt}</span>;
+              const chip = (txt: ReactNode, col: string, title?: string) => <span title={title} style={{ fontSize: 12.5, fontWeight: 800, border: `1px solid ${col}`, color: col, borderRadius: 6, padding: '0 6px', whiteSpace: 'nowrap' }}>{txt}</span>;
               return (
                 <NavLink key={`c-${r.key}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`} style={{ textDecoration: 'none', display: 'block' }}>
                   <div style={{ padding: '8px 0', borderTop: '1px solid var(--mc-border-1)' }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--mc-text-1)' }}><Flag m={r.market} /> {r.ticker}</span>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--mc-text-3)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{r.company || ''}</span>
+                      <span style={{ fontSize: 15, fontWeight: 900, color: 'var(--mc-text-1)' }}><Flag m={r.market} /> {r.ticker}</span>
+                      <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--mc-text-3)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 320 }}>{r.company || ''}</span>
                       <span style={{ marginLeft: 'auto', display: 'flex', gap: 5, alignItems: 'baseline' }}>
                         {chip(CAT_LABEL[c.type as CatType], c.type === 'RESULTS' ? 'var(--mc-text-3)' : 'var(--mc-cyan)')}
                         {c.size ? chip(c.size.text, c.size.factor >= 1.1 ? 'var(--mc-bullish)' : c.size.factor < 0.7 ? 'var(--mc-text-4)' : 'var(--mc-text-2)', 'How big the catalyst is next to the company') : null}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--mc-text-2)', marginTop: 3, lineHeight: 1.4 }}>{c.line}</div>
-                    <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.4 }}><b style={{ color: 'var(--mc-text-2)' }}>Why it matters:</b> {c.why}</div>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--mc-text-3)', marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: 14, color: 'var(--mc-text-2)', marginTop: 3, lineHeight: 1.4 }}>{c.line}</div>
+                    <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.4 }}><b style={{ color: 'var(--mc-text-2)' }}>Why it matters:</b> {c.why}</div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
                       <span title="When the catalyst was filed / reported">📅 {dateTxt}</span>
                       <span title="Share price move from the close on the catalyst day to the latest close">
                         {mv === undefined ? 'price since: …' : mv == null || mv.pct == null ? 'price since: —'
@@ -543,9 +616,6 @@ export default function MorningBrief() {
               );
             })}
           </Card>
-        </div>
-
-        <div style={{ display: 'grid', gap: 12 }}>
           <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
             {beats == null ? <Loading what="the bench" /> : beatsShown.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beatsShown.slice(0, 8).map(({ m, e, held: isHeld }) => (
               <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
@@ -555,13 +625,15 @@ export default function MorningBrief() {
             ))}
           </Card>
 
-          <Card title="🎯 New names at an entry" link="/cheat-entry" linkLabel="Entry Desk →" note="names you do not own, resting on support, stop within 12% — tagged with the tools that flagged them">
+        </div>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Card title="🎯 New names at an entry" link="/cheat-entry" linkLabel="Entry Desk →" note={<>names you do not own, resting on support, stop within 12% — tagged with the tools that flagged them<ExtNote n={extHiddenEntries.length} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : newEntries.length === 0 ? <Empty>No name you do not own is sitting at a clean entry right now.</Empty> : (
               <div>
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
                   {[['MULTI', multiCount] as [string, number], ['ALL', newEntries.length] as [string, number], ...toolCounts.slice(0, 10)].map(([t, n]) => (
                     <button key={t} type="button" onClick={() => setTool(t)}
-                      style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 9px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
+                      style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 9px', fontSize: 13, fontWeight: 800, cursor: 'pointer',
                         background: tool === t ? 'var(--mc-cyan)' : 'transparent', color: tool === t ? '#000' : 'var(--mc-text-2)' }}>
                       {t === 'MULTI' ? `★ Multiple tools (${multiMin}+)` : t === 'ALL' ? 'All tools' : t} {n}
                     </button>
@@ -575,13 +647,13 @@ export default function MorningBrief() {
                       <span>{r.entry.kind} · stop {money(r.market, r.entry.stop)} ({Number(r.entry.riskPct).toFixed(1)}% risk){r.rs != null ? ` · RS ${r.rs}` : ''}{r.stage ? ` · stage ${r.stage}` : ''}{(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}</span>
                       <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
                         {toolsOf(r).slice(0, tool === 'MULTI' ? 10 : 6).map((t) => (
-                          <span key={t} style={{ fontSize: 11, fontWeight: 700, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', color: t === tool ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{t}</span>
+                          <span key={t} style={{ fontSize: 12.5, fontWeight: 700, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', color: t === tool ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{t}</span>
                         ))}
                       </span>
                     </>} />
                 ))}
                 {heldEntries.length ? (
-                  <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 8 }}>
+                  <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 8 }}>
                     Your holdings also at an entry (to add to): {heldEntries.map((r) => `${r.ticker}`).join(', ')}
                   </div>
                 ) : null}
@@ -590,11 +662,11 @@ export default function MorningBrief() {
           </Card>
 
         </div>
-        {/* zzz1368 — third column: news on your names + businesses changing (spreads out on wide screens) */}
-        <div style={{ display: 'grid', gap: 12 }}>
-          <NewsCard show={newsShow} mineOf={mineOf} />
-          <TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} />
-        </div>
+      </div>
+      {/* zzz1368/1369 — news on your names + businesses changing, side by side */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>
+        <NewsCard show={newsShow} mineOf={mineOf} />
+        <TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} />
       </div>
     </div>
   );

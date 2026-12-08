@@ -9,20 +9,20 @@ import { homeNews, type Mine, type NewsMk } from '@/lib/home-news';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList } from '@/lib/conviction-beats-us';
 
-const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 12, background: 'var(--mc-bg-1)', padding: '12px 14px', minWidth: 0 };
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
 function Card({ title, link, linkLabel, note, children }: { title: string; link: string; linkLabel: string; note?: string; children: ReactNode }) {
   return (
     <section style={card}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h2>
-        {note ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{note}</span> : null}
-        <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 12.5, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: note ? 2 : 10 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--mc-text-1)' }}>{title}</h2>
+        <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 14, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink>
       </div>
+      {note ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.4 }}>{note}</div> : null}
       {children}
     </section>
   );
 }
-const chip = (bg: string, fg: string): CSSProperties => ({ display: 'inline-block', fontSize: 11, fontWeight: 800, borderRadius: 999, padding: '1px 7px', background: bg, color: fg, whiteSpace: 'nowrap' });
+const chip = (bg: string, fg: string): CSSProperties => ({ display: 'inline-block', fontSize: 12.5, fontWeight: 800, borderRadius: 999, padding: '1px 7px', background: bg, color: fg, whiteSpace: 'nowrap' });
 const MINE_CHIP: Record<Exclude<Mine, null>, [string, string, string]> = {
   held: ['● Owned', 'color-mix(in srgb, var(--mc-bullish) 18%, transparent)', 'var(--mc-bullish)'],
   bench: ['🏆 Bench', 'color-mix(in srgb, #F59E0B 18%, transparent)', '#F59E0B'],
@@ -66,30 +66,30 @@ export function NewsCard({ show, mineOf }: { show: (m: NewsMk) => boolean; mineO
   const mineN = (items || []).filter((x) => x.mine).length;
   return (
     <Card title="📰 In play" link="/news" linkLabel="All news →" note={items ? `last 36 h · ${mineN ? `${mineN} on your names · ` : ''}times in Berlin` : undefined}>
-      {err && !items ? <div style={{ fontSize: 13, color: 'var(--mc-warn)' }}>News could not be read ({err}).</div> : !shown ? <div style={{ fontSize: 13, color: 'var(--mc-text-4)' }}>Reading news…</div> : shown.length === 0 ? <div style={{ fontSize: 13, color: 'var(--mc-text-4)' }}>No market news in the last 36 hours for this market.</div> : (
+      {err && !items ? <div style={{ fontSize: 14.5, color: 'var(--mc-warn)' }}>News could not be read ({err}).</div> : !shown ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading news…</div> : shown.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No market news in the last 36 hours for this market.</div> : (
         <div>
           {shown.map((n) => (
             <div key={n.id} style={{ padding: '7px 0', borderTop: '1px solid var(--mc-border-1)' }}>
               <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                <span title={n.region === 'IN' ? 'India' : n.region === 'US' ? 'USA' : 'Global'} style={{ fontSize: 12 }}>{n.region === 'IN' ? '🇮🇳' : n.region === 'US' ? '🇺🇸' : '🌐'}</span>
+                <span title={n.region === 'IN' ? 'India' : n.region === 'US' ? 'USA' : 'Global'} style={{ fontSize: 13.5 }}>{n.region === 'IN' ? '🇮🇳' : n.region === 'US' ? '🇺🇸' : '🌐'}</span>
                 {n.mine ? <span style={chip(MINE_CHIP[n.mine][1], MINE_CHIP[n.mine][2])}>{MINE_CHIP[n.mine][0]}</span> : null}
                 {n.tone ? <span style={chip(n.tone === 'pos' ? 'color-mix(in srgb, var(--mc-bullish) 14%, transparent)' : 'color-mix(in srgb, var(--mc-bearish) 14%, transparent)', n.tone === 'pos' ? 'var(--mc-bullish)' : 'var(--mc-bearish)')}>{n.tone === 'pos' ? '▲ positive' : '▼ negative'}</span> : null}
                 {n.importance >= 0.5 ? <span style={chip('color-mix(in srgb, var(--mc-warn) 16%, transparent)', 'var(--mc-warn)')}>high impact</span> : null}
-                <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }} title={new Date(n.at).toISOString()}>{berlinTime(n.at)} · {ago(Date.now() - n.at)}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }} title={new Date(n.at).toISOString()}>{berlinTime(n.at)} · {ago(Date.now() - n.at)}</span>
               </div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.35, marginTop: 2 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.35, marginTop: 2 }}>
                 {n.url ? <a href={n.url} target="_blank" rel="noreferrer" style={{ color: 'var(--mc-text-1)', textDecoration: 'none' }}>{n.title}</a> : <span style={{ color: 'var(--mc-text-1)' }}>{n.title}</span>}
               </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'baseline', marginTop: 2, fontSize: 12 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'baseline', marginTop: 2, fontSize: 13.5 }}>
                 {n.tickers.slice(0, 4).map((t) => (
                   <NavLink key={t} href={`/command-center?symbol=${encodeURIComponent(t)}&market=${n.region === 'US' ? 'US' : 'IN'}`} style={{ textDecoration: 'none', fontWeight: 800, color: n.mineTickers.includes(t) ? 'var(--mc-text-1)' : 'var(--mc-cyan)' }}>{t}</NavLink>
                 ))}
                 <span style={{ color: 'var(--mc-text-4)' }}>{n.source || ''}{n.more.length ? ` +${n.more.length} more source${n.more.length > 1 ? 's' : ''}` : ''}</span>
               </div>
-              {n.impact ? <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>{n.impact.length > 170 ? `${n.impact.slice(0, 167)}…` : n.impact}</div> : null}
+              {n.impact ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>{n.impact.length > 170 ? `${n.impact.slice(0, 167)}…` : n.impact}</div> : null}
             </div>
           ))}
-          {items && items.length > 8 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${items.length}`}</button> : null}
+          {items && items.length > 8 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${items.length}`}</button> : null}
         </div>
       )}
     </Card>
@@ -135,7 +135,7 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
   return (
     <Card title="🚀 Business changing" link="/concall-intel?tab=radar" linkLabel="Transformation Radar →"
       note={rows ? `India concalls, 60 days · ${confirmed} confirmed, ${list.length - confirmed} research watch${small ? ` · ${small} too small to matter left out` : ''}` : undefined}>
-      {!rows ? <div style={{ fontSize: 13, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read the radar (${err}).` : 'Reading the radar…'}</div> : list.length === 0 ? <div style={{ fontSize: 13, color: 'var(--mc-text-4)' }}>No company shows a structural change with proof in the last 60 days.</div> : (
+      {!rows ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read the radar (${err}).` : 'Reading the radar…'}</div> : list.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No company shows a structural change with proof in the last 60 days.</div> : (
         <div>
           {shown.map(({ e, t }) => {
             const [stTxt, stCol] = STATE_SHORT[t.state] || [String(t.stateWord || t.state || '').split('(')[0].trim(), 'var(--mc-text-3)'];
@@ -149,21 +149,21 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
               <details key={`${e.symbol}:${e.filing_datetime}`} style={{ padding: '7px 0', borderTop: '1px solid var(--mc-border-1)' }}>
                 <summary style={{ listStyle: 'none', cursor: 'pointer' }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                    <NavLink href={`/command-center?symbol=${encodeURIComponent(e.symbol)}&market=IN`} style={{ fontWeight: 900, fontSize: 13.5, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{e.symbol}</NavLink>
-                    <span style={{ fontSize: 12, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.company_name}</span>
+                    <NavLink href={`/command-center?symbol=${encodeURIComponent(e.symbol)}&market=IN`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{e.symbol}</NavLink>
+                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.company_name}</span>
                     <span style={chip(t.tier === 'CONFIRMED' ? 'color-mix(in srgb, var(--mc-bullish) 20%, transparent)' : 'var(--mc-bg-0)', t.tier === 'CONFIRMED' ? 'var(--mc-bullish)' : 'var(--mc-text-2)')}>{t.tier === 'CONFIRMED' ? '★ Confirmed' : '◔ Research watch'}</span>
                     <span style={{ ...chip('transparent', stCol), border: `1px solid ${stCol}` }}>{stTxt}</span>
                     {mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}
                     {entry ? <span style={chip('color-mix(in srgb, var(--mc-cyan) 16%, transparent)', 'var(--mc-cyan)')} title={entry}>🎯 at an entry</span> : null}
-                    <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{pass}/{gates.length || 6} checks · {String(t.confidence || '').toLowerCase()} confidence{Number.isFinite(filed) ? ` · ${ago(Date.now() - filed)}` : ''}</span>
+                    <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{pass}/{gates.length || 6} checks · {String(t.confidence || '').toLowerCase()} confidence{Number.isFinite(filed) ? ` · ${ago(Date.now() - filed)}` : ''}</span>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}>{t.mechanismWord ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}>{t.mechanismWord}: </span> : null}{cut(t.thesis?.whatChanges, 150)}</div>
-                  <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}>{t.mechanismWord ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}>{t.mechanismWord}: </span> : null}{cut(t.thesis?.whatChanges, 150)}</div>
+                  <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>
                     {[f.mcCr ? `₹${Math.round(f.mcCr).toLocaleString('en-IN')} Cr` : null, f.pe ? `P/E ${Number(f.pe).toFixed(0)}` : null, f.perf1Y != null ? `1Y ${f.perf1Y > 0 ? '+' : ''}${Number(f.perf1Y).toFixed(0)}%` : null,
                       res?.verdict ? `results ${String(res.verdict).toLowerCase().replace(/_/g, ' ')}` : null, t.materiality?.level && t.materiality.level !== 'UNKNOWN' ? `scale ${String(t.materiality.level).toLowerCase()}` : 'scale not stated'].filter(Boolean).join(' · ')}
                   </div>
                 </summary>
-                <div style={{ fontSize: 12.5, color: 'var(--mc-text-2)', margin: '6px 0 2px 10px', lineHeight: 1.45, display: 'grid', gap: 3 }}>
+                <div style={{ fontSize: 14, color: 'var(--mc-text-2)', margin: '6px 0 2px 10px', lineHeight: 1.45, display: 'grid', gap: 3 }}>
                   {t.thesis?.earningsImpact ? <div><b>Earnings impact:</b> {t.thesis.earningsImpact}</div> : null}
                   {t.thesis?.oldBusiness ? <div><b>Business today:</b> {t.thesis.oldBusiness}</div> : null}
                   {e.evidence_quote ? <div style={{ fontStyle: 'italic', color: 'var(--mc-text-3)' }}>“{cut(e.evidence_quote, 260)}”{e.quote_speaker ? ` — ${e.quote_speaker}` : ''}</div> : null}
@@ -175,8 +175,8 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
               </details>
             );
           })}
-          {list.length > 7 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${list.length}`}</button> : null}
-          <div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', marginTop: 6 }}>Research leads, not buy calls: “confirmed” needs every check to pass on one management sentence. Click a row for the quote, next check and risk.</div>
+          {list.length > 7 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${list.length}`}</button> : null}
+          <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Research leads, not buy calls: “confirmed” needs every check to pass on one management sentence. Click a row for the quote, next check and risk.</div>
         </div>
       )}
     </Card>

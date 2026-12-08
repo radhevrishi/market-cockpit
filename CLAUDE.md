@@ -4883,3 +4883,10 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   so). Lines dashed + a name tag at the right end (overlay mcVwapTags, stacked) + a row under the title: value, price vs it %, from
   date, "buyers since are in profit / under water", and why a line is missing. EMA 10 / EMA 21 toggles OFF by default (e10 / e21).
   Pure logic lib/cc-anchored-vwaps.ts, hook components/command-center/useCcVwaps.ts, test zzz1369.
+- zzz1370 (8 Dec): Home. Extended names left out of "New names at an entry" and "Top catalysts" (`lib/extended.ts` `extendedReason`:
+  > 3 ATR or > 10% above the 21-day EMA, > 15% above the 50-day, > 8% past the buy point; unknown figures never count; holdings at an
+  entry still listed) — rule printed in each card's note with "N hidden · show". Slim screener answer adds `atrP`. Book card: cash per
+  market (India = Portfolio cash positions `mc_portfolio_cash_positions_v1`, USA = us-book `cash.USD`, other currencies listed apart,
+  BASE skipped) with cash % of holdings + cash, and names any holding with no price. Readability: bigger type scale, card notes on
+  their own line, sans font on Home even in the terminal ("professional") theme (globals.css rule beside the monospace rule).
+  Events: insider events no longer set `filingsFrom`; NSE "Others" mode reads "off-market / other transfer".

@@ -81,7 +81,7 @@ async function feedGET(req:NextRequest){
  if(dropped.length)sources['left out']=`${dropped.length} filing${dropped.length>1?'s':''} of other companies`;
  const events=dedupeFeed(kept);
  // how complete the filing history is: "big moves with no filing" is only meaningful when the filings were really read
- const offDates=off.events.map((e:any)=>e.date).filter(Boolean).sort();
+ const offDates=off.events.filter((e:any)=>!String(e.id||'').startsWith('pit:')).map((e:any)=>e.date).filter(Boolean).sort();
  const filingsFrom=off.error?null:market==='US'?since:(offDates[0]||null);
  return NextResponse.json({ok:true,market,ticker,from:since,to:now,events,sources,error:off.error,filingsFrom,...(req.nextUrl.searchParams.get('debug')==='1'?{raw:off.raw,sample:off.sample}:{})},{headers:{'Cache-Control':'private, max-age=600'}});
 }

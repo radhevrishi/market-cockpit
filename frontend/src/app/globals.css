@@ -772,6 +772,12 @@ html[data-theme="professional"] *:not(svg):not(svg *) {
   font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
+/* zzz1370 — Home Morning Brief stays readable in the terminal theme: a sans font for reading text, numbers keep tabular figures */
+html[data-theme="professional"] [data-testid="morning-brief"] *:not(svg):not(svg *) {
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif !important;
+  letter-spacing: 0 !important;
+}
+
 /* Sharp corners — no rounded boxes */
 html[data-theme="professional"] *,
 html[data-theme="professional"] *::before,
@@ -1568,5 +1574,6 @@ html[data-theme="light"] {
   .mc-tools-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
   .mc-tools-grid > a { display: flex !important; align-items: center; min-height: 44px; font-size: 14px !important; white-space: normal !important; line-height: 1.25 !important; }
 }
+
 
 
