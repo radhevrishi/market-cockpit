@@ -4844,3 +4844,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (`mc:home:market:v1`, default Both) on every block; "New names at an entry" = READY names NOT held, tagged + filterable by the
   tool that flagged them (intelligence row `hubs`); held names at entry listed on one line; Results split holdings vs Conviction
   Beats bench (not owned); US book priced from /api/v1/us-book/quotes.
+- zzz1365 (8 Dec): Home. "★ Multiple tools" chip first on New names at an entry (names flagged by 4+ tools, or 3+ when fewer than 5
+  reach 4; sorted by tool count). Top catalysts moved under Results and mixed by kind (`lib/home-catalysts.ts`: type per evidence —
+  results / guidance / order / capacity / approval / M&A / insider / warrants / hire / rating / business change; a row leads with its
+  strongest non-results catalyst; round-robin across kinds, results at most 2, 8 shown; kind chip on each row).

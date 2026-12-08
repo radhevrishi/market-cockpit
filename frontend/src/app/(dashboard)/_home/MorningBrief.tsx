@@ -7,6 +7,7 @@
 // Every block loads on its own (a slow source never holds the others) and links to the tab with the full list.
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
+import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
@@ -290,9 +291,15 @@ export default function MorningBrief() {
     for (const r of newEntries) for (const t of toolsOf(r)) c.set(t, (c.get(t) || 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]);
   }, [newEntries]);
-  const entries = useMemo(() => newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10), [newEntries, tool]);
-  const catalysts = useMemo(() => rows.filter((r) => show(r.market) && r.list === 'READY' && !isHeldRow(r) && (r.families || []).some((f: string) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(f)))
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 6), [rows, mk, heldSet]);
+  // "Multiple tools": names flagged by 4+ tools; falls back to 3+ when fewer than 5 names reach 4.
+  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries]);
+  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin]);
+  const entries = useMemo(() => {
+    if (tool === 'MULTI') return newEntries.filter((r) => toolsOf(r).length >= multiMin)
+      .sort((a, b) => toolsOf(b).length - toolsOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
+    return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
+  }, [newEntries, tool, multiMin]);
+  const catalysts = useMemo(() => pickDiverseCatalysts(rows.filter((r) => show(r.market) && r.list === 'READY' && !isHeldRow(r)), 8, 2), [rows, mk, heldSet]);
   const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
@@ -454,6 +461,15 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
+
+          <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →" note={`a mix of kinds — results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : ''}`}>
+            {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => (
+              <Line key={`c-${r.key}`} href={`/ideas?view=ranking`}
+                left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company || ''}</span></>}
+                right={<span><span style={{ fontSize: 11, fontWeight: 800, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', marginRight: 6, color: r.cat.type === 'RESULTS' ? 'var(--mc-text-3)' : 'var(--mc-cyan)' }}>{CAT_LABEL[r.cat.type as CatType]}</span>score {r.score}</span>}
+                sub={`${r.cat.ev.line || ''}${r.cat.others.length ? ` · also: ${r.cat.others.slice(0, 3).map((t: CatType) => CAT_LABEL[t].toLowerCase()).join(', ')}` : ''}${r.familyCount ? ` · ${r.familyCount} kinds of evidence` : ''}`} />
+            ))}
+          </Card>
         </div>
 
         <div style={{ display: 'grid', gap: 12 }}>
@@ -470,22 +486,22 @@ export default function MorningBrief() {
             {intel === undefined ? <Loading what="today's ranking" /> : newEntries.length === 0 ? <Empty>No name you do not own is sitting at a clean entry right now.</Empty> : (
               <div>
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
-                  {[['ALL', newEntries.length] as [string, number], ...toolCounts.slice(0, 10)].map(([t, n]) => (
+                  {[['MULTI', multiCount] as [string, number], ['ALL', newEntries.length] as [string, number], ...toolCounts.slice(0, 10)].map(([t, n]) => (
                     <button key={t} type="button" onClick={() => setTool(t)}
                       style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 9px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
                         background: tool === t ? 'var(--mc-cyan)' : 'transparent', color: tool === t ? '#000' : 'var(--mc-text-2)' }}>
-                      {t === 'ALL' ? 'All tools' : t} {n}
+                      {t === 'MULTI' ? `★ Multiple tools (${multiMin}+)` : t === 'ALL' ? 'All tools' : t} {n}
                     </button>
                   ))}
                 </div>
                 {entries.map((r) => (
                   <Line key={`e-${r.key || r.market + r.ticker}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`}
                     left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span></>}
-                    right={<span>score {r.score}</span>}
+                    right={<span>{toolsOf(r).length >= multiMin ? <span style={{ color: 'var(--mc-cyan)', marginRight: 6 }}>{toolsOf(r).length} tools</span> : null}score {r.score}</span>}
                     sub={<>
                       <span>{r.entry.kind} · stop {money(r.market, r.entry.stop)} ({Number(r.entry.riskPct).toFixed(1)}% risk){r.rs != null ? ` · RS ${r.rs}` : ''}{r.stage ? ` · stage ${r.stage}` : ''}{(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}</span>
                       <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
-                        {toolsOf(r).slice(0, 6).map((t) => (
+                        {toolsOf(r).slice(0, tool === 'MULTI' ? 10 : 6).map((t) => (
                           <span key={t} style={{ fontSize: 11, fontWeight: 700, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', color: t === tool ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{t}</span>
                         ))}
                       </span>
@@ -500,17 +516,6 @@ export default function MorningBrief() {
             )}
           </Card>
 
-          <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →" note={intel?.at ? `ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : undefined}>
-            {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
-              const ev = (r.evidence || []).find((x: any) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(x.family)) || (r.evidence || [])[0];
-              return (
-                <Line key={`c-${r.key}`} href={`/ideas?view=ranking`}
-                  left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company || ''}</span></>}
-                  right={<span>score {r.score}</span>}
-                  sub={`${ev?.line || ''}${r.familyCount ? ` · ${r.familyCount} kinds of evidence` : ''}`} />
-              );
-            })}
-          </Card>
         </div>
       </div>
     </div>
