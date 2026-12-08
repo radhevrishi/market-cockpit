@@ -1,5 +1,7 @@
 # Market Cockpit — start-of-session handoff (written 7 Dec 2026)
 
+> **Superseded on 8 Dec 2026 by `HANDOVER.md` — read that first.**
+
 Give this file to the new session first. It says where everything is, how to change and ship code, what was done, and what is still open.
 The full history is in `CLAUDE.md` (read §13 "Hard rules" and the newest sections at the bottom before touching code).
 
