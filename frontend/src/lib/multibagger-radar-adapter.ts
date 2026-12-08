@@ -501,8 +501,18 @@ export function eventsToRadarInputs(events: ReadonlyArray<RadarFeedEvent> | null
   return opts?.includeHeldBack ? [...all.inputs, ...all.heldBackInputs] : all.inputs;
 }
 
+/** Runs a pausing builder straight through (same result as before zzz1345). */
+function runSync<R>(g: Generator<void, R, void>): R { let r = g.next(); while (!r.done) r = g.next(); return r.value; }
+/** Runs a pausing builder, letting the server answer waiting requests at each pause. */
+async function runYielding<R>(g: Generator<void, R, void>): Promise<R> {
+  let r = g.next();
+  while (!r.done) { await new Promise<void>((res) => setImmediate(res)); r = g.next(); }
+  return r.value;
+}
 /** Maps every event (dropping exact duplicate ids, headline-less events and same-event duplicates), split into the main list and the held-back list. */
-export function splitRadarInputs(events: ReadonlyArray<RadarFeedEvent> | null | undefined, opts?: AdapterOptions): { inputs: RadarInputWithHints[]; heldBackInputs: RadarInputWithHints[]; heldBack: HeldBackSummary; mergedDuplicates: number; canonicalEvents: number; dedupedEvents: RadarFeedEvent[]; mergedInto: Map<string, string> } {
+export function splitRadarInputs(events: ReadonlyArray<RadarFeedEvent> | null | undefined, opts?: AdapterOptions): { inputs: RadarInputWithHints[]; heldBackInputs: RadarInputWithHints[]; heldBack: HeldBackSummary; mergedDuplicates: number; canonicalEvents: number; dedupedEvents: RadarFeedEvent[]; mergedInto: Map<string, string> } { return runSync(splitRadarInputsGen(events, opts)); }
+export function splitRadarInputsAsync(events: ReadonlyArray<RadarFeedEvent> | null | undefined, opts?: AdapterOptions): Promise<{ inputs: RadarInputWithHints[]; heldBackInputs: RadarInputWithHints[]; heldBack: HeldBackSummary; mergedDuplicates: number; canonicalEvents: number; dedupedEvents: RadarFeedEvent[]; mergedInto: Map<string, string> }> { return runYielding(splitRadarInputsGen(events, opts)); }
+function* splitRadarInputsGen(events: ReadonlyArray<RadarFeedEvent> | null | undefined, opts?: AdapterOptions): Generator<void, { inputs: RadarInputWithHints[]; heldBackInputs: RadarInputWithHints[]; heldBack: HeldBackSummary; mergedDuplicates: number; canonicalEvents: number; dedupedEvents: RadarFeedEvent[]; mergedInto: Map<string, string> }, void> {
   const seen = new Set<string>();
   const uniq: RadarFeedEvent[] = [];
   for (const ev of events || []) {
@@ -512,7 +522,10 @@ export function splitRadarInputs(events: ReadonlyArray<RadarFeedEvent> | null | 
     uniq.push(ev);
   }
   const deduped = dedupeFeedEvents(uniq);
-  const mapped = deduped.events.map((e) => eventToRadarInput(e, opts));
+  // zzz1345 — eventToRadarInput reads each event's text through the entity / number / deal-term parsers (~1–3 s for the whole
+  // feed): a pause point every 20 events, so the async runner can let waiting requests in. The sync runner ignores them.
+  const mapped: RadarInputWithHints[] = [];
+  for (const e of deduped.events) { mapped.push(eventToRadarInput(e, opts)); if (mapped.length % 20 === 0) yield; }
   const inputs: RadarInputWithHints[] = [];
   const heldBackInputs: RadarInputWithHints[] = [];
   for (const i of mapped) (i.feedQuarantineReason ? heldBackInputs : inputs).push(i);
@@ -584,14 +597,17 @@ const holdFlag = <E extends RadarFeedEvent>(e: E, reason: FeedHoldBackReason | n
  * the same event seen twice: they are counted as merged duplicates, never as a second card or a held-back item.
  * E1: canonical = shown + held back + merged duplicates holds by construction.
  */
-export function assembleGatedFeed<E extends RadarFeedEvent>(a: GatedFeedArgs<E>): GatedFeed<E> {
+export function assembleGatedFeed<E extends RadarFeedEvent>(a: GatedFeedArgs<E>): GatedFeed<E> { return runSync(assembleGatedFeedGen(a)); }
+/** assembleGatedFeed that lets waiting requests in while it maps events (zzz1345). Same result. */
+export function assembleGatedFeedAsync<E extends RadarFeedEvent>(a: GatedFeedArgs<E>): Promise<GatedFeed<E>> { return runYielding(assembleGatedFeedGen(a)); }
+function* assembleGatedFeedGen<E extends RadarFeedEvent>(a: GatedFeedArgs<E>): Generator<void, GatedFeed<E>, void> {
   const dupes = a.held.filter((e) => e.exclusion_reason === 'DUPLICATE' && !e.quarantine_reason);
   const held = a.held.filter((e) => !dupes.includes(e)).map((e) => holdFlag(e, null));
   const awaiting = a.awaiting.map((e) => holdFlag(e, 'AWAITING_VERIFICATION'));
   const contradicted = (a.contradicted || []).map((e) => holdFlag(e, 'AI_CONTRADICTED'));
   const expired = (a.expired || []).map((e) => holdFlag(e, 'VERIFICATION_EXPIRED'));
   const events = [...a.kept, ...held, ...awaiting, ...contradicted, ...expired] as E[];
-  const split = splitRadarInputs(events, { entityDeps: a.entityDeps });
+  const split = yield* splitRadarInputsGen(events, { entityDeps: a.entityDeps });
   const countModel = buildFeedCountModel({
     rawItemCount: a.rawItemCount, canonicalEvents: split.canonicalEvents + dupes.length, mergedDuplicates: split.mergedDuplicates + dupes.length,
     shown: split.inputs, heldBack: split.heldBackInputs, rawCoverage: a.rawCoverage, coverageBucketOf: a.coverageBucketOf,

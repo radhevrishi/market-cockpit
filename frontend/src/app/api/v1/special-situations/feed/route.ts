@@ -40,7 +40,7 @@ import {
   parseSecFilingTitle, summariseHeldBack, subjectFromHeadline, type FeedQuarantineReason,
 } from '@/lib/special-sit-feed-quality';
 import { capexOrConcallEventType, isFundSubject, refineDistressType, splitExpiredAwaiting, VERIFY_EXPIRE_DAYS } from '@/lib/special-sit-audit';
-import { assembleGatedFeed, dedupeFeedEvents, splitRadarInputs } from '@/lib/multibagger-radar-adapter';
+import { assembleGatedFeed, assembleGatedFeedAsync, dedupeFeedEvents, splitRadarInputsAsync } from '@/lib/multibagger-radar-adapter';
 import { buildRadarQa } from '@/lib/special-sit-qa';
 import { createSecLookupLoader } from '@/lib/special-sit-entity';
 import { classifyFeedHoldBack, dealRolesFor, secFilingInfoFor, secRowsFromCikTickerMap, secFormOfItem, secChainFamily, cikFromTitle } from '@/lib/special-sit-security';
@@ -946,8 +946,8 @@ async function buildFeed(): Promise<{
   let qa: any = null;
   try {
     const usLookup = await safeSecLookup();
-    const evs = events as unknown as Parameters<typeof splitRadarInputs>[0] & Parameters<typeof dedupeFeedEvents>[0];
-    const split = splitRadarInputs(evs, { entityDeps: { usLookup } });
+    const evs = events as unknown as Parameters<typeof splitRadarInputsAsync>[0] & Parameters<typeof dedupeFeedEvents>[0];
+    const split = await splitRadarInputsAsync(evs, { entityDeps: { usLookup } });
     // zzz854: the adapter's hold-back decision (it also knows the security state) is the one the route reports, so the route's
     // held_back line and the Radar's line are the same numbers.
     const evById = new Map(events.map((e) => [e.event_id, e]));
@@ -1039,7 +1039,7 @@ async function applyVerificationGate(data: any): Promise<any> {
   let gated: ReturnType<typeof assembleGatedFeed> | null = null;
   const usLookup = await safeSecLookup();
   try {
-    gated = assembleGatedFeed({
+    gated = await assembleGatedFeedAsync({
       kept, held: all.filter(held), awaiting: expiry.live, contradicted: notKept.filter((e) => removedRefs.has(String(e?.event_id))), expired: expiry.expired,
       rawItemCount: Number(data?.total) || undefined, rawCoverage, coverageBucketOf, entityDeps: { usLookup },
     });

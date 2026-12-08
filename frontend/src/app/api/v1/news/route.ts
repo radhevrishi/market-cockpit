@@ -1,3 +1,4 @@
+import { yieldToServer } from '@/lib/screener/yield';
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
 import { buildAliasIndex, defaultAliasIndex, tagTickers, type AliasIndex, type ExtraAlias } from '@/lib/company-alias';
@@ -1298,6 +1299,9 @@ async function fetchAllNews(): Promise<any[]> {
         let count = 0;
         while ((match = itemRegex.exec(xml)) !== null && count < 30) {
           count++;
+          // zzz1345 — each item runs through classifyArticle / ontology / ticker matching (tens of ms); ~40 feeds × 30 items in one
+          // go froze the site 3–4 s (profiled 8 Dec 14:00). Yield to waiting requests every 3 items.
+          if (count % 3 === 0) await yieldToServer();
           const content = match[1];
           const title = decodeEntities(content.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.replace(/<!\[CDATA\[(.*?)\]\]>/g, '$1').trim() || '');
           const pubDate = content.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() || '';

@@ -9,7 +9,7 @@ import {
 import { classifyFeedHoldBack } from '../special-sit-security';
 import { FEED_QUARANTINE_LABEL } from '../special-sit-feed-quality';
 import { computeCoverageDiagnostic } from '../specsit-institutional';
-import { assembleGatedFeed } from '../multibagger-radar-adapter';
+import { assembleGatedFeed, assembleGatedFeedAsync } from '../multibagger-radar-adapter';
 import { locateDocs, locateUsByName, searchableNames, type EdgarNameHit } from '../ai-verify-locator';
 import { specSitToClaim } from '../ai-verify-gate';
 import { locatedTtlFor } from '../ai-verify';
@@ -213,4 +213,10 @@ describe('5 the AI check never pretends', () => {
     assert.match(u.text, /Not configured: No ANTHROPIC_API_KEY is configured on the server\./);
     assert.doesNotMatch(verificationLine({ available: false, unavailableReason: 'Monthly AI cap reached.' })!.text, /Not configured/);
   });
+});
+
+test('zzz1345 the yielding gated feed gives the same answer as the plain one', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ev(`Company${i} Ltd to acquire Target${i} Ltd for Rs ${100 + i} crore`, { tier: 'TIER_2' }));
+  const args = { kept: many, held: [], awaiting: [], expired: [], coverageBucketOf: () => 'M&A / Merger Arb' } as any;
+  assert.deepEqual(JSON.parse(JSON.stringify(await assembleGatedFeedAsync(args))), JSON.parse(JSON.stringify(assembleGatedFeed(args))));
 });
