@@ -30,3 +30,16 @@ export async function getUsdInr(): Promise<FxRate> {
   if (saved && plausibleUsdInr(saved.usdInr)) { const v = { ...saved, live: false, source: `${saved.source} (last known)` }; mem = { at: Date.now() - FRESH_MS + 10 * 60_000, v }; return v; }
   return { usdInr: FX_FALLBACK, asOf: null, source: 'fallback (no live rate)', live: false };
 }
+
+// zzz1370b — euro → dollar for the US book's euro cash on Home. Yahoo EURUSD=X, 6 h in memory; null when unknown.
+let eurMem: { at: number; v: number } | null = null;
+export function plausibleEurUsd(x: unknown): x is number { return typeof x === 'number' && Number.isFinite(x) && x > 0.7 && x < 1.8; }
+export async function getEurUsd(): Promise<number | null> {
+  if (eurMem && Date.now() - eurMem.at < FRESH_MS) return eurMem.v;
+  try {
+    const c: any = await fetchChart('EURUSD=X', '5d', '1d');
+    const px = Number(c?.regularMarketPrice ?? c?.price);
+    if (plausibleEurUsd(px)) { eurMem = { at: Date.now(), v: Math.round(px * 10000) / 10000 }; return eurMem.v; }
+  } catch { /* unknown */ }
+  return eurMem?.v ?? null;
+}

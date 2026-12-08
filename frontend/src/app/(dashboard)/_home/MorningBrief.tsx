@@ -189,7 +189,7 @@ export default function MorningBrief() {
   // zzz1370 — price vs its averages for the names shown (extended names are hidden), and cash per market
   const [tech, setTech] = useState<Map<string, any>>(new Map());
   const [showExt, setShowExt] = useState(false);
-  const [cash, setCash] = useState<{ IN: number | null; US: { usd: number; other: Array<[string, number]> } | null }>({ IN: null, US: null });
+  const [cash, setCash] = useState<{ IN: number | null; US: { usd: number; other: Array<[string, number]>; eur?: { eur: number; rate: number } | null } | null }>({ IN: null, US: null });
   // zzz1364: India / USA / Both for the whole page (default Both, remembered).
   const [mk, setMk] = useState<'BOTH' | 'IN' | 'US'>('BOTH');
   const [tool, setTool] = useState<string>('ALL');
@@ -212,7 +212,11 @@ export default function MorningBrief() {
       if (usCashRead) {
         const c = usCashRead;
         const other = Object.entries(c).filter(([k, v]) => k !== 'USD' && k !== 'BASE' && Number(v)) as Array<[string, number]>;
-        setCash((x) => ({ ...x, US: { usd: Number(c.USD) || 0, other } }));
+        // zzz1370b — euro cash (IBKR accounts in EUR) counted in dollars at today's rate; other currencies listed apart
+        const eurUsd = other.some(([k]) => k === 'EUR') ? await fetch('/api/v1/fx', { signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.json() : null)).then((j) => (typeof j?.eurUsd === 'number' ? j.eurUsd : null)).catch(() => null) : null;
+        const eur = other.find(([k]) => k === 'EUR')?.[1] ?? 0;
+        const usd = (Number(c.USD) || 0) + (eurUsd != null ? eur * eurUsd : 0);
+        setCash((x) => ({ ...x, US: { usd, other: eurUsd != null ? other.filter(([k]) => k !== 'EUR') : other, eur: eurUsd != null && eur ? { eur, rate: eurUsd } : null } }));
       }
       const all = [...india, ...us];
       if (!alive) return;
@@ -494,6 +498,7 @@ export default function MorningBrief() {
                         {c != null ? (
                           <span>💵 Cash <b style={{ color: 'var(--mc-text-1)', fontSize: 17 }}>{money(m, c, true)}</b>
                             {cashPct != null ? <> · <b style={{ color: 'var(--mc-text-1)' }}>{cashPct.toFixed(1)}%</b> of book{px ? <> · total {money(m, b.value + c, true)}</> : null}</> : null}
+                            {m === 'US' && cash.US?.eur ? <span title="Euro cash in the account, counted in dollars at today's rate"> · incl. EUR {cash.US.eur.eur.toLocaleString('en-US', { maximumFractionDigits: 0 })} at {cash.US.eur.rate.toFixed(3)}</span> : null}
                             {other.length ? <span title="Other currencies in the US account, not added to the USD figure"> · also {other.map(([k, a]) => `${k} ${a.toLocaleString('en-US', { maximumFractionDigits: 0 })}`).join(', ')}</span> : null}
                           </span>
                         ) : (
