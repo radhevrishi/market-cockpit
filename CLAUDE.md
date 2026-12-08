@@ -4830,3 +4830,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Snapshot + Movers, Bottlenecks + Choke-Point + Budget, Earnings Hub + Research). No `secondary` tabs left. External `more` links
   (IBEF) open in a new window in HubTabs and are left out of the sidebar. Test zzz1294 checks ≤ 42 tabs and no tab opening another's page.
 
+- zzz1363 (8 Dec): Home = Morning Brief (`(dashboard)/_home/MorningBrief.tsx`, no AI, each block loads on its own): "N things need you
+  today", India / USA regime cards with the plain rule, book value + today's P&L per currency with top movers (India from
+  localStorage mc_portfolio_holdings, US from /api/v1/us-book), sell-rule alerts on holdings (/api/v1/exit-rule), results for held +
+  preset-bench names (grades last 7 days, calendars next 10), new STRONG/BLOCKBUSTER beats that pass the preset (5 days), READY entries
+  (held first) and top catalysts from /api/v1/intelligence. Old dashboard = internal `LegacyHome`, unchanged, mounts only after
+  "Show the full dashboard" (key mc:home:legacy-open:v1).

@@ -1,0 +1,437 @@
+'use client';
+// zzz1363 — the new Home: one morning page that answers "what needs me today?" in plain English.
+//   1. Market: India + USA regime, open / closed, breadth, VIX
+//   2. Your book today: value, today's P&L, total gain, biggest moves (India ₹ and USA $ kept apart)
+//   3. Needs action: exit-rule signals on holdings, holdings reporting soon, holdings that just reported
+//   4. Opportunities: new STRONG / BLOCKBUSTER results that pass the Quality Preset, names at an entry, top catalysts
+// Every block loads on its own (a slow source never holds the others) and links to the tab with the full list.
+// Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
+// Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import NavLink from '@/components/NavLink';
+import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
+import { getConvictionList } from '@/lib/conviction-beats';
+import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
+import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';
+
+type Mk = 'IN' | 'US';
+interface Held { sym: string; market: Mk; qty: number; cost: number | null }
+interface Px { price: number; chg: number | null; prev: number | null; name?: string }
+
+const norm = (s: string) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
+const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
+const money = (m: Mk, v: number | null | undefined, compact = false) => {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const sign = v < 0 ? '−' : '';
+  const a = Math.abs(v);
+  if (m === 'IN') {
+    if (compact && a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)} Cr`;
+    if (compact && a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(2)} L`;
+    return `${sign}₹${a.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+  }
+  return `${sign}$${a.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+};
+const tone = (v: number | null | undefined): string => (v == null ? 'var(--mc-text-3)' : v > 0 ? 'var(--mc-bullish)' : v < 0 ? 'var(--mc-bearish)' : 'var(--mc-text-2)');
+const dayDiff = (iso: string) => {
+  const t = Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+  if (!Number.isFinite(t)) return null;
+  const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  return Math.round((t - today) / 86_400_000);
+};
+const whenText = (d: number) => (d === 0 ? 'today' : d === 1 ? 'tomorrow' : d === -1 ? 'yesterday' : d > 0 ? `in ${d} days` : `${-d} days ago`);
+
+// ── sources ────────────────────────────────────────────────────────────────
+function readIndia(): Held[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
+    const out = new Map<string, Held>();
+    for (const h of Array.isArray(raw) ? raw : []) {
+      if (!h?.symbol || h.market === 'US') continue;
+      const q = Number(h.quantity);
+      if (!(q > 0)) continue;
+      const sym = norm(h.symbol);
+      const prev = out.get(sym);
+      const cost = Number(h.entryPrice) > 0 ? Number(h.entryPrice) : null;
+      if (prev) { const tq = prev.qty + q; prev.cost = prev.cost != null && cost != null ? (prev.cost * prev.qty + cost * q) / tq : null; prev.qty = tq; }
+      else out.set(sym, { sym, market: 'IN', qty: q, cost });
+    }
+    return [...out.values()];
+  } catch { return []; }
+}
+async function readUs(): Promise<Held[]> {
+  try {
+    const j = await fetch('/api/v1/us-book', { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null));
+    const hs = j?.book?.holdings || j?.holdings || [];
+    return hs.filter((h: any) => h?.ticker && (h.listing == null || h.listing === 'US') && Number(h.quantity) > 0)
+      .map((h: any) => ({ sym: norm(h.ticker), market: 'US' as Mk, qty: Number(h.quantity), cost: Number(h.avgPrice) > 0 ? Number(h.avgPrice) : null }));
+  } catch { return []; }
+}
+async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
+  const out = new Map<string, Px>();
+  for (let i = 0; i < syms.length; i += 80) {
+    const part = syms.slice(i, i + 80);
+    try {
+      const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
+      for (const s of j?.stocks || []) {
+        const p = Number(s?.price);
+        if (!s?.ticker || !(p > 0)) continue;
+        const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
+        out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
+      }
+    } catch { /* that part stays unpriced */ }
+  }
+  return out;
+}
+
+// ── small UI pieces ────────────────────────────────────────────────────────
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 12, background: 'var(--mc-bg-1)', padding: '12px 14px', minWidth: 0 };
+function Card({ title, link, linkLabel = 'Open →', children, note }: { title: string; link?: string; linkLabel?: string; children: ReactNode; note?: string }) {
+  return (
+    <section style={card}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h2>
+        {note ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{note}</span> : null}
+        {link ? <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 12.5, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+const Empty = ({ children }: { children: ReactNode }) => <div style={{ fontSize: 13, color: 'var(--mc-text-4)', padding: '4px 0' }}>{children}</div>;
+const Loading = ({ what }: { what: string }) => <div style={{ fontSize: 13, color: 'var(--mc-text-4)', padding: '4px 0' }}>Reading {what}…</div>;
+function Line({ left, right, sub, color, href }: { left: ReactNode; right?: ReactNode; sub?: ReactNode; color?: string; href?: string }) {
+  const body = (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 10px', padding: '6px 0', borderTop: '1px solid var(--mc-border-1)', alignItems: 'baseline' }}>
+      <div style={{ fontSize: 13.5, fontWeight: 800, color: color || 'var(--mc-text-1)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{left}</div>
+      <div style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{right}</div>
+      {sub ? <div style={{ gridColumn: '1 / -1', fontSize: 12.5, color: 'var(--mc-text-3)', marginTop: 1, lineHeight: 1.35 }}>{sub}</div> : null}
+    </div>
+  );
+  return href ? <NavLink href={href} style={{ textDecoration: 'none', display: 'block' }}>{body}</NavLink> : body;
+}
+const Flag = ({ m }: { m: Mk }) => <span title={m === 'IN' ? 'India' : 'USA'} style={{ fontSize: 12 }}>{m === 'IN' ? '🇮🇳' : '🇺🇸'}</span>;
+
+const REGIME_COLOR: Record<string, string> = { BULL: 'var(--mc-bullish)', RECOVERY: 'var(--mc-cyan)', PULLBACK: 'var(--mc-cyan)', CORRECTION: 'var(--mc-warn)', BEAR: 'var(--mc-bearish)' };
+const REGIME_PLAIN: Record<string, string> = {
+  BULL: 'Uptrend. Buy good setups at normal size.',
+  RECOVERY: 'Recovering. Start small and add as it confirms.',
+  PULLBACK: 'Pullback in an uptrend. Buy only support entries.',
+  CORRECTION: 'Correction. Half size, only the strongest names.',
+  BEAR: 'Downtrend. Protect capital; no new buys.',
+};
+const TIER_COLOR: Record<string, string> = { BLOCKBUSTER: '#F59E0B', STRONG: 'var(--mc-bullish)', MIXED: 'var(--mc-warn)', AVOID: 'var(--mc-bearish)' };
+
+// ── the page block ─────────────────────────────────────────────────────────
+export default function MorningBrief() {
+  const [now, setNow] = useState<Date | null>(null);
+  const [held, setHeld] = useState<Held[] | null>(null);
+  const [px, setPx] = useState<Map<string, Px> | null>(null);   // key `${m}:${sym}`
+  const [intel, setIntel] = useState<any | null | undefined>(undefined);
+  const [regimeFallback, setRegimeFallback] = useState<any | null>(null);
+  const [exits, setExits] = useState<Array<{ h: Held; r: any }> | null>(null);
+  const [grades, setGrades] = useState<any[] | null>(null);
+  const [soon, setSoon] = useState<Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> | null>(null);
+  const [beats, setBeats] = useState<Array<{ m: Mk; e: any; held: boolean }> | null>(null);
+
+  useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const india = readIndia();
+    // ── intelligence (regimes, entries, catalysts) ──
+    fetch('/api/v1/intelligence', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive) setIntel(j?.last || null); });
+    fetch('/api/market/regime', { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive) setRegimeFallback(j); });
+    (async () => {
+      const us = await readUs();
+      const all = [...india, ...us];
+      if (!alive) return;
+      setHeld(all);
+      const inSyms = india.map((h) => h.sym);
+      const usSyms = us.map((h) => h.sym);
+      // ── quotes ──
+      void Promise.all([readQuotes('IN', inSyms), readQuotes('US', usSyms)]).then(([a, b]) => {
+        if (!alive) return;
+        const m = new Map<string, Px>();
+        for (const [k, v] of a) m.set(`IN:${k}`, v);
+        for (const [k, v] of b) m.set(`US:${k}`, v);
+        setPx(m);
+      });
+      // ── holdings that reported in the last week (India grades) ──
+      void (inSyms.length ? fetch(`/api/v1/portfolio/earnings-grades?scan=0&tickers=${encodeURIComponent(inSyms.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null))
+        .then((j) => {
+          if (!alive) return;
+          const rows = Object.values(j?.results || {}).filter((g: any) => g?.filing_date && (dayDiff(g.filing_date) ?? -99) >= -7) as any[];
+          rows.sort((x, y) => String(y.filing_date).localeCompare(String(x.filing_date)));
+          setGrades(rows);
+        });
+      // ── reporting in the next 10 days (holdings + quality bench) ──
+      void (async () => {
+        const from = new Date().toISOString().slice(0, 10);
+        const to = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+        const heldIn = new Set(inSyms); const heldUs = new Set(usSyms);
+        const benchIn = new Set<string>(); const benchUs = new Set<string>();
+        try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of getConvictionList()) { try { if (passesConvictionFilter(b, f)) benchIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+        try { const f = usPresetFilters(); for (const b of getUsConvictionList()) { try { if (passesUsConvictionFilter(b, f)) benchUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+        const [ci, cu] = await Promise.all([
+          fetch(`/api/v1/earnings/calendar?from=${from}&to=${to}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        const out: Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> = [];
+        const seen = new Set<string>();
+        for (const [d, items] of Object.entries(ci?.by_date || {})) {
+          const days = dayDiff(d); if (days == null || days < 0) continue;
+          for (const it of (items as any[]) || []) {
+            const t = norm(it?.symbol || it?.ticker); if (!t || seen.has(`IN:${t}`)) continue;
+            if (!heldIn.has(t) && !benchIn.has(t)) continue;
+            seen.add(`IN:${t}`); out.push({ sym: t, m: 'IN', days, name: it.company !== t ? it.company : undefined, held: heldIn.has(t) });
+          }
+        }
+        for (const day of cu?.days || []) {
+          const days = day?.date ? dayDiff(day.date) : null; if (days == null || days < 0 || day.weekend) continue;
+          for (const it of [...(day.expected || []), ...(day.entries || [])]) {
+            const t = norm(it?.ticker); if (!t || seen.has(`US:${t}`)) continue;
+            if (!heldUs.has(t) && !benchUs.has(t)) continue;
+            seen.add(`US:${t}`);
+            out.push({ sym: t, m: 'US', days, name: it.company, held: heldUs.has(t), when: it.time === 'after-hours' ? 'after the close' : it.time === 'pre-market' ? 'before the open' : undefined });
+          }
+        }
+        out.sort((a, b) => a.days - b.days || Number(b.held) - Number(a.held));
+        if (alive) setSoon(out);
+        // ── new STRONG / BLOCKBUSTER results that pass the preset (last 3 trading days ≈ 5 calendar days) ──
+        const nb: Array<{ m: Mk; e: any; held: boolean }> = [];
+        try { for (const e of getConvictionList()) { const d = dayDiff(e.filing_date); if (d != null && d >= -5 && benchIn.has(norm(e.ticker)) && (e.tier === 'STRONG' || e.tier === 'BLOCKBUSTER')) nb.push({ m: 'IN', e, held: heldIn.has(norm(e.ticker)) }); } } catch { /* */ }
+        try { for (const e of getUsConvictionList()) { const d = dayDiff(e.filing_date); if (d != null && d >= -5 && benchUs.has(norm(e.ticker)) && (e.tier === 'STRONG' || e.tier === 'BLOCKBUSTER')) nb.push({ m: 'US', e, held: heldUs.has(norm(e.ticker)) }); } } catch { /* */ }
+        nb.sort((a, b) => String(b.e.filing_date).localeCompare(String(a.e.filing_date)) || (b.e.composite_score ?? 0) - (a.e.composite_score ?? 0));
+        if (alive) setBeats(nb);
+      })();
+      // ── exit rule on every holding ──
+      void (async () => {
+        const found: Array<{ h: Held; r: any }> = [];
+        await Promise.all((['IN', 'US'] as Mk[]).map(async (m) => {
+          const hs = all.filter((h) => h.market === m);
+          for (let i = 0; i < hs.length; i += 60) {
+            const part = hs.slice(i, i + 60);
+            try {
+              const j = await fetch(`/api/v1/exit-rule?market=${m}&tickers=${encodeURIComponent(part.map((h) => h.sym).join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(65_000) }).then((r) => (r.ok ? r.json() : null));
+              for (const h of part) { const r = j?.results?.[h.sym]; if (r) found.push({ h, r }); }
+            } catch { /* that part unread */ }
+          }
+        }));
+        if (alive) setExits(found);
+      })();
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  // ── book maths, per currency ──
+  const book = useMemo(() => {
+    if (!held) return null;
+    const per: Record<Mk, { value: number; cost: number; costKnown: number; day: number; prevValue: number; n: number; priced: number; moves: Array<{ sym: string; chg: number; dayAmt: number; name?: string }> }> = {
+      IN: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, priced: 0, moves: [] },
+      US: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, priced: 0, moves: [] },
+    };
+    for (const h of held) {
+      const b = per[h.market]; b.n++;
+      const q = px?.get(`${h.market}:${h.sym}`);
+      if (!q) continue;
+      b.priced++;
+      const v = q.price * h.qty;
+      b.value += v;
+      if (h.cost != null) { b.cost += h.cost * h.qty; b.costKnown += v; }
+      const prev = q.prev ?? (q.chg != null ? q.price / (1 + q.chg / 100) : null);
+      if (prev != null) { b.prevValue += prev * h.qty; b.day += (q.price - prev) * h.qty; }
+      if (q.chg != null) b.moves.push({ sym: h.sym, chg: q.chg, dayAmt: prev != null ? (q.price - prev) * h.qty : 0, name: q.name });
+    }
+    return per;
+  }, [held, px]);
+
+  const regimes = intel?.regimes || null;
+  const regimeOf = (m: Mk) => {
+    const r = regimes?.[m];
+    if (r) return r;
+    const f = regimeFallback?.[m === 'IN' ? 'india' : 'usa'];
+    return f ? { kind: f.kind, note: f.note, drawdownPct: f.drawdownPct, indexName: m === 'IN' ? 'Nifty 50' : 'S&P 500' } : null;
+  };
+
+  const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
+  const rows: any[] = intel?.rows || [];
+  const entries = useMemo(() => rows.filter((r) => r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length)
+    .sort((a, b) => Number(b.held) - Number(a.held) || (b.score ?? 0) - (a.score ?? 0)).slice(0, 7), [rows]);
+  const catalysts = useMemo(() => rows.filter((r) => r.list === 'READY' && !r.held && (r.families || []).some((f: string) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(f)))
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 6), [rows]);
+  const exitAlerts = useMemo(() => (exits || []).filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
+    .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exits]);
+  const nearExit = useMemo(() => (exits || []).filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exits]);
+
+  const berlin = now ? now.toLocaleString('en-GB', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const ist = now ? now.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '';
+  const ny = now ? now.toLocaleString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) : '';
+  const hour = now ? Number(now.toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false })) : 9;
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const inOpen = now ? isIndianMarketOpen(now) : false;
+  const usOpen = now ? isUSMarketOpen(now) : false;
+
+  const actionCount = exitAlerts.length + (grades || []).filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + (soon || []).filter((s) => s.held && s.days <= 2).length;
+
+  return (
+    <div data-testid="morning-brief" style={{ display: 'grid', gap: 12, marginBottom: 14 }}>
+      {/* ── header + market ── */}
+      <section style={{ ...card, display: 'grid', gap: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
+          <span style={{ fontSize: 13, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
+          <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: actionCount ? 'var(--mc-warn)' : 'var(--mc-bullish)' }}>
+            {held == null ? '' : actionCount ? `${actionCount} thing${actionCount === 1 ? '' : 's'} need${actionCount === 1 ? 's' : ''} you today` : 'Nothing urgent on your book'}
+          </span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+          {(['IN', 'US'] as Mk[]).map((m) => {
+            const r = regimeOf(m);
+            const open = m === 'IN' ? inOpen : usOpen;
+            const c = REGIME_COLOR[r?.kind] || 'var(--mc-text-4)';
+            return (
+              <div key={m} style={{ border: `1px solid color-mix(in srgb, ${c} 45%, var(--mc-border-2))`, borderRadius: 10, padding: '8px 10px', background: `color-mix(in srgb, ${c} 7%, transparent)` }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                  <Flag m={m} />
+                  <b style={{ fontSize: 14, color: 'var(--mc-text-1)' }}>{r?.indexName || (m === 'IN' ? 'Nifty 50' : 'S&P 500')}</b>
+                  <span style={{ fontSize: 13, fontWeight: 900, color: c }}>{r?.kind || '…'}</span>
+                  <span style={{ fontSize: 12, color: open ? 'var(--mc-bullish)' : 'var(--mc-text-4)', fontWeight: 700 }}>{open ? '● market open' : '○ market closed'}</span>
+                  {r?.indexChg != null ? <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: tone(r.indexChg) }}>{pct(r.indexChg)} today</span> : null}
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--mc-text-2)', marginTop: 4 }}>{REGIME_PLAIN[r?.kind] || 'Reading the market…'}</div>
+                {r ? (
+                  <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 3 }}>
+                    {r.drawdownPct != null ? `${Math.abs(r.drawdownPct).toFixed(1)}% under its high` : ''}
+                    {r.above200 != null ? ` · ${r.above200}% of stocks above their 200-day` : ''}
+                    {r.vix != null ? ` · VIX ${Number(r.vix).toFixed(1)}${r.vixBand ? ` (${r.vixBand})` : ''}` : ''}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ── book ── */}
+      <Card title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
+        {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+            {(['IN', 'US'] as Mk[]).map((m) => {
+              const b = book?.[m];
+              if (!b || b.n === 0) return null;
+              const dayPct = b.prevValue > 0 ? (b.day / b.prevValue) * 100 : null;
+              const gain = b.cost > 0 ? b.costKnown - b.cost : null;
+              const gainPct = b.cost > 0 && gain != null ? (gain / b.cost) * 100 : null;
+              const up = [...b.moves].sort((x, y) => y.chg - x.chg).slice(0, 3).filter((x) => x.chg > 0);
+              const down = [...b.moves].sort((x, y) => x.chg - y.chg).slice(0, 3).filter((x) => x.chg < 0);
+              const open = m === 'IN' ? inOpen : usOpen;
+              return (
+                <div key={m} style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                    <Flag m={m} /><b style={{ fontSize: 13, color: 'var(--mc-text-2)' }}>{m === 'IN' ? 'India' : 'USA'} · {b.n} holdings</b>
+                    {b.priced < b.n ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{b.priced} priced</span> : null}
+                  </div>
+                  <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', margin: '4px 0 6px' }}>
+                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>VALUE</div><div style={{ fontSize: 20, fontWeight: 900, color: 'var(--mc-text-1)' }}>{px ? money(m, b.value, true) : '…'}</div></div>
+                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>{open ? 'TODAY' : 'LAST SESSION'}</div><div style={{ fontSize: 20, fontWeight: 900, color: tone(b.day) }}>{px ? `${money(m, b.day, true)} ` : '…'}<span style={{ fontSize: 14 }}>{px ? pct(dayPct, 2) : ''}</span></div></div>
+                    <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>GAIN ON COST</div><div style={{ fontSize: 20, fontWeight: 900, color: tone(gain) }}>{px ? `${money(m, gain, true)} ` : '…'}<span style={{ fontSize: 14 }}>{px ? pct(gainPct, 1) : ''}</span></div></div>
+                  </div>
+                  {px ? (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
+                      {[...up, ...down].map((x) => (
+                        <NavLink key={x.sym} href={`/command-center?symbol=${x.sym}&market=${m}`} title={x.name || x.sym} style={{ textDecoration: 'none', border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 8px', color: tone(x.chg), fontWeight: 800 }}>
+                          {x.sym} {pct(x.chg)}
+                        </NavLink>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* ── action + opportunity columns ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 12, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
+            {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exits.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
+              <div>
+                {exitAlerts.slice(0, 8).map(({ h, r }) => (
+                  <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
+                    left={<><Flag m={h.market} /> {h.sym} · {r.status === 'EXIT' ? 'SELL signal' : r.status === 'TOUCHED' ? 'touched its sell level' : `${r.count} of 3 closes below`}</>}
+                    right={<span style={{ color: tone(r.refPct) }}>{pct(r.refPct)} vs line</span>}
+                    sub={r.status === 'EXIT' ? `Closed under ${money(h.market, r.exit?.level)} on ${r.exit?.date}. The rule says sell unless it is back above the line.` : r.status === 'TOUCHED' ? `Dipped under ${money(h.market, r.level)} but closed above. A close under it is the sell.` : `Below the ${r.ref === 'EMA50' ? '50-day' : '200-day'} line (${money(h.market, r.refValue)}). Needs ${3 - r.count} more close${3 - r.count === 1 ? '' : 's'} below to sell.`} />
+                ))}
+                {nearExit.slice(0, 5).map(({ h, r }) => (
+                  <Line key={`n-${h.market}:${h.sym}`} href="/exit-rules"
+                    left={<><Flag m={h.market} /> {h.sym} · close to its sell level</>}
+                    right={<span style={{ color: 'var(--mc-warn)' }}>{pct(r.levelPct)} away</span>}
+                    sub={`A daily close under ${money(h.market, r.level)} is the sell.`} />
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card title="📅 Results: your names" link="/earnings-opportunities" linkLabel="Earnings Ops →">
+            {grades == null || soon == null ? <Loading what="results and the calendar" /> : (
+              <div>
+                {grades.slice(0, 6).map((g: any) => {
+                  const d = dayDiff(g.filing_date) ?? 0;
+                  return (
+                    <Line key={`g-${g.ticker}`} href={`/earnings-opportunities?d=${g.filing_date}`}
+                      left={<><Flag m="IN" /> {g.ticker} reported {whenText(d)}</>}
+                      right={<span style={{ color: TIER_COLOR[g.tier] || 'var(--mc-text-2)' }}>{g.tier || 'graded'}</span>}
+                      sub={`${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)}${g.composite_score ? ` · score ${g.composite_score}` : ''} · you hold this`} />
+                  );
+                })}
+                {soon.slice(0, 8).map((s) => (
+                  <Line key={`s-${s.m}:${s.sym}`} href={s.m === 'US' ? '/us-earnings-opportunities' : '/earnings-hub?tab=calendar'}
+                    left={<><Flag m={s.m} /> {s.sym} {s.m === 'IN' ? 'files results' : 'reports'} {whenText(s.days)}{s.when ? ` ${s.when}` : ''}</>}
+                    right={<span style={{ fontSize: 12, color: s.held ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{s.held ? 'you hold this' : 'on your bench'}</span>}
+                    sub={s.name} />
+                ))}
+                {grades.length === 0 && soon.length === 0 ? <Empty>None of your holdings or quality-bench names reported in the last week, and none are due in the next 10 days.</Empty> : null}
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
+            {beats == null ? <Loading what="the bench" /> : beats.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beats.slice(0, 8).map(({ m, e, held: isHeld }) => (
+              <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
+                left={<><Flag m={m} /> {e.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{e.company && e.company !== e.ticker ? e.company : ''}</span></>}
+                right={<span style={{ color: TIER_COLOR[e.tier] }}>{e.tier}</span>}
+                sub={`${e.quarter || ''} filed ${whenText(dayDiff(e.filing_date) ?? 0)} · sales ${pct(e.sales_yoy_pct, 0)} · profit ${pct(e.net_profit_yoy_pct, 0)}${e.eps_yoy_pct != null ? ` · EPS ${pct(e.eps_yoy_pct, 0)}` : ''}${(e.caveat_tags || []).length ? ` · ⚠ ${(e.caveat_tags as string[]).slice(0, 2).join(', ')}` : ''}${isHeld ? ' · you hold this' : ''}`} />
+            ))}
+          </Card>
+
+          <Card title="🎯 At an entry today" link="/cheat-entry" linkLabel="Entry Desk →" note="strong names resting on support, stop within 12%">
+            {intel === undefined ? <Loading what="today's ranking" /> : entries.length === 0 ? <Empty>No ranked name is sitting at a clean entry right now.</Empty> : entries.map((r) => (
+              <Line key={`e-${r.key}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`}
+                left={<><Flag m={r.market} /> {r.ticker} · {r.entry.kind}{heldSet.has(`${r.market}:${r.ticker}`) || r.held ? ' · you hold this' : ''}</>}
+                right={<span>score {r.score}</span>}
+                sub={`Stop ${money(r.market, r.entry.stop)} (${Number(r.entry.riskPct).toFixed(1)}% risk)${r.rs != null ? ` · RS ${r.rs}` : ''}${r.stage ? ` · stage ${r.stage}` : ''}${(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}`} />
+            ))}
+          </Card>
+
+          <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →" note={intel?.at ? `ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : undefined}>
+            {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
+              const ev = (r.evidence || []).find((x: any) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(x.family)) || (r.evidence || [])[0];
+              return (
+                <Line key={`c-${r.key}`} href={`/ideas?view=ranking`}
+                  left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company || ''}</span></>}
+                  right={<span>score {r.score}</span>}
+                  sub={`${ev?.line || ''}${r.familyCount ? ` · ${r.familyCount} kinds of evidence` : ''}`} />
+              );
+            })}
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

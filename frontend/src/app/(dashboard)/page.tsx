@@ -89,12 +89,14 @@ import LazyPanel, { useNearViewport } from '@/components/LazyPanel';
 import { moveItem, mergeFavOrder, FAV_LONG_PRESS_MS } from '@/lib/home-tools';   // zzz1065 — favourites order
 import { HomeStatusStrip } from './_home/HomeStatusStrip';   // zzz1065 — status strip first
 import { ToolsDrawer } from './_home/ToolsDrawer';
+import MorningBrief from './_home/MorningBrief';   // zzz1363 — morning start
 import { HubTiles } from './_home/HubTiles';   // zzz1294           // zzz1065 — searchable All tools drawer
 import { sessionMemo, peekSessionMemo } from '@/lib/session-memo';
 
 const HOME_TECH_TIERS_KEY = 'home:tech-tiers:v1';
 
-export default function HomeDashboard() {
+// zzz1363 — the old dashboard, unchanged; shown under the Morning Brief when opened.
+function LegacyHome() {
   // PATCH 0606 — synchronous initial state from localStorage so the page
   // shows Tier 1/2/3 + portfolio heat in <100ms. Network sections lazy-load
   // and each shows its own loading state instead of blocking the whole page.
@@ -4312,6 +4314,33 @@ function FavouritesGrid() {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// zzz1363 — Home = Morning Brief (what needs you today, book, results, regime, entries, catalysts) + the seven hubs.
+// The old dashboard is kept whole behind one switch and only mounts when opened (fast first load).
+const LEGACY_OPEN_KEY = 'mc:home:legacy-open:v1';
+export default function HomeDashboard() {
+  const [legacy, setLegacy] = useState(false);
+  useEffect(() => { try { setLegacy(localStorage.getItem(LEGACY_OPEN_KEY) === '1'); } catch { /* private mode */ } }, []);
+  const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
+  return (
+    <div style={{ padding: '14px 18px 40px', maxWidth: 1600, margin: '0 auto' }}>
+      <MorningBrief />
+      {!legacy && (
+        <div style={{ marginTop: 18 }}>
+          <div style={{ fontSize: 11, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: 6 }}>⭐ Main hubs</div>
+          <HubTiles />
+        </div>
+      )}
+      <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button type="button" onClick={toggle} data-testid="home-legacy-toggle"
+          style={{ cursor: 'pointer', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-text-2)', borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 700 }}>
+          {legacy ? '▲ Hide the full dashboard' : '▼ Show the full dashboard (all panels, shortcuts, tools)'}
+        </button>
+      </div>
+      {legacy && <div style={{ marginTop: 12 }}><LegacyHome /></div>}
     </div>
   );
 }
