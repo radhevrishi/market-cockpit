@@ -67,7 +67,10 @@ interface IndexRow {
 interface Computed {
   totalInvested: number;
   currentValue: number;
-  portfolioReturnPct: number; // value-weighted, %
+  portfolioReturnPct: number; // India: gain ÷ cost, %
+  usInvested: number;
+  usValue: number;
+  usReturnPct: number | null;
   matched: number;
   unmatched: number;
   hasIndian: boolean;
@@ -196,14 +199,17 @@ export function ReturnVsIndexCard() {
   // ── Derive figures ────────────────────────────────────────────────────────
   const computed: Computed | null = (() => {
     if (!holdings) return null;
+    // zzz1358 — rupees and dollars are never added together, and the return is gain ÷ cost (what the book actually made).
+    // Before: ₹ and $ positions were summed as one number, and the "value-weighted" average of per-name returns
+    // (weighted by TODAY's value) leaned towards the winners — it said +14.3% while the same page's P&L said +12.65%.
     let totalInvested = 0;
     let currentValue = 0;
+    let usInvested = 0;
+    let usValue = 0;
     let matched = 0;
     let unmatched = 0;
     let hasIndian = false;
     let hasUS = false;
-    // per-name current value + return, for value-weighting.
-    const legs: { cv: number; ret: number }[] = [];
 
     for (const h of holdings) {
       const q = quotes.get(normSym(h.symbol));
@@ -214,20 +220,14 @@ export function ReturnVsIndexCard() {
       }
       matched += 1;
       const cv = h.quantity * q.price;
-      const ret = q.price / h.entryPrice - 1;
-      totalInvested += invested;
-      currentValue += cv;
-      legs.push({ cv, ret });
       const m = h.market || q.market;
-      if (m === 'US') hasUS = true;
-      else hasIndian = true;
+      if (m === 'US') { hasUS = true; usInvested += invested; usValue += cv; }
+      else { hasIndian = true; totalInvested += invested; currentValue += cv; }
     }
 
-    const sumCV = legs.reduce((a, l) => a + l.cv, 0);
-    const portfolioReturnPct =
-      sumCV > 0 ? legs.reduce((a, l) => a + (l.cv / sumCV) * l.ret, 0) * 100 : 0;
-
-    return { totalInvested, currentValue, portfolioReturnPct, matched, unmatched, hasIndian, hasUS };
+    const portfolioReturnPct = totalInvested > 0 ? (currentValue / totalInvested - 1) * 100 : 0;
+    const usReturnPct = usInvested > 0 ? (usValue / usInvested - 1) * 100 : null;
+    return { totalInvested, currentValue, portfolioReturnPct, usInvested, usValue, usReturnPct, matched, unmatched, hasIndian, hasUS };
   })();
 
   // Benchmark: NIFTY 50 change_pct (1-DAY window). No S&P/US row exists.
@@ -275,7 +275,8 @@ export function ReturnVsIndexCard() {
     );
   }
 
-  const alpha = niftyPct !== null ? computed.portfolioReturnPct - niftyPct : null;
+  // zzz1358 — no "alpha": a since-inception return minus a ONE-DAY Nifty move is not a comparison. The real one
+  // (your XIRR vs the index over the same cash flows) is on the Tradebook tab.
 
   return (
     <div style={wrap}>
@@ -291,7 +292,7 @@ export function ReturnVsIndexCard() {
         }}
       >
         {/* Portfolio return */}
-        <Tile label="Portfolio return" hint="value-weighted · since inception">
+        <Tile label="India return" hint="gain ÷ cost · since you bought">
           <span style={{ fontSize: 22, fontWeight: 800, color: toneColor(computed.portfolioReturnPct) }}>
             {fmtPct(computed.portfolioReturnPct)}
           </span>
@@ -308,79 +309,34 @@ export function ReturnVsIndexCard() {
           </div>
         </Tile>
 
-        {/* Benchmark: Nifty 1D */}
+        {computed.hasUS && computed.usReturnPct != null && (
+          <Tile label="USA return" hint={'$' + Math.round(computed.usInvested).toLocaleString('en-US') + ' → $' + Math.round(computed.usValue).toLocaleString('en-US')}>
+            <span style={{ fontSize: 22, fontWeight: 800, color: toneColor(computed.usReturnPct) }}>{fmtPct(computed.usReturnPct)}</span>
+          </Tile>
+        )}
+
+        {/* Nifty today (context only) */}
         <Tile
-          label="vs Nifty"
-          hint="1-day window"
+          label="Nifty today"
+          hint="1-day move"
           hidden={!computed.hasIndian}
         >
           {niftyPct !== null ? (
             <span style={{ fontSize: 18, fontWeight: 800, color: toneColor(niftyPct) }}>
-              Nifty 1D {fmtPct(niftyPct)}
+              {fmtPct(niftyPct)}
             </span>
           ) : (
-            <span style={{ fontSize: 12, color: C.amber }}>benchmark data unavailable</span>
+            <span style={{ fontSize: 12, color: C.amber }}>not available</span>
           )}
         </Tile>
 
-        {/* Alpha */}
-        <Tile
-          label="Relative (alpha)"
-          hint="portfolio − Nifty 1D"
-          hidden={!computed.hasIndian}
-        >
-          {alpha !== null ? (
-            <span style={{ fontSize: 20, fontWeight: 800, color: toneColor(alpha) }}>
-              {(alpha >= 0 ? '+' : '') + alpha.toFixed(2)} pts
-            </span>
-          ) : (
-            <span style={{ fontSize: 12, color: C.amber }}>n/a</span>
-          )}
-        </Tile>
       </div>
 
-      {/* One-line read-out */}
-      {computed.hasIndian && niftyPct !== null && alpha !== null && (
-        <div
-          style={{
-            marginTop: 12,
-            padding: '9px 11px',
-            background: C.bg2,
-            border: '1px solid ' + C.border1,
-            borderRadius: 8,
-            fontSize: 12.5,
-            lineHeight: 1.5,
-            color: C.text1,
-          }}
-        >
-          Your book is{' '}
-          <b style={{ color: toneColor(computed.portfolioReturnPct) }}>{fmtPct(computed.portfolioReturnPct)}</b>{' '}
-          <span style={{ color: C.text3 }}>(since inception)</span> vs Nifty{' '}
-          <b style={{ color: toneColor(niftyPct) }}>{fmtPct(niftyPct)}</b>{' '}
-          <span style={{ color: C.text3 }}>(1D)</span> —{' '}
-          <b style={{ color: toneColor(alpha) }}>
-            {alpha >= 0 ? 'ahead by' : 'behind by'} {Math.abs(alpha).toFixed(1)} pts
-          </b>
-          .
-        </div>
-      )}
-
-      {/* US benchmark note */}
-      {computed.hasUS && (
-        <div style={{ marginTop: 8, fontSize: 11, color: C.amber }}>
-          US benchmark data unavailable — the indices feed exposes no S&P 500 row, so no US
-          comparison is shown.
-        </div>
-      )}
-
-      {/* Window-mismatch honesty note */}
-      {computed.hasIndian && niftyPct !== null && (
-        <div style={{ marginTop: 8, fontSize: 10.5, color: C.text4, lineHeight: 1.5 }}>
-          ⚠ Window mismatch: the only index return the feed exposes is a{' '}
-          <b>1-day</b> Nifty move, while your return is since inception (holdings ~1 month old).
-          The alpha above is not a like-for-like comparison — treat it as directional only.
-        </div>
-      )}
+      {/* zzz1358 — where the like-for-like comparison lives */}
+      <div style={{ marginTop: 10, fontSize: 11.5, color: C.text3, lineHeight: 1.5 }}>
+        For a fair comparison with the index (your money-weighted return, XIRR, against Nifty over the same cash flows) open{' '}
+        <a href="/portfolio?tab=tradebook" style={{ color: C.cyan }}>Tradebook › performance vs index</a>.
+      </div>
 
       {/* Method caption */}
       <div style={{ marginTop: 8, fontSize: 10.5, color: C.text4, lineHeight: 1.5 }}>
@@ -409,7 +365,7 @@ function Header() {
       >
         📈 Return vs Benchmark
       </div>
-      <div style={{ fontSize: 9, color: C.text4, fontFamily: MONO }}>value-weighted</div>
+      <div style={{ fontSize: 9, color: C.text4, fontFamily: MONO }}>gain ÷ cost</div>
     </div>
   );
 }

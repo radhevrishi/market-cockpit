@@ -4806,3 +4806,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   opened on 17 Nov three weeks later). Guidance focus list: US large = ≥ $10B (was $30B; Ulta $27.5B showed as small/mid).
   Conviction Beats preset bar reads INDIA_PRESET (said cash ≥0.7x / Rule of 40 ≥40; live preset is 0.5 / 20). AI Daily Gainers
   small/mid line ₹30,000 Cr like every other tab (was ₹1,00,000 Cr; fewer large names researched with AI).
+- zzz1358 (8 Dec, tab audit — My Book): /api/market/indices asks NSE (5 s cap) and Yahoo in parallel and serves a stale copy while
+  one refresh runs (Portfolio waited 11 s on it); SENSEX is the real ^BSESN from Yahoo — it was "estimated" as NIFTY × 3.28. Return
+  math: ReturnVsIndexCard = gain ÷ cost per currency (India ₹, USA $ separately; ₹ and $ were summed) and no "alpha" (since-inception
+  return minus a 1-day Nifty move); points to Tradebook's XIRR vs index. CockpitHero total % weighted by cost, not today's value
+  (+14.3% vs P&L +12.65%).

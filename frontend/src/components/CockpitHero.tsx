@@ -100,7 +100,9 @@ function assemble(views: EngineView[], quotes: Map<string, Quote> | null, regime
     if (tot == null && live != null && entry != null) tot = (live / entry - 1) * 100;
     if (cv != null && cv > 0) {
       a.v += cv;
-      if (tot != null) { a.totW += cv; a.totWv += cv * tot; }
+      // zzz1358 — total return = gain ÷ cost: weight each name by what it COST (cv ÷ (1 + r)), not by today's value,
+      // which leaned towards the winners (+14.3% on the hero vs +12.65% P&L on the same page)
+      if (tot != null && tot > -100) { const cost = cv / (1 + tot / 100); a.totW += cost; a.totWv += cost * tot; }
       if (q && q.changePercent != null && Number.isFinite(q.changePercent)) { a.dayW += cv; a.dayWv += cv * q.changePercent; }
     }
     if (tot != null) { if (tot >= 0) winners += 1; else losers += 1; }
