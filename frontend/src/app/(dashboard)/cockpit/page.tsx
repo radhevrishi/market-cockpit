@@ -23,7 +23,8 @@ import { logSignals } from '@/lib/signal-log'; // zzz524 — feed the Signal Sco
 import { getEngineViews, openPassport } from '@/lib/engines'; // zzz525 — conflicts panel
 import { computeVerdict } from '@/lib/verdict';
 import { getConvictionList } from '@/lib/conviction-beats';
-import { getUsConvictionList } from '@/lib/conviction-beats-us';
+import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
+import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';   // zzz1356 — bench ideas follow the Quality Preset
 import { maEntry, MA_LABEL } from '@/lib/ma-entries';
 import { listAutoValuations } from '@/lib/auto-valuation-store';
 import { getThesisList } from '@/lib/thesis-store';
@@ -107,6 +108,10 @@ export default function CockpitPage() {
   const [notify, setNotify] = useState(false);
   const [builtAt, setBuiltAt] = useState<string>('');
   const [mkt, setMkt] = useState<'ALL' | 'IN' | 'US'>('ALL');   // zzz1300 — India / USA / both
+  // zzz1356 — bench ideas (entries, new names) only from names that pass the owner's Quality Preset (default on)
+  const [presetOnly, setPresetOnly] = useState(true);
+  const presetRef = useRef(true);
+  useEffect(() => { try { const v = localStorage.getItem('mc:cockpit:preset:v1'); if (v === '0') { setPresetOnly(false); presetRef.current = false; } } catch { /* */ } }, []);
   useEffect(() => { try { const v = localStorage.getItem('mc:cockpit:market:v1'); if (v === 'IN' || v === 'US' || v === 'ALL') setMkt(v); } catch { /* */ } }, []);
   const pickMkt = (v: 'ALL' | 'IN' | 'US') => { setMkt(v); try { localStorage.setItem('mc:cockpit:market:v1', v); } catch { /* */ } };
 
@@ -142,13 +147,22 @@ export default function CockpitPage() {
     const usBenchBy = new Map<string, any>();
     for (const b of usBench) if (b?.ticker) usBenchBy.set(norm(b.ticker), b);
     const inHeld = [...held].filter((t) => !heldUs.has(t));
+    // zzz1356 — which bench names pass the Quality Preset (same function as the Conviction Beats pages)
+    const presetOn = presetRef.current;
+    const presetIn = new Set<string>();
+    const presetUs = new Set<string>();
+    if (presetOn) {
+      try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of bench) { try { if (passesConvictionFilter(b, f)) presetIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+      try { const f = usPresetFilters(); for (const b of usBench) { try { if (passesUsConvictionFilter(b, f)) presetUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+    }
+    const benchOk = (market: 'IN' | 'US', tk: string) => !presetOn || (market === 'US' ? presetUs.has(tk) : presetIn.has(tk));
 
     let theses: any[] = [];
     try { theses = getThesisList(); } catch { /* */ }
     let vals: any[] = [];
     try { vals = listAutoValuations(); } catch { /* */ }
 
-    setCounts({ held: held.size, bench: benchSet.size + usBenchBy.size, theses: theses.length });
+    setCounts({ held: held.size, bench: presetOn ? presetIn.size + presetUs.size : benchSet.size + usBenchBy.size, theses: theses.length });
 
     // ── Parallel remote fetches (all optional) ───────────────────────────
     const slimRows = async (market: 'IN' | 'US', tickers: string[]): Promise<any[]> => {
@@ -160,7 +174,18 @@ export default function CockpitPage() {
       }
       return out;
     };
-    const [quoteMap, grades, rotIN, rotUS, cal, slimIn, slimUs] = await Promise.all([
+    // zzz1356 — US holdings / bench reporting soon (Nasdaq's scheduled list via calendar-us; capped at 8 s so a cold
+    // calendar never holds up the board — the server keeps it, so the next build has it)
+    const usCalP = (heldUs.size || usBenchBy.size) ? (async () => {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const from = new Date().toISOString().slice(0, 10);
+        const to = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+        const r = await fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: ctl.signal });
+        return r.ok ? await r.json() : null;
+      } catch { return null; } finally { clearTimeout(tm); }
+    })() : Promise.resolve(null);
+    const [quoteMap, grades, rotIN, rotUS, cal, slimIn, slimUs, calUs] = await Promise.all([
       fetchQuoteMap(),
       universe.length
         ? fetch(`/api/v1/portfolio/earnings-grades?tickers=${encodeURIComponent(universe.join(','))}`, { cache: 'no-store' })
@@ -175,6 +200,7 @@ export default function CockpitPage() {
       })(),
       slimRows('IN', Array.from(new Set([...inHeld, ...benchSet]))),
       slimRows('US', Array.from(new Set([...heldUs, ...usBenchBy.keys()]))),
+      usCalP,
     ]);
 
     // ── 1. Thesis breaches (sell-discipline) — highest priority ──────────
@@ -261,6 +287,31 @@ export default function CockpitPage() {
       }
     }
 
+    // ── 3b. zzz1356 — US holdings / quality bench reporting soon ─────────
+    for (const day of (calUs?.days || [])) {
+      if (!day?.date || day.weekend) continue;
+      const days = -(daysBetween(day.date) ?? 1);
+      if (days < 0) continue;
+      for (const it of [...(day.expected || []), ...(day.entries || [])]) {
+        const tk = norm(it?.ticker || '');
+        if (!tk || seenSoon.has(tk)) continue;
+        const isHeld = heldUs.has(tk);
+        if (!isHeld && !(usBenchBy.has(tk) && benchOk('US', tk))) continue;
+        seenSoon.add(tk);
+        const when = it.time === 'after-hours' ? ' after the close' : it.time === 'pre-market' ? ' before the open' : '';
+        const est = typeof it.eps_estimate === 'number' ? ` · EPS est. ${it.eps_estimate}${typeof it.eps_last_year === 'number' ? ` (last year ${it.eps_last_year})` : ''}` : '';
+        sig.push({
+          id: `soon-us-${tk}`, sev: 'watch', priority: 45 - Math.min(days, 14) + (isHeld ? 5 : 0),
+          icon: '📅', kind: 'UPCOMING', ticker: tk, name: it.company || usBenchBy.get(tk)?.company || undefined, market: 'US', held: isHeld,
+          group: 'Reporting in the next 14 days',
+          note: `🇺🇸 ${days === 0 ? 'today' : 'in ' + days + 'd'}${when} · ${isHeld ? 'you hold this' : 'on your bench'}${est}`,
+          title: `${it.company || tk} reports ${days === 0 ? 'today' : 'in ' + days + 'd'}`,
+          detail: `${isHeld ? 'You hold this' : 'On your US bench'} · results ${day.date}${when}${est}. Decide before the print: hold full size, trim, or wait.`,
+          href: '/us-earnings-opportunities',
+        });
+      }
+    }
+
     // ── 4. Theme rotation ADD / TRIM ─────────────────────────────────────
     // TRIM signals where you're actually exposed are always shown (they're
     // decisions). "Rotating in" ADD themes are opportunities — there are dozens
@@ -329,7 +380,7 @@ export default function CockpitPage() {
     // card for the rest (zzz512).
     const newIdeas = bench
       .map(b => ({ b, age: b.added_at ? daysBetween(b.added_at) : null }))
-      .filter(({ b, age }) => age != null && age >= 0 && age <= 7 && !held.has(norm(b.ticker)))
+      .filter(({ b, age }) => age != null && age >= 0 && age <= 7 && !held.has(norm(b.ticker)) && benchOk('IN', norm(b.ticker)))
       .sort((a, z) => (z.b.composite_score || 0) - (a.b.composite_score || 0));
     for (const { b, age } of newIdeas.slice(0, 12)) {
       const tk = norm(b.ticker);
@@ -362,7 +413,7 @@ export default function CockpitPage() {
       seenEntry.add(`${market}:${tk}`);
       const isHeld = market === 'US' ? heldUs.has(tk) : held.has(tk) && !heldUs.has(tk);
       // bench names: only clean Stage 2 leaders (RS 70+), so the list stays short enough to act on
-      if (!isHeld && !(r?.twSt === 2 && (typeof r?.rs !== 'number' || r.rs >= 70))) { seenEntry.delete(`${market}:${tk}`); return; }
+      if (!isHeld && (!(r?.twSt === 2 && (typeof r?.rs !== 'number' || r.rs >= 70)) || !benchOk(market, tk))) { seenEntry.delete(`${market}:${tk}`); return; }
       const name = r?.n || (market === 'US' ? usBenchBy.get(tk)?.company : benchByTicker.get(tk)?.company) || undefined;
       const st = typeof r?.twSt === 'number' ? ` · Stage ${r.twSt}` : '';
       const rs = typeof r?.rs === 'number' ? ` · RS ${r.rs}` : '';
@@ -386,6 +437,7 @@ export default function CockpitPage() {
         if (seenEntry.has(`${market}:${tk}`)) continue;
         const isHeld = held.has(tk);
         if (!isHeld && !benchSet.has(tk) && !usBenchBy.has(tk)) continue;
+        if (!isHeld && !benchOk(market, tk)) continue;   // zzz1356
         seenEntry.add(`${market}:${tk}`);
         const note = `${market === 'US' ? '🇺🇸' : '🇮🇳'} ${String(info.note || '').replace(/ — Qulla entry/i, '')}`;
         sig.push({
@@ -401,7 +453,7 @@ export default function CockpitPage() {
     // ── 7b. New on the US bench (last 7 days) ──
     const usNew = usBench
       .map((b) => ({ b, age: b.filing_date ? daysBetween(b.filing_date) : null }))
-      .filter(({ b, age }) => age != null && age >= 0 && age <= 7 && !heldUs.has(norm(b.ticker)) && (b.tier === 'BLOCKBUSTER' || b.tier === 'STRONG'))
+      .filter(({ b, age }) => age != null && age >= 0 && age <= 7 && !heldUs.has(norm(b.ticker)) && (b.tier === 'BLOCKBUSTER' || b.tier === 'STRONG') && benchOk('US', norm(b.ticker)))
       .sort((a, z) => (z.b.composite_score || 0) - (a.b.composite_score || 0));
     for (const { b, age } of usNew.slice(0, 12)) {
       const tk = norm(b.ticker);
@@ -535,7 +587,7 @@ export default function CockpitPage() {
       { n: k((s) => s.kind === 'ENTRY' && !!s.held), l: 'entries · held', c: C.green },
       { n: k((s) => s.kind === 'ENTRY' && !s.held), l: 'entries · bench', c: C.cyan },
       { n: k((s) => s.kind === 'NEW IDEA'), l: 'new ideas', c: C.saffron },
-      { n: counts.held, l: `holdings · ${counts.bench} on bench`, c: C.text },
+      { n: counts.held, l: `holdings · ${counts.bench} on bench${presetOnly ? ' (preset)' : ''}`, c: C.text },
     ];
   }, [visible, actN, counts]);
 
@@ -575,6 +627,7 @@ export default function CockpitPage() {
               {notify ? '🔔 Morning briefing on' : '🔕 Morning briefing off'}
             </button>
             <button onClick={() => build()} title="Rebuild the board" style={btn}>↻ Refresh</button>
+            <button onClick={() => { const v = !presetOnly; setPresetOnly(v); presetRef.current = v; try { localStorage.setItem('mc:cockpit:preset:v1', v ? '1' : '0'); } catch { /* */ } build(); }} title="Bench ideas (entries, new names) only from names that pass your Quality Preset — the same test as Conviction Beats. Holdings are always shown." style={{ ...btn, color: presetOnly ? C.green : C.dim }}>{presetOnly ? '✓ Quality preset' : '○ Whole bench'}</button>
             <button onClick={() => { try { clearDismissed('cockpit'); build(); } catch {} }} title="Bring back cards you dismissed" style={{ ...btn, color: C.dim }}>↺ Show dismissed</button>
           </div>
         </div>

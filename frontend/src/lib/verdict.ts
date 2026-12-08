@@ -26,7 +26,17 @@ export function computeVerdict(v: EngineView): Verdict {
   let score = 0; let engines = 0;
 
   // ── Fundamental engine ─────────────────────────────────────────────────────
-  const fs = num(v.fundo?.score);
+  let fs = num(v.fundo?.score);
+  // zzz1356 — a Multibagger score saved BEFORE the latest graded result is out of date: TALBROAUTO showed
+  // "fundamentals graded weak" (an 11 Nov upload, D 40) next to a STRONG Q2 result graded later. Such a score
+  // no longer votes, and the verdict says to re-upload instead of reporting a conflict that is not real.
+  const fAsOf = v.fundo?.asOf ? Date.parse(v.fundo.asOf) : NaN;
+  const bAt = v.bench?.filingDate ? Date.parse(String(v.bench.filingDate).slice(0, 10)) : NaN;
+  if (fs != null && Number.isFinite(fAsOf) && Number.isFinite(bAt) && bAt > fAsOf
+      && (v.bench?.tier === 'BLOCKBUSTER' || v.bench?.tier === 'STRONG')) {
+    chips.push(`Fundo ${Math.round(fs)} out of date (upload older than the latest result)`);
+    fs = null;
+  }
   if (fs != null) {
     engines++;
     if (fs >= 75) { score += 30; chips.push(`Fundo ${Math.round(fs)}${v.fundo?.grade ? ` (${v.fundo.grade})` : ''}`); }

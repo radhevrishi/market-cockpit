@@ -1,14 +1,16 @@
 'use client';
 
 import { weekdayOfIso } from '@/lib/calendar-dates';   // zzz897
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { getPortfolioMap } from '@/lib/portfolio-overlay';   // zzz1356 — mark your own names
+import { getConvictionList } from '@/lib/conviction-beats';
 
 interface EarningsResult {
   ticker: string;
   company: string;
   resultDate: string;
   quarter: string;
-  quality: 'Excellent' | 'Great' | 'Good' | 'OK' | 'Weak' | 'Upcoming' | 'Preview';
+  quality: 'Excellent' | 'Great' | 'Good' | 'OK' | 'Weak' | 'Upcoming' | 'Preview' | 'Not graded';
   sector: string;
   industry: string;
   marketCap: string;
@@ -56,6 +58,7 @@ const qualityColors: Record<string, string> = {
   Weak: THEME.red,
   Upcoming: '#6366F1',
   Preview: '#8B5CF6',
+  'Not graded': '#64748B',   // zzz1356 — a past date we never graded is not "upcoming"
 };
 
 // Tab cache for calendar data (5 min TTL per month, max 24 entries to prevent unbounded growth)
@@ -96,6 +99,14 @@ export default function CalendarPage() {
   const [qualityFilter, setQualityFilter] = useState<string>('All');
   const [indexFilter, setIndexFilter] = useState<string>('All');
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
+  // zzz1356 — your holdings + bench, marked ★ and filterable
+  const [mineOnly, setMineOnly] = useState(false);
+  const mine = useMemo(() => {
+    const out = new Map<string, 'held' | 'bench'>();
+    try { for (const b of getConvictionList()) if (b?.ticker) out.set(String(b.ticker).toUpperCase(), 'bench'); } catch { /* */ }
+    try { for (const k of getPortfolioMap().keys()) out.set(String(k).toUpperCase(), 'held'); } catch { /* */ }
+    return out;
+  }, []);
 
   const now = new Date();
   const viewMonth = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
@@ -155,6 +166,13 @@ export default function CalendarPage() {
       if (!res.ok) throw new Error('Failed to fetch earnings data');
       const json: EarningsResponse = await res.json();
       if (signal?.aborted) return;
+      // zzz1356 — a result dated before today that still says "Upcoming" was filed but never graded: label it so
+      const todayIst = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+      if (Array.isArray(json?.results)) {
+        let moved = 0;
+        for (const r of json.results) if (r.quality === 'Upcoming' && (r.resultDate || '').slice(0, 10) < todayIst) { r.quality = 'Not graded'; moved++; }
+        if (moved && json.summary) json.summary.upcoming = Math.max(0, (json.summary.upcoming || 0) - moved);
+      }
       setData(json);
       calendarCacheSet(cacheKey, { data: json, ts: Date.now() });
       setError('');
@@ -193,7 +211,7 @@ export default function CalendarPage() {
 
   // Group results by date
   const resultsByDate: Record<string, EarningsResult[]> = {};
-  const filteredResults = (Array.isArray(data?.results) ? data!.results : []).filter(r => qualityFilter === 'All' || r.quality === qualityFilter);  // zzz378 — guard 200-with-bad-body (data.results could be undefined → .filter threw → white screen)
+  const filteredResults = (Array.isArray(data?.results) ? data!.results : []).filter(r => (qualityFilter === 'All' || r.quality === qualityFilter) && (!mineOnly || mine.has(String(r.ticker || '').toUpperCase())));  // zzz378 — guard 200-with-bad-body (data.results could be undefined → .filter threw → white screen)
 
   for (const r of filteredResults) {
     const d = r.resultDate?.split('T')[0] || '';
@@ -306,7 +324,7 @@ export default function CalendarPage() {
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {/* Quality Filter */}
           <div style={{ display: 'flex', gap: '4px', backgroundColor: THEME.card, padding: '4px', borderRadius: '8px', border: `1px solid ${THEME.border}` }}>
-            {['All', 'Excellent', 'Great', 'Good', 'OK', 'Weak', 'Upcoming'].map(q => (
+            {['All', 'Excellent', 'Great', 'Good', 'OK', 'Weak', 'Upcoming', 'Not graded'].map(q => (
               <button key={q} onClick={() => setQualityFilter(q)} style={{
                 padding: '6px 12px', borderRadius: '5px', border: 'none', cursor: 'pointer', fontSize: '11px', fontWeight: '600',
                 backgroundColor: qualityFilter === q ? (qualityColors[q] || THEME.accent) : 'transparent',
@@ -314,6 +332,12 @@ export default function CalendarPage() {
               }}>{q}</button>
             ))}
           </div>
+
+          {/* zzz1356 — your names only */}
+          <button onClick={() => setMineOnly(!mineOnly)} title="Only your holdings and Conviction Beats names" style={{
+            padding: '6px 12px', borderRadius: '8px', border: `1px solid ${THEME.border}`, cursor: 'pointer', fontSize: '11px', fontWeight: '700',
+            backgroundColor: mineOnly ? THEME.orange : THEME.card, color: mineOnly ? '#fff' : THEME.textSecondary,
+          }}>★ My names</button>
 
           {/* Index Filter */}
           <div style={{ display: 'flex', gap: '4px', backgroundColor: THEME.card, padding: '4px', borderRadius: '8px', border: `1px solid ${THEME.border}` }}>
@@ -501,7 +525,7 @@ export default function CalendarPage() {
                           {formatShortDate(r.resultDate)}
                         </td>
                         <td style={{ padding: '12px 10px' }}>
-                          <div style={{ fontWeight: '700', fontSize: '13px' }}>{r.ticker}</div>
+                          <div style={{ fontWeight: '700', fontSize: '13px' }}>{r.ticker}{mine.has(String(r.ticker || '').toUpperCase()) && <span title={mine.get(String(r.ticker).toUpperCase()) === 'held' ? 'You hold this' : 'On your Conviction Beats bench'} style={{ color: THEME.orange, marginLeft: 4 }}>{mine.get(String(r.ticker).toUpperCase()) === 'held' ? '●' : '★'}</span>}</div>
                           <div style={{ fontSize: '11px', color: THEME.textSecondary, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</div>
                         </td>
                         <td style={{ padding: '12px 10px', color: THEME.textSecondary, fontSize: '12px' }}>{r.sector}</td>

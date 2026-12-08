@@ -21,7 +21,8 @@ export interface EngineView {
   company: string;
   sector: string;
   // Multibagger fundamental engine
-  fundo: { score: number | null; grade: string | null } | null;
+  /** asOf (zzz1356): when the scored upload was saved — an India score older than the latest result is stale */
+  fundo: { score: number | null; grade: string | null; asOf?: string | null } | null;
   // Technicals universe (MAs as of last sync)
   tech: { price: number | null; ema21: number | null; sma50: number | null; sma200: number | null; rs: number | null } | null;
   // Conviction Beats bench
@@ -66,10 +67,12 @@ export function getEngineViews(): Map<string, EngineView> {
   // 2 · Multibagger fundamental scores (both markets)
   for (const [key, market] of [['mb_excel_scored_v2', 'IND'], ['mb_usa_scored_v2', 'USA']] as [string, Market][]) {
     const rows = readJSON(key);
+    const meta = market === 'IND' ? readJSON('mb_excel_meta_v2') : null;
+    const asOf: string | null = typeof meta?.savedAt === 'string' ? meta.savedAt : null;
     if (Array.isArray(rows)) for (const r of rows) {
       const v = ensure(r?.symbol); if (!v) continue;
       v.market = v.market || market;
-      if (!v.fundo) v.fundo = { score: num(r?.score), grade: r?.grade ? String(r.grade) : null };
+      if (!v.fundo) v.fundo = { score: num(r?.score), grade: r?.grade ? String(r.grade) : null, asOf };
       v.sector = v.sector || String(r?.sector || r?.industry || '');
       v.company = v.company || String(r?.company || r?.name || '');
     }

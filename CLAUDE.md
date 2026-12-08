@@ -4796,3 +4796,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1355 (8 Dec): `/api/v1/portfolio/evidence` GET sends `slimLedgerForCard` (lib/thesis/evidence-slim.ts): no run_log, no
   summary.events where period.events exists (and on older periods), listed-only (not_selected) documents once per ledger with
   id/url/label/kind/source/tier/period/date_iso/outcome. Never write a ledger the browser sent back — it is the cut copy.
+- zzz1356 (8 Dec, tab audit — Today hub): Action Cockpit bench ideas (MA entries, tech-zone entries, new India / US names) only from
+  bench names that pass the Quality Preset (`passesConvictionFilter` / `passesUsConvictionFilter`, same as Conviction Beats; toggle
+  "✓ Quality preset / ○ Whole bench", key mc:cockpit:preset:v1); US holdings + preset bench reporting in 14 days from calendar-us
+  (8 s cap). Verdict (Weekly Review conflicts, Cockpit, Passport): a Multibagger upload score saved before the latest STRONG /
+  BLOCKBUSTER result no longer votes or raises "momentum without quality" (TALBROAUTO: 11 Nov D 40 vs STRONG Q2). Calendar: past
+  "Upcoming" rows → "Not graded"; ★ My names filter + held / bench marks.
