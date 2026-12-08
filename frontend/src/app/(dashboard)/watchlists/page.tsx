@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchBenchShared } from '@/lib/bench-client';
 import { resolveFyYear } from '@/lib/calendar-dates';   // zzz897 — two-digit FY → nearest century (was `yy < 50 ? 20yy : 19yy`, wrong from 2050)
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation'; // PATCH 0914 — read ?tab=conviction
@@ -138,9 +139,8 @@ export default function WatchlistsPage() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await fetch('/api/v1/bench', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j: any = await r.json();
+        const j: any = await fetchBenchShared();   // zzz1343 — one shared read
+        if (!j) return;
         const ents: any[] = Array.isArray(j?.entries) ? j.entries : [];
         if (cancelled) return;
         // zzz811 — same mapping Portfolio Catalysts uses (lib/conviction-filter-india).
@@ -267,9 +267,8 @@ export default function WatchlistsPage() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await fetch('/api/v1/bench', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j: any = await r.json();
+        const j: any = await fetchBenchShared();   // zzz1343 — one shared read
+        if (!j) return;
         const ents: any[] = Array.isArray(j?.entries) ? j.entries : [];
         if (cancelled || ents.length === 0) return;
         const mapped = ents

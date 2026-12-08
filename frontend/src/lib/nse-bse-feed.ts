@@ -326,6 +326,18 @@ export function nseRowToFiling(e: Record<string, any>): FilingRecord | null {
   };
 }
 
+// zzz1343 — NSE ignores from_date / to_date and always sends its latest ~2,500 filings (≈ 12 MB). Every caller with its own window
+// downloaded and parsed the same 12 MB again (28 times in 11 minutes on 8 Dec). The latest list is kept 3 minutes and reused for
+// any window — but ONLY while the last answer proved the range was ignored (rows outside the asked window), so results are the same.
+const NSE_LATEST_MS = 3 * 60_000;
+let nseLatest: { at: number; live: FilingRecord[] } | null = null;
+export function _nseLatestReset() { nseLatest = null; }
+function rangeIgnored(live: FilingRecord[], fromStr: string, toStr: string): boolean {
+  let outside = 0;
+  for (const f of live) { const d = (f.filing_datetime || '').slice(0, 10); if (d && (d < fromStr || d > toStr)) outside++; }
+  return outside > 0 && outside >= Math.min(25, live.length * 0.05);
+}
+
 export async function fetchNSEAnnouncements(opts: {
   signal?: AbortSignal;
   fromIso?: string;   // YYYY-MM-DD start
@@ -371,6 +383,10 @@ export async function fetchNSEAnnouncements(opts: {
       via: snapshot.length > 0 ? 'SNAPSHOT' as const : undefined,
     });
 
+    if (nseLatest && Date.now() - nseLatest.at < NSE_LATEST_MS && nseLatest.live.length > 0) {
+      const all = mergeByHash(nseLatest.live, snapshot);
+      return { filings: all, source: 'NSE_OK' as const, via: snapshot.length > 0 ? 'SNAPSHOT+LIVE' as const : 'LIVE' as const };
+    }
     try {
       // zzz1287 — NSE answers this server WITHOUT a cookie in ~1 s, but a request carrying the homepage session cookie stalls until
       // the timeout (live probe 19 Nov: 9 s timeouts for every past day). Order: no cookie (6 s) → with a fresh cookie (6 s) →
@@ -419,6 +435,7 @@ export async function fetchNSEAnnouncements(opts: {
         if (snapshot.length > 0) return partial('NSE returned no announcements for the range');
         return { filings: [], source: 'NSE_EMPTY' as const, reason: 'NSE returned no announcements for the range' };
       }
+      if (rangeIgnored(live, fromStr, toStr)) nseLatest = { at: Date.now(), live };
       const all = mergeByHash(live, snapshot);
       return { filings: all, source: 'NSE_OK' as const, via: snapshot.length > 0 ? 'SNAPSHOT+LIVE' as const : 'LIVE' as const };
     } catch (e: any) {

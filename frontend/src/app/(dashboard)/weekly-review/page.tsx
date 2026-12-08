@@ -12,15 +12,16 @@ import { getConvictionList, type ConvictionEntry } from '@/lib/conviction-beats'
 import { assessDecay, benchAge, isStale, type DecayAssessment, type DecaySeverity } from '@/lib/cb-decay';
 import { fmtMoney } from '@/lib/sizing';
 
-const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
+// zzz1343 — readable: the app's own font and larger sizes (was 9–11 px monospace in a 900 px column)
+const MONO = 'inherit';
 
 const card: React.CSSProperties = { background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 9, padding: 14, marginBottom: 12 };
-const h2: React.CSSProperties = { fontFamily: MONO, fontSize: 11, fontWeight: 900, letterSpacing: 1, color: 'var(--mc-text-2)', marginBottom: 8 };
-const dim: React.CSSProperties = { fontFamily: MONO, fontSize: 10, color: 'var(--mc-text-4)' };
-const row: React.CSSProperties = { fontFamily: MONO, fontSize: 11, color: 'var(--mc-text-2)', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', padding: '3px 0' };
-const tickStyle: React.CSSProperties = { fontFamily: MONO, fontSize: 11, fontWeight: 900, color: 'var(--mc-cyan)', cursor: 'pointer' };
+const h2: React.CSSProperties = { fontFamily: MONO, fontSize: 13, fontWeight: 800, letterSpacing: 0.6, color: 'var(--mc-text-2)', marginBottom: 8 };
+const dim: React.CSSProperties = { fontFamily: MONO, fontSize: 12.5, color: 'var(--mc-text-4)' };
+const row: React.CSSProperties = { fontFamily: MONO, fontSize: 14, color: 'var(--mc-text-2)', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', padding: '3px 0' };
+const tickStyle: React.CSSProperties = { fontFamily: MONO, fontSize: 14, fontWeight: 800, color: 'var(--mc-cyan)', cursor: 'pointer' };
 const chip = (color = 'var(--mc-text-3)'): React.CSSProperties => ({
-  fontFamily: MONO, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 6,
+  fontFamily: MONO, fontSize: 11.5, fontWeight: 700, padding: '1px 6px', borderRadius: 6,
   border: '1px solid var(--mc-border-2)', background: 'var(--mc-bg-2)', color, whiteSpace: 'nowrap',
 });
 
@@ -85,7 +86,7 @@ export default function WeeklyReviewPage() {
 
   if (!st) {
     return (
-      <div style={{ padding: 16, maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ padding: 16, maxWidth: 1240, margin: '0 auto' }}>
         <div style={dim}>preparing the ritual…</div>
       </div>
     );
@@ -144,8 +145,8 @@ export default function WeeklyReviewPage() {
   );
 
   return (
-    <div style={{ padding: 16, maxWidth: 900, margin: '0 auto' }}>
-      <div style={{ fontFamily: MONO, fontSize: 13, fontWeight: 900, letterSpacing: 1, color: 'var(--mc-text-1)', marginBottom: 2 }}>
+    <div style={{ padding: 16, maxWidth: 1240, margin: '0 auto' }}>
+      <div style={{ fontFamily: MONO, fontSize: 22, fontWeight: 800, letterSpacing: 0.2, color: 'var(--mc-text-1)', marginBottom: 2 }}>
         🧘 Weekly Review
       </div>
       <div style={{ ...dim, marginBottom: 14 }}>week of {weekOf()} · the Sunday ritual</div>
@@ -200,7 +201,7 @@ export default function WeeklyReviewPage() {
               {bySev[sev].map(({ d }) => (
                 <span key={d.ticker} style={{ display: 'inline-flex', gap: 4, alignItems: 'baseline' }}>
                   <Tick s={d.ticker} />
-                  <span style={{ ...dim, fontSize: 9 }}>{d.reasons[0]}</span>
+                  <span style={{ ...dim, fontSize: 12 }}>{d.reasons[0]}</span>
                 </span>
               ))}
             </div>
@@ -234,7 +235,7 @@ export default function WeeklyReviewPage() {
         {conflicts.length === 0 ? <Clear /> : conflicts.map(({ v, verdict }) => (
           <div key={v.symbol} style={row}>
             <Tick s={v.symbol} />
-            <span style={{ fontFamily: MONO, fontSize: 10, color: 'var(--mc-warn)' }}>{verdict.conflicts[0]}</span>
+            <span style={{ fontFamily: MONO, fontSize: 13, color: 'var(--mc-warn)' }}>{verdict.conflicts[0]}</span>
           </div>
         ))}
       </div>
@@ -245,7 +246,7 @@ export default function WeeklyReviewPage() {
         {setups.length === 0 ? <Clear /> : setups.map((v) => (
           <div key={v.symbol} style={row}>
             <Tick s={v.symbol} />
-            <span style={{ ...dim, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.company}</span>
+            <span style={{ ...dim, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.company}</span>
             {v.fundo?.score != null && <span style={chip('var(--mc-text-2)')}>F{Math.round(v.fundo.score)}</span>}
             {v.bench && <span style={chip('var(--mc-accent)')}>{v.bench.tier}</span>}
             <span style={chip('var(--mc-cyan)')}>at MA support</span>

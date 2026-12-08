@@ -7,6 +7,7 @@
 // (+ ~5 ms for the provisional live-bar scan during a session) — about +25–45 s of CPU over a 4,400-company US run, inside its
 // 6.5-minute fetch budget (the reads are network-bound at 8 at a time).
 // Only the worked-out figures are kept (lib/screener/tech.ts); the bars themselves are not stored.
+import { yieldToServer } from './yield';
 import { dbQuery } from '@/lib/db';
 import { CONTRACTION_VERSION } from '../contraction-score';
 import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
@@ -146,6 +147,7 @@ export async function refreshTech(opts: {
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
+          await yieldToServer();   // zzz1343 — each company's read is heavy (figures + D/W/M patterns): let page requests in between
         } else miss++;
       } else if (r.status === 404) miss++;
       else { fails++; streak++; if (streak >= 25) stopped = true; await sleep(1000); }   // Yahoo is refusing this address: stop, keep the old figures

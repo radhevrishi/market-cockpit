@@ -16,13 +16,19 @@ const read = (k: string): any[] => { try { return JSON.parse(localStorage.getIte
 
 export async function refreshTechRowsIfStale(): Promise<'pulled' | 'fresh' | 'failed'> {
   if (running || typeof window === 'undefined') return 'fresh';
+  // zzz1343 — at most one manifest check every 10 minutes per browser (it ran on every page load, up to 2.5 s server time each)
+  const CHECK_KEY = 'mb_tech_last_check_v1';
+  try { const lc = Number(localStorage.getItem(CHECK_KEY) || 0); if (Date.now() - lc < 10 * 60_000) return 'fresh'; localStorage.setItem(CHECK_KEY, String(Date.now())); } catch { /* storage blocked */ }
   running = true;
   try {
     const manifest = await fetch(TV_MANIFEST_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
     const sync: string | undefined = manifest?.lastSync;
     if (!sync) return 'failed';
     const last = localStorage.getItem(LAST_KEY);
-    const frozen = [...read(KEYS.usa), ...read(KEYS.ind)].some((r) => !r?._src);
+    // the "rows from before the fix" scan parses both big saved lists — done until it once finds none, then remembered
+    const FROZEN_OK = 'mb_tech_rows_tagged_v1';
+    const frozen = localStorage.getItem(FROZEN_OK) === '1' ? false : [...read(KEYS.usa), ...read(KEYS.ind)].some((r) => !r?._src);
+    if (!frozen) { try { localStorage.setItem(FROZEN_OK, '1'); } catch { /* ignore */ } }
     if (!frozen && last && Date.parse(sync) <= Date.parse(last)) return 'fresh';
     const files = (manifest.files || []).filter((f: any) => f.ok);
     if (!files.length) return 'failed';

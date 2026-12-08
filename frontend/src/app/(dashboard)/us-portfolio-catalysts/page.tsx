@@ -323,6 +323,9 @@ export default function UsPortfolioCatalystsPage() {
         {/* zzz834: currency + exchange clock, so the currency is never guessed and the age of the data is visible */}
         <span data-testid="pc-currency-badge" title={CURRENCY.US.note} style={{ fontSize: 12, fontWeight: 800, color: C.dim, border: `1px solid ${C.border}`, borderRadius: 999, padding: '2px 10px', alignSelf: 'center' }}>{CURRENCY.US.symbol} {CURRENCY.US.code} · {CURRENCY.US.note}</span>
         {loadedAt && <span data-testid="pc-asof" style={{ fontSize: 12, color: C.faint, alignSelf: 'center' }}>data loaded {loadedAt}{stale ? ' · older than 30 min — reload' : ''}</span>}
+        {/* zzz1343 — the explanation folds away so the board starts near the top of the page */}
+        <details style={{ marginTop: 6 }}>
+        <summary style={{ cursor: 'pointer', fontSize: 13.5, color: C.dim, fontWeight: 600 }}>ℹ How this page works · no price is read · AI reads only when you click</summary>
         <div style={{ fontSize: 14, color: C.dim, marginTop: 4, lineHeight: 1.55, maxWidth: 860 }}>
           The same thesis engine as India Portfolio Catalysts, over <b style={{ color: C.text }}>SEC evidence</b>: every US holding carries a thesis ledger (A · B · F · G) checked against its
           10-Q / 10-K and 8-K earnings release. Revenue, earnings, margin and cash conversion come from the company&apos;s XBRL filings (no model), quarter against the same quarter a year earlier, in the company&apos;s own fiscal calendar.
@@ -332,6 +335,7 @@ export default function UsPortfolioCatalystsPage() {
         <div data-testid="ai-sources-explainer" style={{ fontSize: 13.5, color: C.dim, marginTop: 4, lineHeight: 1.55, maxWidth: 860 }}>
           <b style={{ color: C.text }}>Is it all from AI? No.</b> {aiSourcesExplainer('US')}
         </div>
+        </details>
       </div>
 
       {/* ── THE VIEWS. (zzz808) The catalyst board, or what is new. ─────── */}

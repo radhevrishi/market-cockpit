@@ -474,9 +474,12 @@ export default function CheatEntryPage() {
   // best scores first) — a retest can sit on any name, not only those already on support
   const readList = useMemo(() => (lens === 'retest' ? [...inMarket].sort((a, b) => b.score - a.score).slice(0, 300) : top), [lens, inMarket, top]);
   const [reading, setReading] = useState(0);
+  // zzz1343 — the list changes as prices / data arrive; each change restarted the reads and threw away answers in flight, so the
+  // same companies were asked again (98 calls for ~300 names). Asked names are remembered; answers that land later are kept.
+  const askedRef = useRef(new Set<string>());
   useEffect(() => {
     let off = false;
-    const need = readList.filter((c) => !briefs.has(`${c.market}:${c.symbol}`));
+    const need = readList.filter((c) => !briefs.has(`${c.market}:${c.symbol}`) && !askedRef.current.has(`${c.market}:${c.symbol}`));
     if (!need.length) return;
     (async () => {
       const groups: Array<{ m: 'US' | 'IN'; t: string[] }> = [];
@@ -489,8 +492,10 @@ export default function CheatEntryPage() {
       await Promise.all([0, 1, 2].map(async () => {
         while (gi < groups.length && !off) {
           const g = groups[gi++];
+          const mkKey = g.m === 'IN' ? 'IND' : 'USA';
+          g.t.forEach((t) => askedRef.current.add(`${mkKey}:${t}`));
           const j = await fetch(`/api/v1/options-ideas?market=${g.m}&structure=1&tickers=${encodeURIComponent(g.t.join(','))}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-          if (off || !j?.briefs) continue;
+          if (!j?.briefs) { g.t.forEach((t) => askedRef.current.delete(`${mkKey}:${t}`)); continue; }   // failed: may be asked again
           setBriefs((prev) => { const m = new Map(prev); for (const b of j.briefs) m.set(`${g.m === 'IN' ? 'IND' : 'USA'}:${b.ticker}`, b); return m; });
           setReading((n) => Math.max(0, n - g.t.length));
         }

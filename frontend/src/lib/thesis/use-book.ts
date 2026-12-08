@@ -221,9 +221,11 @@ async function loadIndiaConvictionBench(): Promise<{ server: any[]; local: any[]
   let error: string | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const r = await fetch('/api/v1/bench', { cache: 'no-store' });
-      const j = await readJson(r);
-      if (!r.ok || j?.ok === false) throw new Error(j?.error || `HTTP ${r.status}`);
+      // zzz1343 — first try the shared read (the Conviction tab asked for the bench three times); the retry reads directly
+      const sharedJ = attempt === 0 ? await (await import('@/lib/bench-client')).fetchBenchShared() : null;
+      const r = sharedJ ? null : await fetch('/api/v1/bench', { cache: 'no-store' });
+      const j = sharedJ ?? await readJson(r!);
+      if ((r && !r.ok) || j?.ok === false) throw new Error(j?.error || `HTTP ${r?.status}`);
       server = Array.isArray(j?.entries) ? j.entries : [];
       updatedAt = j?.updatedAt || null;
       error = null;

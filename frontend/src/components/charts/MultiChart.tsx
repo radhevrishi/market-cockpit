@@ -358,6 +358,12 @@ export const MULTICHART_CSS = EVENTS_CSS + `
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }
 .mc-mcell-chart { position: relative; min-height: 260px; }
+/* zzz1343 — the page fits the window below the menus (it assumed a 64 px header; with the hub tabs the volume pane sat below the fold) */
+.mc-mchart[data-fit] { min-height: 0; }
+.mc-mchart[data-fit] .mc-mgrid { grid-template-rows: minmax(0, 1fr); }
+.mc-mchart[data-fit] .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.mc-mchart[data-fit] .mc-mcell { min-height: 0; }
+.mc-mchart[data-fit] .mc-mcell-chart { min-height: 160px; }
 .mc-min { height: 26px; border: 1px solid var(--mc-border-2); border-radius: 6px; background: var(--mc-bg-0); color: var(--mc-text-0); font-size: 12.5px; padding: 0 6px; }
 .mc-mchk { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; color: var(--mc-text-2); }
 .mc-mlink { font-size: 12px; color: var(--mc-accent); text-decoration: none; white-space: nowrap; }
@@ -382,8 +388,22 @@ export default function MultiChart() {
   const setN = (n: GridCount) => setGrid((g) => ({ ...g, n }));
   const setSync = (sync: boolean) => setGrid((g) => ({ ...g, sync, cells: sync ? g.cells.map((x) => ({ ...x, tf: g.cells[0].tf })) : g.cells }));
   const shown = useMemo(() => grid.cells.slice(0, grid.n), [grid]);
+  // zzz1343 — height = the window below the page's own top (menus differ in height); phones keep the scrolling layout
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [fitH, setFitH] = useState<number | null>(null);
+  useEffect(() => {
+    const measure = () => {
+      const el = rootRef.current; if (!el) return;
+      if (window.innerWidth < 900) { setFitH(null); return; }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setFitH(Math.max(520, Math.floor(window.innerHeight - top)));
+    };
+    measure(); const t = window.setTimeout(measure, 400);
+    window.addEventListener('resize', measure);
+    return () => { window.clearTimeout(t); window.removeEventListener('resize', measure); };
+  }, []);
   return (
-    <div className={`mc-mchart ${workspaceThemeClass(light, true)}`}>
+    <div ref={rootRef} data-fit={fitH ? '' : undefined} style={fitH ? { height: fitH } : undefined} className={`mc-mchart ${workspaceThemeClass(light, true)}`}>
       <style>{MULTICHART_CSS}</style>
       <div className="mc-mtop">
         <h1>Multi-chart</h1>

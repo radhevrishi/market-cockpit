@@ -1,8 +1,8 @@
 // zzz938 — the stock screener snapshot for the page: every company with its figures, built once a day (lib/screener/us-build.ts).
 // Public market data only.
 // zzz1053 — read through the shared snapshot cache (lib/screener/snapshot-cache.ts: one read at a time, re-read only when a newer
-// snapshot exists). Serialize once per snapshot and use an ETag. Send plain JSON on this route until
-// the production compression path is independently verified; prevent intermediary transformations.
+// snapshot exists). Serialize once per snapshot and use an ETag. zzz1343: compressed by the route once per snapshot (sendText
+// compressKey) — the production compression path was verified on 7 Dec (zzz1329a); no-transform keeps intermediaries out.
 import { NextResponse } from 'next/server';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { ruleOf40Usable } from '@/lib/screener/pine';
@@ -62,5 +62,8 @@ export async function GET(req: Request) {
   return sendText(req, {
     text: b.body, contentType: 'application/json', cacheControl: CACHE_CONTROL,
     etag: version, timing: t,
+    // zzz1343 — compressed once per snapshot (13 MB plain → ~1–2 MB): the route's own no-transform keeps any later layer from
+    // touching it, so the route must compress itself, as the guidance lists do (zzz1329a verified this path in production)
+    compressKey: `stock-screener|${version}`,
   });
 }

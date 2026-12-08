@@ -365,6 +365,9 @@ export default function PortfolioCatalystsPage() {
         {/* zzz834: currency + exchange clock, so ₹ and $ are never guessed and the age of the data is visible */}
         <span data-testid="pc-currency-badge" title={CURRENCY.IN.note} style={{ fontSize: 12, fontWeight: 800, color: C.dim, border: `1px solid ${C.border}`, borderRadius: 999, padding: '2px 10px', alignSelf: 'center' }}>{CURRENCY.IN.symbol} {CURRENCY.IN.code} · {CURRENCY.IN.note}</span>
         {loadedAt && <span data-testid="pc-asof" style={{ fontSize: 12, color: C.faint, alignSelf: 'center' }}>data loaded {loadedAt}{stale ? ' · older than 30 min — reload' : ''}</span>}
+        {/* zzz1343 — the explanation folds away so the board starts near the top of the page */}
+        <details style={{ marginTop: 6 }}>
+        <summary style={{ cursor: 'pointer', fontSize: 13.5, color: C.dim, fontWeight: 600 }}>ℹ How this page works · no price is read · AI reads only when you click</summary>
         <div style={{ fontSize: 14, color: C.dim, marginTop: 4, lineHeight: 1.55, maxWidth: 820 }}>
           Every holding carries a <b style={{ color: C.text }}>thesis ledger</b> — the named variables you own it for —
           and each quarter&apos;s evidence is checked against them. Capex is tracked as a chain to whether it actually
@@ -378,6 +381,7 @@ export default function PortfolioCatalystsPage() {
         <div data-testid="ai-sources-explainer" style={{ fontSize: 13.5, color: C.dim, marginTop: 4, lineHeight: 1.55, maxWidth: 820 }}>
           <b style={{ color: C.text }}>Is it all from AI? No.</b> {aiSourcesExplainer('IN')}
         </div>
+        </details>
       </div>
 
       <section style={{border:'1px solid '+C.border,borderRadius:8,padding:10}}><b>My book · fundamental risk review</b><div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:6,fontSize:13}}><span>{review.held.length} held</span><span>{review.flagged.length} exit reviews</span><span>{review.capexWatch.length} stalled capex</span><span>{review.unassessed} unassessed</span><span>{review.incomplete} incomplete</span><NavLink href="/exit-radar" style={{color:C.cyan}}>Open full Exit Radar →</NavLink></div>{review.flagged.length>0&&<details style={{marginTop:8}}><summary>Review the same flagged holdings</summary>{review.flagged.map(r=><div key={r.market+':'+r.symbol} style={{padding:'4px 0',fontSize:12}}><b>{r.symbol}</b> · {r.assessment?.status.replace(/_/g,' ')} · {r.assessment?.triggered.length} fired conditions</div>)}</details>}<small style={{color:C.faint}}>Fundamental evidence only. Neither a price fall nor a candidate on the bench qualifies as an exit review.</small></section>
