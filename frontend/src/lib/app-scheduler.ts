@@ -565,6 +565,9 @@ export const APP_JOBS: readonly AppJob[] = [
   { name: 'filing-archive-in', crons: ['37 4,7,10,13,16 * * 1-5', '37 2 * * 0,6'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/command-center/filing-archive runFilingArchive (today + 2 days, then back-fill to 365 days)', run: async () => {
     const r = await (await import('./command-center/filing-archive')).runFilingArchive(6 * MIN);
     console.log('[filing-archive-in]', r.days.length, 'days', r.stored, 'stored', r.notes.slice(0, 4).join(' | '));
+    // zzz1368 — rows carrying another company's filing line (the 1 Dec L&T leak) are removed from every store
+    const purged = await (await import('./filing-leak-server')).purgeLeakedFilings();
+    if (purged.transformational + purged.intel + purged.archive) console.log('[filing-archive-in] removed other companies\' filings', JSON.stringify(purged));
     return { ok: r.ok, status: r.ok ? 200 : 503, error: r.ok ? null : r.notes[0] || null };
   } },
   { name: 'capex-news', crons: ['19 4,10,16 * * *'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/capex/server collectCapex (filings + news + gainers + signals + radar → capex_event); by hand: POST /api/v1/capex?run=1', run: async () => {

@@ -73,8 +73,17 @@ async function feedGET(req:NextRequest){
  for(const [d,g] of gradeByDate)if(d>=since&&!ev.some(e=>e.kind==='RESULTS'&&Math.abs(Date.parse(e.date)-Date.parse(d))<=86_400_000))ev.push({id:'grade:'+d,date:d,kind:'RESULTS',title:'Results graded',grade:g,importance:3,source:'graded',url:null});
  sources['app archives']=arch.unavailable.length?arch.unavailable.join('; '):`${arch.events.length} records`;
  if(market==='IN')sources['results grades']=grades?`${gradeByDate.size} graded quarters`:'not readable';
- const events=dedupeFeed(ev);
- return NextResponse.json({ok:true,market,ticker,from:since,to:now,events,sources,error:off.error,...(req.nextUrl.searchParams.get('debug')==='1'?{raw:off.raw,sample:off.sample}:{})},{headers:{'Cache-Control':'private, max-age=600'}});
+ // zzz1368 — another company's filing line is never this company's event (the 1 Dec L&T leak); entities decoded for display
+ const {dropOtherCompany}=await import('@/lib/filing-leak');
+ const own=await (await import('@/lib/filing-leak-server')).companyNameOf(market,ticker).catch(()=>null);
+ const dec=(x:any)=>typeof x==='string'?x.replace(/&amp;/gi,'&').replace(/&#0?39;|&apos;/gi,"'").replace(/&quot;/gi,'"'):x;
+ const {kept,dropped}=dropOtherCompany(ev.map(e=>({...e,title:dec(e.title),detail:dec(e.detail)})),own,ticker);
+ if(dropped.length)sources['left out']=`${dropped.length} filing${dropped.length>1?'s':''} of other companies`;
+ const events=dedupeFeed(kept);
+ // how complete the filing history is: "big moves with no filing" is only meaningful when the filings were really read
+ const offDates=off.events.map((e:any)=>e.date).filter(Boolean).sort();
+ const filingsFrom=off.error?null:market==='US'?since:(offDates[0]||null);
+ return NextResponse.json({ok:true,market,ticker,from:since,to:now,events,sources,error:off.error,filingsFrom,...(req.nextUrl.searchParams.get('debug')==='1'?{raw:off.raw,sample:off.sample}:{})},{headers:{'Cache-Control':'private, max-age=600'}});
 }
 async function archiveFeed(market:'IN'|'US',ticker:string,since:string,now:string){
  const events:any[]=[],unavailable:string[]=[];

@@ -207,16 +207,8 @@ interface Hit { id: string; label: string; kind: TgKind; strong: boolean; offici
 // zzz1347 — NSE's per-company announcement list returned the WHOLE exchange for a while (fixed at the source in zzz1330f), so
 // on 1 Dec 114 gainers were stored with Larsen & Toubro's order filing as their own event. A filing subject that names another
 // company ("Larsen & Toubro Limited has informed the Exchange about …") is never this company's event. Pure.
-const INFORMED_RE = /^\s*(.{2,120}?)\s+has\s+informed\s+the\s+exchange\b/i;
-const coNorm = (s: string) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(?:limited|ltd|pvt|private|the|india|co|company|corp(?:oration)?|inc|industries|and)\b/g, ' ').replace(/[^a-z0-9]+/g, '');
-export function namesOtherCompany(text: string | null | undefined, company: string, ticker: string): boolean {
-  const m = INFORMED_RE.exec(String(text || ''));
-  if (!m) return false;
-  const who = coNorm(m[1]), me = coNorm(company), tk = String(ticker || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!who) return false;
-  if (who === tk || (me && (who === me || who.includes(me) || me.includes(who)))) return false;
-  return true;
-}
+export { namesOtherCompany } from '../filing-leak';
+import { namesOtherCompany } from '../filing-leak';
 
 function hitsOf(it: AnyItem): Hit[] {
   const out: Hit[] = [];

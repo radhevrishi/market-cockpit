@@ -233,9 +233,57 @@ export function nseTimeToIso(s: string): string | null {
 export function dedupeFeed(events: readonly FeedEvent[]): FeedEvent[] {
   const seen = new Map<string, FeedEvent>();
   for (const e of events) {
-    const k = `${e.date}|${e.kind}|${e.kind === 'OTHER' ? e.title : ''}`;
+    const k = `${e.date}|${e.kind}|${e.kind === 'OTHER' ? e.title : e.kind === 'INSIDER' ? `${e.tone || ''}` : ''}`;
     const old = seen.get(k);
     if (!old || e.importance > old.importance || (e.grade && !old.grade)) seen.set(k, old ? { ...e, grade: e.grade ?? old.grade, tone: e.tone ?? old.tone, url: e.url ?? old.url } : e);
   }
   return [...seen.values()].sort((a, b) => a.date.localeCompare(b.date) || b.importance - a.importance);
+}
+
+// ── zzz1368 — promoter / insider trades (India, NSE insider-trading disclosures under SEBI PIT Reg 7) ─────────────────────────
+// NSE's /api/corporates-pit list (filtered by symbol, unlike its announcement list). One event per disclosure day and direction:
+// "Promoter group bought 1.2 lakh shares (₹1.8 Cr) · market purchase". Open-market trades by promoters / directors / KMP are the
+// ones that say something (importance 2, 3 when ≥ ₹5 Cr); gifts, inter-se transfers, ESOPs and pledges are routine (0–1).
+const pnum = (v: unknown) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
+const fmtShares = (n: number) => n >= 1e7 ? `${(n / 1e7).toFixed(2)} Cr shares` : n >= 1e5 ? `${(n / 1e5).toFixed(1)} lakh shares` : `${Math.round(n).toLocaleString('en-IN')} shares`;
+const fmtRs = (v: number) => v >= 1e7 ? `₹${(v / 1e7).toFixed(v >= 1e9 ? 0 : 1)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} lakh` : `₹${Math.round(v).toLocaleString('en-IN')}`;
+export function pitEvents(rows: readonly any[], symbol: string, from: string, to: string): FeedEvent[] {
+  type G = { date: string; at: string | null; dir: 'buy' | 'sell' | 'other'; who: Set<string>; cats: Set<string>; shares: number; value: number; open: boolean; modes: Set<string>; names: Set<string>; trade: string };
+  const groups = new Map<string, G>();
+  for (const r of rows || []) {
+    if (r?.symbol && String(r.symbol).toUpperCase() !== symbol.toUpperCase()) continue;
+    const at = nseTimeToIso(String(r?.date || r?.intimDt || r?.acqtoDt || ''));
+    if (!at) continue;
+    const date = new Date(Date.parse(at) + 330 * 60_000).toISOString().slice(0, 10);
+    if (date < from || date > to) continue;
+    if (r?.secType && !/equity/i.test(String(r.secType))) continue;
+    const tt = String(r?.tdpTransactionType || ''), mode = String(r?.acqMode || '').trim();
+    const dir: G['dir'] = /pledge|revok|invoc|encumb/i.test(`${tt} ${mode}`) ? 'other' : /buy|acqui|purchase/i.test(tt) || /purchase/i.test(mode) ? 'buy' : /sell|sale|dispos/i.test(tt) || /sale/i.test(mode) ? 'sell' : 'other';
+    const cat = String(r?.personCategory || '').trim();
+    const k = `${date}|${dir}`;
+    const g = groups.get(k) || { date, at, dir, who: new Set<string>(), cats: new Set<string>(), shares: 0, value: 0, open: false, modes: new Set<string>(), names: new Set<string>(), trade: String(r?.acqfromDt || '') };
+    if (cat) g.cats.add(cat);
+    if (r?.acqName) g.names.add(String(r.acqName).trim());
+    if (mode) g.modes.add(mode);
+    g.shares += pnum(r?.secAcq); g.value += pnum(r?.secVal);
+    if (/market (?:purchase|sale)|on market/i.test(mode)) g.open = true;
+    groups.set(k, g);
+  }
+  const out: FeedEvent[] = [];
+  for (const g of groups.values()) {
+    const cats = [...g.cats];
+    const role = cats.some((c) => /promoter/i.test(c)) ? 'Promoter group' : cats.some((c) => /director/i.test(c)) ? 'Director' : cats.some((c) => /key managerial|kmp/i.test(c)) ? 'Key manager' : cats.length ? cats[0] : 'Insider';
+    const insider = /Promoter|Director|Key manager/.test(role);
+    const verb = g.dir === 'buy' ? 'bought' : g.dir === 'sell' ? 'sold' : 'pledge / other change in';
+    const modeTxt = g.open ? (g.dir === 'sell' ? 'market sale' : 'market purchase') : [...g.modes][0]?.toLowerCase() || '';
+    const title = `${role} ${verb} ${g.shares > 0 ? fmtShares(g.shares) : 'shares'}${g.value > 0 ? ` (${fmtRs(g.value)})` : ''}${modeTxt ? ` · ${modeTxt}` : ''}`;
+    const big = g.value >= 5e7;
+    const importance: FeedEvent['importance'] = g.dir === 'other' ? 1 : g.open && insider ? (big ? 3 : 2) : g.open ? 1 : 0;
+    const names = [...g.names].slice(0, 4).join(', ');
+    out.push({ id: `pit:${g.date}:${g.dir}`, date: g.date, at: g.at, kind: 'INSIDER', title, importance,
+      tone: g.dir === 'buy' && g.open ? 'pos' : g.dir === 'sell' && g.open ? 'neg' : g.dir === 'other' ? 'neg' : null,
+      detail: [names && `by ${names}${g.names.size > 4 ? ` +${g.names.size - 4} more` : ''}`, cats.length && `as ${cats.join(' / ')}`, g.trade && `trade date ${g.trade}`, 'NSE insider-trading disclosure (SEBI PIT)'].filter(Boolean).join(' · '),
+      url: `https://www.nseindia.com/companies-listing/corporate-filings-insider-trading?symbol=${encodeURIComponent(symbol)}`, source: 'NSE' });
+  }
+  return out;
 }

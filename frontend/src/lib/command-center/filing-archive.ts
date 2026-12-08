@@ -3,6 +3,7 @@
 // exactly what the archive wants; its per-company call stopped filtering by company (Dec 2026).
 // Job `filing-archive-in`: today + yesterday every run, then a back-fill of older days (cursor in KV) until 365 days are stored.
 import { classifyNse, nseTimeToIso, type FeedEvent } from './event-feed';
+import { namesOtherCompany } from '@/lib/filing-leak';
 
 const BACKFILL_KEY = 'filing-archive:v1:backfill';
 const KEEP_DAYS = 365;
@@ -17,6 +18,7 @@ export function archiveRowsOf(rows: readonly any[], day: string | null): { rows:
     const sym = String(r?.symbol || '').toUpperCase();
     const at = nseTimeToIso(String(r?.an_dt || r?.sort_date || ''));
     if (!sym || !at) continue;
+    if (namesOtherCompany(r.attchmntText, r.sm_name || null, sym)) continue;   // zzz1368 — another company's filing line
     const d = istDay(Date.parse(at));
     if (day && d !== day) { offDay++; continue; }
     const c = classifyNse(String(r.desc || ''), String(r.attchmntText || ''));

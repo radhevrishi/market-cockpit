@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { sharedFetchJson } from '@/lib/tab-shared-fetch';
 import { KIND_META, reactionOf, summarize, unexplainedMoves, nextResults, barDate, type FeedEvent, type EvKind, type Reaction, type RxBar } from '@/lib/command-center/event-feed';
 
-export interface EventFeedState { key: string; events: FeedEvent[]; sources: Record<string, string>; error: string | null; loading: boolean }
+export interface EventFeedState { key: string; events: FeedEvent[]; sources: Record<string, string>; error: string | null; loading: boolean; filingsFrom?: string | null }
 type Bar = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
 
 export function useEventFeed(on: boolean, market: 'US' | 'IN', ticker: string, days = 730): EventFeedState | null {
@@ -17,7 +17,7 @@ export function useEventFeed(on: boolean, market: 'US' | 'IN', ticker: string, d
     const ctl = new AbortController();
     setSt((s) => (s?.key === key ? s : { key, events: [], sources: {}, error: null, loading: true }));
     sharedFetchJson<any>(`/api/v1/command-center/events?feed=1&market=${market}&ticker=${encodeURIComponent(ticker)}&days=${days}`, 600_000, ctl.signal)
-      .then((j: any) => { if (!ctl.signal.aborted) setSt({ key, events: Array.isArray(j?.events) ? j.events : [], sources: j?.sources || {}, error: j?.ok ? (j.error || null) : (j?.error || 'event feed unavailable'), loading: false }); })
+      .then((j: any) => { if (!ctl.signal.aborted) setSt({ key, events: Array.isArray(j?.events) ? j.events : [], sources: j?.sources || {}, filingsFrom: typeof j?.filingsFrom === 'string' ? j.filingsFrom : null, error: j?.ok ? (j.error || null) : (j?.error || 'event feed unavailable'), loading: false }); })
       .catch(() => { if (!ctl.signal.aborted) setSt({ key, events: [], sources: {}, error: 'event feed unavailable', loading: false }); });
     return () => ctl.abort();
   }, [on, key, market, ticker, days]);
@@ -32,9 +32,13 @@ export function useEventRows(feed: EventFeedState | null, bars: readonly Bar[] |
     const dates = rx.map((b) => barDate(b.t, market));
     const rows: EventRow[] = feed.events.map((e) => ({ e, r: reactionOf(e, rx, market, dates) }));
     const sess = new Set(rows.filter((x) => x.e.importance >= 1 && x.r.s != null).map((x) => x.r.s!));
-    const first = feed.events.length ? Math.max(0, dates.findIndex((d) => d >= feed.events[0].date)) : 0;
+    // zzz1368 — "no filing" only counts where the filings were really read: from the first official filing we hold (the India
+    // day-by-day archive starts in Dec 2026), never before it, and not at all when the filing source failed
+    const from = feed.filingsFrom || null;
+    const fi = from ? dates.findIndex((d) => d >= from) : -1;
+    const first = fi < 0 ? dates.length : fi;
     const today = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);
-    return { rows, summary: summarize(rows), unexplained: unexplainedMoves(rx, market, sess, first), next: nextResults(feed.events, today), bars: rx };
+    return { rows, summary: summarize(rows), unexplained: unexplainedMoves(rx, market, sess, first), coveredFrom: from && fi >= 0 ? from : null, next: nextResults(feed.events, today), bars: rx };
   }, [feed, bars, market]);
 }
 
@@ -90,7 +94,7 @@ export function EventsPanel({ feed, view, kinds, setKinds, showRoutine, setShowR
           <label className="dim"><input type="checkbox" checked={showRoutine} onChange={(e) => setShowRoutine(e.target.checked)} /> routine filings</label>
         </div>
         <div className="mc-evp-tabs">
-          {(['list', 'summary', 'moves'] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'list' ? 'Events + reaction' : t === 'summary' ? 'Reaction by type' : `Unexplained moves (${view?.unexplained.length ?? 0})`}</button>)}
+          {(['list', 'summary', 'moves'] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'list' ? 'Events + reaction' : t === 'summary' ? 'Reaction by type' : `Big moves, no filing (${view?.unexplained.length ?? 0})`}</button>)}
         </div>
         <div className="mc-evp-body">
           {!view && !feed.loading && <div className="dim">Price history not loaded yet.</div>}
@@ -101,6 +105,7 @@ export function EventsPanel({ feed, view, kinds, setKinds, showRoutine, setShowR
                 <td><span className="mc-evp-k" style={{ background: KIND_META[e.kind].color }}>{KIND_META[e.kind].label}</span></td>
                 <td style={{ color: e.tone === 'neg' ? '#DC2626' : e.tone === 'pos' ? '#059669' : undefined }}>
                   {e.url ? <a href={e.url} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()}>{e.title}</a> : e.title}{e.grade ? <b> · {e.grade}</b> : null}
+                  {e.detail && e.importance >= 1 && e.detail !== e.title && <div className="dim" style={{ fontSize: 11, marginTop: 1 }}>{e.detail.length > 150 ? `${e.detail.slice(0, 147)}…` : e.detail}</div>}
                 </td>
                 <td style={{ color: tint(r.gap) }}>{f1(r.gap)}</td><td style={{ color: tint(r.day), fontWeight: 700 }}>{f1(r.day)}</td>
                 <td style={{ color: tint(r.d5) }}>{f1(r.d5)}</td><td style={{ color: tint(r.d20) }}>{f1(r.d20)}</td>
@@ -114,8 +119,8 @@ export function EventsPanel({ feed, view, kinds, setKinds, showRoutine, setShowR
           {view && tab === 'moves' && (view.unexplained.length ? <table><thead><tr><th>Date</th><th>Move</th><th>Vol×</th><th /></tr></thead>
             <tbody>{view.unexplained.map((m) => <tr key={m.s} onClick={() => onPick(view.bars[m.s].t)} style={{ cursor: 'pointer' }}><td>{m.date}</td><td style={{ color: tint(m.day), fontWeight: 700 }}>{f1(m.day)}</td><td>{m.volX ?? '—'}×</td>
               <td><a href={`/news?search=${encodeURIComponent(ticker)}`} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()}>news</a></td></tr>)}</tbody></table>
-            : <div className="dim">Every big move in the window lines up with a filing.</div>)}
-          {view && tab === 'moves' && <div className="dim" style={{ marginTop: 4 }}>Sessions moving 5%+ (and 3× the usual daily move) on heavy volume with no filing that day or the day either side: news, a block deal, the sector, or something not yet public.</div>}
+            : <div className="dim">{view.coveredFrom ? `Every big move since ${view.coveredFrom} lines up with a filing.` : 'Filings for this company could not be read, so moves are not checked against them.'}</div>)}
+          {view && tab === 'moves' && <div className="dim" style={{ marginTop: 4 }}>{view.coveredFrom ? `Checked from ${view.coveredFrom}, the first filing we hold for this company (earlier moves are not judged). ` : ''}Sessions moving 5%+ (and 3× the usual daily move) on heavy volume with no filing that day or the day either side: news, a block deal, the sector, or something not yet public.</div>}
         </div>
         <div className="mc-evp-src">{Object.entries(feed.sources).map(([k, v]) => <span key={k}>{k}: {v}</span>)} · dates are filing dates; the reaction session is the next one when filed after the close.</div>
       </>}

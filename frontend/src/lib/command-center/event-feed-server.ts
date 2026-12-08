@@ -1,6 +1,7 @@
 // zzz1329 — official event history for ONE company (server side): NSE announcements (India) or SEC filings (USA), classified by
 // lib/command-center/event-feed. Kept 30 minutes per company in memory; a failed read is reported, never shown as "no events".
-import { classifyNse, classifySec, nseTimeToIso, type FeedEvent } from './event-feed';
+import { classifyNse, classifySec, nseTimeToIso, pitEvents, type FeedEvent } from './event-feed';
+import { dropOtherCompany } from '@/lib/filing-leak';
 
 const memo = new Map<string, { at: number; v: { events: FeedEvent[]; error: string | null; raw?: number; sample?: unknown[] } }>();
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
@@ -11,10 +12,17 @@ export async function officialEvents(market: 'IN' | 'US', ticker: string, from: 
   if (hit && Date.now() - hit.at < (hit.v.error ? 2 * 60_000 : 30 * 60_000)) return hit.v;
   let v = market === 'IN' ? await nseEvents(ticker, from, to) : await secEvents(ticker, from, to);
   if (market === 'IN') {
+    // zzz1368 — promoter / insider trades (NSE PIT list — filtered by symbol) as INSIDER events with their own reaction
+    const pit = await insiderEvents(ticker, from, to);
+    if (pit.length) v = { ...v, events: [...v.events, ...pit] };
     // zzz1330e — the day-by-day archive is the company's real history (NSE's per-company list is not filtered by company any more)
     const arch = await (await import('./filing-archive')).archivedFilings(ticker, from);
     if (arch?.length) { const ids = new Set(v.events.map((e) => e.id.replace(/^nse:/, 'NSE:').split(':').slice(0, 2).join(':'))); v = { ...v, events: [...arch, ...v.events.filter((e) => !ids.has(e.id))], error: null }; }
   }
+  // zzz1368 — another company's filing ("Larsen & Toubro Limited has informed the Exchange …") is never this company's event
+  const { companyNameOf } = await import('@/lib/filing-leak-server');
+  const own = await companyNameOf(market, ticker).catch(() => null);
+  v = { ...v, events: dropOtherCompany(v.events, own, ticker).kept };
   memo.set(key, { at: Date.now(), v });
   if (memo.size > 400) memo.delete(memo.keys().next().value!);
   return v;
@@ -38,6 +46,7 @@ async function nseEvents(symbol: string, from: string, to: string): Promise<{ ev
       for (const r of l2) if (String(r?.symbol || '').toUpperCase() === symbol.toUpperCase() && !seen.has(String(r.seq_id || ''))) rows.push(r);
     }
     const events: FeedEvent[] = [];
+    const ownRows = rows.filter((r) => !r?.symbol || String(r.symbol).toUpperCase() === symbol.toUpperCase()).length;
     for (const r of rows) {
       if (r.symbol && String(r.symbol).toUpperCase() !== symbol.toUpperCase()) continue;
       const at = nseTimeToIso(String(r.an_dt || r.sort_date || r.dt || ''));
@@ -51,10 +60,21 @@ async function nseEvents(symbol: string, from: string, to: string): Promise<{ ev
     }
     // the shape NSE sent (field names + time stamps), for the ?debug=1 view
     const sample = rows.slice(0, 3).map((r) => ({ keys: Object.keys(r || {}), symbol: r?.symbol, sm_name: r?.sm_name, an_dt: r?.an_dt, sort_date: r?.sort_date, dt: r?.dt, desc: r?.desc }));
-    return { events, error: rows.length && !events.length ? 'NSE answered but no filing date could be read' : null, raw: rows.length, sample };
+    // zzz1368 — NSE's per-company list now sends the whole exchange's latest filings: none of them this company's is not an error
+    // (the company's history comes from the app's own day-by-day archive); only own rows without a readable date are
+    return { events, error: ownRows > 0 && !events.length ? 'NSE sent this company\'s filings but no filing date could be read' : null, raw: rows.length, sample };
   } catch (e: any) {
     return { events: [], error: `NSE announcements could not be read (${String(e?.message || e).slice(0, 80)})` };
   }
+}
+
+async function insiderEvents(symbol: string, from: string, to: string): Promise<FeedEvent[]> {
+  try {
+    const { nseApiFetch } = await import('@/lib/nse');
+    const j = await nseApiFetch(`/api/corporates-pit?index=equities&symbol=${encodeURIComponent(symbol)}&from_date=${ddmmyyyy(from)}&to_date=${ddmmyyyy(to)}`, 1_800_000);
+    const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : [];
+    return pitEvents(list, symbol, from, to);
+  } catch { return []; }
 }
 
 async function secEvents(ticker: string, from: string, to: string): Promise<{ events: FeedEvent[]; error: string | null }> {

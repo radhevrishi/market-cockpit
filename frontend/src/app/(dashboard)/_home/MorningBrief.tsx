@@ -8,8 +8,9 @@
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
+import { NewsCard, TransformCard, useMyNames } from './BriefFeeds';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
@@ -17,7 +18,7 @@ import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/li
 
 type Mk = 'IN' | 'US';
 interface Held { sym: string; market: Mk; qty: number; cost: number | null }
-interface Px { price: number; chg: number | null; prev: number | null; name?: string }
+interface Px { price: number; chg: number | null; prev: number | null; name?: string; close?: boolean }
 
 const norm = (s: string) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
@@ -82,17 +83,37 @@ async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
     } catch { /* stays unpriced */ }
     return out;
   }
-  for (let i = 0; i < syms.length; i += 80) {
-    const part = syms.slice(i, i + 80);
+  // zzz1368 — each batch tried twice (a cold quote call after a deploy can take 20 s+ and left the whole book "0 priced")
+  const batches: string[][] = [];
+  for (let i = 0; i < syms.length; i += 80) batches.push(syms.slice(i, i + 80));
+  await Promise.all(batches.map(async (part) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(attempt ? 30_000 : 20_000) }).then((r) => (r.ok ? r.json() : null));
+        let got = 0;
+        for (const s of j?.stocks || []) {
+          const p = Number(s?.price);
+          if (!s?.ticker || !(p > 0)) continue;
+          const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
+          out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
+          got++;
+        }
+        if (got) return;
+      } catch { /* try once more */ }
+    }
+  }));
+  // anything still unpriced: the last close from our own stock-screener snapshot (after hours this IS the price)
+  const left = syms.filter((x) => !out.has(norm(x)));
+  if (left.length) {
     try {
-      const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
-      for (const s of j?.stocks || []) {
-        const p = Number(s?.price);
-        if (!s?.ticker || !(p > 0)) continue;
-        const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
-        out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
+      const j = await fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(left.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(25_000) }).then((r) => (r.ok ? r.json() : null));
+      for (const r of (Array.isArray(j?.rows) ? j.rows : [])) {
+        const p = Number(r?.px);
+        if (!r?.t || !(p > 0)) continue;
+        const chg = Number.isFinite(Number(r.chg)) ? Number(r.chg) : null;
+        out.set(norm(r.t), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: r.n || undefined, close: true });
       }
-    } catch { /* that part stays unpriced */ }
+    } catch { /* stays unpriced */ }
   }
   return out;
 }
@@ -320,6 +341,12 @@ export default function MorningBrief() {
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
   const nearExit = useMemo(() => exitsShown.filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exitsShown]);
 
+  const mineOf = useMyNames(heldSet);
+  const newsShow = useCallback((m: Mk) => show(m), [mk]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const entryOf = useCallback((t: string): string | null => {
+    const r = rows.find((x) => x.market === 'IN' && x.ticker === t && x.list === 'READY' && x.entry && !/wait/i.test(x.entry.kind || ''));
+    return r ? `${r.entry.kind}${r.entry.riskPct != null ? `, stop ${Number(r.entry.riskPct).toFixed(1)}% below` : ''}` : null;
+  }, [rows]);
   const berlin = now ? now.toLocaleString('en-GB', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const ist = now ? now.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '';
   const ny = now ? now.toLocaleString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) : '';
@@ -399,6 +426,7 @@ export default function MorningBrief() {
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                     <Flag m={m} /><b style={{ fontSize: 13, color: 'var(--mc-text-2)' }}>{m === 'IN' ? 'India' : 'USA'} · {b.n} holdings</b>
                     {b.priced < b.n ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>{b.priced} priced</span> : null}
+                    {(() => { const c = (held || []).filter((h) => h.market === m && px?.get(`${m}:${h.sym}`)?.close).length; return c ? <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }} title="Live quote not available: the last close from our own daily data">{c} at last close</span> : null; })()}
                   </div>
                   <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', margin: '4px 0 6px' }}>
                     <div><div style={{ fontSize: 11.5, color: 'var(--mc-text-4)', fontWeight: 700 }}>VALUE</div><div style={{ fontSize: 20, fontWeight: 900, color: 'var(--mc-text-1)' }}>{px ? money(m, b.value, true) : '…'}</div></div>
@@ -561,6 +589,11 @@ export default function MorningBrief() {
             )}
           </Card>
 
+        </div>
+        {/* zzz1368 — third column: news on your names + businesses changing (spreads out on wide screens) */}
+        <div style={{ display: 'grid', gap: 12 }}>
+          <NewsCard show={newsShow} mineOf={mineOf} />
+          <TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} />
         </div>
       </div>
     </div>

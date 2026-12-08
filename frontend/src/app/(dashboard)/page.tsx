@@ -4326,7 +4326,7 @@ export default function HomeDashboard() {
   useEffect(() => { try { setLegacy(localStorage.getItem(LEGACY_OPEN_KEY) === '1'); } catch { /* private mode */ } }, []);
   const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
   return (
-    <div style={{ padding: '14px 18px 40px', maxWidth: 1600, margin: '0 auto' }}>
+    <div style={{ padding: '14px clamp(12px, 1.6vw, 28px) 40px', width: '100%', boxSizing: 'border-box' }}>
       <MorningBrief />
       {!legacy && (
         <div style={{ marginTop: 18 }}>

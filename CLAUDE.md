@@ -4861,3 +4861,16 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   guidance raise %, result growth), aged, typed (order stated as % of sales = order win; lenders never "capacity"), lines cleaned
   (no "(multibagger chance …)", no half words), "why it matters", price since the catalyst day (/api/v1/transformational/since),
   entry status; includes clean WATCH names (no vetoes) marked "no entry yet"; rank = score × size × freshness.
+- zzz1368 (8 Dec): (a) "another company's filing" guard, ONE place: `lib/filing-leak.ts` (`namesOtherCompany`, `dropOtherCompany`;
+  transformational/core re-exports it). Applied when writing the India filing archive (vs NSE `sm_name`), saving / loading
+  Transformational Gainers items, and in Command Center Events (route + officialEvents, own name from the screener snapshot via
+  `lib/filing-leak-server.ts` `companyNameOf`). `purgeLeakedFilings()` deletes such rows from transformational_event, intel_event and
+  filing_archive; runs after every filing-archive-in job (the 1 Dec L&T order filing sat on UTTAMSUGAR and 100+ others).
+  (b) Events: promoter / insider trades from NSE `/api/corporates-pit` (filtered by symbol, answers without cookie) → INSIDER events
+  (`pitEvents`: one per day + direction; open-market by promoter / director / KMP = 2, ≥ ₹5 Cr = 3; gifts / inter-se = 0). NSE's
+  per-company announcement list sends the whole exchange: no own rows is not an error any more. `filingsFrom` (first official filing
+  held) limits "Big moves, no filing" (was "Unexplained moves", judged before any filing existed). Event detail shown under the title.
+  (c) Home: full width (no 1600 px cap), India book retries quotes then uses the screener snapshot's last close ("N at last close");
+  third column `_home/BriefFeeds.tsx`: 📰 In play (`lib/home-news.ts`: 36 h, owned / bench / watchlist first, same story merged,
+  macro filler only when it touches his names, Berlin time, market switch) and 🚀 Business changing (Transformation Radar's
+  `insight.transformation`: tier / state / mechanism / gates / scale — no BUY verdicts; SMALL scale and EXCLUDED left out).

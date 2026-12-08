@@ -11,7 +11,10 @@ async function db(): Promise<boolean> {
 }
 
 /** Upsert the items of one session. `data` is refreshed; the AI read is never touched here. Returns how many were written. */
-export async function saveItems(items: TgItem[]): Promise<number> {
+export async function saveItems(itemsIn: TgItem[]): Promise<number> {
+  // zzz1368 — an item whose filing line names another company (the 1 Dec L&T leak) is never stored
+  const { namesOtherCompany } = await import('../filing-leak');
+  const items = itemsIn.filter((x) => ![x.headline, x.quote, x.whatChanged].some((t) => namesOtherCompany(t, x.company, x.ticker)));
   if (!items.length) return 0;
   if (await db()) {
     const { dbQuery } = await import('../db');
@@ -60,7 +63,8 @@ export async function loadItems(days = 60, market?: TgMarket): Promise<TgItem[]>
       `SELECT data, ai FROM transformational_event WHERE session_date >= $1 ${market ? 'AND market = $2' : ''} ORDER BY session_date DESC, mb_score DESC LIMIT 3000`,
       market ? [since, market] : [since],
     );
-    return rows.map((r) => ({ ...(r.data as TgItem), ai: r.ai ?? null }));
+    const { namesOtherCompany } = await import('../filing-leak');
+    return rows.map((r) => ({ ...(r.data as TgItem), ai: r.ai ?? null })).filter((x) => ![x.headline, x.quote, x.whatChanged].some((t) => namesOtherCompany(t, x.company, x.ticker)));
   }
   const { kvGet } = await import('../kv');
   const ms: TgMarket[] = market ? [market] : ['IN', 'US'];
