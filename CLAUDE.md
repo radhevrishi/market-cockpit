@@ -4747,3 +4747,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   /api/v1/transformational/next-cupid (?probe=T to see one company's inputs). India text = filing_archive (only days deep — NSE
   history unavailable) + Transformation Radar lines; USA has no filing-text source yet (scan thin). Next PGEL v5: unknown test =
   quarter mark (was pulled to 50), loss-makers capped at 50.
+- zzz1342 (8 Dec): Next Cupid v2 (CUPID_VERSION 2) after a live false-match check: evidence read sentence by sentence; the
+  board's own event labels ("New product launch", "New facility / plant") are passed as `labels` and never quoted as evidence;
+  a US company's home market is not export (EXPORT_RE_US); exports need a won export order or export growth, not a place name;
+  capacity needs "capacity … from X unit to Y unit" or "doubling our capacity" in one sentence — not "double wall lines",
+  "revenue-generating capacity", "capacity to …", industry / national figures ("in India", projected, sector); quote starts at
+  the measured step. "Platform", "value-added", routine launches are no longer a new engine.
