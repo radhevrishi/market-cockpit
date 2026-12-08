@@ -21,6 +21,9 @@ export interface DailySeries {
   divs?: Array<{ t: number; amount: number }>;
   /** zzz990 (CP-03) — Yahoo meta.firstTradeDate (the listing / first trade), ms; null when Yahoo does not send it */
   firstTradeT?: number | null;
+  /** zzz1338 — India: dates of overnight jumps adjusted as corporate actions; recent sessions filled from NSE's price files */
+  adjustedFor?: string[];
+  filledFromNse?: string[];
   /** zzz1231 — splits and bonus issues (Yahoo reports a bonus as a split): `ratio` = shares after ÷ shares before. Yahoo's
    *  closes and dividends are already adjusted for them; a tradebook is not. */
   splits?: Array<{ t: number; ratio: number }>;
@@ -271,7 +274,29 @@ export function seriesAgeMs(market: Market, ticker: string, range: DataRange, ex
   return hit?.data ? Math.max(0, Date.now() - hit.at) : 0;
 }
 
+/** zzz1338 — every daily series the app serves (charts, screener pages, exit rule, results…): for India, prices adjusted for an
+ *  unadjusted corporate action (an overnight jump of 30%+ — Indian stocks cannot move that much in a session; HEGAM 728 → 260 on
+ *  7 Sep 2026 left every chart, average and stage wrong) and recent sessions Yahoo left out filled from NSE's own price files
+ *  (NELCAST / HMAAGRO had no 7 Dec 2026). Idempotent: a series already adjusted has no jump left. */
+const _fixed = new WeakMap<DailySeries, DailySeries>();
 export async function getDailySeries(market: Market, ticker: string, range: DataRange, exchange?: string): Promise<DailySeries | null> {
+  const raw = await getDailySeriesRaw(market, ticker, range, exchange);
+  if (!raw || market !== 'IN' || !raw.bars?.length) return raw;
+  let base = _fixed.get(raw);
+  if (!base) {
+    const { adjustIndiaGaps } = await import('./exit-rule');
+    const a = adjustIndiaGaps(raw.bars);
+    base = a.adjusted.length ? { ...raw, bars: a.bars, adjustedFor: a.adjusted } : raw;
+    _fixed.set(raw, base);
+  }
+  try {
+    const { fillIndiaFromBhav } = await import('./india-bhav-fill');
+    const f = await fillIndiaFromBhav(base.bars, ticker);
+    if (f.added.length) return { ...base, bars: f.bars, filledFromNse: f.added };
+  } catch { /* the Yahoo series alone */ }
+  return base;
+}
+async function getDailySeriesRaw(market: Market, ticker: string, range: DataRange, exchange?: string): Promise<DailySeries | null> {
   const key = `${market}:${ticker}:${range}:${exchange || 'auto'}`;
   const now = Date.now();
   const hit = _cache.get(key);
