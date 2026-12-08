@@ -307,7 +307,19 @@ export async function locateDocs(claims: ReadonlyArray<VerifyClaim>, io: LocateI
     const filings = await io.indiaFilings().catch(() => null);
     if (filings) {
       const cov = coverageOf(filings);
-      for (const c of india) { const r = locateIndia(c, filings, now, cov); if (r) out.set(c.claimId, r); }
+      // zzz1353: dates parsed once and each claim reads only the filings inside its date window (same result: locateIndia
+      // skips every filing outside that window; a stable sort keeps the original order among same-time filings), and
+      // the loop pauses between claims so one run no longer holds the server for over a second.
+      const dated = filings.map((f) => ({ t: parseMs(f.filing_datetime), f })).filter((x): x is { t: number; f: ExchangeFiling } => x.t != null).sort((a, b) => a.t - b.t);
+      const firstAtOrAfter = (ms: number) => { let lo = 0, hi = dated.length; while (lo < hi) { const m = (lo + hi) >> 1; if (dated[m].t < ms) lo = m + 1; else hi = m; } return lo; };
+      const W = LOCATE_WINDOW_DAYS * DAY_MS;
+      let n = 0;
+      for (const c of india) {
+        const evMs = parseMs(c.eventDate);
+        const slice = evMs == null ? [] : dated.slice(firstAtOrAfter(evMs - W), firstAtOrAfter(evMs + W + 1)).map((x) => x.f);
+        const r = locateIndia(c, slice, now, cov); if (r) out.set(c.claimId, r);
+        if (++n % 10 === 0) await new Promise<void>((res) => setImmediate(res));
+      }
     }
   }
   let usDone = 0;

@@ -4785,3 +4785,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1352 (8 Dec): Transformational Gainers "🇺🇸 US quality" chip (default on): `usQualityGate` (core) — cap $300M–$10B, price ≥ $5,
   ≥ $5M traded a day, NYSE / Nasdaq / AMEX only, sales growth ≥ 15% or profitable, no pre-revenue biotech. Missing data never
   drops a row: it shows "no data for …" in amber. `usGate` laid on US rows in reviewed.ts.
+- zzz1353 (8 Dec): freezes, round 3. Screener price figures now stored ONE ROW PER COMPANY (screener_store kind 'tech'; the old
+  single sec_frame_cache 'screener-tech:<m>' row is moved over once and deleted) — reading / writing the one big row stalled the
+  server ~1–3 s every 20 min. Only companies updated in a run are written (100 a statement). AI verify: India filings matched per
+  claim inside its ±3-day window (sorted once) with pauses. kvMGet shared reads no longer round-trip every value through JSON.

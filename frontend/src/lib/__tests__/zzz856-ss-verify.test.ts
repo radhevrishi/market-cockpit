@@ -428,3 +428,18 @@ describe('10 adapter', () => {
     assert.equal(plain.primaryDocument, undefined);
   });
 });
+
+// zzz1353 — locateDocs reads only each claim's date window of filings: the result is the same as reading every filing
+describe('zzz1353 windowed India locate', () => {
+  test('same answers as locateIndia over the full list', async () => {
+    const filings = [...SPREAD, filing(), filing({ symbol: 'ZEPHYRHOT', company_name: 'Zephyr Hotels Limited' }), filing({ filing_datetime: '2026-09-24T10:00:00Z' })];
+    const claims = [specSitToClaim(inEvent('w1'))!, specSitToClaim(inEvent('w2', { pub_date: '2026-08-01T06:00:00Z' }))!, specSitToClaim(inEvent('w3', { pub_date: '2026-10-01T06:00:00Z' }))!];
+    for (const now of [NOW, LATER]) {
+      for (const c of claims) {
+        const got = await locateDocs([c], { indiaFilings: async () => filings, cikForTicker: async () => null, submissions: async () => null, now: () => now }, { deadline: Date.now() + 5_000 });
+        const want = locateIndia(c, filings, now);
+        assert.deepEqual(got.get(c.claimId) ?? null, want, c.claimId);
+      }
+    }
+  });
+});

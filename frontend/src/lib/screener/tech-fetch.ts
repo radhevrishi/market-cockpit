@@ -74,6 +74,30 @@ async function yahooDaily(symbol: string, days: number = HISTORY_DAYS): Promise<
   return { status };
 }
 
+/** zzz1353 — every stored company's figures, one row each (null = the table could not be read). Pauses between slices of rows. */
+async function loadTechRows(market: 'US' | 'IN'): Promise<Map<string, TechStored> | null> {
+  const rows = await dbQuery<{ ticker: string; payload: TechStored }>(`SELECT ticker, payload FROM screener_store WHERE market = $1 AND kind = 'tech'`, [market]).catch(() => null);
+  if (!rows) return null;
+  const out = new Map<string, TechStored>();
+  for (let i = 0; i < rows.length; i++) { out.set(rows[i].ticker, rows[i].payload); if (i % 300 === 299) await yieldToServer(); }
+  return out;
+}
+/** zzz1353 — writes the given companies' figures, 100 a statement, pausing in between. true = every statement succeeded. */
+async function saveTechRows(market: 'US' | 'IN', tickers: string[], store: Map<string, TechStored>): Promise<boolean> {
+  let allOk = true;
+  for (let k = 0; k < tickers.length; k += 100) {
+    const part = tickers.slice(k, k + 100).filter((t) => store.has(t));
+    if (!part.length) continue;
+    const bodies = part.map((t) => JSON.stringify(store.get(t)));
+    const r = await dbQuery(`INSERT INTO screener_store (market, ticker, kind, payload, updated_at)
+      SELECT $1, t, 'tech', p::jsonb, now() FROM unnest($2::text[], $3::text[]) AS x(t, p)
+      ON CONFLICT (market, ticker, kind) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`, [market, part, bodies]).then(() => true, () => false);
+    if (!r) allOk = false;
+    await yieldToServer();
+  }
+  return allOk;
+}
+
 /** Reads (or refreshes) the price figures for a list of companies. `symbolOf` turns our ticker into Yahoo's; `due` decides which
  *  stored entries are refreshed this run (oldest first) within `budgetMs`. Results are kept in one database row per market. */
 export async function refreshTech(opts: {
@@ -86,8 +110,17 @@ export async function refreshTech(opts: {
 }): Promise<Map<string, TechStored>> {
   const key = `screener-tech:${opts.market}`;
   const store = new Map<string, TechStored>();
-  const hit = await dbQuery<{ data: Record<string, TechStored> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [key]).catch(() => []);
-  if (hit.length && hit[0].data) for (const [t, v] of Object.entries(hit[0].data)) store.set(t, v);
+  // zzz1353: one row per company (screener_store kind 'tech'). The old single row held every company's figures; reading it
+  // (~1.2 s JSON parse) and writing it (one JSON.stringify of everything) froze the server every 20 minutes.
+  const own = await loadTechRows(opts.market);
+  let migrateAll = false;
+  if (own && own.size) for (const [t, v] of own) store.set(t, v);
+  else {
+    const hit = await dbQuery<{ data: Record<string, TechStored> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [key]).catch(() => []);
+    if (hit.length && hit[0].data) for (const [t, v] of Object.entries(hit[0].data)) store.set(t, v);
+    migrateAll = own !== null && store.size > 0;   // the per-company table answered but is empty: move the old row over once
+  }
+  const changed = new Set<string>();
   // zzz983: an entry read before the pattern scan (or with an older scan version) is also due, so every company gets patterns
   // zzz1020: an entry whose trader setups were read with another SETUP_VERSION is due too — after the price / pattern-due ones
   // zzz1046a: the same for an entry without the current volume & accumulation reading (ACC_VERSION)
@@ -143,6 +176,7 @@ export async function refreshTech(opts: {
           const adj = opts.market === 'IN' ? adjustIndiaGapsDaily(merged) : null;   // zzz1336
           const bars = adj ? adj.bars : merged;
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
+          changed.add(t);
           store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
@@ -154,7 +188,11 @@ export async function refreshTech(opts: {
     }
   };
   await Promise.all(Array.from({ length: opts.concurrency ?? 8 }, worker));
-  if (ok) await dbQuery(`INSERT INTO sec_frame_cache (key, data, fetched_at) VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [key, JSON.stringify(Object.fromEntries(store))]).catch(() => null);
+  if (ok || migrateAll) {
+    const write = migrateAll ? Array.from(store.keys()) : Array.from(changed);
+    const allOk = await saveTechRows(opts.market, write, store);
+    if (migrateAll && allOk) await dbQuery(`DELETE FROM sec_frame_cache WHERE key = $1`, [key]).catch(() => null);
+  }
   const left = Math.max(0, due.length - ok - miss - fails);
   opts.notes.push(`price figures (moving averages, RSI, ATR, performance…): ${ok} companies updated this run, ${store.size} known${left ? `, ${left} still to update (next run)` : ''}${miss ? `, ${miss} unknown to Yahoo` : ''}${fails ? ` · ${fails} reads refused${stopped ? ' — Yahoo paused the reads, the next run continues' : ''}${lastErr ? ` (${lastErr})` : ''}` : ''}`);
   // zzz993 (MC-02) — genuine readings only; short histories, bad data, scan failures and older versions are counted apart

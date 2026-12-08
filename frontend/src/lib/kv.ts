@@ -376,22 +376,27 @@ export async function kvGetPortfolioDurable<T>(key:string):Promise<T|null>{
  * null for a missing key.
  * zzz1049: keys held in the memory read cache are answered from it; only the rest go into the MGET.
  */
-const MARKET_BATCH_INFLIGHT=new Map<string,Promise<{values:Array<string|null>;batched:boolean}>>();
+// zzz1353: values are shared, not round-tripped through JSON for every read: a lone caller gets them as read; when several
+// callers joined the same read each gets its own structured copy (one caller can never change another's values).
+const MARKET_BATCH_INFLIGHT=new Map<string,{run:Promise<{values:Array<unknown>;batched:boolean}>;waiters:number}>();
 async function readSharedMarketBatch<T>(keys:string[]):Promise<{values:Array<T|null>;batched:boolean}>{
   // Exact ordered keys avoid mixing markets, account scopes, duplicate positions,
   // or response ordering. No persistence or added TTL.
   if(keys.length===0||!keys.every(k=>READ_CACHE.canCache(k)))return kvMGetFromStore<T>(keys);
   const id=JSON.stringify(keys);
-  let pending=MARKET_BATCH_INFLIGHT.get(id);
-  if(!pending){
-    const run=kvMGetFromStore<T>(keys).then(got=>({values:got.values.map(v=>v==null?null:JSON.stringify(v)),batched:got.batched}));
-    MARKET_BATCH_INFLIGHT.set(id,run);
-    const clear=()=>{if(MARKET_BATCH_INFLIGHT.get(id)===run)MARKET_BATCH_INFLIGHT.delete(id)};
+  let entry=MARKET_BATCH_INFLIGHT.get(id);
+  if(!entry){
+    const run=kvMGetFromStore<unknown>(keys);
+    const e={run,waiters:0};
+    MARKET_BATCH_INFLIGHT.set(id,e);
+    const clear=()=>{if(MARKET_BATCH_INFLIGHT.get(id)===e)MARKET_BATCH_INFLIGHT.delete(id)};
     run.then(clear,clear);
-    pending=run;
+    entry=e;
   }
-  const got=await pending;
-  return {values:got.values.map(v=>v===null?null:JSON.parse(v) as T),batched:got.batched};
+  entry.waiters++;
+  const got=await entry.run;
+  if(entry.waiters<=1)return got as {values:Array<T|null>;batched:boolean};
+  return {values:got.values.map(v=>v==null?null:structuredClone(v) as T),batched:got.batched};
 }
 export async function kvMGet<T = any>(keys: string[]): Promise<Array<T | null>> {
   if (keys.length === 0) return [];
