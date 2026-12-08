@@ -102,6 +102,53 @@ async function officialHeadlines(tickers: string[]): Promise<Map<string, string[
   return out;
 }
 
+// zzz1341c — India filing text for every company (not only those on the board): the filing archive (each NSE announcement's
+// subject + the exchange's summary line, 365 days) and the Transformation Radar's management lines (concall transcripts /
+// presentations). Without these the text traits (exports, orders, new engine, approvals, distribution) were blind for 9 in 10.
+const ORDER_FILING_RE = /bagging\s*\/\s*receiving|receiving\s+of\s+orders|receipt\s+of\s+orders?|letter\s+of\s+(?:award|intent)|\bwork\s+orders?|\borders?\s+(?:received|win|worth|from|for)|bagged|awarded/i;
+async function filingTexts(tickers: string[]): Promise<Map<string, { texts: string[]; orders: number }>> {
+  const out = new Map<string, { texts: string[]; orders: number }>();
+  if (!tickers.length) return out;
+  try {
+    const { dbAvailable, dbQuery } = await import('../db');
+    if (!dbAvailable()) return out;
+    const rows = await race(dbQuery<{ symbol: string; title: string | null; text: string | null; kind: string | null }>(
+      `SELECT symbol, title, text, kind FROM filing_archive WHERE market = 'IN' AND symbol = ANY($1) AND d >= (current_date - 365) AND importance >= 1 ORDER BY at DESC LIMIT 60000`, [tickers]), 12_000, [] as any[]);
+    for (const r of rows) {
+      const t = String(r.symbol).toUpperCase();
+      const o = out.get(t) || { texts: [], orders: 0 };
+      const line = [r.title, r.text].filter(Boolean).join(': ').replace(/\s+/g, ' ').trim();
+      if (!line) continue;
+      if (ORDER_FILING_RE.test(line)) o.orders++;
+      if (o.texts.length < 30) o.texts.push(line.slice(0, 320));
+      out.set(t, o);
+    }
+  } catch { /* not known */ }
+  return out;
+}
+let radarMemo: { at: number; v: Map<string, string[]> } | null = null;
+async function radarLines(): Promise<Map<string, string[]>> {
+  if (radarMemo && Date.now() - radarMemo.at < 30 * 60_000) return radarMemo.v;
+  const out = new Map<string, string[]>();
+  try {
+    const { kvGet } = await import('../kv');
+    for (const key of ['swr:transform-screener:swr:v11:90:1', 'swr:transform-screener:swr:v10:90:1']) {
+      const env: any = await race(kvGet(key), 8_000, null);
+      const entries: any[] = env?.value?.payload?.entries || [];
+      if (!entries.length) continue;
+      for (const r of entries) {
+        const t = String(r?.symbol || '').toUpperCase(); if (!t) continue;
+        const a = out.get(t) || [];
+        for (const l of [r.evidence_quote, ...(Array.isArray(r.change_lines) ? r.change_lines : [])]) if (typeof l === 'string' && l.length > 20 && a.length < 16) a.push(l.replace(/\s+/g, ' ').trim().slice(0, 320));
+        out.set(t, a);
+      }
+      break;
+    }
+  } catch { /* not known */ }
+  radarMemo = { at: Date.now(), v: out };
+  return out;
+}
+
 export interface PatternReads { pgel: Record<string, NextPgel>; cupid: Record<string, NextCupid>; hist: Record<string, PatternHist> }
 export interface PatternPoint { q: string; s: number; at: string }
 export interface PatternHist { p: PatternPoint[]; c: PatternPoint[] }
@@ -115,11 +162,12 @@ export async function patternReadsForItems(items: TgItem[]): Promise<PatternRead
     const inTickers = [...new Set(items.filter((x) => x.market === 'IN').map((x) => x.ticker))];
     const allTickers = [...new Set(items.map((x) => x.ticker))];
     const byM = (mm: TgMarket) => [...new Set(items.filter((x) => x.market === mm).map((x) => x.ticker))];
-    const [snaps, pages, guide, gIN, gUS, cIN, cUS, heads] = await Promise.all([
+    const [snaps, pages, guide, gIN, gUS, cIN, cUS, heads, fIN, radar] = await Promise.all([
       Promise.all(markets.map(async (m) => [m, await snapRows(m)] as const)).then((a) => new Map(a)),
       indiaPages(inTickers), guidance(allTickers),
       guidesFor('IN', byM('IN')), guidesFor('US', byM('US')),
       capexFor('IN', new Set(byM('IN'))), capexFor('US', new Set(byM('US'))), officialHeadlines(allTickers),
+      filingTexts(inTickers), radarLines(),
     ]);
     const extra = (m: TgMarket, t: string) => {
       const p = m === 'IN' ? pages.get(t) : undefined;
@@ -134,7 +182,8 @@ export async function patternReadsForItems(items: TgItem[]): Promise<PatternRead
       const m = arr[0].market, t = arr[0].ticker;
       try {
         const base = pgelInputFrom(arr, extra(m, t));
-        cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: heads.get(k) ?? [], rewarded: rewardedOf(snaps.get(m)?.get(t)) });
+        cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: [...(heads.get(k) ?? []), ...(m === 'IN' ? [...(fIN.get(t)?.texts ?? []), ...(radar.get(t) ?? [])] : [])], rewarded: rewardedOf(snaps.get(m)?.get(t)) });
+        if (m === 'IN') { const fo = fIN.get(t)?.orders ?? 0; if (fo > base.orderEvents) base.orderEvents = fo; }
       } catch { /* shown without a read */ }
     }
     const hist = await recordHistory(pgel, cupid);
@@ -191,8 +240,9 @@ async function recordHistory(pgel: Record<string, NextPgel>, cupid: Record<strin
 /** Inputs for the whole-market scan (companies not on the board): base facts from the snapshot, pages and other sources. */
 export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgItem[]) {
   const set = new Set(tickers);
-  const [snaps, pages, guide, guides, capex, heads] = await Promise.all([
+  const [snaps, pages, guide, guides, capex, heads, files, radar] = await Promise.all([
     snapRows(m), m === 'IN' ? indiaPages(tickers) : Promise.resolve(new Map()), guidance(tickers), guidesFor(m, tickers), capexFor(m, set), officialHeadlines(tickers),
+    m === 'IN' ? filingTexts(tickers) : Promise.resolve(new Map<string, { texts: string[]; orders: number }>()), m === 'IN' ? radarLines() : Promise.resolve(new Map<string, string[]>()),
   ]);
   const boardBy = new Map<string, TgItem[]>();
   for (const x of boardItems) if (x.market === m && set.has(x.ticker)) boardBy.set(x.ticker, [...(boardBy.get(x.ticker) || []), x]);
@@ -206,6 +256,8 @@ export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgI
       texts: [], kinds: [], official: false, durationYears: false, orderToRevenuePct: null, orderEvents: 0, dilution: false,
       facts: { revenueYoY: null, patYoY: null, marginNow: null, marginPrior: null, cfoToPat: null }, ...ex,
     };
-    return { key: `${m}:${t}`, input: { base, quarters: p?.quarters ?? [], guides: guides.get(t) ?? [], capex: capex.get(t) ?? [], extraTexts: heads.get(`${m}:${t}`) ?? [], rewarded: rewardedOf(snap) }, snap };
+    const fo = files.get(t);
+    if (fo && fo.orders > base.orderEvents) base.orderEvents = fo.orders;
+    return { key: `${m}:${t}`, input: { base, quarters: p?.quarters ?? [], guides: guides.get(t) ?? [], capex: capex.get(t) ?? [], extraTexts: [...(heads.get(`${m}:${t}`) ?? []), ...(fo?.texts ?? []), ...(radar.get(t) ?? [])], rewarded: rewardedOf(snap) }, snap };
   });
 }

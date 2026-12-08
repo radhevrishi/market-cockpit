@@ -164,9 +164,22 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     else if ((fin(best) && best >= 1.2) || plan || done || figs) add('capacity', 'PARTIAL', [fin(best) ? `capacity ${best.toFixed(2)}× today` : null, done ? `“${done}”` : plan ? `“${plan}”` : null, figs].filter(Boolean).join('; '));
     else add('capacity', 'NONE', 'no capacity expansion found');
   }
-  // 4. orders next to a year's sales
+  // 4. orders next to a year's sales (zzz1341c: the value read from order filings when the board has none)
   {
-    const otr = b.orderToRevenuePct;
+    let otr = b.orderToRevenuePct;
+    if (!fin(otr) && m === 'IN' && fin(salesYear) && salesYear > 0) {
+      let best = 0;
+      for (const t of texts) {
+        if (!/\b(?:orders?|contracts?|letters? of (?:award|intent)|LoA|work orders?|purchase orders?)\b/i.test(t) || /order ?book|outstanding|cumulative|total orders/i.test(t)) continue;
+        for (const mm of t.matchAll(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d+)?)\s?(crores?|cr\b|lakhs?|lacs?)/gi)) {
+          let v = Number(mm[1].replace(/,/g, '')); if (!fin(v)) continue;
+          if (/^la/i.test(mm[2])) v /= 100;
+          if (v > best) best = v;
+        }
+      }
+      const p0 = best > 0 ? (best / salesYear) * 100 : null;
+      if (fin(p0) && p0 <= 300) otr = Math.round(p0);
+    }
     if (fin(otr) && otr >= 20) add('orders', 'PASS', `one order ≈ ${r0(otr)}% of a year's sales${b.orderEvents > 1 ? ` (${b.orderEvents} order events)` : ''}`);
     else if ((fin(otr) && otr >= 8) || b.orderEvents >= 2) add('orders', 'PARTIAL', fin(otr) ? `largest order ≈ ${r0(otr)}% of a year's sales${b.orderEvents > 1 ? `, ${b.orderEvents} order events` : ''}` : `${b.orderEvents} order events (sizes not known)`);
     else if (b.orderEvents === 1) add('orders', 'NONE', fin(otr) ? `one order ≈ ${r0(otr)}% of a year's sales — small` : 'one order, size not known');
