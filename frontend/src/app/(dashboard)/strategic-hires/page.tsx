@@ -22,7 +22,7 @@ import PanelFreshness from '@/components/PanelFreshness';
 const PAGE_TITLE = 'Strategic Hires';
 const PAGE_EMOJI = '👔';
 const PAGE_DESC =
-  'CXO & senior appointments where the incoming executive arrives from a tier-1 employer — a leadership-upgrade re-rating catalyst the standard news feed buries.';
+  'Senior appointments (CEO, CFO, MD, COO, business heads) from NSE filings and news. By default only hires who come from a tier-1 employer; switch to see every senior appointment.';
 const FACET_KEY = 'employer';
 const FACET_LABEL = 'Employer';
 const EMPTY_THING = 'strategic hires';
@@ -37,14 +37,22 @@ export default function StrategicHiresPage() {
   const [search, setSearch] = useState('');
   const [facet, setFacet] = useState<string>('ALL');
   const [sortDesc, setSortDesc] = useState(true);
+  const [tier1Only, setTier1Only] = useState(true);
+  const [archive, setArchive] = useState<{ counts: any; archiveFrom: string | null; note?: string } | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchWrapFeed({ timeoutMs: 12_000 });
+      const [res, hires] = await Promise.all([
+        fetchWrapFeed({ timeoutMs: 12_000 }),
+        fetch('/api/v1/strategic-hires', { signal: AbortSignal.timeout(55_000) }).then((r) => r.ok ? r.json() : null).catch(() => null),
+      ]);
       const found = runDetector(res.items, detectStrategicHire);
-      setMatches(found);
+      const fromArchive = hires?.ok ? (hires.items as any[]).map(archiveToMatch) : [];
+      const seen = new Set(fromArchive.map((m) => `${m.ticker}|${new Date(m.publishedAt).toISOString().slice(0, 10)}`));
+      setMatches([...fromArchive, ...found.filter((m) => !seen.has(`${m.ticker}|${new Date(m.publishedAt).toISOString().slice(0, 10)}`))]);
+      setArchive(hires ? { counts: hires.counts, archiveFrom: hires.archiveFrom, note: hires.note } : null);
       setFetchedAt(res.fetchedAt);
       setWarming(!res.filingsOk && !res.newsOk);
       if (!res.newsOk && !res.filingsOk) {
@@ -75,6 +83,7 @@ export default function StrategicHiresPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let rows = matches.filter((m) => {
+      if (tier1Only && !m.signal.meta?.employer) return false;
       if (facet !== 'ALL') {
         const v = m.signal.meta?.[FACET_KEY];
         if (String(v ?? '') !== facet) return false;
@@ -89,7 +98,7 @@ export default function StrategicHiresPage() {
       sortDesc ? b.publishedAt - a.publishedAt : a.publishedAt - b.publishedAt,
     );
     return rows;
-  }, [matches, search, facet, sortDesc]);
+  }, [matches, search, facet, sortDesc, tier1Only]);
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 1180, margin: '0 auto', color: '#E2E8F0' }}>
@@ -128,6 +137,8 @@ export default function StrategicHiresPage() {
             ))}
           </div>
         )}
+        <FacetChip label={`Tier-1 employer only (${matches.filter((m) => m.signal.meta?.employer).length})`} active={tier1Only} onClick={() => setTier1Only(true)} />
+        <FacetChip label={`All senior appointments (${matches.length})`} active={!tier1Only} onClick={() => setTier1Only(false)} />
         <button onClick={() => setSortDesc((s) => !s)} style={{ ...chipBase, marginLeft: 'auto' }}>
           Date {sortDesc ? '↓ newest' : '↑ oldest'}
         </button>
@@ -156,8 +167,25 @@ export default function StrategicHiresPage() {
           Showing {filtered.length} of {matches.length} detected · coverage depends on the live news + filings window.
         </div>
       )}
+      {!loading && archive && (
+        <div style={{ fontSize: 11, color: '#64748B', marginTop: 4 }}>
+          {archive.note ? archive.note : <>NSE filing archive{archive.archiveFrom ? ` since ${archive.archiveFrom}` : ''}: {archive.counts?.archiveRows ?? 0} appointment filings, {archive.counts?.read ?? 0} attachments read{archive.counts?.waiting ? `, ${archive.counts.waiting} still to read (15 more on each visit)` : ''}. The archive fills forward from 7 Dec 2026.</>}
+        </div>
+      )}
     </div>
   );
+}
+
+// zzz1354 — one archive hire → the same row shape the news detector gives.
+function archiveToMatch(h: any): WrapMatch {
+  const parts = [h.role, h.person, h.from ? `from ${h.from}` : null].filter(Boolean).join(' · ');
+  return {
+    ticker: h.symbol, company: h.company || '', title: h.title === 'Appointment' && h.text ? h.text : h.title,
+    text: h.text || '', source: 'NSE filing', url: h.url || '', publishedAt: Date.parse(h.at), origin: 'filing',
+    signal: h.tier1
+      ? { emoji: '👔', label: `HIRE · ex-${h.tier1}`, color: '#A78BFA', evidence: parts, meta: { employer: h.tier1, role: h.role } }
+      : { emoji: '🧑‍💼', label: h.role, color: '#38BDF8', evidence: parts + (h.pdfRead ? '' : ' · attachment not read yet'), meta: { role: h.role } },
+  } as WrapMatch;
 }
 
 // ── Shared sub-components (local to this page file) ───────────────────────────

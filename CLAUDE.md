@@ -4789,3 +4789,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   single sec_frame_cache 'screener-tech:<m>' row is moved over once and deleted) — reading / writing the one big row stalled the
   server ~1–3 s every 20 min. Only companies updated in a run are written (100 a statement). AI verify: India filings matched per
   claim inside its ±3-day window (sorted once) with pauses. kvMGet shared reads no longer round-trip every value through JSON.
+- zzz1354 (8 Dec): Strategic Hires from our own NSE filing archive. `lib/strategic-hires.ts` (pure: seniorRoleOf, isAppointment,
+  priorEmployerOf, personOf, hireOf), `lib/strategic-hires-server.ts` (filing_archive kind MGMT title Appointment, 365 days; PDF text
+  kept in KV `hire-pdf:v1:<sha1>` 180 days / empty 3 days; 20-min memo), route `/api/v1/strategic-hires`, job `strategic-hires`
+  (11:43 / 15:43 UTC weekdays, 60 PDFs). Page merges archive hires with the news detector; default = tier-1 employer only.

@@ -487,6 +487,12 @@ export const APP_JOBS: readonly AppJob[] = [
   { name: 'leadership-regime-in', crons: ['13 11 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (India regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'IN') },
   { name: 'leadership-regime-us', crons: ['43 21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (USA regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'US') },
   { name: 'theme-cycle-us', crons: ['53 21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-cycle?region=us&refresh=1', run: http('GET', '/api/market/theme-cycle?region=us&refresh=1', 150_000) },
+  { name: 'strategic-hires', crons: ['43 11,15 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/strategic-hires-server (zzz1354 — reads up to 60 new NSE appointment PDFs from the filing archive; no AI)', run: async () => {
+    const { strategicHires } = await import('./strategic-hires-server');
+    const v = await strategicHires({ force: true, readBudget: 60, timeMs: 150_000 });
+    console.log('[strategic-hires]', v.counts.senior, 'senior hires, read', v.counts.readNow, 'now,', v.counts.waiting, 'waiting', v.note || '');
+    return { ok: v.ok, status: v.ok ? 200 : 503, error: v.ok ? null : v.note || null };
+  } },
   { name: 'macro-warm', crons: ['7 22 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'GET /api/market/macro-cycle?refresh=1 (zzz1310f — FRED + market data for /macro)', run: http('GET', '/api/market/macro-cycle?refresh=1', 150_000) },
   { name: 'earnings-guidance-ingest', crons: ['15 4 * * 1-5'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'POST /api/market/earnings-guidance/ingest', run: http('POST', '/api/market/earnings-guidance/ingest', 240_000) },
   { name: 'movers-alert', crons: ['35 4 * * 1-5'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'GET /api/bot/movers-alert?mode=full', run: http('GET', '/api/bot/movers-alert?mode=full', 240_000) },
