@@ -21,6 +21,8 @@ export type NegFcf = 'POSITIVE' | 'GOOD_NEGATIVE' | 'BAD_NEGATIVE' | 'MIXED_NEGA
 export interface PgelColumns { transformation: number | null; moat: number | null; customerProof: number | null; financialQuality: number | null; runway: number | null }
 export interface NextPgel {
   v: number;
+  /** zzz1341 — the latest reported quarter the read is based on (re-read after each result) */
+  q?: string | null;
   /** zzz1311 — business type the tests were read for; `na` = the framework does not apply (lenders), score not used */
   biz?: PgelBiz; na?: string | null;
   score: number;                  // 0–100
@@ -41,7 +43,8 @@ export interface NextPgel {
   caps: string[];                 // what held the score down
   large: boolean;
 }
-export const PGEL_VERSION = 4;   // zzz1312 — shrinking business and thin data hold the score down   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
+export const PGEL_VERSION = 5;   // zzz1341 — unknown tests earn a quarter mark; loss-makers capped at 50
+// (was 4)   // zzz1312 — shrinking business and thin data hold the score down   // zzz1311 — tests adapted to the type of business (maker / service / asset-heavy), lenders not scored
 export const PGEL_MIN_FILTER = 60;
 export type PgelBiz = 'MAKER' | 'SERVICE' | 'ASSET' | 'LENDER';
 const LENDER_IND_RE = /\b(bank|banks|nbfc|non[- ]banking|finance|financial services|lending|microfinance|housing finance|insurance|asset management|broking|stock ?broker|capital markets?|depositor|exchange and data|investment company|holding company)\b/i;
@@ -61,7 +64,7 @@ export interface PgelYear {
 /** The stock-screener snapshot figures the score uses (both markets; money: ₹ crore / $ million). */
 export interface PgelSnap {
   ps?: number | null; pe?: number | null; de?: number | null; revAYoY?: number | null; revTTMYoY?: number | null; revQYoY?: number | null;
-  epsTTMYoY?: number | null; epsQYoY?: number | null; opmTTM?: number | null; opmFY?: number | null; roceFY?: number | null; roceP?: number | null;
+  epsTTMYoY?: number | null; epsQYoY?: number | null; opmTTM?: number | null; opmFY?: number | null; roceFY?: number | null; roceP?: number | null; nmTTM?: number | null; q?: string | null;
   fcfmTTM?: number | null; fcfPsG?: number | null; debtEbitdaA?: number | null; netDebt?: number | null; cash?: number | null;
   bb?: number | null; prom?: number | null; perf3M?: number | null; perf1Y?: number | null; ebitdaTTMYoY?: number | null;
 }
@@ -517,8 +520,9 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   const applicable = tests.filter((t) => t.state !== 'NA');
   const known = applicable.filter((t) => t.state !== 'UNKNOWN').length;
   const kwMax = applicable.reduce((a, t) => a + WEIGHT[t.id], 0) || 100;
-  const avg = kw ? (got / kw) * 100 : 50;
-  let score = 50 + (avg - 50) * (kw / kwMax);   // unknown tests pull toward 50; tests that do not apply are left out
+  // zzz1341 — an unknown test earns a quarter mark (was: pulled to 50, which let a company with 5 of 10 tests known and a few
+  // passes reach 70+). Evidence has to be shown to score; tests that do not apply are left out.
+  let score = ((got + (kwMax - kw) * 0.25) / kwMax) * 100;
   const caps: string[] = [];
   score += stage * 3;   // proven milestones count beyond the tests
   if (negFcf.state === 'BAD_NEGATIVE') { score -= 8; caps.push('bad negative free cash flow −8'); }
@@ -542,6 +546,8 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   if (!fin(recentSales) && !fin(recentProfit) && !fin(Y.salesLastYoY) && score > 60) { score = 60; caps.push('no results figures yet — capped at 60'); }
   const thin = applicable.length >= 6 && known < Math.ceil(applicable.length / 2);
   if (thin && score > 55) { score = 55; caps.push(`only ${known} of ${applicable.length} tests known — capped at 55 until the filings are read`); }
+  const lossMaking = (fin((snap as any).nmTTM) && (snap as any).nmTTM < 0) || (fin(Y.npLast) && Y.npLast < 0);
+  if (lossMaking && score > 50) { score = 50; caps.push('loss-making — capped at 50 (PGEL was profitable before its run)'); }
   if (large && score > 45) { score = 45; caps.push('large company — capped at 45 (little room for a 100x)'); }
   score = Math.max(0, Math.min(100, Math.round(score)));
 
@@ -570,7 +576,7 @@ export function nextPgelOf(x: PgelInput): NextPgel {
   const na = biz === 'LENDER' ? 'A lender (bank / NBFC / insurer): the PGEL pattern — a maker moving up the value chain and building capacity — does not apply. Not scored.' : null;
 
   return {
-    v: PGEL_VERSION, biz, na, of: applicable.length, score, verdict: verdictOf(score, large), known, tests, milestones: ms, stage, stageLabel, columns,
+    v: PGEL_VERSION, q: snap.q ?? null, biz, na, of: applicable.length, score, verdict: verdictOf(score, large), known, tests, milestones: ms, stage, stageLabel, columns,
     perShare, survival, negFcf, warnings, reasons: reasons.slice(0, 8), caps, large,
   };
 }

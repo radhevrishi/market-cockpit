@@ -17,6 +17,9 @@ import { readDecisions, subscribeDecisions, type Decision } from '@/lib/decision
 import { cbMarkReader, setCbMark, markOfDecision } from '@/lib/cb-decisions';
 import { tgRejectState } from '@/lib/transformational/marks';
 import { PgelChip, PgelPanel, PgelExplainer } from '@/components/transformational/PgelChip';   // zzz1310b
+import { CupidChip, CupidPanel, CupidExplainer, HistTag as HistTagP, type HistPoint } from '@/components/transformational/CupidChip';   // zzz1341
+import { CupidScanPanel } from '@/components/transformational/CupidScanPanel';   // zzz1341
+import { CUPID_MIN_FILTER, type NextCupid } from '@/lib/transformational/next-cupid';
 import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
 import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
@@ -32,7 +35,7 @@ const pct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.t
 interface Group { key: string; market: 'IN' | 'US'; ticker: string; company: string; items: TgItem[]; best: TgItem }
 
 export default function TransformationalGainersPage() {
-  const [data, setData] = useState<(TgBoard & { rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number; pgel?: Record<string, NextPgel> }) | null>(null);
+  const [data, setData] = useState<(TgBoard & { rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number; pgel?: Record<string, NextPgel>; cupid?: Record<string, NextCupid>; patternHist?: Record<string, { p: HistPoint[]; c: HistPoint[] }> }) | null>(null);
   const [verBusy, setVerBusy] = useState<string | null>(null);   // zzz1233
   const [showRej, setShowRej] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});   // zzz1283 — rejects (shared with Conviction Beats)
@@ -52,9 +55,10 @@ export default function TransformationalGainersPage() {
   const [turnOnly, setTurnOnly] = useState(false);   // zzz1227 — Turnaround → Compounder only
   const [pgelOnly, setPgelOnly] = useState(false);   // zzz1310b — Next PGEL ≥ 60 only
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since' | 'pgel'>('chance');
+  const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since' | 'pgel' | 'cupid'>('chance');
+  const [cupidOnly, setCupidOnly] = useState(false);   // zzz1341 — Next Cupid ≥ 65 only
   const [sortDesc, setSortDesc] = useState(true);   // zzz1282 — Move / Since added: highest first, click again for lowest first
-  const pickSort = (k: 'move' | 'since' | 'chance' | 'pgel') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
+  const pickSort = (k: 'move' | 'since' | 'chance' | 'pgel' | 'cupid') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
@@ -89,7 +93,8 @@ export default function TransformationalGainersPage() {
     && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
     && (!turnOnly || taById.has(x.id))
     && (!pgelOnly || (!data?.pgel?.[`${x.market}:${x.ticker}`]?.na && (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER))
-    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly]);
+    && (!cupidOnly || (!data?.cupid?.[`${x.market}:${x.ticker}`]?.na && (data?.cupid?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= CUPID_MIN_FILTER))
+    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -102,9 +107,9 @@ export default function TransformationalGainersPage() {
     }
     const arr = [...m.values()];
     for (const g of arr) g.items.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
-    // zzz1310b — Next PGEL: highest first (companies without a read last)
-    if (sort === 'pgel') {
-      const pv = (g: Group) => (data?.pgel?.[g.key]?.na ? -1 : data?.pgel?.[g.key]?.score ?? -1);
+    // zzz1310b — Next PGEL / zzz1341 Next Cupid: highest first (companies without a read last)
+    if (sort === 'pgel' || sort === 'cupid') {
+      const pv = (g: Group) => { const r: any = sort === 'cupid' ? data?.cupid?.[g.key] : data?.pgel?.[g.key]; return r?.na ? -1 : r?.score ?? -1; };
       // zzz1317 — click the header again for lowest first; companies without a read stay last either way
       return arr.sort((a, b) => {
         const x = pv(a), y = pv(b);
@@ -244,6 +249,8 @@ export default function TransformationalGainersPage() {
         </div>
       </div>
       <PgelExplainer />
+      <CupidExplainer />
+      <CupidScanPanel market={mkt} />
       {aiNote && <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>{aiNote}</div>}
       {data && (() => {   // zzz1188 — when today's gainers arrive here
         const latest = (m: string) => (data.items || []).filter((x: any) => x.market === m).map((x: any) => x.sessionDate).sort().pop() || '—';
@@ -311,6 +318,8 @@ export default function TransformationalGainersPage() {
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
                 <button type="button" style={chip(pgelOnly, R.green)} onClick={() => setPgelOnly((v) => !v)}
                   title="Only companies whose Next PGEL score (the 10-test PG Electroplast framework) is 60 or more">🧬 Next PGEL ≥ {PGEL_MIN_FILTER} · {Object.values(data?.pgel || {}).filter((p) => !p.na && p.score >= PGEL_MIN_FILTER).length}</button>
+                <button type="button" style={chip(cupidOnly, R.green)} onClick={() => setCupidOnly((v) => !v)}
+                  title="Only companies whose Next Cupid score (12 traits from Cupid's 36x run) is 65 or more">🧪 Next Cupid ≥ {CUPID_MIN_FILTER} · {Object.values(data?.cupid || {}).filter((p) => !p.na && p.score >= CUPID_MIN_FILTER).length}</button>
               </div></div>
               <div><div style={sectionTitle}>Strength</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {(['TRANSFORMATIONAL', 'INFLECTION', 'NOTABLE'] as TgStrength[]).map((x) => <button key={x} type="button" style={chip(strength === x, STRENGTH_COLOR[x])} onClick={() => setStrength((v) => (v === x ? null : x))}>{STRENGTH_WORD[x]}</button>)}
@@ -327,6 +336,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(sort === 'move')} onClick={() => pickSort('move')} title="The day's move; click again to flip">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'since')} onClick={() => pickSort('since')} title="Move since the company was added to this board; click again to flip">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'pgel')} onClick={() => pickSort('pgel')} title="Next PGEL score, highest first; click again to flip">🧬 Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : ''}</button>
+                <button type="button" style={chip(sort === 'cupid')} onClick={() => pickSort('cupid')} title="Next Cupid score, highest first; click again to flip">🧪 Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : ''}</button>
               </div></div>
               <div><div style={sectionTitle} title="Same Watchlist / Rejected marks as Conviction Beats and the Decision Logbook. A rejected company comes back by itself when it has a new event after the day you rejected it.">Your marks</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" style={chip(watchOnly, R.cyan)} onClick={() => setWatchOnly((v) => !v)}>👁 Watchlist only ({watchCount})</button>
@@ -377,7 +387,7 @@ export default function TransformationalGainersPage() {
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
-                      <th>Company</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
+                      <th>Company</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('cupid')} title="Next Cupid score (12 traits from Cupid's 36x run; ⚡ = demand and capacity converging) — re-scored after each result; click to sort, again to flip">Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
                     </tr></thead>
                     <tbody>
                       {groups.map((g) => {
@@ -400,6 +410,8 @@ export default function TransformationalGainersPage() {
                                   <button type="button" onClick={(e) => { e.stopPropagation(); rejectGroup(g, !rj.state); }} title={rj.state ? 'Undo the reject (also clears it on Conviction Beats and the Decision Logbook)' : 'Reject: hide this company here (and mark it Rejected on Conviction Beats / Decision Logbook). It comes back if a new event is filed.'} style={{ fontSize: 10, fontWeight: 800, color: rj.state ? R.cyan : R.red, background: 'none', border: `1px solid ${rj.state ? R.cyan : R.red}`, borderRadius: 999, padding: '0 7px', cursor: 'pointer' }}>{rj.state ? 'Undo' : '✕ Reject'}</button>
                                 </div>
                               </td>
+                              <td style={{ minWidth: 92 }}><CupidChip c={data.cupid?.[g.key]} hist={data.patternHist?.[g.key]?.c} onOpen={() => setOpenKey(open ? null : g.key)} /></td>
+                              <td style={{ minWidth: 92 }}><PgelChip p={data.pgel?.[g.key]} onOpen={() => setOpenKey(open ? null : g.key)} /><HistTagP h={data.patternHist?.[g.key]?.p} /></td>
                               <td className="tg-hide-sm" style={{ minWidth: 140 }}>
                                 <span style={{ fontSize: 12, fontWeight: 700, color: R.cyan }}>{x.theme === OTHER_THEME ? 'Other' : x.theme}</span>
                                 <div style={{ fontSize: 11, fontWeight: 800, color: STRENGTH_COLOR[x.strength], marginTop: 3 }}>{STRENGTH_WORD[x.strength]}</div>
@@ -420,7 +432,6 @@ export default function TransformationalGainersPage() {
                                 <div style={{ fontSize: 11, color: R.faint }}>{x.factsSource === 'screener' ? `stock screener${x.factsPeriod ? ` · ${x.factsPeriod}` : ''} · profit = EPS growth` : x.factsSource === 'filing' ? 'from the results filing' : 'no results figures yet'}</div>
                               </td>
                               <td style={{ minWidth: 190 }} onClick={(e) => e.stopPropagation()}><MbChip mb={x.mb} ai={x.ai} compact /></td>
-                              <td style={{ minWidth: 92 }}><PgelChip p={data.pgel?.[g.key]} onOpen={() => setOpenKey(open ? null : g.key)} /></td>
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
                                 <div style={{ color: (x.movePct ?? 0) >= 0 ? R.green : R.red, fontWeight: 800 }}>{pct(x.movePct)} <span style={{ color: R.faint, fontWeight: 400 }}>{x.moveWindow}</span></div>
                                 <div style={{ color: R.faint }}>3M {pct(x.returns.m3)}</div>
@@ -436,7 +447,7 @@ export default function TransformationalGainersPage() {
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontSize: 12, color: R.dim }}>{g.items[0].sessionDate}<div style={{ color: R.faint }}>{open ? '▲ less' : '▼ more'}</div></td>
                             </tr>
                             {open && (
-                              <tr><td colSpan={9} style={{ background: R.bg2, padding: '10px 14px' }}>
+                              <tr><td colSpan={10} style={{ background: R.bg2, padding: '10px 14px' }}>
                                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, marginBottom: 6 }}>
                                   <NavLink href={`/charts?m=${g.market}&t=${encodeURIComponent(g.ticker)}`} style={{ color: R.cyan, fontWeight: 700 }}>Open chart →</NavLink>
                                   <NavLink href={`/ai-gainers?market=${g.market}`} style={{ color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
@@ -447,6 +458,7 @@ export default function TransformationalGainersPage() {
                                   <ol style={{ margin: '4px 0 0', paddingLeft: 20, lineHeight: 1.55 }}>{ONE_PAGE_CASE.map((q) => <li key={q}>{q}</li>)}</ol>
                                   <div style={{ color: R.faint, marginTop: 2 }}>Record the trigger, expected earnings effect, valuation range, position size and what would invalidate the case — so the decision can be checked honestly later.</div>
                                 </details>
+                                <CupidPanel c={data.cupid?.[g.key]} hist={data.patternHist?.[g.key]?.c} />
                                 <PgelPanel p={data.pgel?.[g.key]} />
                                 {g.items.map((it) => (
                                   <div key={it.id} style={{ padding: '8px 0', borderTop: `1px dashed ${R.border}` }}>

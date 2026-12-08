@@ -3,10 +3,11 @@
 // guidance raises / cuts from the guidance archive (one query). Each lookup has its own time limit; a missing source leaves
 // those tests NOT KNOWN. No AI. Server-only.
 import type { TgItem, TgMarket } from './core';
-import { pgelForBoard, promHistoryFromInRaw, yearsFromInRaw, type NextPgel, type PgelSnap, type PgelYear } from './next-pgel';
+import { pgelForBoard, pgelInputFrom, promHistoryFromInRaw, yearsFromInRaw, type NextPgel, type PgelInput, type PgelSnap, type PgelYear } from './next-pgel';
+import { nextCupidOf, quartersFromInRaw, type CupidCapex, type CupidGuide, type CupidQuarter, type NextCupid } from './next-cupid';
 
 const race = <T,>(p: Promise<T>, ms: number, fb: T): Promise<T> => Promise.race([p.catch(() => fb), new Promise<T>((r) => setTimeout(() => r(fb), ms))]);
-const SNAP_KEYS: Array<keyof PgelSnap> = ['ps', 'pe', 'de', 'revAYoY', 'revTTMYoY', 'revQYoY', 'epsTTMYoY', 'epsQYoY', 'opmTTM', 'opmFY', 'roceFY', 'roceP', 'fcfmTTM', 'fcfPsG', 'debtEbitdaA', 'netDebt', 'cash', 'bb', 'prom', 'perf3M', 'perf1Y', 'ebitdaTTMYoY'];
+const SNAP_KEYS: Array<keyof PgelSnap> = ['ps', 'pe', 'de', 'revAYoY', 'revTTMYoY', 'revQYoY', 'epsTTMYoY', 'epsQYoY', 'opmTTM', 'opmFY', 'roceFY', 'roceP', 'fcfmTTM', 'fcfPsG', 'debtEbitdaA', 'netDebt', 'cash', 'bb', 'prom', 'perf3M', 'perf1Y', 'ebitdaTTMYoY', 'nmTTM'];
 
 async function snapRows(m: TgMarket): Promise<Map<string, PgelSnap>> {
   const out = new Map<string, PgelSnap>();
@@ -17,20 +18,22 @@ async function snapRows(m: TgMarket): Promise<Map<string, PgelSnap>> {
       if (!r?.t) continue;
       const s: PgelSnap = {};
       for (const k of SNAP_KEYS) { const v = r[k]; if (typeof v === 'number' && Number.isFinite(v)) (s as any)[k] = v; }
+      if (typeof r.q === 'string') (s as any).q = r.q;   // zzz1341 — the quarter the figures describe (score history)
+      for (const k of ['mc', 'n', 'ind', 'perf3M', 'rs', 'adv', 'advV', 'px'] as const) if (r[k] != null && (s as any)[k] == null) (s as any)[k] = r[k];
       out.set(String(r.t).toUpperCase(), s);
     }
   } catch { /* tests that need figures stay not known */ }
   return out;
 }
 
-async function indiaPages(tickers: string[]): Promise<Map<string, { years: PgelYear[]; prom: number[] }>> {
-  const out = new Map<string, { years: PgelYear[]; prom: number[] }>();
+async function indiaPages(tickers: string[]): Promise<Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[] }>> {
+  const out = new Map<string, { years: PgelYear[]; prom: number[]; quarters: CupidQuarter[] }>();
   if (!tickers.length) return out;
   try {
     const { dbAvailable, dbQuery } = await import('../db');
     if (!dbAvailable()) return out;
-    const rows = await race(dbQuery<{ ticker: string; payload: any }>(`SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND ticker = ANY($1)`, [tickers]), 6_000, [] as Array<{ ticker: string; payload: any }>);
-    for (const r of rows) { const raw = r?.payload?.raw; if (raw) out.set(String(r.ticker).toUpperCase(), { years: yearsFromInRaw(raw), prom: promHistoryFromInRaw(raw) }); }
+    const rows = await race(dbQuery<{ ticker: string; payload: any }>(`SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND ticker = ANY($1)`, [tickers]), tickers.length > 1500 ? 30_000 : 6_000, [] as Array<{ ticker: string; payload: any }>);
+    for (const r of rows) { const raw = r?.payload?.raw; if (raw) out.set(String(r.ticker).toUpperCase(), { years: yearsFromInRaw(raw), prom: promHistoryFromInRaw(raw), quarters: quartersFromInRaw(raw) }); }
   } catch { /* figures not known */ }
   return out;
 }
@@ -56,19 +59,153 @@ async function guidance(tickers: string[]): Promise<Map<string, { raised: string
   return out;
 }
 
-/** The Next PGEL read for every company in `items` (key `${market}:${ticker}`). Never throws. */
-export async function nextPgelForItems(items: TgItem[]): Promise<Record<string, NextPgel>> {
+// zzz1341 — the extra data the Next Cupid read uses: guidance points (growth-guidance ledger), capex-news sightings and other
+// official headlines (guidance cards), each with its own time limit.
+async function guidesFor(m: TgMarket, tickers: string[]): Promise<Map<string, CupidGuide[]>> {
+  const out = new Map<string, CupidGuide[]>();
+  if (!tickers.length) return out;
+  try {
+    const { readGgLedgers } = await import('../growth-guidance-ledger');
+    const since = new Date(Date.now() - 550 * 86_400_000).toISOString().slice(0, 10);
+    for (let i = 0; i < tickers.length; i += 300) {
+      const got = await race(readGgLedgers(tickers.slice(i, i + 300), m), 8_000, new Map());
+      for (const [t, es] of got as Map<string, any[]>) out.set(t, es.filter((e) => String(e?.date || '') >= since).map((e) => ({ date: String(e.date).slice(0, 10), metric: String(e.metric || ''), period: String(e.period || ''), low: e.low ?? null, high: e.high ?? null, absLow: e.absLow ?? null, revision: e.revision ?? null, outcome: e.outcome ?? null, withdrawn: !!e.withdrawn, statement: e.statement || '' })));
+    }
+  } catch { /* not known */ }
+  return out;
+}
+async function capexFor(m: TgMarket, tickers: Set<string>): Promise<Map<string, CupidCapex[]>> {
+  const out = new Map<string, CupidCapex[]>();
+  try {
+    const { loadEvents } = await import('../capex/store');
+    const evs = await race(loadEvents(m, 550), 8_000, [] as any[]);
+    for (const e of evs) {
+      const t = String(e?.ticker || '').toUpperCase(); if (!tickers.has(t)) continue;
+      const list = out.get(t) || []; if (list.length >= 12) continue;
+      list.push({ date: e.date, headline: String(e.headline || ''), text: String(e.text || '').slice(0, 500), capRatio: e.facts?.planned ? null : (e.facts?.capRatio ?? null), stage: e.facts?.stage ?? null });
+      out.set(t, list);
+    }
+  } catch { /* not known */ }
+  return out;
+}
+async function officialHeadlines(tickers: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!tickers.length) return out;
+  try {
+    const { dbAvailable, dbQuery } = await import('../db');
+    if (!dbAvailable()) return out;
+    const rows = await race(dbQuery<{ market: string; ticker: string; headline: string | null }>(
+      `SELECT market, ticker, headline FROM intel_event WHERE ticker = ANY($1) AND status = 'CARD' AND headline IS NOT NULL
+         AND COALESCE(event_date, last_seen::date) >= (current_date - 365) ORDER BY COALESCE(event_date, last_seen::date) DESC LIMIT 20000`, [tickers]), 8_000, [] as any[]);
+    for (const r of rows) { const k = `${String(r.market).toUpperCase() === 'US' ? 'US' : 'IN'}:${String(r.ticker).toUpperCase()}`; const a = out.get(k) || []; if (a.length < 15) a.push(String(r.headline)); out.set(k, a); }
+  } catch { /* not known */ }
+  return out;
+}
+
+export interface PatternReads { pgel: Record<string, NextPgel>; cupid: Record<string, NextCupid>; hist: Record<string, PatternHist> }
+export interface PatternPoint { q: string; s: number; at: string }
+export interface PatternHist { p: PatternPoint[]; c: PatternPoint[] }
+
+/** Next PGEL and Next Cupid for every company in `items` (key `${market}:${ticker}`), plus each company's score after every
+ *  reported quarter. Never throws. */
+export async function patternReadsForItems(items: TgItem[]): Promise<PatternReads> {
+  const empty: PatternReads = { pgel: {}, cupid: {}, hist: {} };
   try {
     const markets = [...new Set(items.map((x) => x.market))];
     const inTickers = [...new Set(items.filter((x) => x.market === 'IN').map((x) => x.ticker))];
     const allTickers = [...new Set(items.map((x) => x.ticker))];
-    const [snaps, pages, guide] = await Promise.all([
+    const byM = (mm: TgMarket) => [...new Set(items.filter((x) => x.market === mm).map((x) => x.ticker))];
+    const [snaps, pages, guide, gIN, gUS, cIN, cUS, heads] = await Promise.all([
       Promise.all(markets.map(async (m) => [m, await snapRows(m)] as const)).then((a) => new Map(a)),
       indiaPages(inTickers), guidance(allTickers),
+      guidesFor('IN', byM('IN')), guidesFor('US', byM('US')),
+      capexFor('IN', new Set(byM('IN'))), capexFor('US', new Set(byM('US'))), officialHeadlines(allTickers),
     ]);
-    return pgelForBoard(items, (m, t) => {
+    const extra = (m: TgMarket, t: string) => {
       const p = m === 'IN' ? pages.get(t) : undefined;
       return { snap: snaps.get(m)?.get(t) ?? null, years: p?.years ?? [], promHistory: p?.prom ?? [], guidance: guide.get(`${m}:${t}`) ?? { raised: null, cut: null } };
-    });
+    };
+    const pgel = pgelForBoard(items, extra);
+    const by = new Map<string, TgItem[]>();
+    for (const x of items) { const k = `${x.market}:${x.ticker}`; by.set(k, [...(by.get(k) || []), x]); }
+    const cupid: Record<string, NextCupid> = {};
+    for (const [k, arr] of by) {
+      arr.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+      const m = arr[0].market, t = arr[0].ticker;
+      try {
+        const base = pgelInputFrom(arr, extra(m, t));
+        cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: heads.get(k) ?? [], rewarded: rewardedOf(snaps.get(m)?.get(t)) });
+      } catch { /* shown without a read */ }
+    }
+    const hist = await recordHistory(pgel, cupid);
+    return { pgel, cupid, hist };
+  } catch { return empty; }
+}
+/** Kept for older callers. */
+export async function nextPgelForItems(items: TgItem[]): Promise<Record<string, NextPgel>> { return (await patternReadsForItems(items)).pgel; }
+
+function rewardedOf(s: any): { rewarded: boolean; why: string } | null {
+  if (!s) return null;
+  const p3 = s.perf3M, p1 = s.perf1Y;
+  if (typeof p3 !== 'number') return null;
+  const rebound = typeof p1 === 'number' && p1 <= 0;
+  if (p3 >= 40 && !rebound) return { rewarded: true, why: `up ${Math.round(p3)}% in 3 months` };
+  if (typeof p1 === 'number' && p1 >= 200) return { rewarded: true, why: `up ${Math.round(p1)}% in a year` };
+  return { rewarded: false, why: '' };
+}
+
+// ── score history: one point per company per reported quarter, so a read is re-scored after each result and the change shows ──
+const HIST_KEY = 'tg-pattern-hist:v1';
+const HIST_MAX = 8;
+let histMemo: { at: number; v: Record<string, PatternHist> } | null = null;
+export function mergeHistory(cur: Record<string, PatternHist>, pgel: Record<string, { score: number; q?: string | null }>, cupid: Record<string, { score: number; quarter: string | null }>, now: string): { next: Record<string, PatternHist>; changed: boolean } {
+  const next: Record<string, PatternHist> = { ...cur };
+  let changed = false;
+  const put = (k: string, which: 'p' | 'c', q: string | null | undefined, s: number) => {
+    if (!q) return;
+    const h = next[k] ? { p: [...next[k].p], c: [...next[k].c] } : { p: [], c: [] };
+    const list = h[which];
+    const last = list[list.length - 1];
+    if (last && last.q === q) { if (last.s === s) return; list[list.length - 1] = { q, s, at: now }; }   // same quarter: keep the latest read of it
+    else list.push({ q, s, at: now });
+    h[which] = list.slice(-HIST_MAX);
+    next[k] = h; changed = true;
+  };
+  for (const [k, r] of Object.entries(cupid)) put(k, 'c', r.quarter, r.score);
+  for (const [k, r] of Object.entries(pgel)) put(k, 'p', r.q ?? cupid[k]?.quarter, r.score);
+  return { next, changed };
+}
+async function recordHistory(pgel: Record<string, NextPgel>, cupid: Record<string, NextCupid>): Promise<Record<string, PatternHist>> {
+  try {
+    const { kvGet, kvSet } = await import('../kv');
+    const cur = histMemo && Date.now() - histMemo.at < 10 * 60_000 ? histMemo.v : ((await race(kvGet<Record<string, PatternHist>>(HIST_KEY), 4_000, null)) || {});
+    const { next, changed } = mergeHistory(cur, pgel as any, cupid, new Date().toISOString());
+    histMemo = { at: Date.now(), v: next };
+    if (changed) await race(kvSet(HIST_KEY, next, 3 * 365 * 86_400), 4_000, false as any);
+    const out: Record<string, PatternHist> = {};
+    for (const k of new Set([...Object.keys(pgel), ...Object.keys(cupid)])) if (next[k]) out[k] = next[k];
+    return out;
   } catch { return {}; }
+}
+
+/** Inputs for the whole-market scan (companies not on the board): base facts from the snapshot, pages and other sources. */
+export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgItem[]) {
+  const set = new Set(tickers);
+  const [snaps, pages, guide, guides, capex, heads] = await Promise.all([
+    snapRows(m), m === 'IN' ? indiaPages(tickers) : Promise.resolve(new Map()), guidance(tickers), guidesFor(m, tickers), capexFor(m, set), officialHeadlines(tickers),
+  ]);
+  const boardBy = new Map<string, TgItem[]>();
+  for (const x of boardItems) if (x.market === m && set.has(x.ticker)) boardBy.set(x.ticker, [...(boardBy.get(x.ticker) || []), x]);
+  return tickers.map((t) => {
+    const snap: any = snaps.get(t) ?? null;
+    const p: any = (pages as Map<string, any>).get(t);
+    const ex = { snap, years: p?.years ?? [], promHistory: p?.prom ?? [], guidance: guide.get(`${m}:${t}`) ?? { raised: null, cut: null } };
+    const arr = (boardBy.get(t) || []).sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+    const base: PgelInput = arr.length ? pgelInputFrom(arr, ex) : {
+      market: m, ticker: t, company: snap?.n || t, marketCap: typeof snap?.mc === 'number' ? snap.mc : null, theme: null, industry: snap?.ind ?? null,
+      texts: [], kinds: [], official: false, durationYears: false, orderToRevenuePct: null, orderEvents: 0, dilution: false,
+      facts: { revenueYoY: null, patYoY: null, marginNow: null, marginPrior: null, cfoToPat: null }, ...ex,
+    };
+    return { key: `${m}:${t}`, input: { base, quarters: p?.quarters ?? [], guides: guides.get(t) ?? [], capex: capex.get(t) ?? [], extraTexts: heads.get(`${m}:${t}`) ?? [], rewarded: rewardedOf(snap) }, snap };
+  });
 }

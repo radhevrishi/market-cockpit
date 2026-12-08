@@ -606,6 +606,11 @@ export const APP_JOBS: readonly AppJob[] = [
   // zzz1310e — the Intelligence tab: one ranking over every hub's stock source (Best Picks collector + RS, technicals, screens,
   // special situations, filings, Signals, deals, theme radars). Stored data only, no AI. After the US close + build, after the India
   // close + options scan, and mid-day.
+  // zzz1341 — the whole-market Next Cupid scan (owner, 8 Dec): every small / mid grower read with the Next Cupid rules; new strong
+  // names (≥ 75, or +15 after a new quarter) sent once. India after the overnight results / screener re-reads and again midday;
+  // USA after its evening results. Stored data only, no AI.
+  { name: 'next-cupid-in', crons: ['13 2 * * 2-6', '13 12 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (India) → KV next-cupid:v1:scan:IN', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'IN') },
+  { name: 'next-cupid-us', crons: ['43 23 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (USA) → KV next-cupid:v1:scan:US', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'US') },
   { name: 'intelligence', crons: ['47 2 * * 2-6', '53 11 * * 1-5', '21 16 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'POST /api/v1/intelligence?refresh=1 (lib/intelligence/run: stored data only, no AI → KV intelligence-tab:v1:latest)', run: async (ctx) => {
     const r = await ctx.call('/api/v1/intelligence?refresh=1', { method: 'POST', timeoutMs: 230_000, retry: false });
     ctx.log(`counts ${JSON.stringify(r.json?.counts ?? {})}`);

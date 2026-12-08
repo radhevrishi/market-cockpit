@@ -37,7 +37,7 @@ export function PgelPanel({ p }: { p: NextPgel | null | undefined }) {
         <b style={{ fontSize: 14, color: c }}>🧬 Next PGEL {p.na ? 'does not apply' : `${p.score}/100 · ${p.verdict}`}</b>
         {p.biz && p.biz !== 'MAKER' && <span style={{ fontSize: 12, color: R.cyan }}>read as a {BIZ_WORD[p.biz]}</span>}
         <span style={{ fontSize: 12, color: R.dim }}>{p.stageLabel}</span>
-        <span style={{ fontSize: 12, color: R.faint }}>{p.na ? p.na : `${p.known} of ${p.of ?? 10} tests known from our data (unknown tests pull the score toward 50)`}</span>
+        <span style={{ fontSize: 12, color: R.faint }}>{p.na ? p.na : `${p.known} of ${p.of ?? 10} tests known from our data (an unknown test earns a quarter mark — evidence has to be shown)`}</span>
       </div>
       {p.caps.length > 0 && <div style={{ fontSize: 11.5, color: R.amber, marginTop: 3 }}>Held down by: {p.caps.join(' · ')}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>

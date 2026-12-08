@@ -57,11 +57,11 @@ test('pure order-flow EPC company with weak figures scores low', () => {
   assert.equal(r.survival.state, 'WEAK');
 });
 
-test('no data: tests are NOT KNOWN (never failed), score held near the middle and below 60', () => {
+test('no data: tests are NOT KNOWN (never failed); zzz1341 — an unknown earns a quarter mark, so no data scores low (≈ 25)', () => {
   const r = nextPgelOf(base({}));
   assert.ok(r.tests.every((t) => t.state === 'UNKNOWN'), JSON.stringify(r.tests.map((t) => t.state)));
   assert.equal(r.known, 0);
-  assert.ok(r.score >= 40 && r.score <= 55, `score ${r.score}`);
+  assert.ok(r.score >= 20 && r.score <= 30, `score ${r.score}`);
   assert.ok(r.score < PGEL_MIN_FILTER);
   assert.ok(r.milestones.every((m) => m.state === 'not known'));
   assert.equal(r.columns.transformation, null);

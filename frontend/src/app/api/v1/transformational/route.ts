@@ -5,7 +5,7 @@ import { buildBoard, type TgMarket } from '@/lib/transformational/core';
 import { loadReviewed } from '@/lib/transformational/reviewed';
 import { loadVerifies } from '@/lib/transformational/verify-server';
 import { applyVerify } from '@/lib/transformational/verify';
-import { nextPgelForItems } from '@/lib/transformational/next-pgel-server';   // zzz1310b
+import { patternReadsForItems } from '@/lib/transformational/next-pgel-server';   // zzz1310b / zzz1341
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,11 +28,12 @@ export async function GET(req: NextRequest) {
     const board = buildBoard(all, today, days);
     const decided = board.needsCheck.filter((x: any) => x.verify);
     // zzz1310b — the Next PGEL read per company (an extra field; nothing else on the board changes)
-    const pgel = await nextPgelForItems(board.items);
+    // zzz1341 — and the Next Cupid read, and each company's scores after every reported quarter
+    const { pgel, cupid, hist } = await patternReadsForItems(board.items);
     return NextResponse.json({
       ok: true, ...board,
       needsCheck: board.needsCheck.filter((x: any) => !x.verify),
-      rejected: decided, pgel, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
+      rejected: decided, pgel, cupid, patternHist: hist, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
       generatedAt: new Date().toISOString(),
     }, { headers: { 'cache-control': 'no-store' } });
   } catch (e: any) {
