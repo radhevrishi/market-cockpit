@@ -23,6 +23,7 @@ import {
   isIndiaPresetActive, type ConvFilters,
 } from '@/lib/conviction-filter-india';
 import { notCheckedText } from '@/lib/criteria-check';
+import { INDIA_PRESET } from '@/lib/quality-preset';
 import { decodeEntities } from '@/lib/india-eo-card-data';
 import type { ConvictionEntry } from '@/lib/conviction-beats';
 
@@ -156,7 +157,9 @@ export function hiddenReportLine(r: HiddenReport): string {
 /** The preset bar, in words (no 0–100 number, no buy / sell words). */
 export function presetBarText(capFloor: number | null = null): string {   // zzz1068 — Any size by default
   const cap = capFloor == null ? 'any market cap' : `market cap ≥₹${capFloor >= 1000 ? `${capFloor / 1000}k` : capFloor} Cr`;
-  return `Sales ≥20% · EPS ≥25% · PEAD 40 or more · margin not falling · margin ≥0% · cash ≥0.7x profit (same year) · ${cap} · no pledge · debt ÷ equity ≤0.5 · Rule of 40 ≥40 · not low float / low turnover · setup: Top / Good / Watch`;
+  // zzz1357 — read from INDIA_PRESET: the bar said "cash ≥0.7x" and "Rule of 40 ≥40" after the owner set 0.5 and 20 (zzz1285)
+  const P = INDIA_PRESET;
+  return `Sales ≥${P.sales}% · EPS ≥${P.eps}% · PEAD ${P.pead} or more · margin not falling · margin ≥${P.opmMin}% · cash ≥${P.cfoPatMin}x profit (same year) · ${cap} · no pledge · debt ÷ equity ≤${P.deMax} · Rule of 40 ≥${P.r40Min} · not low float / low turnover · setup: Top / Good / Watch`;
 }
 
 // ─── Stale tiers: re-sync from the current graded rows ────────────────────

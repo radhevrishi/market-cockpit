@@ -289,7 +289,9 @@ export function indiaSession(now: Date = new Date()): IndiaSession {
 // near ₹1,00,000 Cr, so that is the line. A name whose cap is unknown is
 // KEPT and flagged — dropping it would hide a gainer for a missing field.
 // ═══════════════════════════════════════════════════════════════════════════
-export const LARGE_CAP_MIN_CR = 100_000;
+// zzz1357 — the owner's small/mid line everywhere else is ₹30,000 Cr (Conviction Beats, Earnings Ops, guidance); the gainers
+// brief now uses the same line, so a ₹60,000 Cr mover is not researched (and paid for) as a small/mid idea.
+export const LARGE_CAP_MIN_CR = 30_000;
 
 export function isLargeCap(marketCapCr: number | null | undefined): boolean {
   return typeof marketCapCr === 'number' && Number.isFinite(marketCapCr) && marketCapCr >= LARGE_CAP_MIN_CR;

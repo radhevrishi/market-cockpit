@@ -2862,10 +2862,10 @@ describe('zzz766 gainers India — screen, session and cap band', () => {
     assert.deepEqual(largeCaps.map((r) => r.ticker), ['MEESHO']);
     assert.equal(kept.length, rows.length - 1);
     assert.ok(kept.some((r) => r.ticker === 'GABRIEL'), '₹26,108 Cr is a small/mid cap, kept');
-    assert.equal(LARGE_CAP_MIN_CR, 100_000);
+    assert.equal(LARGE_CAP_MIN_CR, 30_000);   // zzz1357 — the owner's small/mid line
     assert.equal(isLargeCap(null), false, 'unknown cap is kept, never silently dropped');
-    assert.equal(isLargeCap(99_999), false);
-    assert.equal(isLargeCap(100_000), true);
+    assert.equal(isLargeCap(29_999), false);
+    assert.equal(isLargeCap(30_000), true);
   });
 
   test('the session is the last TRADED day, not the IST calendar day', () => {

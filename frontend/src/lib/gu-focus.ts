@@ -41,7 +41,8 @@ export function sizeOf(market: 'IN' | 'US', ticker: string | null, s: FocusSizeI
   const cap = t ? s?.caps?.[market]?.[t] : undefined;
   if (typeof cap === 'number' && cap > 0) {
     if (market === 'IN') return { size: cap >= 30_000 ? 'LARGE' : 'SMALL_MID', capText: `₹${Math.round(cap).toLocaleString('en-IN')} Cr` };
-    return { size: cap >= 30_000 ? 'LARGE' : 'SMALL_MID', capText: cap >= 1000 ? `$${(cap / 1000).toFixed(1)}B` : `$${Math.round(cap)}M` };
+    // zzz1357 — USA: the owner's ceiling is $10B (Conviction Beats / Transformational Gainers); $30B let Ulta ($27.5B) in
+    return { size: cap >= 10_000 ? 'LARGE' : 'SMALL_MID', capText: cap >= 1000 ? `$${(cap / 1000).toFixed(1)}B` : `$${Math.round(cap)}M` };
   }
   if (market === 'IN' && t && s?.indiaLarge?.has(t)) return { size: 'LARGE', capText: 'large cap' };
   return { size: null, capText: null };

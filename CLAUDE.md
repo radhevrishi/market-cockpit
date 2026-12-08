@@ -4802,3 +4802,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (8 s cap). Verdict (Weekly Review conflicts, Cockpit, Passport): a Multibagger upload score saved before the latest STRONG /
   BLOCKBUSTER result no longer votes or raises "momentum without quality" (TALBROAUTO: 11 Nov D 40 vs STRONG Q2). Calendar: past
   "Upcoming" rows → "Not graded"; ★ My names filter + held / bench marks.
+- zzz1357 (8 Dec, tab audit — Earnings hub): Earnings Ops remembers a picked day for 6 h only (key mc:eo:v12:filterDate:at; it
+  opened on 17 Nov three weeks later). Guidance focus list: US large = ≥ $10B (was $30B; Ulta $27.5B showed as small/mid).
+  Conviction Beats preset bar reads INDIA_PRESET (said cash ≥0.7x / Rule of 40 ≥40; live preset is 0.5 / 20). AI Daily Gainers
+  small/mid line ₹30,000 Cr like every other tab (was ₹1,00,000 Cr; fewer large names researched with AI).

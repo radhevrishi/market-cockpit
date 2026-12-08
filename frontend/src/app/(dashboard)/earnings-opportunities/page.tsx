@@ -151,7 +151,10 @@ export default function EarningsOpportunitiesPage() {
     // but only when it's a valid YYYY-MM-DD within the last 30 days (so a
     // stale month-old value can't pin the page on an empty calendar).
     try {
-      const saved = localStorage.getItem('mc:eo:v12:filterDate');
+      // zzz1357 — a picked day is remembered for 6 hours only (the same sitting). Before, any day in the last 30
+      // days was kept, so the page still opened on 17 Nov three weeks later and looked like nothing had reported.
+      const savedAt = Number(localStorage.getItem('mc:eo:v12:filterDate:at') || 0);
+      const saved = Date.now() - savedAt < 6 * 3_600_000 ? localStorage.getItem('mc:eo:v12:filterDate') : null;
       if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) {
         const savedMs = new Date(saved + 'T00:00:00Z').getTime();
         const nowMs = Date.now();
@@ -176,7 +179,12 @@ export default function EarningsOpportunitiesPage() {
     if (typeof window === 'undefined') return;
     try {
       if (filterDate && /^\d{4}-\d{2}-\d{2}$/.test(filterDate)) {
-        localStorage.setItem('mc:eo:v12:filterDate', filterDate);
+        // zzz1357 — only a day the owner moved to is remembered (and stamped); the default day is not, so the stamp
+        // cannot be renewed by simply opening the page
+        if (localStorage.getItem('mc:eo:v12:filterDate') !== filterDate) {
+          localStorage.setItem('mc:eo:v12:filterDate', filterDate);
+          localStorage.setItem('mc:eo:v12:filterDate:at', String(Date.now()));
+        }
       } else {
         // User clicked "↩ Latest" — clear the saved value so the
         // yesterday-weekday default takes over on the next mount.

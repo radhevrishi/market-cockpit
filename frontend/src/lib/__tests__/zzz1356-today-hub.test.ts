@@ -20,3 +20,18 @@ test('zzz1356 verdict: no upload date keeps the old behaviour', () => {
   const v = computeVerdict({ ...base, tech, fundo: { score: 40, grade: 'D' }, bench: null });
   assert.ok(v.conflicts.some((c) => /momentum without quality/.test(c)));
 });
+
+import { presetBarText } from '../india-cb-view';
+import { INDIA_PRESET } from '../quality-preset';
+import { sizeOf } from '../gu-focus';
+
+test('zzz1357 Conviction Beats preset bar shows the live preset numbers', () => {
+  const t = presetBarText();
+  assert.match(t, new RegExp(`cash ≥${INDIA_PRESET.cfoPatMin}x`));
+  assert.match(t, new RegExp(`Rule of 40 ≥${INDIA_PRESET.r40Min}\\b`));
+});
+
+test('zzz1357 guidance focus: a $27.5B US company is large (ceiling $10B)', () => {
+  assert.equal(sizeOf('US', 'ULTA', { caps: { US: { ULTA: 27_500 } } }).size, 'LARGE');
+  assert.equal(sizeOf('US', 'X', { caps: { US: { X: 9_000 } } }).size, 'SMALL_MID');
+});
