@@ -33,7 +33,8 @@ test('the current address finds the most specific sub-tab, and India / USA twins
   assert.equal(hubFor('/us-earnings-opportunities')?.market, 'US');
   assert.equal(hubFor('/watchlists', 'tab=conviction')?.hub.id, 'earnings');
   assert.equal(hubFor('/watchlists')?.hub.id, 'book');
-  assert.equal(hubFor('/concall-intel', 'tab=radar')?.tab.label, 'Transformation Radar');
+  assert.equal(hubFor('/concall-intel', 'tab=radar')?.tab.label, 'Concall Intelligence');   // zzz1362 — a sub-tab now
+  assert.equal(hubFor('/concall-intel', 'tab=radar')?.link, '/concall-intel?tab=radar');
   assert.equal(hubFor('/concall-intel')?.tab.label, 'Concall Intelligence');
   assert.equal(hubFor('/multibagger', 'tab=technicals-usa')?.hub.id, 'charts');
   assert.equal(hubFor('/multibagger', 'tab=technicals-usa')?.market, 'US');
@@ -41,11 +42,26 @@ test('the current address finds the most specific sub-tab, and India / USA twins
   assert.equal(hubFor('/pine-screener', 'screen=mtf-aligned')?.tab.label, 'Screeners');
   assert.equal(hubFor('/pine-screener', 'screen=mtf-aligned')?.link, '/screeners?view=patterns&screen=mtf-aligned');
   assert.equal(hubFor('/valuation-calc')?.tab.label, 'Valuation');
-  assert.equal(hubFor('/price-alerts')?.hub.id, 'book');
+  assert.equal(hubFor('/price-alerts')?.hub.id, 'today');   // zzz1362 — Price Alerts is an Alerts sub-tab
   assert.equal(hubFor('/alerts-center', 'view=news')?.hub.id, 'today');
-  assert.equal(hubFor('/movers')?.hub.id, 'charts');
+  assert.equal(hubFor('/movers')?.hub.id, 'markets');   // zzz1362 — Movers sits under Market Leadership › Snapshot
   assert.equal(hubFor('/playbook', '', '#stress')?.link, '/my-system?view=playbook#stress');   // zzz1319 — merged into My System
-  assert.equal(hubFor('/news', 'choke=1')?.hub.id, 'discover');
+  assert.equal(hubFor('/news', 'choke=1')?.hub.id, 'markets');   // zzz1362 — under Bottlenecks
   assert.equal(hubFor('/news')?.hub.id, 'markets');
   assert.equal(hubFor('/nowhere'), null);
+});
+
+// zzz1362 — slimmer menu: no tab opens the same page twice, and the merged pages still land on a tab
+test('slimmer menu: about 41 tabs, no duplicates, merged pages reachable', () => {
+  const tabs = HUBS.flatMap((h) => h.tabs);
+  assert.ok(tabs.length <= 42, `tabs ${tabs.length}`);
+  const seen = new Map<string, string>();
+  for (const t of tabs) { const a = currentAddress(t.href); assert.ok(!seen.has(a), `${t.label} repeats ${seen.get(a)}`); seen.set(a, t.label); }
+  assert.equal(hubFor('/orders')?.link, '/ideas?view=signals');
+  assert.equal(hubFor('/calendars')?.link, '/earnings-hub?tab=calendar');
+  assert.equal(hubFor('/earnings-trigger')?.link, '/earnings-hub?tab=trigger');
+  assert.equal(hubFor('/market-cycles')?.link, '/library?view=cycles');
+  assert.equal(hubFor('/exit-rules')?.tab.label, 'Exits');
+  assert.equal(hubFor('/warrants')?.tab.label, 'Special Situations');
+  assert.equal(hubFor('/hundred-baggers')?.tab.label, 'Multibagger');
 });

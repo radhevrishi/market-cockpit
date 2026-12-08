@@ -104,6 +104,12 @@ export const PAGE_MERGES: Record<string, string> = {
   '/fii-dii': '/flows?view=fii',
   '/smart-money': '/flows?view=smart',
   '/ipos': '/flows?view=ipos',
+  // zzz1362 — slimmer menu: Signals is a Daily Ideas tab, Earnings Trigger an Earnings Hub tab, Market Cycles a Library
+  // tab, and /calendars was the Earnings Hub calendar opened a second time
+  '/orders': '/ideas?view=signals',   // /signals redirects to /orders, which lands here
+  '/earnings-trigger': '/earnings-hub?tab=trigger',
+  '/market-cycles': '/library?view=cycles',
+  '/calendars': '/earnings-hub?tab=calendar',
 };
 
 /** Where an old address goes now (its own address values kept; the target's tab wins), or null. */

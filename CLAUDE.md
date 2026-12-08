@@ -4822,3 +4822,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   exchange's end-of-day price (staleEOD) — outside market hours all India rows showed "—" and weights counted the US book only. The last
   close is now used as the mark (still ≤ 7 days old), and the quote call names the holdings (`tickers=`). Other Tools & Learn tabs
   (valuation, simulators, my-system, library, earnings-trigger, research, journal) loaded clean in the live check.
+- zzz1362 (8 Dec): slimmer menu (owner approved "full new layout"): 58 hub tabs → 41. Duplicates out (Calendar = Earnings Hub
+  calendar, Price Alerts = Alerts › price, Movers = Snapshot › movers, Transformation Radar = Concall › radar). New workspace tabs:
+  /ideas?view=signals (orders page; /orders and /signals forward), /earnings-hub?tab=trigger (/earnings-trigger forwards),
+  /library?view=cycles (/market-cycles forwards), /calendars → /earnings-hub?tab=calendar. Everything else became `more` sub-links
+  (Exits = Exit Radar + EMA rule, Multibagger + 100-baggers, Special Situations + Warrants + Event Trackers, Market Leadership +
+  Snapshot + Movers, Bottlenecks + Choke-Point + Budget, Earnings Hub + Research). No `secondary` tabs left. External `more` links
+  (IBEF) open in a new window in HubTabs and are left out of the sidebar. Test zzz1294 checks ≤ 42 tabs and no tab opening another's page.
+

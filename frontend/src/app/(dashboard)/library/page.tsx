@@ -15,6 +15,8 @@ const T6 = dynamic(() => import('../volume-rules/page'), { ssr: false, loading: 
 const T7 = dynamic(() => import('../bottom-picking/page'), { ssr: false, loading: () => <TabLoading label="Bottom picking" /> });
 const T8 = dynamic(() => import('../double-bottom/page'), { ssr: false, loading: () => <TabLoading label="Double bottom" /> });
 const T9 = dynamic(() => import('../fan-principle/page'), { ssr: false, loading: () => <TabLoading label="Fan principle" /> });
+// zzz1362 — the Market Cycles handbook (was its own Markets tab) is a Library tab
+const T10 = dynamic(() => import('../market-cycles/page'), { ssr: false, loading: () => <TabLoading label="Market cycles" /> });
 
 const TABS: WorkspaceTab[] = [
   { id: 'book', label: "Investing book", hint: "The full investing playbook, chapter by chapter.", C: T0, keep: true },
@@ -27,6 +29,7 @@ const TABS: WorkspaceTab[] = [
   { id: 'bottoms', label: "Bottom picking", hint: "Master guide to buying bottoms.", C: T7, keep: true },
   { id: 'double', label: "Double bottom", hint: "Double-bottom pattern guide.", C: T8, keep: true },
   { id: 'fan', label: "Fan principle", hint: "Three-trendline rule for trend reversals.", C: T9, keep: true },
+  { id: 'cycles', label: "Market cycles", hint: "Bull markets, corrections, crashes and recoveries in Indian equities: the handbook.", C: T10, keep: true },
 ];
 
 export default function Page() {

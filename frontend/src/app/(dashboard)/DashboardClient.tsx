@@ -62,7 +62,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: h.tabs.filter((t) => !t.ext).flatMap((t) => [
       { href: t.href, label: t.us ? `${t.label} (India)` : t.label, icon: HUB_ICON[h.id]?.('w-4 h-4') ?? <Star className="w-4 h-4" /> },
       ...(t.us ? [{ href: t.us, label: `${t.label} (USA)`, icon: <Globe className="w-4 h-4" /> }] : []),
-      ...(t.more || []).map((m) => ({ href: m.href, label: `· ${m.label}`, icon: <BarChart3 className="w-4 h-4" /> })),
+      ...(t.more || []).filter((m) => m.href.startsWith('/')).map((m) => ({ href: m.href, label: `· ${m.label}`, icon: <BarChart3 className="w-4 h-4" /> })),
     ]),
   })),
   { id: 'system', label: 'System', icon: <Bell className="w-5 h-5" />, items: SYSTEM_PAGES.map((x) => ({ href: x.href, label: x.label, icon: <Shield className="w-4 h-4" /> })) },

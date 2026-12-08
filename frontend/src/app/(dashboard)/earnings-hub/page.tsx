@@ -20,7 +20,7 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Calendar, LineChart, BarChart3, Microscope } from 'lucide-react';
+import { Calendar, LineChart, BarChart3, Microscope, Zap } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 // PATCH 0273 — Surface the institutional Conviction Beats count in the hub
 // header so the bench is one click away regardless of which sub-tab is active.
@@ -31,8 +31,10 @@ const ScanPage      = dynamic(() => import('../earnings/page'),          { ssr: 
 // zzz1296 — the Guidance tab moved to the Guidance workspace (/guidance?view=signals); PEAD drift tracker joined here.
 const PeadPage      = dynamic(() => import('../pead-tracker/page'),      { ssr: false, loading: () => <PanelLoader label="PEAD drift" /> });
 const ConcallAIPage = dynamic(() => import('../earnings-analysis/page'), { ssr: false, loading: () => <PanelLoader label="Concall AI" /> });
+// zzz1362 — Earnings Trigger (upload analyzer) is a tab here now; /earnings-trigger forwards to ?tab=trigger.
+const TriggerPage   = dynamic(() => import('../earnings-trigger/page'),  { ssr: false, loading: () => <PanelLoader label="Earnings Trigger" /> });
 
-type Tab = 'calendar' | 'scan' | 'concall' | 'pead';
+type Tab = 'calendar' | 'scan' | 'concall' | 'pead' | 'trigger';
 
 const TABS: ReadonlyArray<{
   id: Tab;
@@ -44,6 +46,7 @@ const TABS: ReadonlyArray<{
   { id: 'scan',     label: 'Scan',       Icon: LineChart,  tagline: 'Quarterly Revenue / Margin / EPS grid for portfolio + watchlist' },
   { id: 'concall',  label: 'Concall AI', Icon: Microscope, tagline: 'Upload concall transcript or filing PDF — AI institutional report' },
   { id: 'pead',     label: 'PEAD drift', Icon: BarChart3,  tagline: 'Does the post-results score predict the next 30 days of drift on your Conviction bench?' },
+  { id: 'trigger',  label: 'Earnings Trigger', Icon: Zap,  tagline: 'Upload a screener export after results — which beats can become multibaggers' },
 ];
 
 function PanelLoader({ label }: { label: string }) {
@@ -211,6 +214,7 @@ export default function EarningsHubPage() {
           {active === 'scan'     && <ScanPage />}
           {active === 'concall'  && <ConcallAIPage />}
           {active === 'pead'     && <PeadPage />}
+          {active === 'trigger'  && <TriggerPage />}
         </Suspense>
       </div>
     </div>
