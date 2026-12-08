@@ -14,6 +14,7 @@ import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
 import { screenerSymbol } from '@/lib/earnings/screener-documents';
 import { isCurrentPeriod } from '@/lib/thesis/screener-financials';
 import { yieldToServer } from './yield';
+import { pagedStoreRows } from './store-paged';
 import { inFiguresFromRaw, rawFromHtml, type InFigures, type InRaw } from './in-assemble';
 import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
@@ -190,8 +191,8 @@ const figuresOf = (s: FundStore | undefined): InFigures | undefined => (s?.raw ?
 async function refreshFunds(universe: string[], budgetMs: number, notes: string[]): Promise<Map<string, FundStore>> {
   const store = new Map<string, FundStore>();
   const age = new Map<string, number>();
-  const rows = await dbQuery<{ ticker: string; payload: FundStore; age: number }>(`SELECT ticker, payload, EXTRACT(EPOCH FROM (now() - updated_at)) / 86400 AS age FROM screener_store WHERE market = 'IN' AND kind = 'fund'`).catch(() => []);
-  for (const r of rows) { store.set(r.ticker, r.payload); age.set(r.ticker, Number(r.age)); }
+  const rows = (await pagedStoreRows<{ ticker: string; payload: FundStore; age: number }>('IN', 'fund', 'EXTRACT(EPOCH FROM (now() - updated_at)) / 86400 AS age')) ?? [];   // zzz1366 — pages of 300
+  for (let i = 0; i < rows.length; i++) { const r = rows[i]; store.set(r.ticker, r.payload); age.set(r.ticker, Number(r.age)); if (i % 300 === 299) await yieldToServer(); }
   // never read first; then companies stored the old way (before zzz948); then a failed read after 2 days; then older than 6 days
   // zzz989c — pages stored before zzz984 kept no 'cash from investing' line (FCF margin / Rule of 40 empty): read them again soon
   const lacksCfi = (t: string) => { const cf = store.get(t)?.raw?.T?.cf; return !!cf && !Object.keys(cf.rows).some((k) => /cash from investing/i.test(k)); };
@@ -347,8 +348,8 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
 
   // zzz957: the build runs inside the web server — let other requests in between slices, so a build never freezes the site
   const rows: ScreenRow[] = [];
-  for (let k = 0; k < universe.length; k += 100) {
-    for (const t of universe.slice(k, k + 100)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t)));
+  for (let k = 0; k < universe.length; k += 25) {   // zzz1366 — 25 a slice (was 100: ~130 ms held per slice)
+    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t)));
     await yieldToServer();
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole India snapshot

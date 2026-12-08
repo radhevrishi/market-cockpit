@@ -4848,3 +4848,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   reach 4; sorted by tool count). Top catalysts moved under Results and mixed by kind (`lib/home-catalysts.ts`: type per evidence —
   results / guidance / order / capacity / approval / M&A / insider / warrants / hire / rating / business change; a row leads with its
   strongest non-results catalyst; round-robin across kinds, results at most 2, 8 shown; kind chip on each row).
+- zzz1366 (8 Dec): guidance AI check default daily cap $0.40 (owner approved; was $0.20; env GU_AI_CHECK_DAILY_USD wins). Screener
+  store reads (`kind` fund / tech) go through `pagedStoreRows` (lib/screener/store-paged.ts: 300 rows a page in ticker order, pause
+  between pages; null = a page failed) — the one big SELECT made pg parse ~2,600 JSON rows in one go. India row loop 25 a slice.

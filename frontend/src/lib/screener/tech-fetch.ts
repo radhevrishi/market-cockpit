@@ -7,6 +7,7 @@
 // (+ ~5 ms for the provisional live-bar scan during a session) — about +25–45 s of CPU over a 4,400-company US run, inside its
 // 6.5-minute fetch budget (the reads are network-bound at 8 at a time).
 // Only the worked-out figures are kept (lib/screener/tech.ts); the bars themselves are not stored.
+import { pagedStoreRows } from './store-paged';
 import { yieldToServer } from './yield';
 import { dbQuery } from '@/lib/db';
 import { CONTRACTION_VERSION } from '../contraction-score';
@@ -76,7 +77,7 @@ async function yahooDaily(symbol: string, days: number = HISTORY_DAYS): Promise<
 
 /** zzz1353 — every stored company's figures, one row each (null = the table could not be read). Pauses between slices of rows. */
 async function loadTechRows(market: 'US' | 'IN'): Promise<Map<string, TechStored> | null> {
-  const rows = await dbQuery<{ ticker: string; payload: TechStored }>(`SELECT ticker, payload FROM screener_store WHERE market = $1 AND kind = 'tech'`, [market]).catch(() => null);
+  const rows = await pagedStoreRows<{ ticker: string; payload: TechStored }>(market, 'tech');   // zzz1366 — pages of 300
   if (!rows) return null;
   const out = new Map<string, TechStored>();
   for (let i = 0; i < rows.length; i++) { out.set(rows[i].ticker, rows[i].payload); if (i % 300 === 299) await yieldToServer(); }

@@ -2,6 +2,7 @@
 // no "Sync Screener.in CSVs" workflow). Each file = members × the screener.in export columns (lib/screener/screenerin-columns).
 //   members of a screen: its query when the owner pasted one (lib/screener/screenerin-query), else the last export's list
 //   members of the portfolio / watchlist files: the app's own portfolio and watchlist (else the last export's list)
+import { pagedStoreRows } from './store-paged';
 import { dbQuery } from '../db';
 import { kvGet, kvSetDurable } from '../kv';
 import { getSnapshot } from './snapshot-cache';
@@ -57,7 +58,7 @@ export async function buildScreenerInFiles(force = false) {
   const pe = industryPeMap(rows);
   // the boiled-down screener.in pages
   const raws = new Map<string, InRaw>();
-  const st = await dbQuery<{ ticker: string; payload: any }>(`SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = 'fund'`).catch(() => []);
+  const st = (await pagedStoreRows<{ ticker: string; payload: any }>('IN', 'fund')) ?? [];   // zzz1366 — pages of 300
   for (const x of st) if (x.payload?.raw) raws.set(String(x.ticker).toUpperCase().split(':')[0], x.payload.raw as InRaw);
   const colsFor = (t: string): ScreenerInRow | null => {
     const r = byT.get(t);

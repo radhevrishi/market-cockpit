@@ -1,7 +1,7 @@
 // zzz1193 — the server side of the guidance AI check (lib/gu-ai-check.ts holds the rules). For each company: find its newest own
 // document (stored text → the exchange PDF → India: the screener.in concall link), read the reported figures (screener.in page,
 // cached by the Sky Gold reader), ask the model once, check the answer, store it. A small daily ceiling of its own
-// (GU_AI_CHECK_DAILY_USD, default $0.20); the monthly AI cap binds on top. Server-only.
+// (GU_AI_CHECK_DAILY_USD, default $0.40 since zzz1366, owner-approved); the monthly AI cap binds on top. Server-only.
 import {
   AI_CHECK_KEY, AI_CHECK_MAX_PER_RUN, AI_CHECK_SYSTEM, AI_CHECK_TOOL, checkAnswer, keyOfTarget, mergeStore, noDocResult,
   type AiCheckMode, type AiCheckResult, type AiCheckStore, type AiCheckTarget, type ReportedBase,
@@ -13,7 +13,7 @@ const TEXT_CHARS = 24_000;
 const DOC_MAX_AGE_DAYS = 200;
 export const aiCheckDailyCapUsd = (env: Record<string, string | undefined> = process.env): number => {
   const v = Number(env.GU_AI_CHECK_DAILY_USD);
-  return Number.isFinite(v) && v >= 0 ? Math.min(v, 5) : 0.2;
+  return Number.isFinite(v) && v >= 0 ? Math.min(v, 5) : 0.4;
 };
 export const aiCheckDayKey = (d = new Date()) => `gu-ai-check:day-usd:v1:${d.toISOString().slice(0, 10)}`;
 const KIND_RANK: Record<string, number> = { TRANSCRIPT: 0, PRESENTATION: 1, RESULTS_RELEASE: 2, AGM_SPEECH: 3 };
