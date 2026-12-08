@@ -3,6 +3,7 @@
 // monthly from the same data as /charts, or intraday 5 / 15 / 60-minute bars with a session VWAP (resets at each exchange session).
 // "Same timeframe" applies one timeframe to every chart. The full study set, drawings and patterns stay on /charts (one click from
 // each chart's title). Intraday bars refresh every minute while the page is visible.
+import { useCellDrawings } from './cell-drawings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
@@ -139,6 +140,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     }
     return()=>{try{chart.removeOverlay({groupId})}catch{}};
   },[eventOn,eventAllowed,eventView,evRoutine,evKinds,ready]);
+  // zzz1340 — drawings (trend line / ray / level / box) saved per stock, shared with /charts; A = auto-fit
+  const draw = useCellDrawings({ chartRef, ready, market: cell.m, ticker: cell.t, exchange: cell.x, shownUrl: current?.url ?? null, light, on: !intraday });
   const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
   const setupsInd = useSetupIndicator({ on: anaOn && ov.setups, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display });
   const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: true, volPane: 'mc_vol' });
@@ -310,6 +313,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {eventAllowed&&<button type="button" aria-pressed={eventOn} onClick={()=>setEventOn(v=>!v)} title="Every official filing for 2 years (results, orders, ratings, deals, insiders …) with how the stock reacted">Events</button>}
           <button type="button" aria-pressed={ov.setups} onClick={() => toggleOv('setups')} title="Trader setups: 3 weeks tight, pocket pivots, squeezes, Darvas, NR7 …">Setups</button>
         </span> : null}
+        {draw.bar}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
         <NavLink href={fullChartHref(cell)} className="mc-mlink" title="Open on the full chart page (drawings, studies, patterns) — same listing">Full chart ↗</NavLink>
