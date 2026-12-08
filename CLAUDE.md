@@ -4874,3 +4874,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   third column `_home/BriefFeeds.tsx`: 📰 In play (`lib/home-news.ts`: 36 h, owned / bench / watchlist first, same story merged,
   macro filler only when it touches his names, Berlin time, market switch) and 🚀 Business changing (Transformation Radar's
   `insight.transformation`: tier / state / mechanism / gates / scale — no BUY verdicts; SMALL scale and EXCLUDED left out).
+- zzz1369 (8 Dec): Command Center charts (`ChartCell pro` in components/charts/MultiChart.tsx). Four ANCHORED VWAPs on daily / weekly /
+  monthly candles, ON by default, each toggled (kept in mc:command-center:overlays:v1 as vRes / vCat / vHi / vIpo): Results (same
+  anchor as the /charts Earnings VWAP incl. an anchor moved on /charts, via useVwapAnchors), Catalyst (newest importance-2+, not
+  negative ORDER / CAPACITY / DEAL / RATING / GUIDANCE / FUNDRAISE / CORP_ACTION in the event feed ≤ 12 months, INSIDER only at
+  importance 3; reaction session via reactionOf; not for BSE-only listings), 52W high (bar of the 52-week high), IPO (listing day; when
+  the loaded 2y history starts later the full `range=max` series is read and carried onto the shown bars; "first day in the data" said
+  so). Lines dashed + a name tag at the right end (overlay mcVwapTags, stacked) + a row under the title: value, price vs it %, from
+  date, "buyers since are in profit / under water", and why a line is missing. EMA 10 / EMA 21 toggles OFF by default (e10 / e21).
+  Pure logic lib/cc-anchored-vwaps.ts, hook components/command-center/useCcVwaps.ts, test zzz1369.

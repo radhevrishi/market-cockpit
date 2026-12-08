@@ -41,7 +41,7 @@ test('all chart workspaces mount the visible shared score, outside collapsed sto
  assert.match(grid, /!pro&&<VolumeQualityStrip[^>]*symbol=\{cell\}/);
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("<form onSubmit",grid.indexOf("mc-mcell-hd")));
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("</header>",grid.indexOf("mc-mcell-hd")));
- assert.match(grid,/grid-template-rows: auto auto 1fr; min-height: 340px/);
+ assert.match(grid,/grid-template-rows: auto auto auto 1fr; min-height: 340px/);   // zzz1369: + the anchored-VWAP row
  assert.doesNotMatch(grid,/data-volume-strip/);
  const strip=read('components/command-center/VolumeQualityStrip.tsx');
  assert.match(strip,/<b>Volume Score<\/b>/);

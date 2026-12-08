@@ -585,7 +585,7 @@ const CC_CSS = `
 .mc-cc-charts > .mc-mgrid { flex: 1 1 0; }
 .mc-cc-charts .mc-mgrid[data-n="1"], .mc-cc-charts .mc-mgrid[data-n="2"] { grid-template-rows: minmax(0,1fr); }
 .mc-cc-charts .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
-.mc-cc-charts .mc-mcell { grid-template-rows: auto auto minmax(0,1fr); }
+.mc-cc-charts .mc-mcell { grid-template-rows: auto auto auto minmax(0,1fr); }
 .mc-cc-charts .mc-mcell-chart { min-height: 0; }
 .mc-cc-statwrap { display: grid; gap: 4px; }
 .mc-cc-buy { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 750; border-radius: 6px; padding: 1px 5px; font-size: 12px; }

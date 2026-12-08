@@ -25,13 +25,22 @@ import type {AlertCondition} from '@/lib/alerts/types';
 import {useEventFeed,useEventRows,eventMarks,EventsPanel,EVENTS_CSS} from '@/components/command-center/EventsPanel';
 import type {EvKind} from '@/lib/command-center/event-feed';
 import {sharedFetchJson} from '@/lib/tab-shared-fetch';
+import { useCcVwaps } from '@/components/command-center/useCcVwaps';
+import { CC_VWAP_KEYS, CC_VWAP_META, vwapVerdict, type CcVwapKey } from '@/lib/cc-anchored-vwaps';
+import { stackAxisLabels } from '@/lib/chart-axis-labels';
 
 /** which overlays the Command Center charts show (kept per browser, synced) */
 export const CC_OVERLAYS_KEY = 'mc:command-center:overlays:v1';
-export interface CcOverlays { lines: boolean; setups: boolean; acc: boolean }
-const DEFAULT_OVERLAYS: CcOverlays = { lines: true, setups: false, acc: true };
+// zzz1369 — + the anchored VWAPs (vRes / vCat / vHi / vIpo, ON unless switched off) and EMA 10 / EMA 21 (OFF unless switched on)
+export interface CcOverlays { lines: boolean; setups: boolean; acc: boolean; vRes: boolean; vCat: boolean; vHi: boolean; vIpo: boolean; e10: boolean; e21: boolean }
+const DEFAULT_OVERLAYS: CcOverlays = { lines: true, setups: false, acc: true, vRes: true, vCat: true, vHi: true, vIpo: true, e10: false, e21: false };
 function readOverlays(): CcOverlays {
-  try { const x = JSON.parse(localStorage.getItem(CC_OVERLAYS_KEY) || 'null'); return x && typeof x === 'object' ? { lines: x.lines !== false, setups: x.setups === true, acc: x.acc !== false } : DEFAULT_OVERLAYS; } catch { return DEFAULT_OVERLAYS; }
+  try {
+    const x = JSON.parse(localStorage.getItem(CC_OVERLAYS_KEY) || 'null');
+    return x && typeof x === 'object'
+      ? { lines: x.lines !== false, setups: x.setups === true, acc: x.acc !== false, vRes: x.vRes !== false, vCat: x.vCat !== false, vHi: x.vHi !== false, vIpo: x.vIpo !== false, e10: x.e10 === true, e21: x.e21 === true }
+      : DEFAULT_OVERLAYS;
+  } catch { return DEFAULT_OVERLAYS; }
 }
 function useCcOverlays(): [CcOverlays, (k: keyof CcOverlays) => void] {
   const [o, setO] = useState<CcOverlays>(() => (typeof window === 'undefined' ? DEFAULT_OVERLAYS : readOverlays()));
@@ -50,6 +59,9 @@ function useCcOverlays(): [CcOverlays, (k: keyof CcOverlays) => void] {
 }
 
 const UP = '#089981', DOWN = '#F23645', VWAP_COLOR = '#7E57C2';
+// zzz1369 — EMA 10 / EMA 21 colours on the Command Center chart (EMA 50 blue, EMA 200 ink)
+const EMA10_COLOR = '#00ACC1', EMA21_COLOR = '#F9A825';
+const VWAP_FLAG: Record<CcVwapKey, keyof CcOverlays> = { res: 'vRes', cat: 'vCat', hi: 'vHi', ipo: 'vIpo' };
 function cssVar(el: Element | null, name: string, fallback: string): string {
   if (typeof window === 'undefined' || !el) return fallback;
   return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
@@ -83,6 +95,35 @@ async function chartLib() {
       name: 'MC_VWAP', shortName: 'VWAP', series: 'price', precision: 2, calcParams: [], figures: [{ key: 'vwap', title: 'VWAP: ', type: 'line' }],
       calc: (list: KLineData[]) => sessionVwap(list.map((d) => ({ h: d.high, l: d.low, c: d.close, v: d.volume ?? 0, s: String(d.s ?? '') }))).map((v) => (v == null ? {} : { vwap: v })),
     });
+    // zzz1369 — anchored VWAPs (computed in components/command-center/useCcVwaps); calcParams = index into CC_VWAP_KEYS, the values
+    // come in extendData by bar time
+    kc.registerIndicator<Record<string, number>, number, { keys: CcVwapKey[]; byT: Array<Record<number, number>> }>({
+      name: 'MC_AVWAP', shortName: 'AVWAP', series: 'price', precision: 2, calcParams: [], shouldOhlc: false, figures: [],
+      regenerateFigures: (params) => params.map((p, i) => ({ key: `w${i}`, title: `${CC_VWAP_META[CC_VWAP_KEYS[Number(p)] ?? 'res'].label}: `, type: 'line' })),
+      calc: (list: KLineData[], ind) => {
+        const ex = ind.extendData;
+        return list.map((d) => { const r: Record<string, number> = {}; ex?.byT.forEach((m, k) => { const v = m[d.timestamp]; if (typeof v === 'number' && Number.isFinite(v)) r[`w${k}`] = v; }); return r; });
+      },
+    });
+    // zzz1369 — a name tag at the right end of each anchored-VWAP line ("Results VWAP 1,234.50"), stacked so tags never overlap
+    kc.registerOverlay<Array<{ text: string; color: string }>>({
+      name: 'mcVwapTags', totalStep: 2, lock: true, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+      createPointFigures: ({ chart, overlay, bounding, yAxis }) => {
+        const tags = overlay.extendData || [];
+        const ind = chart.getIndicators({ name: 'MC_AVWAP' })[0];
+        const res = (ind?.result || []) as Array<Record<string, number>>;
+        if (!yAxis || !ind?.visible || !res.length) return [];
+        const last = res[res.length - 1] || {};
+        const items: { y: number; text: string; color: string }[] = [];
+        tags.forEach((t, k) => { const v = last[`w${k}`]; if (typeof v === 'number' && Number.isFinite(v)) items.push({ y: yAxis.convertToPixel(v), text: `${t.text} ${v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`, color: t.color }); });
+        const ys = stackAxisLabels(items.map((x) => x.y), 18, 9, Math.max(9, bounding.height - 9));
+        return items.map((x, k) => ({
+          type: 'text', ignoreEvent: true,
+          attrs: { x: bounding.width - 4, y: ys[k], text: x.text, align: 'right', baseline: 'middle' },
+          styles: { style: 'fill', color: '#FFFFFF', backgroundColor: x.color, borderColor: 'transparent', borderSize: 0, borderRadius: 3, paddingLeft: 4, paddingRight: 4, paddingTop: 2, paddingBottom: 2, size: 11, weight: 600 },
+        }));
+      },
+    });
   }
   return kc;
 }
@@ -90,7 +131,7 @@ async function chartLib() {
 /** zzz1098 (retest R5) — every loaded answer carries the request it answers (`url` = instrument + listing + timeframe). The header,
  *  VWAP and candles are shown ONLY when that equals the current selection; while a new selection loads, nothing from the old one
  *  is shown under the new name. */
-interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string }
+interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string; firstTradeT: number | null }
 
 /** zzz1321/1323 — `pro`: the Command Center chart = the owner's TradingView setup: EMA 50 + EMA 200 on price, volume pane with its
  *  20-session average, wide candles. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
@@ -144,6 +185,9 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const draw = useCellDrawings({ chartRef, ready, market: cell.m, ticker: cell.t, exchange: cell.x, shownUrl: current?.url ?? null, light, on: !intraday });
   const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
   const setupsInd = useSetupIndicator({ on: anaOn && ov.setups, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display });
+  // zzz1369 — anchored VWAPs: Results / Catalyst / 52W high / IPO (daily / weekly / monthly candles)
+  const vwapOnMap = useMemo(() => ({ res: ov.vRes, cat: ov.vCat, hi: ov.vHi, ipo: ov.vIpo }), [ov.vRes, ov.vCat, ov.vHi, ov.vIpo]);
+  const avw = useCcVwaps({ on: vwapOnMap, enabled: anaOn, market: cell.m, ticker: cell.t, exchange: cell.x, tf: atf, bars: aBars, firstTradeT: current?.firstTradeT ?? null });
   const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: true, volPane: 'mc_vol' });
 
   // the chart: made once per cell
@@ -169,8 +213,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         // 20-session average, solid up / down volume bars, no lower studies (price gets the room), ~75 candles in view
         chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: { bars: [{ upColor: UP, downColor: DOWN, noChangeColor: '#787B86' }], lines: [{ color: '#2962FF', size: 1 }] } } as any);
         chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) });
-        const ink = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-text-0', '#121722');
-        chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [50, 200], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: ink, size: 1.2 }] } as any });
+        // EMAs: the effect below (EMA 10 / 21 follow the owner's toggles)
       } else {
         chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: volBars } as any);
         chart.setPaneOptions({ id: 'mc_vol', height: 70 });
@@ -189,8 +232,18 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     const el = elRef.current; const chart = chartRef.current;
     if (!ready || !chart || !el) return;
     chart.setStyles(styles(el.closest('.mc-mchart') || document.documentElement));
-    if (pro) { const ink = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-text-0', '#121722'); try { (chart as any).overrideIndicator({ name: 'MC_EMA', styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: ink, size: 1.2 }] } }); } catch { /* older engine */ } }
   }, [light, ready, pro]);
+
+  // zzz1369 — Command Center EMAs: 50 + 200 always; 10 and 21 only when the owner switches them on (kept in this browser)
+  const emaParams = useMemo(() => [...(ov.e10 ? [10] : []), ...(ov.e21 ? [21] : []), 50, 200], [ov.e10, ov.e21]);
+  useEffect(() => {
+    const el = elRef.current; const chart = chartRef.current;
+    if (!pro || !ready || !chart || !el) return;
+    const ink = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-text-0', '#121722');
+    const color: Record<number, string> = { 10: EMA10_COLOR, 21: EMA21_COLOR, 50: '#2962FF', 200: ink };
+    try { chart.removeIndicator({ name: 'MC_EMA' }); } catch { /* none yet */ }
+    chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: emaParams, styles: { lines: emaParams.map((p) => ({ color: color[p], size: p <= 21 ? 1 : 1.2 })) } as any }, true);
+  }, [pro, ready, light, emaParams]);
 
   // a new selection: the old candles leave the chart at once (never drawn under the new name)
   useEffect(() => {
@@ -199,6 +252,22 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     barsRef.current = []; shownUrlRef.current = '';
     chart.resetData();
   }, [ready, url]);
+
+  // zzz1369 — draw the anchored VWAPs (dashed, so they never read as an EMA) + a name tag at the right end of each
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!ready || !chart) return;
+    try { chart.removeIndicator({ name: 'MC_AVWAP' }); } catch { /* none */ }
+    try { chart.removeOverlay({ groupId: 'mc-cc-vwap-tags' }); } catch { /* none */ }
+    if (!avw.lines.length || !current) return;
+    const byT = avw.lines.map((l) => { const m: Record<number, number> = {}; aBars.forEach((b, i) => { const v = l.values[i]; if (v != null) m[b.t] = v; }); return m; });
+    chart.createIndicator({
+      name: 'MC_AVWAP', paneId: 'candle_pane', calcParams: avw.lines.map((l) => CC_VWAP_KEYS.indexOf(l.key)),
+      extendData: { keys: avw.lines.map((l) => l.key), byT },
+      styles: { lines: avw.lines.map((l) => ({ color: l.color, size: 1.6, style: 'dashed', dashedValue: [6, 3], smooth: false })) } as any,
+    } as any, true);
+    try { chart.createOverlay({ name: 'mcVwapTags', groupId: 'mc-cc-vwap-tags', paneId: 'candle_pane', lock: true, extendData: avw.lines.map((l) => ({ text: CC_VWAP_META[l.key].short + ' VWAP', color: l.color })), points: [{ timestamp: aBars[aBars.length - 1]?.t ?? 0, value: 0 }] }); } catch { /* tags only */ }
+  }, [ready, avw, current, aBars]);
 
   // VWAP on intraday only
   useEffect(() => {
@@ -259,7 +328,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           shownUrlRef.current = forUrl;
         }
       }
-      setData({ url: forUrl, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString() });
+      setData({ url: forUrl, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString(), firstTradeT: typeof j.firstTradeT === 'number' ? j.firstTradeT : null });
       setError(null);
     } catch (e: any) {
       if (signal?.aborted || wantUrlRef.current !== forUrl) return;
@@ -313,6 +382,13 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {eventAllowed&&<button type="button" aria-pressed={eventOn} onClick={()=>setEventOn(v=>!v)} title="Every official filing for 2 years (results, orders, ratings, deals, insiders …) with how the stock reacted">Events</button>}
           <button type="button" aria-pressed={ov.setups} onClick={() => toggleOv('setups')} title="Trader setups: 3 weeks tight, pocket pivots, squeezes, Darvas, NR7 …">Setups</button>
         </span> : null}
+        {pro && !intraday ? <span className="mc-mseg mc-mvw" role="group" aria-label="Anchored VWAPs">
+          {CC_VWAP_KEYS.map((k) => <button key={k} type="button" aria-pressed={ov[VWAP_FLAG[k]] as boolean} onClick={() => toggleOv(VWAP_FLAG[k])} title={`${CC_VWAP_META[k].label} — ${CC_VWAP_META[k].hint}`}><i style={{ background: CC_VWAP_META[k].color }} />{CC_VWAP_META[k].short}</button>)}
+        </span> : null}
+        {pro ? <span className="mc-mseg mc-mvw" role="group" aria-label="Short EMAs">
+          <button type="button" aria-pressed={ov.e10} onClick={() => toggleOv('e10')} title="10-day EMA: the fastest trend line — strong names pull back to it"><i style={{ background: EMA10_COLOR }} />EMA 10</button>
+          <button type="button" aria-pressed={ov.e21} onClick={() => toggleOv('e21')} title="21-day EMA: early warning before the 50 / 200 rule — a close below it in a strong name is the first sign of a pullback"><i style={{ background: EMA21_COLOR }} />EMA 21</button>
+        </span> : null}
         {draw.bar}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
@@ -325,10 +401,18 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {current.last != null ? <span> · {fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
-          <span className="dim"> · {pro ? 'EMA 50 / 200 · Vol 20' : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
+          <span className="dim"> · {pro ? `EMA ${emaParams.join(' / ')} · Vol 20` : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
       </div>
+      {anaOn && (avw.lines.length || avw.missing.length) ? <div className="mc-mcell-vw" aria-label="Anchored VWAPs">
+        {avw.lines.map((l) => <span key={l.key} title={`${l.label} from ${l.from} (${l.note}). ${CC_VWAP_META[l.key].hint}.${atf !== 'D' ? ' On weekly / monthly candles the line starts at the bar holding the anchor day.' : ''}`}>
+          <i style={{ background: l.color }} /><b style={{ color: l.color }}>{CC_VWAP_META[l.key].short}</b> {fmt(l.last as number)}
+          {l.pct != null ? <span style={{ color: l.pct >= 0 ? UP : DOWN }}> {l.pct >= 0 ? '+' : ''}{l.pct.toFixed(1)}%</span> : null}
+          <span className="dim"> · from {l.from} · {vwapVerdict(l.pct)}</span>
+        </span>)}
+        {avw.missing.map((x) => <span key={x.key} className="dim" title={CC_VWAP_META[x.key].hint}><i style={{ background: CC_VWAP_META[x.key].color, opacity: 0.4 }} />{CC_VWAP_META[x.key].short}: {x.why}</span>)}
+      </div> : null}
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
         {eventAllowed&&eventOn&&<EventsPanel feed={eventFeed} view={eventView} ticker={cell.t} kinds={evKinds} setKinds={setEvKinds} showRoutine={evRoutine} setShowRoutine={setEvRoutine} onPick={(t)=>{try{chartRef.current?.scrollToTimestamp(t,200)}catch{}}}/>}
@@ -353,11 +437,16 @@ export const MULTICHART_CSS = EVENTS_CSS + `
 .mc-mgrid[data-n="1"] { grid-template-columns: 1fr; }
 .mc-mgrid[data-n="2"] { grid-template-columns: 1fr 1fr; }
 .mc-mgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
 .mc-mcell-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--mc-border-3); flex-wrap: wrap; }
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }
-.mc-mcell-chart { position: relative; min-height: 260px; }
+.mc-mcell-chart { position: relative; min-height: 260px; grid-row: 4; }
+/* zzz1369 — anchored-VWAP row (one chip per line: value, price vs it, the anchor day) and the colour keys on the toggles */
+.mc-mcell-vw { padding: 0 10px 3px; font-size: 11.5px; color: var(--mc-text-1); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.mc-mcell-vw > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.mc-mcell-vw .dim { color: var(--mc-text-3); }
+.mc-mcell-vw i, .mc-mvw i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 /* zzz1343 — the page fits the window below the menus (it assumed a 64 px header; with the hub tabs the volume pane sat below the fold) */
 .mc-mchart[data-fit] { min-height: 0; }
 .mc-mchart[data-fit] .mc-mgrid { grid-template-rows: minmax(0, 1fr); }
