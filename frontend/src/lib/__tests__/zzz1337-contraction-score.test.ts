@@ -52,3 +52,21 @@ describe('zzz1337c review fixes', () => {
     assert.equal(r.count, 2); assert.ok((r.score ?? 0) <= 79);
   });
 });
+
+// zzz1339 — a stock at a new high is scored on the base it broke out of
+test('zzz1339 at new highs: scores the base it broke out of', () => {
+  const bars: CBar[] = []; let p = 50; let d = Date.parse('2025-01-01');
+  const push = (c: number) => { bars.push({ date: new Date(d).toISOString().slice(0, 10), open: c, high: c * 1.01, low: c * 0.99, close: c, volume: 1e6 }); d += 86_400_000; };
+  for (let i = 0; i < 220; i++) push(p += 0.25);
+  const top = p; for (let i = 0; i < 12; i++) push(p -= top * 0.02);
+  for (let i = 0; i < 12; i++) push(p += (top - p) / 4);
+  for (let i = 0; i < 8; i++) push(p -= top * 0.0125);
+  for (let i = 0; i < 8; i++) push(p += (top - p) / 3);
+  for (let i = 0; i < 4; i++) push(p -= top * 0.01);
+  for (let i = 0; i < 4; i++) push(p += (top * 0.99 - p) / 2);
+  for (let i = 0; i < 6; i++) push(p *= 1.015);
+  const r = contractionScore(bars);
+  assert.ok(r.score !== null, r.verdict);
+  assert.ok(typeof r.brokeOutAgo === 'number');
+  assert.match(r.verdict, /Broke out of this base/);
+});

@@ -22,7 +22,7 @@
 // < 200 days of history (60), a 50%+ crash (40) and only 2 contractions (79 — grade A needs 3+).
 // ═══════════════════════════════════════════════════════════════════════════
 
-export const CONTRACTION_VERSION = 3;
+export const CONTRACTION_VERSION = 4;   // zzz1339: stocks at new highs scored on the base they broke out of
 export interface CBar { date: string; open: number; high: number; low: number; close: number; volume: number }
 export interface Contraction { hiDate: string; hi: number; loDate: string; lo: number; depth: number; open: boolean }
 export interface CPart { name: string; points: number; max: number; evidence: string }
@@ -30,6 +30,8 @@ export interface ContractionRead {
   score: number | null;              // 0–100; null = not enough history
   grade: 'A' | 'B' | 'C' | 'D' | null;
   verdict: string;
+  /** zzz1339 — set when the stock is at new highs: the scored base is the one it broke out of, this many sessions ago */
+  brokeOutAgo?: number;
   count: number;                     // T — contractions in the shrinking sequence
   depths: number[];                  // % per contraction, oldest first (the sequence only)
   all: Contraction[];                // every pullback since the base began
@@ -74,12 +76,34 @@ export function zigzag(b: CBar[], from: number, th: number): Piv[] {
 }
 
 export function contractionScore(barsIn: CBar[]): ContractionRead {
-  const b = barsIn.filter((x) => [x.open, x.high, x.low, x.close].every((v) => fin(v) && v > 0) && fin(x.volume) && x.volume >= 0
+  const all = barsIn.filter((x) => [x.open, x.high, x.low, x.close].every((v) => fin(v) && v > 0) && fin(x.volume) && x.volume >= 0
+    && x.low <= Math.min(x.open, x.close) && x.high >= Math.max(x.open, x.close));
+  const r = scoreCore(all, all);
+  if (r.score !== null || !/new high in the last 3 weeks/.test(r.verdict)) return r;
+  // zzz1339 — at a new high: find the base it broke out of (the latest day in the last 60 sessions whose high beat the
+  // highest high of the base before it, where that base was 3+ weeks old) and score that base, judged at today's price
+  const n = all.length;
+  for (let i = n - 1; i >= Math.max(80, n - 60); i--) {
+    const lo = Math.max(0, i - 325), hiEnd = i - 6;
+    let L = lo;
+    for (let k = lo; k <= hiEnd; k++) if (all[k].high > all[L].high) L = k;
+    if (all[i].high <= all[L].high || i - 1 - L < 15) continue;
+    // i = breakout day; the base is everything before it
+    const base = scoreCore(all.slice(0, i), all);
+    if (base.score === null) continue;
+    const ago = n - 1 - i;
+    return { ...base, brokeOutAgo: ago, verdict: `Broke out of this base ${ago === 0 ? 'today' : `${ago} session${ago === 1 ? '' : 's'} ago`} — ${base.toPivot! >= 0 ? `now ${base.toPivot}% above its pivot${base.toPivot! > 8 ? ' (late)' : ''}` : `now back ${Math.abs(base.toPivot!)}% below its pivot${base.toPivot! < -3 ? ' (breakout failing)' : ''}`}${base.count < 2 ? ' · the base had no shrinking pullbacks (not a VCP)' : ''}` };
+  }
+  return { ...r, verdict: 'Running at new highs with no base in the last 3 months — nothing to score' };
+}
+
+function scoreCore(baseIn: CBar[], full: CBar[]): ContractionRead {
+  const b = baseIn.filter((x) => [x.open, x.high, x.low, x.close].every((v) => fin(v) && v > 0) && fin(x.volume) && x.volume >= 0
     && x.low <= Math.min(x.open, x.close) && x.high >= Math.max(x.open, x.close));   // zzz1337c: no zero / broken bars
   const empty = (verdict: string): ContractionRead => ({ score: null, grade: null, verdict, count: 0, depths: [], all: [], weeks: null, firstDepth: null, lastDepth: null,
     footprint: null, pivot: null, toPivot: null, volDry: null, higherLows: null, priorRise: null, parts: [], caps: [] });
   if (b.length < 80) return empty(`Needs 80 daily bars, has ${b.length}.`);
-  const n = b.length, c = b.map((x) => x.close), close = c[n - 1];
+  const n = b.length, c = full.map((x) => x.close), close = c[c.length - 1];
   // typical daily range (median 14-day true range %) → swing threshold
   const tr: number[] = [];
   for (let i = Math.max(1, n - 100); i < n; i++) tr.push(Math.max(b[i].high - b[i].low, Math.abs(b[i].high - b[i - 1].close), Math.abs(b[i].low - b[i - 1].close)) / b[i].close);
@@ -151,7 +175,7 @@ export function contractionScore(barsIn: CBar[]): ContractionRead {
   add('Near the pivot', 5, posFrac, `${toPivot > 0 ? `${toPivot}% above` : `${Math.abs(toPivot)}% below`} the pivot ${r2(pivot)}`);
   let score = Math.round(parts.reduce((s, p) => s + p.points, 0));
   const caps: string[] = [];
-  const s200 = sma(c, 200, n - 1), s50 = sma(c, 50, n - 1);
+  const s200 = sma(c, 200, c.length - 1), s50 = sma(c, 50, c.length - 1);
   const cap = (v: number, why: string) => { if (score > v) { score = v; caps.push(why); } };
   if (fin(s200) && close < s200) cap(40, 'under the 200-day average — not a Stage 2 base (max 40)');
   if (fin(s50) && close < s50) cap(70, 'under the 50-day average (max 70)');

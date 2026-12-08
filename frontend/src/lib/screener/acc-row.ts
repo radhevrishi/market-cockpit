@@ -20,7 +20,7 @@ export const gradeOfRank = (r: unknown): AccGrade | null => (r === 5 ? 'A' : r =
 /** The numeric figures stored per company and carried on a row (nulls left out). */
 export const ACC_NUM_KEYS = ['accS', 'accR', 'accD', 'disD', 'chD', 'cmf21', 'cmf65', 'obvSlope', 'obvLead', 'bigUpW', 'bigDnW', 'vdu', 'vboD', 'vboX', 'distWarn'] as const;
 /** Every accumulation field on a row: the numbers, the grade letter (`accG`) and the score's parts (`accP`, for the explanation). */
-export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM', 'volumeQuality', 'volumeQualityAt', 'volumeQualityV', 'ctrS', 'ctrT', 'ctrW', 'ctrD1', 'ctrDL', 'ctrPv', 'ctrTp', 'ctrVd', 'ctrV'] as const satisfies ReadonlyArray<keyof ScreenRow>;
+export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM', 'volumeQuality', 'volumeQualityAt', 'volumeQualityV', 'ctrS', 'ctrT', 'ctrW', 'ctrD1', 'ctrDL', 'ctrPv', 'ctrTp', 'ctrVd', 'ctrBo', 'ctrV'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 /** India's delivery fields (from NSE's price files). */
 export const DLV_ROW_KEYS = ['dlv10', 'dlvChg'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 
@@ -51,7 +51,7 @@ export function accEntry(done: DailyBars, market?: ScreenMarket, now?: Date): Ac
       const cr=contractionScore(b);(out as any).ctrV=CONTRACTION_VERSION;   // stamped even with no base, so the company is not re-read for it
       if(cr.score!==null){const o:any=out;o.ctrS=cr.score;o.ctrT=cr.count;
         if(fin(cr.weeks))o.ctrW=cr.weeks;if(fin(cr.firstDepth))o.ctrD1=cr.firstDepth;if(fin(cr.lastDepth))o.ctrDL=cr.lastDepth;
-        if(fin(cr.pivot))o.ctrPv=cr.pivot;if(fin(cr.toPivot))o.ctrTp=cr.toPivot;if(fin(cr.volDry))o.ctrVd=cr.volDry;}
+        if(fin(cr.pivot))o.ctrPv=cr.pivot;if(fin(cr.toPivot))o.ctrTp=cr.toPivot;if(fin(cr.volDry))o.ctrVd=cr.volDry;if(fin(cr.brokeOutAgo))o.ctrBo=cr.brokeOutAgo;}
     }
   }catch{/* never block screener build */}
   return out;

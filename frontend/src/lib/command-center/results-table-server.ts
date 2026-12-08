@@ -20,7 +20,7 @@ const TTL = 30 * 60_000;
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const MON: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
 const endOf = (h: string): string | null => {
-  const m = /^([A-Z][a-z]{2}) (\d{4})$/.exec(String(h).trim());
+  const m = /^([A-Z][a-z]{2}) (\d{4})(?:\s*\(S\))?$/.exec(String(h).trim());   // zzz1339: '(S)' = screener.in's standalone year
   if (!m || !MON[m[1]]) return null;
   return new Date(Date.UTC(Number(m[2]), Number(MON[m[1]]), 0)).toISOString().slice(0, 10);   // last day of that month
 };
@@ -38,7 +38,7 @@ function inPeriods(t: Table | null, kind: 'Q' | 'Y'): PeriodIn[] {
   const out: PeriodIn[] = [];
   t.headers.forEach((h, i) => {
     const e = endOf(h); if (!e) return;
-    out.push({ end: e, label: shortLabel(e, kind, 3), sales: at(s, i), ebitda: at(op, i), pat: at(np, i), eps: at(eps, i) });
+    out.push({ end: e, label: shortLabel(e, kind, 3) + (/\(S\)/.test(h) ? ' S' : ''), sales: at(s, i), ebitda: at(op, i), pat: at(np, i), eps: at(eps, i) });
   });
   return out;
 }
@@ -78,6 +78,7 @@ async function buildIn(t: string): Promise<ResultsPayload> {
   const { dbQuery } = await import('../db');
   const r = await dbQuery<{ payload: any }>(`SELECT payload FROM screener_store WHERE market = 'IN' AND ticker = $1 AND kind = 'fund'`, [t]).catch(() => []);
   let raw = r[0]?.payload?.raw ?? null;
+  const basis: string = r[0]?.payload?.basis ?? 'consolidated';
   const notes: string[] = [];
   if (!raw) {
     const { readCompany } = await import('../screener/in-build');
@@ -90,6 +91,37 @@ async function buildIn(t: string): Promise<ResultsPayload> {
   if (!raw) return empty;
   const Q: Table | null = raw?.T?.q ?? null, A: Table | null = raw?.T?.a ?? null, BS: Table | null = raw?.T?.bs ?? null;
   const qs = inPeriods(Q, 'Q'), ys = inPeriods(A, 'Y');
+  // zzz1338b — screener.in's consolidated tables can skip years (CUPID: no consolidated Mar 2022 – Sep 2023, so the quarters jumped
+  // from Dec-21 to Dec-23 and every year-ago growth was blank). Fill the missing periods from the company's standalone page,
+  // marked "S" as screener.in marks them.
+  const gappy = (ps: PeriodIn[], days: number) => ps.some((p, i) => i > 0 && Date.parse(p.end) - Date.parse(ps[i - 1].end) > days * 86_400_000);
+  if (basis !== 'standalone' && (gappy(qs, 100) || gappy(ys, 380))) {
+    try {
+      const { fetchScreenerHtml } = await import('../earnings/screener-fetch');
+      const { rawFromHtml } = await import('../screener/in-assemble');
+      const { screenerSymbol } = await import('../earnings/screener-documents');
+      const got = await fetchScreenerHtml(`https://www.screener.in/company/${encodeURIComponent(screenerSymbol(t))}/`, 15_000);
+      const sraw: any = got.html ? rawFromHtml(got.html, {}) : null;
+      const fill = (have: PeriodIn[], extra: PeriodIn[]) => {
+        const ends = new Set(have.map((p) => p.end));
+        const lastEnd = have[have.length - 1]?.end ?? '0000';
+        let added = 0;
+        for (const p of extra) if (!ends.has(p.end) && p.end < lastEnd) { have.push({ ...p, label: `${p.label} S` }); added++; }
+        have.sort((a, b) => a.end.localeCompare(b.end));
+        return added;
+      };
+      if (sraw) {
+        const nq = fill(qs, inPeriods(sraw?.T?.q ?? null, 'Q')), ny = fill(ys, inPeriods(sraw?.T?.a ?? null, 'Y'));
+        if (nq + ny) notes.push(`${nq + ny} period${nq + ny === 1 ? '' : 's'} marked "S" come from the standalone figures: screener.in has no consolidated figures for them.`);
+      }
+    } catch { /* consolidated only */ }
+    // say where screener.in has no figures at all (neither consolidated nor standalone)
+    for (const [ps, days, kind] of [[qs, 100, 'quarters'], [ys, 380, 'years']] as const) {
+      const holes: string[] = [];
+      ps.forEach((p, i) => { if (i > 0 && Date.parse(p.end) - Date.parse(ps[i - 1].end) > days * 86_400_000) holes.push(`${ps[i - 1].label.replace(/ S$/, '')} → ${p.label.replace(/ S$/, '')}`); });
+      if (holes.length) notes.push(`No figures on screener.in between ${holes.join(', ')} (${kind}); growth next to a gap is left blank.`);
+    }
+  }
   const bal: BalanceIn[] = [];
   if (BS?.headers?.length) {
     const eq = rowOf(BS, 'Equity Capital'), rs = rowOf(BS, 'Reserves'), bor = rowOf(BS, 'Borrowings', 'Borrowing');

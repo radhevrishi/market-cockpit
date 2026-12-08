@@ -180,6 +180,7 @@ export interface ScreenRow {
   ctrDL?: number;    // last contraction, %
   ctrPv?: number;    // pivot (high of the last contraction)
   ctrTp?: number;    // % from the close to the pivot (negative = below)
+  ctrBo?: number;    // zzz1339 — at new highs: sessions since it broke out of the scored base
   ctrVd?: number;    // last-contraction volume ÷ volume before the base (middle values)
   ctrV?: number;     // engine version
   accS?: number | null;      // accumulation score 0–100
