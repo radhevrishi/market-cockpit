@@ -4753,3 +4753,13 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   capacity needs "capacity … from X unit to Y unit" or "doubling our capacity" in one sentence — not "double wall lines",
   "revenue-generating capacity", "capacity to …", industry / national figures ("in India", projected, sector); quote starts at
   the measured step. "Platform", "value-added", routine launches are no longer a new engine.
+- zzz1343 (8 Dec): speed + cost pass over all 106 nav tabs (measured in the owner's browser; no console errors anywhere).
+  Stock screener answer is now compressed by its own route (`compressKey`; its no-transform header had kept it plain: 13 MB a
+  visit → 2.5 MB). Server freezes of 3–6 s every ~10 min = the screener builds' per-company figure + pattern reads (tech-fetch
+  worker loop) never yielding — now `yieldToServer()` after each company. NSE ignores from/to dates (zzz1332c): the latest list is
+  kept 3 min and reused for any window once an answer proved the dates were ignored (`nseLatest` in nse-bse-feed). Entry Desk
+  chart reads remembered across list changes (`askedRef`; 98 → ~30 calls). `lib/bench-client.ts` fetchBenchShared (30 s) for
+  the Conviction tab + use-book. Technicals refresh checks the manifest at most every 10 min (`mb_tech_last_check_v1`).
+  Multi-chart fits the window (`data-fit`, measured top). Weekly Review uses the app font. Portfolio Catalysts (IN + US)
+  explanation in a closed <details>. AI spend Dec 1–8 = $3.94 — no AI change needed. Use /api/v1/ops/heap?cpu=60 across a
+  job's slot to find freezes; system-status → memory.heavyJobs gives the job times.
