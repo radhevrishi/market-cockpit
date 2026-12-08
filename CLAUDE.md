@@ -4776,3 +4776,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (NSE per-symbol list leak, fixed at source in zzz1330f). `namesOtherCompany` drops such catalysts in `hitsOf` and such rows in
   `reviewItem` (so stored rows are cleaned on read). Next Cupid ≥ 65 = 0 is real (top 64, KANOHAR).
 
+- zzz1348 (8 Dec): kvSet skips the JSON.stringify size measure when it cannot change the decision (value > cap or < half cap with no
+  control chars); guidance universe last-good copy written at most every 30 min (real store only). Screener-slot stall work.
+- zzz1349/1350 (8 Dec): Transformational Gainers — market counts follow the filters; new default "💪 Strong only" chip (owner choice:
+  strong events only, both markets) = Transformational strength or High multibagger potential; persisted in the filter key.

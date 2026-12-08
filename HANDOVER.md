@@ -93,7 +93,7 @@ Detailed history of every patch is in `CLAUDE.md`, starting at §24; one line pe
    - `curl -s https://market-cockpit-production.up.railway.app/api/healthz` shows a small `up_s` (fresh start);
    - `/api/v1/system-status` `build.commit` = your commit.
 5. Add one line for the patch to the bottom of `CLAUDE.md`, and update this file's sections 7–8.
-   - **Patch numbering:** last used **zzz1347** → next is **zzz1348**.
+   - **Patch numbering:** last used **zzz1350** → next is **zzz1351**.
    - A push of only `CLAUDE.md` / `HANDOVER.md` also redeploys (harmless).
 
 ### Hard rules that bite (tests enforce most)
