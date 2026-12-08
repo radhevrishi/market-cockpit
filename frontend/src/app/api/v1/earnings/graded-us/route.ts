@@ -90,6 +90,7 @@ import {
 } from '@/lib/us-earnings-core';
 import { priorGuidanceFor, compareToGuide, type GuideVsActual } from '@/lib/us-prior-guidance';
 import { quadrantScore } from '@/lib/earnings-grade-shared';
+import { repairUsMarketCaps } from '@/lib/us-mcap-repair-server';
 import {
   usEasternDate, edgarFilingDateNow, classifyXbrlFreshness, snapshotFresh, normalizeUsTicker, mergeExclusions, formatExclusions,
   type ExclusionCounts,
@@ -891,6 +892,8 @@ async function withSessionDedupe(payload: any, date: string, days: number, expli
       }
     }
   } catch { /* never let the margin rule break the page */ }
+  // zzz1367 — two-share-class companies: market value from the exchange list when the filing's share count is one class or missing
+  if (payload?.by_tier) await repairUsMarketCaps((Object.values(payload.by_tier) as any[][]).flat());
   return withSessionDedupeInner(payload, date, days, explicit);
 }
 async function withSessionDedupeInner(payload: any, date: string, days: number, explicit: string): Promise<any> {

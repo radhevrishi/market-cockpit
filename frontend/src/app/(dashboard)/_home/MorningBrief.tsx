@@ -299,7 +299,22 @@ export default function MorningBrief() {
       .sort((a, b) => toolsOf(b).length - toolsOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
     return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
   }, [newEntries, tool, multiMin]);
-  const catalysts = useMemo(() => pickDiverseCatalysts(rows.filter((r) => show(r.market) && r.list === 'READY' && !isHeldRow(r)), 8, 2), [rows, mk, heldSet]);
+  // zzz1367 — names at an entry AND clean names still waiting for one (no vetoes); never names you own.
+  const catalysts = useMemo(() => pickDiverseCatalysts(rows.filter((r) => show(r.market) && !isHeldRow(r)
+    && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), 8, 2), [rows, mk, heldSet]);
+  // the share's move since the catalyst's day (free daily prices, same source as Transformational Gainers "Since added")
+  const [since, setSince] = useState<Record<string, any>>({});
+  const sinceKeys = useMemo(() => catalysts.filter((r) => r.cat.ev.date).map((r) => `${r.market}:${r.ticker}:${String(r.cat.ev.date).slice(0, 10)}`), [catalysts]);
+  useEffect(() => {
+    const want = sinceKeys.filter((k) => !(k in since));
+    if (!want.length) return;
+    let alive = true;
+    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want }), signal: AbortSignal.timeout(30_000) })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive) setSince((p) => { const n = { ...p }; for (const k of want) n[k] = j?.moves?.[k] ?? null; return n; }); });
+    return () => { alive = false; };
+  }, [sinceKeys]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const intelAgeH = intel?.at && now ? (now.getTime() - Date.parse(intel.at)) / 3_600_000 : null;
   const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
@@ -462,13 +477,43 @@ export default function MorningBrief() {
             )}
           </Card>
 
-          <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →" note={`a mix of kinds — results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : ''}`}>
-            {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => (
-              <Line key={`c-${r.key}`} href={`/ideas?view=ranking`}
-                left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company || ''}</span></>}
-                right={<span><span style={{ fontSize: 11, fontWeight: 800, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', marginRight: 6, color: r.cat.type === 'RESULTS' ? 'var(--mc-text-3)' : 'var(--mc-cyan)' }}>{CAT_LABEL[r.cat.type as CatType]}</span>score {r.score}</span>}
-                sub={`${r.cat.ev.line || ''}${r.cat.others.length ? ` · also: ${r.cat.others.slice(0, 3).map((t: CatType) => CAT_LABEL[t].toLowerCase()).join(', ')}` : ''}${r.familyCount ? ` · ${r.familyCount} kinds of evidence` : ''}`} />
-            ))}
+          <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →"
+            note={`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}>
+            {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
+              const c = r.cat;
+              const sk = c.ev.date ? `${r.market}:${r.ticker}:${String(c.ev.date).slice(0, 10)}` : '';
+              const mv = sk ? since[sk] : undefined;
+              const age = c.ageDays == null ? '' : c.ageDays === 0 ? 'today' : c.ageDays === 1 ? 'yesterday' : `${c.ageDays} d ago`;
+              const dateTxt = c.ev.date ? `${new Date(String(c.ev.date).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} · ${age}` : 'date not known';
+              const at = r.list === 'READY' && r.entry;
+              const chip = (txt: ReactNode, col: string, title?: string) => <span title={title} style={{ fontSize: 11, fontWeight: 800, border: `1px solid ${col}`, color: col, borderRadius: 6, padding: '0 6px', whiteSpace: 'nowrap' }}>{txt}</span>;
+              return (
+                <NavLink key={`c-${r.key}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`} style={{ textDecoration: 'none', display: 'block' }}>
+                  <div style={{ padding: '8px 0', borderTop: '1px solid var(--mc-border-1)' }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 900, color: 'var(--mc-text-1)' }}><Flag m={r.market} /> {r.ticker}</span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--mc-text-3)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{r.company || ''}</span>
+                      <span style={{ marginLeft: 'auto', display: 'flex', gap: 5, alignItems: 'baseline' }}>
+                        {chip(CAT_LABEL[c.type as CatType], c.type === 'RESULTS' ? 'var(--mc-text-3)' : 'var(--mc-cyan)')}
+                        {c.size ? chip(c.size.text, c.size.factor >= 1.1 ? 'var(--mc-bullish)' : c.size.factor < 0.7 ? 'var(--mc-text-4)' : 'var(--mc-text-2)', 'How big the catalyst is next to the company') : null}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--mc-text-2)', marginTop: 3, lineHeight: 1.4 }}>{c.line}</div>
+                    <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.4 }}><b style={{ color: 'var(--mc-text-2)' }}>Why it matters:</b> {c.why}</div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--mc-text-3)', marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
+                      <span title="When the catalyst was filed / reported">📅 {dateTxt}</span>
+                      <span title="Share price move from the close on the catalyst day to the latest close">
+                        {mv === undefined ? 'price since: …' : mv == null || mv.pct == null ? 'price since: —'
+                          : <>price since: <b style={{ color: mv.pct >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{mv.pct >= 0 ? '+' : ''}{mv.pct.toFixed(1)}%</b>{mv.pct >= 25 ? ' (much already priced in)' : ''}</>}
+                      </span>
+                      <span>{at ? <b style={{ color: 'var(--mc-bullish)' }}>At an entry: {String(r.entry.kind || 'support')}{r.entry.riskPct != null ? `, stop ${Number(r.entry.riskPct).toFixed(1)}% below` : ''}</b> : <span style={{ color: 'var(--mc-warn)' }}>No entry yet — wait for a pullback / base</span>}</span>
+                      <span title={(r.hubs || []).join(', ')}>{toolsOf(r).length} tools{c.others.length ? ` · also ${c.others.slice(0, 3).map((t: CatType) => CAT_LABEL[t].toLowerCase()).join(', ')}` : ''}</span>
+                      <span style={{ marginLeft: 'auto' }}>score {r.score}</span>
+                    </div>
+                  </div>
+                </NavLink>
+              );
+            })}
           </Card>
         </div>
 

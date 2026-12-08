@@ -194,6 +194,15 @@ const isBadEpsLabel = (s: string) =>
   || (/\bbasic\b/i.test(s) && !/basic\s*(?:and|&|\/|,)\s*diluted/i.test(s));
 
 const REVENUE = /^(?:total\s+)?(?:net\s+)?(?:operating\s+)?(?:revenues?|sales|net\s+sales|revenues?\s+from\s+services)(?:\s*,?\s*net)?(?:\s*\(.*\))?$/i;   // zzz1163: ManpowerGroup "Revenues from services (a)"
+// zzz1367 — two total-revenue shapes the ladder above missed, so the PRELIM card showed no revenue at all:
+// Copart "Total service revenues and vehicle sales" and Buckle "SALES, Net of returns and allowances". Still
+// accepted only when the row's year-ago column reproduces the XBRL year-ago revenue (pass 1 below).
+const REVENUE_ALT = /^(?:total\s+(?:[a-z]+\s+){0,2}(?:revenues?|sales)\s+and\s+(?:[a-z]+\s+){0,2}(?:revenues?|sales)|(?:net\s+)?sales\s*,?\s*net\s+of\s+(?:returns|discounts)(?:\s*,?\s*(?:and\s+)?(?:allowances|discounts|returns))*)$/i;
+const REVENUE_ALT_EXCLUDE = /non-?gaap|adjusted|pro\s*forma|constant\s+currency|organic|comparable|cost\s+of|deferred|segment|per\s+share|%|percent|growth|change|guidance|outlook/i;
+export function isRevenueRowLabel(lbl: string): boolean {
+  if (REVENUE.test(lbl) && !EXCLUDE.test(lbl.replace(/^(total\s+)?(net\s+)?(revenues?\s+from\s+services|revenues?|sales)/i, ''))) return true;
+  return REVENUE_ALT.test(lbl) && !REVENUE_ALT_EXCLUDE.test(lbl);
+}
 // "Consolidated operating profit" is the same line as "Operating profit", and
 // leaving the qualifier out of the shape cost Lockheed Martin its margin
 // entirely: its release states "Consolidated operating profit | $2,479 | $748"
@@ -924,7 +933,7 @@ export function financialsFromReleaseHtml(html: string, yearAgo: YearAgoRef, opt
     for (let ti = 0; ti < tables.length; ti++) {
       for (const r of tables[ti].rows) {
         const lbl = cleanLabel(r.label);
-        if (!lbl || !REVENUE.test(lbl) || EXCLUDE.test(lbl.replace(/^(total\s+)?(net\s+)?(revenues?\s+from\s+services|revenues?|sales)/i, ''))) continue;   // zzz1163: a services company's only revenue line (MAN) — still has to reproduce last year's total
+        if (!lbl || !isRevenueRowLabel(lbl)) continue;   // zzz1163: a services company's only revenue line (MAN) — still has to reproduce last year's total
         if (OUTLOOK_ZONE.test(r.rest)) continue;
         const b = binds[ti];
         const h = b ? matchBound(b.pick(r), yearAgo.revenue, false, null, lbl, ti)

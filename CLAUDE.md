@@ -4851,3 +4851,13 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1366 (8 Dec): guidance AI check default daily cap $0.40 (owner approved; was $0.20; env GU_AI_CHECK_DAILY_USD wins). Screener
   store reads (`kind` fund / tech) go through `pagedStoreRows` (lib/screener/store-paged.ts: 300 rows a page in ticker order, pause
   between pages; null = a page failed) — the one big SELECT made pg parse ~2,600 JSON rows in one go. India row loop 25 a slice.
+- zzz1367 (8 Dec): US grades checked against SEC filings (145 rows, 9 sessions; Dell, Copart, Buckle line by line — figures right).
+  Fixes: (a) early (pre-10-Q) release reads missed two total-revenue shapes — Copart "Total service revenues and vehicle sales",
+  Buckle "SALES, Net of returns and allowances" (`isRevenueRowLabel` in us-pr-financials, still validated against the year-ago XBRL);
+  (b) two-share-class companies (HOV $46M, WMG / VLGEA / IMKTA $0) get market value from the US screener snapshot when the filing's
+  count is one class or missing (`lib/us-mcap-repair(-server).ts`, applied on every graded-us serve and on /api/v1/bench-us; row
+  `market_cap_source`). Open: an 8-K PRELIM row stays on the US bench after its 10-Q lands (EVRG, APA no revenue) — such rows fail the
+  CB sales gate anyway. Home Top catalysts rebuilt (`lib/home-catalysts.ts`): catalyst sized (order ÷ sales, amount ÷ market value,
+  guidance raise %, result growth), aged, typed (order stated as % of sales = order win; lenders never "capacity"), lines cleaned
+  (no "(multibagger chance …)", no half words), "why it matters", price since the catalyst day (/api/v1/transformational/since),
+  entry status; includes clean WATCH names (no vetoes) marked "no entry yet"; rank = score × size × freshness.

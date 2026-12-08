@@ -19,6 +19,7 @@
 // needs, without ~800 KB of grade cards.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { repairUsMarketCaps } from '@/lib/us-mcap-repair-server';
 import { NextResponse } from 'next/server';
 import { gunzipSync } from 'zlib';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -107,6 +108,7 @@ async function benchGET(req: Request) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
+  await repairUsMarketCaps(payload.entries);   // zzz1367 — two-share-class companies
   return NextResponse.json({ ...payload, source, ...(note ? { note } : {}), current_engine_version: US_ENGINE_VERSION },
     { headers: { 'Cache-Control': 'no-store' } });
 }
