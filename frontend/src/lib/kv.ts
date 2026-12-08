@@ -17,7 +17,7 @@
  */
 
 import { Redis } from '@upstash/redis';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync, gzip } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { MemoryKvStore } from './kv-memory';
 import { VERSIONED_SET_LUA, parseVersionedResult, type VersionedValue } from './kv-versioned';
@@ -227,6 +227,11 @@ export function unchangedWriteSkippable(prev: { hash: string; at: number; ttl: n
 const GZ_MARK = '__mc_gz';
 export function packLarge(serialized: string): { [GZ_MARK]: 1; d: string } {
   return { [GZ_MARK]: 1, d: gzipSync(Buffer.from(serialized, 'utf8'), { level: 6 }).toString('base64') };
+}
+// zzz1344 — the same packing off the main thread: an 8–11 MB value took a few hundred ms of synchronous gzip inside
+// kvSet, holding every other request. zlib's async gzip runs in the thread pool; the bytes are identical.
+export function packLargeAsync(serialized: string): Promise<{ [GZ_MARK]: 1; d: string }> {
+  return new Promise((resolve, reject) => gzip(Buffer.from(serialized, 'utf8'), { level: 6 }, (err, out) => (err ? reject(err) : resolve({ [GZ_MARK]: 1, d: out.toString('base64') }))));
 }
 export function unpackLarge<T = any>(v: any): T {
   if (v && typeof v === 'object' && v[GZ_MARK] === 1 && typeof v.d === 'string') {
@@ -590,7 +595,7 @@ export async function kvSet(key: string, value: any, ttlSeconds?: number): Promi
   if (wireBytes > KV_PACK_ABOVE_BYTES) {
     // zzz985: store it compressed instead of not at all
     let packed: { __mc_gz: 1; d: string } | null = null;
-    try { packed = packLarge(serialized); } catch { packed = null; }
+    try { packed = await packLargeAsync(serialized); } catch { packed = null; }
     const packedBytes = packed ? packed.d.length + 20 : Infinity;
     if (!packed || packedBytes > remoteMaxBytes()) {
       console.warn(`[KV] Skipping remote SET for ${key} — payload ${(wireBytes / 1048576).toFixed(1)} MB on the wire > ${(KV_REMOTE_MAX_BYTES / 1048576).toFixed(0)} MB safety cap even compressed. (Memory cache still populated.)`);

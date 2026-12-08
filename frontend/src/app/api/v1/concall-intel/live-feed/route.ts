@@ -26,7 +26,7 @@ import { parseListOptions, shapeLiveFeedPayload } from '@/lib/lean-view';
 import { privateCache } from '@/lib/swr-cache';
 import { fetchNSEAnnouncements, fetchBSEAnnouncements, type FilingRecord } from '@/lib/nse-bse-feed';
 import { scoreBullish, type BullishScore, type ConcallFilingType } from '@/lib/concall-bullish';
-import { loadConcallWindow, classifyConcallFiling, dedupeConcallFilings, displaySubject, buildFeedStatus, countConcalls, LAST_OK_KEY, type WindowStore, type FeedStatus } from '@/lib/concall-feed';
+import { loadConcallWindow, classifyConcallFiling, dedupeConcallFilingsAsync, displaySubject, buildFeedStatus, countConcallsAsync, yieldEvery, LAST_OK_KEY, type WindowStore, type FeedStatus } from '@/lib/concall-feed';
 // PATCH 0934 — Haiku import REMOVED from Signals pipeline per user
 // directive. Wrapper stays available at @/lib/anthropic-classifier for the
 // /api/v1/haiku/health diagnostic endpoint and any FUTURE non-Signals use.
@@ -330,7 +330,10 @@ async function handleLiveFeed(req: NextRequest) {
   // detail says transcript vs recording vs intimation. Business-update,
   // investor-call and analyst-meet transcripts are TRANSCRIPTs too.
   const candidates: Array<{ filing: FilingRecord; filing_type: ConcallFilingType }> = [];
-  for (const raw of dedupeConcallFilings([...merged.values()])) {
+  // zzz1344 — thousands of filings: yield to waiting requests every 200 rows (the radar slot froze the site ~5 s)
+  let ci = 0;
+  for (const raw of await dedupeConcallFilingsAsync([...merged.values()])) {
+    await yieldEvery(ci++);
     const cls = classifyConcallFiling(raw.subject, raw.detail);
     if (!cls.filing_type) continue;
     const f: FilingRecord = raw.detail ? { ...raw, subject: displaySubject(raw) } : raw;
@@ -476,7 +479,9 @@ async function handleLiveFeed(req: NextRequest) {
   const all: ScoredFiling[] = [];
   // Track which hashes we score fresh this request (for KV write-back)
   const freshlyScored: ScoredFiling[] = [];
+  let si = 0;
   for (const { filing: f, filing_type } of candidates) {
+    await yieldEvery(si++, 50);   // zzz1344 — scoring reads PDF text through many regexes; let requests in between
     // PATCH 0412 — Cache hit short-circuit. If we've scored this filing
     // before, use the persisted payload directly. Skip extraction + scoring.
     const cached = cachedScored.get(f.content_hash);
@@ -672,7 +677,7 @@ async function handleLiveFeed(req: NextRequest) {
   } else if (anyOk && merged.size > 0) {
     lastOk = { at: nowIso };
   }
-  const counts = countConcalls(deduped);
+  const counts = await countConcallsAsync(deduped);
   const fetch_status = buildFeedStatus({
     nse: win.nse, bse: win.bse, nse_reason: win.nse_reason, bse_reason: win.bse_reason,
     announcements_total: merged.size,

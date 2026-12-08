@@ -63,7 +63,27 @@ const CALL_RE = /\bcon(?:ference)?\.?\s*call\b|\bconcall\b|\binvestor(?:s)?\s+(?
  * Earnings-call, business-update, investor-call and analyst-meet transcripts
  * all count as concalls. A routine notice of an upcoming call does not.
  */
+// zzz1344 — the same filing is classified 4–5 times per feed build (dedupe, the feed's classify pass, the counts, the radar's
+// own passes), each time through ~25 long regexes: ~5 s of one synchronous stretch at the radar slot (profiled 8 Dec 12:07).
+// The answer depends only on subject + detail, so it is remembered (a bounded map; cleared when full) and a copy handed out.
+const CLASSIFY_MEMO = new Map<string, ConcallClass>();
+const CLASSIFY_MEMO_MAX = 60_000;
 export function classifyConcallFiling(subject: string, detail?: string | null): ConcallClass {
+  const memoKey = `${subject || ''}\u0001${detail || ''}`;
+  const hit = CLASSIFY_MEMO.get(memoKey);
+  if (hit) return { ...hit };
+  const out = classifyConcallFilingUncached(subject, detail);
+  if (CLASSIFY_MEMO.size >= CLASSIFY_MEMO_MAX) CLASSIFY_MEMO.clear();
+  CLASSIFY_MEMO.set(memoKey, out);
+  return { ...out };
+}
+
+/** Yield to waiting requests every `every` rows of a long synchronous loop (the feed has thousands of filings). */
+export async function yieldEvery(i: number, every = 200): Promise<void> {
+  if (i > 0 && i % every === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+function classifyConcallFilingUncached(subject: string, detail?: string | null): ConcallClass {
   const text = `${subject || ''} ${detail || ''}`.replace(/\s+/g, ' ').trim();
   const hasTranscript = TRANSCRIPT_RE.test(text) && !(FUTURE_TRANSCRIPT_RE.test(text) && !/\btranscripts?\s+of\b/i.test(text));
   const agm = AGM_RE.test(text);
@@ -121,6 +141,24 @@ export function dedupeConcallFilings(filings: FilingRecord[]): FilingRecord[] {
   for (const f of filings) if (!byHash.has(f.content_hash)) byHash.set(f.content_hash, f);
   const out = new Map<string, FilingRecord>();
   for (const f of byHash.values()) {
+    const cls = classifyConcallFiling(f.subject, f.detail);
+    const kindKey = cls.kind && cls.kind !== 'OTHER' ? cls.kind : `${f.exchange}|${f.subject.toLowerCase()}`;
+    const key = `${normCompany(f.company_name) || f.symbol.toLowerCase()}|${f.filing_datetime.slice(0, 10)}|${kindKey}`;
+    const prev = out.get(key);
+    if (!prev) { out.set(key, f); continue; }
+    if (prev.exchange !== 'NSE' && f.exchange === 'NSE') out.set(key, f);
+  }
+  return [...out.values()];
+}
+
+/** dedupeConcallFilings, yielding to the server every 200 rows (zzz1344). Same result. */
+export async function dedupeConcallFilingsAsync(filings: FilingRecord[]): Promise<FilingRecord[]> {
+  const byHash = new Map<string, FilingRecord>();
+  for (const f of filings) if (!byHash.has(f.content_hash)) byHash.set(f.content_hash, f);
+  const out = new Map<string, FilingRecord>();
+  let i = 0;
+  for (const f of byHash.values()) {
+    await yieldEvery(i++);
     const cls = classifyConcallFiling(f.subject, f.detail);
     const kindKey = cls.kind && cls.kind !== 'OTHER' ? cls.kind : `${f.exchange}|${f.subject.toLowerCase()}`;
     const key = `${normCompany(f.company_name) || f.symbol.toLowerCase()}|${f.filing_datetime.slice(0, 10)}|${kindKey}`;
@@ -386,6 +424,18 @@ export function buildFeedStatus(input: {
       ? `${countLine}. That is a low count — a quiet stretch between results waves.`
       : `${countLine}.`,
   };
+}
+
+/** countConcalls, yielding to the server every 200 rows (zzz1344). Same result. */
+export async function countConcallsAsync(filings: Array<Pick<FilingRecord, 'subject' | 'detail'>>): Promise<{ concall_filings: number; transcripts: number }> {
+  let concall = 0, tx = 0, i = 0;
+  for (const f of filings) {
+    await yieldEvery(i++);
+    const c = classifyConcallFiling(f.subject, f.detail);
+    if (c.is_concall || c.kind === 'INVESTOR_PRESENTATION') concall++;
+    if (c.is_transcript && c.is_concall) tx++;
+  }
+  return { concall_filings: concall, transcripts: tx };
 }
 
 /** Counts used by buildFeedStatus, from a list of (already deduped) filings. */

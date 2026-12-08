@@ -35,7 +35,7 @@ import {
   type RadarDocVerdict, type RadarFunnel, type RadarDocClass,
 } from '@/lib/radar-doc-class';
 import { buildRadarEvidenceRecord, type RadarEvidenceRecord } from '@/lib/concall-evidence-ledger';
-import { classifyConcallFiling, type FeedStatus } from '@/lib/concall-feed';
+import { classifyConcallFiling, yieldEvery, type FeedStatus } from '@/lib/concall-feed';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -454,7 +454,9 @@ async function buildScreen(req: NextRequest, days: number, minPatterns: number, 
     return { payload: { ...emptyPayload(days, `Couldn't load the concall feed (${data.error}) — retrying`), feed_status: feedStatus }, cacheable: false };
   }
   let concallsInFeed = 0, transcriptsInFeed = 0;
+  let yi = 0;   // zzz1344 — thousands of feed rows: yield to waiting requests every 200
   for (const f of filings) {
+    await yieldEvery(yi++);
     const c = classifyConcallFiling(f.subject || '', f.detail);
     if (c.is_concall || c.kind === 'INVESTOR_PRESENTATION') concallsInFeed++;
     if (c.is_transcript && c.is_concall) transcriptsInFeed++;
@@ -475,7 +477,9 @@ async function buildScreen(req: NextRequest, days: number, minPatterns: number, 
     });
   };
   const eligible: Array<{ f: any; pre: RadarDocVerdict; url: string }> = [];
+  yi = 0;
   for (const f of filings) {
+    await yieldEvery(yi++);
     const pre = preClassifyRadarFiling(f);
     if (shouldReadRadarDoc(pre)) { eligible.push({ f, pre, url: f.attachment_urls[0] }); continue; }
     if (pre.cls === 'OUT_OF_SCOPE') { funnel.out_of_scope++; continue; }   // orders, ratings … — not listed, only counted
@@ -556,7 +560,9 @@ async function buildScreen(req: NextRequest, days: number, minPatterns: number, 
   const ranked = entries.filter((e) => e.pattern_count >= minPatterns).sort((a, b) => b.transformation_score - a.transformation_score);
   // zzz1214 — results / guidance / valuation from market data, then the lane and the "best" verdict
   const facts = await loadFacts(ranked.map((e) => e.symbol)).catch(() => new Map<string, RadarFacts>());
+  yi = 0;
   for (const e of ranked) {
+    await yieldEvery(yi++, 50);
     const fx = facts.get(String(e.symbol || '').toUpperCase());
     e.facts = fx;
     e.market_cap_cr = fx?.mcCr ?? null;

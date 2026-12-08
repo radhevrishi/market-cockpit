@@ -1353,11 +1353,38 @@ export function causalEvidence(text: string | null | undefined, changes: Readonl
   return { text: keep.join(' '), context };
 }
 
+// zzz1344 — was one regex `[^.]{0,80}\b(?:cue…)\b[^.]{0,80}` run over whole documents: the leading `[^.]{0,80}` is tried at every
+// character and backtracks 80 times there (~2 s of the :10 guidance slot, profiled 8 Dec). Same matches, found the cheap way: find the
+// cue, then take the context the old pattern took (up to 80 characters each side, never across a full stop; the greedy left part
+// reaches the LAST cue within its 80 characters, as the old pattern did).
+const TIMING_CUE_SRC = String.raw`\b(?:pull(?:ed|ing)?[- ](?:forward|in(?:to)?)|pulled ahead|accelerated (?:from|out of) (?:the )?(?:fourth|third|second|first|next|following) quarter|timing of (?:orders|shipments|revenue)|milestone payments?|one[- ]time|one[- ]off|non[- ]recurring|upfront payment|catch[- ]up (?:orders|revenue))\b`;
+const TIMING_CUE_G = new RegExp(TIMING_CUE_SRC, 'gi');
+const TIMING_CUE_Y = new RegExp(TIMING_CUE_SRC, 'iy');
+export function* timingSnippets(t: string): Generator<string> {
+  let pos = 0;
+  while (pos < t.length) {
+    TIMING_CUE_G.lastIndex = pos;
+    const m = TIMING_CUE_G.exec(t);
+    if (!m) return;
+    const k = m.index;
+    let s = k;
+    while (s > pos && k - s < 80 && t[s - 1] !== '.') s--;
+    let n = 0;
+    while (n < 80 && s + n < t.length && t[s + n] !== '.') n++;
+    let end = -1;
+    for (let j = s + n; j >= k; j--) { TIMING_CUE_Y.lastIndex = j; const y = TIMING_CUE_Y.exec(t); if (y) { end = j + y[0].length; break; } }
+    if (end < 0) { end = k + m[0].length; }
+    let e = end, c = 0;
+    while (c < 80 && e < t.length && t[e] !== '.') { e++; c++; }
+    yield t.slice(s, e);
+    pos = e > pos ? e : pos + 1;
+  }
+}
+
 export function timingEffectsOf(text: string | null | undefined): string[] | null {
   const t = splitSentences(String(text || '').replace(/\s+/g, ' ')).filter((sn) => !notEvidenceSentence(sn)).join(' ');
-  const re = /[^.]{0,80}\b(?:pull(?:ed|ing)?[- ](?:forward|in(?:to)?)|pulled ahead|accelerated (?:from|out of) (?:the )?(?:fourth|third|second|first|next|following) quarter|timing of (?:orders|shipments|revenue)|milestone payments?|one[- ]time|one[- ]off|non[- ]recurring|upfront payment|catch[- ]up (?:orders|revenue))\b[^.]{0,80}/gi;
   const out: string[] = [];
-  for (const m of t.matchAll(re)) { const p = m[0].trim().replace(/^[,;:\s]+/, ''); if (p && !out.some((x) => x === p)) out.push(p.length > 160 ? `${p.slice(0, 157)}…` : p); if (out.length >= 3) break; }
+  for (const m of timingSnippets(t)) { const p = m.trim().replace(/^[,;:\s]+/, ''); if (p && !out.some((x) => x === p)) out.push(p.length > 160 ? `${p.slice(0, 157)}…` : p); if (out.length >= 3) break; }
   return out.length ? out : null;
 }
 
@@ -2628,10 +2655,16 @@ export function mergeExtractedEvents(base: readonly GuidanceEvent[], extracted: 
   if (!extracted.length) return { events: base.slice(), replaced: [] };
   const replaced = new Set<string>();
   const near = (a: string, b: string) => Math.abs(dayNum(isoDate(a)) - dayNum(isoDate(b))) <= EXTRACTED_SAME_EVENT_DAYS;
-  for (const x of extracted) for (const e of base) {
+  // zzz1344 — the name keys were worked out again for every pair (thousands × hundreds, ~1.4 s of regex at the :10 slot): once per event now
+  const baseKey = base.map((e) => ({ t: e.ticker ? e.ticker.toUpperCase() : '', n: evNameKey(e.company) }));
+  for (const x of extracted) {
+    const xt = String(x.ticker || '').toUpperCase(), xn = evNameKey(x.company);
+    for (let i = 0; i < base.length; i++) {
+    const e = base[i];
     if (e.market !== x.market || replaced.has(e.guidance_event_id)) continue;
-    const same = (!!e.ticker && e.ticker.toUpperCase() === x.ticker.toUpperCase()) || (!!evNameKey(e.company) && evNameKey(e.company) === evNameKey(x.company));
+    const same = (!!baseKey[i].t && baseKey[i].t === xt) || (!!baseKey[i].n && baseKey[i].n === xn);
     if (same && near(e.announcement_date, x.announcement_date)) replaced.add(e.guidance_event_id);
+    }
   }
   const ids = new Set(extracted.map((x) => x.guidance_event_id));
   return { events: [...base.filter((e) => !replaced.has(e.guidance_event_id) && !ids.has(e.guidance_event_id)), ...extracted], replaced: Array.from(replaced) };
