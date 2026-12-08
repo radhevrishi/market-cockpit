@@ -253,21 +253,27 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
 
 ## 8. Open work (do in this order when the owner says "continue")
 
-1. **Confirm the freeze fix held.** Check `/api/v1/system-status → memory.samples[].loop.maxMs` over a few hours.
-   - It should stay well under 1,000 ms (it was 3,000–6,000 ms every ~10 min).
-   - If spikes remain, profile across the job's slot with `/api/v1/ops/heap?cpu=60` (owner-only). Find the job via `memory.heavyJobs` (radar-coverage :07/:27/:47, refresh-guidance-upgrades :10, build-screener-in :25).
-2. **Guidance-upgrades rebuild** (hourly at :10, ~60 s) is the next suspected freeze source. Its list for an uncached window took 16–25 s and held the thread 12–13 s on 12 Nov. Add yields in its row loops (`app/api/v1/guidance-upgrades/route.ts`).
-3. **Next Cupid scan has thin evidence.**
+1. **Two server freezes are left** (measured 8 Dec after zzz1343).
+   - Fixed already: the India screener build slot (:25) went from a 4.2 s freeze to 0.55 s.
+   - Still freezing:
+     - `refresh-guidance-upgrades` (:10, ~60 s job): **4.2 s**;
+     - `radar-coverage` (:07 / :27 / :47): **5.5 s**.
+   - Fix both the same way: find the long synchronous loops and `await yieldToServer()` inside them.
+     - Guidance: `app/api/v1/guidance-upgrades/route.ts` and the universe build.
+     - Radar: `app/api/v1/concall-intel/transformation-screener/route.ts` + `lib/radar-*`.
+   - Profile across the slot with `/api/v1/ops/heap?cpu=60` (owner-only, in the browser).
+   - Check with `system-status → memory.samples[].loop.maxMs`. The goal is under 1,000 ms.
+2. **Next Cupid scan has thin evidence.**
    - India filing archive is only days deep (NSE gives no history).
    - Some companies have no growth guidance on file (CUPID shows 0 guides).
    - **US scan has no filing-text source.** Add 8-K EX-99.1 press-release text (SEC) to `scanInputs` in `lib/transformational/next-pgel-server.ts`.
-4. **Event Trackers → Strategic Hires shows one row only.** The detector feed is thin (data gap, not a crash). Widen the source (filing_archive "Change in Management" with a role regex) or hide the tab until it has data.
-5. **Portfolio evidence payload**: `/api/v1/portfolio/evidence` sends ~900 KB compressed per 100 companies (4 MB for the book page). Send only the fields the cards use.
-6. Earlier open items still standing (from NEXT_SESSION.md):
+3. **Event Trackers → Strategic Hires shows one row only.** The detector feed is thin (data gap, not a crash). Widen the source (filing_archive "Change in Management" with a role regex) or hide the tab until it has data.
+4. **Portfolio evidence payload**: `/api/v1/portfolio/evidence` sends ~900 KB compressed per 100 companies (4 MB for the book page). Send only the fields the cards use.
+5. Earlier open items still standing (from NEXT_SESSION.md):
    - Command Center Events NSE depth (filing_archive fill);
    - guidance AI-check budget ($0.20/day) is the bottleneck for re-confirming ~60 stale guides — **ask before raising**;
    - the 10-page learning document is done (`docs/MarketCockpit_Learning_Guide.docx`).
-7. **Owner actions (cannot be done from code):**
+6. **Owner actions (cannot be done from code):**
    - Railway "Wait for CI";
    - Telegram bot token returns 401 (Best Picks / alerts by Telegram fail; e-mail works);
    - disable the old "Keep Render Alive" workflow in mc-pulse-bots;
