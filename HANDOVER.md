@@ -93,7 +93,7 @@ Detailed history of every patch is in `CLAUDE.md`, starting at §24; one line pe
    - `curl -s https://market-cockpit-production.up.railway.app/api/healthz` shows a small `up_s` (fresh start);
    - `/api/v1/system-status` `build.commit` = your commit.
 5. Add one line for the patch to the bottom of `CLAUDE.md`, and update this file's sections 7–8.
-   - **Patch numbering:** last used **zzz1355** → next is **zzz1356**.
+   - **Patch numbering:** last used **zzz1361** → next is **zzz1362**.
    - A push of only `CLAUDE.md` / `HANDOVER.md` also redeploys (harmless).
 
 ### Hard rules that bite (tests enforce most)
@@ -241,6 +241,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1356–1361 | 8 Dec | **Tab audit, hub by hub.** Today: cockpit bench ideas follow the Quality Preset (toggle), US results in 14 days, stale upload scores no longer raise conflicts, calendar past rows 'Not graded' + ★ My names. Earnings: EO saved day expires after 6 h, guidance US large = $10B, CB preset bar reads INDIA_PRESET, gainers small/mid ₹30,000 Cr. My Book: index bar NSE + Yahoo in parallel, real SENSEX, return = gain ÷ cost per currency (no fake alpha), hero % by cost. Discover/Charts: Company Lab 3 batches at once, one chart URL (chartApiUrl), Warrants 'Small + mid only'. Markets: Theme Rotation panels open, Signals bias counts negatives. Tools: Risk desk values India holdings at last close. Open: slimmer-menu decision card unanswered. | Live |
 | zzz1353 | 8 Dec | Freezes round 3: screener price figures stored one row per company (the single huge row's read + write stalled the server 1–3 s every 20 min); AI-verify India filing match per date window; shared KV reads not re-serialised. | Live (check samples) |
 | zzz1354 | 8 Dec | Strategic Hires reads our NSE filing archive (appointment filings + their PDFs, 15 a visit, 60 a run at 11:43 / 15:43 UTC weekdays; no AI). Page shows tier-1-employer hires by default, switch for all senior appointments. | Live |
 | zzz1355 | 8 Dec | Portfolio Catalysts page load: each ledger sent without run_log, duplicate summary events and repeated listed-only documents (~25% smaller; stored ledgers unchanged, prior-quarter plan unchanged). | Live |
