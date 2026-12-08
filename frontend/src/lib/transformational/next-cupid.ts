@@ -185,10 +185,12 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     const num = (v: string) => Number(v.replace(/,/g, ''));
     for (const t of capS) {
       let r: number | null = null;
-      const ft = /\bfrom\s+([\d,]+(?:\.\d+)?)\s*(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?)?\b[^.]{0,60}?\bto\s+([\d,]+(?:\.\d+)?)\s*(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?)?\b/i.exec(t);
-      if (ft) { const a = num(ft[1]), c = num(ft[3]); const sameUnit = !ft[2] || !ft[4] || ft[2].toLowerCase().slice(0, 2) === ft[4].toLowerCase().slice(0, 2); if (a > 0 && c > a && sameUnit) r = c / a; }
-      const mult = /\b(?:capacity|capacities|plant|output)\b[^.]{0,50}\b(doubl\w+|tripl\w+|(\d(?:\.\d)?)\s?(?:x|times))\b|\b(doubl\w+|tripl\w+)\s+(?:its |our |the )?(?:installed |production |manufacturing )?capacit/i.exec(t);
-      if (r == null && mult) { const w = (mult[1] || mult[3] || '').toLowerCase(); r = w.startsWith('doubl') ? 2 : w.startsWith('tripl') ? 3 : mult[2] ? Number(mult[2]) : null; }
+      if (t.length > 450 || /\b(?:industry|country|nation(?:al|wide)?|sector|globally|world(?:wide)?|market size|projected|India['’]s|government|grid)\b/i.test(t)) continue;
+      const U = String.raw`(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|TPD|MTPD|tons?(?: per day)?|metric tons?(?: per day)?|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?|lines?|looms?|spindles?|sq\.? ?ft)`;
+      const ft = new RegExp(String.raw`\bcapacit\w*[^.]{0,60}?\bfrom\s+([\d,]+(?:\.\d+)?)\s*${U}?[^.]{0,30}?\bto\s+([\d,]+(?:\.\d+)?)\s*${U}`, 'i').exec(t);
+      if (ft) { const a = num(ft[1]), c = num(ft[3]); const sameUnit = !ft[2] || ft[2].toLowerCase().slice(0, 2) === ft[4].toLowerCase().slice(0, 2); if (a > 0 && c > a && sameUnit) r = c / a; }
+      const mult = /\b(doubl(?:e|es|ed|ing)|tripl(?:e|es|ed|ing))\s+(?:its |our |the )?(?:installed |production |manufacturing |plant )?capacit|\bcapacit\w*[^.]{0,40}\b(?:(?:will|to|is set to|be) )?(doubl(?:ed|es|ing|e)|tripl(?:ed|es|ing|e))\b(?!\s+(?:wall|digit|shift|line|-))|\b(\d(?:\.\d)?)\s?(?:x|times)\s+(?:the |its |our )?(?:existing |current )?capacit/i.exec(t);
+      if (r == null && mult) { const w = (mult[1] || mult[2] || '').toLowerCase(); r = w.startsWith('doubl') ? 2 : w.startsWith('tripl') ? 3 : mult[3] ? Number(mult[3]) : null; }
       if (r != null && r <= 20 && (txtRatio == null || r > txtRatio)) { txtRatio = r; txtLine = t; }
     }
     const step = Math.max(fin(best) ? best : 0, fin(txtRatio) ? txtRatio : 0) || null;

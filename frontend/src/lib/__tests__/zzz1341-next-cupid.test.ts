@@ -91,3 +91,9 @@ test('zzz1342: a measured capacity step in a filing sentence still passes', () =
   const r = nextCupidOf({ base: base({ texts: ['Phase-2 commercial production began; capacity increased from 245,000 MT to 520,000 MT.'] }), quarters: [], guides: [], capex: [], extraTexts: [] });
   assert.equal(r.traits.find((t) => t.id === 'capacity')?.state, 'PASS');
 });
+test('zzz1342b: "double wall lines", industry capacity and slide blobs are not a capacity step; "doubling our capacity from 60 to 120 tonnes per day" is', () => {
+  const cap = (texts: string[]) => nextCupidOf({ base: base({ texts }), quarters: [], guides: [], capex: [], extraTexts: [] }).traits.find((t) => t.id === 'capacity')!;
+  assert.notEqual(cap(['So, we already utilized more than 80% of the capacity as on date for both the double wall lines.']).state, 'PASS');
+  assert.notEqual(cap(['Total hydro capacity is projected to rise from 42 GW to 67 GW by 2031, reflecting national demand.']).state, 'PASS');
+  assert.equal(cap(['In Cheese, we are doubling our capacity from 60 metric tons per day to 120 metric tons per day.']).state, 'PASS');
+});
