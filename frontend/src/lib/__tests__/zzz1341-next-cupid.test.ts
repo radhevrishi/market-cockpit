@@ -69,3 +69,25 @@ test('quarters from a screener.in page with a gap match the year-ago quarter by 
   const r = nextCupidOf({ base: base(), quarters: qs, guides: [], capex: [], extraTexts: [] });
   assert.match(r.traits.find((t) => t.id === 'leverage')!.why, /sales \+17%/);
 });
+
+// zzz1342 — false matches found on the live board
+test('zzz1342: board labels, a US home market, "revenue-generating capacity" and a routine launch are not evidence', () => {
+  const us = nextCupidOf({
+    base: base({ market: 'US', ticker: 'Y', marketCap: 2_000, kinds: ['NEW_BUSINESS'], texts: [
+      'New product launch', 'New facility / plant', 'Capacity commissioned / production started',
+      'Revenue from customers in the United States grew 12% this quarter.',
+      'Maximize revenue-generating capacity without increasing the existing safety-stock buffer.',
+      'We launched a new feature on our platform for value-added services.',
+    ] }),
+    quarters: [], guides: [], capex: [], extraTexts: [], labels: ['New product launch', 'New facility / plant', 'Capacity commissioned / production started'],
+  });
+  const st = (id: string) => us.traits.find((t) => t.id === id)?.state;
+  assert.equal(st('exports'), 'NONE');
+  assert.notEqual(st('capacity'), 'PASS');
+  assert.equal(st('transformation'), 'NONE');
+  assert.ok(!us.traits.some((t) => /New product launch|New facility \/ plant/.test(t.why) && t.state !== 'NONE' && t.id !== 'capacity'));
+});
+test('zzz1342: a measured capacity step in a filing sentence still passes', () => {
+  const r = nextCupidOf({ base: base({ texts: ['Phase-2 commercial production began; capacity increased from 245,000 MT to 520,000 MT.'] }), quarters: [], guides: [], capex: [], extraTexts: [] });
+  assert.equal(r.traits.find((t) => t.id === 'capacity')?.state, 'PASS');
+});

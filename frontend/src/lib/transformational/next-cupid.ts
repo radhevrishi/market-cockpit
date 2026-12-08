@@ -36,6 +36,8 @@ export interface CupidInput {
   guides: CupidGuide[];            // last ~18 months
   capex: CupidCapex[];             // capex-news sightings, last 18 months
   extraTexts: string[];            // other official headlines (guidance cards, filings)
+  /** zzz1342 — the board's own one-line event labels ("New product launch") — classifier output, never filing evidence */
+  labels?: string[];
   rewarded?: { rewarded: boolean; why: string } | null;
 }
 export interface NextCupid {
@@ -52,7 +54,7 @@ export interface NextCupid {
   quarter: string | null;          // the latest reported quarter the read is based on (re-read after each result)
   na?: string | null;
 }
-export const CUPID_VERSION = 1;
+export const CUPID_VERSION = 2;   // zzz1342 — evidence read sentence by sentence; board labels are not evidence; home market is not export
 export const CUPID_MIN_FILTER = 65;
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -69,14 +71,22 @@ const countDistinct = (texts: string[], re: RegExp): number => {
 };
 
 // ── words ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const EXPORT_RE = /\b(?:exports?|export (?:orders?|markets?|revenue|business)|international (?:orders?|business|markets?|tenders?|customers?|revenue)|overseas (?:orders?|customers?|markets?)|global (?:tenders?|customers?|markets?|procurement)|government of (?!india)[A-Z][a-z]+|ministry of health of|UNFPA|UNICEF|Global Fund|WHO[- ]?(?:prequalif\w*|PQ|GMP)|prequalif\w+|(?:Africa|African|Latin America|Brazil|Europe(?:an)?|Middle East|GCC|Gulf|USA|United States|Japan|ASEAN|CIS)\b|new (?:countries|geographies)|\d{2,3}\+? countries)/gi;
+// zzz1342 — exports are markets OUTSIDE the home country: for a US company "USA" / "United States" is home, not export
+const EXPORT_TERMS = String.raw`exports?|export (?:orders?|markets?|revenue|business)|international (?:orders?|business|markets?|tenders?|customers?|revenue)|overseas (?:orders?|customers?|markets?)|global (?:tenders?|procurement)|government of (?!india)[A-Z][a-z]+|ministry of health of|UNFPA|UNICEF|Global Fund|WHO[- ]?(?:prequalif\w*|PQ|GMP)|prequalif\w+|Africa|African|Latin America|Brazil|Middle East|GCC|Gulf|Japan|ASEAN|new (?:countries|geographies)`;
+const EXPORT_RE = new RegExp(String.raw`\b(?:${EXPORT_TERMS}|Europe(?:an)?|USA|United States)\b`, 'gi');
+const EXPORT_RE_US = new RegExp(String.raw`\b(?:${EXPORT_TERMS}|Europe(?:an)?|India|China)\b`, 'gi');
+/** strong export evidence beyond a place name: a won export / institutional order, a prequalification, exports growing */
+const EXPORT_STRONG_RE = /\b(?:export (?:orders?|revenue|business|sales)|international (?:orders?|tenders?|customers?)|overseas (?:orders?|customers?)|government of (?!india)[A-Z][a-z]+|ministry of health of|UNFPA|UNICEF|Global Fund|prequalif\w+|exports? (?:grew|rose|increased|up|doubled)|(?:grew|rose|increased) (?:its |our )?exports?)\b/i;
 const LEAD_ORDER_RE = /\b(?:orders?|contracts?|tenders?|letters? of (?:award|intent)|purchase orders?|supply agreements?)\b/i;
-const TRANSFORM_RE = /\b(?:B2C|D2C|direct[- ]to[- ]consumer|own brands?|branded (?:products?|business|portfolio)|consumer (?:brand|business|products?)|FMCG|new (?:product )?(?:categor\w*|segments?|verticals?|business(?:es)? (?:line|unit|segment))|new product (?:lines?|launch\w*|range)|launch(?:ed|es)? (?:its |a |new )?(?:own )?(?:brand|range|product)|diversif\w+ into|enter(?:s|ed|ing)? (?:the |a |new )?(?:market|segment|business|category)|forward integrat\w*|value[- ]added|specialt(?:y|ies)|premium(?:i[sz]\w+)? (?:products?|portfolio)|higher[- ]margin (?:products?|segments?)|ODM|complete (?:systems?|products?)|platform)\b/gi;
+// zzz1342 — a real new engine (brand, B2C, category, segment, business), never routine launches, "platform", "value-added" …
+const TRANSFORM_RE = /\b(?:B2C|D2C|direct[- ]to[- ]consumer|own (?:consumer )?brands?|consumer brands?|FMCG|new (?:product )?categor(?:y|ies)|new segments?|new verticals?|new business (?:lines?|segments?|verticals?|units?)|diversif\w+ into|enter(?:s|ed|ing)? (?:into )?(?:a |the )?new (?:market|segment|business|category)|forward integrat\w*|first commercial (?:supplies|production|orders?|sales)|launch(?:ed|es)? (?:its |our )?own brand)\b/gi;
 const APPROVAL_RE = /\b(?:USFDA|US FDA|FDA (?:approval|clearance|nod)|EIR\b|EU[- ]?GMP|WHO[- ]?(?:GMP|PQ|prequalif\w*)|prequalif\w+|CE (?:mark\w*|certif\w*)|ANVISA|MHRA|TGA\b|PMDA|CDSCO|BIS (?:licen[cs]e|certif\w*)|approved (?:vendor|supplier)|vendor (?:approval|registration)|qualif\w+ (?:as|by|with|for)|accredit\w+|certif(?:ied|ication) (?:by|from|for)|DMF|CEP\b|AS ?9100|NADCAP|IATF|ISO 13485|RDSO|empanel\w+|licen[cs]e (?:granted|received))\b/gi;
 const DIST_RE = /\b(?:\d[\d,]*\+? (?:retail )?(?:outlets?|touch ?points?|stores?|distributors?|dealers?|pin ?codes?|towns|cities)|distribution (?:network|reach|expansion)|retail (?:reach|presence|expansion)|new (?:distributors?|dealers?|customers?|clients?|markets?|countries|geographies)|added \d+ (?:customers?|clients?|distributors?|countries)|quick[- ]commerce|modern trade|e-?commerce (?:channels?|platforms?)|marketplaces?)\b/gi;
 const TAILWIND_RE = /\b(?:china ?\+ ?1|import substitut\w*|locali[sz]\w*|indigeni[sz]\w*|make in india|PLI|production[- ]linked|data ?cent(?:er|re)s?|artificial intelligence|electrifi\w*|energy transition|power grid|transmission|defen[cs]e|aerospace|GLP-?1|semiconductors?|reshor\w*|nuclear|electric vehicles?|renewable|solar|railways?|metro|water|healthcare access|family planning|public health|government procurement|wellness|premiumi[sz]\w+)\b/i;
 const CAP_PLAN_RE = /\b(?:capex|capital expenditure|capacity expansion|expan(?:d|ds|ded|ding|sion) (?:of )?(?:its |the |our )?(?:manufacturing |production |installed )?capacity|new (?:plant|facility|manufacturing (?:unit|facility)|line|unit)|greenfield|brownfield|capacity addition|add(?:s|ed|ing)? capacity|doubl\w+ (?:its |the )?capacity|tripl\w+ (?:its |the )?capacity)\b/i;
-const CAP_MULT_RE = /\b(?:doubl\w+|tripl\w+|(?:1\.[5-9]|[2-9](?:\.\d)?)\s?(?:x|times)|(?:[5-9]\d|[1-9]\d{2})\s?% (?:increase|higher|more|expansion)|from [\d,.]+ (?:million|mn|lakh|crore|tonnes?|MT|units?|TPA|MTPA|pieces?)\b[^.]{0,40}\bto [\d,.]+)/i;
+// zzz1342 — a capacity sentence: the plant kind, not "revenue-generating capacity" / "capacity to …" (ability)
+const CAP_WORD_RE = /\b(?:capacity|capacities|plant|facility|facilities|production lines?|manufacturing (?:units?|lines?))\b/i;
+const CAP_NOT_RE = /\b(?:revenue[- ]generating|borrowing|financial|funding|management|execution|debt[- ]servicing|organi[sz]ational|absorptive)\s+capacit|\bcapacity to\b|\bin (?:the |my |his |her |their )?capacity as\b/i;
 const DONE_RE = /\b(?:(?<!to be |will be |be )commissioned|commenced (?:commercial )?(?:production|operations)|started (?:commercial )?production|now operational|inaugurated)\b/i;
 const LENDER_RE = /\b(?:bank|banks|nbfc|non[- ]banking|financial services|lending|microfinance|housing finance|insurance|asset management|broking|capital markets?)\b/i;
 
@@ -109,7 +119,11 @@ const marginOf = (q: CupidQuarter | undefined) => (q && fin(q.op) && fin(q.sales
 
 export function nextCupidOf(x: CupidInput): NextCupid {
   const b = x.base, m = b.market, snap = b.snap || {};
-  const texts = [...b.texts, ...x.extraTexts, ...x.capex.flatMap((c) => [c.headline, c.text])].filter(Boolean);
+  const labelSet = new Set(x.labels || []);
+  const labels = [...labelSet];
+  const texts = [...b.texts.filter((t) => !labelSet.has(t)), ...x.extraTexts, ...x.capex.flatMap((c) => [c.headline, c.text])].filter(Boolean);
+  // sentences: a long filing summary or transcript line is judged sentence by sentence (a word in one sentence must not borrow another's)
+  const sentences = texts.flatMap((t) => t.split(/(?<=[.!?])\s+(?=[A-Z“"(])/)).map((t) => t.trim()).filter((t) => t.length > 12);
   // zzz1341e — an MoU / tie-up / letter of intent or a line our own reader marked "not an order" is never demand evidence
   const NOT_ORDER_RE = /\b(?:MoU|memorandum of understanding|tie-?up|not an order|non-binding|letter of intent|LoI|to explore)\b/i;
   const demandTexts = texts.filter((t) => !NOT_ORDER_RE.test(t));
@@ -133,7 +147,7 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     const pat = now.filter((g) => /PAT|EPS|EBITDA/i.test(g.metric)).map(val).filter(fin);
     const bestRev = rev.length ? Math.max(...rev) : null, bestPat = pat.length ? Math.max(...pat) : null;
     const raised = now.some((g) => g.revision === 'RAISED') || (b.guidance.raised && !(b.guidance.cut && b.guidance.cut > b.guidance.raised));
-    const segLine = lineWith(texts, /\b(?:guid\w+|target\w*|expect\w*|aim\w*|outlook)\b[^.]{0,80}\b(?:doubl\w+|\d{2,3}\s?%|₹\s?[\d,.]+\s?(?:Cr|crore))/i);
+    const segLine = lineWith(sentences, /\b(?:guid\w+|target\w*|expect\w*|aim\w*|outlook)\b[^.]{0,80}\b(?:doubl\w+|\d{2,3}\s?%|₹\s?[\d,.]+\s?(?:Cr|crore))/i);
     const parts: string[] = [];
     if (fin(bestRev)) parts.push(`revenue guided ${pctS(bestRev)}`);
     if (fin(bestPat)) parts.push(`profit / EBITDA guided ${pctS(bestPat)}`);
@@ -145,27 +159,46 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     else if (parts.length) add('guidance', 'NONE', `guidance only ${parts.join('; ')} — not far above the past`);
     else add('guidance', 'NONE', 'no growth guidance found');
   }
-  // 2. exports / international / institutional demand
+  // 2. exports / international / institutional demand (zzz1342: by sentence, home market excluded, size from the export line)
   {
-    const exportTexts = demandTexts.filter((t) => new RegExp(EXPORT_RE.source, 'i').test(t));
-    const exportOrders = exportTexts.filter((t) => LEAD_ORDER_RE.test(t));
-    const n = countDistinct(exportTexts, EXPORT_RE);
-    const big = fin(b.orderToRevenuePct) && b.orderToRevenuePct >= 10 && exportOrders.length > 0;
-    if (big || (exportOrders.length >= 2 && n >= 2)) add('exports', 'PASS', `${exportOrders.length} export / international order${exportOrders.length === 1 ? '' : 's'}${big ? ` (largest ≈ ${r0(b.orderToRevenuePct as number)}% of a year's sales)` : ''}: “${short(exportOrders[0], 110)}”`);
-    else if (exportOrders.length || n >= 2) add('exports', 'PARTIAL', `“${short(exportOrders[0] || exportTexts[0], 120)}”`);
-    else add('exports', 'NONE', exportTexts.length ? `export mentioned only: “${short(exportTexts[0], 100)}”` : 'no export / international demand in the filings');
+    const XRE = m === 'US' ? EXPORT_RE_US : EXPORT_RE;
+    const NOT_ORDER2 = /\b(?:MoU|memorandum of understanding|tie-?up|not an order|non-binding|letter of intent|LoI|to explore)\b/i;
+    const xs = sentences.filter((t) => new RegExp(XRE.source, 'i').test(t) && !NOT_ORDER2.test(t));
+    const orders = xs.filter((t) => LEAD_ORDER_RE.test(t) && /\b(?:receiv\w+|secur\w+|won|wins?|bag\w*|award\w*|bagging|order (?:worth|of|from|for)|contract (?:worth|of|from|for)|supply)\b/i.test(t));
+    const strong = xs.filter((t) => EXPORT_STRONG_RE.test(t));
+    let bigPct: number | null = null;
+    if (m === 'IN' && fin(salesYear) && salesYear > 0) for (const t of orders) for (const mm of t.matchAll(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d+)?)\s?(crores?|cr\b|lakhs?|lacs?)/gi)) {
+      let v = Number(mm[1].replace(/,/g, '')); if (!fin(v)) continue; if (/^la/i.test(mm[2])) v /= 100;
+      const p0 = (v / salesYear) * 100; if (p0 <= 300 && (bigPct == null || p0 > bigPct)) bigPct = p0;
+    }
+    const uniq = (a: string[]) => [...new Set(a.map((t) => t.slice(0, 80)))];
+    if ((fin(bigPct) && bigPct >= 10) || uniq(orders).length >= 2) add('exports', 'PASS', `${uniq(orders).length} export / international order line${uniq(orders).length === 1 ? '' : 's'}${fin(bigPct) ? ` (largest ≈ ${r0(bigPct)}% of a year's sales)` : ''}: “${short(orders[0], 110)}”`);
+    else if (orders.length || strong.length) add('exports', 'PARTIAL', `“${short(orders[0] || strong[0], 120)}”`);
+    else add('exports', 'NONE', xs.length ? `places named only, no export order or export growth: “${short(xs[0], 90)}”` : 'no export / international demand in the filings');
   }
-  // 3. capacity step
+  // 3. capacity step (zzz1342: a real capacity sentence with a measured step; the board's labels count as "some")
   {
     const ratios = x.capex.map((c) => c.capRatio).filter(fin);
     const best = ratios.length ? Math.max(...ratios) : null;
-    const multLine = lineWith(texts.filter((t) => /capacit|plant|facility|production|line/i.test(t)), CAP_MULT_RE);
-    const plan = lineWith(texts, CAP_PLAN_RE);
-    const done = lineWith(texts.filter((t) => /plant|facility|line|capacity|unit/i.test(t)), DONE_RE);
+    const capS = sentences.filter((t) => CAP_WORD_RE.test(t) && !CAP_NOT_RE.test(t));
+    let txtRatio: number | null = null, txtLine: string | null = null;
+    const num = (v: string) => Number(v.replace(/,/g, ''));
+    for (const t of capS) {
+      let r: number | null = null;
+      const ft = /\bfrom\s+([\d,]+(?:\.\d+)?)\s*(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?)?\b[^.]{0,60}?\bto\s+([\d,]+(?:\.\d+)?)\s*(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?)?\b/i.exec(t);
+      if (ft) { const a = num(ft[1]), c = num(ft[3]); const sameUnit = !ft[2] || !ft[4] || ft[2].toLowerCase().slice(0, 2) === ft[4].toLowerCase().slice(0, 2); if (a > 0 && c > a && sameUnit) r = c / a; }
+      const mult = /\b(?:capacity|capacities|plant|output)\b[^.]{0,50}\b(doubl\w+|tripl\w+|(\d(?:\.\d)?)\s?(?:x|times))\b|\b(doubl\w+|tripl\w+)\s+(?:its |our |the )?(?:installed |production |manufacturing )?capacit/i.exec(t);
+      if (r == null && mult) { const w = (mult[1] || mult[3] || '').toLowerCase(); r = w.startsWith('doubl') ? 2 : w.startsWith('tripl') ? 3 : mult[2] ? Number(mult[2]) : null; }
+      if (r != null && r <= 20 && (txtRatio == null || r > txtRatio)) { txtRatio = r; txtLine = t; }
+    }
+    const step = Math.max(fin(best) ? best : 0, fin(txtRatio) ? txtRatio : 0) || null;
+    const plan = lineWith(capS, CAP_PLAN_RE);
+    const done = lineWith(capS, DONE_RE);
+    const label = labels.find((l) => /capacity commissioned|new facility|production started|plant/i.test(l));
     const figs = fin(Y.cwipShare) && Y.cwipShare >= 30 ? `work in progress ≈ ${r0(Y.cwipShare)}% of fixed assets` : fin(Y.netBlockGrowth) && Y.netBlockGrowth >= 40 ? `fixed assets up ${r0(Y.netBlockGrowth)}% in a year` : null;
-    if ((fin(best) && best >= 1.5) || multLine) add('capacity', 'PASS', fin(best) && best >= 1.5 ? `capacity about ${best.toFixed(1)}× today${done ? ' — commissioning reported' : ''}` : `“${multLine}”`);
-    else if ((fin(best) && best >= 1.2) || plan || done || figs) add('capacity', 'PARTIAL', [fin(best) ? `capacity ${best.toFixed(2)}× today` : null, done ? `“${done}”` : plan ? `“${plan}”` : null, figs].filter(Boolean).join('; '));
-    else add('capacity', 'NONE', 'no capacity expansion found');
+    if (fin(step) && step >= 1.5) add('capacity', 'PASS', `capacity about ${step.toFixed(1)}× today${done ? ' — commissioning reported' : ''}${txtLine && step === txtRatio ? `: “${short(txtLine, 100)}”` : ''}`);
+    else if ((fin(step) && step >= 1.15) || plan || done || figs || label) add('capacity', 'PARTIAL', [fin(step) && step >= 1.15 ? `capacity ${step.toFixed(2)}× today` : fin(step) ? `capacity only +${r0((step - 1) * 100)}%` : null, done ? `“${short(done, 100)}”` : plan ? `“${short(plan, 100)}”` : null, figs, !plan && !done && label ? `board event: ${label}` : null].filter(Boolean).join('; '));
+    else add('capacity', 'NONE', fin(step) ? `capacity only +${r0((step - 1) * 100)}% — not a step-up` : 'no capacity expansion found');
   }
   // 4. orders next to a year's sales (zzz1341c: the value read from order filings when the board has none)
   {
@@ -188,13 +221,14 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     else if (b.orderEvents === 1) add('orders', 'NONE', fin(otr) ? `one order ≈ ${r0(otr)}% of a year's sales — small` : 'one order, size not known');
     else add('orders', 'NONE', 'no orders on the board');
   }
-  // 5. new growth engine
+  // 5. new growth engine (zzz1342: real brand / category / segment words; routine launches are not an engine)
   {
-    const n = countDistinct(texts, TRANSFORM_RE);
-    const nb = b.kinds.includes('NEW_BUSINESS');
-    const l = lineWith(texts, TRANSFORM_RE);
-    if ((nb && n >= 1) || n >= 3) add('transformation', 'PASS', `${nb ? 'new business / segment on the board; ' : ''}“${l}”`);
-    else if (nb || n >= 1) add('transformation', 'PARTIAL', l ? `“${l}”` : 'new business / segment on the board');
+    const tx = sentences.filter((t) => new RegExp(TRANSFORM_RE.source, 'i').test(t));
+    const n = countDistinct(tx, TRANSFORM_RE);
+    const nb = b.kinds.includes('NEW_BUSINESS') && labels.some((l) => /new segment|market entry|new business|first commercial/i.test(l));
+    const l = tx[0] ? short(tx[0], 130) : null;
+    if ((nb && n >= 1) || n >= 2) add('transformation', 'PASS', `${nb ? 'new segment / business on the board; ' : ''}“${l}”`);
+    else if (nb || n >= 1) add('transformation', 'PARTIAL', l ? `“${l}”` : 'new segment / market entry on the board (filing text not read)');
     else add('transformation', 'NONE', 'no new brand, category or segment found');
   }
   // 6. operating leverage (latest quarter, else last 12 months / year)
@@ -216,23 +250,23 @@ export function nextCupidOf(x: CupidInput): NextCupid {
   }
   // 7. tailwind
   {
-    const l = lineWith(texts, TAILWIND_RE);
+    const l = lineWith(sentences, TAILWIND_RE);
     if (STRUCTURAL_THEMES.has(b.theme || '') && (l || b.theme !== OTHER_THEME)) add('tailwind', 'PASS', `${b.theme}${l ? ` — “${short(l, 90)}”` : ''}`);
     else if (l || TAILWIND_RE.test(ind)) add('tailwind', 'PARTIAL', l ? `“${l}”` : `${b.industry || b.theme}`);
     else add('tailwind', 'NONE', 'no multi-year demand tailwind found');
   }
   // 8. approvals / prequalification
   {
-    const n = countDistinct(texts, APPROVAL_RE);
-    const l = lineWith(texts, APPROVAL_RE);
+    const n = countDistinct(sentences, APPROVAL_RE);
+    const l = lineWith(sentences, APPROVAL_RE);
     if (b.kinds.includes('APPROVAL') || n >= 2) add('approvals', 'PASS', l ? `“${l}”` : 'approval event on the board');
     else if (n === 1) add('approvals', 'PARTIAL', `“${l}”`);
     else add('approvals', 'NONE', 'no approvals or prequalification found');
   }
   // 9. distribution / customers
   {
-    const n = countDistinct(texts, DIST_RE);
-    const l = lineWith(texts, DIST_RE);
+    const n = countDistinct(sentences, DIST_RE);
+    const l = lineWith(sentences, DIST_RE);
     if (n >= 2) add('distribution', 'PASS', `“${l}”`);
     else if (n === 1) add('distribution', 'PARTIAL', `“${l}”`);
     else add('distribution', 'NONE', 'no distribution or new-customer growth found');

@@ -182,7 +182,7 @@ export async function patternReadsForItems(items: TgItem[]): Promise<PatternRead
       const m = arr[0].market, t = arr[0].ticker;
       try {
         const base = pgelInputFrom(arr, extra(m, t));
-        cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: [...(heads.get(k) ?? []), ...(m === 'IN' ? [...(fIN.get(t)?.texts ?? []), ...(radar.get(t) ?? [])] : [])], rewarded: rewardedOf(snaps.get(m)?.get(t)) });
+        cupid[k] = nextCupidOf({ base, quarters: m === 'IN' ? pages.get(t)?.quarters ?? [] : [], guides: (m === 'IN' ? gIN : gUS).get(t) ?? [], capex: (m === 'IN' ? cIN : cUS).get(t) ?? [], extraTexts: [...(heads.get(k) ?? []), ...(m === 'IN' ? [...(fIN.get(t)?.texts ?? []), ...(radar.get(t) ?? [])] : [])], rewarded: rewardedOf(snaps.get(m)?.get(t)), labels: arr.flatMap((i) => (i.signals || []) as string[]) });
         if (m === 'IN') { const fo = fIN.get(t)?.orders ?? 0; if (fo > base.orderEvents) base.orderEvents = fo; }
       } catch { /* shown without a read */ }
     }
