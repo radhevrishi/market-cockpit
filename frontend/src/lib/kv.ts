@@ -591,7 +591,12 @@ export async function kvSet(key: string, value: any, ttlSeconds?: number): Promi
   // backslash in the value is escaped once more: a 7.9 MB JSON value became a request over 10 MB (Upstash "Max Request Size" email,
   // 19 Oct). The size checked is now the value as it is actually sent; anything over 8 MB on the wire is stored compressed (base64 of
   // gzip has no quotes to escape, and is several times smaller).
-  const wireBytes = requestBytesOf(serialized);
+  // zzz1348 — the escaped size only decides values between half the cap and the cap: anything bigger is over the cap anyway, anything
+  // under half cannot reach it (escaping at most doubles a JSON text). JSON.stringify of a 30–60 MB string just to measure it held
+  // the server ~0.5 s at the screener / guidance-universe writes.
+  const wireBytes = serializedBytes > KV_PACK_ABOVE_BYTES ? serializedBytes + 2
+    : serializedBytes * 2 + 2 <= KV_PACK_ABOVE_BYTES && !/[\u0000-\u001f\ud800-\udfff]/.test(serialized) ? serializedBytes + 2
+      : requestBytesOf(serialized);
   if (wireBytes > KV_PACK_ABOVE_BYTES) {
     // zzz985: store it compressed instead of not at all
     let packed: { __mc_gz: 1; d: string } | null = null;

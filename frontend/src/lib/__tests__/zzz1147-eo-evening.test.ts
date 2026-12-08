@@ -12,7 +12,7 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
 test('KV: the size checked is the value as sent (quotes escaped once more)', () => {
   const v = JSON.stringify({ a: '"'.repeat(1000) });
   assert.ok(requestBytesOf(v) > Buffer.byteLength(v) * 1.9);
-  assert.match(src('lib/kv.ts'), /const wireBytes = requestBytesOf\(serialized\);\n  if \(wireBytes > KV_PACK_ABOVE_BYTES\)/);
+  assert.match(src('lib/kv.ts'), /: requestBytesOf\(serialized\);\n  if \(wireBytes > KV_PACK_ABOVE_BYTES\)/);
 });
 
 test('price facts in plain words', () => {

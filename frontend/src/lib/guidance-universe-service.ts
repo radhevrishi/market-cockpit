@@ -51,6 +51,8 @@ const EMPTY_SCAN = { note: 'Live scan unavailable; universe served from stored d
 
 /** Both markets are always built together so the India and USA summary buckets are complete whichever market filter the page applies. */
 let building: Promise<GuBundle> | null = null;
+let lastGoodWrittenAt = 0;
+const LASTGOOD_EVERY_MS = 30 * 60_000;
 export async function getUniverseBundle(t0: number, force = false, deps: GuServiceDeps = {}): Promise<GuBundle> {
   const useMem = deps.useMemory ?? !deps.getLive;
   if (useMem && mem && !force && Date.now() - mem.at <= MEM_TTL_MS) return mem;
@@ -108,7 +110,11 @@ async function buildUniverseBundle(t0: number, force: boolean, deps: GuServiceDe
       persisted = { IN: pIN, US: pUS };
     } catch { /* best effort */ }
     const builtAt = now.toISOString();
-    try { await withT(ks(UNIVERSE_LASTGOOD_KEY, { v: 1, builtAt, build, seed, scan } as LastGood, UNIVERSE_TTL_S), 4_000, undefined); } catch { /* best effort */ }
+    // zzz1348 — the last-good copy is a fallback only, and serialising it held the server ~0.7 s: written at most every 30 minutes
+    if (deps.kvSet || Date.now() - lastGoodWrittenAt >= LASTGOOD_EVERY_MS) {
+      if (!deps.kvSet) lastGoodWrittenAt = Date.now();
+      try { await withT(ks(UNIVERSE_LASTGOOD_KEY, { v: 1, builtAt, build, seed, scan } as LastGood, UNIVERSE_TTL_S), 4_000, undefined); } catch { /* best effort */ }
+    }
     const b: GuBundle = { at: Date.now(), now, build, seed, scan, persisted, servedFrom: 'live', builtAt, events: evMeta, sources: srcInfo, extractCoverage: xIn.coverage, ...(liveError ? { liveError } : {}) };
     if (useMem) mem = b;
     return b;
