@@ -259,16 +259,10 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
 
 ## 8. Open work (do in this order when the owner says "continue")
 
-1. **Server freezes: mostly fixed (zzz1344–1346), a few left.** Measured 8 Dec in the owner's browser.
-   - Fixed: radar (:07) 5.5 s → 0.76 s; guidance (:10) 4.2 s → ~1.5 s (rest is mostly garbage collection); special-situations (:11), its page build and the news feed build now yield.
-   - Still over 1 s: the guidance run (~1.5 s); a ~3–3.7 s stall at the :05 / :25 screener builds (seen 14:04 and 14:25 UTC) from a screener build writing / reading one very large KV value (JSON.stringify + Postgres row parse of a huge blob; needs the value split, not a yield); other jobs at :27–:47 (4–6 s windows seen 13:37 / 13:47 UTC) not yet named.
-   - Method that works: in Chrome run back-to-back `fetch('/api/v1/ops/heap?cpu=60&top=25')` (don't await — CDP times out at 45 s) plus a `/api/healthz` probe every 1.5 s; match slow probes to the profile window. Map minified frames (`chunk._.js:line:col`) with a local `npx next build` — chunk hashes match production — and `@jridgewell/trace-mapping` on `.next/server/chunks/*.js.map`.
-2. **Next Cupid scan has thin evidence.**
-   - India filing archive is only days deep (NSE gives no history).
-   - Some companies have no growth guidance on file (CUPID shows 0 guides).
-   - **US scan has no filing-text source.** Add 8-K EX-99.1 press-release text (SEC) to `scanInputs` in `lib/transformational/next-pgel-server.ts`.
-3. **Event Trackers → Strategic Hires shows one row only.** The detector feed is thin (data gap, not a crash). Widen the source (filing_archive "Change in Management" with a role regex) or hide the tab until it has data.
-4. **Portfolio evidence payload**: `/api/v1/portfolio/evidence` sends ~900 KB compressed per 100 companies (4 MB for the book page). Send only the fields the cards use.
+1. **Server freezes:** zzz1344–1346 and zzz1353 (screener price figures one row per company, AI-verify per date window, shared KV reads). Re-check `system-status → memory.samples[].loop.maxMs` around :05 / :25 / :35 / :45; the guidance run is still ~1.5 s (mostly garbage collection).
+2. **Next Cupid evidence:** US now reads 8-K press releases (zzz1351). India stays thin until the filing archive (fills forward from 7 Dec) and guidance docs grow — nothing more to build.
+3. **Strategic Hires:** done (zzz1354) — reads NSE appointment filings + PDFs from filing_archive. Prior employer is found in few PDFs (`priorEmployerOf` phrase list); widen it if the owner wants more "from X" lines.
+4. **Portfolio evidence payload:** done (zzz1355), ~25% smaller. Further cuts need the card to stop reading older periods' documents / variables.
 5. Earlier open items still standing (from NEXT_SESSION.md):
    - Command Center Events NSE depth (filing_archive fill);
    - guidance AI-check budget ($0.20/day) is the bottleneck for re-confirming ~60 stale guides — **ask before raising**;
