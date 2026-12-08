@@ -67,7 +67,7 @@ export function buildPanel(m: Mkt, idx: number[] | null, vix: number[] | null, r
   if (idx && idx.length > 210) {
     const L = idx.length - 1, c = idx[L];
     const s50 = avg(idx.slice(-50)), s200 = avg(idx.slice(-200)), s200p = avg(idx.slice(-220, -20));
-    index = { name: sym.indexName, last: Math.round(c * 100) / 100, chg1d: r1((c / (prev.idx ?? idx[L - 1]) - 1) * 100), vs50: r1((c / s50 - 1) * 100), vs200: r1((c / s200 - 1) * 100), ret20: r1((c / idx[L - 20] - 1) * 100), above200: c > s200, rising200: s200 >= s200p };
+    index = { name: sym.indexName, last: Math.round(c * 100) / 100, chg1d: Math.round((c / (prev.idx ?? idx[L - 1]) - 1) * 10000) / 100, vs50: r1((c / s50 - 1) * 100), vs200: r1((c / s200 - 1) * 100), ret20: r1((c / idx[L - 20] - 1) * 100), above200: c > s200, rising200: s200 >= s200p };
     const mom: number[] = [], ret: number[] = [];
     for (let i = 145; i < idx.length; i++) { mom.push(idx[i] / avg(idx.slice(i - 124, i + 1)) - 1); ret.push(idx[i] / idx[i - 20] - 1); }
     momP = pctRank(mom, mom[mom.length - 1]); retP = pctRank(ret, ret[ret.length - 1]);

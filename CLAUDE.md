@@ -4890,3 +4890,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   BASE skipped) with cash % of holdings + cash, and names any holding with no price. Readability: bigger type scale, card notes on
   their own line, sans font on Home even in the terminal ("professional") theme (globals.css rule beside the monospace rule).
   Events: insider events no longer set `filingsFrom`; NSE "Others" mode reads "off-market / other transfer".
+- zzz1370b/c (8 Dec): Home book US cash counts euro cash in dollars (`getEurUsd`, /api/v1/fx `eurUsd`); US cash = last IBKR statement
+  import (Ending Cash), India = Portfolio cash entries + liquid / overnight funds held (the Zerodha tradebook has no fund balance).
+  Unpriced names get a third try via /api/v1/chart-quotes (NSE then BSE — TANFACIND is BSE-only). Extended rule tightened to
+  1.5 ATR / 5% over the 21-day EMA, 10% over the 50-day, 5% past the buy point. Market cards use the live options-ideas panel
+  (index day change to 2 decimals, VIX, breadth) and the live regime drawdown — the intelligence copy was hours old (S&P −0.1% vs +0.48%).

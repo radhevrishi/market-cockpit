@@ -118,6 +118,19 @@ async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
       }
     } catch { /* stays unpriced */ }
   }
+  // zzz1370c — BSE-only names (TANFACIND) are in neither list: the chart quote tries the NSE then the BSE listing
+  const left2 = syms.filter((x) => !out.has(norm(x))).slice(0, 60);
+  if (left2.length) {
+    try {
+      const j = await fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(left2.map((x) => `${m}:${x}`).join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
+      for (const [k, q] of Object.entries<any>(j?.quotes || {})) {
+        const p = Number(q?.last);
+        if (!(p > 0)) continue;
+        const chg = Number.isFinite(Number(q.chgPct)) ? Number(q.chgPct) : null;
+        out.set(norm(k.replace(/^(IN|US):/, '')), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: q.name || undefined });
+      }
+    } catch { /* stays unpriced */ }
+  }
   return out;
 }
 
@@ -160,6 +173,7 @@ function ExtNote({ n, on, set }: { n: number; on: boolean; set: (v: boolean) => 
     </span>
   );
 }
+const LIQUID_FUND_RE = /LIQUID|OVERNIGHT|MONEYMARKET|MONEYMKT|^GILT|^LIQ/i;   // same as tradebook isCashFund
 const Flag = ({ m }: { m: Mk }) => <span title={m === 'IN' ? 'India' : 'USA'} style={{ fontSize: 13.5 }}>{m === 'IN' ? '🇮🇳' : '🇺🇸'}</span>;
 
 const REGIME_COLOR: Record<string, string> = { BULL: 'var(--mc-bullish)', RECOVERY: 'var(--mc-cyan)', PULLBACK: 'var(--mc-cyan)', CORRECTION: 'var(--mc-warn)', BEAR: 'var(--mc-bearish)' };
@@ -182,6 +196,8 @@ export default function MorningBrief() {
   const [px, setPx] = useState<Map<string, Px> | null>(null);   // key `${m}:${sym}`
   const [intel, setIntel] = useState<any | null | undefined>(undefined);
   const [regimeFallback, setRegimeFallback] = useState<any | null>(null);
+  // zzz1370c — live index day change / VIX / breadth for the market cards (the ranking's copy is from its last build, hours old)
+  const [panel, setPanel] = useState<Record<string, any>>({});
   const [exits, setExits] = useState<Array<{ h: Held; r: any }> | null>(null);
   const [grades, setGrades] = useState<any[] | null>(null);
   const [soon, setSoon] = useState<Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> | null>(null);
@@ -205,6 +221,8 @@ export default function MorningBrief() {
     // ── intelligence (regimes, entries, catalysts) ──
     fetch('/api/v1/intelligence', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive) setIntel(j?.last || null); });
+    fetch('/api/v1/options-ideas?panel=1', { signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive && Array.isArray(j?.panel)) setPanel(Object.fromEntries(j.panel.map((p: any) => [p.market, p]))); });
     fetch('/api/market/regime', { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive) setRegimeFallback(j); });
     (async () => {
@@ -436,7 +454,14 @@ export default function MorningBrief() {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
           {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
-            const r = regimeOf(m);
+            const r0 = regimeOf(m);
+            const lp = panel[m];
+            const lf = regimeFallback?.[m === 'IN' ? 'india' : 'usa'];
+            const r = r0 ? { ...r0,
+              indexChg: lp?.index?.chg1d ?? r0.indexChg,
+              drawdownPct: lf?.drawdownPct ?? r0.drawdownPct,
+              above200: lp?.breadth?.above200 ?? r0.above200,
+              vix: lp?.vix?.last ?? r0.vix, vixBand: lp?.vix?.band ?? r0.vixBand } : null;
             const open = m === 'IN' ? inOpen : usOpen;
             const c = REGIME_COLOR[r?.kind] || 'var(--mc-text-4)';
             return (
@@ -446,7 +471,7 @@ export default function MorningBrief() {
                   <b style={{ fontSize: 15.5, color: 'var(--mc-text-1)' }}>{r?.indexName || (m === 'IN' ? 'Nifty 50' : 'S&P 500')}</b>
                   <span style={{ fontSize: 14.5, fontWeight: 900, color: c }}>{r?.kind || '…'}</span>
                   <span style={{ fontSize: 13.5, color: open ? 'var(--mc-bullish)' : 'var(--mc-text-4)', fontWeight: 700 }}>{open ? '● market open' : '○ market closed'}</span>
-                  {r?.indexChg != null ? <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: tone(r.indexChg) }}>{pct(r.indexChg)} today</span> : null}
+                  {r?.indexChg != null ? <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: tone(r.indexChg) }}>{pct(r.indexChg, 2)} {open ? 'today' : 'last session'}</span> : null}
                 </div>
                 <div style={{ fontSize: 14.5, color: 'var(--mc-text-2)', marginTop: 4 }}>{REGIME_PLAIN[r?.kind] || 'Reading the market…'}</div>
                 {r ? (
@@ -489,20 +514,27 @@ export default function MorningBrief() {
                   </div>
                   {(() => {
                     // zzz1370 — cash and its share of the whole book (holdings + cash); unpriced holdings named
-                    const c = m === 'IN' ? cash.IN : cash.US ? cash.US.usd : null;
+                    // zzz1370c — India: liquid / overnight funds held (LIQUIDCASE …) are parked cash, already inside the value
+                    const liquid = (held || []).filter((h) => h.market === m && LIQUID_FUND_RE.test(h.sym)).map((h) => ({ sym: h.sym, v: (px?.get(`${m}:${h.sym}`)?.price || 0) * h.qty })).filter((x) => x.v > 0);
+                    const liquidV = liquid.reduce((a, x) => a + x.v, 0);
+                    const entered = m === 'IN' ? cash.IN : cash.US ? cash.US.usd : null;
+                    const c = entered != null || liquidV > 0 ? (entered || 0) + liquidV : null;
                     const other = m === 'US' ? (cash.US?.other || []).filter(([, a]) => Math.abs(a) >= 1) : [];
                     const unpriced = px ? (held || []).filter((h) => h.market === m && !px.get(`${m}:${h.sym}`)).map((h) => h.sym) : [];
-                    const cashPct = c != null && px && b.value + c > 0 ? (c / (b.value + c)) * 100 : null;
+                    const bookTotal = b.value + (entered || 0);
+                    const cashPct = c != null && px && bookTotal > 0 ? (c / bookTotal) * 100 : null;
                     return (
                       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline', margin: '0 0 8px', fontSize: 15, color: 'var(--mc-text-3)' }}>
                         {c != null ? (
                           <span>💵 Cash <b style={{ color: 'var(--mc-text-1)', fontSize: 17 }}>{money(m, c, true)}</b>
-                            {cashPct != null ? <> · <b style={{ color: 'var(--mc-text-1)' }}>{cashPct.toFixed(1)}%</b> of book{px ? <> · total {money(m, b.value + c, true)}</> : null}</> : null}
+                            {cashPct != null ? <> · <b style={{ color: 'var(--mc-text-1)' }}>{cashPct.toFixed(1)}%</b> of book{px ? <> · total {money(m, bookTotal, true)}</> : null}</> : null}
+                            {liquidV > 0 ? <span title="Liquid / overnight funds you hold count as cash (already inside the holdings value)"> · incl. {liquid.map((x) => `${x.sym} ${money(m, x.v, true)}`).join(', ')}{entered ? ` + ${money(m, entered, true)} entered` : ''}</span> : null}
+                            {m === 'US' ? <span title="From your last IBKR statement import (Ending Cash per currency) on US Book"> · from IBKR import</span> : null}
                             {m === 'US' && cash.US?.eur ? <span title="Euro cash in the account, counted in dollars at today's rate"> · incl. EUR {cash.US.eur.eur.toLocaleString('en-US', { maximumFractionDigits: 0 })} at {cash.US.eur.rate.toFixed(3)}</span> : null}
                             {other.length ? <span title="Other currencies in the US account, not added to the USD figure"> · also {other.map(([k, a]) => `${k} ${a.toLocaleString('en-US', { maximumFractionDigits: 0 })}`).join(', ')}</span> : null}
                           </span>
                         ) : (
-                          <span>💵 Cash: not entered — <NavLink href="/portfolio" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>add it in Portfolio →</NavLink></span>
+                          <span>💵 Cash: not known — {m === 'IN' ? <>your Zerodha tradebook has trades only, no fund balance; <NavLink href="/portfolio" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>enter it in Portfolio →</NavLink></> : <>import an IBKR statement with the Cash Report on <NavLink href="/us-portfolio-book" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>US Book →</NavLink></>}</span>
                         )}
                         {unpriced.length ? <span title="No live quote and no last close in our data">⚠ No price: <b style={{ color: 'var(--mc-warn)' }}>{unpriced.join(', ')}</b> (not in the value)</span> : null}
                       </div>
