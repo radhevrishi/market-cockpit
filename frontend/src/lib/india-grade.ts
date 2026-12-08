@@ -311,6 +311,10 @@ export const IN_STRONG_SLOW_REVENUE_PCT = 10;
 export const IN_STRONG_SLOW_REVENUE_MIN_OPM = 10;
 export const IN_STRONG_SLOW_REVENUE_MIN_STEP = 2;
 export const IN_STRONG_MAX_LOSS_TO_REVENUE = 0.25;
+// zzz1364 — a top tier needs a business big enough to read and a year-ago base that is not a rounding error.
+export const IN_TOP_MIN_QTR_REVENUE_CR = 2;      // under ₹2 Cr of revenue a quarter the growth rates are noise
+export const IN_TOP_TINY_BASE_CR = 5;            // year-ago revenue under ₹5 Cr …
+export const IN_TOP_TINY_BASE_MULTIPLE = 4;      // … that then jumps 4× or more is a one-off until repeated
 
 const CASH_FLAGS = ['ocf divergence', 'profit without operating cash', 'earnings outrun both revenue and cash'];
 const OTHER_FLAGS = ['low quality', 'tax distortion', 'exceptional item', 'headline leans on a one-off', 'multiple quality flags'];
@@ -470,6 +474,26 @@ export function indiaStrongFloor(i: IndiaStrongFloorInput): { tier: 'STRONG' | '
   const problems = _distinct(pr.items);
   if (problems.length >= 2) misses.push(`${problems.length} separate problems: ${pr.items.map((x) => x.text).join('; ')}`);
   return { tier: misses.length ? 'MIXED' : 'STRONG', misses, problems };
+}
+
+/**
+ * zzz1364 — checks that hold back BOTH top tiers (BLOCKBUSTER and STRONG): the live audit of 13–14 Nov found
+ * STRONG cards on ₹0.4 Cr of quarterly revenue (BITS), on revenue that jumped 25× from ₹1 Cr with a 99% margin
+ * (QUESTCAP, a market gain booked as income) and on an investment company swinging from a market loss (DHUNINV).
+ * Unknown figures never demote.
+ */
+export function indiaTopTierBaseCheck(i: IndiaStrongFloorInput): string[] {
+  const misses: string[] = [];
+  if (i.salesCurCr != null && i.salesCurCr > 0 && i.salesCurCr < IN_TOP_MIN_QTR_REVENUE_CR) {
+    misses.push(`revenue is too small to read (${_cr(i.salesCurCr)} a quarter)`);
+  } else if (i.salesPrevCr != null && i.salesPrevCr > 0 && i.salesPrevCr < IN_TOP_TINY_BASE_CR
+      && i.salesCurCr != null && i.salesCurCr >= IN_TOP_TINY_BASE_MULTIPLE * i.salesPrevCr) {
+    misses.push(`revenue jumped ${_one(i.salesCurCr / i.salesPrevCr)}× from a tiny base (${_cr(i.salesPrevCr)} → ${_cr(i.salesCurCr)}) — one quarter, not yet a business`);
+  }
+  if (i.marketDriven && i.patPrevCr != null && i.patPrevCr <= 0 && i.patCurCr != null && i.patCurCr > 0) {
+    misses.push(`${i.marketDriven} swung from a loss to a profit — that follows markets, not the business`);
+  }
+  return misses;
 }
 
 /** IST calendar date (YYYY-MM-DD). Pure — no Intl, no env. */
@@ -1580,6 +1604,15 @@ function _gradeIndiaRow(rowIn: any, drop: (reason: string) => null): IndiaGraded
       _capMisses.push(..._bbGate.misses);
     }
   }
+  if (tier === 'BLOCKBUSTER' || tier === 'STRONG') {
+    // zzz1364 — size / base / market-swing checks hold back both top tiers.
+    const bm = indiaTopTierBaseCheck(_gateInput);
+    if (bm.length) {
+      tier = 'MIXED';
+      for (const m of bm) if (!_capMisses.includes(m)) _capMisses.push(m);
+      if (!_problemKinds.includes('growth quality' as IndiaProblemKind)) _problemKinds = [..._problemKinds, 'growth quality' as IndiaProblemKind];
+    }
+  }
   if (tier === 'STRONG') {
     const fl = indiaStrongFloor(_gateInput);
     if (!_problemKinds.length) _problemKinds = fl.problems;
@@ -1779,6 +1812,7 @@ function _gradeIndiaRow(rowIn: any, drop: (reason: string) => null): IndiaGraded
     sector: row.sector,
     filing_date: row.filing_date,
     quarter: row.quarter || deriveQuarterLabel(row.filing_date),
+    ...(row.period_kind === 'half-year' ? { period_kind: 'half-year' } : {}),   // zzz1364
     market_cap_bucket: row.market_cap_bucket,
     market_cap_cr: row.market_cap_cr ?? null,
     adtv_cr: _adtv,  // PATCH 1034 — liquidity (median ₹Cr/day)

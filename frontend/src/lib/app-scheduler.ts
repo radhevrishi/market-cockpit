@@ -572,6 +572,12 @@ export const APP_JOBS: readonly AppJob[] = [
     console.log('[capex-news]', r.days, 'days', JSON.stringify(r.bySource), r.notes.join(' | '));
     return { ok: r.ok, status: 200 };
   } },
+  // zzz1364 — India earnings track record: grades vs the later share move (NSE daily files, no AI) → KV eo-track:v1:IN
+  { name: 'eo-track-record', crons: ['5 14 * * 1-5'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/eo-track-record-server buildTrackRecordIn (graded sessions × NSE bhav ratios); by hand: GET /api/v1/earnings/track-record?run=1', run: async () => {
+    const r = await (await import('./eo-track-record-server')).buildTrackRecordIn({ budgetMs: 8 * MIN });
+    console.log('[eo-track-record]', r.sessions, 'sessions', r.priced, 'priced of', r.events, 'missing days', r.daysMissing.length);
+    return { ok: r.sessions > 0, status: 200 };
+  } },
   { name: 'transformational-archive', crons: ['17 3 * * 2-6', '23 12 * * 1-5', '43 13 * * 1-5', '27 17 * * 1-5', '47 23 * * 1-5'],   // zzz1188/1189 — + 17:53 / 19:13 / 22:57 IST: today's India gainers (swept from 16:20 IST, sometimes finishing late evening) reach the board the same day
     timeoutMs: 12 * MIN, workflow: 'daily-research.yml', does: 'GET /api/v1/ai-gainers/research?archive=1&lite=1 for the stored sessions of the last 14 days (IN + US), then POST /api/v1/transformational/ai {auto} per market', run: transformationalJob },
   // zzz913 — Daily Gainers Brief (was a Claude scheduled task). Logic in lib/gainers-brief.ts (loaded lazily: no import edit here).

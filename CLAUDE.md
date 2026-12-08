@@ -4836,3 +4836,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   preset-bench names (grades last 7 days, calendars next 10), new STRONG/BLOCKBUSTER beats that pass the preset (5 days), READY entries
   (held first) and top catalysts from /api/v1/intelligence. Old dashboard = internal `LegacyHome`, unchanged, mounts only after
   "Show the full dashboard" (key mc:home:legacy-open:v1).
+- zzz1364 (8 Dec): earnings accuracy + Home. India grading (graded cache v28, v27 days regrade in-process): `indiaTopTierBaseCheck`
+  caps STRONG / BLOCKBUSTER at MIXED for quarterly revenue < ₹2 Cr, a 4×+ jump from a base < ₹5 Cr, or a market-driven loss → profit
+  swing; half-year filers labelled `H1/H2 FYxx` (`halfYearLabel`, row `period_kind`). Track record `lib/eo-track-record(-server).ts`
+  (5 / 20 / 60 sessions after filing vs NIFTYBEES from NSE bhav close ratios `bhavDayRatios`, KV `eo-track:v1:IN`, job
+  eo-track-record 14:05 UTC weekdays, route /api/v1/earnings/track-record, panel on Earnings Ops). Home: India / USA / Both switch
+  (`mc:home:market:v1`, default Both) on every block; "New names at an entry" = READY names NOT held, tagged + filterable by the
+  tool that flagged them (intelligence row `hubs`); held names at entry listed on one line; Results split holdings vs Conviction
+  Beats bench (not owned); US book priced from /api/v1/us-book/quotes.

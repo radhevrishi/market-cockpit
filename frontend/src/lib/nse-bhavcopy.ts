@@ -279,3 +279,27 @@ export async function getPriceReaction(symbol: string, filingDateIso: string): P
   }
   return empty;
 }
+
+/**
+ * zzz1364 — one session's close ÷ previous close for every NSE equity (prev_close is adjusted by NSE on ex-dates, so a
+ * chain of these ratios is a split-proof return). Stored compactly per day (past days never change); a weekday with no
+ * file older than 4 days is stored as empty (a holiday). Returns null when the day could not be read yet.
+ */
+export async function bhavDayRatios(isoDate: string): Promise<Record<string, number> | null> {
+  const key = `bhav-ret:v1:${isoDate}`;
+  if (isRedisAvailable()) {
+    try { const c = await kvGet<Record<string, number>>(key); if (c && typeof c === 'object') return c; } catch { /* read below */ }
+  }
+  const map = await fetchBhavcopyMap(isoDate);
+  const ageDays = (Date.now() - Date.parse(isoDate + 'T12:00:00Z')) / 86_400_000;
+  if (!map.size) {
+    if (ageDays > 4 && isRedisAvailable()) kvSet(key, {}, 400 * 86400).catch(() => null);
+    return ageDays > 4 ? {} : null;
+  }
+  const out: Record<string, number> = {};
+  for (const [sym, b] of map) {
+    if (b.prev_close > 0 && b.close > 0) out[sym] = Math.round((b.close / b.prev_close) * 1e5) / 1e5;
+  }
+  if (isRedisAvailable()) kvSet(key, out, 400 * 86400).catch(() => null);
+  return out;
+}

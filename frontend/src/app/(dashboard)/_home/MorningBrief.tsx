@@ -68,6 +68,19 @@ async function readUs(): Promise<Held[]> {
 }
 async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
   const out = new Map<string, Px>();
+  if (m === 'US') {
+    // the US quote list covers large caps only; the US book has its own quote route (every holding, Yahoo)
+    try {
+      const j = await fetch('/api/v1/us-book/quotes', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
+      for (const [k, q] of Object.entries<any>(j?.quotes || {})) {
+        const p = Number(q?.price);
+        if (!(p > 0) || q?.error) continue;
+        const prev = Number(q.prevClose) > 0 ? Number(q.prevClose) : null;
+        out.set(norm(k), { price: p, chg: prev ? ((p - prev) / prev) * 100 : null, prev, name: q.name || undefined });
+      }
+    } catch { /* stays unpriced */ }
+    return out;
+  }
   for (let i = 0; i < syms.length; i += 80) {
     const part = syms.slice(i, i + 80);
     try {
@@ -122,6 +135,9 @@ const REGIME_PLAIN: Record<string, string> = {
 const TIER_COLOR: Record<string, string> = { BLOCKBUSTER: '#F59E0B', STRONG: 'var(--mc-bullish)', MIXED: 'var(--mc-warn)', AVOID: 'var(--mc-bearish)' };
 
 // ── the page block ─────────────────────────────────────────────────────────
+const MK_KEY = 'mc:home:market:v1';
+const toolsOf = (r: any): string[] => Array.from(new Set<string>((r.hubs || []).filter(Boolean)));
+
 export default function MorningBrief() {
   const [now, setNow] = useState<Date | null>(null);
   const [held, setHeld] = useState<Held[] | null>(null);
@@ -132,6 +148,12 @@ export default function MorningBrief() {
   const [grades, setGrades] = useState<any[] | null>(null);
   const [soon, setSoon] = useState<Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> | null>(null);
   const [beats, setBeats] = useState<Array<{ m: Mk; e: any; held: boolean }> | null>(null);
+  // zzz1364: India / USA / Both for the whole page (default Both, remembered).
+  const [mk, setMk] = useState<'BOTH' | 'IN' | 'US'>('BOTH');
+  const [tool, setTool] = useState<string>('ALL');
+  useEffect(() => { try { const v = localStorage.getItem(MK_KEY); if (v === 'IN' || v === 'US' || v === 'BOTH') setMk(v); } catch {} }, []);
+  const pickMk = (v: 'BOTH' | 'IN' | 'US') => { setMk(v); setTool('ALL'); try { localStorage.setItem(MK_KEY, v); } catch {} };
+  const show = (m: Mk) => mk === 'BOTH' || mk === m;
 
   useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
 
@@ -257,13 +279,24 @@ export default function MorningBrief() {
 
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
   const rows: any[] = intel?.rows || [];
-  const entries = useMemo(() => rows.filter((r) => r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length)
-    .sort((a, b) => Number(b.held) - Number(a.held) || (b.score ?? 0) - (a.score ?? 0)).slice(0, 7), [rows]);
-  const catalysts = useMemo(() => rows.filter((r) => r.list === 'READY' && !r.held && (r.families || []).some((f: string) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(f)))
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 6), [rows]);
-  const exitAlerts = useMemo(() => (exits || []).filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
-    .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exits]);
-  const nearExit = useMemo(() => (exits || []).filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exits]);
+  const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
+  const atEntry = useMemo(() => rows.filter((r) => show(r.market) && r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), [rows, mk, heldSet]);
+  // Names you do NOT own, at an entry, with the tools that flagged them.
+  const newEntries = useMemo(() => atEntry.filter((r) => !isHeldRow(r)), [atEntry]);
+  const heldEntries = useMemo(() => atEntry.filter((r) => isHeldRow(r)).slice(0, 8), [atEntry]);
+  const toolCounts = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const r of newEntries) for (const t of toolsOf(r)) c.set(t, (c.get(t) || 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]);
+  }, [newEntries]);
+  const entries = useMemo(() => newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10), [newEntries, tool]);
+  const catalysts = useMemo(() => rows.filter((r) => show(r.market) && r.list === 'READY' && !isHeldRow(r) && (r.families || []).some((f: string) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(f)))
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 6), [rows, mk, heldSet]);
+  const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
+  const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
+    .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
+  const nearExit = useMemo(() => exitsShown.filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exitsShown]);
 
   const berlin = now ? now.toLocaleString('en-GB', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const ist = now ? now.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '';
@@ -273,7 +306,12 @@ export default function MorningBrief() {
   const inOpen = now ? isIndianMarketOpen(now) : false;
   const usOpen = now ? isUSMarketOpen(now) : false;
 
-  const actionCount = exitAlerts.length + (grades || []).filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + (soon || []).filter((s) => s.held && s.days <= 2).length;
+  const gradesShown = show('IN') ? (grades || []) : [];
+  const soonShown = (soon || []).filter((s) => show(s.m));
+  const soonHeld = soonShown.filter((s) => s.held);
+  const soonBench = soonShown.filter((s) => !s.held);
+  const beatsShown = (beats || []).filter((b) => show(b.m));
+  const actionCount = exitAlerts.length + gradesShown.filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + soonHeld.filter((s) => s.days <= 2).length;
 
   return (
     <div data-testid="morning-brief" style={{ display: 'grid', gap: 12, marginBottom: 14 }}>
@@ -285,9 +323,16 @@ export default function MorningBrief() {
           <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: actionCount ? 'var(--mc-warn)' : 'var(--mc-bullish)' }}>
             {held == null ? '' : actionCount ? `${actionCount} thing${actionCount === 1 ? '' : 's'} need${actionCount === 1 ? 's' : ''} you today` : 'Nothing urgent on your book'}
           </span>
+          <span role="group" aria-label="Market" style={{ display: 'inline-flex', border: '1px solid var(--mc-border-2)', borderRadius: 999, overflow: 'hidden' }}>
+            {([['BOTH', '🌐 Both'], ['IN', '🇮🇳 India'], ['US', '🇺🇸 USA']] as const).map(([v, label]) => (
+              <button key={v} type="button" data-testid={`home-mk-${v}`} onClick={() => pickMk(v)}
+                style={{ border: 0, padding: '4px 12px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer',
+                  background: mk === v ? 'var(--mc-cyan)' : 'transparent', color: mk === v ? '#000' : 'var(--mc-text-2)' }}>{label}</button>
+            ))}
+          </span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
-          {(['IN', 'US'] as Mk[]).map((m) => {
+          {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
             const r = regimeOf(m);
             const open = m === 'IN' ? inOpen : usOpen;
             const c = REGIME_COLOR[r?.kind] || 'var(--mc-text-4)';
@@ -318,7 +363,7 @@ export default function MorningBrief() {
       <Card title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-            {(['IN', 'US'] as Mk[]).map((m) => {
+            {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
               const b = book?.[m];
               if (!b || b.n === 0) return null;
               const dayPct = b.prevValue > 0 ? (b.day / b.prevValue) * 100 : null;
@@ -358,7 +403,7 @@ export default function MorningBrief() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 12, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 12 }}>
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
-            {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exits.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
+            {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
                 {exitAlerts.slice(0, 8).map(({ h, r }) => (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
@@ -376,25 +421,36 @@ export default function MorningBrief() {
             )}
           </Card>
 
-          <Card title="📅 Results: your names" link="/earnings-opportunities" linkLabel="Earnings Ops →">
+          <Card title="📅 Results: your holdings" link="/earnings-opportunities" linkLabel="Earnings Ops →" note="companies you own">
             {grades == null || soon == null ? <Loading what="results and the calendar" /> : (
               <div>
-                {grades.slice(0, 6).map((g: any) => {
+                {gradesShown.slice(0, 6).map((g: any) => {
                   const d = dayDiff(g.filing_date) ?? 0;
                   return (
                     <Line key={`g-${g.ticker}`} href={`/earnings-opportunities?d=${g.filing_date}`}
                       left={<><Flag m="IN" /> {g.ticker} reported {whenText(d)}</>}
                       right={<span style={{ color: TIER_COLOR[g.tier] || 'var(--mc-text-2)' }}>{g.tier || 'graded'}</span>}
-                      sub={`${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)}${g.composite_score ? ` · score ${g.composite_score}` : ''} · you hold this`} />
+                      sub={`${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)}${g.composite_score ? ` · score ${g.composite_score}` : ''}`} />
                   );
                 })}
-                {soon.slice(0, 8).map((s) => (
+                {soonHeld.slice(0, 8).map((s) => (
                   <Line key={`s-${s.m}:${s.sym}`} href={s.m === 'US' ? '/us-earnings-opportunities' : '/earnings-hub?tab=calendar'}
                     left={<><Flag m={s.m} /> {s.sym} {s.m === 'IN' ? 'files results' : 'reports'} {whenText(s.days)}{s.when ? ` ${s.when}` : ''}</>}
-                    right={<span style={{ fontSize: 12, color: s.held ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{s.held ? 'you hold this' : 'on your bench'}</span>}
+                    right={<span style={{ fontSize: 12, color: 'var(--mc-cyan)' }}>you own this</span>}
                     sub={s.name} />
                 ))}
-                {grades.length === 0 && soon.length === 0 ? <Empty>None of your holdings or quality-bench names reported in the last week, and none are due in the next 10 days.</Empty> : null}
+                {gradesShown.length === 0 && soonHeld.length === 0 ? <Empty>None of your holdings reported in the last week, and none are due in the next 10 days.</Empty> : null}
+                {soonBench.length ? (
+                  <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--mc-border-2)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--mc-text-3)', marginBottom: 4 }}>Conviction Beats bench — you do not own these</div>
+                    {soonBench.slice(0, 6).map((s) => (
+                      <Line key={`sb-${s.m}:${s.sym}`} href={s.m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
+                        left={<><Flag m={s.m} /> {s.sym} {s.m === 'IN' ? 'files results' : 'reports'} {whenText(s.days)}{s.when ? ` ${s.when}` : ''}</>}
+                        right={<span style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>bench · not owned</span>}
+                        sub={s.name} />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             )}
           </Card>
@@ -402,7 +458,7 @@ export default function MorningBrief() {
 
         <div style={{ display: 'grid', gap: 12 }}>
           <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
-            {beats == null ? <Loading what="the bench" /> : beats.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beats.slice(0, 8).map(({ m, e, held: isHeld }) => (
+            {beats == null ? <Loading what="the bench" /> : beatsShown.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beatsShown.slice(0, 8).map(({ m, e, held: isHeld }) => (
               <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
                 left={<><Flag m={m} /> {e.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{e.company && e.company !== e.ticker ? e.company : ''}</span></>}
                 right={<span style={{ color: TIER_COLOR[e.tier] }}>{e.tier}</span>}
@@ -410,13 +466,38 @@ export default function MorningBrief() {
             ))}
           </Card>
 
-          <Card title="🎯 At an entry today" link="/cheat-entry" linkLabel="Entry Desk →" note="strong names resting on support, stop within 12%">
-            {intel === undefined ? <Loading what="today's ranking" /> : entries.length === 0 ? <Empty>No ranked name is sitting at a clean entry right now.</Empty> : entries.map((r) => (
-              <Line key={`e-${r.key}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`}
-                left={<><Flag m={r.market} /> {r.ticker} · {r.entry.kind}{heldSet.has(`${r.market}:${r.ticker}`) || r.held ? ' · you hold this' : ''}</>}
-                right={<span>score {r.score}</span>}
-                sub={`Stop ${money(r.market, r.entry.stop)} (${Number(r.entry.riskPct).toFixed(1)}% risk)${r.rs != null ? ` · RS ${r.rs}` : ''}${r.stage ? ` · stage ${r.stage}` : ''}${(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}`} />
-            ))}
+          <Card title="🎯 New names at an entry" link="/cheat-entry" linkLabel="Entry Desk →" note="names you do not own, resting on support, stop within 12% — tagged with the tools that flagged them">
+            {intel === undefined ? <Loading what="today's ranking" /> : newEntries.length === 0 ? <Empty>No name you do not own is sitting at a clean entry right now.</Empty> : (
+              <div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
+                  {[['ALL', newEntries.length] as [string, number], ...toolCounts.slice(0, 10)].map(([t, n]) => (
+                    <button key={t} type="button" onClick={() => setTool(t)}
+                      style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 9px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
+                        background: tool === t ? 'var(--mc-cyan)' : 'transparent', color: tool === t ? '#000' : 'var(--mc-text-2)' }}>
+                      {t === 'ALL' ? 'All tools' : t} {n}
+                    </button>
+                  ))}
+                </div>
+                {entries.map((r) => (
+                  <Line key={`e-${r.key || r.market + r.ticker}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`}
+                    left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span></>}
+                    right={<span>score {r.score}</span>}
+                    sub={<>
+                      <span>{r.entry.kind} · stop {money(r.market, r.entry.stop)} ({Number(r.entry.riskPct).toFixed(1)}% risk){r.rs != null ? ` · RS ${r.rs}` : ''}{r.stage ? ` · stage ${r.stage}` : ''}{(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}</span>
+                      <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                        {toolsOf(r).slice(0, 6).map((t) => (
+                          <span key={t} style={{ fontSize: 11, fontWeight: 700, border: '1px solid var(--mc-border-2)', borderRadius: 6, padding: '0 6px', color: t === tool ? 'var(--mc-cyan)' : 'var(--mc-text-3)' }}>{t}</span>
+                        ))}
+                      </span>
+                    </>} />
+                ))}
+                {heldEntries.length ? (
+                  <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 8 }}>
+                    Your holdings also at an entry (to add to): {heldEntries.map((r) => `${r.ticker}`).join(', ')}
+                  </div>
+                ) : null}
+              </div>
+            )}
           </Card>
 
           <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →" note={intel?.at ? `ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : undefined}>

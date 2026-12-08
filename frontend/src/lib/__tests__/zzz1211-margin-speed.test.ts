@@ -53,8 +53,8 @@ test('bhavcopy: a missing day file is remembered (10 min recent, 6 h old)', () =
 
 const read = (p: string) => fs.readFileSync(path.join(__dirname, '..', '..', p), 'utf8');
 test('engines bumped; health check; results-pdf slots; Company Lab bars first', () => {
-  assert.match(read('lib/graded-cache-key.ts'), /GRADED_CACHE_VERSION = 'v27'/);
-  assert.match(read('lib/india-regrade.ts'), /INDIA_REGRADABLE_FROM: readonly string\[\] = \['v26'/);
+  assert.match(read('lib/graded-cache-key.ts'), /GRADED_CACHE_VERSION = 'v28'/);
+  assert.match(read('lib/india-regrade.ts'), /INDIA_REGRADABLE_FROM: readonly string\[\] = \['v27', 'v26'/);
   const us = read('lib/us-engine-version.ts');
   assert.match(us, /US_ENGINE_VERSION = '2026\.11\.02-a'/);
   assert.match(us, /PREVIOUS_VERSIONS: readonly string\[\] = \[\n  '2026\.10\.26-b'/);

@@ -837,3 +837,30 @@ export async function pickStaleRebuild(
   for (const x of orderStaleRebuilds(stale || [], legacyOrder)) if (!(await isLocked(x.date))) return x;
   return null;
 }
+
+/**
+ * zzz1364 — a company that reports every SIX months (SME filers: ZELIO, OLIL, HSIL …) was labelled "Q2 FY27" while its
+ * figures cover a half year. Read from the period columns: the last two dated columns six months apart, and none of the
+ * last four three months apart. Returns the corrected label ("H1 FY27" / "H2 FY27") or null when the company is quarterly
+ * or the dates cannot be read.
+ */
+const _MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function _monthIndex(d: any): number | null {
+  const m = String(d || '').trim().match(/^([A-Za-z]{3})[a-z]*\s+(\d{4})$/);
+  if (!m) return null;
+  const mi = _MON.indexOf(m[1].toLowerCase());
+  return mi < 0 ? null : +m[2] * 12 + mi;
+}
+export function halfYearLabel(dates: any): string | null {
+  if (!Array.isArray(dates) || dates.length < 2) return null;
+  const idx = dates.slice(-4).map(_monthIndex);
+  if (idx.some((x) => x == null)) return null;
+  const gaps: number[] = [];
+  for (let i = 1; i < idx.length; i++) gaps.push((idx[i] as number) - (idx[i - 1] as number));
+  if (gaps[gaps.length - 1] !== 6 || gaps.some((g) => g === 3)) return null;
+  const last = idx[idx.length - 1] as number;
+  const year = Math.floor(last / 12), mon = last % 12;   // Indian fiscal year ends in March
+  if (mon === 8) return `H1 FY${String((year + 1) % 100).padStart(2, '0')}`;   // half ending September
+  if (mon === 2) return `H2 FY${String(year % 100).padStart(2, '0')}`;         // half ending March
+  return null;
+}

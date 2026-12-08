@@ -69,6 +69,7 @@ import type { CalendarPayload, EarningsTier, ParsedEarning, OpportunitiesPayload
 import { TIER_ORDER, GRADED_ENGINE_LABEL } from './constants';
 import { useMarketEarnings, buildCalendarFromHub, dedupePayloadByCompany, istDaysAgoISO, todayISO, todayIstISO, deriveQuarterLabel, fmtCr, fmtPx, fmtPct } from './helpers';
 import { QuadrantBadge, IndiaAiSummary, CalendarView, MarginTile, MetricTile, InGuideOneLiner } from './components';
+import TrackRecordPanel from '@/components/eo/TrackRecordPanel';   // zzz1364
 import { btn, panel, pillBadge, chipStyle, tierChip, tierTag, cardShell, tierSection, tierText, tierCountPill, TIER_HEAD_BTN, CARD_GRID, TILE_ROW, Tile } from './eo-style';   // zzz981 — the US look
 
 // PATCH 1022 — market-cap range matcher (value in ₹ Cr).
@@ -2155,6 +2156,7 @@ export default function EarningsOpportunitiesPage() {
             </div>
       )}
 
+      <TrackRecordPanel />
       {/* ── controls (one bordered bar, as on the US page) ── */}
       <div style={{
         display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center',

@@ -37,7 +37,7 @@ import { serverTiming } from '@/lib/server-timing';
 // zzz1053 — the guidance documents index is read when this route is first loaded, not inside the first request (it waited up to 4 s)
 if (process.env.NEXT_PHASE !== 'phase-production-build') void prewarmInGuideIndex();
 import { swrGet, swrHeaders, privateCache, SwrUnusableError } from '@/lib/swr-cache';
-import { checkQuarterLabel, refetchTickers, filedAwaitingFigures } from '@/lib/india-eo-card-data';  // zzz820 · zzz826
+import { checkQuarterLabel, refetchTickers, filedAwaitingFigures, halfYearLabel } from '@/lib/india-eo-card-data';  // zzz820 · zzz826
 import { filedFiguresPendingReason } from '@/lib/india-results-filing';   // zzz1068
 import { CAVEAT_PENALTY, CAVEAT_PENALTY_DEFAULT, marginQualityDelta, decideTier, marketReactionDelta, typicalDailyMovePct, thinFloatGate, quadrantForIndiaRow } from '@/lib/earnings-grade-shared';
 
@@ -574,7 +574,8 @@ async function gradedLegacyGET(req: Request) {
               ? e.company
               : (c.company || e.company_name || c.ticker),
             filing_date: c.filing_date,
-            quarter: checkQuarterLabel(c.quarter, c.filing_date || date).label || c.quarter, sector: e.sector || c.sector,  // zzz820
+            quarter: halfYearLabel((e as any).quarters_dates) || checkQuarterLabel(c.quarter, c.filing_date || date).label || c.quarter, sector: e.sector || c.sector,  // zzz820; zzz1364 half-year filers
+            ...(halfYearLabel((e as any).quarters_dates) ? { period_kind: 'half-year' } : {}),
             market_cap_bucket: e.market_cap_bucket || c.market_cap_bucket,
             market_cap_cr: e.market_cap_cr ?? (c as any).market_cap_cr ?? null,
             adtv_cr: e.adtv_cr ?? null,  // PATCH 1037 — carry liquidity into grader
