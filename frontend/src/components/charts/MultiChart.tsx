@@ -100,6 +100,16 @@ async function chartLib() {
     kc.registerIndicator<Record<string, number>, number, { keys: CcVwapKey[]; byT: Array<Record<number, number>> }>({
       name: 'MC_AVWAP', shortName: 'AVWAP', series: 'price', precision: 2, calcParams: [], shouldOhlc: false, figures: [],
       regenerateFigures: (params) => params.map((p, i) => ({ key: `w${i}`, title: `${CC_VWAP_META[CC_VWAP_KEYS[Number(p)] ?? 'res'].label}: `, type: 'line' })),
+      // the legend reads "Anchored VWAP" + each line's name and value (not "AVWAP(0,1,2,3)")
+      createTooltipDataSource: ({ indicator, crosshair }: any) => {
+        const row = (indicator.result || [])[crosshair?.dataIndex ?? -1] || {};
+        const lines = ((indicator.styles as any)?.lines || []) as Array<{ color: string }>;
+        const legends = (indicator.figures || []).map((f: any, i: number) => {
+          const v = row[f.key];
+          return { title: { text: f.title, color: lines[i]?.color }, value: { text: typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : 'n/a', color: lines[i]?.color } };
+        });
+        return { name: 'Anchored VWAP', calcParamsText: '', features: [], legends } as any;
+      },
       calc: (list: KLineData[], ind) => {
         const ex = ind.extendData;
         return list.map((d) => { const r: Record<string, number> = {}; ex?.byT.forEach((m, k) => { const v = m[d.timestamp]; if (typeof v === 'number' && Number.isFinite(v)) r[`w${k}`] = v; }); return r; });
@@ -324,7 +334,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           chart.setPeriod(per as any);
           chart.setSymbol({ ticker: `${cellLabel(c)}:${c.tf}`, pricePrecision: last != null && Math.abs(last) < 1 ? 4 : 2, volumePrecision: 0 });
           chart.resetData();
-          if (proRef.current && elRef.current) { try { chart.setBarSpace(Math.max(5, Math.min(26, elRef.current.clientWidth / 78))); } catch { /* older engine */ } }
+          // zzz1369 — pro: room on the right for the anchored-VWAP name tags, so they do not sit on the newest candles
+          if (proRef.current && elRef.current) { try { chart.setBarSpace(Math.max(5, Math.min(26, elRef.current.clientWidth / 78))); if (!isIntra) chart.setOffsetRightDistance(Math.min(150, Math.round(elRef.current.clientWidth * 0.2))); } catch { /* older engine */ } }
           shownUrlRef.current = forUrl;
         }
       }
