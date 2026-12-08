@@ -1,5 +1,6 @@
 'use client';
 // zzz1335 — Command Center results table: quarterly or yearly, the owner picks how many periods (kept per browser + synced).
+// zzz1335c — closed on every visit, opens only when clicked; up to 32 quarters / 15 years (as many as the source has).
 import { useEffect, useMemo, useState } from 'react';
 import type { ResultsPayload } from '@/lib/command-center/results-table-server';
 import type { ResultRow } from '@/lib/command-center/results-table';
@@ -7,12 +8,12 @@ import type { ResultRow } from '@/lib/command-center/results-table';
 type Sym = { t: string; m: 'US' | 'IN' };
 type Pref = { kind: 'Q' | 'Y'; q: number; y: number; open: boolean };
 const KEY = 'mc:command-center:results:v1';
-const Q_OPTS = [4, 8, 12, 16, 99], Y_OPTS = [3, 5, 10, 99];
+const Q_OPTS = [4, 8, 12, 16, 24, 32, 99], Y_OPTS = [3, 5, 10, 15, 99];
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 function readPref(): Pref {
-  try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && (p.kind === 'Q' || p.kind === 'Y')) return { kind: p.kind, q: Number(p.q) || 8, y: Number(p.y) || 5, open: p.open !== false }; } catch { /* none */ }
-  return { kind: 'Q', q: 8, y: 5, open: true };
+  try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && (p.kind === 'Q' || p.kind === 'Y')) return { kind: p.kind, q: Number(p.q) || 8, y: Number(p.y) || 5, open: false }; } catch { /* none */ }
+  return { kind: 'Q', q: 8, y: 5, open: false };
 }
 
 const num = (v: number | null, d = 1) => (fin(v) ? v.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
@@ -22,7 +23,7 @@ const tone = (v: number | null) => (!fin(v) ? 'na' : v > 0 ? 'up' : v < 0 ? 'dn'
 const cache = new Map<string, ResultsPayload>();
 
 export default function ResultsTable({ symbol }: { symbol: Sym }) {
-  const [pref, setPref] = useState<Pref>({ kind: 'Q', q: 8, y: 5, open: true });
+  const [pref, setPref] = useState<Pref>({ kind: 'Q', q: 8, y: 5, open: false });
   const [data, setData] = useState<ResultsPayload | null>(null);
   const [err, setErr] = useState('');
   const key = `${symbol.m}:${symbol.t}`;
