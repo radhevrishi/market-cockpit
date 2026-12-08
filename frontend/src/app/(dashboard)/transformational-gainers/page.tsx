@@ -263,7 +263,8 @@ export default function TransformationalGainersPage() {
       {data && (
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           {(['ALL', 'IN', 'US'] as Mkt[]).map((m) => {
-            const n = new Set((data.items || []).filter((x) => m === 'ALL' || x.market === m).map((x) => `${x.market}:${x.ticker}`)).size;
+            // zzz1349 — the counts follow "Small & mid only" (owner: no large caps), like the list below them
+            const n = new Set((data.items || []).filter((x) => (m === 'ALL' || x.market === m) && (!smallMid || isSmallMid(x) || x.marketCap == null)).map((x) => `${x.market}:${x.ticker}`)).size;
             const on = mkt === m;
             return (
               <button key={m} type="button" onClick={() => setMkt(m)}
