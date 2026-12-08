@@ -57,7 +57,11 @@ async function priceFn(m: 'IN' | 'US', t: string): Promise<{ at: (end: string) =
   if (m === 'IN' && (!s || s.bars.length < 250)) { const b = await getDailySeries(m, t, '10y', 'BSE').catch(() => null); if (b && b.bars.length > (s?.bars.length ?? 0)) s = b; }
   if (!s?.bars?.length) return { at: () => null, now: null };
   let bars = s.bars;
-  if (m === 'IN') { const { adjustIndiaGaps } = await import('../exit-rule'); bars = adjustIndiaGaps(bars).bars; }
+  if (m === 'IN') {
+    const { fillIndiaFromBhav } = await import('../india-bhav-fill');
+    const { adjustIndiaGaps } = await import('../exit-rule');
+    bars = adjustIndiaGaps((await fillIndiaFromBhav(bars, t)).bars).bars;
+  }
   const days = bars.map((b) => new Date(b.t).toISOString().slice(0, 10));
   return {
     now: bars[bars.length - 1].c,
@@ -127,14 +131,15 @@ function facts(f: any, tag: string, unit = 'USD'): SecFact[] {
   return arr.filter((x) => fin(x?.val) && typeof x?.end === 'string' && (!x.form || UFORMS.test(x.form))).map((x) => ({ start: x.start, end: x.end, val: x.val, filed: x.filed, form: x.form, fy: x.fy, fp: x.fp }));
 }
 function quarterly(f: any, tags: string[], unit = 'USD'): Map<string, number> {
-  let best: { e: string; v: number }[] = [];
-  for (const t of tags) {
-    const q = quartersFromFacts(facts(f, t, unit)).map((x) => ({ e: x.e, v: x.v }));
-    if (q.length && (!best.length || q[q.length - 1].e > best[best.length - 1].e || (q[q.length - 1].e === best[best.length - 1].e && q.length > best.length))) best = q;
-  }
-  return new Map(best.map((x) => [x.e, x.v]));
+  // zzz1336 — combined quarter by quarter, the first tag in the list that has a quarter wins it
+  const merged = new Map<string, number>();
+  for (const t of tags) for (const x of quartersFromFacts(facts(f, t, unit))) if (!merged.has(x.e)) merged.set(x.e, x.v);
+  return merged;
 }
 function yearly(f: any, tags: string[], unit = 'USD'): Map<string, number> {
+  // zzz1336 — combine the tags year by year (NVDA moved from one revenue tag to another: reading only the first tag left
+  // its recent years empty). The first tag in the list that has a year wins that year.
+  const merged = new Map<string, number>();
   for (const t of tags) {
     const out = new Map<string, { v: number; filed: string }>();
     for (const x of facts(f, t, unit)) {
@@ -144,9 +149,9 @@ function yearly(f: any, tags: string[], unit = 'USD'): Map<string, number> {
       const cur = out.get(x.end);
       if (!cur || String(x.filed || '') > cur.filed) out.set(x.end, { v: x.val, filed: String(x.filed || '') });
     }
-    if (out.size) return new Map([...out].map(([k, v]) => [k, v.v]));
+    for (const [k, v] of out) if (!merged.has(k)) merged.set(k, v.v);
   }
-  return new Map();
+  return merged;
 }
 function instants(f: any, tags: string[]): Map<string, number> {
   const out = new Map<string, number>();

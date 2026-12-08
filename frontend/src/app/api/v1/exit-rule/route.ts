@@ -6,6 +6,7 @@ import { cleanTicker, validTicker, type Market } from '@/lib/chart-math';
 import { getDailySeries } from '@/lib/chart-data';
 import { exitRule, adjustIndiaGaps, type ExitRead } from '@/lib/exit-rule';
 import { marketDate, sessionCloseUtc } from '@/lib/exchange-calendar';
+import { fillIndiaFromBhav } from '@/lib/india-bhav-fill';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,6 +39,7 @@ export async function GET(req: NextRequest) {
       }
       if (!s || s.bars.length < 2) { failed.push(t); continue; }
       let bars = s.bars;
+      if (market === 'IN') bars = (await fillIndiaFromBhav(bars, t)).bars;   // zzz1336 — a session Yahoo left out (NELCAST 7 Dec)
       let live: number | null = null, liveAt: string | null = null;
       const last = bars[bars.length - 1];
       if (unfinished && day(last.t) === today) { live = last.c; liveAt = today; bars = bars.slice(0, -1); }

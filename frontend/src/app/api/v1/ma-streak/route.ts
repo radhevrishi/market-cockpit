@@ -5,6 +5,7 @@ import { cleanTicker, validTicker, type Market } from '@/lib/chart-math';
 import { getDailySeries } from '@/lib/chart-data';
 import { maStreak, type MaStreak } from '@/lib/ma-streak';
 import { adjustIndiaGaps } from '@/lib/exit-rule';
+import { fillIndiaFromBhav } from '@/lib/india-bhav-fill';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
     while (i < tickers.length && Date.now() < deadline) {
       const t = tickers[i++];
       const s = await getDailySeries(market, t, '2y').catch(() => null);
-      if (s && s.bars.length >= 60) results[t] = maStreak(market === 'IN' ? adjustIndiaGaps(s.bars).bars : s.bars);   // zzz1334c
+      if (s && s.bars.length >= 60) results[t] = maStreak(market === 'IN' ? adjustIndiaGaps((await fillIndiaFromBhav(s.bars, t)).bars).bars : s.bars);   // zzz1334c / zzz1336
       else failed.push(t);
     }
   };

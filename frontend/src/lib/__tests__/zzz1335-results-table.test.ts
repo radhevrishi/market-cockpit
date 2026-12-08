@@ -46,3 +46,16 @@ describe('zzz1336 golden cross', () => {
   });
   test('Prime Setups counts it as Trend evidence', () => { assert.equal(screenFamily('golden-cross'), 'Trend'); });
 });
+
+// zzz1336 — India screener history adjusted for unadjusted corporate actions
+import { adjustIndiaGapsDaily } from '../screener/tech';
+describe('zzz1336 India corporate-action adjustment (screener)', () => {
+  test('a 64% overnight drop scales the earlier history; normal days untouched', () => {
+    const b = { d: ['2026-09-03', '2026-09-04', '2026-09-07', '2026-09-08'], o: [700, 720, 260, 262], h: [730, 730, 270, 265], l: [690, 700, 255, 258], c: [720, 728.25, 262, 260], v: [1, 1, 1, 1] };
+    const { bars, adjusted } = adjustIndiaGapsDaily(b);
+    assert.deepEqual(adjusted, ['2026-09-07']);
+    assert.ok(Math.abs(bars.c[1] - 260) < 1e-9);
+    assert.equal(bars.c[3], 260);
+    assert.equal(adjustIndiaGapsDaily({ d: ['a', 'b'], o: [100, 118], h: [101, 120], l: [99, 117], c: [100, 119], v: [1, 1] }).adjusted.length, 0);
+  });
+});

@@ -310,3 +310,23 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
     && bars.d[bars.d.length - 1] === new Date((reg.start + off) * 1000).toISOString().slice(0, 10);
   return { bars, firstTrade: fin(ft) ? ft : null, exchange: typeof r.meta?.fullExchangeName === 'string' ? r.meta.fullExchangeName : null, partial };
 }
+
+/** zzz1336 — India: Yahoo's history is sometimes NOT adjusted for a split / bonus / demerger (HEGAM 728 → 260 on 7 Sep 2026,
+ *  CLCIND −97% on 30 Jan 2026). Indian stocks cannot move 30% in a session (circuit limits ≤ 20%), so an overnight jump of
+ *  30%+ is a corporate action: earlier prices are scaled by open ÷ previous close (volumes left as they are). Same rule as
+ *  lib/exit-rule adjustIndiaGaps; returns the dates adjusted. Without it every moving average, cross, stage and high was wrong. */
+export const IN_CORP_GAP = 0.30;
+export const IN_ADJ_VERSION = 1;
+export function adjustIndiaGapsDaily(b: DailyBars): { bars: DailyBars; adjusted: string[] } {
+  const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  const adjusted: string[] = [];
+  for (let i = out.c.length - 1; i > 0; i--) {
+    const prev = out.c[i - 1], open = out.o[i];
+    if (!(prev > 0) || !(open > 0)) continue;
+    const r = open / prev;
+    if (Math.abs(r - 1) < IN_CORP_GAP) continue;
+    for (let j = 0; j < i; j++) { out.o[j] *= r; out.h[j] *= r; out.l[j] *= r; out.c[j] *= r; }
+    adjusted.push(out.d[i]);
+  }
+  return { bars: out, adjusted: adjusted.reverse() };
+}

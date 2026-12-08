@@ -60,7 +60,10 @@ function metricOf(s: CcScreen | null, r: ScreenRow): { label: string; text: stri
     case 'tight': return { label: 'To pivot', text: fin(a.wt3P) && fin(r.px) ? pct((r.px / a.wt3P - 1) * 100) : '—' };
     case 'pocket-pivot': return { label: 'Pivot', text: fin(a.ppD) ? (a.ppD === 0 ? 'today' : `${a.ppD}d ago`) : '—' };
     case 'stage2-early': return { label: 'Weeks', text: fin(a.twWk) ? String(a.twWk) : '—' };
-    case 'golden-cross': return { label: 'Crossed', text: fin(a.gcD) ? (a.gcD === 0 ? 'today' : `${a.gcD}d ago`) : '—' };   // zzz1336
+    case 'golden-cross': {   // zzz1336 — when, and how far the 50-day now sits above the 200-day (a hair-thin cross can flip back)
+      const gap = fin(r.sma50) && fin(r.sma200) && r.sma200 > 0 ? (r.sma50 / r.sma200 - 1) * 100 : null;
+      return { label: 'Crossed · gap', text: fin(a.gcD) ? `${a.gcD === 0 ? 'today' : `${a.gcD}d ago`}${gap != null ? ` · +${gap.toFixed(1)}%` : ''}${gap != null && gap < 0.5 ? ' thin' : ''}` : '—' };
+    }
     default: return { label: '6 months', text: pct(r.perf6M, 0) };
   }
 }

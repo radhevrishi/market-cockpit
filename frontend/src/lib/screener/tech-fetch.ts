@@ -8,7 +8,7 @@
 // 6.5-minute fetch budget (the reads are network-bound at 8 at a time).
 // Only the worked-out figures are kept (lib/screener/tech.ts); the bars themselves are not stored.
 import { dbQuery } from '@/lib/db';
-import { barsFromYahoo, overlayNse, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
+import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
 import { techEntry, PATTERN_SCAN_VERSION, isScanned, MONTHLY_HISTORY_REQ, PATTERN_SCAN_DAILY_COMPAT, type ScreenPatternTag, type ScanMeta, type LiveScanMeta } from './pine';
 import type { TvFigures } from './tv-screens';
 import { SETUP_VERSION, setupCoverageNote } from './pine';
@@ -38,6 +38,9 @@ export type TechStored = TechFigures & {
   setV?: number;
   /** zzz1106 — the price-figure precision version (tech.ts TECH_FIGURES_VERSION) */
   figV?: number;
+  /** zzz1336 — India: history adjusted for unadjusted corporate actions (tech.ts adjustIndiaGapsDaily) */
+  adjV?: number;
+  adjD?: string[];
   /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
   rslV?: number;
 } & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures;
@@ -97,7 +100,7 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION)); })
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION))); })
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -134,9 +137,11 @@ export async function refreshTech(opts: {
         streak = 0;
         const got = barsFromYahoo(r.j);
         if (got) {
-          const bars = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
+          const merged = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
+          const adj = opts.market === 'IN' ? adjustIndiaGapsDaily(merged) : null;   // zzz1336
+          const bars = adj ? adj.bars : merged;
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
-          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION,
+          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;

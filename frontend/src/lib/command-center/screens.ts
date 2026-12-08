@@ -74,7 +74,7 @@ export const CC_SCREENS: readonly CcScreen[] = [
     test: (r) => fin((r as any).wt3) && (r as any).wt3 >= 3 && fin((r as any).wt3P) && fin(r.px) && r.px >= (r as any).wt3P * 0.95 && r.px <= (r as any).wt3P * 1.02 },
   // zzz1336 — owner: golden cross like the other screens (and counted by Prime Setups as Trend evidence)
   { id: 'golden-cross', num: '09', name: 'Golden cross (fresh)', sortKey: 'rsR',
-    plain: '50-day average crossed above the 200-day in the last 20 sessions, still above it, price above the 50-day, liquid.',
+    plain: '50-day average crossed above the 200-day in the last 20 sessions, still above it, price above the 50-day, liquid. A gap under 0.5% is marked thin (can flip back).',
     test: (r, c) => fin(r.gcD) && r.gcD <= 19 && above(r.sma50, r.sma200) && above(r.px, r.sma50) && liquid(r, c.market) },
 ];
 
