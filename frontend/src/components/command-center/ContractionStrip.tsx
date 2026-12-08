@@ -3,7 +3,7 @@
 // read from the completed daily bars of the chart (India: corporate-action jumps adjusted, as in the screener build).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { lastCompletedSession, isTradingDay } from '@/lib/exchange-calendar';
-import { chartFetch, sharedChartCache } from '@/lib/chart-load-cache';
+import { chartFetch, sharedChartCache, chartApiUrl } from '@/lib/chart-load-cache';
 import { freshChart } from '@/lib/chart-refresh';
 import { contractionScore, CONTRACTION_VERSION, type CBar } from '@/lib/contraction-score';
 import { adjustIndiaGaps } from '@/lib/exit-rule';
@@ -17,7 +17,7 @@ export default function ContractionStrip({ symbol }: { symbol: Sym }) {
   const [err, setErr] = useState('');
   useEffect(() => {
     const ctl = new AbortController();
-    const url = `/api/v1/chart/${encodeURIComponent(symbol.t)}?market=${symbol.m}&range=2y${symbol.x ? `&exchange=${symbol.x}` : ''}`;
+    const url = chartApiUrl(symbol.t, symbol.m, symbol.x, 'D', '2y', 'price');   // zzz1359 — the main chart's exact URL: one request, not two
     (async () => {
       try {
         let raw: any = freshChart(sharedChartCache(), url, 60_000);

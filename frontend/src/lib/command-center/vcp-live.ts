@@ -5,7 +5,7 @@
 // shared with the chart cache, so a stock already opened costs nothing.
 import { useEffect, useState } from 'react';
 import { lastCompletedSession, isTradingDay } from '../exchange-calendar';
-import { chartFetch, sharedChartCache } from '../chart-load-cache';
+import { chartFetch, sharedChartCache, chartApiUrl } from '../chart-load-cache';
 import { freshChart } from '../chart-refresh';
 import { contractionScore, type CBar, type ContractionRead } from '../contraction-score';
 import { adjustIndiaGaps } from '../exit-rule';
@@ -26,7 +26,7 @@ export function barsForContraction(raw: any, m: VcpMarket, now = new Date()): CB
 }
 
 export async function readContraction(t: string, m: VcpMarket, signal?: AbortSignal): Promise<ContractionRead | null> {
-  const url = `/api/v1/chart/${encodeURIComponent(t)}?market=${m}&range=2y`;
+  const url = chartApiUrl(t, m, undefined, 'D', '2y', 'price');   // zzz1359 — the chart page's exact URL (shares its cache)
   let raw: any = freshChart(sharedChartCache(), url, 10 * 60_000);
   if (!raw) { const r = await chartFetch(url, { signal }); if (!r.ok) return null; raw = await r.json(); }
   const bars = barsForContraction(raw, m);

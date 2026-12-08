@@ -4811,3 +4811,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   math: ReturnVsIndexCard = gain ÷ cost per currency (India ₹, USA $ separately; ₹ and $ were summed) and no "alpha" (since-inception
   return minus a 1-day Nifty move); points to Tradebook's XIRR vs index. CockpitHero total % weighted by cost, not today's value
   (+14.3% vs P&L +12.65%).
+- zzz1359 (8 Dec, tab audit — Discover + Charts): Company Lab loads companies 3 batches (of 4) at a time (was one batch after another);
+  ContractionStrip + vcp-live ask the chart through `chartApiUrl(..., 'D', '2y', 'price')` so the shared chart cache serves one
+  request (three different query strings had fetched the same chart three times).

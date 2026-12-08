@@ -564,9 +564,13 @@ export default function CompanyLabPage() {
         // zzz1309 — batches of 4 (a cold batch of 8 US companies could pass the gateway's time limit and the whole batch was
         // lost silently: ACMR / IESC never appeared). A failed batch is asked again twice; what still fails is shown as an
         // error card with the reason, never left out.
-        for (let i = 0; i < ts.length; i += 4) {
+        // zzz1359 — three batches at a time (was one after another: 254 names took ~8 minutes)
+        const parts: string[][] = [];
+        for (let i = 0; i < ts.length; i += 4) parts.push(ts.slice(i, i + 4));
+        let next = 0;
+        const worker = async () => { while (next < parts.length) {
           if (my !== gen.current) return;
-          const part = ts.slice(i, i + 4);
+          const part = parts[next++];
           const url = `/api/v1/company-lab?market=${m}&tickers=${encodeURIComponent(part.join(','))}${fresh ? '&fresh=1' : ''}${strict ? '&strict=1' : ''}`;
           let r: Response | null = null, j: any = null;
           for (let attempt = 0; attempt < 3; attempt++) {
@@ -587,7 +591,9 @@ export default function CompanyLabPage() {
           setCards((prev) => { const n = { ...prev }; got.forEach((c, k) => { n[`${m}:${part[k]}`] = c; n[`${c.market}:${c.ticker}`] = c; }); return n; });
           const renamed = got.map((c, k) => ({ c, asked: part[k] })).filter((x) => x.c.ok && (x.c.ticker !== x.asked || x.c.market !== m));
           if (renamed.length) setList((l) => { const out: Array<{ m: Mkt; t: string; s?: 1 }> = []; for (const e of l) { const mv = renamed.find((x) => x.asked === e.t && e.m === m); const ne = mv ? { ...e, m: mv.c.market as Mkt, t: mv.c.ticker } : e; if (!out.some((x) => key(x) === key(ne))) out.push(ne); } return out; });
-        }
+        } };
+        await Promise.all([worker(), worker(), worker()]);
+        if (my !== gen.current) return;
       }
     } finally { if (my === gen.current) { setBusy(false); setProgress(null); } }
   }, [cards]);
