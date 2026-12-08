@@ -97,3 +97,7 @@ test('zzz1342b: "double wall lines", industry capacity and slide blobs are not a
   assert.notEqual(cap(['Total hydro capacity is projected to rise from 42 GW to 67 GW by 2031, reflecting national demand.']).state, 'PASS');
   assert.equal(cap(['In Cheese, we are doubling our capacity from 60 metric tons per day to 120 metric tons per day.']).state, 'PASS');
 });
+test('zzz1342d: an industry figure ("capacity in India to triple") is not the company\'s step', () => {
+  const r = nextCupidOf({ base: base({ texts: ['Demand Environment Transformer capacity in India to triple from ~110 GVA to ~300 GVA by FY28E.'] }), quarters: [], guides: [], capex: [], extraTexts: [] });
+  assert.notEqual(r.traits.find((t) => t.id === 'capacity')?.state, 'PASS');
+});

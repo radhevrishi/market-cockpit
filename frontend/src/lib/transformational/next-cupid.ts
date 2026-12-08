@@ -185,7 +185,7 @@ export function nextCupidOf(x: CupidInput): NextCupid {
     const num = (v: string) => Number(v.replace(/,/g, ''));
     for (const t of capS) {
       let r: number | null = null;
-      if (t.length > 450 || /\b(?:industry|country|nation(?:al|wide)?|sector|globally|world(?:wide)?|market size|projected|India['’]s|government|grid)\b/i.test(t)) continue;
+      if (t.length > 450 || /\b(?:industry|country|nation(?:al|wide)?|sector|globally|world(?:wide)?|market size|projected|India['’]s|in India|in the country|domestic market|government|grid)\b/i.test(t)) continue;
       const U = String.raw`(million|mn|lakh|crore|billion|bn|tonnes?|MT|MTPA|TPA|KTPA|TPD|MTPD|tons?(?: per day)?|metric tons?(?: per day)?|units?|pieces?|pcs|MW|GW|GWh|MWh|KL|KLD|beds?|lines?|looms?|spindles?|sq\.? ?ft)`;
       const ft = new RegExp(String.raw`\bcapacit\w*[^.]{0,60}?\bfrom\s+([\d,]+(?:\.\d+)?)\s*${U}?[^.]{0,30}?\bto\s+([\d,]+(?:\.\d+)?)\s*${U}`, 'i').exec(t);
       if (ft) { const a = num(ft[1]), c = num(ft[3]); const sameUnit = !ft[2] || ft[2].toLowerCase().slice(0, 2) === ft[4].toLowerCase().slice(0, 2); if (a > 0 && c > a && sameUnit) r = c / a; }
