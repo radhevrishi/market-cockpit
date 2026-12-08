@@ -4780,3 +4780,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   control chars); guidance universe last-good copy written at most every 30 min (real store only). Screener-slot stall work.
 - zzz1349/1350 (8 Dec): Transformational Gainers — market counts follow the filters; new default "💪 Strong only" chip (owner choice:
   strong events only, both markets) = Transformational strength or High multibagger potential; persisted in the filter key.
+- zzz1351 (8 Dec): US Next Cupid scan reads text from the company's own SEC 8-K press releases (items 2.02 / 7.01 / 8.01, newest 3;
+  `usPressLines` keeps business sentences, drops safe-harbour / non-GAAP text; KV cupid-us-8k:list:v1 1 day, :doc:v1 120 days).
+- zzz1352 (8 Dec): Transformational Gainers "🇺🇸 US quality" chip (default on): `usQualityGate` (core) — cap $300M–$10B, price ≥ $5,
+  ≥ $5M traded a day, NYSE / Nasdaq / AMEX only, sales growth ≥ 15% or profitable, no pre-revenue biotech. Missing data never
+  drops a row: it shows "no data for …" in amber. `usGate` laid on US rows in reviewed.ts.

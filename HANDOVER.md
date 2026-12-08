@@ -93,7 +93,7 @@ Detailed history of every patch is in `CLAUDE.md`, starting at §24; one line pe
    - `curl -s https://market-cockpit-production.up.railway.app/api/healthz` shows a small `up_s` (fresh start);
    - `/api/v1/system-status` `build.commit` = your commit.
 5. Add one line for the patch to the bottom of `CLAUDE.md`, and update this file's sections 7–8.
-   - **Patch numbering:** last used **zzz1350** → next is **zzz1351**.
+   - **Patch numbering:** last used **zzz1352** → next is **zzz1353**.
    - A push of only `CLAUDE.md` / `HANDOVER.md` also redeploys (harmless).
 
 ### Hard rules that bite (tests enforce most)
@@ -241,6 +241,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1351/1352 | 8 Dec | US Next Cupid reads SEC 8-K press releases (items 2.02 / 7.01 / 8.01). Transformational Gainers "🇺🇸 US quality" chip, default on: cap $300M–$10B, price ≥ $5, ≥ $5M traded a day, NYSE / Nasdaq / AMEX, sales growth ≥ 15% or profitable, no pre-revenue biotech; missing data is shown, never silently dropped. | Live |
 | zzz1347 | 8 Dec | Transformational Gainers: 114 rows from 1 Dec carried Larsen & Toubro's order filing as their own event (the old NSE fault fixed in zzz1330f). A row or catalyst whose filing subject names another company ("X Limited has informed the Exchange…") is now dropped, also for stored rows when the board is read (`namesOtherCompany` in `lib/transformational/core.ts`). "Next Cupid ≥ 65 · 0" is correct: the top score is 64. | Live |
 | zzz1344–1346 | 8 Dec | **Server freezes.** Profiled each slot live and fixed the cause: radar (:07) re-classified every concall filing 4–5× through ~25 long regexes (now remembered + yields; 5.5 s → 0.76 s); guidance (:10) one `[^.]{0,80}` regex backtracking over whole documents + company names re-normalised per pair (4.2 s → ~1.5 s); special-situations refresh (:11, ~3.3 s) and its page build, and the news RSS build (~3.6 s) now yield; large KV values gzip off the main thread. | Live |
 | zzz1343 | 8 Dec | **Speed + cost pass over all 106 tabs.** Stock screener compressed (13 MB → 2.5 MB a visit; Command Center the same). Server freezes of 3–6 s every ~10 min fixed: the screener builds' per-company figure reads now yield. NSE's 12 MB latest-filings list reused 3 min instead of re-downloaded per date window. Entry Desk chart reads 98 → ~30 calls. Conviction tab reads the bench once (was 3×). Technicals refresh checks at most every 10 min. Multi-chart grid fits the window (volume pane was cut off). Weekly Review readable. Portfolio Catalysts explanation folds away. | Live (commit 598b62d75) |
