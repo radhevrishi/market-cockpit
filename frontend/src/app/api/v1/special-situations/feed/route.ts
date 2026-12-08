@@ -12,6 +12,7 @@
 
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
+import { yieldToServer } from '@/lib/screener/yield';
 // PATCH 0105: event intelligence pipeline (canonical events + scoring + tradability)
 import {
   extractEventSignals,
@@ -690,7 +691,11 @@ async function buildFeed(): Promise<{
   const eventTypeCounts: Record<string, number> = {};
   const clusterer = createEventClusterer();
 
+  // zzz1344b — thousands of items through ~10 classifiers each, plus the clusterer comparing with every earlier item: ~3 s in one
+  // synchronous stretch (the site froze at every :11 / quarter-hour refresh). Yield to waiting requests every 40 items.
+  let yi = 0;
   for (const it of deduped) {
+    if (++yi % 40 === 0) await yieldToServer();
     const fullText = `${it.title} ${it.description || ''}`;
 
     // PATCH 0431 — Institutional NOISE FILTER first. Reject ordinary news
@@ -744,7 +749,9 @@ async function buildFeed(): Promise<{
   // Build CanonicalEvent objects
   const events: CanonicalEvent[] = [];
   const usedEventIds = new Set<string>();
+  yi = 0;
   for (const [clusterId, bucketItems] of eventBuckets.entries()) {
+    if (++yi % 40 === 0) await yieldToServer();
     // zzz1066: stable id = the SEC filing chain when the group has a subject / issuer row, else the earliest item's id
     const idOf = (x: FeedItem) => itemCanonicalId(x, itemSignals.get(x.id)?.event_type || 'UNCLASSIFIED', identifySubject({ title: x.title, feedTicker: x.tickers[0] || null, isSec: /sec\.gov/i.test(x.link) }).company);
     const chainId = bucketItems.map(idOf).filter((x) => x.startsWith('SS_SEC_')).sort()[0];
