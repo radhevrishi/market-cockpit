@@ -41,7 +41,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       points: x.points.filter((p) => typeof p.timestamp === 'number' && typeof p.value === 'number').map((p) => ({ t: p.timestamp as number, p: p.value as number })),
       ...(typeof x.extendData === 'string' ? { text: x.extendData } : {}),
       ...(!autoIds.current.has(x.id) && (x.styles as any)?.line?.color ? { color: String((x.styles as any).line.color) } : {}),
-    }));
+    })).filter((d) => d.name === 'mcHLine' || d.name === 'mcText' || new Set(d.points.map((p) => `${p.t}:${p.p}`)).size > 1);   // a line with both ends on one point is a mis-click
     setCount(list.length);
     const at = saveDrawings(storeKey(keyRef.current), list);
     setNote(at == null && list.length && JSON.stringify(loadDrawingsWithLegacy(storeKey(keyRef.current))) !== JSON.stringify(list) ? 'not saved — browser storage full or blocked' : null);
