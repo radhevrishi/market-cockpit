@@ -22,7 +22,7 @@ export function catTypeOf(e: CatEvidence): CatType | null {
   if (e.family === 'GUIDANCE') return 'GUIDANCE';
   if (e.family === 'FLOW') return 'INSIDER';
   if (e.family === 'RADAR') return 'TRANSFORM';
-  if (t === 'Order book' || /\border(s)? (received|win|won)|\bletter of award|\bcontract (win|award)/.test(l)) return 'ORDER';
+  if (t === 'Order book' || /\b(secured|bagged|received|won)\b[^.]{0,40}\borders?\b|\border(s)? (received|win|won)|\bletter of award|\bcontract (win|award)/.test(l)) return 'ORDER';
   if (t === 'Rating action' || /rating (upgrade|upgraded)|raised the outlook/.test(l)) return 'RATING';
   if (/warrant|preferential/.test(l)) return 'WARRANT';
   if (/usfda|\bfda\b|\beir\b|\banda\b|approval|approved/.test(l)) return 'APPROVAL';

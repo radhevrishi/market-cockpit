@@ -24,3 +24,7 @@ test('results capped at 2 and kinds mixed', () => {
   assert.equal(out.find((r) => r.key === 'o')!.cat.type, 'ORDER');
   assert.deepEqual(out.find((r) => r.key === 'o')!.cat.others, ['RESULTS']);
 });
+
+test('secured new orders is an order win', () => {
+  assert.equal(catTypeOf({ family: 'EVENT', tool: 'Transformational Gainers', line: 'reported revenue up 23% and secured new orders worth over ₹1,000 crore' }), 'ORDER');
+});
