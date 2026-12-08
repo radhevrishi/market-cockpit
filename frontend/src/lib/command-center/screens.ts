@@ -76,6 +76,10 @@ export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'golden-cross', num: '09', name: 'Golden cross (fresh)', sortKey: 'rsR',
     plain: '50-day average crossed above the 200-day in the last 20 sessions, still above it, price above the 50-day, liquid. A gap under 0.5% is marked thin (can flip back).',
     test: (r, c) => fin(r.gcD) && r.gcD <= 19 && above(r.sma50, r.sma200) && above(r.px, r.sma50) && liquid(r, c.market) },
+  // zzz1337 — Contraction (VCP) Score 65+ (B or A), 2+ contractions, within 10% under to 3% above the pivot, liquid
+  { id: 'vcp', num: '10', name: 'VCP setups (score 65+)', sortKey: 'ctrS' as keyof ScreenRow,
+    plain: 'Contraction (VCP) Score 65 or more: 2+ shrinking pullbacks, last one tight, volume drying up; price between 10% under and 3% over the pivot, liquid.',
+    test: (r, c) => { const a = r as any; return fin(a.ctrS) && a.ctrS >= 65 && fin(a.ctrT) && a.ctrT >= 2 && fin(a.ctrTp) && a.ctrTp >= -10 && a.ctrTp <= 3 && liquid(r, c.market); } },
 ];
 
 /** zzz1322 — owner rule: every screen except IPO Leaders needs the price above its 200-day EMA (SMA 200 when the EMA is missing;

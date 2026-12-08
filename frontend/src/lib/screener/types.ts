@@ -172,6 +172,16 @@ export interface ScreenRow {
   volumeQuality?: number; // technical-only Volume Score, same engine as chart
   volumeQualityAt?: string; // completed-session evidence date
   volumeQualityV?: number; // score engine version
+  // zzz1337 — Contraction (VCP) Score, lib/contraction-score.ts, same completed daily bars
+  ctrS?: number;     // 0–100
+  ctrT?: number;     // contractions in the shrinking run (T)
+  ctrW?: number;     // base length, weeks
+  ctrD1?: number;    // deepest pullback of the base, %
+  ctrDL?: number;    // last contraction, %
+  ctrPv?: number;    // pivot (high of the last contraction)
+  ctrTp?: number;    // % from the close to the pivot (negative = below)
+  ctrVd?: number;    // last-contraction volume ÷ volume before the base (middle values)
+  ctrV?: number;     // engine version
   accS?: number | null;      // accumulation score 0–100
   accR?: number | null;      // grade as a number: A 5 · B 4 · C 3 · D 2 · E 1
   accG?: string;             // grade letter A–E

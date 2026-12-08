@@ -26,6 +26,7 @@ import MarketContext from './MarketContext';
 import ScoreHistory from './ScoreHistory';
 import ResearchPanel from './ResearchPanel';
 import ResultsTable from './ResultsTable';   // zzz1335
+import ContractionStrip from './ContractionStrip';   // zzz1337
 import VolumeQualityStrip, {type VolumeScoreReport} from './VolumeQualityStrip';
 import type {VolumeSymbol} from '@/lib/command-center/volume-evidence-loader';
 import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
@@ -60,6 +61,7 @@ function metricOf(s: CcScreen | null, r: ScreenRow): { label: string; text: stri
     case 'tight': return { label: 'To pivot', text: fin(a.wt3P) && fin(r.px) ? pct((r.px / a.wt3P - 1) * 100) : '—' };
     case 'pocket-pivot': return { label: 'Pivot', text: fin(a.ppD) ? (a.ppD === 0 ? 'today' : `${a.ppD}d ago`) : '—' };
     case 'stage2-early': return { label: 'Weeks', text: fin(a.twWk) ? String(a.twWk) : '—' };
+    case 'vcp': return { label: 'Footprint', text: fin(a.ctrT) && fin(a.ctrW) ? `${a.ctrW}W ${Math.round(a.ctrD1 ?? 0)}/${Math.round(a.ctrDL ?? 0)} ${a.ctrT}T` : '—' };   // zzz1337
     case 'golden-cross': {   // zzz1336 — when, and how far the 50-day now sits above the 200-day (a hair-thin cross can flip back)
       const gap = fin(r.sma50) && fin(r.sma200) && r.sma200 > 0 ? (r.sma50 / r.sma200 - 1) * 100 : null;
       return { label: 'Crossed · gap', text: fin(a.gcD) ? `${a.gcD === 0 ? 'today' : `${a.gcD}d ago`}${gap != null ? ` · +${gap.toFixed(1)}%` : ''}${gap != null && gap < 0.5 ? ' thin' : ''}` : '—' };
@@ -437,7 +439,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(0, 400).map((r, i) => {
                     const on = sym?.t === r.t && sym.m === m;
@@ -450,6 +452,7 @@ export default function CommandCenter() {
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}</b>:<span className="dim" title="No recent verified score. Select this stock to read chart evidence.">N/A</span>})()}</td>
+                        <td className="n">{(()=>{const a=r as any;if(!fin(a.ctrS))return <span className="dim" title="No base to read (new high in the last 3 weeks, or too little history)">—</span>;const v=a.ctrS as number;const fp=fin(a.ctrT)&&a.ctrT>=2&&fin(a.ctrW)?`${a.ctrW}W ${Math.round(a.ctrD1??0)}/${Math.round(a.ctrDL??0)} ${a.ctrT}T`:'no contraction run';return <b title={`Contraction (VCP) Score · ${fp}${fin(a.ctrTp)?` · ${a.ctrTp>0?a.ctrTp+'% above':Math.abs(a.ctrTp)+'% below'} pivot ${a.ctrPv}`:''}${fin(a.ctrVd)?` · volume ${a.ctrVd}×`:''}`} style={{color:v>=80?'#15803d':v>=65?'#16a34a':v>=50?'#b45309':'#dc2626'}}>{v}{fin(a.ctrT)&&a.ctrT>=2?<small style={{fontWeight:500}}> {a.ctrT}T</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
@@ -474,6 +477,7 @@ export default function CommandCenter() {
         <section className="mc-cc-charts" aria-label="Charts">
           {sym && <div className="mc-cc-nav">
             <VolumeQualityStrip key={sym.m+":"+sym.t+":"+(sym.x||"")} symbol={sym} onReport={onVolumeReport}/>
+            <ContractionStrip key={'ctr:'+sym.m+":"+sym.t+":"+(sym.x||"")} symbol={{t:sym.t,m:sym.m,x:sym.x}}/>
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={!sorted.length || idx >= sorted.length - 1}>Next ›</button>

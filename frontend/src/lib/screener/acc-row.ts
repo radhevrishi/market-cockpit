@@ -10,6 +10,7 @@ import { accumulationFigures, accExplain, ACC_HONESTY, ACC_RULES, ACC_VERSION, t
 import { weekComplete } from '../completed-weeks';
 import {lastCompletedSession,isTradingDay} from '../exchange-calendar';
 import {volumeQualityWithFreshness,VOLUME_SCORE_VERSION} from '../command-center/volume-quality';
+import {contractionScore,CONTRACTION_VERSION} from '../contraction-score';
 import type { DailyBars } from './tech';
 import type { ScreenMarket, ScreenRow } from './types';
 
@@ -19,7 +20,7 @@ export const gradeOfRank = (r: unknown): AccGrade | null => (r === 5 ? 'A' : r =
 /** The numeric figures stored per company and carried on a row (nulls left out). */
 export const ACC_NUM_KEYS = ['accS', 'accR', 'accD', 'disD', 'chD', 'cmf21', 'cmf65', 'obvSlope', 'obvLead', 'bigUpW', 'bigDnW', 'vdu', 'vboD', 'vboX', 'distWarn'] as const;
 /** Every accumulation field on a row: the numbers, the grade letter (`accG`) and the score's parts (`accP`, for the explanation). */
-export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM', 'volumeQuality', 'volumeQualityAt', 'volumeQualityV'] as const satisfies ReadonlyArray<keyof ScreenRow>;
+export const ACC_ROW_KEYS = [...ACC_NUM_KEYS, 'accG', 'accP', 'accM', 'volumeQuality', 'volumeQualityAt', 'volumeQualityV', 'ctrS', 'ctrT', 'ctrW', 'ctrD1', 'ctrDL', 'ctrPv', 'ctrTp', 'ctrVd', 'ctrV'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 /** India's delivery fields (from NSE's price files). */
 export const DLV_ROW_KEYS = ['dlv10', 'dlvChg'] as const satisfies ReadonlyArray<keyof ScreenRow>;
 
@@ -46,6 +47,11 @@ export function accEntry(done: DailyBars, market?: ScreenMarket, now?: Date): Ac
       const b=done.d.map((date,i)=>({date,open:done.o[i],high:done.h[i],low:done.l[i],close:done.c[i],volume:done.v[i]})).filter(z=>z.date<=cut&&isTradingDay(market,z.date)&&[z.open,z.high,z.low,z.close,z.volume].every(v=>fin(v)&&v>0)&&z.low<=Math.min(z.open,z.close)&&z.high>=Math.max(z.open,z.close));
       const v=volumeQualityWithFreshness(b,market,cut);
       if(v.score!==null&&v.asOf){out.volumeQuality=v.score;out.volumeQualityAt=v.asOf;out.volumeQualityV=VOLUME_SCORE_VERSION;}
+      // zzz1337 — Contraction (VCP) Score from the same completed bars
+      const cr=contractionScore(b);
+      if(cr.score!==null){const o:any=out;o.ctrS=cr.score;o.ctrT=cr.count;o.ctrV=CONTRACTION_VERSION;
+        if(fin(cr.weeks))o.ctrW=cr.weeks;if(fin(cr.firstDepth))o.ctrD1=cr.firstDepth;if(fin(cr.lastDepth))o.ctrDL=cr.lastDepth;
+        if(fin(cr.pivot))o.ctrPv=cr.pivot;if(fin(cr.toPivot))o.ctrTp=cr.toPivot;if(fin(cr.volDry))o.ctrVd=cr.volDry;}
     }
   }catch{/* never block screener build */}
   return out;
