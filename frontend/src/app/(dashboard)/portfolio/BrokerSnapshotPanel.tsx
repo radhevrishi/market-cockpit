@@ -94,7 +94,11 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
  };
  const apply=async()=>{
   if(!preview||locked.current)return;locked.current=true;setBusy(true);setError('');
-  try{await onApply(csv,account.trim(),{revision:preview.revision,cursor:preview.cursor});onClose()}
+  try{
+   const accepted=await onApply(csv,account.trim(),{revision:preview.revision,cursor:preview.cursor});
+   if(accepted!==true)throw Error('Import was not confirmed. Preview the snapshot again before retrying.');
+   onClose();
+  }
   catch(e){setError(e instanceof Error?e.message:'Import not confirmed');setPreview(null)}
   finally{locked.current=false;setBusy(false)}
  };
