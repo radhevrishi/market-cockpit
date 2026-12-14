@@ -15,23 +15,44 @@ export interface LongRunwayRow {
   bucket: string; kind: string; priority: string; priorityKey: string; evidence: string; evidenceKey: string;
   duration: string; durationCode: number | null; durationBasis: string; durationEvidence: string;
   event: string; why: string; next: string | null; breaks: string[]; publishedAt: string | null; sourceUrl: string | null;
-  mcap: number | null; feedEventId: string | null; stage: string | null;
+  mcap: number | null; feedEventId: string | null; stage: string | null; tier: RunwayTier;
 }
 
-/** Is this radar item a long-running opportunity, by the radar's own reads? */
-export function isLongRunway(i: Pick<RadarItem, 'bucket' | 'priority' | 'lowSignal' | 'duration' | 'evidence' | 'ticker'> & { quarantineReason?: unknown; durationOverstated?: boolean }): boolean {
-  if (!i.ticker || i.priority === 'EXCLUDE' || i.lowSignal || i.quarantineReason || SKIP_BUCKETS.has(i.bucket)) return false;
-  if (i.evidence?.status === 'DISPROVED' || i.durationOverstated) return false;
+/** How long the radar says this item can run: 'MULTI_YEAR' (2–5 years structural / transformational, or the Multibagger
+ *  bucket), 'YEAR_PLUS' (a term of 4–8 quarters STATED in the source, or the Bottleneck bucket, on confirmed / strong evidence;
+ *  zzz1376), else null. A 4–8 quarter read worked out from past results only (basis 'type') is never a runway. */
+export type RunwayTier = 'MULTI_YEAR' | 'YEAR_PLUS';
+export function runwayTierOf(i: Pick<RadarItem, 'bucket' | 'priority' | 'lowSignal' | 'duration' | 'evidence' | 'ticker'> & { quarantineReason?: unknown; durationOverstated?: boolean }): RunwayTier | null {
+  if (!i.ticker || i.priority === 'EXCLUDE' || i.lowSignal || i.quarantineReason || SKIP_BUCKETS.has(i.bucket)) return null;
+  if (i.evidence?.status === 'DISPROVED' || i.durationOverstated) return null;
   const code = i.duration?.code ?? null;
-  return (code != null && code >= 4) || i.bucket === 'MULTIBAGGER';
+  if ((code != null && code >= 4) || i.bucket === 'MULTIBAGGER') return 'MULTI_YEAR';
+  const solid = i.evidence?.status === 'CONFIRMED' || i.evidence?.status === 'STRONG';
+  if (solid && ((code === 3 && i.duration?.basis === 'stated') || i.bucket === 'BOTTLENECK')) return 'YEAR_PLUS';
+  return null;
+}
+/** Is this radar item a long-running opportunity, by the radar's own reads? */
+export function isLongRunway(i: Parameters<typeof runwayTierOf>[0]): boolean { return runwayTierOf(i) != null; }
+
+/** Counts of the radar's reads (bucket and duration code) — said on Home so an empty card explains itself. */
+export function runwayMix(items: ReadonlyArray<RadarItem>): { buckets: Record<string, number>; durations: Record<string, number> } {
+  const buckets: Record<string, number> = {}, durations: Record<string, number> = {};
+  for (const i of items) {
+    buckets[i.bucket] = (buckets[i.bucket] || 0) + 1;
+    const k = i.duration?.code == null ? 'none' : `${i.duration.code}${i.duration.basis === 'type' ? 'h' : ''}`;
+    durations[k] = (durations[k] || 0) + 1;
+  }
+  return { buckets, durations };
 }
 
 export function pickLongRunway(items: ReadonlyArray<RadarItem>, capOf: (ticker: string, region: string) => number | null, max = 12): { rows: LongRunwayRow[]; largeLeftOut: number; considered: number } {
   const seen = new Set<string>();
   const rows: LongRunwayRow[] = [];
   let largeLeftOut = 0, considered = 0;
-  for (const i of items) {
-    if (!isLongRunway(i as any)) continue;
+  // multi-year names first, each group in the radar's own order
+  const tiered = items.map((i) => ({ i, t: runwayTierOf(i as any) })).filter((x) => x.t != null);
+  const ordered = [...tiered.filter((x) => x.t === 'MULTI_YEAR'), ...tiered.filter((x) => x.t === 'YEAR_PLUS')];
+  for (const { i, t } of ordered) {
     const key = `${i.region}:${String(i.ticker).toUpperCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -51,7 +72,7 @@ export function pickLongRunway(items: ReadonlyArray<RadarItem>, capOf: (ticker: 
       next: i.proof?.what ? `${i.proof.what}${i.proof.when ? ` (${i.proof.when})` : ''}`.slice(0, 200) : null,
       breaks: (i.breakConditions || []).slice(0, 2).map((b) => String(b).slice(0, 140)),
       publishedAt: i.publishedAt, sourceUrl: i.sourceUrl, mcap, feedEventId: i.feedEventId,
-      stage: i.stageLabel ? `${i.stageNumber ?? ''}${i.stageNumber != null ? '/7 · ' : ''}${i.stageLabel}` : null,
+      tier: t as RunwayTier, stage: i.stageLabel ? `${i.stageNumber ?? ''}${i.stageNumber != null ? '/7 · ' : ''}${i.stageLabel}` : null,
     });
   }
   return { rows, largeLeftOut, considered };

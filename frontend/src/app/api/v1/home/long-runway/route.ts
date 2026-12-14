@@ -8,14 +8,14 @@ import { GET as feedGET } from '../../special-situations/feed/route';
 import { finalListOf, applyEvidenceFilter } from '@/components/special-situations/final-set';
 import { splitRadarInputsAsync } from '@/lib/multibagger-radar-adapter';
 import { buildRadarAsync } from '@/lib/multibagger-radar';
-import { pickLongRunway, type LongRunwayRow } from '@/lib/home-long-runway';
+import { pickLongRunway, runwayMix, type LongRunwayRow } from '@/lib/home-long-runway';
 import { yieldToServer } from '@/lib/screener/yield';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const TTL_MS = 30 * 60_000;
-interface Built { at: number; feedAt: string | null; rows: LongRunwayRow[]; largeLeftOut: number; considered: number; confirmed: number; ms: number }
+interface Built { at: number; feedAt: string | null; rows: LongRunwayRow[]; largeLeftOut: number; considered: number; confirmed: number; ms: number; mix: ReturnType<typeof runwayMix> }
 let cache: Built | null = null;
 let inflight: Promise<Built> | null = null;
 
@@ -42,7 +42,7 @@ async function build(): Promise<Built> {
   const radar = await buildRadarAsync(inputs);
   const capOf = await capLookup();
   const picked = pickLongRunway(radar.items, capOf, 12);
-  return { at: Date.now(), feedAt: feed?.last_updated ?? null, ...picked, confirmed: confirmed.length, ms: Date.now() - t0 };
+  return { at: Date.now(), feedAt: feed?.last_updated ?? null, ...picked, mix: runwayMix(radar.items), confirmed: confirmed.length, ms: Date.now() - t0 };
 }
 
 export async function GET() {

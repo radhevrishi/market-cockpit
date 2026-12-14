@@ -4927,3 +4927,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   FCF margin, ROCE vs prior year, P/E; missing = unknown). Screener facts now carry opm / opmFY / fcfm / roce / roceP. Three
   FRAMEWORK filter chips (off by default). Framework tab: pattern sheet, stage→risk→reward and scoring-guide tables.
   Tiers, gates, lanes and ranking unchanged. Test zzz1375.
+- zzz1376 (14 Dec): Home long-runway card was empty live (197 confirmed events, 1 multi-year, and that one large): the radar
+  states a duration only when the source does. `runwayTierOf` (lib/home-long-runway): MULTI_YEAR (code ≥ 4 or Multibagger
+  bucket) first, then YEAR_PLUS = a 4–8 quarter term STATED in the source (basis 'stated', never a past-results read) or the
+  Bottleneck bucket, on CONFIRMED / STRONG evidence. Route answer carries `mix` (bucket + duration-code counts) so an
+  empty card can be explained.

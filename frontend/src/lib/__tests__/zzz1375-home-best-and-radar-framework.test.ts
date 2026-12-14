@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stageRead, evidenceRead, evidenceBandOf, simultaneousOf, validationOf, frameworkOf, PATTERN_META, EVIDENCE_BANDS, LADDER } from '../transformation-framework';
 import { TRANSFORM_PATTERNS } from '../transformation-analyzer';
-import { isLongRunway, pickLongRunway } from '../home-long-runway';
+import { isLongRunway, pickLongRunway, runwayMix } from '../home-long-runway';
 import { pickTgBest, inDefaultBoard } from '../transformational/board-filters';
 import { buildRadar, buildRadarAsync } from '../multibagger-radar';
 
@@ -99,7 +99,12 @@ const item = (o: any) => ({ ticker: 'ABC', company: 'Abc Ltd', region: 'IN', buc
 
 test('long runway: only what the radar itself calls multi-year', () => {
   assert.equal(isLongRunway(item({}) as any), true);
-  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3 } }) as any), false);
+  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 2, basis: 'stated' } }) as any), false);
+  // zzz1376: a stated 4–8 quarter term on confirmed evidence counts (after multi-year names); a past-results read does not
+  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'stated' }, evidence: { status: 'CONFIRMED' } }) as any), true);
+  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'type' }, evidence: { status: 'CONFIRMED' } }) as any), false);
+  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'stated' }, evidence: { status: 'DEVELOPING' } }) as any), false);
+  assert.equal(isLongRunway(item({ bucket: 'BOTTLENECK', duration: { code: null }, evidence: { status: 'STRONG' } }) as any), true);
   assert.equal(isLongRunway(item({ bucket: 'SPECIAL_SITUATION', duration: { code: 5 } }) as any), true);
   assert.equal(isLongRunway(item({ priority: 'EXCLUDE' }) as any), false);
   assert.equal(isLongRunway(item({ lowSignal: true }) as any), false);
@@ -164,4 +169,13 @@ test('Home wires both cards; Radar cards show the framework read; the board page
   const page = read('src/app/(dashboard)/transformational-gainers/page.tsx');
   assert.match(page, /from '@\/lib\/transformational\/board-filters'/);
   assert.doesNotMatch(page, /const isStrong =/);
+});
+
+test('zzz1376 long runway: multi-year names first, then 1–2 year ones, mix counted', () => {
+  const items = [item({ ticker: 'ONE', bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'stated' } }), item({ ticker: 'MULTI' })];
+  const r = pickLongRunway(items as any, () => 1_000);
+  assert.deepEqual(r.rows.map((x) => [x.ticker, x.tier]), [['MULTI', 'MULTI_YEAR'], ['ONE', 'YEAR_PLUS']]);
+  const m = runwayMix(items as any);
+  assert.equal(m.buckets.MULTIBAGGER, 1);
+  assert.equal(m.durations['3'], 1);
 });
