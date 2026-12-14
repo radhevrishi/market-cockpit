@@ -150,12 +150,28 @@ export const MERGERS: Array<{ from: string; to: string; date: string; ratio: num
 ];
 
 /** Demergers: shares of `child` arrived for shares of `parent` (outside the market, no trade). Cost stays with the parent. */
-export const DEMERGERS: Record<string, { parent: string; note: string }> = {
-  JIOFIN: { parent: 'RELIANCE', note: 'Jio Financial demerged from Reliance (1 for 1, Jul 2023)' },
+export const DEMERGERS: Record<string, { parent: string; note: string; date?: string; parentNow?: string }> = {
+  JIOFIN: { parent: 'RELIANCE', note: 'Jio Financial demerged from Reliance (1 for 1, Jul 2023)', date: '2023-07-20' },
   ATL: { parent: 'ALLCARGO', note: 'Allcargo Terminals demerged from Allcargo' },
   TREL: { parent: 'ALLCARGO', note: 'Transindia Real Estate demerged from Allcargo' },
-  TMCV: { parent: 'TATAMOTORS', note: 'Tata Motors commercial vehicles demerged (1 for 1, Oct 2025)' },
+  TMCV: { parent: 'TATAMOTORS', note: 'Tata Motors commercial vehicles demerged (1 for 1, Oct 2025)', date: '2025-10-14', parentNow: 'TMPV' },
 };
+
+/**
+ * zzz1374 — a demerger drops the parent's price with NO change in its share count. The price source back-adjusts the
+ * parent's old closes for it, so "trade price ÷ adjusted close" jumps on the demerger day exactly like a split
+ * (Tata Motors → TMPV read as ×1.5: 70 phantom TMPV shares stayed "held" after every real share was sold).
+ * Any split / bonus dated from 5 days before to 60 days after a known demerger of this company is dropped.
+ */
+export function dropDemergerSplits(symbols: Iterable<string>, splits: Split[] | undefined): { splits: Split[] | undefined; dropped: Split[] } {
+  if (!splits?.length) return { splits, dropped: [] };
+  const syms = new Set(Array.from(symbols, (x) => x.toUpperCase()));
+  const dates = Object.values(DEMERGERS).filter((d) => d.date && (syms.has(d.parent) || (d.parentNow && syms.has(d.parentNow)))).map((d) => dayMs(d.date!));
+  if (!dates.length) return { splits, dropped: [] };
+  const near = (t: number) => dates.some((d) => t >= d - 5 * DAY && t <= d + 60 * DAY);
+  const kept = splits.filter((x) => !near(x.t));
+  return { splits: kept.length ? kept : undefined, dropped: splits.filter((x) => near(x.t)) };
+}
 
 /**
  * Trades with one key per company: a missing ISIN is taken from the same symbol's trades nearest in time (or from the

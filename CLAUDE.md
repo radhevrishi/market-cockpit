@@ -4909,3 +4909,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   yields between companies.
   zzz1372b: keyword watch read ~20 filings (NSE ignores the 30-day sub-window dates) → now `loadConcallWindow` like the live feed
   (same stored windows), cache key v2, a read under 50 filings is not cached. Home card: screener sizes in their own effect.
+- zzz1374 (14 Dec): TMPV showed as held (70 shares, "SELL signal" on Home) though the owner sold all Tata Motors. The tradebook read the
+  Oct 2025 Tata Motors demerger as a 1.5 split (trade price ÷ Yahoo's back-adjusted close jumped 1.5×), adding phantom shares; FIFO then
+  left the real 1 Dec 2025 buy of 70 "open", and "Update portfolio from tradebook" added TMPV to the portfolio. `dropDemergerSplits` (core):
+  splits dated −5…+60 days around a known demerger of that company (DEMERGERS `date` / `parentNow`) are dropped. ANALYTICS_VERSION zzz1374.
