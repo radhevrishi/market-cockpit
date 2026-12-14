@@ -5,6 +5,8 @@
 // "why it matters". Ranking = the name's overall score × catalyst size × freshness, so a +3% guidance nudge no longer
 // sits next to an order worth a quarter of a year's sales. Pure — the card in _home/MorningBrief.tsx renders it.
 
+import { cleanFilingLine } from './filing-text';
+
 export type CatType = 'RESULTS' | 'GUIDANCE' | 'ORDER' | 'CAPACITY' | 'APPROVAL' | 'DEAL' | 'INSIDER' | 'WARRANT' | 'HIRE' | 'RATING' | 'TRANSFORM' | 'EVENT';
 
 export const CAT_LABEL: Record<CatType, string> = {
@@ -46,7 +48,7 @@ export function catTypeOf(e: CatEvidence, ctx?: CatCtx): CatType | null {
 
 /** The evidence line without the ranking's filler, HTML entities decoded, never cut mid-word. */
 export function cleanCatLine(line?: string): string {
-  let s = String(line || '')
+  let s = cleanFilingLine(line)   // zzz1386: "X has informed the Exchange …", "Dear Sir/Madam, Pursuant to Regulation 30 …" off
     .replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/&quot;/g, '"')
     .replace(/\s*\((?:multibagger chance|chance)[^)]*\)/gi, '')
     .replace(/^possible business change\s*[—-]\s*/i, '')

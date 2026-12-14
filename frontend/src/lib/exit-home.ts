@@ -6,38 +6,48 @@
 // A TOUCHED level is a warning, never called a sell.
 import type { ExitRead } from './exit-rule';
 
-export interface ExitHomeLine { head: string; right: string; rightPct: number | null; sub: string; severity: 'sell' | 'warn' | 'info' }
+export interface ExitHomeLine { head: string; right: string; rightPct: number | null; sub: string; why: string; whyNotable: boolean; severity: 'sell' | 'warn' | 'info' }
 type R = Pick<ExitRead, 'status' | 'ref' | 'refValue' | 'refPct' | 'level' | 'count' | 'exit' | 'touchedAt' | 'ema50' | 'ema200' | 'close' | 'at' | 'extThresholdPct' | 'extended' | 'young'> & { live?: number | null; liveAt?: string | null };
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const p1 = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
 
+/** zzz1386 — Home wording, short: `sub` = what happened and what to do, in short "·" pieces; `why` = which line the rule
+ *  uses for this stock and why (shown smaller under it). Rule logic unchanged. */
 export function exitHomeLine(r: R, money: (v: number | null | undefined) => string): ExitHomeLine {
   const lineName = r.ref === 'EMA50' ? '50-day' : '200-day';
-  // zzz1379: one clean clause (was "Watches the not far enough above …", which read as broken English on Home)
   const th = r.extThresholdPct ?? 20;
-  const why = r.young ? 'rule line is the 50-day (new listing)' : r.ref === 'EMA50' ? `rule line is the 50-day — the stock ran far above its 200-day (≥ ${th}%)` : `rule line is the 200-day — the stock is not far enough above it (under ${th}%) for the 50-day rule`;
   const dt = (d: string | null | undefined) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(d || ''); };
   const live = r.live != null && r.live > 0 && r.liveAt && r.at && r.liveAt > r.at ? r.live : null;
   const px = live ?? r.close;
   const vsLine = px != null && r.refValue ? ((px - r.refValue) / r.refValue) * 100 : r.refPct;
-  const today = live != null && r.refValue
-    ? ` Today ${money(live)}: ${live >= r.refValue ? `back above the ${lineName} line (${money(r.refValue)}) — counts only if it CLOSES there` : `still under the ${lineName} line (${money(r.refValue)})`}${r.ref === 'EMA200' && r.ema50 != null && live >= r.ema50 && live < r.refValue ? `, though above the 50-day (${money(r.ema50)}), which this stock's rule does not use` : ''}.`
+  const above50only = r.ref === 'EMA200' && r.ema50 != null && px != null && px >= r.ema50 && r.refValue != null && px < r.refValue;
+  const whyBase = r.young ? 'Rule line: the 50-day (new listing).'
+    : r.ref === 'EMA50' ? `Rule line: the 50-day — the stock ran ${th}%+ above its 200-day.`
+    : `Rule line: the 200-day — the stock is less than ${th}% above it, so the 50-day rule does not apply.`;
+  const why = `${whyBase}${above50only ? ` Being above the 50-day (${money(r.ema50)}) does not count for this stock.` : ''}`;
+  const todayBit = live != null && r.refValue
+    ? (live >= r.refValue ? `today ${money(live)}, back above — counts only on a close` : `today ${money(live)}`)
     : '';
+  // the usual case (200-day line) is said once in the card note; only the unusual ones are printed on the row
+  const whyNotable = r.ref === 'EMA50' || !!r.young || above50only;
+  const join = (...xs: string[]) => xs.filter(Boolean).join(' · ');
   const right = `${vsLine == null ? '—' : p1(vsLine)} vs ${lineName}${live != null ? ' (today)' : ''}`;
   if (r.status === 'EXIT') {
-    return { head: 'SELL signal', severity: 'sell', right, rightPct: vsLine ?? null,
-      sub: `Closed under ${money(r.exit?.level)} on ${dt(r.exit?.date)}. Sell unless it closes back above ${money(r.refValue)} (${lineName}).${today} ${cap(why)}.` };
+    return { head: 'SELL signal', severity: 'sell', right, rightPct: vsLine ?? null, why, whyNotable,
+      sub: join(`Closed under ${money(r.exit?.level)} on ${dt(r.exit?.date)}`, `cancels on a close above ${money(r.refValue)} (${lineName})`, todayBit) };
   }
   if (r.status === 'TOUCHED') {
     const abovelevel = px != null && r.level ? ((px - r.level) / r.level) * 100 : null;
-    return { head: 'warning — not a sell', severity: 'warn', right, rightPct: vsLine ?? null,
-      sub: `Dipped under its sell level ${money(r.level)} on ${dt(r.touchedAt)} but closed above${abovelevel != null ? ` (now ${p1(abovelevel)} above it)` : ''}. Sell only on a daily close under ${money(r.level)}; the warning ends on a close back above the ${lineName} line ${money(r.refValue)}.${today} ${cap(why)}.` };
+    return { head: 'warning — not a sell', severity: 'warn', right, rightPct: vsLine ?? null, why, whyNotable,
+      sub: join(`Dipped under ${money(r.level)} on ${dt(r.touchedAt)} but closed above${abovelevel != null ? ` (now ${p1(abovelevel)} above it)` : ''}`,
+        `sell only on a close under ${money(r.level)}`, `clears on a close above ${money(r.refValue)} (${lineName})`, todayBit) };
   }
   if (r.status === 'ARMED') {
-    return { head: 'sell level set', severity: 'warn', right, rightPct: vsLine ?? null,
-      sub: `3 closes under the ${lineName} line. A daily close under ${money(r.level)} is the sell.${today}` };
+    return { head: 'sell level set', severity: 'warn', right, rightPct: vsLine ?? null, why, whyNotable,
+      sub: join(`3 closes under the ${lineName}`, `a close under ${money(r.level)} is the sell`, todayBit) };
   }
-  return { head: `${r.count} of 3 closes below`, severity: 'info', right, rightPct: vsLine ?? null,
-    sub: `Below the ${lineName} line (${money(r.refValue)}) at the last close. Needs ${3 - r.count} more close${3 - r.count === 1 ? '' : 's'} below to set a sell level.${today}` };
+  const left = 3 - r.count;
+  return { head: `${r.count} of 3 closes below`, severity: 'info', right, rightPct: vsLine ?? null, why, whyNotable,
+    sub: join(`Last close under the ${lineName} (${money(r.refValue)})`, `${left} more close${left === 1 ? '' : 's'} below sets a sell level`, todayBit) };
 }

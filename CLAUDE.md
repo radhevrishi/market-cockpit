@@ -4983,3 +4983,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   priority + a kind that re-sets the business or its earnings (demerger, merger, acquisition, restructuring, capacity, customer
   qualification, new product / market, operating / margin / demand inflections, bottleneck), no stated short term; shown after the
   stated-term tiers, labelled "term not stated". `/api/v1/home/long-runway?debug=1` lists every radar read (diag).
+- zzz1386 (14 Dec): Home readability. `lib/filing-text.ts` `cleanFilingLine` strips "X Limited has informed the Exchange …", "a press
+  release dated …, titled", "Dear Sir/Madam, Pursuant to Regulation 30 …", "we hereby inform you that" — used by Top catalysts
+  (cleanCatLine), Best transformational gainers (board-filters) and the long-runway card. Long-runway: kind is a chip in front of the
+  clean event, meta on one small line; procedural filings (record / effective date, court meeting, share listing — `PROCEDURAL_RE`)
+  lose to a substantive filing of the same company, else rank lower marked "procedural step". Sell-rule line (`exitHomeLine`): `sub`
+  is short "·" pieces, `why` (which line and why) separate and printed only when unusual (`whyNotable`: 50-day line, new listing,
+  above the 50-day but under the 200-day); card note states the rule once. Concall signals card: one empty line instead of two
+  empty headings.

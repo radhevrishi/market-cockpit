@@ -251,13 +251,14 @@ export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showI
       note={data ? `India filings, 30 days · small / mid only (≤ ₹${SMALL_MID_MAX_CR.toLocaleString('en-IN')} Cr), extended names left out${data.failed ? ` · ${data.failed} of 3 feeds did not answer` : ''}` : undefined}>
       {!data ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading warrants, bullish concalls and the keyword watch…</div> : (
         <div>
-          {head(`Seen in 2+ streams (${cross.kept.length})`)}
-          {cross.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No small / mid name shows up in two streams right now.</div>
+          {cross.kept.length === 0 && kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)', padding: '4px 0' }}>Nothing on small / mid names right now — no name in two streams and no keyword hit.</div> : null}
+          {cross.kept.length ? head(`Seen in 2+ streams (${cross.kept.length})`) : null}
+          {cross.kept.length === 0 ? null
             : cross.kept.slice(0, 8).map((c) => row(`x-${c.symbol}`, c.symbol, c.company,
               <span style={{ color: c.count >= 3 ? 'var(--mc-bullish)' : '#F59E0B' }}>×{c.count}</span>,
               [c.streams.map((s) => STREAM_WORD[s]).join(' + '), mcOf(c.symbol)].filter(Boolean).join(' · ')))}
-          {head('Top keyword hits')}
-          {kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No keyword hits on small / mid names.</div>
+          {kw.kept.length ? head('Top keyword hits') : null}
+          {kw.kept.length === 0 ? null
             : kw.kept.slice(0, 10).map((k, i) => row(`k-${k.symbol}`, k.symbol, k.company,
               <span style={{ color: 'var(--mc-warn)' }} title="keyword hits in the filing">{k.hits} hits</span>,
               [`#${i + 1}`, k.groups.slice(0, 3).join(' · ') || k.keywords.slice(0, 3).join(', '), mcOf(k.symbol)].filter(Boolean).join(' · ')))}
@@ -313,7 +314,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
   const shown = all ? rows : rows.slice(0, 6);
   return (
     <Card title="🏔️ Long-runway special situations" link="/special-situations?tab=radar" linkLabel="Special Situations →"
-      note={j ? `Events whose effect can last a year or more: first the Event Radar's multi-year and stated 4–8 quarter reads, then India companies' own exchange filings of a lasting kind in the last 120 days (demerger, merger / scheme, acquisition, capacity / plant, joint venture, warrants / preferential) · small & mid only${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · strongest kind first, then companies with several such filings` : undefined}>
+      note={j ? `Events that can change a business for a year or more — Event Radar reads first, then companies' own NSE filings of a lasting kind (120 days) · small & mid${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · click a row for details` : undefined}>
       {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read Special Situations (${err}).` : 'Reading the Event Radar… (the first read after a restart takes up to a minute)'}</div>
         : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No confirmed special situation with a runway of a year or more right now for this market.{j.mix ? ` The radar read ${j.confirmed} confirmed events; most state no term, so their duration is not established.` : ''}</div> : (
         <div>
@@ -323,19 +324,24 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
             return (
               <details key={`${r.region}:${r.ticker}`} style={{ padding: '7px 0', borderTop: '1px solid var(--mc-border-1)' }}>
                 <summary style={{ listStyle: 'none', cursor: 'pointer' }}>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                  {/* zzz1386 — line 1: who; line 2: what (kind + clean event); line 3: how solid / how long, small */}
+                  <div style={{ display: 'flex', gap: 7, alignItems: 'baseline', minWidth: 0 }}>
                     <span style={{ fontSize: 13.5 }}>{flag(r.region)}</span>
-                    <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=${r.region === 'US' ? 'US' : 'IN'}`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{r.ticker}</NavLink>
-                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</span>
-                    {r.tier === 'FILED'
-                      ? <span style={{ ...chip('transparent', 'var(--mc-text-2)'), border: '1px solid var(--mc-border-2)' }} title="The company's own exchange filing (NSE)">📄 Filed</span>
-                      : <span style={{ ...chip('transparent', PRI_COLOR[r.priorityKey] || 'var(--mc-text-3)'), border: `1px solid ${PRI_COLOR[r.priorityKey] || 'var(--mc-border-2)'}` }} title="Research priority from the Event Radar">{r.priority} priority</span>}
-                    <span style={chip('color-mix(in srgb, var(--mc-cyan) 14%, transparent)', 'var(--mc-cyan)')} title={r.durationEvidence || 'How long the effect can last, from the radar'}>⏳ {r.tier === 'MULTI_YEAR' || r.tier === 'LASTING_KIND' ? '' : '1–2 yrs · '}{r.duration}</span>
-                    {mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}
-                    <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{r.tier === 'FILED' ? 'NSE filing' : `${r.evidence} evidence`} · {capTxt(r.region, r.mcap)}{Number.isFinite(at) ? ` · ${ago(Date.now() - at)}` : ''}</span>
+                    <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=${r.region === 'US' ? 'US' : 'IN'}`} style={{ fontWeight: 900, fontSize: 15.5, color: 'var(--mc-text-1)', textDecoration: 'none', flexShrink: 0 }}>{r.ticker}</NavLink>
+                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span>
+                    {mine ? <span style={{ ...chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2]), flexShrink: 0 }}>{MINE_CHIP[mine][0]}</span> : null}
+                    <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap', flexShrink: 0 }}>{capTxt(r.region, r.mcap)}{Number.isFinite(at) ? ` · ${ago(Date.now() - at)}` : ''}</span>
                   </div>
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}><span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}>{r.kind}: </span>{cut(r.event, 160)}</div>
-                  <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>{cut(r.why, 170)}</div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginTop: 4 }}>
+                    <span style={{ ...chip(r.procedural ? 'transparent' : 'color-mix(in srgb, var(--mc-cyan) 13%, transparent)', r.procedural ? 'var(--mc-text-3)' : 'var(--mc-cyan)'), border: r.procedural ? '1px dashed var(--mc-border-2)' : undefined, flexShrink: 0, fontWeight: 800 }}>{r.kind}</span>
+                    <span style={{ fontSize: 14.5, fontWeight: 600, color: r.procedural ? 'var(--mc-text-3)' : 'var(--mc-text-1)', lineHeight: 1.4 }}>{cut(r.event, 150) || '—'}</span>
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 3, lineHeight: 1.4 }}>
+                    {r.tier === 'FILED'
+                      ? <>📄 company&apos;s own NSE filing · term not stated{r.procedural ? ' · procedural step' : ''}</>
+                      : <><span style={{ color: PRI_COLOR[r.priorityKey] || 'var(--mc-text-3)', fontWeight: 700 }}>{r.priority} priority</span> · {r.evidence} evidence · <span title={r.durationEvidence || ''}>⏳ {r.tier === 'MULTI_YEAR' || r.tier === 'LASTING_KIND' ? '' : '1–2 yrs · '}{r.duration}</span></>}
+                    {r.why ? <> · {cut(r.why, 150)}</> : null}
+                  </div>
                 </summary>
                 <div style={{ fontSize: 14, color: 'var(--mc-text-2)', margin: '6px 0 2px 10px', lineHeight: 1.45, display: 'grid', gap: 3 }}>
                   <div><b>Category:</b> {r.bucket}{r.stage ? ` · stage ${r.stage}` : ''}</div>
@@ -352,7 +358,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
             );
           })}
           {rows.length > 6 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : null}
-          <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Event Radar reads (confirmed events) and the companies' own NSE filings; price never used. A filing says what was decided, not how big it is — open it. Research leads, not buy calls.{j.ageMin ? ` Read ${j.ageMin} min ago.` : ''}</div>
+          <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>A filing says what was decided, not how big it is — open it. Research leads, not buy calls; price is not used.{j.ageMin ? ` Read ${j.ageMin} min ago.` : ''}</div>
         </div>
       )}
     </Card>

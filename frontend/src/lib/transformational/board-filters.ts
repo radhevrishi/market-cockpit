@@ -2,6 +2,7 @@
 // rules): "Strong only" (a Transformational event or High multibagger potential), "Small & mid only" (India under ₹25,000 Cr,
 // USA under $10B; unknown size stays) and "US quality" (lib/transformational/core usQualityGate fails). Plus the Home pick:
 // one row per company, ranked like the board's default sort (multibagger potential, rules + AI, highest first; newest first on a tie).
+import { cleanFilingLine } from '../filing-text';
 import { chanceOf, type MbLabel, type TgItem } from './core';
 
 export const isStrong = (x: TgItem) => x.strength === 'TRANSFORMATIONAL' || chanceOf(x).label === 'HIGH';
@@ -40,7 +41,7 @@ export function pickTgBest(items: ReadonlyArray<TgItem>, reads: { pgel?: Record<
     return {
       key, market: b.market, ticker: b.ticker, company: b.company, theme: b.theme, strength: b.strength,
       chance: { score: c.score, label: c.label, from: c.from },
-      headline: String(b.headline || '').slice(0, 200), whatChanged: (b as any).whatChanged ? String((b as any).whatChanged).slice(0, 220) : null,
+      headline: cleanFilingLine(String(b.headline || '')).slice(0, 200), whatChanged: (b as any).whatChanged ? cleanFilingLine(String((b as any).whatChanged)).slice(0, 220) || null : null,
       kind: String(b.kind || ''), durationYears: typeof (b as any).durationYears === 'number' ? (b as any).durationYears : null,
       latestSession: latest, firstSession: first, events: v.items.length, marketCap: b.marketCap ?? null,
       pgel: sc(reads.pgel?.[key]), cupid: sc(reads.cupid?.[key]),

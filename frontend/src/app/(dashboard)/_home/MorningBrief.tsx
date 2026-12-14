@@ -479,7 +479,7 @@ export default function MorningBrief() {
     for (const { h, r } of exitAlerts) {
       const x = exitHomeLine(r as any, (v) => money(h.market, v));
       out.push({ key: `x-${h.market}:${h.sym}`, kind: x.severity === 'sell' ? 'Sell rule' : 'Sell-rule warning', m: h.market, sym: h.sym, head: x.head, right: x.right,
-        color: x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)', sub: x.sub, href: '/exit-rules' });
+        color: x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)', sub: x.whyNotable ? `${x.sub}. ${x.why}` : x.sub, href: '/exit-rules' });
     }
     for (const g of gradesShown as any[]) {
       const d = dayDiff(g.filing_date) ?? -9;
@@ -652,14 +652,14 @@ export default function MorningBrief() {
       <SectionHead id="home-act" n={1} title="Act on your book" sub="sell rules and results on what you own" />
       <Masonry>
           <div style={brick}>
-          <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
+          <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="Rule: 3 closes under the line set a sell level; a close under that level is the sell. The line is the 200-day — or the 50-day for a stock that ran 20%+ above its 200-day.">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
                 {(exitsAll ? exitAlerts : exitAlerts.slice(0, 6)).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
                     left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
                     right={<span style={{ color: tone(x.rightPct) }}>{x.right}</span>}
-                    sub={x.sub} />
+                    sub={<>{x.sub}{x.whyNotable ? <span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.why}</span> : null}</>} />
                 ); })}
                 {exitAlerts.length > 6 ? (
                   <button type="button" onClick={() => setExitsAll((v) => !v)} style={{ margin: '6px 0', background: 'transparent', border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '3px 12px', color: 'var(--mc-cyan)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>

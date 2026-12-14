@@ -5,6 +5,7 @@
 // own order (priority, then evidence, then duration, then recency). Small & mid only (India ≤ ₹30,000 Cr, USA ≤ $10B);
 // a name whose size is unknown stays, labelled. One row per company. Price is never used.
 import type { RadarItem, RadarBucket } from './multibagger-radar-types';
+import { cleanFilingLine } from './filing-text';
 import { BUCKET_LABEL, DURATION_LABEL, KIND_LABEL, PRIORITY_LABEL, EVIDENCE_LABEL } from './multibagger-radar-types';
 
 export const LR_MAX_CAP = { IN: 30_000, US: 10_000 } as const;   // ₹ crore / $ million
@@ -12,7 +13,7 @@ const SKIP_BUCKETS = new Set<RadarBucket>(['NOISE', 'TECHNICAL', 'CORPORATE_ACTI
 
 export interface LongRunwayRow {
   ticker: string; company: string; region: 'IN' | 'US' | 'GLOBAL';
-  bucket: string; kind: string; priority: string; priorityKey: string; evidence: string; evidenceKey: string;
+  bucket: string; kind: string; procedural?: boolean; priority: string; priorityKey: string; evidence: string; evidenceKey: string;
   duration: string; durationCode: number | null; durationBasis: string; durationEvidence: string;
   event: string; why: string; next: string | null; breaks: string[]; publishedAt: string | null; sourceUrl: string | null;
   mcap: number | null; feedEventId: string | null; stage: string | null; tier: RunwayTier;
@@ -83,7 +84,7 @@ export function pickLongRunway(items: ReadonlyArray<RadarItem>, capOf: (ticker: 
       evidence: EVIDENCE_LABEL[i.evidence.status] || i.evidence.status, evidenceKey: i.evidence.status,
       duration: code != null ? DURATION_LABEL[code as keyof typeof DURATION_LABEL] : t === 'LASTING_KIND' ? 'term not stated — this kind usually runs a year or more' : 'structural (not dated)', durationCode: code,
       durationBasis: i.duration?.basis || 'none', durationEvidence: String(i.duration?.evidence || '').slice(0, 220),
-      event: String(i.event || '').slice(0, 220), why: String(i.priorityReason || i.whyItMatters || '').slice(0, 260),
+      event: cleanFilingLine(String(i.event || '')).slice(0, 220), why: String(i.priorityReason || i.whyItMatters || '').slice(0, 260),
       next: i.proof?.what ? `${i.proof.what}${i.proof.when ? ` (${i.proof.when})` : ''}`.slice(0, 200) : null,
       breaks: (i.breakConditions || []).slice(0, 2).map((b) => String(b).slice(0, 140)),
       publishedAt: i.publishedAt, sourceUrl: i.sourceUrl, mcap, feedEventId: i.feedEventId,
@@ -113,16 +114,24 @@ export function filedLastingKind(r: Pick<FiledRow, 'kind' | 'title' | 'importanc
   for (const [re, rank, label] of FILED_RANK) if (re.test(r.title)) return { rank, label };
   return null;
 }
+/** zzz1386 — a filing about the mechanics of a deal already decided (record date, effective date, court / NCLT meeting, newspaper
+ *  notice, postal ballot): it says nothing new about the business, so a substantive filing of the same company is shown instead, and
+ *  a company with only procedural filings ranks lower and is marked. */
+export const PROCEDURAL_RE = /\b(?:record date|effective date|book closure|cut-?off date|newspaper (?:publication|advertisement)|postal ballot|outcome of (?:the )?(?:nclt|tribunal|court)[- ]?convened meeting|(?:nclt|tribunal|court)[- ]convened meeting|hearing (?:date|before)|allotment of (?:new )?(?:equity )?shares pursuant to (?:the )?scheme|listing of (?:new )?(?:equity )?shares|trading approval|credit of shares)\b/i;
+export const isProceduralFiling = (r: Pick<FiledRow, 'title' | 'text'>) => PROCEDURAL_RE.test(`${r.title || ''} ${r.text || ''}`.slice(0, 400));
+
 export function pickFiledRunway(rows: ReadonlyArray<FiledRow>, capOf: (t: string, m: string) => number | null, nameOf: (t: string) => string | null, skip: ReadonlySet<string>, max = 12): { rows: LongRunwayRow[]; largeLeftOut: number; considered: number } {
-  const by = new Map<string, { best: FiledRow; rank: number; label: string; n: number; kinds: Set<string> }>();
+  const by = new Map<string, { best: FiledRow; rank: number; label: string; n: number; kinds: Set<string>; proc: boolean }>();
   for (const r of rows) {
     const k = filedLastingKind(r);
     if (!k) continue;
     const sym = r.symbol.toUpperCase();
+    const proc = isProceduralFiling(r);
+    const eff = k.rank - (proc ? 3 : 0);   // a substantive filing beats a procedural one of a stronger kind
     const g = by.get(sym);
-    if (!g) { by.set(sym, { best: r, rank: k.rank, label: k.label, n: 1, kinds: new Set([k.label]) }); continue; }
+    if (!g) { by.set(sym, { best: r, rank: eff, label: k.label, n: 1, kinds: new Set([k.label]), proc }); continue; }
     g.n++; g.kinds.add(k.label);
-    if (k.rank > g.rank || (k.rank === g.rank && r.at > g.best.at)) { g.best = r; g.rank = k.rank; g.label = k.label; }
+    if (eff > g.rank || (eff === g.rank && r.at > g.best.at)) { g.best = r; g.rank = eff; g.label = k.label; g.proc = proc; }
   }
   const list = [...by.entries()].filter(([s]) => !skip.has(`IN:${s}`))
     .sort((a, b) => (b[1].rank + Math.min(2, b[1].kinds.size - 1)) - (a[1].rank + Math.min(2, a[1].kinds.size - 1)) || b[1].n - a[1].n || (b[1].best.at > a[1].best.at ? 1 : -1));
@@ -136,9 +145,10 @@ export function pickFiledRunway(rows: ReadonlyArray<FiledRow>, capOf: (t: string
     out.push({
       ticker: sym, company: nameOf(sym) || sym, region: 'IN', bucket: 'Company filing', kind: g.label,
       priority: 'Filed', priorityKey: 'FILED', evidence: 'Exchange filing', evidenceKey: 'CONFIRMED',
-      duration: 'term not stated — this kind usually runs a year or more', durationCode: null, durationBasis: 'kind', durationEvidence: '',
-      event: String(g.best.text || g.best.title).slice(0, 220),
-      why: `${g.n} lasting filing${g.n === 1 ? '' : 's'} in the window${also.length ? ` (also: ${also.join(', ')})` : ''}.`,
+      duration: 'term not stated', procedural: g.proc, durationCode: null, durationBasis: 'kind', durationEvidence: '',
+      event: cleanFilingLine(g.best.text || g.best.title).slice(0, 220),
+      why: g.proc ? `Procedural step of a deal already decided (record / effective date, meeting, listing) — open the filing for the deal itself.${also.length ? ` Also filed: ${also.join(', ')}.` : ''}`
+        : g.n > 1 ? `${g.n} lasting filings in 120 days${also.length ? ` (also: ${also.join(', ')})` : ''}.` : '',
       next: null, breaks: [], publishedAt: g.best.at, sourceUrl: g.best.url, mcap, feedEventId: null, stage: null, tier: 'FILED',
     });
   }
