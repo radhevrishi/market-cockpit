@@ -313,7 +313,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
   const shown = all ? rows : rows.slice(0, 6);
   return (
     <Card title="🏔️ Long-runway special situations" link="/special-situations?tab=radar" linkLabel="Special Situations →"
-      note={j ? `Event Radar names whose effect can last more than a year: multi-year first (2–5 years structural, transformational, Multibagger bucket), then a 4–8 quarter term stated in the source or a confirmed bottleneck · small & mid only${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · ranked by the radar's priority and evidence` : undefined}>
+      note={j ? `Event Radar names whose effect can last more than a year: multi-year first (2–5 years structural, transformational, Multibagger bucket), then a 4–8 quarter term stated in the source or a confirmed bottleneck, then confirmed high-priority events of a kind that usually lasts (demerger, merger, acquisition, capacity, new product / market, operating inflection) with no stated term · small & mid only${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · ranked by the radar's priority and evidence` : undefined}>
       {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read Special Situations (${err}).` : 'Reading the Event Radar… (the first read after a restart takes up to a minute)'}</div>
         : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No confirmed special situation with a runway of a year or more right now for this market.{j.mix ? ` The radar read ${j.confirmed} confirmed events; most state no term, so their duration is not established.` : ''}</div> : (
         <div>
@@ -328,7 +328,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
                     <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=${r.region === 'US' ? 'US' : 'IN'}`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{r.ticker}</NavLink>
                     <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</span>
                     <span style={{ ...chip('transparent', PRI_COLOR[r.priorityKey] || 'var(--mc-text-3)'), border: `1px solid ${PRI_COLOR[r.priorityKey] || 'var(--mc-border-2)'}` }} title="Research priority from the Event Radar">{r.priority} priority</span>
-                    <span style={chip('color-mix(in srgb, var(--mc-cyan) 14%, transparent)', 'var(--mc-cyan)')} title={r.durationEvidence || 'How long the effect can last, from the radar'}>⏳ {r.tier === 'MULTI_YEAR' ? '' : '1–2 yrs · '}{r.duration}</span>
+                    <span style={chip('color-mix(in srgb, var(--mc-cyan) 14%, transparent)', 'var(--mc-cyan)')} title={r.durationEvidence || 'How long the effect can last, from the radar'}>⏳ {r.tier === 'MULTI_YEAR' || r.tier === 'LASTING_KIND' ? '' : '1–2 yrs · '}{r.duration}</span>
                     {mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}
                     <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{r.evidence} evidence · {capTxt(r.region, r.mcap)}{Number.isFinite(at) ? ` · ${ago(Date.now() - at)}` : ''}</span>
                   </div>

@@ -4978,3 +4978,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   in the book and listed with the reason (`status.kept`), and `planAutoSnapshot(..., protect)` never counts them absent. Before the first
   successful check a book edit just moves the starting revision. "Check holdings now" (POST action 'check'). Failure status names the reason.
   readKiteData has a runtime path allow-list (profile / holdings / trades only); test zzz1384 checks no order / funds / GTT path in the code.
+- zzz1385 (14 Dec): Home long-runway card was always empty (195 confirmed radar events, 188 with no stated term — the radar never
+  guesses a duration). Third tier `LASTING_KIND` (lib/home-long-runway `LASTING_KINDS`): confirmed / strong evidence + HIGH / VERY_HIGH
+  priority + a kind that re-sets the business or its earnings (demerger, merger, acquisition, restructuring, capacity, customer
+  qualification, new product / market, operating / margin / demand inflections, bottleneck), no stated short term; shown after the
+  stated-term tiers, labelled "term not stated". `/api/v1/home/long-runway?debug=1` lists every radar read (diag).

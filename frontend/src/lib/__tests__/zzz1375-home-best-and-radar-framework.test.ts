@@ -102,7 +102,7 @@ test('long runway: only what the radar itself calls multi-year', () => {
   assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 2, basis: 'stated' } }) as any), false);
   // zzz1376: a stated 4–8 quarter term on confirmed evidence counts (after multi-year names); a past-results read does not
   assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'stated' }, evidence: { status: 'CONFIRMED' } }) as any), true);
-  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'type' }, evidence: { status: 'CONFIRMED' } }) as any), false);
+  assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', kind: 'CONTRACT_ORDER', duration: { code: 3, basis: 'type' }, evidence: { status: 'CONFIRMED' } }) as any), false);  // zzz1385: kind not a lasting one
   assert.equal(isLongRunway(item({ bucket: 'EARNINGS_INFLECTION', duration: { code: 3, basis: 'stated' }, evidence: { status: 'DEVELOPING' } }) as any), false);
   assert.equal(isLongRunway(item({ bucket: 'BOTTLENECK', duration: { code: null }, evidence: { status: 'STRONG' } }) as any), true);
   assert.equal(isLongRunway(item({ bucket: 'SPECIAL_SITUATION', duration: { code: 5 } }) as any), true);
@@ -178,4 +178,19 @@ test('zzz1376 long runway: multi-year names first, then 1–2 year ones, mix cou
   const m = runwayMix(items as any);
   assert.equal(m.buckets.MULTIBAGGER, 1);
   assert.equal(m.durations['3'], 1);
+});
+
+// zzz1385 — lasting kinds with no stated term make their own tier; short kinds and weak reads do not
+test('zzz1385: a confirmed high-priority demerger with no stated term is a LASTING_KIND runway', async () => {
+  const { runwayTierOf } = await import('../home-long-runway');
+  const base: any = { ticker: 'ABC', bucket: 'SPECIAL_SITUATION', priority: 'HIGH', lowSignal: false, evidence: { status: 'CONFIRMED' }, duration: { code: null, basis: 'none' }, kind: 'SPECIAL_SITUATION', subKind: 'SPIN_DEMERGER' };
+  assert.equal(runwayTierOf(base), 'LASTING_KIND');
+  assert.equal(runwayTierOf({ ...base, subKind: 'TENDER_OFFER' }), null, 'open offer is short-dated');
+  assert.equal(runwayTierOf({ ...base, subKind: 'BUYBACK' }), null);
+  assert.equal(runwayTierOf({ ...base, priority: 'MEDIUM' }), null, 'needs high research priority');
+  assert.equal(runwayTierOf({ ...base, evidence: { status: 'DEVELOPING' } }), null, 'needs confirmed / strong evidence');
+  assert.equal(runwayTierOf({ ...base, duration: { code: 1, basis: 'stated' } }), null, 'a stated short term wins');
+  assert.equal(runwayTierOf({ ...base, kind: 'CAPACITY_INFLECTION', subKind: null, bucket: 'EARNINGS_INFLECTION' }), 'LASTING_KIND');
+  assert.equal(runwayTierOf({ ...base, bucket: 'CORPORATE_ACTION' }), null);
+  assert.equal(runwayTierOf({ ...base, duration: { code: 4, basis: 'stated' } }), 'MULTI_YEAR', 'a stated multi-year term still ranks first');
 });

@@ -15,7 +15,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const TTL_MS = 30 * 60_000;
-interface Built { at: number; feedAt: string | null; rows: LongRunwayRow[]; largeLeftOut: number; considered: number; confirmed: number; ms: number; mix: ReturnType<typeof runwayMix> }
+interface Built { diag?: unknown[]; at: number; feedAt: string | null; rows: LongRunwayRow[]; largeLeftOut: number; considered: number; confirmed: number; ms: number; mix: ReturnType<typeof runwayMix> }
 let cache: Built | null = null;
 let inflight: Promise<Built> | null = null;
 
@@ -42,17 +42,21 @@ async function build(): Promise<Built> {
   const radar = await buildRadarAsync(inputs);
   const capOf = await capLookup();
   const picked = pickLongRunway(radar.items, capOf, 12);
-  return { at: Date.now(), feedAt: feed?.last_updated ?? null, ...picked, mix: runwayMix(radar.items), confirmed: confirmed.length, ms: Date.now() - t0 };
+  // zzz1385 — compact list of every radar read, for ?debug=1 (owner-only page anyway)
+  const diag = radar.items.map((i: any) => ({ t: i.ticker, r: i.region, b: i.bucket, k: i.kind, sk: i.subKind || null, p: i.priority, e: i.evidence?.status, d: i.duration?.code ?? null, db: i.duration?.basis, low: !!i.lowSignal, ev: String(i.event || '').slice(0, 90) }));
+  return { diag, at: Date.now(), feedAt: feed?.last_updated ?? null, ...picked, mix: runwayMix(radar.items), confirmed: confirmed.length, ms: Date.now() - t0 };
 }
 
-export async function GET() {
+export async function GET(req?: Request) {
+  const debug = !!req && new URL(req.url).searchParams.get('debug') === '1';
   try {
     if (!cache || Date.now() - cache.at > TTL_MS) {
       inflight ??= build().finally(() => { inflight = null; });
       if (cache) void inflight.then((b) => { cache = b; }).catch(() => { /* keep the last good */ });
       else cache = await inflight;
     }
-    return NextResponse.json({ ok: true, ...cache, ageMin: Math.round((Date.now() - cache.at) / 60_000) }, { headers: { 'cache-control': 'private, max-age=300' } });
+    const { diag, ...rest } = cache;
+    return NextResponse.json({ ok: true, ...rest, ...(debug ? { diag } : {}), ageMin: Math.round((Date.now() - cache.at) / 60_000) }, { headers: { 'cache-control': 'private, max-age=300' } });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200), rows: [] }, { status: 200 });
   }
