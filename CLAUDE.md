@@ -4913,3 +4913,17 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Oct 2025 Tata Motors demerger as a 1.5 split (trade price ÷ Yahoo's back-adjusted close jumped 1.5×), adding phantom shares; FIFO then
   left the real 1 Dec 2025 buy of 70 "open", and "Update portfolio from tradebook" added TMPV to the portfolio. `dropDemergerSplits` (core):
   splits dated −5…+60 days around a known demerger of that company (DEMERGERS `date` / `parentNow`) are dropped. ANALYTICS_VERSION zzz1374.
+- zzz1375 (14 Dec): Home + Transformation Radar. (a) Home 🏔️ Long-runway special situations (`/api/v1/home/long-runway`,
+  `lib/home-long-runway.ts`): the feed read in-process (same cache/gating), final set → CONFIRMED → tier ≠ NOISE → Event Radar
+  (`splitRadarInputsAsync` + new `buildRadarAsync`, same result as `buildRadar`, pauses every 10 items) → keep duration code ≥ 4
+  or bucket MULTIBAGGER (no new scoring), radar order, small & mid (₹30,000 Cr / $10B; unknown size kept), memory 30 min.
+  (b) Home 🧬 Best transformational gainers (`/api/v1/home/tg-best`, `lib/transformational/board-filters.ts`): the board read
+  in-process, the board's default filters (Strong / small & mid / US quality — moved out of the page, unchanged), one row per
+  company by multibagger potential; the browser hides names rejected in the logbook; since-added per row. Memory 15 min.
+  Home never reads the 10 MB feed or 7 MB board. (c) Transformation Radar: `lib/transformation-framework.ts` + card strip
+  `concall-intel/framework-strip.tsx` — 10-stage ladder (sweet spot 3–7, phase / risk / reward), Story → Evidence total =
+  checklist items with realised proof (evidence_breadth) → band + action (radar checks can only hold it back), changes at once
+  (patterns with 2+ mentions; margin+mix / capacity+utilisation once; perception never), validation (revenue growth, margin,
+  FCF margin, ROCE vs prior year, P/E; missing = unknown). Screener facts now carry opm / opmFY / fcfm / roce / roceP. Three
+  FRAMEWORK filter chips (off by default). Framework tab: pattern sheet, stage→risk→reward and scoring-guide tables.
+  Tiers, gates, lanes and ranking unchanged. Test zzz1375.

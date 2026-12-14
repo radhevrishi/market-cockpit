@@ -11,7 +11,7 @@ import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
-import { NewsCard, TransformCard, ConcallStreamsCard, useMyNames } from './BriefFeeds';
+import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
@@ -707,6 +707,11 @@ export default function MorningBrief() {
           </Card>
           <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
         </div>
+      </div>
+      {/* zzz1375 — the best long-runway special situations + the best transformational gainers, side by side */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>
+        <LongRunwayCard show={newsShow} mineOf={mineOf} />
+        <TgBestCard show={newsShow} mineOf={mineOf} />
       </div>
       {/* zzz1368/1369 — news on your names + businesses changing, side by side */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>

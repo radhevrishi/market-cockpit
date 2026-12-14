@@ -2357,9 +2357,21 @@ function recencyKey(i: RadarInput | undefined, item: RadarItem, now: number): nu
 }
 
 export function buildRadar(inputs: RadarInput[], opts?: RadarOptions): RadarResult {
+  return buildRadarFrom((inputs || []).map((inp) => ({ inp, item: analyseRadarItem(inp) })), opts);
+}
+/** zzz1375 — the same radar for a server route: each item is read with a pause every 10 items, so waiting requests get in. Same result. */
+export async function buildRadarAsync(inputs: RadarInput[], opts?: RadarOptions): Promise<RadarResult> {
+  const pre: Array<{ inp: RadarInput; item: RadarItem }> = [];
+  const list = inputs || [];
+  for (let i = 0; i < list.length; i++) {
+    pre.push({ inp: list[i], item: analyseRadarItem(list[i]) });
+    if (i % 10 === 9) await new Promise<void>((res) => setImmediate(res));
+  }
+  return buildRadarFrom(pre, opts);
+}
+function buildRadarFrom(analysedAll: Array<{ inp: RadarInput; item: RadarItem }>, opts?: RadarOptions): RadarResult {
   const now = isNum(opts?.now) ? (opts!.now as number) : Date.now();
   const holdings = new Set((opts?.holdings || []).map((h) => h.trim().toUpperCase()).filter(Boolean));
-  const analysedAll = (inputs || []).map((inp) => ({ inp, item: analyseRadarItem(inp) }));
   // Merge near-duplicate syndicated copies of one event (same company and kind, near-identical headline).
   const tok = (t: string) => new Set((t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1));
   const jac = (a: Set<string>, b: Set<string>) => { if (!a.size || !b.size) return 0; let n = 0; a.forEach((w) => { if (b.has(w)) n += 1; }); return n / (a.size + b.size - n); };

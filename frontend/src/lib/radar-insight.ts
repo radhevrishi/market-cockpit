@@ -35,6 +35,8 @@ export interface RadarFacts {
   /** zzz1219: industry / sector from the screener (lenders are judged differently) */
   industry?: string | null;
   sector?: string | null;
+  /** zzz1375 — framework validation figures (operating margin TTM / last FY, FCF margin, ROCE last FY / the year before) */
+  opm?: number | null; opmFY?: number | null; fcfm?: number | null; roce?: number | null; roceP?: number | null;
 }
 
 export type Lane = 'INFLECTION' | 'EARLY' | 'NONE';

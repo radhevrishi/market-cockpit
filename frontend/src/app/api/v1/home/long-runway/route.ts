@@ -1,0 +1,59 @@
+// zzz1375 — GET /api/v1/home/long-runway — Home's "Long-runway special situations" card.
+// The Special Situations feed (/api/v1/special-situations/feed, ~10 MB) is read in-process (same cache, same gating), the
+// page's own steps are repeated — the final event set, confirmed evidence only, NOISE tier out, then the Event Radar
+// (splitRadarInputs → buildRadar) — and only the long-running names are kept (lib/home-long-runway). The answer is a few KB.
+// Kept in memory 30 minutes; one build at a time; the radar build pauses between items so the server keeps answering.
+import { NextResponse } from 'next/server';
+import { GET as feedGET } from '../../special-situations/feed/route';
+import { finalListOf, applyEvidenceFilter } from '@/components/special-situations/final-set';
+import { splitRadarInputsAsync } from '@/lib/multibagger-radar-adapter';
+import { buildRadarAsync } from '@/lib/multibagger-radar';
+import { pickLongRunway, type LongRunwayRow } from '@/lib/home-long-runway';
+import { yieldToServer } from '@/lib/screener/yield';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const TTL_MS = 30 * 60_000;
+interface Built { at: number; feedAt: string | null; rows: LongRunwayRow[]; largeLeftOut: number; considered: number; confirmed: number; ms: number }
+let cache: Built | null = null;
+let inflight: Promise<Built> | null = null;
+
+async function capLookup(): Promise<(t: string, m: string) => number | null> {
+  const maps: Record<string, Map<string, number>> = { IN: new Map(), US: new Map() };
+  try {
+    const { getSnapshot } = await import('@/lib/screener/snapshot-cache');
+    for (const m of ['IN', 'US'] as const) {
+      const snap: any = await Promise.race([getSnapshot(m), new Promise((r) => setTimeout(() => r(null), 8_000))]);
+      for (const r of snap?.rows || []) if (r?.t && typeof r.mc === 'number' && r.mc > 0) maps[m].set(String(r.t).toUpperCase(), m === 'IN' && r.mc > 1e7 ? r.mc / 1e7 : r.mc);
+      await yieldToServer();
+    }
+  } catch { /* sizes stay unknown */ }
+  return (t, m) => maps[m]?.get(t) ?? null;
+}
+
+async function build(): Promise<Built> {
+  const t0 = Date.now();
+  const res = await feedGET(new Request('http://local/api/v1/special-situations/feed'));
+  const feed: any = await res.json();
+  await yieldToServer();
+  const confirmed = applyEvidenceFilter(finalListOf(feed, 'ALL') as any[], 'CONFIRMED').filter((e: any) => e.tier !== 'NOISE');
+  const { inputs } = await splitRadarInputsAsync(confirmed as any);
+  const radar = await buildRadarAsync(inputs);
+  const capOf = await capLookup();
+  const picked = pickLongRunway(radar.items, capOf, 12);
+  return { at: Date.now(), feedAt: feed?.last_updated ?? null, ...picked, confirmed: confirmed.length, ms: Date.now() - t0 };
+}
+
+export async function GET() {
+  try {
+    if (!cache || Date.now() - cache.at > TTL_MS) {
+      inflight ??= build().finally(() => { inflight = null; });
+      if (cache) void inflight.then((b) => { cache = b; }).catch(() => { /* keep the last good */ });
+      else cache = await inflight;
+    }
+    return NextResponse.json({ ok: true, ...cache, ageMin: Math.round((Date.now() - cache.at) / 60_000) }, { headers: { 'cache-control': 'private, max-age=300' } });
+  } catch (e: any) {
+    return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200), rows: [] }, { status: 200 });
+  }
+}
