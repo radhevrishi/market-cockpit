@@ -7,6 +7,7 @@ import {tradeIdentity,type Trade} from './tradebook/core';
 import {saveTrades} from './tradebook/server';
 import {dbQuery} from './db';
 import {ensureSchema} from './db-migrate';
+import {saveKiteSession,loadKiteSession,clearKiteSession} from './zerodha-session-store';
 type Status={state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Session={owner:string;credentials:KiteSnapshotCredentials;accountHash:string;alias:string;expires:number;revision:number;timer?:ReturnType<typeof setTimeout>;busy:boolean;enrolling:boolean;status:Status};
 type Runtime={session?:Session;status:Status};
@@ -53,11 +54,13 @@ async function archiveTrades(s:Session){
  const fileHash=hash('kite-day-v1:'+s.accountHash+':'+JSON.stringify(unseen.map(t=>t.key).sort()));
  await saveTrades({hash:fileHash,name:'Zerodha automatic daily executions',from:unseen[0].date,to:unseen[0].date,rows:unseen.length},unseen);
 }
-function stop(s:Session,state:Status['state'],message:string){
+function stop(s:Session,state:Status['state'],message:string,keepStored=false){
  if(s.timer)clearTimeout(s.timer);
  if(runtime.session!==s)return;
  runtime.status={...s.status,state,message,nextSync:undefined};
  delete runtime.session;
+ // zzz1382 — the stored (encrypted) login goes with the session, except when a new login replaces it (that one saves its own)
+ if(!keepStored)void clearKiteSession();
 }
 export function autoSyncStatus():Status{
  const s=runtime.session;
@@ -121,7 +124,7 @@ export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredent
  const accountHash=hash('zerodha-account:v1:'+credentials.expectedUserId);
  const old=runtime.session;
  if(old?.busy)throw Error('Previous synchronization still running.');
- if(old)stop(old,'stopped','Previous session replaced.');
+ if(old)stop(old,'stopped','Previous session replaced.',true);
  const base=await readPortfolioState(key());
  if(base.version!==expectedRevision)throw Error('Portfolio changed during login; review before reconnecting.');
  // A legacy manual snapshot may have another alias. Never silently rebind it.
@@ -129,8 +132,21 @@ export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredent
  if(base.autoScope&&(base.autoScope.accountHash!==accountHash||base.autoScope.alias!==alias))throw Error('Existing automatic scope belongs to another account.');
  const s:Session={owner,credentials,accountHash,alias,revision:base.version,expires:nextKiteExpiry(Date.now()),busy:false,enrolling:!base.autoScope||base.autoScope.revision!==base.version,status:{state:'active',lastSync:base.autoScope?.lastSync}};
  runtime.session=s;
+ await saveKiteSession({owner,alias,accountHash,expires:s.expires,revision:s.revision,credentials:{apiKey:credentials.apiKey,accessToken:credentials.accessToken,expectedUserId:credentials.expectedUserId}});
  // First enrollment (or explicit re-enrollment after edits) establishes a baseline
  // immediately. Ordinary daily logins only arm the two scheduled checks.
  if(s.enrolling)await run(s);else schedule(s);
  return autoSyncStatus();
+}
+
+/** zzz1382 — after a restart: pick the stored login up again (still valid until Zerodha's 06:00 IST expiry) and re-arm the checks. */
+export async function resumeAutoSync():Promise<boolean>{
+ if(runtime.session)return false;
+ const st=await loadKiteSession();
+ if(!st||runtime.session)return false;
+ const s:Session={owner:st.owner,credentials:st.credentials,accountHash:st.accountHash,alias:st.alias,revision:st.revision,expires:st.expires,busy:false,enrolling:false,status:{state:'active',message:'Login kept across a restart.'}};
+ runtime.session=s;
+ schedule(s);
+ console.log('[zerodha] automatic sync resumed after restart');
+ return true;
 }

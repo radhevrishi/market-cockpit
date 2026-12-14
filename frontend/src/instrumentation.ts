@@ -25,6 +25,8 @@ export async function register() {
   // zzz905: register the KV reader so every server path's holiday check uses the collected NSE calendar (refreshes 12-hourly)
   try { void (await import('./lib/nse-holidays-server')).warmNseHolidays(); } catch (e) { console.warn('[nse-holidays] warm skipped', e); }
   // zzz1053: database connection, screener snapshots and the guidance index read before the first page load needs them
+  // zzz1382 — a Zerodha login saved before the restart keeps working (web process only)
+  if (!jobWorker) { try { void (await import('./lib/zerodha-auto-sync')).resumeAutoSync(); } catch (e) { console.warn('[zerodha] resume skipped', e); } }
   if (!jobWorker) { try { (await import('./lib/boot-warm')).warmOnBoot(); } catch (e) { console.warn('[boot-warm] not started', e); } }
   const { isProtectedApi, serviceKeys } = await import('./lib/site-auth');
   const key = serviceKeys()[0];

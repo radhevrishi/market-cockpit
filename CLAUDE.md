@@ -4963,4 +4963,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   at 8 / 6. Left rail redone (owner disliked the 96 px icon column): 248 px, hub groups with emoji (collapsible, `mc:rail:open:v1`),
   one readable line per page, India / USA twins as IN / US chips, a tab's extra pages under it, "Find a page…" filter, favourites
   first, stars on hover, slim icon-only mode (`mc:rail:slim:v1`). CSS `.mc-rail-*` sits ABOVE the zzz796 phone section in globals.css.
+- zzz1382 (14 Dec): Zerodha login survives restarts — `lib/zerodha-session-store.ts` keeps the Kite session ENCRYPTED (AES-256-GCM,
+  key = SHA-256 of KITE_API_SECRET + CRON_SECRET) in KV `zerodha:auto-session:v1` until its 06:00 IST expiry; cleared when the sync
+  stops (kept when a new login replaces it); `resumeAutoSync()` (instrumentation, web process only) re-arms the 08:00 / 12:00 checks.
 
