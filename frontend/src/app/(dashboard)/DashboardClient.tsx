@@ -726,7 +726,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         onSearch={openSearch}
         onSignOut={handleSignOut}
       />
-      <InstallBanner />
+      {pathname !== '/settings' && <InstallBanner />}
       <DesktopShortcuts />
 
       {/* Click-away for user menu */}

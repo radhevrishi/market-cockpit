@@ -48,6 +48,14 @@ export default function NewsFeedPage() {
     (typeof initialParams?.get === 'function' && initialParams.get(key)) || fallback;
 
   const [region,        setRegion]        = useState<'ALL' | 'IN' | 'US'>(initParam('region','ALL') as any);
+  // Apply a saved region on a fresh visit only. Shared links keep their own filters.
+  useEffect(() => {
+    if (window.location.search) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('mc_prefs') || '{}')?.newsRegion;
+      if (saved === 'IN' || saved === 'US') setRegion(saved);
+    } catch { /* Browser storage is optional. */ }
+  }, []);
   const [articleType,   setArticleType]   = useState<string>(initParam('type','ALL'));
   const [sourceName,    setSourceName]    = useState<string>(initParam('source','ALL'));
   const [signalFilter,  setSignalFilter]  = useState<string>(initParam('signal','ALL')); // 'ALL' = HIGH+MEDIUM (hides noise), 'HIGH' = only high, 'MEDIUM' = only medium

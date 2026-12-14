@@ -26,9 +26,9 @@ The customer service does not need the owner's data, keys or provider tokens. Do
 
 ## First invitation
 
-1. In the owner dashboard, open **Settings → Customers**. Choose a username with 3 to 40 characters, starting with a letter or digit. Letters are lowercased. Digits, dots, underscores and hyphens are supported. Select one or both permissions.
+1. Open **Settings → Customers** in the owner dashboard. Customers opens first. You can also use **Owner → Customers** on desktop or **Menu → Customers** on a phone. If you see **Set up customer access**, follow the setup steps above. Choose a username with 3 to 40 characters, starting with a letter or digit. Letters are lowercased. Digits, dots, underscores and hyphens are supported. Select one or both permissions.
 2. Choose **Create invitation → Copy link**. Share that exact link privately with the intended person. The recipient needs the complete link including the part after the hash. Anyone with the link can claim it first. Each link works once for 48 hours. No message is sent automatically.
-3. The customer opens the invitation, saves their username, creates a password of 12 to 128 characters and signs in. For subsequent visits, they use the customer site root and their own credentials.
+3. The customer opens the invitation, saves their username, creates a password of 12 to 128 characters and signs in. For subsequent visits, they use the customer site root and their own credentials. Use **Returning customers → Copy sign-in address** to copy that address. Never share the owner address or password.
 4. Select **Refresh** in the owner panel. An accepted account shows **Active**. **New link** replaces an unused or expired invitation. **Remove** cancels an unclaimed invitation or permanently deletes an account and its watchlist from active storage. Prefer **Suspend** for temporary loss of access. **Resume** permits a fresh sign-in.
 
 The owner cannot retrieve the original link after hiding it. Customer passwords are stored as salted scrypt hashes. Session and invitation tokens are stored as digests. Session lifetime is 12 hours. Suspension invalidates sessions on the server. An already open page can still show previously loaded data until its next request or refresh. No self-service password reset is included. Do not delete a customer's watchlist as a password recovery shortcut.

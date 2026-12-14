@@ -9,7 +9,9 @@ type Result = { portal?: string; accounts?: Account[]; account?: Account; remove
 
 async function request(data?: object, signal?: AbortSignal): Promise<Result> {
   const res = await fetch('/api/owner/customers', {
-    cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000), ...(data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}),
+    cache: 'no-store',
+    signal: signal && AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : signal ?? AbortSignal.timeout(15000),
+    ...(data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}),
   });
   const result = await res.json();
   if (!res.ok && result.configured !== false) throw new Error(result.error || 'Sign in as the owner and try again.');
@@ -59,7 +61,7 @@ export default function CustomerAdmin() {
     setError(''); setBusy(true); setCopied(false);
     try {
       const result = await request(data);
-      if (result.configured === false) { setConfigured(false); return; }
+      if (result.configured === false) { setInvitation(null); setConfigured(false); return; }
       const account = result.account;
       if (account) {
         setAccounts(old => [account,...(old || []).filter(a => a.id !== account.id)]);
@@ -75,7 +77,7 @@ export default function CustomerAdmin() {
   if (!configured) return (
     <div className={styles.admin}>
       <h3>Set up customer access</h3>
-      <p>Invitations are off. Keep the owner address private until a separate customer site is ready.</p>
+      <p>Invitations are off. Keep your owner address private. Customers need a separate site.</p>
       <ol className={styles.steps}>
         <li>Create a separate customer database in Railway.</li>
         <li>Deploy the customer portal and give it its own HTTPS address.</li>
@@ -83,7 +85,7 @@ export default function CustomerAdmin() {
       </ol>
       <div className={styles.row}>
         <button type="button" onClick={refresh}>Check setup again</button>
-        <a href="https://github.com/radhevrishi/market-cockpit/blob/feature/customer-invitations/customer-portal/README.md" target="_blank" rel="noopener noreferrer">Setup instructions ↗</a>
+        <a href="https://github.com/radhevrishi/market-cockpit/blob/feature/customer-invitations/customer-portal/README.md" target="_blank" rel="noopener noreferrer">Setup instructions</a>
       </div>
     </div>
   );

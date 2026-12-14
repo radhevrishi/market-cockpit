@@ -61,7 +61,10 @@ const REFRESH_INTERVALS = [
 
 function getLocalPrefs() {
   if (typeof window === 'undefined') return {};
-  try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}');
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  } catch { return {}; }
 }
 
 function saveLocalPrefs(p: Record<string, string>) {
@@ -166,13 +169,14 @@ function DisplayPrefs() {
 
   return (
     <div>
-      <Row label="Default currency" description="Symbol shown on P&L and values">
+      <p className={styles.note}>Appearance changes immediately. Save other preferences in this browser. Individual tools may use their own formats and market settings.</p>
+      <Row label="Default currency" description="Preferred currency only. Amounts are not converted.">
         {chips('currency', [{ value: 'INR', label: 'INR' }, { value: 'USD', label: 'USD' }])}
       </Row>
-      <Row label="Date format" description="How dates appear across the app">
+      <Row label="Date format" description="Preferred date style">
         {chips('dateFormat', [{ value: 'DD MMM', label: 'DD MMM' }, { value: 'MMM D', label: 'MMM D' }, { value: 'YYYY-MM-DD', label: 'ISO' }])}
       </Row>
-      <Row label="Timezone" description="Used for market hours and scheduling">
+      <Row label="Timezone" description="Preferred time zone">
         <select
           aria-label="Timezone"
           value={prefs.timezone || getBrowserTimezone()}
@@ -187,7 +191,7 @@ function DisplayPrefs() {
           ))}
         </select>
       </Row>
-      <Row label="Price refresh interval" description="How often prices update">
+      <Row label="Price refresh interval" description="Live views may use their own refresh schedule.">
         <select 
           aria-label="Price refresh interval"
           value={prefs.refreshInterval || '60000'}
