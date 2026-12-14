@@ -1,6 +1,7 @@
 // System health: live probes plus explicitly labelled historical resource baselines.
 // Missing billing telemetry is unknown; it must not claim present quota headroom.
 import { NextResponse } from 'next/server';
+import { scanHealth } from '@/lib/scan-health';
 import { internalBase } from '@/lib/internal-base';
 
 export const runtime = 'nodejs';
@@ -597,6 +598,8 @@ async function compute(request: Request): Promise<HealthPayload> {
   const workerItems: HealthItem[] = settled[0].status === 'fulfilled' ? settled[0].value : WORKERS.map(w => ({ name: w.name, status: 'fail' as ItemStatus, url: w.url, details: 'probe error', description: w.description }));
   const wfItems: HealthItem[] = settled[1].status === 'fulfilled' ? settled[1].value : WORKFLOWS.map(w => ({ name: w.name, status: 'warn' as ItemStatus, details: 'probe error', description: w.description }));
   const freshItems: HealthItem[] = settled[2].status === 'fulfilled' ? settled[2].value : [];
+  const scans = scanHealth();
+  if (scans) freshItems.push(scans);
   const resourceSection: HealthSection = settled[3].status === 'fulfilled'
     ? settled[3].value
     : { name: 'Resource Usage & Limits', status: 'degraded', items: [], troubleshooting: ['Resource probe failed.'], kind: 'resources' };

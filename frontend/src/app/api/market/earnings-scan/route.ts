@@ -1,3 +1,4 @@
+import { recordScan } from '@/lib/scan-health';
 import { pickScreenerHit } from '@/lib/screener-slug-pick';
 import { NextResponse } from 'next/server';
 import { fetchCompanyFinancialResults, fetchStockQuote } from '@/lib/nse';
@@ -2652,6 +2653,8 @@ export async function GET(request: Request) {
       console.log(`[Earnings Scan] Missing symbols: ${missingCards.map(c => c.symbol).join(', ')}`);
     }
 
+    const usable = cards.filter(c => c.symbol && c.dataQuality !== 'PRICE_ONLY' && c.dataAge !== 'missing' && c.quarters?.length).length;
+    recordScan(symbols.length, usable);
     return NextResponse.json({
       cards,
       summary,
@@ -2664,6 +2667,7 @@ export async function GET(request: Request) {
   } catch (error) {
     // PATCH zzz64 — emit the SAME summary shape on error as on success, and
     // do not leak the raw exception class/message back to clients.
+    recordScan(0, 0, true);
     console.error('[Earnings Scan] Error:', error);
     return NextResponse.json({
       cards: [],

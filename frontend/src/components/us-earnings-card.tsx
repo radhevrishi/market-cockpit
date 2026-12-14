@@ -26,6 +26,7 @@
 import { useDebtEquityOf } from '@/lib/use-debt-equity';   // zzz1077
 import { deCell, TONE_COLOR } from '@/lib/cb-metric-view';   // zzz1077
 import { UsEstimateRevisionChip } from './us-estimate-revision-chip';   // zzz890
+import { BenchExcerpts } from './BenchExcerpts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, Sparkles, FileText, Download } from 'lucide-react';
 import { scoreReleaseCommentary, type CommentaryScore } from '@/lib/earnings/commentary-score';
@@ -2606,6 +2607,7 @@ export type UsRowX = UsGradedRow & {
   guidance?: string | null;
   guidance_figures?: GuideFig[] | null;
   guidance_snippets?: string[] | null;
+  guidance_ref?: string | null;
   guidance_url?: string | null;
   guidance_absent_reason?: 'unreadable-format' | 'none-given' | 'release-unavailable' | null;
   guidance_absent_doc_url?: string | null;
@@ -4061,7 +4063,7 @@ export function DetailPanel({ r }: { r: UsRowX }) {
 
   // The GUIDED band exists only when management actually said something — or
   // when the engine can say WHY it could not read what they said.
-  const hasGuided = changes.length > 0 || figs.length > 0 || snippets.length > 0
+  const hasGuided = !!r.guidance_ref || changes.length > 0 || figs.length > 0 || snippets.length > 0
     || !!r.guidance_absent_reason;
   // The source and date behind every figure in that band. A management
   // statement is never anonymous on this card.
@@ -4178,7 +4180,7 @@ export function DetailPanel({ r }: { r: UsRowX }) {
           can explain why it found no outlook, "said by management on …" would be
           attributing a statement that was never made. */}
       {hasGuided && (
-        <Band kind="guided" source={!(changes.length || figs.length || snippets.length) ? null : (
+        <Band kind="guided" source={!(changes.length || figs.length || snippets.length || r.guidance_ref) ? null : (
           <>Said by management{r.filing_date ? <> on <b>{r.filing_date}</b></> : null}, in the earnings
             release for {r.quarter || 'the quarter'}
             {guideSrcUrl && <> · <a href={guideSrcUrl} target="_blank" rel="noreferrer"
@@ -4208,6 +4210,12 @@ export function DetailPanel({ r }: { r: UsRowX }) {
         </>
       )}
 
+      {r.guidance_ref && !snippets.length && (
+        <>
+          <PanelH note="verbatim, from the press release">GUIDANCE LANGUAGE</PanelH>
+          <BenchExcerpts reference={r.guidance_ref} />
+        </>
+      )}
       {snippets.length > 0 && (
         <>
           <PanelH note="verbatim, from the press release">GUIDANCE LANGUAGE</PanelH>

@@ -340,6 +340,8 @@ export interface UsConvictionEntry {
   guidance?: 'RAISED' | 'MAINTAINED' | 'LOWERED' | 'PROVIDED' | 'WITHDRAWN' | null;
   guidance_score?: number | null;
   guidance_snippets?: string[] | null;
+  guidance_ref?: string | null;
+  guide_line?: import('./us-guide-line').GuideLine | null;
   guidance_url?: string | null;
   guidance_figures?: UsGuidanceFigure[] | null;
   key_metrics?: UsKeyMetric[] | null;
@@ -547,6 +549,8 @@ export function usBenchFields(rawIn: Record<string, any>): Record<string, any> {
     guidance: str(r.guidance) as UsConvictionEntry['guidance'],
     guidance_score: num(r.guidance_score),
     guidance_snippets: arr<string>(r.guidance_snippets),
+    guidance_ref: str(r.guidance_ref),
+    guide_line: typeof r.guide_line?.text === 'string' ? r.guide_line : null,
     guidance_url: str(r.guidance_url),
     guidance_figures: arr<UsGuidanceFigure>(r.guidance_figures),
     key_metrics: arr<UsKeyMetric>(r.key_metrics),
@@ -1043,6 +1047,7 @@ export function syncUsConvictionMap(
           if (k === 'ticker' || k === 'added_at' || k === 'tier') continue;
           if (e[k] != null) next[k] = e[k];
         }
+        syncExcerptSource(existing, e, next);
         next.now_tier = tier;
         next.engine_version = engineVersion;
         next.engine_check = null;
@@ -1113,6 +1118,7 @@ export function syncUsConvictionMap(
             patch[k] = inc;
           }
         }
+        syncExcerptSource(cur, e, patch);
         if (cur.schema_v !== US_BENCH_SCHEMA_V) patch.schema_v = US_BENCH_SCHEMA_V;
         if (cur.engine_version !== engineVersion) patch.engine_version = engineVersion;
         if (cur.now_tier) patch.now_tier = null;
@@ -2539,7 +2545,7 @@ export async function mergeServerUsBench(): Promise<{
   let payload: any = null;
   try {
     // zzz828: a server that never answers must not hold the page on "loading".
-    const res = await fetch('/api/v1/bench-us', { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+    const res = await fetch('/api/v1/bench-us?view=cards', { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
     if (!res.ok) return empty;
     payload = await res.json();
   } catch { return empty; }
@@ -3018,4 +3024,14 @@ export function usPeadWord(n: number | null | undefined): string {
 export function usRsWord(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return 'not known';
   return n >= 80 ? 'leading' : n >= 50 ? 'average' : 'lagging';
+}
+
+
+// Inline and deferred quotes are mutually exclusive on a same-filing refresh.
+// Do not let a previously saved quote override the latest server reference.
+function syncExcerptSource(cur: UsConvictionEntry, e: Partial<UsConvictionEntry>, patch: Partial<UsConvictionEntry>) {
+  if (!e.guidance_ref && !Array.isArray(e.guidance_snippets)) return;
+  if (e.guidance_ref && cur.guidance_snippets != null) patch.guidance_snippets = null;
+  if (!e.guidance_ref && cur.guidance_ref) patch.guidance_ref = null;
+  if (!e.guide_line && cur.guide_line) patch.guide_line = null;
 }

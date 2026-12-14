@@ -19,6 +19,7 @@
 // needs, without ~800 KB of grade cards.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { compactCard, excerptResponse } from '@/lib/bench-excerpts';
 import { repairUsMarketCaps } from '@/lib/us-mcap-repair-server';
 import { NextResponse } from 'next/server';
 import { gunzipSync } from 'zlib';
@@ -109,7 +110,8 @@ async function benchGET(req: Request) {
   }
 
   await repairUsMarketCaps(payload.entries);   // zzz1367 — two-share-class companies
-  return NextResponse.json({ ...payload, source, ...(note ? { note } : {}), current_engine_version: US_ENGINE_VERSION },
+  const entries = view === 'cards' ? payload.entries.map(compactCard) : payload.entries;
+  return NextResponse.json({ ...payload, entries, source, ...(note ? { note } : {}), current_engine_version: US_ENGINE_VERSION },
     { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -117,7 +119,16 @@ async function benchGET(req: Request) {
 // list changes once a night (cron), and a rebuild here read a multi-MB KV blob and re-compacted it on every page load (1.2-1.8 s).
 // An empty answer is never kept. The browser still gets no-store (as before).
 export async function GET(req: Request) {
-  const view = new URL(req.url).searchParams.get('view') || '';
+  const params = new URL(req.url).searchParams;
+  const requested = params.get('view');
+  if (requested === 'excerpts') {
+    return excerptResponse(params.get('ref') || '', async () => {
+      const payload = await kvGet<any>(US_BENCH_KEY);
+      if (!Array.isArray(payload?.entries)) throw new Error('Bench unavailable');
+      return payload.entries;
+    });
+  }
+  const view = requested === 'cards' || requested === 'tickers' ? requested : '';
   return cachedRoute(req, { key: `bench-us|${view}`, freshMs: 60_000, staleMs: 10 * 60_000, handler: () => benchGET(req), timing: serverTiming(),
     cacheable: (a) => a.status === 200 && !a.text.includes('"source":"empty"') });
 }

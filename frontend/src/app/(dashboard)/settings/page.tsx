@@ -1,5 +1,6 @@
 'use client';
 
+import { OwnerTiming } from '@/components/OwnerTiming';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -505,6 +506,7 @@ export default function SettingsPage() {
       </Section>
 
       <Section title="Data & Privacy" icon={Shield}>
+        <OwnerTiming />
         <Row label="Data storage" description="Where your data lives">
           <span className="text-xs text-green-400 font-semibold">Local only</span>
         </Row>
