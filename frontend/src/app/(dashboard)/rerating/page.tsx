@@ -829,7 +829,7 @@ export default function RerratingPage() {
   const activeMeta = TABS.find((t) => t.id === active) || TABS[0];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: 'var(--mc-bg-0)' }}>
+    <div className="mc-rerating" style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: 'var(--mc-bg-0)' }}>
       {/* PATCH 0557 — backend-degraded banner. */}
       <div style={{ padding: '0 18px' }}><DegradedBanner /></div>
       {/* ── Header ─────────────────────────────────────────────────── */}
@@ -938,7 +938,7 @@ export default function RerratingPage() {
       </div>
 
       {/* ── Body ───────────────────────────────────────────────────── */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
+      <div className="mc-rerating-results" style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
         {universeError && <p role="alert">Could not load this stock list. <button type="button" onClick={() => void retryUniverse()}>Retry</button></p>}
         {active !== 'model' && universe.length > 0 && (
           <div role="status" style={{ marginBottom: 12, fontSize: 13 }}>
