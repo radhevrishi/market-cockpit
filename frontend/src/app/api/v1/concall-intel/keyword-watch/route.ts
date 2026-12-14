@@ -17,13 +17,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 import { fetchNSEAnnouncements, fetchBSEAnnouncements, type FilingRecord } from '@/lib/nse-bse-feed';
-import { isUsableSubwindow, classifyConcallFiling } from '@/lib/concall-feed';
+import { classifyConcallFiling, loadConcallWindow, type WindowStore } from '@/lib/concall-feed';
 import { extractFirstPdf } from '@/lib/pdf-text-extractor';
 import { extractSections } from '@/lib/concall-sections';
 import { type ConcallFilingType } from '@/lib/concall-bullish';
 import { findKeywordHits, summarizeHits, KEYWORD_CATALOG, type KeywordHit, type KeywordGroup } from '@/lib/concall-keyword-watch';
 
-const CACHE_KEY = (days: number) => `keyword-watch:v1:days:${days}`;
+const CACHE_KEY = (days: number) => `keyword-watch:v2:days:${days}`;
 const CACHE_TTL_SHORT = 5 * 60;
 const CACHE_TTL_LONG = 30 * 60;
 const MAX_PDF_EXTRACTS = 30;  // higher than live-feed since this is the ONLY thing we do here
@@ -98,101 +98,21 @@ async function handleKeywordWatch(req: NextRequest) {
     }
   }
 
-  // PATCH 0408 — Long-window chunked fetch (NSE caps per-call rows so
-  // 180d one-shot drops older filings). 30-day sub-windows in parallel.
-  const today = new Date();
-  const CHUNK_DAYS = 30;
-  const subWindows: Array<{ fromIso: string; toIso: string }> = [];
-  {
-    let cur = new Date(today);
-    let remaining = days;
-    while (remaining > 0) {
-      const chunkSize = Math.min(CHUNK_DAYS, remaining);
-      const winTo = new Date(cur);
-      const winFrom = new Date(cur);
-      winFrom.setDate(winFrom.getDate() - chunkSize + 1);
-      subWindows.push({
-        fromIso: winFrom.toISOString().slice(0, 10),
-        toIso: winTo.toISOString().slice(0, 10),
-      });
-      cur.setDate(cur.getDate() - chunkSize);
-      remaining -= chunkSize;
-    }
-  }
+  // zzz1372 — the same day-by-day window loader (and stored windows) as the live feed. The old 30-day sub-windows asked NSE
+  // for a date range it ignores (it sends its latest ~2,500 filings), so the watch read ~20 filings and matched nothing.
+  const store: WindowStore | null = isRedisAvailable()
+    ? { get: (k) => kvGet(k), set: (k, v, ttl) => kvSet(k, v, ttl) }
+    : null;
   const bsePages = Math.min(12, Math.max(2, Math.ceil(days / 15)));
-  // PATCH 0409 — serialize sub-window fetches (parallel triggered NSE 429)
-  // PATCH 0413 — cache closed sub-windows for 6 months so we don't re-scrape
-  const totalBudgetMs = 14000;
-  const SUBWIN_CONCURRENCY = 2;
-  const todayIsoForCache = new Date().toISOString().slice(0, 10);
-  const SUBWIN_KEY = (fromIso: string, toIso: string) => `subwin-filings:v1:${fromIso}:${toIso}`;
-  const ttlForSubwindow = (toIso: string) => toIso < todayIsoForCache ? 180 * 24 * 60 * 60 : 30 * 60;
-  const fetchSubWindow = (fromIsoW: string, toIsoW: string) => {
-    const nseCtrl = new AbortController();
-    const bseCtrl = new AbortController();
-    const tNse = setTimeout(() => nseCtrl.abort(), totalBudgetMs);
-    const tBse = setTimeout(() => bseCtrl.abort(), totalBudgetMs);
-    return Promise.all([
-      fetchNSEAnnouncements({ signal: nseCtrl.signal, fromIso: fromIsoW, toIso: toIsoW }),
-      fetchBSEAnnouncements({ signal: bseCtrl.signal, fromIso: fromIsoW, toIso: toIsoW, pages: bsePages }),
-    ]).finally(() => { clearTimeout(tNse); clearTimeout(tBse); });
-  };
-  type SubWinCache = { fromIso: string; toIso: string; nse: any; bse: any };
-  const subwinCacheHits: SubWinCache[] = [];
-  const subwinMisses: typeof subWindows = [];
-  if (isRedisAvailable()) {
-    const reads = await Promise.all(subWindows.map(w =>
-      kvGet<SubWinCache>(SUBWIN_KEY(w.fromIso, w.toIso)).catch(() => null)
-    ));
-    for (let i = 0; i < subWindows.length; i++) {
-      // zzz810 — a stored window whose fetch was blocked / empty is a miss, not "no filings".
-      if (isUsableSubwindow(reads[i])) subwinCacheHits.push(reads[i]!);
-      else subwinMisses.push(subWindows[i]);
-    }
-  } else {
-    subwinMisses.push(...subWindows);
-  }
-  const allResults: Array<Awaited<ReturnType<typeof fetchSubWindow>>> = [];
-  // PATCH 0416 — null-guard against malformed cache entries
-  for (const hit of subwinCacheHits) {
-    if (!hit || !hit.nse || !hit.bse || !Array.isArray(hit.nse.filings) || !Array.isArray(hit.bse.filings)) continue;
-    allResults.push([hit.nse, hit.bse]);
-  }
-  for (let i = 0; i < subwinMisses.length; i += SUBWIN_CONCURRENCY) {
-    const batch = subwinMisses.slice(i, i + SUBWIN_CONCURRENCY);
-    const batchResults = await Promise.all(batch.map(w => fetchSubWindow(w.fromIso, w.toIso)));
-    if (isRedisAvailable()) {
-      for (let j = 0; j < batch.length; j++) {
-        const [nseR, bseR] = batchResults[j];
-        const w = batch[j];
-        const payload: SubWinCache = {
-          fromIso: w.fromIso, toIso: w.toIso,
-          nse: { filings: nseR.filings, source: nseR.source },
-          bse: { filings: bseR.filings, source: bseR.source },
-        };
-        // zzz810 — never store a failed fetch as an empty window.
-        if (isUsableSubwindow(payload)) kvSet(SUBWIN_KEY(w.fromIso, w.toIso), payload, ttlForSubwindow(w.toIso)).catch(() => {});
-      }
-    }
-    allResults.push(...batchResults);
-    if (i + SUBWIN_CONCURRENCY < subwinMisses.length) {
-      await new Promise(r => setTimeout(r, 600 + Math.random() * 200));
-    }
-  }
-
+  const win = await loadConcallWindow(days, {
+    store,
+    fetchNSE: (f, t) => fetchNSEAnnouncements({ signal: AbortSignal.timeout(10_000), fromIso: f, toIso: t }),
+    fetchBSE: (f, t) => fetchBSEAnnouncements({ signal: AbortSignal.timeout(10_000), fromIso: f, toIso: t, pages: bsePages }),
+  }, { force });
   const merged = new Map<string, FilingRecord>();
-  let nseStatus: string = 'NSE_EMPTY';
-  let bseStatus: string = 'BSE_EMPTY';
-  for (const [nseR, bseR] of allResults) {
-    if (nseR.source === 'NSE_OK') nseStatus = 'NSE_OK';
-    if (bseR.source === 'BSE_OK') bseStatus = 'BSE_OK';
-    for (const f of nseR.filings) merged.set(f.content_hash, f);
-    for (const f of bseR.filings) {
-      if (!merged.has(f.content_hash)) merged.set(f.content_hash, f);
-    }
-  }
-  const nseResult = { filings: [] as FilingRecord[], source: nseStatus as any };
-  const bseResult = { filings: [] as FilingRecord[], source: bseStatus as any };
+  for (const f of win.filings) merged.set(f.content_hash, f);
+  const nseResult = { filings: [] as FilingRecord[], source: (win.nse === 'OK' ? 'NSE_OK' : win.nse === 'EMPTY' ? 'NSE_EMPTY' : 'NSE_BLOCKED') as any };
+  const bseResult = { filings: [] as FilingRecord[], source: (win.bse === 'OK' ? 'BSE_OK' : win.bse === 'EMPTY' ? 'BSE_EMPTY' : 'BSE_BLOCKED') as any };
 
   // Filter to concall-relevant filings only
   const candidates: Array<{ filing: FilingRecord; filing_type: ConcallFilingType }> = [];
@@ -275,7 +195,7 @@ async function handleKeywordWatch(req: NextRequest) {
     catalog: KEYWORD_CATALOG,
   };
 
-  if (isRedisAvailable()) {
+  if (isRedisAvailable() && merged.size >= 50) {   // zzz1372 — never keep a near-empty read for 30 minutes
     const ttl = days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG;
     await kvSet(cacheKey, payload, ttl);
   }

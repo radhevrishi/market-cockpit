@@ -199,16 +199,20 @@ export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showI
       get('/api/v1/concall-intel/keyword-watch?days=30'),
     ]).then(([w, b, k]) => {
       if (!alive) return;
-      const d = { kw: topKeywordHits(k), cross: crossStreams(w, b, k), failed: [w, b, k].filter((x) => !x).length };
-      setData(d);
-      const ts = [...new Set([...d.kw.slice(0, 60), ...d.cross.slice(0, 120)].map((x) => x.symbol))].filter((t) => !/^\d+$/.test(t));
-      if (ts.length) get(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(ts.join(','))}`).then((j) => {
-        if (!alive || !Array.isArray(j?.rows)) return;
-        setSlim(new Map(j.rows.map((x: any) => [String(x.t).toUpperCase(), x])));
-      });
+      setData({ kw: topKeywordHits(k), cross: crossStreams(w, b, k), failed: [w, b, k].filter((x) => !x).length });
     });
     return () => { alive = false; };
   }, [showIn, data]);
+  // market value + moving averages for the small / mid and extended checks (own effect: setData must not cancel it)
+  useEffect(() => {
+    if (!data) return;
+    const ts = [...new Set([...data.kw.slice(0, 60), ...data.cross.slice(0, 120)].map((x) => x.symbol))].filter((t) => !/^\d+$/.test(t));
+    if (!ts.length) return;
+    let alive = true;
+    fetch(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(ts.join(','))}`, { signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive && Array.isArray(j?.rows)) setSlim(new Map(j.rows.map((x: any) => [String(x.t).toUpperCase(), x]))); });
+    return () => { alive = false; };
+  }, [data]);
   const keep = useCallback(<T extends { symbol: string }>(rows: T[]) => {
     const kept: T[] = [], out: { r: T; why: string }[] = [];
     for (const r of rows) { const d = homeDrop(slim.get(r.symbol)); if (d && mineOf(r.symbol) !== 'held') out.push({ r, why: d.why }); else kept.push(r); }

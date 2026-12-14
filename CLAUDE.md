@@ -4907,3 +4907,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1373 (14 Dec): hourly 2–3.5 s pause traced to the sell-rule check, not guidance: `exitRule` typicalLine sliced + sorted a 100-bar
   window per bar (~0.1 s a company). Now one sorted window slid along the bars (identical output, 26× faster); `/api/v1/exit-rule`
   yields between companies.
+  zzz1372b: keyword watch read ~20 filings (NSE ignores the 30-day sub-window dates) → now `loadConcallWindow` like the live feed
+  (same stored windows), cache key v2, a read under 50 filings is not cached. Home card: screener sizes in their own effect.
