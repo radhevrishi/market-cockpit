@@ -11,6 +11,7 @@ import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
+import { setDockBadge } from '@/components/pwa/DesktopShortcuts';
 import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
@@ -136,10 +137,10 @@ async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
 }
 
 // ── small UI pieces ────────────────────────────────────────────────────────
-const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
-function Card({ title, link, linkLabel = 'Open →', children, note }: { title: string; link?: string; linkLabel?: string; children: ReactNode; note?: ReactNode }) {
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '14px 16px', minWidth: 0 };
+function Card({ id, title, link, linkLabel = 'Open →', children, note }: { id?: string; title: string; link?: string; linkLabel?: string; children: ReactNode; note?: ReactNode }) {
   return (
-    <section style={card}>
+    <section id={id} style={{ ...card, scrollMarginTop: 90 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: note ? 2 : 10 }}>
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--mc-text-1)' }}>{title}</h2>
         {link ? <NavLink href={link} style={{ marginLeft: 'auto', fontSize: 15, color: 'var(--mc-cyan)', textDecoration: 'none', whiteSpace: 'nowrap' }}>{linkLabel}</NavLink> : null}
@@ -147,6 +148,18 @@ function Card({ title, link, linkLabel = 'Open →', children, note }: { title: 
       {note ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', marginBottom: 10, lineHeight: 1.4 }}>{note}</div> : null}
       {children}
     </section>
+  );
+}
+// zzz1379 — masonry columns: cards stack top-down in each column, so a short card leaves no blank space beside a tall one
+const masonry: CSSProperties = { columnWidth: 440, columnGap: 14 };
+const brick: CSSProperties = { breakInside: 'avoid', display: 'inline-block', width: '100%', marginBottom: 14, verticalAlign: 'top' };
+function SectionHead({ id, n, title, sub }: { id: string; n: number; title: string; sub: string }) {
+  return (
+    <div id={id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '6px 2px -4px', scrollMarginTop: 90, borderBottom: '2px solid var(--mc-border-2)', paddingBottom: 5 }}>
+      <span style={{ fontSize: 13, fontWeight: 900, color: '#000', background: 'var(--mc-cyan)', borderRadius: 999, width: 22, height: 22, display: 'inline-grid', placeItems: 'center' }}>{n}</span>
+      <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h2>
+      <span style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>{sub}</span>
+    </div>
   );
 }
 const Empty = ({ children }: { children: ReactNode }) => <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', padding: '4px 0' }}>{children}</div>;
@@ -441,9 +454,11 @@ export default function MorningBrief() {
   const soonBench = soonShown.filter((s) => !s.held);
   const beatsShown = (beats || []).filter((b) => show(b.m));
   const actionCount = exitAlerts.length + gradesShown.filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + soonHeld.filter((s) => s.days <= 2).length;
+  // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
+  useEffect(() => { if (held != null) setDockBadge(actionCount); }, [held, actionCount]);
 
   return (
-    <div data-testid="morning-brief" style={{ display: 'grid', gap: 16, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
+    <div data-testid="morning-brief" style={{ display: 'grid', gap: 14, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
       {/* ── header + market ── */}
       <section style={{ ...card, display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
@@ -460,6 +475,12 @@ export default function MorningBrief() {
             ))}
           </span>
         </div>
+        <nav aria-label="Home sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
+          {([['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News']] as const).map(([id, t]) => (
+            <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+              style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
+          ))}
+        </nav>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
           {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
             const r0 = regimeOf(m);
@@ -496,7 +517,7 @@ export default function MorningBrief() {
       </section>
 
       {/* ── book ── */}
-      <Card title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
+      <Card id="home-book" title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
             {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
@@ -564,9 +585,10 @@ export default function MorningBrief() {
         )}
       </Card>
 
-      {/* ── action + opportunity columns ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: 14, alignItems: 'start' }}>
-        <div style={{ display: 'grid', gap: 12 }}>
+      {/* zzz1379 — Home sections: one heading each, cards flow in columns (no blank gaps under short cards) */}
+      <SectionHead id="home-act" n={1} title="Act on your book" sub="sell rules and results on what you own" />
+      <div style={masonry}>
+          <div style={brick}>
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
@@ -585,7 +607,8 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
-
+          </div>
+          <div style={brick}>
           <Card title="📅 Results: your holdings" link="/earnings-opportunities" linkLabel="Earnings Ops →" note="companies you own">
             {grades == null || soon == null ? <Loading what="results and the calendar" /> : (
               <div>
@@ -619,10 +642,11 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
-
-        </div>
-
-        <div style={{ display: 'grid', gap: 12 }}>
+          </div>
+      </div>
+      <SectionHead id="home-ideas" n={2} title="New opportunities" sub="names you do not own — catalysts, entries, fresh beats, concall signals" />
+      <div style={masonry}>
+          <div style={brick}>
           <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →"
             note={<>{`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}<ExtNote n={catExtHidden} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
@@ -661,17 +685,8 @@ export default function MorningBrief() {
               );
             })}
           </Card>
-          <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
-            {beats == null ? <Loading what="the bench" /> : beatsShown.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beatsShown.slice(0, 8).map(({ m, e, held: isHeld }) => (
-              <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
-                left={<><Flag m={m} /> {e.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{e.company && e.company !== e.ticker ? e.company : ''}</span></>}
-                right={<span style={{ color: TIER_COLOR[e.tier] }}>{e.tier}</span>}
-                sub={`${e.quarter || ''} filed ${whenText(dayDiff(e.filing_date) ?? 0)} · sales ${pct(e.sales_yoy_pct, 0)} · profit ${pct(e.net_profit_yoy_pct, 0)}${e.eps_yoy_pct != null ? ` · EPS ${pct(e.eps_yoy_pct, 0)}` : ''}${(e.caveat_tags || []).length ? ` · ⚠ ${(e.caveat_tags as string[]).slice(0, 2).join(', ')}` : ''}${isHeld ? ' · you hold this' : ''}`} />
-            ))}
-          </Card>
-
-        </div>
-        <div style={{ display: 'grid', gap: 12 }}>
+          </div>
+          <div style={brick}>
           <Card title="🎯 New names at an entry" link="/cheat-entry" linkLabel="Entry Desk →" note={<>names you do not own, resting on support, stop within 12% — tagged with the tools that flagged them<ExtNote n={extHiddenEntries.length} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : newEntries.length === 0 ? <Empty>No name you do not own is sitting at a clean entry right now.</Empty> : (
               <div>
@@ -705,19 +720,29 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
+          </div>
+          <div style={brick}>
+          <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
+            {beats == null ? <Loading what="the bench" /> : beatsShown.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beatsShown.slice(0, 8).map(({ m, e, held: isHeld }) => (
+              <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
+                left={<><Flag m={m} /> {e.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{e.company && e.company !== e.ticker ? e.company : ''}</span></>}
+                right={<span style={{ color: TIER_COLOR[e.tier] }}>{e.tier}</span>}
+                sub={`${e.quarter || ''} filed ${whenText(dayDiff(e.filing_date) ?? 0)} · sales ${pct(e.sales_yoy_pct, 0)} · profit ${pct(e.net_profit_yoy_pct, 0)}${e.eps_yoy_pct != null ? ` · EPS ${pct(e.eps_yoy_pct, 0)}` : ''}${(e.caveat_tags || []).length ? ` · ⚠ ${(e.caveat_tags as string[]).slice(0, 2).join(', ')}` : ''}${isHeld ? ' · you hold this' : ''}`} />
+            ))}
+          </Card>
+          </div>
+          <div style={brick}>
           <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
-        </div>
+          </div>
       </div>
-      {/* zzz1375 — the best long-runway special situations + the best transformational gainers, side by side */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>
-        <LongRunwayCard show={newsShow} mineOf={mineOf} />
-        <TgBestCard show={newsShow} mineOf={mineOf} />
+      <SectionHead id="home-change" n={3} title="Businesses changing" sub="long-runway situations, transformational gainers, concall transformations" />
+      <div style={masonry}>
+          <div style={brick}><LongRunwayCard show={newsShow} mineOf={mineOf} /></div>
+          <div style={brick}><TgBestCard show={newsShow} mineOf={mineOf} /></div>
+          <div style={brick}><TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} /></div>
       </div>
-      {/* zzz1368/1369 — news on your names + businesses changing, side by side */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>
-        <NewsCard show={newsShow} mineOf={mineOf} />
-        <TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} />
-      </div>
+      <SectionHead id="home-news" n={4} title="News on your names" sub="owned, bench and watchlist first" />
+      <NewsCard show={newsShow} mineOf={mineOf} />
     </div>
   );
 }

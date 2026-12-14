@@ -8,7 +8,7 @@ const r: any = { status: 'TOUCHED', ref: 'EMA200', refValue: 3865.67, refPct: -4
 test('touched = warning, never a sell; says the 200-day line is the one in force and why', () => {
   const x = exitHomeLine(r, money);
   assert.equal(x.head, 'warning — not a sell'); assert.equal(x.severity, 'warn');
-  assert.match(x.sub, /not far enough above its 200-day/);
+  assert.match(x.sub, /not far enough above it \(under 20%\) for the 50-day rule/); assert.doesNotMatch(x.sub, /Watches the not/);
   assert.match(x.sub, /above the 50-day \(₹3702\), which this stock's rule does not use/);
   assert.match(x.sub, /now \+4\.3% above it/);
   assert.match(x.right, /−?-2\.2% vs 200-day \(today\)/);

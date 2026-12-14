@@ -4939,6 +4939,14 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   rewarded 70 (non-binding caps listed as such); Sky Gold red flags −4 each ≤ −12; < 50% weight known = "not enough data". Route
   `/api/v1/guidance-upgrades/framework?tickers=` (radar read in-process, 30-min map). Focus list: 'mb' column (before verdict), sort,
   "Multibagger:" filter chips, breakdown row (`components/guidance-upgrades/GuMultibagger.tsx`). Test zzz1377.
+- zzz1379 (14 Dec): Home reorganised (owner: blank gaps, messy): four numbered sections (1 Act on your book · 2 New opportunities ·
+  3 Businesses changing · 4 News) with a jump bar in the header; cards flow in CSS columns (`masonry` columnWidth 440 + `brick`
+  breakInside avoid) so a short card no longer leaves blank space beside a tall one; tighter card padding. Sell-rule line wording
+  fixed ("Watches the not far enough above…" → "Rule line is the 200-day — the stock is not far enough above it…", dates as "17 Nov").
+  Mac desktop app (the PWA, installed via Safari File → Add to Dock or Chrome Install page as app): `lib/desktop-keys.ts` +
+  `components/pwa/DesktopShortcuts.tsx` (⌘1–7 hubs / ⌘0 Home / ⌘[ ⌘] in the app window, ⌥1–7 in a browser tab, ? list),
+  Dock badge = Home's "things need you today" (`setDockBadge`), manifest launch_handler navigate-existing, Mac steps in the
+  Install card. Test zzz1379.
 
 - zzz1378 (14 Dec): the hourly 4–7 s pause (windows ending ~:16) was `/api/v1/guidance-pipeline` — `allWindows` marked extracted documents with
   `ev.extracted.some()` for every document in every window (docs × results × 12; called each hour by the guidance-docs collector). Now one Set; same output.

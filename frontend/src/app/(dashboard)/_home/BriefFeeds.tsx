@@ -13,7 +13,7 @@ import { readDecisions, subscribeDecisions, type Decision } from '@/lib/decision
 import { cbMarkReader } from '@/lib/cb-decisions';
 import { tgRejectState } from '@/lib/transformational/marks';
 
-const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '14px 16px', minWidth: 0 };
 function Card({ title, link, linkLabel, note, children }: { title: string; link: string; linkLabel: string; note?: string; children: ReactNode }) {
   return (
     <section style={card}>
