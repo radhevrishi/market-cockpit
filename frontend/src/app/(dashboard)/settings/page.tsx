@@ -1,5 +1,6 @@
 'use client';
 
+import CustomerAdmin from '@/components/CustomerAdmin';
 import { OwnerTiming } from '@/components/OwnerTiming';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
@@ -495,6 +496,10 @@ export default function SettingsPage() {
 
       <Section title="Profile" icon={User}>
         <ProfileSection />
+      </Section>
+
+      <Section title="Customers" icon={User}>
+        <CustomerAdmin />
       </Section>
 
       <Section title="API Keys" icon={Key}>

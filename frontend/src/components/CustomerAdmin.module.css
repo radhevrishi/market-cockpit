@@ -1,0 +1,10 @@
+.admin{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.admin form,.admin aside,.admin article{padding:14px 0;border-top:1px solid var(--mc-border-2);margin-top:12px}
+.admin aside{border:1px solid var(--mc-cyan);padding:14px;border-radius:8px;margin-bottom:16px}
+.row{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-top:8px}
+.admin label{min-height:36px;align-content:center}
+.admin input[type=text]{display:block;box-sizing:border-box;width:100%;margin-top:6px;border:1px solid var(--mc-border-2);padding:10px;font-size:16px;border-radius:6px;background:var(--mc-bg-0)}
+.admin button{min-height:42px;padding:8px 12px;border:1px solid var(--mc-border-2);border-radius:8px}
+.admin button.primary{background:#08715d;color:white;font-weight:650}
+.admin button:disabled{opacity:.55}
+.admin [role=alert]{color:var(--mc-bearish);margin-top:12px}

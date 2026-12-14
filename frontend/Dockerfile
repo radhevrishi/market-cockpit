@@ -15,6 +15,7 @@ COPY workers/ /app/workers/
 
 # zzz955 — Railway passes its build variables to a declared ARG: keep the git commit so the running app can say which
 # commit it is (shown by /api/v1/system-status → build). Empty when built elsewhere.
+ARG NEXT_PUBLIC_CUSTOMER_URL=""
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV MC_BUILD_COMMIT=$RAILWAY_GIT_COMMIT_SHA
 

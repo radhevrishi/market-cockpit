@@ -1,0 +1,31 @@
+:root{color-scheme:light;--green:#00695a;--ink:#112f3a;--muted:#45616c;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:#f1f5f4}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+header{background:#102e39;color:#fff}
+.bar{margin:auto;max-width:1060px;padding:14px 5%;display:flex;align-items:center;gap:12px;font-weight:700}
+.logo{background:#acedd4;color:#073d38;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;font-size:15px;flex-shrink:0}
+#logout{margin-left:auto;color:#fff;border-color:#789499;white-space:nowrap}
+main{width:min(92%,460px);margin:clamp(28px,7vh,80px) auto}
+main.wide{width:min(92%,940px)}
+.eyebrow{font-size:12px;letter-spacing:1.6px;font-weight:750;color:var(--green)}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.15;letter-spacing:-.04em;margin:10px 0 20px;overflow-wrap:anywhere}
+h2{font-size:21px;margin:0}
+section{background:white;border:1px solid #d6e3df;padding:clamp(18px,4vw,30px);box-shadow:0 12px 30px #173a3908;border-radius:16px;min-width:0}
+p,small{color:var(--muted);font-size:14px;margin:4px 0 0}
+#message:not(:empty),output:not(:empty){display:block;background:#d7f2e7;padding:14px;border-radius:8px;color:#005249;font-weight:600;overflow-wrap:anywhere}
+#message:not(:empty){margin-bottom:14px}
+#message.error{background:#ffe5df;color:#882916}
+form{display:grid;gap:16px}
+label{font-weight:600;font-size:14px;min-width:0}
+input,button{font:inherit;font-size:16px;border:1px solid #aebfbc;border-radius:8px;min-height:46px;padding:9px 13px}
+input{display:block;width:100%;margin-top:5px;color:var(--ink);background:#fff;font-weight:400}
+button{color:white;background:var(--green);font-weight:650;cursor:pointer;border:none}
+button:disabled{opacity:.6;cursor:progress}
+button.outline{color:var(--green);background:transparent;border:1px solid #aebfbc;font-size:14px;padding:6px 12px;min-height:40px}
+button:focus-visible,input:focus-visible{outline:3px solid #168eab;outline-offset:3px}
+#workspace{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start}
+#workspace form{margin-top:20px}
+ul{list-style:none;padding:0;margin:16px 0 0}
+li{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #d6e3df;padding:9px 0;font-weight:650;gap:8px;overflow-wrap:anywhere}
+@media(max-width:390px){.bar{font-size:14px;gap:8px}main{margin-top:24px}}
