@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {getSiteSessionOwner} from '@/lib/site-session';
 import {KITE_ORIGIN,KITE_FLOW_COOKIE,KITE_FLOW_TTL,kiteCredentials,kiteLoginUrl,kiteSameOrigin,kiteCallbackValid,kiteFlows,exchangeAndReadKite,exchangeKiteSession} from '@/lib/zerodha-web-flow';
-import {beginAutoSync,autoSyncStatus,stopAutoSync} from '@/lib/zerodha-auto-sync';
+import {beginAutoSync,autoSyncStatus,stopAutoSync,checkAutoSyncNow} from '@/lib/zerodha-auto-sync';
 import {readPortfolioState} from '@/lib/portfolio-durable';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -38,6 +38,7 @@ export async function POST(req:NextRequest){
    const base=await readPortfolioState('portfolio:'+(process.env.NEXT_PUBLIC_CHAT_ID??'5057319640'));
    return json({ok:true,status:autoSyncStatus(),alias:base.autoScope?.alias??base.snapshotCursor?.account??null,lastSaved:base.autoScope?.lastSync??null,enrolled:!!base.autoScope&&base.autoScope.revision===base.version,configured:!!(process.env.KITE_API_KEY&&process.env.KITE_API_SECRET&&process.env.KITE_EXPECTED_USER_ID)});
   }
+  if(body?.action==='check'){const ok=checkAutoSyncNow();return json({ok,status:autoSyncStatus()},ok?200:409);}
   if(body?.action==='stop'){stopAutoSync();return json({ok:true,status:autoSyncStatus()});}
   if(body?.action==='result'){
    const state=req.cookies.get(KITE_FLOW_COOKIE)?.value;

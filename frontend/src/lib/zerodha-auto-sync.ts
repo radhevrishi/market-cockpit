@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {ownerCredentialFingerprint,safeEqual} from './site-auth';
-import {readKiteData,verifyKiteProfile,normalizeKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
+import {readKiteData,verifyKiteProfile,classifyKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
 import {readPortfolioState,savePortfolioState} from './portfolio-durable';
 import {planAutoSnapshot,nextKiteExpiry,nextBerlinSync} from './zerodha-auto-plan';
 import {tradeIdentity,type Trade} from './tradebook/core';
@@ -8,7 +8,7 @@ import {saveTrades} from './tradebook/server';
 import {dbQuery} from './db';
 import {ensureSchema} from './db-migrate';
 import {saveKiteSession,loadKiteSession,clearKiteSession} from './zerodha-session-store';
-type Status={state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
+type Status={kept?:{symbol:string;reason:string}[];state:'active'|'login-required'|'paused'|'stopped';lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Session={owner:string;credentials:KiteSnapshotCredentials;accountHash:string;alias:string;expires:number;revision:number;timer?:ReturnType<typeof setTimeout>;busy:boolean;enrolling:boolean;status:Status};
 type Runtime={session?:Session;status:Status};
 const g=globalThis as typeof globalThis & {__mcKiteAutoV1?:Runtime};
@@ -67,6 +67,8 @@ export function autoSyncStatus():Status{
  if(s&&Date.now()>=s.expires&&!s.busy)stop(s,'login-required','Zerodha session expired. Log in again.');
  return runtime.session?{...runtime.session.status}:{...runtime.status};
 }
+/** zzz1384 — owner asks for a check now (read-only: profile, holdings, today's trades). */
+export function checkAutoSyncNow():boolean{const s=runtime.session;if(!s||s.busy||Date.now()>=s.expires)return false;if(s.timer)clearTimeout(s.timer);void run(s);return true;}
 export function stopAutoSync(){const s=runtime.session;if(s?.busy)throw Error('Sync is in progress. Try again after this check.');if(s)stop(s,'stopped','Automatic synchronization stopped.');}
 function schedule(s:Session){
  if(runtime.session!==s)return;
@@ -89,7 +91,9 @@ async function run(s:Session){
   const owner=await ownerCredentialFingerprint();
   if(!owner||!safeEqual(owner,s.owner)){stop(s,'login-required','Market Cockpit login changed.');return;}
   const base=await readPortfolioState(key());
-  if(base.version!==s.revision)throw Error('Portfolio revision changed.');
+  // zzz1384 — before the first successful check nothing is managed yet, so an edit to the book (e.g. deleting a
+  // wrong row) just moves the starting point; after enrolment an outside edit still pauses for review.
+  if(base.version!==s.revision){if(s.enrolling)s.revision=base.version;else throw Error('Portfolio revision changed.');}
   await verifyKiteProfile(s.credentials);
   if(runtime.session!==s||Date.now()>=s.expires)return;
   // Daily executions may be available even when holdings are unsettled.
@@ -97,9 +101,11 @@ async function run(s:Session){
   let tradeSyncError=false;
   try{await archiveTrades(s);s.status.lastTradeSync=new Date().toISOString();}
   catch(e){if(/HTTP (401|403)\b/.test(e instanceof Error?e.message:''))throw e;tradeSyncError=true;}
-  const csv=normalizeKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
+  const read=classifyKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
+  if(!read.csv)throw Error('No readable holdings in this check.');
+  const csv=read.csv;
   if(runtime.session!==s||Date.now()>=s.expires)return;
-  const p=planAutoSnapshot(base,csv,s.accountHash,s.alias,Date.now(),s.enrolling);
+  const p=planAutoSnapshot(base,csv,s.accountHash,s.alias,Date.now(),s.enrolling,new Set(read.kept.map(k=>k.symbol)));
   // Persist the confirmed check timestamp even when holdings are unchanged.
   // At two scheduled checks/day this is a small, bounded durable write.
   {
@@ -108,15 +114,21 @@ async function run(s:Session){
    if(saved.autoScope?.revision!==saved.version||saved.autoScope.accountHash!==s.accountHash)throw Error('Automatic scope revision not confirmed.');
   }
   s.enrolling=false;
-  s.status={state:'active',lastSync:p.scope.lastSync,lastTradeSync:s.status.lastTradeSync,added:p.added,changed:p.changed,removed:p.removed,pending:p.pending};
-  if(tradeSyncError)s.status.message='Holdings synced; daily trade archive not confirmed. It will retry at the next scheduled check.';
+  s.status={state:'active',lastSync:p.scope.lastSync,lastTradeSync:s.status.lastTradeSync,added:p.added,changed:p.changed,removed:p.removed,pending:p.pending,kept:read.kept.slice(0,40)};
+  const notes:string[]=[];
+  if(read.kept.length)notes.push(read.kept.length+' holding'+(read.kept.length===1?'':'s')+' left exactly as in your book (see list).');
+  if(tradeSyncError)notes.push('Daily trade archive not confirmed; it will retry at the next scheduled check.');
+  if(notes.length)s.status.message='Holdings synced. '+notes.join(' ');
  }catch(e){
   const msg=e instanceof Error?e.message:'';
   // Distinguish auth expiration from settlement or concurrent edits. No raw
   // provider error bodies or credentials in logs or in owner-facing status.
   if(/HTTP (401|403)\b/.test(msg)){stop(s,'login-required','Zerodha login expired. Connect again.');return;}
   if(/revision|edited outside|Different broker|account mismatch|Large holdings disappearance/i.test(msg)){stop(s,'paused','Portfolio or account changed unexpectedly. Automatic sync paused; review the portfolio.');return;}
-  s.status={...s.status,state:'active',message:'Latest holdings check failed or contains unsettled/unsupported positions. Last confirmed portfolio retained; next scheduled check will retry.'};
+  // zzz1384 — say WHY (our own fixed messages only; never a provider body or token).
+  const why=/^(Empty or oversized broker holdings|No readable holdings|Kite request failed|Kite response unreadable|Kite did not confirm|Automatic snapshot|Invalid holdings snapshot|Automatic scope)/.test(msg)?msg:'unexpected error';
+  console.warn('[zerodha] holdings check failed:',why);
+  s.status={...s.status,state:'active',message:'Latest holdings check failed ('+why+'). Your portfolio was not changed; the next scheduled check will retry.'};
  }finally{s.busy=false;schedule(s);}
 }
 export async function beginAutoSync(owner:string,credentials:KiteSnapshotCredentials,alias:string,expectedRevision:number){

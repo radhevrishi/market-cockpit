@@ -41,8 +41,57 @@ export function normalizeKiteHoldings(data:unknown,now=Date.now()):string{
  return csv;
 }
 
+/** zzz1384 — automatic sync: read EVERY holding instead of failing the whole
+ * account on one unusual line. A holding is written only when its quantity and
+ * cost are unambiguous; anything else is KEPT exactly as it is in the book
+ * (never added, changed or removed) and listed with the reason.
+ *  - shares bought in the last day (t1_quantity) are owned: quantity + t1
+ *  - shares sold today (used_quantity) are taken off: quantity + t1 − used
+ *    (0 left = sold out → absent, removed only after two separate checks)
+ *  - BSE-listed, pledged, MTF, discrepancy, zero cost, odd product = kept as is */
+export type KiteKept={symbol:string;reason:string};
+export function classifyKiteHoldings(data:unknown,now=Date.now()):{csv:string|null;kept:KiteKept[];written:number}{
+ if(!Array.isArray(data)||data.length<1||data.length>SNAPSHOT_MAX_ROWS)throw Error('Empty or oversized broker holdings; no snapshot generated.');
+ const at=new Date(now).toISOString().replace(/\.\d{3}Z$/,'Z');
+ const kept:KiteKept[]=[];
+ const good=new Map<string,{qty:number;avg:number}>();
+ const dup=new Set<string>();
+ const int=(v:unknown)=>v===undefined||v===null?0:(Number.isSafeInteger(v)&&Number(v)>=0?Number(v):NaN);
+ for(const raw of data){
+  const h=record(raw);
+  const sym=typeof h.tradingsymbol==='string'?h.tradingsymbol.toUpperCase():'';
+  if(!/^[A-Z0-9][A-Z0-9&-]{0,29}$/.test(sym)){kept.push({symbol:String(h.tradingsymbol??'?').slice(0,30),reason:'unreadable symbol'});continue;}
+  if(good.has(sym)||dup.has(sym)){good.delete(sym);dup.add(sym);continue;}
+  const q=int(h.quantity),t1=int(h.t1_quantity),used=int(h.used_quantity),coll=int(h.collateral_quantity);
+  const mtf=h.mtf&&typeof h.mtf==='object'?int((h.mtf as Record<string,unknown>).quantity):0;
+  let reason='';
+  if(h.exchange!=='NSE')reason='listed on '+String(h.exchange??'?')+' (book uses NSE symbols)';
+  else if(h.product!=='CNC')reason='product '+String(h.product??'?');
+  else if(![q,t1,used,coll,mtf].every(Number.isFinite))reason='quantity not readable';
+  else if(coll>0)reason='shares pledged as collateral';
+  else if(mtf>0)reason='margin (MTF) position';
+  else if(h.discrepancy!==false&&h.discrepancy!==undefined)reason='broker shows a discrepancy';
+  else if(typeof h.average_price!=='number'||!Number.isFinite(h.average_price)||h.average_price<=0||/[eE]/.test(String(h.average_price)))reason='average cost not available';
+  if(reason){kept.push({symbol:sym,reason});dup.add(sym);continue;}
+  const net=q+t1-used;
+  if(net<=0)continue; // sold out today → absent (two separate checks before removal)
+  good.set(sym,{qty:net,avg:h.average_price as number});
+ }
+ for(const s of dup)if(!good.has(s)&&!kept.some(k=>k.symbol===s))kept.push({symbol:s,reason:'listed twice by the broker'});
+ const rows=['symbol,exchange,quantity,average_price,as_of'];
+ for(const [s,v] of good)rows.push([s,'NSE',v.qty,String(v.avg),at].join(','));
+ if(rows.length<2)return {csv:null,kept,written:0};
+ const csv=rows.join('\n')+'\n';
+ const parsed=parseIndiaSnapshot(csv,now);
+ if(!parsed.ok)throw Error(parsed.error);
+ return {csv,kept,written:good.size};
+}
+
+/** Read-only by design: the only Kite paths this app can call. No order endpoint exists in this code. */
 export async function readKiteData(credentials:KiteSnapshotCredentials,path:'/user/profile'|'/portfolio/holdings'|'/trades',fetcher:Fetcher=fetch):Promise<unknown>{
  const {apiKey,accessToken,expectedUserId}=credentials;
+ // zzz1384 — runtime allow-list too (not only the type): this app never reaches an order, funds or GTT endpoint.
+ if(path!=='/user/profile'&&path!=='/portfolio/holdings'&&path!=='/trades')throw Error('Kite path not allowed.');
  // Prevent header injection and accidental whitespace/empty credentials.
  if(!/^[A-Za-z0-9_-]{1,256}$/.test(apiKey)||!/^[A-Za-z0-9_-]{1,512}$/.test(accessToken)||!/^[A-Za-z0-9_-]{1,80}$/.test(expectedUserId))throw Error('Missing or invalid local Kite credentials.');
    let response:Response;

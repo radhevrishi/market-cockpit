@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {snapshotUploadError,parseIndiaSnapshot,type BrokerConfirmation,type previewBrokerSnapshot,type SnapshotHolding} from '@/lib/broker-snapshot';
 type Preview=ReturnType<typeof previewBrokerSnapshot>;
-type SyncStatus={state:string;lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
+type SyncStatus={kept?:{symbol:string;reason:string}[];state:string;lastSync?:string;lastTradeSync?:string;nextSync?:string;message?:string;added?:number;changed?:number;removed?:number;pending?:number};
 type Props={baseVersion:number|null;initialZerodha?:'ready'|'failed'|null;holdings:SnapshotHolding[];onClose:()=>void;onPreview:(csv:string,account:string)=>Promise<Preview>;onApply:(csv:string,account:string,confirmation:BrokerConfirmation)=>Promise<boolean>};
 export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings,onClose,onPreview,onApply}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -22,7 +22,9 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
     const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(8000)});
     const d=await r.json().catch(()=>null);
     if(cancelled||!r.ok||d?.ok!==true)return;
-    setStatus(d.status);setConfigured(d.configured===true);setLastSaved(d.lastSaved??null);
+    setStatus(d.status);setConfigured(d.configured===true);
+    // zzz1384 — a stale "login cancelled" note is wrong once the session is active
+    if(d.status?.state==='active')setError(e=>/^Zerodha login was cancelled/.test(e)?'':e);setLastSaved(d.lastSaved??null);
     if(typeof d.alias==='string')setAccount(v=>v||d.alias);
     if(!enrollmentLoaded.current){enrollmentLoaded.current=true;if(d.enrolled===true&&typeof d.alias==='string')setAutoConsent(true);}
    }catch{/* never infer successful sync from an unavailable status */}
@@ -30,6 +32,18 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
   void refresh();const timer=setInterval(()=>void refresh(),30_000);
   return()=>{cancelled=true;clearInterval(timer)};
  },[]);
+ const checkNow=async()=>{
+  if(locked.current)return;locked.current=true;setBusy(true);setError('');
+  try{
+   const r=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'check'}),cache:'no-store',signal:AbortSignal.timeout(8000)});
+   const d=await r.json().catch(()=>null);
+   if(!r.ok||d?.ok!==true)throw Error('A check is already running or the Zerodha session has expired.');
+   setStatus(d.status);
+   // the check runs on the server; read the result a little later
+   setTimeout(async()=>{try{const x=await fetch('/api/portfolio/zerodha',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store'}).then(r=>r.json());if(x?.ok)setStatus(x.status)}catch{}},12_000);
+  }catch(e){setError(e instanceof Error?e.message:'Check failed.')}
+  finally{locked.current=false;setBusy(false)}
+ };
  const stop=async()=>{
   if(locked.current)return;locked.current=true;setBusy(true);
   try{
@@ -116,7 +130,8 @@ export default function BrokerSnapshotPanel({baseVersion,initialZerodha,holdings
       {status.nextSync&&<p>Next scheduled check: {new Date(status.nextSync).toLocaleString('en-GB',{timeZone:'Europe/Berlin'})} (German time)</p>}
       {status.lastSync&&<p>{status.added??0} added · {status.changed??0} changed · {status.removed??0} removed · {status.pending??0} awaiting a second absence check</p>}
       {status.message&&<p role="status">{status.message}</p>}
-      {status.state==='active'&&<button type="button" onClick={()=>void stop()}>Stop automatic sync</button>}
+      {status.kept&&status.kept.length>0&&<details><summary>Left exactly as in your book ({status.kept.length})</summary><ul style={{margin:'4px 0',paddingLeft:18}}>{status.kept.map(k=><li key={k.symbol}>{k.symbol} — {k.reason}</li>)}</ul></details>}
+      {status.state==='active'&&<span style={{display:'flex',gap:8}}><button type="button" onClick={()=>void checkNow()}>Check holdings now</button><button type="button" onClick={()=>void stop()}>Stop automatic sync</button></span>}
      </section>}
      {configured&&<label><input type="checkbox" checked={useConfigured} onChange={e=>setUseConfigured(e.target.checked)}/> Use securely configured server credentials</label>}
      {(!configured||!useConfigured)&&<>

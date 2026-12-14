@@ -4972,3 +4972,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   while loading. ops/storage table query fixed (ambiguous relname). Live 14 Dec: job worker started for build-screener-in, ran it,
   stopped after 90 s idle (system-status memory.jobWorker).
 
+- zzz1384 (14 Dec): Zerodha auto-sync first check failed for the owner — the holdings reader failed the WHOLE account on any one unusual line
+  (BSE listing, T1 shares, shares sold today, pledged, MTF, zero cost). `classifyKiteHoldings` (zerodha-holdings): owned = quantity + t1 − used
+  (0 = sold out → absent, removed only after two checks); BSE / pledged / MTF / discrepancy / zero cost / odd product / listed twice are KEPT as
+  in the book and listed with the reason (`status.kept`), and `planAutoSnapshot(..., protect)` never counts them absent. Before the first
+  successful check a book edit just moves the starting revision. "Check holdings now" (POST action 'check'). Failure status names the reason.
+  readKiteData has a runtime path allow-list (profile / holdings / trades only); test zzz1384 checks no order / funds / GTT path in the code.

@@ -17,7 +17,7 @@ export function nextBerlinSync(now:number):number{
  }
  throw Error('Could not resolve Berlin sync slot.');
 }
-export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now(),reenroll=false){
+export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,alias:string,now=Date.now(),reenroll=false,protect:ReadonlySet<string>=new Set()){
  let old=base.autoScope;
  if(old&&(old.accountHash!==accountHash||old.alias!==alias))throw Error('Different broker account; automatic sync paused.');
  if(old&&old.revision!==base.version){if(!reenroll)throw Error('Portfolio edited outside auto-sync; review before resuming.');old=undefined;}
@@ -38,6 +38,8 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  // are NEVER deleted by this integration.
  for(const symbol of managed){
   if(present.has(symbol))continue;
+  // zzz1384 — a holding the broker listed but we could not read (BSE, pledged, MTF…) is kept as it is: never counted absent.
+  if(protect.has(symbol))continue;
   const since=old?.missing[symbol];
   if(typeof since==='number'&&observed-since>=MIN_ABSENCE_MS)removed.push(symbol);
   else missing[symbol]=since??observed;
