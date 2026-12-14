@@ -4895,3 +4895,40 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Unpriced names get a third try via /api/v1/chart-quotes (NSE then BSE — TANFACIND is BSE-only). Extended rule tightened to
   1.5 ATR / 5% over the 21-day EMA, 10% over the 50-day, 5% past the buy point. Market cards use the live options-ideas panel
   (index day change to 2 decimals, VIX, breadth) and the live regime drawdown — the intelligence copy was hours old (S&P −0.1% vs +0.48%).
+- zzz1371 (14 Dec): Home "Sell rule on your holdings" said "touched its sell level" in red for SCHAEFFLER although it was a warning and
+  today's price was back over the 50-day. `lib/exit-home.ts` `exitHomeLine` (pure): TOUCHED = "warning — not a sell" (amber), only EXIT
+  is "SELL signal" (red); every line names the line the rule watches and why (50-day only when ≥ the extension threshold above the
+  200-day, else the 200-day), uses today's price when newer than the last completed close ("vs 200-day (today)"), says a reclaim counts
+  only on a CLOSE, and when a stock is over the 50-day but under the 200-day line it says the 50-day is not this stock's line. Rule unchanged.
+- zzz1372 (14 Dec): Home card "🔎 Concall signals" (`ConcallStreamsCard` in _home/BriefFeeds.tsx, pure rules `lib/home-concall-streams.ts`):
+  the Concall Analytics blocks "Seen in 2+ streams" (warrant · bullish concall · keyword watch, 30 days) and "Top keyword hits" (one row
+  per company), small / mid only (≤ ₹30,000 Cr, unknown kept), extended names out (lib/extended), held names never dropped, India only;
+  explanation folded. Names in 2+ streams count as one more tool ('Concall streams') on "New names at an entry" (Multiple tools).
+- zzz1373 (14 Dec): hourly 2–3.5 s pause traced to the sell-rule check, not guidance: `exitRule` typicalLine sliced + sorted a 100-bar
+  window per bar (~0.1 s a company). Now one sorted window slid along the bars (identical output, 26× faster); `/api/v1/exit-rule`
+  yields between companies.
+  zzz1372b: keyword watch read ~20 filings (NSE ignores the 30-day sub-window dates) → now `loadConcallWindow` like the live feed
+  (same stored windows), cache key v2, a read under 50 filings is not cached. Home card: screener sizes in their own effect.
+- zzz1374 (14 Dec): TMPV showed as held (70 shares, "SELL signal" on Home) though the owner sold all Tata Motors. The tradebook read the
+  Oct 2025 Tata Motors demerger as a 1.5 split (trade price ÷ Yahoo's back-adjusted close jumped 1.5×), adding phantom shares; FIFO then
+  left the real 1 Dec 2025 buy of 70 "open", and "Update portfolio from tradebook" added TMPV to the portfolio. `dropDemergerSplits` (core):
+  splits dated −5…+60 days around a known demerger of that company (DEMERGERS `date` / `parentNow`) are dropped. ANALYTICS_VERSION zzz1374.
+- zzz1375 (14 Dec): Home + Transformation Radar. (a) Home 🏔️ Long-runway special situations (`/api/v1/home/long-runway`,
+  `lib/home-long-runway.ts`): the feed read in-process (same cache/gating), final set → CONFIRMED → tier ≠ NOISE → Event Radar
+  (`splitRadarInputsAsync` + new `buildRadarAsync`, same result as `buildRadar`, pauses every 10 items) → keep duration code ≥ 4
+  or bucket MULTIBAGGER (no new scoring), radar order, small & mid (₹30,000 Cr / $10B; unknown size kept), memory 30 min.
+  (b) Home 🧬 Best transformational gainers (`/api/v1/home/tg-best`, `lib/transformational/board-filters.ts`): the board read
+  in-process, the board's default filters (Strong / small & mid / US quality — moved out of the page, unchanged), one row per
+  company by multibagger potential; the browser hides names rejected in the logbook; since-added per row. Memory 15 min.
+  Home never reads the 10 MB feed or 7 MB board. (c) Transformation Radar: `lib/transformation-framework.ts` + card strip
+  `concall-intel/framework-strip.tsx` — 10-stage ladder (sweet spot 3–7, phase / risk / reward), Story → Evidence total =
+  checklist items with realised proof (evidence_breadth) → band + action (radar checks can only hold it back), changes at once
+  (patterns with 2+ mentions; margin+mix / capacity+utilisation once; perception never), validation (revenue growth, margin,
+  FCF margin, ROCE vs prior year, P/E; missing = unknown). Screener facts now carry opm / opmFY / fcfm / roce / roceP. Three
+  FRAMEWORK filter chips (off by default). Framework tab: pattern sheet, stage→risk→reward and scoring-guide tables.
+  Tiers, gates, lanes and ranking unchanged. Test zzz1375.
+- zzz1376 (14 Dec): Home long-runway card was empty live (197 confirmed events, 1 multi-year, and that one large): the radar
+  states a duration only when the source does. `runwayTierOf` (lib/home-long-runway): MULTI_YEAR (code ≥ 4 or Multibagger
+  bucket) first, then YEAR_PLUS = a 4–8 quarter term STATED in the source (basis 'stated', never a past-results read) or the
+  Bottleneck bucket, on CONFIRMED / STRONG evidence. Route answer carries `mix` (bucket + duration-code counts) so an
+  empty card can be explained.

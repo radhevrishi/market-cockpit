@@ -102,14 +102,20 @@ export function extendedThreshold(typicalAtrPct: number | null): number {
   return Math.min(EXTENDED_CAP_PCT, Math.max(EXTENDED_FLOOR_PCT, v));
 }
 
-/** Median of the ATR% values in the TYPICAL_RANGE_SESSIONS bars ending at each bar. */
+/** Median of the ATR% values in the TYPICAL_RANGE_SESSIONS bars ending at each bar.
+ *  zzz1373: one sorted window slid along the bars (was a slice + filter + sort per bar, ~0.1 s per company on the server). */
 function typicalLine(atr: (number | null)[]): (number | null)[] {
-  return atr.map((_, i) => {
-    const w = atr.slice(Math.max(0, i - TYPICAL_RANGE_SESSIONS + 1), i + 1).filter((v): v is number => v != null).sort((a, b) => a - b);
-    if (w.length < 20) return null;
+  const out: (number | null)[] = new Array(atr.length).fill(null);
+  const w: number[] = [];
+  const at = (v: number) => { let lo = 0, hi = w.length; while (lo < hi) { const m = (lo + hi) >> 1; if (w[m] < v) lo = m + 1; else hi = m; } return lo; };
+  for (let i = 0; i < atr.length; i++) {
+    const v = atr[i]; if (v != null) w.splice(at(v), 0, v);
+    const o = i - TYPICAL_RANGE_SESSIONS; if (o >= 0) { const x = atr[o]; if (x != null) w.splice(at(x), 1); }
+    if (w.length < 20) continue;
     const h = w.length >> 1;
-    return w.length % 2 ? w[h] : (w[h - 1] + w[h]) / 2;
-  });
+    out[i] = w.length % 2 ? w[h] : (w[h - 1] + w[h]) / 2;
+  }
+  return out;
 }
 
 const EMPTY = (note: string): ExitRead => ({

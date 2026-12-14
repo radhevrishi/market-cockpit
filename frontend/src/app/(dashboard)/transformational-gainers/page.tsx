@@ -21,6 +21,7 @@ import { CupidChip, CupidPanel, CupidExplainer, HistTag as HistTagP, type HistPo
 import { CupidScanPanel } from '@/components/transformational/CupidScanPanel';   // zzz1341
 import { CUPID_MIN_FILTER, type NextCupid } from '@/lib/transformational/next-cupid';
 import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
+import { isStrong, usFails, isSmallMid } from '@/lib/transformational/board-filters';
 import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
 type Mkt = 'ALL' | 'IN' | 'US';
@@ -30,10 +31,8 @@ const FILTER_KEY = 'mc:transformational:filters:v2';
 
 const fmtCap = (x: TgItem) => (x.marketCap == null ? 'size n/a' : x.market === 'IN' ? `₹${Math.round(x.marketCap).toLocaleString('en-IN')} Cr` : x.marketCap >= 1000 ? `$${(x.marketCap / 1000).toFixed(1)}B` : `$${Math.round(x.marketCap)}M`);
 // zzz1350 (owner, 8 Dec: "strong events only, both markets") — the default board: Transformational rows or High multibagger potential
-const isStrong = (x: TgItem) => x.strength === 'TRANSFORMATIONAL' || chanceOf(x).label === 'HIGH';
 // zzz1352 — owner's US quality filters (lib/transformational/core usQualityGate); a row with only MISSING data stays, marked
-const usFails = (x: TgItem) => x.market === 'US' && (x.usGate?.fails.length ?? 0) > 0;
-const isSmallMid = (x: TgItem) => x.marketCap != null && (x.market === 'IN' ? x.marketCap < 25_000 : x.marketCap < 10_000);
+// zzz1375 — the three rules moved to lib/transformational/board-filters (Home's "best" card uses the same ones); unchanged
 const pct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 
 interface Group { key: string; market: 'IN' | 'US'; ticker: string; company: string; items: TgItem[]; best: TgItem }

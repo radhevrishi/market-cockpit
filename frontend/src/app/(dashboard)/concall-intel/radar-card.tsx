@@ -9,6 +9,7 @@ import type { TransformScreenEntry } from './types';
 import type { ConvictionEntry } from '@/lib/conviction-beats';
 import { TF, TFM, CONV_TIER_COLOR } from './constants';
 import { radarDecision } from '@/lib/concall-radar-decision';
+import { FrameworkStrip } from './framework-strip';   // zzz1375
 
 /** zzz1272 — one type scale for the radar (px) */
 export const RF = { label: 11.5, small: 12.5, body: 14, quote: 14, lead: 15, title: 20 } as const;
@@ -162,6 +163,9 @@ export function RadarCard({ e, rank, bench, inBook, capCr, showFullSignals }: {
           </div>
         </div>
       )}
+
+      {/* zzz1375 — the owner's framework read: ladder stage, Story → Evidence total + action band, changes at once, validation */}
+      <FrameworkStrip e={e} />
 
       {/* zzz1216 — older cached scans without the transformation read: three separate facts plus the order size */}
       {!tr && ins?.checks && (

@@ -7,10 +7,11 @@
 // Every block loads on its own (a slow source never holds the others) and links to the tab with the full list.
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
+import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
-import { NewsCard, TransformCard, useMyNames } from './BriefFeeds';
+import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
@@ -188,7 +189,12 @@ const TIER_COLOR: Record<string, string> = { BLOCKBUSTER: '#F59E0B', STRONG: 'va
 
 // ── the page block ─────────────────────────────────────────────────────────
 const MK_KEY = 'mc:home:market:v1';
-const toolsOf = (r: any): string[] => Array.from(new Set<string>((r.hubs || []).filter(Boolean)));
+const toolsOfBase = (r: any, cx?: Map<string, string[]>): string[] => {
+  const t = Array.from(new Set<string>((r.hubs || []).filter(Boolean)));
+  // zzz1372 — a name in 2+ Concall Intelligence streams counts as one more tool (owner: merge convergence into Multiple tools)
+  if (cx && r.market === 'IN' && cx.has(String(r.ticker).toUpperCase())) t.push('Concall streams');
+  return t;
+};
 
 export default function MorningBrief() {
   const [now, setNow] = useState<Date | null>(null);
@@ -352,6 +358,8 @@ export default function MorningBrief() {
   };
 
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
+  const [concallX, setConcallX] = useState<Map<string, string[]>>(new Map());
+  const toolsOf = useCallback((r: any) => toolsOfBase(r, concallX), [concallX]);
   const rows: any[] = intel?.rows || [];
   const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
   useEffect(() => {
@@ -381,15 +389,15 @@ export default function MorningBrief() {
     const c = new Map<string, number>();
     for (const r of newEntries) for (const t of toolsOf(r)) c.set(t, (c.get(t) || 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]);
-  }, [newEntries]);
+  }, [newEntries, toolsOf]);
   // "Multiple tools": names flagged by 4+ tools; falls back to 3+ when fewer than 5 names reach 4.
-  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries]);
-  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin]);
+  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries, toolsOf]);
+  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin, toolsOf]);
   const entries = useMemo(() => {
     if (tool === 'MULTI') return newEntries.filter((r) => toolsOf(r).length >= multiMin)
       .sort((a, b) => toolsOf(b).length - toolsOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
     return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
-  }, [newEntries, tool, multiMin]);
+  }, [newEntries, tool, multiMin, toolsOf]);
   // zzz1367 — names at an entry AND clean names still waiting for one (no vetoes); never names you own.
   const catPool = useMemo(() => rows.filter((r) => show(r.market) && !isHeldRow(r)
     && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), [rows, mk, heldSet]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -562,12 +570,12 @@ export default function MorningBrief() {
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
-                {exitAlerts.slice(0, 8).map(({ h, r }) => (
-                  <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
-                    left={<><Flag m={h.market} /> {h.sym} · {r.status === 'EXIT' ? 'SELL signal' : r.status === 'TOUCHED' ? 'touched its sell level' : `${r.count} of 3 closes below`}</>}
-                    right={<span style={{ color: tone(r.refPct) }}>{pct(r.refPct)} vs line</span>}
-                    sub={r.status === 'EXIT' ? `Closed under ${money(h.market, r.exit?.level)} on ${r.exit?.date}. The rule says sell unless it is back above the line.` : r.status === 'TOUCHED' ? `Dipped under ${money(h.market, r.level)} but closed above. A close under it is the sell.` : `Below the ${r.ref === 'EMA50' ? '50-day' : '200-day'} line (${money(h.market, r.refValue)}). Needs ${3 - r.count} more close${3 - r.count === 1 ? '' : 's'} below to sell.`} />
-                ))}
+                {exitAlerts.slice(0, 8).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
+                  <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
+                    left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
+                    right={<span style={{ color: tone(x.rightPct) }}>{x.right}</span>}
+                    sub={x.sub} />
+                ); })}
                 {nearExit.slice(0, 5).map(({ h, r }) => (
                   <Line key={`n-${h.market}:${h.sym}`} href="/exit-rules"
                     left={<><Flag m={h.market} /> {h.sym} · close to its sell level</>}
@@ -697,8 +705,13 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
-
+          <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
         </div>
+      </div>
+      {/* zzz1375 — the best long-runway special situations + the best transformational gainers, side by side */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>
+        <LongRunwayCard show={newsShow} mineOf={mineOf} />
+        <TgBestCard show={newsShow} mineOf={mineOf} />
       </div>
       {/* zzz1368/1369 — news on your names + businesses changing, side by side */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 14, alignItems: 'start' }}>

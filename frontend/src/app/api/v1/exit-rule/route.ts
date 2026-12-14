@@ -7,6 +7,7 @@ import { getDailySeries } from '@/lib/chart-data';
 import { exitRule, adjustIndiaGaps, type ExitRead } from '@/lib/exit-rule';
 import { marketDate, sessionCloseUtc } from '@/lib/exchange-calendar';
 import { fillIndiaFromBhav } from '@/lib/india-bhav-fill';
+import { yieldToServer } from '@/lib/screener/yield';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
       const read = exitRule(bars);
       if (adjusted.length) read.note = `${read.note} (Old prices adjusted for a corporate action on ${adjusted.join(', ')}.)`;
       results[t] = { ...read, live, liveAt, src: s.symbol || null, adjusted };
+      await yieldToServer();   // zzz1373 — let other requests run between companies
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
