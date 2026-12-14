@@ -156,7 +156,10 @@ export async function resumeAutoSync():Promise<boolean>{
  if(runtime.session)return false;
  const st=await loadKiteSession();
  if(!st||runtime.session)return false;
- const s:Session={owner:st.owner,credentials:st.credentials,accountHash:st.accountHash,alias:st.alias,revision:st.revision,expires:st.expires,busy:false,enrolling:false,status:{state:'active',message:'Login kept across a restart.'}};
+ // zzz1384 — a login that never completed a first check is still enrolling after a restart
+ let enrolling=false;try{const b=await readPortfolioState(key());enrolling=!b.autoScope||b.autoScope.accountHash!==st.accountHash;}catch{}
+ if(runtime.session)return false;
+ const s:Session={owner:st.owner,credentials:st.credentials,accountHash:st.accountHash,alias:st.alias,revision:st.revision,expires:st.expires,busy:false,enrolling,status:{state:'active',message:'Login kept across a restart.'}};
  runtime.session=s;
  schedule(s);
  console.log('[zerodha] automatic sync resumed after restart');
