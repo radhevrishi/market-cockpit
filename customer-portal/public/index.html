@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Cockpit · Customer access</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="bar"><span class="logo" aria-hidden="true">MC</span> Market Cockpit <button class="outline" id="logout" hidden>Sign out</button></div></header>
+<main>
+<div class="eyebrow">CUSTOMER PORTAL</div>
+<h1 id="heading">Opening your workspace…</h1>
+<p id="message" role="status"></p>
+<noscript>Enable JavaScript to sign in.</noscript>
+<section id="auth" hidden>
+<form id="signin" method="post">
+<label>Username<input id="handle" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="40" required></label>
+<label>Password<input id="pw" type="password" maxlength="128" autocomplete="current-password" required></label>
+<button>Sign in</button>
+<p>New here? Ask the owner for a private invitation link.</p>
+</form>
+<form id="activate" method="post" hidden>
+<p id="welcome"></p>
+<label>Create a password<input id="newpw" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<small>Use 12 to 128 characters and a password you don’t use elsewhere.</small>
+<label>Confirm password<input id="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<button>Create my password</button>
+</form>
+</section>
+<div id="workspace" hidden>
+<section id="watchlist" hidden>
+<h2>My watchlist</h2>
+<p>Save up to 100 ticker symbols for your own research.</p>
+<form id="add"><label>Ticker symbol<input id="symbol" maxlength="20" placeholder="e.g. TCS" autocomplete="off" required></label>
+<button>Add symbol</button></form>
+<ul id="symbols"></ul>
+</section>
+<section id="valuation" hidden>
+<h2>Valuation calculator</h2>
+<p>Estimate a company’s value from earnings. Use the same currency and units for both amounts.</p>
+<form id="calculate">
+<label>Expected annual profit<input id="earnings" type="number" step="any" min="0" inputmode="decimal" required></label>
+<label>Target P/E multiple<input id="multiple" type="number" step="any" min="0" inputmode="decimal" required></label>
+<label>Current market cap<input id="marketCap" type="number" step="any" min="0" inputmode="decimal" required></label>
+<button>Calculate</button>
+<output id="result"></output>
+</form>
+</section>
+</div>
+</main></body></html>

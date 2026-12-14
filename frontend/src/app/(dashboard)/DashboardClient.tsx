@@ -32,7 +32,7 @@ import { startTechRefresh } from './multibagger/tech-refresh';   // zzz1308 — 
 import VaultSyncNotice from '@/components/VaultSyncNotice';
 // zzz796 — installable app: phone tab bar, favourites sheet, menu drawer, install help.
 import MobileNav from '@/components/pwa/MobileNav';
-import { InstallBanner, InstallAppCard } from '@/components/pwa/InstallApp';
+import { InstallBanner } from '@/components/pwa/InstallApp';
 import DesktopShortcuts from '@/components/pwa/DesktopShortcuts';   // zzz1379 — Mac app: ⌘1–7 hubs, ? list
 import pwa from '@/components/pwa/pwa.module.css';
 import { navPrefetch, shellFetchJson, whenIdle } from '@/lib/shell-fetch';
@@ -572,7 +572,12 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
                     letterSpacing: '0.4px', textDecoration: 'none',
                     fontVariantNumeric: 'tabular-nums',
                   }}
-                >🏆 CB {convictionCount + (usBenchCount || 0)}<span style={{ fontWeight: 600, opacity: 0.85 }}> · India {convictionCount}{benchSinceHeader ? ` (from ${benchSinceHeader.slice(5)})` : ''}{usBenchCount != null ? ` · US ${usBenchCount}` : ' · US …'}</span></NavLink>
+                  className={pwa.benchCount}
+                  aria-label={`Conviction Beats: India ${convictionCount}, US ${usBenchCount ?? 'loading'}`}
+                >
+                  <span>🏆 CB {convictionCount + (usBenchCount || 0)}</span>
+                  <b className={pwa.phoneCount}>CB {convictionCount + (usBenchCount || 0)}</b>
+                  <span style={{ fontWeight: 600, opacity: 0.85 }}> · India {convictionCount}{benchSinceHeader ? ` (from ${benchSinceHeader.slice(5)})` : ''}{usBenchCount != null ? ` · US ${usBenchCount}` : ' · US …'}</span></NavLink>
               )}
 
               {/* PATCH 0074: theme cycler + PDF export — visible on every tab */}
@@ -608,23 +613,24 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
 
               {/* User menu — hidden on mobile, accessible via bottom nav */}
               <div className="desktop-user-menu" style={{ position: 'relative' }}>
-                <button onClick={() => setUserMenu(v => !v)}
+                <button aria-expanded={userMenu} aria-label="Account menu" onClick={() => setUserMenu(v => !v)}
                   style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'none', border: '1px solid var(--mc-bg-4)', borderRadius: '10px', padding: '6px 12px', cursor: 'pointer', color: 'var(--mc-text-2)' }}>
                   <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'linear-gradient(135deg, var(--mc-accent), #06B6D4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '700', color: 'white' }}>
-                    {(userProfile?.display_name || 'R').charAt(0).toUpperCase()}
+                    {(userProfile?.display_name || 'O').charAt(0).toUpperCase()}
                   </div>
-                  <span style={{ fontSize: '13px' }}>{userProfile?.display_name || 'User'}</span>
+                  <span style={{ fontSize: '13px' }}>{userProfile?.display_name || 'Owner'}</span>
                   <ChevronDown className="w-3 h-3" style={{ color: 'var(--mc-text-4)' }} />
                 </button>
 
                 {userMenu && (
                   <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: '180px', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-bg-4)', borderRadius: '12px', boxShadow: '0 20px 40px rgba(0,0,0,0.5)', zIndex: 100, overflow: 'hidden' }}>
                     <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--mc-bg-4)' }}>
-                      <p style={{ fontSize: '13px', fontWeight: '600', color: 'var(--mc-text-0)', margin: 0 }}>{userProfile?.display_name || 'User'}</p>
-                      <p style={{ fontSize: '11px', color: 'var(--mc-text-4)', margin: 0 }}>Active Investor</p>
+                      <p style={{ fontSize: '13px', fontWeight: '600', color: 'var(--mc-text-0)', margin: 0 }}>{userProfile?.display_name || 'Owner'}</p>
+                      <p style={{ fontSize: '11px', color: 'var(--mc-text-4)', margin: 0 }}>Market Cockpit</p>
                     </div>
                     <div style={{ padding: '6px 0' }}>
-                      <NavLink href="/settings" prefetch={false} style={{ display: 'block', padding: '8px 16px', fontSize: '13px', color: 'var(--mc-text-2)', textDecoration: 'none' }}>⚙️ Settings</NavLink>
+                      <a href="/settings#customers" onClick={() => setUserMenu(false)} style={{ display: 'block', padding: '12px 16px', fontSize: '13px', color: 'var(--mc-cyan)' }}>Customers</a>
+                      <NavLink href="/settings" prefetch={false} onClick={() => setUserMenu(false)} style={{ display: 'block', padding: '12px 16px', fontSize: '13px', color: 'var(--mc-text-2)' }}>Settings</NavLink>
                       <button onClick={handleSignOut} style={{ width: '100%', textAlign: 'left', padding: '8px 16px', fontSize: '13px', color: 'var(--mc-bearish)', background: 'none', border: 'none', cursor: 'pointer', borderTop: '1px solid var(--mc-bg-4)' }}>
                         🚪 Sign Out
                       </button>
@@ -644,10 +650,6 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         {pathname !== '/command-center' && <HubTabs pathname={pathname || '/'} search={searchParams?.toString() || ''} />}
         <VaultSyncNotice />
         <main id="main-content" tabIndex={-1} className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
-          {/* zzz796 — "Install app" help on Settings (kept here so the page itself is untouched). */}
-          {pathname?.startsWith('/settings') && (
-            <div id="install-app"><InstallAppCard /></div>
-          )}
           {children}
         </main>
       </div>
@@ -656,6 +658,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
           Bottom tab bar (Home · Favourites · Search · Menu) at ≤768px. The
           old bar looped over all ~40 pages and could not fit a phone. */}
       <MobileNav
+        benchSummary={`Conviction Beats · India ${convictionCount} · US ${usBenchCount ?? '…'}`}
         groups={NAV_GROUPS}
         favs={favs}
         pathname={pathname}
@@ -664,7 +667,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         onSearch={openSearch}
         onSignOut={handleSignOut}
       />
-      <InstallBanner />
+      {pathname !== '/settings' && <InstallBanner />}
       <DesktopShortcuts />
 
       {/* Click-away for user menu */}

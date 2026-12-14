@@ -1,0 +1,9 @@
+{
+  "name": "market-cockpit-customer-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start": "node server.mjs", "migrate": "node migrate.mjs", "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "pg": "8.23.0" }
+}

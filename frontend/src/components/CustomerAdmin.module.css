@@ -1,0 +1,69 @@
+.admin { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; container-type: inline-size; }
+.admin h3, .row, .toolbar, .admin button, .admin label, .returning, .identity, .admin article {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin h3 { font-weight: 650; font-size: 16px; }
+.admin p { font-size: 13px; color: var(--mc-text-2); margin: 4px 0; }
+.admin a { color: var(--mc-cyan); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.steps { list-style: decimal; margin: 18px 0; padding-left: 20px; }
+.steps li { padding: 5px 0; }
+.admin .username { display: block; font-weight: 550; margin: 18px 0 10px; }
+.admin input:is([type=text],[type=search]) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  font-size: 16px;
+  font-weight: 400;
+  border-radius: 8px;
+  color: var(--mc-text-0);
+  background: var(--mc-bg-0);
+}
+.admin input::placeholder { color: var(--mc-text-3); }
+.admin label { min-height: 42px; font-size: 13px; cursor: pointer; }
+.admin input[type=checkbox] { width: 16px; height: 16px; }
+.admin button {
+  justify-content: center;
+  min-height: 42px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--mc-text-1);
+}
+.admin button:hover { border-color: var(--mc-cyan); }
+.admin button.primary { background: #08715d; color: white; font-weight: 650; }
+.admin button.primary:hover { background: #086656; }
+.admin form button { margin-left: auto; }
+.admin button:disabled { opacity: .6; cursor: not-allowed; }
+.admin .remove { color: var(--mc-bearish); border-color: transparent; }
+.admin [role=alert] { color: var(--mc-bearish); margin: 0 0 12px; }
+.admin aside { border: 1px solid var(--mc-cyan); padding: 16px; border-radius: 10px; margin-top: 18px; background: var(--tint); }
+.admin aside .row { margin-top: 10px; }
+.row { gap: 2px 16px; flex-wrap: wrap; }
+.toolbar, .returning, .admin article { justify-content: space-between; flex-wrap: wrap; }
+.toolbar { padding: 20px 0 12px; margin-top: 23px; border-top: 1px solid var(--line); }
+.toolbar button { color: var(--mc-cyan); border-color: transparent; }
+.empty { padding: 20px; border-radius: 10px; text-align: center; background: var(--mc-bg-0); }
+.admin article { border-top: 1px solid var(--line); padding: 14px 0; }
+.admin article .row { column-gap: 9px; }
+.identity { min-width: 154px; flex-wrap: wrap; }
+.identity span { padding: 3px 8px; border-radius: 6px; background: var(--mc-bg-3); color: var(--mc-text-2); font-size: 12px; }
+.identity [data-state=Active] { color: var(--mc-cyan); background: var(--tint); }
+.identity [data-state=Invited] { color: var(--mc-saffron); }
+.returning { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 18px; }
+.returning h3 { font-size: 14px; }
+@container (max-width: 570px) {
+  .admin form button, .returning button { width: 100%; margin-top: 7px; }
+  .admin button, .admin label { min-height: 44px; }
+  .admin article { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .admin article .row { gap: 4px 13px; }
+  .admin form .row { gap: 0 12px; }
+  .toolbar { padding-top: 12px; margin-top: 16px; }
+  .admin aside { padding: 12px; }
+  .admin aside .row { gap: 8px; }
+}

@@ -23,6 +23,7 @@ export const SITE_COOKIE_MAX_AGE_S = 30 * 24 * 3600;
 
 /** Personal data or paid AI. Cookie or service key required. */
 export const PROTECTED_API_PREFIXES = [
+  '/api/owner/customers',
   '/api/portfolio',
   '/api/watchlist',
   '/api/v1/book/',
