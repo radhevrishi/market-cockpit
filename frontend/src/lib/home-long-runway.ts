@@ -21,7 +21,7 @@ export interface LongRunwayRow {
 /** How long the radar says this item can run: 'MULTI_YEAR' (2–5 years structural / transformational, or the Multibagger
  *  bucket), 'YEAR_PLUS' (a term of 4–8 quarters STATED in the source, or the Bottleneck bucket, on confirmed / strong evidence;
  *  zzz1376), else null. A 4–8 quarter read worked out from past results only (basis 'type') is never a runway. */
-export type RunwayTier = 'MULTI_YEAR' | 'YEAR_PLUS' | 'LASTING_KIND';
+export type RunwayTier = 'MULTI_YEAR' | 'YEAR_PLUS' | 'LASTING_KIND' | 'FILED';
 /** zzz1385 — kinds of event whose effect normally runs a year or more by their nature (a demerger, merger or acquisition
  *  re-sets the business; capacity, customer qualification, new product / market and the operating inflections change
  *  earnings power). The radar never guesses a duration from the kind, so these are shown as their own tier, labelled
@@ -91,4 +91,56 @@ export function pickLongRunway(items: ReadonlyArray<RadarItem>, capOf: (ticker: 
     });
   }
   return { rows, largeLeftOut, considered };
+}
+
+// ─── zzz1385b — filed lasting events (India exchange filings) ───────────────────────────────────────────────────────────
+// The Event Radar reads mostly news headlines (on 14 Dec: 195 confirmed events, 21 with a company symbol, every one LOW
+// priority), so it rarely names a company. The company's OWN exchange filings (filing_archive, classified by
+// command-center/event-feed classifyNse) are real and carry the symbol. Kept: kinds that re-set a business for a year or more —
+// demerger, merger / scheme, acquisition, joint venture (importance 2, not a MoU), capacity / plant commissioned or expanding,
+// warrants / preferential issue (promoter growth capital). Order: kind strength, then how many such filings, then newest.
+export interface FiledRow { symbol: string; at: string; kind: string; title: string; text: string | null; url: string | null; importance: number }
+const FILED_RANK: Array<[RegExp, number, string]> = [
+  [/^Demerger$/, 6, 'Demerger'],
+  [/^Merger \/ scheme$/, 5, 'Merger / scheme of arrangement'],
+  [/^Acquisition \/ investment$/, 4, 'Acquisition / investment'],
+  [/^Capacity \/ plant update$/, 4, 'Capacity / plant'],
+  [/^Joint venture$/, 3, 'Joint venture'],
+  [/^Warrants \/ preferential issue$/, 3, 'Warrants / preferential issue'],
+];
+export function filedLastingKind(r: Pick<FiledRow, 'kind' | 'title' | 'importance'>): { rank: number; label: string } | null {
+  if (r.importance < 2 || !['DEAL', 'CAPACITY', 'FUNDRAISE'].includes(r.kind)) return null;
+  for (const [re, rank, label] of FILED_RANK) if (re.test(r.title)) return { rank, label };
+  return null;
+}
+export function pickFiledRunway(rows: ReadonlyArray<FiledRow>, capOf: (t: string, m: string) => number | null, nameOf: (t: string) => string | null, skip: ReadonlySet<string>, max = 12): { rows: LongRunwayRow[]; largeLeftOut: number; considered: number } {
+  const by = new Map<string, { best: FiledRow; rank: number; label: string; n: number; kinds: Set<string> }>();
+  for (const r of rows) {
+    const k = filedLastingKind(r);
+    if (!k) continue;
+    const sym = r.symbol.toUpperCase();
+    const g = by.get(sym);
+    if (!g) { by.set(sym, { best: r, rank: k.rank, label: k.label, n: 1, kinds: new Set([k.label]) }); continue; }
+    g.n++; g.kinds.add(k.label);
+    if (k.rank > g.rank || (k.rank === g.rank && r.at > g.best.at)) { g.best = r; g.rank = k.rank; g.label = k.label; }
+  }
+  const list = [...by.entries()].filter(([s]) => !skip.has(`IN:${s}`))
+    .sort((a, b) => (b[1].rank + Math.min(2, b[1].kinds.size - 1)) - (a[1].rank + Math.min(2, a[1].kinds.size - 1)) || b[1].n - a[1].n || (b[1].best.at > a[1].best.at ? 1 : -1));
+  const out: LongRunwayRow[] = [];
+  let largeLeftOut = 0;
+  for (const [sym, g] of list) {
+    const mcap = capOf(sym, 'IN');
+    if (mcap != null && mcap > LR_MAX_CAP.IN) { largeLeftOut++; continue; }
+    if (out.length >= max) continue;
+    const also = [...g.kinds].filter((x) => x !== g.label);
+    out.push({
+      ticker: sym, company: nameOf(sym) || sym, region: 'IN', bucket: 'Company filing', kind: g.label,
+      priority: 'Filed', priorityKey: 'FILED', evidence: 'Exchange filing', evidenceKey: 'CONFIRMED',
+      duration: 'term not stated — this kind usually runs a year or more', durationCode: null, durationBasis: 'kind', durationEvidence: '',
+      event: String(g.best.text || g.best.title).slice(0, 220),
+      why: `${g.n} lasting filing${g.n === 1 ? '' : 's'} in the window${also.length ? ` (also: ${also.join(', ')})` : ''}.`,
+      next: null, breaks: [], publishedAt: g.best.at, sourceUrl: g.best.url, mcap, feedEventId: null, stage: null, tier: 'FILED',
+    });
+  }
+  return { rows: out, largeLeftOut, considered: list.length };
 }

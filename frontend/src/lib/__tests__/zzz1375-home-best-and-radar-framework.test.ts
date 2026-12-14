@@ -194,3 +194,25 @@ test('zzz1385: a confirmed high-priority demerger with no stated term is a LASTI
   assert.equal(runwayTierOf({ ...base, bucket: 'CORPORATE_ACTION' }), null);
   assert.equal(runwayTierOf({ ...base, duration: { code: 4, basis: 'stated' } }), 'MULTI_YEAR', 'a stated multi-year term still ranks first');
 });
+
+test('zzz1385b: filed lasting events — demerger first, routine / large / MoU left out, one row per company', async () => {
+  const { pickFiledRunway, filedLastingKind } = await import('../home-long-runway');
+  const f = (symbol: string, title: string, kind: string, at: string, importance = 2) => ({ symbol, title, kind, at, importance, text: `${symbol} ${title}`, url: null });
+  assert.equal(filedLastingKind(f('A', 'MoU / tie-up (not an order)', 'DEAL', '2026-12-01', 1)), null);
+  assert.equal(filedLastingKind(f('A', 'Shares / securities issued', 'FUNDRAISE', '2026-12-01')), null, 'NCDs / plain allotments are not lasting');
+  const rows = [
+    f('CAPCO', 'Capacity / plant update', 'CAPACITY', '2026-12-10'),
+    f('SPLIT', 'Demerger', 'DEAL', '2026-12-02'),
+    f('SPLIT', 'Acquisition / investment', 'DEAL', '2026-12-05'),
+    f('BIGCO', 'Merger / scheme', 'DEAL', '2026-12-09'),
+    f('WARR', 'Warrants / preferential issue', 'FUNDRAISE', '2026-12-11'),
+    f('DIV', 'Dividend', 'CORP_ACTION', '2026-12-11'),
+  ];
+  const caps: Record<string, number> = { CAPCO: 1200, SPLIT: 900, BIGCO: 80_000, WARR: 300 };
+  const r = pickFiledRunway(rows as any, (t) => caps[t] ?? null, (t) => `${t} Ltd`, new Set(['IN:WARR']));
+  assert.deepEqual(r.rows.map((x) => x.ticker), ['SPLIT', 'CAPCO'], 'demerger with a second filing first; WARR already shown by the radar; BIGCO large');
+  assert.equal(r.largeLeftOut, 1);
+  assert.equal(r.rows[0].kind, 'Demerger');
+  assert.match(r.rows[0].why, /2 lasting filings.*also: Acquisition/);
+  assert.equal(r.rows[0].tier, 'FILED');
+});
