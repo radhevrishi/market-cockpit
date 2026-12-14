@@ -8,7 +8,7 @@ const frontend = resolve(__dirname, '../../..');
 function runWithoutProviderCredentials(script: string) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', '-e', script], {
     cwd: frontend,
-    env: { PATH: process.env.PATH, TZ: 'UTC' },
+    env: { NODE_ENV: 'test', PATH: process.env.PATH, TZ: 'UTC' },
     encoding: 'utf8',
     timeout: 20_000,
   });
