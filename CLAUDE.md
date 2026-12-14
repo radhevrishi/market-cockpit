@@ -4900,3 +4900,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   is "SELL signal" (red); every line names the line the rule watches and why (50-day only when ≥ the extension threshold above the
   200-day, else the 200-day), uses today's price when newer than the last completed close ("vs 200-day (today)"), says a reclaim counts
   only on a CLOSE, and when a stock is over the 50-day but under the 200-day line it says the 50-day is not this stock's line. Rule unchanged.
+- zzz1372 (14 Dec): Home card "🔎 Concall signals" (`ConcallStreamsCard` in _home/BriefFeeds.tsx, pure rules `lib/home-concall-streams.ts`):
+  the Concall Analytics blocks "Seen in 2+ streams" (warrant · bullish concall · keyword watch, 30 days) and "Top keyword hits" (one row
+  per company), small / mid only (≤ ₹30,000 Cr, unknown kept), extended names out (lib/extended), held names never dropped, India only;
+  explanation folded. Names in 2+ streams count as one more tool ('Concall streams') on "New names at an entry" (Multiple tools).

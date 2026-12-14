@@ -8,6 +8,7 @@ import NavLink from '@/components/NavLink';
 import { homeNews, type Mine, type NewsMk } from '@/lib/home-news';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList } from '@/lib/conviction-beats-us';
+import { topKeywordHits, crossStreams, homeDrop, STREAM_WORD, SMALL_MID_MAX_CR, type CrossRow, type KwRow, type Slim } from '@/lib/home-concall-streams';
 
 const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
 function Card({ title, link, linkLabel, note, children }: { title: string; link: string; linkLabel: string; note?: string; children: ReactNode }) {
@@ -177,6 +178,98 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
           })}
           {list.length > 7 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${list.length}`}</button> : null}
           <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Research leads, not buy calls: “confirmed” needs every check to pass on one management sentence. Click a row for the quote, next check and risk.</div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── zzz1372 — 🔎 Concall signals: Top keyword hits + cross-stream convergence (Concall Intelligence › Analytics) ──
+export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showIn: boolean; mineOf: (t: string) => Mine; entryOf: (t: string) => string | null; onCross?: (m: Map<string, string[]>) => void }) {
+  const [data, setData] = useState<{ kw: KwRow[]; cross: CrossRow[]; failed: number } | null>(null);
+  const [slim, setSlim] = useState<Map<string, Slim>>(new Map());
+  const [showOut, setShowOut] = useState(false);
+  useEffect(() => {
+    if (!showIn || data) return;
+    let alive = true;
+    const get = (u: string) => fetch(u, { signal: AbortSignal.timeout(45_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    Promise.all([
+      get('/api/v1/concall-intel/warrant-feed?days=30&threshold=0'),
+      get('/api/v1/concall-intel/live-feed?days=30'),
+      get('/api/v1/concall-intel/keyword-watch?days=30'),
+    ]).then(([w, b, k]) => {
+      if (!alive) return;
+      const d = { kw: topKeywordHits(k), cross: crossStreams(w, b, k), failed: [w, b, k].filter((x) => !x).length };
+      setData(d);
+      const ts = [...new Set([...d.kw.slice(0, 60), ...d.cross.slice(0, 120)].map((x) => x.symbol))].filter((t) => !/^\d+$/.test(t));
+      if (ts.length) get(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(ts.join(','))}`).then((j) => {
+        if (!alive || !Array.isArray(j?.rows)) return;
+        setSlim(new Map(j.rows.map((x: any) => [String(x.t).toUpperCase(), x])));
+      });
+    });
+    return () => { alive = false; };
+  }, [showIn, data]);
+  const keep = useCallback(<T extends { symbol: string }>(rows: T[]) => {
+    const kept: T[] = [], out: { r: T; why: string }[] = [];
+    for (const r of rows) { const d = homeDrop(slim.get(r.symbol)); if (d && mineOf(r.symbol) !== 'held') out.push({ r, why: d.why }); else kept.push(r); }
+    return { kept, out };
+  }, [slim, mineOf]);
+  const kw = useMemo(() => keep(data?.kw || []), [data, keep]);
+  const cross = useMemo(() => keep(data?.cross || []), [data, keep]);
+  useEffect(() => {
+    if (!onCross || !data) return;
+    onCross(new Map(cross.kept.map((c) => [c.symbol, c.streams.map((s) => STREAM_WORD[s])])));
+  }, [cross, data, onCross]);
+  if (!showIn) return null;
+  const tag = (t: string) => {
+    const mine = mineOf(t), entry = entryOf(t);
+    return <>{mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}{entry ? <span style={chip('color-mix(in srgb, var(--mc-cyan) 16%, transparent)', 'var(--mc-cyan)')} title={entry}>🎯 at an entry</span> : null}</>;
+  };
+  const mcOf = (t: string) => { const m = Number(slim.get(t)?.mc); return m > 0 ? `₹${Math.round(m).toLocaleString('en-IN')} Cr` : null; };
+  const row = (key: string, t: string, company: string, right: ReactNode, sub: string) => (
+    <div key={key} style={{ padding: '6px 0', borderTop: '1px solid var(--mc-border-1)' }}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <NavLink href={`/command-center?symbol=${encodeURIComponent(t)}&market=IN`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{t}</NavLink>
+        <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{company !== t ? company : ''}</span>
+        {tag(t)}
+        <span style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 800, whiteSpace: 'nowrap' }}>{right}</span>
+      </div>
+      <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>
+    </div>
+  );
+  const outN = kw.out.length + cross.out.length;
+  const head = (s: string) => <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--mc-text-2)', margin: '8px 0 2px', textTransform: 'uppercase', letterSpacing: 0.3 }}>{s}</div>;
+  return (
+    <Card title="🔎 Concall signals" link="/concall-intel?tab=analytics" linkLabel="Concall Analytics →"
+      note={data ? `India filings, 30 days · small / mid only (≤ ₹${SMALL_MID_MAX_CR.toLocaleString('en-IN')} Cr), extended names left out${data.failed ? ` · ${data.failed} of 3 feeds did not answer` : ''}` : undefined}>
+      {!data ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading warrants, bullish concalls and the keyword watch…</div> : (
+        <div>
+          {head(`Seen in 2+ streams (${cross.kept.length})`)}
+          {cross.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No small / mid name shows up in two streams right now.</div>
+            : cross.kept.slice(0, 8).map((c) => row(`x-${c.symbol}`, c.symbol, c.company,
+              <span style={{ color: c.count >= 3 ? 'var(--mc-bullish)' : '#F59E0B' }}>×{c.count}</span>,
+              [c.streams.map((s) => STREAM_WORD[s]).join(' + '), mcOf(c.symbol)].filter(Boolean).join(' · ')))}
+          {head('Top keyword hits')}
+          {kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No keyword hits on small / mid names.</div>
+            : kw.kept.slice(0, 10).map((k, i) => row(`k-${k.symbol}`, k.symbol, k.company,
+              <span style={{ color: 'var(--mc-warn)' }} title="keyword hits in the filing">{k.hits} hits</span>,
+              [`#${i + 1}`, k.groups.slice(0, 3).join(' · ') || k.keywords.slice(0, 3).join(', '), mcOf(k.symbol)].filter(Boolean).join(' · ')))}
+          {outN ? (
+            <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--mc-text-4)' }}>
+              {outN} left out (large or extended) ·{' '}
+              <button type="button" onClick={() => setShowOut((v) => !v)} style={{ background: 'none', border: 0, padding: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 13.5, fontWeight: 700 }}>{showOut ? 'hide' : 'show'}</button>
+              {showOut ? <div style={{ marginTop: 4, lineHeight: 1.5 }}>{[...cross.out, ...kw.out.filter((o) => !cross.out.some((c) => c.r.symbol === o.r.symbol))].map((o) => `${o.r.symbol} (${o.why})`).join(' · ')}</div> : null}
+            </div>
+          ) : null}
+          <details style={{ marginTop: 8, fontSize: 13.5, color: 'var(--mc-text-3)' }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--mc-text-4)' }}>ⓘ How to read this</summary>
+            <div style={{ marginTop: 4, lineHeight: 1.45 }}>
+              The three streams are separate: a warrant filing, a concall the radar reads as bullish, and a filing that matches your keyword watch.
+              A name in 2 or 3 of them has wider evidence, not a higher chance of going up. Keyword hits count matched words in one filing; a high
+              count means the filing talks a lot about your themes. Check the chart and the latest results before acting. Names in 2+ streams that
+              are also at an entry count as one more tool on “New names at an entry”.
+            </div>
+          </details>
         </div>
       )}
     </Card>

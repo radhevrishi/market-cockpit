@@ -11,7 +11,7 @@ import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
-import { NewsCard, TransformCard, useMyNames } from './BriefFeeds';
+import { NewsCard, TransformCard, ConcallStreamsCard, useMyNames } from './BriefFeeds';
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
@@ -189,7 +189,12 @@ const TIER_COLOR: Record<string, string> = { BLOCKBUSTER: '#F59E0B', STRONG: 'va
 
 // ── the page block ─────────────────────────────────────────────────────────
 const MK_KEY = 'mc:home:market:v1';
-const toolsOf = (r: any): string[] => Array.from(new Set<string>((r.hubs || []).filter(Boolean)));
+const toolsOfBase = (r: any, cx?: Map<string, string[]>): string[] => {
+  const t = Array.from(new Set<string>((r.hubs || []).filter(Boolean)));
+  // zzz1372 — a name in 2+ Concall Intelligence streams counts as one more tool (owner: merge convergence into Multiple tools)
+  if (cx && r.market === 'IN' && cx.has(String(r.ticker).toUpperCase())) t.push('Concall streams');
+  return t;
+};
 
 export default function MorningBrief() {
   const [now, setNow] = useState<Date | null>(null);
@@ -353,6 +358,8 @@ export default function MorningBrief() {
   };
 
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
+  const [concallX, setConcallX] = useState<Map<string, string[]>>(new Map());
+  const toolsOf = useCallback((r: any) => toolsOfBase(r, concallX), [concallX]);
   const rows: any[] = intel?.rows || [];
   const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
   useEffect(() => {
@@ -382,15 +389,15 @@ export default function MorningBrief() {
     const c = new Map<string, number>();
     for (const r of newEntries) for (const t of toolsOf(r)) c.set(t, (c.get(t) || 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]);
-  }, [newEntries]);
+  }, [newEntries, toolsOf]);
   // "Multiple tools": names flagged by 4+ tools; falls back to 3+ when fewer than 5 names reach 4.
-  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries]);
-  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin]);
+  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries, toolsOf]);
+  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin, toolsOf]);
   const entries = useMemo(() => {
     if (tool === 'MULTI') return newEntries.filter((r) => toolsOf(r).length >= multiMin)
       .sort((a, b) => toolsOf(b).length - toolsOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
     return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
-  }, [newEntries, tool, multiMin]);
+  }, [newEntries, tool, multiMin, toolsOf]);
   // zzz1367 — names at an entry AND clean names still waiting for one (no vetoes); never names you own.
   const catPool = useMemo(() => rows.filter((r) => show(r.market) && !isHeldRow(r)
     && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), [rows, mk, heldSet]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -698,7 +705,7 @@ export default function MorningBrief() {
               </div>
             )}
           </Card>
-
+          <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
         </div>
       </div>
       {/* zzz1368/1369 — news on your names + businesses changing, side by side */}
