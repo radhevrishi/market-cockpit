@@ -4932,3 +4932,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   bucket) first, then YEAR_PLUS = a 4–8 quarter term STATED in the source (basis 'stated', never a past-results read) or the
   Bottleneck bucket, on CONFIRMED / STRONG evidence. Route answer carries `mix` (bucket + duration-code counts) so an
   empty card can be explained.
+- zzz1377 (14 Dec): Guidance Upgrades multibagger score (owner's 10-stage ladder + Story→Evidence 11 checks + 15 transformation
+  patterns + validation). `lib/gu-multibagger.ts` (pure): runway 20 · credibility 15 · stage 15 (sweet spot 3–7; concall stage from the
+  Transformation Radar, else figures — only 6/7/8 provable) · evidence 15 · changes at once 15 (families once, perception never) ·
+  validation 20. Caps: large 55, cut / far behind 50, unreliable 60, loss without FCF 55, evidence ≤ 2 → 60, valuation FAIL 65,
+  rewarded 70 (non-binding caps listed as such); Sky Gold red flags −4 each ≤ −12; < 50% weight known = "not enough data". Route
+  `/api/v1/guidance-upgrades/framework?tickers=` (radar read in-process, 30-min map). Focus list: 'mb' column (before verdict), sort,
+  "Multibagger:" filter chips, breakdown row (`components/guidance-upgrades/GuMultibagger.tsx`). Test zzz1377.
+
