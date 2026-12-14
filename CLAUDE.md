@@ -4940,3 +4940,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   `/api/v1/guidance-upgrades/framework?tickers=` (radar read in-process, 30-min map). Focus list: 'mb' column (before verdict), sort,
   "Multibagger:" filter chips, breakdown row (`components/guidance-upgrades/GuMultibagger.tsx`). Test zzz1377.
 
+- zzz1378 (14 Dec): the hourly 4–7 s pause (windows ending ~:16) was `/api/v1/guidance-pipeline` — `allWindows` marked extracted documents with
+  `ev.extracted.some()` for every document in every window (docs × results × 12; called each hour by the guidance-docs collector). Now one Set; same output.

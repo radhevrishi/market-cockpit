@@ -93,7 +93,7 @@ Detailed history of every patch is in `CLAUDE.md`, starting at §24; one line pe
    - `curl -s https://market-cockpit-production.up.railway.app/api/healthz` shows a small `up_s` (fresh start);
    - `/api/v1/system-status` `build.commit` = your commit.
 5. Add one line for the patch to the bottom of `CLAUDE.md`, and update this file's sections 7–8.
-   - **Patch numbering:** last used **zzz1373** → next is **zzz1374** (check `git log origin/main` — other threads number patches too).
+   - **Patch numbering:** last used **zzz1378** → next is **zzz1379** (check `git log origin/main` — other threads number patches too).
    - A push of only `CLAUDE.md` / `HANDOVER.md` also redeploys (harmless).
 
 ### Hard rules that bite (tests enforce most)
@@ -242,6 +242,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 | Patch | Date | What | State |
 |---|---|---|---|
 | zzz1373 | 14 Dec | Hourly 2–3.5 s pause in the :00–:20 windows profiled: the sell-rule check (`lib/exit-rule.ts` typicalLine — slice + sort per bar) not guidance. Sliding sorted window (same output on 200 random series, 26× faster) + pause between companies in `/api/v1/exit-rule`. | Live (re-check samples) |
+| zzz1378 | 14 Dec | Hourly 4–7 s pause (windows ending ~:16) profiled 14:08 UTC: `/api/v1/guidance-pipeline` (called each hour by the guidance-docs collector) re-marked extracted documents with `extracted.some()` per document per window (docs × results × 12). `allWindows` marks them once with a Set; same output (test). | Live (re-check samples) |
 | zzz1366 | 8 Dec | Guidance AI check daily cap $0.20 → **$0.40** (owner approved; a Railway `GU_AI_CHECK_DAILY_USD` value still wins). Screener build: stored company pages and price figures read 300 rows a page with pauses (`lib/screener/store-paged.ts`), row loop 25 a slice. | Live (check samples) |
 | zzz1356–1361 | 8 Dec | **Tab audit, hub by hub.** Today: cockpit bench ideas follow the Quality Preset (toggle), US results in 14 days, stale upload scores no longer raise conflicts, calendar past rows 'Not graded' + ★ My names. Earnings: EO saved day expires after 6 h, guidance US large = $10B, CB preset bar reads INDIA_PRESET, gainers small/mid ₹30,000 Cr. My Book: index bar NSE + Yahoo in parallel, real SENSEX, return = gain ÷ cost per currency (no fake alpha), hero % by cost. Discover/Charts: Company Lab 3 batches at once, one chart URL (chartApiUrl), Warrants 'Small + mid only'. Markets: Theme Rotation panels open, Signals bias counts negatives. Tools: Risk desk values India holdings at last close. Open: slimmer-menu decision card unanswered. | Live |
 | zzz1353 | 8 Dec | Freezes round 3: screener price figures stored one row per company (the single huge row's read + write stalled the server 1–3 s every 20 min); AI-verify India filing match per date window; shared KV reads not re-serialised. | Live (check samples) |
@@ -262,7 +263,7 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
 
 ## 8. Open work (do in this order when the owner says "continue")
 
-1. **Server freezes:** zzz1344–1346 and zzz1353 (screener price figures one row per company, AI-verify per date window, shared KV reads). zzz1366 paged the screener store reads. Re-check `system-status → memory.samples[].loop.maxMs` around :05 / :25 / :45; 14 Dec: windows ending :10 / :20 showed 2–3.5 s every hour; profile at :10 found the exit rule (fixed zzz1373) plus ~0.7 s garbage collection. Re-measure; if the :20 window still shows ~3 s, profile 09:14–09:20.
+1. **Server freezes:** zzz1344–1346 and zzz1353 (screener price figures one row per company, AI-verify per date window, shared KV reads). zzz1366 paged the screener store reads. Re-check `system-status → memory.samples[].loop.maxMs` around :05 / :25 / :45; 14 Dec: windows ending :10 / :20 showed 2–3.5 s every hour; profile at :10 found the exit rule (fixed zzz1373) plus ~0.7 s garbage collection. After zzz1373 the window ending ~:16 still showed 4–7 s; profile 14:08 found `/api/v1/guidance-pipeline` allWindows (7.2 s), fixed zzz1378. Re-measure the :16 windows.
 2. **Next Cupid evidence:** US now reads 8-K press releases (zzz1351). India stays thin until the filing archive (fills forward from 7 Dec) and guidance docs grow — nothing more to build.
 3. **Strategic Hires:** done (zzz1354) — reads NSE appointment filings + PDFs from filing_archive. Prior employer is found in few PDFs (`priorEmployerOf` phrase list); widen it if the owner wants more "from X" lines.
 4. **Portfolio evidence payload:** done (zzz1355), ~25% smaller. Further cuts need the card to stop reading older periods' documents / variables.
