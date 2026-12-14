@@ -164,12 +164,16 @@ export default function MobileNav({ benchSummary, groups, favs, pathname, isActi
             ))}
           </div>
           <div className={s.menuFooter}>
-            <a href="/settings#customers" className={s.menuLink}><Users size={18} aria-hidden /> Customers</a>
+            {pathname === '/settings'
+              ? <a href="/settings#customers" className={s.menuLink}><Users size={18} aria-hidden /> Customers</a>
+              : <NavLink prefetch={false} href="/settings#customers" className={s.menuLink}><Users size={18} aria-hidden /> Customers</NavLink>}
             {!groups.some(group => group.items.some(item => item.href === '/settings')) && (
               <NavLink href="/settings" prefetch={false} className={s.menuLink}><Settings size={18} aria-hidden /> Settings</NavLink>
             )}
             {!install.standalone && (
-              <a href="/settings#install-app" className={s.menuLink}><Smartphone size={18} aria-hidden /> Install app</a>
+              pathname === '/settings'
+              ? <a href="/settings#install-app" className={s.menuLink}><Smartphone size={18} aria-hidden /> Install app</a>
+              : <NavLink prefetch={false} href="/settings#install-app" className={s.menuLink}><Smartphone size={18} aria-hidden /> Install app</NavLink>
             )}
             <button type="button" className={s.signOut} onClick={onSignOut}><LogOut size={18} aria-hidden /> Sign out</button>
           </div>
