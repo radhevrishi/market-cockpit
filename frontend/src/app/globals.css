@@ -1603,7 +1603,7 @@ html[data-theme="light"] {
 
 /* Let main scroll the entire screener when the wrapped filters are taller
    than the usable screen. A second scroll area can strand Retry under the tab bar. */
-@media (max-width: 768px), (max-height: 600px) {
+@media (max-width: 767px) {
   .mc-rerating { height: auto !important; min-height: 100%; }
   .mc-rerating .mc-rerating-results { flex: none !important; overflow: visible !important; }
   .mc-rerating select { max-width: 100%; min-width: 0; }
