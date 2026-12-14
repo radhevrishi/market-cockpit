@@ -4904,3 +4904,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   the Concall Analytics blocks "Seen in 2+ streams" (warrant · bullish concall · keyword watch, 30 days) and "Top keyword hits" (one row
   per company), small / mid only (≤ ₹30,000 Cr, unknown kept), extended names out (lib/extended), held names never dropped, India only;
   explanation folded. Names in 2+ streams count as one more tool ('Concall streams') on "New names at an entry" (Multiple tools).
+- zzz1373 (14 Dec): hourly 2–3.5 s pause traced to the sell-rule check, not guidance: `exitRule` typicalLine sliced + sorted a 100-bar
+  window per bar (~0.1 s a company). Now one sorted window slid along the bars (identical output, 26× faster); `/api/v1/exit-rule`
+  yields between companies.
