@@ -10,7 +10,8 @@ import type { TransformationRadarData, TransformScreenPayload, TransformScreenEn
 import { TF, TFM, TIER_COLOR, CONV_TIER_COLOR } from './constants';
 import { velocityColor } from './helpers';
 import { FeedStatusNote } from './FeedStatusNote';
-import { RadarCard, STATE_META, tierLabel, RF, cleanOldBusiness } from './radar-card';   // zzz1214, zzz1224, zzz1272 type scale
+import { RadarCard, STATE_META, tierLabel, RF, cleanOldBusiness } from './radar-card';
+import { frameworkOf, PATTERN_META, EVIDENCE_BANDS } from '@/lib/transformation-framework';   // zzz1375   // zzz1214, zzz1224, zzz1272 type scale
 import { radarDecision, type RadarQueue } from '@/lib/concall-radar-decision';
 
 export function TfSection({ n, title, lede, children }: { n: string; title: string; lede?: ReactNode; children: ReactNode }) {
@@ -146,6 +147,11 @@ export function TransformationFrameworkTab({ lastRadar, lastTicker }: { lastRada
           [14, '🔶 Consolidation Winner', 'Fragmented → share gains', 'Scale + pricing power'],
           [15, '⚫ Perception Transformation', '“Boring” → “quality growth”', 'P/E re-rating'],
         ]} />
+        {/* zzz1375 — the owner's pattern sheet: early signal, earnings driver, a historical business case; and the validation line */}
+        <div style={{ marginTop: 10 }}>
+          <TfTable head={['#', 'Transformation', 'Early signal', 'Earnings driver', 'Historical case']} rows={PATTERN_META.map((p) => [String(p.n).padStart(2, '0'), p.name, p.signal, p.driver, p.example])} />
+        </div>
+        <div style={{ fontSize: 12.5, color: TF.text2, marginTop: 8 }}><b style={{ color: TF.amber }}>Validation:</b> revenue growth · EBITDA margin · cash conversion · incremental ROIC · valuation — every radar card now shows these five from the screener figures. <span style={{ color: TF.dim }}>Historical cases are business cases, not verified stock-return backtests. On the radar a pattern counts as a change under way only when it is mentioned at least twice; margin + mix and capacity + utilisation count once; perception never counts.</span></div>
       </TfSection>
 
       {/* 2 — inflection ladder */}
@@ -162,11 +168,20 @@ export function TransformationFrameworkTab({ lastRadar, lastTicker }: { lastRada
             );
           })}
         </div>
+        {/* zzz1375 — at a glance: stage → risk → reward (shown on every radar card) */}
+        <div style={{ marginTop: 10 }}>
+          <TfTable head={['Stage range', 'Phase', 'Risk', 'Reward potential']} rows={[['1–3', 'Build & prepare', 'High', 'Very high'], ['4–6', 'Go-to-market & validation', 'Medium-high', 'High'], ['7–8', 'Commercial execution', 'Medium', 'High & visible'], ['9–10', 'Scale & durability', 'Lower', 'Compounding']]} />
+        </div>
       </TfSection>
 
       {/* 3 — story to evidence */}
       <TfSection n="03" title="Story → Evidence score" lede={<>Management story = <strong style={{ color: TF.text }}>hypothesis</strong>. Customer + revenue + margin + cash = <strong style={{ color: TF.text }}>evidence</strong>. Score the strength of what was actually said (1 weakest → 11 strongest) — this is exactly what the radar computes.</>}>
         <TfTable head={['Score', 'Evidence']} rows={[[1, 'Management statement'], [2, 'Investor presentation / guidance'], [3, 'Capex approved · partnership signed'], [4, 'Facility ready'], [5, 'Customer qualification'], [6, 'Order received'], [7, 'Commercial production'], [8, 'Revenue visible'], [9, 'Margin improvement'], [10, 'FCF improvement'], [11, 'Second customer / product']]} />
+        {/* zzz1375 — scoring guide & action: the total is how many of the 11 items have realised proof (shown on every radar card) */}
+        <div style={{ marginTop: 10 }}>
+          <TfTable head={['Total score', 'Meaning', 'Action']} rows={(Object.values(EVIDENCE_BANDS)).map((b) => [b.range, b.meaning, b.action])} />
+        </div>
+        <div style={{ fontSize: 12, color: TF.dim, marginTop: 6 }}>On the radar the action is never higher than the radar’s own checks allow: an ordinary or unproven change, a failed check or a cautious quarter holds it back, and the card says why.</div>
       </TfSection>
 
       {/* 4 — event scanner keywords */}
@@ -299,6 +314,10 @@ export function TransformationScreenerTab() {
   const [laneFilter, setLaneFilter] = useState<'ALL' | 'INFLECTION' | 'EARLY' | 'NONE'>('ALL');   // zzz1214
   const [bestPick, setBestPick] = useState<boolean | null>(null);   // zzz1214 — null = on when any company passes
   const [showFullSignals, setShowFullSignals] = useState(false);
+  // zzz1375 — framework filters (all off by default: the radar's own view is unchanged)
+  const [fwSweet, setFwSweet] = useState(false);
+  const [fwMulti, setFwMulti] = useState(false);
+  const [fwEvidence, setFwEvidence] = useState(false);
   const [data, setData] = useState<TransformScreenPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -439,6 +458,9 @@ export function TransformationScreenerTab() {
   };
 
   const allEntries = data?.entries ?? [];
+  // zzz1375 — the framework read per entry, computed once per payload
+  const fwMap = useMemo(() => { const m = new WeakMap<object, ReturnType<typeof frameworkOf>>(); for (const e of data?.entries ?? []) m.set(e, frameworkOf(e as any)); return m; }, [data]);
+  const fwOf = (e: TransformScreenEntry) => fwMap.get(e) ?? frameworkOf(e as any);
   // zzz898 — look up the size of every ranked name (chunks of 40, best-effort; failures leave the size unknown)
   useEffect(() => {
     const syms = Array.from(new Set((data?.entries ?? []).filter((e) => typeof e.market_cap_cr !== 'number').map((e) => String(e.symbol || '').toUpperCase()).filter(Boolean)));
@@ -496,7 +518,9 @@ export function TransformationScreenerTab() {
   const entries = scopedEntries
     .filter((e) => !bestOnly || e.insight?.best || e.insight?.promising || e.insight?.watch)
     .filter((e) => laneFilter === 'ALL' || (e.insight?.lane ?? 'NONE') === laneFilter)
-    .filter((e) => decisionFilter === 'ALL' || radarDecision(e).queue === decisionFilter);
+    .filter((e) => decisionFilter === 'ALL' || radarDecision(e).queue === decisionFilter)
+    .filter((e) => { if (!fwSweet && !fwMulti && !fwEvidence) return true; const f = fwOf(e); return (!fwSweet || f.stage.sweet) && (!fwMulti || f.simultaneous.count >= 3) && (!fwEvidence || f.evidence.total >= 5); });
+  const fwCounts = { sweet: scopedEntries.filter((e) => fwOf(e).stage.sweet).length, multi: scopedEntries.filter((e) => fwOf(e).simultaneous.count >= 3).length, ev: scopedEntries.filter((e) => fwOf(e).evidence.total >= 5).length };
   const shortlist = scopedEntries.filter((e) => e.insight?.best || e.insight?.promising);
   const hasTransformation = allEntries.some((e) => !!e.insight?.transformation);
   const watchRows = scopedEntries.filter((e) => e.insight?.watch);
@@ -655,6 +679,21 @@ export function TransformationScreenerTab() {
                 style={{ background: laneFilter === key ? `color-mix(in srgb, ${color} 18%, transparent)` : TF.card2, color,
                   border: `1px solid ${laneFilter === key ? color : TF.border}`, borderRadius: 8, fontSize: RF.small, fontWeight: 800, cursor: 'pointer', padding: '7px 13px' }}>
                 {label} · {laneCounts[key]}
+              </button>
+            ))}
+          </div>
+          {/* zzz1375 — the owner's frameworks as extra filters (AND with the lane / best filters above) */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 9 }}>
+            <span style={{ fontSize: RF.label, color: TF.dim, fontWeight: 900, letterSpacing: '0.6px' }}>FRAMEWORK</span>
+            {([
+              [fwSweet, setFwSweet, `✅ Sweet spot · stage 3–7 · ${fwCounts.sweet}`, 'Inflection ladder stage 3 (facility ready) to 7 (revenue accelerates): proof is arriving, the earnings do not show it fully yet'],
+              [fwMulti, setFwMulti, `🔥 3+ changes at once · ${fwCounts.multi}`, 'Three or more independent transformation patterns, each mentioned at least twice (margin + mix and capacity + utilisation count once; perception never counts)'],
+              [fwEvidence, setFwEvidence, `Evidence ≥ 5/11 · ${fwCounts.ev}`, 'Story → Evidence: at least 5 of the 11 checklist items have realised proof in management’s words (early traction or better)'],
+            ] as const).map(([on, set, label, tip]) => (
+              <button key={label.split(' ·')[0]} type="button" title={tip} aria-pressed={on} onClick={() => (set as (v: boolean) => void)(!on)}
+                style={{ background: on ? 'color-mix(in srgb, #10B981 18%, transparent)' : 'transparent', color: on ? '#10B981' : TF.text2,
+                  border: `1px solid ${on ? '#10B981' : TF.border}`, borderRadius: 7, fontSize: RF.small, fontWeight: 800, cursor: 'pointer', padding: '5px 11px' }}>
+                {label}
               </button>
             ))}
           </div>

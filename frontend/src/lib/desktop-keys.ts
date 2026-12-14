@@ -1,0 +1,44 @@
+// zzz1379 — Mac desktop app: keyboard shortcuts (pure). The portal installs as an app (Safari "Add to Dock" or Chrome "Install
+// page as app"); in that window ⌘1–7 open the seven hubs, ⌘0 Home, ⌘[ / ⌘] back / forward, ⌘K search (GlobalSearch), ? this
+// list. In an ordinary browser tab ⌘1–9 belong to the browser (switch tabs), so there the hubs are on ⌥1–7 instead.
+import { HUBS } from './nav-hubs';
+
+export interface KeyLike { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
+export type DeskAction = { kind: 'go'; href: string; label: string } | { kind: 'back' } | { kind: 'forward' } | { kind: 'help' } | null;
+
+const digitOf = (e: KeyLike): number | null => {
+  const m = /^Digit([0-9])$/.exec(e.code || '');
+  if (m) return Number(m[1]);
+  return /^[0-9]$/.test(e.key) ? Number(e.key) : null;
+};
+
+export function deskShortcut(e: KeyLike, opts: { mac: boolean; standalone: boolean; typing: boolean }): DeskAction {
+  const cmd = opts.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  const d = digitOf(e);
+  // hubs: ⌘digit in the app window, ⌥digit in a browser tab
+  const hubMod = opts.standalone ? cmd && !e.altKey && !e.shiftKey : e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+  if (hubMod && d != null) {
+    if (d === 0) return { kind: 'go', href: '/', label: 'Home' };
+    const h = HUBS[d - 1];
+    return h ? { kind: 'go', href: h.home, label: `${h.icon} ${h.label}` } : null;
+  }
+  if (opts.standalone && cmd && !e.altKey && !e.shiftKey) {
+    if (e.key === '[') return { kind: 'back' };
+    if (e.key === ']') return { kind: 'forward' };
+  }
+  if (!opts.typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?') return { kind: 'help' };
+  return null;
+}
+
+/** The list shown by "?" — what each key does in this window. */
+export function shortcutList(opts: { mac: boolean; standalone: boolean }): Array<[string, string]> {
+  const c = opts.mac ? '⌘' : 'Ctrl+';
+  const hub = opts.standalone ? c : opts.mac ? '⌥' : 'Alt+';
+  return [
+    ...HUBS.map((h, i) => [`${hub}${i + 1}`, `${h.icon} ${h.label}`] as [string, string]),
+    [`${hub}0`, '🏠 Home'],
+    [`${c}K`, 'Search a company or page'],
+    ...(opts.standalone ? [[`${c}[`, 'Back'], [`${c}]`, 'Forward'], [`${c}R`, 'Reload']] as Array<[string, string]> : []),
+    ['?', 'Show this list'],
+  ];
+}

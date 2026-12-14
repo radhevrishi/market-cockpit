@@ -422,6 +422,7 @@ async function loadFacts(symbols: string[]): Promise<Map<string, RadarFacts>> {
       mcCr: crOf(r.mc), salesCr: crOf(r.mc) != null && typeof r.ps === 'number' && r.ps > 0 ? crOf(r.mc)! / r.ps : null,
       asOf: (snap as any)?.builtAt ?? null, pe: r.pe ?? null, revQ: r.revQYoY ?? null, revTTM: r.revTTMYoY ?? null, epsQ: r.epsQYoY ?? null, epsTTM: r.epsTTMYoY ?? null,
       ebitdaQ: r.ebitdaQYoY ?? null, perf6M: r.perf6M ?? null, perf1Y: r.perf1Y ?? null, stage: r.twSt ?? null, stageHealth: r.twH ?? null, resultsDate: r.earnD ?? null, industry: r.ind ?? null, sector: r.sec ?? null,
+      opm: r.opmTTM ?? null, opmFY: r.opmFY ?? null, fcfm: r.fcfmTTM ?? null, roce: r.roceFY ?? null, roceP: r.roceP ?? null,   // zzz1375
       guidance: null,
     });
   }

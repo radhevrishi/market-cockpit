@@ -8,8 +8,12 @@ import NavLink from '@/components/NavLink';
 import { homeNews, type Mine, type NewsMk } from '@/lib/home-news';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList } from '@/lib/conviction-beats-us';
+import { topKeywordHits, crossStreams, homeDrop, STREAM_WORD, SMALL_MID_MAX_CR, type CrossRow, type KwRow, type Slim } from '@/lib/home-concall-streams';
+import { readDecisions, subscribeDecisions, type Decision } from '@/lib/decisions';   // zzz1375
+import { cbMarkReader } from '@/lib/cb-decisions';
+import { tgRejectState } from '@/lib/transformational/marks';
 
-const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '16px 18px', minWidth: 0 };
+const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '14px 16px', minWidth: 0 };
 function Card({ title, link, linkLabel, note, children }: { title: string; link: string; linkLabel: string; note?: string; children: ReactNode }) {
   return (
     <section style={card}>
@@ -177,6 +181,241 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
           })}
           {list.length > 7 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${list.length}`}</button> : null}
           <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Research leads, not buy calls: “confirmed” needs every check to pass on one management sentence. Click a row for the quote, next check and risk.</div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── zzz1372 — 🔎 Concall signals: Top keyword hits + cross-stream convergence (Concall Intelligence › Analytics) ──
+export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showIn: boolean; mineOf: (t: string) => Mine; entryOf: (t: string) => string | null; onCross?: (m: Map<string, string[]>) => void }) {
+  const [data, setData] = useState<{ kw: KwRow[]; cross: CrossRow[]; failed: number } | null>(null);
+  const [slim, setSlim] = useState<Map<string, Slim>>(new Map());
+  const [showOut, setShowOut] = useState(false);
+  useEffect(() => {
+    if (!showIn || data) return;
+    let alive = true;
+    const get = (u: string) => fetch(u, { signal: AbortSignal.timeout(45_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    Promise.all([
+      get('/api/v1/concall-intel/warrant-feed?days=30&threshold=0'),
+      get('/api/v1/concall-intel/live-feed?days=30'),
+      get('/api/v1/concall-intel/keyword-watch?days=30'),
+    ]).then(([w, b, k]) => {
+      if (!alive) return;
+      setData({ kw: topKeywordHits(k), cross: crossStreams(w, b, k), failed: [w, b, k].filter((x) => !x).length });
+    });
+    return () => { alive = false; };
+  }, [showIn, data]);
+  // market value + moving averages for the small / mid and extended checks (own effect: setData must not cancel it)
+  useEffect(() => {
+    if (!data) return;
+    const ts = [...new Set([...data.kw.slice(0, 60), ...data.cross.slice(0, 120)].map((x) => x.symbol))].filter((t) => !/^\d+$/.test(t));
+    if (!ts.length) return;
+    let alive = true;
+    fetch(`/api/v1/stock-screener?market=IN&tickers=${encodeURIComponent(ts.join(','))}`, { signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (alive && Array.isArray(j?.rows)) setSlim(new Map(j.rows.map((x: any) => [String(x.t).toUpperCase(), x]))); });
+    return () => { alive = false; };
+  }, [data]);
+  const keep = useCallback(<T extends { symbol: string }>(rows: T[]) => {
+    const kept: T[] = [], out: { r: T; why: string }[] = [];
+    for (const r of rows) { const d = homeDrop(slim.get(r.symbol)); if (d && mineOf(r.symbol) !== 'held') out.push({ r, why: d.why }); else kept.push(r); }
+    return { kept, out };
+  }, [slim, mineOf]);
+  const kw = useMemo(() => keep(data?.kw || []), [data, keep]);
+  const cross = useMemo(() => keep(data?.cross || []), [data, keep]);
+  useEffect(() => {
+    if (!onCross || !data) return;
+    onCross(new Map(cross.kept.map((c) => [c.symbol, c.streams.map((s) => STREAM_WORD[s])])));
+  }, [cross, data, onCross]);
+  if (!showIn) return null;
+  const tag = (t: string) => {
+    const mine = mineOf(t), entry = entryOf(t);
+    return <>{mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}{entry ? <span style={chip('color-mix(in srgb, var(--mc-cyan) 16%, transparent)', 'var(--mc-cyan)')} title={entry}>🎯 at an entry</span> : null}</>;
+  };
+  const mcOf = (t: string) => { const m = Number(slim.get(t)?.mc); return m > 0 ? `₹${Math.round(m).toLocaleString('en-IN')} Cr` : null; };
+  const row = (key: string, t: string, company: string, right: ReactNode, sub: string) => (
+    <div key={key} style={{ padding: '6px 0', borderTop: '1px solid var(--mc-border-1)' }}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <NavLink href={`/command-center?symbol=${encodeURIComponent(t)}&market=IN`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{t}</NavLink>
+        <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{company !== t ? company : ''}</span>
+        {tag(t)}
+        <span style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 800, whiteSpace: 'nowrap' }}>{right}</span>
+      </div>
+      <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>
+    </div>
+  );
+  const outN = kw.out.length + cross.out.length;
+  const head = (s: string) => <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--mc-text-2)', margin: '8px 0 2px', textTransform: 'uppercase', letterSpacing: 0.3 }}>{s}</div>;
+  return (
+    <Card title="🔎 Concall signals" link="/concall-intel?tab=analytics" linkLabel="Concall Analytics →"
+      note={data ? `India filings, 30 days · small / mid only (≤ ₹${SMALL_MID_MAX_CR.toLocaleString('en-IN')} Cr), extended names left out${data.failed ? ` · ${data.failed} of 3 feeds did not answer` : ''}` : undefined}>
+      {!data ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading warrants, bullish concalls and the keyword watch…</div> : (
+        <div>
+          {head(`Seen in 2+ streams (${cross.kept.length})`)}
+          {cross.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No small / mid name shows up in two streams right now.</div>
+            : cross.kept.slice(0, 8).map((c) => row(`x-${c.symbol}`, c.symbol, c.company,
+              <span style={{ color: c.count >= 3 ? 'var(--mc-bullish)' : '#F59E0B' }}>×{c.count}</span>,
+              [c.streams.map((s) => STREAM_WORD[s]).join(' + '), mcOf(c.symbol)].filter(Boolean).join(' · ')))}
+          {head('Top keyword hits')}
+          {kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>No keyword hits on small / mid names.</div>
+            : kw.kept.slice(0, 10).map((k, i) => row(`k-${k.symbol}`, k.symbol, k.company,
+              <span style={{ color: 'var(--mc-warn)' }} title="keyword hits in the filing">{k.hits} hits</span>,
+              [`#${i + 1}`, k.groups.slice(0, 3).join(' · ') || k.keywords.slice(0, 3).join(', '), mcOf(k.symbol)].filter(Boolean).join(' · ')))}
+          {outN ? (
+            <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--mc-text-4)' }}>
+              {outN} left out (large or extended) ·{' '}
+              <button type="button" onClick={() => setShowOut((v) => !v)} style={{ background: 'none', border: 0, padding: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 13.5, fontWeight: 700 }}>{showOut ? 'hide' : 'show'}</button>
+              {showOut ? <div style={{ marginTop: 4, lineHeight: 1.5 }}>{[...cross.out, ...kw.out.filter((o) => !cross.out.some((c) => c.r.symbol === o.r.symbol))].map((o) => `${o.r.symbol} (${o.why})`).join(' · ')}</div> : null}
+            </div>
+          ) : null}
+          <details style={{ marginTop: 8, fontSize: 13.5, color: 'var(--mc-text-3)' }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--mc-text-4)' }}>ⓘ How to read this</summary>
+            <div style={{ marginTop: 4, lineHeight: 1.45 }}>
+              The three streams are separate: a warrant filing, a concall the radar reads as bullish, and a filing that matches your keyword watch.
+              A name in 2 or 3 of them has wider evidence, not a higher chance of going up. Keyword hits count matched words in one filing; a high
+              count means the filing talks a lot about your themes. Check the chart and the latest results before acting. Names in 2+ streams that
+              are also at an entry count as one more tool on “New names at an entry”.
+            </div>
+          </details>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── zzz1375: 🏔️ Long-runway special situations · 🧬 Best transformational gainers ─────────────────
+// Both read slim server answers (/api/v1/home/long-runway, /api/v1/home/tg-best) that run the full pages' own logic.
+const capTxt = (m: string, v: number | null) => (v == null ? 'size n/a' : m === 'US' ? (v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`) : `₹${Math.round(v).toLocaleString('en-IN')} Cr`);
+const flag = (m: string) => (m === 'IN' ? '🇮🇳' : m === 'US' ? '🇺🇸' : '🌐');
+const PRI_COLOR: Record<string, string> = { VERY_HIGH: 'var(--mc-bullish)', HIGH: '#10B981', MEDIUM: '#F59E0B', LOW: 'var(--mc-text-4)' };
+const CH_COLOR: Record<string, string> = { HIGH: 'var(--mc-bullish)', MEDIUM: '#F59E0B', LOW: 'var(--mc-text-4)', UNLIKELY: 'var(--mc-text-4)' };
+
+function useSlim(url: string, on: boolean) {
+  const [j, setJ] = useState<any | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!on || j) return;
+    let alive = true;
+    fetch(url, { signal: AbortSignal.timeout(90_000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((x) => { if (!alive) return; if (x?.ok) setJ(x); else setErr(String(x?.error || 'not available')); })
+      .catch((e) => { if (alive) setErr(String(e?.message || e)); });
+    return () => { alive = false; };
+  }, [url, on, j]);
+  return { j, err };
+}
+
+export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean; mineOf: (t: string) => Mine }) {
+  const on = show('IN') || show('US');
+  const { j, err } = useSlim('/api/v1/home/long-runway', on);
+  const [all, setAll] = useState(false);
+  const rows: any[] = useMemo(() => (j?.rows || []).filter((r: any) => r.region === 'GLOBAL' ? true : show(r.region as NewsMk)), [j, show]);
+  if (!on) return null;
+  const shown = all ? rows : rows.slice(0, 6);
+  return (
+    <Card title="🏔️ Long-runway special situations" link="/special-situations?tab=radar" linkLabel="Special Situations →"
+      note={j ? `Event Radar names whose effect can last more than a year: multi-year first (2–5 years structural, transformational, Multibagger bucket), then a 4–8 quarter term stated in the source or a confirmed bottleneck · small & mid only${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · ranked by the radar's priority and evidence` : undefined}>
+      {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read Special Situations (${err}).` : 'Reading the Event Radar… (the first read after a restart takes up to a minute)'}</div>
+        : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No confirmed special situation with a runway of a year or more right now for this market.{j.mix ? ` The radar read ${j.confirmed} confirmed events; most state no term, so their duration is not established.` : ''}</div> : (
+        <div>
+          {shown.map((r) => {
+            const mine = mineOf(r.ticker);
+            const at = Date.parse(r.publishedAt || '');
+            return (
+              <details key={`${r.region}:${r.ticker}`} style={{ padding: '7px 0', borderTop: '1px solid var(--mc-border-1)' }}>
+                <summary style={{ listStyle: 'none', cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13.5 }}>{flag(r.region)}</span>
+                    <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=${r.region === 'US' ? 'US' : 'IN'}`} style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{r.ticker}</NavLink>
+                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</span>
+                    <span style={{ ...chip('transparent', PRI_COLOR[r.priorityKey] || 'var(--mc-text-3)'), border: `1px solid ${PRI_COLOR[r.priorityKey] || 'var(--mc-border-2)'}` }} title="Research priority from the Event Radar">{r.priority} priority</span>
+                    <span style={chip('color-mix(in srgb, var(--mc-cyan) 14%, transparent)', 'var(--mc-cyan)')} title={r.durationEvidence || 'How long the effect can last, from the radar'}>⏳ {r.tier === 'MULTI_YEAR' ? '' : '1–2 yrs · '}{r.duration}</span>
+                    {mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}
+                    <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{r.evidence} evidence · {capTxt(r.region, r.mcap)}{Number.isFinite(at) ? ` · ${ago(Date.now() - at)}` : ''}</span>
+                  </div>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}><span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}>{r.kind}: </span>{cut(r.event, 160)}</div>
+                  <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.35 }}>{cut(r.why, 170)}</div>
+                </summary>
+                <div style={{ fontSize: 14, color: 'var(--mc-text-2)', margin: '6px 0 2px 10px', lineHeight: 1.45, display: 'grid', gap: 3 }}>
+                  <div><b>Category:</b> {r.bucket}{r.stage ? ` · stage ${r.stage}` : ''}</div>
+                  {r.durationEvidence ? <div><b>Why it can run long:</b> {r.durationEvidence}</div> : null}
+                  {r.next ? <div><b>Next proof:</b> {r.next}</div> : null}
+                  {r.breaks?.length ? <div><b>What breaks it:</b> {r.breaks.join(' · ')}</div> : null}
+                  <div style={{ display: 'flex', gap: 12 }}>
+                    {r.feedEventId ? <NavLink href={`/special-situations?tab=all&event=${encodeURIComponent(r.feedEventId)}`} style={{ color: 'var(--mc-cyan)' }}>Open the event →</NavLink> : null}
+                    {r.sourceUrl ? <a href={r.sourceUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--mc-cyan)' }}>Source →</a> : null}
+                  </div>
+                </div>
+              </details>
+            );
+          })}
+          {rows.length > 6 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : null}
+          <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Same reads as the Special Situations Event Radar (confirmed events only; price never used). Research leads, not buy calls.{j.ageMin ? ` Read ${j.ageMin} min ago.` : ''}</div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; mineOf: (t: string) => Mine }) {
+  const on = show('IN') || show('US');
+  const { j, err } = useSlim('/api/v1/home/tg-best', on);
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  useEffect(() => { const load = () => setDecisions(readDecisions()); load(); return subscribeDecisions(load); }, []);
+  const [all, setAll] = useState(false);
+  const [since, setSince] = useState<Record<string, any>>({});
+  const { rows, rejected } = useMemo(() => {
+    let rej = 0;
+    const out = (j?.rows || []).filter((r: any) => show(r.market as NewsMk)).filter((r: any) => {
+      const d = cbMarkReader(decisions, r.market)(r.ticker).decision;
+      if (tgRejectState(d?.status, d?.date, r.latestSession) === 'hidden') { rej++; return false; }
+      return true;
+    });
+    return { rows: out as any[], rejected: rej };
+  }, [j, show, decisions]);
+  const shown = all ? rows : rows.slice(0, 6);
+  const keys = useMemo(() => shown.map((r) => `${r.key}:${r.firstSession}`), [shown]);
+  useEffect(() => {
+    const want = keys.filter((k) => !(k in since));
+    if (!want.length) return;
+    let alive = true;
+    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want }), signal: AbortSignal.timeout(30_000) })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((x) => { if (alive) setSince((p) => { const n = { ...p }; for (const k of want) n[k] = x?.moves?.[k] ?? null; return n; }); });
+    return () => { alive = false; };
+  }, [keys]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!on) return null;
+  return (
+    <Card title="🧬 Best transformational gainers" link="/transformational-gainers" linkLabel="Transformational Gainers →"
+      note={j ? `60 days · strong events only, small & mid, US quality · ranked by multibagger potential (rules + AI) · ${j.companies} on the board${rejected ? ` · ${rejected} you rejected hidden` : ''}` : undefined}>
+      {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read the board (${err}).` : 'Reading the board…'}</div>
+        : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No strong transformational event on the board for this market.</div> : (
+        <div>
+          {shown.map((r) => {
+            const mine = mineOf(r.ticker);
+            const sa = since[`${r.key}:${r.firstSession}`];
+            return (
+              <NavLink key={r.key} href={`/transformational-gainers`} style={{ display: 'block', padding: '7px 0', borderTop: '1px solid var(--mc-border-1)', textDecoration: 'none', color: 'inherit' }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13.5 }}>{flag(r.market)}</span>
+                  <span style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)' }}>{r.ticker}</span>
+                  <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</span>
+                  <span style={{ ...chip('transparent', CH_COLOR[r.chance.label]), border: `1px solid ${CH_COLOR[r.chance.label]}` }} title={`Multibagger potential ${r.chance.score}/100 (${r.chance.from})`}>{r.chance.label === 'HIGH' ? 'High' : r.chance.label === 'MEDIUM' ? 'Medium' : r.chance.label === 'LOW' ? 'Low' : 'Unlikely'} potential · {r.chance.score}</span>
+                  {r.strength === 'TRANSFORMATIONAL' ? <span style={chip('color-mix(in srgb, var(--mc-bullish) 16%, transparent)', 'var(--mc-bullish)')}>Transformational</span> : null}
+                  {r.cupid != null && r.cupid >= 65 ? <span style={chip('color-mix(in srgb, #A78BFA 18%, transparent)', '#A78BFA')} title="Next Cupid score">Cupid {r.cupid}</span> : null}
+                  {r.pgel != null && r.pgel >= 60 ? <span style={chip('color-mix(in srgb, #A78BFA 18%, transparent)', '#A78BFA')} title="Next PGEL score">PGEL {r.pgel}</span> : null}
+                  {mine ? <span style={chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2])}>{MINE_CHIP[mine][0]}</span> : null}
+                  <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap' }}>{capTxt(r.market, r.marketCap)} · {r.events} event{r.events === 1 ? '' : 's'} · last {r.latestSession.slice(5)}</span>
+                </div>
+                <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}>{cut(r.whatChanged || r.headline, 170)}</div>
+                <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2 }}>
+                  {[r.theme, r.durationYears ? `lasts ~${r.durationYears} yr` : null].filter(Boolean).join(' · ')}
+                  {' · '}{sa === undefined ? 'since added: …' : sa == null || !sa.sessions ? 'since added: —' : <>since added ({r.firstSession.slice(5)}): <b style={{ color: sa.pct >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{sa.pct >= 0 ? '+' : ''}{Number(sa.pct).toFixed(1)}%</b></>}
+                </div>
+              </NavLink>
+            );
+          })}
+          {rows.length > 6 ? <button type="button" onClick={() => setAll((v) => !v)} style={{ marginTop: 6, background: 'none', border: 0, color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 14, fontWeight: 700, padding: 0 }}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : null}
+          <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 6 }}>Same filters and order as the board's default view. Research leads, not buy calls.</div>
         </div>
       )}
     </Card>

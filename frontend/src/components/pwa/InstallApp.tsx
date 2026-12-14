@@ -9,6 +9,8 @@ import { Download, Share, Smartphone } from 'lucide-react';
 import { useInstallState, promptInstall, hintDismissed, dismissHint } from './pwa-state';
 import s from './pwa.module.css';
 
+const isMacDesktop = () => typeof navigator !== 'undefined' && /Macintosh/.test(navigator.userAgent || '') && !((navigator as any).maxTouchPoints > 1);
+
 export function InstallBanner() {
   const st = useInstallState();
   const [ready, setReady] = useState(false);
@@ -49,7 +51,7 @@ export function InstallAppCard({ compact = false }: { compact?: boolean }) {
 
   return (
     <section className={s.card} style={compact ? { margin: 0 } : undefined} aria-label="Install app">
-      <h2 className={s.cardTitle}><Smartphone size={18} aria-hidden /> Market Cockpit on your phone</h2>
+      <h2 className={s.cardTitle}><Smartphone size={18} aria-hidden /> Market Cockpit as an app</h2>
       {st.standalone ? (
         <div className={s.ok}>✓ You&rsquo;re using the installed app.</div>
       ) : st.canPrompt ? (
@@ -63,6 +65,17 @@ export function InstallAppCard({ compact = false }: { compact?: boolean }) {
             <Download size={15} style={{ verticalAlign: '-3px', marginRight: 6 }} aria-hidden />Install app
           </button>
           {msg && <div className={s.muted} style={{ marginTop: 8 }}>{msg}</div>}
+        </>
+      ) : isMacDesktop() ? (
+        // zzz1379 — Mac: the portal becomes a real Dock app (own window, Dock icon with a badge, ⌘1–7 hubs, notifications)
+        <>
+          <div className={s.muted}>On your Mac, either browser turns it into a Dock app with its own window:</div>
+          <ol className={s.cardSteps}>
+            <li><b>Safari</b> (macOS 14+): <b>File → Add to Dock…</b> → Add. Log in once inside the app.</li>
+            <li><b>Chrome</b>: <b>⋮ → Cast, save and share → Install page as app…</b> (or the install icon at the right of the address bar).</li>
+            <li>Open <b>Cockpit</b> from the Dock. The Dock icon shows how many things need you today; right-click it for quick links.</li>
+            <li>In the app: <b>⌘1–7</b> the seven hubs, <b>⌘0</b> Home, <b>⌘K</b> search, <b>⌘[ / ⌘]</b> back / forward, <b>?</b> all shortcuts.</li>
+          </ol>
         </>
       ) : st.ios ? (
         <ol className={s.cardSteps}>

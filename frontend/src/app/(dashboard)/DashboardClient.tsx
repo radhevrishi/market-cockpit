@@ -33,6 +33,7 @@ import VaultSyncNotice from '@/components/VaultSyncNotice';
 // zzz796 — installable app: phone tab bar, favourites sheet, menu drawer, install help.
 import MobileNav from '@/components/pwa/MobileNav';
 import { InstallBanner } from '@/components/pwa/InstallApp';
+import DesktopShortcuts from '@/components/pwa/DesktopShortcuts';   // zzz1379 — Mac app: ⌘1–7 hubs, ? list
 import pwa from '@/components/pwa/pwa.module.css';
 import { navPrefetch, shellFetchJson, whenIdle } from '@/lib/shell-fetch';
 const AlertBell = dynamic(() => import('@/components/alerts/AlertBell'), { ssr: false });   // zzz1054
@@ -726,6 +727,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         onSignOut={handleSignOut}
       />
       <InstallBanner />
+      <DesktopShortcuts />
 
       {/* Click-away for user menu */}
       {userMenu && (

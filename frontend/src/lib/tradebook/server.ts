@@ -10,7 +10,7 @@ import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
 import { istDateIso } from '../calendar-dates';
 import {
-  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, tradebookValuationDate, windowReturn, fyOf,
+  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, dropDemergerSplits, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, tradebookValuationDate, windowReturn, fyOf,
   type Flow, type Ledger, type Split, type Trade, type TradebookGrowthPoint, type WindowReturn,
   stockScorecard, holdBuckets, afterSale, type StockScore, type HoldBucket, type AfterSale,
 } from './core';
@@ -232,7 +232,7 @@ export interface TradebookAnalytics {
 // are worked out again only when the owner asks (↻ Recompute → force) or uploads new trades (the upload asks with force).
 // A stored result built from fewer trades or by an older version is still served, marked `stale` / `outdated`.
 const STORE_KEY = 'tradebook:analytics:v1';
-export const ANALYTICS_VERSION = 'zzz1252';
+export const ANALYTICS_VERSION = 'zzz1374';
 type Stored = { sig: string; version: string; data: TradebookAnalytics };
 let _cache: Stored | null = null;
 let _running: { sig: string; promise: Promise<TradebookAnalytics> } | null = null;
@@ -314,12 +314,17 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
   const inferred = inferIsinSplits(rawTrades);
   const splitMap = new Map<string, Split[] | undefined>();
   const fromTrades: string[] = [];
+  const demergerNotes: string[] = [];
   for (const [isin, ts] of symsOf) {
-    const r = splitsForInstrument(ts, (t) => closeAt(px.get(isin), t), px.get(isin)?.splits, inferred.get(isin));
+    const r0 = splitsForInstrument(ts, (t) => closeAt(px.get(isin), t), px.get(isin)?.splits, inferred.get(isin));
+    const dm = dropDemergerSplits([...ts.map((x: any) => String(x.symbol ?? '')), nowSymbol.get(isin) ?? '', pre.symbolOf.get(isin) ?? ''], r0.splits);   // zzz1374
+    if (dm.dropped.length) demergerNotes.push(`${nowSymbol.get(isin) ?? pre.symbolOf.get(isin) ?? isin} (${dm.dropped.map((x) => isoDay(x.t)).join(', ')})`);
+    const r = { ...r0, splits: dm.splits };
     splitMap.set(isin, r.splits);
     if (r.source === 'trades') fromTrades.push(`${nowSymbol.get(isin) ?? pre.symbolOf.get(isin) ?? isin} (${(r.splits || []).map((x) => `${isoDay(x.t)} ×${+x.ratio.toFixed(2)}`).join(', ') || 'none'})`);
   }
   const splitsOf = (isin: string): Split[] | undefined => splitMap.get(isin);
+  if (demergerNotes.length) notes.push(`A price drop on a demerger is not a split — no share-count change applied for: ${demergerNotes.join('; ')}.`);
   if (fromTrades.length) notes.push(`Split / bonus records that did not match your trade prices were read from the trades instead (price ÷ that day's adjusted close): ${fromTrades.slice(0, 20).join('; ')}${fromTrades.length > 20 ? ' …' : ''}.`);
   const l: Ledger = buildLedger(trades, splitsOf, openAt);
   const benchAt = bench ? (t: number) => closeAt(bench, t) : undefined;

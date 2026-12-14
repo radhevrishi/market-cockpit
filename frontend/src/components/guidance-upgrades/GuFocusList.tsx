@@ -22,14 +22,16 @@ import { GuAiCheckPanel, useGuAiCheck } from './GuAiCheck';
 import { aiFocusRows, type AiCheckTarget } from '@/lib/gu-ai-check';
 import { guDecision, DECISION_META, DELIVERY_META, type GuDecision, type Decision } from '@/lib/gu-decision';
 import { trackRecord, TRACK_META, type TrackEntry, type TrackRecord } from '@/lib/gu-track-record';
+import { multibaggerScore, type Multibagger } from '@/lib/gu-multibagger';   // zzz1377
+import { useRadarReads, MbCell, MbHead, MbBreakdownRow } from './GuMultibagger';
 
 /** zzz1142 (evening verification E1) — every header and cell carries its column's NAME (`data-c`), and Compact hides columns by name
  *  (price, EPS estimate, source), never by position: a "no fair value" cell spanning two columns shifted the positions, so Compact hid
  *  the Opportunity score and left the EPS estimate under the Opportunity heading. */
 /** Columns Compact hides, by name (see the CSS in gu-tokens). */
 export const COMPACT_HIDDEN = ['price', 'eps', 'source'];
-export const COLS_A = ['rank', 'company', 'raised', 'reported', 'price', 'fair', 'upside', 'eps', 'opp', 'sky', 'verdict'];
-export const COLS_B = ['rank', 'company', 'growth', 'source', 'reported', 'price', 'fair', 'upside', 'eps', 'opp', 'sky', 'verdict'];
+export const COLS_A = ['rank', 'company', 'raised', 'reported', 'price', 'fair', 'upside', 'eps', 'opp', 'sky', 'mb', 'verdict'];
+export const COLS_B = ['rank', 'company', 'growth', 'source', 'reported', 'price', 'fair', 'upside', 'eps', 'opp', 'sky', 'mb', 'verdict'];
 function FocusTable({ title, sub, head, colIds, empty, children, tableId }: { title: string; sub: string; head: React.ReactNode[]; colIds: string[]; empty: string; children: React.ReactNode; tableId?: 'A' | 'B' }) {
   const th: React.CSSProperties = { textAlign: 'left', padding: '6px 8px', fontSize: 11, fontWeight: 800, color: R.dim, borderBottom: `1px solid ${tint(R.grey, 40)}`, whiteSpace: 'nowrap' };
   const has = React.Children.toArray(children).length > 0;   // zzz906: toArray drops false / null
@@ -88,7 +90,7 @@ const VERDICT_COLOR: Record<FocusVerdict, string> = { 'TOP FOCUS': R.green, 'STR
 const FLAG = { IN: '🇮🇳', US: '🇺🇸' } as const;
 type Mk = 'ALL' | 'IN' | 'US';
 const FOCUS_STEP = 20;
-type SortBy = 'rank' | 'score' | 'opp' | 'new' | 'old' | 'conv';   // zzz927: 'new' / 'old' = by the date the news was reported
+type SortBy = 'rank' | 'score' | 'opp' | 'new' | 'old' | 'conv' | 'mb';   // zzz927: 'new' / 'old' = by the date the news was reported
 // zzz1223 — section C said "+15% · +20%" with no measure, and long worked-out texts; each figure now names its measure and is short
 const METRIC_WORD_C: Record<string, string> = { REVENUE: 'Revenue', EBITDA: 'EBITDA', NET_PROFIT: 'PAT', PAT: 'PAT', EPS: 'EPS', ADJ_EPS: 'Adj. EPS', EBIT: 'EBIT', FCF: 'FCF', OP_MARGIN: 'Op. margin', EBITDA_MARGIN: 'EBITDA margin' };
 const metricWord = (m: unknown) => METRIC_WORD_C[String(m || '')] || (m ? String(m).replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : '');
@@ -296,10 +298,31 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
     return m;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listed, facts, skyFailed, scores, fvs, opps, rwIn, rwUs, tracks]);
+  // zzz1377 — multibagger score per row (inflection ladder, Story → Evidence, transformations at once, validation)
+  const radarSig = useMemo(() => Array.from(new Set(listed.filter((r) => r.market === 'IN' && r.ticker).map((r) => r.ticker!.toUpperCase()))).sort().join(','), [listed]);
+  const radar = useRadarReads(radarSig);
+  const mbs = useMemo(() => {
+    const m = new Map<string, Multibagger | null>();
+    for (const r of listed) {
+      const k = skyKey(r);
+      if (k && !(k in facts) && !skyFailed) { m.set(r.key, null); continue; }
+      const fv = fvs.get(r.key) ?? null;
+      m.set(r.key, multibaggerScore({ row: r, facts: k ? facts[k] ?? null : null, decision: decs.get(r.key) ?? null, sky: scores.get(r.key) ?? null,
+        fvUpsidePct: fv?.ok && fv.base ? fv.base.upsidePct : null, rewarded: rwOf(r)?.rewarded === true, radar: r.market === 'IN' && r.ticker ? radar[r.ticker.toUpperCase()] ?? null : null }));
+    }
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed, facts, skyFailed, decs, scores, fvs, radar, rwIn, rwUs]);
+  const [mbMin, setMbMin] = useState(0);
+  const [openMb, setOpenMb] = useState<string | null>(null);
+  const byMb = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i })).sort((a, b) => (mbs.get(b.r.key)?.score ?? -1) - (mbs.get(a.r.key)?.score ?? -1) || a.i - b.i).map((x) => x.r);
+  const mbOk = (r: FocusRow) => !mbMin || (mbs.get(r.key)?.score ?? -1) >= mbMin;
+  const mbCell = (r: FocusRow) => <MbCell m={mbs.get(r.key) ?? null} open={openMb === r.key} onToggle={() => setOpenMb((v) => (v === r.key ? null : r.key))} td={td} />;
+  const mbOpen = (r: FocusRow, cols: number) => { const m = openMb === r.key ? mbs.get(r.key) : null; return m ? <MbBreakdownRow key={`${r.key}-mb`} m={m} cols={cols} /> : null; };
   const byConv = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i, d: decs.get(r.key) })).sort((a, b) => (a.d ? DECISION_META[a.d.decision].order : 9) - (b.d ? DECISION_META[b.d.decision].order : 9) || (b.d?.conviction ?? -1) - (a.d?.conviction ?? -1) || a.i - b.i).map((x) => x.r);
   const decOk = (r: FocusRow) => !decFilter || decs.get(r.key)?.decision === decFilter;
-  const raisedSorted = (sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk);
-  const growthSorted = (sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk);
+  const raisedSorted = (sortA === 'mb' ? byMb(raisedAll) : sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk).filter(mbOk);
+  const growthSorted = (sortB === 'mb' ? byMb(growthAll) : sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk).filter(mbOk);
   const fvCell = (r: FocusRow) => <FvCells fv={fvs.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} td={td} />;
   const raisedRows = allA ? raisedSorted : raisedSorted.slice(0, FOCUS_STEP);
   const growthRows = allB ? growthSorted : growthSorted.slice(0, FOCUS_STEP);
@@ -391,6 +414,9 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
           <b>Reported</b> is the date of the announcement or document the row comes from — click its header to sort newest or oldest first. <b>Fair value</b> uses the same method as the Auto-Valuation page on the company's own public figures: next-year sales or profit grown at the guided growth, times the sector's usual multiples (P/E, EV/EBITDA, P/S blended), with a bear and a bull case on hover. It needs no AI. A dash means a figure is missing or looks wrong (reason on hover); banks, lenders and insurers show a dash because they are valued on book value. “check” means upside above +150%, methods that disagree, or growth that was capped. An estimate, not advice.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
+          <b>Multibagger score</b> (your three frameworks): growth runway guided 20 · guidance credibility 15 (raise, delivery, track record, freshness, cut) · inflection stage 15 (10-stage ladder; sweet spot 3–7 full points, read from the company's concall on the Transformation Radar, else from the figures — only stages 6–8 can be proved by figures) · Story → Evidence 15 (the 11 checks; a check with no proof never counts) · transformations at once 15 (the 15 patterns, related ones counted once, "perception" never; 3+ = full) · validation 20 (revenue growth, EBITDA margin, cash conversion, return on capital, valuation). Caps: large company 55, guidance cut / far behind 50, unreliable track record 60, loss-making without free cash 55, evidence 2 of 11 or less 60, price already assumes the plan 65, already up 40%+ in 3 months 70; red flags (dilution, promoter selling, other income, slower-paying customers) −4 each. Under half the weight known = "not enough data". Bands: 75+ high · 60–74 good · 45–59 watch. Click a score for every part. A research lead, not a recommendation.
+        </div>
+        <div style={{ fontSize: 12, color: R.dim }}>
           <b>Opportunity</b> is a separate score from Sky Gold: Sky Gold asks whether the business can carry the plan; Opportunity asks how much the guidance changes profit and how supportive the setup is. It is built from six parts — implied EPS growth, raise quality (broad improvement, operating leverage, revenue only, or low quality), whether the guided growth is feasible from here, fair-value upside (only when not marked “check”), how long the guidance runs, and, for USA names, guided growth against the analyst EPS estimate (India has no such source, so nothing is shown). <b>Implied EPS</b> is the profit growth the guidance points to with the share count unchanged; a “~” means a rough estimate (sales growth at today's margin). A part that is not known earns nothing, and a high score needs most parts known and strong. Click the score for every part, the old → new change, and the growth still needed in the rest of the year. Public figures only, no AI.
         </div>
         </div>
@@ -414,6 +440,10 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               <button key={d} type="button" aria-pressed={decFilter === d} title={DECISION_META[d].help} style={{ ...pillStyle(decFilter === d, DECISION_META[d].color) }} onClick={() => setDecFilter((v) => (v === d ? null : d))}>
                 {DECISION_META[d].label} ({cnt.get(d)})
               </button>))}
+            <span role="group" aria-label="Multibagger filter" style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginLeft: 6 }}>
+              <b style={{ fontSize: 12.5 }}>Multibagger:</b>
+              {[0, 45, 60, 75].map((v) => <button key={v} type="button" aria-pressed={mbMin === v} style={pillStyle(mbMin === v, R.green)} onClick={() => setMbMin(v)}>{v ? `${v}+` : 'Any'}{v ? ` (${[...raisedAll, ...growthAll].filter((r) => (mbs.get(r.key)?.score ?? -1) >= v).length})` : ''}</button>)}
+            </span>
             <span style={{ fontSize: 11.5, color: R.dim }}>Delivery = the quarters reported since the guide against the guided rate. "Re-confirm" = newer results are out — let the 🤖 AI check read the newest call.</span>
           </div>
         );
@@ -422,7 +452,7 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
         <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : 'No names for this market in the current data.'}</div>
       ) : (<>
         <FocusTable tableId="A" title={`A. Raised their guidance (${raisedAll.length})`} sub={`Old and new figures both read from the company's own filing, ${window} window.${smallRaises ? ` ${smallRaises} small raise${smallRaises === 1 ? '' : 's'} (under 5%, or only EPS from a small base) left out.` : ''}`}
-          head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, <DecHead key="v" sort={sortA} onSort={() => setSortA('conv')} />]} colIds={COLS_A} empty="No raise of 5% or more in this window for this market.">
+          head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, <MbHead key="m" on={sortA === 'mb'} onSort={() => setSortA((v) => (v === 'mb' ? 'conv' : 'mb'))} />, <DecHead key="v" sort={sortA} onSort={() => setSortA('conv')} />]} colIds={COLS_A} empty="No raise of 5% or more in this window for this market.">
           {raisedRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
@@ -435,15 +465,17 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               </td>
               <td style={{ ...td, whiteSpace: 'nowrap' }} data-reported>{reportedLabel(r.raiseDate)}</td>
               {figuresCells(r)}
+              {mbCell(r)}
               <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} dec={decs.get(r.key) ?? null} />
             </tr>
             {skyOpen(r, COLS_A.length - hiddenIn(COLS_A))}
+            {mbOpen(r, COLS_A.length - hiddenIn(COLS_A))}
             {oppOpen(r, COLS_A.length - hiddenIn(COLS_A))}
           </React.Fragment>))}
           {raisedAll.length > FOCUS_STEP && <MoreRow shown={raisedRows.length} total={raisedAll.length} open={allA} onToggle={() => setAllA((v) => !v)} cols={COLS_A.length - hiddenIn(COLS_A)} />}
         </FocusTable>
         <FocusTable tableId="B" title={`B. Guiding 30%+ growth — no qualifying raise in this window (${growthAll.length})`} sub="Active guidance with 30%+ growth and no raise qualifying for table A in the selected window. This can include first guidance, repeats, older raises, or a small raise."
-          head={[<RankHead key="n" sort={sortB} onReset={() => setSortB('rank')} />, 'Company', 'Growth guided', 'Source', <DateHead key="d" sort={sortB} onSort={() => setSortB((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortB} onSort={() => setSortB((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortB} onSort={() => setSortB((v) => (v === 'score' ? 'rank' : 'score'))} />, <DecHead key="v" sort={sortB} onSort={() => setSortB('conv')} />]} colIds={COLS_B} empty="No 30%+ growth guidance for this market.">
+          head={[<RankHead key="n" sort={sortB} onReset={() => setSortB('rank')} />, 'Company', 'Growth guided', 'Source', <DateHead key="d" sort={sortB} onSort={() => setSortB((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS estimate (fixed shares)', <OppHead key="o" sort={sortB} onSort={() => setSortB((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortB} onSort={() => setSortB((v) => (v === 'score' ? 'rank' : 'score'))} />, <MbHead key="m" on={sortB === 'mb'} onSort={() => setSortB((v) => (v === 'mb' ? 'conv' : 'mb'))} />, <DecHead key="v" sort={sortB} onSort={() => setSortB('conv')} />]} colIds={COLS_B} empty="No 30%+ growth guidance for this market.">
           {growthRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
@@ -457,9 +489,11 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               </td>
               <td style={{ ...td, whiteSpace: 'nowrap' }} data-reported>{reportedLabel(r.growthDate)}</td>
               {figuresCells(r)}
+              {mbCell(r)}
               <VerdictCell r={r} td={td} fv={fvs.get(r.key) ?? null} dec={decs.get(r.key) ?? null} />
             </tr>
             {skyOpen(r, COLS_B.length - hiddenIn(COLS_B))}
+            {mbOpen(r, COLS_B.length - hiddenIn(COLS_B))}
             {oppOpen(r, COLS_B.length - hiddenIn(COLS_B))}
           </React.Fragment>))}
           {growthAll.length > FOCUS_STEP && <MoreRow shown={growthRows.length} total={growthAll.length} open={allB} onToggle={() => setAllB((v) => !v)} cols={COLS_B.length - hiddenIn(COLS_B)} />}

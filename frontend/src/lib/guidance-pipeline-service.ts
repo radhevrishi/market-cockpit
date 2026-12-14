@@ -52,11 +52,14 @@ export function pipelineView(ev: PipelineEvidence, claimRows: GuUniverseRecordX[
 }
 export function allWindows(ev: PipelineEvidence, now: Date, market?: 'IN' | 'US'): Record<'IN' | 'US', Record<GuWindowKey, WindowQuery>> {
   const out: any = { IN: {}, US: {} };
+  // zzz1378: mark extracted documents once (was ev.extracted.some(...) per document per window: docs × results × 12, a 5–7 s pause each hour)
+  const done = new Set(ev.extracted.map((e) => e.docId));
+  const docs = ev.docs.map((r) => (done.has(r.docId) ? { ...r, extracted: true } : r));
   for (const m of ['IN', 'US'] as const) {
     if (market && m !== market) continue;
     // zzz916: India items delegated to the documents collector are not waiting here
     const waiting = ev.queue.filter((x) => x.market === m && !(x as any).delegated_to && (x.processing_status === 'QUEUED' || x.processing_status === 'READING' || x.processing_status === 'FAILED')).length;
-    for (const k of Object.keys(WINDOW_DAYS) as GuWindowKey[]) out[m][k] = windowQuery(m, k, now, ev.docs.map((r) => (ev.extracted.some((e) => e.docId === r.docId) ? { ...r, extracted: true } : r)), ev.extracted, ev.coverage[m], waiting);
+    for (const k of Object.keys(WINDOW_DAYS) as GuWindowKey[]) out[m][k] = windowQuery(m, k, now, docs, ev.extracted, ev.coverage[m], waiting);
   }
   return out;
 }
