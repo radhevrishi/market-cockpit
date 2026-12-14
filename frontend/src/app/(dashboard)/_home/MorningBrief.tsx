@@ -9,7 +9,7 @@
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
 import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { Children, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
 import { setDockBadge } from '@/components/pwa/DesktopShortcuts';
 import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
@@ -151,8 +151,28 @@ function Card({ id, title, link, linkLabel = 'Open →', children, note }: { id?
   );
 }
 // zzz1379 — masonry columns: cards stack top-down in each column, so a short card leaves no blank space beside a tall one
-const masonry: CSSProperties = { columnWidth: 440, columnGap: 14 };
-const brick: CSSProperties = { breakInside: 'avoid', display: 'inline-block', width: '100%', marginBottom: 14, verticalAlign: 'top' };
+// zzz1383 — CSS columns balanced badly (a long sell-rule card left the rest of the row empty). Cards now go into explicit
+// columns in reading order (1st, 2nd, 3rd… across, then the next row), each column stacking its cards with no gaps.
+const brick: CSSProperties = { minWidth: 0 };
+function Masonry({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [cols, setCols] = useState(2);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const fit = () => setCols(Math.max(1, Math.min(4, Math.floor((el.clientWidth + 14) / (440 + 14)))));
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const items = Children.toArray(children);
+  const columns: ReactNode[][] = Array.from({ length: cols }, () => []);
+  items.forEach((c, i) => columns[i % cols].push(c));
+  return (
+    <div ref={ref} style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 14, alignItems: 'start' }}>
+      {columns.map((col, i) => <div key={i} style={{ display: 'grid', gap: 14, alignContent: 'start', minWidth: 0 }}>{col}</div>)}
+    </div>
+  );
+}
 function SectionHead({ id, n, title, sub }: { id: string; n: number; title: string; sub: string }) {
   return (
     <div id={id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '6px 2px -4px', scrollMarginTop: 90, borderBottom: '2px solid var(--mc-border-2)', paddingBottom: 5 }}>
@@ -479,8 +499,10 @@ export default function MorningBrief() {
   }, [exitAlerts, gradesShown, soonHeld]);
   const actionCount = actionItems.length;
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [exitsAll, setExitsAll] = useState(false);
+  const actionsReady = held != null && exits != null && grades != null && soon != null;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
-  useEffect(() => { if (held != null) setDockBadge(actionCount); }, [held, actionCount]);
+  useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
 
   return (
     <div data-testid="morning-brief" style={{ display: 'grid', gap: 14, marginBottom: 18, fontFamily: 'Inter, "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif', lineHeight: 1.45 }}>
@@ -489,7 +511,7 @@ export default function MorningBrief() {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
           <span style={{ fontSize: 14.5, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
-          {held == null ? <span style={{ marginLeft: 'auto' }} /> : actionCount ? (
+          {!actionsReady ? <span style={{ marginLeft: 'auto', fontSize: 14, color: 'var(--mc-text-4)' }}>checking your book…</span> : actionCount ? (
             <button type="button" data-testid="home-actions-toggle" onClick={() => setActionsOpen((v) => !v)} aria-expanded={actionsOpen}
               style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-warn)', background: 'transparent', border: '1px solid var(--mc-warn)', borderRadius: 999, padding: '3px 12px', cursor: 'pointer' }}>
               {actionCount} thing{actionCount === 1 ? '' : 's'} need{actionCount === 1 ? 's' : ''} you today {actionsOpen ? '▲' : '▼'}
@@ -628,17 +650,22 @@ export default function MorningBrief() {
 
       {/* zzz1379 — Home sections: one heading each, cards flow in columns (no blank gaps under short cards) */}
       <SectionHead id="home-act" n={1} title="Act on your book" sub="sell rules and results on what you own" />
-      <div style={masonry}>
+      <Masonry>
           <div style={brick}>
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
-                {exitAlerts.map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
+                {(exitsAll ? exitAlerts : exitAlerts.slice(0, 6)).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
                     left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
                     right={<span style={{ color: tone(x.rightPct) }}>{x.right}</span>}
                     sub={x.sub} />
                 ); })}
+                {exitAlerts.length > 6 ? (
+                  <button type="button" onClick={() => setExitsAll((v) => !v)} style={{ margin: '6px 0', background: 'transparent', border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '3px 12px', color: 'var(--mc-cyan)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+                    {exitsAll ? 'Show fewer' : `Show all ${exitAlerts.length}`}
+                  </button>
+                ) : null}
                 {nearExit.slice(0, 5).map(({ h, r }) => (
                   <Line key={`n-${h.market}:${h.sym}`} href="/exit-rules"
                     left={<><Flag m={h.market} /> {h.sym} · close to its sell level</>}
@@ -684,9 +711,9 @@ export default function MorningBrief() {
             )}
           </Card>
           </div>
-      </div>
+      </Masonry>
       <SectionHead id="home-ideas" n={2} title="New opportunities" sub="names you do not own — catalysts, entries, fresh beats, concall signals" />
-      <div style={masonry}>
+      <Masonry>
           <div style={brick}>
           <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →"
             note={<>{`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}<ExtNote n={catExtHidden} on={showExt} set={setShowExt} /></>}>
@@ -775,13 +802,13 @@ export default function MorningBrief() {
           <div style={brick}>
           <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
           </div>
-      </div>
+      </Masonry>
       <SectionHead id="home-change" n={3} title="Businesses changing" sub="long-runway situations, transformational gainers, concall transformations" />
-      <div style={masonry}>
+      <Masonry>
           <div style={brick}><LongRunwayCard show={newsShow} mineOf={mineOf} /></div>
           <div style={brick}><TgBestCard show={newsShow} mineOf={mineOf} /></div>
           <div style={brick}><TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} /></div>
-      </div>
+      </Masonry>
       <SectionHead id="home-news" n={4} title="News on your names" sub="owned, bench and watchlist first" />
       <NewsCard show={newsShow} mineOf={mineOf} />
     </div>

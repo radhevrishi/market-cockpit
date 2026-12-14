@@ -4966,4 +4966,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1382 (14 Dec): Zerodha login survives restarts — `lib/zerodha-session-store.ts` keeps the Kite session ENCRYPTED (AES-256-GCM,
   key = SHA-256 of KITE_API_SECRET + CRON_SECRET) in KV `zerodha:auto-session:v1` until its 06:00 IST expiry; cleared when the sync
   stops (kept when a new login replaces it); `resumeAutoSync()` (instrumentation, web process only) re-arms the 08:00 / 12:00 checks.
+- zzz1383 (14 Dec): Home cards laid out by `Masonry` (MorningBrief: explicit columns from the width, cards in reading order, each
+  column stacked) — CSS columns had left a whole row empty beside the long sell-rule card. Sell-rule card shows 6 + "Show all N";
+  the "N things need you today" button waits for exits / grades / calendar ("checking your book…") instead of saying "Nothing urgent"
+  while loading. ops/storage table query fixed (ambiguous relname). Live 14 Dec: job worker started for build-screener-in, ran it,
+  stopped after 90 s idle (system-status memory.jobWorker).
 

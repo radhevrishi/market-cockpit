@@ -37,7 +37,7 @@ test('manifest: Mac app opens in the existing window; Home has four numbered sec
   assert.ok(m.shortcuts.length >= 1 && m.shortcuts.length <= 10);
   const home = readFileSync(join(__dirname, '..', '..', 'app', '(dashboard)', '_home', 'MorningBrief.tsx'), 'utf8');
   for (const id of ['home-book', 'home-act', 'home-ideas', 'home-change', 'home-news']) assert.ok(home.includes(`id="${id}"`) || home.includes(`'${id}'`), id);
-  assert.match(home, /columnWidth: 440/);
-  assert.match(home, /breakInside: 'avoid'/);
+  assert.match(home, /function Masonry/);   // zzz1383 — explicit columns (CSS columns left blank space)
   assert.match(home, /setDockBadge\(actionCount\)/);
+  assert.match(home, /actionItems\.map/);   // zzz1381 — the count opens exactly its list
 });

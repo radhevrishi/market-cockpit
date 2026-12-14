@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const top = Math.min(200, Number(req.nextUrl.searchParams.get('top')) || 80);
   const safe = async (q: string, p?: any[]) => { try { return await dbQuery(q, p); } catch (e: any) { errors.push(String(e?.message || e).slice(0, 200)); return []; } };
   const errors: string[] = [];
-  const tables = await safe(`SELECT relname AS t, pg_total_relation_size(c.oid) AS bytes, n_live_tup AS rows, n_dead_tup AS dead
+  const tables = await safe(`SELECT s.relname AS t, pg_total_relation_size(c.oid) AS bytes, s.n_live_tup AS rows, s.n_dead_tup AS dead
     FROM pg_class c JOIN pg_stat_user_tables s ON s.relid = c.oid ORDER BY 2 DESC LIMIT 40`);
   // family = key up to its 2nd ':' (e.g. "graded:v8"), with digits / dates folded so per-day keys group together
   const fam = await safe(`SELECT regexp_replace(split_part(k, ':', 1) || ':' || split_part(k, ':', 2), '[0-9]{4}-[0-9]{2}-[0-9]{2}', 'DATE') AS f,
