@@ -698,7 +698,7 @@ export default function WatchlistsPage() {
       </div>
 
       {/* ── Tab switcher (PATCH 0186) ──────────────────────────────────────── */}
-      <div className="wlp-tabs" ref={tabsRef} role="tablist" aria-label="Watchlist views">
+      <div ref={tabsRef} className="wlp-tabs" role="tablist" aria-label="Watchlist views">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} className="wlp-tab" onClick={() => setActiveTab(t.id)}>
             {t.icon}{t.label}
