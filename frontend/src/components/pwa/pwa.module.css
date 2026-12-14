@@ -516,7 +516,7 @@
 .drawer .sheetBody { padding-top: 0; scroll-padding-top: 104px; }
 @media (max-height: 420px) {
   .drawer .menuFilter { position: static; }
-  .drawer .menuFooter { flex-direction: row; padding-block: 0; }
+  .drawer .menuFooter { flex-direction: row; flex-wrap: wrap; padding-block: 0; }
   .drawer .menuFooter > * { font-size: 13px; padding: 4px; gap: 4px; }
   .drawer .sheetBody { scroll-padding-top: 0; }
 }

@@ -5,7 +5,9 @@ import { OwnerTiming } from '@/components/OwnerTiming';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Key, ExternalLink, Check, Info, RefreshCw, Globe, Shield, User, Save, Moon, Sun } from 'lucide-react';
+import { ExternalLink, Check, RefreshCw, Shield, Save, Moon, Sun, Users, SlidersHorizontal, Plug, Download, LockKeyhole } from 'lucide-react';
+import { InstallAppCard } from '@/components/pwa/InstallApp';
+import styles from './settings.module.css';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 // PATCH 0557 — BUG-AUDIT-2: backend-degraded banner.
@@ -26,23 +28,9 @@ interface UserProfile {
   notification_channels: Record<string, boolean>;
 }
 
-// ─── Section wrapper ──────────────────────────────────────────────────────────
-
-function Section({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
-  return (
-    <div className="bg-[var(--mc-bg-1)] border border-[var(--mc-border-2)] rounded-xl overflow-hidden">
-      <div className="flex items-center gap-2.5 px-5 py-4 border-b border-[var(--mc-border-2)] bg-[var(--mc-bg-2)]">
-        <Icon className="w-4 h-4 text-[var(--mc-info)]" />
-        <h2 className="text-sm font-semibold text-[var(--mc-text-0)]">{title}</h2>
-      </div>
-      <div className="p-5">{children}</div>
-    </div>
-  );
-}
-
 function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between py-3 border-b border-[var(--mc-border-1)] last:border-0 gap-4">
+    <div className="flex flex-wrap items-center justify-between py-3 border-b border-[var(--mc-border-1)] last:border-0 gap-2">
       <div className="min-w-0">
         <p className="text-sm text-[var(--mc-text-0)] font-medium">{label}</p>
         {description && <p className="text-xs text-[var(--mc-text-3)] mt-0.5">{description}</p>}
@@ -51,21 +39,6 @@ function Row({ label, description, children }: { label: string; description?: st
     </div>
   );
 }
-
-function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${
-      ok
-        ? 'bg-green-500/20 border-green-500/30 text-green-400'
-        : 'bg-red-500/20 border-red-500/30 text-red-400'
-    }`}>
-      {ok ? <Check className="w-3 h-3" /> : <span>×</span>}
-      {label}
-    </span>
-  );
-}
-
-// ─── Display Preferences (localStorage + backend sync) ────────────────────────
 
 const PREF_KEY = 'mc_prefs';
 const TIMEZONE_OPTIONS = [
@@ -82,7 +55,7 @@ const TIMEZONE_OPTIONS = [
 const REFRESH_INTERVALS = [
   { value: '15000', label: 'Every 15 seconds' },
   { value: '30000', label: 'Every 30 seconds' },
-  { value: '60000', label: 'Every 1 minute' },
+  { value: '60000', label: 'Every minute' },
   { value: '300000', label: 'Every 5 minutes' },
 ];
 
@@ -146,7 +119,7 @@ function DisplayPrefs() {
     },
   });
 
-  const set = (key: string, value: string) => setPrefs(p => ({ ...p, [key]: value }));
+  const set = (key: string, value: string) => { setSaveState('idle'); setPrefs(p => ({ ...p, [key]: value })); };
 
   const toggleTheme = () => setTheme(isDark ? 'light' : 'dark');
 
@@ -170,7 +143,7 @@ function DisplayPrefs() {
       });
       setSaveState('saved');
     } catch {
-      // Local save still succeeded, show partial success
+      toast.error("Saved in this browser. Account sync failed. Try saving again.");
       setSaveState('error');
     }
     setTimeout(() => setSaveState('idle'), 2500);
@@ -180,9 +153,9 @@ function DisplayPrefs() {
     <div className="flex flex-wrap gap-2">
       {options.map(o => (
         <button type="button" key={o.value} aria-pressed={(prefs[key] ?? options[0].value) === o.value} onClick={() => set(key, o.value)}
-          className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
+          className={`min-h-10 px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
             (prefs[key] ?? options[0].value) === o.value
-              ? 'bg-[var(--mc-accent-dark)] border-[var(--mc-accent-dark)] text-white'
+              ? 'bg-[#08715d] border-[#08715d] text-white'
               : 'bg-[var(--mc-bg-2)] border-[var(--mc-border-2)] text-[var(--mc-text-2)] hover:border-[var(--mc-info)]'
           }`}>
           {o.label}
@@ -194,7 +167,7 @@ function DisplayPrefs() {
   return (
     <div>
       <Row label="Default currency" description="Symbol shown on P&L and values">
-        {chips('currency', [{ value: 'INR', label: '🇮🇳 INR' }, { value: 'USD', label: '🇺🇸 USD' }])}
+        {chips('currency', [{ value: 'INR', label: 'INR' }, { value: 'USD', label: 'USD' }])}
       </Row>
       <Row label="Date format" description="How dates appear across the app">
         {chips('dateFormat', [{ value: 'DD MMM', label: 'DD MMM' }, { value: 'MMM D', label: 'MMM D' }, { value: 'YYYY-MM-DD', label: 'ISO' }])}
@@ -206,6 +179,9 @@ function DisplayPrefs() {
           onChange={e => set('timezone', e.target.value)}
           className="bg-[var(--mc-bg-2)] border border-[var(--mc-border-2)] text-[var(--mc-text-0)] rounded-lg px-3 py-1.5 text-xs focus:border-[var(--mc-info)] outline-none max-w-full"
         >
+          {prefs.timezone && !TIMEZONE_OPTIONS.some(tz => tz.value === prefs.timezone) && (
+            <option value={prefs.timezone}>{prefs.timezone}</option>
+          )}
           {TIMEZONE_OPTIONS.map(tz => (
             <option key={tz.value} value={tz.value}>{tz.label}</option>
           ))}
@@ -239,22 +215,22 @@ function DisplayPrefs() {
       <Row label="News default region" description="Which market's news loads first">
         {chips('newsRegion', [
           { value: 'ALL', label: 'All' },
-          { value: 'IN', label: '🇮🇳 India' },
-          { value: 'US', label: '🇺🇸 US' },
+          { value: 'IN', label: 'India' },
+          { value: 'US', label: 'US' },
         ])}
       </Row>
       <Row label="Default markets" description={hasProfileServer ? 'Synced to your account profile' : 'Saved in this browser'}>
         {chips('markets', [
-          { value: 'IN,US', label: '🌐 Both' },
-          { value: 'IN', label: '🇮🇳 India' },
-          { value: 'US', label: '🇺🇸 US' },
+          { value: 'IN,US', label: 'Both' },
+          { value: 'IN', label: 'India' },
+          { value: 'US', label: 'US' },
         ])}
       </Row>
       <div className="pt-4">
         <button
           onClick={handleSave}
           disabled={saveState === 'saving'}
-          className="flex items-center gap-2 bg-[var(--mc-accent-dark)] hover:bg-[var(--mc-accent)] disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          className="flex items-center gap-2 bg-[#08715d] hover:brightness-110 disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
         >
           {saveState === 'saving' ? (
             <><RefreshCw className="w-4 h-4 animate-spin" /> Saving…</>
@@ -277,10 +253,6 @@ function DisplayPrefs() {
 // ─── Profile Section ─────────────────────────────────────────────────────────
 
 function ProfileSection() {
-  // PATCH 0287 — Bounded loading: explicit 5s timeout fallback so the
-  // section never sits on "Loading profile…" forever when /auth/me hangs
-  // (anonymous users or backend outage). After timeout we fall back to a
-  // synthetic profile derived from localStorage if available.
   const { data: profile, isLoading, isError, refetch } = useQuery<UserProfile>({
     queryKey: ['auth', 'me'], enabled: hasProfileServer,
     queryFn: async () => {
@@ -327,15 +299,12 @@ function ProfileSection() {
     setTimeout(() => setSaveState('idle'), 2000);
   };
 
-  // PATCH 0287 — Bounded loading state. After 5s, fall through to a
-  // graceful fallback rendering "Guest User" so the page never feels broken.
-  if (!hasProfileServer) return <p className="text-sm py-2">Owner session · No separate profile is required. Display preferences are saved in this browser.</p>;
   if (isLoading) return <p className="text-[var(--mc-text-3)] text-sm py-2">Loading profile…</p>;
   if (isError || !profile) {
     return (
       <div className="text-[var(--mc-text-2)] text-xs py-2">
-        Profile unavailable. <button type="button" onClick={() => void refetch()}>Retry</button>
-        {' '}You can still adjust preferences below — they save to your browser.
+        Could not load your account. <button type="button" onClick={() => void refetch()}>Retry</button>
+        {' '}Preferences still save in this browser.
       </div>
     );
   }
@@ -367,6 +336,7 @@ function ProfileSection() {
           </button>
         </div>
       </Row>
+      {saveState === 'error' && <p role="alert">Could not save your name. Try again.</p>}
       <Row label="Timezone" description="Used for brief scheduling">
         <span className="text-[var(--mc-text-2)] text-xs font-mono">{displayTimezone}</span>
       </Row>
@@ -374,35 +344,6 @@ function ProfileSection() {
         <span className="text-[var(--mc-text-2)] text-xs">{profile?.preferred_markets?.join(', ') ?? '—'}</span>
       </Row>
     </div>
-  );
-}
-
-// ─── API Keys Section ─────────────────────────────────────────────────────────
-
-function StatusBadgeWithBackend({ status, isLoading, label }: { status: 'present' | 'configured' | 'not_configured' | 'offline' | 'checking'; isLoading?: boolean; label?: string }) {
-  if (status === 'checking' || isLoading) {
-    return <span className="text-[var(--mc-text-3)] text-xs">Checking…</span>;
-  }
-
-  if (status === 'offline') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border bg-gray-500/20 border-gray-500/30 text-gray-400" title="Service unavailable">
-        <span>◯</span>
-        Unavailable
-      </span>
-    );
-  }
-
-  const ok = status === 'present' || status === 'configured';
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${
-      ok
-        ? 'bg-green-500/20 border-green-500/30 text-green-400'
-        : 'bg-yellow-500/20 border-yellow-500/30 text-yellow-400'
-    }`}>
-      {ok ? <Check className="w-3 h-3" /> : <span>⚠</span>}
-      {ok ? 'Configured' : 'Not set — contact admin'}
-    </span>
   );
 }
 
@@ -431,99 +372,49 @@ function ApiKeysSection() {
       setIsLoadingHealth(false);
     }
   };
+
   useEffect(() => { void handleRefresh(); }, []);
 
-  return (
-    <div>
-      <Row label="AI model key" description="Powers AI summaries, AI Guidance, filing reads and scanned-PDF OCR">
-        <div className="flex items-center gap-2">
-          <StatusBadgeWithBackend status={apiKeyStatus} isLoading={isLoadingHealth} />
-          <button disabled={isLoadingHealth} onClick={handleRefresh} className="text-[var(--mc-text-3)] hover:text-[var(--mc-text-2)] transition-colors" title="Recheck">
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHealth ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </Row>
-      {aiModel && (
-        <Row label="AI usage this month" description="Metered by the app for every AI call. AI runs only when you click (reads, OCR, guidance) — the ranking logic itself uses no AI.">
-          <span className="text-xs text-[var(--mc-text-2)]">{aiModel.provider} · {aiModel.model} · {aiModel.month_calls} calls · ${aiModel.month_usd.toFixed(4)}{aiModel.monthly_cap_usd ? ` of $${aiModel.monthly_cap_usd} cap` : ''}</span>
-        </Row>
-      )}
-      <Row label="Alpha Vantage key" description="Enhanced fundamental data (optional)">
-        <StatusBadgeWithBackend status={avKeyStatus} isLoading={isLoadingHealth} />
-      </Row>
+  const keyState = (status: typeof apiKeyStatus) => (
+    <span className={styles.state} data-ok={status === 'present' && !isLoadingHealth}>
+      {isLoadingHealth || status === 'checking' ? 'Checking…' : status === 'present' ? 'Configured'
+        : status === 'not_configured' ? 'Not set' : 'Unknown'}
+    </span>
+  );
 
-      {/* PATCH 0558 — BUG-AUDIT-8: the previous copy told the user to
-          edit a local `.env` file on their machine. In the Vercel
-          deploy, secrets live in the cloud project config, so the
-          instructions were misleading. Replaced with an admin-managed
-          notice. */}
-      <div className="mt-4 bg-[var(--mc-bg-2)]/60 border border-[var(--mc-border-2)] rounded-xl p-4">
-        <div className="flex items-start gap-2 mb-3">
-          <Info className="w-4 h-4 text-[var(--mc-info)] shrink-0 mt-0.5" />
-          <p className="text-xs text-[var(--mc-text-2)] font-semibold">About API keys</p>
-        </div>
-        <p className="text-xs text-[var(--mc-text-3)] leading-relaxed">
-          API keys are managed by the server administrator. If a key reads
-          <strong className="text-[var(--mc-text-2)]"> Not set</strong> above, contact the admin to enable that feature.
-          You don&apos;t need to (and cannot) configure keys from this page.
-        </p>
-        <div className="flex flex-wrap gap-4 mt-4">
-          <a href="https://platform.openai.com" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
-            About OpenAI <ExternalLink className="w-3 h-3" />
-          </a>
-          <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
-            About Alpha Vantage <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
+  return (
+    <div aria-live="polite">
+      <Row label="AI model key" description="Summaries, guidance and document reading">
+        {keyState(apiKeyStatus)}
+      </Row>
+      <Row label="Alpha Vantage key" description="Optional company fundamentals">
+        {keyState(avKeyStatus)}
+      </Row>
+      {!isLoadingHealth && [apiKeyStatus, avKeyStatus].includes('offline') &&
+        <p role="status" className={styles.note}>The server did not confirm every key. An unknown status can occur even if earlier calls succeeded.</p>}
+      {aiModel && <div className={styles.usage}>
+        <h3>AI usage this month</h3>
+        <p><strong>${aiModel.month_usd.toFixed(4)}</strong>
+          {aiModel.monthly_cap_usd != null && <> of ${aiModel.monthly_cap_usd} budget</>}</p>
+        {!!aiModel.monthly_cap_usd && <progress aria-label="Monthly AI spend" value={aiModel.month_usd} max={aiModel.monthly_cap_usd} />}
+        <p>{aiModel.month_calls.toLocaleString()} calls · {aiModel.provider} · {aiModel.model}</p>
+      </div>}
+      <p className={styles.note}>Keys are managed on the server. This check reads configuration only and does not make a paid AI call.</p>
+      <div className={styles.links}>
+        <button type="button" disabled={isLoadingHealth} onClick={handleRefresh}>
+          <RefreshCw size={15} aria-hidden /> Check again
+        </button>
+        <a href="https://platform.openai.com" target="_blank" rel="noopener noreferrer">OpenAI <ExternalLink size={13} aria-hidden /></a>
+        <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer">Alpha Vantage <ExternalLink size={13} aria-hidden /></a>
       </div>
     </div>
   );
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
-
-export default function SettingsPage() {
+function Privacy() {
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-5">
-      <div className="mb-2">
-        <h1 className="text-lg font-bold text-[var(--mc-text-0)]">Settings</h1>
-        <p className="text-[var(--mc-text-3)] text-sm mt-0.5">Configure your Market Cockpit experience</p>
-      </div>
-      {/* PATCH 0557 — backend-degraded banner. */}
-      <DegradedBanner />
-
-      <Section title="Profile" icon={User}>
-        <ProfileSection />
-      </Section>
-
-      <Section title="Customers" icon={User}>
-        <CustomerAdmin />
-      </Section>
-
-      <Section title="API Keys" icon={Key}>
-        <ApiKeysSection />
-      </Section>
-
-      <Section title="Display Preferences" icon={Globe}>
-        <DisplayPrefs />
-      </Section>
-
-      <Section title="Data & Privacy" icon={Shield}>
-        <OwnerTiming />
-        <Row label="Data storage" description="Where your data lives">
-          <span className="text-xs text-green-400 font-semibold">Local only</span>
-        </Row>
-        <Row label="External connections" description="Services Market Cockpit contacts">
-          <span className="text-[var(--mc-text-2)] text-xs">Yahoo Finance, OpenAI (if key set)</span>
-        </Row>
-        <Row label="Account" description="Your portfolio data never leaves your machine">
-          <span className="text-[var(--mc-text-3)] text-xs">No cloud sync</span>
-        </Row>
-        {/* AUDIT_100 #66 — data export. Download every localStorage key as JSON
-            so the user can audit what's persisted (privacy hygiene). */}
-        <Row label="Export all data" description="Download every key Market Cockpit stores in your browser">
+    <>
+      <Row label="Browser data" description="Export local Market Cockpit settings and saved items. Keep this file private.">
           <button
             onClick={() => {
               try {
@@ -555,23 +446,62 @@ export default function SettingsPage() {
           >
             ↓ Download JSON
           </button>
-        </Row>
-      </Section>
+      </Row>
+      <p className={styles.note}>This download excludes server records and customer accounts. Market data and AI features can send requests to external providers.</p>
+      <OwnerTiming />
+    </>
+  );
+}
 
-      <Section title="About Market Cockpit" icon={Info}>
-        <Row label="Version">
-          <span className="text-[var(--mc-text-3)] text-xs font-mono">v1.0.0</span>
-        </Row>
-        <Row label="Stack">
-          <span className="text-[var(--mc-text-3)] text-xs">FastAPI · Next.js · PostgreSQL · Redis · Claude AI</span>
-        </Row>
-        <Row label="Market data">
-          <a href="https://finance.yahoo.com" target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1 text-xs text-[var(--mc-info)] hover:text-[var(--mc-info)] transition-colors">
-            Yahoo Finance <ExternalLink className="w-2.5 h-2.5" />
-          </a>
-        </Row>
-      </Section>
+const sections = [
+  { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
+  { id: 'connections', label: 'Connections', icon: Plug },
+  { id: 'privacy', label: 'Data & privacy', icon: Shield },
+  { id: 'install-app', label: 'Install app', icon: Download },
+];
+
+export default function SettingsPage() {
+  const [active, setActive] = useState(sections[0]);
+  useEffect(() => {
+    const sync = () => {
+      setActive(sections.find(item => '#' + item.id === window.location.hash) ?? sections[0]);
+      document.getElementById('main-content')?.scrollTo(0, 0);
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.heading}>
+        <h1>Settings</h1>
+        <span><LockKeyhole size={13} aria-hidden /> Owner session</span>
+      </div>
+      <DegradedBanner />
+      <div className={styles.layout}>
+        <nav className={styles.nav} aria-label="Settings sections">
+          {sections.map(({ id, label, icon: Icon }) => (
+            <a key={id} href={'#' + id} aria-current={active.id === id ? 'location' : undefined}>
+              <Icon size={17} aria-hidden /> {label}
+            </a>
+          ))}
+        </nav>
+        <section className={styles.panel} aria-labelledby="settings-heading">
+          <div className={styles.title}><h2 id="settings-heading">{active.label}</h2></div>
+          <div className={styles.body}>
+            <div hidden={active.id !== 'customers'}><CustomerAdmin /></div>
+            <div hidden={active.id !== 'preferences'}>
+              {hasProfileServer && <ProfileSection />}
+              <DisplayPrefs />
+            </div>
+            {active.id === 'connections' && <ApiKeysSection />}
+            {active.id === 'privacy' && <Privacy />}
+            {active.id === 'install-app' && <InstallAppCard compact />}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
