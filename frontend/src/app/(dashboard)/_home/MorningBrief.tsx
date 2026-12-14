@@ -453,7 +453,32 @@ export default function MorningBrief() {
   const soonHeld = soonShown.filter((s) => s.held);
   const soonBench = soonShown.filter((s) => !s.held);
   const beatsShown = (beats || []).filter((b) => show(b.m));
-  const actionCount = exitAlerts.length + gradesShown.filter((g) => (dayDiff(g.filing_date) ?? -9) >= -3).length + soonHeld.filter((s) => s.days <= 2).length;
+  // zzz1381 — the "N things need you today" count is THIS list (owner: clicking the count must show exactly those N things)
+  const actionItems = useMemo(() => {
+    const out: Array<{ key: string; kind: string; m: Mk; sym: string; head: string; right: string; color: string; sub: string; href: string }> = [];
+    for (const { h, r } of exitAlerts) {
+      const x = exitHomeLine(r as any, (v) => money(h.market, v));
+      out.push({ key: `x-${h.market}:${h.sym}`, kind: x.severity === 'sell' ? 'Sell rule' : 'Sell-rule warning', m: h.market, sym: h.sym, head: x.head, right: x.right,
+        color: x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)', sub: x.sub, href: '/exit-rules' });
+    }
+    for (const g of gradesShown as any[]) {
+      const d = dayDiff(g.filing_date) ?? -9;
+      if (d < -3) continue;
+      out.push({ key: `g-${g.ticker}`, kind: 'New result', m: 'IN', sym: g.ticker, head: `reported ${whenText(d)}`, right: g.tier || 'graded',
+        color: TIER_COLOR[g.tier] || 'var(--mc-text-2)', sub: `${g.quarter || ''} · sales ${pct(g.revenue_yoy, 0)} · profit ${pct(g.pat_yoy, 0)} — read the result and check your thesis`,
+        href: `/earnings-opportunities?d=${g.filing_date}` });
+    }
+    for (const s0 of soonHeld) {
+      if (s0.days > 2) continue;
+      out.push({ key: `s-${s0.m}:${s0.sym}`, kind: 'Results due', m: s0.m, sym: s0.sym, head: `${s0.m === 'IN' ? 'files results' : 'reports'} ${whenText(s0.days)}${s0.when ? ` ${s0.when}` : ''}`,
+        right: 'you own this', color: 'var(--mc-cyan)', sub: `${s0.name || ''} — decide before the result whether to hold through it`.replace(/^ — /, ''),
+        href: s0.m === 'US' ? '/us-earnings-opportunities' : '/earnings-hub?tab=calendar' });
+    }
+    return out;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exitAlerts, gradesShown, soonHeld]);
+  const actionCount = actionItems.length;
+  const [actionsOpen, setActionsOpen] = useState(false);
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (held != null) setDockBadge(actionCount); }, [held, actionCount]);
 
@@ -464,9 +489,12 @@ export default function MorningBrief() {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px' }}>
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: 'var(--mc-text-1)' }}>{hello}, Rishi</h1>
           <span style={{ fontSize: 14.5, color: 'var(--mc-text-3)' }}>{berlin} Kassel · {ist} India · {ny} New York</span>
-          <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: actionCount ? 'var(--mc-warn)' : 'var(--mc-bullish)' }}>
-            {held == null ? '' : actionCount ? `${actionCount} thing${actionCount === 1 ? '' : 's'} need${actionCount === 1 ? 's' : ''} you today` : 'Nothing urgent on your book'}
-          </span>
+          {held == null ? <span style={{ marginLeft: 'auto' }} /> : actionCount ? (
+            <button type="button" data-testid="home-actions-toggle" onClick={() => setActionsOpen((v) => !v)} aria-expanded={actionsOpen}
+              style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-warn)', background: 'transparent', border: '1px solid var(--mc-warn)', borderRadius: 999, padding: '3px 12px', cursor: 'pointer' }}>
+              {actionCount} thing{actionCount === 1 ? '' : 's'} need{actionCount === 1 ? 's' : ''} you today {actionsOpen ? '▲' : '▼'}
+            </button>
+          ) : <span style={{ marginLeft: 'auto', fontSize: 14.5, fontWeight: 800, color: 'var(--mc-bullish)' }}>Nothing urgent on your book</span>}
           <span role="group" aria-label="Market" style={{ display: 'inline-flex', border: '1px solid var(--mc-border-2)', borderRadius: 999, overflow: 'hidden' }}>
             {([['BOTH', '🌐 Both'], ['IN', '🇮🇳 India'], ['US', '🇺🇸 USA']] as const).map(([v, label]) => (
               <button key={v} type="button" data-testid={`home-mk-${v}`} onClick={() => pickMk(v)}
@@ -475,6 +503,19 @@ export default function MorningBrief() {
             ))}
           </span>
         </div>
+        {actionsOpen && actionCount ? (
+          <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
+            <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
+              The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: sell-rule alerts on holdings, holdings that reported in the last 3 days, and holdings reporting within 2 days.
+            </div>
+            {actionItems.map((a, i) => (
+              <Line key={a.key} href={a.href} color={a.color}
+                left={<><span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}>{i + 1}.</span> <Flag m={a.m} /> {a.sym} · <span style={{ color: a.color }}>{a.kind}</span> — {a.head}</>}
+                right={<span style={{ color: a.color }}>{a.right}</span>}
+                sub={a.sub} />
+            ))}
+          </div>
+        ) : null}
         <nav aria-label="Home sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
           {([['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News']] as const).map(([id, t]) => (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
@@ -592,7 +633,7 @@ export default function MorningBrief() {
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
-                {exitAlerts.slice(0, 8).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
+                {exitAlerts.map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
                     left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
                     right={<span style={{ color: tone(x.rightPct) }}>{x.right}</span>}
@@ -612,7 +653,7 @@ export default function MorningBrief() {
           <Card title="📅 Results: your holdings" link="/earnings-opportunities" linkLabel="Earnings Ops →" note="companies you own">
             {grades == null || soon == null ? <Loading what="results and the calendar" /> : (
               <div>
-                {gradesShown.slice(0, 6).map((g: any) => {
+                {gradesShown.map((g: any) => {
                   const d = dayDiff(g.filing_date) ?? 0;
                   return (
                     <Line key={`g-${g.ticker}`} href={`/earnings-opportunities?d=${g.filing_date}`}

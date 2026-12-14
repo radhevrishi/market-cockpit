@@ -14,13 +14,18 @@ export async function register() {
   // zzz1189 — guidance growth bases fall back to the stock screener's India figures (the reader is also in browser bundles, so it is handed the source)
   try { const [g, sc] = await Promise.all([import('./lib/guidance-extract-reader'), import('./lib/screener/snapshot-cache')]); g.setScreenerRowsSource(async () => ((await sc.getSnapshot('IN')) as any)?.rows || []); } catch (e) { console.warn('[guidance] screener source not set', e); }
   try { (await import('./lib/fetch-meter')).installFetchMeter(); } catch (e) { console.warn('[fetch-meter] not installed', e); }   // zzz1273 — who reads big bodies
+  // zzz1380 — the job worker (lib/job-worker) runs scheduled jobs only: no scheduler, sampler, profiler or page warm-up of its own
+  const jobWorker = process.env.MC_ROLE === 'job-worker';
+  if (jobWorker) { try { (await import('./lib/job-worker')).watchParent(); } catch { /* best-effort */ } }
+  if (!jobWorker) {
   try { (await import('./lib/heap-profile')).startHeapProfile(); } catch (e) { console.warn('[heap-profile] not started', e); }   // zzz1269
   try { (await import('./lib/mem-sampler')).startMemSampler(); } catch (e) { console.warn('[mem-sampler] not started', e); }   // zzz1196
   try { (await import('./lib/app-scheduler')).startAppScheduler(); } catch (e) { console.warn('[app-scheduler] not started', e); }
+  }
   // zzz905: register the KV reader so every server path's holiday check uses the collected NSE calendar (refreshes 12-hourly)
   try { void (await import('./lib/nse-holidays-server')).warmNseHolidays(); } catch (e) { console.warn('[nse-holidays] warm skipped', e); }
   // zzz1053: database connection, screener snapshots and the guidance index read before the first page load needs them
-  try { (await import('./lib/boot-warm')).warmOnBoot(); } catch (e) { console.warn('[boot-warm] not started', e); }
+  if (!jobWorker) { try { (await import('./lib/boot-warm')).warmOnBoot(); } catch (e) { console.warn('[boot-warm] not started', e); } }
   const { isProtectedApi, serviceKeys } = await import('./lib/site-auth');
   const key = serviceKeys()[0];
   if (!key) return;

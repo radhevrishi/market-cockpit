@@ -164,6 +164,15 @@ interface UserProfile {
 export default function DashboardClient({ children }: { children: ReactNode }) {
   // zzz707 — favourites, read once and kept in sync across tabs.
   const [favs, setFavs] = useState<string[]>([]);
+  // zzz1381 — rail: slim (icons only), which hub groups are open, page filter; kept in this browser
+  const [railSlim, setRailSlimState] = useState(false);
+  const [railOpen, setRailOpenState] = useState<Record<string, boolean>>({});
+  const [railQ, setRailQ] = useState('');
+  useEffect(() => {
+    try { setRailSlimState(localStorage.getItem('mc:rail:slim:v1') === '1'); const o = JSON.parse(localStorage.getItem('mc:rail:open:v1') || '{}'); if (o && typeof o === 'object') setRailOpenState(o); } catch { /* defaults */ }
+  }, []);
+  const setRailSlim = (v: boolean) => { setRailSlimState(v); try { localStorage.setItem('mc:rail:slim:v1', v ? '1' : '0'); } catch { /* private mode */ } };
+  const setRailOpen = (o: Record<string, boolean>) => { setRailOpenState(o); try { localStorage.setItem('mc:rail:open:v1', JSON.stringify(o)); } catch { /* private mode */ } };
   useEffect(() => {
     const sync = () => setFavs(getFavourites());
     sync();
@@ -437,151 +446,83 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
        */}
       {/* zzz1033 — owner: the left rail shows on the home page only; every other page uses the full width (home via the
           MARKET COCKPIT name / MC badge in the header, pages via search or the home page) */}
-      <aside className={`desktop-sidebar ${pwa.sidebar}${pathname === '/' ? '' : ' rail-hidden'}`} data-testid="desktop-rail" style={{
-        width: '96px',
-        flexShrink: 0,
-        backgroundColor: 'var(--mc-bg-1)',
-        borderRight: '1px solid var(--mc-bg-4)',
-        display: 'flex',
-        flexDirection: 'column',
-        position: 'relative',
-        zIndex: 40,
+      {/* zzz1381 — the left rail redone (owner: "make this all best"): full readable labels on one line, the seven hubs as
+          collapsible groups with their emoji, India / USA twins as two small flags on one row, a tab's extra pages under it,
+          a page filter, favourites first, stars only on hover, and a slim icon-only mode. Same pages, same favourites store. */}
+      <aside className={`desktop-sidebar mc-rail ${pwa.sidebar}${pathname === '/' ? '' : ' rail-hidden'}${railSlim ? ' mc-rail-slim' : ''}`} data-testid="desktop-rail" style={{
+        width: railSlim ? '64px' : '248px', flexShrink: 0, backgroundColor: 'var(--mc-bg-1)', borderRight: '1px solid var(--mc-bg-4)',
+        display: 'flex', flexDirection: 'column', position: 'relative', zIndex: 40, transition: 'width .15s',
       }}>
-        {/* Logo */}
-        <div style={{ padding: '16px 0', textAlign: 'center', borderBottom: '1px solid var(--mc-bg-4)' }}>
-          <div style={{
-            width: '36px',
-            height: '36px',
-            background: 'linear-gradient(135deg, var(--mc-accent), #06B6D4)',
-            borderRadius: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '16px',
-            fontWeight: 'bold',
-            color: 'white',
-            letterSpacing: '-1px',
-          }}>MC</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px', borderBottom: '1px solid var(--mc-bg-4)' }}>
+          <div style={{ width: 34, height: 34, flexShrink: 0, background: 'linear-gradient(135deg, var(--mc-accent), #06B6D4)', borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: 'white' }}>MC</div>
+          {!railSlim && <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-text-2)', letterSpacing: '.4px' }}>All pages</span>}
+          <button type="button" onClick={() => setRailSlim(!railSlim)} title={railSlim ? 'Show page names' : 'Icons only'} aria-label={railSlim ? 'Expand the menu' : 'Collapse the menu'}
+            style={{ marginLeft: 'auto', background: 'transparent', border: '1px solid var(--mc-bg-4)', borderRadius: 8, color: 'var(--mc-text-3)', cursor: 'pointer', fontSize: 13, padding: '2px 7px' }}>{railSlim ? '»' : '«'}</button>
         </div>
-
-        {/* Nav items (PATCH 0603 — grouped) */}
-        <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }}>
-          {favGroup && (
-            <div key="favourites" style={{ marginBottom: 4 }}>
-              <div style={{
-                margin: '2px 12px 4px', fontSize: 8, color: '#FCD34D', fontWeight: 800,
-                letterSpacing: '0.5px', textAlign: 'center', textTransform: 'uppercase',
-              }}>★ Favourites</div>
-              {favGroup.items.map((item, fi) => {
-                const active = isActive(item.href);
-                return (
-                  <NavLink key={`fav-${item.href}`} href={item.href} prefetch={navPrefetch(item.href, fi)} title={`Favourite › ${item.label}`}
-                    style={{
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
-                      padding: '10px 4px', margin: '2px 6px', borderRadius: '10px',
-                      textDecoration: 'none', cursor: 'pointer', transition: 'all 0.15s',
-                      backgroundColor: active ? 'rgba(15,122,191,0.18)' : 'transparent',
-                      color: active ? 'var(--mc-accent)' : 'var(--mc-text-4)',
-                      fontSize: '9px', fontWeight: active ? '600' : '400', letterSpacing: '0.3px',
-                      borderLeft: active ? '2px solid var(--mc-accent)' : '2px solid #FCD34D55',
-                      userSelect: 'none', WebkitUserSelect: 'none',
-                    }}>
-                    <div>{item.icon}</div>
-                    <span style={{ textAlign: 'center', lineHeight: '1.2', width: '100%' }}>
-                      {item.label.split(' ').map((w, i) => (
-                        <span key={i} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{w}</span>
-                      ))}
-                    </span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          )}
-          {NAV_GROUPS.map((group, gi) => (
-            <div key={group.id} style={{ marginBottom: 4 }}>
-              {/* Group divider — first group has no top border */}
-              {gi > 0 && (
-                <div style={{
-                  borderTop: '1px solid var(--mc-bg-4)',
-                  margin: '6px 12px 4px',
-                  paddingTop: 6,
-                  fontSize: 8,
-                  color: 'var(--mc-text-4)',
-                  fontWeight: 700,
-                  letterSpacing: '0.5px',
-                  textAlign: 'center',
-                  textTransform: 'uppercase',
-                }}>
-                  {group.label}
-                </div>
-              )}
-              {group.items.map(item => {
-                const active = isActive(item.href);
-                const starred = favs.includes(item.href);
-                return (
-                  <div key={item.href} style={{ position: 'relative' }}>
-                  <button
-                    onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); setFavs(toggleFavourite(item.href)); }}
-                    title={starred ? `Remove ${item.label} from favourites` : `Add ${item.label} to favourites`}
-                    aria-pressed={starred}
-                    style={{
-                      position: 'absolute', top: 2, right: 6, zIndex: 2, lineHeight: 1,
-                      background: 'transparent', border: 'none', cursor: 'pointer', padding: 0,
-                      fontSize: 10, color: starred ? '#FCD34D' : 'var(--mc-bg-4)',
-                    }}>{starred ? '★' : '☆'}</button>
-                  <NavLink href={item.href} prefetch={navPrefetch(item.href, null)}
-                    title={`${group.label} › ${item.label}`}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '10px 4px',
-                      margin: '2px 6px',
-                      borderRadius: '10px',
-                      textDecoration: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s',
-                      backgroundColor: active ? 'rgba(15,122,191,0.18)' : 'transparent',
-                      color: active ? 'var(--mc-accent)' : 'var(--mc-text-4)',
-                      fontSize: '9px',
-                      fontWeight: active ? '600' : '400',
-                      letterSpacing: '0.3px',
-                      borderLeft: active ? '2px solid var(--mc-accent)' : '2px solid transparent',
-                      userSelect: 'none',
-                      WebkitUserSelect: 'none',
-                    }}>
-                    <div>{item.icon}</div>
-                    {/*
-                     * PATCH 0965 UX — per-word ellipsis. The wider rail
-                     * (96px) fits "Bottleneck" / "Intelligence" but if a
-                     * future label adds a 12+ char word we now clip
-                     * cleanly with an ellipsis instead of mid-letter
-                     * truncation. The `title` on the parent Link still
-                     * exposes the full label on hover.
-                     */}
-                    <span style={{ textAlign: 'center', lineHeight: '1.2', width: '100%' }}>
-                      {item.label.split(' ').map((w, i) => (
-                        <div
-                          key={i}
-                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        >
-                          {w}
-                        </div>
-                      ))}
-                    </span>
-                  </NavLink>
+        {railSlim ? (
+          <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto', display: 'grid', gap: 4, alignContent: 'start', justifyItems: 'center' }}>
+            {HUBS.map((h) => {
+              const on = h.tabs.some((t) => isActive(t.href) || (t.us ? isActive(t.us) : false));
+              return (
+                <NavLink key={h.id} href={h.home} prefetch={navPrefetch(h.home, null)} title={`${h.label} — ${h.blurb}`}
+                  style={{ width: 44, height: 44, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 21, textDecoration: 'none', background: on ? 'rgba(15,122,191,0.22)' : 'transparent', border: on ? '1px solid var(--mc-accent)' : '1px solid transparent' }}>
+                  {h.icon}
+                </NavLink>
+              );
+            })}
+          </nav>
+        ) : (
+          <nav style={{ flex: 1, padding: '8px 8px 16px', overflowY: 'auto' }}>
+            <input value={railQ} onChange={(e) => setRailQ(e.target.value)} placeholder="Find a page…" aria-label="Find a page"
+              style={{ width: '100%', boxSizing: 'border-box', margin: '2px 0 8px', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--mc-bg-4)', background: 'var(--mc-bg-2)', color: 'var(--mc-text-1)', fontSize: 13.5 }} />
+            {favGroup && !railQ && (
+              <div style={{ marginBottom: 8 }}>
+                <div className="mc-rail-head" style={{ cursor: 'default' }}><span>⭐</span><span>Favourites</span></div>
+                {favGroup.items.map((item, fi) => (
+                  <div key={`fav-${item.href}`} className="mc-rail-row">
+                    <NavLink href={item.href} prefetch={navPrefetch(item.href, fi)} title={item.label} className={`mc-rail-link${isActive(item.href) ? ' on' : ''}`}>{item.label.replace(/^· /, '')}</NavLink>
+                    <button type="button" className="mc-rail-star starred" title={`Remove ${item.label} from favourites`} onClick={() => setFavs(toggleFavourite(item.href))}>★</button>
                   </div>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        {/* PATCH 0607 — bottom-left sidebar items removed.
-            Theme switcher already present in the top-right header (Dark/Light/Pro).
-            Settings + Sign Out already in the User menu top-right.
-            User feedback: "remove from left — i have those on right already". */}
+                ))}
+              </div>
+            )}
+            {[...HUBS.map((h) => ({ id: h.id, label: h.label, icon: h.icon, tabs: h.tabs.filter((t) => !t.ext) })), { id: 'system', label: 'System', icon: '🩺', tabs: SYSTEM_PAGES.map((x) => ({ href: x.href, label: x.label } as { href: string; label: string; us?: string; more?: Array<{ href: string; label: string }> })) }].map((g) => {
+              const q = railQ.trim().toLowerCase();
+              const tabs = g.tabs.filter((t) => !q || t.label.toLowerCase().includes(q) || (t.more || []).some((m) => m.label.toLowerCase().includes(q)));
+              if (!tabs.length) return null;
+              const here = g.tabs.some((t) => isActive(t.href) || (t.us ? isActive(t.us) : false));
+              const open = !!q || (railOpen[g.id] ?? (here || g.id === 'today'));
+              return (
+                <div key={g.id} style={{ marginBottom: 4 }}>
+                  <button type="button" className={`mc-rail-head${here ? ' here' : ''}`} aria-expanded={open} onClick={() => setRailOpen({ ...railOpen, [g.id]: !open })}>
+                    <span>{g.icon}</span><span>{g.label}</span><span style={{ marginLeft: 'auto', fontSize: 11, opacity: 0.7 }}>{open ? '▾' : '▸'}</span>
+                  </button>
+                  {open && tabs.map((t) => {
+                    const starred = favs.includes(t.href);
+                    return (
+                      <div key={t.href}>
+                        <div className="mc-rail-row">
+                          <NavLink href={t.href} prefetch={navPrefetch(t.href, null)} title={t.label} className={`mc-rail-link${isActive(t.href) ? ' on' : ''}`}>{t.label}</NavLink>
+                          {t.us && (
+                            <span style={{ display: 'inline-flex', gap: 3, marginRight: 2 }}>
+                              <NavLink href={t.href} prefetch={navPrefetch(t.href, null)} title={`${t.label} — India`} className={`mc-rail-mk${isActive(t.href) ? ' on' : ''}`}>IN</NavLink>
+                              <NavLink href={t.us} prefetch={navPrefetch(t.us, null)} title={`${t.label} — USA`} className={`mc-rail-mk${isActive(t.us) ? ' on' : ''}`}>US</NavLink>
+                            </span>
+                          )}
+                          <button type="button" className={`mc-rail-star${starred ? ' starred' : ''}`} aria-pressed={starred}
+                            title={starred ? `Remove ${t.label} from favourites` : `Add ${t.label} to favourites`} onClick={() => setFavs(toggleFavourite(t.href))}>{starred ? '★' : '☆'}</button>
+                        </div>
+                        {(t.more || []).filter((m) => m.href.startsWith('/') && (!q || m.label.toLowerCase().includes(q) || t.label.toLowerCase().includes(q))).map((m) => (
+                          <NavLink key={m.href} href={m.href} prefetch={navPrefetch(m.href, null)} title={m.label} className={`mc-rail-sub${isActive(m.href) ? ' on' : ''}`}>{m.label}</NavLink>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
+        )}
       </aside>
 
       {/* ── Main ─────────────────────────────────────────────────────── */}

@@ -2,7 +2,7 @@
 // sizes and active jobs; before / after heavy jobs"). Server-only. One sample every 10 minutes, kept in memory (72 h) and written to
 // Redis once per sample (one small key, so the history survives a restart); per-job before / after readings for the last 60 heavy
 // runs. Read by /api/v1/system-status → memory. Never logs personal data.
-export interface MemSample { at: string; rss: number; heapUsed: number; heapTotal: number; external: number; arrayBuffers: number; kvFallbackMb: number; kvFallbackEntries: number; readCacheMb: number; jobs: string[]; kvPinnedMb?:number; kvRetainedMb?:number; kvExpiredPruned?:number;
+export interface MemSample { at: string; rss: number; heapUsed: number; heapTotal: number; external: number; arrayBuffers: number; kvFallbackMb: number; kvFallbackEntries: number; readCacheMb: number; jobs: string[]; workerRss?: number; kvPinnedMb?:number; kvRetainedMb?:number; kvExpiredPruned?:number;
   /** zzz1262 — heap in MB right after a full collection (only taken when the heap was large and no heavy job was running) */
   heapAfterGc?: number; /** zzz1269: event-loop hold-ups since the previous sample (ms) */ loop?: { meanMs: number; p50Ms: number; p99Ms: number; maxMs: number } }
 export interface JobMem { job: string; at: string; secs: number; rssBefore: number; rssAfter: number; heapBefore: number; heapAfter: number; ok: boolean }
@@ -30,7 +30,8 @@ async function takeSample(): Promise<MemSample> {
     try { const g = (await import('./force-gc')).forceFullGc(); if (g) heapAfterGc = g.afterMb; } catch { /* not available */ }
   }
   let loop: MemSample['loop']; try { loop = (await import('./heap-profile')).loopDelay(true) ?? undefined; } catch { /* not available */ }
-  return { at: new Date().toISOString(), ...before, kvFallbackMb, kvFallbackEntries, readCacheMb, kvPinnedMb,kvRetainedMb,kvExpiredPruned, jobs: Array.from(state.running), ...(heapAfterGc != null ? { heapAfterGc } : {}), ...(loop ? { loop } : {}) };
+  let workerRss: number | null = null; try { workerRss = await (await import('./job-worker')).workerRssMb(); } catch { /* none */ }   // zzz1380
+  return { at: new Date().toISOString(), ...before, ...(workerRss != null ? { workerRss } : {}), kvFallbackMb, kvFallbackEntries, readCacheMb, kvPinnedMb,kvRetainedMb,kvExpiredPruned, jobs: Array.from(state.running), ...(heapAfterGc != null ? { heapAfterGc } : {}), ...(loop ? { loop } : {}) };
 }
 
 /** Starts the 10-minute sampler once per process (instrumentation). */
@@ -83,16 +84,18 @@ export async function withJobMemory<T extends { ok: boolean }>(job: string, fn: 
 }
 
 /** Pure summary of samples since `sinceMs`. */
-export function summarise(samples: MemSample[], sinceMs: number): { n: number; avgRss: number | null; maxRss: number | null; avgHeap: number | null; maxHeap: number | null } {
+export function summarise(samples: MemSample[], sinceMs: number): { n: number; avgRss: number | null; avgTotalRss?: number | null; maxRss: number | null; avgHeap: number | null; maxHeap: number | null } {
   const s = samples.filter((x) => Date.parse(x.at) >= sinceMs);
   if (!s.length) return { n: 0, avgRss: null, maxRss: null, avgHeap: null, maxHeap: null };
   const avg = (f: (x: MemSample) => number) => Math.round(s.reduce((a, x) => a + f(x), 0) / s.length);
-  return { n: s.length, avgRss: avg((x) => x.rss), maxRss: Math.max(...s.map((x) => x.rss)), avgHeap: avg((x) => x.heapUsed), maxHeap: Math.max(...s.map((x) => x.heapUsed)) };
+  // zzz1380: avgTotalRss = web + job worker (what Railway bills)
+  return { n: s.length, avgRss: avg((x) => x.rss), avgTotalRss: avg((x) => x.rss + (x.workerRss || 0)), maxRss: Math.max(...s.map((x) => x.rss)), avgHeap: avg((x) => x.heapUsed), maxHeap: Math.max(...s.map((x) => x.heapUsed)) };
 }
 
+import { workerStatus as jobWorkerStatus } from './job-worker';
 export function memoryReport() {
   const now = Date.now();
   // the newest heavy-job readings sorted by how much the job added
   const jobs = state.jobs.slice().sort((a, b) => (b.rssAfter - b.rssBefore) - (a.rssAfter - a.rssBefore)).slice(0, 15);
-  return { now: memNow(), last24h: summarise(state.samples, now - 86_400_000), last72h: summarise(state.samples, now - 3 * 86_400_000), samples: state.samples.slice(-36), heavyJobs: jobs, running: Array.from(state.running) };
+  return { now: memNow(), last24h: summarise(state.samples, now - 86_400_000), last72h: summarise(state.samples, now - 3 * 86_400_000), samples: state.samples.slice(-36), heavyJobs: jobs, running: Array.from(state.running), jobWorker: jobWorkerStatus() };
 }

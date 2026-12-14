@@ -4950,3 +4950,17 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 
 - zzz1378 (14 Dec): the hourly 4–7 s pause (windows ending ~:16) was `/api/v1/guidance-pipeline` — `allWindows` marked extracted documents with
   `ev.extracted.some()` for every document in every window (docs × results × 12; called each hour by the guidance-docs collector). Now one Set; same output.
+- zzz1380 (14 Dec): Railway cost — scheduled heavy jobs run in a separate JOB WORKER process (`lib/job-worker.ts`): the scheduler (web
+  process: locks, slots, heartbeats unchanged) starts `server.js` on JOB_WORKER_PORT 3101 with MC_ROLE=job-worker (own 2 GB heap,
+  JOB_WORKER_HEAP_MB) when a job is due and asks it to run the job by name (`POST /api/v1/ops/run-job`, cron secret, answered only by
+  a worker → `runJobHere` in app-scheduler); stopped after 90 s idle (JOB_WORKER_IDLE_S), exits if the web process is gone
+  (`watchParent`). instrumentation: the worker starts no scheduler / sampler / heap profile / boot warm-up. Worker cannot start → the
+  job runs in-process as before (retry the worker after 10 min); a worker dying mid-job = failed run (never re-run in web). Off switch
+  JOB_WORKER=0. Web heap limit 3072 → 2304 MB (Dockerfile); heap guard = min(1800, 75% of the limit). Memory samples carry `workerRss`,
+  summaries `avgTotalRss`, system-status memory.jobWorker. Owner-only `/api/v1/ops/storage`: table sizes + kv_store by key family.
+- zzz1381 (14 Dec): Home "N things need you today" is a button that opens exactly those N items (`actionItems`: sell-rule alerts,
+  holdings reported in the last 3 days, holdings reporting within 2 days); the sell-rule and results cards no longer cut their lists
+  at 8 / 6. Left rail redone (owner disliked the 96 px icon column): 248 px, hub groups with emoji (collapsible, `mc:rail:open:v1`),
+  one readable line per page, India / USA twins as IN / US chips, a tab's extra pages under it, "Find a page…" filter, favourites
+  first, stars on hover, slim icon-only mode (`mc:rail:slim:v1`). CSS `.mc-rail-*` sits ABOVE the zzz796 phone section in globals.css.
+

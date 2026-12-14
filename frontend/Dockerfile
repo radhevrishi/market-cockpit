@@ -26,8 +26,9 @@ RUN npm run verify
 EXPOSE 3000
 
 # Runtime recovery: production exhausted the former 1536 MB V8 heap on 29 Oct 2026.
-# A 3 GB heap is below the existing 8 GB container allocation; monitor actual RSS rather than equating a heap limit with usage.
-ENV NODE_OPTIONS=--max-old-space-size=3072
+# zzz1380: scheduled jobs now run in a separate job-worker process (lib/job-worker, its own 2 GB limit), so the web process no
+# longer needs room for build peaks: 2304 MB (was 3072). A lower ceiling makes V8 collect sooner, so Railway bills less memory.
+ENV NODE_OPTIONS=--max-old-space-size=2304
 ENV NODE_ENV=production
 ENV PORT=3000
 # zzz855 — run the custom server (server.js: Next + br/gzip compression)

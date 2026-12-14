@@ -173,7 +173,10 @@ export const RETRY_DELAY_MS = 45_000;
 export const MAX_CONCURRENT = 1;
 // Leave >1 GB of headroom below the web process's 3 GB V8 heap limit.
 // This is a protective circuit breaker, not a substitute for finding retained memory.
-export const HEAVY_JOB_HEAP_GUARD_MB = 1800;
+// zzz1380: 75% of this process's heap limit, never above 1800 MB (web heap limit is now 2304 MB → 1728 MB)
+export const HEAVY_JOB_HEAP_GUARD_MB = (() => {
+  try { const v8: any = (process as any).getBuiltinModule?.('node:v8'); if (!v8) return 1800; const lim = v8.getHeapStatistics().heap_size_limit / 1048576; return Math.min(1800, Math.round(lim * 0.75)); } catch { return 1800; }
+})();
 export function shouldDeferHeavyJob(heapUsedBytes: number, ceilingMb = HEAVY_JOB_HEAP_GUARD_MB): boolean {
   return Number.isFinite(heapUsedBytes) && heapUsedBytes >= ceilingMb * 1024 * 1024;
 }
@@ -862,7 +865,16 @@ async function runOne(d: DueSlot, base: string, secret: string): Promise<void> {
   try {
     // zzz1196: memory before / after each heavy job (system-status → memory.heavyJobs)
     const { withJobMemory } = await import('./mem-sampler');
-    out = await withJobMemory(job.name, () => job.run({ slot: d.slot, deadline: t0 + job.timeoutMs, call: makeCall(base, secret, t0 + job.timeoutMs, log), sleep, log }));
+    // zzz1380 — the job runs in the separate worker process (its memory is returned when the worker stops); in-process only
+    // when no worker could be started
+    const { runJobInWorker } = await import('./job-worker');
+    let viaWorker = false;
+    out = await withJobMemory(job.name, async () => {
+      const w = await runJobInWorker(job.name, d.slot.toISOString(), job.timeoutMs);
+      if (w) { viaWorker = true; return w; }
+      return job.run({ slot: d.slot, deadline: t0 + job.timeoutMs, call: makeCall(base, secret, t0 + job.timeoutMs, log), sleep, log });
+    });
+    if (viaWorker) log('ran in the job worker');
   } catch (e: any) {
     out = { ok: false, status: 0, error: `job threw: ${String(e?.message || e).slice(0, 200)}` };
   }
@@ -872,6 +884,20 @@ async function runOne(d: DueSlot, base: string, secret: string): Promise<void> {
   const holdSec = Math.max(60, Math.ceil((d.windowEnds.getTime() - Date.now()) / 1000) + 60);
   await kvSet(d.lockKey, { state: 'done', ok: out.ok, status: out.status, at: new Date().toISOString() }, holdSec).catch(() => {});
   settled.set(job.name, slotIso);
+}
+
+/** zzz1380 — the job worker's side: run one scheduled job by name, its own calls going to the worker's own server. */
+export async function runJobHere(name: string, slotIso: string, base: string, secret: string): Promise<JobOutcome> {
+  const job = APP_JOBS.find((j) => j.name === name);
+  if (!job) return { ok: false, status: 404, error: `no job ${name}` };
+  const slot = new Date(slotIso);
+  const t0 = Date.now();
+  const log = (m: string) => console.log(`[job-worker] ${name} ${slotIso.slice(0, 16)}Z: ${m}`);
+  try {
+    return await job.run({ slot: Number.isFinite(slot.getTime()) ? slot : new Date(), deadline: t0 + job.timeoutMs, call: makeCall(base, secret, t0 + job.timeoutMs, log), sleep, log });
+  } catch (e: any) {
+    return { ok: false, status: 0, error: `job threw: ${String(e?.message || e).slice(0, 200)}` };
+  }
 }
 
 const lightHb = new Map<string, { at: number; ok: boolean }>();
