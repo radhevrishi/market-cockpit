@@ -4895,3 +4895,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Unpriced names get a third try via /api/v1/chart-quotes (NSE then BSE — TANFACIND is BSE-only). Extended rule tightened to
   1.5 ATR / 5% over the 21-day EMA, 10% over the 50-day, 5% past the buy point. Market cards use the live options-ideas panel
   (index day change to 2 decimals, VIX, breadth) and the live regime drawdown — the intelligence copy was hours old (S&P −0.1% vs +0.48%).
+- zzz1371 (14 Dec): Home "Sell rule on your holdings" said "touched its sell level" in red for SCHAEFFLER although it was a warning and
+  today's price was back over the 50-day. `lib/exit-home.ts` `exitHomeLine` (pure): TOUCHED = "warning — not a sell" (amber), only EXIT
+  is "SELL signal" (red); every line names the line the rule watches and why (50-day only when ≥ the extension threshold above the
+  200-day, else the 200-day), uses today's price when newer than the last completed close ("vs 200-day (today)"), says a reclaim counts
+  only on a CLOSE, and when a stock is over the 50-day but under the 200-day line it says the 50-day is not this stock's line. Rule unchanged.

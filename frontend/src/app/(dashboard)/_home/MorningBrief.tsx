@@ -7,6 +7,7 @@
 // Every block loads on its own (a slow source never holds the others) and links to the tab with the full list.
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
+import { exitHomeLine } from '@/lib/exit-home';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
@@ -562,12 +563,12 @@ export default function MorningBrief() {
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="3 closes under the 50 / 200-day line">
             {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
-                {exitAlerts.slice(0, 8).map(({ h, r }) => (
-                  <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
-                    left={<><Flag m={h.market} /> {h.sym} · {r.status === 'EXIT' ? 'SELL signal' : r.status === 'TOUCHED' ? 'touched its sell level' : `${r.count} of 3 closes below`}</>}
-                    right={<span style={{ color: tone(r.refPct) }}>{pct(r.refPct)} vs line</span>}
-                    sub={r.status === 'EXIT' ? `Closed under ${money(h.market, r.exit?.level)} on ${r.exit?.date}. The rule says sell unless it is back above the line.` : r.status === 'TOUCHED' ? `Dipped under ${money(h.market, r.level)} but closed above. A close under it is the sell.` : `Below the ${r.ref === 'EMA50' ? '50-day' : '200-day'} line (${money(h.market, r.refValue)}). Needs ${3 - r.count} more close${3 - r.count === 1 ? '' : 's'} below to sell.`} />
-                ))}
+                {exitAlerts.slice(0, 8).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
+                  <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
+                    left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
+                    right={<span style={{ color: tone(x.rightPct) }}>{x.right}</span>}
+                    sub={x.sub} />
+                ); })}
                 {nearExit.slice(0, 5).map(({ h, r }) => (
                   <Line key={`n-${h.market}:${h.sym}`} href="/exit-rules"
                     left={<><Flag m={h.market} /> {h.sym} · close to its sell level</>}
