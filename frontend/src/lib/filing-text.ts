@@ -20,6 +20,6 @@ export function cleanFilingLine(t0: string | null | undefined): string {
   t = t.replace(/^(?:this is to inform (?:you )?that)\s*/i, '');
   // the same phrase left in the middle once a subject line is in front of it ("Clearance for Capacity Expansion we hereby inform you that …")
   t = t.replace(/\s+(?:we\s+)?(?:would like to |wish to )?(?:hereby\s+)?(?:inform|intimate)\s+(?:you\s+)?that\s+/i, ' — ');
-  t = t.replace(/^[,;:—–-]+\s*/, '').replace(/[“”"]+$/, '').trim();
+  t = t.replace(/^[,;:—–-]+\s*/, '').replace(/[“”"]+\.?$/, '').trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
 }
