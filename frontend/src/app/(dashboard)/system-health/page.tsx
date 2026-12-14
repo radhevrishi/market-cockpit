@@ -152,9 +152,15 @@ export default function SystemHealthPage() {
   const largestConsumer = [...resourceItems]
     .filter(i => typeof i.percent === 'number' && (i.percent ?? 0) > 0)
     .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))[0];
-  const allHealthy = resourceItems.every(i => i.status === 'ok' || (i.percent ?? 0) < 50);
+  const allHealthy = overall === 'healthy' && resourceItems.every(i => i.status === 'ok' && (i.percent ?? 0) < 50);
   const execSummary = (() => {
-    if (resourceItems.length === 0) return null;
+    if (overall !== 'healthy') {
+      const checks = data.sections.flatMap(section => section.items);
+      const failures = checks.filter(check => check.status === 'fail').length;
+      const warnings = checks.filter(check => check.status === 'warn').length;
+      return `${STATUS_LABEL[overall]} · ${failures} failed, ${warnings} warnings. Review the affected checks below. Resource usage is reported separately.`;
+    }
+    if (!resourceItems.length) return null;
     if (largestConsumer && (largestConsumer.percent ?? 0) > 80) {
       return `CRITICAL: ${largestConsumer.name} at ${largestConsumer.percent}% of free tier. Action required.`;
     }
@@ -162,9 +168,9 @@ export default function SystemHealthPage() {
       return `Watch ${largestConsumer.name} at ${largestConsumer.percent}%. Approaching free-tier ceiling — plan a fix.`;
     }
     if (largestConsumer) {
-      return `All systems within free-tier limits. Largest consumer: ${largestConsumer.name} at ${largestConsumer.percent}%. No action needed.`;
+      return `Measured usage within limits. Largest consumer: ${largestConsumer.name} at ${largestConsumer.percent}%. No action needed.`;
     }
-    return allHealthy ? 'All systems within free-tier limits. No action needed.' : null;
+    return allHealthy ? 'Resource checks passed.' : null;
   })();
 
   return (

@@ -55,7 +55,8 @@ export function scenarioExpectedValue(scenarios: Scenario[], cmp: number, years:
     lossChancePct: NaN, worstReturnPct: NaN, rewardRisk: null, verdict: 'INCOMPLETE', why: 'Enter today\'s price and at least one scenario with a price and a probability.',
   };
   if (!fin(cmp) || cmp <= 0 || valid.length === 0 || probTypedPct <= 0) return empty;
-  const yrs = fin(years) && years > 0 ? years : 1;
+  if (!fin(years) || years <= 0) return { ...empty, why: 'Use a positive time to the target.' };
+  const yrs = years;
   const rows = valid.map((s) => {
     const probUsed = (s.prob / probTypedPct) * 100;
     const returnPct = (s.price / cmp - 1) * 100;

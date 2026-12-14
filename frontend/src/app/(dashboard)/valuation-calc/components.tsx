@@ -14,6 +14,7 @@ export function SaveValuationBar({ calcKind, result, onLoaded }: {
 }) {
   const [notes, setNotes] = useState('');
   const [savedId, setSavedId] = useState<string | null>(null);
+  if (result.error) return null;
   const handleSave = () => {
     const v = saveValuation({
       calcKind,
@@ -60,6 +61,7 @@ export function SaveValuationBar({ calcKind, result, onLoaded }: {
   );
 }
 export function CalcResultDisplay({ result, calcKind }: { result: CalculatorResult; calcKind?: 'PS' | 'PE' | 'EV_EBITDA' }) {
+  if (result.error) return <p role="alert" style={{ color: 'var(--mc-warn)', marginTop: 16 }}>{result.error}</p>;
   const baseUpside = result.cases.find(c => c.label === 'BASE')?.upsidePct ?? 0;
   const showSanity = Math.abs(baseUpside) >= 300;
   return (
@@ -216,30 +218,43 @@ export function TickerCombo({ value, onChange, onSelect, market = 'india' }: {
  *  User asked: 'CURRENT MARKET CAP SHOULD BE AUTOAMTICAL DERIVED ALWAYS.'
  *  So we auto-fire fetchQuoteAutofill 600ms after the ticker stops changing,
  *  PLUS a manual button for instant refresh. */
-export function AutoFillBtn({ ticker, market, onFill, currentPrice, onNotInUniverse }: { ticker: string; market: 'india' | 'us'; onFill: (q: QuoteAutoFill) => void; currentPrice?: number; onNotInUniverse?: (state: boolean) => void }) {
+export function AutoFillBtn({ ticker, market, onFill, currentPrice, onNotInUniverse, auto = true }: { auto?: boolean; ticker: string; market: 'india' | 'us'; onFill: (q: QuoteAutoFill) => void; currentPrice?: number; onNotInUniverse?: (state: boolean) => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastFetched, setLastFetched] = useState<string>('');
+  const [origin, setOrigin] = useState('');
+  const sequence = useRef(0);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const fire = async (t: string) => {
+    clearTimeout(pending.current);
+    const request = ++sequence.current;
     if (!t.trim()) return;
     setLoading(true); setError(null);
     try {
       const q = await fetchQuoteAutofill(t, market);
-      if (q) { onFill(q); setLastFetched(t); setError(null); onNotInUniverse?.(false); /* PATCH 0696 */ }
+      if (request !== sequence.current) return;
+      if (q) {
+        onFill(q);
+        setOrigin((q.source || 'Quote') + ' · retrieved ' + new Date().toLocaleTimeString());
+        const missingCap = !q.currentMarketCapCr || q.currentMarketCapCr <= 0;
+        setError(missingCap && onNotInUniverse ? 'Market cap unavailable. Enter it manually.' : null);
+        onNotInUniverse?.(missingCap);
+      }
       // PATCH 0645 — Clearer message: distinguish 'not in universe' from 'fetch error'.
       else { setError(`'${t.toUpperCase()}' not in live universe — enter market cap manually below`); onNotInUniverse?.(true); /* PATCH 0696 */ }
-    } catch { setError('Live quote fetch failed — enter market cap manually below'); onNotInUniverse?.(true); /* PATCH 0696 */ }
-    finally { setLoading(false); }
+    } catch { if (request !== sequence.current) return; setError('Live quote fetch failed — enter market cap manually below'); onNotInUniverse?.(true); /* PATCH 0696 */ }
+    finally { if (request === sequence.current) setLoading(false); }
   };
 
   // Debounced auto-fire when ticker changes
   useEffect(() => {
-    if (!ticker.trim() || ticker === lastFetched) return;
-    const t = setTimeout(() => fire(ticker), 600);
-    return () => clearTimeout(t);
+    setLoading(false);
+    setError(null);
+    setOrigin('');
+    if (auto && ticker.trim()) pending.current = setTimeout(() => fire(ticker), 600);
+    return () => { ++sequence.current; clearTimeout(pending.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ticker, market]);
+  }, [ticker, market, auto]);
 
   const handleClick = () => fire(ticker);
   return (
@@ -253,7 +268,7 @@ export function AutoFillBtn({ ticker, market, onFill, currentPrice, onNotInUnive
       </button>
       {currentPrice && (
         <span style={{ fontSize: 11, color: DIM, fontFamily: 'ui-monospace, monospace' }}>
-          live price: <b style={{ color: 'var(--mc-bullish)' }}>{market === 'us' ? '$' : '₹'}{currentPrice.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</b>
+          Price <b style={{ color: 'var(--mc-bullish)' }}>{market === 'us' ? '$' : '₹'}{currentPrice.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</b> · {origin || 'Selected or saved value'}
         </span>
       )}
       {error && <span style={{ fontSize: 10, color: 'var(--mc-warn)' }}>{error}</span>}
@@ -271,8 +286,8 @@ export function NumberInput({ label, value, onChange, suffix, inputRef, highligh
         <input
           ref={inputRef}
           type="number"
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => onChange(Number(e.target.value))}
+          step="any" value={Number.isFinite(value) ? value : ''}
+          onChange={(e) => onChange(e.target.valueAsNumber)}
           title={highlight ? 'Not in live price feed — enter current market cap from Screener.in or moneycontrol.' : undefined}
           style={{
             background: 'var(--mc-bg-0)', color: TEXT,
@@ -315,7 +330,7 @@ export function PLCell({ label, value, onChange, suffix, readOnly, accent }: { l
         </div>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <input type="number" value={Number.isFinite(value) ? value : 0} onChange={(e) => onChange?.(Number(e.target.value))}
+          <input type="number" step="any" value={Number.isFinite(value) ? value : ''} onChange={(e) => onChange?.(Number(e.target.value))}
             style={{ background: 'var(--mc-bg-0)', color: TEXT, border: `1px solid ${BORDER}`, padding: '7px 9px', borderRadius: 4, fontSize: 13, fontFamily: 'ui-monospace, monospace', width: '100%', fontWeight: 700 }} />
           {suffix && <span style={{ fontSize: 11, color: DIM }}>{suffix}</span>}
         </div>
@@ -333,17 +348,13 @@ export function PSCalculator() {
   const [horizon, setHorizon] = useState(18);
   const [currentPrice, setCurrentPrice] = useState<number | undefined>();
   // PATCH 0636 — explicit shares state; locked from live API, user-overridable
+  const [manual, setManual] = useState(0);
   const [shares, setShares] = useState<number | undefined>();
   // PATCH 0696 — track "not in live universe" state to auto-focus + highlight
   // the Market Cap input so the user immediately knows where to type.
   const [notInUniverse, setNotInUniverse] = useState(false);
   const marketCapRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (notInUniverse && marketCapRef.current) {
-      marketCapRef.current.focus();
-      marketCapRef.current.select?.();
-    }
-  }, [notInUniverse]);
+
   const result = useMemo(() => calculatePS({
     ticker, currentMarketCapCr: marketCap, horizonMonths: horizon,
     forwardRevenueCr: revenue, bearPS, basePS, bullPS,
@@ -356,15 +367,15 @@ export function PSCalculator() {
       const v = e?.detail as SavedValuation | undefined;
       if (!v || v.calcKind !== 'PS') return;
       const i = v.inputs as any;
-      if (i.ticker) setTicker(i.ticker);
+      setTicker(i.ticker || '');
       if (i.forwardRevenueCr !== undefined) setRevenue(i.forwardRevenueCr);
       if (i.bearPS !== undefined) setBearPS(i.bearPS);
       if (i.basePS !== undefined) setBasePS(i.basePS);
       if (i.bullPS !== undefined) setBullPS(i.bullPS);
       if (i.currentMarketCapCr !== undefined) setMarketCap(i.currentMarketCapCr);
       if (i.horizonMonths !== undefined) setHorizon(i.horizonMonths);
-      if (i.currentPrice !== undefined) setCurrentPrice(i.currentPrice);
-      if (i.sharesOutstandingCr !== undefined) setShares(i.sharesOutstandingCr);
+      setCurrentPrice(i.currentPrice); setManual(n => n + 1);
+      setShares(i.sharesOutstandingCr);
     };
     window.addEventListener('mc:load-valuation', h);
     return () => window.removeEventListener('mc:load-valuation', h);
@@ -379,17 +390,17 @@ export function PSCalculator() {
     setBearPS(i.bearPS); setBasePS(i.basePS); setBullPS(i.bullPS);
     setMarketCap(i.currentMarketCapCr); setHorizon(i.horizonMonths);
     // PATCH 0636 — reset shares + price so auto-fill (debounced 600ms) re-derives them.
-    setShares(undefined); setCurrentPrice(undefined);
+    setShares(undefined); setCurrentPrice(undefined); setManual(n => n + 1);
   };
 
   return (
     <div>
-      <AutoFillBtn ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
-        if (q.currentPrice) setCurrentPrice(q.currentPrice);
-        if (q.currentMarketCapCr) setMarketCap(Math.round(q.currentMarketCapCr));
-        // PATCH 0636 — set shares explicitly from live API so target-price math
-        // doesn't drift when user manually overrides market cap later.
-        if (q.sharesOutstandingCr) setShares(q.sharesOutstandingCr);
+      <AutoFillBtn key={ticker + '/' + manual} auto={!manual} ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
+        if (q.currentMarketCapCr && q.currentMarketCapCr > 0) {
+          setMarketCap(q.currentMarketCapCr);
+          setCurrentPrice(q.currentPrice);
+          setShares(q.currentPrice ? q.currentMarketCapCr / q.currentPrice : undefined);
+        }
       }} />
       {/* PATCH 0673 — what-to-enter hint */}
       <div style={{ marginBottom: 10, padding: '8px 12px', background: 'var(--mc-bg-4)', borderLeft: '3px solid var(--mc-cyan)', borderRadius: 3, fontSize: 11.5, color: TEXT, lineHeight: 1.55 }}>
@@ -403,24 +414,30 @@ export function PSCalculator() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
           <span style={{ color: DIM, fontWeight: 700, letterSpacing: '0.3px' }}>Ticker</span>
-          <TickerCombo value={ticker} onChange={setTicker} market="india" onSelect={(h) => {
+          <TickerCombo value={ticker} onChange={(next) => {
+            setTicker(next); setCurrentPrice(undefined); setShares(undefined);
+            setMarketCap(0); setNotInUniverse(false); setManual(0);
+          }} market="india" onSelect={(h) => {
             // PATCH 0636 — on select fill the rest from the live hit instantly
-            if (h.price) setCurrentPrice(h.price);
+            if (h.price && h.marketCap) setCurrentPrice(h.price);
             if (h.marketCap) {
               const mcapCr = h.marketCap / 1e7;
-              setMarketCap(Math.round(mcapCr));
+              setMarketCap(mcapCr);
               if (h.price) setShares(mcapCr / h.price);
             }
           }} />
         </label>
         <NumberInput label="Forward Revenue (FY27/FY28)" value={revenue} onChange={setRevenue} suffix="₹ Cr" />
         {/* PATCH 0696 — Market Cap input gets ref + yellow border + helper when ticker is not in live universe. */}
-        <NumberInput label="Current Market Cap" value={marketCap} onChange={setMarketCap} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
+        <NumberInput label="Current Market Cap" value={marketCap} onChange={(amount) => {
+          setMarketCap(amount); setManual(n => n + 1); setShares(undefined); setCurrentPrice(undefined);
+        }} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
         <NumberInput label="Horizon" value={horizon} onChange={setHorizon} suffix="months" />
         <NumberInput label="Bear P/S" value={bearPS} onChange={setBearPS} suffix="x" />
         <NumberInput label="Base P/S (5yr median)" value={basePS} onChange={setBasePS} suffix="x" />
         <NumberInput label="Bull P/S" value={bullPS} onChange={setBullPS} suffix="x" />
       </div>
+      {manual > 0 && !currentPrice && <p style={{ fontSize: 12, color: DIM }}>Manual market cap · Per-share targets require a matching quote. Use auto-fill to restore live data.</p>}
       <CalcResultDisplay result={result} />
       <SaveValuationBar calcKind={(result.inputs as any)?.bearPS !== undefined ? 'PS' : (result.inputs as any)?.bearPE !== undefined ? 'PE' : 'EV_EBITDA'} result={result} />
     </div>
@@ -435,16 +452,12 @@ export function PECalculator() {
   const [marketCap, setMarketCap] = useState(2700);
   const [horizon, setHorizon] = useState(12);
   const [currentPrice, setCurrentPrice] = useState<number | undefined>();
+  const [manual, setManual] = useState(0);
   const [shares, setShares] = useState<number | undefined>();
   // PATCH 0696 — auto-focus / highlight Market Cap when not in live universe
   const [notInUniverse, setNotInUniverse] = useState(false);
   const marketCapRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (notInUniverse && marketCapRef.current) {
-      marketCapRef.current.focus();
-      marketCapRef.current.select?.();
-    }
-  }, [notInUniverse]);
+
   const result = useMemo(() => calculatePE({
     ticker, currentMarketCapCr: marketCap, horizonMonths: horizon,
     forwardPATCr: pat, bearPE, basePE, bullPE,
@@ -457,15 +470,15 @@ export function PECalculator() {
       const v = e?.detail as SavedValuation | undefined;
       if (!v || v.calcKind !== 'PE') return;
       const i = v.inputs as any;
-      if (i.ticker) setTicker(i.ticker);
+      setTicker(i.ticker || '');
       if (i.forwardPATCr !== undefined) setPat(i.forwardPATCr);
       if (i.bearPE !== undefined) setBearPE(i.bearPE);
       if (i.basePE !== undefined) setBasePE(i.basePE);
       if (i.bullPE !== undefined) setBullPE(i.bullPE);
       if (i.currentMarketCapCr !== undefined) setMarketCap(i.currentMarketCapCr);
       if (i.horizonMonths !== undefined) setHorizon(i.horizonMonths);
-      if (i.currentPrice !== undefined) setCurrentPrice(i.currentPrice);
-      if (i.sharesOutstandingCr !== undefined) setShares(i.sharesOutstandingCr);
+      setCurrentPrice(i.currentPrice); setManual(n => n + 1);
+      setShares(i.sharesOutstandingCr);
     };
     window.addEventListener('mc:load-valuation', h);
     return () => window.removeEventListener('mc:load-valuation', h);
@@ -480,17 +493,17 @@ export function PECalculator() {
     setBearPE(i.bearPE); setBasePE(i.basePE); setBullPE(i.bullPE);
     setMarketCap(i.currentMarketCapCr); setHorizon(i.horizonMonths);
     // PATCH 0636 — reset shares + price so auto-fill (debounced 600ms) re-derives them.
-    setShares(undefined); setCurrentPrice(undefined);
+    setShares(undefined); setCurrentPrice(undefined); setManual(n => n + 1);
   };
 
   return (
     <div>
-      <AutoFillBtn ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
-        if (q.currentPrice) setCurrentPrice(q.currentPrice);
-        if (q.currentMarketCapCr) setMarketCap(Math.round(q.currentMarketCapCr));
-        // PATCH 0636 — set shares explicitly from live API so target-price math
-        // doesn't drift when user manually overrides market cap later.
-        if (q.sharesOutstandingCr) setShares(q.sharesOutstandingCr);
+      <AutoFillBtn key={ticker + '/' + manual} auto={!manual} ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
+        if (q.currentMarketCapCr && q.currentMarketCapCr > 0) {
+          setMarketCap(q.currentMarketCapCr);
+          setCurrentPrice(q.currentPrice);
+          setShares(q.currentPrice ? q.currentMarketCapCr / q.currentPrice : undefined);
+        }
       }} />
       {/* PATCH 0673 — what-to-enter hint */}
       <div style={{ marginBottom: 10, padding: '8px 12px', background: 'var(--mc-bg-4)', borderLeft: '3px solid var(--mc-cyan)', borderRadius: 3, fontSize: 11.5, color: TEXT, lineHeight: 1.55 }}>
@@ -509,24 +522,30 @@ export function PECalculator() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
           <span style={{ color: DIM, fontWeight: 700, letterSpacing: '0.3px' }}>Ticker</span>
-          <TickerCombo value={ticker} onChange={setTicker} market="india" onSelect={(h) => {
+          <TickerCombo value={ticker} onChange={(next) => {
+            setTicker(next); setCurrentPrice(undefined); setShares(undefined);
+            setMarketCap(0); setNotInUniverse(false); setManual(0);
+          }} market="india" onSelect={(h) => {
             // PATCH 0636 — on select fill the rest from the live hit instantly
-            if (h.price) setCurrentPrice(h.price);
+            if (h.price && h.marketCap) setCurrentPrice(h.price);
             if (h.marketCap) {
               const mcapCr = h.marketCap / 1e7;
-              setMarketCap(Math.round(mcapCr));
+              setMarketCap(mcapCr);
               if (h.price) setShares(mcapCr / h.price);
             }
           }} />
         </label>
         <NumberInput label="Forward PAT (FY27)" value={pat} onChange={setPat} suffix="₹ Cr" />
         {/* PATCH 0696 — Market Cap input gets ref + yellow border + helper when ticker is not in live universe. */}
-        <NumberInput label="Current Market Cap" value={marketCap} onChange={setMarketCap} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
+        <NumberInput label="Current Market Cap" value={marketCap} onChange={(amount) => {
+          setMarketCap(amount); setManual(n => n + 1); setShares(undefined); setCurrentPrice(undefined);
+        }} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
         <NumberInput label="Horizon" value={horizon} onChange={setHorizon} suffix="months" />
         <NumberInput label="Bear P/E" value={bearPE} onChange={setBearPE} suffix="x" />
         <NumberInput label="Base P/E (5yr median)" value={basePE} onChange={setBasePE} suffix="x" />
         <NumberInput label="Bull P/E" value={bullPE} onChange={setBullPE} suffix="x" />
       </div>
+      {manual > 0 && !currentPrice && <p style={{ fontSize: 12, color: DIM }}>Manual market cap · Per-share targets require a matching quote. Use auto-fill to restore live data.</p>}
       <CalcResultDisplay result={result} />
       <SaveValuationBar calcKind={(result.inputs as any)?.bearPS !== undefined ? 'PS' : (result.inputs as any)?.bearPE !== undefined ? 'PE' : 'EV_EBITDA'} result={result} />
     </div>
@@ -542,16 +561,12 @@ export function EvEbitdaCalculator() {
   const [marketCap, setMarketCap] = useState(8000);
   const [horizon, setHorizon] = useState(18);
   const [currentPrice, setCurrentPrice] = useState<number | undefined>();
+  const [manual, setManual] = useState(0);
   const [shares, setShares] = useState<number | undefined>();
   // PATCH 0696 — auto-focus / highlight Market Cap when not in live universe
   const [notInUniverse, setNotInUniverse] = useState(false);
   const marketCapRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (notInUniverse && marketCapRef.current) {
-      marketCapRef.current.focus();
-      marketCapRef.current.select?.();
-    }
-  }, [notInUniverse]);
+
   const result = useMemo(() => calculateEvEbitda({
     ticker, currentMarketCapCr: marketCap, horizonMonths: horizon,
     forwardEBITDACr: ebitda, bearMultiple: bear, baseMultiple: base, bullMultiple: bull, netDebtCr: netDebt,
@@ -564,7 +579,7 @@ export function EvEbitdaCalculator() {
       const v = e?.detail as SavedValuation | undefined;
       if (!v || v.calcKind !== 'EV_EBITDA') return;
       const i = v.inputs as any;
-      if (i.ticker) setTicker(i.ticker);
+      setTicker(i.ticker || '');
       if (i.forwardEBITDACr !== undefined) setEbitda(i.forwardEBITDACr);
       if (i.bearMultiple !== undefined) setBear(i.bearMultiple);
       if (i.baseMultiple !== undefined) setBase(i.baseMultiple);
@@ -572,8 +587,8 @@ export function EvEbitdaCalculator() {
       if (i.netDebtCr !== undefined) setNetDebt(i.netDebtCr);
       if (i.currentMarketCapCr !== undefined) setMarketCap(i.currentMarketCapCr);
       if (i.horizonMonths !== undefined) setHorizon(i.horizonMonths);
-      if (i.currentPrice !== undefined) setCurrentPrice(i.currentPrice);
-      if (i.sharesOutstandingCr !== undefined) setShares(i.sharesOutstandingCr);
+      setCurrentPrice(i.currentPrice); setManual(n => n + 1);
+      setShares(i.sharesOutstandingCr);
     };
     window.addEventListener('mc:load-valuation', h);
     return () => window.removeEventListener('mc:load-valuation', h);
@@ -581,12 +596,12 @@ export function EvEbitdaCalculator() {
 
   return (
     <div>
-      <AutoFillBtn ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
-        if (q.currentPrice) setCurrentPrice(q.currentPrice);
-        if (q.currentMarketCapCr) setMarketCap(Math.round(q.currentMarketCapCr));
-        // PATCH 0636 — set shares explicitly from live API so target-price math
-        // doesn't drift when user manually overrides market cap later.
-        if (q.sharesOutstandingCr) setShares(q.sharesOutstandingCr);
+      <AutoFillBtn key={ticker + '/' + manual} auto={!manual} ticker={ticker} market="india" currentPrice={currentPrice} onNotInUniverse={setNotInUniverse /* PATCH 0696 */} onFill={(q) => {
+        if (q.currentMarketCapCr && q.currentMarketCapCr > 0) {
+          setMarketCap(q.currentMarketCapCr);
+          setCurrentPrice(q.currentPrice);
+          setShares(q.currentPrice ? q.currentMarketCapCr / q.currentPrice : undefined);
+        }
       }} />
       {/* PATCH 0673 — what-to-enter hint */}
       <div style={{ marginBottom: 10, padding: '8px 12px', background: 'var(--mc-bg-4)', borderLeft: '3px solid var(--mc-cyan)', borderRadius: 3, fontSize: 11.5, color: TEXT, lineHeight: 1.55 }}>
@@ -596,12 +611,15 @@ export function EvEbitdaCalculator() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
           <span style={{ color: DIM, fontWeight: 700, letterSpacing: '0.3px' }}>Ticker</span>
-          <TickerCombo value={ticker} onChange={setTicker} market="india" onSelect={(h) => {
+          <TickerCombo value={ticker} onChange={(next) => {
+            setTicker(next); setCurrentPrice(undefined); setShares(undefined);
+            setMarketCap(0); setNotInUniverse(false); setManual(0);
+          }} market="india" onSelect={(h) => {
             // PATCH 0636 — on select fill the rest from the live hit instantly
-            if (h.price) setCurrentPrice(h.price);
+            if (h.price && h.marketCap) setCurrentPrice(h.price);
             if (h.marketCap) {
               const mcapCr = h.marketCap / 1e7;
-              setMarketCap(Math.round(mcapCr));
+              setMarketCap(mcapCr);
               if (h.price) setShares(mcapCr / h.price);
             }
           }} />
@@ -609,12 +627,15 @@ export function EvEbitdaCalculator() {
         <NumberInput label="Forward EBITDA" value={ebitda} onChange={setEbitda} suffix="₹ Cr" />
         <NumberInput label="Net Debt" value={netDebt} onChange={setNetDebt} suffix="₹ Cr" />
         {/* PATCH 0696 — Market Cap input gets ref + yellow border + helper when ticker is not in live universe. */}
-        <NumberInput label="Current Market Cap" value={marketCap} onChange={setMarketCap} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
+        <NumberInput label="Current Market Cap" value={marketCap} onChange={(amount) => {
+          setMarketCap(amount); setManual(n => n + 1); setShares(undefined); setCurrentPrice(undefined);
+        }} suffix="₹ Cr" inputRef={marketCapRef} highlight={notInUniverse} ticker={ticker} />
         <NumberInput label="Horizon" value={horizon} onChange={setHorizon} suffix="months" />
         <NumberInput label="Bear EV/EBITDA" value={bear} onChange={setBear} suffix="x" />
         <NumberInput label="Base EV/EBITDA" value={base} onChange={setBase} suffix="x" />
         <NumberInput label="Bull EV/EBITDA" value={bull} onChange={setBull} suffix="x" />
       </div>
+      {manual > 0 && !currentPrice && <p style={{ fontSize: 12, color: DIM }}>Manual market cap · Per-share targets require a matching quote. Use auto-fill to restore live data.</p>}
       <CalcResultDisplay result={result} />
       <SaveValuationBar calcKind={(result.inputs as any)?.bearPS !== undefined ? 'PS' : (result.inputs as any)?.bearPE !== undefined ? 'PE' : 'EV_EBITDA'} result={result} />
     </div>

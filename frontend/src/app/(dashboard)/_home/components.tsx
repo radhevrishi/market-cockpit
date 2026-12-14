@@ -128,19 +128,33 @@ export function HomeValuationQuickCheck() {
   const [mcap, setMcap] = useState(12000);
   const [price, setPrice] = useState<number | undefined>();
   const [loading, setLoading] = useState(false);
-  const [autoFilled, setAutoFilled] = useState(false);
+  const [quoteNote, setQuoteNote] = useState('');
+  const revision = useRef(0);
+
+  const resetQuote = (amount: number) => {
+    revision.current++;
+    setLoading(false);
+    setPrice(undefined);
+    setMcap(amount);
+    setQuoteNote('');
+  };
 
   const autoFill = async () => {
     if (!ticker.trim()) return;
+    const request = ++revision.current;
     setLoading(true);
     try {
       const q = await fetchQuoteAutofill(ticker, 'india');
-      if (q) {
-        if (q.currentPrice) setPrice(q.currentPrice);
-        if (q.currentMarketCapCr) setMcap(Math.round(q.currentMarketCapCr));
-        setAutoFilled(true);
+      if (request !== revision.current) return;
+      if (q?.currentMarketCapCr && q.currentMarketCapCr > 0) {
+        setPrice(q.currentPrice);
+        setMcap(q.currentMarketCapCr);
+        setQuoteNote(q.source + ' · retrieved ' + new Date().toLocaleTimeString());
+      } else {
+        setPrice(undefined);
+        setQuoteNote('Quote unavailable. Enter the market cap manually.');
       }
-    } finally { setLoading(false); }
+    } finally { if (request === revision.current) setLoading(false); }
   };
 
   const result = useMemo(() => calculatePE({
@@ -166,7 +180,7 @@ export function HomeValuationQuickCheck() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, marginBottom: 10 }}>
         <label style={{ fontSize: 10, color: DIM, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 2 }}>
           TICKER
-          <input value={ticker} onChange={e => { setTicker(e.target.value.toUpperCase()); setAutoFilled(false); }}
+          <input value={ticker} onChange={e => { setTicker(e.target.value.toUpperCase()); resetQuote(0); }}
             style={{ background: 'var(--mc-bg-0)', color: TEXT, border: '1px solid var(--mc-bg-4)', padding: '4px 7px', borderRadius: 3, fontSize: 12, fontWeight: 600, fontFamily: 'ui-monospace, monospace' }} />
         </label>
         <label style={{ fontSize: 10, color: DIM, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -181,7 +195,7 @@ export function HomeValuationQuickCheck() {
         </label>
         <label style={{ fontSize: 10, color: DIM, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 2 }}>
           MARKET CAP (₹ Cr)
-          <input type="number" value={mcap} onChange={e => setMcap(Number(e.target.value))}
+          <input type="number" value={mcap || ''} onChange={e => resetQuote(Number(e.target.value))}
             style={{ background: 'var(--mc-bg-0)', color: TEXT, border: '1px solid var(--mc-bg-4)', padding: '4px 7px', borderRadius: 3, fontSize: 12, fontWeight: 600, fontFamily: 'ui-monospace, monospace' }} />
         </label>
         <label style={{ fontSize: 10, color: DIM, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -191,18 +205,20 @@ export function HomeValuationQuickCheck() {
         </label>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        <button onClick={autoFill} disabled={loading} style={{
+        <button onClick={autoFill} disabled={loading || !ticker.trim()} style={{
           fontSize: 10, padding: '4px 10px', background: 'color-mix(in srgb, var(--mc-bullish) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-bullish) 31%, transparent)',
           color: 'var(--mc-bullish)', borderRadius: 3, cursor: loading ? 'wait' : 'pointer', fontWeight: 800,
         }}>
           {loading ? '⏳ FETCHING…' : '🔄 AUTO-FILL FROM LIVE QUOTE'}
         </button>
+        {quoteNote && <small role="status">{quoteNote}</small>}
         {price && (
           <span style={{ fontSize: 10, color: 'var(--mc-bullish)', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>
-            ✓ live price ₹{price.toLocaleString('en-IN', { maximumFractionDigits: 1 })} {autoFilled ? '(auto-filled)' : ''}
+            ✓ price ₹{price.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
           </span>
         )}
       </div>
+      {result.error && <p role="alert">{result.error}</p>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
         {result.cases.map((c) => (
           <div key={c.label} style={{ background: 'var(--mc-bg-0)', border: `1px solid ${c.color}40`, borderLeft: `3px solid ${c.color}`, borderRadius: 4, padding: '8px 10px' }}>

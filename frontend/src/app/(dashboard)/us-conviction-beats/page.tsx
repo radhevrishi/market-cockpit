@@ -19,6 +19,7 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { BenchMore, BENCH_BATCH } from '@/components/BenchMore';
 import { useDebtEquityEntries, DebtEquityContext, type DeIndex } from '@/lib/use-debt-equity';   // zzz1068 · zzz1077
 import { useCbFounderMoat } from '@/lib/use-cb-founder-moat';   // zzz1231
 import CbExtrasStrip from '@/components/conviction/CbExtrasStrip';   // zzz1231
@@ -135,6 +136,7 @@ export default function UsConvictionBeatsPage() {
   const [sweeping, setSweeping] = useState(false);
   const [sweepMsg, setSweepMsg] = useState<string | null>(null);
   const [binCount, setBinCount] = useState(0);
+  const [renderLimit, setRenderLimit] = useState(BENCH_BATCH);
   const [sort, setSort] = useState<SortKey>(() => {
     try { return (JSON.parse(localStorage.getItem(VIEW_KEY) || '{}').sort as SortKey) || 'fresh'; } catch { return 'fresh'; }
   });
@@ -1841,8 +1843,8 @@ export default function UsConvictionBeatsPage() {
       )}
 
       {view === 'cards' ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 12 }}>
-          {filtered.map((e) => {
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', gap: 12 }}>
+          {filtered.slice(0, renderLimit).map((e) => {
             const k = cardKey(e);
             return (
               <BenchCard key={k} e={e} conf={confOf(e)} mark={markReader(e.ticker)}
@@ -1852,8 +1854,9 @@ export default function UsConvictionBeatsPage() {
           })}
         </div>
       ) : (
-        <BenchTable rows={filtered} sort={sort} dir={sortDir} onSort={setSortKey} onRemove={(t) => { removeUsConviction(t); reload(); }} markOf={markReader} />
+        <BenchTable rows={filtered.slice(0, renderLimit)} sort={sort} dir={sortDir} onSort={setSortKey} onRemove={(t) => { removeUsConviction(t); reload(); }} markOf={markReader} />
       )}
+      <BenchMore total={filtered.length} limit={renderLimit} onChange={setRenderLimit} />
       </>)}
 
       <style>{'@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}'}</style>
@@ -2048,7 +2051,7 @@ function BenchTable({ rows, sort, dir, onSort, onRemove, markOf }: { rows: UsCon
   );
   return (
     <div style={{ overflow: 'auto', maxHeight: '75vh', borderRadius: 'var(--mc-radius)', border: '1px solid var(--mc-bg-4)', backgroundColor: 'var(--mc-bg-1)' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1480 }}>
+      <table className="mc-bench-us" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1480 }}>
         <thead>
           <tr>
             <H label="Ticker" left /><H label="Company" left /><H label="Tier" left />

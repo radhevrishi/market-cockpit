@@ -161,7 +161,12 @@
   position: fixed;
   inset: 0 auto 0 0;
   margin: 0;
-  max-height: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   width: min(88vw, 360px);
   display: flex;
   flex-direction: column;
@@ -210,6 +215,8 @@
 }
 
 .sheetBody {
+  min-height: 0;
+  touch-action: pan-y pinch-zoom;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -493,4 +500,23 @@
   .chips::-webkit-scrollbar { display: none; }
   .chips > div:has(> button[aria-label^="Price alerts"]) { order: -1; margin-left: auto; flex-shrink: 0; }
   .chips > div > button[aria-label^="Price alerts"] { min-width: 40px; min-height: 40px; }
+}
+
+.phoneCount { display: none; }
+.benchCount { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 760px) {
+  .benchCount { padding: 5px !important; letter-spacing: 0 !important; }
+  .benchCount > span { display: none; }
+  .phoneCount { display: inline; }
+}
+@media (max-width: 359px) {
+  .benchCount { display: none !important; }
+}
+
+.drawer .sheetBody { padding-top: 0; scroll-padding-top: 104px; }
+@media (max-height: 420px) {
+  .drawer .menuFilter { position: static; }
+  .drawer .menuFooter { flex-direction: row; padding-block: 0; }
+  .drawer .menuFooter > * { font-size: 13px; padding: 4px; gap: 4px; }
+  .drawer .sheetBody { scroll-padding-top: 0; }
 }

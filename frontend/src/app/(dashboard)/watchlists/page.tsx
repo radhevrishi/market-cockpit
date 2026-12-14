@@ -104,6 +104,15 @@ export default function WatchlistsPage() {
   const initialTab: 'main' | 'conviction' | 'cb-analytics' =
     searchParams?.get('tab') === 'conviction' ? 'conviction' : searchParams?.get('tab') === 'cb-analytics' ? 'cb-analytics' : 'main';
   const [activeTab, setActiveTab] = useState<'main' | 'conviction' | 'cb-analytics' | 'fundamentals' | 'ei-elite' | 'portfolio-earnings'>(initialTab);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabsRef.current;
+    const activeTab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !activeTab) return;
+    const r = row.getBoundingClientRect();
+    const a = activeTab.getBoundingClientRect();
+    if (a.left < r.left || a.right > r.right - 16) row.scrollLeft += a.left - r.left - 4;
+  }, [activeTab]);
   // Also react to URL changes mid-session (e.g. user clicks the chip again
   // from another page → SPA nav). Without this, the activeTab state from
   // the first render would stay on whatever tab was active.
@@ -689,7 +698,7 @@ export default function WatchlistsPage() {
       </div>
 
       {/* ── Tab switcher (PATCH 0186) ──────────────────────────────────────── */}
-      <div className="wlp-tabs" role="tablist" aria-label="Watchlist views">
+      <div className="wlp-tabs" ref={tabsRef} role="tablist" aria-label="Watchlist views">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} className="wlp-tab" onClick={() => setActiveTab(t.id)}>
             {t.icon}{t.label}

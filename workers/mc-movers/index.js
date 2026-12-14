@@ -20,7 +20,7 @@
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const SYMBOL_CAP = 1600; // bound load/run-time (same default as MOVERS_SYMBOL_CAP in the .mjs)
 const FRESH_TTL = 86400; // PATCH zzz231: live blob persists 24h so overnight/weekend keep last-close visible (post-close cron overwrites every 15 min)
-const LASTRUN_TTL = 86400; // 1 day
+const LASTRUN_TTL = 7 * 86400; // Retain run metadata across weekends and holidays. Live quote TTL is unchanged.
 const UNIVERSE_KEY = 'nse-ticker-universe:v1:latest';
 const LIVE_KEY = 'nse-movers-live:v1:latest';
 const LASTRUN_KEY = 'nse-movers-live:lastrun:v1';

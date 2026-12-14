@@ -75,6 +75,7 @@ export async function GET(req: Request) {
     budget,
   };
   if (authed) {
+    out.hasAlphaVantage = Boolean(process.env.AV_KEY || process.env.ALPHA_VANTAGE_KEY);
     const spend = await readSpend();
     out.model = {
       provider: provider(),

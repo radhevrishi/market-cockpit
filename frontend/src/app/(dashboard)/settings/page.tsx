@@ -11,18 +11,8 @@ import DegradedBanner from '@/components/DegradedBanner';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface AiStatus {
-  ai_available: boolean;
-  anthropic_key_configured: boolean;
-  message: string;
-}
-
-interface HealthResponse {
-  services?: {
-    ai?: 'configured' | 'not_configured' | 'present';
-    alpha_vantage?: 'configured' | 'not_configured' | 'present';
-  };
-}
+// The bundled app uses a single owner session. Only external account servers provide /auth/me.
+const hasProfileServer = !!process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, '') !== '/api/v1';
 
 interface UserProfile {
   id: string;
@@ -100,7 +90,7 @@ function getLocalPrefs() {
 }
 
 function saveLocalPrefs(p: Record<string, string>) {
-  try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* ignore */ }
+  try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); return true; } catch { return false; }
 }
 
 function DisplayPrefs() {
@@ -131,8 +121,8 @@ function DisplayPrefs() {
 
   // Load backend profile and merge into prefs
   const { data: profile } = useQuery<UserProfile>({
-    queryKey: ['auth', 'me'],
-    queryFn: async () => { const { data } = await api.get('/auth/me'); return data; },
+    queryKey: ['auth', 'me'], enabled: hasProfileServer,
+    queryFn: async () => { const { data } = await api.get('/auth/me', { timeout: 8000 }); return data; },
     staleTime: 5 * 60_000,
     retry: 1,
   });
@@ -160,7 +150,14 @@ function DisplayPrefs() {
 
   const handleSave = async () => {
     setSaveState('saving');
-    saveLocalPrefs(prefs);
+    if (!saveLocalPrefs(prefs)) {
+      setSaveState('error'); toast.error('Browser storage is unavailable. Preferences were not saved.'); return;
+    }
+    if (!hasProfileServer) {
+      setSaveState('saved');
+      setTimeout(() => setSaveState('idle'), 2500);
+      return;
+    }
 
     // Sync markets preference to backend
     try {
@@ -244,7 +241,7 @@ function DisplayPrefs() {
           { value: 'US', label: '🇺🇸 US' },
         ])}
       </Row>
-      <Row label="Default markets" description="Synced to your account profile">
+      <Row label="Default markets" description={hasProfileServer ? 'Synced to your account profile' : 'Saved in this browser'}>
         {chips('markets', [
           { value: 'IN,US', label: '🌐 Both' },
           { value: 'IN', label: '🇮🇳 India' },
@@ -282,8 +279,8 @@ function ProfileSection() {
   // section never sits on "Loading profile…" forever when /auth/me hangs
   // (anonymous users or backend outage). After timeout we fall back to a
   // synthetic profile derived from localStorage if available.
-  const { data: profile, isLoading, isError, error } = useQuery<UserProfile>({
-    queryKey: ['auth', 'me'],
+  const { data: profile, isLoading, isError, refetch } = useQuery<UserProfile>({
+    queryKey: ['auth', 'me'], enabled: hasProfileServer,
     queryFn: async () => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 20000) // PATCH 1037;
@@ -330,11 +327,12 @@ function ProfileSection() {
 
   // PATCH 0287 — Bounded loading state. After 5s, fall through to a
   // graceful fallback rendering "Guest User" so the page never feels broken.
+  if (!hasProfileServer) return <p className="text-sm py-2">Owner session · No separate profile is required. Display preferences are saved in this browser.</p>;
   if (isLoading) return <p className="text-[var(--mc-text-3)] text-sm py-2">Loading profile…</p>;
   if (isError || !profile) {
     return (
       <div className="text-[var(--mc-text-2)] text-xs py-2">
-        Profile unavailable (auth backend offline or anonymous session).
+        Profile unavailable. <button type="button" onClick={() => void refetch()}>Retry</button>
         {' '}You can still adjust preferences below — they save to your browser.
       </div>
     );
@@ -413,67 +411,32 @@ function ApiKeysSection() {
   const [avKeyStatus, setAvKeyStatus] = useState<'present' | 'not_configured' | 'offline' | 'checking'>('checking');
   const [isLoadingHealth, setIsLoadingHealth] = useState(false);
 
-  const parseHealth = (health: HealthResponse) => {
-    const aiStatus = health.services?.ai;
-    setApiKeyStatus(aiStatus === 'present' || aiStatus === 'configured' ? 'present' : 'not_configured');
-    const avStatus = health.services?.alpha_vantage;
-    setAvKeyStatus(avStatus === 'present' || avStatus === 'configured' ? 'present' : 'not_configured');
-  };
-
-  useEffect(() => {
-    // PATCH 0434 BUG-013 — 5s hard timeout. Previously sat on 'Checking…' forever
-    // when /health hung. Now falls back to 'offline' so user can act.
-    const checkHealth = async () => {
-      setIsLoadingHealth(true);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20000) // PATCH 1037;
-      try {
-        const { data } = await api.get('/health', { signal: controller.signal });
-        parseHealth(data as HealthResponse);
-      } catch {
-        setApiKeyStatus('offline');
-        setAvKeyStatus('offline');
-      } finally {
-        clearTimeout(timer);
-        setIsLoadingHealth(false);
-      }
-    };
-
-    checkHealth();
-    // zzz783: the model key lives in Railway (OpenAI now). Ask this app's own
-    // wrapper, not the legacy backend's /health, whether a model is configured.
-    fetch('/api/v1/haiku/health', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (j && typeof j.hasApiKey === 'boolean') setApiKeyStatus(j.hasApiKey ? 'present' : 'not_configured'); if (j?.model) setAiModel(j.model); })
-      .catch(() => null);
-  }, []);
-
   const handleRefresh = async () => {
     setIsLoadingHealth(true);
     try {
-      const { data } = await api.get('/health');
-      parseHealth(data as HealthResponse);
-      const health = data as HealthResponse;
-      const aiStatus = health.services?.ai;
-      if (aiStatus === 'present' || aiStatus === 'configured') {
-        toast.success('API keys checked!');
-      } else {
-        toast.error('API key not configured on server — contact admin');
-      }
+      const response = await fetch('/api/v1/haiku/health', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error('Status unavailable');
+      const data = await response.json();
+      const status = (v: unknown) => typeof v === 'boolean' ? (v ? 'present' : 'not_configured') : 'offline';
+      setApiKeyStatus(status(data.hasApiKey));
+      setAvKeyStatus(status(data.hasAlphaVantage));
+      setAiModel(Number.isFinite(data.model?.month_usd) ? data.model : null);
     } catch {
       setApiKeyStatus('offline');
       setAvKeyStatus('offline');
-      toast.error('Service check unavailable');
+      setAiModel(null);
     } finally {
       setIsLoadingHealth(false);
     }
   };
+  useEffect(() => { void handleRefresh(); }, []);
 
   return (
     <div>
-      <Row label="AI model key (OpenAI)" description="Powers AI summaries, AI Guidance, filing reads and scanned-PDF OCR">
+      <Row label="AI model key" description="Powers AI summaries, AI Guidance, filing reads and scanned-PDF OCR">
         <div className="flex items-center gap-2">
           <StatusBadgeWithBackend status={apiKeyStatus} isLoading={isLoadingHealth} />
-          <button onClick={handleRefresh} className="text-[var(--mc-text-3)] hover:text-[var(--mc-text-2)] transition-colors" title="Recheck">
+          <button disabled={isLoadingHealth} onClick={handleRefresh} className="text-[var(--mc-text-3)] hover:text-[var(--mc-text-2)] transition-colors" title="Recheck">
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHealth ? 'animate-spin' : ''}`} />
           </button>
         </div>

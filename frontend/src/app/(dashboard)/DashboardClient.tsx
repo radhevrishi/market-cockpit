@@ -630,7 +630,12 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
                     letterSpacing: '0.4px', textDecoration: 'none',
                     fontVariantNumeric: 'tabular-nums',
                   }}
-                >🏆 CB {convictionCount + (usBenchCount || 0)}<span style={{ fontWeight: 600, opacity: 0.85 }}> · India {convictionCount}{benchSinceHeader ? ` (from ${benchSinceHeader.slice(5)})` : ''}{usBenchCount != null ? ` · US ${usBenchCount}` : ' · US …'}</span></NavLink>
+                  className={pwa.benchCount}
+                  aria-label={`Conviction Beats: India ${convictionCount}, US ${usBenchCount ?? 'loading'}`}
+                >
+                  <span>🏆 CB {convictionCount + (usBenchCount || 0)}</span>
+                  <b className={pwa.phoneCount}>CB {convictionCount + (usBenchCount || 0)}</b>
+                  <span style={{ fontWeight: 600, opacity: 0.85 }}> · India {convictionCount}{benchSinceHeader ? ` (from ${benchSinceHeader.slice(5)})` : ''}{usBenchCount != null ? ` · US ${usBenchCount}` : ' · US …'}</span></NavLink>
               )}
 
               {/* PATCH 0074: theme cycler + PDF export — visible on every tab */}
@@ -714,6 +719,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
           Bottom tab bar (Home · Favourites · Search · Menu) at ≤768px. The
           old bar looped over all ~40 pages and could not fit a phone. */}
       <MobileNav
+        benchSummary={`Conviction Beats · India ${convictionCount} · US ${usBenchCount ?? '…'}`}
         groups={NAV_GROUPS}
         favs={favs}
         pathname={pathname}

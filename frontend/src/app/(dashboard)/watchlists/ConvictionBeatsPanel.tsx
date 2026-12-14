@@ -1,5 +1,6 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { BenchMore, BENCH_BATCH } from '@/components/BenchMore';
 import { resolveFyYear } from '@/lib/calendar-dates';
 import { newInfoScore } from '@/lib/cb-new-info';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -47,6 +48,8 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
   // (previously the empty-state returned before useState, which would have
   // crashed if the bench populated while the user was on the tab).
   // USER-REQ — filter state (composable AND)
+  const [bbLimit, setBBLimit] = useState(BENCH_BATCH);
+  const [strongLimit, setStrongLimit] = useState(BENCH_BATCH);
   const [filters, setFilters] = useState<ConvFilters>(FILTER_DEFAULT);
   // zzz246 — auto-apply Quality Preset v2 on first mount unless user opted out.
   // Runs once client-side. If localStorage says "optout=1", we respect that
@@ -1438,9 +1441,11 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
               <button
                 onClick={handleToggle}
                 title="Your saved screen: sales growth at least 20% · EPS growth at least 25% · PEAD (post-results drift) 40 or more · operating margin not falling · operating margin 0% or more (unknown passes) · cash from operations at least 0.5× profit (same fiscal year; not checked when the figure is missing; skipped for lenders) · debt ÷ equity at most 0.5 (lenders skipped) · Rule of 40 (quarterly sales growth YoY + FCF margin) at least 20 (not known passes) · not low float or low turnover (free float at least 30% and worth at least ₹500 Cr, traded value at least ₹3 Cr a day, at least 0.1% of the float trading a day; unknown passes) · any market cap unless you pick a size floor (your setting; no size ceiling) · no promoter pledge (an unknown pledge is not a fail) · setup Top / Good / Watch. A missing figure is 'not checked', never a fail. Auto-applied on first visit; click to switch it off (remembered) or on again."
-                style={presetActive
-                  ? chipActive('#F59E0B')
-                  : { ...chipBase, border: '1px solid #F59E0B', color: '#F59E0B', fontWeight: 800 }}>
+                aria-pressed={presetActive}
+                style={{
+                  ...(presetActive ? chipActive('#F59E0B') : { ...chipBase, border: '1px solid #F59E0B', color: '#F59E0B', fontWeight: 800 }),
+                  whiteSpace: 'normal', textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', minWidth: 0,
+                }}>
                 ⚡ QUALITY PRESET · {presetBarText(presetActive ? (filters.mktCapMin as number | null) : null)} {presetActive ? '✓ ON' : '· OFF — click to enable'}
               </button>
               {/* zzz879 — the preset's size floor; zzz1068: Any size is the default, ₹500 Cr / ₹3k Cr on request. Remembered. */}
@@ -2185,11 +2190,12 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
                 <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-warn)', marginBottom: 10, letterSpacing: '0.5px' }}>
                   ⭐ BLOCKBUSTER · {blockbusters.length}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  {blockbusters.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px), 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
+                  {blockbusters.slice(0, bbLimit).map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
                     : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}
                 </div>
+                <BenchMore total={blockbusters.length} limit={bbLimit} onChange={setBBLimit} />
               </div>
             )}
             {strongs.length > 0 && (
@@ -2201,11 +2207,12 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
                 <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-bullish)', marginBottom: 10, letterSpacing: '0.5px' }}>
                   🟢 STRONG · {strongs.length}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  {strongs.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px), 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
+                  {strongs.slice(0, strongLimit).map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
                     : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}
                 </div>
+                <BenchMore total={strongs.length} limit={strongLimit} onChange={setStrongLimit} />
               </div>
             )}
           </div>

@@ -66,6 +66,8 @@ function Pill({ flag, mr, onClick }: { flag: string; mr: MarketRegime; onClick: 
   return (
     <button
       onClick={onClick}
+      className="mc-market-state"
+      aria-label={`${flag === '🇮🇳' ? 'India' : 'US'} market · ${mr.kind}`}
       title={title}
       style={{
         fontFamily: MONO, fontSize: 9.5, fontWeight: 800, letterSpacing: 0.4,
@@ -76,7 +78,7 @@ function Pill({ flag, mr, onClick }: { flag: string; mr: MarketRegime; onClick: 
         whiteSpace: 'nowrap',
       }}
     >
-      {flag} {mr.kind}
+      {flag} <span>{mr.kind}</span>
     </button>
   );
 }
@@ -145,7 +147,7 @@ export default function RegimeBanner() {
       <Pill flag="🇮🇳" mr={data.india} onClick={() => setOpenDetail((o) => !o)} />
       <Pill flag="🇺🇸" mr={data.usa} onClick={() => setOpenDetail((o) => !o)} />
       {openDetail && (
-        <div style={{
+        <div className="mc-regime-details" style={{
           position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 1200,
           width: 270, fontFamily: MONO,
           background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-2)',

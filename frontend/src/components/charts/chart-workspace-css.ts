@@ -27,6 +27,7 @@ export const CHART_CSS = `
 .mc-charts-root ::selection { background: color-mix(in srgb, var(--mc-accent) 24%, transparent); }
 
 /* ── toolbar ─────────────────────────────────────────────────────────────── */
+.ct-chart-tools { display: contents; }
 .ct-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 34px; }
 .ct-spacer { flex: 1; }
 .ct-div { width: 1px; align-self: stretch; margin: 5px 2px; background: var(--mc-border-1); }
@@ -186,9 +187,15 @@ kbd, .ct-kbd { display: inline-grid; place-items: center; min-width: 18px; heigh
 .ct-backdrop { display: none; }
 @media (max-width: 900px) {
   .mc-charts-root { padding: 8px 10px !important; }
-  .ct-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-  .ct-bar::-webkit-scrollbar { display: none; }
-  .ct-bar > * { flex-shrink: 0; }
+  .ct-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .ct-chart-tools { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 3px; }
+  .ct-chart-tools > * { flex-shrink: 0; }
+  .ct-search { min-width: 0; gap: 2px; }
+  .ct-search .ct-go { margin-left: auto; }
+  .ct-price-plot { top: var(--overlay-space) !important; }
+  .mc-overlay-row { right: 8px !important; }
+  .mc-charts-root [data-testid="acc-banner"] { flex-wrap: nowrap !important; }
+  .mc-charts-root [data-testid="acc-banner"] button { min-height: 28px !important; }
   .ct-search input { width: 120px; }
   .mc-charts-root [data-tip]::after { display: none; }
   .ct-inst { gap: 6px 12px; }

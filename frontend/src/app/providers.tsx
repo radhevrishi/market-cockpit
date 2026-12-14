@@ -60,6 +60,7 @@ export function Providers({ children }: { children: ReactNode }) {
       {children}
       <Toaster
         position="bottom-right"
+        containerStyle={{ bottom: 'calc(var(--mc-bottom-bar, 0px) + 12px + env(safe-area-inset-bottom, 0px))' }}
         toastOptions={{
           duration: 4000,
           style: {

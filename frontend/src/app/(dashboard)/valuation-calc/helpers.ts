@@ -56,7 +56,8 @@ export function twoStageDcfValue(fcf0: number, g: number, r: number, gt: number,
 }
 // Solve for the implied high-growth rate that makes DCF value == target mcap.
 export function solveImpliedGrowth(targetMcap: number, fcf0: number, r: number, gt: number, years: number): number | null {
-  if (fcf0 <= 0 || targetMcap <= 0) return null;
+  if (![fcf0, targetMcap, r, gt].every(Number.isFinite) || fcf0 <= 0 || targetMcap <= 0 ||
+      r <= gt || gt <= -1 || !Number.isInteger(years) || years < 1 || years > 100) return null;
   let lo = -0.5;  // -50%
   let hi = 1.5;   // +150%
   // Value is monotonic increasing in g; make sure target is bracketed.

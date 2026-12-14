@@ -1109,6 +1109,7 @@ export default function ChartWorkspace() {
             onSubmitTyped={() => submitSearch()} isTypedTicker={(v) => validTicker(queryMarket, cleanTicker(v))} />
           <button type="submit" className="ct-go" data-tip="Open the typed ticker" data-kbd="Enter">Open</button>
         </form>
+        <div className="ct-chart-tools">
         {/* zzz1000 (improvement 4) — "Chart" period (the candles), distinct from the pattern banner's "Analysis" D / W / M */}
         <span role="group" aria-label="Chart period" className="ct-seg">
           <span className="ct-seg-label">Chart</span>
@@ -1149,6 +1150,7 @@ export default function ChartWorkspace() {
           </span>
           <button type="button" className="ct-icon ct-tip-left" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded={help} onClick={() => setHelp((v) => !v)} data-tip="Keyboard shortcuts" data-kbd="?"><Icon name="help" /></button>
         </span>
+        </div>
       </div>
 
       {/* instrument strip: the symbol, its price, its numbers, its drawings and the data's freshness */}
@@ -1234,7 +1236,7 @@ export default function ChartWorkspace() {
           <button type="button" className="ct-icon" aria-label="Reset chart" onClick={resetChart} data-tip="Reset chart" data-kbd="Alt+R"><Icon name="reset" /></button>
         </div>
         <div className="ct-canvas" onContextMenu={onChartContextMenu}>
-          <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+          <div ref={containerRef} className="ct-price-plot" style={{ '--overlay-space': nOverlays ? (overlayRowH + 10) + 'px' : '0px', position: 'absolute', inset: 0 } as React.CSSProperties} />
           {ctx && <ChartContextMenu x={ctx.x} y={ctx.y} items={ctxItems} onSelect={onCtxSelect} onClose={closeCtx} title={ctx.axis ? 'Price scale' : undefined} />}
           <div style={{ position: 'absolute', right: 6, bottom: 5, zIndex: 6, display: 'flex', gap: 3 }}>
             <button type="button" className={`mc-scale-btn${autoOn ? ' on' : ''}`} aria-label="Auto-fit price scale" aria-pressed={autoOn} onClick={toggleAuto}

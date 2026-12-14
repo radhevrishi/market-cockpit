@@ -40,6 +40,15 @@ export default function Workspace({ title, blurb, tabs, param = 'view' }: { titl
   const [active, setActive] = useState<string>(() => fromUrl() || tabs[0].id);
   const [seen, setSeen] = useState<Set<string>>(() => new Set([active]));
   const activeRef = useRef(active);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabsRef.current;
+    const activeTab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !activeTab) return;
+    const r = row.getBoundingClientRect();
+    const a = activeTab.getBoundingClientRect();
+    if (a.left < r.left || a.right > r.right - 16) row.scrollLeft += a.left - r.left - 4;
+  }, [active]);
   activeRef.current = active;
 
   // address → tab (a link to another tab of this page); address without a tab → put the current one back
@@ -68,7 +77,7 @@ export default function Workspace({ title, blurb, tabs, param = 'view' }: { titl
           <h1 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h1>
           <span style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>{blurb}</span>
         </div>
-        <div role="tablist" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+        <div ref={tabsRef} role="tablist" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
           {tabs.map((t) => {
             const on = t.id === active;
             return (

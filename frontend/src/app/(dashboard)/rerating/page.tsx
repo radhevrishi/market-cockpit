@@ -24,6 +24,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 // PATCH 0277 — Conviction Beats overlay on Re-rating Screener.
+import { scanRows, peQuotes } from '@/lib/rerating-data';
 import { getConvictionTickers } from '@/lib/conviction-beats';
 
 // PATCH 0277 — Shared inline CB badge so all 3 sub-panels render the same chip.
@@ -63,6 +64,7 @@ interface Quote {
 }
 
 interface EarningsRow {
+  stale?: boolean;
   symbol: string;
   quarters?: Array<{
     period?: string;
@@ -269,18 +271,17 @@ function readMultibaggerStocks(): MBStockRow[] {
   }
 }
 
-// NSE500 small-cap proxy list — fetched once if user picks that universe
+// Read the actual index membership only when selected.
 async function fetchNSE500(): Promise<string[]> {
-  try {
-    const { data } = await api.get('/market/nse500');
-    if (Array.isArray(data)) return data.map((s: any) => typeof s === 'string' ? s : s?.symbol).filter(Boolean);
-  } catch {}
-  return [];
+  const response = await fetch('/api/market/nifty500', { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error('Cannot read the NIFTY 500 list');
+  const data = await response.json();
+  return data.symbols;
 }
 
 function useUniverseSymbols(choice: UniverseChoice, customCsv: string) {
   return useQuery<{ symbols: string[]; source: string; mbStocks: MBStockRow[] }>({
-    queryKey: ['rerating', 'universe', choice, customCsv],
+    queryKey: ['rerating', 'universe', choice, customCsv], retry: 0,
     queryFn: async () => {
       const out = new Set<string>();
       // PATCH 0112: also surface the full MB stock data so screeners can read
@@ -307,8 +308,10 @@ function useUniverseSymbols(choice: UniverseChoice, customCsv: string) {
           return await res.json();
         } catch { return null; }
       };
+      const unavailable: string[] = [];
       const addPortfolio = async () => {
         const data = await fetchWithTimeout(`/api/portfolio?chatId=${encodeURIComponent('5057319640')}`);
+        if (!data) unavailable.push('Portfolio');
         const positions = data?.holdings || data?.positions || (Array.isArray(data) ? data : []);
         for (const p of positions) {
           const s = p?.symbol || p?.ticker || p?.ticker_symbol;
@@ -317,6 +320,7 @@ function useUniverseSymbols(choice: UniverseChoice, customCsv: string) {
       };
       const addWatchlist = async () => {
         const data = await fetchWithTimeout(`/api/watchlist?chatId=${encodeURIComponent('5057319640')}`);
+        if (!data) unavailable.push('Watchlist');
         const items = data?.watchlist || data?.items || data?.tickers || (Array.isArray(data) ? data : []);
         for (const s of indiaListSymbols(items.map((w: any) => (typeof w === 'string' ? w : (w?.symbol || w?.ticker || w?.ticker_symbol))).filter(Boolean))) out.add(s);
       };
@@ -354,7 +358,7 @@ function useUniverseSymbols(choice: UniverseChoice, customCsv: string) {
       } else if (choice === 'NSE500') {
         const list = await fetchNSE500();
         for (const s of list) out.add(s);
-        source = `NSE 500 · ${out.size} ${out.size === 1 ? 'stock' : 'stocks'}`;
+        source = `NIFTY 500 · ${out.size} ${out.size === 1 ? 'stock' : 'stocks'}`;
       } else if (choice === 'CUSTOM') {
         for (const t of customCsv.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)) out.add(t);
         source = `Custom · ${out.size} ${out.size === 1 ? 'stock' : 'stocks'}`;
@@ -365,90 +369,58 @@ function useUniverseSymbols(choice: UniverseChoice, customCsv: string) {
         // portfolio + Conviction'. The wider NSE500 universe stays available
         // as an explicit chip but is no longer the auto fallback.
         addMultibagger();
-        await addPortfolio();
-        await addWatchlist();
+        await Promise.all([addPortfolio(), addWatchlist()]);
         addConviction();
         const n0 = out.size;
         source = `MB + Portfolio + Watchlist + CB · ${n0} ${n0 === 1 ? 'stock' : 'stocks'}`;
       }
-      return { symbols: Array.from(out), source, mbStocks };
+      if (unavailable.length && !out.size) throw new Error('Stock list unavailable');
+      if (unavailable.length) source += ' · Unavailable: ' + unavailable.join(', ');
+      return { symbols: [...new Set(Array.from(out, t => t.toUpperCase().replace(/\.(NS|BO)$/, '')))], source, mbStocks };
     },
     staleTime: 5 * 60_000,
   });
 }
 
 function useEarningsScan(symbols: string[]) {
-  // PATCH 0445 BUG-005 — localStorage cache prime. Previously the rerating
-  // page sat on a 30s spinner each cold visit. Now we read the last
-  // successful payload from localStorage as initialData (zero-flash render)
-  // and refetch fresh in the background. The cache key includes the symbol
-  // set so a universe switch never serves wrong data.
-  const cacheKey = useMemo(
-    () => `mc:rerating-earnings:${symbols.slice(0, 50).join(',') || 'empty'}`,
-    [symbols]
-  );
-  const initial = (() => {
-    if (typeof window === 'undefined') return undefined;
+  const batch = symbols.slice(0, 50).map(s => s.toUpperCase().replace(/\.(NS|BO)$/, ''));
+  const keys = batch.join(',');
+  const cacheKey = 'mc:rerating:cards:v3:' + keys;
+  const cached = useMemo(() => {
+    if (!keys || typeof window === 'undefined') return;
     try {
-      const raw = window.localStorage.getItem(cacheKey);
-      if (!raw) return undefined;
-      const parsed = JSON.parse(raw);
-      if (!parsed?.ts || Date.now() - parsed.ts > 30 * 60_000) return undefined; // 30-min validity
-      return parsed.data as EarningsRow[];
-    } catch { return undefined; }
-  })();
+      const entry = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (entry?.ts && Date.now() - entry.ts < 30 * 60_000 && Array.isArray(entry.data) && entry.data.length) return entry;
+    } catch { /* Cache is optional. */ }
+  }, [cacheKey, keys]);
   return useQuery<EarningsRow[]>({
-    queryKey: ['rerating', 'earnings-scan', symbols.slice(0, 50).join(',')],
-    queryFn: async () => {
-      if (!symbols.length) return [];
-      // Hard 30s timeout so 'Loading earnings-scan…' doesn't sit forever.
-      const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 30000);
-      try {
-        const { data } = await api.get('/market/earnings-scan', {
-          params: { symbols: symbols.slice(0, 50).join(',') },
-          signal: controller.signal,
-        });
-        const rows = Array.isArray(data) ? data : (data?.rows || data?.results || []);
-        // Stamp localStorage cache on success
-        if (typeof window !== 'undefined') {
-          try { window.localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: rows })); } catch {}
-        }
-        return rows;
-      } catch {
-        return [];
-      } finally {
-        clearTimeout(t);
-      }
+    queryKey: ['rerating', 'earnings-scan', keys],
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/market/earnings-scan?' + new URLSearchParams({ symbols: keys }), {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+      });
+      if (!response.ok) throw new Error('Scan unavailable (' + response.status + ')');
+      const rows = scanRows(await response.json());
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: rows })); } catch {}
+      return rows;
     },
-    enabled: symbols.length > 0,
-    initialData: initial,
-    staleTime: 5 * 60_000,
-    refetchOnMount: 'always',
-    retry: 0,
+    enabled: !!keys,
+    initialData: cached?.data, initialDataUpdatedAt: cached?.ts,
+    staleTime: 5 * 60_000, retry: 0,
   });
 }
 
-function useQuotes(symbols: string[]) {
+function useQuotes(enabled: boolean) {
   return useQuery<Record<string, Quote>>({
-    queryKey: ['rerating', 'quotes', symbols.slice(0, 50).join(',')],
-    queryFn: async () => {
-      if (!symbols.length) return {};
-      try {
-        const { data } = await api.post('/market/quotes', { symbols: symbols.slice(0, 50) });
-        const out: Record<string, Quote> = {};
-        if (Array.isArray(data)) {
-          for (const q of data) out[String(q.symbol).toUpperCase()] = q;
-        } else if (data && typeof data === 'object') {
-          for (const k of Object.keys(data)) out[k.toUpperCase()] = data[k];
-        }
-        return out;
-      } catch {
-        return {};
-      }
+    queryKey: ['rerating', 'india-pe'],
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/market/quotes?market=india&fields=ticker,peRatio', {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+      });
+      if (!response.ok) throw new Error('Quotes unavailable');
+      return peQuotes(await response.json());
     },
-    enabled: symbols.length > 0,
-    staleTime: 60_000,
+    enabled, staleTime: 60_000, retry: 0,
   });
 }
 
@@ -801,18 +773,26 @@ export default function RerratingPage() {
     }
   }, [active, searchParams, router]);
 
-  const { data: universeData = { symbols: [], source: 'loading', mbStocks: [] as MBStockRow[] } } = useUniverseSymbols(universeChoice, customCsv);
+  const { isError: universeError, refetch: retryUniverse, isLoading: loadingUniverse, data: universeData = { symbols: [], source: 'loading', mbStocks: [] as MBStockRow[] } } = useUniverseSymbols(universeChoice, customCsv);
   const universe = universeData.symbols;
   const universeSource = universeData.source;
   const mbStocks = universeData.mbStocks;
-  const { data: earnings = [], isLoading: loadingERaw } = useEarningsScan(universe);
-  const { data: quotes = {}, isLoading: loadingQRaw } = useQuotes(universe);
+  const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [universeChoice, customCsv]);
+  const start = offset < universe.length ? offset : 0;
+  const batch = universe.slice(start, start + 50);
+  const scan = useEarningsScan(active === 'model' ? [] : batch);
+  const { data: earnings = [], isLoading: loadingERaw } = scan;
+  const quoteQuery = useQuotes(active === 'multiple' && universe.length > 0);
+  const { data: quotes = {}, isLoading: loadingQRaw } = quoteQuery;
+  const incomplete = scan.isError || earnings.length < batch.length || earnings.some(row => row.stale);
+  const missingPE = active === 'multiple' && (quoteQuery.isError || earnings.some(row => !quotes[row.symbol]));
   const { data: feed, isLoading: loadingN } = useNewsFeed();
   // PATCH 0486 QA-#1 — when the universe is empty (universeSource='loading'
   // or no symbols), React Query keeps isLoading=true forever because the
   // query is disabled but never resolved. Treat empty-universe as not-loading
   // so the Empty state shows instead of an infinite spinner.
-  const loadingE = loadingERaw && universe.length > 0;
+  const loadingE = loadingUniverse || (loadingERaw && universe.length > 0);
   const loadingQ = loadingQRaw && universe.length > 0;
 
   // PATCH 0112: PRIMARY = read from Multibagger upload CSV data
@@ -842,7 +822,8 @@ export default function RerratingPage() {
 
   const filterByRegion = <T extends { ticker: string }>(rows: T[]): T[] => {
     if (region === 'ALL') return rows;
-    return rows.filter((r) => regionOf(r.ticker) === region);
+    const india = new Set([...earnings.map(row => row.symbol), ...(universeChoice === 'NSE500' ? universe : [])]);
+    return rows.filter(r => (india.has(r.ticker) ? 'IN' : regionOf(r.ticker)) === region);
   };
 
   const activeMeta = TABS.find((t) => t.id === active) || TABS[0];
@@ -874,7 +855,7 @@ export default function RerratingPage() {
             <option value="PORTFOLIO">💼 My Portfolio only</option>
             <option value="WATCHLIST">📋 My Watchlist only</option>
             <option value="CONVICTION">🏆 Conviction Beats only</option>
-            <option value="NSE500">🌐 NSE 500 (wide)</option>
+            <option value="NSE500">🌐 NIFTY 500</option>
             <option value="CUSTOM">✏️ Custom (CSV)</option>
           </select>
           {/* Universe chip rail — quick toggles next to the dropdown. */}
@@ -958,12 +939,28 @@ export default function RerratingPage() {
 
       {/* ── Body ───────────────────────────────────────────────────── */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px' }}>
+        {universeError && <p role="alert">Could not load this stock list. <button type="button" onClick={() => void retryUniverse()}>Retry</button></p>}
+        {active !== 'model' && universe.length > 0 && (
+          <div role="status" style={{ marginBottom: 12, fontSize: 13 }}>
+            {scan.isFetching ? 'Checking earnings…' : scan.isError ? 'Earnings scan unavailable. ' : 'Earnings scan · '}
+             {earnings.length} of {batch.length} results · Symbols {start + 1}–{start + batch.length} of {universe.length}.
+            {universe.length > 50 && <div style={{ display: 'flex', gap: 12 }}>
+              <button type="button" disabled={!start} onClick={() => setOffset(start - 50)}>Previous batch</button>
+              <button type="button" disabled={start + 50 >= universe.length} onClick={() => setOffset(start + 50)}>Next batch</button>
+            </div>}
+            {scan.dataUpdatedAt > 0 && <> Last received {new Date(scan.dataUpdatedAt).toLocaleString()}.</>}
+            {earnings.some(r => r.stale) && ' Includes older cached filings.'}
+            {missingPE && !loadingQ && ' Some P/E quotes are unavailable.'}
+            {(scan.isError || (active === 'multiple' && quoteQuery.isError)) &&
+              <button type="button" onClick={() => { if (scan.isError) void scan.refetch(); if (active === 'multiple' && quoteQuery.isError) void quoteQuery.refetch(); }}>Retry</button>}
+          </div>
+        )}
         {active === 'margin' && (
-          <MarginExpansionPanel
+          <MarginExpansionPanel partial={universeError || incomplete || universe.length > 50}
             rows={(() => {
               const u = new Set(universe.map(s => String(s).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               const inUniverse = u.size === 0
-                ? marginRows
+                ? []
                 : marginRows.filter(r => u.has(String(r.ticker).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               return filterByRegion(inUniverse).slice(0, 30);
             })()}
@@ -980,7 +977,7 @@ export default function RerratingPage() {
             rows={(() => {
               const u = new Set(universe.map(s => String(s).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               const inUniverse = u.size === 0
-                ? modelRows
+                ? []
                 : modelRows.filter(r => u.has(String(r.ticker).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               return filterByRegion(inUniverse).slice(0, 30);
             })()}
@@ -992,11 +989,11 @@ export default function RerratingPage() {
           // Previously the panel showed ALL stocks across all universes regardless
           // of the universe filter chip. Now we filter to the active universe so
           // MB / Portfolio / Watchlist / Conviction chips actually narrow the list.
-          <MultipleExpansionPanel
+          <MultipleExpansionPanel partial={universeError || incomplete || missingPE || universe.length > 50}
             rows={(() => {
               const u = new Set(universe.map(s => String(s).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               const inUniverse = u.size === 0
-                ? multipleRows
+                ? []
                 : multipleRows.filter(r => u.has(String(r.ticker).toUpperCase().replace(/\.NS$|\.BO$/i, '')));
               return filterByRegion(inUniverse).slice(0, 30);
             })()}
@@ -1012,7 +1009,7 @@ export default function RerratingPage() {
 
 // ─── Sub-panels ─────────────────────────────────────────────────────────────
 
-function MarginExpansionPanel({ rows, loading, color, convictionSet }: { rows: MarginRow[]; loading: boolean; color: string; convictionSet: Set<string> }) {
+function MarginExpansionPanel({ rows, loading, color, convictionSet, partial }: { partial: boolean; rows: MarginRow[]; loading: boolean; color: string; convictionSet: Set<string> }) {
   // PATCH 0508 — Sortable column headers. Click a header to sort by that
   // column; click again to flip direction. Default sort: Δ OPM descending.
   const [sortBy, setSortBy] = useState<'delta' | 'ticker' | 'latest' | 'oldest' | 'rev' | 'qtrs'>('delta');
@@ -1053,7 +1050,7 @@ function MarginExpansionPanel({ rows, loading, color, convictionSet }: { rows: M
     </th>
   );
   if (loading) return <Loader label="Loading earnings-scan…" />;
-  if (rows.length === 0) return <Empty label="No margin-expansion candidates in the universe yet. Add tickers to portfolio / watchlist or wait for next earnings cycle." />;
+  if (!rows.length) return <Empty label={partial ? "Incomplete coverage. No matches in the available margin data." : "No margin-expansion candidates in the selected results."} />;
   return (
     <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderLeft: `3px solid ${color}`, borderRadius: 12, padding: '14px 18px' }}>
       <div style={{ fontSize: 13, fontWeight: 800, color, letterSpacing: '0.5px', marginBottom: 10 }}>
@@ -1143,7 +1140,7 @@ function ModelShiftPanel({ rows, loading, color, convictionSet }: { rows: ModelS
   );
 }
 
-function MultipleExpansionPanel({ rows, loading, color, convictionSet }: { rows: MultipleExpandRow[]; loading: boolean; color: string; convictionSet: Set<string> }) {
+function MultipleExpansionPanel({ rows, loading, color, convictionSet, partial }: { partial: boolean; rows: MultipleExpandRow[]; loading: boolean; color: string; convictionSet: Set<string> }) {
   // PATCH 0509 — Sortable columns on Multiple Expansion table.
   const [sortBy, setSortBy] = useState<'ticker' | 'pe' | 'eps' | 'peg' | 'opm'>('peg');
   const [sortAsc, setSortAsc] = useState(true);  // PEG ascending = best first
@@ -1181,7 +1178,7 @@ function MultipleExpansionPanel({ rows, loading, color, convictionSet }: { rows:
     </th>
   );
   if (loading) return <Loader label="Loading quotes + earnings…" />;
-  if (rows.length === 0) return <Empty label="No multiple-expansion candidates yet. Need positive EPS YoY + valid P/E ratio in your universe." />;
+  if (!rows.length) return <Empty label={partial ? "Incomplete coverage. Check earnings and quote availability." : "No matches with positive EPS growth and a valid P/E."} />;
   return (
     <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderLeft: `3px solid ${color}`, borderRadius: 12, padding: '14px 18px' }}>
       <div style={{ fontSize: 13, fontWeight: 800, color, letterSpacing: '0.5px', marginBottom: 10 }}>

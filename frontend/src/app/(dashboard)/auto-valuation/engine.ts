@@ -1244,6 +1244,7 @@ export async function buildReport(docs: ParsedDoc[]): Promise<AutoValuationRepor
     const bearRun = runner(scen.bear ?? scen.base, multBear, multBase, multBull);
     const baseRun = runner(scen.base, multBear, multBase, multBull);
     const bullRun = runner(scen.bull ?? scen.base, multBear, multBase, multBull);
+    if (bearRun.error || baseRun.error || bullRun.error) return undefined;
     const cases = [
       bearRun.cases.find(c => c.label === 'BEAR')!,
       baseRun.cases.find(c => c.label === 'BASE')!,

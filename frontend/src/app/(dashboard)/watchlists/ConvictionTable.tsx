@@ -1,5 +1,7 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { BenchMore, BENCH_BATCH } from '@/components/BenchMore';
+import { useState } from 'react';
 import CbExtrasStrip from '@/components/conviction/CbExtrasStrip';   // zzz1231
 import { newInfoScore, newInfoWord } from '@/lib/cb-new-info';
 import { type ConvictionEntry } from '@/lib/conviction-beats';
@@ -133,6 +135,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
     { key: 'd1',        label: 'D1',      align: 'right', get: (e) => e.d1_pct ?? -999 },
     { key: 'drift',     label: 'DRIFT',   align: 'right', get: (e) => e.move_pct ?? -999 },
   ];
+  const [renderLimit, setRenderLimit] = useState(BENCH_BATCH);
   const sorted = [...entries].sort((a, b) => {
     const c = cols.find((c) => c.key === sort.col);
     if (!c) return 0;
@@ -155,7 +158,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
   const td = { fontSize: 11, padding: '5px 8px', borderBottom: '1px solid var(--mc-bg-3)', whiteSpace: 'nowrap' as const, fontVariantNumeric: 'tabular-nums' as any };
   return (
     <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 10, overflow: 'auto', maxHeight: '75vh' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'ui-sans-serif, system-ui' }}>
+      <table className="mc-bench-india" style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'ui-sans-serif, system-ui' }}>
         <thead style={{ position: 'sticky', top: 0, backgroundColor: 'var(--mc-bg-1)', zIndex: 1 }}>
           <tr>
             {cols.map((c) => (
@@ -168,7 +171,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
           </tr>
         </thead>
         <tbody>
-          {sorted.map((e) => {
+          {sorted.slice(0, renderLimit).map((e) => {
             const tierColor = e.tier === 'BLOCKBUSTER' ? '#F59E0B' : '#10B981';
             const tierLbl = e.tier === 'BLOCKBUSTER' ? '⭐' : '🟢';
             return (
@@ -211,6 +214,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
           })}
         </tbody>
       </table>
+      <BenchMore total={sorted.length} limit={renderLimit} onChange={setRenderLimit} />
     </div>
   );
 }

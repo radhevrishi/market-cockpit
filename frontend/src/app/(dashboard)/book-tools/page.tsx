@@ -13,7 +13,7 @@ const T4 = dynamic(() => import('../book-watch/page'), { ssr: false, loading: ()
 
 const TABS: WorkspaceTab[] = [
   { id: 'risk', label: "Risk Desk", hint: "Concentration, drawdown and exposure of the book.", C: T0 },
-  { id: 'sizing', label: "Position sizing", hint: "How much to buy at a given stop.", C: T1, keep: true },
+  { id: 'sizing', label: "Position sizing", hint: "Plan allocations by capital, position cap and number of names.", C: T1, keep: true },
   { id: 'coffee', label: "Coffee can", hint: "The buy-and-forget sleeve.", C: T2, keep: true },
   { id: 'tax', label: "Tax planner", hint: "Short / long-term status and what crosses soon.", C: T3, keep: true },
   { id: 'watch', label: "Book watch", hint: "Alerts on your holdings.", C: T4 },

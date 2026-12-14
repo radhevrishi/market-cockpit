@@ -60,6 +60,7 @@ export interface CalculatorCase {
 }
 
 export interface CalculatorResult {
+  error?: string;
   ticker?: string;
   company?: string;
   cases: CalculatorCase[];
@@ -107,14 +108,31 @@ const buildCases = (
  *  marketCap (Cr) = price (₹) × shares (Cr) → shares = marketCap / price.
  */
 function deriveShares(input: ValuationInput): number | undefined {
-  if (input.sharesOutstandingCr) return input.sharesOutstandingCr;
-  if (input.currentPrice && input.currentPrice > 0) return input.currentMarketCapCr / input.currentPrice;
-  return undefined;
+  // Both prices and percentage returns must use the same capitalization.
+  const price = input.currentPrice;
+  if (!price || !Number.isFinite(price) || price <= 0) return undefined;
+  const implied = input.currentMarketCapCr / price;
+  // Hide inconsistent legacy quotes rather than projecting from stale shares.
+  if (input.sharesOutstandingCr != null && Math.abs(input.sharesOutstandingCr - implied) > implied * 0.001) return undefined;
+  return implied;
+}
+
+function invalidScenario(input: ValuationInput, metric: number, band: number[], label: string, debt = 0): CalculatorResult | null {
+  let error = '';
+  if (!Number.isFinite(input.currentMarketCapCr) || input.currentMarketCapCr <= 0) error = 'Enter a positive current market cap.';
+  else if (!Number.isInteger(input.horizonMonths) || input.horizonMonths < 1) error = 'Enter a positive whole number of months.';
+  else if (!Number.isFinite(metric) || metric <= 0) error = label === 'PAT' ? 'P/E needs positive earnings. For a loss-making company consider P/S.' : 'Enter a positive forward ' + label + '.';
+  else if (!band.every(n => Number.isFinite(n) && n > 0) || band[0] > band[1] || band[1] > band[2]) error = 'Use positive multiples in bear ≤ base ≤ bull order.';
+  else if (!Number.isFinite(debt)) error = 'Enter net debt, or zero for no debt.';
+  else if (band.some(n => !Number.isFinite(Math.pow(Math.max(0, n * metric - debt) / input.currentMarketCapCr, 12 / input.horizonMonths) * 100))) error = 'Check the scale of the inputs before calculating returns.';
+  return error ? { ticker: input.ticker, inputs: input, cases: [], error, baseSummary: error } : null;
 }
 
 // ─── 1. P/S Calculator ──────────────────────────────────────────────────
 export function calculatePS(input: PSInput): CalculatorResult {
   const { forwardRevenueCr, bearPS, basePS, bullPS, currentMarketCapCr, horizonMonths } = input;
+  const invalid = invalidScenario(input, forwardRevenueCr, [bearPS, basePS, bullPS], 'revenue');
+  if (invalid) return invalid;
   const shares = deriveShares(input);
   const opts = { currentPrice: input.currentPrice, sharesOutstandingCr: shares, currency: input.currency };
   const cases: CalculatorCase[] = [
@@ -130,6 +148,8 @@ export function calculatePS(input: PSInput): CalculatorResult {
 // ─── 2. P/E Calculator ──────────────────────────────────────────────────
 export function calculatePE(input: PEInput): CalculatorResult {
   const { forwardPATCr, bearPE, basePE, bullPE, currentMarketCapCr, horizonMonths } = input;
+  const invalid = invalidScenario(input, forwardPATCr, [bearPE, basePE, bullPE], 'PAT');
+  if (invalid) return invalid;
   const shares = deriveShares(input);
   const opts = { currentPrice: input.currentPrice, sharesOutstandingCr: shares, currency: input.currency };
   const cases: CalculatorCase[] = [
@@ -145,6 +165,8 @@ export function calculatePE(input: PEInput): CalculatorResult {
 // ─── 3. EV/EBITDA Calculator ─────────────────────────────────────────────
 export function calculateEvEbitda(input: EvEbitdaInput): CalculatorResult {
   const { forwardEBITDACr, bearMultiple, baseMultiple, bullMultiple, currentMarketCapCr, horizonMonths } = input;
+  const invalid = invalidScenario(input, forwardEBITDACr, [bearMultiple, baseMultiple, bullMultiple], 'EBITDA', input.netDebtCr);
+  if (invalid) return invalid;
   const netDebt = input.netDebtCr || 0;
   const shares = deriveShares(input);
   const opts = { currentPrice: input.currentPrice, sharesOutstandingCr: shares, currency: input.currency };
@@ -297,7 +319,7 @@ export function searchTickerUniverse(query: string, market: 'india' | 'us' = 'in
 // no market cap (AEGISLOG: ₹1,408.6, cap 0), and of price + cap when the quote list misses the company altogether.
 async function screenerFigures(t: string, market: 'india' | 'us'): Promise<{ mc?: number; px?: number; n?: string } | null> {
   try {
-    const r = await fetch(`/api/v1/stock-screener?market=${market === 'us' ? 'US' : 'IN'}&tickers=${encodeURIComponent(t)}`, { cache: 'no-store' });
+    const r = await fetch(`/api/v1/stock-screener?market=${market === 'us' ? 'US' : 'IN'}&tickers=${encodeURIComponent(t)}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (!r.ok) return null;
     const row = (await r.json())?.rows?.[0];
     return row ? { mc: row.mc > 0 ? row.mc : undefined, px: (row.px ?? row.scanPx) > 0 ? (row.px ?? row.scanPx) : undefined, n: row.n } : null;
@@ -308,10 +330,9 @@ export async function fetchQuoteAutofill(ticker: string, market: 'india' | 'us' 
   const q = await fetchQuoteAutofillLive(ticker, market);
   if (q?.currentPrice && q.currentMarketCapCr) return q;
   const t = (ticker || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
+  if (market === 'us') return q;
   const sc = t ? await screenerFigures(q?.ticker || t, market) : null;
   if (!sc?.mc) return q;
-  // US screener market cap is in $ million; the calculators work in ₹ Cr / $ Cr-equivalent units of the page — keep India only
-  if (market === 'us') return q;
   const price = q?.currentPrice ?? sc.px;
   if (!price) return q;
   // the snapshot's cap is at the snapshot's price: rescale to today's price so shares stay right
@@ -329,30 +350,14 @@ async function fetchQuoteAutofillLive(ticker: string, market: 'india' | 'us' = '
   const currency: '₹' | '$' = market === 'us' ? '$' : '₹';
 
   // Primary: /api/market/quotes
-  // PATCH 0645 — flexible ticker matching: exact → prefix → company-name contains.
-  // Caters for MTAR/MTARTECH, BAJAJ-AUTO/BAJAJAUTO, KAYNES-Q4FY26 etc.
+  // Fuzzy matches belong to the picker only. Never price a partial ticker.
   try {
-    const r = await fetch(`/api/market/quotes?market=${market}`, { cache: 'no-store' });
+    const r = await fetch(`/api/market/quotes?market=${market}&fields=ticker,company,price,marketCap`, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
     if (r.ok) {
       const j = await r.json();
       const stocks: any[] = j?.stocks || [];
-      let hit: any = stocks.find((s) => (s.ticker || '').toUpperCase() === t);
-      // Prefix match: 'MTAR' -> 'MTARTECH' (when no exact hit)
-      if (!hit && t.length >= 3) {
-        const prefixHits = stocks.filter((s) => (s.ticker || '').toUpperCase().startsWith(t));
-        if (prefixHits.length === 1) hit = prefixHits[0];
-        // If multiple, pick shortest ticker (closest to original input intent)
-        else if (prefixHits.length > 1) hit = prefixHits.sort((a, b) => (a.ticker || '').length - (b.ticker || '').length)[0];
-      }
-      // Company-name contains (handles BAJAJCON -> 'Bajaj Consumer Care')
-      if (!hit && t.length >= 4) {
-        const ncon = stocks.filter((s) => {
-          const c = (s.company || '').toUpperCase().replace(/[^A-Z]/g, '');
-          return c.startsWith(t) || c.includes(t);
-        });
-        if (ncon.length === 1) hit = ncon[0];
-      }
-      if (hit && hit.price) {
+      const hit = stocks.find((s) => (s.ticker || '').toUpperCase().replace(/\.(NS|BO)$/, '') === t);
+      if (hit && Number.isFinite(hit.price) && hit.price > 0) {
         const marketCapCr = (hit.marketCap || 0) / 1e7;
         return {
           ticker: hit.ticker || t,
@@ -361,28 +366,7 @@ async function fetchQuoteAutofillLive(ticker: string, market: 'india' | 'us' = '
           currentMarketCapCr: marketCapCr || undefined,
           sharesOutstandingCr: marketCapCr && hit.price ? marketCapCr / hit.price : undefined,
           currency,
-          source: 'api/market/quotes',
-        };
-      }
-    }
-  } catch {}
-
-  // Fallback: stock-sheet enrich endpoint
-  try {
-    const r = await fetch(`/api/v1/earnings/enrich?symbol=${encodeURIComponent(t)}`, { cache: 'no-store' });
-    if (r.ok) {
-      const j = await r.json();
-      const price = j?.cmp || j?.price;
-      const mcap = j?.market_cap_cr || j?.marketCapCr;
-      if (price && mcap) {
-        return {
-          ticker: t,
-          company: j?.company,
-          currentPrice: price,
-          currentMarketCapCr: mcap,
-          sharesOutstandingCr: mcap / price,
-          currency,
-          source: 'api/v1/earnings/enrich',
+          source: 'Market quotes' + (j.updatedAt && Number.isFinite(Date.parse(j.updatedAt)) ? ' · as of ' + new Date(j.updatedAt).toLocaleString() : ''),
         };
       }
     }

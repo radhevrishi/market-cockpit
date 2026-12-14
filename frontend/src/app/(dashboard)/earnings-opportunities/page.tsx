@@ -18,7 +18,7 @@ import { pendingReasonMap, pendingReasonWord, shownOnOtherDay } from '@/lib/eo-p
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar as CalendarIcon, ExternalLink, RefreshCw, ChevronDown, ChevronRight, Grid3X3, FileText, Star } from 'lucide-react';
+import { ExternalLink, RefreshCw, ChevronDown, ChevronRight, Grid3X3, FileText, Star } from 'lucide-react';
 import api from '@/lib/api';
 // PATCH 0186 — Auto-sync BLOCKBUSTER/STRONG cards into Conviction Beats pipeline
 import { syncFromEarningsOps, type ConvictionTier } from '@/lib/conviction-beats';
@@ -415,7 +415,7 @@ export default function EarningsOpportunitiesPage() {
         + (parsed?.by_tier?.AVOID?.length || 0);
       const candTotal = parsed?.candidates_total || 0;
       const hadHubFail = !!parsed?._hub_fail;
-      if (hadHubFail || (totalGraded === 0 && candTotal === 0)) {
+      if (!parsed?.by_tier || hadHubFail || (totalGraded === 0 && candTotal === 0)) {
         return undefined;  // force refetch from server
       }
       // zzz417 — reject UNDERCOUNTED snapshots. A payload saved before the
@@ -504,7 +504,11 @@ export default function EarningsOpportunitiesPage() {
         err.dateAttempted = resolvedDateForGrading;
         throw err;
       }
-      const payload = dedupePayloadByCompany(await res.json());
+      const response = await res.json();
+      if (!response?.by_tier || TIER_ORDER.some(tier => response.by_tier[tier] != null && !Array.isArray(response.by_tier[tier]))) {
+        throw new Error('Earnings data is incomplete. Retry the request.');
+      }
+      const payload = dedupePayloadByCompany(response);
       // PATCH 0736 — tag payload with the date it was actually built for, so
       // the UI can detect mismatches between displayed-data-date and
       // currently-selected-date (the "same data on every date" symptom).
@@ -1955,7 +1959,7 @@ export default function EarningsOpportunitiesPage() {
     if (!effectiveDate) return 'Latest available';
     try {
       const d = new Date(effectiveDate);
-      const formatted = d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const formatted = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
       return !filterDate ? `${formatted} · auto-picked` : formatted;
     } catch { return effectiveDate; }
   })();
@@ -2199,7 +2203,7 @@ export default function EarningsOpportunitiesPage() {
               controls bar: ← date → · Today · Yesterday · −7d · Window. */}
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-3)', fontWeight: 700 }}>
-            Filing date <span style={{ color: 'var(--mc-cyan)' }}>· {filingDateLabel}</span>
+            Filing date <time dateTime={effectiveDate || undefined} style={{ color: 'var(--mc-cyan)' }}>· {filingDateLabel}</time>
           </span>
           {isStaleView && (
             <span style={{
@@ -2217,16 +2221,18 @@ export default function EarningsOpportunitiesPage() {
               <style>{`@keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }`}</style>
             </span>
           )}
-          <button onClick={() => shiftDate(-1)} title="Previous trading day" style={btn()}>←</button>
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: '100%' }}>
+          <button onClick={() => shiftDate(-1)} title="Previous trading day"  style={btn()}>←</button>
           {/* PATCH 0916 — Inline calendar picker */}
           <input
             type="date"
-            value={effectiveDate}
+            value={effectiveDate} aria-label="Filing date"
             title="Click to open a calendar — jump to any date (past or future)"
             onChange={(e) => { if (e.target.value) setFilterDate(e.target.value); }}
             style={{ ...btn(), padding: '6px 10px', colorScheme: 'light dark' }}
           />
           <button onClick={() => shiftDate(1)} title="Next trading day" style={btn()}>→</button>
+          </span>
           {/* PATCH 0916 — Quick-jump shortcuts */}
           <button
             onClick={() => {
@@ -2272,12 +2278,6 @@ export default function EarningsOpportunitiesPage() {
             })}
           </span>
           </span>
-          <label style={{ ...btn(), display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px' }}>
-            <CalendarIcon style={{ width: 12, height: 12, color: 'var(--mc-text-3)' }} />
-            <span style={{ fontSize: 11, color: 'var(--mc-text-3)', fontWeight: 600 }}>Jump to</span>
-            <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)}
-              style={{ background: 'transparent', border: 'none', color: 'var(--mc-cyan)', fontSize: 'var(--mc-text-xs)', fontWeight: 700, outline: 'none', cursor: 'pointer', colorScheme: 'light dark' }} />
-          </label>
           {filterDate && (
             <button onClick={() => setFilterDate('')} title="Show latest available"
               style={btn()}>
@@ -2285,6 +2285,9 @@ export default function EarningsOpportunitiesPage() {
             </button>
           )}
           <span style={{ flex: 1 }} />
+          <details style={{ maxWidth: '100%' }}>
+            <summary style={{ cursor: 'pointer', padding: 8, fontWeight: 700 }}>Data maintenance · refresh and backfill</summary>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8 }}>
           {/* PATCH 0502 — Always-visible Force Re-scan button. Previously
               this was buried in the empty-state pill cluster, so users with
               partial coverage (a few stale cards) couldn't trigger a fresh
@@ -2424,6 +2427,8 @@ export default function EarningsOpportunitiesPage() {
               ⏹ Stop Slow Backfill
             </button>
           )}
+            </div>
+          </details>
           {/* AUDIT_100 #57 — Export the graded tiers to CSV. zzz814 — one builder
               for a single date and a window (lib/india-earnings-window): the
               rows that pass the active filters, all four tiers, with the date

@@ -258,7 +258,7 @@ export default function EarningsSearch<T extends SearchableRow>(p: Props<T>) {
             if (outcome.kind === 'window' && outcome.hits[0]) pickWindow(outcome.hits[0]);
             else if (outcome.kind === 'history' && outcome.hits[0]) pickHistory(outcome.hits[0]);
           }}
-          placeholder={p.placeholder || 'Search ticker or company (e.g. FCL, Fineotex)…'}
+          placeholder={p.placeholder || 'Ticker or company'}
           aria-label="Search earnings results by ticker or company"
           inputMode="search"
           autoCapitalize="characters"

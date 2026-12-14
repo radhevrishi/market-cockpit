@@ -65,19 +65,24 @@ export default function ValuationCalcPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${BORDER}`, flexWrap: 'wrap' }}>
+        <div className="mc-method-groups" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${BORDER}`, flexWrap: 'wrap' }}>
           {CALC_GROUPS.map((gr) => (
             <button key={gr.id} type="button" title={gr.hint} onClick={() => setSub(gr.id === g.id ? sub : gr.subs[0].id)} style={tabBtn(gr.id === g.id, true)}>{gr.emoji} {gr.label}</button>
           ))}
         </div>
+        <select className="mc-method-picker md:hidden" value={sub} aria-label="Valuation method" onChange={e => setSub(e.target.value as CalcSub)}>
+          {CALC_GROUPS.map(group => <optgroup key={group.id} label={group.label}>
+            {group.subs.map(method => <option value={method.id} key={method.id}>{method.label}</option>)}
+          </optgroup>)}
+        </select>
         {g.subs.length > 1 && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="mc-method-groups" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {g.subs.map((s) => <button key={s.id} type="button" title={s.hint} onClick={() => setSub(s.id)} style={tabBtn(s.id === sub, false)}>{s.label}</button>)}
             <span style={{ fontSize: 12, color: DIM, marginLeft: 6 }}>{g.subs.find((s) => s.id === sub)?.hint}</span>
           </div>
         )}
 
-        <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 8, padding: '20px 22px' }}>
+        <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 8, padding: 'clamp(10px, 3vw, 22px)' }}>
           {sub === 'PE' && <PECalculator />}
           {sub === 'PS' && <PSCalculator />}
           {sub === 'EV_EBITDA' && <EvEbitdaCalculator />}

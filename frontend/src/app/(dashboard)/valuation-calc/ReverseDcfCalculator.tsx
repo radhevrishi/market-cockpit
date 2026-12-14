@@ -28,16 +28,23 @@ export function ReverseDcfCalculator() {
   const [holdYears, setHoldYears] = useState<number>(5);
   const [exitPeBase, setExitPeBase] = useState<number>(25);
 
+  const [manualRevision, setManualRevision] = useState(0);
+  const resetQuote = () => {
+    setManualRevision(0);
+    setPrice(NaN);
+    setMcap(NaN);
+    setNotInUni(false);
+  };
   const cur = market === 'us' ? '$' : '₹';
 
   const impliedG = useMemo(
-    () => solveImpliedGrowth(mcap, fcf, discount / 100, terminal / 100, Math.max(1, Math.round(years))),
+    () => solveImpliedGrowth(mcap, fcf, discount / 100, terminal / 100, years),
     [mcap, fcf, discount, terminal, years],
   );
 
   // gap verdict
   const gapVerdict = useMemo(() => {
-    if (impliedG === null) return null;
+    if (impliedG === null || !Number.isFinite(expectedG)) return null;
     const impliedPct = impliedG * 100;
     const gap = expectedG - impliedPct; // positive = you expect more than priced-in = cheap
     let label: string, color: string, note: string;
@@ -50,8 +57,10 @@ export function ReverseDcfCalculator() {
 
   // future p/e result — three exit-multiple cases
   const futureCases = useMemo(() => {
-    if (eps <= 0 || price <= 0 || holdYears <= 0) return null;
+    if (![eps, price, epsCagr, exitPeBase].every(Number.isFinite) || eps <= 0 || price <= 0 ||
+        !Number.isInteger(holdYears) || holdYears <= 0 || epsCagr <= -100 || exitPeBase <= 0) return null;
     const futureEps = eps * Math.pow(1 + epsCagr / 100, holdYears);
+    if (!Number.isFinite(futureEps * exitPeBase * 1.3 / price)) return null;
     const currentPe = price / eps;
     const bands: { label: string; color: string; pe: number }[] = [
       { label: 'BEAR', color: '#EF4444', pe: exitPeBase * 0.7 },
@@ -101,24 +110,24 @@ export function ReverseDcfCalculator() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 8 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span style={{ color: DIM, fontWeight: 700 }}>Ticker</span>
-              <input value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="e.g. RUBICON"
+              <input value={ticker} onChange={(e) => { setTicker(e.target.value); resetQuote(); }} placeholder="e.g. RUBICON"
                 style={{ background: 'var(--mc-bg-0)', color: TEXT, border: `1px solid ${BORDER}`, padding: '7px 10px', borderRadius: 4, fontSize: 13, width: 150, fontWeight: 600 }} />
             </label>
             <div style={{ display: 'flex', gap: 4 }}>
               {(['india', 'us'] as const).map((mk) => (
-                <button key={mk} onClick={() => setMarket(mk)} style={chipBtn(market === mk ? 'var(--mc-cyan)' : DIM)}>
+                <button key={mk} onClick={() => { if (mk !== market) { setMarket(mk); resetQuote(); } }} style={chipBtn(market === mk ? 'var(--mc-cyan)' : DIM)}>
                   {mk === 'india' ? '🇮🇳 India' : '🇺🇸 US'}
                 </button>
               ))}
             </div>
           </div>
-          <AutoFillBtn ticker={ticker} market={market} onFill={(q) => {
+          <AutoFillBtn key={manualRevision} auto={!manualRevision} ticker={ticker} market={market} onFill={(q) => {
             if (q.currentMarketCapCr) setMcap(Math.round(q.currentMarketCapCr));
             if (q.currentPrice) setPrice(q.currentPrice);
           }} onNotInUniverse={setNotInUni} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12, marginTop: 6 }}>
-            <NumberInput label="Current market cap" value={mcap} onChange={setMcap} suffix="Cr" highlight={notInUni} helper="Not in live feed — enter market cap from Screener.in" ticker={ticker} />
+            <NumberInput label="Current market cap" value={mcap} onChange={n => { setMcap(n); setManualRevision(r => r + 1); }} suffix="Cr" highlight={notInUni} helper="Not in live feed — enter market cap from Screener.in" ticker={ticker} />
             <NumberInput label="Current FCF (or PAT)" value={fcf} onChange={setFcf} suffix="Cr" />
             <NumberInput label="Discount rate" value={discount} onChange={setDiscount} suffix="%" />
             <NumberInput label="Terminal growth" value={terminal} onChange={setTerminal} suffix="%" />
@@ -126,6 +135,7 @@ export function ReverseDcfCalculator() {
             <NumberInput label="Growth YOU expect" value={expectedG} onChange={setExpectedG} suffix="%" />
           </div>
 
+          {!gapVerdict && <p role="alert">Enter positive capital and cash flow, 1–100 whole years, and a discount rate above terminal growth. Check all fields.</p>}
           {gapVerdict && (
             <div style={{ marginTop: 18 }}>
               <div style={{
@@ -161,29 +171,30 @@ export function ReverseDcfCalculator() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 8 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span style={{ color: DIM, fontWeight: 700 }}>Ticker</span>
-              <input value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="e.g. RUBICON"
+              <input value={ticker} onChange={(e) => { setTicker(e.target.value); resetQuote(); }} placeholder="e.g. RUBICON"
                 style={{ background: 'var(--mc-bg-0)', color: TEXT, border: `1px solid ${BORDER}`, padding: '7px 10px', borderRadius: 4, fontSize: 13, width: 150, fontWeight: 600 }} />
             </label>
             <div style={{ display: 'flex', gap: 4 }}>
               {(['india', 'us'] as const).map((mk) => (
-                <button key={mk} onClick={() => setMarket(mk)} style={chipBtn(market === mk ? 'var(--mc-cyan)' : DIM)}>
+                <button key={mk} onClick={() => { if (mk !== market) { setMarket(mk); resetQuote(); } }} style={chipBtn(market === mk ? 'var(--mc-cyan)' : DIM)}>
                   {mk === 'india' ? '🇮🇳 India' : '🇺🇸 US'}
                 </button>
               ))}
             </div>
           </div>
-          <AutoFillBtn ticker={ticker} market={market} currentPrice={price} onFill={(q) => {
+          <AutoFillBtn key={manualRevision} auto={!manualRevision} ticker={ticker} market={market} currentPrice={Number.isFinite(price) ? price : undefined} onFill={(q) => {
             if (q.currentPrice) setPrice(q.currentPrice);
           }} onNotInUniverse={setNotInUni} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12, marginTop: 6 }}>
-            <NumberInput label="Current price" value={price} onChange={setPrice} suffix={cur} />
+            <NumberInput label="Current price" value={price} onChange={n => { setPrice(n); setManualRevision(r => r + 1); }} suffix={cur} />
             <NumberInput label="Current EPS (TTM)" value={eps} onChange={setEps} suffix={cur} />
             <NumberInput label="EPS CAGR (your view)" value={epsCagr} onChange={setEpsCagr} suffix="%" />
             <NumberInput label="Holding period" value={holdYears} onChange={setHoldYears} suffix="yr" />
             <NumberInput label="Exit P/E (base)" value={exitPeBase} onChange={setExitPeBase} suffix="×" />
           </div>
 
+          {!futureCases && <p role="alert">Enter positive EPS, price, exit multiple and whole years. Growth must exceed −100%.</p>}
           {futureCases && (
             <div style={{ marginTop: 18 }}>
               <div style={{

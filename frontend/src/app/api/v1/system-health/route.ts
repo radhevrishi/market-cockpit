@@ -250,6 +250,12 @@ async function probeFreshness(
     }
     const j = await res.json();
     const ageMin = extractAge(j);
+    if (label === 'Movers feed' && j?.coverWindow === false && j?.marketOpenIST === false) {
+      const valid = ageMin != null && Number.isFinite(ageMin) && ageMin >= 0;
+      const recent = valid && ageMin < 7 * 24 * 60;
+      return { name: label, status: recent ? 'ok' : 'warn', latency_ms: latency, description,
+        details: valid ? `Market closed · last published ${Math.floor(ageMin / 60)}h ago` : 'Market closed · last publication unknown' };
+    }
     if (ageMin === null || ageMin === undefined || !Number.isFinite(ageMin)) {
       return { name: label, status: 'warn', details: 'No timestamp in payload', latency_ms: latency, description };
     }
@@ -550,7 +556,7 @@ async function compute(request: Request): Promise<HealthPayload> {
     'https://mc-movers.radhev-232.workers.dev/health',
     (j: any) => {
       const lr = j?.lastRun || j?.last_run;
-      const ts = lr?.generatedAt || lr?.startedAt || j?.as_of || j?.generated_at || null;
+      const ts = lr?.generatedAt || lr?.generated_at || j?.generatedAt || j?.as_of || j?.generated_at || null;
       if (!ts) return null;
       return (Date.now() - new Date(ts).getTime()) / 60000;
     },

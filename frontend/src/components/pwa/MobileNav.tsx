@@ -16,6 +16,7 @@ export interface MobileNavItem { href: string; label: string; icon: ReactNode }
 export interface MobileNavGroup { id: string; label: string; items: MobileNavItem[] }
 
 interface Props {
+  benchSummary?: string;
   groups: MobileNavGroup[];
   favs: string[];
   pathname: string | null;
@@ -45,7 +46,7 @@ export function favouriteEntries(groups: MobileNavGroup[], favs: string[]): Arra
   return out;
 }
 
-export default function MobileNav({ groups, favs, pathname, isActive, onToggleFav, onSearch, onSignOut }: Props) {
+export default function MobileNav({ benchSummary, groups, favs, pathname, isActive, onToggleFav, onSearch, onSignOut }: Props) {
   const [open, setOpen] = useState<null | 'favs' | 'menu'>(null);
   const [menuQuery, setMenuQuery] = useState('');   // zzz1065 — filter box in the phone Menu
   const install = useInstallState();
@@ -125,14 +126,24 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
           </div>
           <div className={s.sheetBody}>
             <div className={s.menuFilter}>
+              {menuGroups.length > 1 && <select className={s.menuFilterInput} aria-label="Jump to category" value=""
+                onChange={event => {
+                  const group = document.getElementById('menu-category-' + event.target.value);
+                  group?.querySelector('a')?.focus({ preventScroll: true });
+                  group?.scrollIntoView({ block: 'start' });
+                }}>
+                <option value="" disabled>Jump to category…</option>
+                {menuGroups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+              </select>}
               <input type="search" className={s.menuFilterInput} value={menuQuery} onChange={(e) => setMenuQuery(e.target.value)}
                 placeholder="Find a page…" aria-label="Find a page in the menu" autoComplete="off" />
             </div>
+            {benchSummary && !menuQuery && <p className={s.emptyNote}>{benchSummary}</p>}
             {menuGroups.length === 0 && (
-              <div className={s.emptyNote}>No page matches “{menuQuery}”. Try the Search tab for companies.</div>
+              <div className={s.emptyNote}>No page matches “{menuQuery}”. Use Search for pages and stocks.</div>
             )}
             {menuGroups.map((g) => (
-              <div key={g.id}>
+              <div key={g.id} id={'menu-category-' + g.id}>
                 <div className={s.groupLabel}>{g.label}</div>
                 {g.items.map((it) => {
                   const starred = favs.includes(it.href);
@@ -153,7 +164,9 @@ export default function MobileNav({ groups, favs, pathname, isActive, onToggleFa
             ))}
           </div>
           <div className={s.menuFooter}>
-            <NavLink href="/settings" prefetch={false} className={s.menuLink}><Settings size={18} aria-hidden /> Settings</NavLink>
+            {!groups.some(group => group.items.some(item => item.href === '/settings')) && (
+              <NavLink href="/settings" prefetch={false} className={s.menuLink}><Settings size={18} aria-hidden /> Settings</NavLink>
+            )}
             {!install.standalone && (
               <NavLink href="/settings#install-app" prefetch={false} className={s.menuLink}><Smartphone size={18} aria-hidden /> Install app</NavLink>
             )}

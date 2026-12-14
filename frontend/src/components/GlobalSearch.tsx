@@ -123,10 +123,11 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
 
   return (
     <ModalDialog className={styles.palette} aria-label="Search Market Cockpit" onDismiss={onDismiss}>
+      <label htmlFor={id + '-input'} style={{ display: 'block', padding: '10px 16px 0', fontSize: 13, fontWeight: 700 }}>Search pages and stocks</label>
       <div className={styles.bar}>
         <Search size={20} aria-hidden />
         <input
-          data-dialog-focus
+          id={id + '-input'} data-dialog-focus
           type="text"
           role="combobox"
           aria-label="Search pages and stocks"
@@ -136,7 +137,7 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
           aria-autocomplete="list"
           autoComplete="off"
           value={query}
-          placeholder="Search pages and stocks…"
+          placeholder="Page or stock"
           onChange={event => {
             setQuery(event.target.value);
             setSelectedKey(undefined);

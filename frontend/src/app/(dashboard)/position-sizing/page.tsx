@@ -1,5 +1,6 @@
 'use client';
 
+import { sizingErrors } from '@/lib/sizing-input';
 import React, { useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/components/design-system';
 import OwnBadge from '@/components/OwnBadge';
@@ -148,25 +149,26 @@ function NumberField({ label, value, onChange, step, min, max, suffix, hint }: {
   label: string; value: number; onChange: (n: number) => void;
   step?: number; min?: number; max?: number; suffix?: string; hint?: string;
 }) {
+  const invalid = !Number.isFinite(value) || (min != null && value < min) || (max != null && value > max) || (step === 1 && !Number.isInteger(value));
   return (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
       <span style={{ fontSize: 11, color: C.t3, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</span>
       <span style={{ display: 'flex', alignItems: 'center', gap: 6, background: C.bg2, border: `1px solid ${C.b2}`, borderRadius: 8, padding: '6px 10px' }}>
         <input
-          type="number"
+          type="number" aria-invalid={invalid} required
           value={Number.isFinite(value) ? value : ''}
-          step={step}
+          step={step ?? 'any'}
           min={min}
           max={max}
           onChange={(e) => {
             const v = parseFloat(e.target.value);
-            onChange(Number.isFinite(v) ? v : 0);
+            onChange(v);
           }}
           style={{ ...NUM, flex: 1, minWidth: 0, background: 'transparent', border: 'none', outline: 'none', color: C.t0, fontSize: 14, fontWeight: 600 }}
         />
         {suffix ? <span style={{ fontSize: 12, color: C.t3, ...NUM }}>{suffix}</span> : null}
       </span>
-      {hint ? <span style={{ fontSize: 10.5, color: C.t4 }}>{hint}</span> : null}
+      {invalid ? <span style={{ fontSize: 12, color: C.warn }}>{max ? (step === 1 ? 'Enter a whole number from 1 to 100.' : 'Enter a percentage from 1 to 100.') : 'Enter positive capital.'}</span> : <span style={{ fontSize: 10.5, color: C.t4 }}>{hint}</span>}
     </label>
   );
 }
@@ -272,9 +274,10 @@ export default function PositionSizingPage() {
     if (!capitalTouched && book.total > 0) setCapital(Math.round(book.total));
   }, [book.total, capitalTouched]);
 
+  const inputErrors = sizingErrors(capital, maxSinglePct, numNames);
   // 4) build the plan
   const plan: Plan | null = useMemo(() => {
-    if (bench.length === 0) return null;
+    if (bench.length === 0 || sizingErrors(capital, maxSinglePct, numNames).length) return null;
     // zzz512/513 — sector resolver: Screener "Industry Group" first (covers the
     // micro-caps the NSE feed calls "Other"), then the quotes-feed sector.
     const sectorOf = new Map<string, string>();
@@ -309,7 +312,7 @@ export default function PositionSizingPage() {
     );
   }
 
-  if (!mounted || !plan) {
+  if (!mounted) {
     return (
       <Page>
         <Header />
@@ -328,7 +331,10 @@ export default function PositionSizingPage() {
         applyCapTilt={applyCapTilt} setApplyCapTilt={setApplyCapTilt}
         bookValue={book.total} heldCount={book.heldSymbols.size}
       />
-      <Body plan={plan} capital={capital} applyCapTilt={applyCapTilt} />
+      {plan ? <Body plan={plan} capital={capital} applyCapTilt={applyCapTilt} /> :
+        <div role="alert" style={{ color: 'var(--mc-warn)', marginTop: 12 }}>
+          {inputErrors.map(message => <p key={message}>{message}</p>)}
+        </div>}
     </Page>
   );
 }
@@ -378,9 +384,9 @@ function Inputs({
         : 'No holdings found — enter the capital you intend to deploy. Edit any field to re-plan.'}>
         Plan inputs
       </SectionTitle>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 14, alignItems: 'start' }}>
-        <NumberField label="Total capital" value={capital} onChange={setCapital} step={50000} min={0} suffix="₹" hint="Deployable portfolio size" />
-        <NumberField label="Max single position" value={maxSinglePct} onChange={setMaxSinglePct} step={0.5} min={1} max={100} suffix="%" hint="Hard cap per name" />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 210px),1fr))', gap: 14, alignItems: 'start' }}>
+        <NumberField label="Total capital" value={capital} onChange={setCapital} min={0.01} suffix="₹" hint="Deployable portfolio size" />
+        <NumberField label="Max single position" value={maxSinglePct} onChange={setMaxSinglePct} min={1} max={100} suffix="%" hint="Hard cap per name" />
         <NumberField label="Names to hold" value={numNames} onChange={setNumNames} step={1} min={1} max={100} hint="Top N by conviction" />
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 11, color: C.t3, textTransform: 'uppercase', letterSpacing: 0.5 }}>Market-cap tilt</span>
@@ -471,12 +477,13 @@ function Body({ plan, capital, applyCapTilt }: { plan: Plan; capital: number; ap
       <Formula applyCapTilt={applyCapTilt} />
 
       {/* summary tiles */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginTop: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 150px),1fr))', gap: 12, marginTop: 16 }}>
         <Tile label="Names in plan" value={rows.length} sub={`of your bench`} />
-        <Tile label="Buy candidates" value={buyCount} sub={`${inr(buyCapital)} to deploy`} tone="good" />
+        <Tile label="Total target" value={inr((1 - cashWeight) * capital)} sub="Includes positions already held" />
+        <Tile label="Buy candidates" value={buyCount} sub={`${inr(buyCapital)} for new positions only`} tone="good" />
         <Tile label="Rebalance (held)" value={rebalanceCount} sub={droppedHeld.length ? `${droppedHeld.length} held not in plan` : 'all held names kept'} tone="info" />
         <Tile label="Top-5 target" value={pct(top5Weight, 0)} tone={top5Weight > TOP5_FLAG ? 'warn' : undefined} sub="of the book" />
-        <Tile label="Cash left" value={pct(cashWeight, 0)} tone={cashWeight > 0.02 ? 'warn' : 'good'} sub={cashWeight > 0.02 ? 'under-deployed' : 'fully deployed'} />
+        <Tile label="Cash left" value={pct(cashWeight, 0)} tone={cashWeight > 0.02 ? 'warn' : 'good'} sub={cashWeight > 0.000001 ? 'cash remaining' : 'fully deployed'} />
       </div>
 
       {/* guardrails */}
