@@ -203,7 +203,9 @@ export default function ChartWorkspace() {
   });
   const [reviewIdx, setReviewIdx] = useState(-1);
   const [ticker, setTicker] = useState(initialTicker);
+  const wmRef = useRef('');
   const [tf, setTf] = useState<Timeframe>(initialTf);
+  wmRef.current = `${ticker}, ${tf}`;
   const [range, setRangeState] = useState<RangeKey>(view0.ranges[initialTf]);
   const viewRef = useRef(view0);
   const setRange = (r: RangeKey) => { setRangeState(r); viewRef.current = { ...viewRef.current, ranges: { ...viewRef.current.ranges, [tf]: r } }; saveView(viewRef.current); };
@@ -596,7 +598,7 @@ export default function ChartWorkspace() {
         applyIndicators(workingRef.current);
       });
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-      detachFeel = attachTvFeel(chart, el, { isDrawing: () => toolRef.current !== 'cursor' });   // zzz1389
+      detachFeel = attachTvFeel(chart, el, { isDrawing: () => toolRef.current !== 'cursor', watermark: () => wmRef.current });   // zzz1389
       setReady(true);
     })().catch(() => setError('The chart library failed to load.'));
     return () => {

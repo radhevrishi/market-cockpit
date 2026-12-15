@@ -153,6 +153,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const kcRef = useRef<any>(null);
   const barsRef = useRef<KLineData[]>([]);
   const proRef = useRef(pro); proRef.current = pro;
+  const wmRef = useRef(''); wmRef.current = `${cell.t}, ${GRID_TF_LABEL[cell.tf] ?? cell.tf}`;
   const barUpdateRef = useRef<((b: KLineData) => void) | null>(null);
   const shownUrlRef = useRef('');          // the request whose candles are on the chart now
   const wantUrlRef = useRef('');           // the request the cell wants now (answers for older requests are ignored)
@@ -237,7 +238,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       }
       ro = new ResizeObserver(() => { if (pro) { try { chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) }); } catch { /* older engine */ } } chart.resize(); });
       ro.observe(el);
-      detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current, syncGroup: 'mchart' });   // zzz1389
+      detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current, syncGroup: 'mchart', watermark: () => wmRef.current });   // zzz1389
       setReady(true);
     })().catch(() => setError({ url: '', text: 'The chart library failed to load.' }));
     return () => { disposed = true; ro?.disconnect(); detachFeel?.(); if (el && kcRef.current) kcRef.current.dispose(el); chartRef.current = null; };

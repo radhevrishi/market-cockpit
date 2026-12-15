@@ -21,6 +21,8 @@ export interface TvFeelOpts {
   isDrawing?: () => boolean;
   /** zzz1391 — charts in the same group show each other's crosshair date (a vertical line), as TradingView's layout sync */
   syncGroup?: string;
+  /** zzz1393 — faint symbol · timeframe watermark in the middle of the price pane (TradingView's) */
+  watermark?: () => string;
 }
 const groups = new Map<string, Set<Chart>>();
 
@@ -173,6 +175,19 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   const showPill = () => { placePill(); pill.style.opacity = '1'; pill.style.pointerEvents = 'auto'; };
   const hidePill = () => { pill.style.opacity = '0'; pill.style.pointerEvents = 'none'; };
 
+  // ── zzz1393: faint symbol · timeframe watermark ─────────────────────────────
+  const wm = document.createElement('div');
+  wm.style.cssText = 'position:absolute;z-index:1;pointer-events:none;display:flex;align-items:center;justify-content:center;color:var(--mc-text-1,#131722);opacity:.06;font:700 clamp(28px,7vw,92px)/1 system-ui;letter-spacing:.02em;white-space:nowrap;overflow:hidden;user-select:none';
+  el.appendChild(wm);
+  const placeWm = () => {
+    const b = mainBox(); const txt = opts.watermark?.() || '';
+    if (!b || !txt) { wm.style.display = 'none'; return; }
+    wm.style.display = 'flex'; wm.style.left = `${b.left}px`; wm.style.top = `${b.top}px`; wm.style.width = `${b.width}px`; wm.style.height = `${b.height}px`;
+    if (wm.textContent !== txt) wm.textContent = txt;
+  };
+  chart.subscribeAction('onVisibleRangeChange', placeWm);
+  const wmTimer = window.setInterval(placeWm, 1500);
+
   // ── keys ────────────────────────────────────────────────────────────────────
   const enter = () => { active = chart; };
   const key = (e: KeyboardEvent) => {
@@ -245,7 +260,8 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     window.removeEventListener('mouseup', msUp, true);
     el.removeEventListener('mouseenter', showPill);
     el.removeEventListener('mouseleave', hidePill);
-    box.remove(); tag.remove(); pill.remove();
+    box.remove(); tag.remove(); pill.remove(); wm.remove(); window.clearInterval(wmTimer);
+    try { chart.unsubscribeAction('onVisibleRangeChange', placeWm); } catch { /* disposed */ }
     el.removeEventListener('mousedown', md, true);
     window.removeEventListener('mousemove', mm, true);
     window.removeEventListener('mouseup', mu, true);
