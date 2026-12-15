@@ -4991,3 +4991,13 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   is short "·" pieces, `why` (which line and why) separate and printed only when unusual (`whyNotable`: 50-day line, new listing,
   above the 50-day but under the 200-day); card note states the rule once. Concall signals card: one empty line instead of two
   empty headings.
+- zzz1387–1395 (15–16 Dec): Guidance focus list Sky Gold filter + Both/Either (GuFocusList). US book: header refresh, daily /
+  overall %, Market check tab (`lib/us-book/market-lens.ts`). CHARTS like TradingView (`components/charts/tv-feel.ts`, pure parts
+  `lib/chart-feel.ts`, on /charts and every MultiChart / Command Center cell): kinetic drag, eased wheel zoom, ← → / Ctrl+↑↓ / End
+  keys on the hovered chart, ≫ back-to-latest, crosshair date sync across cells (`syncGroup`; listeners get raw x/y — the bar time
+  is read from the chart store), Shift+drag quick measure (`quickMeasure`), − + ‹ › ↺ pill on hover, faint symbol·timeframe
+  watermark. Drawing: magnet (mc:chart-magnet:v1), undo ⌘Z, Alt+H/T/F/J/V/Shift+R hotkeys, type-to-search, new tools horizontal
+  ray / vertical / extended line / long-short position (`mcPosition`), edit bar on a selected drawing (colour, width, dashed,
+  lock, clone, delete — `drawing-style.tsx`). Cells: L log scale (mc:cell-log:v1), EMA / volume last-value axis tags (mcLastValues),
+  charts from the shared chart-load-cache, Command Center prefetches the next 2 rows + previous row (Next / ↓ instant).
+  TradingView desktop app is granted READ only (screenshots) — its settings dialog cannot be opened by Claude.
