@@ -316,7 +316,17 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
   const [mbMin, setMbMin] = useState(0);
   const [openMb, setOpenMb] = useState<string | null>(null);
   const byMb = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i })).sort((a, b) => (mbs.get(b.r.key)?.score ?? -1) - (mbs.get(a.r.key)?.score ?? -1) || a.i - b.i).map((x) => x.r);
-  const mbOk = (r: FocusRow) => !mbMin || (mbs.get(r.key)?.score ?? -1) >= mbMin;
+  // zzz1387 — Sky Gold filter beside Multibagger; with both set, owner picks "both" (AND) or "either" (OR)
+  const [skyMin, setSkyMin] = useState(0);
+  const [scoreJoin, setScoreJoin] = useState<'and' | 'or'>('and');
+  const mbPass = (r: FocusRow) => (mbs.get(r.key)?.score ?? -1) >= mbMin;
+  const skyPass = (r: FocusRow) => (scores.get(r.key)?.score ?? -1) >= skyMin;
+  const mbOk = (r: FocusRow) => {
+    if (!mbMin && !skyMin) return true;
+    if (!skyMin) return mbPass(r);
+    if (!mbMin) return skyPass(r);
+    return scoreJoin === 'and' ? mbPass(r) && skyPass(r) : mbPass(r) || skyPass(r);
+  };
   const mbCell = (r: FocusRow) => <MbCell m={mbs.get(r.key) ?? null} open={openMb === r.key} onToggle={() => setOpenMb((v) => (v === r.key ? null : r.key))} td={td} />;
   const mbOpen = (r: FocusRow, cols: number) => { const m = openMb === r.key ? mbs.get(r.key) : null; return m ? <MbBreakdownRow key={`${r.key}-mb`} m={m} cols={cols} /> : null; };
   const byConv = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i, d: decs.get(r.key) })).sort((a, b) => (a.d ? DECISION_META[a.d.decision].order : 9) - (b.d ? DECISION_META[b.d.decision].order : 9) || (b.d?.conviction ?? -1) - (a.d?.conviction ?? -1) || a.i - b.i).map((x) => x.r);
@@ -444,6 +454,18 @@ export function GuFocusList({ events, window, onOpen, caps }: { events: readonly
               <b style={{ fontSize: 12.5 }}>Multibagger:</b>
               {[0, 45, 60, 75].map((v) => <button key={v} type="button" aria-pressed={mbMin === v} style={pillStyle(mbMin === v, R.green)} onClick={() => setMbMin(v)}>{v ? `${v}+` : 'Any'}{v ? ` (${[...raisedAll, ...growthAll].filter((r) => (mbs.get(r.key)?.score ?? -1) >= v).length})` : ''}</button>)}
             </span>
+            <span role="group" aria-label="Sky Gold filter" style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginLeft: 6 }}>
+              <b style={{ fontSize: 12.5 }}>Sky Gold:</b>
+              {[0, 50, 65, 80].map((v) => <button key={v} type="button" aria-pressed={skyMin === v} title={v === 80 ? 'STRONG' : v === 65 ? 'GOOD or better' : v === 50 ? 'MIXED or better' : undefined} style={pillStyle(skyMin === v, R.amber)} onClick={() => setSkyMin(v)}>{v ? `${v}+` : 'Any'}{v ? ` (${[...raisedAll, ...growthAll].filter((r) => (scores.get(r.key)?.score ?? -1) >= v).length})` : ''}</button>)}
+            </span>
+            {mbMin > 0 && skyMin > 0 && (
+              <span role="group" aria-label="Combine scores" style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginLeft: 6 }}>
+                <span style={{ fontSize: 12, color: R.dim }}>Show:</span>
+                {(['and', 'or'] as const).map((j) => <button key={j} type="button" aria-pressed={scoreJoin === j} style={pillStyle(scoreJoin === j, R.cyan)} onClick={() => setScoreJoin(j)}>
+                  {j === 'and' ? 'Both' : 'Either'} ({[...raisedAll, ...growthAll].filter((r) => (j === 'and' ? (mbs.get(r.key)?.score ?? -1) >= mbMin && (scores.get(r.key)?.score ?? -1) >= skyMin : (mbs.get(r.key)?.score ?? -1) >= mbMin || (scores.get(r.key)?.score ?? -1) >= skyMin)).length})
+                </button>)}
+              </span>
+            )}
             <span style={{ fontSize: 11.5, color: R.dim }}>Delivery = the quarters reported since the guide against the guided rate. "Re-confirm" = newer results are out — let the 🤖 AI check read the newest call.</span>
           </div>
         );
