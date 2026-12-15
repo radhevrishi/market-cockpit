@@ -21,6 +21,9 @@ const TOOLS: Array<{ id: DrawingName; label: string; tip: string }> = [
   { id: 'rayLine', label: '↗', tip: 'Ray — a trend line that runs on to the right' },
   { id: 'mcHLine', label: '―', tip: 'Horizontal level (support / resistance) — one click' },
   { id: 'mcRect', label: '▭', tip: 'Box — click two corners (a base, a range)' },
+  { id: 'horizontalRayLine', label: '⟶', tip: 'Horizontal ray — a level from a point to the right (Alt+J)' },
+  { id: 'verticalStraightLine', label: '│', tip: 'Vertical line — mark a date (Alt+V)' },
+  { id: 'mcPosition', label: '⇅', tip: 'Long / short position — click entry, stop, target: shows % and reward ÷ risk' },
 ];
 
 export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; ready: boolean; market: 'IN' | 'US'; ticker: string; exchange?: string; shownUrl: string | null; light: boolean; on: boolean }) {
@@ -49,7 +52,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       ...(typeof x.extendData === 'string' ? { text: x.extendData } : {}),
       ...(!autoIds.current.has(x.id) && (x.styles as any)?.line?.color ? { color: String((x.styles as any).line.color) } : {}),
       ...savedExtras(x),
-    })).filter((d) => d.name === 'mcHLine' || d.name === 'mcText' || new Set(d.points.map((p) => `${p.t}:${p.p}`)).size > 1);   // a line with both ends on one point is a mis-click
+    })).filter((d) => d.name === 'mcHLine' || d.name === 'mcText' || d.name === 'verticalStraightLine' || new Set(d.points.map((p) => `${p.t}:${p.p}`)).size > 1);   // a line with both ends on one point is a mis-click
     setCount(list.length);
     const at = saveDrawings(storeKey(keyRef.current), list);
     setNote(at == null && list.length && JSON.stringify(loadDrawingsWithLegacy(storeKey(keyRef.current))) !== JSON.stringify(list) ? 'not saved — browser storage full or blocked' : null);
