@@ -400,9 +400,10 @@ export function sanitizeSettings(raw: unknown): ChartSettings {
 }
 
 // ── saved drawings: time + price anchors, never pixels, so they survive a timeframe change ──────────────────────
-export const DRAWING_NAMES = ['mcHLine', 'segment', 'rayLine', 'mcRect', 'mcText', 'parallelStraightLine', 'fibonacciLine'] as const;
+export const DRAWING_NAMES = ['mcHLine', 'segment', 'rayLine', 'mcRect', 'mcText', 'parallelStraightLine', 'fibonacciLine',
+  'horizontalRayLine', 'verticalStraightLine', 'straightLine', 'mcPosition'] as const;   // zzz1390: + horizontal ray, vertical line, extended line, long / short position
 export type DrawingName = (typeof DRAWING_NAMES)[number];
-export interface SavedDrawing { name: DrawingName; points: { t: number; p: number }[]; text?: string; color?: string }
+export interface SavedDrawing { name: DrawingName; points: { t: number; p: number }[]; text?: string; color?: string; /** zzz1390 line width 1–4 */ w?: number; dash?: boolean; lock?: boolean }
 export type DrawingStore = Record<string, SavedDrawing[]>;
 export const drawingKey = (market: Market, ticker: string, exchange?: string) => market === 'IN' && exchange === 'BSE' ? `IN:BSE:${ticker}` : `${market}:${ticker}`;
 export function sanitizeDrawings(raw: unknown): SavedDrawing[] {
@@ -415,6 +416,9 @@ export function sanitizeDrawings(raw: unknown): SavedDrawing[] {
     const s: SavedDrawing = { name: d.name, points: pts };
     if (typeof d.text === 'string') s.text = d.text.slice(0, 200);
     if (HEX.test(String(d.color))) s.color = d.color;
+    if ([1, 2, 3, 4].includes(Number(d.w))) s.w = Number(d.w);
+    if (d.dash === true) s.dash = true;
+    if (d.lock === true) s.lock = true;
     out.push(s);
   }
   return out;

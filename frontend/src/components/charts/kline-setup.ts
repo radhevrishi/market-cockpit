@@ -303,7 +303,7 @@ export function registerChartExtras(): typeof kc {
       return [{
         type: 'rect',
         attrs: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) },
-        styles: { style: 'stroke_fill', color: alpha(c, 0.12), borderColor: c, borderSize: 1 },
+        styles: { style: 'stroke_fill', color: alpha(c, 0.12), borderColor: c, borderSize: Number((overlay.styles as any)?.line?.size) || 1, borderStyle: (overlay.styles as any)?.line?.style === 'dashed' ? 'dashed' : 'solid', borderDashedValue: [6, 4] } as any,
       }];
     },
   });
@@ -318,6 +318,45 @@ export function registerChartExtras(): typeof kc {
       attrs: { x: coordinates[0].x, y: coordinates[0].y, text: String(overlay.extendData || 'Note'), align: 'left', baseline: 'bottom' },
       styles: { color: lineColor(overlay), backgroundColor: 'rgba(0,0,0,0)', size: 13, weight: 600 },
     }],
+  });
+
+  // zzz1390 — Long / Short position (TradingView's position tool): click entry, then stop, then target. Shaded reward (green)
+  // and risk (red) zones with the target / stop moves in % and the reward ÷ risk ratio. Long when the target is above entry.
+  kc.registerOverlay({
+    name: 'mcPosition',
+    totalStep: 4,
+    needDefaultPointFigure: true,
+    needDefaultXAxisFigure: false,
+    needDefaultYAxisFigure: true,
+    createPointFigures: ({ chart, coordinates, overlay }) => {
+      if (coordinates.length < 2) return [];
+      const v = overlay.points.map((p) => p.value as number);
+      const e = coordinates[0], s = coordinates[1], t = coordinates[2] ?? coordinates[1];
+      const pe = v[0], ps = v[1], pt = v[2] ?? v[1];
+      if (![pe, ps].every((x) => typeof x === 'number')) return [];
+      const left = e.x, right = Math.max(e.x + 80, s.x, t.x);
+      const w = right - left;
+      const prec = pricePrecision(chart);
+      const pct = (a: number) => `${a >= pe ? '+' : '−'}${Math.abs((a / pe - 1) * 100).toFixed(2)}%`;
+      const risk = Math.abs(pe - ps), reward = typeof pt === 'number' ? Math.abs(pt - pe) : 0;
+      const long = typeof pt === 'number' ? pt >= pe : ps < pe;
+      const out: kc.OverlayFigure[] = [
+        { type: 'rect', attrs: { x: left, y: Math.min(e.y, s.y), width: w, height: Math.abs(s.y - e.y) }, styles: { style: 'fill', color: 'rgba(242,54,69,0.16)' } },
+        { type: 'line', attrs: { coordinates: [{ x: left, y: e.y }, { x: right, y: e.y }] }, styles: { color: '#787B86', size: 1 } },
+        { type: 'text', ignoreEvent: true, attrs: { x: right, y: s.y, text: `Stop ${fmtPrice(ps, prec)} (${pct(ps)})`, align: 'right', baseline: long ? 'top' : 'bottom' },
+          styles: { color: '#fff', backgroundColor: '#F23645', borderRadius: 2, paddingLeft: 4, paddingRight: 4, paddingTop: 2, paddingBottom: 2, size: 11, weight: 600 } },
+      ];
+      if (coordinates.length >= 3 && typeof pt === 'number') {
+        out.unshift({ type: 'rect', attrs: { x: left, y: Math.min(e.y, t.y), width: w, height: Math.abs(t.y - e.y) }, styles: { style: 'fill', color: 'rgba(8,153,129,0.16)' } });
+        out.push(
+          { type: 'text', ignoreEvent: true, attrs: { x: right, y: t.y, text: `Target ${fmtPrice(pt, prec)} (${pct(pt)})`, align: 'right', baseline: long ? 'bottom' : 'top' },
+            styles: { color: '#fff', backgroundColor: '#089981', borderRadius: 2, paddingLeft: 4, paddingRight: 4, paddingTop: 2, paddingBottom: 2, size: 11, weight: 600 } },
+          { type: 'text', ignoreEvent: true, attrs: { x: left + 4, y: e.y, text: `${long ? 'Long' : 'Short'} ${fmtPrice(pe, prec)} · reward ÷ risk ${risk > 0 ? (reward / risk).toFixed(2) : '—'}`, align: 'left', baseline: 'middle' },
+            styles: { color: '#fff', backgroundColor: '#787B86', borderRadius: 2, paddingLeft: 4, paddingRight: 4, paddingTop: 2, paddingBottom: 2, size: 11, weight: 600 } },
+        );
+      }
+      return out;
+    },
   });
 
   // Measure: drag A → B; shaded box plus "+112.63 (+17.76%) · 34 bars".

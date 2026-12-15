@@ -12,6 +12,7 @@ import { drawingAutoColor, isAutoDrawingColor } from '@/lib/chart-drawing-color'
 import { textOnColor } from '@/lib/readable-color';
 import { drawingHotkey, readMagnet, writeMagnet } from '@/lib/chart-feel';
 import { isActiveChart } from './tv-feel';
+import { drawStyles, savedExtras } from './drawing-style';
 
 const GROUP = 'mc-draw';
 type Tool = 'cursor' | DrawingName;
@@ -47,6 +48,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       points: x.points.filter((p) => typeof p.timestamp === 'number' && typeof p.value === 'number').map((p) => ({ t: p.timestamp as number, p: p.value as number })),
       ...(typeof x.extendData === 'string' ? { text: x.extendData } : {}),
       ...(!autoIds.current.has(x.id) && (x.styles as any)?.line?.color ? { color: String((x.styles as any).line.color) } : {}),
+      ...savedExtras(x),
     })).filter((d) => d.name === 'mcHLine' || d.name === 'mcText' || new Set(d.points.map((p) => `${p.t}:${p.p}`)).size > 1);   // a line with both ends on one point is a mis-click
     setCount(list.length);
     const at = saveDrawings(storeKey(keyRef.current), list);
@@ -56,7 +58,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
 
   const spec = useCallback((name: DrawingName, c: string, extra: Partial<OverlayCreate> = {}): OverlayCreate => ({
     name, groupId: GROUP,
-    styles: { line: { color: c, size: 1.5 }, text: { color: textOnColor(c), backgroundColor: c, borderColor: c }, polygon: { color: 'rgba(41,98,255,0.08)', borderColor: c } } as any,
+    styles: drawStyles(c, 1.5),   // zzz1390
     mode: magnet ? 'weak_magnet' : 'normal',
     onDrawEnd: (e) => { added.current.push(e.overlay.id); persistSoon(); setTool('cursor'); },
     onPressedMoveEnd: () => persistSoon(),
@@ -77,7 +79,8 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
     let n = 0;
     if (on) for (const d of loadDrawingsWithLegacy(storeKey(keyRef.current))) {
       const auto = isAutoDrawingColor(d.color);
-      const id = chart.createOverlay(spec(d.name, auto ? colorRef.current : d.color!, { points: d.points.map((p) => ({ timestamp: p.t, value: p.p })), ...(d.text ? { extendData: d.text } : {}) }));
+      const id = chart.createOverlay(spec(d.name, auto ? colorRef.current : d.color!, { points: d.points.map((p) => ({ timestamp: p.t, value: p.p })), ...(d.text ? { extendData: d.text } : {}),
+        ...(d.w || d.dash ? { styles: drawStyles(auto ? colorRef.current : d.color!, d.w ?? 1.5, !!d.dash) } : {}), ...(d.lock ? { lock: true } : {}) }));
       if (typeof id === 'string') { n++; if (auto) autoIds.current.add(id); }
     }
     setCount(n); setSelected(null); setTool('cursor');
@@ -154,5 +157,6 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       {note && <span style={{ color: '#dc2626', fontSize: 11, marginLeft: 4 }}>{note}</span>}
     </span>
   );
-  return { bar, fit, drawing: tool !== 'cursor' };
+  const styled = useCallback(() => { if (selected) autoIds.current.delete(selected); persistSoon(); }, [selected, persistSoon]);
+  return { bar, fit, drawing: tool !== 'cursor', selected: tool === 'cursor' ? selected : null, styled, removeSelected };
 }
