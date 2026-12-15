@@ -58,7 +58,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
     name, groupId: GROUP,
     styles: { line: { color: c, size: 1.5 }, text: { color: textOnColor(c), backgroundColor: c, borderColor: c }, polygon: { color: 'rgba(41,98,255,0.08)', borderColor: c } } as any,
     mode: magnet ? 'weak_magnet' : 'normal',
-    onDrawEnd: (e) => { added.current.push(e.overlay.id); persistSoon(); setTool('cursor'); },
+    onDrawEnd: (e) => { added.current.push(e.overlay.id); if (added.current.length > 50) added.current.shift(); persistSoon(); setTool('cursor'); },
     onPressedMoveEnd: () => persistSoon(),
     onRemoved: () => persistSoon(),
     onSelected: (e) => setSelected(e.overlay.id),
@@ -70,6 +70,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
   const restore = useCallback(() => {
     const chart = chartRef.current;
     if (!chart) return;
+    added.current = [];
     quietRef.current = true;
     try { chart.removeOverlay({ groupId: GROUP }); } catch { /* none */ }
     autoIds.current = new Set();
@@ -112,18 +113,21 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
   const removeSelected = useCallback(() => {
     const chart = chartRef.current;
     if (!chart || !selected) return;
+    added.current = added.current.filter(id => id !== selected);
     chart.removeOverlay({ id: selected }); setSelected(null); persistSoon();
   }, [chartRef, selected, persistSoon]);
   const clearAll = () => {
     const chart = chartRef.current;
     if (!chart || !count) return;
     if (!window.confirm(`Remove all ${count} drawing${count === 1 ? '' : 's'} on ${ticker}? (also removes them from the full chart page)`)) return;
+    added.current = [];
     chart.removeOverlay({ groupId: GROUP }); persistSoon();
   };
   // Delete / Backspace removes the selected line, Esc stops drawing (as in TradingView)
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.isComposing || el?.isContentEditable || el?.closest('[role="textbox"],[role="listbox"],[role="menu"],[role="dialog"]')) return;
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
       if (!isActiveChart(chartRef.current)) return;   // only the chart under the mouse
       const dk = on ? drawingHotkey(e) : null;

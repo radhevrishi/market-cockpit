@@ -226,10 +226,11 @@ export default function ChartWorkspace() {
   // zzz1389 — magnet (snap to OHLC) and undo of the last drawing actions, as on TradingView
   const [magnet, setMagnetState] = useState(true);
   useEffect(() => { setMagnetState(readMagnet()); const f = (e: Event) => setMagnetState(!!(e as CustomEvent).detail); window.addEventListener('mc:chart-magnet', f); return () => window.removeEventListener('mc:chart-magnet', f); }, []);
-  const undoRef = useRef<Array<{ add: string } | { del: OverlayCreate }>>([]);
+  const undoRef = useRef<Array<{ add: string } | { del: OverlayCreate; removed: string }>>([]);
   const [note, setNote] = useState<string | null>(null);
   const [wlStore, wlUpdate, wlSaveError, retryWatchlistSave] = useWatchlistStore();
   const [refresh, setRefresh] = useState(0);
+  const [engineAttempt, setEngineAttempt] = useState(0);
   // this component only renders in the browser (next/dynamic, ssr:false), so storage can be read on first render
   const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem(PANEL_OPEN_KEY) !== '0'; } catch { return true; } });
   const [panelWidth, setPanelWidth] = useState(() => { try { const n = Number(localStorage.getItem('mc:watchlist-width')); return Number.isFinite(n) && n >= 280 ? Math.min(620, n) : 400; } catch { return 400; } });
@@ -297,6 +298,16 @@ export default function ChartWorkspace() {
   const needsLongDaily = patternsOn(L.working) || stageOn(L.working);
   // zzz1310d — IPO VWAP on daily bars needs the whole history back to the listing
   const dataRange = tf === 'D' && vwapOn(L.working, 'IVW') ? 'max' : loadDataRange(dataRangeFor(tf, range), tf, needsLongDaily);
+  const reloadChart = () => {
+    if (!ready) {
+      setError(null);
+      setEngineAttempt(n => n + 1);
+      return;
+    }
+    cacheRef.current.delete(chartApiUrl(ticker, market, exchange, tf, dataRange, basis));
+    setError(null);
+    setRefresh(v => v + 1);
+  };
   const vwapTimesRef = useRef<VwapAnchorTimes>({ IVW: null, EVW: null });
 
   // keep the URL linkable: /charts?t=QQQ&m=US&tf=W
@@ -346,6 +357,8 @@ export default function ChartWorkspace() {
   const restoreDrawings = useCallback((key: string) => {
     const chart = chartRef.current;
     if (!chart) return;
+    // The following reset invalidates all overlay IDs, including deletion history.
+    undoRef.current = [];
     suppressSaveRef.current = true;
     chart.removeOverlay({ groupId: DRAW_GROUP });
     chart.removeOverlay({ groupId: MEASURE_GROUP });
@@ -588,14 +601,14 @@ export default function ChartWorkspace() {
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
       detachFeel = attachTvFeel(chart, el, { isDrawing: () => toolRef.current !== 'cursor' });   // zzz1389
       setReady(true);
-    })().catch(() => setError('The chart library failed to load.'));
+    })().catch(() => { if (!disposed) setError('The chart library failed to load.'); });
     return () => {
       disposed = true;
       ro?.disconnect(); mo?.disconnect(); paneMo?.disconnect(); detachFeel?.();
       if (el && kcRef.current) kcRef.current.dispose(el);
       chartRef.current = null;
     };
-  }, [applyIndicators]);
+  }, [applyIndicators, engineAttempt]);
 
   // zzz967 (CH-02) — a new symbol clears the old candles at once, so NVDA never sits under QQQ's bars while it loads
   useEffect(() => {
@@ -736,7 +749,8 @@ export default function ChartWorkspace() {
     if (!chart) return;
     if (!selectedId) { setNote('Click a drawing first, then press Delete one.'); return; }
     const o = chart.getOverlays({ id: selectedId })[0];
-    if (o && o.groupId === DRAW_GROUP) undoRef.current.push({ del: overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map((p) => ({ timestamp: p.timestamp, value: p.value })), ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }) });
+    if (o && o.groupId === DRAW_GROUP) undoRef.current.push({ removed: selectedId, del: overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map((p) => ({ timestamp: p.timestamp, value: p.value })), ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }) });
+    if (undoRef.current.length > 50) undoRef.current.shift();
     chart.removeOverlay({ id: selectedId });
     setSelectedId(null);
     persistSoon();
@@ -744,18 +758,28 @@ export default function ChartWorkspace() {
 
   const undo = useCallback(() => {
     const chart = chartRef.current;
+    if (!chart || keyRef.current !== drawingKey(market, ticker, exchange)) return;
     const a = undoRef.current.pop();
-    if (!chart || !a) return;
+    if (!a) return;
     if ('add' in a) { chart.removeOverlay({ id: a.add }); setSelectedId(null); }
-    else chart.createOverlay(a.del);
+    else {
+      const restored = chart.createOverlay(a.del);
+      if (typeof restored === 'string') {
+        // Undoing a delete creates a fresh overlay ID. A second undo must remove that line.
+        const previous = undoRef.current.find(action => 'add' in action && action.add === a.removed);
+        if (previous && 'add' in previous) previous.add = restored;
+      }
+    }
     persistSoon();
-  }, [persistSoon]);
+  }, [persistSoon, market, ticker, exchange]);
 
   const clearAll = useCallback(() => {
     const chart = chartRef.current;
     if (!chart) return;
     const n = chart.getOverlays({ groupId: DRAW_GROUP }).length;
     if (n && typeof window !== 'undefined' && !window.confirm(`Remove all ${n} drawing${n === 1 ? '' : 's'} on ${ticker}?`)) return;
+    // The following reset invalidates all overlay IDs, including deletion history.
+    undoRef.current = [];
     suppressSaveRef.current = true;
     chart.removeOverlay({ groupId: DRAW_GROUP });
     chart.removeOverlay({ groupId: MEASURE_GROUP });
@@ -844,9 +868,11 @@ export default function ChartWorkspace() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (e.defaultPrevented || e.isComposing || target?.isContentEditable || target?.closest('[role="textbox"]')) return;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.altKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) { e.preventDefault(); resetChart(); return; }
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey && e.altKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) { e.preventDefault(); resetChart(); return; }
       if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'F' || e.code === 'KeyF')) { e.preventDefault(); setFocus((v) => !v); return; }
       // zzz1013 — "?" opens the shortcuts list, "/" jumps to the ticker box (never while typing; the list closes itself on ? / Esc)
       if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setHelp((v) => !v); return; }
@@ -1215,7 +1241,7 @@ export default function ChartWorkspace() {
               </select>
             );
           })()}
-          <button type="button" className="ct-icon ct-tip-left" disabled={loading} aria-label="Refresh" data-tip={live?.lastBarAt ? `Reload the chart data (last candle ${live.lastBarAt})` : 'Reload the chart data'} onClick={() => { cacheRef.current.clear(); setRefresh((v) => v + 1); }}>
+          <button type="button" className="ct-icon ct-tip-left" disabled={loading} aria-label="Refresh" data-tip={live?.lastBarAt ? `Reload the chart data (last candle ${live.lastBarAt})` : 'Reload the chart data'} onClick={reloadChart}>
             {loading ? <span className="ct-spin" role="status" aria-label="Loading" /> : <Icon name="refresh" />}</button>
           {live?.asOf && <span className="ct-fresh" title={freshTitle}>
             {live.lastBarAt ? <span>Last candle <b>{new Date(`${live.lastBarAt}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</b>{live.provenance?.lastBarFromQuote ? ' (from quote)' : ''}</span> : null}
@@ -1262,7 +1288,7 @@ export default function ChartWorkspace() {
           <button type="button" className="ct-icon" aria-label="Reset chart" onClick={resetChart} data-tip="Reset chart" data-kbd="Alt+R"><Icon name="reset" /></button>
         </div>
         <div className="ct-canvas" onContextMenu={onChartContextMenu}>
-          <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+          <div ref={containerRef} tabIndex={0} role="group" aria-label={`Interactive chart for ${ticker}. Use left and right arrows to pan, plus and minus to zoom, End for the latest candle.`} style={{ position: 'absolute', inset: 0 }} />
           {ctx && <ChartContextMenu x={ctx.x} y={ctx.y} items={ctxItems} onSelect={onCtxSelect} onClose={closeCtx} title={ctx.axis ? 'Price scale' : undefined} />}
           <div style={{ position: 'absolute', right: 6, bottom: 5, zIndex: 6, display: 'flex', gap: 3 }}>
             <button type="button" className={`mc-scale-btn${autoOn ? ' on' : ''}`} aria-label="Auto-fit price scale" aria-pressed={autoOn} onClick={toggleAuto}
@@ -1308,7 +1334,7 @@ export default function ChartWorkspace() {
                 <div className="ct-empty-title">No chart for {ticker}{market === 'IN' && exchange ? ` (${exchange})` : ''} · {tfWord(tf)}</div>
                 <div>{error}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="ct-btn primary" onClick={() => { cacheRef.current.clear(); setError(null); setRefresh((v) => v + 1); }}>Retry</button>
+                  <button type="button" className="ct-btn primary" onClick={reloadChart}>Retry</button>
                   <button type="button" className="ct-btn" onClick={() => { const el = document.querySelector<HTMLInputElement>('input[aria-label="Ticker or company"]'); el?.focus(); el?.select(); }}>Open another ticker</button>
                 </div>
               </div>

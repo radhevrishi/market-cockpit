@@ -115,13 +115,29 @@ export default function CommandCenter() {
     setErr(null);
     const url=`/api/v1/stock-screener?market=${m}`;
     async function read(retry=false){
-      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
-      if(!r.ok)throw Error(`HTTP ${r.status}`);
-      if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
-      let j:any;
-      try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
-      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
-      if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
+      // Bound the body read as well as the connection. A market change cancels both attempts.
+      const attempt = new AbortController();
+      const cancel = () => attempt.abort();
+      ctl.signal.addEventListener('abort', cancel, { once: true });
+      const deadline = setTimeout(cancel, 15_000);
+      try {
+        const r = await fetch(url, {
+          signal: attempt.signal, cache: retry ? 'reload' : 'default', headers: { Accept: 'application/json' },
+        });
+        if (!r.ok) throw Error(`HTTP ${r.status}`);
+        if (!r.headers.get('content-type')?.includes('application/json')) throw Error('Unexpected response type.');
+        const j = await r.json().catch(() => { throw Error('Screener response could not be decoded.'); });
+        if (!j?.ok || j.market !== m || !Array.isArray(j.rows)) throw Error('Invalid screener snapshot.');
+        if (attempt.signal.aborted) throw Error('Interrupted');
+        if (!ctl.signal.aborted) setSnap({ m, rows: j.rows, builtAt: j.builtAt ?? null });
+      } catch (error) {
+        if (ctl.signal.aborted) return;
+        if (attempt.signal.aborted) throw Error('The market snapshot took too long to load.');
+        throw error;
+      } finally {
+        clearTimeout(deadline);
+        ctl.signal.removeEventListener('abort', cancel);
+      }
     }
     void read().catch(async()=>{
       if(ctl.signal.aborted)return;
@@ -445,7 +461,7 @@ export default function CommandCenter() {
           {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
-            {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
+            {!rows && !err && <div className="dim" role="status" style={{ padding: 12 }}>Loading the screener…</div>}
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">

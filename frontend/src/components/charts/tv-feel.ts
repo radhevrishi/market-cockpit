@@ -21,6 +21,8 @@ export interface TvFeelOpts {
 
 export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {}): () => void {
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const duration = (ms: number) => motion?.matches ? 0 : ms;
   const mainBox = () => chart.getSize('candle_pane', 'main');
   const inMain = (cx: number, cy: number) => {
     const b = mainBox(); if (!b) return false;
@@ -50,7 +52,7 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   const mu = () => {
     if (downX == null) return;
     downX = null;
-    if (!scrolled || samples.length < 2) return;
+    if (motion?.matches || !scrolled || samples.length < 2) return;
     const a = samples[0], b = samples[samples.length - 1];
     if (performance.now() - b.t > 60) return;            // the mouse stopped before it was let go: no flick
     let v = (b.x - a.x) / Math.max(1, b.t - a.t);        // px per ms
@@ -70,11 +72,11 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   // ── eased wheel zoom (mouse notches only) ───────────────────────────────────
   const wheel = (e: WheelEvent) => {
     stopGlide();
-    if (e.ctrlKey || !isMouseNotch(e) || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !inMain(e.clientX, e.clientY)) return;
+    if (e.defaultPrevented || !e.deltaY || e.ctrlKey || !isMouseNotch(e) || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !inMain(e.clientX, e.clientY)) return;
     e.preventDefault(); e.stopPropagation();
     const b = mainBox(); const r = el.getBoundingClientRect();
     if (!b) return;
-    try { chart.zoomAtCoordinate(notchZoomFactor(e.deltaY), { x: e.clientX - r.left - b.left, y: e.clientY - r.top - b.top }, 140); } catch { /* older engine */ }
+    try { chart.zoomAtCoordinate(notchZoomFactor(e.deltaY), { x: e.clientX - r.left - b.left, y: e.clientY - r.top - b.top }, duration(140)); } catch { /* older engine */ }
   };
 
   // ── "back to latest" button ─────────────────────────────────────────────────
@@ -85,7 +87,7 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   btn.setAttribute('aria-label', 'Scroll to the latest bar');
   btn.textContent = '≫';
   btn.style.cssText = 'position:absolute;z-index:7;display:none;width:26px;height:26px;border-radius:6px;border:1px solid var(--mc-border-2,#C3C9D2);background:var(--mc-bg-0,#fff);color:var(--mc-text-1,#131722);font:700 14px/1 system-ui;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.18);padding:0';
-  btn.onclick = (ev) => { ev.stopPropagation(); stopGlide(); try { chart.scrollToRealTime(260); } catch { chart.scrollToRealTime(); } };
+  btn.onclick = (ev) => { ev.stopPropagation(); stopGlide(); try { chart.scrollToRealTime(duration(260)); } catch { chart.scrollToRealTime(); } };
   el.appendChild(btn);
   const placeBtn = () => {
     const b = mainBox(); const n = chart.getDataList().length; const vr = chart.getVisibleRange();
@@ -98,32 +100,36 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
 
   // ── keys ────────────────────────────────────────────────────────────────────
   const enter = () => { active = chart; };
+  const cancelDrag = () => { downX = null; samples = []; stopGlide(); };
   const key = (e: KeyboardEvent) => {
-    if (active !== chart) return;
+    if (active !== chart || e.defaultPrevented || e.isComposing) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (t?.closest('button, a, [role="textbox"], [role="listbox"], [role="menu"], [role="dialog"], [role="slider"]')) return;
     const mod = e.ctrlKey || e.metaKey;
     const bs = Math.max(1, chart.getBarSpace().bar);
     if (!mod && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault(); stopGlide();
-      chart.scrollByDistance((e.key === 'ArrowLeft' ? 1 : -1) * bs * (e.shiftKey ? 10 : 1), 80);
+      chart.scrollByDistance((e.key === 'ArrowLeft' ? 1 : -1) * bs * (e.shiftKey ? 10 : 1), duration(80));
       return;
     }
     if ((mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) || (!mod && !e.altKey && (e.key === '+' || e.key === '=' || e.key === '-'))) {
       e.preventDefault(); stopGlide();
       const zin = e.key === 'ArrowUp' || e.key === '+' || e.key === '=';
-      chart.zoomAtCoordinate(zin ? 1.15 : 1 / 1.15, undefined, 140);
+      chart.zoomAtCoordinate(zin ? 1.15 : 1 / 1.15, undefined, duration(140));
       return;
     }
-    if (e.key === 'End' && !mod && !e.altKey) { e.preventDefault(); stopGlide(); chart.scrollToRealTime(260); }
+    if (e.key === 'End' && !mod && !e.altKey) { e.preventDefault(); stopGlide(); chart.scrollToRealTime(duration(260)); }
   };
 
   el.addEventListener('mousedown', md, true);
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', mu, true);
   el.addEventListener('wheel', wheel, { capture: true, passive: false });
+  el.addEventListener('focusin', enter);
   el.addEventListener('mouseenter', enter);
   el.addEventListener('mousedown', enter);
+  window.addEventListener('blur', cancelDrag);
   window.addEventListener('keydown', key);
   if (!active) active = chart;
   return () => {
@@ -133,8 +139,10 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     window.removeEventListener('mousemove', mm, true);
     window.removeEventListener('mouseup', mu, true);
     el.removeEventListener('wheel', wheel, true);
+    el.removeEventListener('focusin', enter);
     el.removeEventListener('mouseenter', enter);
     el.removeEventListener('mousedown', enter);
+    window.removeEventListener('blur', cancelDrag);
     window.removeEventListener('keydown', key);
     btn.remove();
     if (active === chart) active = null;
