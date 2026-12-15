@@ -66,6 +66,7 @@ export const CHART_SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArra
     { keys: ['Alt', 'V'], what: 'Vertical line' },
     { keys: ['Ctrl/⌘', 'Z'], what: 'Undo the last drawing change' },
     { keys: ['←', '→'], what: 'Move the chart one bar (Shift: 10 bars)' },
+    { keys: ['Shift', 'drag'], what: 'Quick measure: change, %, bars, days' },
     { keys: ['Ctrl/⌘', '↑ / ↓'], what: 'Zoom in / out (also + and −)' },
     { keys: ['End'], what: 'Back to the latest bar' },
     { keys: ['A–Z'], what: 'Type a ticker anywhere to search for it' },

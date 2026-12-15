@@ -54,3 +54,17 @@ export function typeToSearchChar(e: { key: string; altKey: boolean; ctrlKey: boo
   if (e.altKey || e.ctrlKey || e.metaKey || e.key.length !== 1) return null;
   return /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : null;
 }
+
+/** zzz1392 — TradingView's Shift+drag quick measure: change, %, bars and days between two chart points. */
+export interface QuickMeasure { change: number; pct: number | null; bars: number; days: number | null; up: boolean; text: string }
+export function quickMeasure(p0: number, p1: number, i0: number, i1: number, t0?: number, t1?: number, digits = 2): QuickMeasure {
+  const change = p1 - p0;
+  const pct = p0 !== 0 && Number.isFinite(p0) ? (change / Math.abs(p0)) * 100 : null;
+  const bars = Math.round(i1 - i0);
+  const days = (typeof t0 === 'number' && typeof t1 === 'number') ? Math.round((t1 - t0) / 86_400_000) : null;
+  const sign = change >= 0 ? '+' : '−';
+  const abs = Math.abs(change).toFixed(digits);
+  const pctTxt = pct == null ? '' : ` (${sign}${Math.abs(pct).toFixed(2)}%)`;
+  const dayTxt = days == null ? '' : `, ${Math.abs(days)}d`;
+  return { change, pct, bars, days, up: change >= 0, text: `${sign}${abs}${pctTxt} · ${Math.abs(bars)} bars${dayTxt}` };
+}

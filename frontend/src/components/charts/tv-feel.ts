@@ -7,8 +7,10 @@
 //    in / out, End = back to the latest bar. Never while typing in a box.
 //  • "Back to latest" ≫ button in the bottom-right corner when the last bar is off screen (TradingView's "Scroll to the most
 //    recent bar").
+//  • zzz1392 — Shift + drag = quick measure box (change, %, bars, days), gone when the mouse is let go. Zoom / scroll pill
+//    (− + ‹ › ↺) at the bottom of the price pane while the mouse is over the chart, as on TradingView.
 import type { Chart } from 'klinecharts';
-import { kineticStep, notchZoomFactor, isMouseNotch } from '@/lib/chart-feel';
+import { kineticStep, notchZoomFactor, isMouseNotch, quickMeasure } from '@/lib/chart-feel';
 
 let active: Chart | null = null;   // the chart the mouse was last over (keys go to it)
 /** true when this chart is the one keys go to (the last one the mouse was over) */
@@ -99,6 +101,78 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   };
   chart.subscribeAction('onVisibleRangeChange', placeBtn);
 
+  // ── zzz1392: Shift + drag quick measure ────────────────────────────────────
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;z-index:6;display:none;pointer-events:none;border:1px solid;border-radius:2px';
+  const tag = document.createElement('div');
+  tag.style.cssText = 'position:absolute;z-index:8;display:none;pointer-events:none;padding:3px 7px;border-radius:4px;color:#fff;font:600 11.5px/1.3 system-ui;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)';
+  el.appendChild(box); el.appendChild(tag);
+  let ms: { x: number; y: number; price: number; idx: number; ts?: number } | null = null;
+  const ptAt = (cx: number, cy: number) => {
+    const b = mainBox(); const r = el.getBoundingClientRect(); if (!b) return null;
+    const x = cx - r.left - b.left, y = cy - r.top - b.top;
+    try {
+      const p = (chart.convertFromPixel([{ x, y }], { paneId: 'candle_pane' }) as any[])?.[0];
+      if (!p || typeof p.value !== 'number' || typeof p.dataIndex !== 'number') return null;
+      return { x: x + b.left, y: y + b.top, price: p.value as number, idx: p.dataIndex as number, ts: p.timestamp as number | undefined };
+    } catch { return null; }
+  };
+  const msDown = (e: MouseEvent) => {
+    if (!e.shiftKey || e.button !== 0 || opts.isDrawing?.() || !inMain(e.clientX, e.clientY)) return;
+    const p = ptAt(e.clientX, e.clientY); if (!p) return;
+    e.preventDefault(); e.stopPropagation(); stopGlide();
+    ms = p;
+  };
+  const msMove = (e: MouseEvent) => {
+    if (!ms) return;
+    e.preventDefault(); e.stopPropagation();
+    const p = ptAt(e.clientX, e.clientY); if (!p) return;
+    let digits = 2;
+    try { digits = (chart.getSymbol() as any)?.pricePrecision ?? 2; } catch { /* default */ }
+    const m = quickMeasure(ms.price, p.price, ms.idx, p.idx, ms.ts, p.ts, digits);
+    const col = m.up ? '#2962FF' : '#F23645';
+    const L = Math.min(ms.x, p.x), T = Math.min(ms.y, p.y);
+    box.style.display = 'block'; box.style.left = `${L}px`; box.style.top = `${T}px`;
+    box.style.width = `${Math.abs(p.x - ms.x)}px`; box.style.height = `${Math.abs(p.y - ms.y)}px`;
+    box.style.borderColor = col; box.style.background = m.up ? 'rgba(41,98,255,.12)' : 'rgba(242,54,69,.12)';
+    tag.style.display = 'block'; tag.style.background = col; tag.textContent = m.text;
+    tag.style.left = `${L + Math.abs(p.x - ms.x) / 2}px`; tag.style.transform = 'translateX(-50%)';
+    tag.style.top = `${m.up ? T - 24 : T + Math.abs(p.y - ms.y) + 4}px`;
+  };
+  const msUp = (e: MouseEvent) => {
+    if (!ms) return;
+    e.preventDefault(); e.stopPropagation();
+    ms = null; box.style.display = 'none'; tag.style.display = 'none';
+  };
+
+  // ── zzz1392: zoom / scroll pill at the bottom of the price pane ─────────────
+  const pill = document.createElement('div');
+  pill.className = 'mc-tv-pill';
+  pill.style.cssText = 'position:absolute;z-index:7;display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--mc-bg-0,#fff);border:1px solid var(--mc-border-2,#C3C9D2);box-shadow:0 1px 4px rgba(0,0,0,.15);opacity:0;transition:opacity .15s;pointer-events:none';
+  const pillBtn = (label: string, title: string, fn: () => void) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.title = title; b.setAttribute('aria-label', title);
+    b.style.cssText = 'width:26px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--mc-text-1,#131722);font:600 14px/1 system-ui;cursor:pointer;padding:0';
+    b.onmouseenter = () => { b.style.background = 'var(--mc-bg-2,#F0F3FA)'; };
+    b.onmouseleave = () => { b.style.background = 'transparent'; };
+    b.onmousedown = (ev) => ev.stopPropagation();
+    b.onclick = (ev) => { ev.stopPropagation(); stopGlide(); try { fn(); } catch { /* disposed */ } };
+    pill.appendChild(b);
+  };
+  const barPx = () => Math.max(1, chart.getBarSpace().bar);
+  pillBtn('−', 'Zoom out (Ctrl/⌘ + ↓)', () => chart.zoomAtCoordinate(1 / 1.25, undefined, 160));
+  pillBtn('+', 'Zoom in (Ctrl/⌘ + ↑)', () => chart.zoomAtCoordinate(1.25, undefined, 160));
+  pillBtn('‹', 'Scroll left (←)', () => chart.scrollByDistance(barPx() * 10, 160));
+  pillBtn('›', 'Scroll right (→)', () => chart.scrollByDistance(-barPx() * 10, 160));
+  pillBtn('↺', 'Reset the chart view (End)', () => chart.scrollToRealTime(260));
+  el.appendChild(pill);
+  const placePill = () => {
+    const b = mainBox(); if (!b) return;
+    pill.style.left = `${b.left + b.width / 2 - 70}px`; pill.style.top = `${b.top + b.height - 40}px`;
+  };
+  const showPill = () => { placePill(); pill.style.opacity = '1'; pill.style.pointerEvents = 'auto'; };
+  const hidePill = () => { pill.style.opacity = '0'; pill.style.pointerEvents = 'none'; };
+
   // ── keys ────────────────────────────────────────────────────────────────────
   const enter = () => { active = chart; };
   const key = (e: KeyboardEvent) => {
@@ -148,6 +222,11 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     chart.subscribeAction('onCrosshairChange', onCross);
   }
 
+  el.addEventListener('mousedown', msDown, true);
+  window.addEventListener('mousemove', msMove, true);
+  window.addEventListener('mouseup', msUp, true);
+  el.addEventListener('mouseenter', showPill);
+  el.addEventListener('mouseleave', hidePill);
   el.addEventListener('mousedown', md, true);
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', mu, true);
@@ -161,6 +240,12 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     try { chart.unsubscribeAction('onScroll', onScroll); chart.unsubscribeAction('onVisibleRangeChange', placeBtn); if (opts.syncGroup) chart.unsubscribeAction('onCrosshairChange', onCross); } catch { /* disposed */ }
     cancelAnimationFrame(syncRaf);
     if (opts.syncGroup) groups.get(opts.syncGroup)?.delete(chart);
+    el.removeEventListener('mousedown', msDown, true);
+    window.removeEventListener('mousemove', msMove, true);
+    window.removeEventListener('mouseup', msUp, true);
+    el.removeEventListener('mouseenter', showPill);
+    el.removeEventListener('mouseleave', hidePill);
+    box.remove(); tag.remove(); pill.remove();
     el.removeEventListener('mousedown', md, true);
     window.removeEventListener('mousemove', mm, true);
     window.removeEventListener('mouseup', mu, true);
