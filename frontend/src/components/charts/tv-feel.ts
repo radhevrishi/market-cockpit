@@ -125,7 +125,10 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   let syncRaf = 0;
   const onCross = (d: any) => {
     if (!opts.syncGroup) return;
-    const ts = d?.kLineData?.timestamp as number | undefined;
+    // KLineChart hands listeners the raw {x, y, paneId}; the bar's time sits in the store's crosshair.
+    const ts = (typeof d?.x === 'number')
+      ? ((d?.kLineData?.timestamp as number | undefined) ?? ((chart as any).getChartStore?.()?.getCrosshair?.()?.timestamp as number | undefined))
+      : undefined;
     cancelAnimationFrame(syncRaf);
     syncRaf = requestAnimationFrame(() => {
       for (const other of groups.get(opts.syncGroup!) || []) {
