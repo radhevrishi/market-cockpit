@@ -9,6 +9,7 @@ import { DrawingEditBar } from './drawing-style';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
+import { chartFetch } from '@/lib/chart-load-cache';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { cellUrl, cellLabel, pollPlan, fullChartHref, cleanGrid, gridFromParams, EXCHANGE_TZ, GRID_TFS, GRID_TF_LABEL, MULTICHART_KEY, validFor, type GridCell, type GridCount, type GridState, type GridTf } from '@/lib/multichart';
 import { INTRADAY_META, isIntraday, sessionVwap, intradayStatus, type IntradayTf } from '@/lib/intraday';
@@ -157,6 +158,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const shownUrlRef = useRef('');          // the request whose candles are on the chart now
   const wantUrlRef = useRef('');           // the request the cell wants now (answers for older requests are ignored)
   const [ready, setReady] = useState(false);
+  const [engineAttempt, setEngineAttempt] = useState(0);
+  const [retry, setRetry] = useState(0);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ url: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -239,10 +242,10 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       ro.observe(el);
       detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current, syncGroup: 'mchart' });   // zzz1389
       setReady(true);
-    })().catch(() => setError({ url: '', text: 'The chart library failed to load.' }));
+    })().catch(() => { if (!disposed) setError({ url: '', text: 'The chart library failed to load.' }); });
     return () => { disposed = true; ro?.disconnect(); detachFeel?.(); if (el && kcRef.current) kcRef.current.dispose(el); chartRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [engineAttempt]);
 
   // white / dark: restyle
   useEffect(() => {
@@ -296,11 +299,12 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
 
   /** Load `forUrl`. A poll of the SAME request appends / updates the last candles in place (zoom and scroll stay); a new request
    *  sets symbol + period and redraws. Answers for a request that is no longer wanted are dropped. */
-  const load = useCallback(async (forUrl: string, c: GridCell, signal?: AbortSignal) => {
+  const load = useCallback(async (forUrl: string, c: GridCell, signal: AbortSignal) => {
     setLoading(true);
     try {
-      const r = await fetch(forUrl, { cache: 'no-store', signal });
+      const r = await chartFetch(forUrl, { cache: 'no-store', signal });
       const j = await r.json().catch(() => null);
+      if (signal.aborted) return;
       if (wantUrlRef.current !== forUrl) return;
       if (!r.ok || !j?.ok || !j.bars) throw new Error(j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`);
       const b = j.bars;
@@ -363,7 +367,17 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     const stop = pollWhenVisible(() => { ctrl.abort(); ctrl = new AbortController(); setNowTick(Date.now()); void load(url, c, ctrl.signal); }, 60_000, { runImmediately: false });
     return () => { stop(); ctrl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, url]);
+  }, [ready, url, retry, load]);
+
+  // Manual retries use the same cancellation path as symbol changes and interval polls.
+  const retryCell = () => {
+    if (!ready) {
+      setError(null);
+      setEngineAttempt(n => n + 1);
+    } else {
+      setRetry(n => n + 1);
+    }
+  };
 
   const submit = () => {
     const raw = input.trim().toUpperCase();
@@ -431,14 +445,21 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         </span>)}
         {avw.missing.map((x) => <span key={x.key} className="dim" title={CC_VWAP_META[x.key].hint}><i style={{ background: CC_VWAP_META[x.key].color, opacity: 0.4 }} />{CC_VWAP_META[x.key].short}: {x.why}</span>)}
       </div> : null}
-      <div className="mc-mcell-chart">
-        <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
+      <div className="mc-mcell-chart" aria-busy={loading}>
+        <div ref={elRef} tabIndex={0} role="group" aria-label={`${cellLabel(cell)} · ${cell.tf}. Use left and right arrows to pan, plus and minus to zoom, End for the latest candle.`} style={{ position: 'absolute', inset: 0 }} />
         {draw.selected && <DrawingEditBar key={draw.selected} chart={chartRef.current} id={draw.selected} onChange={() => { draw.styled(); setEditTick((n) => n + 1); }} onDelete={draw.removeSelected} />}
         {eventAllowed&&eventOn&&<EventsPanel feed={eventFeed} view={eventView} ticker={cell.t} kinds={evKinds} setKinds={setEvKinds} showRoutine={evRoutine} setShowRoutine={setEvRoutine} onPick={(t)=>{try{chartRef.current?.scrollToTimestamp(t,200)}catch{}}}/>}
         {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay} onLineAlert={current && cell.tf==='D' ? condition=>setLineAlert({url,condition}) : undefined}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
         {lineAlert?.url===url&&<CreateAlertDialog key={url} currentTicker={{m:cell.m,t:cell.t,x:cell.x}} initialConditions={[lineAlert.condition]} onClose={()=>setLineAlert(null)} onSaved={()=>setLineAlert(null)} />}
-        {err ? <div role="alert" className="mc-merr">{cellLabel(cell)}: {err} <button type="button" onClick={() => void load(url, cell)}>Retry</button></div> : null}
+        {!current && !err && <div className="mc-mwait" role="status">Loading {cellLabel(cell)} · {cell.tf}…</div>}
+        {err && <div role="alert" className="mc-merr" data-retained={!!current}>
+          <div>
+            <strong>{cellLabel(cell)} · {cell.tf}</strong> {err}
+            {current && <div>Showing the previous data from {new Date(current.asOf).toLocaleString()}.</div>}
+          </div>
+          <button type="button" disabled={loading} onClick={retryCell}>{loading ? 'Retrying…' : 'Retry'}</button>
+        </div>}
       </div>
     </section>
   );
@@ -475,8 +496,11 @@ export const MULTICHART_CSS = EVENTS_CSS + `
 .mc-min { height: 26px; border: 1px solid var(--mc-border-2); border-radius: 6px; background: var(--mc-bg-0); color: var(--mc-text-0); font-size: 12.5px; padding: 0 6px; }
 .mc-mchk { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; color: var(--mc-text-2); }
 .mc-mlink { font-size: 12px; color: var(--mc-accent); text-decoration: none; white-space: nowrap; }
-.mc-merr { position: absolute; inset: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; font-size: 13px; color: var(--mc-text-1); background: color-mix(in srgb, var(--mc-bg-0) 92%, transparent); }
-.mc-merr button { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.mc-mwait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--mc-text-2); font-size: 13px; pointer-events: none; }
+.mc-merr[data-retained="true"] { top: auto; bottom: 4px; max-height: 55%; }
+.mc-merr { position: absolute; inset: 12px; z-index: 4; flex-wrap: wrap; overflow: auto; overflow-wrap: anywhere; padding: 6px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; font-size: 13px; color: var(--mc-text-1); background: color-mix(in srgb, var(--mc-bg-0) 92%, transparent); }
+.mc-merr > div { flex: 1 1 160px; }
+.mc-merr button { min-height: 36px; border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 @media (max-width: 900px) { .mc-mgrid[data-n="2"], .mc-mgrid[data-n="4"] { grid-template-columns: 1fr; grid-template-rows: none; } .mc-mcell { min-height: 380px; } }
 `;
 

@@ -115,13 +115,35 @@ export default function CommandCenter() {
     setErr(null);
     const url=`/api/v1/stock-screener?market=${m}`;
     async function read(retry=false){
-      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
-      if(!r.ok)throw Error(`HTTP ${r.status}`);
-      if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
-      let j:any;
-      try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
-      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
-      if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
+      // Bound the body read as well as the connection. A market change cancels both attempts.
+      const attempt = new AbortController();
+      const cancel = () => attempt.abort();
+      ctl.signal.addEventListener('abort', cancel, { once: true });
+      const deadline = setTimeout(cancel, 15_000);
+      try {
+        const r = await fetch(url, {
+          signal: attempt.signal, cache: retry ? 'reload' : 'default', headers: { Accept: 'application/json' },
+        });
+        if (!r.ok) throw Error(`HTTP ${r.status}`);
+        if (!r.headers.get('content-type')?.includes('application/json')) throw Error('Unexpected response type.');
+        const j = await r.json().catch(() => { throw Error('Screener response could not be decoded.'); });
+        if (!j?.ok || j.market !== m || !Array.isArray(j.rows)) throw Error('Invalid screener snapshot.');
+        if (attempt.signal.aborted) throw Error('Interrupted');
+        if (ctl.signal.aborted) return;
+        // A first build returns HTTP 200 with no rows. That is different from a screen with no matches.
+        if (!j.builtAt && !j.rows.length && typeof j.building === 'boolean') {
+          setErr(j.building ? 'The first market snapshot is being prepared. Try again in about 10 minutes.' : 'The first market snapshot is not ready yet. Try again after the scheduled update.');
+          return;
+        }
+        setSnap({ m, rows: j.rows, builtAt: j.builtAt ?? null });
+      } catch (error) {
+        if (ctl.signal.aborted) return;
+        if (attempt.signal.aborted) throw Error('The market snapshot took too long to load.');
+        throw error;
+      } finally {
+        clearTimeout(deadline);
+        ctl.signal.removeEventListener('abort', cancel);
+      }
     }
     void read().catch(async()=>{
       if(ctl.signal.aborted)return;
@@ -292,6 +314,11 @@ export default function CommandCenter() {
 
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
+  const chartsRef = useRef<HTMLElement | null>(null);
+  const jumpTo = (el: HTMLElement | null) => {
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'start' });
+  };
   const idx = sym ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
   const step = (d: 1 | -1) => {
     if (!sorted.length) return;
@@ -375,7 +402,7 @@ export default function CommandCenter() {
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
-  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.m === m && snap.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
@@ -386,6 +413,10 @@ export default function CommandCenter() {
         <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
         <h1>🛰 Command Center</h1>
+        <div className="mc-cc-jump">
+          <button type="button" className="mc-cc-btn" onClick={() => jumpTo(listRef.current)}>Screen results ↓</button>
+          <button type="button" className="mc-cc-btn" onClick={() => jumpTo(chartsRef.current)}>Chart grid ↓</button>
+        </div>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
@@ -442,10 +473,10 @@ export default function CommandCenter() {
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
-          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
+          {err && <div className="mc-cc-err" role="status">{err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
-            {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
+            {!rows && !err && <div className="dim" role="status" style={{ padding: 12 }}>Loading the screener…</div>}
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
@@ -484,7 +515,10 @@ export default function CommandCenter() {
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
         {/* ── charts ── */}
-        <section className="mc-cc-charts" aria-label="Charts">
+        <section className="mc-cc-charts" aria-label="Charts" ref={chartsRef} tabIndex={-1}>
+          <div className="mc-cc-jump">
+            <button type="button" className="mc-cc-btn" onClick={() => jumpTo(listRef.current)}>↑ Back to results</button>
+          </div>
           {sym && <div className="mc-cc-nav">
             <VolumeQualityStrip key={sym.m+":"+sym.t+":"+(sym.x||"")} symbol={sym} onReport={onVolumeReport}/>
             <ContractionStrip key={'ctr:'+sym.m+":"+sym.t+":"+(sym.x||"")} symbol={{t:sym.t,m:sym.m,x:sym.x}}/>
@@ -551,6 +585,7 @@ export default function CommandCenter() {
 const CC_CSS = `
 .mc-cc { grid-template-rows: auto minmax(0,1fr); height: calc(100vh - 150px); min-height: 560px; overflow: hidden; padding: 10px clamp(8px, 1vw, 16px) 10px; gap: 8px; }
 .mc-cc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mc-cc-jump { display: none; }
 .mc-cc-top h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
 .mc-cc-body { display: grid; min-height: 0; gap: 0; }
 .mc-cc-pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; border: 1px solid var(--mc-border-2); border-radius: 10px; padding: 8px; background: var(--mc-bg-0); overflow: hidden; }
@@ -562,7 +597,11 @@ const CC_CSS = `
 .mc-cc-chips > button[aria-pressed="true"] { background: var(--mc-accent); border-color: var(--mc-accent); color: #fff; }
 .mc-cc-chips > button[aria-pressed="true"] b { color: #fff; }
 .mc-cc-plain { font-size: 12.5px; color: var(--mc-text-2); line-height: 1.35; }
-.mc-cc-count { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mc-cc-count { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.mc-cc-pane[aria-label="Screener"] { overflow: auto; }
+.mc-cc-pane .mc-min { max-width: 100%; min-width: 0; flex-shrink: 0; }
+.mc-cc-pane .mc-cc-list { min-height: 150px; scroll-padding-top: 32px; }
+.mc-cc .mc-cc-list:focus-visible, .mc-mcell-chart > [tabindex]:focus-visible { outline: 2px solid var(--mc-accent); outline-offset: -2px; }
 .mc-cc-btn { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; font-size: 12px; padding: 2px 9px; cursor: pointer; }
 .mc-cc-btn:disabled { opacity: .45; cursor: default; }
 .mc-cc-err { color: #c0392b; font-size: 12.5px; }
@@ -607,12 +646,28 @@ const CC_CSS = `
 .mc-cc-details:not([hidden]) { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; max-height: 48%; min-height: 0; overflow: auto; padding: 2px 0; }
 .mc-cc-details[hidden] { display: none; }
 @media (max-width: 1100px) {
-  .mc-cc { height: auto; }
-  .mc-cc-body { grid-template-columns: 1fr !important; gap: 10px; }
+  .mc-cc { height: auto; grid-template-columns: minmax(0, 1fr); }
+  .mc-cc-jump { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mc-cc-charts, .mc-cc-list { scroll-margin-top: 12px; }
+  .mc-cc .mc-mcell-hd > * { max-width: 100%; }
+  .mc-cc .mc-mcell-hd .mc-mseg { flex-wrap: wrap; }
+  .mc-cc .mc-mcell { grid-template-columns: minmax(0, 1fr); }
+  .mc-cc-body { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+  .mc-cc-charts > .mc-mgrid { flex: 0 0 auto; }
+  .mc-cc-charts .mc-mcell-chart { min-height: 260px; }
+  .mc-cc .mc-cc-btn, .mc-cc .mc-mseg > button, .mc-cc .mc-min, .mc-cc .mc-cc-chips > button { min-height: 36px; }
+  .mc-cc .mc-mchk { min-height: 32px; }
+  .mc-cc-top > *, .mc-cc-nav > * { max-width: 100%; overflow-wrap: anywhere; }
   .mc-cc-split { display: none; }
   .mc-cc-pane { max-height: 460px; }
+  .mc-cc-pane[aria-label="Screener"] { max-height: none; }
+  .mc-cc-pane .mc-cc-list { flex: 0 1 auto; max-height: min(45vh, 360px); }
   .mc-cc-charts .mc-mcell { min-height: 380px; }
   .mc-cc-details:not([hidden]) { max-height: 50vh; }
+}
+@media (max-width: 900px) {
+  .mc-cc-charts .mc-mgrid[data-n] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
+  .mc-cc .mc-cc-tbl td { padding-block: 8px; }
 }
 `;
 

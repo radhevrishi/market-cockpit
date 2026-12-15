@@ -11,6 +11,7 @@
 //   • the neighbours of the open symbol (next / previous rows of the watchlist or of the screener review list) are
 //     fetched in the background once the open chart has its answer, two at a time, so ↓ shows candles from memory
 //   • a stale copy (older than the refresh time, younger than STALE_MAX_MS) is shown at once while the fresh answer loads
+import { candleProblem } from './chart-response';
 import { cacheChart, freshChart, type CachedChart } from './chart-refresh';
 import type { Market, Timeframe } from './chart-math';
 
@@ -49,8 +50,20 @@ function shared(url: string): Promise<Answer> {
   if (p) return p;
   p = (async () => {
     try {
-      const r = await _fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(CHART_FETCH_TIMEOUT_MS) });
-      return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
+      const signal = AbortSignal.timeout(CHART_FETCH_TIMEOUT_MS);
+      const r = await _fetcher(url, { cache: 'no-store', signal });
+      const body = await r.json().catch(() => null);
+      if (signal.aborted) throw signal.reason;
+      if (r.ok) {
+        const problem = body?.ok ? candleProblem(body.bars) : body?.error || 'The chart response was unreadable.';
+        if (problem) return { ok: false, status: r.status, body: { ok: false, error: problem } };
+      }
+      return { ok: r.ok, status: r.status, body };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new Error('Chart data took longer than 20 seconds. Try again.');
+      }
+      throw error;
     } finally { _inflight.delete(url); }
   })();
   _inflight.set(url, p);
