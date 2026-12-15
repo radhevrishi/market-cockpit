@@ -27,6 +27,7 @@ import type { UsBook } from '@/lib/us-book/model';
 import type { UsImportResult } from '@/lib/us-book/import';
 import type { UsProfile } from '@/lib/us-book/profile';
 import { buildUsBookView, usBookAnalytics, ageInWords, fmtUsdShort, type FxDetail, type UsBookRow } from '@/lib/us-book/analytics';
+import { useMarketLens } from './market-lens';
 import { HoldingsTab, AnalyticsTab, SectorsTab, CashTab, DataCheckTab } from './tabs';
 import { C, money, signedMoney, pct, tone, fmtEt, Tile } from './ui';
 
@@ -116,6 +117,7 @@ export default function UsPortfolioBookPage() {
 
   const view = useMemo(() => (book ? buildUsBookView({ book, quotes, fx, profiles }) : null), [book, quotes, fx, profiles]);
   const analytics = useMemo(() => (view ? usBookAnalytics(view) : null), [view]);
+  const lens = useMarketLens(view);   // zzz1388
   const importAt = book?.lastImport?.at || null;
   const importAge = ageInWords(importAt);
 
@@ -132,33 +134,22 @@ export default function UsPortfolioBookPage() {
 
   return (
     <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 20, fontWeight: 800, color: C.text, margin: 0 }}>🇺🇸 US Portfolio Book</h1>
-        <div style={{ fontSize: 14, color: C.dim, marginTop: 4, lineHeight: 1.55, maxWidth: 900 }}>
-          Your US shares and cash, in US dollars, kept apart from the India book. Profit and loss is against your average cost;{' '}
-          <b style={{ color: C.text }}>none of this reaches the catalyst engine</b>, which reads SEC filings only.{' '}
-          <a href="/us-portfolio-catalysts" style={{ color: C.cyan }}>US Portfolio Catalysts →</a> · <a href="/pine-screener?view=portfolio&market=US" style={{ color: C.cyan }} title="Every holding: chart patterns and how far the close is from the 21, 50 and 200-day averages">Chart check →</a> · <a href="/portfolio" style={{ color: C.faint }}>India book →</a>
-        </div>
+        {book && book.holdings.length > 0 && <button onClick={() => loadQuotes()} disabled={quoting} title={newestPrice ? `Prices from Yahoo Finance, latest ${fmtEt(newestPrice)}${quotesAt ? ` (checked ${ageInWords(quotesAt)})` : ''}` : undefined} style={{ ...btn(C.cyan), fontSize: 12, padding: '3px 10px' }}>{quoting ? 'Refreshing…' : '↻ Refresh prices'}</button>}
+        {newestPrice && <span style={{ fontSize: 12, color: C.faint }}>prices {fmtEt(newestPrice)}</span>}
+        {/* zzz1388: the import note shows only when the import is over a week old */}
+        {book && importAt && Date.now() - Date.parse(importAt) > 7 * 86_400_000 && <span data-testid="us-import-age" style={{ fontSize: 12, color: C.amber }}>📥 last import {importAge} — re-import after trades</span>}
       </div>
       {err && <div style={{ color: C.red, fontSize: 14 }}>The US book could not be read: {err}. This is not an empty book — nothing was changed.</div>}
-
-      {book && (
-        <div data-testid="us-import-age" style={{ fontSize: 13, color: importAt && Date.now() - Date.parse(importAt) > 7 * 86_400_000 ? C.amber : C.dim, border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 10px', background: C.bg }}>
-          {importAt
-            ? <>📥 <b>Imported {importAge}</b> ({new Date(importAt).toLocaleDateString('en-US', { dateStyle: 'medium' })}) — quantities and cash are from that import; re-import after trades.</>
-            : <>📥 No import on file yet — holdings were added by hand. Quantities and cash are only as current as your last edit.</>}
-          {' '}Prices: Yahoo Finance{newestPrice ? `, latest ${fmtEt(newestPrice)}` : ''}{quotesAt ? ` (checked ${ageInWords(quotesAt)})` : ''}.{' '}
-          <button onClick={() => loadQuotes()} disabled={quoting} style={{ ...btn(C.cyan), fontSize: 12, padding: '2px 9px' }}>{quoting ? 'Refreshing…' : '↻ Refresh prices'}</button>
-          {quoteErr && <span style={{ color: C.red }}> Price refresh failed: {quoteErr} — the figures below use the last prices that loaded.</span>}
-        </div>
-      )}
+      {quoteErr && <div style={{ fontSize: 12.5, color: C.red }}>Price refresh failed: {quoteErr} — the figures below use the last prices that loaded.</div>}
 
       {view && t && book && book.holdings.length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Tile testId="us-tile-total" label="WHOLE BOOK (US$)" value={money(t.totalUsd, 'USD', 0)} sub={<>shares {fmtUsdShort(t.holdingsUsd)} + cash {fmtUsdShort(t.cashUsd)}{view.totalEur != null ? <> · ≈ {money(view.totalEur, 'EUR', 0)}</> : <> · EUR: FX unavailable</>}</>} />
-          <Tile label="UNREALIZED P&L" value={signedMoney(t.pnlUsd, 'USD', 0)} color={tone(t.pnlUsd)} sub={`${pct(t.pnlPct)} on cost ${fmtUsdShort(t.costValuedUsd)}`} />
-          <Tile label="DAY CHANGE" value={t.dayCovered ? signedMoney(t.dayChangeUsd, 'USD', 0) : '—'} color={tone(t.dayCovered ? t.dayChangeUsd : null)} sub={t.dayCovered ? `${pct(t.dayChangePct)} since previous close` : 'no previous close available'} />
-          <Tile label="HOLDINGS" value={`${t.valued} / ${t.count} valued`} color={t.unvalued ? C.amber : undefined} sub={t.unvalued ? `${t.unvalued} without a usable price — see Data check` : 'every holding has a recent price'} />
+          <Tile label="OVERALL P&L" value={<>{signedMoney(t.pnlUsd, 'USD', 0)} <span style={{ fontSize: 15 }}>{pct(t.pnlPct)}</span></>} color={tone(t.pnlUsd)} sub={`on cost ${fmtUsdShort(t.costValuedUsd)}`} />
+          <Tile label="TODAY" value={t.dayCovered ? <>{signedMoney(t.dayChangeUsd, 'USD', 0)} <span style={{ fontSize: 15 }}>{pct(t.dayChangePct)}</span></> : '—'} color={tone(t.dayCovered ? t.dayChangeUsd : null)} sub={!t.dayCovered ? 'no previous close available' : lens?.sum.spDay != null && t.dayChangePct != null ? (() => { const d = t.dayChangePct - (lens.sum.spDay as number); return <>S&amp;P 500 {pct(lens.sum.spDay)} · <span style={{ color: tone(d) }}>{d >= 0 ? 'ahead' : 'behind'} by {Math.abs(d).toFixed(2)} pts</span></>; })() : 'since previous close'} />
+          <Tile label="IN PROFIT / IN LOSS" value={`${analytics?.winners ?? '—'} / ${analytics?.losers ?? '—'}`} sub={t.unvalued ? <span style={{ color: C.amber }}>{t.unvalued} without a usable price — see Data check</span> : `${t.count} holdings`} />
         </div>
       )}
 
@@ -175,7 +166,7 @@ export default function UsPortfolioBookPage() {
         book.holdings.length === 0 && tab !== 'manage' && tab !== 'cash'
           ? <div style={{ fontSize: 13.5, color: C.dim }}>No holdings yet — open the <button onClick={() => setTab('manage')} style={{ all: 'unset', cursor: 'pointer', color: C.cyan, fontWeight: 800 }}>Manage</button> tab to import your CSV or add one by hand.</div>
           : tab === 'holdings' ? <HoldingsTab view={view} onEdit={onEdit} onRemove={onRemove} />
-          : tab === 'analytics' ? <AnalyticsTab view={view} a={analytics} />
+          : tab === 'analytics' ? <AnalyticsTab view={view} a={analytics} lens={lens} />
           : tab === 'sectors' ? <SectorsTab view={view} a={analytics} profileState={profileState} />
           : tab === 'cash' ? <CashTab view={view} a={analytics} />
           : tab === 'data' ? <DataCheckTab view={view} importAt={importAt} quotesAt={quotesAt} quoteErr={quoteErr} profileState={profileState} />

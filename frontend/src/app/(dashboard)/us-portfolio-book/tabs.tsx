@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import type { UsBookView, UsBookRow, UsBookAnalytics, UsCashRow, SectorStat, BucketStat } from '@/lib/us-book/analytics';
 import { ageInWords, fmtUsdShort, STALE_PRICE_DAYS, BROKER_BASE_CURRENCY, MOVERS_TOP_N, nonUsTag } from '@/lib/us-book/analytics';
 import { SortableTable, type Col } from './sortable-table';
+import { MarketLensSection, type MarketLens } from './market-lens';
 import { C, money, signedMoney, pct, wt, tone, fmtEt, card, cardTitle, Tile, Bar } from './ui';
 
 const tdSum: React.CSSProperties = { padding: '6px 7px', textAlign: 'right', fontWeight: 900, color: C.text, fontVariantNumeric: 'tabular-nums' };
@@ -51,7 +52,7 @@ export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEd
     { key: 'mv', label: 'Value $', align: 'right', sort: (r) => r.mvUsd, title: 'Market value in US dollars', render: (r) => <b title={r.mvUsd == null ? r.priceReason || '' : r.currency !== 'USD' ? `${money(r.marketValue, r.currency)} at ${r.currency}/USD ${r.fxToUsd?.toFixed(4)}` : undefined}>{money(r.mvUsd, 'USD')}</b> },
     { key: 'cost', label: 'Cost $', align: 'right', sort: (r) => r.costUsd, title: 'What you paid (quantity × average cost), in US dollars', render: (r) => money(r.costUsd, 'USD') },
     { key: 'pnl', label: 'P&L $', align: 'right', sort: (r) => r.pnlUsd, title: 'Unrealized profit or loss against your average cost', render: (r) => <span style={{ color: tone(r.pnlUsd) }}>{signedMoney(r.pnlUsd, 'USD')}</span> },
-    { key: 'pnlp', label: 'P&L %', align: 'right', sort: (r) => r.pnlPct, render: (r) => <span style={{ color: tone(r.pnlPct) }} title={r.pnlPct == null ? r.priceReason || '' : undefined}>{pct(r.pnlPct)}</span> },
+    { key: 'pnlp', label: 'Overall %', align: 'right', sort: (r) => r.pnlPct, render: (r) => <span style={{ color: tone(r.pnlPct) }} title={r.pnlPct == null ? r.priceReason || '' : undefined}>{pct(r.pnlPct)}</span> },
     { key: 'w', label: 'Weight', align: 'right', sort: (r) => r.weightPct, title: 'Share of the whole book (valued shares + cash)', render: (r) => wt(r.weightPct) },
     { key: 'act', label: '', render: (r) => (
       <span style={{ whiteSpace: 'nowrap' }}>
@@ -114,7 +115,7 @@ export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEd
 
 // ── ANALYTICS ──────────────────────────────────────────────────────────────
 
-export function AnalyticsTab({ view, a }: { view: UsBookView; a: UsBookAnalytics }) {
+export function AnalyticsTab({ view, a, lens }: { view: UsBookView; a: UsBookAnalytics; lens?: MarketLens | null }) {
   const t = view.totals;
   const priced = view.rows.filter((r) => r.pnlUsd != null);
   const perfCols: Col<UsBookRow>[] = [
@@ -154,6 +155,7 @@ export function AnalyticsTab({ view, a }: { view: UsBookView; a: UsBookAnalytics
   const hasNonUs = [...a.dayUp, ...a.dayDown, ...a.contributors, ...a.drags].some((r) => nonUsTag(r));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {lens && <MarketLensSection lens={lens} totalUsd={t.totalUsd} />}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <Tile label="WHOLE BOOK" value={fmtUsdShort(t.totalUsd)} sub={`shares ${fmtUsdShort(t.holdingsUsd)} + cash ${fmtUsdShort(t.cashUsd)}`} />
         <Tile label="UNREALIZED P&L" value={signedMoney(t.pnlUsd, 'USD', 0)} color={tone(t.pnlUsd)} sub={`${pct(t.pnlPct)} on cost ${fmtUsdShort(t.costValuedUsd)}`} />
