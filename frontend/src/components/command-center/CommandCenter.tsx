@@ -15,7 +15,8 @@ import type {DecisionStatus} from '@/lib/decisions';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
-import type { GridCell } from '@/lib/multichart';
+import { cellUrl, type GridCell } from '@/lib/multichart';
+import { prefetchCharts } from '@/lib/chart-load-cache';
 import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import {readTechListLocal,loadTechListServer,type TechList} from '@/lib/screener/tech-lists';
@@ -374,6 +375,16 @@ export default function CommandCenter() {
   const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow):null;
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
+  // zzz1395 — TradingView-fast list stepping: the next two rows (and the one before) are loaded in the background for every
+  // open chart's timeframe once the current charts have their answers, so ↓ / Next shows candles from memory
+  useEffect(() => {
+    if (idx < 0 || !sorted.length) return;
+    const rows = [sorted[idx + 1], sorted[idx + 2], sorted[idx - 1]].filter(Boolean);
+    const urls: string[] = [];
+    for (const r of rows) for (const c of shownCells) if (c.tf === 'D' || c.tf === 'W' || c.tf === 'M') urls.push(cellUrl({ ...c, t: r.t, m, x: undefined }));
+    if (urls.length) prefetchCharts([...new Set(urls)]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idx, sorted, m, shownCells.map((c) => c.tf).join()]);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 

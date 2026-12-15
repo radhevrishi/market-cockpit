@@ -177,13 +177,14 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
 
   // ── zzz1393: faint symbol · timeframe watermark ─────────────────────────────
   const wm = document.createElement('div');
-  wm.style.cssText = 'position:absolute;z-index:1;pointer-events:none;display:flex;align-items:center;justify-content:center;color:var(--mc-text-1,#131722);opacity:.06;font:700 clamp(28px,7vw,92px)/1 system-ui;letter-spacing:.02em;white-space:nowrap;overflow:hidden;user-select:none';
+  wm.style.cssText = 'position:absolute;z-index:1;pointer-events:none;display:flex;align-items:center;justify-content:center;color:var(--mc-text-1,#131722);opacity:.06;font-weight:700;line-height:1;font-family:system-ui;letter-spacing:.02em;white-space:nowrap;overflow:hidden;user-select:none';
   el.appendChild(wm);
   const placeWm = () => {
     const b = mainBox(); const txt = opts.watermark?.() || '';
     if (!b || !txt) { wm.style.display = 'none'; return; }
     wm.style.display = 'flex'; wm.style.left = `${b.left}px`; wm.style.top = `${b.top}px`; wm.style.width = `${b.width}px`; wm.style.height = `${b.height}px`;
     if (wm.textContent !== txt) wm.textContent = txt;
+    wm.style.fontSize = `${Math.round(Math.max(18, Math.min(88, (b.width * 0.8) / Math.max(4, txt.length * 0.66), b.height * 0.22)))}px`;
   };
   chart.subscribeAction('onVisibleRangeChange', placeWm);
   const wmTimer = window.setInterval(placeWm, 1500);

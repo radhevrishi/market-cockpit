@@ -10,6 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
 import { pollWhenVisible } from '@/lib/client-fetch';
+import { chartFetch, sharedChartCache } from '@/lib/chart-load-cache';
+import { freshChart } from '@/lib/chart-refresh';
 import { cellUrl, cellLabel, pollPlan, fullChartHref, cleanGrid, gridFromParams, EXCHANGE_TZ, GRID_TFS, GRID_TF_LABEL, MULTICHART_KEY, validFor, type GridCell, type GridCount, type GridState, type GridTf } from '@/lib/multichart';
 import { INTRADAY_META, isIntraday, sessionVwap, intradayStatus, type IntradayTf } from '@/lib/intraday';
 import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
@@ -311,8 +313,12 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const load = useCallback(async (forUrl: string, c: GridCell, signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const r = await fetch(forUrl, { cache: 'no-store', signal });
-      const j = await r.json().catch(() => null);
+      // zzz1395 — one shared, cached answer per URL (two cells on the same symbol ask once; a row opened before, or prefetched as
+      // the next row of the list, shows from memory at once). A poll of the shown request always goes to the network.
+      const poll = shownUrlRef.current === forUrl;
+      const hit = !poll && !isIntraday(c.tf) ? freshChart(sharedChartCache(), forUrl, 120_000) as any : null;
+      const r = hit ? { ok: true, status: 200 } : await chartFetch(forUrl, { signal });
+      const j = hit ?? await (r as any).json().catch(() => null);
       if (wantUrlRef.current !== forUrl) return;
       if (!r.ok || !j?.ok || !j.bars) throw new Error(j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`);
       const b = j.bars;
