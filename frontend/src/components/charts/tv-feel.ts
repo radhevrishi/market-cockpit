@@ -94,7 +94,7 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     if (!b || !n) { btn.style.display = 'none'; return; }
     const off = vr.realTo < n - 0.5;   // the last bar is beyond the right edge
     btn.style.display = off ? 'block' : 'none';
-    if (off) { btn.style.left = `${b.left + b.width - 34}px`; btn.style.top = `${b.top + b.height - 34}px`; }
+    if (off) { btn.style.left = `${b.left + b.width - 34}px`; btn.style.top = `${b.top + b.height - 64}px`; }
   };
   chart.subscribeAction('onVisibleRangeChange', placeBtn);
 

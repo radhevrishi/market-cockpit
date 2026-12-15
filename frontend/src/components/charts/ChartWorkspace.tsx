@@ -26,6 +26,7 @@ import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import { readableOn, textOnColor } from '@/lib/readable-color';
 import { drawingHotkey, readMagnet, writeMagnet, typeToSearchChar } from '@/lib/chart-feel';
 import { attachTvFeel } from './tv-feel';
+import { DrawingEditBar, drawStyles, savedExtras } from './drawing-style';
 import { drawingAutoColor, isAutoDrawingColor } from '@/lib/chart-drawing-color';
 import { addSet, activeSetOf, chooseSet, loadSets, removeSet, saveSets, setsOf, withSet, DRAWING_SETS_KEY, MAIN_SET, type SetsStore } from '@/lib/chart-drawing-sets';
 import { usePatternIndicator } from './PatternIndicator';
@@ -53,7 +54,8 @@ import { ChartContextMenu, chartMenuItems, type ChartMenuItem } from './ChartCon
 import type { SymbolItem } from '@/lib/symbol-search';
 
 type KC = typeof import('klinecharts');
-type Tool = 'cursor' | 'mcHLine' | 'segment' | 'rayLine' | 'mcRect' | 'parallelStraightLine' | 'fibonacciLine' | 'mcText' | 'mcMeasure';
+type Tool = 'cursor' | 'mcHLine' | 'segment' | 'rayLine' | 'mcRect' | 'parallelStraightLine' | 'fibonacciLine' | 'mcText' | 'mcMeasure'
+  | 'horizontalRayLine' | 'verticalStraightLine' | 'straightLine' | 'mcPosition';   // zzz1390
 interface ChartResponse {
   ok: boolean; error?: string; ticker: string; market: Market; name: string | null; currency: string | null; exchange: string | null;
   stats: HeaderStats; bars: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
@@ -79,13 +81,17 @@ const LAST_VALUES_GROUP = 'mc-lastvals';   // N-06: our own last-value axis tags
 // zzz1013 — line icons (chart-chrome) and rail groups: select · lines · shapes & notes · measure
 const TOOLS: { id: Tool; label: string; icon: string; hint: string; group: number }[] = [
   { id: 'cursor', label: 'Cursor', icon: 'cursor', hint: 'Move and select (Esc)', group: 0 },
-  { id: 'mcHLine', label: 'Horizontal line', icon: 'hline', hint: 'Support / resistance line: click once', group: 1 },
-  { id: 'segment', label: 'Trend line', icon: 'trend', hint: 'Trend line: click start, then end', group: 1 },
+  { id: 'mcHLine', label: 'Horizontal line', icon: 'hline', hint: 'Support / resistance line: click once (Alt+H)', group: 1 },
+  { id: 'horizontalRayLine', label: 'Horizontal ray', icon: 'hray', hint: 'Horizontal ray: a level from a point to the right (Alt+J)', group: 1 },
+  { id: 'verticalStraightLine', label: 'Vertical line', icon: 'vline', hint: 'Vertical line: one click on a date (Alt+V)', group: 1 },
+  { id: 'segment', label: 'Trend line', icon: 'trend', hint: 'Trend line: click start, then end (Alt+T)', group: 1 },
   { id: 'rayLine', label: 'Ray', icon: 'ray', hint: 'Ray: click start, then direction', group: 1 },
+  { id: 'straightLine', label: 'Extended line', icon: 'xline', hint: 'Extended line: runs both ways through two points', group: 1 },
   { id: 'parallelStraightLine', label: 'Channel', icon: 'channel', hint: 'Parallel channel: three clicks', group: 1 },
   { id: 'mcRect', label: 'Rectangle', icon: 'rect', hint: 'Rectangle: click two corners', group: 2 },
   { id: 'fibonacciLine', label: 'Fibonacci', icon: 'fib', hint: 'Fibonacci levels: click two points', group: 2 },
   { id: 'mcText', label: 'Text', icon: 'text', hint: 'Text note: click where it goes', group: 2 },
+  { id: 'mcPosition', label: 'Long / short position', icon: 'position', hint: 'Position: click entry, then stop, then target — shows % moves and reward ÷ risk', group: 3 },
   { id: 'mcMeasure', label: 'Measure', icon: 'measure', hint: 'Measure: click A, then B', group: 3 },
 ];
 const PANEL_OPEN_KEY = 'mc:chart-panel-open';   // per-browser convenience only
@@ -227,6 +233,7 @@ export default function ChartWorkspace() {
   const [magnet, setMagnetState] = useState(true);
   useEffect(() => { setMagnetState(readMagnet()); const f = (e: Event) => setMagnetState(!!(e as CustomEvent).detail); window.addEventListener('mc:chart-magnet', f); return () => window.removeEventListener('mc:chart-magnet', f); }, []);
   const undoRef = useRef<Array<{ add: string } | { del: OverlayCreate; removed: string }>>([]);
+  const [, setEditTick] = useState(0);   // re-render the edit bar after a style change
   const [note, setNote] = useState<string | null>(null);
   const [wlStore, wlUpdate, wlSaveError, retryWatchlistSave] = useWatchlistStore();
   const [refresh, setRefresh] = useState(0);
@@ -331,6 +338,7 @@ export default function ChartWorkspace() {
         points: o.points.filter((p) => typeof p.timestamp === 'number' && typeof p.value === 'number').map((p) => ({ t: p.timestamp as number, p: p.value as number })),
         ...(typeof o.extendData === 'string' ? { text: o.extendData } : {}),
         ...(!autoIdsRef.current.has(o.id) && (o.styles as any)?.line?.color ? { color: String((o.styles as any).line.color) } : {}),
+        ...savedExtras(o),
       }));
     const sk = storeKeyOf(keyRef.current);
     const at = saveDrawings(sk, list);
@@ -344,7 +352,7 @@ export default function ChartWorkspace() {
   const overlaySpec = useCallback((name: DrawingName, color: string, extra: Partial<OverlayCreate> = {}): OverlayCreate => ({
     name,
     groupId: DRAW_GROUP,
-    styles: { line: { color, size: name === 'mcHLine' ? 1.5 : 1.5 }, text: { color: textOnColor(color), backgroundColor: color, borderColor: color } },   // N-06
+    styles: drawStyles(color, 1.5),   // N-06 / zzz1390
     mode: magnet ? 'weak_magnet' : 'normal',
     onDrawEnd: (e) => { undoRef.current.push({ add: e.overlay.id }); if (undoRef.current.length > 50) undoRef.current.shift(); persistSoon(); finishDrawing(); },
     onPressedMoveEnd: () => persistSoon(),
@@ -369,6 +377,8 @@ export default function ChartWorkspace() {
       const id = chart.createOverlay(overlaySpec(d.name, auto ? autoDrawColorRef.current : d.color!, {
         points: d.points.map((p) => ({ timestamp: p.t, value: p.p })),
         ...(d.text ? { extendData: d.text } : {}),
+        ...(d.w || d.dash ? { styles: drawStyles(auto ? autoDrawColorRef.current : d.color!, d.w ?? 1.5, !!d.dash) } : {}),
+        ...(d.lock ? { lock: true } : {}),
       }));
       if (auto && typeof id === 'string') autoIdsRef.current.add(id);
     }
@@ -747,9 +757,9 @@ export default function ChartWorkspace() {
   const deleteSelected = useCallback(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    if (!selectedId) { setNote('Click a drawing first, then press Delete one.'); return; }
+    if (!selectedId) { setNote('Select a drawing, then press Delete.'); return; }
     const o = chart.getOverlays({ id: selectedId })[0];
-    if (o && o.groupId === DRAW_GROUP) undoRef.current.push({ removed: selectedId, del: overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map((p) => ({ timestamp: p.timestamp, value: p.value })), ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }) });
+    if (o && o.groupId === DRAW_GROUP) undoRef.current.push({ removed: selectedId, del: overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map((p) => ({ timestamp: p.timestamp, value: p.value })), styles: o.styles as any, lock: o.lock, ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }) });
     if (undoRef.current.length > 50) undoRef.current.shift();
     chart.removeOverlay({ id: selectedId });
     setSelectedId(null);
@@ -772,6 +782,21 @@ export default function ChartWorkspace() {
     }
     persistSoon();
   }, [persistSoon, market, ticker, exchange]);
+
+  const cloneSelected = useCallback(() => {
+    const chart = chartRef.current;
+    const o = selectedId ? chart?.getOverlays({ id: selectedId })[0] : null;
+    if (!chart || !o) return;
+    const bs = chart.getBarSpace().bar || 8;
+    const shift = (p: any) => ({ timestamp: p.timestamp, value: (p.value as number) * 1.01 });
+    void bs;
+    const id = chart.createOverlay(overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map(shift), styles: o.styles as any, ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }));
+    if (typeof id === 'string') {
+      undoRef.current.push({ add: id });
+      if (undoRef.current.length > 50) undoRef.current.shift();
+    }
+    persistSoon();
+  }, [selectedId, overlaySpec, drawColor, persistSoon]);
 
   const clearAll = useCallback(() => {
     const chart = chartRef.current;
@@ -1289,6 +1314,9 @@ export default function ChartWorkspace() {
         </div>
         <div className="ct-canvas" onContextMenu={onChartContextMenu}>
           <div ref={containerRef} tabIndex={0} role="group" aria-label={`Interactive chart for ${ticker}. Use left and right arrows to pan, plus and minus to zoom, End for the latest candle.`} style={{ position: 'absolute', inset: 0 }} />
+          {selectedId && tool === 'cursor' && chartRef.current?.getOverlays({ id: selectedId })[0]?.groupId === DRAW_GROUP && (
+            <DrawingEditBar key={selectedId} chart={chartRef.current} id={selectedId} onChange={() => { autoIdsRef.current.delete(selectedId); persistSoon(); setEditTick((n) => n + 1); }} onDelete={deleteSelected} onClone={cloneSelected} />
+          )}
           {ctx && <ChartContextMenu x={ctx.x} y={ctx.y} items={ctxItems} onSelect={onCtxSelect} onClose={closeCtx} title={ctx.axis ? 'Price scale' : undefined} />}
           <div style={{ position: 'absolute', right: 6, bottom: 5, zIndex: 6, display: 'flex', gap: 3 }}>
             <button type="button" className={`mc-scale-btn${autoOn ? ' on' : ''}`} aria-label="Auto-fit price scale" aria-pressed={autoOn} onClick={toggleAuto}

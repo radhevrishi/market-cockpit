@@ -5,6 +5,7 @@
 // each chart's title). Intraday bars refresh every minute while the page is visible.
 import { useCellDrawings } from './cell-drawings';
 import { attachTvFeel } from './tv-feel';
+import { DrawingEditBar } from './drawing-style';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
@@ -197,6 +198,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   },[eventOn,eventAllowed,eventView,evRoutine,evKinds,ready]);
   // zzz1340 — drawings (trend line / ray / level / box) saved per stock, shared with /charts; A = auto-fit
   const drawingRef = useRef(false);
+  const [, setEditTick] = useState(0);
   const draw = useCellDrawings({ chartRef, ready, market: cell.m, ticker: cell.t, exchange: cell.x, shownUrl: current?.url ?? null, light, on: !intraday });
   drawingRef.current = draw.drawing;
   const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
@@ -445,6 +447,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       </div> : null}
       <div className="mc-mcell-chart" aria-busy={loading}>
         <div ref={elRef} tabIndex={0} role="group" aria-label={`${cellLabel(cell)} · ${cell.tf}. Use left and right arrows to pan, plus and minus to zoom, End for the latest candle.`} style={{ position: 'absolute', inset: 0 }} />
+        {draw.selected && <DrawingEditBar key={draw.selected} chart={chartRef.current} id={draw.selected} onChange={() => { draw.styled(); setEditTick((n) => n + 1); }} onDelete={draw.removeSelected} />}
         {eventAllowed&&eventOn&&<EventsPanel feed={eventFeed} view={eventView} ticker={cell.t} kinds={evKinds} setKinds={setEvKinds} showRoutine={evRoutine} setShowRoutine={setEvRoutine} onPick={(t)=>{try{chartRef.current?.scrollToTimestamp(t,200)}catch{}}}/>}
         {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay} onLineAlert={current && cell.tf==='D' ? condition=>setLineAlert({url,condition}) : undefined}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}

@@ -32,13 +32,15 @@ export function notchZoomFactor(deltaY: number): number {
 
 /** TradingView drawing shortcuts (key codes, so ⌥ on a Mac works): Alt+H horizontal line, Alt+T trend line, Alt+F Fibonacci,
  *  Alt+Shift+R rectangle. Alt+R alone stays "reset chart". */
-export type DrawKey = 'mcHLine' | 'segment' | 'fibonacciLine' | 'mcRect';
+export type DrawKey = 'mcHLine' | 'segment' | 'fibonacciLine' | 'mcRect' | 'horizontalRayLine' | 'verticalStraightLine';
 export function drawingHotkey(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; code: string }): DrawKey | null {
   if (!e.altKey || e.ctrlKey || e.metaKey) return null;
   if (e.code === 'KeyH' && !e.shiftKey) return 'mcHLine';
   if (e.code === 'KeyT' && !e.shiftKey) return 'segment';
   if (e.code === 'KeyF' && !e.shiftKey) return 'fibonacciLine';
   if (e.code === 'KeyR' && e.shiftKey) return 'mcRect';
+  if (e.code === 'KeyJ' && !e.shiftKey) return 'horizontalRayLine';
+  if (e.code === 'KeyV' && !e.shiftKey) return 'verticalStraightLine';
   return null;
 }
 
