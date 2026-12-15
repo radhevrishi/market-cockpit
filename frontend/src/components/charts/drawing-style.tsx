@@ -42,7 +42,7 @@ export function DrawingEditBar({ chart, id, onChange, onDelete, onClone }: { cha
   const on: React.CSSProperties = { ...btn, borderColor: 'var(--mc-border-2,#C3C9D2)', background: 'var(--mc-bg-2,#F0F3FA)' };
   return (
     <div role="toolbar" aria-label="Edit drawing" className="mc-draw-edit" onMouseDown={(e) => e.stopPropagation()}
-      style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 8, display: 'flex', alignItems: 'center', gap: 2, padding: 4, borderRadius: 8, background: 'var(--mc-bg-0,#fff)', border: '1px solid var(--mc-border-2,#C3C9D2)', boxShadow: '0 2px 10px rgba(0,0,0,.18)' }}>
+      style={{ position: 'absolute', top: 46, left: '50%', transform: 'translateX(-50%)', zIndex: 8, display: 'flex', alignItems: 'center', gap: 2, padding: 4, borderRadius: 8, background: 'var(--mc-bg-0,#fff)', border: '1px solid var(--mc-border-2,#C3C9D2)', boxShadow: '0 2px 10px rgba(0,0,0,.18)' }}>
       {EDIT_COLORS.map((c) => (
         <button key={c} type="button" aria-label={`Colour ${c}`} title="Colour" onClick={() => set(c, w, dash)}
           style={{ width: 18, height: 18, margin: '0 1px', borderRadius: 4, cursor: 'pointer', background: c, border: c.toLowerCase() === color.toLowerCase() ? '2px solid var(--mc-text-1,#131722)' : '1px solid var(--mc-border-2,#C3C9D2)' }} />

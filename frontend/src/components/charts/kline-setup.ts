@@ -327,7 +327,7 @@ export function registerChartExtras(): typeof kc {
     totalStep: 4,
     needDefaultPointFigure: true,
     needDefaultXAxisFigure: false,
-    needDefaultYAxisFigure: true,
+    needDefaultYAxisFigure: false,
     createPointFigures: ({ chart, coordinates, overlay }) => {
       if (coordinates.length < 2) return [];
       const v = overlay.points.map((p) => p.value as number);
