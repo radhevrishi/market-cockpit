@@ -24,6 +24,8 @@ import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import { fitBarSpace, loadView, saveView } from '@/lib/chart-view-prefs';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 import { readableOn, textOnColor } from '@/lib/readable-color';
+import { drawingHotkey, readMagnet, writeMagnet, typeToSearchChar } from '@/lib/chart-feel';
+import { attachTvFeel } from './tv-feel';
 import { drawingAutoColor, isAutoDrawingColor } from '@/lib/chart-drawing-color';
 import { addSet, activeSetOf, chooseSet, loadSets, removeSet, saveSets, setsOf, withSet, DRAWING_SETS_KEY, MAIN_SET, type SetsStore } from '@/lib/chart-drawing-sets';
 import { usePatternIndicator } from './PatternIndicator';
@@ -221,6 +223,10 @@ export default function ChartWorkspace() {
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const autoIdsRef = useRef<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // zzz1389 — magnet (snap to OHLC) and undo of the last drawing actions, as on TradingView
+  const [magnet, setMagnetState] = useState(true);
+  useEffect(() => { setMagnetState(readMagnet()); const f = (e: Event) => setMagnetState(!!(e as CustomEvent).detail); window.addEventListener('mc:chart-magnet', f); return () => window.removeEventListener('mc:chart-magnet', f); }, []);
+  const undoRef = useRef<Array<{ add: string } | { del: OverlayCreate }>>([]);
   const [note, setNote] = useState<string | null>(null);
   const [wlStore, wlUpdate, wlSaveError, retryWatchlistSave] = useWatchlistStore();
   const [refresh, setRefresh] = useState(0);
@@ -328,13 +334,14 @@ export default function ChartWorkspace() {
     name,
     groupId: DRAW_GROUP,
     styles: { line: { color, size: name === 'mcHLine' ? 1.5 : 1.5 }, text: { color: textOnColor(color), backgroundColor: color, borderColor: color } },   // N-06
-    onDrawEnd: () => { persistSoon(); finishDrawing(); },
+    mode: magnet ? 'weak_magnet' : 'normal',
+    onDrawEnd: (e) => { undoRef.current.push({ add: e.overlay.id }); if (undoRef.current.length > 50) undoRef.current.shift(); persistSoon(); finishDrawing(); },
     onPressedMoveEnd: () => persistSoon(),
     onRemoved: () => persistSoon(),
     onSelected: (e) => setSelectedId(e.overlay.id),
     onDeselected: () => setSelectedId(null),
     ...extra,
-  }), [persistSoon, finishDrawing]);
+  }), [persistSoon, finishDrawing, magnet]);
 
   const restoreDrawings = useCallback((key: string) => {
     const chart = chartRef.current;
@@ -522,6 +529,7 @@ export default function ChartWorkspace() {
     let ro: ResizeObserver | null = null;
     let mo: MutationObserver | null = null;
     let paneMo: MutationObserver | null = null;
+    let detachFeel: (() => void) | null = null;
     const el = containerRef.current;
     (async () => {
       const mod = await import('./kline-setup');
@@ -578,11 +586,12 @@ export default function ChartWorkspace() {
         applyIndicators(workingRef.current);
       });
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+      detachFeel = attachTvFeel(chart, el, { isDrawing: () => toolRef.current !== 'cursor' });   // zzz1389
       setReady(true);
     })().catch(() => setError('The chart library failed to load.'));
     return () => {
       disposed = true;
-      ro?.disconnect(); mo?.disconnect(); paneMo?.disconnect();
+      ro?.disconnect(); mo?.disconnect(); paneMo?.disconnect(); detachFeel?.();
       if (el && kcRef.current) kcRef.current.dispose(el);
       chartRef.current = null;
     };
@@ -726,10 +735,21 @@ export default function ChartWorkspace() {
     const chart = chartRef.current;
     if (!chart) return;
     if (!selectedId) { setNote('Click a drawing first, then press Delete one.'); return; }
+    const o = chart.getOverlays({ id: selectedId })[0];
+    if (o && o.groupId === DRAW_GROUP) undoRef.current.push({ del: overlaySpec(o.name as DrawingName, String((o.styles as any)?.line?.color || drawColor), { points: o.points.map((p) => ({ timestamp: p.timestamp, value: p.value })), ...(typeof o.extendData === 'string' ? { extendData: o.extendData } : {}) }) });
     chart.removeOverlay({ id: selectedId });
     setSelectedId(null);
     persistSoon();
-  }, [selectedId, persistSoon]);
+  }, [selectedId, persistSoon, overlaySpec, drawColor]);
+
+  const undo = useCallback(() => {
+    const chart = chartRef.current;
+    const a = undoRef.current.pop();
+    if (!chart || !a) return;
+    if ('add' in a) { chart.removeOverlay({ id: a.add }); setSelectedId(null); }
+    else chart.createOverlay(a.del);
+    persistSoon();
+  }, [persistSoon]);
 
   const clearAll = useCallback(() => {
     const chart = chartRef.current;
@@ -831,13 +851,19 @@ export default function ChartWorkspace() {
       // zzz1013 — "?" opens the shortcuts list, "/" jumps to the ticker box (never while typing; the list closes itself on ? / Esc)
       if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setHelp((v) => !v); return; }
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) { const el = document.querySelector<HTMLInputElement>('input[aria-label="Ticker or company"]'); if (el) { e.preventDefault(); el.focus(); el.select(); } return; }
+      // zzz1389 — TradingView keys: Alt+H / Alt+T / Alt+F / Alt+Shift+R start a drawing, Ctrl/⌘+Z undoes, a letter opens the search
+      const dk = drawingHotkey(e);
+      if (dk) { e.preventDefault(); pickTool(dk); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); return; }
+      const ch = typeToSearchChar(e);
+      if (ch && !(e.shiftKey && ch === 'F')) { const el = document.querySelector<HTMLInputElement>('input[aria-label="Ticker or company"]'); if (el) { e.preventDefault(); setQuery(ch); el.focus(); requestAnimationFrame(() => { try { el.setSelectionRange(1, 1); } catch { /* */ } }); } return; }
       if (e.key === 'Escape' && drawerRef.current) { setDrawer(false); return; }
       if (e.key === 'Escape') { if (toolRef.current !== 'cursor') cancelDrawing(); else if (focusRef.current) setFocus(false); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) { e.preventDefault(); deleteSelected(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cancelDrawing, deleteSelected, selectedId, resetChart]);
+  }, [cancelDrawing, deleteSelected, selectedId, resetChart, pickTool, undo]);
 
   // a watchlist row (or ↑/↓) loads that ticker; timeframe and range stay as they are
   const pickFromList = useCallback((m: Market, t: string, x?: string) => {
@@ -1230,6 +1256,8 @@ export default function ChartWorkspace() {
           <button type="button" className="ct-icon" aria-label="Delete one" onClick={deleteSelected} style={{ opacity: selectedId ? 1 : 0.55 }}
             data-tip="Delete the selected drawing" data-kbd="Delete"><Icon name="erase" /></button>
           <button type="button" className="ct-icon" aria-label="Clear all" onClick={clearAll} data-tip="Remove all drawings on this ticker"><Icon name="trash" /></button>
+          <button type="button" className="ct-icon" aria-label="Undo" onClick={undo} data-tip="Undo the last drawing change" data-kbd="Ctrl/⌘+Z"><Icon name="undo" /></button>
+          <button type="button" className="ct-icon" aria-label="Magnet" aria-pressed={magnet} onClick={() => writeMagnet(!magnet)} data-tip={magnet ? 'Magnet on: drawing points snap to the candle’s open / high / low / close' : 'Magnet off: drawing points go exactly where you click'}><Icon name="magnet" /></button>
           <span className="ct-sep" aria-hidden />
           <button type="button" className="ct-icon" aria-label="Reset chart" onClick={resetChart} data-tip="Reset chart" data-kbd="Alt+R"><Icon name="reset" /></button>
         </div>

@@ -10,6 +10,8 @@ import { loadDrawingsWithLegacy, saveDrawings, CHART_DRAWINGS_KEY } from '@/lib/
 import { activeSetOf, loadSets, withSet } from '@/lib/chart-drawing-sets';
 import { drawingAutoColor, isAutoDrawingColor } from '@/lib/chart-drawing-color';
 import { textOnColor } from '@/lib/readable-color';
+import { drawingHotkey, readMagnet, writeMagnet } from '@/lib/chart-feel';
+import { isActiveChart } from './tv-feel';
 
 const GROUP = 'mc-draw';
 type Tool = 'cursor' | DrawingName;
@@ -32,6 +34,10 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
   const color = drawingAutoColor(light);
   const colorRef = useRef(color); colorRef.current = color;
   const storeKey = (base: string) => withSet(base, activeSetOf(loadSets(), base));
+  // zzz1389 — magnet (shared with /charts) and undo of lines added here
+  const [magnet, setMagnet] = useState(true);
+  useEffect(() => { setMagnet(readMagnet()); const f = (e: Event) => setMagnet(!!(e as CustomEvent).detail); window.addEventListener('mc:chart-magnet', f); return () => window.removeEventListener('mc:chart-magnet', f); }, []);
+  const added = useRef<string[]>([]);
 
   const persist = useCallback(() => {
     const chart = chartRef.current;
@@ -51,13 +57,14 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
   const spec = useCallback((name: DrawingName, c: string, extra: Partial<OverlayCreate> = {}): OverlayCreate => ({
     name, groupId: GROUP,
     styles: { line: { color: c, size: 1.5 }, text: { color: textOnColor(c), backgroundColor: c, borderColor: c }, polygon: { color: 'rgba(41,98,255,0.08)', borderColor: c } } as any,
-    onDrawEnd: () => { persistSoon(); setTool('cursor'); },
+    mode: magnet ? 'weak_magnet' : 'normal',
+    onDrawEnd: (e) => { added.current.push(e.overlay.id); persistSoon(); setTool('cursor'); },
     onPressedMoveEnd: () => persistSoon(),
     onRemoved: () => persistSoon(),
     onSelected: (e) => setSelected(e.overlay.id),
     onDeselected: () => setSelected(null),
     ...extra,
-  }), [persistSoon]);
+  }), [persistSoon, magnet]);
 
   // show this stock's saved lines whenever a new symbol / timeframe is on the chart
   const restore = useCallback(() => {
@@ -101,6 +108,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
     const id = chart.createOverlay(spec(t, colorRef.current));
     if (typeof id === 'string') autoIds.current.add(id);
   };
+  const pickRef = useRef(pick); pickRef.current = pick;
   const removeSelected = useCallback(() => {
     const chart = chartRef.current;
     if (!chart || !selected) return;
@@ -117,12 +125,16 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (!isActiveChart(chartRef.current)) return;   // only the chart under the mouse
+      const dk = on ? drawingHotkey(e) : null;
+      if (dk && dk !== 'fibonacciLine') { e.preventDefault(); e.stopPropagation(); pickRef.current(dk); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) { const id = added.current.pop(); const chart = chartRef.current; if (id && chart) { e.preventDefault(); chart.removeOverlay({ id }); setSelected(null); persistSoon(); } return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); e.stopPropagation(); removeSelected(); }
       if (e.key === 'Escape' && tool !== 'cursor') { setTool('cursor'); restore(); }
     };
     window.addEventListener('keydown', f, true);
     return () => window.removeEventListener('keydown', f, true);
-  }, [selected, tool, removeSelected, restore]);
+  }, [selected, tool, removeSelected, restore, on, chartRef, persistSoon]);
 
   // auto-fit the price axis (A): the candles on screen fill the height with 10% margins; dragging the axis turns it off
   const fit = useCallback(() => {
@@ -138,6 +150,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       <button type="button" disabled={!selected} onClick={removeSelected} title="Delete the selected drawing (or press Delete)">✕</button>
       <button type="button" disabled={!count} onClick={clearAll} title="Remove every drawing on this stock">Clear{count ? ` ${count}` : ''}</button>
       <button type="button" onClick={fit} title="Auto-fit the price scale to the candles on screen (as TradingView's A)">A</button>
+      <button type="button" aria-pressed={magnet} onClick={() => writeMagnet(!magnet)} title={magnet ? 'Magnet on: drawing points snap to the candle’s open / high / low / close' : 'Magnet off'}>🧲</button>
       {note && <span style={{ color: '#dc2626', fontSize: 11, marginLeft: 4 }}>{note}</span>}
     </span>
   );

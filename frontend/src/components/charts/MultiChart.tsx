@@ -4,6 +4,7 @@
 // "Same timeframe" applies one timeframe to every chart. The full study set, drawings and patterns stay on /charts (one click from
 // each chart's title). Intraday bars refresh every minute while the page is visible.
 import { useCellDrawings } from './cell-drawings';
+import { attachTvFeel } from './tv-feel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
@@ -192,7 +193,9 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     return()=>{try{chart.removeOverlay({groupId})}catch{}};
   },[eventOn,eventAllowed,eventView,evRoutine,evKinds,ready]);
   // zzz1340 — drawings (trend line / ray / level / box) saved per stock, shared with /charts; A = auto-fit
+  const drawingRef = useRef(false);
   const draw = useCellDrawings({ chartRef, ready, market: cell.m, ticker: cell.t, exchange: cell.x, shownUrl: current?.url ?? null, light, on: !intraday });
+  drawingRef.current = draw.drawing;
   const alines = useAutoLines({ on: anaOn && ov.lines, ready, market: cell.m, bars: aBars, tf: atf, log: false, chartRef, light, display });
   const setupsInd = useSetupIndicator({ on: anaOn && ov.setups, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display });
   // zzz1369 — anchored VWAPs: Results / Catalyst / 52W high / IPO (daily / weekly / monthly candles)
@@ -205,6 +208,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     const el = elRef.current;
     let disposed = false;
     let ro: ResizeObserver | null = null;
+    let detachFeel: (() => void) | null = null;
     (async () => {
       const kc = await chartLib();
       if (disposed || !el) return;
@@ -231,9 +235,10 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       }
       ro = new ResizeObserver(() => { if (pro) { try { chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) }); } catch { /* older engine */ } } chart.resize(); });
       ro.observe(el);
+      detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current });   // zzz1389
       setReady(true);
     })().catch(() => setError({ url: '', text: 'The chart library failed to load.' }));
-    return () => { disposed = true; ro?.disconnect(); if (el && kcRef.current) kcRef.current.dispose(el); chartRef.current = null; };
+    return () => { disposed = true; ro?.disconnect(); detachFeel?.(); if (el && kcRef.current) kcRef.current.dispose(el); chartRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

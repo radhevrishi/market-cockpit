@@ -58,6 +58,15 @@ export const CHART_SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArra
     { keys: ['Shift', 'F'], what: 'Focus mode on / off' },
     { keys: ['Esc'], what: 'Cancel a drawing, then leave focus mode' },
     { keys: ['Delete'], what: 'Delete the selected drawing' },
+    { keys: ['Alt', 'H'], what: 'Horizontal line' },
+    { keys: ['Alt', 'T'], what: 'Trend line' },
+    { keys: ['Alt', 'F'], what: 'Fibonacci' },
+    { keys: ['Alt', 'Shift', 'R'], what: 'Rectangle' },
+    { keys: ['Ctrl/⌘', 'Z'], what: 'Undo the last drawing change' },
+    { keys: ['←', '→'], what: 'Move the chart one bar (Shift: 10 bars)' },
+    { keys: ['Ctrl/⌘', '↑ / ↓'], what: 'Zoom in / out (also + and −)' },
+    { keys: ['End'], what: 'Back to the latest bar' },
+    { keys: ['A–Z'], what: 'Type a ticker anywhere to search for it' },
     { keys: ['Double-click axis'], what: 'Turn auto-fit back on' },
   ] },
   { group: 'Help', items: [{ keys: ['?'], what: 'Show or hide this list' }] },
@@ -137,6 +146,8 @@ const PATHS: Record<string, string> = {
   fx: 'M6.5 2.5c-1.6 0-2 1-2.3 2.6L3 13.5M2.5 6h4M9 7l4.5 6M13.5 7L9 13',
   search: 'M7 12.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM11 11l3.5 3.5',
   plus: 'M8 3v10M3 8h10',
+  undo: 'M5.5 3.5L2.5 6.5l3 3M2.5 6.5H10a3.5 3.5 0 010 7H7',
+  magnet: 'M3.5 2.5v5a4.5 4.5 0 009 0v-5M3.5 2.5h3v5a1.5 1.5 0 003 0v-5h3M3.5 5h3M9.5 5h3',
 };
 export type IconName = keyof typeof PATHS;
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
