@@ -868,8 +868,8 @@ export default function ChartWorkspace() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
       const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
       if (e.defaultPrevented || e.isComposing || target?.isContentEditable || target?.closest('[role="textbox"]')) return;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!e.shiftKey && !e.ctrlKey && !e.metaKey && e.altKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) { e.preventDefault(); resetChart(); return; }

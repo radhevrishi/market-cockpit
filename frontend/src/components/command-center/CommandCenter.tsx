@@ -308,6 +308,11 @@ export default function CommandCenter() {
 
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
+  const chartsRef = useRef<HTMLElement | null>(null);
+  const jumpTo = (el: HTMLElement | null) => {
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'start' });
+  };
   const idx = sym ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
   const step = (d: 1 | -1) => {
     if (!sorted.length) return;
@@ -391,7 +396,7 @@ export default function CommandCenter() {
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const shownCells = cells.slice(0, L.charts);
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
-  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.m === m && snap.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
@@ -402,6 +407,10 @@ export default function CommandCenter() {
         <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
         <h1>🛰 Command Center</h1>
+        <div className="mc-cc-jump">
+          <button type="button" className="mc-cc-btn" onClick={() => jumpTo(listRef.current)}>Screen results ↓</button>
+          <button type="button" className="mc-cc-btn" onClick={() => jumpTo(chartsRef.current)}>Chart grid ↓</button>
+        </div>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
@@ -430,7 +439,7 @@ export default function CommandCenter() {
             ))}
             <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>09</b> Prime Setups · All Screens</button>
           </div>
-          <select className="mc-min" value={ccScreen || convergence ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
+          <select className="mc-min" aria-label="More stock screens" value={ccScreen || convergence ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
             <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
@@ -500,7 +509,10 @@ export default function CommandCenter() {
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
         {/* ── charts ── */}
-        <section className="mc-cc-charts" aria-label="Charts">
+        <section className="mc-cc-charts" aria-label="Charts" ref={chartsRef} tabIndex={-1}>
+          <div className="mc-cc-jump">
+            <button type="button" className="mc-cc-btn" onClick={() => jumpTo(listRef.current)}>↑ Back to results</button>
+          </div>
           {sym && <div className="mc-cc-nav">
             <VolumeQualityStrip key={sym.m+":"+sym.t+":"+(sym.x||"")} symbol={sym} onReport={onVolumeReport}/>
             <ContractionStrip key={'ctr:'+sym.m+":"+sym.t+":"+(sym.x||"")} symbol={{t:sym.t,m:sym.m,x:sym.x}}/>
@@ -567,6 +579,7 @@ export default function CommandCenter() {
 const CC_CSS = `
 .mc-cc { grid-template-rows: auto minmax(0,1fr); height: calc(100vh - 150px); min-height: 560px; overflow: hidden; padding: 10px clamp(8px, 1vw, 16px) 10px; gap: 8px; }
 .mc-cc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mc-cc-jump { display: none; }
 .mc-cc-top h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
 .mc-cc-body { display: grid; min-height: 0; gap: 0; }
 .mc-cc-pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; border: 1px solid var(--mc-border-2); border-radius: 10px; padding: 8px; background: var(--mc-bg-0); overflow: hidden; }
@@ -578,7 +591,11 @@ const CC_CSS = `
 .mc-cc-chips > button[aria-pressed="true"] { background: var(--mc-accent); border-color: var(--mc-accent); color: #fff; }
 .mc-cc-chips > button[aria-pressed="true"] b { color: #fff; }
 .mc-cc-plain { font-size: 12.5px; color: var(--mc-text-2); line-height: 1.35; }
-.mc-cc-count { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mc-cc-count { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.mc-cc-pane[aria-label="Screener"] { overflow: auto; }
+.mc-cc-pane .mc-min { max-width: 100%; min-width: 0; flex-shrink: 0; }
+.mc-cc-pane .mc-cc-list { min-height: 150px; scroll-padding-top: 32px; }
+.mc-cc .mc-cc-list:focus-visible, .mc-mcell-chart > [tabindex]:focus-visible { outline: 2px solid var(--mc-accent); outline-offset: -2px; }
 .mc-cc-btn { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; font-size: 12px; padding: 2px 9px; cursor: pointer; }
 .mc-cc-btn:disabled { opacity: .45; cursor: default; }
 .mc-cc-err { color: #c0392b; font-size: 12.5px; }
@@ -623,12 +640,28 @@ const CC_CSS = `
 .mc-cc-details:not([hidden]) { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; max-height: 48%; min-height: 0; overflow: auto; padding: 2px 0; }
 .mc-cc-details[hidden] { display: none; }
 @media (max-width: 1100px) {
-  .mc-cc { height: auto; }
-  .mc-cc-body { grid-template-columns: 1fr !important; gap: 10px; }
+  .mc-cc { height: auto; grid-template-columns: minmax(0, 1fr); }
+  .mc-cc-jump { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mc-cc-charts, .mc-cc-list { scroll-margin-top: 12px; }
+  .mc-cc .mc-mcell-hd > * { max-width: 100%; }
+  .mc-cc .mc-mcell-hd .mc-mseg { flex-wrap: wrap; }
+  .mc-cc .mc-mcell { grid-template-columns: minmax(0, 1fr); }
+  .mc-cc-body { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+  .mc-cc-charts > .mc-mgrid { flex: 0 0 auto; }
+  .mc-cc-charts .mc-mcell-chart { min-height: 260px; }
+  .mc-cc .mc-cc-btn, .mc-cc .mc-mseg > button, .mc-cc .mc-min, .mc-cc .mc-cc-chips > button { min-height: 36px; }
+  .mc-cc .mc-mchk { min-height: 32px; }
+  .mc-cc-top > *, .mc-cc-nav > * { max-width: 100%; overflow-wrap: anywhere; }
   .mc-cc-split { display: none; }
   .mc-cc-pane { max-height: 460px; }
+  .mc-cc-pane[aria-label="Screener"] { max-height: none; }
+  .mc-cc-pane .mc-cc-list { flex: 0 1 auto; max-height: min(45vh, 360px); }
   .mc-cc-charts .mc-mcell { min-height: 380px; }
   .mc-cc-details:not([hidden]) { max-height: 50vh; }
+}
+@media (max-width: 900px) {
+  .mc-cc-charts .mc-mgrid[data-n] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
+  .mc-cc .mc-cc-tbl td { padding-block: 8px; }
 }
 `;
 
