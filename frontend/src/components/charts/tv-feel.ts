@@ -17,7 +17,10 @@ export const isActiveChart = (c: Chart | null) => !!c && active === c;
 export interface TvFeelOpts {
   /** true while a drawing tool is armed — no momentum then */
   isDrawing?: () => boolean;
+  /** zzz1391 — charts in the same group show each other's crosshair date (a vertical line), as TradingView's layout sync */
+  syncGroup?: string;
 }
+const groups = new Map<string, Set<Chart>>();
 
 export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {}): () => void {
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
@@ -122,6 +125,31 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
     if (e.key === 'End' && !mod && !e.altKey) { e.preventDefault(); stopGlide(); chart.scrollToRealTime(duration(260)); }
   };
 
+  // ── crosshair sync (the date under the mouse, on the other charts of the group) ──
+  let syncRaf = 0;
+  const onCross = (d: any) => {
+    if (!opts.syncGroup) return;
+    const ts = d?.kLineData?.timestamp as number | undefined;
+    if (syncRaf) cancelAnimationFrame(syncRaf);
+    syncRaf = requestAnimationFrame(() => {
+      syncRaf = 0;
+      for (const other of groups.get(opts.syncGroup!) || []) {
+        if (other === chart) continue;
+        try {
+          if (typeof ts !== 'number') { other.executeAction('onCrosshairChange', null as any); continue; }
+          const px = other.convertToPixel({ timestamp: ts }, { paneId: 'candle_pane' }) as { x?: number };
+          if (typeof px?.x === 'number' && Number.isFinite(px.x)) other.executeAction('onCrosshairChange', { x: px.x, y: -1000, paneId: 'candle_pane' } as any);
+          else other.executeAction('onCrosshairChange', null as any);
+        } catch { /* disposed */ }
+      }
+    });
+  };
+  if (opts.syncGroup) {
+    if (!groups.has(opts.syncGroup)) groups.set(opts.syncGroup, new Set());
+    groups.get(opts.syncGroup)!.add(chart);
+    chart.subscribeAction('onCrosshairChange', onCross);
+  }
+
   el.addEventListener('mousedown', md, true);
   window.addEventListener('mousemove', mm, true);
   window.addEventListener('mouseup', mu, true);
@@ -134,7 +162,13 @@ export function attachTvFeel(chart: Chart, el: HTMLElement, opts: TvFeelOpts = {
   if (!active) active = chart;
   return () => {
     stopGlide();
-    try { chart.unsubscribeAction('onScroll', onScroll); chart.unsubscribeAction('onVisibleRangeChange', placeBtn); } catch { /* disposed */ }
+    try { chart.unsubscribeAction('onScroll', onScroll); chart.unsubscribeAction('onVisibleRangeChange', placeBtn); if (opts.syncGroup) chart.unsubscribeAction('onCrosshairChange', onCross); } catch { /* disposed */ }
+    if (syncRaf) cancelAnimationFrame(syncRaf);
+    if (opts.syncGroup) {
+      const group = groups.get(opts.syncGroup);
+      group?.delete(chart);
+      if (!group?.size) groups.delete(opts.syncGroup);
+    }
     el.removeEventListener('mousedown', md, true);
     window.removeEventListener('mousemove', mm, true);
     window.removeEventListener('mouseup', mu, true);

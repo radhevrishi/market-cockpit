@@ -129,7 +129,13 @@ export default function CommandCenter() {
         const j = await r.json().catch(() => { throw Error('Screener response could not be decoded.'); });
         if (!j?.ok || j.market !== m || !Array.isArray(j.rows)) throw Error('Invalid screener snapshot.');
         if (attempt.signal.aborted) throw Error('Interrupted');
-        if (!ctl.signal.aborted) setSnap({ m, rows: j.rows, builtAt: j.builtAt ?? null });
+        if (ctl.signal.aborted) return;
+        // A first build returns HTTP 200 with no rows. That is different from a screen with no matches.
+        if (!j.builtAt && !j.rows.length && typeof j.building === 'boolean') {
+          setErr(j.building ? 'The first market snapshot is being prepared. Try again in about 10 minutes.' : 'The first market snapshot is not ready yet. Try again after the scheduled update.');
+          return;
+        }
+        setSnap({ m, rows: j.rows, builtAt: j.builtAt ?? null });
       } catch (error) {
         if (ctl.signal.aborted) return;
         if (attempt.signal.aborted) throw Error('The market snapshot took too long to load.');
@@ -467,7 +473,7 @@ export default function CommandCenter() {
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
-          {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
+          {err && <div className="mc-cc-err" role="status">{err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" role="status" style={{ padding: 12 }}>Loading the screener…</div>}

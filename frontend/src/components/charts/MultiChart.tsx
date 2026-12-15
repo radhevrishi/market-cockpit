@@ -240,7 +240,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       }
       ro = new ResizeObserver(() => { if (pro) { try { chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) }); } catch { /* older engine */ } } chart.resize(); });
       ro.observe(el);
-      detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current });   // zzz1389
+      detachFeel = attachTvFeel(chart, el, { isDrawing: () => drawingRef.current, syncGroup: 'mchart' });   // zzz1389
       setReady(true);
     })().catch(() => { if (!disposed) setError({ url: '', text: 'The chart library failed to load.' }); });
     return () => { disposed = true; ro?.disconnect(); detachFeel?.(); if (el && kcRef.current) kcRef.current.dispose(el); chartRef.current = null; };
