@@ -78,7 +78,7 @@ function styles(el: Element | null): DeepPartial<Styles> {
       priceMark: { high: { show: false }, low: { show: false } },
       tooltip: { showRule: 'none', title: { show: false } },
     },
-    indicator: { tooltip: { title: { color: text }, legend: { color: text, size: 11 } } },
+    indicator: { tooltip: { title: { color: text }, legend: { color: text, size: 11 } }, lastValueMark: { show: false } },
     xAxis: { axisLine: { show: false }, tickLine: { show: false }, tickText: { color: text, size: 11 } },
     yAxis: { axisLine: { show: false }, tickLine: { show: false }, tickText: { color: text, size: 11 } },
     crosshair: { horizontal: { text: crossText }, vertical: { text: crossText } } as DeepPartial<Styles['crosshair']>,
@@ -262,6 +262,17 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     try { chart.removeIndicator({ name: 'MC_EMA' }); } catch { /* none yet */ }
     chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: emaParams, styles: { lines: emaParams.map((p) => ({ color: color[p], size: p <= 21 ? 1 : 1.2 })) } as any }, true);
   }, [pro, ready, light, emaParams]);
+
+  // zzz1394 — EMA / volume last-value tags on the price axis (TradingView's coloured axis labels; /charts' mcLastValues overlay)
+  useEffect(() => {
+    const el = elRef.current; const chart = chartRef.current;
+    if (!ready || !chart || !el) return;
+    const page = cssVar(el.closest('.mc-mchart') || document.documentElement, '--mc-bg-0', '#ffffff');
+    try { chart.removeOverlay({ groupId: 'mc-cell-lastvalues' }); } catch { /* none yet */ }
+    for (const paneId of ['candle_pane', 'mc_vol']) {
+      try { chart.createOverlay({ name: 'mcLastValues', groupId: 'mc-cell-lastvalues', paneId, lock: true, extendData: page, points: [{ timestamp: 0, value: 0 }] } as any); } catch { /* tags only */ }
+    }
+  }, [ready, light, pro]);
 
   // a new selection: the old candles leave the chart at once (never drawn under the new name)
   useEffect(() => {

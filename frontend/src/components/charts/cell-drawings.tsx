@@ -143,11 +143,14 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
   }, [selected, tool, removeSelected, restore, on, chartRef, persistSoon]);
 
   // auto-fit the price axis (A): the candles on screen fill the height with 10% margins; dragging the axis turns it off
+  // zzz1394 — L = log price scale (TradingView's L), remembered in this browser for every cell
+  const [log, setLog] = useState<boolean>(() => { try { return localStorage.getItem('mc:cell-log:v1') === '1'; } catch { return false; } });
   const fit = useCallback(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    try { chart.overrideYAxis({ paneId: 'candle_pane', name: 'mcFit', gap: { top: 0.1, bottom: 0.1 } } as any); } catch { /* older engine */ }
-  }, [chartRef]);
+    try { chart.overrideYAxis({ paneId: 'candle_pane', name: log ? 'mcFitLog' : 'mcFit', gap: { top: 0.1, bottom: 0.1 } } as any); } catch { /* older engine */ }
+  }, [chartRef, log]);
+  const toggleLog = () => setLog((v) => { const n = !v; try { localStorage.setItem('mc:cell-log:v1', n ? '1' : '0'); } catch { /* private mode */ } return n; });
   useEffect(() => { if (ready) fit(); }, [ready, fit]);
 
   const bar = !on ? null : (
@@ -156,6 +159,7 @@ export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; r
       <button type="button" disabled={!selected} onClick={removeSelected} title="Delete the selected drawing (or press Delete)">✕</button>
       <button type="button" disabled={!count} onClick={clearAll} title="Remove every drawing on this stock">Clear{count ? ` ${count}` : ''}</button>
       <button type="button" onClick={fit} title="Auto-fit the price scale to the candles on screen (as TradingView's A)">A</button>
+      <button type="button" onClick={toggleLog} aria-pressed={log} title="Log price scale (as TradingView's L) — equal % moves look the same size">L</button>
       <button type="button" aria-pressed={magnet} onClick={() => writeMagnet(!magnet)} title={magnet ? 'Magnet on: drawing points snap to the candle’s open / high / low / close' : 'Magnet off'}>🧲</button>
       {note && <span style={{ color: '#dc2626', fontSize: 11, marginLeft: 4 }}>{note}</span>}
     </span>
