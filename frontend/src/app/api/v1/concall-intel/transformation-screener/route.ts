@@ -66,6 +66,7 @@ export interface TransformScreenEntry {
   evidence_score: number;
   evidence_label: string;
   evidence_quote: string;      // zzz462 — exact proof sentence (verifiability)
+  evidence_items?: number[]; // Per-rung hits for Execution Proof. Older saved scans have only breadth.
   evidence_breadth: number;    // zzz462 — distinct proof rungs that fired (depth)
   /** zzz1224 — management sentences that state a structural change (share shifts, first orders, new lines, capacity steps) */
   change_lines?: string[];
@@ -212,7 +213,9 @@ const READ_MAX_BYTES = 25 * 1024 * 1024;    // presentations are 5–11 MB; pdf-
 interface DocResult { v: RadarDocVerdict; entry?: TransformScreenEntry; at: string }
 // zzz1224 — the change-line reader was added after many documents were stored. Those stored reads keep serving (no key
 // change, nothing thrown away); the scheduled coverage job re-reads them, after any unread document, to add the lines.
-const LINES_V = 1;
+// v2 refreshes quote boundaries and adds the individual evidence items in the
+// existing background queue. Keep serving the prior scan until it is reread.
+const LINES_V = 2;
 const needsLines = (r: DocResult | undefined) => !!r?.entry && r.v.analyzable && r.entry.lines_v !== LINES_V;
 
 /** Download budget per scan: a reader's background refresh, a manual "read next batch", or the scheduled coverage job. */
@@ -343,7 +346,8 @@ function scoreEntry(f: any, text: string, v: RadarDocVerdict): TransformScreenEn
   const isTranscript = v.cls === 'TRANSCRIPT';
   const parse = isTranscript ? parseTranscript(text) : null;
   const scoring = parse?.ok ? parse.managementText : text;
-  const t = analyzeTransformation(scoring);
+  const evidenceItems: number[] = [];
+  const t = analyzeTransformation(scoring, evidenceItems);
   const tone = documentTone(scoring);
   let role: TransformScreenEntry['quote_role'] = isTranscript ? 'UNKNOWN' : 'COMPANY';
   let speaker: string | null = null;
@@ -375,7 +379,7 @@ function scoreEntry(f: any, text: string, v: RadarDocVerdict): TransformScreenEn
     evidence_score: t.evidence_score,
     evidence_label: t.evidence_label,
     evidence_quote: t.evidence_quote,
-    evidence_breadth: t.evidence_breadth,
+    evidence_breadth: t.evidence_breadth, evidence_items: evidenceItems,
     change_lines: changeLinesOf(scoring),
     lines_v: LINES_V,
     caution_level: t.caution_level,
