@@ -16,6 +16,7 @@
 import type { UsQuote } from './valuation';
 
 const YF = 'https://query1.finance.yahoo.com/v8/finance/chart/';
+const YF2 = 'https://query2.finance.yahoo.com/v8/finance/chart/';
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   Accept: 'application/json',
@@ -58,9 +59,9 @@ export function parseYahooChart(json: any, symbol: string): UsQuote {
   };
 }
 
-async function fetchOne(symbol: string, fetcher: typeof fetch): Promise<UsQuote> {
+async function fetchOne(symbol: string, fetcher: typeof fetch, base: string = YF): Promise<UsQuote> {
   try {
-    const r = await fetcher(`${YF}${encodeURIComponent(symbol)}?range=1d&interval=1d&includePrePost=false`, { headers: HEADERS, cache: 'no-store', signal: AbortSignal.timeout(10_000) } as any);
+    const r = await fetcher(`${base}${encodeURIComponent(symbol)}?range=1d&interval=1d&includePrePost=false`, { headers: HEADERS, cache: 'no-store', signal: AbortSignal.timeout(10_000) } as any);
     if (!r.ok) {
       let j: any = null; try { j = await r.json(); } catch { /* body not JSON */ }
       const q = parseYahooChart(j, symbol);
@@ -82,6 +83,18 @@ export async function fetchUsBookQuotes(symbols: string[], fetcher: typeof fetch
     const got = await Promise.all(slab.map((s) => fetchOne(s, fetcher)));
     got.forEach((q, k) => { out[slab[k]] = q; });
     if (i + CONC < list.length) await new Promise((r) => setTimeout(r, 100));
+  }
+  // zzz1401 — a symbol Yahoo did not answer (time-out, 429, network blip) left the
+  // row on "no price" until a manual refresh. Ask each one again after a pause,
+  // on Yahoo's second host, two at a time. A symbol Yahoo does not know is not retried.
+  const missing = list.filter((s) => out[s]?.price == null && out[s]?.error !== 'Yahoo does not know this symbol');
+  if (missing.length) {
+    await new Promise((r) => setTimeout(r, 800));
+    for (let i = 0; i < missing.length; i += 2) {
+      const slab = missing.slice(i, i + 2);
+      const again = await Promise.all(slab.map((s) => fetchOne(s, fetcher, YF2)));
+      again.forEach((q, k) => { if (q.price != null) out[slab[k]] = q; });
+    }
   }
   return out;
 }

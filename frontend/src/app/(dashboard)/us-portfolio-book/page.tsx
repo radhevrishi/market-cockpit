@@ -21,7 +21,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UsQuote } from '@/lib/us-book/valuation';
 import type { UsBook } from '@/lib/us-book/model';
 import type { UsImportResult } from '@/lib/us-book/import';
@@ -77,14 +77,28 @@ export default function UsPortfolioBookPage() {
       setBook(j.book); setErr(null);
     } catch (e: any) { setErr(String(e?.message || e)); }
   }, []);
-  const loadQuotes = useCallback(async () => {
+  const retryQuotesRef = useRef<((retried: boolean) => Promise<void>) | null>(null);
+  const loadQuotes = useCallback(async (retried = false): Promise<void> => {
     setQuoting(true);
     try {
       const r = await fetch('/api/v1/us-book/quotes', { cache: 'no-store' });
       const j = await r.json();
       if (!r.ok || !j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-      setQuotes(j.quotes || {}); setFx(j.fxDetail || {}); setQuotesAt(j.at || null); setQuoteErr(null);
-    } catch (e: any) { setQuoteErr(String(e?.message || e)); }   // old prices are kept; each row still shows its own price time
+      // zzz1401 — a symbol this answer has no price for keeps its earlier priced quote
+      // (the row shows that quote's own time), instead of turning into "no price".
+      const fresh: Record<string, any> = j.quotes || {};
+      setQuotes((prev: any) => {
+        const next: Record<string, any> = { ...fresh };
+        for (const [s, q] of Object.entries(fresh)) if ((q as any)?.price == null && prev?.[s]?.price != null) next[s] = prev[s];
+        return next;
+      });
+      setFx(j.fxDetail || {}); setQuotesAt(j.at || null); setQuoteErr(null);
+      const unpriced = Object.values(fresh).filter((q: any) => q?.price == null && q?.error !== 'Yahoo does not know this symbol').length;
+      if (unpriced && !retried) { setQuoting(false); setTimeout(() => { void retryQuotesRef.current?.(true); }, 15_000); return; }
+    } catch (e: any) {
+      setQuoteErr(String(e?.message || e));   // old prices are kept; each row still shows its own price time
+      if (!retried) { setQuoting(false); setTimeout(() => { void retryQuotesRef.current?.(true); }, 15_000); return; }
+    }
     setQuoting(false);
   }, []);
   const loadProfiles = useCallback(async () => {
@@ -98,6 +112,7 @@ export default function UsPortfolioBookPage() {
       setProfileState(errs.length ? `${errs.length} ticker${errs.length === 1 ? '' : 's'} not found at the SEC (${errs.map((p) => p.ticker).join(', ')}) — shown as Unknown.` : null);
     } catch (e: any) { setProfileState(`Sectors could not be looked up right now (${String(e?.message || e)}) — shown as Unknown.`); }
   }, []);
+  useEffect(() => { retryQuotesRef.current = loadQuotes; }, [loadQuotes]);
   useEffect(() => { void load(); }, [load]);
   const holdingsSig = book ? book.holdings.map((h) => `${h.ticker}|${h.exchange}`).sort().join(',') : '';
   useEffect(() => { if (book && book.holdings.length) void loadQuotes(); }, [book?.updatedAt, loadQuotes]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -136,7 +151,7 @@ export default function UsPortfolioBookPage() {
     <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 20, fontWeight: 800, color: C.text, margin: 0 }}>🇺🇸 US Portfolio Book</h1>
-        {book && book.holdings.length > 0 && <button onClick={() => loadQuotes()} disabled={quoting} title={newestPrice ? `Prices from Yahoo Finance, latest ${fmtEt(newestPrice)}${quotesAt ? ` (checked ${ageInWords(quotesAt)})` : ''}` : undefined} style={{ ...btn(C.cyan), fontSize: 12, padding: '3px 10px' }}>{quoting ? 'Refreshing…' : '↻ Refresh prices'}</button>}
+        {book && book.holdings.length > 0 && <button onClick={() => loadQuotes(true)} disabled={quoting} title={newestPrice ? `Prices from Yahoo Finance, latest ${fmtEt(newestPrice)}${quotesAt ? ` (checked ${ageInWords(quotesAt)})` : ''}` : undefined} style={{ ...btn(C.cyan), fontSize: 12, padding: '3px 10px' }}>{quoting ? 'Refreshing…' : '↻ Refresh prices'}</button>}
         {newestPrice && <span style={{ fontSize: 12, color: C.faint }}>prices {fmtEt(newestPrice)}</span>}
         {/* zzz1388: the import note shows only when the import is over a week old */}
         {book && importAt && Date.now() - Date.parse(importAt) > 7 * 86_400_000 && <span data-testid="us-import-age" style={{ fontSize: 12, color: C.amber }}>📥 last import {importAge} — re-import after trades</span>}
