@@ -20,7 +20,17 @@ function readIndia(): BookRead {
   if (raw == null) return indiaBookHoldings(null);
   try { return indiaBookHoldings(JSON.parse(raw)); } catch { return { ok: false, reason: 'India book could not be read' }; }
 }
-async function readUs(): Promise<BookRead> {
+// zzz1399 — one server read of the US book per 30 s for every caller in this tab (a loop elsewhere once asked ~35×/s).
+const US_MEMO_MS = 30_000;
+let usMemo: { at: number; p: Promise<BookRead> } | null = null;
+function readUs(): Promise<BookRead> {
+  if (usMemo && Date.now() - usMemo.at < US_MEMO_MS) return usMemo.p;
+  const p = readUsNow();
+  usMemo = { at: Date.now(), p };
+  void p.then((r) => { if (!r.ok && usMemo?.p === p) usMemo = null; });   // a failed read is not kept
+  return p;
+}
+async function readUsNow(): Promise<BookRead> {
   try {
     const r = await fetch('/api/v1/us-book?view=universe', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     if (!r.ok) return { ok: false, reason: r.status === 401 || r.status === 403 ? 'US book needs you to be signed in' : `US book could not be read (HTTP ${r.status})` };

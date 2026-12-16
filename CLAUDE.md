@@ -5031,3 +5031,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   US: all sideways groups −2…−5, breakouts ≈ level. `lib/dead-money.ts` tiers now BREAKOUT (weekly close above the 3y high in the
   last 8 weeks after a base, still ≥ 97% of it) / BASE (3y sideways, within 10% of the high) / SINKING (bottom third, falling
   average, under it — "re-check why you own it", never "sell"); middle of the range = no signal. Home tab "💤 Flat holdings".
+- zzz1399 (16 Dec): "HTTP 429" on Transformation Radar = the site's own 600-calls-a-minute limit, used up by a request storm from the
+  owner's browser: ~2,100 /api/v1/us-book?view=universe calls a minute. Cause: Command Center `useReview` re-read the US book on EVERY
+  `storage` event (any key), and Theme Rotation India's `useNseIndustry` wrote `mc:nse-industry:v2` after every look-up batch (~22×/s),
+  waking every other open tab. Fixes: useReview refreshes only for the book / Conviction Beats keys; the look-up cache is written at
+  most every 15 s; `readUs` (useBookWatchlistSync, used by readBook) reads the US book at most once per 30 s per tab (failed reads not
+  kept). Find such storms with /api/v1/system-status → fetchMeter.traffic (owner calls per route family since start).

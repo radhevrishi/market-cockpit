@@ -9,6 +9,7 @@ import {readUsConviction} from '@/lib/conviction-beats-us';
 function readReviews():ReviewMap {
  try{return cleanReviews(JSON.parse(localStorage.getItem(CC_REVIEW_KEY)||'{}'));}catch{return {};}
 }
+const REFRESH_KEYS=new Set(['mc_portfolio_holdings','mc:conviction-beats:v1','mc:conviction-beats-us:v1']);
 const norm=(m:'IN'|'US',t:string)=>reviewId(m,m==='US'?t.replace(/-/g,'.'):t);
 function benchKeys(m:'IN'|'US'):Set<string>{
  const data=m==='IN'?readConvictionBeats():readUsConviction();
@@ -27,7 +28,12 @@ export function useReview(m:'IN'|'US'){
    void readBook(m).then(r=>{if(!stopped)setHeld({market:m,keys:new Set(r.ok?r.items.map(x=>norm(m,x.t)):[])});});
    setBench({market:m,keys:benchKeys(m)});
   };
-  const onStorage=(e:StorageEvent)=>{if(e.key===CC_REVIEW_KEY||e.key===null)setReviews(readReviews());refresh();};
+  // zzz1399 — only keys this hook reads. It used to re-read the book from the server on EVERY storage event (another tab's
+  // look-up cache wrote ~22×/s → ~2,000 US-book calls a minute → the site's request limit refused other pages).
+  const onStorage=(e:StorageEvent)=>{
+   if(e.key===CC_REVIEW_KEY||e.key===null)setReviews(readReviews());
+   if(e.key===null||REFRESH_KEYS.has(e.key))refresh();
+  };
   const timer=setTimeout(refresh,0);
   window.addEventListener('storage',onStorage);
   window.addEventListener('mc:vault:restored',refresh);

@@ -200,6 +200,18 @@ export function useClientLists(region: Market, reloadKey: number): ClientLists {
 }
 
 // ── NSE industry look-ups (India) ─────────────────────────────────────────
+// zzz1399 — the look-up cache is written at most every 15 s (each write wakes every other open tab; it was ~22 writes a second).
+let industryTimer: ReturnType<typeof setTimeout> | null = null;
+let industryPending: Record<string, string> | null = null;
+function saveIndustryLater(map: Record<string, string>) {
+  industryPending = map;
+  if (industryTimer) return;
+  industryTimer = setTimeout(() => {
+    industryTimer = null;
+    try { if (industryPending) localStorage.setItem('mc:nse-industry:v2', JSON.stringify(industryPending)); } catch { /* quota */ }
+    industryPending = null;
+  }, 15_000);
+}
 export function useNseIndustry(region: Market, missing: string[]) {
   const [map, setMap] = useState<Record<string, string>>({});
   const asked = useRef<Set<string>>(new Set());
@@ -226,7 +238,7 @@ export function useNseIndustry(region: Market, missing: string[]) {
       for (const [k, v] of Object.entries(j.map as Record<string, string | null>)) if (v) add[k] = v;
       if (Object.keys(add).length) setMap((p) => {
         const next = { ...p, ...add };
-        try { localStorage.setItem('mc:nse-industry:v2', JSON.stringify(next)); } catch { /* quota */ }
+        saveIndustryLater(next);
         return next;
       });
     }).catch(() => { /* retried on a later visit */ }).finally(() => setRound((r) => r + 1));
