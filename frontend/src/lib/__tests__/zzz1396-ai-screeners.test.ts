@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAll, screenEPS, screenSD, screenTI, screenHB, screenBB, requiredCagr, outOfUniverse, convergence, type AsInput } from '../ai-screeners/core';
+import { runAll, screenEPS, screenSD, screenTI, screenHB, screenBB, screenEM, requiredCagr, outOfUniverse, convergence, type AsInput } from '../ai-screeners/core';
 
 // a clean small-cap compounder in the middle of a business change
 const good: AsInput = {
   m: 'IN', t: 'GOODCO', n: 'Good Co', ind: 'Defence electronics', rs: 88, held: false, rejected: false,
   r: { t: 'GOODCO', px: 500, avgVol30: 200_000, mc: 3_000, revQYoY: 38, revTTMYoY: 32, revAYoY: 22, epsQYoY: 55, epsTTMYoY: 45, opmTTM: 22, opmFY: 18,
-    gmFY: 45, fcfmT: 9, nmTTM: 12, roceTTM: 28, roceP: 24, roeTTM: 22, de: 0.1, deFY: 0.3, pe: 30, prom: 62, ebitdaTTMYoY: 50,
+    gmFY: 45, fcfmT: 9, nmTTM: 12, roceTTM: 28, roceP: 24, roceFY: 24, roeTTM: 22, de: 0.1, deFY: 0.3, pe: 30, prom: 62, ebitdaTTMYoY: 50,
     twSt: 2, twH: 2, twWk: 10, tt: 6, ema10: 495, ema21: 480, ema50: 450, x10A: 0.8, x50A: 2.5, accR: 5, udv: 1.6, hi52: 510, perf3M: 18, perf1Y: 60, perf5Y: 120,
     nhD: 3, vboX: 2.6, vboD: 3, rslD: 1, mrs: 1.2, bb: 0 },
   evidence: [
     { family: 'EARNINGS', tool: 'Earnings Ops', line: 'STRONG Q2 FY27 result — sales +38%, profit +55%', date: '2026-11-10' },
     { family: 'GUIDANCE', tool: 'Guidance Upgrades', line: 'FY27 revenue guidance raised to 30% growth', date: '2026-11-11' },
-    { family: 'EVENT', tool: 'Transformational Gainers', line: 'New plant commissioned; export order from second customer; capex for phase 2 expansion', date: '2026-11-02' },
+    { family: 'EVENT', tool: 'Transformational Gainers', line: 'New plant commissioned; first commercial order worth 120 Cr from the customer; capex approved', date: '2026-11-02' },
     { family: 'THEME', tool: 'Theme Rotation', line: 'Defence electronics — leading', date: null },
   ],
 };
@@ -58,9 +58,9 @@ test('EPS: a low-confidence 10× never outranks a supported 5× (note rule)', ()
 });
 
 test('Hold / Sell: ROCE down + growth gone = SELL; ROCE down while growing = HOLD (capex phase)', () => {
-  const broken = screenSD({ ...good, r: { ...good.r, revAYoY: 4, revTTMYoY: 3, revQYoY: 2, roceTTM: 12, roceP: 20 } });
+  const broken = screenSD({ ...good, r: { ...good.r, revAYoY: 4, revTTMYoY: 3, revQYoY: 2, roceTTM: 12, roceFY: 20 } });
   assert.equal(broken.verdict, 'AVOID'); assert.match(broken.headline, /^SELL/);
-  const capex = screenSD({ ...good, r: { ...good.r, roceTTM: 18, roceP: 26 } });
+  const capex = screenSD({ ...good, r: { ...good.r, roceTTM: 18, roceFY: 26 } });
   assert.equal(capex.verdict, 'BUILD'); assert.match(capex.headline, /^HOLD/);
 });
 
@@ -74,4 +74,21 @@ test('EPS path: bogus P/E or unknown margin is not modelled; re-rating capped at
   assert.equal(screenEPS({ ...good, r: { ...good.r, nmTTM: null } }).verdict, 'NA');
   const e = screenEPS({ ...good, r: { ...good.r, pe: 5 } });
   assert.ok((e.multiple ?? 0) <= 4.5 * 3);
+});
+
+test('review fixes: chased names never pass momentum; stage 8+ is past the sweet spot; SD needs data; "margin expansion" is not capacity', () => {
+  const chased = screenEM({ ...good, r: { ...good.r, x50A: 10 } });
+  assert.equal(chased.pass, false);
+  assert.equal(screenSD({ ...good, r: { t: 'X' } }).verdict, 'NA');
+  const words = screenTI({ ...good, evidence: [{ family: 'RADAR', tool: 'Radar', line: 'margin expansion and double-digit growth in order to scale', date: null }] });
+  assert.notEqual(words.stage, 10); assert.notEqual(words.stage, 5);
+  const bbForming = screenBB({ ...good, r: { ...good.r, nhD: null, athD: null, dc55D: null, ctrBo: null, vboX: null, vboD: null, ctrS: 80 } });
+  assert.equal(bbForming.pass, false);
+});
+
+test('EPS: no P/E rise without ROCE ≥ 18% and FCF > 0; cyclical growth capped at 15%', () => {
+  const noQ = screenEPS({ ...good, r: { ...good.r, pe: 8, fcfmT: -2 } });
+  assert.ok(noQ.checks.find((c) => c.id === 'exit')!.why.includes('at 8×'));
+  const steel = screenEPS({ ...good, ind: 'Iron & Steel', r: { ...good.r, pe: 6, revQYoY: 60, revTTMYoY: 60, revAYoY: 60 } });
+  assert.ok((steel.multiple ?? 99) <= Math.pow(1.15, 4) + 0.01);
 });

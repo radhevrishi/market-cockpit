@@ -5011,3 +5011,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   RC Rotation & Smart Money, BB Base → Breakout (500-baggers study), SD Hold/Sell (sell framework: ROCE down AND growth gone = sell,
   ROCE down while growing = hold). Convergence = 2+ buy screens. Universe ₹300–30,000 Cr / $200M–10B, ≥ ₹2 Cr / $2M a day; lenders
   n/a on TI/HB. Logbook REJECTED names hidden in the browser; Watch / Reject buttons write lib/decisions. Not back-tested.
+  zzz1396e (16 Dec): independent review (Sonnet checker) fixes — EM never passes when > 5 ATR over the 50-day; ladder sweet spot
+  3–7 and the position comes from text evidence (figures confirm at most stage 7); ladder words tightened ("margin expansion",
+  "in order to", "board approved" no longer count); guidance counted once in the 11-item list; EPS: unchanged-P/E case shown first,
+  P/E may rise only with ROCE ≥ 18% and FCF > 0 and at most 2×, cyclicals capped at 15% growth; BB passes only on a real breakout,
+  volume 3×; SD: missing year never counts as growth, < 3 checks known = NOT ENOUGH DATA, no FCF check for lenders.
