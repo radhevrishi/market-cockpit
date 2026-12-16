@@ -5024,3 +5024,10 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   US −7/−10/−13, 1.6% 3× (all 4.2%); negative before AND after 2012. Flat for 1 year is NOT used (India caught up with more
   3-baggers; US beat average). Last annual sales / profit growth did not separate outcomes (India 2015+). /api/v1/exit-rule now
   loads 5y and returns `dead`; the exit rule still reads only the last 2 years (same result as before).
+- zzz1398 (16 Dec): zzz1397 "dead money — sell candidate" WITHDRAWN (owner: a stock flat for years then breaking out is often the best
+  setup). Study redone vs the TYPICAL (median) stock on the same date — the average used in zzz1397 is pulled up by a few huge winners and
+  overstated the gap. India 3y sideways: −3 pts over 3 years (flat alone ≠ sell); within 10% of the 3y high +0.5, fewer 30% falls;
+  breakout above the 3y high after a 3y base +5.8, 53.6% beat the typical stock; bottom third under a falling 40-week average −7.6.
+  US: all sideways groups −2…−5, breakouts ≈ level. `lib/dead-money.ts` tiers now BREAKOUT (weekly close above the 3y high in the
+  last 8 weeks after a base, still ≥ 97% of it) / BASE (3y sideways, within 10% of the high) / SINKING (bottom third, falling
+  average, under it — "re-check why you own it", never "sell"); middle of the range = no signal. Home tab "💤 Flat holdings".

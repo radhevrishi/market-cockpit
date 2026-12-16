@@ -20,6 +20,9 @@ import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
 import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';
 
+// zzz1398 — order of the flat-holdings groups on Home
+const DM_ORDER: Record<string, number> = { BREAKOUT: 0, BASE: 1, SINKING: 2 };
+
 type Mk = 'IN' | 'US';
 interface Held { sym: string; market: Mk; qty: number; cost: number | null }
 interface Px { price: number; chg: number | null; prev: number | null; name?: string; close?: boolean }
@@ -453,10 +456,11 @@ export default function MorningBrief() {
   const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
-  // zzz1397 — dead money: holdings sideways for 2–3 years under a falling 40-week average (rule + history in lib/dead-money)
+  // zzz1398 — flat holdings: multi-year breakout / base near the top / sinking in the range (rule + history in lib/dead-money)
   const deadList = useMemo(() => exitsShown.filter((x) => x.r.dead?.tier)
-    .sort((a, b) => (a.r.dead.tier === 'DEAD' ? 0 : 1) - (b.r.dead.tier === 'DEAD' ? 0 : 1)), [exitsShown]);
+    .sort((a, b) => DM_ORDER[a.r.dead.tier] - DM_ORDER[b.r.dead.tier]), [exitsShown]);
   const deadChecked = useMemo(() => exitsShown.filter((x) => x.r.dead?.checked).length, [exitsShown]);
+  const flatMiddle = useMemo(() => exitsShown.filter((x) => x.r.dead?.flat && !x.r.dead?.tier).length, [exitsShown]);
   const nearExit = useMemo(() => exitsShown.filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exitsShown]);
 
   const mineOf = useMyNames(heldSet);
@@ -663,25 +667,26 @@ export default function MorningBrief() {
           <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →"
             note={sellTab === 'rule'
               ? 'Rule: 3 closes under the line set a sell level; a close under that level is the sell. The line is the 200-day — or the 50-day for a stock that ran 20%+ above its 200-day.'
-              : 'Dead money = price within ±20% of where it was, never more than 2.2× high ÷ low, and the 40-week (≈ 200-day) average falling. 3 years = sell candidate, 2 years = review. Flat for only 1 year is not flagged: historically those caught up.'}>
+              : 'Flat = within ±20% of the price 3 years ago and never more than 2.2× high ÷ low. Being flat is not a sell: what counts is where it sits in that range. Near the top = a base that can become a multi-year breakout; sinking at the bottom under a falling 40-week average = re-check the reason you own it.'}>
             <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-              {([['rule', `Sell rule${exits ? ` (${exitAlerts.length})` : ''}`], ['dead', `💤 Dead money${exits ? ` (${deadList.length})` : ''}`]] as const).map(([k, label]) => (
+              {([['rule', `Sell rule${exits ? ` (${exitAlerts.length})` : ''}`], ['dead', `💤 Flat holdings${exits ? ` (${deadList.length})` : ''}`]] as const).map(([k, label]) => (
                 <button key={k} type="button" role="tab" aria-selected={sellTab === k} onClick={() => pickSellTab(k)}
                   style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '4px 14px', fontSize: 14, fontWeight: 800, cursor: 'pointer',
                     background: sellTab === k ? 'var(--mc-cyan)' : 'transparent', color: sellTab === k ? '#001018' : 'var(--mc-text-2)' }}>{label}</button>
               ))}
             </div>
             {sellTab === 'dead' ? (
-              exits == null ? <Loading what="every holding's 5-year chart" /> : deadList.length === 0 ? <Empty>None of the {deadChecked} holdings with 2+ years of prices has been stuck sideways under a falling 40-week average.</Empty> : (
+              exits == null ? <Loading what="every holding's 5-year chart" /> : deadList.length === 0 ? <Empty>None of the {deadChecked} holdings with 3+ years of prices is in a multi-year base, breaking out of one, or sinking in one.{flatMiddle ? ` ${flatMiddle} are flat in the middle of their range — no signal either way.` : ''}</Empty> : (
                 <div>
-                  {deadList.map(({ h, r }) => { const x = deadMoneyLine(r.dead, (v) => money(h.market, v), h.market); if (!x) return null; const sell = r.dead.tier === 'DEAD'; return (
-                    <Line key={`d-${h.market}:${h.sym}`} href={`/command-center?symbol=${encodeURIComponent(h.sym)}&market=${h.market}`} color={sell ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
+                  {deadList.map(({ h, r }) => { const x = deadMoneyLine(r.dead, (v) => money(h.market, v), h.market); if (!x) return null;
+                    const t = r.dead.tier; const col = t === 'BREAKOUT' ? 'var(--mc-bullish)' : t === 'BASE' ? 'var(--mc-cyan)' : 'var(--mc-warn)'; return (
+                    <Line key={`d-${h.market}:${h.sym}`} href={`/command-center?symbol=${encodeURIComponent(h.sym)}&market=${h.market}`} color={col}
                       left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
-                      right={<span style={{ color: sell ? 'var(--mc-bearish)' : 'var(--mc-warn)' }}>{sell ? '3 yrs flat' : '2 yrs flat'}</span>}
-                      sub={<>{x.sub}<span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.hist} Keep it only if you can name what changes in the next two quarters.</span></>} />
+                      right={<span style={{ color: col }}>{t === 'BREAKOUT' ? '🚀 breakout' : t === 'BASE' ? 'base' : 'sinking'}</span>}
+                      sub={<>{x.sub}<span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.hist}</span></>} />
                   ); })}
                   <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 8, lineHeight: 1.45 }}>
-                    Tested on 1,700 Indian stocks since 1996 and 1,434 US stocks: sideways-for-years stocks trailed the average stock and produced fewer 3-baggers, before and after 2012. A candidate list, not an automatic sell.
+                    {flatMiddle ? `${flatMiddle} more holding${flatMiddle === 1 ? ' is' : 's are'} flat in the middle of the range — no signal either way. ` : ''}Tested on 1,700 Indian stocks since 1996 and 1,434 US stocks, each compared with the typical stock on the same date. Flat alone was not a reason to sell; breaking out of a 3-year base was the best of these groups in India.
                   </div>
                 </div>
               )
