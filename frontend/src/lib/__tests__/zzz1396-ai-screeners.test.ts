@@ -68,3 +68,10 @@ test('lenders are not scored on margin / FCF screens', () => {
   const bank = runAll({ ...good, ind: 'Non Banking Financial Company (NBFC)' })!;
   assert.equal(bank.res.TI.verdict, 'NA'); assert.equal(bank.res.HB.verdict, 'NA');
 });
+
+test('EPS path: bogus P/E or unknown margin is not modelled; re-rating capped at 3×', () => {
+  assert.equal(screenEPS({ ...good, r: { ...good.r, pe: 0.5 } }).verdict, 'NA');
+  assert.equal(screenEPS({ ...good, r: { ...good.r, nmTTM: null } }).verdict, 'NA');
+  const e = screenEPS({ ...good, r: { ...good.r, pe: 5 } });
+  assert.ok((e.multiple ?? 0) <= 4.5 * 3);
+});

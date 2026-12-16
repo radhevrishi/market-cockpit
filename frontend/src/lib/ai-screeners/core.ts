@@ -206,8 +206,8 @@ export const YEARS = 4;
 /** EPS CAGR needed for `target`× in `years` at an exit P/E, from today's P/E. */
 export const requiredCagr = (target: number, pe: number, exitPe: number, years = YEARS) => Math.pow((target * pe) / exitPe, 1 / years) - 1;
 export function epsPath(g: Figs, quality: boolean): { growth: number; epsMult: number; exitPe: number; atSamePe: number; withExit: number; parts: string[] } | null {
-  if (g.pe == null || g.pe <= 0 || g.pe > 300) return null;
-  if (g.nm != null && g.nm <= 1) return null;   // losses or a near-zero margin: an EPS multiple cannot be modelled
+  if (g.pe == null || g.pe < 4 || g.pe > 300) return null;   // a P/E under 4 is a one-off gain or bad data
+  if (g.nm == null || g.nm <= 1) return null;   // losses or a near-zero margin: an EPS multiple cannot be modelled
   const rev = [g.revT, g.revA, g.revQ].filter((v): v is number => v != null);
   if (!rev.length && g.epsT == null) return null;
   const revG = rev.length ? clamp(rev.reduce((a, b) => a + b, 0) / rev.length, -20, 50) : null;
@@ -219,7 +219,8 @@ export function epsPath(g: Figs, quality: boolean): { growth: number; epsMult: n
   const epsMult = Math.pow(1 + gr / 100, YEARS);
   // re-rating is a separate scenario: quality earns up to 25–30×; a stretched P/E de-rates
   const exitPe = g.pe > 40 ? (quality ? 30 : 22) : quality ? clamp(Math.max(g.pe, 20), 15, 30) : clamp(Math.min(g.pe, 20), 10, 20);
-  return { growth: gr, epsMult, exitPe, atSamePe: epsMult, withExit: epsMult * exitPe / g.pe, parts };
+  const rerate = Math.min(3, exitPe / g.pe);   // re-rating capped at 3× — the note's 'justify P/E expansion separately'
+  return { growth: gr, epsMult, exitPe, atSamePe: epsMult, withExit: epsMult * rerate, parts };
 }
 export function screenEPS(x: AsInput): ScreenResult {
   const g = figs(x);
