@@ -222,8 +222,11 @@ export function epsPath(g: Figs, quality: boolean): { growth: number; epsMult: n
 }
 export function screenEPS(x: AsInput): ScreenResult {
   const g = figs(x);
-  const quality = (g.roce ?? 0) >= 18 && (g.fcfm ?? -1) > 0;
-  const p = epsPath(g, quality);
+  const cyclical = !!x.ind && CYCLICAL_RE.test(x.ind);
+  const quality = !cyclical && (g.roce ?? 0) >= 18 && (g.fcfm ?? -1) > 0;
+  let p = epsPath(g, quality);
+  // cyclicals: today's low P/E is the market discounting peak earnings — no re-rating, and the exit P/E stays at today's
+  if (p && cyclical && g.pe != null) p = { ...p, exitPe: Math.min(p.exitPe, g.pe), withExit: p.epsMult * Math.min(p.exitPe, g.pe) / g.pe, parts: [...p.parts, 'cyclical: no re-rating'] };
   const tier = earnTier(x);
   const conf: Array<[string, boolean | null]> = [
     ['Recent STRONG / BLOCKBUSTER result', tier ? true : null],
@@ -233,7 +236,7 @@ export function screenEPS(x: AsInput): ScreenResult {
     ['Order / capacity evidence', hasFam(x, 'EVENT') || hasFam(x, 'RADAR') || null],
   ];
   const confN = conf.filter(([, v]) => v === true).length;
-  const confidence: 'High' | 'Medium' | 'Low' = confN >= 3 ? 'High' : confN === 2 ? 'Medium' : 'Low';
+  const confidence: 'High' | 'Medium' | 'Low' = cyclical ? (confN >= 3 ? 'Medium' : 'Low') : confN >= 3 ? 'High' : confN === 2 ? 'Medium' : 'Low';
   if (!p) return { id: 'EPS', score: 0, pass: false, verdict: 'NA', headline: 'No P/E or growth figures — the earnings path cannot be modelled', checks: [ck('pe', 'Positive P/E', null, `P/E ${f1(g.pe)}`)], missing: ['P/E and growth figures'], multiple: null, confidence };
   const pe = g.pe as number;   // epsPath returns null without a positive P/E
   const need5 = requiredCagr(5, pe, p.exitPe) * 100;
@@ -324,9 +327,9 @@ export function screenEM(x: AsInput): ScreenResult {
   const passN = checks.filter((c) => c.state === 'pass').length;
   const ep = num(r.epE) === 1 && (num(r.epD) ?? 99) <= 20;
   const atEntry = x10 != null && x10 <= 1.5 && (x50 ?? 99) <= 5;
-  const score = Math.round((passN / checks.length) * 90 + (ep ? 5 : 0) + (atEntry ? 5 : 0));
+  const score = Math.round((passN / checks.length) * 70 + ((x.rs ?? 0) / 99) * 15 + (tier === 'BLOCKBUSTER' ? 5 : tier ? 3 : 0) + (ep ? 3 : 0) + (atEntry ? 4 : 0));
   const verdict: Verdict = core && passN >= 7 ? (atEntry ? 'BUILD' : 'WATCH') : core && passN >= 5 ? 'ADD' : passN >= 4 ? 'EARLY' : 'AVOID';
-  return { id: 'EM', score, pass: core && passN >= 6, verdict, checks,
+  return { id: 'EM', score, pass: core && passN >= 7 && (tier != null || (g.epsQ ?? 0) >= 40), verdict, checks,
     missing: checks.filter((c) => c.state !== 'pass').map((c) => c.label).slice(0, 3),
     headline: `${passN}/8 checks${ep ? ' · gap-up on results' : ''} · ${atEntry ? 'at an entry (≤ 1.5 ATR over EMA 10)' : x10 != null ? `${f1(x10)} ATR over EMA 10 — wait for a pullback` : 'entry distance not known'}${px == null ? '' : ''}` };
 }
