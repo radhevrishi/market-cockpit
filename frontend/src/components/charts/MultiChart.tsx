@@ -6,6 +6,7 @@
 import { useCellDrawings } from './cell-drawings';
 import { attachTvFeel } from './tv-feel';
 import { DrawingEditBar } from './drawing-style';
+import SymbolSearch from './SymbolSearch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
@@ -407,7 +408,11 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
             onChange={(e) => { const v = e.target.value; const { x: _d, ...rest } = cell; void _d; onChange(v === 'US' ? { ...rest, m: 'US' } : { ...rest, m: 'IN', ...(v === 'BSE' ? { x: 'BSE' as const } : {}) }); }}>
             <option value="NSE">NSE</option><option value="BSE">BSE</option><option value="US">US</option>
           </select>
-          <input aria-label="Symbol" value={input} onChange={(e) => setInput(e.target.value)} onBlur={() => { if (input.trim().toUpperCase() !== cell.t) submit(); }} className="mc-min" style={{ width: 110, fontWeight: 650 }} spellCheck={false} />
+          {/* zzz1400 — suggestions with the company name (same list as /charts): type HPL → HPL Electric & Power */}
+          <SymbolSearch value={input} onChange={setInput} market={cell.m === 'US' ? 'US' : 'IN'} idPrefix={`mc-cell${index}`} floating
+            placeholder="Ticker or company" inputClassName="mc-min" inputStyle={{ width: 150, fontWeight: 650 }}
+            onPick={(s) => { setInput(s.t); setError(null); const { x: _d, ...rest } = cell; void _d; onChange({ ...rest, t: s.t, m: s.m, ...(s.m === 'IN' && s.x === 'BSE' ? { x: 'BSE' as const } : {}) }); }}
+            onSubmitTyped={submit} isTypedTicker={(v) => { const t = v.trim().toUpperCase().replace(/^(NSE|BSE|US|NYSE|NASDAQ|AMEX):/, ''); return !!t && validFor(cell.m, t); }} />
         </form>
         <span className="mc-mseg" role="group" aria-label="Timeframe">
           {GRID_TFS.map((tf) => <button key={tf} type="button" aria-pressed={cell.tf === tf} onClick={() => onChange({ ...cell, tf })} title={isIntraday(tf) ? `${INTRADAY_META[tf].label} bars, ${INTRADAY_META[tf].days} (regular session)` : tf === 'D' ? 'Daily' : tf === 'W' ? 'Weekly' : 'Monthly'}>{GRID_TF_LABEL[tf]}</button>)}

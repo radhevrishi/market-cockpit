@@ -44,9 +44,16 @@ interface Props {
   onSubmitTyped: () => void;        // Enter with nothing better to open: the old behaviour (open the typed ticker)
   isTypedTicker: (v: string) => boolean;
   inputStyle?: React.CSSProperties;
+  /** zzz1400 — several boxes on one page (chart grid cells): unique ids */
+  idPrefix?: string;
+  /** zzz1400 — list drawn over the page (position fixed): a chart cell clips anything that spills out of it */
+  floating?: boolean;
+  placeholder?: string;
+  inputClassName?: string;
 }
 
-export default function SymbolSearch({ value, onChange, market, onPick, onSubmitTyped, isTypedTicker, inputStyle }: Props) {
+export default function SymbolSearch({ value, onChange, market, onPick, onSubmitTyped, isTypedTicker, inputStyle, idPrefix = 'mc', floating = false, placeholder, inputClassName }: Props) {
+  const listId = `${idPrefix}-symbol-suggest`;
   const [index, setIndex] = useState<SymbolIndex | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -83,6 +90,18 @@ export default function SymbolSearch({ value, onChange, market, onPick, onSubmit
 
   const pick = (s: SymbolItem) => { setOpen(false); setActive(-1); onPick(s); };
   const showList = open && value.trim().length > 0 && (results.length > 0 || loading || !!index);
+  // zzz1400 — where a floating list sits: under the box, kept inside the window
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!floating || !showList) return;
+    const place = () => {
+      const r = boxRef.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 4, left: Math.max(4, Math.min(r.left, window.innerWidth - 392)) });
+    };
+    place();
+    window.addEventListener('scroll', place, true); window.addEventListener('resize', place);
+    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+  }, [floating, showList]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
@@ -109,22 +128,22 @@ export default function SymbolSearch({ value, onChange, market, onPick, onSubmit
 
   return (
     <div ref={boxRef} style={{ position: 'relative' }}>
-      <input aria-label="Ticker or company" role="combobox" aria-expanded={showList} aria-autocomplete="list" aria-controls="mc-symbol-suggest"
-        aria-activedescendant={active >= 0 ? `mc-sym-${active}` : undefined} autoComplete="off" spellCheck={false}
-        value={value} placeholder="Ticker or company, e.g. QQQ"
+      <input aria-label="Ticker or company" role="combobox" aria-expanded={showList} aria-autocomplete="list" aria-controls={listId}
+        aria-activedescendant={active >= 0 ? `${idPrefix}-sym-${active}` : undefined} autoComplete="off" spellCheck={false}
+        value={value} placeholder={placeholder ?? 'Ticker or company, e.g. QQQ'} className={inputClassName}
         onChange={(e) => { onChange(e.target.value.toUpperCase()); setOpen(true); ensureIndex(); }}
         onFocus={() => { ensureIndex(); if (value.trim()) setOpen(true); }}
         onKeyDown={onKeyDown}
         style={inputStyle} />
       {showList && (
-        <ul id="mc-symbol-suggest" ref={listRef} role="listbox"
-          style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 60, width: 380, maxWidth: '90vw', maxHeight: 360, overflowY: 'auto',
+        <ul id={listId} ref={listRef} role="listbox"
+          style={{ ...(floating ? { position: 'fixed', top: pos?.top ?? -9999, left: pos?.left ?? 0, zIndex: 1000 } : { position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 60 }), width: 380, maxWidth: '90vw', maxHeight: 360, overflowY: 'auto',
             margin: 0, padding: 4, listStyle: 'none', borderRadius: 8, border: '1px solid var(--mc-border-1)', background: 'var(--mc-bg-1)',
             boxShadow: '0 8px 24px rgba(0,0,0,0.18)' }}>
           {!index && loading && <li style={{ padding: '8px 10px', fontSize: 12, color: 'var(--mc-text-3)' }}>Loading company list…</li>}
           {index && results.length === 0 && <li style={{ padding: '8px 10px', fontSize: 12, color: 'var(--mc-text-3)' }}>No match — press Enter to open the typed ticker</li>}
           {results.map((s, i) => (
-            <li key={`${s.m}:${s.t}`} id={`mc-sym-${i}`} role="option" aria-selected={i === active}
+            <li key={`${s.m}:${s.t}`} id={`${idPrefix}-sym-${i}`} role="option" aria-selected={i === active}
               onMouseDown={(e) => { e.preventDefault(); pick(s); }} onMouseEnter={() => setActive(i)}
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, cursor: 'pointer',
                 background: i === active ? 'var(--mc-bg-2, rgba(127,127,127,0.15))' : 'transparent' }}>

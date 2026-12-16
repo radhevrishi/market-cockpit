@@ -5037,3 +5037,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   waking every other open tab. Fixes: useReview refreshes only for the book / Conviction Beats keys; the look-up cache is written at
   most every 15 s; `readUs` (useBookWatchlistSync, used by readBook) reads the US book at most once per 30 s per tab (failed reads not
   kept). Find such storms with /api/v1/system-status → fetchMeter.traffic (owner calls per route family since start).
+- zzz1400 (16 Dec): Command Center / multi-chart cells' ticker box now suggests companies by ticker or name with the full name shown
+  (HPL → "HPL Electric & Power Limited · IN · NSE"), the same list and ranking as /charts (`SymbolSearch`, /api/v1/symbol-list).
+  SymbolSearch gained `idPrefix` (unique ids per cell), `floating` (list drawn position-fixed above the page — chart cells clip
+  overflow), `placeholder`, `inputClassName`. Picking a suggestion sets ticker + market (+ BSE); Enter on a typed ticker still opens it.
