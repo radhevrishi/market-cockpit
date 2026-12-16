@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeTransformation } from '../transformation-analyzer';
+import { buildRadarEvidenceRecord } from '../concall-evidence-ledger';
 import { classifyTransformation } from '../radar-transformation';
 import { eligible, evaluate, rankCandidates, type Figures, type Filing } from '../ai-screeners/research';
 
@@ -18,7 +19,8 @@ const meta = { symbol: 'TEST', filing_datetime: '2026-12-01', quote_role: 'MANAG
 const transformation = classifyTransformation({ ...scan, ...meta }, { salesCr: 500 }, new Date(now));
 const file: Filing = {
   ...scan, ...meta, evidence_items, scored_from: 'PDF', source_url: 'https://example.test/filing.pdf',
-  evidence_record: { attribution: 'MANAGEMENT', quote_quality: 'USABLE' }, insight: { transformation },
+  evidence_record: buildRadarEvidenceRecord({ ...meta, source_url: 'https://example.test/filing.pdf', attachment_url: null,
+    scored_from: 'PDF', attribution: 'MANAGEMENT', evidence_quote: scan.evidence_quote }), insight: { transformation },
 };
 const proof = (changes: Partial<Filing> = {}, figures: Partial<Figures> = {}) =>
   evaluate('IN', 'PROOF', { ...company, ...figures }, now, { ...file, ...changes })!;
@@ -26,6 +28,8 @@ const cash = (changes: Partial<Figures> = {}, market: 'US' | 'IN' = 'IN') =>
   evaluate(market, 'CASH', { ...company, ...changes }, now)!;
 
 test('a synthetic call passes through both real Radar readers, preserving Watch, the next milestone and breadth vs peak', () => {
+  assert.ok(scan.evidence_quote.startsWith('We secured'));
+  assert.equal(file.evidence_record?.quote_quality, 'USABLE');
   const row = proof();
   assert.equal(row.pass, true, JSON.stringify(row.tests));
   assert.equal(row.filing?.tier, 'WATCH');
@@ -70,11 +74,11 @@ test('stage follows the completed milestone, independent of a peak hit for margi
     } } }, { revQYoY }).filing?.stage;
   }
   assert.equal(stage('Production', 'Commercial production started at the new plant.'), 3);
-  assert.equal(stage('Qualification', 'We qualified with the customer.'), 4);
+  assert.equal(stage('Qualification', 'We qualified with the customer for a new business line in Q2 FY27.'), 4);
   assert.equal(stage('Revenue', 'Revenue is visible in the order book.'), null);
   assert.equal(stage('Revenue', 'We expect first revenue soon.'), null);
-  assert.equal(stage('Revenue', 'We recorded first revenue.', 24), 6);
-  assert.equal(stage('Revenue', 'We recorded first revenue.', 25), 7);
+  assert.equal(stage('Revenue', 'We recorded first revenue from this new business in Q2 FY27.', 24), 6);
+  assert.equal(stage('Revenue', 'We recorded first revenue from this new business in Q2 FY27.', 25), 7);
   assert.equal(stage('FCF', 'Operating cash flow improved.'), null);
 });
 
@@ -143,4 +147,21 @@ test('GET rejects invalid markets and stale snapshots, then returns fresh US fin
       }
     }
   } finally { _setSnapshotReaderForTests(null); }
+});
+
+test('first quarter of revenue is recognised, but unsized growth stays in Review', () => {
+  const quote = 'We reported revenue of Rs 80 crore in Q2 FY27, our first quarter of commercial revenue from our Battery Chemicals business.';
+  const report = analyzeTransformation(quote);
+  const tr = classifyTransformation({ ...report, ...meta }, { salesCr: 500 }, new Date(now));
+  const result = proof({ evidence_quote: report.evidence_quote, insight: { transformation: tr } });
+  assert.equal(result.filing?.stage, 7);
+  assert.equal(result.pass, false);
+  assert.ok(result.tests.some(c => c.value.includes('Size unknown')));
+});
+
+test('a different milestone sentence must be traceable to company text or parsed management turns', () => {
+  const change = { evidence_quote: 'Our EBITDA margin improved significantly in Q2 FY27.', change_lines: [scan.evidence_quote] };
+  assert.equal(proof(change).pass, false);
+  assert.equal(proof({ ...change, speakers_parsed: true }).pass, true);
+  assert.equal(proof({ ...change, speakers_parsed: true, change_lines: [] }).pass, false);
 });

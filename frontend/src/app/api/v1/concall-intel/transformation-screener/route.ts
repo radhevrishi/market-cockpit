@@ -213,7 +213,9 @@ const READ_MAX_BYTES = 25 * 1024 * 1024;    // presentations are 5–11 MB; pdf-
 interface DocResult { v: RadarDocVerdict; entry?: TransformScreenEntry; at: string }
 // zzz1224 — the change-line reader was added after many documents were stored. Those stored reads keep serving (no key
 // change, nothing thrown away); the scheduled coverage job re-reads them, after any unread document, to add the lines.
-const LINES_V = 1;
+// v2 refreshes quote boundaries and adds the individual evidence items in the
+// existing background queue. Keep serving the prior scan until it is reread.
+const LINES_V = 2;
 const needsLines = (r: DocResult | undefined) => !!r?.entry && r.v.analyzable && r.entry.lines_v !== LINES_V;
 
 /** Download budget per scan: a reader's background refresh, a manual "read next batch", or the scheduled coverage job. */

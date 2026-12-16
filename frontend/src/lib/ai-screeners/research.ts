@@ -1,3 +1,4 @@
+import { assessRadarQuote } from '../concall-radar-decision';
 import { EVIDENCE_LADDER } from '../transformation-analyzer';
 import type { Transformation } from '../radar-transformation';
 import type { ScreenRow } from '../screener/types';
@@ -9,6 +10,7 @@ export type Lens = 'PROOF' | 'CASH';
 export type Figures = Partial<ScreenRow> & Pick<ScreenRow, 't' | 'n'>;
 export type Filing = Omit<Parameters<typeof frameworkOf>[0], 'insight'> & {
   insight?: { transformation?: Pick<Transformation, 'tier' | 'state' | 'gates' | 'evidence' | 'contradiction' | 'proofStage'> };
+  speakers_parsed?: boolean; change_lines?: string[];
   symbol: string; filing_datetime: string; scored_from: string;
   evidence_items?: number[]; evidence_quote?: string; source_url?: string; attachment_url?: string | null;
   evidence_record?: { attribution?: string; quote_quality?: string; fiscal_period?: string | null };
@@ -89,7 +91,7 @@ function milestone(kind: Transformation['proofStage'] | undefined, text: string,
   if (kind === 'Production' && /\b(commissioned|operational|ready|commenced|began|started)\b/i.test(text)) return 3;
   if ((kind === 'Qualification' || kind === 'Approval') && /\b(qualified|approved|approval|validated)\b/i.test(text)) return 4;
   if (kind === 'Order' && /\b(first|maiden|debut)\b/i.test(text) && /\b(order|contract)\b/i.test(text)) return 5;
-  if (kind === 'Revenue' && /\b(first (?:commercial )?revenue|(?:revenue|sales)\b.{0,30}\b(?:commenced|began|started|kicked in)|began (?:generating|contributing) revenue)\b/i.test(text)) {
+  if (kind === 'Revenue' && /\b(first (?:(?:full )?(?:quarter|year|half) of )?(?:commercial )?revenues?|(?:revenue|sales)\b.{0,30}\b(?:commenced|began|started|kicked in)|began (?:generating|contributing) revenue)\b/i.test(text)) {
     return accelerating ? 7 : 6;
   }
   return null;
@@ -101,8 +103,12 @@ function execution(f: Filing, now: number, accelerating: boolean): { filing: Non
   const quote = tr?.evidence?.quote?.trim() || peakQuote;
   const src = f.evidence_record, url = filingUrl(f);
   const speaker = src?.attribution === 'MANAGEMENT' ? 'Management' : src?.attribution === 'COMPANY_DOCUMENT' ? 'Company document' : '';
-  const usable = !!speaker && src?.quote_quality === 'USABLE' && f.scored_from === 'PDF' && !!peakQuote && !!tr?.evidence?.quote?.trim() && !!url
-    && (quote === peakQuote || src.attribution === 'COMPANY_DOCUMENT');
+  // A different sentence is attributable only when it came from the same
+  // company document or from management-only turns in a parsed transcript.
+  const attributable = quote === peakQuote || (f.change_lines?.includes(quote)
+    && (src?.attribution === 'COMPANY_DOCUMENT' || (src?.attribution === 'MANAGEMENT' && f.speakers_parsed === true)));
+  const usable = !!speaker && attributable && src?.quote_quality === 'USABLE' && f.scored_from === 'PDF'
+    && !!peakQuote && !!tr?.evidence?.quote?.trim() && !!url && assessRadarQuote(quote).quality === 'USABLE';
   const negative = setback.test(quote) || setback.test(peakQuote) || !!f.more_docs?.some(d =>
     Date.parse(d.filing_datetime) >= Date.parse(f.filing_datetime) && setback.test(d.evidence_quote ?? ''));
   const flags = negative ? 'Possible setback in this or a later filing' : prospective.test(quote) || prospective.test(peakQuote) ? 'Forward-looking excerpt' : null;
@@ -123,7 +129,7 @@ function execution(f: Filing, now: number, accelerating: boolean): { filing: Non
   const validCount = (!f.evidence_items || items.length === breadth) && finite(breadth) && Number.isInteger(breadth) && breadth >= 0 && breadth <= 11;
   return {
     filing: { date, url, quote, stage, phase, next, tier: tr?.tier ?? 'Unrated',
-      items, total: validCount ? breadth : 0, patterns, speaker: quote !== peakQuote && speaker !== 'Company document' ? 'Other filing excerpt' : speaker || 'Unattributed', period: src?.fiscal_period ?? null,
+      items, total: validCount ? breadth : 0, patterns, speaker: attributable && speaker ? speaker : 'Unattributed', period: src?.fiscal_period ?? null,
       peak: f.evidence_label || null },
     tests: [
       point('Dated company evidence within 90 days', flags || (!usable ? 'Check attribution, source or text' : date),

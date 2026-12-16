@@ -178,7 +178,7 @@ function extractSentence(text: string, idx: number, len: number): string {
   } else {
     start = Math.max(0, idx - 130);
     const sp = text.indexOf(' ', start);
-    if (sp >= 0 && sp < idx) start = sp + 1;          // don't begin mid-word
+    if (start > 0 && !/\s/.test(text[start - 1]) && sp >= 0 && sp < idx) start = sp + 1;          // don't begin mid-word
   }
   // sentence END: next break AFTER the match that isn't a decimal (period+space).
   const rest = text.slice(idx + len, idx + len + 200);
