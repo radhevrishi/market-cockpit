@@ -5016,3 +5016,11 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   "in order to", "board approved" no longer count); guidance counted once in the 11-item list; EPS: unchanged-P/E case shown first,
   P/E may rise only with ROCE ≥ 18% and FCF > 0 and at most 2×, cyclicals capped at 15% growth; BB passes only on a real breakout,
   volume 3×; SD: missing year never counts as growth, < 3 checks known = NOT ENOUGH DATA, no FCF check for lenders.
+- zzz1397 (16 Dec): Home "🚨 Sell rule on your holdings" card has two tabs: Sell rule | 💤 Dead money (`mc:home:sell-tab:v1`).
+  `lib/dead-money.ts` (pure, weekly closes): DEAD = price within ±20% of 3 years ago, 3-yr high ÷ low ≤ 2.2×, 40-week average
+  falling (vs 10 weeks ago) → "sell candidate"; SLOW = same over 2 years → "review"; a ≥ 2.5× one-week jump = not judged.
+  Study 16 Dec (weekly closes from /api/v1/chart: 1,700 India stocks since 1996, 1,434 US; vs the average stock on the same
+  date; survivorship bias favours these groups): 3y sideways India −7/−12/−18 pts after 1/2/3 yrs, 11% became 3× (all 14%);
+  US −7/−10/−13, 1.6% 3× (all 4.2%); negative before AND after 2012. Flat for 1 year is NOT used (India caught up with more
+  3-baggers; US beat average). Last annual sales / profit growth did not separate outcomes (India 2015+). /api/v1/exit-rule now
+  loads 5y and returns `dead`; the exit rule still reads only the last 2 years (same result as before).

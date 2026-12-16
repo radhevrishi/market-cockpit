@@ -8,6 +8,7 @@
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
 import { exitHomeLine } from '@/lib/exit-home';
+import { deadMoneyLine } from '@/lib/dead-money';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { Children, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
@@ -452,6 +453,10 @@ export default function MorningBrief() {
   const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
+  // zzz1397 — dead money: holdings sideways for 2–3 years under a falling 40-week average (rule + history in lib/dead-money)
+  const deadList = useMemo(() => exitsShown.filter((x) => x.r.dead?.tier)
+    .sort((a, b) => (a.r.dead.tier === 'DEAD' ? 0 : 1) - (b.r.dead.tier === 'DEAD' ? 0 : 1)), [exitsShown]);
+  const deadChecked = useMemo(() => exitsShown.filter((x) => x.r.dead?.checked).length, [exitsShown]);
   const nearExit = useMemo(() => exitsShown.filter((x) => x.r.status === 'ARMED' && x.r.levelPct != null && x.r.levelPct <= 3).sort((a, b) => a.r.levelPct - b.r.levelPct), [exitsShown]);
 
   const mineOf = useMyNames(heldSet);
@@ -500,6 +505,9 @@ export default function MorningBrief() {
   const actionCount = actionItems.length;
   const [actionsOpen, setActionsOpen] = useState(false);
   const [exitsAll, setExitsAll] = useState(false);
+  const [sellTab, setSellTab] = useState<'rule' | 'dead'>('rule');
+  useEffect(() => { try { if (localStorage.getItem('mc:home:sell-tab:v1') === 'dead') setSellTab('dead'); } catch { /* ignore */ } }, []);
+  const pickSellTab = (t: 'rule' | 'dead') => { setSellTab(t); try { localStorage.setItem('mc:home:sell-tab:v1', t); } catch { /* ignore */ } };
   const actionsReady = held != null && exits != null && grades != null && soon != null;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
@@ -652,8 +660,32 @@ export default function MorningBrief() {
       <SectionHead id="home-act" n={1} title="Act on your book" sub="sell rules and results on what you own" />
       <Masonry>
           <div style={brick}>
-          <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →" note="Rule: 3 closes under the line set a sell level; a close under that level is the sell. The line is the 200-day — or the 50-day for a stock that ran 20%+ above its 200-day.">
-            {exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
+          <Card title="🚨 Sell rule on your holdings" link="/exit-rules" linkLabel="Exit rule →"
+            note={sellTab === 'rule'
+              ? 'Rule: 3 closes under the line set a sell level; a close under that level is the sell. The line is the 200-day — or the 50-day for a stock that ran 20%+ above its 200-day.'
+              : 'Dead money = price within ±20% of where it was, never more than 2.2× high ÷ low, and the 40-week (≈ 200-day) average falling. 3 years = sell candidate, 2 years = review. Flat for only 1 year is not flagged: historically those caught up.'}>
+            <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+              {([['rule', `Sell rule${exits ? ` (${exitAlerts.length})` : ''}`], ['dead', `💤 Dead money${exits ? ` (${deadList.length})` : ''}`]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={sellTab === k} onClick={() => pickSellTab(k)}
+                  style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '4px 14px', fontSize: 14, fontWeight: 800, cursor: 'pointer',
+                    background: sellTab === k ? 'var(--mc-cyan)' : 'transparent', color: sellTab === k ? '#001018' : 'var(--mc-text-2)' }}>{label}</button>
+              ))}
+            </div>
+            {sellTab === 'dead' ? (
+              exits == null ? <Loading what="every holding's 5-year chart" /> : deadList.length === 0 ? <Empty>None of the {deadChecked} holdings with 2+ years of prices has been stuck sideways under a falling 40-week average.</Empty> : (
+                <div>
+                  {deadList.map(({ h, r }) => { const x = deadMoneyLine(r.dead, (v) => money(h.market, v), h.market); if (!x) return null; const sell = r.dead.tier === 'DEAD'; return (
+                    <Line key={`d-${h.market}:${h.sym}`} href={`/command-center?symbol=${encodeURIComponent(h.sym)}&market=${h.market}`} color={sell ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
+                      left={<><Flag m={h.market} /> {h.sym} · {x.head}</>}
+                      right={<span style={{ color: sell ? 'var(--mc-bearish)' : 'var(--mc-warn)' }}>{sell ? '3 yrs flat' : '2 yrs flat'}</span>}
+                      sub={<>{x.sub}<span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.hist} Keep it only if you can name what changes in the next two quarters.</span></>} />
+                  ); })}
+                  <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 8, lineHeight: 1.45 }}>
+                    Tested on 1,700 Indian stocks since 1996 and 1,434 US stocks: sideways-for-years stocks trailed the average stock and produced fewer 3-baggers, before and after 2012. A candidate list, not an automatic sell.
+                  </div>
+                </div>
+              )
+            ) : exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>All {exitsShown.length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
                 {(exitsAll ? exitAlerts : exitAlerts.slice(0, 6)).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); return (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
