@@ -276,7 +276,7 @@ export function detectCaution(text: string): { level: number; flags: string[] } 
 // we also return `breadth` = how many DISTINCT proof rungs fired — a genuinely
 // proven transformation shows several (capex → facility → production → revenue →
 // margin), so one lucky keyword no longer looks as strong as layered evidence.
-export function detectEvidence(text: string): { score: number; label: string; quote: string; breadth: number } {
+export function detectEvidence(text: string, matched?: number[]): { score: number; label: string; quote: string; breadth: number } {
   let winner: { score: number; label: string; quote: string } | null = null;
   let breadth = 0;
   for (const e of EVIDENCE_LADDER) {
@@ -298,7 +298,7 @@ export function detectEvidence(text: string): { score: number; label: string; qu
       firedThisRung = true;
       if (!winner) winner = { score: e.score, label: e.label, quote: bestQuote };
     }
-    if (firedThisRung) breadth++;
+    if (firedThisRung) { breadth++; matched?.push(e.score); }
   }
   if (!winner) return { score: 0, label: 'No transformation evidence detected', quote: '', breadth: 0 };
   return { ...winner, breadth };
@@ -320,7 +320,7 @@ export interface TransformationResult {
   triple: { industry: boolean; company: boolean; financial: boolean; count: number };
 }
 
-export function analyzeTransformation(text: string): TransformationResult {
+export function analyzeTransformation(text: string, matched?: number[]): TransformationResult {
   const patterns = TRANSFORM_PATTERNS
     .map((p) => { p.re.lastIndex = 0; const hits = (text.match(p.re) || []).length; return { key: p.key, label: p.label, emoji: p.emoji, hits }; })
     .filter((p) => p.hits > 0)
@@ -336,7 +336,7 @@ export function analyzeTransformation(text: string): TransformationResult {
     .sort((a, b) => b.hits - a.hits)
     .slice(0, 24);
 
-  const evidence = detectEvidence(text);
+  const evidence = detectEvidence(text, matched);
   const caution = detectCaution(text);   // zzz467 — reads the cautious/negative tone
 
   // Inflection ladder stage 0-10, derived from the strongest evidence tell.

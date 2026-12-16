@@ -66,6 +66,7 @@ export interface TransformScreenEntry {
   evidence_score: number;
   evidence_label: string;
   evidence_quote: string;      // zzz462 — exact proof sentence (verifiability)
+  evidence_items?: number[]; // Per-rung hits for Execution Proof. Older saved scans have only breadth.
   evidence_breadth: number;    // zzz462 — distinct proof rungs that fired (depth)
   /** zzz1224 — management sentences that state a structural change (share shifts, first orders, new lines, capacity steps) */
   change_lines?: string[];
@@ -343,7 +344,8 @@ function scoreEntry(f: any, text: string, v: RadarDocVerdict): TransformScreenEn
   const isTranscript = v.cls === 'TRANSCRIPT';
   const parse = isTranscript ? parseTranscript(text) : null;
   const scoring = parse?.ok ? parse.managementText : text;
-  const t = analyzeTransformation(scoring);
+  const evidenceItems: number[] = [];
+  const t = analyzeTransformation(scoring, evidenceItems);
   const tone = documentTone(scoring);
   let role: TransformScreenEntry['quote_role'] = isTranscript ? 'UNKNOWN' : 'COMPANY';
   let speaker: string | null = null;
@@ -375,7 +377,7 @@ function scoreEntry(f: any, text: string, v: RadarDocVerdict): TransformScreenEn
     evidence_score: t.evidence_score,
     evidence_label: t.evidence_label,
     evidence_quote: t.evidence_quote,
-    evidence_breadth: t.evidence_breadth,
+    evidence_breadth: t.evidence_breadth, evidence_items: evidenceItems,
     change_lines: changeLinesOf(scoring),
     lines_v: LINES_V,
     caution_level: t.caution_level,

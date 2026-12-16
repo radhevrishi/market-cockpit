@@ -1,17 +1,24 @@
 'use client';
-// zzz1396 — 🤖 AI Screeners (India + USA): seven screens built from the owner's documents (10-stage ladder, Story → Evidence,
+// zzz1396 — 🤖 AI Screeners (India + USA): screens built from the owner's documents (10-stage ladder, Story → Evidence,
 // 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
 // sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
 // No model call. A missing figure is "not known" and never passes.
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import ResearchPanel from './ResearchPanel';
+import styles from './research.module.css';
+import type { Lens } from '@/lib/ai-screeners/research';
 import { SCREENS, TRANSFORMS, type AsRow, type ScreenId, type ScreenResult, type Verdict } from '@/lib/ai-screeners/core';
 import { readDecisions, decisionLookup, setDecision, subscribeDecisions, type Decision } from '@/lib/decisions';
 
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
 const LS = 'mc:ai-screeners:v1';
 type Mkt = 'IN' | 'US';
-type Tab = 'overview' | 'CV' | ScreenId | 'how';
+type Tab = 'overview' | 'CV' | ScreenId | 'how' | Lens;
+const researchViews = [
+  { id: 'PROOF', name: 'Execution Proof', question: 'Which Indian companies have filing evidence of execution and financial results to support it?' },
+  { id: 'CASH', name: 'Cash-backed Acceleration', question: 'Whose sales growth is picking up with positive cash flow and controlled debt?' },
+] as const;
 const VERDICT: Record<Verdict, { label: string; color: string }> = {
   BUILD: { label: 'Build', color: C.green }, ADD: { label: 'Add', color: C.cyan }, WATCH: { label: 'Watch', color: C.amber },
   EARLY: { label: 'Early', color: C.muted }, AVOID: { label: 'Avoid', color: C.red }, NA: { label: 'n/a', color: C.dim },
@@ -60,21 +67,36 @@ export default function AiScreenersPage() {
   const [dec, setDec] = useState<Record<string, Decision>>({});
   const [book, setBook] = useState<Record<Mkt, any[] | null>>({ IN: null, US: null });
 
+  const [ready, setReady] = useState(false);
+  const research = tab === 'PROOF' || tab === 'CASH';
   useEffect(() => {
-    try { const s = JSON.parse(localStorage.getItem(LS) || '{}'); if (s.market === 'US') setMarket('US'); if (s.tab) setTab(s.tab); } catch { /* ignore */ }
-    const u = new URLSearchParams(location.search); if (u.get('view')) setTab(u.get('view') as Tab); if (u.get('market') === 'US') setMarket('US');
+    let saved: { market?: string; tab?: string } = {};
+    try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { /* ignore */ }
+    const u = new URLSearchParams(location.search);
+    const view = u.get('view') || saved.tab || 'overview';
+    if (['overview', 'how', 'CV', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
+    const selected = u.get('market') || (u.get('view') === 'PROOF' ? 'IN' : saved.market);
+    setMarket(selected === 'US' ? 'US' : 'IN');
     setDec(readDecisions());
+    setReady(true);
     return subscribeDecisions(() => setDec(readDecisions()));
   }, []);
-  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ market, tab })); } catch { /* ignore */ } }, [market, tab]);
+  useEffect(() => {
+    if (!ready) return;
+    try { localStorage.setItem(LS, JSON.stringify({ market, tab })); } catch { /* ignore */ }
+    const url = new URL(location.href);
+    url.searchParams.set('view', tab);
+    url.searchParams.set('market', market);
+    if (url.href !== location.href) window.history.replaceState(null, '', url.href);
+  }, [market, tab, ready]);
 
   useEffect(() => {
-    if (data[market]) return;
+    if (!ready || research || data[market]) return;
     setErr(null);
     fetch(`/api/v1/ai-screeners?market=${market}`, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
       .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(j?.error || 'failed'); setData((d) => ({ ...d, [market]: j })); })
       .catch((e) => setErr(String(e?.message || e)));
-  }, [market, data]);
+  }, [market, data, ready, research]);
 
   // the book: India from this browser's portfolio, USA from the US book
   useEffect(() => {
@@ -106,7 +128,7 @@ export default function AiScreenersPage() {
   const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
 
   const tabBtn = (id: Tab, label: string, n?: number) => (
-    <button key={id} onClick={() => { setTab(id); setOpen(null); }} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+    <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setOpen(null); }} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
       {label}{n != null ? <span style={{ color: C.muted, marginLeft: 6 }}>{n}</span> : null}
     </button>
   );
@@ -116,22 +138,32 @@ export default function AiScreenersPage() {
     <div style={{ padding: '16px 20px', color: C.text, fontSize: 14 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>🤖 AI Screeners</h1>
-        <span style={{ color: C.muted }}>Seven screens built from your documents · small &amp; mid companies · every check shows its figure</span>
+        <span style={{ color: C.muted }}>Nine screens · Execution Proof covers India only · small &amp; mid companies · every check shows its figure</span>
         <span style={{ flex: 1 }} />
         {(['IN', 'US'] as Mkt[]).map((m) => (
-          <button key={m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
+          <button key={m} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
         ))}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 10px' }}>
         {tabBtn('overview', '🧭 Overview')}
         {tabBtn('CV', '⭐ Convergence', d?.counts?.convergence)}
+        {researchViews.map(s => tabBtn(s.id, s.name))}
+        <select className={styles.mobileMenu} aria-label="More screens" value={scr?.id || (tab === 'how' ? tab : '')}
+          onChange={e => { setTab(e.target.value as Tab); setOpen(null); }}>
+          <option value="" disabled>More screens and help</option>
+          {SCREENS.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <option value="how">How it works</option>
+        </select>
+        <div className={styles.desktopMenu}>
         {BUY_SCREENS.map((s) => tabBtn(s.id, `${s.icon} ${s.name}`, d?.counts?.[s.id]))}
         {tabBtn('SD', '🛡 Hold / Sell (your book)')}
         {tabBtn('how', '📖 How it works')}
+        </div>
       </div>
-      {err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
-      {!d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the seven screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
-      {d && (
+      {research && <ResearchPanel key={market + tab} market={market} view={tab} decisions={dec} india={() => setMarket('IN')} />}
+      {!research && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
+      {ready && !research && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
+      {!research && d && (
         <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
           {d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
         </div>
@@ -139,7 +171,13 @@ export default function AiScreenersPage() {
 
       {tab === 'overview' && d && (
         <div style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 10 }}>
+            {researchViews.map(s => (
+              <button key={s.id} onClick={() => setTab(s.id)} style={{ background: C.bg, border: '1px solid ' + C.border, borderRadius: 8, padding: 12, cursor: 'pointer', textAlign: 'left', color: C.text2 }}>
+                <b style={{ display: 'block', fontSize: 15, marginBottom: 6, color: C.cyan }}>{s.name} →</b>
+                {s.question}
+              </button>
+            ))}
             {SCREENS.map((s) => {
               const top = s.id === 'SD' ? [] : (d.lists[s.id] || []).filter((r: AsRow) => r.res[s.id].pass && !rejected(r)).slice(0, 5);
               return (
@@ -256,6 +294,7 @@ export default function AiScreenersPage() {
       {tab === 'how' && (
         <div style={{ display: 'grid', gap: 12, maxWidth: 1100, color: C.text2, lineHeight: 1.55 }}>
           <p>Each screen reads the same data as the rest of the portal: the stock-screener figures (growth, margins, ROCE, cash flow, debt, promoter, price, stage, RS, volume, patterns) and the Intelligence evidence (strong results, guidance raises, orders, approvals, capex, events, themes, deals). Nothing is made up: a missing figure shows <b>?</b> and never passes. Rules, not a model — so every verdict can be checked line by line.</p>
+          {researchViews.map(s => <div key={s.id}><b>{s.name}</b> — {s.question} Open the screen for thresholds and coverage. Excluded from Convergence.</div>)}
           {SCREENS.map((s) => <div key={s.id}><b style={{ color: C.text }}>{s.icon} {s.name}</b> — {s.question} <span style={{ color: C.dim }}>Source: {s.source}.</span></div>)}
           <div><b style={{ color: C.text }}>15 transformation patterns</b> counted by the Transformation screen: {TRANSFORMS.map((t) => t.label).join(' · ')} (perception never counts on its own).</div>
           <div><b style={{ color: C.text }}>Verdicts</b> — Build (strong, multi-point evidence) · Add (on track) · Watch (promising, more proof needed) · Early (idea stage, small or wait) · Avoid. These follow your Story → Evidence → Score → Action guide.</div>
