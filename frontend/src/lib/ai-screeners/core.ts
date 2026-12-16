@@ -71,7 +71,7 @@ export function outOfUniverse(m: Mkt, r: Record<string, any>): string | null {
 }
 const LENDER_RE = /\b(bank|banks|nbfc|finance|financ|lending|lender|insurance|asset management|housing finance|microfinance|capital markets?|broker|reit|invit)\b/i;
 export const isLender = (ind: string | null) => !!ind && LENDER_RE.test(ind);
-const CYCLICAL_RE = /\b(steel|iron|metal|mining|aluminium|aluminum|copper|cement|sugar|oil|gas|refin|petro|coal|fertili[sz]er|commodity|shipping|paper|textile|real estate|construction|airline|chemicals? \(commodity\))\b/i;
+const CYCLICAL_RE = /(steel|\biron|metal|mining|minerals|alumin|copper|zinc|cement|sugar|\boil\b|\bgas\b|refin|petro|coal|fertili[sz]|commodit|shipping|marine|paper|textile|real estate|construction|airline|ferro|manganese|chemicals? \(commodity\))/i;
 const MEGATREND_RE = /\b(defen[cs]e|aerospace|electronic|semiconductor|power|electric|renewable|solar|wind|data|software|cloud|cyber|pharma|cdmo|biotech|healthcare|capital goods|industrial machinery|ev\b|battery|railway|water|automation|robot|telecom|fintech|payment)\b/i;
 
 const text = (x: AsInput) => x.evidence.map((e) => e.line).join(' · ').toLowerCase();
@@ -206,7 +206,8 @@ export const YEARS = 4;
 /** EPS CAGR needed for `target`× in `years` at an exit P/E, from today's P/E. */
 export const requiredCagr = (target: number, pe: number, exitPe: number, years = YEARS) => Math.pow((target * pe) / exitPe, 1 / years) - 1;
 export function epsPath(g: Figs, quality: boolean): { growth: number; epsMult: number; exitPe: number; atSamePe: number; withExit: number; parts: string[] } | null {
-  if (g.pe == null || g.pe <= 0) return null;
+  if (g.pe == null || g.pe <= 0 || g.pe > 300) return null;
+  if (g.nm != null && g.nm <= 1) return null;   // losses or a near-zero margin: an EPS multiple cannot be modelled
   const rev = [g.revT, g.revA, g.revQ].filter((v): v is number => v != null);
   if (!rev.length && g.epsT == null) return null;
   const revG = rev.length ? clamp(rev.reduce((a, b) => a + b, 0) / rev.length, -20, 50) : null;
@@ -237,7 +238,7 @@ export function screenEPS(x: AsInput): ScreenResult {
   ];
   const confN = conf.filter(([, v]) => v === true).length;
   const confidence: 'High' | 'Medium' | 'Low' = cyclical ? (confN >= 3 ? 'Medium' : 'Low') : confN >= 3 ? 'High' : confN === 2 ? 'Medium' : 'Low';
-  if (!p) return { id: 'EPS', score: 0, pass: false, verdict: 'NA', headline: 'No P/E or growth figures — the earnings path cannot be modelled', checks: [ck('pe', 'Positive P/E', null, `P/E ${f1(g.pe)}`)], missing: ['P/E and growth figures'], multiple: null, confidence };
+  if (!p) return { id: 'EPS', score: 0, pass: false, verdict: 'NA', headline: 'No steady profit (P/E, margin or growth missing) — the earnings path cannot be modelled', checks: [ck('pe', 'Positive P/E', null, `P/E ${f1(g.pe)}`)], missing: ['P/E and growth figures'], multiple: null, confidence };
   const pe = g.pe as number;   // epsPath returns null without a positive P/E
   const need5 = requiredCagr(5, pe, p.exitPe) * 100;
   const invalid = (g.revT ?? 0) < -5 && (g.epsT ?? 0) < -10;
