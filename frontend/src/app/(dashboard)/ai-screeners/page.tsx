@@ -1,0 +1,267 @@
+'use client';
+// zzz1396 — 🤖 AI Screeners (India + USA): seven screens built from the owner's documents (10-stage ladder, Story → Evidence,
+// 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
+// sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
+// No model call. A missing figure is "not known" and never passes.
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { SCREENS, TRANSFORMS, type AsRow, type ScreenId, type ScreenResult, type Verdict } from '@/lib/ai-screeners/core';
+import { readDecisions, decisionLookup, setDecision, subscribeDecisions, type Decision } from '@/lib/decisions';
+
+const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
+const LS = 'mc:ai-screeners:v1';
+type Mkt = 'IN' | 'US';
+type Tab = 'overview' | 'CV' | ScreenId | 'how';
+const VERDICT: Record<Verdict, { label: string; color: string }> = {
+  BUILD: { label: 'Build', color: C.green }, ADD: { label: 'Add', color: C.cyan }, WATCH: { label: 'Watch', color: C.amber },
+  EARLY: { label: 'Early', color: C.muted }, AVOID: { label: 'Avoid', color: C.red }, NA: { label: 'n/a', color: C.dim },
+};
+const BUY_SCREENS = SCREENS.filter((s) => s.id !== 'SD');
+const ICON = Object.fromEntries(SCREENS.map((s) => [s.id, s.icon])) as Record<ScreenId, string>;
+const MANUAL: Array<{ chore: string; id: ScreenId | 'CV' }> = [
+  { chore: 'Reading concalls and filings to see if the business is really changing', id: 'TI' },
+  { chore: 'Doing the 5-bagger EPS maths (needed growth, exit P/E, confidence) by hand', id: 'EPS' },
+  { chore: 'Scoring 100-bagger candidates on the 15 criteria / 8 DNA axes', id: 'HB' },
+  { chore: 'Checking each evening which strong result also has a strong chart', id: 'EM' },
+  { chore: 'Following theme rotation, deals, warrants and promoter buying (Suresh-style)', id: 'RC' },
+  { chore: 'Scrolling charts for long bases breaking out on volume', id: 'BB' },
+  { chore: 'Reviewing every holding: hold through the noise or sell?', id: 'SD' },
+  { chore: 'Cross-checking a name across several tools before acting', id: 'CV' },
+];
+const money = (m: Mkt, v: number | null) => (v == null ? '—' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
+
+function Chip({ v }: { v: Verdict }) {
+  const s = VERDICT[v];
+  return <span style={{ border: `1px solid ${s.color}`, color: s.color, borderRadius: 4, padding: '1px 7px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{s.label}</span>;
+}
+function Checks({ res }: { res: ScreenResult }) {
+  if (!res.checks.length) return <div style={{ color: C.muted, fontSize: 13 }}>{res.headline}</div>;
+  return (
+    <div style={{ display: 'grid', gap: 3 }}>
+      {res.checks.map((c) => (
+        <div key={c.id} style={{ display: 'grid', gridTemplateColumns: '18px minmax(220px, 38%) 1fr', gap: 8, fontSize: 13 }}>
+          <span style={{ color: c.state === 'pass' ? C.green : c.state === 'fail' ? C.red : C.dim }}>{c.state === 'pass' ? '✓' : c.state === 'fail' ? '✗' : '?'}</span>
+          <span style={{ color: C.text2 }}>{c.label}</span>
+          <span style={{ color: C.muted }}>{c.why}</span>
+        </div>
+      ))}
+      {res.missing.length > 0 && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4 }}>Next evidence to look for: {res.missing.join(' · ')}</div>}
+    </div>
+  );
+}
+
+export default function AiScreenersPage() {
+  const [market, setMarket] = useState<Mkt>('IN');
+  const [tab, setTab] = useState<Tab>('overview');
+  const [data, setData] = useState<Record<Mkt, any>>({ IN: null, US: null });
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [onlyPass, setOnlyPass] = useState(true);
+  const [dec, setDec] = useState<Record<string, Decision>>({});
+  const [book, setBook] = useState<Record<Mkt, any[] | null>>({ IN: null, US: null });
+
+  useEffect(() => {
+    try { const s = JSON.parse(localStorage.getItem(LS) || '{}'); if (s.market === 'US') setMarket('US'); if (s.tab) setTab(s.tab); } catch { /* ignore */ }
+    const u = new URLSearchParams(location.search); if (u.get('view')) setTab(u.get('view') as Tab); if (u.get('market') === 'US') setMarket('US');
+    setDec(readDecisions());
+    return subscribeDecisions(() => setDec(readDecisions()));
+  }, []);
+  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ market, tab })); } catch { /* ignore */ } }, [market, tab]);
+
+  useEffect(() => {
+    if (data[market]) return;
+    setErr(null);
+    fetch(`/api/v1/ai-screeners?market=${market}`, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
+      .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(j?.error || 'failed'); setData((d) => ({ ...d, [market]: j })); })
+      .catch((e) => setErr(String(e?.message || e)));
+  }, [market, data]);
+
+  // the book: India from this browser's portfolio, USA from the US book
+  useEffect(() => {
+    if (tab !== 'SD' || book[market]) return;
+    (async () => {
+      let tickers: string[] = [];
+      try {
+        if (market === 'IN') {
+          const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
+          tickers = [...new Set((Array.isArray(raw) ? raw : []).filter((h: any) => h?.symbol && h.market !== 'US' && Number(h.quantity) > 0).map((h: any) => String(h.symbol).toUpperCase().replace(/-(BE|SM|ST)$/, '')))];
+        } else {
+          const j = await fetch('/api/v1/us-book', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+          const hs = j?.book?.holdings || j?.holdings || [];
+          tickers = hs.filter((h: any) => h?.ticker && (h.listing == null || h.listing === 'US') && Number(h.quantity) > 0).map((h: any) => String(h.ticker).toUpperCase());
+        }
+      } catch { /* empty */ }
+      const j = await fetch('/api/v1/ai-screeners', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ market, tickers }) }).then((r) => r.json()).catch(() => null);
+      setBook((b) => ({ ...b, [market]: j?.rows ?? [] }));
+    })();
+  }, [tab, market, book]);
+
+  const d = data[market];
+  const rejected = (r: AsRow) => decisionLookup(dec, r.t, r.m)?.status === 'REJECTED';
+  const rows: AsRow[] = useMemo(() => {
+    if (!d) return [];
+    const list: AsRow[] = tab === 'CV' ? d.convergence : (BUY_SCREENS.some((s) => s.id === tab) ? d.lists[tab as ScreenId] : []) || [];
+    return list.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
+  }, [d, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
+
+  const tabBtn = (id: Tab, label: string, n?: number) => (
+    <button key={id} onClick={() => { setTab(id); setOpen(null); }} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+      {label}{n != null ? <span style={{ color: C.muted, marginLeft: 6 }}>{n}</span> : null}
+    </button>
+  );
+  const scr = SCREENS.find((s) => s.id === tab);
+
+  return (
+    <div style={{ padding: '16px 20px', color: C.text, fontSize: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
+        <h1 style={{ fontSize: 22, margin: 0 }}>🤖 AI Screeners</h1>
+        <span style={{ color: C.muted }}>Seven screens built from your documents · small &amp; mid companies · every check shows its figure</span>
+        <span style={{ flex: 1 }} />
+        {(['IN', 'US'] as Mkt[]).map((m) => (
+          <button key={m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 10px' }}>
+        {tabBtn('overview', '🧭 Overview')}
+        {tabBtn('CV', '⭐ Convergence', d?.counts?.convergence)}
+        {BUY_SCREENS.map((s) => tabBtn(s.id, `${s.icon} ${s.name}`, d?.counts?.[s.id]))}
+        {tabBtn('SD', '🛡 Hold / Sell (your book)')}
+        {tabBtn('how', '📖 How it works')}
+      </div>
+      {err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
+      {!d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the seven screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
+      {d && (
+        <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
+          {d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
+        </div>
+      )}
+
+      {tab === 'overview' && d && (
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 10 }}>
+            {SCREENS.map((s) => {
+              const top = s.id === 'SD' ? [] : (d.lists[s.id] || []).filter((r: AsRow) => r.res[s.id].pass && !rejected(r)).slice(0, 5);
+              return (
+                <div key={s.id} onClick={() => setTab(s.id)} style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, cursor: 'pointer' }}>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>{s.icon} {s.name}{s.id !== 'SD' && <span style={{ color: C.green, marginLeft: 8 }}>{d.counts[s.id]} pass</span>}</div>
+                  <div style={{ color: C.text2, fontSize: 13, margin: '4px 0 8px' }}>{s.question}</div>
+                  {s.id === 'SD' ? <div style={{ color: C.muted, fontSize: 13 }}>Runs on your holdings — open to check them.</div>
+                    : top.length ? top.map((r: AsRow) => (
+                      <div key={r.key} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '2px 0' }}>
+                        <b style={{ minWidth: 92 }}>{r.t}</b><span style={{ color: C.muted, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.res[s.id].headline}</span>
+                      </div>)) : <div style={{ color: C.muted, fontSize: 13 }}>No company passes today.</div>}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12 }}>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>What these screens do for you</div>
+            {MANUAL.map((x) => (
+              <div key={x.chore} style={{ display: 'flex', gap: 10, fontSize: 13.5, padding: '3px 0' }}>
+                <span style={{ minWidth: 26 }}>{x.id === 'CV' ? '⭐' : ICON[x.id]}</span><span style={{ color: C.text2, flex: 1 }}>{x.chore}</span>
+                <button onClick={() => setTab(x.id)} style={{ background: 'none', border: 'none', color: C.cyan, cursor: 'pointer', fontSize: 13 }}>{x.id === 'CV' ? 'Convergence' : SCREENS.find((s) => s.id === x.id)?.name} →</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(tab === 'CV' || BUY_SCREENS.some((s) => s.id === tab)) && d && (
+        <div>
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+            <div style={{ color: C.text2, flex: 1, minWidth: 300 }}>
+              {tab === 'CV' ? 'Companies that pass two or more of the six buy screens — independent confirmations from different evidence. Best first.' : <><b>{scr?.question}</b> <span style={{ color: C.dim }}>· based on: {scr?.source}</span></>}
+            </div>
+            {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+            <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}>
+              <th style={{ padding: 6 }}>#</th><th>Company</th><th>{tab === 'CV' ? 'Screens passed' : 'Verdict'}</th><th>Score</th><th>Why</th><th>Also passes</th><th>Size</th><th>RS</th><th></th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const id = (tab === 'CV' ? r.passes[0] : tab) as ScreenId;
+                const res = r.res[id];
+                const isOpen = open === r.key;
+                const dm = decisionLookup(dec, r.t, r.m);
+                return [
+                  <tr key={r.key} onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
+                    <td style={{ padding: 6, color: C.dim }}>{i + 1}</td>
+                    <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
+                    <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
+                    <td style={{ padding: 6, fontWeight: 700 }}>{tab === 'CV' ? Math.round(r.passes.reduce((a, p) => a + r.res[p].score, 0) / r.passes.length) : res.score}</td>
+                    <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}</td>
+                    <td style={{ padding: 6 }}>{tab === 'CV' ? '' : r.passes.filter((p) => p !== tab).map((p) => <span key={p} title={SCREENS.find((s) => s.id === p)?.name} style={{ marginRight: 3 }}>{ICON[p]}</span>)}</td>
+                    <td style={{ padding: 6, color: C.muted, whiteSpace: 'nowrap' }}>{money(r.m, r.mc)}</td>
+                    <td style={{ padding: 6 }}>{r.rs ?? '—'}</td>
+                    <td style={{ padding: 6, color: C.dim }}>{isOpen ? '▲' : '▼'}</td>
+                  </tr>,
+                  isOpen && (
+                    <tr key={`${r.key}-x`}><td colSpan={9} style={{ padding: '10px 14px', background: C.bg2, borderBottom: `1px solid ${C.border}` }}>
+                      {(() => {
+                        const f = full(r.key) || r;
+                        const show: ScreenId[] = tab === 'CV' ? f.passes : [tab as ScreenId, ...f.passes.filter((p) => p !== tab)];
+                        return (
+                          <div style={{ display: 'grid', gap: 12 }}>
+                            {show.map((p) => (
+                              <div key={p}><div style={{ fontWeight: 700, marginBottom: 4 }}>{ICON[p]} {SCREENS.find((s) => s.id === p)?.name} — <Chip v={f.res[p].verdict} /> <span style={{ color: C.muted, fontWeight: 400 }}>{f.res[p].headline}</span></div><Checks res={f.res[p]} /></div>
+                            ))}
+                            {f.evidence.length > 0 && (
+                              <div><div style={{ fontWeight: 700, marginBottom: 4 }}>Evidence on file</div>
+                                {f.evidence.map((e, k) => <div key={k} style={{ fontSize: 13, color: C.text2 }}><span style={{ color: C.dim }}>{e.date || ''} · {e.tool}</span> — {e.line}</div>)}</div>
+                            )}
+                            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                              <Link href={`/command-center?market=${r.m}`} style={{ color: C.cyan }}>🛰 Command Center</Link>
+                              <Link href={`/company-lab?add=${r.m}:${r.t}`} style={{ color: C.cyan }}>🔬 Company Lab</Link>
+                              <Link href={`/charts?t=${r.t}&m=${r.m}`} style={{ color: C.cyan }}>📈 Chart</Link>
+                              <button onClick={(e) => { e.stopPropagation(); setDecision({ symbol: r.t, market: r.m, status: 'WATCH', company: r.n, reason: `AI Screeners: ${show.map((p) => SCREENS.find((s) => s.id === p)?.name).join(', ')}` }); }} style={{ background: 'none', border: `1px solid ${C.border}`, color: C.text2, borderRadius: 4, cursor: 'pointer' }}>👁 Watch</button>
+                              <button onClick={(e) => { e.stopPropagation(); setDecision({ symbol: r.t, market: r.m, status: 'REJECTED', company: r.n, reason: 'Rejected from AI Screeners' }); }} style={{ background: 'none', border: `1px solid ${C.border}`, color: C.red, borderRadius: 4, cursor: 'pointer' }}>✕ Reject</button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </td></tr>
+                  ),
+                ];
+              })}
+            </tbody>
+          </table>
+          {!rows.length && <div style={{ color: C.muted, padding: 16 }}>No company {onlyPass && tab !== 'CV' ? 'passes' : 'is listed'} today{onlyPass && tab !== 'CV' ? ' — untick “passes only” to see the nearest ones' : ''}.</div>}
+        </div>
+      )}
+
+      {tab === 'SD' && (
+        <div>
+          <div style={{ color: C.text2, marginBottom: 8 }}><b>Is the character of each holding intact?</b> Sell on a broken thesis (ROCE down <i>and</i> growth gone), heavy dilution or debt, or several weak checks — never on a price fall alone. ROCE falling while growth continues is a capex phase: hold.</div>
+          {!book[market] && <div style={{ color: C.muted }}>Reading your {market === 'IN' ? 'India portfolio (this browser)' : 'US book'}…</div>}
+          {book[market] && !book[market]!.length && <div style={{ color: C.muted }}>No holdings found for {market === 'IN' ? 'India in this browser' : 'the USA'}.</div>}
+          {book[market] && book[market]!.length > 0 && (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+              <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}><th style={{ padding: 6 }}>Holding</th><th>Action</th><th>Checks</th></tr></thead>
+              <tbody>
+                {[...book[market]!].sort((a, b) => (a.res?.score ?? 101) - (b.res?.score ?? 101)).map((h: any) => (
+                  <tr key={h.t} style={{ borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' }}>
+                    <td style={{ padding: 6, minWidth: 150 }}><b>{h.t}</b><div style={{ color: C.muted, fontSize: 12 }}>{h.n}</div></td>
+                    <td style={{ padding: 6, minWidth: 260 }}>{h.res ? <><Chip v={h.res.verdict} /> <span style={{ color: C.text2 }}>{h.res.headline}</span></> : <span style={{ color: C.dim }}>not in our data</span>}</td>
+                    <td style={{ padding: 6 }}>{h.res && <Checks res={h.res} />}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {tab === 'how' && (
+        <div style={{ display: 'grid', gap: 12, maxWidth: 1100, color: C.text2, lineHeight: 1.55 }}>
+          <p>Each screen reads the same data as the rest of the portal: the stock-screener figures (growth, margins, ROCE, cash flow, debt, promoter, price, stage, RS, volume, patterns) and the Intelligence evidence (strong results, guidance raises, orders, approvals, capex, events, themes, deals). Nothing is made up: a missing figure shows <b>?</b> and never passes. Rules, not a model — so every verdict can be checked line by line.</p>
+          {SCREENS.map((s) => <div key={s.id}><b style={{ color: C.text }}>{s.icon} {s.name}</b> — {s.question} <span style={{ color: C.dim }}>Source: {s.source}.</span></div>)}
+          <div><b style={{ color: C.text }}>15 transformation patterns</b> counted by the Transformation screen: {TRANSFORMS.map((t) => t.label).join(' · ')} (perception never counts on its own).</div>
+          <div><b style={{ color: C.text }}>Verdicts</b> — Build (strong, multi-point evidence) · Add (on track) · Watch (promising, more proof needed) · Early (idea stage, small or wait) · Avoid. These follow your Story → Evidence → Score → Action guide.</div>
+          <div><b style={{ color: C.text }}>Limits</b> — not back-tested; the EPS path uses reported growth, not analyst forecasts; text evidence exists only for companies the Intelligence tab has read; promoter quality and moat are figure stand-ins (gross margin, ROCE), not a judgement of the people.</div>
+        </div>
+      )}
+    </div>
+  );
+}

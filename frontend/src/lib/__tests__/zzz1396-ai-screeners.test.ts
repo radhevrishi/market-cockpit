@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runAll, screenEPS, screenSD, screenTI, screenHB, screenBB, requiredCagr, outOfUniverse, convergence, type AsInput } from '../ai-screeners/core';
+
+// a clean small-cap compounder in the middle of a business change
+const good: AsInput = {
+  m: 'IN', t: 'GOODCO', n: 'Good Co', ind: 'Defence electronics', rs: 88, held: false, rejected: false,
+  r: { t: 'GOODCO', px: 500, avgVol30: 200_000, mc: 3_000, revQYoY: 38, revTTMYoY: 32, revAYoY: 22, epsQYoY: 55, epsTTMYoY: 45, opmTTM: 22, opmFY: 18,
+    gmFY: 45, fcfmT: 9, nmTTM: 12, roceTTM: 28, roceP: 24, roeTTM: 22, de: 0.1, deFY: 0.3, pe: 30, prom: 62, ebitdaTTMYoY: 50,
+    twSt: 2, twH: 2, twWk: 10, tt: 6, ema10: 495, ema21: 480, ema50: 450, x10A: 0.8, x50A: 2.5, accR: 5, udv: 1.6, hi52: 510, perf3M: 18, perf1Y: 60, perf5Y: 120,
+    nhD: 3, vboX: 2.6, vboD: 3, rslD: 1, mrs: 1.2, bb: 0 },
+  evidence: [
+    { family: 'EARNINGS', tool: 'Earnings Ops', line: 'STRONG Q2 FY27 result — sales +38%, profit +55%', date: '2026-11-10' },
+    { family: 'GUIDANCE', tool: 'Guidance Upgrades', line: 'FY27 revenue guidance raised to 30% growth', date: '2026-11-11' },
+    { family: 'EVENT', tool: 'Transformational Gainers', line: 'New plant commissioned; export order from second customer; capex for phase 2 expansion', date: '2026-11-02' },
+    { family: 'THEME', tool: 'Theme Rotation', line: 'Defence electronics — leading', date: null },
+  ],
+};
+
+test('universe rule: large, tiny and thin names are out', () => {
+  assert.equal(outOfUniverse('IN', { mc: 50_000 }), 'large company');
+  assert.equal(outOfUniverse('IN', { mc: 100 }), 'too small');
+  assert.equal(outOfUniverse('IN', { mc: 1000, px: 10, avgVol30: 1000 }), 'thinly traded');
+  assert.equal(outOfUniverse('IN', good.r), null);
+});
+
+test('required EPS CAGR matches the 5-bagger note (5× in 4 years at an unchanged P/E ≈ 49.5%)', () => {
+  assert.ok(Math.abs(requiredCagr(5, 20, 20) - 0.4953) < 0.001);
+  assert.ok(Math.abs(requiredCagr(2, 20, 20, 3) - 0.2599) < 0.001);
+});
+
+test('a clean compounder passes several screens and converges', () => {
+  const row = runAll(good)!;
+  assert.ok(row);
+  assert.equal(screenTI(good).pass, true, screenTI(good).headline);
+  assert.ok(screenTI(good).stage! >= 3);
+  assert.equal(row.res.EM.pass, true, row.res.EM.headline);
+  assert.equal(screenBB(good).pass, true, screenBB(good).headline);
+  assert.ok(row.passes.length >= 2);
+  assert.equal(convergence([row]).length, 1);
+  assert.ok(!row.passes.includes('SD'), 'the book check is never a buy screen');
+});
+
+test('a missing figure is "not known", never a pass', () => {
+  const thin: AsInput = { ...good, evidence: [], r: { t: 'X', mc: 2000, px: 100, avgVol30: 100_000 } };
+  const ti = screenTI(thin);
+  assert.equal(ti.pass, false);
+  assert.ok(ti.checks.some((c) => c.state === 'na'));
+  assert.equal(screenEPS(thin).verdict, 'NA');
+  assert.equal(screenHB(thin).verdict, 'WATCH');   // too few criteria known → never Build
+});
+
+test('EPS: a low-confidence 10× never outranks a supported 5× (note rule)', () => {
+  const hot: AsInput = { ...good, evidence: [], r: { ...good.r, fcfmT: -5, roceP: 30, roceTTM: 25, revTTMYoY: 45, revAYoY: 45, revQYoY: 45, pe: 12 } };
+  const e = screenEPS(hot);
+  assert.equal(e.confidence, 'Low');
+  assert.notEqual(e.verdict, 'BUILD');
+});
+
+test('Hold / Sell: ROCE down + growth gone = SELL; ROCE down while growing = HOLD (capex phase)', () => {
+  const broken = screenSD({ ...good, r: { ...good.r, revAYoY: 4, revTTMYoY: 3, revQYoY: 2, roceTTM: 12, roceP: 20 } });
+  assert.equal(broken.verdict, 'AVOID'); assert.match(broken.headline, /^SELL/);
+  const capex = screenSD({ ...good, r: { ...good.r, roceTTM: 18, roceP: 26 } });
+  assert.equal(capex.verdict, 'BUILD'); assert.match(capex.headline, /^HOLD/);
+});
+
+test('lenders are not scored on margin / FCF screens', () => {
+  const bank = runAll({ ...good, ind: 'Non Banking Financial Company (NBFC)' })!;
+  assert.equal(bank.res.TI.verdict, 'NA'); assert.equal(bank.res.HB.verdict, 'NA');
+});

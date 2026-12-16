@@ -1,0 +1,460 @@
+// zzz1396 — AI SCREENERS: five advanced screens that replace the owner's manual routine. Pure (no I/O), unit-tested in
+// lib/__tests__/zzz1396-ai-screeners.test.ts. "AI" here means rules that read every source the portal already keeps
+// (screener snapshot figures + the Intelligence evidence from earnings, guidance, filings, radar, events, capex, themes,
+// flows) — no model call, no new spend.
+//
+// The five screens, one per question the owner asks by hand:
+//   TI  🧬 Transformation Inflection — where is the company on the 10-stage ladder, how many of the 15 transformations are
+//        happening at once, and do the numbers validate it? (owner's ladder + Story → Evidence → Score → Action images)
+//   EPS 💹 EPS 5-Bagger Path — can EPS grow enough, and the P/E re-rate enough, for 5× in four years? (owner's 5-bagger EPS doc:
+//        work backwards, unchanged-P/E case first, re-rating as a separate step, confidence by evidence)
+//   HB  🏔 100-Bagger Compounder — the 15-criteria /150 score of the 100-bagger scanner reports, from real figures
+//   EM  🚀 Earnings Momentum Leader — strong result + Stage 2 + RS leader near highs, Suresh's EMA ladder and "do not chase"
+//   RC  🔄 Rotation & Smart Money — leading theme + money / filing catalyst + improving RS, before the move is rewarded
+// Every check says PASS / FAIL / NOT KNOWN with the figure behind it. A missing figure never passes.
+// Owner rules applied to all five: small and mid companies only, enough trading to enter and exit.
+
+export type Mkt = 'IN' | 'US';
+export type ScreenId = 'TI' | 'EPS' | 'HB' | 'EM' | 'RC' | 'BB' | 'SD';
+export type Verdict = 'BUILD' | 'ADD' | 'WATCH' | 'EARLY' | 'AVOID' | 'NA';
+export type CheckState = 'pass' | 'fail' | 'na';
+export interface Check { id: string; label: string; state: CheckState; why: string }
+export interface ScreenResult {
+  id: ScreenId; score: number; pass: boolean; verdict: Verdict; headline: string; checks: Check[];
+  /** TI: ladder stage 1–10 (0 = none) · EPS: modelled 4-year price multiple */
+  stage?: number; multiple?: number | null; klass?: string; confidence?: 'High' | 'Medium' | 'Low';
+  missing: string[];
+}
+export interface EvidenceLine { family: string; tool: string; line: string; date: string | null }
+export interface AsInput {
+  m: Mkt; t: string; n: string; ind: string | null;
+  /** snapshot row (stock screener) */
+  r: Record<string, any>;
+  rs: number | null;
+  evidence: EvidenceLine[];
+  held: boolean; rejected: boolean;
+}
+
+export const SCREENS: Array<{ id: ScreenId; icon: string; name: string; question: string; source: string }> = [
+  { id: 'TI', icon: '🧬', name: 'Transformation Inflection', question: 'Is the business changing — and is it far enough up the ladder that the numbers prove it?', source: '10-Stage Inflection Ladder · Story → Evidence → Score → Action · 15 multibagger transformation patterns' },
+  { id: 'EPS', icon: '💹', name: 'EPS 5-Bagger Path', question: 'Can earnings per share, and then the P/E, get this stock to 5× in about four years?', source: '5-Bagger EPS note: work backwards, earnings bridge, separate re-rating, sensitivity, confidence' },
+  { id: 'HB', icon: '🏔', name: '100-Bagger Compounder', question: 'Does it have the traits of past 100-baggers: runway, moat, cash, owners, price?', source: '100-Bagger Scanner reports (USA + India, Mar–Apr 2026): 15 criteria, /150' },
+  { id: 'EM', icon: '🚀', name: 'Earnings Momentum Leader', question: 'Did a strong result just meet a strong chart — and is it still buyable, not chased?', source: "O'Neil / Minervini / Weinstein + Suresh K's rules (10-21-63 EMA ladder, add on strength, size first)" },
+  { id: 'RC', icon: '🔄', name: 'Rotation & Smart Money', question: 'Is money rotating into its theme, with a filing or deal behind it, before the move is rewarded?', source: 'Suresh K rotation notes · Theme Rotation · Inflection Radar · smart-money deals · special situations' },
+  { id: 'BB', icon: '🏗', name: 'Base → Breakout (500-bagger pattern)', question: 'Is a good, small business leaving a long quiet base on heavy volume — the real entry, not bottom fishing?', source: '500-Baggers study (neglect → trigger → breakout → staircase) · Visual Pattern Library (cup, VCP, flat base, RS before price)' },
+  { id: 'SD', icon: '🛡', name: 'Hold / Sell Check (your book)', question: 'For what you own: is the character intact — hold through the noise — or has growth or return on capital broken?', source: '100-Bagger Framework (advanced): master sell framework, ROCE rule, 2-weak-quarters rule, never sell on price alone' },
+];
+
+export const LARGE_CAP: Record<Mkt, number> = { IN: 30_000, US: 10_000 };   // ₹ Cr / $ million
+export const MIN_CAP: Record<Mkt, number> = { IN: 300, US: 200 };
+export const MIN_TRADED: Record<Mkt, number> = { IN: 2, US: 2 };            // ₹ Cr / $ million a day
+
+const num = (v: unknown): number | null => { const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN; return Number.isFinite(x) ? x : null; };
+const pct = (v: number | null, d = 0) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`);
+const f1 = (v: number | null, d = 1) => (v == null ? '—' : v.toFixed(d));
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const ck = (id: string, label: string, ok: boolean | null, why: string): Check => ({ id, label, state: ok == null ? 'na' : ok ? 'pass' : 'fail', why });
+
+export function tradedOf(m: Mkt, r: Record<string, any>): number | null {
+  const px = num(r.px ?? r.scanPx), vol = num(r.avgVol30);
+  return px != null && vol != null ? (m === 'IN' ? px * vol / 1e7 : px * vol / 1e6) : null;
+}
+/** The owner's universe rule: small / mid, listed long enough to have figures, liquid enough. Returns a reason when out. */
+export function outOfUniverse(m: Mkt, r: Record<string, any>): string | null {
+  const mc = num(r.mc);
+  if (mc == null) return 'no market value';
+  if (mc > LARGE_CAP[m]) return 'large company';
+  if (mc < MIN_CAP[m]) return 'too small';
+  const tv = tradedOf(m, r);
+  if (tv != null && tv < MIN_TRADED[m]) return 'thinly traded';
+  return null;
+}
+const LENDER_RE = /\b(bank|banks|nbfc|finance|financ|lending|lender|insurance|asset management|housing finance|microfinance|capital markets?|broker|reit|invit)\b/i;
+export const isLender = (ind: string | null) => !!ind && LENDER_RE.test(ind);
+const CYCLICAL_RE = /\b(steel|iron|metal|mining|aluminium|aluminum|copper|cement|sugar|oil|gas|refin|petro|coal|fertili[sz]er|commodity|shipping|paper|textile|real estate|construction|airline|chemicals? \(commodity\))\b/i;
+const MEGATREND_RE = /\b(defen[cs]e|aerospace|electronic|semiconductor|power|electric|renewable|solar|wind|data|software|cloud|cyber|pharma|cdmo|biotech|healthcare|capital goods|industrial machinery|ev\b|battery|railway|water|automation|robot|telecom|fintech|payment)\b/i;
+
+const text = (x: AsInput) => x.evidence.map((e) => e.line).join(' · ').toLowerCase();
+const hasFam = (x: AsInput, f: string) => x.evidence.some((e) => e.family === f);
+const famLine = (x: AsInput, f: string) => x.evidence.find((e) => e.family === f)?.line ?? null;
+const earnTier = (x: AsInput): 'BLOCKBUSTER' | 'STRONG' | null => { const l = famLine(x, 'EARNINGS') || ''; return /BLOCKBUSTER/.test(l) ? 'BLOCKBUSTER' : /STRONG/.test(l) ? 'STRONG' : null; };
+
+/** common figures, worked out once */
+export interface Figs {
+  revQ: number | null; revT: number | null; revA: number | null; epsQ: number | null; epsT: number | null;
+  opmT: number | null; opmF: number | null; gm: number | null; fcfm: number | null; nm: number | null;
+  roce: number | null; roceF: number | null; roe: number | null; de: number | null; deF: number | null; pe: number | null;
+  mc: number | null; prom: number | null; hiPct: number | null; p3m: number | null; p1y: number | null;
+}
+export function figs(x: AsInput): Figs {
+  const r = x.r;
+  const px = num(r.px ?? r.scanPx), hi = num(r.hi52);
+  return {
+    revQ: num(r.revQYoY), revT: num(r.revTTMYoY), revA: num(r.revAYoY), epsQ: num(r.epsQYoY), epsT: num(r.epsTTMYoY),
+    opmT: num(r.opmTTM), opmF: num(r.opmFY), gm: num(r.gmFY), fcfm: num(r.fcfmT ?? r.fcfmTTM), nm: num(r.nmTTM),
+    roce: num(r.roceTTM ?? r.roceFY), roceF: num(r.roceP ?? r.roceFY), roe: num(r.roeTTM ?? r.roeFY), de: num(r.de), deF: num(r.deFY),
+    pe: num(r.pe), mc: num(r.mc), prom: num(r.prom), hiPct: px != null && hi != null && hi > 0 ? (px / hi) * 100 : null,
+    p3m: num(r.perf3M), p1y: num(r.perf1Y),
+  };
+}
+const revGrowth = (g: Figs) => g.revQ ?? g.revT ?? g.revA;
+
+// ═══ 1. TRANSFORMATION INFLECTION ════════════════════════════════════════════
+const LADDER: Array<{ stage: number; label: string; re: RegExp | null }> = [
+  { stage: 1, label: 'Strategy announced', re: /\b(strategy|plan to|targets?|guid|vision|roadmap)\b/ },
+  { stage: 2, label: 'Partnership / capex approved', re: /\b(capex|joint venture|\bjv\b|partnership|tie-up|collaboration|acqui)/ },
+  { stage: 3, label: 'Facility ready', re: /\b(commission|plant (is )?ready|facility (is )?ready|new (plant|facility|line)|capacity (added|commissioned))/ },
+  { stage: 4, label: 'Customer qualification', re: /\b(qualif|approv|usfda|\beir\b|certif|validated|empanel)/ },
+  { stage: 5, label: 'First commercial order', re: /\b(order|contract|letter of award|\bloa\b|offtake|supply agreement)/ },
+  { stage: 6, label: 'First revenue', re: /\b(commercial production|first revenue|production (started|began|commenced)|ramp[- ]?up)/ },
+  { stage: 7, label: 'Revenue accelerates', re: null },
+  { stage: 8, label: 'Margin expands', re: null },
+  { stage: 9, label: 'Second / third customer', re: /\b(second customer|new customers?|new market|export|new geograph|repeat order)/ },
+  { stage: 10, label: 'Capacity expanded again', re: /\b(expansion|phase[- ]?(2|ii)|brownfield|greenfield|doubl|capacity expan)/ },
+];
+export const TRANSFORMS: Array<{ id: number; label: string }> = [
+  { id: 1, label: 'Low → high margin' }, { id: 2, label: 'Commodity → CDMO / specialty' }, { id: 3, label: 'Debt → growth' },
+  { id: 4, label: 'Traditional → technology' }, { id: 5, label: 'Capacity inflection' }, { id: 6, label: 'Customer inflection' },
+  { id: 7, label: 'Parent transformation' }, { id: 8, label: 'Acquisition transformation' }, { id: 9, label: 'Product-mix shift' },
+  { id: 10, label: 'TAM expansion' }, { id: 11, label: 'Export inflection' }, { id: 12, label: 'Utilisation inflection' },
+  { id: 13, label: 'Recurring revenue' }, { id: 14, label: 'Consolidation winner' }, { id: 15, label: 'Perception (not counted)' },
+];
+
+export function ladderStage(x: AsInput, g: Figs): { stage: number; reached: number[] } {
+  const tx = text(x);
+  const reached: number[] = [];
+  for (const s of LADDER) {
+    if (s.re) { if (tx && s.re.test(tx)) reached.push(s.stage); continue; }
+    const rg = revGrowth(g);
+    if (s.stage === 7 && rg != null && rg >= 25 && (g.revA == null || rg >= g.revA + 8)) reached.push(7);
+    if (s.stage === 8 && g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1.5) reached.push(8);
+  }
+  // stages 7–8 from figures alone need some business story behind them (a filing / radar / event line)
+  const story = reached.some((s) => s <= 6 || s >= 9);
+  const stage = reached.length ? Math.max(...(story ? reached : reached.filter((s) => s < 7)), 0) : 0;
+  return { stage: stage || (reached.length ? 0 : 0), reached };
+}
+
+export function transformations(x: AsInput, g: Figs, reached: number[]): number[] {
+  const tx = text(x), out: number[] = [];
+  const has = (re: RegExp) => !!tx && re.test(tx);
+  const rg = revGrowth(g);
+  if (g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 2) out.push(1);
+  if (has(/\b(cdmo|crams|custom (manufactur|synthesis)|specialty)/)) out.push(2);
+  if ((g.de != null && g.deF != null && g.deF - g.de >= 0.15 && (rg ?? 0) > 10) || has(/\b(deleverag|debt[- ]free|repaid|prepaid)/)) out.push(3);
+  if (has(/\b(semiconductor|\bai\b|data cent|electronics|defen[cs]e electronic|\bev\b|battery|software|digital)/)) out.push(4);
+  if (reached.includes(3) || reached.includes(10)) out.push(5);
+  if (reached.includes(5) || reached.includes(4)) out.push(6);
+  if (has(/\b(open offer|takeover|new promoter|change in control|stake acquired|parent)/)) out.push(7);
+  if (has(/\bacqui/)) out.push(8);
+  if (has(/\b(mix|premium|value[- ]added|higher[- ]margin product)/)) out.push(9);
+  if (has(/\b(new categor|new segment|new vertical|diversif|enter(s|ed|ing)? (the|a|new))/)) out.push(10);
+  if (has(/\bexport/)) out.push(11);
+  if (has(/utili[sz]ation/) || ((rg ?? 0) >= 20 && g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1)) out.push(12);
+  if (has(/\b(recurring|repeat order|annuity|subscription|long[- ]term (contract|agreement)|multi[- ]year)/)) out.push(13);
+  if (x.rs != null && x.rs >= 85 && (rg ?? 0) >= 20 || has(/market share/)) out.push(14);
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
+export function screenTI(x: AsInput): ScreenResult {
+  const g = figs(x);
+  const { stage, reached } = ladderStage(x, g);
+  const tr = transformations(x, g, reached);
+  const tx = text(x);
+  const rg = revGrowth(g);
+  // Story → Evidence checklist (11)
+  const list: Array<[string, boolean | null]> = [
+    ['Management statement (concall / filing)', hasFam(x, 'RADAR') || hasFam(x, 'EVENT') || hasFam(x, 'GUIDANCE') || null],
+    ['Guidance quantified', hasFam(x, 'GUIDANCE') || null],
+    ['Capex / partnership / JV', reached.includes(2) || null],
+    ['Facility ready / commissioned', reached.includes(3) || null],
+    ['Customer qualification / approval', reached.includes(4) || null],
+    ['Commercial order received', reached.includes(5) || null],
+    ['Commercial production / ramp-up', reached.includes(6) || null],
+    ['Revenue visibility (order book / guidance)', (!!tx && /order ?book|backlog|visibility/.test(tx)) || hasFam(x, 'GUIDANCE') || null],
+    ['Margin improvement', g.opmT != null && g.opmF != null ? g.opmT - g.opmF >= 1 : null],
+    ['Free cash flow improving', g.fcfm != null ? g.fcfm > 0 : null],
+    ['Second customer / product / market', reached.includes(9) || null],
+  ];
+  const evid = list.filter(([, v]) => v === true).length;
+  const valid: Check[] = [
+    ck('v-rev', 'Revenue growth ≥ 15%', rg == null ? null : rg >= 15, `revenue ${pct(rg)}`),
+    ck('v-mgn', 'EBITDA / operating margin rising', g.opmT == null || g.opmF == null ? null : g.opmT >= g.opmF, `operating margin ${f1(g.opmF)}% → ${f1(g.opmT)}%`),
+    ck('v-cash', 'Cash conversion (FCF positive)', g.fcfm == null ? null : g.fcfm > 0, `FCF margin ${pct(g.fcfm)}`),
+    ck('v-roic', 'Return on capital not falling', g.roce == null || g.roceF == null ? null : g.roce >= g.roceF - 1, `ROCE ${f1(g.roceF)}% → ${f1(g.roce)}%`),
+    ck('v-val', 'Valuation sane (P/E ≤ 80, PEG ≤ 2)', g.pe == null ? null : g.pe > 0 && g.pe <= 80 && (g.epsT == null || g.epsT <= 0 || g.pe / g.epsT <= 2), `P/E ${f1(g.pe)} · EPS growth ${pct(g.epsT)}`),
+  ];
+  const vPass = valid.filter((c) => c.state === 'pass').length;
+  const stagePts = stage >= 3 && stage <= 8 ? 25 : stage >= 9 ? 18 : stage === 2 ? 12 : stage === 1 ? 5 : 0;
+  const score = Math.round(stagePts + (evid / 11) * 30 + (Math.min(tr.length, 5) / 5) * 25 + (vPass / 5) * 20);
+  const checks: Check[] = [
+    ck('stage', 'Ladder stage in the sweet spot (3–8)', stage === 0 ? null : stage >= 3 && stage <= 8, stage ? `stage ${stage} · ${LADDER[stage - 1].label}` : 'no business evidence on file'),
+    ck('tr', '3+ transformations at once', tr.length >= 3, tr.length ? tr.map((i) => TRANSFORMS[i - 1].label).join(', ') : 'none found'),
+    ck('evid', 'Evidence checklist ≥ 7 of 11', evid >= 7, `${evid} of 11 — ${list.filter(([, v]) => v === true).map(([l]) => l).join('; ') || 'nothing proven yet'}`),
+    ...valid,
+  ];
+  const pass = stage >= 3 && tr.length >= 3 && vPass >= 3;
+  let verdict: Verdict = evid >= 9 ? 'BUILD' : evid >= 7 ? 'ADD' : evid >= 5 ? 'WATCH' : evid >= 3 ? 'EARLY' : 'AVOID';
+  if (vPass < 3 && (verdict === 'BUILD' || verdict === 'ADD')) verdict = 'WATCH';
+  const missing = list.filter(([, v]) => v !== true).map(([l]) => l).slice(0, 4);
+  return { id: 'TI', score, pass, verdict, stage, checks, missing,
+    headline: `${stage ? `Stage ${stage} (${LADDER[stage - 1].label})` : 'No ladder evidence'} · ${tr.length} transformation${tr.length === 1 ? '' : 's'} · evidence ${evid}/11 · numbers ${vPass}/5` };
+}
+
+// ═══ 2. EPS 5-BAGGER PATH ════════════════════════════════════════════════════
+export const YEARS = 4;
+/** EPS CAGR needed for `target`× in `years` at an exit P/E, from today's P/E. */
+export const requiredCagr = (target: number, pe: number, exitPe: number, years = YEARS) => Math.pow((target * pe) / exitPe, 1 / years) - 1;
+export function epsPath(g: Figs, quality: boolean): { growth: number; epsMult: number; exitPe: number; atSamePe: number; withExit: number; parts: string[] } | null {
+  if (g.pe == null || g.pe <= 0) return null;
+  const rev = [g.revT, g.revA, g.revQ].filter((v): v is number => v != null);
+  if (!rev.length && g.epsT == null) return null;
+  const revG = rev.length ? clamp(rev.reduce((a, b) => a + b, 0) / rev.length, -20, 50) : null;
+  const lift = g.opmT != null && g.opmF != null && g.opmT > g.opmF ? Math.min(5, (g.opmT - g.opmF) * 1.5) : 0;
+  let gr = revG != null ? revG * 0.85 + lift : (g.epsT as number) * 0.6;
+  const parts = [`revenue ${pct(revG)} a year × 0.85 (fade)`, lift ? `+${lift.toFixed(1)} pts margin lift` : 'no margin lift'];
+  if (g.epsT != null && revG != null && g.epsT < gr) { gr = (gr + Math.max(g.epsT, -20)) / 2; parts.push(`averaged with EPS ${pct(g.epsT)}`); }
+  gr = clamp(gr, -10, 45);
+  const epsMult = Math.pow(1 + gr / 100, YEARS);
+  // re-rating is a separate scenario: quality earns up to 25–30×; a stretched P/E de-rates
+  const exitPe = g.pe > 40 ? (quality ? 30 : 22) : quality ? clamp(Math.max(g.pe, 20), 15, 30) : clamp(Math.min(g.pe, 20), 10, 20);
+  return { growth: gr, epsMult, exitPe, atSamePe: epsMult, withExit: epsMult * exitPe / g.pe, parts };
+}
+export function screenEPS(x: AsInput): ScreenResult {
+  const g = figs(x);
+  const quality = (g.roce ?? 0) >= 18 && (g.fcfm ?? -1) > 0;
+  const p = epsPath(g, quality);
+  const tier = earnTier(x);
+  const conf: Array<[string, boolean | null]> = [
+    ['Recent STRONG / BLOCKBUSTER result', tier ? true : null],
+    ['Guidance on file (raised / quantified)', hasFam(x, 'GUIDANCE') || null],
+    ['Cash backs the profit (FCF positive)', g.fcfm == null ? null : g.fcfm > 0],
+    ['Return on capital rising', g.roce == null || g.roceF == null ? null : g.roce > g.roceF],
+    ['Order / capacity evidence', hasFam(x, 'EVENT') || hasFam(x, 'RADAR') || null],
+  ];
+  const confN = conf.filter(([, v]) => v === true).length;
+  const confidence: 'High' | 'Medium' | 'Low' = confN >= 3 ? 'High' : confN === 2 ? 'Medium' : 'Low';
+  if (!p) return { id: 'EPS', score: 0, pass: false, verdict: 'NA', headline: 'No P/E or growth figures — the earnings path cannot be modelled', checks: [ck('pe', 'Positive P/E', null, `P/E ${f1(g.pe)}`)], missing: ['P/E and growth figures'], multiple: null, confidence };
+  const pe = g.pe as number;   // epsPath returns null without a positive P/E
+  const need5 = requiredCagr(5, pe, p.exitPe) * 100;
+  const invalid = (g.revT ?? 0) < -5 && (g.epsT ?? 0) < -10;
+  const klass = invalid ? 'Thesis invalidated' : p.withExit >= 5 ? (confidence === 'Low' ? 'Upside case only' : 'Supported 5× candidate') : p.withExit >= 3 ? 'Research candidate' : 'Below target';
+  const score = Math.round(clamp((p.withExit / 5) * 70, 0, 100) * (confidence === 'High' ? 1 : confidence === 'Medium' ? 0.85 : 0.65));
+  const checks: Check[] = [
+    ck('growth', `Supported EPS growth ≥ needed (${need5.toFixed(0)}% a year for 5× at ${p.exitPe.toFixed(0)}× exit)`, p.growth >= need5, `modelled ${p.growth.toFixed(0)}% a year — ${p.parts.join(', ')}`),
+    ck('same', 'At today’s P/E: 2×+ in 4 years', p.atSamePe >= 2, `${p.atSamePe.toFixed(1)}× with no re-rating (P/E ${f1(g.pe)})`),
+    ck('exit', 'With justified exit P/E: 5×', p.withExit >= 5, `${p.withExit.toFixed(1)}× at ${p.exitPe.toFixed(0)}× (${quality ? 'quality earns a higher multiple' : 'no re-rating without ROCE ≥ 18% and positive FCF'})`),
+    ...conf.map(([l, v], i) => ck(`c${i}`, l, v, v === true ? 'on file' : v === false ? 'no' : 'not known')),
+    ck('val', 'Entry P/E not stretched (≤ 40)', pe <= 40, `P/E ${f1(g.pe)}`),
+  ];
+  const verdict: Verdict = invalid ? 'AVOID' : klass === 'Supported 5× candidate' ? (confidence === 'High' ? 'BUILD' : 'ADD') : klass === 'Upside case only' || klass === 'Research candidate' ? 'WATCH' : 'EARLY';
+  return { id: 'EPS', score, pass: !invalid && p.withExit >= 5 && confidence !== 'Low', verdict, multiple: Math.round(p.withExit * 10) / 10, klass, confidence, checks,
+    missing: conf.filter(([, v]) => v !== true).map(([l]) => l).slice(0, 3),
+    headline: `${klass} · ${p.withExit.toFixed(1)}× in 4 yrs (EPS ${p.epsMult.toFixed(1)}×, P/E ${f1(g.pe, 0)} → ${p.exitPe.toFixed(0)}) · ${confidence} confidence` };
+}
+
+// ═══ 3. 100-BAGGER COMPOUNDER (/150) ═════════════════════════════════════════
+export function screenHB(x: AsInput): ScreenResult {
+  const g = figs(x), r = x.r;
+  const rg = g.revT ?? g.revA ?? g.revQ;
+  const peg = g.pe != null && g.pe > 0 && g.epsT != null && g.epsT > 0 ? g.pe / g.epsT : null;
+  const catalysts = ['EVENT', 'RADAR', 'GUIDANCE', 'EARNINGS'].filter((f) => hasFam(x, f)).length;
+  const crit: Array<{ id: string; label: string; v: number | null; why: string }> = [
+    { id: 'tam', label: 'Future TAM / theme', v: hasFam(x, 'THEME') ? 9 : x.ind && MEGATREND_RE.test(x.ind) ? 8 : x.ind ? 5 : null, why: x.ind || 'industry not known' },
+    { id: 'moat', label: 'Moat (gross margin)', v: g.gm == null ? null : g.gm >= 50 ? 9 : g.gm >= 35 ? 7 : g.gm >= 25 ? 5 : 3, why: `gross margin ${pct(g.gm)}` },
+    { id: 'infl', label: 'Financial inflection', v: [rg != null && rg >= 20, g.opmT != null && g.opmF != null && g.opmT > g.opmF, g.fcfm != null && g.fcfm > 0].filter(Boolean).length * 3 + 1, why: `revenue ${pct(rg)}, margin ${f1(g.opmF)}→${f1(g.opmT)}%, FCF ${pct(g.fcfm)}` },
+    { id: 'owner', label: 'Founder / promoter skin', v: x.m === 'IN' ? (g.prom == null ? null : g.prom >= 50 ? 9 : g.prom >= 40 ? 7 : g.prom >= 30 ? 5 : 3) : null, why: x.m === 'IN' ? `promoter ${pct(g.prom)}` : 'insider holding not in our data' },
+    { id: 'roce', label: 'Return on capital', v: g.roce == null ? null : g.roce >= 30 ? 10 : g.roce >= 20 ? 8 : g.roce >= 15 ? 6 : g.roce >= 10 ? 4 : 2, why: `ROCE ${pct(g.roce)}` },
+    { id: 'cycle', label: 'Cycle resilience', v: x.ind ? (CYCLICAL_RE.test(x.ind) ? 4 : 8) : null, why: x.ind ? (CYCLICAL_RE.test(x.ind) ? 'cyclical industry' : 'not a commodity cycle') : 'industry not known' },
+    { id: 'quality', label: 'Earnings quality (cash vs profit)', v: g.fcfm == null || g.nm == null ? null : g.fcfm >= g.nm * 0.7 && g.fcfm > 0 ? 9 : g.fcfm > 0 ? 6 : 3, why: `FCF ${pct(g.fcfm)} vs net margin ${pct(g.nm)}` },
+    { id: 'oplev', label: 'Operating leverage', v: num(r.ebitdaTTMYoY) == null || g.revT == null ? null : (num(r.ebitdaTTMYoY) as number) - g.revT >= 10 ? 9 : (num(r.ebitdaTTMYoY) as number) - g.revT >= 0 ? 6 : 3, why: `EBITDA ${pct(num(r.ebitdaTTMYoY))} vs revenue ${pct(g.revT)}` },
+    { id: 'alloc', label: 'Capital allocation (low debt, good ROE)', v: g.de == null ? null : g.de <= 0.3 && (g.roe ?? 0) >= 15 ? 9 : g.de <= 0.8 ? 6 : 3, why: `debt/equity ${f1(g.de, 2)}, ROE ${pct(g.roe)}` },
+    { id: 'val', label: 'Valuation runway (PEG)', v: peg == null ? (g.pe == null ? null : 3) : peg <= 1 ? 10 : peg <= 1.5 ? 8 : peg <= 2 ? 6 : peg <= 3 ? 4 : 2, why: peg == null ? `P/E ${f1(g.pe)}, EPS growth ${pct(g.epsT)}` : `PEG ${peg.toFixed(2)}` },
+    { id: 'size', label: 'Size runway (small base)', v: g.mc == null ? null : x.m === 'IN' ? (g.mc <= 2_000 ? 10 : g.mc <= 5_000 ? 8 : g.mc <= 15_000 ? 6 : 4) : (g.mc <= 1_000 ? 10 : g.mc <= 3_000 ? 8 : g.mc <= 7_000 ? 6 : 4), why: `market value ${g.mc == null ? '—' : x.m === 'IN' ? `₹${Math.round(g.mc).toLocaleString('en-IN')} Cr` : `$${Math.round(g.mc).toLocaleString('en-US')}M`}` },
+    { id: 'growth', label: 'Revenue growth', v: rg == null ? null : rg >= 30 ? 10 : rg >= 20 ? 8 : rg >= 15 ? 6 : rg >= 10 ? 4 : 2, why: `revenue ${pct(rg)}` },
+    { id: 'recog', label: 'Market recognition (RS, Stage 2)', v: x.rs == null ? null : (x.rs >= 80 ? 7 : x.rs >= 60 ? 5 : 3) + (num(r.twSt) === 2 ? 2 : 0), why: `RS ${x.rs ?? '—'}, stage ${num(r.twSt) ?? '—'}` },
+    { id: 'light', label: 'Capital-light (FCF margin)', v: g.fcfm == null ? null : g.fcfm >= 10 ? 10 : g.fcfm >= 5 ? 8 : g.fcfm >= 0 ? 5 : 2, why: `FCF margin ${pct(g.fcfm)}` },
+    { id: 'opt', label: 'Optionality / second act', v: clamp(3 + catalysts * 2 + (hasFam(x, 'THEME') ? 1 : 0), 0, 10), why: `${catalysts} catalyst source${catalysts === 1 ? '' : 's'} on file` },
+  ];
+  const known = crit.filter((c) => c.v != null);
+  // Decision Atlas: 8 DNA axes 1–10, /80; match ≥ 0.85 = buy candidate, < 0.70 = skip (not-known axis counts 5)
+  const v = (id: string) => crit.find((c) => c.id === id)?.v ?? null;
+  const setup = x.rs == null && num(r.twSt) == null ? null : clamp(Math.round(((x.rs ?? 50) / 100) * 6 + (num(r.twSt) === 2 ? 4 : num(r.twSt) === 1 ? 2 : 0)), 1, 10);
+  const dna: Array<[string, number | null]> = [
+    ['Revenue growth', v('growth')], ['Operating leverage', v('oplev')], ['ROCE trajectory', v('roce') == null ? null : clamp((v('roce') as number) + (g.roce != null && g.roceF != null && g.roce > g.roceF ? 1 : 0), 1, 10)],
+    ['Tailwind years', v('tam')], ['Capital efficiency', v('alloc') == null && v('light') == null ? null : Math.round(((v('alloc') ?? 5) + (v('light') ?? 5)) / 2)],
+    ['Promoter quality', x.m === 'IN' ? v('owner') : null], ['SMID window', v('size')], ['Setup health', setup],
+  ];
+  const dnaTotal = dna.reduce((a, [, s]) => a + (s ?? 5), 0);
+  const match = dnaTotal / 80;
+  // a not-known criterion counts 5 (neutral) so a thin record is not rewarded or punished; the count is shown
+  const total = crit.reduce((a, c) => a + (c.v ?? 5), 0);
+  const klass = total >= 130 ? 'Potential 50–100×' : total >= 120 ? 'Strong 25–50×' : total >= 110 ? 'Solid 10–25×' : total >= 100 ? '5–10× compounder' : 'Speculative / value';
+  const thin = known.length < 10;
+  // the DNA match decides (Atlas: "the match-score is the decision"); the /150 places it on the reports' scale
+  const verdict: Verdict = thin ? 'WATCH' : match >= 0.85 ? 'BUILD' : match >= 0.78 && total >= 110 ? 'ADD' : match >= 0.70 ? 'WATCH' : total >= 100 ? 'EARLY' : 'AVOID';
+  return { id: 'HB', score: Math.round(match * 100), pass: match >= 0.78 && total >= 110 && !thin, verdict, klass,
+    checks: [
+      ck('dna', 'DNA match ≥ 0.85 (Decision Atlas buy line; < 0.70 = skip)', match >= 0.85, `${dnaTotal}/80 = ${match.toFixed(2)} — ${dna.map(([l, s]) => `${l} ${s ?? '?'}`).join(' · ')}`),
+      ...crit.map((c) => ({ id: c.id, label: `${c.label} — ${c.v == null ? '?' : c.v}/10`, state: (c.v == null ? 'na' : c.v >= 7 ? 'pass' : 'fail') as CheckState, why: c.why })),
+    ],
+    missing: crit.filter((c) => c.v == null).map((c) => c.label).slice(0, 4),
+    headline: `DNA ${dnaTotal}/80 (${match.toFixed(2)}) · ${total}/150 · ${klass}${thin ? ` · only ${known.length} of 15 known` : ''}` };
+}
+
+// ═══ 4. EARNINGS MOMENTUM LEADER ═════════════════════════════════════════════
+export function screenEM(x: AsInput): ScreenResult {
+  const g = figs(x), r = x.r;
+  const tier = earnTier(x);
+  const strongFigs = (g.epsQ ?? -1) >= 25 && (g.revQ ?? -1) >= 20;
+  const st = num(r.twSt), h = num(r.twH), tt = num(r.tt), acc = num(r.accR), udv = num(r.udv), x50 = num(r.x50A), x10 = num(r.x10A);
+  const e10 = num(r.ema10), e21 = num(r.ema21), e50 = num(r.ema50 ?? r.sma50), px = num(r.px ?? r.scanPx);
+  const ladder = e10 != null && e21 != null && e50 != null ? e10 > e21 && e21 > e50 : null;
+  const checks: Check[] = [
+    ck('earn', 'Strong result (STRONG / BLOCKBUSTER, or EPS +25% on sales +20%)', tier || strongFigs ? true : g.epsQ == null && !tier ? null : false, tier ? famLine(x, 'EARNINGS') || tier : `EPS ${pct(g.epsQ)}, sales ${pct(g.revQ)} (latest quarter)`),
+    ck('stage', 'Confirmed Stage 2, healthy', st == null ? null : st === 2 && (h ?? 2) >= 1, `stage ${st ?? '—'}${h != null ? `, health ${h}/2` : ''}`),
+    ck('rs', 'RS rank ≥ 80 (a leader)', x.rs == null ? null : x.rs >= 80, `RS ${x.rs ?? '—'}`),
+    ck('high', 'Within 15% of the 52-week high', g.hiPct == null ? null : g.hiPct >= 85, g.hiPct == null ? '—' : `${(100 - g.hiPct).toFixed(1)}% under the high`),
+    ck('tt', 'Trend template ≥ 5 of 6', tt == null ? null : tt >= 5, `${tt ?? '—'} of 6 rules`),
+    ck('ema', 'EMA ladder 10 > 21 > 50 (Suresh: 10-21-63)', ladder, ladder == null ? '—' : `EMA10 ${f1(e10)} · EMA21 ${f1(e21)} · EMA50 ${f1(e50)}`),
+    ck('acc', 'Accumulation (grade A/B or up/down volume ≥ 1.3)', acc == null && udv == null ? null : (acc ?? 0) >= 4 || (udv ?? 0) >= 1.3, `grade ${acc ?? '—'}/5, up/down volume ${f1(udv, 2)}`),
+    ck('ext', 'Not chased: ≤ 5 ATR over the 50-day', x50 == null ? null : x50 <= 5, `${f1(x50)} ATR over the 50-day`),
+  ];
+  const core = ['earn', 'stage', 'rs'].every((id) => checks.find((c) => c.id === id)!.state === 'pass');
+  const passN = checks.filter((c) => c.state === 'pass').length;
+  const ep = num(r.epE) === 1 && (num(r.epD) ?? 99) <= 20;
+  const atEntry = x10 != null && x10 <= 1.5 && (x50 ?? 99) <= 5;
+  const score = Math.round((passN / checks.length) * 90 + (ep ? 5 : 0) + (atEntry ? 5 : 0));
+  const verdict: Verdict = core && passN >= 7 ? (atEntry ? 'BUILD' : 'WATCH') : core && passN >= 5 ? 'ADD' : passN >= 4 ? 'EARLY' : 'AVOID';
+  return { id: 'EM', score, pass: core && passN >= 6, verdict, checks,
+    missing: checks.filter((c) => c.state !== 'pass').map((c) => c.label).slice(0, 3),
+    headline: `${passN}/8 checks${ep ? ' · gap-up on results' : ''} · ${atEntry ? 'at an entry (≤ 1.5 ATR over EMA 10)' : x10 != null ? `${f1(x10)} ATR over EMA 10 — wait for a pullback` : 'entry distance not known'}${px == null ? '' : ''}` };
+}
+
+// ═══ 5. ROTATION & SMART MONEY ═══════════════════════════════════════════════
+export function screenRC(x: AsInput): ScreenResult {
+  const g = figs(x), r = x.r, tx = text(x);
+  const themeLine = famLine(x, 'THEME');
+  const flow = hasFam(x, 'FLOW') || (!!tx && /\b(warrant|preferential|promoter (buy|bought|acqui)|open offer|marquee|bulk (deal )?buy|block (deal )?buy|stake (buy|increase))/.test(tx));
+  const filing = !!tx && /\b(order|rating (upgrade|upgraded)|upgrade|contract|approval)\b/.test(tx);
+  const mrs = num(r.mrs), rsl = num(r.rslD), rsl1 = num(r.rsl1M);
+  const rsUp = mrs == null && rsl == null && rsl1 == null ? null : (mrs ?? 0) > 0 || (rsl != null && rsl <= 10) || (rsl1 ?? 0) > 0;
+  const rewarded = g.p3m == null ? null : g.p3m >= 40 || (g.p1y ?? 0) >= 150;
+  const st = num(r.twSt), wk = num(r.twWk), st12 = num(r.st12);
+  const early = st == null ? null : (st === 2 && (wk ?? 99) <= 15) || st12 === 1 || (st === 1 && (num(r.sata) ?? 0) >= 6);
+  const dlv = num(r.dlvChg);
+  const checks: Check[] = [
+    ck('theme', 'Theme / industry leading (Theme Rotation, Inflection Radar, Choke-Point)', themeLine ? true : null, themeLine || 'no theme reading on file'),
+    ck('money', 'Smart-money / promoter / warrant signal', flow || null, flow ? (famLine(x, 'FLOW') || 'deal / warrant / promoter filing') : 'none on file'),
+    ck('filing', 'Fresh filing catalyst (order, approval, rating)', filing || null, filing ? 'on file' : 'none on file'),
+    ck('rs', 'Relative strength improving', rsUp, `Mansfield RS ${f1(mrs, 2)}, RS-line high ${rsl == null ? '—' : `${rsl} sessions ago`}`),
+    ck('early', 'Early in the trend (Stage 1→2 or ≤ 15 weeks into Stage 2)', early, `stage ${st ?? '—'}${wk != null ? `, ${wk} weeks` : ''}`),
+    ck('fresh', 'Not already rewarded (3M < 40%, 1Y < 150%)', rewarded == null ? null : !rewarded, `3M ${pct(g.p3m)}, 1Y ${pct(g.p1y)}`),
+    ...(x.m === 'IN' ? [ck('dlv', 'Delivery % rising (holders, not traders)', dlv == null ? null : dlv > 0, `delivery change ${dlv == null ? '—' : `${dlv > 0 ? '+' : ''}${dlv.toFixed(1)} pts`}`)] : []),
+  ];
+  const cat = ['theme', 'money', 'filing'].filter((id) => checks.find((c) => c.id === id)!.state === 'pass').length;
+  const passN = checks.filter((c) => c.state === 'pass').length;
+  const score = Math.round((cat / 3) * 50 + (passN - cat) / (checks.length - 3) * 50);
+  const verdict: Verdict = rewarded ? 'WATCH' : cat >= 2 && passN >= 5 ? 'BUILD' : cat >= 2 && passN >= 4 ? 'ADD' : cat >= 1 && passN >= 3 ? 'WATCH' : cat >= 1 ? 'EARLY' : 'AVOID';
+  return { id: 'RC', score, pass: cat >= 2 && passN >= 4 && !rewarded, verdict, checks,
+    missing: checks.filter((c) => c.state !== 'pass').map((c) => c.label).slice(0, 3),
+    headline: `${cat}/3 catalysts (theme · money · filing) · ${passN}/${checks.length} checks${rewarded ? ' · already rewarded' : ''}` };
+}
+
+
+// ═══ 6. BASE → BREAKOUT (500-bagger pattern) ═════════════════════════════════
+export function screenBB(x: AsInput): ScreenResult {
+  const g = figs(x), r = x.r;
+  const rg = g.revT ?? g.revA ?? g.revQ;
+  const smallCap = g.mc == null ? null : g.mc <= (x.m === 'IN' ? 10_000 : 5_000);
+  const p5 = num(r.perf5Y), ath = num(r.athD), nh = num(r.nhD), dc55 = num(r.dc55D), dcW = num(r.dc20W);
+  const ctr = num(r.ctrS), ctrBo = num(r.ctrBo), vbo = num(r.vboD), vboX = num(r.vboX), wt3 = num(r.wt3);
+  const st = num(r.twSt), wk = num(r.twWk), rsl = num(r.rslD);
+  const breakout = [ath != null && ath <= 10, nh != null && nh <= 10, dc55 != null && dc55 <= 10, dcW != null && dcW <= 4, ctrBo != null && ctrBo <= 10].some(Boolean);
+  const baseNear = (ctr ?? 0) >= 60 || (wt3 ?? 0) >= 3 || num(r.dvx) === 1;
+  const neglect = p5 == null ? null : p5 <= 200;   // five years without a big run = a long quiet base, not a stock already 10× up
+  const checks: Check[] = [
+    ck('fund', 'Quality filter: sales growth > 20% and ROCE > 20%', rg == null || g.roce == null ? null : rg > 20 && g.roce > 20, `sales ${pct(rg)}, ROCE ${pct(g.roce)}`),
+    ck('size', `Small starting base (≤ ${x.m === 'IN' ? '₹10,000 Cr' : '$5B'})`, smallCap, `market value ${g.mc == null ? '—' : x.m === 'IN' ? `₹${Math.round(g.mc).toLocaleString('en-IN')} Cr` : `$${Math.round(g.mc).toLocaleString('en-US')}M`}`),
+    ck('infl', 'Earnings inflection (EPS growth ≥ 25%)', g.epsT == null && g.epsQ == null ? null : Math.max(g.epsT ?? -99, g.epsQ ?? -99) >= 25, `EPS TTM ${pct(g.epsT)}, latest quarter ${pct(g.epsQ)}`),
+    ck('neglect', 'Phase 1 — long quiet base (5-year return ≤ 200%)', neglect, `5-year return ${pct(p5)}`),
+    ck('break', 'Phase 3 — breaking out (new high / 55-day high / base pivot, ≤ 10 sessions)', breakout || baseNear ? true : ath == null && nh == null && dc55 == null && ctr == null ? null : false, breakout ? 'fresh breakout' : baseNear ? `tight base forming (VCP score ${ctr ?? '—'}${wt3 ? `, ${wt3} weeks tight` : ''})` : 'no breakout or tight base'),
+    ck('vol', 'Volume 2×+ on the breakout', vboX == null && vbo == null ? null : (vboX ?? 0) >= 2, vboX == null ? 'no volume breakout in 10 sessions' : `${vboX.toFixed(1)}× average, ${vbo} sessions ago`),
+    ck('rsfirst', 'RS line at a new high (often before price)', rsl == null ? null : rsl <= 5, rsl == null ? '—' : `RS-line high ${rsl} sessions ago`),
+    ck('stage', 'Early Stage 2 (≤ 26 weeks) — the staircase is just starting', st == null ? null : st === 2 && (wk ?? 99) <= 26 || num(r.st12) === 1, `stage ${st ?? '—'}${wk != null ? `, ${wk} weeks` : ''}`),
+  ];
+  const passN = checks.filter((c) => c.state === 'pass').length;
+  const core = ['fund', 'break'].every((id) => checks.find((c) => c.id === id)!.state === 'pass');
+  const verdict: Verdict = core && passN >= 6 ? 'BUILD' : core && passN >= 5 ? 'ADD' : passN >= 4 ? 'WATCH' : passN >= 3 ? 'EARLY' : 'AVOID';
+  return { id: 'BB', score: Math.round(passN / checks.length * 100), pass: core && passN >= 5, verdict, checks,
+    missing: checks.filter((c) => c.state !== 'pass').map((c) => c.label).slice(0, 3),
+    headline: `${passN}/8 · ${breakout ? 'breaking out' : baseNear ? 'base tightening' : 'no breakout yet'}${vboX != null && vboX >= 2 ? ` on ${vboX.toFixed(1)}× volume` : ''}` };
+}
+
+// ═══ 7. HOLD / SELL CHECK (your book) ════════════════════════════════════════
+// Master sell framework: sell on a broken thesis, collapsing capital allocation, governance, or ROCE down WITH growth gone.
+// Never on price alone (a 40–60% fall is normal for a winner). ROCE down while growth continues = capex phase = HOLD.
+export function screenSD(x: AsInput): ScreenResult {
+  const g = figs(x), r = x.r;
+  const rgA = g.revA, rgT = g.revT ?? g.revQ;
+  const growthGone = rgA == null && rgT == null ? null : (rgA ?? 99) < 10 && (rgT ?? 99) < 10;
+  const roceDown = g.roce == null || g.roceF == null ? null : g.roce < g.roceF - 2;
+  const weakQ = g.epsQ == null && g.revQ == null ? null : (g.epsQ ?? 0) < -10 && (g.revQ ?? 0) < 5;
+  const bb = num(r.bb);   // shares buyback ratio, FY: negative = shares grew (dilution)
+  const dilution = bb == null ? null : -bb;
+  const deUp = g.de == null || g.deF == null ? null : g.de - g.deF > 0.3 && g.de > 0.8;
+  const thesis = growthGone === true && roceDown === true;
+  const checks: Check[] = [
+    ck('growth', 'Growth intact (sales ≥ 10% this year or last year)', growthGone == null ? null : !growthGone, `sales last year ${pct(rgA)}, now ${pct(rgT)}`),
+    ck('roce', 'ROCE not falling — or falling while growth continues (capex phase = hold)', roceDown == null ? null : !roceDown || growthGone === false, `ROCE ${f1(g.roceF)}% → ${f1(g.roce)}%${roceDown && growthGone === false ? ' (falling, but growth continues — capex phase)' : ''}`),
+    ck('quarter', 'Latest quarter not weak (EPS not down 10%+ on flat sales)', weakQ == null ? null : !weakQ, `EPS ${pct(g.epsQ)}, sales ${pct(g.revQ)} (latest quarter)`),
+    ck('debt', 'Debt not jumping (debt / equity rise ≤ 0.3)', deUp == null ? null : !deUp, `debt/equity ${f1(g.deF, 2)} → ${f1(g.de, 2)}`),
+    ck('dil', 'No heavy dilution (shares up < 10% in the year)', dilution == null ? null : dilution < 10, dilution == null ? 'share count not in our data' : `shares ${pct(dilution, 1)} in the last full year`),
+    ck('cash', 'Cash still backs profit (FCF ≥ 0)', g.fcfm == null ? null : g.fcfm >= 0, `FCF margin ${pct(g.fcfm)}`),
+  ];
+  const failN = checks.filter((c) => c.state === 'fail').length;
+  const verdict: Verdict = thesis || failN >= 3 ? 'AVOID' : failN === 2 ? 'WATCH' : 'BUILD';
+  const action = thesis ? 'SELL — ROCE down and growth gone (the framework\'s core exit rule)' : failN >= 3 ? 'REDUCE — several checks broke' : failN === 2 ? 'WATCH — two checks weak; a second weak quarter means reduce' : 'HOLD — character intact; a price fall alone is not a reason to sell';
+  return { id: 'SD', score: Math.round((1 - failN / checks.length) * 100), pass: verdict === 'BUILD', verdict, klass: action.split(' — ')[0], checks,
+    missing: checks.filter((c) => c.state === 'na').map((c) => c.label).slice(0, 3), headline: action };
+}
+
+export const RUNNERS: Record<ScreenId, (x: AsInput) => ScreenResult> = { TI: screenTI, EPS: screenEPS, HB: screenHB, EM: screenEM, RC: screenRC, BB: screenBB, SD: screenSD };
+
+export interface AsRow {
+  key: string; m: Mkt; t: string; n: string; ind: string | null; mc: number | null; px: number | null; chg: number | null; rs: number | null;
+  held: boolean; rejected: boolean; lender: boolean;
+  res: Record<ScreenId, ScreenResult>;
+  /** screens passed */
+  passes: ScreenId[];
+  evidence: EvidenceLine[];
+}
+/** Run all five screens on one company (null when outside the owner's universe). */
+export function runAll(x: AsInput): AsRow | null {
+  if (outOfUniverse(x.m, x.r)) return null;
+  const lender = isLender(x.ind);
+  const res = {} as Record<ScreenId, ScreenResult>;
+  for (const id of Object.keys(RUNNERS) as ScreenId[]) {
+    // margin / FCF / capacity screens do not fit a lender's accounts — said so instead of a misleading score
+    if (lender && (id === 'TI' || id === 'HB')) { res[id] = { id, score: 0, pass: false, verdict: 'NA', headline: 'Not scored for lenders (margins and FCF do not fit their accounts)', checks: [], missing: [] }; continue; }
+    res[id] = RUNNERS[id](x);
+  }
+  const passes = (Object.keys(res) as ScreenId[]).filter((id) => id !== 'SD' && res[id].pass);   // the book check is not a buy screen
+  return { key: `${x.m}:${x.t}`, m: x.m, t: x.t, n: x.n, ind: x.ind, mc: num(x.r.mc), px: num(x.r.px ?? x.r.scanPx), chg: num(x.r.chg), rs: x.rs,
+    held: x.held, rejected: x.rejected, lender, res, passes, evidence: x.evidence.slice(0, 8) };
+}
+
+const VERDICT_RANK: Record<Verdict, number> = { BUILD: 0, ADD: 1, WATCH: 2, EARLY: 3, AVOID: 4, NA: 5 };
+/** Ranked list for one screen: passes first, then verdict, then score. */
+export function rankFor(rows: AsRow[], id: ScreenId, limit = 80): AsRow[] {
+  return rows.filter((r) => r.res[id].verdict !== 'NA' && r.res[id].verdict !== 'AVOID' && !r.rejected)
+    .sort((a, b) => Number(b.res[id].pass) - Number(a.res[id].pass) || VERDICT_RANK[a.res[id].verdict] - VERDICT_RANK[b.res[id].verdict] || b.res[id].score - a.res[id].score)
+    .slice(0, limit);
+}
+/** Names that pass two or more screens — the owner's "independent confirmations". */
+export function convergence(rows: AsRow[], limit = 60): AsRow[] {
+  return rows.filter((r) => r.passes.length >= 2 && !r.rejected)
+    .sort((a, b) => b.passes.length - a.passes.length || avgScore(b) - avgScore(a))
+    .slice(0, limit);
+}
+export const avgScore = (r: AsRow) => { const s = r.passes.map((id) => r.res[id].score); return s.length ? Math.round(s.reduce((a, b) => a + b, 0) / s.length) : 0; };

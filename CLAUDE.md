@@ -5001,3 +5001,13 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   lock, clone, delete — `drawing-style.tsx`). Cells: L log scale (mc:cell-log:v1), EMA / volume last-value axis tags (mcLastValues),
   charts from the shared chart-load-cache, Command Center prefetches the next 2 rows + previous row (Next / ↓ instant).
   TradingView desktop app is granted READ only (screenshots) — its settings dialog cannot be opened by Claude.
+- zzz1396 (16 Dec): 🤖 AI Screeners `/ai-screeners` (Discover hub, first tab; IN / US; ?view=CV|TI|EPS|HB|EM|RC|BB|SD; ?market=US).
+  Rules only, no model call: `lib/ai-screeners/core.ts` (pure, tests zzz1396) over the stock-screener snapshot + Intelligence
+  evidence (KV intelligence-tab:v1:latest), `server.ts` (30-min memo per market), route `/api/v1/ai-screeners` (GET lists, POST
+  {market,tickers} = Hold/Sell check). Seven screens from the owner's documents: TI Transformation Inflection (10-stage ladder,
+  11-item evidence list, 15 patterns, 5 validation checks), EPS 5-Bagger Path (required CAGR, unchanged-P/E case, separate exit
+  P/E, confidence — low-confidence never Build), HB 100-Bagger (Decision Atlas 8-axis DNA /80 decides: ≥0.85 Build, <0.70 skip;
+  15 criteria /150 shown), EM Earnings Momentum Leader (strong result + Stage 2 + RS 80 + EMA ladder + not > 5 ATR over the 50-day),
+  RC Rotation & Smart Money, BB Base → Breakout (500-baggers study), SD Hold/Sell (sell framework: ROCE down AND growth gone = sell,
+  ROCE down while growing = hold). Convergence = 2+ buy screens. Universe ₹300–30,000 Cr / $200M–10B, ≥ ₹2 Cr / $2M a day; lenders
+  n/a on TI/HB. Logbook REJECTED names hidden in the browser; Watch / Reject buttons write lib/decisions. Not back-tested.

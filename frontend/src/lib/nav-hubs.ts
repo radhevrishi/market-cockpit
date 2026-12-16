@@ -69,6 +69,7 @@ export const HUBS: Hub[] = [
   {
     id: 'discover', label: 'Discover', icon: '🔍', home: '/screeners', blurb: 'Find new names: screens, the lab, radars, multibaggers.',
     tabs: [
+      { href: '/ai-screeners', label: 'AI Screeners', us: '/ai-screeners?market=US', more: [{ href: '/ai-screeners?view=CV', label: 'Convergence' }, { href: '/ai-screeners?view=SD', label: 'Hold / Sell check' }] },   // zzz1396
       { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
       { href: '/company-lab', label: 'Company Lab', more: [{ href: '/stock-sheet', label: 'Stock Sheet' }] },
       { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/hundred-baggers', label: 'Future 100-baggers' }] },

@@ -1,0 +1,89 @@
+// zzz1396 — AI Screeners: run the seven screens over the stock-screener snapshot (both markets) with the Intelligence evidence
+// laid on. No model call, no new data spend: everything comes from what the portal already stores. 30-minute memo per market.
+import { getSnapshot } from '@/lib/screener/snapshot-cache';
+import { rsRanks } from '@/lib/screener/rs-rank';
+import { kvGet } from '@/lib/kv';
+import { INTEL_KEY, type IntelPayload } from '@/lib/intelligence/run';
+import { runAll, rankFor, convergence, outOfUniverse, RUNNERS, SCREENS, type AsInput, type AsRow, type Mkt, type ScreenId, type EvidenceLine, type ScreenResult } from './core';
+
+export const AS_VERSION = 'as-1';
+const MEMO_MS = 30 * 60_000;
+const memo = new Map<Mkt, { at: number; p: Promise<AsMarket> }>();
+
+export interface AsMarket {
+  v: string; market: Mkt; at: string; snapshotAt: string | null; intelAt: string | null;
+  universe: number; skipped: Record<string, number>;
+  lists: Record<Exclude<ScreenId, 'SD'>, AsRow[]>; convergence: AsRow[];
+  counts: Record<string, number>;
+  /** rows behind the lists, so the page can look a company up by key */
+  index: Record<string, AsRow>;
+}
+
+const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
+const yieldNow = () => new Promise<void>((res) => setImmediate(res));
+
+async function intelMap(m: Mkt): Promise<{ at: string | null; by: Map<string, { ev: EvidenceLine[]; held: boolean; rejected: boolean }> }> {
+  const by = new Map<string, { ev: EvidenceLine[]; held: boolean; rejected: boolean }>();
+  const doc = await kvGet<IntelPayload>(INTEL_KEY).catch(() => null);
+  for (const r of doc?.rows ?? []) {
+    if (r.market !== m) continue;
+    by.set(bare(r.ticker), { ev: (r.evidence ?? []).map((e) => ({ family: e.family, tool: e.tool, line: e.line, date: e.date })), held: !!r.held, rejected: false });   // the owner's logbook rejects live in his browser — the page hides them
+  }
+  return { at: doc?.at ?? null, by };
+}
+
+async function build(m: Mkt): Promise<AsMarket> {
+  const [snap, intel] = await Promise.all([getSnapshot(m), intelMap(m)]);
+  const rows: any[] = (snap?.rows as any[]) ?? [];
+  const rs = rsRanks(rows);
+  const out: AsRow[] = [];
+  const skipped: Record<string, number> = {};
+  let i = 0;
+  for (const r of rows) {
+    if (++i % 150 === 0) await yieldNow();
+    const t = bare(r.t); if (!t) continue;
+    const why = outOfUniverse(m, r);
+    if (why) { skipped[why] = (skipped[why] || 0) + 1; continue; }
+    const iv = intel.by.get(t);
+    const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], held: !!iv?.held, rejected: !!iv?.rejected };
+    const row = runAll(x);
+    if (row) out.push(row);
+  }
+  const ids = SCREENS.map((s) => s.id).filter((id) => id !== 'SD') as Array<Exclude<ScreenId, 'SD'>>;
+  const lists = {} as AsMarket['lists'];
+  const counts: Record<string, number> = { universe: out.length };
+  for (const id of ids) { lists[id] = rankFor(out, id, 60); counts[id] = out.filter((r) => r.res[id].pass).length; }
+  const conv = convergence(out, 60);
+  counts.convergence = out.filter((r) => r.passes.length >= 2).length;
+  const index: Record<string, AsRow> = {};
+  for (const r of [...Object.values(lists).flat(), ...conv]) index[r.key] = slim(r);
+  return { v: AS_VERSION, market: m, at: new Date().toISOString(), snapshotAt: (snap as any)?.builtAt ?? null, intelAt: intel.at,
+    universe: out.length, skipped, lists: mapLists(lists), convergence: conv.map(slim), counts, index };
+}
+/** Lists carry only what the table needs; the full checks sit in `index` once per company. */
+const thin = (r: AsRow): AsRow => ({ ...r, evidence: [], res: Object.fromEntries(Object.entries(r.res).map(([k, v]) => [k, { ...v, checks: [] }])) as unknown as AsRow['res'] });
+const slim = (r: AsRow): AsRow => ({ ...r, evidence: r.evidence.slice(0, 6) });
+const mapLists = (l: AsMarket['lists']) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v.map(thin)])) as AsMarket['lists'];
+
+export function getAiScreeners(m: Mkt, force = false): Promise<AsMarket> {
+  const hit = memo.get(m);
+  if (hit && !force && Date.now() - hit.at < MEMO_MS) return hit.p;
+  const p = build(m).catch((e) => { memo.delete(m); throw e; });
+  memo.set(m, { at: Date.now(), p });
+  return p;
+}
+
+/** Hold / Sell check for named holdings — run on any company in the snapshot (large ones too: you own them). */
+export async function bookCheck(m: Mkt, tickers: string[]): Promise<Array<{ t: string; n: string; found: boolean; res: ScreenResult | null }>> {
+  const snap = await getSnapshot(m);
+  const by = new Map<string, any>();
+  for (const r of (snap?.rows as any[]) ?? []) by.set(bare(r.t), r);
+  const intel = await intelMap(m);
+  const rs = rsRanks((snap?.rows as any[]) ?? []);
+  return tickers.slice(0, 150).map((t0) => {
+    const t = bare(t0); const r = by.get(t);
+    if (!r) return { t, n: t, found: false, res: null };
+    const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: intel.by.get(t)?.ev ?? [], held: true, rejected: false };
+    return { t, n: x.n, found: true, res: RUNNERS.SD(x) };
+  });
+}
