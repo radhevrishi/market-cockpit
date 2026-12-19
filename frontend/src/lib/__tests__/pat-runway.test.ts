@@ -9,7 +9,7 @@ const now = Date.parse('2026-12-19T12:00:00Z');
 const annual = ['Mar 2023', 'Mar 2024', 'Mar 2025', 'Mar 2026'];
 const quarters = ['Dec 2024', 'Mar 2025', 'Jun 2025', 'Sep 2025', 'Dec 2025', 'Mar 2026', 'Jun 2026', 'Sep 2026'];
 const company = { t: 'EXAMPLE', n: 'Example Grid', ind: 'Heavy Electrical Equipment', sec: null, mc: 6500, perf3M: 25 };
-const liquid = { ...company, tvSec: 'Producer Manufacturing', px: 100, scanPx: null, avgVol30: 300_000 };
+const liquid = { ...company, tvSec: 'Producer Manufacturing', px: 100, avgVol30: 300_000 };
 
 function raw(pat: number): InRaw {
   const sales = [260, 270, 280, 290, 330, 350, 370, 390];
