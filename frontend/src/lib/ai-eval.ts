@@ -76,7 +76,7 @@ export function matchRow(r: ExtractedGuidance, e: EvalExpect): boolean {
 }
 
 export interface CaseScore { id: string; expected: number; found: number; truePos: number; falsePos: number; falseNeg: number; rows: number; costUsd: number; ms: number; status: string; /** what was filed, for diagnosing a miss */ filed?: Array<{ metric: string; period: string; low: number | null; high: number | null; unit: string | null; growthLow?: number | null }> }
-export interface EvalScore { cases: CaseScore[]; precision: number | null; recall: number | null; falsePositiveRate: number | null; costUsd: number; avgMs: number; promptVersion: string | null; model: string | null; at: string }
+export interface EvalScore { cases: CaseScore[]; expectedCases: number; completed: boolean; blockedReason: string | null; precision: number | null; recall: number | null; falsePositiveRate: number | null; costUsd: number; avgMs: number; promptVersion: string | null; model: string | null; at: string }
 
 /** Pure: score one case's filed rows. A filed row that matches nothing expected is a false positive. */
 export function scoreCase(c: EvalCase, rows: ExtractedGuidance[]): Omit<CaseScore, 'costUsd' | 'ms' | 'status'> {
@@ -90,12 +90,15 @@ export function scoreCase(c: EvalCase, rows: ExtractedGuidance[]): Omit<CaseScor
   return { id: c.id, expected: c.expect.length, found: rows.length, truePos: tp, falsePos: fp, falseNeg: c.expect.length - tp, rows: rows.length };
 }
 
-export function summarise(cases: CaseScore[], meta: { promptVersion: string | null; model: string | null; at: string }): EvalScore {
+export function summarise(cases: CaseScore[], meta: { promptVersion: string | null; model: string | null; at: string }, expectedCases = cases.length, blockedReason: string | null = null): EvalScore {
   const tp = cases.reduce((a, c) => a + c.truePos, 0), fp = cases.reduce((a, c) => a + c.falsePos, 0), fn = cases.reduce((a, c) => a + c.falseNeg, 0);
   const negs = cases.filter((c) => c.expected === 0);
+  const completed = cases.length === expectedCases && !blockedReason;
   return {
-    cases, precision: tp + fp ? Math.round((tp / (tp + fp)) * 1000) / 1000 : null, recall: tp + fn ? Math.round((tp / (tp + fn)) * 1000) / 1000 : null,
-    falsePositiveRate: negs.length ? Math.round((negs.filter((c) => c.falsePos > 0).length / negs.length) * 1000) / 1000 : null,
+    cases, expectedCases, completed, blockedReason,
+    precision: completed && tp + fp ? Math.round((tp / (tp + fp)) * 1000) / 1000 : null,
+    recall: completed && tp + fn ? Math.round((tp / (tp + fn)) * 1000) / 1000 : null,
+    falsePositiveRate: completed && negs.length ? Math.round((negs.filter((c) => c.falsePos > 0).length / negs.length) * 1000) / 1000 : null,
     costUsd: Math.round(cases.reduce((a, c) => a + c.costUsd, 0) * 10000) / 10000, avgMs: cases.length ? Math.round(cases.reduce((a, c) => a + c.ms, 0) / cases.length) : 0,
     ...meta,
   };
@@ -105,6 +108,7 @@ export function summarise(cases: CaseScore[], meta: { promptVersion: string | nu
 export async function runGuidanceEval(): Promise<EvalScore> {
   const x = await import('./ai-guidance-extract');
   const out: CaseScore[] = []; let model: string | null = null;
+  let blockedReason: string | null = null;
   const runs: any[] = [];   // zzz1050: the eval's model calls, recorded as job 'ai-eval' (best-effort)
   const deps = { callModel: x.realCallModel, availability: x.realAvailability, now: () => new Date(), nonce: () => Math.random().toString(36).slice(2, 10), selectPassages: (t: string) => t } as any;
   for (const c of GUIDANCE_GOLDEN) {
@@ -113,10 +117,13 @@ export async function runGuidanceEval(): Promise<EvalScore> {
     const r = await x.extractDoc(doc, deps, { timeoutMs: 45_000 }).catch((e: any) => ({ status: 'error', rows: [], costUsd: 0, note: String(e?.message || e) } as any));
     model = r.model || model;
     if (Array.isArray(r.runs)) runs.push(...r.runs.map((x: any) => ({ ...x, job: 'ai-eval' })));
+    if (r.stop === 'cap' || r.stop === 'unavailable') {
+      blockedReason = r.note || 'The AI provider could not complete the evaluation.';
+      break;
+    }
     const sc = scoreCase(c, r.rows || []);
     out.push({ ...sc, costUsd: Number(r.costUsd || 0), ms: Date.now() - t0, status: r.status, ...(sc.falsePos || sc.falseNeg ? { filed: (r.rows || []).map((x: ExtractedGuidance) => ({ metric: x.metric, period: x.period, low: x.low, high: x.high, unit: x.unit, growthLow: x.growthPctLow ?? null })) } : {}) });
-    if (r.stop === 'cap' || r.stop === 'unavailable') break;
   }
   if (runs.length) await (await import('./ai-runs')).writeRunRecords(runs).catch(() => 0);
-  return summarise(out, { promptVersion: x.EXTRACT_PROMPT_VERSION, model, at: new Date().toISOString() });
+  return summarise(out, { promptVersion: x.EXTRACT_PROMPT_VERSION, model, at: new Date().toISOString() }, GUIDANCE_GOLDEN.length, blockedReason);
 }

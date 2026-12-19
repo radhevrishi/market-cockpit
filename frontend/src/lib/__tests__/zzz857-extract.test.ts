@@ -329,6 +329,16 @@ describe('availability (never a silent pass)', () => {
     const r = await extractDoc(manQ4, deps({ model: () => ({ ok: false, kind: 'spend_cap', status: 402, message: 'Monthly AI cap reached ($60.00 of $60)' }) }));
     assert.equal(r.status, 'unavailable'); assert.equal(r.stop, 'cap');
   });
+  test('a retired model stops the batch without marking any document extracted', async () => {
+    const kv = fakeKv();
+    const store = fakeStore([manQ4, manQ1]);
+    const d = deps({ kv, store, model: () => ({ ok: false, kind: 'model_unavailable', status: 404, message: 'The model has been deprecated' }) });
+    const run = await runExtraction(d, { concurrency: 1 });
+    assert.equal(run.stoppedBy, 'unavailable');
+    assert.equal(d.calls.model, 1);
+    assert.deepEqual(store.marked, []);
+    assert.equal(kv.store.has(resultKey(manQ4.docId)), false);
+  });
   test('garbled / tiny text → unreadable without a model call', async () => {
     const d = deps();
     const r = await extractDoc(doc({ docId: 'tiny-doc-01', text: 'scan' }), d);

@@ -132,6 +132,17 @@ describe('verifyClaim', () => {
     assert.equal(((await kv.get<any>(QUEUE_KEY)).items as any[]).length, 2, 'claims stay queued');
   });
 
+  test('a retired model leaves the claim queued without a failure verdict', async () => {
+    const kv = fakeKv();
+    await kv.set(QUEUE_KEY, mergeQueue({ items: [], updatedAt: null }, [claim()], new Date()).queue);
+    const d = deps({ kv, model: { ok: false, kind: 'model_unavailable', status: 404, message: 'The model has been deprecated' } });
+    const run = await runVerification(d);
+    assert.equal(run.stoppedBy, 'unavailable');
+    assert.equal(run.checked, 0);
+    assert.equal(run.queueAfter, 1);
+    assert.equal(kv.store.has(verdictKey('c1')), false);
+  });
+
   test('cap reached before the run → unavailable, no model calls', async () => {
     const kv = fakeKv();
     await kv.set(QUEUE_KEY, mergeQueue({ items: [], updatedAt: null }, [claim()], new Date()).queue);

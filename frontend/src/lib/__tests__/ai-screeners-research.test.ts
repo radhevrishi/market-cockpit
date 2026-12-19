@@ -123,6 +123,14 @@ test('ranking is deterministic, all passes survive and near misses have their ow
   assert.deepEqual(ranked.matches, rankCandidates(rows.reverse()).matches);
 });
 
+test('an empty screen reports the most common gap across all evaluated rows', () => {
+  const weak = cash({ de: 1.2, revQYoY: 0, epsQYoY: 0, pe: 0 });
+  const ranked = rankCandidates([cash({ de: 1.2 }), cash({ de: null }), weak]);
+  assert.equal(ranked.matches.length, 0);
+  assert.equal(ranked.review.length, 2);
+  assert.deepEqual(ranked.topGap, { label: 'Debt / equity from 0 to 0.8', count: 3 });
+  assert.equal(rankCandidates([cash(), weak]).topGap, undefined);
+});
 test('GET rejects invalid markets and stale snapshots, then returns fresh US financial results without a Radar call', async () => {
   const { NextRequest } = await import('next/server');
   const { GET } = await import('../../app/api/v1/ai-screeners/research/route');

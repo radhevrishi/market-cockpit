@@ -23,6 +23,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { ruleVerify } from './rule-verify';   // zzz1155
+import { isUnavailableAiModel } from './ai-model-unavailable';
 const rulesTriedKey = (id: string) => `ai-verify:rules-tried:v1:${id}`;
 import type {
   LocatedDoc, RunStatus, VerificationSummary, VerifyBasis, VerifyClaim, VerifyExtracted, VerifyStatus, VerifyVerdict,
@@ -335,7 +336,7 @@ export function buildUserPrompt(claim: VerifyClaim, excerpt: string, nonce: stri
 export interface FetchedDoc { text: string; failure: string | null }
 export type ModelCallResult =
   | { ok: true; raw: unknown; costUsd: number; model: string }
-  | { ok: false; kind: 'no_key' | 'spend_cap' | 'error'; status: number; message: string };
+  | { ok: false; kind: 'no_key' | 'spend_cap' | 'model_unavailable' | 'error'; status: number; message: string };
 export interface KvIo {
   get<T = any>(k: string): Promise<T | null>;
   set(k: string, v: any, ttlS?: number): Promise<void>;
@@ -410,6 +411,7 @@ export async function verifyClaim(claim: VerifyClaim, deps: VerifyDeps, prevAtte
   if (!res.ok) {
     if (res.kind === 'spend_cap') return { ...base('verification_unavailable', res.message || 'monthly AI cap reached', { provider: av.provider, model: av.model }), stop: 'cap' };
     if (res.kind === 'no_key') return { ...base('verification_unavailable', res.message || 'no API key configured', { provider: av.provider, model: av.model }), stop: 'unavailable' };
+    if (res.kind === 'model_unavailable') return { ...base('verification_unavailable', res.message, { provider: av.provider, model: av.model }), stop: 'unavailable' };
     return base('error', `model call failed (HTTP ${res.status}): ${res.message}`, { provider: av.provider, model: av.model });
   }
   const v = validateModelAnswer(res.raw);
@@ -819,8 +821,9 @@ export async function realCallModel(req: { system: string; user: string; maxToke
   try { resp = await m.anthropicMessages('ai-verify', body, { signal: AbortSignal.timeout(Math.max(3_000, Math.min(45_000, req.timeoutMs ?? 45_000))) }); }
   catch (e: any) { return { ok: false, kind: 'error', status: 0, message: redact(e?.name === 'TimeoutError' ? 'model call timed out' : e?.message || 'model call failed') }; }
   if (!resp.ok) {
-    let type = ''; let message = `HTTP ${resp.status}`;
-    try { const j: any = await resp.json(); type = String(j?.error?.type || ''); message = String(j?.error?.message || message); } catch { /* keep status */ }
+    let type = ''; let code = ''; let message = `HTTP ${resp.status}`;
+    try { const j: any = await resp.json(); type = String(j?.error?.type || ''); code = String(j?.error?.code || ''); message = String(j?.error?.message || message); } catch { /* keep status */ }
+    if (isUnavailableAiModel(resp.status, message, code || type)) return { ok: false, kind: 'model_unavailable', status: resp.status, message: redact(message) };
     const kind = resp.status === 402 || type === 'spend_cap' ? 'spend_cap' : type === 'no_key' ? 'no_key' : 'error';
     return { ok: false, kind, status: resp.status, message: redact(message) };
   }

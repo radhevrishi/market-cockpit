@@ -218,7 +218,19 @@ export function ledgerPassComplete(resp: any): boolean { return Number(resp?.ski
 /** ai-eval.yml: red below precision 0.90 or recall 0.80. */
 export function aiEvalPasses(resp: any): boolean {
   const p = resp?.precision, r = resp?.recall;
-  return typeof p === 'number' && typeof r === 'number' && p >= 0.9 && r >= 0.8;
+  return resp?.completed !== false && typeof p === 'number' && typeof r === 'number' && p >= 0.9 && r >= 0.8;
+}
+
+function aiBatchFailure(r: CallResult): JobOutcome | null {
+  const run = r.json?.run;
+  const attempted = Number(run?.attempted ?? run?.checked ?? 0);
+  if (run?.stoppedBy === 'unavailable' || run?.stoppedBy === 'no_store') {
+    return { ok: false, status: r.status, error: run.unavailableReason || `AI batch stopped: ${run.stoppedBy}` };
+  }
+  if (attempted > 0 && Number(run?.errors || 0) >= attempted) {
+    return { ok: false, status: r.status, error: run.errorSample || `All ${attempted} attempted AI checks failed` };
+  }
+  return null;
 }
 
 async function aiVerifyJob(ctx: JobCtx): Promise<JobOutcome> {
@@ -227,6 +239,8 @@ async function aiVerifyJob(ctx: JobCtx): Promise<JobOutcome> {
     if (Date.now() >= ctx.deadline) break;
     const r = await ctx.call(`/api/v1/ai-verify?limit=${left.n}&maxUsd=${left.usd.toFixed(4)}`, { method: 'POST', timeoutMs: 75_000, retry: false });
     if (r.status !== 200) return fail(r, 'ai-verify');
+    const failure = aiBatchFailure(r);
+    if (failure) return failure;
     const nx = aiVerifyNext(left, r.json?.run);
     ctx.log(`round ${round}: checked=${r.json?.run?.checked ?? '?'} stoppedBy=${r.json?.run?.stoppedBy ?? '?'} queueAfter=${r.json?.run?.queueAfter ?? '?'}`);
     left = { n: nx.n, usd: nx.usd };
@@ -258,6 +272,8 @@ async function guidanceExtractJob(ctx: JobCtx): Promise<JobOutcome> {
     if (r.status !== 200) return fail(r, 'guidance-extract');
     // zzz928: another reader (a hand-run workflow) holds the run lock — wait and try again instead of ending the job
     if (r.json?.run?.stoppedBy === 'locked') { await ctx.sleep(20_000); continue; }
+    const failure = aiBatchFailure(r);
+    if (failure) return failure;
     const nx = guidanceExtractNext(usd, r.json?.run);
     usd = nx.usd; total += nx.done;
     if (!nx.again) break;
@@ -372,6 +388,7 @@ async function dataWatchJob(ctx: JobCtx): Promise<JobOutcome> {
 async function aiEvalJob(ctx: JobCtx): Promise<JobOutcome> {
   const r = await ctx.call('/api/v1/ai-eval?run=1', { timeoutMs: 300_000, retry: false });
   if (!r.ok) return fail(r, 'ai-eval');
+  if (r.json?.completed === false) return { ok: false, status: r.status, error: `AI quality check incomplete: ${r.json.blockedReason || 'the full evaluation set was not read'}` };
   if (!aiEvalPasses(r.json)) return { ok: false, status: r.status, error: `guidance extractor below the bar: precision ${r.json?.precision} recall ${r.json?.recall} (need ≥0.90 / ≥0.80)` };
   return { ok: true, status: r.status };
 }
