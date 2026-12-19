@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { readDecisions, DECISION_META, type Decision, type DecisionStatus } from '@/lib/decisions';
+import { compound, projectJourneyGoal, type JourneyGoal } from '@/lib/journey-goal';
 
 const C = {
   bg: 'var(--mc-bg-0)', card: 'var(--mc-bg-1)', card2: 'var(--mc-bg-2)',
@@ -33,15 +34,59 @@ const MONO: CSSProperties = { fontFamily: 'ui-monospace, "SF Mono", Menlo, monos
 const CAGRS = [10, 15, 20, 22, 25, 30, 35, 40] as const;
 const HORIZONS = [5, 10, 15, 20, 25] as const; // zzz308 — added 5Y, removed 30Y
 
-function compound(start: number, cagrPct: number, years: number): number {
-  return start * Math.pow(1 + cagrPct / 100, years);
-}
-
 function fmtCr(v: number): string {
   if (!isFinite(v)) return '—';
   if (v >= 100) return `₹${(v).toFixed(0)} cr`;
   if (v >= 10) return `₹${v.toFixed(1)} cr`;
   return `₹${v.toFixed(2)} cr`;
+}
+
+function PersonalJourneyGoal() {
+  const [goal, setGoal] = useState<JourneyGoal | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/v1/journey-goal', { cache: 'no-store', signal: controller.signal })
+      .then(async r => { if (r.ok) setGoal((await r.json()).goal ?? null); }).catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+  const plan = goal ? projectJourneyGoal(goal) : null;
+  if (!goal || !plan) return null;
+  const amount = (cr: number) => cr < 1 ? `₹${(cr * 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })} lakh`
+    : `₹${cr.toLocaleString('en-IN', { maximumFractionDigits: 2 })} crore`;
+  const stats = [
+    { label: 'Time to goal', value: `${plan.years.toFixed(1)} years` },
+    { label: 'Required multiple', value: `${plan.multiple.toFixed(2)}×` },
+    { label: 'Required total return', value: `+${plan.returnPct.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%` },
+  ];
+  return (
+    <section aria-labelledby="personal-journey-goal" style={{ background: C.card, border: '1px solid ' + C.borderStrong, borderTop: '3px solid ' + C.cyan, borderRadius: 9, padding: '16px 18px' }}>
+      <h2 id="personal-journey-goal" style={{ fontSize: 'clamp(20px, 3vw, 29px)', margin: 0 }}>{amount(goal.startingCr)} → {amount(goal.targetCr)}</h2>
+      <p style={{ margin: '4px 0 14px', color: C.muted, fontSize: 13 }}>{goal.cagrPct}% annual compounding · From December {goal.startYear}</p>
+      <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: 12, margin: '0 0 14px' }}>
+        {stats.map(s => <div key={s.label}><dt style={{ fontSize: 12, color: C.muted }}>{s.label}</dt>
+          <dd style={{ margin: '3px 0 0', fontSize: 20, fontWeight: 800, ...MONO }}>{s.value}</dd></div>)}
+      </dl>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }} aria-label="Projected milestones">
+        {plan.milestones.filter(m => [3, 5, 8, 10, plan.final.year].includes(m.year)).map(m => (
+          <div key={m.year} style={{ flex: '1 1 112px', background: C.card2, padding: '7px 10px', borderRadius: 6 }}>
+            <div style={{ color: C.muted, fontSize: 12 }}>Dec {m.calendarYear} · Year {m.year}</div>
+            <strong style={{ fontSize: 15, color: m.year === plan.final.year ? C.green : C.text }}>{amount(m.capitalCr)}</strong>
+          </div>
+        ))}
+      </div>
+      <details style={{ marginTop: 12, fontSize: 13 }}>
+        <summary style={{ cursor: 'pointer', color: C.cyan }}>Year-by-year projection</summary>
+        <table aria-label="Projected capital by year" style={{ borderCollapse: 'collapse', maxWidth: 420, width: '100%', marginTop: 6, ...MONO }}>
+          <thead><tr><th scope="col" style={{ textAlign: 'left' }}>December</th><th scope="col" style={{ textAlign: 'right' }}>Projected capital</th></tr></thead>
+          <tbody>{plan.milestones.map(m => <tr key={m.year} style={{ borderTop: '1px solid ' + C.border }}>
+            <th scope="row" style={{ textAlign: 'left', fontWeight: 400, padding: '4px 0' }}>{m.calendarYear}</th>
+            <td style={{ textAlign: 'right', color: m.year === plan.final.year ? C.green : C.text }}>{amount(m.capitalCr)}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>
+      <p style={{ fontSize: 12, color: C.muted, margin: '8px 0 0' }}>Projection assumes annual compounding before tax and fees, with no deposits or withdrawals.</p>
+    </section>
+  );
 }
 
 // ─── "YOUR RECORD" HELPERS (PATCH — realized-performance scorecard) ─────────
@@ -254,12 +299,9 @@ export default function JourneyPage() {
           <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: C.cyan, letterSpacing: '-0.5px' }}>
             🚀 The Journey
           </h1>
-          <div style={{ marginTop: 6, fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
-            Wealth compounding is not magic, it is mathematics &middot; patience &middot; discipline.
-            Top rows (10% &middot; 15%) frame the opportunity cost of staying in FD / index funds;
-            target band (20% &mdash; 40%) is the actual hunting ground.
-          </div>
         </div>
+
+        <PersonalJourneyGoal />
 
         {/* ─── DAILY QUOTE ──────────────────────────────────────────── */}
         <div style={{ background: 'linear-gradient(135deg, var(--mc-bg-1), var(--mc-bg-2))', border: '1px solid ' + QUOTES[todayQuoteIdx].color + '55', borderLeft: '4px solid ' + QUOTES[todayQuoteIdx].color, borderRadius: 8, padding: '16px 20px', position: 'relative' }}>

@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import ResearchPanel from './ResearchPanel';
+import PatRunwayPanel from './PatRunwayPanel';
 import styles from './research.module.css';
 import type { Lens } from '@/lib/ai-screeners/research';
 import { SCREENS, TRANSFORMS, type AsRow, type ScreenId, type ScreenResult, type Verdict } from '@/lib/ai-screeners/core';
@@ -14,10 +15,11 @@ import { readDecisions, decisionLookup, setDecision, subscribeDecisions, type De
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
 const LS = 'mc:ai-screeners:v1';
 type Mkt = 'IN' | 'US';
-type Tab = 'overview' | 'CV' | ScreenId | 'how' | Lens;
+type Tab = 'overview' | 'CV' | ScreenId | 'how' | Lens | 'PAT';
 const researchViews = [
   { id: 'PROOF', name: 'Execution Proof', question: 'Which Indian companies have filing evidence of execution and financial results to support it?' },
   { id: 'CASH', name: 'Cash-backed Acceleration', question: 'Whose sales growth is picking up with positive cash flow and controlled debt?' },
+  { id: 'PAT', name: '₹1,000 Cr PAT Runway', question: 'Which Indian businesses with ₹100–400 Cr in trailing profit have evidence of a path to ₹1,000 Cr?' },
 ] as const;
 const VERDICT: Record<Verdict, { label: string; color: string }> = {
   BUILD: { label: 'Build', color: C.green }, ADD: { label: 'Add', color: C.cyan }, WATCH: { label: 'Watch', color: C.amber },
@@ -68,14 +70,14 @@ export default function AiScreenersPage() {
   const [book, setBook] = useState<Record<Mkt, any[] | null>>({ IN: null, US: null });
 
   const [ready, setReady] = useState(false);
-  const research = tab === 'PROOF' || tab === 'CASH';
+  const research = tab === 'PROOF' || tab === 'CASH' || tab === 'PAT';
   useEffect(() => {
     let saved: { market?: string; tab?: string } = {};
     try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { /* ignore */ }
     const u = new URLSearchParams(location.search);
     const view = u.get('view') || saved.tab || 'overview';
     if (['overview', 'how', 'CV', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
-    const selected = u.get('market') || (u.get('view') === 'PROOF' ? 'IN' : saved.market);
+    const selected = u.get('market') || (u.get('view') === 'PROOF' || u.get('view') === 'PAT' ? 'IN' : saved.market);
     setMarket(selected === 'US' ? 'US' : 'IN');
     setDec(readDecisions());
     setReady(true);
@@ -127,8 +129,9 @@ export default function AiScreenersPage() {
   }, [d, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
   const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
 
+  const selectTab = (id: Tab) => { if (id === 'PAT') setMarket('IN'); setTab(id); setOpen(null); };
   const tabBtn = (id: Tab, label: string, n?: number) => (
-    <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setOpen(null); }} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+    <button key={id} aria-pressed={tab === id} onClick={() => selectTab(id)} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
       {label}{n != null ? <span style={{ color: C.muted, marginLeft: 6 }}>{n}</span> : null}
     </button>
   );
@@ -138,7 +141,6 @@ export default function AiScreenersPage() {
     <div style={{ padding: '16px 20px', color: C.text, fontSize: 14 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>🤖 AI Screeners</h1>
-        <span style={{ color: C.muted }}>Nine screens · Execution Proof covers India only · small &amp; mid companies · every check shows its figure</span>
         <span style={{ flex: 1 }} />
         {(['IN', 'US'] as Mkt[]).map((m) => (
           <button key={m} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
@@ -160,7 +162,10 @@ export default function AiScreenersPage() {
         {tabBtn('how', '📖 How it works')}
         </div>
       </div>
-      {research && <ResearchPanel key={market + tab} market={market} view={tab} decisions={dec} india={() => setMarket('IN')} />}
+      {(tab === 'PROOF' || tab === 'CASH') && <ResearchPanel key={market + tab} market={market} view={tab} decisions={dec} india={() => setMarket('IN')} />}
+      {tab === 'PAT' && (market === 'IN' ? <PatRunwayPanel decisions={dec} /> : <div className={styles.panel}>
+        <p>The ₹1,000 Cr PAT screen uses Indian company accounts.</p><button type="button" onClick={() => setMarket('IN')}>View India</button>
+      </div>)}
       {!research && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
       {ready && !research && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
       {!research && d && (
@@ -173,7 +178,7 @@ export default function AiScreenersPage() {
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 10 }}>
             {researchViews.map(s => (
-              <button key={s.id} onClick={() => setTab(s.id)} style={{ background: C.bg, border: '1px solid ' + C.border, borderRadius: 8, padding: 12, cursor: 'pointer', textAlign: 'left', color: C.text2 }}>
+              <button key={s.id} onClick={() => selectTab(s.id)} style={{ background: C.bg, border: '1px solid ' + C.border, borderRadius: 8, padding: 12, cursor: 'pointer', textAlign: 'left', color: C.text2 }}>
                 <b style={{ display: 'block', fontSize: 15, marginBottom: 6, color: C.cyan }}>{s.name} →</b>
                 {s.question}
               </button>
