@@ -85,6 +85,11 @@ const tally = (findings) => {
 async function gainers(market) {
   console.log(`▶ gainers ${market}: reading the board fresh`);
   const scan = await call(`/api/v1/ai-gainers?market=${market}&limit=15&fresh=1`, {}, 120_000);
+  if (!scan?.ok || scan.source_list?.error) throw new Error(scan?.source_list?.error || 'Daily gainer scan failed');
+  const date = scan.run?.sessionDate;
+  if (!date || !scan.run.isFinal || (market === 'US' && scan.source_list?.move_window !== '1D')) {
+    throw new Error(`No completed daily gainer scan for ${market}`);
+  }
   const scanned = scan?.scanned || [];
   if (!scanned.length) { console.log(`::warning title=gainers ${market}::no gainers list was read — nothing researched`); return; }
   const rows = scanned.map((g) => ({ ticker: g.ticker, company: g.company, move_pct: g.move_pct, volume: g.volume ?? null, price: g.price ?? null, market_cap: g.market_cap ?? null, perf: g.perf ?? null, filed_result: !!g.matched }));
@@ -92,7 +97,11 @@ async function gainers(market) {
   if (market === 'IN') await prefetchScreener(rows.map((r) => r.ticker));
   let last = null;
   for (let i = 0; i < 30; i++) {
-    const j = await call('/api/v1/ai-gainers/research', { method: 'POST', body: JSON.stringify({ market, rows: i === 0 ? rows : [], budget_ms: 40_000, ...(i === 0 && process.env.REPROCESS === '1' ? { reprocess: true } : {}) }) }, 110_000, 1);
+    const first = !last;
+    const j = await call('/api/v1/ai-gainers/research', { method: 'POST', body: JSON.stringify({
+      market, date, rows: first ? rows : [], budget_ms: 40_000,
+      ...(first ? { move_window: '1D', scan_at: scan.generated_at, reprocess: process.env.REPROCESS === '1' } : {}),
+    }) }, 110_000, 1);
     if (!j) { await sleep(10_000); continue; }
     last = j;
     console.log(`  pass ${i + 1}: researched ${j.researched_now ?? '?'} · remaining ${j.remaining} · ${JSON.stringify(tally(j.findings))}`);
@@ -101,13 +110,14 @@ async function gainers(market) {
   // A source that refused under the burst usually answers a little later.
   for (let k = 0; k < 3 && last && Object.values(last.findings || {}).some((f) => f.status === 'source_failed'); k++) {
     await sleep(20_000 * (k + 1));
-    const j = await call('/api/v1/ai-gainers/research', { method: 'POST', body: JSON.stringify({ market, rows: [], budget_ms: 40_000, retry_failed: true }) }, 110_000, 1);
+    const j = await call('/api/v1/ai-gainers/research', { method: 'POST', body: JSON.stringify({ market, date, rows: [], budget_ms: 40_000, retry_failed: true }) }, 110_000, 1);
     if (!j) break;
     last = j;
     console.log(`  retry ${k + 1}: ${JSON.stringify(tally(j.findings))}`);
   }
   const t = tally(last?.findings);
   console.log(`::notice title=gainers ${market}::${JSON.stringify(t)} · model reads today ${last?.model_reads ?? '?'}`);
+  if (last?.remaining !== 0 || t.source_failed) throw new Error(`${market} gainers research incomplete for ${date}`);
 }
 
 async function portfolio(days = 4) {

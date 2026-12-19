@@ -6,7 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { saveAi } from '@/lib/transformational/store';
 import { loadReviewed } from '@/lib/transformational/reviewed';
 import { aiMultibagger, AI_DAILY_MAX, AI_PER_CALL_MAX } from '@/lib/transformational/ai';
-import { aiIsCurrent, type TgItem, type TgMarket } from '@/lib/transformational/core';
+import { compareTgPriority } from '@/lib/transformational/board-filters';
+import { aiIsCurrent, latestTgSession, type TgItem, type TgMarket } from '@/lib/transformational/core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,8 +29,8 @@ export async function POST(req: NextRequest) {
     if (ids.length) pick = all.filter((x) => ids.includes(x.id) && !(aiIsCurrent(x.ai) && !body?.again));
     else {
       const ok = (x: TgItem) => !x.needsCheck && x.strength !== 'NOTABLE';
-      const unread = all.filter((x) => ok(x) && !x.ai && x.sessionDate >= cutoff).sort((a, b) => b.mb.score - a.mb.score);
-      const stale = all.filter((x) => ok(x) && x.ai && !aiIsCurrent(x.ai)).sort((a, b) => b.mb.score - a.mb.score);
+      const unread = all.filter((x) => ok(x) && !x.ai && latestTgSession(x) >= cutoff).sort((a, b) => compareTgPriority(a, b));
+      const stale = all.filter((x) => ok(x) && x.ai && !aiIsCurrent(x.ai)).sort((a, b) => compareTgPriority(a, b));
       pick = [...unread, ...stale];
     }
     const { kvGet, kvIncrByFloat } = await import('@/lib/kv');
@@ -45,14 +46,17 @@ export async function POST(req: NextRequest) {
         const ai = await aiMultibagger(x);
         await kvIncrByFloat(dayKey(), 1, 2 * 86_400).catch(() => null);
         if (!ai) { failed.push(x.id); continue; }
-        await saveAi(x.id, x.market, ai).catch(() => undefined);
-        done.push({ id: x.id, ai });
+        try {
+          await saveAi(x.id, x.market, ai);
+          done.push({ id: x.id, ai });
+        } catch { failed.push(x.id); }
       }
     };
     await Promise.all([worker(), worker(), worker()]);
     return NextResponse.json({
       ok: true, read: done.length, failed, results: done, dailyUsed: used + done.length + failed.length, dailyMax: AI_DAILY_MAX,
-      note: room === 0 ? `Daily AI limit reached (${AI_DAILY_MAX} reads) — the rules read still shows.` : null,
+      note: room === 0 ? `Daily AI limit reached (${AI_DAILY_MAX} reads) — the rules read still shows.`
+        : failed.length && !done.length ? `AI couldn't save a result for any of the ${failed.length} events it tried.` : null,
     });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 300) }, { status: 500 });

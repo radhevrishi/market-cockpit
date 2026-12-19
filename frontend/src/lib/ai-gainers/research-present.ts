@@ -8,7 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { isNseHolidayDate } from '@/lib/market-hours';
-import { closeMinutes, lastCompletedNyseSession } from './us-gainers';
+import { closeMinutes, etToday, lastCompletedNyseSession, usPhaseAt } from './us-gainers';
 
 /** HTML entities and SQL-style doubled apostrophes in stored text:
  *  "AIL Dixon&#x27;s" (zzz768), "Scrutinizer''s Report" (KTKBANK, zzz769). */
@@ -114,6 +114,16 @@ export function boardCoverage(board: string[], findings: Record<string, { status
 
 
 export type SessionStatus = 'pre_market' | 'live' | 'closed' | 'stale';
+
+export function usResearchSession(date: string, window: '1D' | '1W', now: Date) {
+  if (window === '1W') return { date, status: 'weekly_export', label: `US week to ${date}`, isToday: null };
+  if (date !== etToday(now)) return { date, status: 'previous_session', label: `US session ${date} (stored)`, isToday: false };
+  const phase = usPhaseAt(now);
+  if (phase === 'regular') return { date, status: 'live', label: `US session ${date} — live`, isToday: true };
+  if (phase === 'after_hours') return { date, status: 'today_final', label: `US session ${date} — today, final`, isToday: true };
+  const previous = lastCompletedNyseSession(now);
+  return { date: previous, status: 'last_completed', label: `US session ${previous} — last completed session`, isToday: false };
+}
 
 export interface MarketRun {
   market: 'IN' | 'US';

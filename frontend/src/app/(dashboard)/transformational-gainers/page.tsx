@@ -21,8 +21,8 @@ import { CupidChip, CupidPanel, CupidExplainer, HistTag as HistTagP, type HistPo
 import { CupidScanPanel } from '@/components/transformational/CupidScanPanel';   // zzz1341
 import { CUPID_MIN_FILTER, type NextCupid } from '@/lib/transformational/next-cupid';
 import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
-import { isStrong, usFails, isSmallMid } from '@/lib/transformational/board-filters';
-import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
+import { compareTgPriority, isStrong, usFails, isSmallMid, summarizeTracked, tgLatestCompleted, tgTrackingDays } from '@/lib/transformational/board-filters';
+import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, latestTgSession, marginDeltaOf, priceRoomFailed, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
 type Mkt = 'ALL' | 'IN' | 'US';
 const STRENGTH_COLOR: Record<TgStrength, string> = { TRANSFORMATIONAL: R.green, INFLECTION: R.cyan, NOTABLE: R.amber };
@@ -56,6 +56,7 @@ export default function TransformationalGainersPage() {
   const [strongOnly, setStrongOnly] = useState(true);
   const [usQuality, setUsQuality] = useState(true);
   const [onlyNew, setOnlyNew] = useState(false);
+  const [latestOnly, setLatestOnly] = useState(false);
   const [chainMin, setChainMin] = useState<number | null>(null);   // zzz1190 — evidence chain: stages met at least
   const [turnOnly, setTurnOnly] = useState(false);   // zzz1227 — Turnaround → Compounder only
   const [pgelOnly, setPgelOnly] = useState(false);   // zzz1310b — Next PGEL ≥ 60 only
@@ -88,18 +89,20 @@ export default function TransformationalGainersPage() {
   const filling: string | null = null;
 
   const newSet = useMemo(() => new Set(data?.newCompanies || []), [data]);
+  const latestCompleted = useMemo(() => tgLatestCompleted(new Date()), [data]);
   // zzz1227 — the Turnaround → Compounder read for every event (additive; nothing else on the board changes)
   const taById = useMemo(() => { const m = new Map<string, Turnaround>(); for (const x of data?.items || []) { try { const t = turnaroundFromTg(x as any); if (t) m.set(x.id, t); } catch { /* skip */ } } return m; }, [data]);
   const rank: Record<MbLabel, number> = { HIGH: 3, MEDIUM: 2, LOW: 1, UNLIKELY: 0 };
   const filtered = useMemo(() => (data?.items || []).filter((x) =>
     (mkt === 'ALL' || x.market === mkt) && (!theme || x.theme === theme) && (!strength || x.strength === strength)
+    && (!latestOnly || (x.moveWindow === '1D' && latestTgSession(x) === latestCompleted[x.market]))
     && (!mbMin || rank[chanceOf(x).label] >= rank[mbMin])
     && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x)) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
     && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
     && (!turnOnly || taById.has(x.id))
     && (!pgelOnly || (!data?.pgel?.[`${x.market}:${x.ticker}`]?.na && (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER))
     && (!cupidOnly || (!data?.cupid?.[`${x.market}:${x.ticker}`]?.na && (data?.cupid?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= CUPID_MIN_FILTER))
-    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
+    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, latestOnly, latestCompleted, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -107,11 +110,11 @@ export default function TransformationalGainersPage() {
       const k = `${x.market}:${x.ticker}`;
       const g = m.get(k) || { key: k, market: x.market, ticker: x.ticker, company: x.company, items: [], best: x };
       g.items.push(x);
-      if (chanceOf(x).score > chanceOf(g.best).score) g.best = x;
+      if (compareTgPriority(x, g.best) < 0) g.best = x;
       m.set(k, g);
     }
     const arr = [...m.values()];
-    for (const g of arr) g.items.sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+    for (const g of arr) g.items.sort((a, b) => latestTgSession(b).localeCompare(latestTgSession(a)));
     // zzz1310b — Next PGEL / zzz1341 Next Cupid: highest first (companies without a read last)
     if (sort === 'pgel' || sort === 'cupid') {
       const pv = (g: Group) => { const r: any = sort === 'cupid' ? data?.cupid?.[g.key] : data?.pgel?.[g.key]; return r?.na ? -1 : r?.score ?? -1; };
@@ -125,52 +128,27 @@ export default function TransformationalGainersPage() {
     return sort === 'chance'
       // zzz1169 — one ranking: the rules read blended with the AI read when there is one (an AI-read 8% no longer ranks above
       // an unread HIGH). zzz1317: header click flips it.
-      ? arr.sort((a, b) => (sortDesc ? 1 : -1) * (chanceOf(b.best).score - chanceOf(a.best).score) || b.items[0].sessionDate.localeCompare(a.items[0].sessionDate))
-      : arr.sort((a, b) => b.items[0].sessionDate.localeCompare(a.items[0].sessionDate) || chanceOf(b.best).score - chanceOf(a.best).score);
+      ? arr.sort((a, b) => compareTgPriority(a.best, b.best, sortDesc) || latestTgSession(b.items[0]).localeCompare(latestTgSession(a.items[0])) || a.key.localeCompare(b.key))
+      : arr.sort((a, b) => latestTgSession(b.items[0]).localeCompare(latestTgSession(a.items[0])) || compareTgPriority(a.best, b.best));
   }, [filtered, sort, sortDesc, data]);
 
-  // zzz1280 — "Since added": the share's move from the close of the first session the company appeared on the board to the
-  // latest close (free daily prices, no AI). Tracks how the board's picks actually did.
-  const addedOn = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const x of data?.items || []) { const k = `${x.market}:${x.ticker}`; const d = m.get(k); if (!d || x.sessionDate < d) m.set(k, x.sessionDate); }
-    return m;
-  }, [data]);
+  const addedOn = useMemo(() => tgTrackingDays(data?.items || []), [data]);
   const [since, setSince] = useState<Record<string, SinceAdded | null>>({});
-  useEffect(() => {
-    const keys = groups0.map((g) => `${g.key}:${addedOn.get(g.key) || g.items[g.items.length - 1].sessionDate}`).filter((k) => !(k in since));
-    if (!keys.length) return;
-    let off = false;
-    (async () => {
-      for (let i = 0; i < keys.length && !off; i += 150) {
-        try {
-          const r = await fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: keys.slice(i, i + 150) }) });
-          const j = await r.json();
-          if (!off && j?.moves) setSince((cur) => ({ ...cur, ...j.moves }));
-        } catch { /* the column stays — */ }
-      }
-    })();
-    return () => { off = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups0, addedOn]);
-  const sinceOf = (g: Group) => since[`${g.key}:${addedOn.get(g.key) || g.items[g.items.length - 1].sessionDate}`];
-  const sinceStats = useMemo(() => {
-    const v = groups0.map((g) => since[`${g.key}:${addedOn.get(g.key) || g.items[g.items.length - 1].sessionDate}`]).filter((x): x is SinceAdded => !!x && x.sessions > 0);
-    if (!v.length) return null;
-    const p = v.map((x) => x.pct).sort((a, b) => a - b);
-    const avg = Math.round((p.reduce((a, b) => a + b, 0) / p.length) * 10) / 10;
-    return { n: v.length, avg, median: p[Math.floor(p.length / 2)], up: p.filter((x) => x > 0).length, best: p[p.length - 1], worst: p[0] };
-  }, [groups0, since, addedOn]);
+  const sinceOf = useCallback((g: Group) => {
+    const on = addedOn.get(g.key);
+    return on ? since[`${g.key}:${on}`] : null;
+  }, [since, addedOn]);
   // zzz1282 — sort by the day's move or by the move since the company was added (unknown values always last)
   const rejOf = useCallback((g: Group) => {
     const d = cbMarkReader(decisions, g.market)(g.ticker).decision;
-    return { state: tgRejectState(d?.status, d?.date, g.items[0].sessionDate), date: d?.date?.slice(0, 10) || '', mark: markOfDecision(d) };
+    const eventSession = g.items.map(x => x.sessionDate).sort().at(-1) ?? '';
+    return { state: tgRejectState(d?.status, d?.date, eventSession), date: d?.date?.slice(0, 10) || '', mark: markOfDecision(d) };
   }, [decisions]);
   const groupsSorted = useMemo(() => {
     if (sort !== 'move' && sort !== 'since') return groups0;
     const val = (g: Group): number | null => {
-      if (sort === 'move') return g.best.movePct ?? null;
-      const sa = since[`${g.key}:${addedOn.get(g.key) || g.items[g.items.length - 1].sessionDate}`];
+      if (sort === 'move') return g.items[0].movePct ?? null;
+      const sa = sinceOf(g);
       return sa && sa.sessions > 0 ? sa.pct : null;
     };
     return [...groups0].sort((a, b) => {
@@ -178,12 +156,40 @@ export default function TransformationalGainersPage() {
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return sortDesc ? y - x : x - y;
     });
-  }, [groups0, sort, sortDesc, since, addedOn]);
+  }, [groups0, sort, sortDesc, sinceOf]);
   // zzz1283 — rejected companies leave the list, counts and tiles unless "Show rejected" is on
   const rejHidden = useMemo(() => groupsSorted.filter((g) => rejOf(g).state === 'hidden').length, [groupsSorted, rejOf]);
   const watchCount = useMemo(() => groupsSorted.filter((g) => rejOf(g).mark === 'watchlist').length, [groupsSorted, rejOf]);
   const groups = useMemo(() => watchOnly ? groupsSorted.filter((g) => rejOf(g).mark === 'watchlist')
     : showMineRej ? groupsSorted : groupsSorted.filter((g) => rejOf(g).state !== 'hidden'), [groupsSorted, rejOf, showMineRej, watchOnly]);
+  const sinceKeys = groups.flatMap(g => {
+    const on = addedOn.get(g.key);
+    return on ? [`${g.key}:${on}`] : [];
+  }).sort().join(',');
+  useEffect(() => {
+    const keys = sinceKeys.split(',').filter(k => k && !(k in since));
+    if (!keys.length) return;
+    let off = false;
+    (async () => {
+      for (let i = 0; i < keys.length && !off; i += 150) {
+        try {
+          const r = await fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: keys.slice(i, i + 150), afterSession: true }) });
+          const j = await r.json();
+          if (!off && j?.moves) setSince(cur => ({ ...cur, ...j.moves }));
+        } catch { /* the column stays — */ }
+      }
+    })();
+    return () => { off = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sinceKeys]);
+  const sinceStats = useMemo(() => {
+    const v = groups.map(sinceOf).filter((x): x is SinceAdded => !!x && x.sessions > 0);
+    const summarize = (horizon: 5 | 20) => summarizeTracked(v.flatMap(x => {
+      const move = x.forward?.[horizon];
+      return move == null ? [] : [move];
+    }));
+    return { total: summarizeTracked(v.map(x => x.pct)), forward: [{ sessions: 5, stats: summarize(5) }, { sessions: 20, stats: summarize(20) }] };
+  }, [groups, sinceOf]);
   const watchGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'watchlist' : null, { company: g.company });
   const rejectGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'rejected' : null, { company: g.company });
 
@@ -258,8 +264,11 @@ export default function TransformationalGainersPage() {
       <CupidScanPanel market={mkt} />
       {aiNote && <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>{aiNote}</div>}
       {data && (() => {   // zzz1188 — when today's gainers arrive here
-        const latest = (m: string) => (data.items || []).filter((x: any) => x.market === m).map((x: any) => x.sessionDate).sort().pop() || '—';
-        return <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>Latest session on the board: 🇮🇳 {latest('IN')} · 🇺🇸 {latest('US')}. Today's gainers arrive after their AI research: India after the 16:20 IST sweep (board updated ≈17:55, 19:15 and 22:55 IST), the US after the 17:30 ET sweep — or at once when you run the AI sweep on AI Daily Gainers.</div>;
+        const latest = (m: string) => data.items.filter(x => x.market === m && x.moveWindow === '1D').map(latestTgSession).sort().pop() || '—';
+        return <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: R.dim, marginTop: 6 }}>
+          <button type="button" aria-pressed={latestOnly} style={chip(latestOnly)} onClick={() => setLatestOnly(v => !v)} title={`Latest completed sessions · India ${latestCompleted.IN} · US ${latestCompleted.US}`}>Latest session only</button>
+          <span>Latest qualifying daily scan · 🇮🇳 {latest('IN')} · 🇺🇸 {latest('US')}</span>
+        </div>;
       })()}
       {collecting && data && <div style={{ fontSize: 12, color: R.amber, marginTop: 6, fontWeight: 700 }}>⏳ Collecting history: available since {data.historyFrom} — the {days}-day window fills one session a day (complete about {new Date(Date.parse(`${data.historyFrom}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)}).</div>}
       {filling && <div style={{ fontSize: 12, color: R.cyan, marginTop: 6 }}>{filling}</div>}
@@ -342,7 +351,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(sort === 'newest')} onClick={() => setSort('newest')}>Newest</button>
                 <button type="button" style={chip(sort === 'chance')} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI), highest first; click again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'move')} onClick={() => pickSort('move')} title="The day's move; click again to flip">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : ''}</button>
-                <button type="button" style={chip(sort === 'since')} onClick={() => pickSort('since')} title="Move since the company was added to this board; click again to flip">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : ''}</button>
+                <button type="button" style={chip(sort === 'since')} onClick={() => pickSort('since')} title="Price change from the first close after tracking started">Since tracked {sort === 'since' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'pgel')} onClick={() => pickSort('pgel')} title="Next PGEL score, highest first; click again to flip">🧬 Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'cupid')} onClick={() => pickSort('cupid')} title="Next Cupid score, highest first; click again to flip">🧪 Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : ''}</button>
               </div></div>
@@ -378,28 +387,28 @@ export default function TransformationalGainersPage() {
           <section style={{ minWidth: 0 }}>
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
-                No events match these filters.{data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : ''}
+                {latestOnly ? 'No events qualify for the latest completed session with these filters.' : 'No events match these filters.'}
               </div>
             ) : (
               <div style={{ border: `1px solid ${R.border}`, borderRadius: 10, overflow: 'hidden', background: R.bg }}>
-                {sinceStats && (
-                  <div title="For the companies in the list below (current filters): the share's move from the close of the first session each company appeared on this board to the latest close. Free daily prices; no AI." style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'baseline', padding: '8px 12px', borderBottom: `1px solid ${R.border}`, fontSize: 12.5, color: R.dim, fontVariantNumeric: 'tabular-nums' }}>
-                    <b style={{ color: R.text }}>📈 Since added (this list)</b>
-                    <span>{sinceStats.n} tracked</span>
-                    <span>average <b style={{ color: sinceStats.avg >= 0 ? R.green : R.red }}>{sinceStats.avg >= 0 ? '+' : ''}{sinceStats.avg}%</b></span>
-                    <span>median <b style={{ color: sinceStats.median >= 0 ? R.green : R.red }}>{sinceStats.median >= 0 ? '+' : ''}{sinceStats.median}%</b></span>
-                    <span><b style={{ color: R.text }}>{sinceStats.up}</b> of {sinceStats.n} up ({Math.round((sinceStats.up / sinceStats.n) * 100)}%)</span>
-                    <span>best {sinceStats.best >= 0 ? '+' : ''}{sinceStats.best}% · worst {sinceStats.worst}%</span>
+                {sinceStats.total && (
+                  <div title="Returns for the visible list start at the first completed close after tracking began. Each horizon counts companies with enough price history." style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'baseline', padding: '8px 12px', borderBottom: `1px solid ${R.border}`, fontSize: 12.5, color: R.dim, fontVariantNumeric: 'tabular-nums' }}>
+                    <b style={{ color: R.text }}>Follow-through</b>
+                    <span>To latest close · {sinceStats.total.up}/{sinceStats.total.n} up · median {pct(sinceStats.total.median)}</span>
+                    {sinceStats.forward.map(({ sessions, stats }) => stats && (
+                      <span key={sessions}>{sessions} sessions · {stats.up}/{stats.n} up · median {pct(stats.median)}</span>
+                    ))}
                   </div>
                 )}
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
-                      <th>Company</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('cupid')} title="Next Cupid score (12 traits from Cupid's 36x run; ⚡ = demand and capacity converging) — re-scored after each result; click to sort, again to flip">Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
+                      <th>Company</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('cupid')} title="Next Cupid score (12 traits from Cupid's 36x run; ⚡ = demand and capacity converging) — re-scored after each result; click to sort, again to flip">Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Price change from the first close after tracking started to the latest completed close">Since tracked {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
                     </tr></thead>
                     <tbody>
                       {groups.map((g) => {
                         const x = g.best; const f = x.facts; const open = openKey === g.key;
+                        const latest = g.items[0];
                         const rj = rejOf(g);
                         const dm = marginDeltaOf(f);   // zzz1276 — null on a tiny / loss-making base
                         return (
@@ -444,20 +453,23 @@ export default function TransformationalGainersPage() {
                                 {x.factsNote && <div style={{ fontSize: 11, color: R.amber }}>{x.factsNote}</div>}
                                 <div style={{ fontSize: 11, color: R.faint }}>{x.factsSource === 'screener' ? `stock screener${x.factsPeriod ? ` · ${x.factsPeriod}` : ''} · profit = EPS growth` : x.factsSource === 'filing' ? 'from the results filing' : 'no results figures yet'}</div>
                               </td>
-                              <td style={{ minWidth: 190 }} onClick={(e) => e.stopPropagation()}><MbChip mb={x.mb} ai={x.ai} compact /></td>
-                              <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
-                                <div style={{ color: (x.movePct ?? 0) >= 0 ? R.green : R.red, fontWeight: 800 }}>{pct(x.movePct)} <span style={{ color: R.faint, fontWeight: 400 }}>{x.moveWindow}</span></div>
-                                <div style={{ color: R.faint }}>3M {pct(x.returns.m3)}</div>
+                              <td style={{ minWidth: 190 }} onClick={(e) => e.stopPropagation()}>
+                                <MbChip mb={x.mb} ai={x.ai} chain={x.chain} compact />
+                                {priceRoomFailed(x) && <div title={x.chain?.stages.find(s => s.id === 'price')?.why} style={{ fontSize: 11, color: R.amber }}>Price looks stretched</div>}
                               </td>
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
-                                {(() => { const sa = sinceOf(g); const on = addedOn.get(g.key) || g.items[g.items.length - 1].sessionDate;
+                                <div style={{ color: (latest.movePct ?? 0) >= 0 ? R.green : R.red, fontWeight: 800 }}>{pct(latest.movePct)} <span style={{ color: R.faint, fontWeight: 400 }}>{latest.moveWindow}</span></div>
+                                <div style={{ color: R.faint }}>3M {pct(latest.returns.m3)}</div>
+                              </td>
+                              <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
+                                {(() => { const sa = sinceOf(g);
                                   if (sa === undefined) return <span style={{ color: R.faint }}>…</span>;
-                                  if (!sa) return <span style={{ color: R.faint }} title="No daily price for the added session">—</span>;
+                                  if (!sa) return <span style={{ color: R.faint }} title="The tracking date or following session close is unavailable">—</span>;
                                   return (<span title={`Close ${sa.base} on ${sa.baseDate} → ${sa.last} on ${sa.lastDate} (${sa.sessions} sessions)`}>
-                                    <b style={{ color: sa.sessions === 0 ? R.faint : sa.pct >= 0 ? R.green : R.red }}>{sa.sessions === 0 ? 'today' : `${sa.pct >= 0 ? '+' : ''}${sa.pct}%`}</b>
-                                    <div style={{ color: R.faint, fontSize: 11 }}>from {on}</div></span>); })()}
+                                    <b style={{ color: sa.sessions === 0 ? R.faint : sa.pct >= 0 ? R.green : R.red }}>{sa.sessions === 0 ? 'Baseline set' : `${sa.pct >= 0 ? '+' : ''}${sa.pct}%`}</b>
+                                    <div style={{ color: R.faint, fontSize: 11 }}>from {sa.baseDate}</div></span>); })()}
                               </td>
-                              <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontSize: 12, color: R.dim }}>{g.items[0].sessionDate}<div style={{ color: R.faint }}>{open ? '▲ less' : '▼ more'}</div></td>
+                              <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontSize: 12, color: R.dim }}>{latestTgSession(latest)}<div style={{ color: R.faint }}>{open ? '▲ less' : '▼ more'}</div></td>
                             </tr>
                             {open && (
                               <tr><td colSpan={10} style={{ background: R.bg2, padding: '10px 14px' }}>
@@ -490,7 +502,7 @@ export default function TransformationalGainersPage() {
                                       {it.signals.map((sg) => <span key={sg} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: tint(R.green, 8), border: `1px solid ${R.border}` }}>{sg}</span>)}
                                     </div>}
                                     {it.quote && <div style={{ fontSize: 12, color: R.faint, marginTop: 5, fontStyle: 'italic', lineHeight: 1.45 }}>“{it.quote}”</div>}
-                                    <div style={{ marginTop: 6 }}><MbChip mb={it.mb} ai={it.ai} /></div>
+                                    <div style={{ marginTop: 6 }}><MbChip mb={it.mb} ai={it.ai} chain={it.chain} /></div>
                                     {(it.research || []).length > 0 && (
                                       <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5 }}>
                                         <b style={{ color: R.amber }}>🔎 Research before concluding:</b>
