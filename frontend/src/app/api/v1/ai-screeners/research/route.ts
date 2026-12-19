@@ -23,6 +23,18 @@ async function radar() {
 export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const market = params.get('market'), view = params.get('view');
+  if (view === 'PAT') {
+    if (market !== 'IN') return problem('The ₹1,000 Cr PAT screen uses Indian company accounts.', 400);
+    try {
+      const { getPatResearch } = await import('@/lib/ai-screeners/pat-runway-server');
+      const result = await getPatResearch();
+      return result
+        ? NextResponse.json(result, { headers: { 'cache-control': 'private, max-age=60' } })
+        : problem('Indian market data is not ready yet. Try again shortly.');
+    } catch {
+      return problem('Could not read the latest Indian company accounts. Please retry.');
+    }
+  }
   if ((market !== 'IN' && market !== 'US') || (view !== 'PROOF' && view !== 'CASH')) return problem('Unknown research screen or market.', 400);
   if (view === 'PROOF' && market !== 'IN') return problem('Execution Proof needs Indian filing coverage.', 400);
   try {
