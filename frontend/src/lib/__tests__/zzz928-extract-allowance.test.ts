@@ -92,6 +92,9 @@ test('zzz928b: a provider spend / quota limit stops the run (never a per-documen
   assert.equal(modelErrorKind(429, 'insufficient_quota', 'You exceeded your current quota'), 'spend_cap');
   assert.equal(modelErrorKind(402, '', ''), 'spend_cap');
   assert.equal(modelErrorKind(429, '', 'Rate limit reached for gpt-5-mini on tokens per min'), 'error');
+  assert.equal(modelErrorKind(404, 'invalid_request_error', 'The model `gpt-5-mini` has been deprecated'), 'model_unavailable');
+  assert.equal(modelErrorKind(404, 'invalid_request_error', 'Resource could not be found', 'model_not_found'), 'model_unavailable');
+  assert.equal(modelErrorKind(404, 'invalid_request_error', 'Resource could not be found'), 'error');
   assert.equal(modelErrorKind(500, '', 'server error'), 'error');
   assert.equal(modelErrorKind(401, 'no_key', ''), 'no_key');
 });

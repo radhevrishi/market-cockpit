@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // GUIDANCE EXTRACTION MODEL ROUTER — cheap first, stronger only when hard. (zzz1050)
 //
-// Every document is read by the cheap model (OPENAI_MODEL, gpt-5-mini). The
+// Every document starts with the configured model (OPENAI_MODEL). The
 // stronger model reads it again ONLY when the cheap answer shows the document
 // was hard:
 //

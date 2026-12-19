@@ -134,6 +134,7 @@ test('loop rounds mirror the workflows', () => {
   assert.equal(ledgerPassComplete({ skipped_for_time: 0 }), true);
   assert.equal(ledgerPassComplete({ skipped_for_time: 3 }), false);
   assert.equal(aiEvalPasses({ precision: 0.95, recall: 0.8 }), true);
+  assert.equal(aiEvalPasses({ precision: 1, recall: 1, completed: false }), false);
   assert.equal(aiEvalPasses({ precision: 0.89, recall: 0.99 }), false);
   assert.equal(aiEvalPasses({}), false);
 });
@@ -159,6 +160,21 @@ test('ai-verify job: rounds until the server says stop; paid calls are never ret
   assert.ok(calls.every((c) => c.method === 'POST' && c.retry === false));
   const bad = fakeCtx(at('2026-10-06T10:35:00Z'), () => ({ status: 500, ok: false }));
   assert.equal((await j.run(bad.ctx)).ok, false);
+});
+
+test('blocked AI batches and incomplete evaluations record a failed heartbeat', async () => {
+  const time = at('2026-10-06T10:35:00Z');
+  const reason = 'The model has been deprecated';
+  for (const [name, json] of [
+    ['ai-verify', { run: { stoppedBy: 'unavailable', unavailableReason: reason } }],
+    ['ai-guidance-extract', { run: { stoppedBy: 'done', attempted: 2, errors: 2, errorSample: reason } }],
+    ['ai-eval', { completed: false, blockedReason: reason }],
+  ] as const) {
+    const job = APP_JOBS.find(x => x.name === name)!;
+    const out = await job.run(fakeCtx(time, () => ({ json })).ctx);
+    assert.equal(out.ok, false, name);
+    assert.match(out.error ?? '', /model has been deprecated/);
+  }
 });
 
 test('bridge jobs: bot alerts use GET (their POST is the Telegram webhook), cron routes POST', async () => {

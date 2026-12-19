@@ -42,6 +42,7 @@ import {
 } from './ai-schemas';
 import { buildRunRecord, newRunId, type AiRunRecord, type AiRunOutcome } from './ai-runs';
 import { ruleRowsFor } from './rule-extract';   // zzz1156
+import { isUnavailableAiModel } from './ai-model-unavailable';
 const rulesTriedKey = (docId: string) => `guidance-extract:rules-tried:v1:${docId}`;
 // zzz1165 (owner, 20 Oct: "it checks always and takes the same data always — I lose money for nothing"). A document is stored under
 // a hash of its LINK, so the same transcript filed on NSE, on BSE and listed on screener.in is three documents — and was read by the
@@ -599,7 +600,7 @@ export interface GuidanceDocStore {
 }
 export type ModelCallResult =
   | { ok: true; raw: unknown; costUsd: number; model: string; /** zzz1050: tokens of the call, for the run record */ usage?: { input: number; output: number } }
-  | { ok: false; kind: 'no_key' | 'spend_cap' | 'error'; status: number; message: string;
+  | { ok: false; kind: 'no_key' | 'spend_cap' | 'model_unavailable' | 'error'; status: number; message: string;
       /** zzz1050: the call was answered but without a usable shape (no tool call, cut off) — billed, a schema failure */ schema?: boolean; costUsd?: number; model?: string; usage?: { input: number; output: number } };
 export interface ModelCallRequest {
   system: string; user: string; maxTokens: number; timeoutMs?: number;
@@ -774,6 +775,7 @@ export async function extractDoc(doc: GuidanceDoc, deps: Pick<ExtractDeps, 'call
     if (!res.ok && !res.schema) {
       if (res.kind === 'spend_cap') return base('unavailable', { note: redact(res.message || 'monthly AI cap reached', 300), stop: 'cap', ...extra });
       if (res.kind === 'no_key') return base('unavailable', { note: redact(res.message || 'no API key configured', 300), stop: 'unavailable', ...extra });
+      if (res.kind === 'model_unavailable') return base('unavailable', { note: redact(res.message, 300), model: r.model, stop: 'unavailable', ...extra });
       return base('error', { note: redact(`model call failed (HTTP ${res.status}): ${res.message}`, 300), ...extra });
     }
     if (!res.ok) return base('error', { model: r.model, note: redact(`model call failed (HTTP ${res.status}): ${res.message}`, 300), ...extra });
@@ -1324,7 +1326,8 @@ export async function realAvailability(): Promise<Availability> {
 /** zzz928b: a provider-side spend / quota limit (OpenAI 429 "reached its configured enforced spend limit", insufficient_quota,
  *  billing) STOPS the run like our own cap — it is never a per-document error (errors back off and become final after 3 tries,
  *  so a quota stop would otherwise mark the whole backlog as failed). Plain 429 rate limits stay per-document errors. */
-export function modelErrorKind(status: number, type: string, message: string): 'spend_cap' | 'no_key' | 'error' {
+export function modelErrorKind(status: number, type: string, message: string, code = ''): Exclude<ModelCallResult, { ok: true }>['kind'] {
+  if (isUnavailableAiModel(status, message, code || type)) return 'model_unavailable';
   if (status === 402 || type === 'spend_cap' || type === 'insufficient_quota') return 'spend_cap';
   if (status === 429 && /spend limit|insufficient[_ ]quota|exceeded your current quota|billing/i.test(String(message || ''))) return 'spend_cap';
   // zzz978: Anthropic — "Your credit balance is too low" (400) is a quota stop; a rejected / revoked key (401, 403,
@@ -1353,27 +1356,28 @@ export async function realCallModel(req: ModelCallRequest): Promise<ModelCallRes
   try { resp = await m.anthropicMessages(FEATURE, body, { signal: AbortSignal.timeout(Math.max(3_000, Math.min(45_000, req.timeoutMs ?? 45_000))), run: false, ...(strong && prov === 'openai' ? { openaiModel: strong, reasoningEffort: effort } : {}) }); }
   catch (e: any) { return { ok: false, kind: 'error', status: 0, message: redact(e?.name === 'TimeoutError' ? 'model call timed out' : e?.message || 'model call failed'), model }; }
   if (!resp.ok) {
-    let type = ''; let message = `HTTP ${resp.status}`;
-    try { const j: any = await resp.json(); type = String(j?.error?.type || ''); message = String(j?.error?.message || message); } catch { /* keep status */ }
-    const kind = modelErrorKind(resp.status, type, message);
+    let type = ''; let code = ''; let message = `HTTP ${resp.status}`;
+    try { const j: any = await resp.json(); type = String(j?.error?.type || ''); code = String(j?.error?.code || ''); message = String(j?.error?.message || message); } catch { /* keep status */ }
+    const kind = modelErrorKind(resp.status, type, message, code);
     // zzz978b: a rejected key says what the server's key looks like (length, prefix) — never the key itself
     const hint = kind === 'no_key' && prov === 'anthropic' ? ` (the server's key: ${m.anthropicKeyShape()})` : '';
     return { ok: false, kind, status: resp.status, message: redact(message + hint), model };
   }
   let j: any;
   try { j = await resp.json(); } catch { return { ok: false, kind: 'error', status: 502, message: 'answer was not JSON', schema: true, model }; }
-  const costUsd = m.costOf(model, j?.usage);
+  const answeredBy = typeof j?.model === 'string' && j.model ? j.model : model;
+  const costUsd = m.costOf(answeredBy, j?.usage);
   const u = j?.usage || {};
   const usage = { input: Number(u.input_tokens || 0) + Number(u.cache_read_input_tokens || 0) + Number(u.cache_creation_input_tokens || 0), output: Number(u.output_tokens || 0) };
   const blocks: any[] = Array.isArray(j?.content) ? j.content : [];
   const tool = blocks.find((b) => b?.type === 'tool_use' && b?.name === GUIDANCE_TOOL.name);
-  if (tool) return { ok: true, raw: tool.input, costUsd, model, usage };
+  if (tool) return { ok: true, raw: tool.input, costUsd, model: answeredBy, usage };
   // zzz1050: billed but without a usable shape — a schema failure (the router may send it to the stronger model)
-  if (j?.stop_reason === 'max_tokens') return { ok: false, kind: 'error', status: 502, message: 'answer cut off at the token limit', schema: true, costUsd, model, usage };
+  if (j?.stop_reason === 'max_tokens') return { ok: false, kind: 'error', status: 502, message: 'answer cut off at the token limit', schema: true, costUsd, model: answeredBy, usage };
   const text = blocks.filter((b) => b?.type === 'text').map((b) => String(b.text || '')).join('').trim();
   let raw: unknown = null;
   try { raw = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { raw = null; }
-  return { ok: true, raw, costUsd, model, usage };
+  return { ok: true, raw, costUsd, model: answeredBy, usage };
 }
 
 /**

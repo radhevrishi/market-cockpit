@@ -102,7 +102,9 @@ export default function ResearchPanel({ market, view, decisions, india }: {
           <input type="search" aria-label="Filter results by ticker or company" placeholder="Ticker or company" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
         <p className={styles.sub}>{data.evaluated.toLocaleString()} of {data.eligible.toLocaleString()} eligible companies {proof ? 'matched to Radar filings' : 'checked'} · Snapshot {date(data.snapshot)}{data.radar && ' · Radar ' + date(data.radar)} · {data.omitted} outside displayed lists</p>
-        {!rows.length && <p role="status">{query.trim() ? 'No matching results in this list.' : !data.evaluated ? 'No eligible companies with coverage in this scan.' : review ? 'No visible near misses.' : 'No visible passes. Open Review to inspect the missing checks.'}</p>}
+        {!rows.length && <p role="status">{query.trim() ? 'No matching results in this list.' : !data.evaluated ? 'No eligible companies with coverage in this scan.' : review ? 'No visible near misses.' : 'No visible passes. Open Review to inspect the missing checks.'}
+          {!query.trim() && !review && data.topGap && <> Most common gap among the companies checked was “{data.topGap.label}” ({data.topGap.count.toLocaleString()} of {data.evaluated.toLocaleString()}).</>}
+        </p>}
         {rows.map(r => <Result key={r.ticker} market={market} row={r} status={decisionLookup(decisions, r.ticker, market)?.status} />)}
       </>}
   </section>;
