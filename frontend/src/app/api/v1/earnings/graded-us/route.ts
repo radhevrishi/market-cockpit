@@ -32,6 +32,7 @@ import { guidesNextQuarterBelowThisOne } from '@/lib/us-guidance-figures';
 import { annualCashFromFacts } from '@/lib/us-annual-cash';   // zzz1068
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
+import { MemoLru } from '@/lib/server-memo';
 import { applyGrossMargin } from '@/lib/us-gross-margin';   // zzz1205
 import { sessionIndexOf, priorSessions, dropShownEarlier, US_SESSION_INDEX_KEY, US_SESSION_INDEX_TTL_S } from '@/lib/us-session-dedupe';
 import { gzipSync, gunzipSync } from 'zlib';
@@ -169,8 +170,11 @@ interface UsGradedPayload {
 // A completed past window never changes → hold it long. Windows that include
 // today keep moving as prices tick and late 10-Qs land → 15 minutes, matching
 // the India route.
-const _cache = new Map<string, { at: number; ttl: number; data: UsGradedPayload }>();
-const CACHE_MAX = 60;
+type CachedGrade = { ttl: number; data: UsGradedPayload };
+const _cache = new MemoLru<CachedGrade>({ maxEntries: 60 });
+// Archive reads can be recovered from storage. Give them a separate budget
+// so a history scan cannot displace the current, memory-only grades.
+const _archive = new MemoLru<CachedGrade>({ maxEntries: 60 });
 
 // ═══ THE BACKGROUND GRADING QUEUE  (zzz601) ════════════════════════════════
 //
@@ -851,20 +855,21 @@ function visibilityGrowth(metrics: any[] | null | undefined): { pct: number; lab
 // the payload is SERVED, so the order sessions were graded in does not matter.
 // Each session's small index is kept in memory and in KV; a missing index is
 // built once from that session's stored payload.
-const _sessIdx = new Map<string, { at: number; index: string[] | null }>();
+const _sessIdx = new MemoLru<string[] | null>({ maxEntries: 128 });
 const SESS_IDX_MEM_MS = 6 * 3600_000;
 async function sessionIndexFor(date: string): Promise<string[] | null> {
   const m = _sessIdx.get(date);
-  if (m && Date.now() - m.at < SESS_IDX_MEM_MS) return m.index;
+  if (m && Date.now() - m.at < SESS_IDX_MEM_MS) return m.value;
   let index: string[] | null = null;
   const stored = await sharedRead(US_SESSION_INDEX_KEY(date)).catch(() => undefined);
   if (Array.isArray(stored)) index = stored as string[];
   else {
-    const mem = _cache.get(`${date}|1`)?.data;
+    const key = `${date}|1`;
+    const mem = (_cache.peek(key) ?? _archive.peek(key))?.value.data;
     const p = mem?.by_tier ? mem : unzipPayload(await sharedRead(`us-graded:${US_ENGINE_VERSION}:${date}|1`).catch(() => null));
     if (p?.by_tier) { index = sessionIndexOf(p); void kvSet(US_SESSION_INDEX_KEY(date), index, US_SESSION_INDEX_TTL_S).catch(() => {}); }
   }
-  _sessIdx.set(date, { at: Date.now(), index });
+  _sessIdx.set(date, index);
   return index;
 }
 // zzz963 — every served payload also carries the lowered-outlook check (lib/us-guide-check): a top-tier row whose management
@@ -900,9 +905,9 @@ async function withSessionDedupeInner(payload: any, date: string, days: number, 
   if (explicit || days !== 1 || !payload?.by_tier) return payload;
   try {
     // this session's own index, for the sessions after it
-    if (!_sessIdx.get(date)?.index) {
+    if (!_sessIdx.get(date)?.value) {
       const own = sessionIndexOf(payload);
-      _sessIdx.set(date, { at: Date.now(), index: own });
+      _sessIdx.set(date, own);
       if (date < etToday()) void kvSet(US_SESSION_INDEX_KEY(date), own, US_SESSION_INDEX_TTL_S).catch(() => {});
     }
     const prior = priorSessions(date);
@@ -968,20 +973,21 @@ export async function GET(req: Request) {
   // result the moment it lands. This used to re-queue the day on every poll.
   if (cacheOnlyParam && !explicit && force) {
     _cache.delete(cacheKey);
+    _archive.delete(cacheKey);
     _bgOrigin = new URL(req.url).origin;
     _queue.enqueue(cacheKey, true, prio);
     return NextResponse.json(pendingBody(date, days, cacheKey), { headers: { 'x-mc-cache': 'pending', 'Cache-Control': 'no-store' } });
   }
   if (!force) {
-    const hit = _cache.get(cacheKey);
+    const hit = _cache.get(cacheKey) ?? _archive.get(cacheKey);
     // A window graded while `date` was still running is not reused once that
     // ET day has ended — it misses every filer that came in after it was
     // graded (the after-close reporters), and the page would then cache that
     // partial day as final. Explicit-ticker lookups are not day-bound.
     if (hit && (explicit
-      ? Date.now() - hit.at < hit.ttl
-      : snapshotFresh(date, hit.at, Date.now(), hit.ttl, hit.ttl))) {
-      return NextResponse.json(await withSessionDedupe(hit.data, date, days, explicit), {
+      ? Date.now() - hit.at < hit.value.ttl
+      : snapshotFresh(date, hit.at, Date.now(), hit.value.ttl, hit.value.ttl))) {
+      return NextResponse.json(await withSessionDedupe(hit.value.data, date, days, explicit), {
         headers: { 'x-mc-cache': 'hit', 'Cache-Control': 'private, max-age=60' },
       });
     }
@@ -989,7 +995,8 @@ export async function GET(req: Request) {
       try {
         const shared = unzipPayload(await sharedRead(kvKey));
         if (shared?.by_tier) {
-          _cache.set(cacheKey, { at: Date.now(), ttl: 90 * 24 * 3600_000, data: shared });
+          _cache.delete(cacheKey);
+          _archive.set(cacheKey, { ttl: 90 * 24 * 3600_000, data: shared });
           return NextResponse.json(await withSessionDedupe(shared, date, days, explicit), {
             headers: { 'x-mc-cache': 'shared', 'Cache-Control': 'private, max-age=60' },
           });
@@ -1005,7 +1012,8 @@ export async function GET(req: Request) {
           if (!prev?.by_tier) continue;
           const re = regradeDayPayload(prev);
           if (!re) continue;
-          _cache.set(cacheKey, { at: Date.now(), ttl: 90 * 24 * 3600_000, data: re });
+          _cache.delete(cacheKey);
+          _archive.set(cacheKey, { ttl: 90 * 24 * 3600_000, data: re });
           void kvSet(kvKey, zipPayload(re), 30 * 24 * 3600).catch(() => {});
           return NextResponse.json(await withSessionDedupe(re, date, days, explicit), {
             headers: { 'x-mc-cache': 'regraded', 'Cache-Control': 'private, max-age=60' },
@@ -2643,11 +2651,8 @@ export async function GET(req: Request) {
     const etHr = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).format(new Date())) % 24;
     const todayTtl = includesToday && etHr >= 6 && etHr < 10 ? 5 * 60_000 : 15 * 60_000;
     const ttl = explicit ? 15 * 60_000 : (includesToday || incomplete) ? todayTtl : 90 * 24 * 3600_000;
-    if (_cache.size >= CACHE_MAX) {
-      const oldest = Array.from(_cache.entries()).sort((a, b) => a[1].at - b[1].at).slice(0, 15);
-      for (const [k] of oldest) _cache.delete(k);
-    }
-    _cache.set(cacheKey, { at: Date.now(), ttl, data: payload });
+    _archive.delete(cacheKey);
+    _cache.set(cacheKey, { ttl, data: payload });
     // A COMPLETED SESSION IS WRITTEN WHERE EVERY INSTANCE CAN SEE IT, and the
     // write is not awaited: a client still holding the connection should not
     // wait on Redis, and a client that has already timed out is exactly who
@@ -2658,7 +2663,7 @@ export async function GET(req: Request) {
       // zzz878: a completed session's BLOCKBUSTER / STRONG cards go onto the US Conviction bench now, not at the next daily job
       if (days === 1) void import('@/lib/server-bench-upsert').then((m) => m.upsertUsServerBench(payload, date)).catch(() => {});
       // zzz879 — this session's index, and drop a stale one from memory
-      if (days === 1) { const own = sessionIndexOf(payload); _sessIdx.set(date, { at: Date.now(), index: own }); void kvSet(US_SESSION_INDEX_KEY(date), own, US_SESSION_INDEX_TTL_S).catch(() => {}); }
+      if (days === 1) { const own = sessionIndexOf(payload); _sessIdx.set(date, own); void kvSet(US_SESSION_INDEX_KEY(date), own, US_SESSION_INDEX_TTL_S).catch(() => {}); }
     }
 
     return NextResponse.json(await withSessionDedupe(payload, date, days, explicit), {
