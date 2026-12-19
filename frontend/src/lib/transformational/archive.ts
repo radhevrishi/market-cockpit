@@ -1,5 +1,5 @@
 // zzz1166 — every time a day's AI Daily Gainers research view is built (the page opening, the daily jobs), its transformational
-// events are saved. At most once per market and session every 10 minutes per server. Never throws; never blocks the page.
+// events are saved. The page uses best effort and the scheduled job waits for the write.
 import { transformationalFrom, type TgMarket } from './core';
 
 const last = new Map<string, number>();
@@ -30,7 +30,7 @@ export function viewItems(view: any): any[] {
   return out;
 }
 
-export function archiveView(view: unknown, market: TgMarket, sessionDate: string, force = false): Promise<number> {
+export function archiveView(view: unknown, market: TgMarket, sessionDate: string, force = false, complete = false): Promise<number> {
   const key = `${market}:${sessionDate}`;
   const all = viewItems(view);
   if (!all.length || !/^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) return Promise.resolve(0);
@@ -42,6 +42,11 @@ export function archiveView(view: unknown, market: TgMarket, sessionDate: string
     const items = transformationalFrom(all.map((it) => { const k = ind.get(String(it.ticker || '').toUpperCase()); return { ...it, market, industry: it.industry ?? k?.ind ?? null, sector: it.sector ?? k?.sec ?? null }; }), market, sessionDate);
     if (!items.length) return 0;
     const s = await import('./store');
-    return s.saveItems(items);
-  })().catch((e) => { console.warn('[transformational] save failed:', e?.message || e); last.delete(key); return 0; });
+    return s.saveItems(items, complete);
+  })().catch((e) => {
+    last.delete(key);
+    if (force) throw e;
+    console.warn('[transformational] save failed:', e?.message || e);
+    return 0;
+  });
 }

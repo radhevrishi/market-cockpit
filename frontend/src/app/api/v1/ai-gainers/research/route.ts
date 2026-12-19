@@ -32,14 +32,14 @@ import { fetchCompanyResearch, yahooReturns, fetchNseAnnouncementsLite } from '@
 import { chooseDocuments, readIndiaDocuments, relatedFilings, INDIA_HISTORY_BUDGET, INDIA_EXTRACT_VERSION, type DocRead, type IndiaFacts } from '@/lib/ai-gainers/india-extract';
 import { fetchEdgarResearch, fetchEdgarText, readUsFilingDocument, usFindingEvidence, type EdgarResearch, type UsDocReadResult } from '@/lib/ai-gainers/edgar-research';
 import { mergeAnnouncements, buildFinding, classifyAnnouncement, coverage, ageDaysOf, isBackdropFiling, filedAfterClose, indiaSessionCloseIso, refreshFindingMove, pickReadCandidate, compactInputs, rescoreFromInputs, staleRuleTickers, RULES_VERSION, type Finding, type AnnouncementLite, type StoredSweepInputs, type Returns } from '@/lib/ai-gainers/catalyst-research';
-import { presentFindings, presentErrorLines } from '@/lib/ai-gainers/research-present';
+import { presentFindings, presentErrorLines, usResearchSession } from '@/lib/ai-gainers/research-present';
 import { warmNseHolidays } from '@/lib/nse-holidays-server';
 import { indiaSession, isLargeCap, LARGE_CAP_MIN_CR } from '@/lib/ai-gainers/screener-gainers';
 import { readAnnouncementCached, type ReadAnnouncement } from '@/lib/ai-gainers/announcement-reader';
 import { extractPdfText } from '@/lib/pdf-text-extractor';
 import { readBookState } from '@/lib/book-store';
 import { readUsBook } from '@/lib/us-book-store';
-import { etToday, capTierUs, usPhaseAt, lastCompletedNyseSession } from '@/lib/ai-gainers/us-gainers';
+import { etToday, capTierUs, usPhaseAt } from '@/lib/ai-gainers/us-gainers';
 import { buildResearchView, type ResearchView } from '@/lib/ai-gainers/research-view';
 import { fetchGoogleNewsRSS } from '@/lib/indian-news-rss';
 import { yahooChart } from '@/lib/us-prices';
@@ -419,9 +419,12 @@ export async function GET(req: NextRequest) {
     const view = boardMatch === false ? null : await viewFor(st, market, date, session);
     // zzz1166 — the day's transformational events go to the 60-day Transformational Gainers board (archive=1 waits and forces)
     const wantArchive = searchParams.get('archive') === '1';
-    const arch = archiveView(view, market, date, wantArchive);
+    const dailyView = view?.session.date === date && st.moveWindow !== '1W' ? view : null;
+    const complete = dailyView?.session.isFinal === true && payload.coverage.total > 0
+      && payload.remaining === 0 && payload.errors.length === 0 && !payload.coverage.byStatus.source_failed;
+    const arch = archiveView(dailyView, market, date, wantArchive, complete);
     const archived = wantArchive ? await arch : undefined;
-    if (wantArchive && searchParams.get('lite') === '1') return NextResponse.json({ ok: true, market, date, archived, viewBuilt: !!view });
+    if (wantArchive && searchParams.get('lite') === '1') return NextResponse.json({ ok: true, market, date, archived, viewBuilt: !!dailyView, complete });
     return NextResponse.json({ ok: true, market, date, session, ...payload, ...(market === 'US' ? { board_match: boardMatch } : {}), view, ...(wantArchive ? { archived } : {}) });
   } catch (e) { return jsonError(e); }
 }
@@ -464,14 +467,13 @@ async function cachedFiledResults(market: 'IN' | 'US', date: string): Promise<{ 
 async function viewFor(st: ResearchState, market: 'IN' | 'US', date: string, session: ReturnType<typeof indiaSession> | null): Promise<ResearchView | null> {
   try {
     const [book, filed, prior] = await Promise.all([loadBook(market), cachedFiledResults(market, date), loadCatalystRecords().catch(() => ({}))]);
-    const status = market === 'IN'
-      ? (session && session.date !== date ? 'previous_session' : session?.state === 'open' ? 'live' : session?.state === 'closed' ? 'closed' : 'last_completed')
-      : st.moveWindow === '1W' ? 'weekly_export' : usPhaseAt(new Date()) === 'regular' ? 'live' : 'last_completed';
-    const usLive = market === 'US' && status === 'live';
-    const usPh = usPhaseAt(new Date());
-    // The session whose moves the live scan shows: today once the US market has
-    // opened, otherwise the last completed session (never labelled today).
-    const usSess = usLive || usPh === 'after_hours' ? etToday() : lastCompletedNyseSession(new Date());
+    const now = new Date();
+    const sessionInfo = market === 'US' ? usResearchSession(date, st.moveWindow || '1D', now) : {
+      date,
+      status: session && session.date !== date ? 'previous_session' : session?.state === 'open' ? 'live' : session?.state === 'closed' ? 'closed' : 'last_completed',
+      label: session?.date === date ? session.label : `Session ${date} (stored)`,
+      isToday: session ? session.isToday && session.date === date : null,
+    };
     return buildResearchView({
       moveWindow: market === 'US' ? (st.moveWindow || '1D') : '1D',
       market,
@@ -484,16 +486,10 @@ async function viewFor(st: ResearchState, market: 'IN' | 'US', date: string, ses
       watchlist: book.watch,
       errors: st.errors,
       now: st.updated_at,
-      viewedAt: new Date().toISOString(),
+      viewedAt: now.toISOString(),
       // zzz785 — earlier days' catalyst states (timeline + previous state).
       priorCatalysts: catalystRecordsFor(prior as any, st.universe.map((u) => u.ticker)),
-      session: {
-        date: market === 'US' && st.moveWindow !== '1W' ? usSess : date, scanAt: st.updated_at || null, status: market === 'US' && usPh === 'after_hours' && st.moveWindow !== '1W' ? 'today_final' : status, cached: true,
-        // A stored day that is not the current session is never labelled today.
-        label: market === 'IN' ? (session && session.date === date ? session.label : `Session ${date} (stored)`)
-          : st.moveWindow === '1W' ? `US week to ${date}` : usLive ? `US session ${usSess} — live` : usPh === 'after_hours' ? `US session ${usSess} — today, final` : `US session ${usSess} — last completed session`,
-        isToday: market === 'IN' ? (session ? session.isToday && session.date === date : null) : st.moveWindow === '1W' ? null : usLive || usPh === 'after_hours',
-      },
+      session: { ...sessionInfo, scanAt: st.scan_at || st.updated_at || null, cached: true },
     });
   } catch { return null; }
 }
@@ -525,7 +521,10 @@ async function research(req: NextRequest, body: any) {
   const { st, excluded } = smallMidOnly(loaded);
   st.inputs = st.inputs || {};
   st.excluded = st.excluded || [];
-  if (market === 'US' && moveWindow && rows.length) st.moveWindow = moveWindow;
+  if (rows.length) {
+    if (market === 'US' && moveWindow) st.moveWindow = moveWindow;
+    st.scan_at = typeof body?.scan_at === 'string' ? body.scan_at.slice(0, 40) : nowIso;
+  }
   const exclude = (t: string) => { if (!excluded.includes(t)) excluded.push(t); if (!st.excluded!.includes(t)) st.excluded!.push(t); };
   const sessionCloseIso = market === 'IN' ? indiaSessionCloseIso(date) : null;
 
@@ -538,7 +537,6 @@ async function research(req: NextRequest, body: any) {
     // were researched on an earlier scan today but are no longer on the board.
     st.dropped = droppedFromBoard(st.universe, sent, st.dropped || []);
     st.board_hash = boardHash(sent);
-    st.scan_at = typeof body?.scan_at === 'string' ? body.scan_at.slice(0, 40) : nowIso;
     st.board_rows = rows.map((r) => ({ ticker: String(r?.ticker || '').toUpperCase(), company: r?.company ?? null, move_pct: typeof r?.move_pct === 'number' ? r.move_pct : null, market_cap: typeof r?.market_cap === 'number' ? r.market_cap : null, perf: r?.perf ?? null })).filter((r) => r.ticker).slice(0, 500);
     st.universe = st.universe.filter((u) => sent.has(u.ticker));
     st.findings = Object.fromEntries(Object.entries(st.findings).filter(([t]) => sent.has(t)));

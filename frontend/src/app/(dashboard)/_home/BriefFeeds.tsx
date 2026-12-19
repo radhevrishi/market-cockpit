@@ -376,18 +376,18 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
     let rej = 0;
     const out = (j?.rows || []).filter((r: any) => show(r.market as NewsMk)).filter((r: any) => {
       const d = cbMarkReader(decisions, r.market)(r.ticker).decision;
-      if (tgRejectState(d?.status, d?.date, r.latestSession) === 'hidden') { rej++; return false; }
+      if (tgRejectState(d?.status, d?.date, r.latestEventSession || r.latestSession) === 'hidden') { rej++; return false; }
       return true;
     });
     return { rows: out as any[], rejected: rej };
   }, [j, show, decisions]);
   const shown = all ? rows : rows.slice(0, 6);
-  const keys = useMemo(() => shown.map((r) => `${r.key}:${r.firstSession}`), [shown]);
+  const keys = useMemo(() => shown.flatMap((r) => r.trackingDay ? [`${r.key}:${r.trackingDay}`] : []), [shown]);
   useEffect(() => {
     const want = keys.filter((k) => !(k in since));
     if (!want.length) return;
     let alive = true;
-    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want }), signal: AbortSignal.timeout(30_000) })
+    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want, afterSession: true }), signal: AbortSignal.timeout(30_000) })
       .then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((x) => { if (alive) setSince((p) => { const n = { ...p }; for (const k of want) n[k] = x?.moves?.[k] ?? null; return n; }); });
     return () => { alive = false; };
@@ -401,7 +401,7 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
         <div>
           {shown.map((r) => {
             const mine = mineOf(r.ticker);
-            const sa = since[`${r.key}:${r.firstSession}`];
+            const sa = r.trackingDay ? since[`${r.key}:${r.trackingDay}`] : null;
             return (
               <NavLink key={r.key} href={`/transformational-gainers`} style={{ display: 'block', padding: '7px 0', borderTop: '1px solid var(--mc-border-1)', textDecoration: 'none', color: 'inherit' }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -409,6 +409,7 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
                   <span style={{ fontWeight: 900, fontSize: 15, color: 'var(--mc-text-1)' }}>{r.ticker}</span>
                   <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</span>
                   <span style={{ ...chip('transparent', CH_COLOR[r.chance.label]), border: `1px solid ${CH_COLOR[r.chance.label]}` }} title={`Multibagger potential ${r.chance.score}/100 (${r.chance.from})`}>{r.chance.label === 'HIGH' ? 'High' : r.chance.label === 'MEDIUM' ? 'Medium' : r.chance.label === 'LOW' ? 'Low' : 'Unlikely'} potential · {r.chance.score}</span>
+                  {r.priceStretched && <span style={{ color: 'var(--mc-warn)', fontSize: 13 }}>Price looks stretched</span>}
                   {r.strength === 'TRANSFORMATIONAL' ? <span style={chip('color-mix(in srgb, var(--mc-bullish) 16%, transparent)', 'var(--mc-bullish)')}>Transformational</span> : null}
                   {r.cupid != null && r.cupid >= 65 ? <span style={chip('color-mix(in srgb, #A78BFA 18%, transparent)', '#A78BFA')} title="Next Cupid score">Cupid {r.cupid}</span> : null}
                   {r.pgel != null && r.pgel >= 60 ? <span style={chip('color-mix(in srgb, #A78BFA 18%, transparent)', '#A78BFA')} title="Next PGEL score">PGEL {r.pgel}</span> : null}
@@ -418,7 +419,7 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
                 <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--mc-text-1)', marginTop: 2, lineHeight: 1.35 }}>{cut(r.whatChanged || r.headline, 170)}</div>
                 <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 2 }}>
                   {[r.theme, r.durationYears ? `lasts ~${r.durationYears} yr` : null].filter(Boolean).join(' · ')}
-                  {' · '}{sa === undefined ? 'since added: …' : sa == null || !sa.sessions ? 'since added: —' : <>since added ({r.firstSession.slice(5)}): <b style={{ color: sa.pct >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{sa.pct >= 0 ? '+' : ''}{Number(sa.pct).toFixed(1)}%</b></>}
+                  {' · '}{sa === undefined ? 'since tracked …' : sa == null || !sa.sessions ? 'since tracked —' : <>since {sa.baseDate.slice(5)} <b style={{ color: sa.pct >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{sa.pct >= 0 ? '+' : ''}{Number(sa.pct).toFixed(1)}%</b></>}
                 </div>
               </NavLink>
             );

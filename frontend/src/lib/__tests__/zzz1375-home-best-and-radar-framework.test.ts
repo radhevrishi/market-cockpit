@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { stageRead, evidenceRead, evidenceBandOf, simultaneousOf, validationOf, frameworkOf, PATTERN_META, EVIDENCE_BANDS, LADDER } from '../transformation-framework';
 import { TRANSFORM_PATTERNS } from '../transformation-analyzer';
 import { isLongRunway, pickLongRunway, runwayMix } from '../home-long-runway';
-import { pickTgBest, inDefaultBoard } from '../transformational/board-filters';
+import { pickTgBest, inDefaultBoard, summarizeTracked, tgTrackingDay } from '../transformational/board-filters';
+import { AI_READ_VERSION, chanceOf } from '../transformational/core';
 import { buildRadar, buildRadarAsync } from '../multibagger-radar';
 
 const root = join(__dirname, '..', '..', '..');
@@ -144,6 +145,29 @@ test('best transformational gainers: the board default filters and order', () =>
   assert.equal(r.rows[0].latestSession, '2026-12-05');
   assert.equal(r.rows[0].cupid, 70);
   assert.equal(r.companies, 2);
+});
+
+test('the Home shortlist preserves first, latest event and latest gainer dates and ranks stretched shares lower', () => {
+  const stretched = tg({ ticker: 'STRETCHED', sessionDate: '2026-12-01', lastSession: '2026-12-12',
+    firstSeenAt: '2026-12-02T18:00:00Z', mb: { score: 100, label: 'HIGH', minus: [] },
+    ai: { label: 'HIGH', v: AI_READ_VERSION }, chain: { stages: [{ id: 'price', state: 'missing' }] } });
+  const ready = tg({ ticker: 'READY', mb: { score: 60, label: 'MEDIUM', minus: [] } });
+  assert.equal(chanceOf(stretched as any).label, 'MEDIUM');
+  const { rows } = pickTgBest([stretched, ready] as any);
+  assert.deepEqual(rows.map(x => x.ticker), ['READY', 'STRETCHED']);
+  assert.equal(rows[1].firstSession, '2026-12-01');
+  assert.equal(rows[1].latestEventSession, '2026-12-01');
+  assert.equal(rows[1].latestSession, '2026-12-12');
+  assert.equal(rows[1].trackingDay, '2026-12-02');
+  assert.equal(rows[1].priceStretched, true);
+});
+
+test('tracking starts on the exchange date or later verification date and reports the true median', () => {
+  const x = { market: 'US' as const, firstSeenAt: '2026-12-02T02:00:00Z' };
+  assert.equal(tgTrackingDay(x), '2026-12-01');
+  assert.equal(tgTrackingDay({ ...x, verify: { verdict: 'ACCEPTED', at: '2026-12-04' } }), '2026-12-04');
+  assert.equal(tgTrackingDay({ market: 'IN' }), null);
+  assert.deepEqual(summarizeTracked([-10, -2, 4, 20]), { n: 4, up: 2, median: 1 });
 });
 
 test('buildRadarAsync gives the same result as buildRadar', async () => {
