@@ -3,10 +3,138 @@
 import { useEffect, useState } from 'react';
 import { pollWhenVisible } from '@/lib/client-fetch';
 import { marketDate } from '@/lib/exchange-calendar';
-import { ALLOCATION_INDICATORS, ALLOCATION_RULES, type AllocationOverview } from '@/lib/allocation-signals';
+import { ALLOCATION_INDICATORS, ALLOCATION_RULES, type AllocationIndicator, type AllocationOverview, type AllocationState } from '@/lib/allocation-signals';
 import NavLink from '@/components/NavLink';
+import styles from './AllocationSignals.module.css';
 
-const sessionLabel = (t: number) => new Date(t).toLocaleDateString('en-GB', { timeZone: 'America/New_York', day: 'numeric', month: 'short' });
+const { NDFI, ESTH } = ALLOCATION_RULES;
+const sessionLabel = (t: number) => new Date(t).toLocaleDateString('en-GB', {
+  timeZone: 'America/New_York', day: 'numeric', month: 'short',
+});
+
+type Tone = 'hold' | 'watch' | 'risk' | 'muted';
+type Trigger = { level: number; direction: 'up' | 'down'; label: string; tone: Tone };
+
+const paperTriggers = (rule: typeof NDFI | typeof ESTH) => ({
+  cash: { level: rule.cashAt, direction: 'up', label: '100% cash', tone: 'risk' },
+  partial: { level: rule.partialAt, direction: 'down', label: `${rule.partialEquity}% equity`, tone: 'watch' },
+  full: { level: rule.fullAt, direction: 'down', label: '100% equity', tone: 'hold' },
+} satisfies Record<string, Trigger>);
+const triggers = { NDFI: paperTriggers(NDFI), ESTH: paperTriggers(ESTH) };
+const signs = { hold: '✓', watch: '◐', risk: '!', muted: '–' };
+
+type Action = { title: string; detail: string; tone: Tone; next: Trigger[] };
+
+function currentAction(id: AllocationIndicator, state: AllocationState): Action {
+  const { cash, partial, full } = triggers[id];
+  const { equity } = state;
+  if (equity == null) {
+    return { title: 'Wait for a signal', detail: 'The paper tracker has yet to establish a target.', tone: 'muted', next: [cash, full] };
+  }
+  const detail = `Paper target · ${equity}% equity / ${100 - equity}% cash`;
+  switch (equity) {
+    case 0:
+      return { title: 'Stay in cash', detail, tone: 'risk', next: [partial, full] };
+    case 100:
+      return { title: 'Stay fully invested', detail, tone: 'hold', next: [cash] };
+    default:
+      return { title: `Hold ${equity}% equity`, detail, tone: 'watch', next: [full, cash] };
+  }
+}
+
+function scaleLevels(id: AllocationIndicator) {
+  const { cash, partial, full } = triggers[id];
+  return [full, partial, cash];
+}
+
+function levelLabel(t: Trigger) {
+  return `${t.direction === 'up' ? '≥' : '≤'} ${t.level}`;
+}
+
+function BreadthScale({ id, state, next }: { id: AllocationIndicator; state?: AllocationState; next: Trigger[] }) {
+  return (
+    <div className={styles.scale}>
+      <div className={styles.scaleCaption}>
+        <span>Last close <strong>{state ? state.value.toFixed(2) : '—'}</strong></span>
+        {state && <span>Session range <strong>{state.low.toFixed(2)}–{state.high.toFixed(2)}</strong></span>}
+      </div>
+      <div className={styles.track} aria-hidden="true">
+        {state && <span className={styles.range} style={{ left: `${state.low}%`, width: `${state.high - state.low}%` }} />}
+        {scaleLevels(id).map(t => (
+          <span key={t.level} className={styles.tick} data-tone={t.tone} data-next={next.includes(t)}
+            style={{ left: `${t.level}%` }} />
+        ))}
+        {state && <span className={styles.marker} style={{ left: `${state.value}%` }} />}
+      </div>
+      <div className={styles.scaleEnds} aria-hidden="true"><span>0</span><span>100</span></div>
+    </div>
+  );
+}
+
+function BreadthCard({ id, state, expectedSession, failed }: {
+  id: AllocationIndicator; state?: AllocationState; expectedSession?: string; failed: boolean;
+}) {
+  const late = !!state && !!expectedSession && marketDate('US', new Date(state.at)) < expectedSession;
+  const loadingUsTarget = id === 'NDFI' && state?.equity === null;
+  const paused = failed || late;
+  const action = state && !paused && !loadingUsTarget ? currentAction(id, state) : null;
+  const tone = action?.tone ?? (paused ? 'watch' : 'muted');
+  const title = action?.title ?? (paused ? 'Wait for a fresh reading' : loadingUsTarget ? 'Building US paper target' : 'Waiting for first reading');
+  const detail = action?.detail ?? (state
+    ? 'The scale shows the last available session.'
+    : failed ? 'The data feed could not be reached.' : 'The signal uses the completed US session.');
+  const next = action?.next ?? [];
+
+  return (
+    <article className={styles.card} data-tone={tone} aria-labelledby={`breadth-${id}`}>
+      <header className={styles.cardHead}>
+        <h3 id={`breadth-${id}`}><span aria-hidden="true">{id === 'NDFI' ? '🇺🇸' : '🇮🇳'}</span> {id === 'NDFI' ? 'US paper tracker' : 'India paper tracker'}</h3>
+        <a href={`https://www.tradingview.com/symbols/INDEX-${id}/`} target="_blank" rel="noopener noreferrer"
+          title={ALLOCATION_RULES[id].title}>{id}</a>
+      </header>
+      <div className={styles.action}>
+        <span className={styles.icon} aria-hidden="true">{signs[tone]}</span>
+        <div><p className={styles.actionTitle}>{title}</p><p className={styles.detail}>{detail}</p></div>
+      </div>
+      <BreadthScale id={id} state={state} next={next} />
+      {next.length > 0 && (
+        <div className={styles.next}>
+          <span className={styles.nextLabel}>Watch next</span>
+          <ul>{next.map(t => (
+            <li key={t.level} data-tone={t.tone}><b>{levelLabel(t)}</b><span>{t.label}</span></li>
+          ))}</ul>
+        </div>
+      )}
+      <footer className={styles.foot}>
+        <span>{state ? `${paused ? 'Last available' : 'Session'} · ${sessionLabel(state.at)} ET` : 'TradingView'}</span>
+        <details>
+          <summary>Trigger rules</summary>
+          <ul>{scaleLevels(id).map(t => <li key={t.level}>{levelLabel(t)} · {t.label}</li>)}</ul>
+          <p>Cash triggers on the session high. Re-entry uses the session low and only applies after an exit.
+            If both directions trigger, cash takes priority. Paper changes apply at the next open.</p>
+          {id === 'NDFI' && <p>The US risk alert is active while the paper target is all cash.</p>}
+          {state?.bothTouched && <p>Both directions triggered in the displayed session.</p>}
+        </details>
+      </footer>
+    </article>
+  );
+}
+
+export function MarketBreadthCards({ data, failed = false }: { data: AllocationOverview | null; failed?: boolean }) {
+  return (
+    <section id="allocation-signals" aria-labelledby="allocation-title" className={styles.section}>
+      <div className={styles.heading}>
+        <div><h2 id="allocation-title">Market breadth</h2><span>TradingView · US session close</span></div>
+        <NavLink href="/price-alerts">Alert history <span aria-hidden="true">→</span></NavLink>
+      </div>
+      <div className={styles.grid}>
+        {ALLOCATION_INDICATORS.map(id => (
+          <BreadthCard key={id} id={id} state={data?.states[id]} expectedSession={data?.expectedSession} failed={failed} />
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function AllocationSignals() {
   const [data, setData] = useState<AllocationOverview | null>(null);
@@ -22,51 +150,5 @@ export default function AllocationSignals() {
     }, 60_000, { runImmediately: true });
     return () => { stop(); lifetime.abort(); };
   }, []);
-
-  return (
-    <section id="allocation-signals" aria-labelledby="allocation-title" style={{ marginBottom: 16, scrollMarginTop: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 7 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-          <h2 id="allocation-title" style={{ fontSize: 17, margin: 0 }}>Market breadth</h2>
-          <span style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>TradingView · US session close</span>
-        </div>
-        <NavLink href="/price-alerts" style={{ color: 'var(--mc-cyan)', fontSize: 12 }}>Alert history →</NavLink>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: 10 }}>
-        {ALLOCATION_INDICATORS.map(id => {
-          const rule = ALLOCATION_RULES[id], state = data?.states[id];
-          const advisory = 'alertAt' in rule;
-          const equity = state?.equity;
-          const late = !!state && (failed || marketDate('US', new Date(state.at)) < (data?.expectedSession ?? ''));
-          const tone = late || state?.risk || equity === 0 ? 'var(--mc-warn)' : 'var(--mc-cyan)';
-          return (
-            <div key={id} style={{ border: '1px solid var(--mc-border-1)', borderLeft: `3px solid ${tone}`, borderRadius: 8, background: 'var(--mc-bg-1)', padding: '9px 12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
-                <b>{advisory ? 'US risk alert' : 'India paper tracker'}</b>
-                <a href={`https://www.tradingview.com/symbols/INDEX-${id}/`} target="_blank" rel="noopener noreferrer"
-                  title={rule.title} style={{ color: 'var(--mc-cyan)', fontSize: 13 }}>{id}{state && ` · ${state.value.toFixed(2)}`}</a>
-              </div>
-              <div style={{ fontSize: 'clamp(16px, 2vw, 21px)', color: tone, fontWeight: 800, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
-                {advisory && state?.risk != null ? (state.risk ? 'Risk alert active' : 'Risk alert clear')
-                  : equity != null && !advisory ? `Paper target · ${equity}% equity · ${100 - equity}% cash`
-                    : failed ? 'Reading unavailable' : state && !advisory ? 'Waiting for a paper allocation trigger' : 'Waiting for first reading'}
-              </div>
-              <div style={{ marginTop: 3, color: 'var(--mc-text-3)', fontSize: 12 }}>
-                {state ? <>{late ? 'Last available' : 'Session'} · {sessionLabel(state.at)} ET
-                  {state.changedAt && state.changedAt !== state.at ? ` · Signal since ${sessionLabel(state.changedAt)}` : ''}
-                  {state.bothTouched && (advisory ? ' · Alert priority after both levels touched' : ' · Cash priority after both levels touched')}</> : rule.title}
-              </div>
-              <details style={{ marginTop: 5, fontSize: 12, color: 'var(--mc-text-2)' }}>
-                <summary style={{ cursor: 'pointer' }}>{advisory ? 'Alert rules' : 'Paper allocation rules'}</summary>
-                <div style={{ padding: '3px 0' }}>{advisory
-                  ? `Risk alert at ${rule.alertAt}. Clear at ${rule.clearAt}.`
-                  : `Next-open paper target. Cash at ${rule.cashAt}. After an exit, ${rule.partialEquity}% equity at ${rule.partialAt} and full equity at ${rule.fullAt}.`}</div>
-                {state && <div>Session range {state.low.toFixed(2)}–{state.high.toFixed(2)}.</div>}
-              </details>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
+  return <MarketBreadthCards data={data} failed={failed} />;
 }

@@ -15,19 +15,31 @@ function replay(indicator: AllocationIndicator, readings: number[]) {
   return { equity, changes };
 }
 
-test('NDFI alerts at 95 and clears at 75 without emitting an equity target', () => {
+test('NDFI starts fully invested, exits at 95 and restores paper equity at 75 and 10', () => {
   let state: AllocationState | null = null;
   const changes: AllocationTransition[] = [];
-  const levels = [85, 94.9, 95, 97, 75.1, 75, 50, 95];
-  const risk = levels.map((value, i) => {
+  const levels = [85, 94.9, 95, 97, 75.1, 75, 50, 10.1, 10, 95, 10];
+  const targets = levels.map((value, i) => {
     const next = applyAllocationReading('NDFI', state, { value, at: i + 1 }, levels.length)!;
     state = next.state;
-    assert.equal(state.equity, null);
     if (next.transition) changes.push(next.transition);
-    return state.risk;
+    return [state.equity, state.risk];
   });
-  assert.deepEqual(risk, [false, false, true, true, true, false, false, true]);
-  assert.deepEqual(changes.map(x => x.indicator === 'NDFI' && [x.threshold, x.risk]), [[95, true], [75, false], [95, true]]);
+  assert.deepEqual(targets, [[100, false], [100, false], [0, true], [0, true], [0, true],
+    [75, false], [75, false], [75, false], [100, false], [0, true], [100, false]]);
+  assert.deepEqual(changes.map(x => x.indicator === 'NDFI' && [x.threshold, x.equity, x.risk]),
+    [[95, 0, true], [75, 75, false], [10, 100, false], [95, 0, true], [10, 100, false]]);
+});
+
+test('NDFI cash priority uses session extremes rather than the closing print', () => {
+  const full = applyAllocationReading('NDFI', null, { at: 1, value: 80 }, 4)!.state;
+  const exit = applyAllocationReading('NDFI', full, { at: 2, value: 80, high: 95, low: 10 }, 4)!;
+  assert.equal(exit.state.equity, 0);
+  assert.equal(exit.state.bothTouched, true);
+  assert.equal(exit.transition?.reading, 95);
+  const partial = applyAllocationReading('NDFI', exit.state, { at: 3, value: 85, high: 90, low: 75 }, 4)!;
+  assert.equal(partial.state.equity, 75);
+  assert.equal(partial.transition?.reading, 75);
 });
 
 test('ESTH waits in cash after 80, restores 60% at 65 and 100% at 30', () => {

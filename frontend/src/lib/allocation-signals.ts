@@ -1,11 +1,11 @@
 export const ALLOCATION_RULES = {
-  NDFI: { market: 'US', title: 'Nasdaq-100 above the 50-day average', alertAt: 95, clearAt: 75 },
+  NDFI: { market: 'US', title: 'Nasdaq-100 above the 50-day average', cashAt: 95, partialAt: 75, partialEquity: 75, fullAt: 10 },
   ESTH: { market: 'IN', title: 'S&P ESG above the 200-day average', cashAt: 80, partialAt: 65, partialEquity: 60, fullAt: 30 },
 } as const;
 
 export type AllocationIndicator = keyof typeof ALLOCATION_RULES;
 export const ALLOCATION_INDICATORS = ['NDFI', 'ESTH'] as const;
-export type EquityAllocation = 0 | 60 | 100;
+export type EquityAllocation = 0 | 60 | 75 | 100;
 
 export interface AllocationReading {
   value: number;
@@ -30,7 +30,8 @@ export type AllocationTransition = {
   reading: number;
   threshold: number;
   bothTouched: boolean;
-} & ({ indicator: 'NDFI'; risk: boolean } | { indicator: 'ESTH'; equity: EquityAllocation });
+  equity: EquityAllocation;
+} & ({ indicator: 'NDFI'; risk: boolean } | { indicator: 'ESTH' });
 
 export interface AllocationOverview {
   expectedSession: string;
@@ -45,20 +46,10 @@ export function applyAllocationReading(
   const high = reading.high ?? value, low = reading.low ?? value;
   if (![value, at, high, low].every(Number.isFinite) || low < 0 || high > 100 || value < low || value > high
     || at <= 0 || at > now || (previous && at <= previous.at)) return null;
-  if (indicator === 'NDFI') {
-    const { alertAt, clearAt } = ALLOCATION_RULES.NDFI;
-    const before = previous?.risk ?? false;
-    const risk = high >= alertAt || (before && low > clearAt);
-    const bothTouched = high >= alertAt && low <= clearAt;
-    const changedAt = risk !== before ? at : previous?.changedAt ?? null;
-    return {
-      state: { value, at, high, low, risk, changedAt, equity: null, bothTouched },
-      transition: previous && risk !== before
-        ? { indicator, at, risk, threshold: risk ? alertAt : clearAt, reading: risk ? high : low, bothTouched } : null,
-    };
-  }
-  const rule = ALLOCATION_RULES.ESTH;
-  const before = previous?.equity ?? null;
+  const rule = ALLOCATION_RULES[indicator];
+  // The US paper backtest starts fully invested. An India replay waits for
+  // an observed exit or full entry to establish its opening target.
+  const before = previous?.equity ?? (indicator === 'NDFI' ? 100 : null);
   let equity = before;
   let threshold: number | null = null;
   let triggerValue = value;
@@ -79,8 +70,12 @@ export function applyAllocationReading(
     triggerValue = low;
   }
   const changedAt = equity !== before ? at : previous?.changedAt ?? null;
-  const state = { value, at, high, low, equity, changedAt, bothTouched };
-  const transition = before !== null && equity !== null && equity !== before && threshold !== null
-    ? { indicator, at, reading: triggerValue, threshold, equity, bothTouched } : null;
+  const risk = indicator === 'NDFI' ? equity === 0 : undefined;
+  const state = { value, at, high, low, equity, risk, changedAt, bothTouched };
+  const change = previous && before !== null && equity !== null && equity !== before && threshold !== null
+    ? { at, reading: triggerValue, threshold, equity, bothTouched } : null;
+  const transition: AllocationTransition | null = change && (indicator === 'NDFI'
+    ? { ...change, indicator, risk: equity === 0 }
+    : { ...change, indicator });
   return { state, transition };
 }
