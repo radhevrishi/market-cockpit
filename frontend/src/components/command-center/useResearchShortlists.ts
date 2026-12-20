@@ -51,11 +51,14 @@ async function conviction(market: ScreenMarket, signal: AbortSignal): Promise<Re
 
 async function load(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Promise<Result> {
   if (id === 'conviction-beats') return conviction(market, signal);
-  if (id === 'special-situations') return { hits: (await json(`/api/v1/special-situations/feed?view=command-center&market=${market}`, signal)).rows };
-  if (id === 'transformation-radar') return { hits: market === 'IN'
-    ? (await json('/api/v1/concall-intel/transformation-screener?view=command-center&days=90', signal)).rows : [] };
-  const j = await json(`/api/v1/home/tg-best?market=${market}`, signal);
-  return { hits: (j.rows as TgBestRow[]).map(e => ({
+  if (id === 'transformation-radar' && market !== 'IN') return { hits: [] };
+  const path = id === 'special-situations' ? '/api/v1/special-situations/feed?view=command-center&market=' + market
+    : id === 'transformation-radar' ? '/api/v1/concall-intel/transformation-screener?view=command-center&days=90'
+    : '/api/v1/home/tg-best?market=' + market;
+  const { rows } = await json(path, signal);
+  if (!Array.isArray(rows)) throw Error('Shortlist temporarily unavailable');
+  if (id !== 'transformational-gainers') return { hits: rows };
+  return { hits: (rows as TgBestRow[]).map(e => ({
     ticker: e.ticker, name: e.company, date: evidenceDate(market, e.latestSession), detail: e.theme,
   })) };
 }
