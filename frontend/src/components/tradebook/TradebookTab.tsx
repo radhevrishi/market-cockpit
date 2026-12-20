@@ -218,6 +218,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
+  const [uploadSaved, setUploadSaved] = useState(false);
   const [sub, setSub] = useState<'performance' | 'stocks' | 'holdings' | 'pnl' | 'dividends' | 'portfolio' | 'files'>('performance');
   useEffect(() => {
     if (sub !== 'portfolio' || !onPortfolioAnalyticsActive) return;
@@ -235,7 +236,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       const j = await r.json();
       if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       setData(j); setFiles(j.files || []);
-      return j as TradebookAnalytics;
+      return j as TradebookAnalytics & { stale?: boolean; outdated?: boolean };
     } catch (e: any) { setErr(String(e?.message || e)); return null; } finally { setBusy(null); }
   }, []);
 
@@ -245,7 +246,10 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       const r = await fetch('/api/v1/tradebook', { signal: AbortSignal.timeout(30_000) }).then((x) => x.json()).catch(() => null);
       if (!active || uploading.current) return;
       if (r?.files) setFiles(r.files);
-      if (r?.files?.length) void load();
+      if (r?.files?.length) {
+        const result = await load();
+        if (active && !uploading.current && result?.outdated) void load(true);
+      }
     })();
     return () => { active = false; };
   }, [load]);
@@ -275,7 +279,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const onFiles = useCallback(async (list: File[]) => {
     if (!list.length || uploading.current) return;
     uploading.current = true;
-    setErr(null); setLog([]);
+    setErr(null); setLog([]); setUploadSaved(false);
     setBusy('Reading tradebook files…');
     let total = 0;
     let confirmedFile = false;
@@ -326,7 +330,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           setLog((l) => [...l, `${file.name} · ${message.slice(0, 180)}`]);
         }
       }
-      if (confirmedFile) await load(total > 0);
+      if (confirmedFile) { setUploadSaved(true); await load(total > 0); }
     } finally {
       uploading.current = false;
       setBusy(null);
@@ -370,6 +374,14 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           <p>Console → Reports → Tradebook → Equity. One file per year is fine.</p>
           Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. Historical uploads update trade history only, not current holdings. Use the Zerodha connection for holdings.
         </div>
+        {uploadSaved && <p role="status" style={{ color: C.mute, fontSize: 12.5 }}>Tradebook file confirmed. Historical valuation loads separately.</p>}
+        {calculationsReady && data?.priceCoverage && (data.priceCoverage.incompleteSymbols.length > 0 || data.priceCoverage.missingIndexDates > 0) && (
+          <div style={{ color: C.amber, marginTop: 10, fontSize: 12.5 }}>
+            <b>Historical valuation coverage</b>
+            {data.priceCoverage.incompleteSymbols.length > 0 && <div>Some period returns are unavailable for missing stock closes. {data.priceCoverage.incompleteSymbols.join(', ')}.</div>}
+            {data.priceCoverage.missingIndexDates > 0 && <div>Benchmark closes are missing on {data.priceCoverage.missingIndexDates} trade dates.</div>}
+          </div>
+        )}
         {busy && <div role="status" style={{ marginTop: 10, color: C.blue, fontSize: 12.5 }}>{busy}</div>}
         {err && <div role="alert" style={{ marginTop: 10, color: C.red, fontSize: 12.5 }}>{err}</div>}
         <div aria-live="polite">{log.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{log.map((x, i) => <li key={i}>{x}</li>)}</ul>}</div>

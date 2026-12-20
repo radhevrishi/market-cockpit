@@ -1,7 +1,18 @@
 // Personal review metadata, separate from saved portfolios and automatic watchlists.
 export const CC_REVIEW_KEY='mc:command-center:review:v1';
 export type FlagNumber=1|2|3|4|5;
-export const REVIEW_COLORS=['#E53935','#1E66F5','#2E7D32','#F57C00','#8E24AA'] as const;
+export const REVIEW_COLORS=['#E53935','#1E66F5','#2E7D32','#B77900','#8E24AA'] as const;
+export const REVIEW_FLAGS = [{ flag: 3, label: 'Green' }, { flag: 4, label: 'Yellow' }, { flag: 1, label: 'Red' }] as const;
+export type ReviewFilter = 'active' | 'all' | 'rejected' | 'flagged' | 'unflagged' | `${FlagNumber}`;
+export function reviewMatches(filter: ReviewFilter, status?: string | null, flag?: FlagNumber) {
+ if (filter === 'all') return true;
+ if (filter === 'rejected') return status === 'REJECTED';
+ if (status === 'REJECTED') return false;
+ if (filter === 'active') return true;
+ if (filter === 'flagged') return flag != null;
+ if (filter === 'unflagged') return flag == null;
+ return String(flag) === filter;
+}
 export interface Review {flag?:FlagNumber;note?:string;rejected?:boolean}
 export type ReviewMap=Record<string,Review>;
 export const reviewId=(m:'US'|'IN',t:string,x?:string)=>m+':'+(m==='IN'&&x==='BSE'?'BSE:':'')+t.trim().toUpperCase();

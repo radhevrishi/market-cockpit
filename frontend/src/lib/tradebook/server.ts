@@ -8,6 +8,8 @@ import { TRADEBOOK_UPLOAD_CHUNK_SIZE, type validateTradebookUpload } from './imp
 import { getDailySeries, type DailySeries } from '../chart-data';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
+import { fillMissingCloses, recoverProviderCloses, SMALLCAP_INDEX_SYMBOL, type CloseMark } from './price-recovery';
+import { lastCompletedSession } from '../exchange-calendar';
 import { istDateIso } from '../calendar-dates';
 import {
   buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, dropDemergerSplits, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, tradebookValuationDate, windowReturn, fyOf,
@@ -173,33 +175,88 @@ function closeAt(p: Px | null | undefined, t: number, maxAge = MAX_CLOSE_AGE): n
   return t - p.t[lo] <= maxAge && Number.isFinite(close) && close > 0 ? close : null;
 }
 
-/** zzz1239 — every instrument tries its symbols in turn (today's NSE symbol first, then the names it traded under). */
-async function pricesFor(candidates: Map<string, string[]>, budgetMs: number): Promise<{ px: Map<string, Px>; missing: string[] }> {
+type Venue = 'NSE' | 'BSE';
+type PriceCandidate = { symbol: string; venue?: Venue };
+type PriceRequest = { options: PriceCandidate[]; first: number; last: number };
+
+function marks(p?: Px | null): CloseMark[] {
+  return p ? Array.from(p.t, (t, i) => ({ t, c: p.c[i] })) : [];
+}
+
+function withMarks(series: Px | null | undefined, prices: readonly CloseMark[]): Px {
+  return { ...series, t: Float64Array.from(prices, x => x.t), c: Float64Array.from(prices, x => x.c),
+    at: isoDay(prices[prices.length - 1].t) };
+}
+
+function covers(p: Px | null | undefined, target: PriceRequest): boolean {
+  return !!p && p.t[0] <= target.first && closeAt(p, target.last) !== null;
+}
+
+async function pricesFor(candidates: Map<string, PriceRequest>, budgetMs: number) {
   const px = new Map<string, Px>();
-  const missing: string[] = [];
-  const list = Array.from(candidates.entries());
+  const list = [...candidates];
   const deadline = Date.now() + budgetMs;
   let i = 0;
   const worker = async () => {
     while (i < list.length && Date.now() < deadline) {
-      const [isin, syms] = list[i++];
-      let c: Px | null = null;
-      for (const sym of syms) {
-        if (/^\d+$/.test(sym)) continue;   // a BSE scrip code is not a Yahoo symbol
-        c = compact(await getDailySeries('IN', sym, '5y').catch(() => null));
-        if (c) break;
+      const [isin, request] = list[i++];
+      let best: Px | null = null;
+      for (const { symbol, venue } of request.options) {
+        if (Date.now() >= deadline) break;
+        const candidate = compact(await getDailySeries('IN', symbol, '5y', venue).catch(() => null));
+        if (!candidate) continue;
+        const primary = best ?? candidate;
+        // An older BSE listing can overlap the newer NSE listing. Preserve the
+        // main series' split and dividend events while restoring earlier closes.
+        const combined: Px = best ? withMarks(primary, fillMissingCloses(marks(primary), marks(candidate))) : candidate;
+        if (!best || covers(combined, request) || combined.t[0] < best.t[0]) best = combined;
+        if (covers(best, request)) break;
       }
-      if (c) px.set(isin, c); else missing.push(syms[0] || isin);
+      if (best) px.set(isin, best);
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
-  for (; i < list.length; i++) missing.push(list[i][1][0] || list[i][0]);
-  return { px, missing };
+  return px;
+}
+
+async function recoverPriceCoverage(px: Map<string, Px>, candidates: Map<string, PriceRequest>, completed: string) {
+  const needed = [...candidates].filter(([key, request]) => !covers(px.get(key), request));
+  // Give incomplete instruments with an existing series priority. Their overlap
+  // lets us check the additional history uses the same split units.
+  needed.sort(([a], [b]) => Number(px.has(b)) - Number(px.has(a)));
+  const selected = needed.slice(0, 24);
+  const symbolsFor = (r: PriceRequest) => [...new Set(r.options.filter(o => o.venue && /^[A-Z0-9._&-]+$/.test(o.symbol))
+    .map(o => `${o.venue}:${o.symbol}`))].slice(0, 4);
+  const symbols = [...new Set([SMALLCAP_INDEX_SYMBOL, ...selected.flatMap(([, r]) => symbolsFor(r))])];
+  // Small parallel groups keep exchange coverage repair inside the analytics deadline.
+  const groups = Array.from({ length: Math.ceil(symbols.length / 14) }, (_, n) => symbols.slice(n * 14, n * 14 + 14));
+  const recovered = new Map<string, CloseMark[]>();
+  await Promise.all(groups.map(async group => {
+    const found = await recoverProviderCloses(group).catch(() => new Map<string, CloseMark[]>());
+    for (const [symbol, history] of found) recovered.set(symbol, history.filter(x => x.t <= dayMs(completed)));
+  }));
+  let repaired = 0;
+  let recoveryOnly = 0;
+  for (const [key, request] of selected) {
+    const before = px.get(key);
+    let repairedMarks = marks(before);
+    for (const symbol of symbolsFor(request)) {
+      const donor = recovered.get(symbol);
+      if (donor?.length) repairedMarks = fillMissingCloses(repairedMarks, donor);
+    }
+    if (repairedMarks.length > (before?.t.length ?? 0)) {
+      repaired++;
+      if (!before) recoveryOnly++;
+      px.set(key, withMarks(before, repairedMarks));
+    }
+  }
+  return { benchmark: recovered.get(SMALLCAP_INDEX_SYMBOL) ?? [], repaired, recoveryOnly };
 }
 
 // ── analytics ──────────────────────────────────────────────────────────────────
 
 export interface TradebookAnalytics {
+  priceCoverage?: { incompleteSymbols: string[]; missingIndexDates: number };
   ok: true; builtAt: string; tradeCount: number; firstDate: string | null; lastDate: string | null; priceDate: string | null;
   files: Awaited<ReturnType<typeof tradebookFiles>>;
   summary: {
@@ -232,7 +289,7 @@ export interface TradebookAnalytics {
 // are worked out again only when the owner asks (↻ Recompute → force) or uploads new trades (the upload asks with force).
 // A stored result built from fewer trades or by an older version is still served, marked `stale` / `outdated`.
 const STORE_KEY = 'tradebook:analytics:v1';
-export const ANALYTICS_VERSION = 'zzz1374';
+export const ANALYTICS_VERSION = 'valuation-coverage-v2';
 type Stored = { sig: string; version: string; data: TradebookAnalytics };
 let _cache: Stored | null = null;
 let _running: { sig: string; promise: Promise<TradebookAnalytics> } | null = null;
@@ -281,24 +338,46 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
   if (rawTrades.length < storedTrades.length) notes.push(`${storedTrades.length - rawTrades.length} trades dated after ${marketDate} are awaiting their trade date and are excluded from this valuation.`);
   // first pass without splits, only to know the instruments and their latest symbols
   const pre = buildLedger(trades);
-  const cands = new Map<string, string[]>();
+  const cands = new Map<string, PriceRequest>();
   const symsOf = new Map<string, Trade[]>();
+  const held = new Set(pre.positions.map(p => p.isin));
+  const completed = lastCompletedSession('IN', new Date());
   for (const t of trades) { const a = symsOf.get(t.isin) || []; a.push(t); symsOf.set(t.isin, a); }
   for (const [isin, sym] of pre.symbolOf) {
-    const seen = (symsOf.get(isin) || []).slice().sort((a, b) => b.date.localeCompare(a.date) || Number(b.exchange === 'NSE') - Number(a.exchange === 'NSE')).map((t) => t.symbol);
-    cands.set(isin, Array.from(new Set([nowSymbol.get(isin), sym, ...seen].filter((x): x is string => !!x))));
+    const seen = (symsOf.get(isin) ?? []).slice().sort((a, b) => b.date.localeCompare(a.date));
+    const options = new Map<string, PriceCandidate>();
+    const add = (symbol: string | undefined, venue?: Venue) => {
+      if (!symbol || (!venue && /^\d+$/.test(symbol))) return;
+      options.set(`${venue ?? 'auto'}:${symbol}`, { symbol, venue });
+    };
+    add(nowSymbol.get(isin), 'NSE');
+    for (const t of seen) {
+      const venue = t.exchange === 'NSE' || t.exchange === 'BSE' ? t.exchange : undefined;
+      // Zerodha sometimes appends the BSE group to the trading symbol.
+      if (venue === 'BSE' && /-[A-Z]$/.test(t.symbol)) add(t.symbol.slice(0, -2), venue);
+      add(t.symbol, venue);
+    }
+    add(sym);
+    cands.set(isin, { options: [...options.values()],
+      first: dayMs(seen.at(-1)?.date ?? completed), last: dayMs(held.has(isin) ? completed : seen[0]?.date ?? completed) });
   }
-  const { px, missing } = await pricesFor(cands, 150_000);
-  let bench: Px | null = null;
-  let benchPending = 0;
-  if (pre.firstDate) {
-    const fill = await ensureIndexHistory(isoDay(dayMs(pre.firstDate) - 7 * DAY), marketDate, 100_000).catch(() => ({ fetched: 0, pending: -1 }));
-    const ic = await indexCloses(BENCH_NAME).catch(() => []);
-    if (ic.length) bench = { t: Float64Array.from(ic.map((x) => x.t)), c: Float64Array.from(ic.map((x) => x.c)), at: isoDay(ic[ic.length - 1].t) };
-    benchPending = fill.pending;
-    if (fill.pending > 0) notes.push(`Nifty Smallcap 100 history is still being read from NSE (${fill.pending} days to go) — press Recompute in a few minutes for an exact comparison.`);
-  }
-  if (!bench && pre.firstDate && benchPending <= 0) notes.push('Nifty Smallcap 100 closes could not be read from NSE — the comparison is left out.');
+  const exactDates = [...new Set(pre.flows.filter(f => f.amt !== 0).map(f => isoDay(f.t)))];
+  const indexTask = pre.firstDate
+    ? ensureIndexHistory(isoDay(dayMs(pre.firstDate) - 7 * DAY), completed, 90_000, { name: BENCH_NAME, dates: exactDates }).catch(() => undefined)
+    : Promise.resolve();
+  const px = await pricesFor(cands, 135_000);
+  const recovery = cands.size ? await recoverPriceCoverage(px, cands, completed) : { benchmark: [], repaired: 0, recoveryOnly: 0 };
+  await indexTask;
+  const official = await indexCloses(BENCH_NAME).catch(() => []);
+  const index = fillMissingCloses(official, recovery.benchmark, .00001);
+  const bench = index.length ? withMarks(null, index) : null;
+  const knownIndexDays = new Set(index.map(p => isoDay(p.t)));
+  const missingIndexDates = exactDates.filter(d => !knownIndexDays.has(d));
+  if (index.length > official.length) notes.push('Missing Nifty Smallcap 100 dates were filled from the same index on TradingView.');
+  if (missingIndexDates.length) notes.push(`The benchmark still needs official closes on ${missingIndexDates.length} trade dates (${missingIndexDates.slice(0, 5).join(', ')}${missingIndexDates.length > 5 ? ' …' : ''}).`);
+  if (recovery.repaired) notes.push(`Historical stock closes were recovered for ${recovery.repaired} instruments using verified NSE or BSE symbols.`);
+  if (recovery.recoveryOnly) notes.push(`${recovery.recoveryOnly} instruments use the exchange price fallback. Their dividend history may be incomplete.`);
+  const missing = [...cands].filter(([key]) => !px.has(key)).map(([key, request]) => request.options[0]?.symbol ?? key);
   if (!pre.firstDate) notes.push('No trades yet — upload your broker tradebook files (Excel or CSV) to see returns.');
   const priceAt = (isin: string, t: number) => closeAt(px.get(isin), t);
   const openAt = (isin: string, startT: number) => {
@@ -409,6 +488,10 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
       totalGain: sinceStart.gain, netInvested,
     },
     trailing, byFy, byYear, growth, holdings,
+    priceCoverage: {
+      incompleteSymbols: [...new Set([...trailing, ...byFy, ...byYear].flatMap(w => w.estimatedSymbols))].sort(),
+      missingIndexDates: missingIndexDates.length,
+    },
     pnl: pnlAll, pnlByFy: pnlByFy(l.realized),
     bySymbol: Array.from(bySym.entries()).map(([symbol, v]) => ({ symbol, ...v })).sort((a, b) => b.realized - a.realized),
     dividends: { byFy: divs.byFy, items: divs.items.slice(0, 400) },
