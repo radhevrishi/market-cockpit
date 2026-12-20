@@ -17,7 +17,7 @@ function status(row: PutCandidate, data: Payload) {
   const block = putBlock(row, data.screen!.study);
   if (block) return block;
   const age = Date.parse(data.now) - Date.parse(row.contract!.checkedAt);
-  return age < 0 || age > 24 * 3_600_000 ? 'Waiting for a fresh contract quote' : null;
+  return !Number.isFinite(age) || age < 0 || age > 24 * 3_600_000 ? 'Waiting for a fresh contract quote' : null;
 }
 
 export default function PutScreener({ market, evidence = false }: { market: Market; evidence?: boolean }) {
