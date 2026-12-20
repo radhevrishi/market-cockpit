@@ -60,3 +60,39 @@ export function rankTechnicalShortlist(rows: readonly ScreenRow[], symbols: Read
       ? [{ ticker: row.t, name: row.n, score: read.score, detail: read.entryCheck.reason }] : [];
   }).sort((a, b) => b.score - a.score || a.ticker.localeCompare(b.ticker));
 }
+
+interface RadarShortlistInput {
+  symbol: string;
+  company_name: string;
+  filing_datetime: string;
+  scored_from?: string;
+  caution_level?: number;
+  quote_role?: string | null;
+  evidence_record?: { quote_quality?: string | null };
+  insight?: {
+    transformation?: {
+      tier: string; state: string; stateWord: string; confidence: string;
+      materiality?: { level?: string } | null;
+    };
+  };
+}
+
+export function rankRadarShortlist(entries: readonly RadarShortlistInput[]): ShortlistHit[] {
+  const confidence: Record<string, number> = { HIGH: 2, MEDIUM: 1 };
+  const strength: Record<string, number> = { EARNINGS_POWER: 3, COMMERCIAL: 2, EMERGING: 1 };
+  const ranked = entries.flatMap(e => {
+    const t = e.insight?.transformation;
+    if (!t || !strength[t.state] || t.materiality?.level === 'SMALL') return [];
+    const confirmed = t.tier === 'CONFIRMED';
+    const watch = t.tier === 'WATCH' && confidence[t.confidence] > 0
+      && ['LARGE', 'MEDIUM'].includes(t.materiality?.level ?? '') && e.scored_from === 'PDF'
+      && e.caution_level === 0 && e.evidence_record?.quote_quality === 'USABLE'
+      && (e.quote_role === 'MANAGEMENT' || e.quote_role === 'COMPANY');
+    if (!confirmed && !watch) return [];
+    return [{ ticker: e.symbol, name: e.company_name, date: evidenceDate('IN', e.filing_datetime),
+      detail: (confirmed ? 'Confirmed' : 'Watch') + ' · ' + t.stateWord,
+      confirmed, strength: strength[t.state], confidence: confidence[t.confidence] ?? 0 }];
+  });
+  ranked.sort((a, b) => Number(b.confirmed) - Number(a.confirmed) || b.strength - a.strength || b.confidence - a.confidence);
+  return uniqueShortlist(ranked.map(({ ticker, name, date, detail }) => ({ ticker, name, date, detail })));
+}

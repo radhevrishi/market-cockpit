@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { observeSetups, setupsInWindow, type SetupSource } from '../command-center/new-setups';
 import { reviewMatches } from '../command-center/review';
 import { ccDatedSignals } from '../command-center/dated-setups';
-import { datedShortlistEntries, evidenceDate, rankTechnicalShortlist } from '../command-center/research-shortlists';
+import { datedShortlistEntries, evidenceDate, rankRadarShortlist, rankTechnicalShortlist } from '../command-center/research-shortlists';
 import { chartFundamentals } from '../command-center/chart-fundamentals';
 import type { LabCard } from '../company-lab/server';
 import type { ScreenRow } from '../screener/types';
@@ -71,4 +71,14 @@ test('completed scans recover dated price signals over weekends using trading-se
   ]);
   assert.deepEqual(ccDatedSignals([row], ctx, '2026-12-25'), []);
   assert.deepEqual(rankTechnicalShortlist([row], new Set(['OTHER']), ctx.now), []);
+});
+
+test('Radar keeps confirmed changes first and only surfaces watch names with attributable material evidence', () => {
+  const transformation = { tier: 'WATCH', state: 'EMERGING', stateWord: 'Emerging', confidence: 'HIGH', materiality: { level: 'LARGE' } };
+  const watch = { symbol: 'WATCH', company_name: 'Watch Ltd', filing_datetime: '2026-12-17', scored_from: 'PDF',
+    caution_level: 0, quote_role: 'MANAGEMENT', evidence_record: { quote_quality: 'USABLE' }, insight: { transformation } };
+  const confirmed = { ...watch, symbol: 'CONFIRMED', insight: { transformation: { ...transformation, tier: 'CONFIRMED', state: 'COMMERCIAL', stateWord: 'Commercial' } } };
+  const facts = rankRadarShortlist([watch, { ...watch, symbol: 'ANALYST', quote_role: 'ANALYST' },
+    { ...watch, symbol: 'CAUTION', caution_level: 2 }, confirmed]);
+  assert.deepEqual(facts.map(row => [row.ticker, row.detail]), [['CONFIRMED', 'Confirmed · Commercial'], ['WATCH', 'Watch · Emerging']]);
 });

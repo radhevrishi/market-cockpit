@@ -603,7 +603,7 @@ export default function CommandCenter() {
               {shortlist.id === 'conviction-beats' && <b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b>}
               {technicalShortlist && 'Best entries from the market’s Technicals list · technical score 60+ near a valid pivot.'}
               {shortlist.id === 'special-situations' && 'Confirmed, higher-priority events with a verified stock ticker.'}
-              {shortlist.id === 'transformation-radar' && (m === 'IN' ? 'Confirmed structural changes from India company filings.' : 'The Transformation Radar covers India filings.')}
+              {shortlist.id === 'transformation-radar' && (m === 'IN' ? 'India filings · confirmed changes first, followed by evidenced Watch names.' : 'The Transformation Radar covers India filings.')}
               {shortlist.id === 'transformational-gainers' && 'Strong events from the Transformational Gainers board, in its existing rank order.'}
               {shortlistResult?.error && ' Source refresh unavailable.'}
               {technicalShortlist && techList?.market === m && techList.error && ' Technicals list unavailable.'}
