@@ -8,7 +8,7 @@ export const TRACKED_BUILT_INS = [
 ] as const;
 
 export interface SetupSource { id: string; name: string; tickers: string[] }
-export interface SetupEntry { ticker: string; source: string; date: string }
+export interface SetupEntry { ticker: string; source: string; date: string; basis?: 'evidence' }
 export interface SetupHistory {
   baseline: string;
   checkedAt: string;

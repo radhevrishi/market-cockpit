@@ -10,6 +10,7 @@
 // Output: per-category arrays + last_updated for liveness pill.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { evidenceDate, uniqueShortlist } from '@/lib/command-center/research-shortlists';
 import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
 import { yieldToServer } from '@/lib/screener/yield';
@@ -44,7 +45,7 @@ import { assembleGatedFeed, assembleGatedFeedAsync, dedupeFeedEvents, splitRadar
 import { buildRadarQa } from '@/lib/special-sit-qa';
 import { createSecLookupLoader } from '@/lib/special-sit-entity';
 import { classifyFeedHoldBack, dealRolesFor, secFilingInfoFor, secRowsFromCikTickerMap, secFormOfItem, secChainFamily, cikFromTitle } from '@/lib/special-sit-security';
-import { specSitCanonicalId, stableHash, earliestItem, buildFinalMeta, buildSecurityLookups, finalCountsOf, FINAL_CONTRACT_VERSION, type SecurityLookups } from '@/lib/special-sit-final';
+import { homeRowsFromFinal, specSitCanonicalId, stableHash, earliestItem, buildFinalMeta, buildSecurityLookups, finalCountsOf, FINAL_CONTRACT_VERSION, type SecurityLookups } from '@/lib/special-sit-final';
 import { gateSpecialSituations, aiVerificationOf } from '@/lib/ai-verify';
 import { isSpecSitPrimaryVerified } from '@/lib/ai-verify-gate';
 import { loadCatalog } from '@/lib/symbolMaster';
@@ -1146,6 +1147,17 @@ export async function GET(req: Request) {
       build: buildFeed, isUsable: feedUsable, kvTtlS: Math.round(SS_MAX_STALE_MS / 1000) + 86400,
     });
     const gated = await gatedFor(r.value, r.builtAt);
+    const market = url.searchParams.get('market');
+    if (url.searchParams.get('view') === 'command-center' && (market === 'IN' || market === 'US')) {
+      const events = (gated.final_events ?? []) as Array<Parameters<typeof homeRowsFromFinal>[0][number] & { excluded_from_equity_radar?: boolean }>;
+      const confirmed = events.filter(e => e.final?.evidence_state === 'CONFIRMED' && e.final.issuer.state === 'RESOLVED'
+        && e.final.issuer.market === market && (e.tier === 'TIER_1' || e.tier === 'TIER_2')
+        && !e.excluded_from_equity_radar);
+      const rows = uniqueShortlist(homeRowsFromFinal(confirmed, confirmed.length).flatMap(e => e.ticker ? [{
+        ticker: e.ticker, name: e.name, detail: e.headline, date: evidenceDate(market, e.announced_at),
+      }] : []));
+      return NextResponse.json({ ok: true, rows }, { headers: swrHeaders(r, privateCache(60, 300)) });
+    }
     return NextResponse.json({
       ...gated,
       cached: r.source !== 'build',

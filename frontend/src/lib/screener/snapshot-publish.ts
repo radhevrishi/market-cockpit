@@ -34,10 +34,10 @@ export async function publishSnapshot(m: ScreenMarket, rows: ScreenRow[], meta: 
     if (existing?.baseline?.length) baseline = { rows: existing.baseline, builtAt: new Date(existing.built_at).toISOString() };
   } catch { stored = null; } // unknown → publish
   const full = JSON.stringify({ ...meta, rowsHash: hash, checkedAt, runner: process.env.SCREENER_BUILD_RUNNER === 'github' ? 'github' : 'railway' });
-  const archive = (observed = rows, at = checkedAt, fingerprint = hash) => archiveNewSetups(m, observed, fingerprint, at).catch(e => {
+  const archive = (observed = rows, at = checkedAt, fingerprint = hash, seed = false) => archiveNewSetups(m, observed, fingerprint, at, seed).catch(e => {
     console.warn('[new-setups] Could not archive', m, e instanceof Error ? e.message : e);
   });
-  if (baseline) await archive(baseline.rows, baseline.builtAt, stored ?? 'existing-snapshot');
+  if (baseline) await archive(baseline.rows, baseline.builtAt, stored ?? 'existing-snapshot', true);
   if (!shouldPublish(stored, hash)) {
     await dbQuery(`UPDATE screener_snapshot SET meta = $2 WHERE market = $1`, [m, full]);
     noteSnapshotMetadataWritten(m, JSON.parse(full));

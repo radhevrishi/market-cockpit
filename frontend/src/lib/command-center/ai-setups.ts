@@ -4,7 +4,7 @@ import { putBlock, type PutScreen } from '../options-ideas/put-screen';
 import { normalizeDecisionSymbol } from '../decisions';
 
 export const AI_SETUPS_ID = 'ai-setups';
-export interface AiSetupHit { ticker: string; source: string; detail: string; score: number }
+export interface AiSetupHit { ticker: string; source: string; detail: string; score: number; date?: string }
 export const AI_SOURCE_NAMES: Record<string, string> = {
   ...Object.fromEntries(SCREENS.map(s => [s.id, s.name])),
   CV: 'Convergence', PROOF: 'Execution Proof', CASH: 'Cash-backed Acceleration', PUTS: 'Long puts',
@@ -22,7 +22,7 @@ export function coreAiSetupHits(rows: readonly AsRow[]): AiSetupHit[] {
 }
 
 export function researchAiSetupHits(research: Research): AiSetupHit[] {
-  return research.matches.map(row => ({ ticker: row.ticker, source: research.view, detail: 'Pass',
+  return research.matches.map(row => ({ ticker: row.ticker, source: research.view, detail: 'Pass', date: row.filing?.date,
     score: row.tests.length ? 100 * row.passed / row.tests.length : 0 }));
 }
 
@@ -32,7 +32,7 @@ export function putAiSetupHits(data: { screen: PutScreen | null; fresh: boolean;
   return rows.map(row => {
     const age = Date.parse(data.now) - Date.parse(row.contract?.checkedAt ?? '');
     const ready = data.fresh && !putBlock(row, study) && Number.isFinite(age) && age >= 0 && age <= 86_400_000;
-    return { ticker: row.ticker, source: 'PUTS', detail: ready ? 'Buy-ready put' : 'Watch put', score: ready ? 100 : 0 };
+    return { ticker: row.ticker, source: 'PUTS', date: row.asOf, detail: ready ? 'Buy-ready put' : 'Watch put', score: ready ? 100 : 0 };
   });
 }
 

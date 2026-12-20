@@ -40,6 +40,7 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     v: fin(row?.opmTTM) ? `${row.opmTTM.toFixed(1)}%` : '—',
     tip: 'Trailing 12-month margin. A comparable year-ago margin is unavailable.',
   };
+  const multiple = (k: string, value: unknown, tip: string): KeyStat => ({ k, v: fin(value) && value > 0 ? `${value.toFixed(1)}×` : '—', tip });
   return [
     growth('Sales growth', row?.revQYoY ?? point?.revYoY, row?.revAYoY ?? yearGrowth(fiscal?.revenue, priorFiscal?.revenue)),
     growth('EPS growth', row?.epsQYoY, yearGrowth(fiscal?.eps, priorFiscal?.eps)),
@@ -47,5 +48,7 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     { k: 'CFO / PAT · FY', v: cash === null ? '—' : `${cash.toFixed(2)}×`, tone: cash === null ? undefined : cash >= 1 ? 'good' : cash < .8 ? 'warn' : undefined,
       tip: cash === null ? 'Requires operating cash flow and positive profit from the same fiscal year' : `Operating cash flow divided by profit after tax · ${fiscal?.label}` },
     marginStat,
+    multiple('P/E · TTM', row?.pe, 'Price divided by trailing 12-month earnings per share'),
+    multiple('P/S · TTM', row?.ps, 'Market cap divided by trailing 12-month sales'),
   ];
 }

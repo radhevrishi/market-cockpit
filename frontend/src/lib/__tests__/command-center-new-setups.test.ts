@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { observeSetups, setupsInWindow, type SetupSource } from '../command-center/new-setups';
 import { reviewMatches } from '../command-center/review';
+import { ccDatedSignals } from '../command-center/dated-setups';
+import { datedShortlistEntries, evidenceDate, rankTechnicalShortlist } from '../command-center/research-shortlists';
 import { chartFundamentals } from '../command-center/chart-fundamentals';
 import type { LabCard } from '../company-lab/server';
 import type { ScreenRow } from '../screener/types';
@@ -36,10 +38,35 @@ test('screen review filters distinguish colors and rejected names', () => {
 });
 
 test('chart fundamentals label comparable periods, operating margin points and same-year cash conversion', () => {
-  const row = { revQYoY: 23, epsQYoY: 15, gpQYoY: -9 } as ScreenRow;
+  const row = { revQYoY: 23, epsQYoY: 15, gpQYoY: -9, pe: 21.22, ps: 3.42 } as ScreenRow;
   const lab = { rows: [{ end: '2026-03-31', label: 'Mar 2026', cfo: 200, netIncome: 100 }],
     quarter: { basis: 'quarterly', om: { now: 14.5, yearAgo: 16, label: 'Sep 2026' }, points: [] } } as unknown as LabCard;
-  assert.deepEqual(chartFundamentals(row, lab).map(s => s.v), ['+23.0%', '+15.0%', '-9.0%', '2.00×', '14.5% · ↓ 1.5 pp YoY']);
+  assert.deepEqual(chartFundamentals(row, lab).map(s => s.v), ['+23.0%', '+15.0%', '-9.0%', '2.00×', '14.5% · ↓ 1.5 pp YoY', '21.2×', '3.4×']);
   assert.equal(chartFundamentals(null)[3].v, '—');
+  assert.equal(chartFundamentals({ ...row, pe: -9 })[5].v, '—');
   assert.equal(chartFundamentals(row, { ...lab, rows: [{ ...lab.rows[0], netIncome: -10 }] })[3].v, '—');
+});
+
+test('dated shortlist evidence is market-local and excludes stale and future events', () => {
+  const market = 'IN';
+  const date = evidenceDate(market, '2026-12-17T20:00:00Z');
+  assert.equal(date, '2026-12-18');
+  assert.equal(evidenceDate('US', '2026-12-17T20:00:00Z'), '2026-12-17');
+  const hits = [{ ticker: 'A', date: '2026-12-14' }, { ticker: 'A', date }, { ticker: 'B', date: '2026-12-22' }, { ticker: 'C', date: '2026-12-15' }];
+  assert.deepEqual(datedShortlistEntries('filings', hits, '2026-12-21'), [
+    { source: 'filings', ticker: 'A', date: '2026-12-18', basis: 'evidence' },
+    { source: 'filings', ticker: 'C', date: '2026-12-15', basis: 'evidence' },
+  ]);
+  assert.equal(datedShortlistEntries('filings', hits, '2026-12-22').some(s => s.ticker === 'C'), false);
+});
+
+test('completed scans recover dated price signals over weekends using trading-session ages', () => {
+  const row = { t: 'A', px: 120, sma50: 110, sma200: 100, gcD: 1, ppD: 0, 'adv$': 10, chg: 6,
+    scanAt: '2026-12-18', scan: { session: 'completed', asOf: '2026-12-18' } } as ScreenRow;
+  const ctx = { market: 'IN' as const, now: new Date('2026-12-20T12:00Z'), sessionDone: 1, smallMid: false, liquidOnly: false };
+  assert.deepEqual(ccDatedSignals([row, { ...row, t: 'LIVE', pxLive: 1 }], ctx, '2026-12-20').map(e => [e.source, e.ticker, e.date]), [
+    ['daily-gainers', 'A', '2026-12-18'], ['pocket-pivot', 'A', '2026-12-18'], ['golden-cross', 'A', '2026-12-17'],
+  ]);
+  assert.deepEqual(ccDatedSignals([row], ctx, '2026-12-25'), []);
+  assert.deepEqual(rankTechnicalShortlist([row], new Set(['OTHER']), ctx.now), []);
 });
