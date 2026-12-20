@@ -495,6 +495,14 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS filing_archive_sym_idx ON filing_archive (market, symbol, d DESC);
       CREATE INDEX IF NOT EXISTS filing_archive_d_idx ON filing_archive (d);`,
   },
+  {
+    id: 18, name: 'allocation_signal_state',
+    sql: `
+      CREATE TABLE IF NOT EXISTS allocation_signal_state (
+        indicator TEXT PRIMARY KEY CHECK (indicator IN ('NDFI', 'ESTH')),
+        state     JSONB
+      );`,
+  },
 ] as const;
 
 const LOCK_ID = 88_301_883;   // advisory-lock id for migrations

@@ -90,6 +90,7 @@ import { moveItem, mergeFavOrder, FAV_LONG_PRESS_MS } from '@/lib/home-tools';  
 import { HomeStatusStrip } from './_home/HomeStatusStrip';   // zzz1065 — status strip first
 import { ToolsDrawer } from './_home/ToolsDrawer';
 import MorningBrief from './_home/MorningBrief';   // zzz1363 — morning start
+import AllocationSignals from './_home/AllocationSignals';
 import { HubTiles } from './_home/HubTiles';   // zzz1294           // zzz1065 — searchable All tools drawer
 import { sessionMemo, peekSessionMemo } from '@/lib/session-memo';
 
@@ -4327,6 +4328,7 @@ export default function HomeDashboard() {
   const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
   return (
     <div style={{ padding: '14px clamp(12px, 1.6vw, 28px) 40px', width: '100%', boxSizing: 'border-box' }}>
+      <AllocationSignals />
       <MorningBrief />
       {!legacy && (
         <div style={{ marginTop: 18 }}>

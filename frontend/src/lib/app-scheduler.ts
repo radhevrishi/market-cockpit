@@ -673,6 +673,9 @@ export interface LightJob {
   run: () => Promise<JobOutcome>;
 }
 export const LIGHT_JOBS: readonly LightJob[] = [
+  { name: 'allocation-breadth', crons: ['*/5 * * * *'], heartbeatEveryMin: 60,
+    does: 'in-process: TradingView session breadth for US and India allocation alerts',
+    run: async () => (await import('./allocation-breadth-server')).checkAllocationBreadth() },
   // price alerts (lib/alerts/engine): every minute Mon–Fri UTC + Saturday 00:00–01:59 UTC (US Friday after-hours); the job
   // returns at once (a clock test, no I/O) when neither NSE nor the US extended session is open.
   { name: 'price-alerts', crons: ['* * * * 1-5', '* 0-1 * * 6'], heartbeatEveryMin: 15,
