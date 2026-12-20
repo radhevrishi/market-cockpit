@@ -22,7 +22,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import {readTechListLocal,loadTechListServer,type TechList} from '@/lib/screener/tech-lists';
 import {normTicker} from '@/lib/screener/pine-handoff';
 import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
-import { chartFundamentals } from '@/lib/command-center/chart-fundamentals';
+import { chartFundamentals, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
@@ -399,18 +399,33 @@ export default function CommandCenter() {
   const labTicker = sym?.t;
   const labCached = lab[labKey];
   useEffect(() => {
-    if (!labMarket || !labTicker || labCached !== undefined) return;
+    if (!detailsOpen || !labMarket || !labTicker || labCached !== undefined) return;
     const ctl = new AbortController();
-    const timer = setTimeout(() => { void fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((j) => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
-      .catch(() => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: false })); }); }, 300);
+    fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
+      .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
+      .then(j => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
+      .catch(() => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: false })); });
+    return () => ctl.abort();
+  }, [detailsOpen, labKey, labMarket, labTicker, labCached]);
+  const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
+  const filingCached = labCached || chartFilings[labKey];
+  useEffect(() => {
+    if (!labMarket || !labTicker || filingCached !== undefined) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      const url = `/api/v1/command-center/chart-fundamentals?market=${labMarket}&ticker=${encodeURIComponent(labTicker)}`;
+      void fetch(url, { signal: ctl.signal }).then(async r => {
+        if (!r.ok) throw Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: j.figures ?? false }));
+      }).catch(() => { if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: false })); });
+    }, 350);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [labKey, labMarket, labTicker, labCached]);
+  }, [labKey, labMarket, labTicker, filingCached]);
   const stats0 = detailsOpen && liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
-  const fundamentals = useMemo(() => chartFundamentals(symRow, labCached), [symRow, labCached]);
+  const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached), [symRow, filingCached]);
   const rejectSelected = () => {
     if (!sym) return;
     const wasRejected = selectedRecord?.status === 'REJECTED';
@@ -583,7 +598,7 @@ export default function CommandCenter() {
           </div>}
           {sym && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
             {fundamentals.map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
-            {labLoading && <small className="dim">Loading filings…</small>}
+            {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
           {detailsOpen && sym && <>

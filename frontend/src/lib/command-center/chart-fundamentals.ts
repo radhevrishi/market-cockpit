@@ -1,12 +1,18 @@
-import type { LabCard } from '../company-lab/server';
+import type { AnnualRow } from '../company-lab/core';
+import type { QuarterReport } from '../company-lab/quarterly';
 import type { ScreenRow } from '../screener/types';
 import type { KeyStat } from './key-stats';
+
+export interface ChartFilingFigures {
+  rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
+  quarter?: Pick<QuarterReport, 'basis' | 'points' | 'om'>;
+}
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const signed = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}`;
 const tone = (x: number): KeyStat['tone'] => x > 0 ? 'good' : x < 0 ? 'bad' : undefined;
 
-export function chartFundamentals(row: ScreenRow | null, lab?: LabCard | false): KeyStat[] {
+export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false): KeyStat[] {
   const q = lab ? lab.quarter : undefined;
   const point = q?.points.at(-1);
   const fiscal = lab ? lab.rows.at(-1) : undefined;

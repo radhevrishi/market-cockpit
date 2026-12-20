@@ -117,6 +117,14 @@ async function annual(m: LabMarket, t: string, fresh = false): Promise<Ann> {
   return { rows: inAnnualRows(raw), source: 'screener.in company page (yearly profit & loss, cash flow, balance sheet)', sharesNow, q, notes: freshNote ? [freshNote] : [], name: raw?.name ?? null, shpQ: raw?.shpQ ?? null,
     industry: raw?.industry ?? raw?.sector ?? null, roce: typeof raw?.roce === 'number' ? raw.roce : null, lastResult: Array.isArray(raw?.ann) && raw.ann[0]?.d ? String(raw.ann[0].d).slice(0, 10) : null };
 }
+/** Filing-only metrics for the selected chart. Avoid loading Company Lab prices and research. */
+export async function chartFilingFigures(m: LabMarket, ticker: string): Promise<import('../command-center/chart-fundamentals').ChartFilingFigures> {
+  const gathered = await annual(m, ticker);
+  const rows = gathered.rows.slice(-2).map(({ end, label, revenue, eps, cfo, netIncome }) => ({ end, label, revenue, eps, cfo, netIncome }));
+  const r = gathered.q ? quarterReport(gathered.q, gathered.rows) : null;
+  return { rows, ...(r ? { quarter: { basis: r.basis, points: r.points.slice(-1), om: r.om } } : {}) };
+}
+
 /** zzz1300 — no results date anywhere: the latest quarter's end + 45 days (the Indian filing deadline), if that is past. */
 function qResultGuess(q: QIn | undefined): string | null {
   const e = q?.rev?.length ? q.rev[q.rev.length - 1].e : null;
