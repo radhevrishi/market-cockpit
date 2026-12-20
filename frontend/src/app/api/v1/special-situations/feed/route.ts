@@ -1146,14 +1146,19 @@ export async function GET(req: Request) {
       build: buildFeed, isUsable: feedUsable, kvTtlS: Math.round(SS_MAX_STALE_MS / 1000) + 86400,
     });
     const gated = await gatedFor(r.value, r.builtAt);
-    return NextResponse.json({
-      ...gated,
+    const status = {
       cached: r.source !== 'build',
       cache_age_min: Math.round(r.ageMs / 60000),
       ...(r.source === 'kv' ? { cache_origin: 'kv' } : {}),
       cache_state: r.state,
       ...(r.rebuildFailed ? { cache_note: 'Refresh failed; showing the last good feed (see cache_age_min).' } : {}),
-    }, { headers: swrHeaders(r, privateCache(60, 300)) });
+    };
+    // The scheduler needs refresh status. Run the same verification gate,
+    // then avoid serializing and parsing the event ledger on loopback.
+    if (url.searchParams.get('summary') === '1') {
+      return NextResponse.json({ total: Number(gated.total) || 0, ...status }, { headers: swrHeaders(r, 'no-store') });
+    }
+    return NextResponse.json({ ...gated, ...status }, { headers: swrHeaders(r, privateCache(60, 300)) });
   } catch (e: any) {
     // PATCH zzz65 — sanitize. Don't ship raw error.message to client.
     console.error('[special-situations/feed] error', e?.message || e);
