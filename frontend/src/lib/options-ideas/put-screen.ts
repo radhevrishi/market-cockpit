@@ -22,7 +22,10 @@ export type PutContract = { expiry: string; strike: number; ask: number; bid: nu
 type Totals = { n: number; wins: number; sumR: number };
 type StudyWindow = { all: Totals; recent: Totals; fiveDayMatched: Totals; priorHighCover: Totals };
 export type PutStudy = Record<PutSetup, StudyWindow> & { reclaimAttempts: Partial<Record<number, StudyWindow>> };
-export type PutScreen = { builtAt: string; expected: string; recentFrom: string; rows: PutCandidate[]; study: PutStudy };
+export type PutScreen = {
+  builtAt: string; expected: string; recentFrom: string;
+  covered: number; universe: number; rows: PutCandidate[]; study: PutStudy;
+};
 
 const zero = (): Totals => ({ n: 0, wins: 0, sumR: 0 });
 const emptyWindow = (): StudyWindow => ({ all: zero(), recent: zero(), fiveDayMatched: zero(), priorHighCover: zero() });
@@ -107,7 +110,8 @@ export function scanPutSetups(bars: readonly PBar[], market: Mkt, ticker: string
   expected: string, recentFrom: string): { rows: PutCandidate[]; study: PutStudy } {
   const study = emptyPutStudy();
   const rows: PutCandidate[] = [];
-  if (bars.length < 51 || putDate(bars[bars.length - 1]) !== expected) return { rows, study };
+  if (bars.length < 51) return { rows, study };
+  const latestComplete = putDate(bars[bars.length - 1]) === expected;
   let average = bars.slice(0, 50).reduce((sum, b) => sum + b.c, 0) / 50;
   let wasAbove = bars[49].c >= average;
   let episode = -1, attempt = 0, reclaimAt = -1, reclaimHigh = 0, nextTest = 0, nextComparison = 0;
@@ -139,7 +143,7 @@ export function scanPutSetups(bars: readonly PBar[], market: Mkt, ticker: string
     for (const signal of signals) {
       if (signal.stop <= x.c) continue;
       const roomR = support == null ? null : (x.c - support) / (signal.stop - x.c);
-      if (i === bars.length - 1) rows.push({ ...signal, market, ticker, name, asOf: expected, price: x.c,
+      if (latestComplete && i === bars.length - 1) rows.push({ ...signal, market, ticker, name, asOf: expected, price: x.c,
         support, roomR, nextEarnings: null, lot: null, monthlyWeak: completedMonthWeakness(bars, expected) });
       if (i < nextTest || i + 5 >= bars.length || roomR == null || roomR < 2) continue;
       const r = evaluate(bars, i, signal, support);

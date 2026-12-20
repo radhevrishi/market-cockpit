@@ -7,6 +7,9 @@ import styles from './put-screener.module.css';
 type Market = 'US' | 'IN';
 type Payload = { screen: PutScreen | null; fresh: boolean; now: string };
 const percent = (x: number) => `${Math.round(x * 100)}%`;
+const meanR = (row: { n: number; sumR: number }) => `${(row.sumR / row.n).toFixed(2)}R`;
+const describeReplay = (row: { n: number; sumR: number; wins: number }) => row.n
+  ? `${row.n} trades · ${percent(row.wins / row.n)} wins · ${meanR(row)}` : 'No qualifying fills';
 const price = (m: Market, value: number) => `${m === 'US' ? '$' : '₹'}${value.toFixed(2)}`;
 
 function status(row: PutCandidate, data: Payload) {
@@ -56,7 +59,7 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
           <h2 id="put-screen-title">Long puts</h2>
           <p>Daily bearish setups with a listed put, contract cost, and stock invalidation.</p>
         </div>
-        {data?.screen && <span className={styles.meta}>Completed session {data.screen.expected}</span>}
+        {data?.screen && <span className={styles.meta}>Session {data.screen.expected} · {data.screen.covered}/{data.screen.universe} stocks covered</span>}
       </header>
       <div className={styles.controls}>
         <label>Setup <select value={setup} onChange={e => setSetup(e.target.value as PutSetup | 'all')}>
@@ -113,6 +116,21 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
           })}</tbody>
         </table>
       </div>}
+      {evidence && data?.screen && <details className={styles.method}>
+        <summary>Backtest results by setup</summary>
+        <div className={styles.scroll}>
+          <table className={styles.table}>
+            <thead><tr><th scope="col">Setup</th><th scope="col">All stock trades</th><th scope="col">Latest year</th><th scope="col">Matched exit comparison</th></tr></thead>
+            <tbody>{Object.entries(PUT_SETUPS).map(([id, name]) => {
+              const { all, recent, fiveDayMatched, priorHighCover } = data.screen!.study[id as PutSetup];
+              return <tr key={id}><th scope="row">{name}</th>
+                <td>{describeReplay(all)}</td><td>{describeReplay(recent)}</td>
+                <td>{priorHighCover.n ? `${priorHighCover.n} trades · five-day ${meanR(fiveDayMatched)} · prior-high ${meanR(priorHighCover)}` : 'No matched trades'}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </details>}
       <details className={styles.method}>
         <summary>How the estimate and replay work</summary>
         <p>Implied profit means the stock finishes below strike minus the quoted ask at expiry. It uses the contract’s implied volatility and the quoted stock price, before fees. Verify the trigger, ask and earnings date with your broker before entry.</p>

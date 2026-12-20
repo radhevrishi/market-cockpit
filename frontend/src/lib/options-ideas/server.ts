@@ -213,11 +213,13 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   const recentFrom = addDays(expected, -365);
   const study = emptyPutStudy();
   const puts: PutCandidate[] = [];
+  let covered = 0;
   let scanned = 0, failed = 0;
   await pooled(uni, 4, async (u) => {
     const r = await analyseTicker(m, u.ticker, { chain: false, mc: u.mc, name: u.name, lotSize: u.lot ?? null,
       onBars: (bars, name) => {
         const completed = bars.filter(b => putDate(b) <= expected);
+        if (completed.length >= 51 && putDate(completed[completed.length - 1]) === expected) covered++;
         const result = scanPutSetups(completed, m, u.ticker, name, expected, recentFrom);
         mergePutStudy(study, result.study);
         puts.push(...result.rows.map(row => ({ ...row, lot: u.lot ?? null })));
@@ -237,7 +239,7 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   }
   // Keep the new chain lookups bounded within the existing scan job's time.
   puts.sort((a, b) => Number(!!putSetupBlock(a, study)) - Number(!!putSetupBlock(b, study)) || (b.roomR ?? 0) - (a.roomR ?? 0) || a.ticker.localeCompare(b.ticker));
-  const putScreen: PutScreen = { builtAt: new Date().toISOString(), expected, recentFrom, study, rows: puts.slice(0, 40) };
+  const putScreen: PutScreen = { builtAt: new Date().toISOString(), expected, recentFrom, covered, universe: uni.length, study, rows: puts.slice(0, 40) };
   await refreshGuidePuts(putScreen, Math.min(t0 + budgetMs + 4 * 60_000, Date.now() + 55_000));
   const bb = await benchBars(m);
   const snap: ScanSnapshot = {
