@@ -13,7 +13,9 @@ export async function GET(req: Request) {
   try {
     const d = await getAiScreeners(m, sp.get('force') === '1');
     if (!d.universe) return NextResponse.json({ ok: false, error: 'the stock-screener snapshot is not built yet' }, { status: 503 });
-    return NextResponse.json({ ok: true, ...d }, { headers: { 'cache-control': 'private, max-age=60' } });
+    const { commandCenter, ...screens } = d;
+    const payload = sp.get('view') === 'command-center' ? { market: m, hits: commandCenter } : screens;
+    return NextResponse.json({ ok: true, ...payload }, { headers: { 'cache-control': 'private, max-age=60' } });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200) }, { status: 500 });
   }

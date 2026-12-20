@@ -8,7 +8,10 @@ import NavLink from '@/components/NavLink';
 import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
 import { itemKey, activeList, addItem, findItem, updateList } from '@/lib/chart-watchlist';
-import { reviewId, REVIEW_COLORS, flagForKey, shortcutAllowed } from '@/lib/command-center/review';
+import { reviewId, REVIEW_COLORS, REVIEW_FLAGS, reviewMatches, flagForKey, shortcutAllowed, type ReviewFilter } from '@/lib/command-center/review';
+import { AI_SETUPS_ID, AI_SOURCE_NAMES, indexAiSetups } from '@/lib/command-center/ai-setups';
+import { normalizeDecisionSymbol } from '@/lib/decisions';
+import { useAiSetups } from './useAiSetups';
 import { useReview } from './useReview';
 import StockDecisionNote from './StockDecisionNote';
 import type {DecisionStatus} from '@/lib/decisions';
@@ -21,6 +24,8 @@ import type { ScreenRow } from '@/lib/screener/types';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import {readTechListLocal,loadTechListServer,type TechList} from '@/lib/screener/tech-lists';
 import {normTicker} from '@/lib/screener/pine-handoff';
+import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
+import { chartFundamentals, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
@@ -32,13 +37,14 @@ import { useVcpLive } from '@/lib/command-center/vcp-live';
 import VolumeQualityStrip, {type VolumeScoreReport} from './VolumeQualityStrip';
 import type {VolumeSymbol} from '@/lib/command-center/volume-evidence-loader';
 import {VOLUME_SCORE_VERSION} from '@/lib/command-center/volume-quality';
-import {lastCompletedSession,prevTradingDay} from '@/lib/exchange-calendar';
+import {lastCompletedSession,prevTradingDay,marketDate,addDays} from '@/lib/exchange-calendar';
 import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
+import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL, REJECT_SCANNER_ID } from '@/lib/screener/other-presets';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
   CC_KEY, CC_SCREENS, NO_200_RULE, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
@@ -49,6 +55,7 @@ const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const pct = (v: unknown, d = 1) => (fin(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}%` : '—');
 const TF_LABEL: Record<CcTf, string> = { D: 'Daily', W: 'Weekly', M: 'Monthly', '60m': '1 hour', '15m': '15 min', '5m': '5 min' };
 const LIVE_MAX = 300;
+const OTHER_PAGE_SIZE = 200;
 
 function readLayout(): CcLayout { try { return cleanLayout(JSON.parse(localStorage.getItem(CC_KEY) || 'null')); } catch { return cleanLayout(null); } }
 function readSavedScreens(): Screen[] { try { return cleanScreens(JSON.parse(localStorage.getItem(SCREENS_KEY) || 'null')); } catch { return []; } }
@@ -87,7 +94,10 @@ export default function CommandCenter() {
   const [techList,setTechList]=useState<(TechList&{market:CcMarket})|null>(null);
   useEffect(()=>{
     const q=new URLSearchParams(window.location.search),market=q.get('market');
-    if(market==='US'||market==='IN')save({market,...(q.get('screen')==='convergence'?{screen:CONVERGENCE_ID}:{})});
+    const screen=q.get('screen');
+    const deepLinkScreen = screen && [NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID].includes(screen);
+    if (market === 'US' || market === 'IN' || deepLinkScreen)
+      save({ ...(market === 'US' || market === 'IN' ? { market } : {}), ...(deepLinkScreen ? { screen } : {}) });
     if(q.get('scope')==='technicals')setTechOnly(true);
   },[save]);
   useEffect(()=>{
@@ -150,7 +160,7 @@ export default function CommandCenter() {
   const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
   const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
   const [topGroups, setTopGroups] = useState(false);
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('active');
   const [notesOpen, setNotesOpen] = useState(false);
   // Chart-first layout: do not restore an expanded panel from a previous visit.
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -172,6 +182,36 @@ export default function CommandCenter() {
     return()=>ctrl.abort();
   },[rows,m,convergence,researchLens,localResearch]);
   const research=useMemo(()=>historyRs?.market===m&&historyRs.builtAt===localResearch.scan.builtAt?researchSnapshot(rows??[],m,localResearch.scan.builtAt,historyRs):localResearch,[historyRs,localResearch,rows,m]);
+  const newSetups = L.screen === NEW_SETUPS_ID;
+  type NewSetupRead = { market: CcMarket; baseline: string | null; checkedAt: string | null; entries: SetupEntry[]; sources: { id: string; name: string }[] };
+  const [setupHistory, setSetupHistory] = useState<NewSetupRead | null>(null);
+  const [setupError, setSetupError] = useState(false);
+  const [setupSource, setSetupSource] = useState('');
+  useEffect(() => {
+    if (!newSetups) return;
+    const ctrl = new AbortController();
+    const load = () => {
+      void fetch(`/api/v1/command-center/new-setups?market=${m}`, { signal: ctrl.signal }).then(async r => {
+        if (!r.ok) throw Error('New setups unavailable');
+        const j = await r.json();
+        if (!ctrl.signal.aborted) { setSetupHistory(j); setSetupError(false); }
+      }).catch(() => { if (!ctrl.signal.aborted) setSetupError(true); });
+    };
+    const stop = pollWhenVisible(load, 60_000, { runImmediately: true });
+    return () => { ctrl.abort(); stop(); };
+  }, [m, newSetups]);
+  const aiSetups = L.screen === AI_SETUPS_ID;
+  const aiRead = useAiSetups(m, aiSetups, review.heldSymbols);
+  const [aiSource, setAiSource] = useState('');
+  const aiSources = useMemo(() => [...new Set(aiRead?.hits.map(h => h.source))], [aiRead]);
+  const aiByTicker = useMemo(() => indexAiSetups(aiRead?.hits ?? [], aiSources.includes(aiSource) ? aiSource : ''), [aiRead, aiSources, aiSource]);
+  const otherSetups = L.screen === OTHER_SCREENERS_ID;
+  const otherOptions = useMemo(() => otherPresets(m), [m]);
+  const [pickedOtherSource, setOtherSource] = useState('');
+  const [otherSearch, setOtherSearch] = useState('');
+  const [otherPage, setOtherPage] = useState(0);
+  const otherSource = otherOptions.some(s => s.id === pickedOtherSource) ? pickedOtherSource : '';
+  const reviewUniverse = (otherSetups && otherSource === REJECT_SCANNER_ID) || (m === 'IN' && L.screen === `ss:${REJECT_SCANNER_ID}`);
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
@@ -179,6 +219,24 @@ export default function CommandCenter() {
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
   const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly]);
   const open = marketOpen(m, ctx.now);
+  const setupsToday = marketDate(m, ctx.now);
+  const newRead = setupHistory?.market === m ? setupHistory : null;
+  const sourceNames = useMemo(() => new Map(newRead?.sources.map(s => [s.id, s.name])), [newRead]);
+  const recentByTicker = useMemo(() => {
+    const groups = new Map<string, SetupEntry[]>();
+    const source = sourceNames.has(setupSource) ? setupSource : '';
+    for (const entry of setupsInWindow(newRead?.entries ?? [], setupsToday)) {
+      if (source && entry.source !== source) continue;
+      const found = groups.get(entry.ticker) ?? [];
+      found.push(entry);
+      groups.set(entry.ticker, found);
+    }
+    for (const list of groups.values()) list.sort((a, b) => b.date.localeCompare(a.date));
+    return groups;
+  }, [newRead, setupSource, setupsToday, sourceNames]);
+  const otherByTicker = useMemo(() => otherSetups && rows && !reviewUniverse
+    ? matchOtherPresets(rows, otherOptions, otherSource, ctx.now)
+    : new Map<string, Screen[]>(), [otherSetups, rows, reviewUniverse, otherOptions, otherSource, ctx.now]);
   const evidence = useMemo(()=> convergence && rows ? collectEvidence(rows,ctx,saved,snap?.builtAt??null,research) : null,[convergence,rows,ctx,saved,snap?.builtAt,research]);
   const candidates = useMemo(()=> evidence && rows ? rankConvergence(rows,ctx,evidence) : [],[rows,ctx,evidence]);
 
@@ -188,12 +246,19 @@ export default function CommandCenter() {
   // (today's move decides), any other screen the names it lists (+ the chosen stock). Polled each minute while the market is open.
   const snapResult = useMemo(() => {
     if (!rows) return [];
+    if (reviewUniverse) return rows;
+    if (otherSetups) return rows.filter(r => otherByTicker.has(r.t) && (!L.smallMid || inCapBand(r, m)) && (!L.liquidOnly || liquid(r, m)))
+      .sort((a, b) => otherByTicker.get(b.t)!.length - otherByTicker.get(a.t)!.length || a.t.localeCompare(b.t));
+    if (aiSetups) return rows.filter(r => aiByTicker.has(normalizeDecisionSymbol(r.t)) && (!L.smallMid || inCapBand(r, m)) && (!L.liquidOnly || liquid(r, m)))
+      .sort((a, b) => aiByTicker.get(normalizeDecisionSymbol(b.t))!.length - aiByTicker.get(normalizeDecisionSymbol(a.t))!.length || a.t.localeCompare(b.t));
+    if (newSetups) return rows.filter(r => recentByTicker.has(r.t) && (!L.smallMid || inCapBand(r, m)) && (!L.liquidOnly || liquid(r, m)))
+      .sort((a, b) => recentByTicker.get(b.t)![0].date.localeCompare(recentByTicker.get(a.t)![0].date) || a.t.localeCompare(b.t));
     if (convergence) return candidates.map(c=>c.row);
     if (researchLens) return runResearchLens(rows,L.screen,ctx,research);
     if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
     if (ssScreen) return runScreen(rows, ssScreen.filters, ctx.now).filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse]);
   const poolKey = useMemo(() => {
     const t = snapResult.slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && !t.includes(sym.t)) t.push(sym.t);
@@ -225,6 +290,7 @@ export default function CommandCenter() {
 
   const result = useMemo(() => {
     if (!rows) return [];
+    if(newSetups||aiSetups||otherSetups)return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     if(convergence)return ranked.map(c=>c.row);
     if(researchLens){const r=withLive(snapResult,freshQuotes,m);return r.filter(x=>lensMatches(x,L.screen,ctx,research.byTicker.get(tickerKey(x.t))));}
     if (ccScreen) {
@@ -235,12 +301,11 @@ export default function CommandCenter() {
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups]);
 
   // ── active symbol + charts ──
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
   // first symbol: the screen's top row
-  useEffect(() => { if (!sym && result.length) setSym({ t: result[0].t, m }); }, [sym, result, m]);
   useEffect(() => {
     if (!sym) return;
     setCells((cs) => cs.map((c, i) => (L.sync || i === 0 ? { ...c, t: sym.t, m: sym.m, ...(sym.x ? { x: sym.x } : { x: undefined }) } : c)));
@@ -263,7 +328,7 @@ export default function CommandCenter() {
   const [bothStrong,setBothStrong]=useState(false);
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
-  const vcpNeed = useMemo(() => result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result]);
+  const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
   const vcpLive = useVcpLive(vcpNeed, m, 200);
   const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; Bo: number | null; live: boolean } | null => {
     const a = r as any;
@@ -275,7 +340,17 @@ export default function CommandCenter() {
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
-    const base = result.filter((r) => (!techOnly || techKeys.has(normTicker(r.t))) && (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) && (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) && (!flaggedOnly || !!reviewMap[reviewId(m,r.t)]?.flag) && (!bothStrong || ((buyOf.get(r.t)?.score??0)>=75 && (businessOf.get(r.t)?.score??0)>=80)));
+    const query = otherSetups ? otherSearch.trim().toLowerCase() : '';
+    const base = result.filter(r =>
+      (!query || `${r.t} ${r.n ?? ''}`.toLowerCase().includes(query)) &&
+      reviewMatches(reviewFilter, review.record(r.t).status, reviewMap[reviewId(m, r.t)]?.flag) &&
+      (reviewUniverse || (
+        (!techOnly || techKeys.has(normTicker(r.t))) &&
+        (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) &&
+        (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) &&
+        (!bothStrong || ((buyOf.get(r.t)?.score ?? 0) >= 75 && (businessOf.get(r.t)?.score ?? 0) >= 80))
+      ))
+    );
     if (!sort || (sort.k==='convergence'&&!convergence)) return base;
     const { k, d } = sort;
     return [...base].sort((a, b) => {
@@ -284,7 +359,13 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, flaggedOnly, reviewMap, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, volumeCut]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, volumeCut, otherSetups, otherSearch, reviewUniverse]);
+  useEffect(() => { if (!sym && sorted.length) setSym({ t: sorted[0].t, m }); }, [sym, sorted, m]);
+  const paged = otherSetups || reviewUniverse;
+  const pageCount = Math.max(1, Math.ceil(sorted.length / OTHER_PAGE_SIZE));
+  const page = Math.min(otherPage, pageCount - 1);
+  const firstRow = paged ? page * OTHER_PAGE_SIZE : 0;
+  useEffect(() => { setOtherPage(0); }, [m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
   const th = (k: string, label: string, num = true) => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -297,6 +378,7 @@ export default function CommandCenter() {
   const step = (d: 1 | -1) => {
     if (!sorted.length) return;
     const n = Math.min(sorted.length - 1, Math.max(0, (idx < 0 ? -1 : idx) + d));
+    if (paged) setOtherPage(Math.floor(n / OTHER_PAGE_SIZE));
     setSym({ t: sorted[n].t, m });
     listRef.current?.querySelector<HTMLElement>(`[data-i="${n}"]`)?.scrollIntoView({ block: 'nearest' });
   };
@@ -349,7 +431,7 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
-  const showMetric = !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
+  const showMetric = !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || null : null), [sym, rows, m]);
   const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
@@ -362,14 +444,39 @@ export default function CommandCenter() {
     if (!detailsOpen || !labMarket || !labTicker || labCached !== undefined) return;
     const ctl = new AbortController();
     fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((j) => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
-      .catch(() => { if (!ctl.signal.aborted) setLab((x) => ({ ...x, [labKey]: false })); });
+      .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
+      .then(j => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
+      .catch(() => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: false })); });
     return () => ctl.abort();
   }, [detailsOpen, labKey, labMarket, labTicker, labCached]);
+  const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
+  const filingCached = labCached || chartFilings[labKey];
+  useEffect(() => {
+    if (!labMarket || !labTicker || filingCached !== undefined) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      const url = `/api/v1/command-center/chart-fundamentals?market=${labMarket}&ticker=${encodeURIComponent(labTicker)}`;
+      void fetch(url, { signal: ctl.signal }).then(async r => {
+        if (!r.ok) throw Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: j.figures ?? false }));
+      }).catch(() => { if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: false })); });
+    }, 350);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [labKey, labMarket, labTicker, filingCached]);
   const stats0 = detailsOpen && liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
+  const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached), [symRow, filingCached]);
+  const rejectSelected = () => {
+    if (!sym) return;
+    const wasRejected = selectedRecord?.status === 'REJECTED';
+    if (!review.saveRecord(sym.t, sym.x, { status: wasRejected ? 'NEUTRAL' : 'REJECTED' })) return;
+    if (!wasRejected && reviewFilter !== 'all' && reviewFilter !== 'rejected') {
+      const next = sorted[idx + 1] ?? (idx > 0 ? sorted[idx - 1] : undefined);
+      setSym(next ? { t: next.t, m } : null);
+    }
+  };
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
   const supportLens=researchLens&&!rsLens;
   const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow):null;
@@ -400,8 +507,8 @@ export default function CommandCenter() {
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
-        <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" checked={L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
-        <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" checked={L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
+        <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" disabled={reviewUniverse} checked={!reviewUniverse && L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
+        <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" disabled={reviewUniverse} checked={!reviewUniverse && L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
         <span className="mc-mseg" role="group" aria-label="How many charts">
           {([1, 2, 4] as const).map((n) => <button key={n} type="button" aria-pressed={L.charts === n} onClick={() => save({ charts: n })}>{n} chart{n > 1 ? 's' : ''}</button>)}
         </span>
@@ -418,14 +525,23 @@ export default function CommandCenter() {
         {/* ── screener ── */}
         <section className="mc-cc-pane" aria-label="Screener">
           <div className="mc-cc-chips" role="group" aria-label="Screens">
+            <button type="button" aria-pressed={newSetups} onClick={() => { save({ screen: NEW_SETUPS_ID }); setSort(null); setSym(null); }}>
+              New Stocks <small>· 7 days</small>
+            </button>
             {CC_SCREENS.map((s) => (
               <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => {save({ screen: s.id });setSort({k:'buy',d:-1})}}>
                 <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
               </button>
             ))}
             <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>09</b> Prime Setups · All Screens</button>
+            <button type="button" aria-pressed={aiSetups} onClick={() => { save({ screen: AI_SETUPS_ID }); setSort(null); setSym(null); }}>
+              <b>10</b> AI Screeners
+            </button>
+            <button type="button" aria-pressed={otherSetups} onClick={() => { save({ screen: OTHER_SCREENERS_ID }); setSort(null); setSym(null); }}>
+              {OTHER_SCREENERS_LABEL}
+            </button>
           </div>
-          <select className="mc-min" value={ccScreen || convergence ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
+          <select className="mc-min" value={ccScreen || convergence || newSetups || aiSetups || otherSetups ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
             <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
@@ -434,21 +550,52 @@ export default function CommandCenter() {
           </select>
           <div><ScoreHistory market={m}/></div>
           <div className="mc-cc-plain">
-            {convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: 'Support research, not a confirmed buy: shared Entry Desk moving-average rules with additional weak-trend exclusions.'}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}{!NO_200_RULE.has(ccScreen.id) && <b> Price above the 200-day EMA.</b>}</> : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
+            {otherSetups ? <>
+              <div><label>Source <select className="mc-min" aria-label="Other Screener source" value={otherSource} onChange={e => {
+                const source = e.target.value;
+                setOtherSource(source); setSym(null);
+                if (source === REJECT_SCANNER_ID) setReviewFilter('all');
+              }}>
+                <option value="">All named setups</option>
+                {otherOptions.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select></label></div>
+              {reviewUniverse ? 'Every company in the market snapshot. Use the review filter to narrow the list.' : 'One row per stock, with the preset names it matches.'}
+              <div><input className="mc-min" aria-label="Find a company in Other Screeners" placeholder="Find ticker or company" value={otherSearch} onChange={e => setOtherSearch(e.target.value)} /></div>
+            </> : aiSetups ? <>
+              <b>AI Screeners</b> · One row per stock, with its passing screens, put watch or contract status, and book review where applicable.
+              {!aiRead && ' Loading screens…'}
+              {aiRead?.unavailable.length ? ` Waiting on ${aiRead.unavailable.join(', ')}.` : ''}
+              <div><label>Source <select className="mc-min" aria-label="AI Screener source" value={aiSources.includes(aiSource) ? aiSource : ''} onChange={e => setAiSource(e.target.value)}>
+                <option value="">All AI screens</option>
+                {aiSources.map(id => <option key={id} value={id}>{AI_SOURCE_NAMES[id] ?? id}</option>)}
+              </select></label> · <NavLink href={`/ai-screeners?market=${m}`} className="mc-mlink">Open AI Screeners</NavLink></div>
+            </> : newSetups ? <>
+              <b>{addDays(setupsToday, -6)} through {setupsToday}</b> · market calendar.
+              {setupError ? ' New setup history could not be refreshed.' : !newRead ? ' Loading setup history…' : !newRead.baseline
+                ? ' The next screener build will establish the starting list.' : ` Tracking since ${newRead.baseline}. New entries are recorded at each screener build.`}
+              <div><label>Source <select className="mc-min" value={sourceNames.has(setupSource) ? setupSource : ''} onChange={e => setSetupSource(e.target.value)}>
+                <option value="">All tracked screens</option>
+                {newRead?.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select></label></div>
+            </> : convergence ? <>All-screen convergence · {evidence?.scanned??0} nonempty screens checked. Liquid, RS ≥70, Buy ≥60, ≥2 distinct positive families, above SMA50 within 3 ATR and max(7%, 2×ADR), capped at 12%. Weekly Stage 2 required except young IPOs with no 200-day history. Snapshot membership; fresh quotes recheck entry risk for up to {LIVE_MAX-1} snapshot candidates.</> : researchLens ? <>{rsLens?RS_LENSES.find(s=>s.id===L.screen)?.hint: 'Support research, not a confirmed buy: shared Entry Desk moving-average rules with additional weak-trend exclusions.'}{rsLens?' · '+research.scan.past.note:''}</> : ccScreen ? <>{ccScreen.plain}{!NO_200_RULE.has(ccScreen.id) && <b> Price above the 200-day EMA.</b>}</> : ssScreen ? (ssScreen.note || 'Stock Screener rules.') : 'Pick a screen.'}
             {ccScreen?.id === 'volume-surge' && <> Bar now: {rvolBar(ctx.sessionDone).toFixed(2)}×{open ? ' (mid-session)' : ''}.</>}
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
             {convergence && evidence && <details style={{marginTop:4}}><summary style={{cursor:'pointer'}}>Screen analytics · {evidence.hits.size} unique matches → {ranked.length} Prime candidates</summary><div style={{maxHeight:240,overflow:'auto'}}><table className="mc-cc-tbl"><thead><tr><th>Screen</th><th>Family</th><th className="n">Matches</th><th className="n">Prime</th></tr></thead><tbody>{evidence.coverage.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.family??'Context'}</td><td className="n">{s.matched}</td><td className="n">{ranked.filter(c=>c.hits.some(h=>h.id===s.id)).length}</td></tr>)}</tbody></table><small>Snapshot counts, not unique votes. Empty screens excluded. Prime counts are before optional table filters; names can occur in multiple screens.</small></div></details>}
           </div>
           <div className="mc-cc-count">
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
-            {rows && <span className="dim"> of {rows.length.toLocaleString()}{L.smallMid ? ' · small + mid' : ''}{L.liquidOnly ? ' · liquid' : ''}</span>}
+            {rows && <span className="dim"> of {rows.length.toLocaleString()}{!reviewUniverse && L.smallMid ? ' · small + mid' : ''}{!reviewUniverse && L.liquidOnly ? ' · liquid' : ''}</span>}
             <span style={{ flex: 1 }} />
-            <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" checked={techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
-            {techOnly&&<span className="dim" role="status">{techList?.market!==m?'Reading Technicals…':techList.tickers.length?techKeys.size+' symbols · '+techList.source:techList.error||'No Technicals symbols found'}</span>}
-            <label className="mc-mchk"><input type="checkbox" checked={flaggedOnly} onChange={e=>setFlaggedOnly(e.target.checked)} /> Flagged</label>
-            <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" checked={bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
-            <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members; distinct from RS percentile group rank"><input type="checkbox" checked={topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
-            <select className="mc-min" value={minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
+            <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" disabled={reviewUniverse} checked={!reviewUniverse && techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
+            {techOnly&&!reviewUniverse&&<span className="dim" role="status">{techList?.market!==m?'Reading Technicals…':techList.tickers.length?techKeys.size+' symbols · '+techList.source:techList.error||'No Technicals symbols found'}</span>}
+            <select className="mc-min" aria-label="Review status filter" value={reviewFilter} onChange={e => setReviewFilter(e.target.value as ReviewFilter)}>
+              <option value="active">Hide rejected</option><option value="all">All review statuses</option>
+              {REVIEW_FLAGS.map(f => <option key={f.flag} value={f.flag}>{f.label} flag</option>)}
+              <option value="flagged">Any flag</option><option value="unflagged">Unflagged</option><option value="rejected">Rejected only</option>
+            </select>
+            <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" disabled={reviewUniverse} checked={!reviewUniverse && bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
+            <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members; distinct from RS percentile group rank"><input type="checkbox" disabled={reviewUniverse} checked={!reviewUniverse && topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
+            <select className="mc-min" disabled={reviewUniverse} value={reviewUniverse ? 0 : minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
@@ -457,18 +604,26 @@ export default function CommandCenter() {
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>Nothing passes right now.{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{newSetups ? 'No new setups match this view.' : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{newSetups && <th>New setups</th>}{aiSetups && <th>AI screens</th>}{otherSetups && !reviewUniverse && <th>Matching screens</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', aiSetups || otherSetups || reviewUniverse ? 'Technical' : 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
-                  {sorted.slice(0, 400).map((r, i) => {
+                  {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
+                    const i = firstRow + offset;
                     const on = sym?.t === r.t && sym.m === m;
                     const a = r as any;
                     return (
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} onClick={() => { setSym({ t: r.t, m }); listRef.current?.focus(); }}>
                         <td className="dim">{i + 1}</td>
                         <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{review.record(r.t).status?' · '+review.record(r.t).status:''}{review.record(r.t).note?' · NOTE':''}</div></td>
+                        {newSetups && <td>{(recentByTicker.get(r.t) ?? []).map(h => (
+                          <div key={h.source} title={h.date}>{h.date.slice(5)} · {sourceNames.get(h.source) ?? h.source}</div>
+                        ))}</td>}
+                        {aiSetups && <td>{(aiByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).map(h => (
+                          <div key={h.source}>{AI_SOURCE_NAMES[h.source] ?? h.source} · {h.detail}</div>
+                        ))}</td>}
+                        {otherSetups && !reviewUniverse && <td>{(otherByTicker.get(r.t) ?? []).map(s => <div key={s.id}>{s.name}</div>)}</td>}
                         {convergence&&<><td className="n" title="45% technical + 25% independent family confirmation + 15% business + 10% entry + 5% industry">{convergenceOf.get(r.t)?.score??'—'}</td><td className="n" title={convergenceOf.get(r.t)?.hits.map(h=>h.name+' ('+(h.family??'context only')+')').join('\n')}>{convergenceOf.get(r.t)?.families.length??0}/{convergenceOf.get(r.t)?.hits.length??0}</td><td className="n" title={convergenceOf.get(r.t)?.quoted?'Fresh quote; snapshot indicators':'Snapshot price; not live-verified'}>{pct(convergenceOf.get(r.t)?.window.pct)}{convergenceOf.get(r.t)?.quoted?' ●':''}</td></>}
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
@@ -488,8 +643,13 @@ export default function CommandCenter() {
                 </tbody>
               </table>
             )}
-            {sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
+            {!paged && sorted.length > 400 && <div className="dim" style={{ padding: 8, fontSize: 12 }}>First 400 shown — open the Stock Screener for all.</div>}
           </div>
+          {paged && pageCount > 1 && <div className="mc-cc-count" aria-label="Results pages">
+            <button type="button" className="mc-cc-btn" disabled={page === 0} onClick={() => { setOtherPage(page - 1); if (listRef.current) listRef.current.scrollTop = 0; }}>Previous page</button>
+            <span>Page {page + 1} of {pageCount}</span>
+            <button type="button" className="mc-cc-btn" disabled={page + 1 === pageCount} onClick={() => { setOtherPage(page + 1); if (listRef.current) listRef.current.scrollTop = 0; }}>Next page</button>
+          </div>}
           <div className="mc-cc-foot dim">Vol. Score from completed-session screener build; selected stock may include results evidence; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
@@ -502,8 +662,20 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={!sorted.length || idx >= sorted.length - 1}>Next ›</button>
+            <button type="button" className="mc-cc-btn" onClick={rejectSelected}>
+              {selectedRecord?.status === 'REJECTED' ? 'Restore stock' : 'Reject stock'}
+            </button>
+            <span role="group" aria-label="Stock flags" className="mc-mseg">
+              {REVIEW_FLAGS.map(f => <button key={f.flag} type="button" aria-label={`${f.label} flag`} aria-pressed={reviewMap[selectedReview]?.flag === f.flag}
+                style={{ color: REVIEW_COLORS[f.flag - 1] }} onClick={() => review.save(selectedReview, { flag: reviewMap[selectedReview]?.flag === f.flag ? undefined : f.flag })}>⚑ {f.label}</button>)}
+            </span>
+            {review.error && <span role="status">{review.error}</span>}
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
+          </div>}
+          {sym && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
+            {fundamentals.map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+            {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
           {detailsOpen && sym && <>
@@ -529,7 +701,7 @@ export default function CommandCenter() {
           {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.setup} · {pct(selectedSupport.pivotD)} from {selectedSupport.stopMa} · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
           {!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
-          {!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
+          {!aiSetups&&!reviewUniverse&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
           {sym && <ResearchPanel key={selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
@@ -598,6 +770,7 @@ const CC_CSS = `
 .mc-cc-charts .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
 .mc-cc-charts .mc-mcell { grid-template-rows: auto auto auto minmax(0,1fr); }
 .mc-cc-charts .mc-mcell-chart { min-height: 0; }
+.mc-cc-chart-fund { padding: 3px 8px; align-items: center; }
 .mc-cc-statwrap { display: grid; gap: 4px; }
 .mc-cc-buy { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 750; border-radius: 6px; padding: 1px 5px; font-size: 12px; }
 .mc-cc-buy.big { font-size: 20px; min-width: 46px; padding: 4px 8px; border-radius: 9px; }

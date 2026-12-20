@@ -3,6 +3,7 @@
 // (oldest missing days first is not needed — every weekday in the window is asked once; a 404 = holiday, remembered).
 import { dbQuery } from './db';
 import { ensureSchema } from './db-migrate';
+import { isTradingDay } from './exchange-calendar';
 import { proxiedFetch } from './proxy-fetch';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -43,33 +44,40 @@ async function fetchDay(iso: string): Promise<{ rows: Array<{ name: string; clos
 }
 
 /** Fetches the weekdays in [from, to] not stored yet (newest first), within the time budget. */
-export async function ensureIndexHistory(from: string, to: string, budgetMs = 90_000): Promise<{ fetched: number; pending: number }> {
+export async function ensureIndexHistory(from: string, to: string, budgetMs = 90_000, required?: { name: string; dates: readonly string[] }): Promise<{ fetched: number; pending: number }> {
   if (!(await ensureSchema())) return { fetched: 0, pending: 0 };
-  const have = new Set((await dbQuery<{ d: string }>(`SELECT to_char(d, 'YYYY-MM-DD') AS d FROM index_close_day WHERE state = 'ok' OR (state = 'none' AND (checked > now() - interval '3 days' OR d < now()::date - 7))`)).map((r) => r.d));
-  const days: string[] = [];
+  const have = new Set((await dbQuery<{ d: string }>(
+    required ? `SELECT to_char(d, 'YYYY-MM-DD') AS d FROM index_close WHERE lower(name) = lower($1) AND d BETWEEN $2 AND $3`
+      : `SELECT to_char(d, 'YYYY-MM-DD') AS d FROM index_close_day WHERE state = 'ok'`,
+    required ? [required.name, from, to] : [],
+  )).map(r => r.d));
+  const exact = new Set(required?.dates.filter(d => d >= from && d <= to));
+  const days = new Set([...exact].filter(d => !have.has(d)).sort().reverse());
   for (let t = Date.parse(`${to}T00:00:00Z`); t >= Date.parse(`${from}T00:00:00Z`); t -= DAY) {
-    const d = new Date(t), wd = d.getUTCDay();
-    const iso = d.toISOString().slice(0, 10);
-    if (wd !== 0 && wd !== 6 && !have.has(iso)) days.push(iso);
+    const iso = new Date(t).toISOString().slice(0, 10);
+    if (!have.has(iso) && isTradingDay('IN', iso)) days.add(iso);
   }
+  const queue = [...days];
+  let pending = queue.length;
   const deadline = Date.now() + budgetMs;
   let i = 0, fetched = 0;
   const worker = async () => {
-    while (i < days.length && Date.now() < deadline) {
-      const iso = days[i++];
+    while (i < queue.length && Date.now() < deadline) {
+      const iso = queue[i++];
       const r = await fetchDay(iso);
       if (r.rows) {
         await dbQuery(`INSERT INTO index_close (name, d, close) SELECT * FROM unnest($1::text[], $2::date[], $3::float8[]) ON CONFLICT (name, d) DO UPDATE SET close = EXCLUDED.close`,
           [r.rows.map((x) => x.name), r.rows.map(() => iso), r.rows.map((x) => x.close)]);
         await dbQuery(`INSERT INTO index_close_day (d, state) VALUES ($1, 'ok') ON CONFLICT (d) DO UPDATE SET state = 'ok', checked = now()`, [iso]);
         fetched++;
+        if (!required || r.rows.some(row => row.name.toLowerCase() === required.name.toLowerCase())) pending--;
       } else if (r.missing) {
         await dbQuery(`INSERT INTO index_close_day (d, state) VALUES ($1, 'none') ON CONFLICT (d) DO UPDATE SET state = 'none', checked = now()`, [iso]);
       }
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  return { fetched, pending: Math.max(0, days.length - i) };
+  return { fetched, pending };
 }
 
 /** Stored closes of one index, oldest first. Name matched without regard to case. */

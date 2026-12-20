@@ -17,7 +17,7 @@ export default function ScreenPicker({ screens, builtInIds, currentId, currentNa
   const { open, setOpen, ref } = usePopover();
   const [q, setQ] = useState('');
   const [favs, setFavs] = useState<string[]>(() => (typeof window === 'undefined' ? [] : readFavScreens()));
-  const groups = useMemo(() => pickerGroups(screens, builtInIds, favs, q, hidden, currentMarket), [screens, builtInIds, favs, q, hidden, currentMarket]);
+  const groups = useMemo(() => pickerGroups(screens, builtInIds, favs, q, hidden, currentMarket, true), [screens, builtInIds, favs, q, hidden, currentMarket]);
   const other: 'US' | 'IN' = currentMarket === 'US' ? 'IN' : 'US';
   const mkName = (m: 'US' | 'IN') => (m === 'US' ? 'USA' : 'India');
   const otherCount = useMemo(() => otherMarketScreenCount(screens, currentMarket, hidden), [screens, currentMarket, hidden]);

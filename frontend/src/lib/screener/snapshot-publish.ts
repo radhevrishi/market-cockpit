@@ -7,6 +7,8 @@
 import { createHash } from 'crypto';
 import { publicationQuery as dbQuery } from './build-lease';
 import { noteSnapshotWritten, noteSnapshotMetadataWritten } from './snapshot-cache';
+import { archiveNewSetups } from '../command-center/new-setups-server';
+import { NEW_SETUPS_KIND } from '../command-center/new-setups';
 import { rowsJson, type ScreenRow, type ScreenMarket } from './types';
 
 export const rowsHashOf = (json: string): string => createHash('sha1').update(json).digest('hex');
@@ -21,18 +23,30 @@ export async function publishSnapshot(m: ScreenMarket, rows: ScreenRow[], meta: 
   const hash = rowsHashOf(json);
   const checkedAt = new Date().toISOString();
   let stored: string | null = null;
+  let baseline: { rows: ScreenRow[]; builtAt: string } | null = null;
   try {
-    const r = await dbQuery<{ h: string | null }>(`SELECT meta->>'rowsHash' AS h FROM screener_snapshot WHERE market = $1`, [m]);
-    stored = r[0]?.h ?? null;
-  } catch { stored = null; }   // unknown → publish (never skip on a failed read)
+    const [existing] = await dbQuery<{ h: string | null; baseline: ScreenRow[] | null; built_at: Date | string }>(
+      `SELECT meta->>'rowsHash' AS h, built_at,
+         CASE WHEN NOT EXISTS (SELECT 1 FROM screener_store WHERE market = $1 AND ticker = 'market' AND kind = $2) THEN rows END AS baseline
+       FROM screener_snapshot WHERE market = $1`, [m, NEW_SETUPS_KIND],
+    );
+    stored = existing?.h ?? null;
+    if (existing?.baseline?.length) baseline = { rows: existing.baseline, builtAt: new Date(existing.built_at).toISOString() };
+  } catch { stored = null; } // unknown → publish
   const full = JSON.stringify({ ...meta, rowsHash: hash, checkedAt, runner: process.env.SCREENER_BUILD_RUNNER === 'github' ? 'github' : 'railway' });
+  const archive = (observed = rows, at = checkedAt, fingerprint = hash) => archiveNewSetups(m, observed, fingerprint, at).catch(e => {
+    console.warn('[new-setups] Could not archive', m, e instanceof Error ? e.message : e);
+  });
+  if (baseline) await archive(baseline.rows, baseline.builtAt, stored ?? 'existing-snapshot');
   if (!shouldPublish(stored, hash)) {
     await dbQuery(`UPDATE screener_snapshot SET meta = $2 WHERE market = $1`, [m, full]);
     noteSnapshotMetadataWritten(m, JSON.parse(full));
+    await archive();
     return { published: false };
   }
   await dbQuery(`INSERT INTO screener_snapshot (market, built_at, rows, meta) VALUES ($1, now(), $2, $3) ON CONFLICT (market) DO UPDATE SET built_at = now(), rows = EXCLUDED.rows, meta = EXCLUDED.meta`,
     [m, json, full]);
   noteSnapshotWritten(m);   // zzz1053: the shared snapshot cache re-reads it on the next request
+  await archive();
   return { published: true };
 }

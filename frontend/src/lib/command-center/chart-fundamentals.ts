@@ -1,0 +1,51 @@
+import type { AnnualRow } from '../company-lab/core';
+import type { QuarterReport } from '../company-lab/quarterly';
+import type { ScreenRow } from '../screener/types';
+import type { KeyStat } from './key-stats';
+
+export interface ChartFilingFigures {
+  rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
+  quarter?: Pick<QuarterReport, 'points' | 'om'>;
+}
+
+const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const signed = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}`;
+const tone = (x: number): KeyStat['tone'] => x > 0 ? 'good' : x < 0 ? 'bad' : undefined;
+
+export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false): KeyStat[] {
+  const q = lab ? lab.quarter : undefined;
+  const point = q?.points.at(-1);
+  const fiscal = lab ? lab.rows.at(-1) : undefined;
+  const priorFiscal = lab && fiscal ? lab.rows.find(r => {
+    const gap = (Date.parse(fiscal.end) - Date.parse(r.end)) / 86_400_000;
+    return gap >= 340 && gap <= 390;
+  }) : undefined;
+  const yearGrowth = (now: unknown, prior: unknown) =>
+    fin(now) && fin(prior) && prior > 0 ? 100 * (now / prior - 1) : null;
+  const growth = (k: string, quarter: unknown, annual: unknown): KeyStat => {
+    if (fin(quarter)) return { k: `${k} · Q YoY`, v: signed(quarter) + '%', tone: tone(quarter), tip: 'Latest quarter versus the year-ago quarter' };
+    if (fin(annual)) return { k: `${k} · FY YoY`, v: signed(annual) + '%', tone: tone(annual), tip: 'Latest fiscal year versus the prior fiscal year' };
+    return { k, v: '—', tip: 'Comparable reported periods unavailable' };
+  };
+  const cash = fiscal && fin(fiscal.cfo) && fin(fiscal.netIncome) && fiscal.netIncome > 0 ? fiscal.cfo / fiscal.netIncome : null;
+  const margin = q?.om;
+  const delta = fin(margin?.now) && fin(margin?.yearAgo) ? Math.round((margin.now - margin.yearAgo) * 10) / 10 : null;
+  const marginStat: KeyStat = fin(margin?.now) ? {
+    k: 'Operating margin · Q',
+    v: `${margin.now.toFixed(1)}%${delta === null ? '' : delta === 0 ? ' · Flat YoY' : ` · ${delta > 0 ? '↑' : '↓'} ${Math.abs(delta).toFixed(1)} pp YoY`}`,
+    tone: delta === null ? undefined : tone(delta),
+    tip: delta === null ? `${margin.label} · Year-ago margin unavailable` : `${margin.label} · Year-ago margin ${margin.yearAgo!.toFixed(1)}%`,
+  } : {
+    k: 'Operating margin · TTM',
+    v: fin(row?.opmTTM) ? `${row.opmTTM.toFixed(1)}%` : '—',
+    tip: 'Trailing 12-month margin. A comparable year-ago margin is unavailable.',
+  };
+  return [
+    growth('Sales growth', row?.revQYoY ?? point?.revYoY, row?.revAYoY ?? yearGrowth(fiscal?.revenue, priorFiscal?.revenue)),
+    growth('EPS growth', row?.epsQYoY, yearGrowth(fiscal?.eps, priorFiscal?.eps)),
+    growth('Gross profit growth', row?.gpQYoY, row?.gpAYoY),
+    { k: 'CFO / PAT · FY', v: cash === null ? '—' : `${cash.toFixed(2)}×`, tone: cash === null ? undefined : cash >= 1 ? 'good' : cash < .8 ? 'warn' : undefined,
+      tip: cash === null ? 'Requires operating cash flow and positive profit from the same fiscal year' : `Operating cash flow divided by profit after tax · ${fiscal?.label}` },
+    marginStat,
+  ];
+}

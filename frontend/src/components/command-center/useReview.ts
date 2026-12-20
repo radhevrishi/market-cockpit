@@ -57,5 +57,6 @@ export function useReview(m:'IN'|'US'){
   if(!current||current.status!==written.status||current.chartNote!==written.chartNote||current.date!==written.date){setError('Journal change could not be saved. Existing local note has been preserved.');return false;}
   setDecisions(readDecisions());setError(null);return true;
  };
- return {reviews,record,saveRecord,save,error,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
+ const heldSymbols = held?.market === m ? [...held.keys].map(t=>t.slice(m.length+1)).sort().join(',') : '';
+ return {reviews,decisions,record,saveRecord,save,error,heldSymbols,isHeld:(t:string)=>held?.market===m&&held.keys.has(norm(m,t)),isBench:(t:string)=>bench.market===m&&bench.keys.has(norm(m,t))};
 }
