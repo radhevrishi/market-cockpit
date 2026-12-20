@@ -15,6 +15,7 @@
 // The rest of this file is pure: the filters the page applies (bias / sub-pattern / stage / likelihood / distance to the
 // pivot / liquidity), counts per pattern for the chips, and the cleaning of saved Pine screens.
 import { analyzePatterns, analyzeDailyAs, toTags, PATTERN_META, PATTERN_IDS, PATTERN_MIN_HISTORY, LONG_BASE_MONTHS, type PatternId, type PatternTag, type PatternAnalysis, type PBar } from '../chart-patterns';
+import { tenWeekAverage } from '../command-center/ibd-leaders';
 import { techFigures, closedFigures, usSessionOpen, liveSessionBar, recentBars, TECH_FIGURE_DAYS, PRICE_LEVEL_KEYS, pxFull, type DailyBars } from './tech';
 import { fcfmSourceText, passes, cleanScreens, fieldOf, filterKeys, filterLabel, evalPattern, patMissingWhy, tagDirDist, shapeWord, PATTERN_TFS, FIELDS, type Filter, type NumKey, type PatTf, type PatternEval } from './filters';
 import type { ScreenMarket, ScreenRow } from './types';
@@ -237,7 +238,7 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   let vw: VwapFigures = {};
   try { vw = vwapFigures(bars, ipoD != null ? new Date(ipoD * DAY).toISOString().slice(0, 10) : null, src?.ern ?? null, src?.histFrom ?? null); } catch { vw = {}; }
   return {
-    ...techFigures(recent), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
+    ...techFigures(recent), ...(src?.market === 'US' ? { sma10W: tenWeekAverage(done, now) } : {}), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
     patW: w.pat, scanW: w.scan, patM: m.pat, scanM: m.scan,
     ...(lv ? { patLive: lv.pat, scanLive: lv.scan } : {}),
     ...(scanPx != null ? { scanPx, scanAt: recent.d[n - 1] } : {}), scanSrc: src?.src || 'yahoo', ...(src?.ex ? { scanEx: src.ex } : {}),
