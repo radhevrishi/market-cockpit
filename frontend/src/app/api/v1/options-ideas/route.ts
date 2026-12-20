@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { analyseTicker, readScan, readLog, runScan, gradeLog, structureBriefs, type Mkt } from '@/lib/options-ideas/server';
 import { STUDY } from '@/lib/options-ideas/model-coeffs';
+import { putScreenFresh } from '@/lib/options-ideas/put-screen';
 import { marketPanel } from '@/lib/options-ideas/market-panel';
 import { siteAuthOk } from '@/lib/site-auth-request';
 
@@ -21,6 +22,12 @@ const clean = (t: string) => t.trim().toUpperCase().replace(/^(NSE|BSE|NASDAQ|NY
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const market: Mkt = sp.get('market') === 'IN' ? 'IN' : 'US';
+  if (sp.get('guide') === 'puts') {
+    const screen = (await readScan(market))?.puts ?? null;
+    const now = new Date();
+    return NextResponse.json({ ok: true, screen, now: now.toISOString(), fresh: !!screen && putScreenFresh(screen, market, now) },
+      { headers: { 'Cache-Control': 'private, no-store' } });
+  }
   if (sp.get('panel') === '1') return NextResponse.json({ ok: true, panel: await marketPanel() }, { headers: { 'Cache-Control': 'private, max-age=120' } });
   if (sp.get('log') === '1') return NextResponse.json({ ok: true, log: await readLog(), study: STUDY }, { headers: { 'Cache-Control': 'no-store' } });
   const one = sp.get('ticker');

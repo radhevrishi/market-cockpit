@@ -95,7 +95,10 @@ async function yahooChain(ticker: string, pick: (expiries: string[]) => string[]
       if (!o) continue;
       byExpiry[expiries[i]] = { calls: (o.calls ?? []).map(yq).filter((q: ChainQuote) => q.strike > 0), puts: (o.puts ?? []).map(yq).filter((q: ChainQuote) => q.strike > 0) };
     }
-    const chain: Chain = { expiries, byExpiry, source: 'Yahoo options', asOf: new Date().toISOString() };
+    const quote = first.quote;
+    const time = num(quote?.regularMarketTime);
+    const chain: Chain = { expiries, byExpiry, source: 'Yahoo options', asOf: new Date().toISOString(),
+      spot: num(quote?.regularMarketPrice), spotAt: time == null ? null : time * 1000 };
     setMemo(k, chain);
     return chain;
   } catch (e: any) { chainError.set(k, `Yahoo options: ${String(e?.message || e).slice(0, 80)}`); return null; }
@@ -129,7 +132,12 @@ export function parseNseChain(j: any): Chain | null {
   }
   const expiries = Object.keys(byExpiry).sort();
   if (!expiries.length) return null;
-  return { expiries, byExpiry, source: 'NSE option chain', asOf: typeof rec?.timestamp === 'string' ? rec.timestamp : null };
+  const timestamp = typeof rec?.timestamp === 'string' ? rec.timestamp : '';
+  const [stamp, clock] = timestamp.trim().split(/\s+/);
+  const localDay = nseDateIso(stamp);
+  const spotAt = localDay && /^\d{2}:\d{2}:\d{2}$/.test(clock) ? Date.parse(`${localDay}T${clock}+05:30`) : null;
+  return { expiries, byExpiry, source: 'NSE option chain', asOf: spotAt ? new Date(spotAt).toISOString() : null,
+    spot: num(rec?.underlyingValue), spotAt };
 }
 export async function inChain(symbol: string): Promise<Chain | null> {
   const k = `in:${symbol}`;

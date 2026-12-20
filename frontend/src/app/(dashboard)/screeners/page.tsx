@@ -10,10 +10,13 @@ const T1 = dynamic(() => import('../pine-screener/page'), { ssr: false, loading:
 const T2 = dynamic(() => import('../screener-screens/page'), { ssr: false, loading: () => <TabLoading label="Screener.in screens" /> });
 const T3 = dynamic(() => import('../screener/page'), { ssr: false, loading: () => <TabLoading label="Results screener" /> });
 
+const PutTab = dynamic(() => import('./puts'), { ssr: false, loading: () => <TabLoading label="Long puts" /> });
+
 const TABS: WorkspaceTab[] = [
   { id: 'fundamentals', label: 'Fundamentals', hint: 'Our own screener (India + USA): your saved screens, filters, compare two screens, shortlists.', C: T0, keep: true },
   { id: 'patterns', label: 'Chart patterns', hint: 'Pine pattern screens — stages, setups, weekly + monthly alignment.', C: T1, keep: true },
   { id: 'screenerin', label: 'Screener.in screens', hint: "Your 31 screener.in screens run on our data, with screener.in's own count beside ours.", C: T2, keep: true },
+  { id: 'puts', label: 'Long puts', hint: 'Bearish setups and listed put contracts', C: PutTab },
   { id: 'results', label: 'Results screener', hint: 'Latest results with a verdict per company and the Conviction Beats overlay.', C: T3, keep: true },
 ];
 

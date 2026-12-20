@@ -5,6 +5,7 @@
 // No model call. A missing figure is "not known" and never passes.
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import PutScreener from '@/components/options-ideas/PutScreener';
 import ResearchPanel from './ResearchPanel';
 import styles from './research.module.css';
 import type { Lens } from '@/lib/ai-screeners/research';
@@ -14,7 +15,7 @@ import { readDecisions, decisionLookup, setDecision, subscribeDecisions, type De
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
 const LS = 'mc:ai-screeners:v1';
 type Mkt = 'IN' | 'US';
-type Tab = 'overview' | 'CV' | ScreenId | 'how' | Lens;
+type Tab = 'overview' | 'CV' | ScreenId | 'how' | 'PUTS' | Lens;
 const researchViews = [
   { id: 'PROOF', name: 'Execution Proof', question: 'Which Indian companies have filing evidence of execution and financial results to support it?' },
   { id: 'CASH', name: 'Cash-backed Acceleration', question: 'Whose sales growth is picking up with positive cash flow and controlled debt?' },
@@ -69,12 +70,13 @@ export default function AiScreenersPage() {
 
   const [ready, setReady] = useState(false);
   const research = tab === 'PROOF' || tab === 'CASH';
+  const standalone = research || tab === 'PUTS';
   useEffect(() => {
     let saved: { market?: string; tab?: string } = {};
     try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { /* ignore */ }
     const u = new URLSearchParams(location.search);
     const view = u.get('view') || saved.tab || 'overview';
-    if (['overview', 'how', 'CV', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
+    if (['overview', 'how', 'CV', 'PUTS', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
     const selected = u.get('market') || (u.get('view') === 'PROOF' ? 'IN' : saved.market);
     setMarket(selected === 'US' ? 'US' : 'IN');
     setDec(readDecisions());
@@ -91,12 +93,12 @@ export default function AiScreenersPage() {
   }, [market, tab, ready]);
 
   useEffect(() => {
-    if (!ready || research || data[market]) return;
+    if (!ready || standalone || data[market]) return;
     setErr(null);
     fetch(`/api/v1/ai-screeners?market=${market}`, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
       .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(j?.error || 'failed'); setData((d) => ({ ...d, [market]: j })); })
       .catch((e) => setErr(String(e?.message || e)));
-  }, [market, data, ready, research]);
+  }, [market, data, ready, standalone]);
 
   // the book: India from this browser's portfolio, USA from the US book
   useEffect(() => {
@@ -147,6 +149,7 @@ export default function AiScreenersPage() {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 10px' }}>
         {tabBtn('overview', '🧭 Overview')}
         {tabBtn('CV', '⭐ Convergence', d?.counts?.convergence)}
+        {tabBtn('PUTS', 'Long puts')}
         {researchViews.map(s => tabBtn(s.id, s.name))}
         <select className={styles.mobileMenu} aria-label="More screens" value={scr?.id || (tab === 'how' ? tab : '')}
           onChange={e => { setTab(e.target.value as Tab); setOpen(null); }}>
@@ -160,10 +163,11 @@ export default function AiScreenersPage() {
         {tabBtn('how', '📖 How it works')}
         </div>
       </div>
+      {tab === 'PUTS' && <PutScreener key={market} market={market} evidence />}
       {research && <ResearchPanel key={market + tab} market={market} view={tab} decisions={dec} india={() => setMarket('IN')} />}
-      {!research && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
-      {ready && !research && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
-      {!research && d && (
+      {!standalone && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
+      {ready && !standalone && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
+      {!standalone && d && (
         <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
           {d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
         </div>

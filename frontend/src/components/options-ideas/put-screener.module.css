@@ -1,0 +1,18 @@
+.panel { margin-block: 12px; padding: 14px; background: var(--mc-bg-1); border: 1px solid var(--mc-border-1); border-radius: 10px; }
+.header, .controls { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.header h2 { margin: 0; font-size: 19px; }
+.header p { margin: 3px 0 0; }
+.panel p, .meta, .controls, .method { font-size: 13px; color: var(--mc-text-2); }
+.controls { justify-content: flex-start; margin: 12px 0; }
+.controls select { margin-left: 6px; padding: 4px; background: var(--mc-bg-2); color: var(--mc-text-0); border: 1px solid var(--mc-border-1); border-radius: 5px; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th, .table td { border-bottom: 1px solid var(--mc-border-1); padding: 9px 10px; text-align: left; vertical-align: top; }
+.table thead { color: var(--mc-text-2); }
+.table small, .table td > span { display: block; margin-top: 3px; font-size: 12px; font-weight: normal; }
+.table small { color: var(--mc-text-2); }
+.ready { color: var(--mc-bullish); }
+.odds { display: inline-block; padding: 1px 5px; margin-left: 6px; border: 1px solid var(--mc-border-1); border-radius: 5px; color: var(--mc-cyan); font-size: 12px; white-space: nowrap; }
+.method { margin-top: 12px; }
+.method p { max-width: 90ch; }
+.panel summary { cursor: pointer; }
