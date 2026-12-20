@@ -26,14 +26,18 @@ export function researchAiSetupHits(research: Research): AiSetupHit[] {
     score: row.tests.length ? 100 * row.passed / row.tests.length : 0 }));
 }
 
-export function putAiSetupHits(data: { screen: PutScreen | null; fresh: boolean; now: string }): AiSetupHit[] {
+export function putAiSetupHits(data: { screen: PutScreen | null; fresh: boolean; now: string }, includeHistory = false): AiSetupHit[] {
   if (!data.screen) return [];
   const { rows, study } = data.screen;
-  return rows.map(row => {
+  const current: AiSetupHit[] = rows.map(row => {
     const age = Date.parse(data.now) - Date.parse(row.contract?.checkedAt ?? '');
     const ready = data.fresh && !putBlock(row, study) && Number.isFinite(age) && age >= 0 && age <= 86_400_000;
     return { ticker: row.ticker, source: 'PUTS', date: row.asOf, detail: ready ? 'Buy-ready put' : 'Watch put', score: ready ? 100 : 0 };
   });
+  const historical: AiSetupHit[] = (includeHistory ? data.screen.recentSignals ?? [] : []).map(row => ({
+    ticker: row.ticker, source: 'PUTS', date: row.asOf, detail: 'Dated put setup', score: 0,
+  }));
+  return [...current, ...historical];
 }
 
 export function bookAiSetupHits(rows: readonly { t: string; found: boolean; res: ScreenResult | null }[]): AiSetupHit[] {

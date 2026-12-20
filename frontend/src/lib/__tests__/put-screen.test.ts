@@ -22,6 +22,19 @@ test('uses the frozen breakout level and the first closing failure', () => {
   assert.equal(run(extended).rows.some(r => r.id === 'breakout'), false);
 });
 
+test('records dated put setups after the live shortlist has rolled to a new session', () => {
+  const b = daily(66);
+  at(b, 62, { c: 104, h: 105 });
+  at(b, 63, { c: 103, h: 106 });
+  at(b, 64, { c: 101, h: 102 });
+  const expected = putDate(b[65]);
+  const setupDay = putDate(b[64]);
+  const scan = scanPutSetups(b, 'US', 'TEST', null, expected, '2026-01-01', setupDay);
+  assert.deepEqual(scan.recentSignals, [{ ticker: 'TEST', asOf: setupDay }]);
+  assert.equal(scan.rows.some(row => row.id === 'breakout'), false);
+  assert.deepEqual(scanPutSetups(b, 'US', 'TEST', null, expected, '2026-01-01', expected).recentSignals, []);
+});
+
 test('flags unfilled gaps and bear flags only after a completed breakdown', () => {
   const gap = daily();
   at(gap, 64, { o: 94, h: 94, l: 90, c: 93, v: 2_000_000 });

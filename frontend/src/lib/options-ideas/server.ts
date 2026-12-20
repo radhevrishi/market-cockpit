@@ -21,7 +21,7 @@ import { usChain, inChain, nseLots, chainError } from './chain';
 import { simulate, barMs } from './backtest';
 import { STUDY } from './model-coeffs';
 import { addDays, lastCompletedSession } from '../exchange-calendar';
-import { emptyPutStudy, mergePutStudy, pickGuidePut, putSetupBlock, putDate, scanPutSetups, type PutCandidate, type PutScreen } from './put-screen';
+import { emptyPutStudy, mergePutStudy, pickGuidePut, putSetupBlock, putDate, scanPutSetups, type DatedPutSignal, type PutCandidate, type PutScreen } from './put-screen';
 
 export type Mkt = 'US' | 'IN';
 export const BENCH: Record<Mkt, string> = { US: 'SPY', IN: 'NIFTYBEES' };
@@ -213,6 +213,7 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   const recentFrom = addDays(expected, -365);
   const study = emptyPutStudy();
   const puts: PutCandidate[] = [];
+  const recentPutSignals: DatedPutSignal[] = [];
   let covered = 0;
   let scanned = 0, failed = 0;
   await pooled(uni, 4, async (u) => {
@@ -220,7 +221,8 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
       onBars: (bars, name) => {
         const completed = bars.filter(b => putDate(b) <= expected);
         if (completed.length >= 51 && putDate(completed[completed.length - 1]) === expected) covered++;
-        const result = scanPutSetups(completed, m, u.ticker, name, expected, recentFrom);
+        const result = scanPutSetups(completed, m, u.ticker, name, expected, recentFrom, addDays(expected, -6));
+        recentPutSignals.push(...result.recentSignals);
         mergePutStudy(study, result.study);
         puts.push(...result.rows.map(row => ({ ...row, lot: u.lot ?? null })));
       },
@@ -239,7 +241,7 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   }
   // Keep the new chain lookups bounded within the existing scan job's time.
   puts.sort((a, b) => Number(!!putSetupBlock(a, study)) - Number(!!putSetupBlock(b, study)) || (b.roomR ?? 0) - (a.roomR ?? 0) || a.ticker.localeCompare(b.ticker));
-  const putScreen: PutScreen = { builtAt: new Date().toISOString(), expected, recentFrom, covered, universe: uni.length, study, rows: puts.slice(0, 40) };
+  const putScreen: PutScreen = { builtAt: new Date().toISOString(), expected, recentFrom, covered, universe: uni.length, study, rows: puts.slice(0, 40), recentSignals: recentPutSignals };
   await refreshGuidePuts(putScreen, Math.min(t0 + budgetMs + 4 * 60_000, Date.now() + 55_000));
   const bb = await benchBars(m);
   const snap: ScanSnapshot = {

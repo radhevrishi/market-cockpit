@@ -29,7 +29,7 @@ export function useAiSetups(market: CcMarket, active: boolean, heldSymbols: stri
         ['AI presets', json(`/api/v1/ai-screeners?market=${market}&view=command-center`, signal).then(d => d.hits)],
         ['Cash-backed Acceleration', json(`/api/v1/ai-screeners/research?market=${market}&view=CASH`, signal).then(researchAiSetupHits)],
       ];
-      sources.push(['Long puts', json(`/api/v1/options-ideas?market=${market}&guide=puts`, signal).then(putAiSetupHits)]);
+      sources.push(['Long puts', json(`/api/v1/options-ideas?market=${market}&guide=puts`, signal).then(data => putAiSetupHits(data, recent))]);
       if (market === 'IN') sources.push(['Execution Proof', json('/api/v1/ai-screeners/research?market=IN&view=PROOF', signal).then(researchAiSetupHits)]);
       if (heldSymbols && !recent) sources.push(['Hold / Sell', json('/api/v1/ai-screeners', signal, { market, tickers: heldSymbols.split(',') }).then(d => bookAiSetupHits(d.rows))]);
       const results = await Promise.allSettled(sources.map(([, request]) => request));
