@@ -29,7 +29,7 @@ function currentAction(id: AllocationIndicator, state: AllocationState): Action 
   if (id === 'NDFI') {
     return state.risk
       ? { title: 'Review US risk', detail: 'NDFI triggered the high-risk alert. Follow your US risk plan.', tone: 'risk', next: [usClear] }
-      : { title: 'No breadth action', detail: 'US breadth is clear. Follow your usual allocation rules.', tone: 'hold', next: [usRaise] };
+      : { title: 'Keep your US allocation', detail: 'The NDFI risk alert is clear.', tone: 'hold', next: [usRaise] };
   }
   switch (state.equity) {
     case 0:
