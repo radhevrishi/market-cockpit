@@ -52,7 +52,9 @@ test('dated shortlist evidence is market-local and excludes stale and future eve
   const date = evidenceDate(market, '2026-12-17T20:00:00Z');
   assert.equal(date, '2026-12-18');
   assert.equal(evidenceDate('US', '2026-12-17T20:00:00Z'), '2026-12-17');
-  const hits = [{ ticker: 'A', date: '2026-12-14' }, { ticker: 'A', date }, { ticker: 'B', date: '2026-12-22' }, { ticker: 'C', date: '2026-12-15' }];
+  assert.equal(evidenceDate('US', '2026-12-17T00:05:00'), '2026-12-17');
+  assert.equal(evidenceDate('IN', '2026-02-31'), null);
+  const hits = [{ ticker: 'A', date: '2026-12-23' }, { ticker: 'A', date: '2026-12-14' }, { ticker: 'A', date }, { ticker: 'B', date: '2026-12-22' }, { ticker: 'C', date: '2026-12-15' }];
   assert.deepEqual(datedShortlistEntries('filings', hits, '2026-12-21'), [
     { source: 'filings', ticker: 'A', date: '2026-12-18', basis: 'evidence' },
     { source: 'filings', ticker: 'C', date: '2026-12-15', basis: 'evidence' },

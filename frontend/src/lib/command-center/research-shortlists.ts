@@ -24,7 +24,11 @@ export interface ShortlistHit {
 
 export function evidenceDate(market: ScreenMarket, timestamp?: string | null): string | null {
   if (!timestamp) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(timestamp)) return Number.isFinite(Date.parse(timestamp)) ? timestamp : null;
+  const local = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.exec(timestamp);
+  if (local) {
+    const day = new Date(local[1] + 'T00:00:00Z');
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === local[1] ? local[1] : null;
+  }
   const time = new Date(timestamp);
   return Number.isFinite(time.getTime()) ? marketDate(market, time) : null;
 }
@@ -43,8 +47,8 @@ export function uniqueShortlist(hits: readonly ShortlistHit[]) {
 
 export function datedShortlistEntries(source: string, hits: readonly ShortlistHit[], today: string): SetupEntry[] {
   const oldest = addDays(today, -6);
-  return uniqueShortlist(hits).flatMap(hit => hit.date && hit.date >= oldest && hit.date <= today
-    ? [{ source, ticker: hit.ticker, date: hit.date, basis: 'evidence' as const }] : []);
+  const eligible = hits.filter(hit => hit.date && hit.date >= oldest && hit.date <= today);
+  return uniqueShortlist(eligible).map(hit => ({ source, ticker: hit.ticker, date: hit.date!, basis: 'evidence' }));
 }
 
 export function rankTechnicalShortlist(rows: readonly ScreenRow[], symbols: ReadonlySet<string>, now: Date): ShortlistHit[] {
