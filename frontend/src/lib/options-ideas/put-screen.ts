@@ -22,9 +22,10 @@ export type PutContract = { expiry: string; strike: number; ask: number; bid: nu
 type Totals = { n: number; wins: number; sumR: number };
 type StudyWindow = { all: Totals; recent: Totals; fiveDayMatched: Totals; priorHighCover: Totals };
 export type PutStudy = Record<PutSetup, StudyWindow> & { reclaimAttempts: Partial<Record<number, StudyWindow>> };
+export type DatedPutSignal = Pick<PutCandidate, 'ticker' | 'asOf'>;
 export type PutScreen = {
   builtAt: string; expected: string; recentFrom: string;
-  covered: number; universe: number; rows: PutCandidate[]; study: PutStudy;
+  covered: number; universe: number; rows: PutCandidate[]; study: PutStudy; recentSignals?: DatedPutSignal[];
 };
 
 const zero = (): Totals => ({ n: 0, wins: 0, sumR: 0 });
@@ -107,10 +108,11 @@ function addOutcome(total: Totals, r: number) {
 
 /** Fixed-rule price replay and latest candidates from the same completed session history. */
 export function scanPutSetups(bars: readonly PBar[], market: Mkt, ticker: string, name: string | null,
-  expected: string, recentFrom: string): { rows: PutCandidate[]; study: PutStudy } {
+  expected: string, recentFrom: string, signalsFrom?: string): { rows: PutCandidate[]; study: PutStudy; recentSignals: DatedPutSignal[] } {
   const study = emptyPutStudy();
   const rows: PutCandidate[] = [];
-  if (bars.length < 51) return { rows, study };
+  const recentSignals: DatedPutSignal[] = [];
+  if (bars.length < 51) return { rows, study, recentSignals };
   const latestComplete = putDate(bars[bars.length - 1]) === expected;
   let average = bars.slice(0, 50).reduce((sum, b) => sum + b.c, 0) / 50;
   let wasAbove = bars[49].c >= average;
@@ -140,6 +142,10 @@ export function scanPutSetups(bars: readonly PBar[], market: Mkt, ticker: string
       if (prev.c <= 10 || (dollars[9] + dollars[10]) / 2 <= 20_000_000) continue;
     }
     const support = supportBelow(bars, i);
+    const asOf = putDate(x);
+    if (signalsFrom && asOf >= signalsFrom && asOf <= expected && signals.some(signal => signal.stop > x.c)) {
+      recentSignals.push({ ticker, asOf });
+    }
     for (const signal of signals) {
       if (signal.stop <= x.c) continue;
       const roomR = support == null ? null : (x.c - support) / (signal.stop - x.c);
@@ -163,7 +169,7 @@ export function scanPutSetups(bars: readonly PBar[], market: Mkt, ticker: string
       nextTest = i + 6; // one overlapping setup per ticker, in guide order
     }
   }
-  return { rows, study };
+  return { rows, study, recentSignals };
 }
 
 export function mergePutStudy(totals: PutStudy, other: PutStudy) {

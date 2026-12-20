@@ -1,6 +1,6 @@
 import { dbQuery } from '../db';
 import { ensureSchema } from '../db-migrate';
-import { marketDate } from '../exchange-calendar';
+import { addDays, marketDate } from '../exchange-calendar';
 import { publicationQuery } from '../screener/build-lease';
 import { BUILT_IN_SCREENS, runScreen } from '../screener/filters';
 import { TV_REPLACEMENT_FILES } from '../screener/tv-replacement';
@@ -9,6 +9,7 @@ import { REJECT_SCANNER_ID } from '../screener/other-presets';
 import type { ScreenMarket, ScreenRow } from '../screener/types';
 import { AI_SOURCE_NAMES, indexAiSetups } from './ai-setups';
 import { eligible, evaluate } from '../ai-screeners/research';
+import { PROOF_SETUPS_KIND } from './proof-setups';
 import { ccDatedSignals } from './dated-setups';
 import { CC_SCREENS, runCc, sessionDone } from './screens';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from './convergence';
@@ -78,8 +79,20 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
 
 export async function readNewSetups(market: ScreenMarket, now = new Date()) {
   if (!(await ensureSchema())) throw Error('Screener archive unavailable');
-  const state = (await dbQuery<{ payload: SetupHistory }>(SELECT, [market, KEY, NEW_SETUPS_KIND]))[0]?.payload;
   const today = marketDate(market, now);
+  const [results, proof] = await Promise.all([
+    dbQuery<{ payload: SetupHistory }>(SELECT, [market, KEY, NEW_SETUPS_KIND]),
+    market === 'IN' ? dbQuery<{ ticker: string; payload: Record<string, true> }>(
+      "SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = $1 AND ticker BETWEEN $2 AND $3",
+      [PROOF_SETUPS_KIND, addDays(today, -6), today],
+    ) : [],
+  ]);
+  const state = results[0]?.payload;
+  const filed = proof.flatMap(row => Object.keys(row.payload).map(ticker => ({
+    source: 'ai:PROOF', date: row.ticker, ticker, basis: 'evidence' as const,
+  })));
+  const sources = state?.sources.map(({ id, name }) => ({ id, name })) ?? [];
+  if (market === 'IN') sources.push({ id: 'ai:PROOF', name: AI_SOURCE_NAMES.PROOF });
   return { market, today, baseline: state?.baseline ?? null, checkedAt: state?.checkedAt ?? null,
-    sources: state?.sources.map(({ id, name }) => ({ id, name })) ?? [], entries: setupsInWindow(state?.entries ?? [], today) };
+    sources, entries: setupsInWindow([...(state?.entries ?? []), ...filed], today) };
 }

@@ -282,6 +282,14 @@ async function handle(req: NextRequest, days: number, limit: number, minPatterns
       return NextResponse.json({ ok: true, rows: uniqueShortlist(confirmed) }, { headers: swrHeaders(r, privateCache(120, 1800)) });
     }
     const p = companyDossiers(windowPayload(r.value.payload, days, scanDays));
+    if (coverage) {
+      try {
+        const { archiveExecutionProof } = await import('@/lib/command-center/proof-setups');
+        await archiveExecutionProof(p.entries, p.generated_at);
+      } catch {
+        console.warn('[new-setups] Could not archive Execution Proof');
+      }
+    }
     const out: ScreenPayload = p.entries.length > limit ? { ...p, entries: p.entries.slice(0, limit) } : p;
     return NextResponse.json(out, { headers: swrHeaders(r, privateCache(120, 1800)) });
   } catch (e) {
