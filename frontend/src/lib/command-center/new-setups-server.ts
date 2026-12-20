@@ -3,6 +3,7 @@ import { ensureSchema } from '../db-migrate';
 import { marketDate } from '../exchange-calendar';
 import { publicationQuery } from '../screener/build-lease';
 import { BUILT_IN_SCREENS, runScreen } from '../screener/filters';
+import { isOtherPreset, REJECT_SCANNER_ID } from '../screener/other-presets';
 import type { ScreenMarket, ScreenRow } from '../screener/types';
 import { CC_SCREENS, runCc, sessionDone } from './screens';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from './convergence';
@@ -25,7 +26,7 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   });
   const sources = CC_SCREENS.map(s => makeSource(s.id, s.name, runCc(rows, s, ctx)));
   for (const s of BUILT_IN_SCREENS) {
-    if (s.market === market && tracked.has(s.id)) sources.push(makeSource(`ss:${s.id}`, s.name, runScreen(rows, s.filters, now)));
+    if (s.market === market && (tracked.has(s.id) || (isOtherPreset(s.id) && s.id !== REJECT_SCANNER_ID))) sources.push(makeSource(`ss:${s.id}`, s.name, runScreen(rows, s.filters, now)));
   }
   const prime = rankConvergence(rows, ctx, collectEvidence(rows, ctx, [], checkedAt));
   sources.push(makeSource(CONVERGENCE_ID, 'Prime Setups · All Screens', prime.map(c => c.row)));

@@ -2,6 +2,7 @@
 // favourite marks (a display preference kept in this browser). Saved screen definitions are never touched here. Pure + guarded storage.
 import type { Screen } from './filters';
 import type { ScreenMarket } from './types';
+import { compareOtherPresets, isOtherPreset, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL } from './other-presets';
 
 export interface PickerGroup { id: string; label: string; hint?: string; screens: Screen[] }
 
@@ -71,7 +72,7 @@ export function matchesScreen(s: Screen, q: string): boolean {
 /** Favourites first, then the owner's own screens, then the built-in ones — each in its stored order.
  *  zzz1069 — `market` given: ONLY that market's screens (India open → India screens, USA open → USA screens); the other market's
  *  screens are reached with the page's 🇺🇸 USA / 🇮🇳 India buttons. Without `market`: every market, as before. */
-export function pickerGroups(screens: readonly Screen[], builtInIds: ReadonlySet<string>, favs: readonly string[], q = '', hidden: readonly string[] = [], market?: ScreenMarket): PickerGroup[] {
+export function pickerGroups(screens: readonly Screen[], builtInIds: ReadonlySet<string>, favs: readonly string[], q = '', hidden: readonly string[] = [], market?: ScreenMarket, includeOther = false): PickerGroup[] {
   const off = new Set(hidden);
   const hit = screens.filter((s) => !off.has(s.id) && (!market || s.market === market) && matchesScreen(s, q));
   const fav = new Set(favs);
@@ -80,12 +81,14 @@ export function pickerGroups(screens: readonly Screen[], builtInIds: ReadonlySet
     { id: 'mine', label: 'My screens', screens: hit.filter((s) => !builtInIds.has(s.id) && !fav.has(s.id)) },
   ];
   const built = hit.filter((s) => builtInIds.has(s.id) && !fav.has(s.id));
+  if (includeOther) groups.push({ id: OTHER_SCREENERS_ID, label: OTHER_SCREENERS_LABEL, screens: built.filter(s => isOtherPreset(s.id)).sort(compareOtherPresets) });
+  const grouped = includeOther ? built.filter(s => !isOtherPreset(s.id)) : built;
   if (market) {
     // zzz1086 — one market open: its built-in screens by family
-    for (const f of STOCK_FAMILIES) groups.push({ id: `fam:${f.id}`, label: f.label, hint: f.hint, screens: built.filter((s) => stockFamilyOf(s) === f.id) });
+    for (const f of STOCK_FAMILIES) groups.push({ id: `fam:${f.id}`, label: f.label, hint: f.hint, screens: grouped.filter((s) => stockFamilyOf(s) === f.id) });
   } else {
-    groups.push({ id: 'us', label: 'Built-in · USA', screens: built.filter((s) => s.market === 'US') });
-    groups.push({ id: 'in', label: 'Built-in · India', screens: built.filter((s) => s.market === 'IN') });
+    groups.push({ id: 'us', label: 'Built-in · USA', screens: grouped.filter((s) => s.market === 'US') });
+    groups.push({ id: 'in', label: 'Built-in · India', screens: grouped.filter((s) => s.market === 'IN') });
   }
   return groups.filter((g) => g.screens.length);
 }

@@ -49,7 +49,7 @@ test('the page passes the open market to the picker and wires the market switch'
   const page = read('components/stock-screener/StockScreener.tsx');
   assert.match(page, /<ScreenPicker[^>]*currentMarket=\{market\}[^>]*onSwitchMarket=\{switchMarket\}/);
   const picker = read('components/stock-screener/ScreenPicker.tsx');
-  assert.match(picker, /pickerGroups\(screens, builtInIds, favs, q, hidden, currentMarket\)/);
+  assert.match(picker, /pickerGroups\(screens, builtInIds, favs, q, hidden, currentMarket, true\)/);
   assert.match(picker, /hidden\.includes\(s\.id\) && s\.market === currentMarket/);
 });
 
