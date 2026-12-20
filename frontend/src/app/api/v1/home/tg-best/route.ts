@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const TTL_MS = 15 * 60_000;
-interface Built { at: number; rows: TgBestRow[]; companies: number; from: string | null; to: string | null; ms: number }
+interface Built { at: number; rows: TgBestRow[]; commandCenter: Record<'IN' | 'US', TgBestRow[]>; companies: number; from: string | null; to: string | null; ms: number }
 let cache: Built | null = null;
 let inflight: Promise<Built> | null = null;
 
@@ -22,18 +22,24 @@ async function build(): Promise<Built> {
   const j: any = await res.json();
   if (!j?.ok) throw new Error(j?.error || 'board unavailable');
   await yieldToServer();
-  const { rows, companies } = pickTgBest(j.items || [], { pgel: j.pgel, cupid: j.cupid }, 25);
-  return { at: Date.now(), rows, companies, from: j.from ?? null, to: j.to ?? null, ms: Date.now() - t0 };
+  const items = (j.items || []) as Parameters<typeof pickTgBest>[0];
+  const reads = { pgel: j.pgel, cupid: j.cupid };
+  const { rows, companies } = pickTgBest(items, reads, 25);
+  const commandCenter = { IN: pickTgBest(items.filter(x => x.market === 'IN'), reads, Infinity).rows, US: pickTgBest(items.filter(x => x.market === 'US'), reads, Infinity).rows };
+  return { at: Date.now(), rows, commandCenter, companies, from: j.from ?? null, to: j.to ?? null, ms: Date.now() - t0 };
 }
 
-export async function GET() {
+export async function GET(req?: NextRequest) {
   try {
     if (!cache || Date.now() - cache.at > TTL_MS) {
       inflight ??= build().finally(() => { inflight = null; });
       if (cache) void inflight.then((b) => { cache = b; }).catch(() => { /* keep the last good */ });
       else cache = await inflight;
     }
-    return NextResponse.json({ ok: true, ...cache, ageMin: Math.round((Date.now() - cache.at) / 60_000) }, { headers: { 'cache-control': 'private, max-age=300' } });
+    const market = req?.nextUrl.searchParams.get('market');
+    if (market === 'IN' || market === 'US') return NextResponse.json({ ok: true, rows: cache.commandCenter[market] }, { headers: { 'cache-control': 'private, max-age=300' } });
+    const { commandCenter: _commandCenter, ...home } = cache;
+    return NextResponse.json({ ok: true, ...home, ageMin: Math.round((Date.now() - cache.at) / 60_000) }, { headers: { 'cache-control': 'private, max-age=300' } });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200), rows: [] }, { status: 200 });
   }

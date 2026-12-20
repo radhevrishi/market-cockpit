@@ -34,9 +34,7 @@ async function intelMap(m: Mkt): Promise<{ at: string | null; by: Map<string, { 
   return { at: doc?.at ?? null, by };
 }
 
-async function build(m: Mkt): Promise<AsMarket> {
-  const [snap, intel] = await Promise.all([getSnapshot(m), intelMap(m)]);
-  const rows: any[] = (snap?.rows as any[]) ?? [];
+async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<typeof intelMap>>) {
   const rs = rsRanks(rows);
   const out: AsRow[] = [];
   const skipped: Record<string, number> = {};
@@ -51,6 +49,17 @@ async function build(m: Mkt): Promise<AsMarket> {
     const row = runAll(x);
     if (row) out.push(row);
   }
+  return { out, skipped };
+}
+
+export async function aiHitsForSnapshot(m: Mkt, rows: any[]) {
+  const scored = await scoreSnapshot(m, rows, await intelMap(m));
+  return coreAiSetupHits(scored.out);
+}
+
+async function build(m: Mkt): Promise<AsMarket> {
+  const [snap, intel] = await Promise.all([getSnapshot(m), intelMap(m)]);
+  const { out, skipped } = await scoreSnapshot(m, snap?.rows ?? [], intel);
   const ids = SCREENS.map((s) => s.id).filter((id) => id !== 'SD') as Array<Exclude<ScreenId, 'SD'>>;
   const lists = {} as AsMarket['lists'];
   const counts: Record<string, number> = { universe: out.length };

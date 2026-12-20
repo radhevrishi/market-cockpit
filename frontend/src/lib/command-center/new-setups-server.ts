@@ -3,34 +3,71 @@ import { ensureSchema } from '../db-migrate';
 import { marketDate } from '../exchange-calendar';
 import { publicationQuery } from '../screener/build-lease';
 import { BUILT_IN_SCREENS, runScreen } from '../screener/filters';
-import { isOtherPreset, REJECT_SCANNER_ID } from '../screener/other-presets';
+import { TV_REPLACEMENT_FILES } from '../screener/tv-replacement';
+import { rankTechnicalShortlist } from './research-shortlists';
+import { REJECT_SCANNER_ID } from '../screener/other-presets';
 import type { ScreenMarket, ScreenRow } from '../screener/types';
+import { AI_SOURCE_NAMES, indexAiSetups } from './ai-setups';
+import { eligible, evaluate } from '../ai-screeners/research';
+import { ccDatedSignals } from './dated-setups';
 import { CC_SCREENS, runCc, sessionDone } from './screens';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from './convergence';
-import { NEW_SETUPS_KIND, TRACKED_BUILT_INS, observeSetups, setupsInWindow, type SetupHistory, type SetupSource } from './new-setups';
+import { NEW_SETUPS_KIND, observeSetups, setupsInWindow, type SetupHistory, type SetupSource } from './new-setups';
 
 const KEY = 'market';
-const tracked = new Set<string>(TRACKED_BUILT_INS);
+const TECHNICAL_PRESETS = new Set(TV_REPLACEMENT_FILES.flatMap(file => file.kind === 'screener' ? file.screens ?? [] : []));
+
 const SELECT = 'SELECT payload FROM screener_store WHERE market = $1 AND ticker = $2 AND kind = $3';
 
-export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], hash: string, checkedAt: string) {
+export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], hash: string, checkedAt: string, baseline = false) {
   if (!rows.length) return;
   const args = [market, KEY, NEW_SETUPS_KIND];
   const previous = (await publicationQuery<{ payload: SetupHistory }>(SELECT, args))[0]?.payload ?? null;
   const now = new Date(checkedAt);
   const date = marketDate(market, now);
-  if (previous?.hash === hash && marketDate(market, new Date(previous.checkedAt)) === date) return;
+  const allNamed = BUILT_IN_SCREENS.filter(s => s.market === market && s.id !== REJECT_SCANNER_ID && s.filters.length);
+  const existing = new Set(previous?.sources.map(s => s.id));
+  const missingSources = allNamed.some(s => !existing.has(`ss:${s.id}`)) || !existing.has('technicals-best');
+  if (previous?.hash === hash && marketDate(market, new Date(previous.checkedAt)) === date
+      && !missingSources && (baseline || previous.sources.some(s => s.id.startsWith('ai:')))) return;
   const ctx = { market, now, sessionDone: sessionDone(market, now), smallMid: false, liquidOnly: false };
   const makeSource = (id: string, name: string, members: readonly ScreenRow[]): SetupSource => ({
     id, name, tickers: [...new Set(members.map(r => r.t))],
   });
   const sources = CC_SCREENS.map(s => makeSource(s.id, s.name, runCc(rows, s, ctx)));
-  for (const s of BUILT_IN_SCREENS) {
-    if (s.market === market && (tracked.has(s.id) || (isOtherPreset(s.id) && s.id !== REJECT_SCANNER_ID))) sources.push(makeSource(`ss:${s.id}`, s.name, runScreen(rows, s.filters, now)));
+  const technicalMembers = new Set<string>();
+  for (const s of allNamed) {
+    const matches = runScreen(rows, s.filters, now);
+    sources.push(makeSource(`ss:${s.id}`, s.name, matches));
+    if (TECHNICAL_PRESETS.has(s.id)) for (const row of matches) technicalMembers.add(row.t.toUpperCase());
+  }
+  sources.push({ id: 'technicals-best', name: 'Technicals', tickers: rankTechnicalShortlist(rows, technicalMembers, now).map(h => h.ticker) });
+  if (!baseline) {
+    // Use the same evidence and screen engine as AI Screeners. Per-account Hold / Sell stays private.
+    const { aiHitsForSnapshot } = await import('../ai-screeners/server');
+    const cash = rows.filter(r => eligible(market, r) && evaluate(market, 'CASH', r, now.getTime())?.pass);
+    sources.push(makeSource('ai:CASH', AI_SOURCE_NAMES.CASH, cash));
+    const aiHits = await aiHitsForSnapshot(market, rows).catch(() => null);
+    if (aiHits) {
+      const byTicker = indexAiSetups(aiHits, '');
+      for (const [source, name] of Object.entries(AI_SOURCE_NAMES)) {
+        if (['PROOF', 'CASH', 'PUTS', 'SD'].includes(source)) continue;
+        const tickers = [...byTicker].filter(([, hits]) => hits.some(h => h.source === source)).map(([t]) => t);
+        sources.push({ id: `ai:${source}`, name, tickers });
+      }
+    } else for (const source of previous?.sources ?? []) if (source.id.startsWith('ai:') && source.id !== 'ai:CASH') sources.push(source);
   }
   const prime = rankConvergence(rows, ctx, collectEvidence(rows, ctx, [], checkedAt));
   sources.push(makeSource(CONVERGENCE_ID, 'Prime Setups · All Screens', prime.map(c => c.row)));
   const state = observeSetups(previous, sources, date, checkedAt, hash);
+  if (state === previous) return;
+  const entries = new Map(state.entries.map(e => [`${e.source}:${e.ticker}`, e]));
+  for (const entry of ccDatedSignals(rows, ctx, date)) {
+    const key = `${entry.source}:${entry.ticker}`;
+    const old = entries.get(key);
+    if (!old || (old.basis === 'evidence' && old.date < entry.date)) entries.set(key, entry);
+  }
+  state.entries = [...entries.values()];
   await publicationQuery(
     `INSERT INTO screener_store (market, ticker, kind, payload, updated_at) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (market, ticker, kind) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at

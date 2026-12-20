@@ -18,6 +18,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
+import { evidenceDate, uniqueShortlist } from '@/lib/command-center/research-shortlists';
 import { swrGet, swrHeaders, privateCache, SwrUnusableError, SwrPendingError } from '@/lib/swr-cache';
 import { railwaySelfFetch } from '@/lib/railway-self-fetch';
 import { createHash } from 'crypto';
@@ -271,6 +272,15 @@ async function handle(req: NextRequest, days: number, limit: number, minPatterns
       readWaitMs: 2_000, // 18s browser budget also includes Redis; avoid unbounded cold lookup
       failureRetryMs: 5 * 60_000, // feed failures retry at most once per 5 min per instance; never discard last-good
     });
+    if (sp.get('view') === 'command-center') {
+      const { entries } = windowPayload(r.value.payload, days, scanDays);
+      const confirmed = entries.flatMap(e => {
+        const t = e.insight?.transformation;
+        if (!t || t.tier !== 'CONFIRMED' || t.materiality?.level === 'SMALL') return [];
+        return [{ ticker: e.symbol, name: e.company_name, date: evidenceDate('IN', e.filing_datetime), detail: t.stateWord }];
+      });
+      return NextResponse.json({ ok: true, rows: uniqueShortlist(confirmed) }, { headers: swrHeaders(r, privateCache(120, 1800)) });
+    }
     const p = companyDossiers(windowPayload(r.value.payload, days, scanDays));
     const out: ScreenPayload = p.entries.length > limit ? { ...p, entries: p.entries.slice(0, limit) } : p;
     return NextResponse.json(out, { headers: swrHeaders(r, privateCache(120, 1800)) });
