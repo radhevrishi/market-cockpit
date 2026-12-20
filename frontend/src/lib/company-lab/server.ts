@@ -122,7 +122,7 @@ export async function chartFilingFigures(m: LabMarket, ticker: string): Promise<
   const gathered = await annual(m, ticker);
   const rows = gathered.rows.slice(-2).map(({ end, label, revenue, eps, cfo, netIncome }) => ({ end, label, revenue, eps, cfo, netIncome }));
   const r = gathered.q ? quarterReport(gathered.q, gathered.rows) : null;
-  return { rows, ...(r ? { quarter: { basis: r.basis, points: r.points.slice(-1), om: r.om } } : {}) };
+  return { rows, ...(r ? { quarter: { points: r.points.slice(-1), om: r.om } } : {}) };
 }
 
 /** zzz1300 — no results date anywhere: the latest quarter's end + 45 days (the Indian filing deadline), if that is past. */

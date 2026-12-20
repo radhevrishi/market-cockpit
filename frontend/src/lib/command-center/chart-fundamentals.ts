@@ -5,7 +5,7 @@ import type { KeyStat } from './key-stats';
 
 export interface ChartFilingFigures {
   rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
-  quarter?: Pick<QuarterReport, 'basis' | 'points' | 'om'>;
+  quarter?: Pick<QuarterReport, 'points' | 'om'>;
 }
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -31,7 +31,7 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
   const margin = q?.om;
   const delta = fin(margin?.now) && fin(margin?.yearAgo) ? Math.round((margin.now - margin.yearAgo) * 10) / 10 : null;
   const marginStat: KeyStat = fin(margin?.now) ? {
-    k: q?.basis === 'quarterly' ? 'Operating margin · Q' : 'Operating margin · FY',
+    k: 'Operating margin · Q',
     v: `${margin.now.toFixed(1)}%${delta === null ? '' : delta === 0 ? ' · Flat YoY' : ` · ${delta > 0 ? '↑' : '↓'} ${Math.abs(delta).toFixed(1)} pp YoY`}`,
     tone: delta === null ? undefined : tone(delta),
     tip: delta === null ? `${margin.label} · Year-ago margin unavailable` : `${margin.label} · Year-ago margin ${margin.yearAgo!.toFixed(1)}%`,
@@ -41,7 +41,7 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     tip: 'Trailing 12-month margin. A comparable year-ago margin is unavailable.',
   };
   return [
-    growth('Sales growth', row?.revQYoY ?? (q?.basis === 'quarterly' ? point?.revYoY : null), row?.revAYoY ?? yearGrowth(fiscal?.revenue, priorFiscal?.revenue)),
+    growth('Sales growth', row?.revQYoY ?? point?.revYoY, row?.revAYoY ?? yearGrowth(fiscal?.revenue, priorFiscal?.revenue)),
     growth('EPS growth', row?.epsQYoY, yearGrowth(fiscal?.eps, priorFiscal?.eps)),
     growth('Gross profit growth', row?.gpQYoY, row?.gpAYoY),
     { k: 'CFO / PAT · FY', v: cash === null ? '—' : `${cash.toFixed(2)}×`, tone: cash === null ? undefined : cash >= 1 ? 'good' : cash < .8 ? 'warn' : undefined,

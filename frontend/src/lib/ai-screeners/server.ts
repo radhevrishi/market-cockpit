@@ -1,5 +1,6 @@
 // zzz1396 — AI Screeners: run the seven screens over the stock-screener snapshot (both markets) with the Intelligence evidence
 // laid on. No model call, no new data spend: everything comes from what the portal already stores. 30-minute memo per market.
+import { coreAiSetupHits, type AiSetupHit } from '../command-center/ai-setups';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { kvGet } from '@/lib/kv';
@@ -15,6 +16,7 @@ export interface AsMarket {
   universe: number; skipped: Record<string, number>;
   lists: Record<Exclude<ScreenId, 'SD'>, AsRow[]>; convergence: AsRow[];
   counts: Record<string, number>;
+  commandCenter: AiSetupHit[];
   /** rows behind the lists, so the page can look a company up by key */
   index: Record<string, AsRow>;
 }
@@ -58,7 +60,7 @@ async function build(m: Mkt): Promise<AsMarket> {
   const index: Record<string, AsRow> = {};
   for (const r of [...Object.values(lists).flat(), ...conv]) index[r.key] = slim(r);
   return { v: AS_VERSION, market: m, at: new Date().toISOString(), snapshotAt: (snap as any)?.builtAt ?? null, intelAt: intel.at,
-    universe: out.length, skipped, lists: mapLists(lists), convergence: conv.map(slim), counts, index };
+    universe: out.length, skipped, commandCenter: coreAiSetupHits(out), lists: mapLists(lists), convergence: conv.map(slim), counts, index };
 }
 /** Lists carry only what the table needs; the full checks sit in `index` once per company. */
 const thin = (r: AsRow): AsRow => ({ ...r, evidence: [], res: Object.fromEntries(Object.entries(r.res).map(([k, v]) => [k, { ...v, checks: [] }])) as unknown as AsRow['res'] });
