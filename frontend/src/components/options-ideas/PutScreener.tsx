@@ -23,7 +23,7 @@ function status(row: PutCandidate, data: Payload) {
 export default function PutScreener({ market, evidence = false }: { market: Market; evidence?: boolean }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState(false);
-  const [watch, setWatch] = useState(false);
+  const [buyReadyOnly, setBuyReadyOnly] = useState(false);
   const [setup, setSetup] = useState<PutSetup | 'all'>('all');
   useEffect(() => {
     const ctrl = new AbortController();
@@ -39,25 +39,27 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
     return () => { ctrl.abort(); clearInterval(refresh); };
   }, [market]);
 
-  const rows = useMemo(() => {
+  const candidates = useMemo(() => {
     if (!data?.screen) return [];
     const unique = new Map<string, { row: PutCandidate; reason: string | null }>();
     for (const row of data.screen.rows) {
       if (setup !== 'all' && row.id !== setup) continue;
       const reason = error ? 'Waiting for a fresh scan response' : status(row, data);
-      if (reason && !watch) continue;
       const old = unique.get(row.ticker);
       if (!old || (old.reason && !reason)) unique.set(row.ticker, { row, reason });
     }
     return [...unique.values()].sort((a, b) => Number(!!a.reason) - Number(!!b.reason));
-  }, [data, error, setup, watch]);
+  }, [data, error, setup]);
+  const buyReady = candidates.filter(candidate => !candidate.reason);
+  const watchCount = candidates.length - buyReady.length;
+  const rows = buyReadyOnly ? buyReady : candidates;
 
   return (
     <section className={styles.panel} aria-labelledby="put-screen-title">
       <header className={styles.header}>
         <div>
           <h2 id="put-screen-title">Long puts</h2>
-          <p>Daily bearish setups with a listed put, contract cost, and stock invalidation.</p>
+          <p>Daily bearish setups, with a contract and price when all buy checks pass.</p>
         </div>
         {data?.screen && <span className={styles.meta}>Session {data.screen.expected} · {data.screen.covered}/{data.screen.universe} stocks covered</span>}
       </header>
@@ -66,24 +68,38 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
           <option value="all">All setups</option>
           {Object.entries(PUT_SETUPS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
-        <label><input type="checkbox" checked={watch} onChange={e => setWatch(e.target.checked)} /> Include watchlist</label>
+        <label><input type="checkbox" checked={buyReadyOnly} onChange={e => setBuyReadyOnly(e.target.checked)} /> Buy-ready only</label>
+        {data?.screen && <span className={styles.counts} role="status">
+          <strong>{buyReady.length} buy-ready</strong><span aria-hidden="true"> · </span>
+          <strong className={styles.watch}>{watchCount} on watch</strong>
+        </span>}
       </div>
       {error && <p role="status">The latest scan could not be loaded. {data ? 'Showing the last response.' : 'The screen will retry automatically.'}</p>}
       {!data && !error && <p role="status">Loading the scheduled put scan…</p>}
       {data && !data.screen && <p role="status">Waiting for the first scheduled scan for {market === 'US' ? 'the US' : 'India'}.</p>}
-      {data?.screen && !data.fresh && <p role="status">The latest session hasn’t been scanned yet. Check the watchlist for the previous scan.</p>}
-      {data?.screen && data.fresh && !rows.length && <p role="status">No buy-put setup passes every check for this selection. Turn on the watchlist to see why candidates were held back.</p>}
+      {data?.screen && !data.fresh && <p>The closing scan is pending. Watch names are from {data.screen.expected}.</p>}
+      {data?.screen && rows.length === 0 && <p>
+        {buyReadyOnly && watchCount > 0
+          ? 'No buy-ready puts. Turn off Buy-ready only to see the watchlist.'
+          : 'No bearish setups matched this selection.'}
+      </p>}
       {rows.length > 0 && <div className={styles.scroll}>
         <table className={styles.table}>
-          <thead><tr><th scope="col">Ticker and profit estimate</th><th scope="col">Action and contract</th><th scope="col">Stock levels</th><th scope="col">Setup evidence</th></tr></thead>
+          <thead><tr><th scope="col">Ticker and success estimates</th><th scope="col">Action and contract</th><th scope="col">Stock levels</th><th scope="col">Setup evidence</th></tr></thead>
           <tbody>{rows.map(({ row, reason }) => {
             const contract = reason ? null : row.contract;
             const history = putStudyFor(row, data!.screen!.study);
             return <tr key={row.ticker}>
               <th scope="row">
                 <strong>{row.ticker}</strong>
-                {contract && <span className={styles.odds} title="Options-implied probability of finishing below ask-based breakeven at expiry, before fees">{percent(contract.probability)} implied</span>}
-                <small>{row.name}</small>
+                {contract && <span className={styles.odds} title="Options-implied probability of finishing below ask-based breakeven at expiry, before fees">{percent(contract.probability)} implied profit at expiry</span>}
+                {row.name && <small>{row.name}</small>}
+                {!contract && <small>Put profit estimate unavailable</small>}
+                <small title="Historical stock setup outcomes, measured before any put premiums or option fees">
+                  {history.recent.n >= 30
+                    ? `${percent(history.recent.wins / history.recent.n)} historical stock wins · ${history.recent.n} trades`
+                    : `Too few stock replay trades (${history.recent.n}/30)`}
+                </small>
               </th>
               <td>
                 {contract ? <>
@@ -92,7 +108,7 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
                   <small>Ask {price(market, contract.ask)} · Max premium loss {price(market, contract.maxLoss)}</small>
                   <small>Stock at quote {price(market, contract.spot)}</small>
                   <small>Expiry breakeven {price(market, contract.breakEven)} · Quote {new Date(contract.checkedAt).toLocaleString()}</small>
-                </> : <><strong>Watch</strong><small>{reason}</small></>}
+                </> : <><strong className={styles.watch}>Watch</strong><small>{reason}</small></>}
               </td>
               <td>
                 <span>Last close {price(market, row.price)}</span>
@@ -101,11 +117,10 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
               </td>
               <td>
                 <strong>{PUT_SETUPS[row.id]}{row.attempt ? ` · attempt ${row.attempt}` : ''}</strong>
-                <small>{history.recent.n ? `${percent(history.recent.wins / history.recent.n)} stock replay wins · ${history.recent.n} recent trades` : 'No recent qualifying replay trades'}</small>
+                {history.recent.n >= 30 && <small>Recent stock payoff {meanR(history.recent)} per trade after modeled costs.</small>}
                 {evidence && <details>
                   <summary>Review the evidence</summary>
                   <small>Recent window from {data!.screen!.recentFrom}. All available history: {history.all.n} filled stock simulations.</small>
-                  {history.recent.n > 0 && <small>Recent average {(history.recent.sumR / history.recent.n).toFixed(2)}R after modeled costs.</small>}
                   {history.priorHighCover.n > 0 && <small>Matched exit test ({history.priorHighCover.n} trades). Five-session average {(history.fiveDayMatched.sumR / history.fiveDayMatched.n).toFixed(2)}R. Prior-high cover {(history.priorHighCover.sumR / history.priorHighCover.n).toFixed(2)}R.</small>}
                   {contract && <small>{contract.source} · Open interest {contract.oi} · Spread {contract.spreadPct.toFixed(1)}%</small>}
                   <small>Completed-month weakness {row.monthlyWeak == null ? 'unknown' : row.monthlyWeak ? 'present' : 'absent'}</small>

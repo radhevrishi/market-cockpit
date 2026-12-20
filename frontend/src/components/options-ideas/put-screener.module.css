@@ -12,6 +12,8 @@
 .table small, .table td > span { display: block; margin-top: 3px; font-size: 12px; font-weight: normal; }
 .table small { color: var(--mc-text-2); }
 .ready { color: var(--mc-bullish); }
+.watch { color: var(--mc-warn); }
+.counts { color: var(--mc-text-1); font-variant-numeric: tabular-nums; }
 .odds { display: inline-block; padding: 1px 5px; margin-left: 6px; border: 1px solid var(--mc-border-1); border-radius: 5px; color: var(--mc-cyan); font-size: 12px; white-space: nowrap; }
 .method { margin-top: 12px; }
 .method p { max-width: 90ch; }
