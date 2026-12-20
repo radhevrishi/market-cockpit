@@ -140,7 +140,9 @@ export default function AiScreenersPage() {
     <div style={{ padding: '16px 20px', color: C.text, fontSize: 14 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>🤖 AI Screeners</h1>
-        <span style={{ color: C.muted }}>Nine screens · Execution Proof covers India only · small &amp; mid companies · every check shows its figure</span>
+        <span style={{ color: C.muted }}>{tab === 'PUTS'
+          ? 'US and India put setups · closing scan and historical evidence'
+          : 'Nine screens · Execution Proof covers India only · small & mid companies · every check shows its figure'}</span>
         <span style={{ flex: 1 }} />
         {(['IN', 'US'] as Mkt[]).map((m) => (
           <button key={m} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
