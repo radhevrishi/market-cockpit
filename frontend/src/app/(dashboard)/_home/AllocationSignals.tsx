@@ -28,7 +28,7 @@ type Action = { title: string; detail: string; tone: Tone; next: Trigger[] };
 function currentAction(id: AllocationIndicator, state: AllocationState): Action {
   if (id === 'NDFI') {
     return state.risk
-      ? { title: 'Review US risk', detail: 'The breadth alert is active. Review your US exposure.', tone: 'risk', next: [usClear] }
+      ? { title: 'Review US risk', detail: 'NDFI triggered the high-risk alert. Follow your US risk plan.', tone: 'risk', next: [usClear] }
       : { title: 'No breadth action', detail: 'US breadth is clear. Follow your usual allocation rules.', tone: 'hold', next: [usRaise] };
   }
   switch (state.equity) {
@@ -85,7 +85,7 @@ function BreadthCard({ id, state, expectedSession, failed }: {
       <header className={styles.cardHead}>
         <h3 id={`breadth-${id}`}><span aria-hidden="true">{id === 'NDFI' ? '🇺🇸' : '🇮🇳'}</span> {id === 'NDFI' ? 'US risk alert' : 'India paper tracker'}</h3>
         <a href={`https://www.tradingview.com/symbols/INDEX-${id}/`} target="_blank" rel="noopener noreferrer"
-          title={ALLOCATION_RULES[id].title}>{id} <span aria-hidden="true">↗</span></a>
+          title={ALLOCATION_RULES[id].title}>{id}</a>
       </header>
       <div className={styles.action}>
         <span className={styles.icon} aria-hidden="true">{signs[tone]}</span>
