@@ -15,32 +15,36 @@ const sessionLabel = (t: number) => new Date(t).toLocaleDateString('en-GB', {
 type Tone = 'hold' | 'watch' | 'risk' | 'muted';
 type Trigger = { level: number; direction: 'up' | 'down'; label: string; tone: Tone };
 
-const usRaise: Trigger = { level: NDFI.alertAt, direction: 'up', label: 'Risk alert', tone: 'risk' };
-const usClear: Trigger = { level: NDFI.clearAt, direction: 'down', label: 'Clear alert', tone: 'hold' };
-const indiaExit: Trigger = { level: ESTH.cashAt, direction: 'up', label: '100% cash', tone: 'risk' };
-const indiaPartial: Trigger = { level: ESTH.partialAt, direction: 'down', label: '60% equity', tone: 'watch' };
-const indiaFull: Trigger = { level: ESTH.fullAt, direction: 'down', label: '100% equity', tone: 'hold' };
-const levels = { NDFI: [usClear, usRaise], ESTH: [indiaFull, indiaPartial, indiaExit] };
+const paperTriggers = (rule: typeof NDFI | typeof ESTH) => ({
+  cash: { level: rule.cashAt, direction: 'up', label: '100% cash', tone: 'risk' },
+  partial: { level: rule.partialAt, direction: 'down', label: `${rule.partialEquity}% equity`, tone: 'watch' },
+  full: { level: rule.fullAt, direction: 'down', label: '100% equity', tone: 'hold' },
+} satisfies Record<string, Trigger>);
+const triggers = { NDFI: paperTriggers(NDFI), ESTH: paperTriggers(ESTH) };
 const signs = { hold: '✓', watch: '◐', risk: '!', muted: '–' };
 
 type Action = { title: string; detail: string; tone: Tone; next: Trigger[] };
 
 function currentAction(id: AllocationIndicator, state: AllocationState): Action {
-  if (id === 'NDFI') {
-    return state.risk
-      ? { title: 'Review US risk', detail: 'NDFI triggered the high-risk alert. Follow your US risk plan.', tone: 'risk', next: [usClear] }
-      : { title: 'Keep your US allocation', detail: 'The NDFI risk alert is clear.', tone: 'hold', next: [usRaise] };
+  const { cash, partial, full } = triggers[id];
+  const { equity } = state;
+  if (equity == null) {
+    return { title: 'Wait for a signal', detail: 'The paper tracker has yet to establish a target.', tone: 'muted', next: [cash, full] };
   }
-  switch (state.equity) {
+  const detail = `Paper target · ${equity}% equity / ${100 - equity}% cash`;
+  switch (equity) {
     case 0:
-      return { title: 'Stay in cash', detail: 'Paper target · 100% cash', tone: 'risk', next: [indiaPartial, indiaFull] };
-    case ESTH.partialEquity:
-      return { title: 'Hold 60% equity', detail: 'Paper target · 60% equity / 40% cash', tone: 'watch', next: [indiaFull, indiaExit] };
+      return { title: 'Stay in cash', detail, tone: 'risk', next: [partial, full] };
     case 100:
-      return { title: 'Stay fully invested', detail: 'Paper target · 100% equity', tone: 'hold', next: [indiaExit] };
+      return { title: 'Stay fully invested', detail, tone: 'hold', next: [cash] };
     default:
-      return { title: 'Wait for a signal', detail: 'The paper tracker has yet to establish a target.', tone: 'muted', next: [indiaExit, indiaFull] };
+      return { title: `Hold ${equity}% equity`, detail, tone: 'watch', next: [full, cash] };
   }
+}
+
+function scaleLevels(id: AllocationIndicator) {
+  const { cash, partial, full } = triggers[id];
+  return [full, partial, cash];
 }
 
 function levelLabel(t: Trigger) {
@@ -56,7 +60,7 @@ function BreadthScale({ id, state, next }: { id: AllocationIndicator; state?: Al
       </div>
       <div className={styles.track} aria-hidden="true">
         {state && <span className={styles.range} style={{ left: `${state.low}%`, width: `${state.high - state.low}%` }} />}
-        {levels[id].map(t => (
+        {scaleLevels(id).map(t => (
           <span key={t.level} className={styles.tick} data-tone={t.tone} data-next={next.includes(t)}
             style={{ left: `${t.level}%` }} />
         ))}
@@ -71,10 +75,11 @@ function BreadthCard({ id, state, expectedSession, failed }: {
   id: AllocationIndicator; state?: AllocationState; expectedSession?: string; failed: boolean;
 }) {
   const late = !!state && !!expectedSession && marketDate('US', new Date(state.at)) < expectedSession;
+  const loadingUsTarget = id === 'NDFI' && state?.equity === null;
   const paused = failed || late;
-  const action = state && !paused ? currentAction(id, state) : null;
+  const action = state && !paused && !loadingUsTarget ? currentAction(id, state) : null;
   const tone = action?.tone ?? (paused ? 'watch' : 'muted');
-  const title = action?.title ?? (paused ? 'Wait for a fresh reading' : 'Waiting for first reading');
+  const title = action?.title ?? (paused ? 'Wait for a fresh reading' : loadingUsTarget ? 'Building US paper target' : 'Waiting for first reading');
   const detail = action?.detail ?? (state
     ? 'The scale shows the last available session.'
     : failed ? 'The data feed could not be reached.' : 'The signal uses the completed US session.');
@@ -83,7 +88,7 @@ function BreadthCard({ id, state, expectedSession, failed }: {
   return (
     <article className={styles.card} data-tone={tone} aria-labelledby={`breadth-${id}`}>
       <header className={styles.cardHead}>
-        <h3 id={`breadth-${id}`}><span aria-hidden="true">{id === 'NDFI' ? '🇺🇸' : '🇮🇳'}</span> {id === 'NDFI' ? 'US risk alert' : 'India paper tracker'}</h3>
+        <h3 id={`breadth-${id}`}><span aria-hidden="true">{id === 'NDFI' ? '🇺🇸' : '🇮🇳'}</span> {id === 'NDFI' ? 'US paper tracker' : 'India paper tracker'}</h3>
         <a href={`https://www.tradingview.com/symbols/INDEX-${id}/`} target="_blank" rel="noopener noreferrer"
           title={ALLOCATION_RULES[id].title}>{id}</a>
       </header>
@@ -104,8 +109,10 @@ function BreadthCard({ id, state, expectedSession, failed }: {
         <span>{state ? `${paused ? 'Last available' : 'Session'} · ${sessionLabel(state.at)} ET` : 'TradingView'}</span>
         <details>
           <summary>Trigger rules</summary>
-          <ul>{levels[id].map(t => <li key={t.level}>{levelLabel(t)} · {t.label}</li>)}</ul>
-          <p>Triggers use the session high or low. {id === 'NDFI' ? 'If both levels are touched, the risk alert takes priority.' : 'Paper changes apply at the next open. If both directions trigger, cash takes priority.'}</p>
+          <ul>{scaleLevels(id).map(t => <li key={t.level}>{levelLabel(t)} · {t.label}</li>)}</ul>
+          <p>Cash triggers on the session high. Re-entry uses the session low and only applies after an exit.
+            If both directions trigger, cash takes priority. Paper changes apply at the next open.</p>
+          {id === 'NDFI' && <p>The US risk alert is active while the paper target is all cash.</p>}
           {state?.bothTouched && <p>Both directions triggered in the displayed session.</p>}
         </details>
       </footer>
