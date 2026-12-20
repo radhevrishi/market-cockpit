@@ -15,44 +15,53 @@ function replay(indicator: AllocationIndicator, readings: number[]) {
   return { equity, changes };
 }
 
-test('NDFI stays in its current allocation between threshold touches', () => {
-  const run = replay('NDFI', [10, 20, 79.9, 80, 84, 55, 20.1, 20, 35, 20, 10.1, 10, 25, 80]);
-  assert.deepEqual(run.equity, [100, 100, 100, 0, 0, 0, 0, 75, 75, 75, 75, 100, 100, 0]);
-  assert.deepEqual(run.changes.map(x => [x.threshold, x.equity]), [[80, 0], [20, 75], [10, 100], [80, 0]]);
+test('NDFI alerts at 95 and clears at 75 without emitting an equity target', () => {
+  let state: AllocationState | null = null;
+  const changes: AllocationTransition[] = [];
+  const levels = [85, 94.9, 95, 97, 75.1, 75, 50, 95];
+  const risk = levels.map((value, i) => {
+    const next = applyAllocationReading('NDFI', state, { value, at: i + 1 }, levels.length)!;
+    state = next.state;
+    assert.equal(state.equity, null);
+    if (next.transition) changes.push(next.transition);
+    return state.risk;
+  });
+  assert.deepEqual(risk, [false, false, true, true, true, false, false, true]);
+  assert.deepEqual(changes.map(x => x.indicator === 'NDFI' && [x.threshold, x.risk]), [[95, true], [75, false], [95, true]]);
 });
 
-test('ESTH waits in cash after 75, restores 60% at 40 and 100% at 25', () => {
-  const run = replay('ESTH', [25, 39, 74.9, 75, 40.1, 40, 35, 55, 25.1, 25, 75, 20]);
-  assert.deepEqual(run.equity, [100, 100, 100, 0, 0, 60, 60, 60, 60, 100, 0, 100]);
-  assert.deepEqual(run.changes.map(x => [x.threshold, x.equity]), [[75, 0], [40, 60], [25, 100], [75, 0], [25, 100]]);
+test('ESTH waits in cash after 80, restores 60% at 65 and 100% at 30', () => {
+  const run = replay('ESTH', [30, 65, 79.9, 80, 65.1, 65, 70, 30.1, 30, 80, 25]);
+  assert.deepEqual(run.equity, [100, 100, 100, 0, 0, 60, 60, 60, 100, 0, 100]);
+  assert.deepEqual(run.changes.map(x => x.indicator === 'ESTH' && [x.threshold, x.equity]), [[80, 0], [65, 60], [30, 100], [80, 0], [30, 100]]);
 });
 
 test('an ambiguous first reading does not choose an allocation or generate an alert', () => {
-  const run = replay('NDFI', [45, 19, 25, 80, 25, 20]);
-  assert.deepEqual(run.equity, [null, null, null, 0, 0, 75]);
-  assert.deepEqual(run.changes.map(x => x.equity), [75]);
+  const run = replay('ESTH', [75, 64, 71, 80, 71, 65]);
+  assert.deepEqual(run.equity, [null, null, null, 0, 0, 60]);
+  assert.deepEqual(run.changes.map(x => x.indicator === 'ESTH' && x.equity), [60]);
 });
 
 test('duplicate, older, future, and missing readings leave the prior allocation intact', () => {
   const asked = { equity: 0 as const, changedAt: 2, at: 4, value: 35, high: 35, low: 35, bothTouched: false };
   for (const reading of [{ at: 4, value: 10 }, { at: 3, value: 10 }, { at: 6, value: 10 }, { at: 5, value: NaN }]) {
-    assert.equal(applyAllocationReading('NDFI', asked, reading, 5), null);
+    assert.equal(applyAllocationReading('ESTH', asked, reading, 5), null);
   }
-  const same = applyAllocationReading('NDFI', asked, { at: 5, value: 26 }, 5);
+  const same = applyAllocationReading('ESTH', asked, { at: 5, value: 70 }, 5);
   assert.equal(same?.state.changedAt, 2);
   assert.equal(same?.transition, null);
 });
 
 test('completed-session extremes trigger touches with cash priority for unordered double crossings', () => {
-  const full = applyAllocationReading('ESTH', null, { at: 1, value: 25 }, 8)!.state;
-  const exit = applyAllocationReading('ESTH', full, { at: 2, value: 50, high: 75, low: 40 }, 8)!;
+  const full = applyAllocationReading('ESTH', null, { at: 1, value: 30 }, 8)!.state;
+  const exit = applyAllocationReading('ESTH', full, { at: 2, value: 70, high: 80, low: 50 }, 8)!;
   assert.equal(exit.state.equity, 0);
-  assert.equal(exit.transition?.reading, 75);
+  assert.equal(exit.transition?.reading, 80);
   assert.equal(exit.transition?.bothTouched, true);
-  const partial = applyAllocationReading('ESTH', exit.state, { at: 3, value: 43, high: 55, low: 40 }, 8)!;
+  const partial = applyAllocationReading('ESTH', exit.state, { at: 3, value: 70, high: 77, low: 65 }, 8)!;
   assert.equal(partial.state.equity, 60);
-  assert.equal(partial.transition?.reading, 40);
-  assert.equal(applyAllocationReading('ESTH', partial.state, { at: 4, value: 31, high: 40, low: 25 }, 8)?.state.equity, 100);
+  assert.equal(partial.transition?.reading, 65);
+  assert.equal(applyAllocationReading('ESTH', partial.state, { at: 4, value: 36, high: 45, low: 30 }, 8)?.state.equity, 100);
 });
 
 test('daily feed rows preserve the exchange timestamp and OHLC extremes', () => {

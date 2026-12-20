@@ -37,8 +37,9 @@ export async function allocationOverview(now = Date.now()): Promise<AllocationOv
 }
 
 function transitionMessage(t: AllocationTransition) {
-  const region = ALLOCATION_RULES[t.indicator].market === 'IN' ? 'India' : 'US';
-  return `${region} allocation · ${t.equity}% equity / ${100 - t.equity}% cash. ${t.indicator} touched ${t.threshold} (${t.reading.toFixed(2)}) on ${readingSession(t.at)}.`
+  const reading = `${t.indicator} touched ${t.threshold} (${t.reading.toFixed(2)}) on ${readingSession(t.at)}.`;
+  if (t.indicator === 'NDFI') return `US breadth risk alert ${t.risk ? 'raised' : 'cleared'}. ${reading}`;
+  return `India paper allocation · ${t.equity}% equity / ${100 - t.equity}% cash. ${reading}`
     + (t.bothTouched ? ' The session also reached a re-entry level. The cash rule has priority.' : '');
 }
 
@@ -72,11 +73,14 @@ export async function recordAllocationReadings(
     if (state !== before) {
       await client.query('UPDATE allocation_signal_state SET state = $2 WHERE indicator = $1', [indicator, JSON.stringify(state)]);
     }
-    if (transition && before?.equity != null && state?.equity !== before.equity) {
+    const changed = transition?.indicator === 'NDFI'
+      ? before?.risk != null && state?.risk !== before.risk
+      : before?.equity != null && state?.equity !== before.equity;
+    if (transition && changed) {
       const [event] = await insertEvents([{
-        alertId: `breadth-${indicator.toLowerCase()}`, alertName: 'Portfolio allocation', mid: `BREADTH:${indicator}`,
+        alertId: `breadth-${indicator.toLowerCase()}`, alertName: indicator === 'NDFI' ? 'US breadth risk' : 'India paper allocation', mid: `BREADTH:${indicator}`,
         market: ALLOCATION_RULES[indicator].market, ticker: indicator, name: ALLOCATION_RULES[indicator].title,
-        condition: 'Allocation change', price: null, changePct: null, list: null,
+        condition: indicator === 'NDFI' ? 'Breadth risk change' : 'Paper allocation change', price: null, changePct: null, list: null,
         message: transitionMessage(transition), dedupeKey: String(transition.at), toast: true, browser: false,
       }], client);
       if (event) {
