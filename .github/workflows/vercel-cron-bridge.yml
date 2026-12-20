@@ -42,6 +42,8 @@ on:
           - build-screener-us
           - build-screener-in
           - us-guide-check
+          - options-ideas-us
+          - options-ideas-in
 
 concurrency:
   group: vercel-cron-bridge-${{ github.event.schedule || github.event.inputs.endpoint || 'manual' }}
@@ -136,6 +138,8 @@ jobs:
                 hub-ingest)                  echo "path=/api/market/earnings?ingest=1&force=1&month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"; echo "label=hub-ingest" >> "$GITHUB_OUTPUT" ;;
                 build-screener-in)           echo "path=/api/v1/cron/build-screener?market=IN" >> "$GITHUB_OUTPUT"; echo "label=build-screener-in" >> "$GITHUB_OUTPUT" ;;
                 build-screener-us)           echo "path=/api/v1/cron/build-screener?market=US" >> "$GITHUB_OUTPUT"; echo "label=build-screener-us" >> "$GITHUB_OUTPUT" ;;
+                options-ideas-us)            echo "path=/api/v1/options-ideas?market=US&run=1" >> "$GITHUB_OUTPUT"; echo "label=options-ideas-us-manual" >> "$GITHUB_OUTPUT" ;;
+                options-ideas-in)            echo "path=/api/v1/options-ideas?market=IN&run=1" >> "$GITHUB_OUTPUT"; echo "label=options-ideas-in-manual" >> "$GITHUB_OUTPUT" ;;
                 us-guide-check)              echo "path=/api/v1/cron/us-guide-check" >> "$GITHUB_OUTPUT"; echo "label=us-guide-check-manual" >> "$GITHUB_OUTPUT" ;;
                 hub-ingest-next)             echo "path=/api/market/earnings?ingest=1&force=1&month=$(date -u -d "$(date -u +%Y-%m-01) +1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"; echo "label=hub-ingest-next" >> "$GITHUB_OUTPUT" ;;
                 *)

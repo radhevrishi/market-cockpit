@@ -20,6 +20,8 @@ import { planOption, type OptionPlan, pickExpiry, syntheticExpiries } from './op
 import { usChain, inChain, nseLots, chainError } from './chain';
 import { simulate, barMs } from './backtest';
 import { STUDY } from './model-coeffs';
+import { addDays, lastCompletedSession } from '../exchange-calendar';
+import { emptyPutStudy, mergePutStudy, pickGuidePut, putSetupBlock, putDate, scanPutSetups, type PutCandidate, type PutScreen } from './put-screen';
 
 export type Mkt = 'US' | 'IN';
 export const BENCH: Record<Mkt, string> = { US: 'SPY', IN: 'NIFTYBEES' };
@@ -124,7 +126,7 @@ function planWords(m: Mkt, s: Setup): Idea['plan'] {
   };
 }
 
-export async function analyseTicker(market: Mkt, tickerIn: string, opts: { chain?: boolean; bars?: boolean; structure?: boolean; mc?: number | null; name?: string | null; lotSize?: number | null } = {}): Promise<TickerResult> {
+export async function analyseTicker(market: Mkt, tickerIn: string, opts: { chain?: boolean; bars?: boolean; structure?: boolean; mc?: number | null; name?: string | null; lotSize?: number | null; onBars?: (bars: PBar[], name: string | null) => void } = {}): Promise<TickerResult> {
   const ticker = tickerIn.trim().toUpperCase();
   const base: TickerResult = { ok: false, market, ticker, name: opts.name ?? null, price: null, asOf: null, ideas: [], noSetup: null };
   const s = await getDailySeries(market, ticker, '5y').catch(() => null);   // zzz1307: 5y for multi-year ceilings
@@ -135,6 +137,7 @@ export async function analyseTicker(market: Mkt, tickerIn: string, opts: { chain
   const asOf = new Date(barMs(last.t)).toISOString().slice(0, 10);
   const out: TickerResult = { ...base, ok: true, name: s.name ?? base.name, price: last.c, asOf };
   if (opts.bars) out.bars = bars.slice(-260).map((q) => [q.t, q.o, q.h, q.l, q.c]);
+  opts.onBars?.(bars, out.name);
   const setups = findSetups(bars);
   if (!setups.length) {
     out.noSetup = 'No good setup today: no trendline or level with 3+ touches is being tested or broken right now with a reward at least 1.5× the risk, and no cup is at its rim. Nothing to trade on this company yet — the levels below show what to wait for.';
@@ -197,7 +200,7 @@ export async function scanUniverse(m: Mkt): Promise<ScanUniverseItem[]> {
   return rows.filter((r) => r.mc >= 15000).sort((a, b) => b.mc - a.mc).slice(0, 220).map((r) => ({ ticker: String(r.t), name: r.n ?? null, mc: r.mc ?? null }));
 }
 
-export interface ScanSnapshot { regime?: Regime | null; market: Mkt; builtAt: string; version: string; scanned: number; failed: number; ideas: Idea[]; counts: { 'A+': number; A: number; B: number; C: number }; tookS: number }
+export interface ScanSnapshot { puts?: PutScreen; regime?: Regime | null; market: Mkt; builtAt: string; version: string; scanned: number; failed: number; ideas: Idea[]; counts: { 'A+': number; A: number; B: number; C: number }; tookS: number }
 async function pooled<T>(items: T[], n: number, fn: (x: T) => Promise<void>, deadline: number) {
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && Date.now() < deadline) { const x = items[i++]; await fn(x).catch(() => {}); } }));
@@ -206,9 +209,22 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   const t0 = Date.now();
   const uni = await scanUniverse(m);
   const ideas: Idea[] = [];
+  const expected = lastCompletedSession(m, new Date(t0));
+  const recentFrom = addDays(expected, -365);
+  const study = emptyPutStudy();
+  const puts: PutCandidate[] = [];
+  let covered = 0;
   let scanned = 0, failed = 0;
   await pooled(uni, 4, async (u) => {
-    const r = await analyseTicker(m, u.ticker, { chain: false, mc: u.mc, name: u.name, lotSize: u.lot ?? null });
+    const r = await analyseTicker(m, u.ticker, { chain: false, mc: u.mc, name: u.name, lotSize: u.lot ?? null,
+      onBars: (bars, name) => {
+        const completed = bars.filter(b => putDate(b) <= expected);
+        if (completed.length >= 51 && putDate(completed[completed.length - 1]) === expected) covered++;
+        const result = scanPutSetups(completed, m, u.ticker, name, expected, recentFrom);
+        mergePutStudy(study, result.study);
+        puts.push(...result.rows.map(row => ({ ...row, lot: u.lot ?? null })));
+      },
+    });
     if (r.ok) scanned++; else failed++;
     for (const i of r.ideas) if (i.grade !== 'C') ideas.push(i);
   }, t0 + budgetMs);
@@ -221,10 +237,14 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
     const same = r?.ideas.find((x) => x.setup.id === i.setup.id);
     if (same?.option) i.option = same.option;
   }
+  // Keep the new chain lookups bounded within the existing scan job's time.
+  puts.sort((a, b) => Number(!!putSetupBlock(a, study)) - Number(!!putSetupBlock(b, study)) || (b.roomR ?? 0) - (a.roomR ?? 0) || a.ticker.localeCompare(b.ticker));
+  const putScreen: PutScreen = { builtAt: new Date().toISOString(), expected, recentFrom, covered, universe: uni.length, study, rows: puts.slice(0, 40) };
+  await refreshGuidePuts(putScreen, Math.min(t0 + budgetMs + 4 * 60_000, Date.now() + 55_000));
   const bb = await benchBars(m);
   const snap: ScanSnapshot = {
     regime: bb.length ? regimeOf(m, indexCtx(bb, barMs(bb[bb.length - 1].t)), await (async () => { try { const { marketPanel } = await import('./market-panel'); return (await marketPanel()).find((p) => p.market === m)?.vix?.last ?? null; } catch { return null; } })()) : null,
-    market: m, builtAt: new Date().toISOString(), version: SETUPS_VERSION, scanned, failed,
+    puts: putScreen, market: m, builtAt: new Date().toISOString(), version: SETUPS_VERSION, scanned, failed,
     ideas: ideas.slice(0, 400), counts: { 'A+': ideas.filter((i) => i.grade === 'A+').length, A: ideas.filter((i) => i.grade === 'A').length, B: ideas.filter((i) => i.grade === 'B').length, C: ideas.filter((i) => i.grade === 'C').length },
     tookS: Math.round((Date.now() - t0) / 1000),
   };
@@ -233,12 +253,30 @@ export async function runScan(m: Mkt, budgetMs = 14 * 60_000): Promise<ScanSnaps
   return snap;
 }
 
+async function refreshGuidePuts(screen: PutScreen, deadline: number) {
+  const visible = screen.rows.filter(row => !putSetupBlock(row, screen.study));
+  await pooled(visible.slice(0, 12), 3, async row => {
+    row.nextEarnings = await resultsFor(row.market, row.ticker).catch(() => null);
+    const now = new Date();
+    const pick = (expiries: string[]) => expiries.filter(e => {
+      const days = (Date.parse(e) - now.getTime()) / 86_400_000;
+      return days >= 29 && days <= 90;
+    }).slice(0, 4);
+    const chain = row.market === 'US' ? await usChain(row.ticker, pick) : await inChain(row.ticker);
+    row.contract = chain ? pickGuidePut(row, chain, now) : null;
+    row.chainChecked = true;
+  }, deadline);
+}
+
 /** zzz1301e — near the close: read the live option chain again for the stored A+ / A ideas (real bid / ask, OI and spread
  *  while the market is open), so the plan you act on uses end-of-day quotes, not after-hours ones. */
 export async function refreshChains(m: Mkt, budgetMs = 6 * 60_000): Promise<{ refreshed: number }> {
   const t0 = Date.now();
   const snap = await readScan(m);
   if (!snap) return { refreshed: 0 };
+  if (snap.puts?.expected === lastCompletedSession(m, new Date())) {
+    await refreshGuidePuts(snap.puts, Math.min(t0 + budgetMs, t0 + 55_000));
+  }
   let n = 0;
   for (const i of snap.ideas.filter((x) => x.grade === 'A+' || x.grade === 'A').slice(0, 30)) {
     if (Date.now() - t0 > budgetMs) break;
