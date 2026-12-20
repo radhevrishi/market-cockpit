@@ -84,13 +84,13 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
           : 'No bearish setups matched this selection.'}
       </p>}
       {rows.length > 0 && <div className={styles.scroll}>
-        <table className={styles.table}>
-          <thead><tr><th scope="col">Ticker and success estimates</th><th scope="col">Action and contract</th><th scope="col">Stock levels</th><th scope="col">Setup evidence</th></tr></thead>
-          <tbody>{rows.map(({ row, reason }) => {
+        <table className={`${styles.table} ${styles.candidates}`} role="table">
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Ticker and success estimates</th><th scope="col" role="columnheader">Action and contract</th><th scope="col" role="columnheader">Stock levels</th><th scope="col" role="columnheader">Setup evidence</th></tr></thead>
+          <tbody role="rowgroup">{rows.map(({ row, reason }) => {
             const contract = reason ? null : row.contract;
             const history = putStudyFor(row, data!.screen!.study);
-            return <tr key={row.ticker}>
-              <th scope="row">
+            return <tr key={row.ticker} role="row">
+              <th scope="row" role="rowheader">
                 <strong>{row.ticker}</strong>
                 {contract && <span className={styles.odds} title="Options-implied probability of finishing below ask-based breakeven at expiry, before fees">{percent(contract.probability)} implied profit at expiry</span>}
                 {row.name && <small>{row.name}</small>}
@@ -101,7 +101,7 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
                     : `Too few stock replay trades (${history.recent.n}/30)`}
                 </small>
               </th>
-              <td>
+              <td role="cell">
                 {contract ? <>
                   <strong className={styles.ready}>Buy {price(market, contract.strike)} put</strong>
                   <span>Expires {contract.expiry}</span>
@@ -110,12 +110,12 @@ export default function PutScreener({ market, evidence = false }: { market: Mark
                   <small>Expiry breakeven {price(market, contract.breakEven)} · Quote {new Date(contract.checkedAt).toLocaleString()}</small>
                 </> : <><strong className={styles.watch}>Watch</strong><small>{reason}</small></>}
               </td>
-              <td>
+              <td role="cell">
                 <span>Last close {price(market, row.price)}</span>
                 <small>Trigger below {price(market, row.trigger)} · Stop at {price(market, row.stop)}</small>
                 {row.support != null && <small>Support {price(market, row.support)} · {row.roomR?.toFixed(1)}R from close</small>}
               </td>
-              <td>
+              <td role="cell">
                 <strong>{PUT_SETUPS[row.id]}{row.attempt ? ` · attempt ${row.attempt}` : ''}</strong>
                 {history.recent.n >= 30 && <small>Recent stock payoff {meanR(history.recent)} per trade after modeled costs.</small>}
                 {evidence && <details>
