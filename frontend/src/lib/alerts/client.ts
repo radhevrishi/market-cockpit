@@ -161,6 +161,7 @@ export function burstToasts(evs: AlertEvent[], truncated = false, single = 3): {
 
 /** Link to the chart for an event (keeps NSE vs BSE). */
 export function chartHrefFor(e: Pick<AlertEvent, 'ticker' | 'market' | 'mid'>): string {
+  if (e.mid.startsWith('BREADTH:')) return '/#allocation-signals';
   const ex = e.market === 'US' ? 'US' : String(e.mid || '').startsWith('IN:BSE:') ? 'BSE' : 'NSE';
   return `/charts?symbol=${encodeURIComponent(e.ticker)}&exchange=${ex}`;
 }

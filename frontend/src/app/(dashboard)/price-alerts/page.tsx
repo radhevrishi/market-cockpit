@@ -272,11 +272,12 @@ export default function PriceAlertsPage() {
               {shownEvents.length === 0 ? <tr><td colSpan={5} className="pa-sub pa-main">Nothing fired{evMarket || evAlert || evTicker || evUnread ? ' for these filters' : ' yet'}.</td></tr>
                 : shownEvents.map((e) => {
                   const del = eventDelivery(e);
+                  const breadth = e.mid.startsWith('BREADTH:');
                   return (
                     <tr key={e.id} className={e.read ? undefined : 'pa-unread'}>
                       <td className="pa-main" style={{ whiteSpace: 'nowrap' }}>
-                        <a href={chartHrefFor(e)} className="pa-tk" title="Open the chart">{e.ticker}</a>
-                        <span className="pa-sub"> · {e.market === 'IN' ? (e.mid.startsWith('IN:BSE:') ? 'BSE' : 'NSE') : 'USA'} · {fmtTime(e.firedAt)}{isTestEvent(e) ? ' · test' : ''}{e.read ? '' : ' · new'}</span>
+                        <a href={chartHrefFor(e)} className="pa-tk" title={breadth ? 'Open the allocation rules' : 'Open the chart'}>{e.ticker}</a>
+                        <span className="pa-sub"> · {breadth ? (e.market === 'IN' ? 'India allocation' : 'US allocation') : e.market === 'IN' ? (e.mid.startsWith('IN:BSE:') ? 'BSE' : 'NSE') : 'USA'} · {fmtTime(e.firedAt)}{isTestEvent(e) ? ' · test' : ''}{e.read ? '' : ' · new'}</span>
                         {e.name ? <div className="pa-sub" style={{ whiteSpace: 'normal' }}>{e.name}</div> : null}
                       </td>
                       <td data-label="Message"><span>{e.message}<span className="pa-sub" style={{ display: 'block' }}>{e.condition}</span>
