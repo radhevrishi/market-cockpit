@@ -28,6 +28,9 @@ test('gold, silver, oil and cents-quoted corn use verified multipliers', () => {
   assert.equal(barDollarVolume(30, 400, commoditySpec('SI=F')?.multiplier), 60_000_000);
   assert.equal(barDollarVolume(-37, 10, commoditySpec('CL=F')?.multiplier), 370_000);
   assert.equal(barDollarVolume(445, 100, commoditySpec('ZC=F')?.multiplier), 2_225_000);
+  assert.deepEqual(dollarVolumeBars([bar('2026-12-21', 449, 25311)], 'ZC=F', 'USX', 'D'), [568231950]);
+  assert.deepEqual(dollarVolumeBars([bar('2026-12-21', 449, 25311)], 'ZC=F', 'USD', 'D'), [568231950]);
+  assert.deepEqual(dollarVolumeBars([bar('2026-12-21', 449, 25311)], 'NVDA', 'USX', 'D'), [null]);
   assert.equal(barDollarVolume(2500, 0), null);
   assert.equal(fmtDollarVolume(250_000_000), '$250.00M');
 });
@@ -60,6 +63,7 @@ test('delayed futures fallback keeps actual contract volume and rejects malforme
 test('commodity chart API returns per-bar notional and one venue-specific daily price series', async () => {
   const { NextRequest } = await import('next/server');
   const { GET } = await import('../../app/api/v1/chart/[ticker]/route');
+  const { GET: getCommodities } = await import('../../app/api/v1/commodities/route');
   const { _resetChartDataForTests, _setChartSeriesStore } = await import('../chart-data');
   const original = global.fetch;
   const seen: string[] = [];
@@ -70,12 +74,12 @@ test('commodity chart API returns per-bar notional and one venue-specific daily 
     const ticker = decodeURIComponent(url.pathname.split('/').at(-1)!);
     seen.push(ticker);
     const timestamp = Array.from({ length: 20 }, (_, i) => Date.UTC(2026, 10, i + 1, 16) / 1000);
-    const close = timestamp.map(() => ticker === 'GC=F' ? 2500 : 30);
-    return Response.json({ chart: { result: [{ timestamp, meta: { symbol: ticker, currency: 'USD', dataGranularity: '1d' },
+    const close = timestamp.map(() => ticker === 'GC=F' ? 2500 : ticker === 'ZC=F' ? 449 : 30);
+    return Response.json({ chart: { result: [{ timestamp, meta: { symbol: ticker, currency: ['ZC=F', 'ZW=F', 'ZS=F', 'KC=F', 'SB=F', 'CT=F'].includes(ticker) ? 'USX' : 'USD', dataGranularity: '1d' },
       indicators: { quote: [{ open: close, close, high: close, low: close, volume: timestamp.map(() => 400) }] } }] } });
   }) as typeof fetch;
   try {
-    for (const [ticker, expected] of [['GC=F', 100_000_000], ['SI=F', 60_000_000]] as const) {
+    for (const [ticker, expected] of [['GC=F', 100_000_000], ['SI=F', 60_000_000], ['ZC=F', 8_980_000]] as const) {
       const result = await GET(new NextRequest('http://local/chart?market=US&interval=1d'), { params: Promise.resolve({ ticker }) });
       assert.equal(result.status, 200);
       const data = await result.json();
@@ -84,6 +88,11 @@ test('commodity chart API returns per-bar notional and one venue-specific daily 
       assert.equal(data.bars.v.at(-1), 400);
       assert.equal(data.dollarVolume.average20, expected);
     }
-    assert.deepEqual(seen, ['GC=F', 'SI=F']);
+    assert.deepEqual(seen, ['GC=F', 'SI=F', 'ZC=F']);
+    const catalog = await (await getCommodities()).json();
+    assert.equal(catalog.rows.length, 17);
+    assert.ok(catalog.rows.every((row: { dollarVolume: number | null }) => (row.dollarVolume ?? 0) > 0));
+    assert.deepEqual(catalog.rows.find((row: { symbol: string }) => row.symbol === 'ZC=F'),
+      { symbol: 'ZC=F', price: 449, change: 0, asOf: '2026-11-20', dollarVolume: 8_980_000, average20: 8_980_000 });
   } finally { global.fetch = original; _resetChartDataForTests(); _setChartSeriesStore(null); }
 });

@@ -52,7 +52,7 @@ import { CHART_CSS } from './chart-workspace-css';
 import { Icon, SessionBadge, ShortcutsOverlay, useMedia } from './chart-chrome';
 import { ChartContextMenu, chartMenuItems, type ChartMenuItem } from './ChartContextMenu';
 import type { SymbolItem } from '@/lib/symbol-search';
-import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
+import { commodityQuotesInCents, commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
 
 type KC = typeof import('klinecharts');
 type Tool = 'cursor' | 'mcHLine' | 'segment' | 'rayLine' | 'mcRect' | 'parallelStraightLine' | 'fibonacciLine' | 'mcText' | 'mcMeasure'
@@ -996,7 +996,7 @@ export default function ChartWorkspace() {
     if (ready && (vwapOn(workingRef.current, 'IVW') || vwapOn(workingRef.current, 'EVW'))) applyIndicators(workingRef.current);
   }, [vwapA.times, ready, applyIndicators]);
   const stats = live?.stats;
-  const cur = live?.currency === 'INR' ? '₹' : live?.currency === 'USD' ? '$' : live?.currency ? `${live.currency} ` : (market === 'IN' ? '₹' : '$');
+  const cur = commodityQuotesInCents(ticker) ? '¢' : live?.currency === 'INR' ? '₹' : live?.currency === 'USD' ? '$' : live?.currency ? `${live.currency} ` : (market === 'IN' ? '₹' : '$');
   // zzz982 — "Automate chart patterns": runs only while that indicator is in the working layout
   // zzz1008 — the Pine Screener's hand-off (?atf / pat / pf / pt): the pattern indicator opens on that analysis timeframe with the
   // pattern selected and its window fitted; the indicator is switched on for it when it is off

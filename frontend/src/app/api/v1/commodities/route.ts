@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic';
 
 async function readContract(contract: (typeof COMMODITIES)[number]) {
   const data = await getDailySeries('US', contract.symbol, '2y').catch(() => null);
-  const series = data?.symbol === contract.symbol && data.currency === 'USD' ? data.bars : [];
-  const values = dollarVolumeBars(series, contract.symbol, 'USD', 'D');
+  const series = data?.symbol === contract.symbol ? data.bars : [];
+  const values = dollarVolumeBars(series, contract.symbol, data?.currency ?? null, 'D');
   const bar = series.at(-1);
   const previous = series.at(-2);
   return { symbol: contract.symbol, price: bar?.c ?? null,
@@ -28,7 +28,7 @@ async function build() {
 
 export async function GET() {
   try {
-    const r = await swrGet({ key: 'commodities-dollar-volume-v1', freshMs: 5 * 60_000, maxStaleMs: 60 * 60_000,
+    const r = await swrGet({ key: 'commodities-dollar-volume-v2', freshMs: 5 * 60_000, maxStaleMs: 60 * 60_000,
       waitMs: 20_000, readWaitMs: 1400, failureRetryMs: 180_000, build, isUsable: rows => rows.some(row => row.price !== null) });
     return NextResponse.json({ ok: true, rows: r.value, stale: r.state === 'stale' }, { headers: swrHeaders(r, privateCache(120, 600)) });
   } catch {
