@@ -5079,3 +5079,6 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Price range (`mcPriceRange`, Alt+P: change, %, ticks), Date range (`mcDateRange`, Alt+D: bars + calendar span), Date and price range
   (`mcDatePriceRange`, Alt+Shift+D). Overlays in kline-setup (`rangeFigures`), labels `priceRangeLabel` / `dateRangeLabel` (chart-math),
   saved like any drawing (DRAWING_NAMES). Alt+R stays "reset chart". Test zzz1406-price-range.
+  zzz1406c: screener.in changed its concall markup to <a class="button-chip">Transcript / PPT / REC</a> — `concallLinks` (gu-ai-check-server)
+  reads both shapes and is now the ONE reader (guidance AI check, Haiku forward-guidance fallback, Command Center brief). The GitHub
+  guidance-docs collector already read both. Brief `?debug=1` shows `docDiag`.

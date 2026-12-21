@@ -47,8 +47,8 @@ export async function GET(req: NextRequest) {
       const { concallLinks } = await import('@/lib/gu-ai-check-server');
       for (const u of [`https://www.screener.in/company/${encodeURIComponent(ticker)}/consolidated/`, `https://www.screener.in/company/${encodeURIComponent(ticker)}/`]) {
         const got: any = await fetchScreenerHtml(u, 10_000).catch(() => null);
-        docDiag.push(`screener ${u.includes('consolidated') ? 'consolidated' : 'standalone'}: ${got?.html ? `${got.html.length} bytes, concall links ${(got.html.match(/concall-link/g) || []).length}` : `no page (${got?.error ?? 'failed'})`}`);
-        if (!got?.html || !/concall-link/.test(got.html)) continue;
+        docDiag.push(`screener ${u.includes('consolidated') ? 'consolidated' : 'standalone'}: ${got?.html ? `${got.html.length} bytes, concall documents ${concallLinks(got.html).length}` : `no page (${got?.error ?? 'failed'})`}`);
+        if (!got?.html || !concallLinks(got.html).length) continue;
         const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
         for (const l of concallLinks(got.html).slice(0, 2)) { const [mo, y] = l.date.split(/\s+/); urls.push({ url: l.url, date: `${y}-${MI[mo] ?? '01'}-15` }); }
         break;

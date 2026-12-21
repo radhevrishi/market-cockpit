@@ -374,44 +374,13 @@ async function findConcallFromScreenerIn(ticker: string): Promise<ScreenerInResu
         return null;
       }
 
-      // Parse: find every date row that has "concall-link" within next 2000 chars.
-      // Each row may have <a href="..."> (accessible) or <div> (locked).
-      const datePositions: Array<{ date: string; idx: number }> = [];
-      const dateRe = /<div[^>]*>([A-Z][a-z]{2,4}\s+20\d{2})<\/div>/g;
-      let m: RegExpExecArray | null;
-      while ((m = dateRe.exec(html)) !== null) {
-        if (html.slice(m.index, m.index + 2000).includes('concall-link')) {
-          datePositions.push({ date: m[1], idx: m.index });
-        }
-      }
-      if (datePositions.length === 0) {
-        console.warn('[FG-DIAG] screener.in no concall rows for', tkr);
-        return null;
-      }
-      // For each row, extract the accessible <a class="concall-link" href="...">
-      const monthIdx: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
-      const rows: ScreenerInResult[] = [];
-      for (let i = 0; i < datePositions.length; i++) {
-        const start = datePositions[i].idx;
-        const end = i + 1 < datePositions.length ? datePositions[i + 1].idx : Math.min(start + 2500, html.length);
-        const chunk = html.slice(start, end);
-        const aMatch = chunk.match(/<a[^>]*class="concall-link"[^>]*href="([^"]+)"/);
-        if (aMatch && aMatch[1].toLowerCase().endsWith('.pdf')) {
-          rows.push({ url: aMatch[1], date: datePositions[i].date });
-        }
-      }
+      // zzz1406c — screener.in's current markup (button-chip links) and the old a.concall-link, one shared reader; transcript first.
+      const { concallLinks } = await import('@/lib/gu-ai-check-server');
+      const rows: ScreenerInResult[] = concallLinks(html).map((l) => ({ url: l.url, date: l.date }));
       if (rows.length === 0) {
-        console.warn('[FG-DIAG] screener.in all rows locked for', tkr);
+        console.warn('[FG-DIAG] screener.in no readable concall documents for', tkr);
         return null;
       }
-      // Sort freshest first (e.g. May 2026 > Feb 2026)
-      rows.sort((a, b) => {
-        const parse = (d: string) => {
-          const [mon, yr] = d.split(/\s+/);
-          return Number(yr) * 12 + (monthIdx[mon] ?? 0);
-        };
-        return parse(b.date) - parse(a.date);
-      });
       console.log(`[FG-DIAG] screener.in picked ${rows[0].date} for ${tkr}: ${rows[0].url.slice(0, 120)}`);
       return rows[0];
     } catch (e) {

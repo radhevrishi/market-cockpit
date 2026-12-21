@@ -36,21 +36,31 @@ async function indiaPage(t: AiCheckTarget): Promise<{ facts: SkyFacts | null; ht
     const got = await fetchScreenerHtml(url, 12_000).catch(() => ({ html: null } as any));
     if (!got?.html) continue;
     const f = hit?.facts ?? inFactsFromHtml(t.ticker, got.html, basis, url);
-    if (f || /concall-link/.test(got.html)) return { facts: f ?? null, html: got.html };
+    if (f || /concall-link|button-chip/.test(got.html)) return { facts: f ?? null, html: got.html };
   }
   return { facts: hit?.facts ?? null, html: null };
 }
 
 /** screener.in's newest readable concall document (transcript / PPT) for an India company. */
 export function concallLinks(html: string): Array<{ url: string; date: string; kind: string }> {
+  // zzz1406c — screener.in moved to <a class="button-chip" ...>Transcript / PPT / REC</a> (any attribute order); the old
+  // <a class="concall-link"> is still read. Recordings, notes and locked rows (a <div>, no link) are skipped.
   const out: Array<{ url: string; date: string; kind: string }> = [];
-  const re = /<div[^>]*>\s*([A-Z][a-z]{2,4}\s+20\d{2})\s*<\/div>([\s\S]{0,2500}?)(?=<div[^>]*>\s*[A-Z][a-z]{2,4}\s+20\d{2}\s*<\/div>|$)/g;
+  const at = html.search(/>\s*Concalls\s*</i);
+  const src = at >= 0 ? html.slice(at, at + 80_000) : html;
+  const re = /<div[^>]*>\s*([A-Z][a-z]{2,4}\s+20\d{2})\s*<\/div>([\s\S]{0,4000}?)(?=<div[^>]*>\s*[A-Z][a-z]{2,4}\s+20\d{2}\s*<\/div>|<\/ul>|$)/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null) {
-    for (const a of m[2].matchAll(/<a[^>]*class="concall-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
-      const word = a[2].replace(/<[^>]+>/g, '').trim().toLowerCase();
-      if (!/\.pdf(\?|$)/i.test(a[1]) && !/bseindia|nseindia/i.test(a[1])) continue;
-      out.push({ url: a[1].replace(/&amp;/g, '&'), date: m[1], kind: /transcript/.test(word) ? 'TRANSCRIPT' : /ppt|presentation/.test(word) ? 'PRESENTATION' : 'TRANSCRIPT' });
+  while ((m = re.exec(src)) !== null) {
+    for (const a of m[2].matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
+      const attrs = a[1];
+      if (!/class="[^"]*\b(concall-link|button-chip)\b/.test(attrs)) continue;
+      const href = /href="([^"]+)"/.exec(attrs)?.[1];
+      if (!href || !/^https?:\/\//i.test(href)) continue;
+      const word = `${a[2].replace(/<[^>]+>/g, ' ')} ${/title="([^"]*)"/.exec(attrs)?.[1] ?? ''}`.trim().toLowerCase();
+      if (/\b(rec|notes|audio|summary)\b/.test(word) && !/transcript/.test(word)) continue;
+      if (/\.(mp3|m4a|wav|mp4)(\?|$)/i.test(href)) continue;
+      if (!/\.pdf(\?|$)/i.test(href) && !/bseindia|nseindia/i.test(href)) continue;
+      out.push({ url: href.replace(/&amp;/g, '&'), date: m[1], kind: /transcript/.test(word) ? 'TRANSCRIPT' : /ppt|presentation/.test(word) ? 'PRESENTATION' : 'TRANSCRIPT' });
     }
   }
   const mi: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };

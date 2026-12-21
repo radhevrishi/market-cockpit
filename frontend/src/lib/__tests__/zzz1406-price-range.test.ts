@@ -25,3 +25,14 @@ test('zzz1406 hotkeys Alt+P / Alt+D / Alt+Shift+D; Alt+R stays reset', () => {
   assert.equal(k('KeyD', true), 'mcDatePriceRange');
   assert.equal(k('KeyR'), null);
 });
+
+test('zzz1406c screener.in concall list, new button-chip markup and old concall-link', async () => {
+  const { concallLinks } = await import('../gu-ai-check-server');
+  const html = `<h3>Concalls</h3><ul class="list-links"><li><div class="nowrap">Nov 2026</div>
+    <a class="button-chip" href="https://nelcast.com/x/AudioT-Q2Y27.pdf" title="Raw Transcript">Transcript</a>
+    <a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=abc.pdf" class="button-chip">PPT</a>
+    <a href="https://x.co/Audio.mp3" class="button-chip">REC</a></li>
+    <li><div class="nowrap">Jul 2026</div><a class="concall-link" href="https://a.com/old.pdf">Transcript</a></li></ul>`;
+  const l = concallLinks(html);
+  assert.deepEqual(l.map((x) => [x.date, x.kind]), [['Nov 2026', 'TRANSCRIPT'], ['Nov 2026', 'PRESENTATION'], ['Jul 2026', 'TRANSCRIPT']]);
+});
