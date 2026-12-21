@@ -1156,7 +1156,7 @@ export default function ChartWorkspace() {
       <style>{LAYOUT_CSS}</style>
       {/* zzz1013 — one toolbar: symbol · chart period · range | layout · indicators | view controls */}
       <div className="ct-bar">
-        {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
+        {ticker && !contract && <VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
         <form onSubmit={submitSearch} className="ct-search" role="search" aria-label="Open a chart">
           <select aria-label="Market" value={queryMarket} onChange={(e) => setQueryMarket(e.target.value as Market)}>
             <option value="US">US</option>
@@ -1215,7 +1215,7 @@ export default function ChartWorkspace() {
           <span className="ct-tk" title={live?.name || undefined}>{ticker}</span>
           {live ? <>{live.name && <span className="ct-name" title={live.name}>{live.name}</span>}{live.exchange && <span className="ct-ex">{live.exchange}</span>}</>
             : <span className="ct-name">{loading ? `Loading ${ticker}…` : ''}</span>}
-          <SessionBadge market={market} />
+          {!contract && <SessionBadge market={market} />}
         </div>
         {stats?.last != null && (
           <div className="ct-px" aria-live="polite">
@@ -1232,6 +1232,7 @@ export default function ChartWorkspace() {
           <Stat label="Float %" value={stats?.floatPct != null ? `${stats.floatPct.toFixed(1)}%` : '—'} title={market === 'US' ? 'Shares that trade freely, as a % of all shares (from the stock screener data)' : 'Not available for India yet (needs the promoter holding)'} />
           <button type="button" aria-pressed={dollarMode} onClick={() => setVolumePreference({ ticker, usd: !dollarMode })}>Dollar volume</button>
           <Stat label="$ Volume" value={fmtDollarVolume(live?.dollarVolume?.latest)} title={contract ? 'Estimated futures notional · close × contracts × contract multiplier' : 'Daily traded-value estimate in USD'} />
+          {market === 'IN' && <Stat label="Avg ₹ Vol" value={fmtMoney(stats?.avgValue ?? null, market)} title="Average traded value (close × volume) over the last 20 days" />}
           <Stat label="Avg $ Vol · 20D" value={fmtDollarVolume(live?.dollarVolume?.average20)} title="Recent 20 daily bars with known USD turnover" />
         </dl>
         <div className="ct-inst-end">

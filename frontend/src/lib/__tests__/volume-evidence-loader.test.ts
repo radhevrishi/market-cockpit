@@ -38,7 +38,7 @@ test('all chart workspaces mount the visible shared score, outside collapsed sto
  const workspace=read('components/charts/ChartWorkspace.tsx');
  assert.ok(workspace.indexOf('<VolumeQualityStrip')>workspace.indexOf('className="ct-bar"') && workspace.indexOf('<VolumeQualityStrip')<workspace.indexOf('className="ct-search"'));
  const grid=read('components/charts/MultiChart.tsx');
- assert.match(grid, /!pro&&<VolumeQualityStrip[^>]*symbol=\{cell\}/);
+ assert.match(grid, /!pro&&!contract&&<VolumeQualityStrip[^>]*symbol=\{cell\}/);
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("<form onSubmit",grid.indexOf("mc-mcell-hd")));
  assert.ok(grid.indexOf("<VolumeQualityStrip")<grid.indexOf("</header>",grid.indexOf("mc-mcell-hd")));
  assert.match(grid,/grid-template-rows: auto auto auto 1fr; min-height: 340px/);   // zzz1369: + the anchored-VWAP row

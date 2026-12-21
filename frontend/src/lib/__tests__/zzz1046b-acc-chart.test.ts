@@ -186,8 +186,8 @@ test('right-click menu has the overlay toggle next to the other analysis overlay
 
 test('source wiring: hook, chip, panes, OBV, menu, layout controls', () => {
   const ws = read('../../components/charts/ChartWorkspace.tsx');
-  assert.match(ws, /useAccIndicator\(\{ on: accOn\(L\.working\)/);
-  assert.match(ws, /volumeOn: L\.working\.volume\.on, volPane: VOL_PANE/);
+  assert.match(ws, /useAccIndicator\(\{ on: !contract && accOn\(L\.working\)/);
+  assert.match(ws, /volumeOn: L\.working\.volume\.on && !dollarMode, volPane: VOL_PANE/);
   assert.match(ws, /accInd\.on\]\.filter\(Boolean\)/);
   assert.match(ws, /acc=\{accInd\}/);
   assert.match(ws, /case 'acc': L\.setWorking\(\(w\) => withAcc\(w, !accOn\(w\)\)\)/);
