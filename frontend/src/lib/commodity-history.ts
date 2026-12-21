@@ -1,4 +1,4 @@
-import { commoditySpec } from './commodities';
+import { commodityQuotesInCents, commoditySpec } from './commodities';
 import type { Bar } from './chart-math';
 import type { DailySeries, DataRange } from './chart-data';
 import { readPublicTvDaily } from './public-tv-daily';
@@ -32,6 +32,6 @@ export async function readCommodityHistory(ticker: string, range: DataRange): Pr
   const read = await readPublicTvDaily([symbol], COUNTS[range], parseCommodityBars,
     (requested, resolved) => typeof resolved === 'string' && resolved.replace(/_DLY:/, ':') === requested).catch(() => null);
   const bars = read?.get(symbol);
-  return bars?.length ? { symbol: ticker, name: spec.name + ' Futures', exchange: symbol.split(':')[0], currency: 'USD',
+  return bars?.length ? { symbol: ticker, name: spec.name + ' Futures', exchange: symbol.split(':')[0], currency: commodityQuotesInCents(ticker) ? 'USX' : 'USD',
     bars, divs: [], granularity: '1d', source: 'TradingView front-month continuous futures' } : null;
 }

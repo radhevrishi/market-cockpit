@@ -11,17 +11,22 @@ export const COMMODITIES = [
   { symbol: 'NG=F', name: 'Natural Gas', group: 'Energy', multiplier: 10000, unit: '10,000 MMBtu' },
   { symbol: 'RB=F', name: 'RBOB Gasoline', group: 'Energy', multiplier: 42000, unit: '42,000 gal' },
   { symbol: 'HO=F', name: 'Heating Oil', group: 'Energy', multiplier: 42000, unit: '42,000 gal' },
-  { symbol: 'ZC=F', name: 'Corn', group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
-  { symbol: 'ZW=F', name: 'Wheat', group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
-  { symbol: 'ZS=F', name: 'Soybeans', group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
-  { symbol: 'KC=F', name: 'Coffee', group: 'Agriculture', multiplier: 375, unit: '37,500 lb · ¢/lb' },
+  { symbol: 'ZC=F', name: 'Corn', cents: true, group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
+  { symbol: 'ZW=F', name: 'Wheat', cents: true, group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
+  { symbol: 'ZS=F', name: 'Soybeans', cents: true, group: 'Agriculture', multiplier: 50, unit: '5,000 bu · ¢/bu' },
+  { symbol: 'KC=F', name: 'Coffee', cents: true, group: 'Agriculture', multiplier: 375, unit: '37,500 lb · ¢/lb' },
   { symbol: 'CC=F', name: 'Cocoa', group: 'Agriculture', multiplier: 10, unit: '10 metric tons' },
-  { symbol: 'SB=F', name: 'Sugar', group: 'Agriculture', multiplier: 1120, unit: '112,000 lb · ¢/lb' },
-  { symbol: 'CT=F', name: 'Cotton', group: 'Agriculture', multiplier: 500, unit: '50,000 lb · ¢/lb' },
+  { symbol: 'SB=F', name: 'Sugar', cents: true, group: 'Agriculture', multiplier: 1120, unit: '112,000 lb · ¢/lb' },
+  { symbol: 'CT=F', name: 'Cotton', cents: true, group: 'Agriculture', multiplier: 500, unit: '50,000 lb · ¢/lb' },
 ] as const;
 
 const bySymbol = new Map<string, (typeof COMMODITIES)[number]>(COMMODITIES.map(row => [row.symbol, row]));
 export const commoditySpec = (symbol: string) => bySymbol.get(String(symbol).trim().toUpperCase());
+export function commodityQuotesInCents(symbol: string): boolean {
+  const spec = commoditySpec(symbol);
+  return !!spec && 'cents' in spec;
+}
+
 const tradingView: Record<string, string> = { GC:'GC', SI:'SI', HG:'HG', PL:'PL', PA:'PA', CL:'CL', BZ:'BZ', NG:'NG', RB:'RB', HO:'HO', ZC:'ZC', ZW:'ZW', ZS:'ZS', KC:'KC', CC:'CC', SB:'SB', CT:'CT', BRN:'BZ' };
 export function commoditySymbol(raw: string): string | null {
   const clean = String(raw).trim().toUpperCase();

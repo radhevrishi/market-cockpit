@@ -24,7 +24,7 @@ import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
 import VolumeQualityStrip from '@/components/command-center/VolumeQualityStrip';
-import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
+import { commodityQuotesInCents, commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
 import CreateAlertDialog from '@/components/alerts/CreateAlertDialog';
 import type {AlertCondition} from '@/lib/alerts/types';
@@ -454,7 +454,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         <b>{cellLabel(cell)}</b>
         {current ? <>
           {current.name ? <span className="dim"> {current.name}</span> : null}
-          {current.last != null ? <span> · {fmt(current.last)}</span> : null}
+          {current.last != null ? <span> · {commodityQuotesInCents(cell.t) ? '¢' : ''}{fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
           {dollarMode && <span className="dim"> · $ Volume {fmtDollarVolume(lastBar?.dollarVolume as number | null)}{current.dollarVolume ? ` · Avg $ Vol 20D ${fmtDollarVolume(current.dollarVolume.average20)}` : ''}</span>}

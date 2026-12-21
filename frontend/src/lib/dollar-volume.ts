@@ -1,4 +1,4 @@
-import { commoditySpec } from './commodities';
+import { commodityQuotesInCents, commoditySpec } from './commodities';
 import { monthStart, weekStart, type Bar, type Timeframe } from './chart-math';
 
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -25,10 +25,12 @@ export function dollarVolumeBars(bars: readonly Bar[], symbol: string, currency:
   fx: ReadonlyMap<string, number> = new Map()) {
   const contract = commoditySpec(symbol);
   const multiplier = contract?.multiplier ?? 1;
+  // Yahoo labels cents-quoted futures USX. The contract multiplier already converts those points to USD.
+  const quotedInUsdUnits = currency === 'USD' || (currency === 'USX' && commodityQuotesInCents(symbol));
   const buckets = new Map<number, number | null>();
   for (const bar of bars) {
     const key = tf === 'W' ? weekStart(bar.t) : tf === 'M' ? monthStart(bar.t) : bar.t;
-    const rate = currency === 'USD' ? 1 : currency === 'INR' && !contract ? inrToUsdRate(iso(bar.t), fx) : null;
+    const rate = quotedInUsdUnits ? 1 : currency === 'INR' && !contract ? inrToUsdRate(iso(bar.t), fx) : null;
     const value = rate === null ? null : barDollarVolume(bar.c, bar.v, multiplier, rate);
     const previous = buckets.get(key);
     // When a day is missing, a total across the period would understate turnover.

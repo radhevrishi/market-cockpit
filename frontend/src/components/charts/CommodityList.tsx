@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { COMMODITIES, fmtDollarVolume } from '@/lib/commodities';
+import { COMMODITIES, commodityQuotesInCents, fmtDollarVolume } from '@/lib/commodities';
 import { fetchJson, pollWhenVisible } from '@/lib/client-fetch';
 
 interface Quote {
@@ -53,7 +53,7 @@ export default function CommodityList({ onPick, selected }: { onPick?: (ticker: 
         <td>{onPick ? <button type="button" className="mc-cc-btn" aria-pressed={selected === c.symbol} onClick={() => onPick(c.symbol)}>{c.name}</button>
           : <a className="mc-mlink" href={`/charts?t=${encodeURIComponent(c.symbol)}&m=US&tf=D`}>{c.name}</a>}
           <small style={{ display: 'block', opacity: .8 }}>{c.symbol} · {q?.asOf || c.group}</small></td>
-        <td>{q?.price == null ? '—' : q.price.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+        <td>{q?.price == null ? '—' : (commodityQuotesInCents(c.symbol) ? '¢' : '') + q.price.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
         <td>{q?.change == null ? '—' : (q.change > 0 ? '+' : '') + q.change.toFixed(2) + '%'}</td>
         <td title={c.unit}>{fmtDollarVolume(q?.dollarVolume)}</td><td>{fmtDollarVolume(q?.average20)}</td>
       </tr>)}</tbody>
