@@ -171,6 +171,7 @@ function firstAt(fd: FrameData, concepts: string[], cik: number, period: string)
 
 
 export interface UsFigures {
+  trendDebtEquity?: number;
   q: string | null; revQYoY: number | null; revAYoY: number | null; gpQYoY: number | null; gmFY: number | null;
   ebitdaQoQ: number | null; ebitdaAYoY: number | null; epsQYoY: number | null; opmTTM: number | null;
   revTTM: number | null;   // $ million
@@ -384,6 +385,7 @@ export function usFigures(fd: FrameData, cik: number, periods: { quarters: strin
     out.debt = d.tagged ? mil(d.v) : null;
     if (!d.tagged) approx.push('de');
     if (eq != null) out.de = eq > 0 ? r2(d.v / eq) : 99;
+    if (eq != null && eq > 0 && d.tagged) out.trendDebtEquity = d.v / eq;
     const cash = cashAt(fd, cik, I);
     if (cash != null) { out.cash = mil(cash); out.netDebt = mil(d.v - cash); }
     const liab = valueAt(fd, LIAB, cik, I), assets = valueAt(fd, ASSETS, cik, I), lc = valueAt(fd, LIAB_CUR, cik, I);

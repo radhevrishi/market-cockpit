@@ -1,3 +1,5 @@
+import { jCurveQuarter, type JCurveQuarter } from './j-curve';
+
 // zzz1032 — THE LATEST EARNINGS RESULT of each company, for the Pine Screener (and any screener row).
 //
 // Owner: "also add the latest earnings result to this — Earnings Opportunities gives you this data, or Conviction Beats, or a
@@ -34,6 +36,8 @@ export interface LatestResult {
   src: ResultSource;
   /** on the Conviction Beats bench */
   cb?: 1;
+  j?: JCurveQuarter;
+  periodEnd?: string;
 }
 export type LatestResultIndex = Record<string, LatestResult>;
 
@@ -73,6 +77,10 @@ export function resultFromRow(r: any, gradedDay: string | null, src: ResultSourc
   const d = ISO.test(fd) ? fd : gradedDay && ISO.test(gradedDay) ? gradedDay : '';
   if (!d || d > today) return null;
   const out: LatestResult = { d, g, src };
+  const period = r.latest_quarter_end_iso ?? r.period_end;
+  if (typeof period === 'string' && ISO.test(period)) out.periodEnd = period;
+  const j = jCurveQuarter(r, today);
+  if (j) out.j = j;
   const q = quarterLabel(r); if (q) out.q = q;
   const s = r1(r.sales_yoy_pct), p = r1(r.net_profit_yoy_pct), e = r1(r.eps_yoy_pct), sc = r1(r.composite_score);
   if (s !== undefined) out.s = s;

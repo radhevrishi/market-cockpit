@@ -1,3 +1,6 @@
+import { jCurvePrices, type JCurvePrices } from './j-curve';
+import { coversListing, earlyEmaFields, latestRecord, recordIsFresh, TREND_SCREENS_VERSION, type RecordHigh } from './fresh-trends';
+import { lastCompletedSession } from '../exchange-calendar';
 // zzz948 — daily bars for the screener's price figures (server only). One Yahoo chart call per company: 5 years of daily
 // open / high / low / close / volume (~50 KB). Measured from a data-centre address: 150 companies in ~2 s with 8 at a time.
 // zzz1003 (PS-07) — now ~10 years (HISTORY_DAYS), so the monthly pattern scan sees up to 120 monthly bars (a 60-month U base needs
@@ -32,6 +35,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** zzz993 — `scan` (MC-02 status / quality), `scanPx` / `scanAt` / `scanSrc` / `scanEx` (MC-01: the close, date, source and Yahoo
  *  exchange of the bars every figure and pattern here was worked out from); `patW` / `patM` / `scanW` / `scanM` for weekly / monthly. */
 export type TechStored = TechFigures & {
+  jCurve?: JCurvePrices | null;
+  ath?: RecordHigh;
+  earlyEma?: ReturnType<typeof earlyEmaFields>;
+  trendsV?: number;
   sma10W?: number | null;
   ipoD: number | null; cc?: Record<string, number | null> | null; pat?: ScreenPatternTag[]; patAt?: string | null; patV?: number;
   scan?: ScanMeta; scanPx?: number; scanAt?: string; scanSrc?: string; scanEx?: string;
@@ -109,6 +116,8 @@ export async function refreshTech(opts: {
   nse?: () => Promise<(t: string) => Array<{ date: string; day: NseDay | undefined }>>;
   /** zzz1310d — the latest results date per company (Earnings VWAP anchor); an entry anchored on another date is read again */
   ern?: (t: string) => ResultsDate | null;
+  jCurveFiling?: (t: string) => string | null;
+  athEligible?: (t: string) => boolean;
 }): Promise<Map<string, TechStored>> {
   const key = `screener-tech:${opts.market}`;
   const store = new Map<string, TechStored>();
@@ -137,7 +146,7 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -163,6 +172,15 @@ export async function refreshTech(opts: {
     if (!benchDaily?.size) opts.notes.push(`RS line: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} daily closes could not be read this run — RS line left empty for the companies updated now`);
   }
   if (!bench?.size) opts.notes.push(`Stage Analysis: the ${opts.market === 'US' ? 'S&P 500' : 'Nifty 50'} history could not be read this run — Mansfield RS left empty for the companies updated now`);
+  let trendBench = benchDaily;
+  if (opts.market === 'IN' && opts.athEligible) {
+    const history = await yahooDaily('^CRSLDX', 2 * 365);
+    const index = 'j' in history ? barsFromYahoo(history.j) : null;
+    trendBench = index ? benchDailyMap(index.bars.d, index.bars.c) : null;
+    if (!trendBench?.size) opts.notes.push('Early Stage 2: Nifty 500 history unavailable this run');
+  }
+  let extendedReads = 0;
+  let extendedMissing = 0;
   const histFrom = new Date(Date.now() - HISTORY_DAYS * DAYMS).toISOString().slice(0, 10);   // zzz1310d — tells a late listing from a cut history
   const t0 = Date.now();
   let i = 0, ok = 0, miss = 0, fails = 0, streak = 0, stopped = false;
@@ -179,7 +197,36 @@ export async function refreshTech(opts: {
           const bars = adj ? adj.bars : merged;
           // zzz1003 — `market` + `now`: the daily scan reads completed sessions (the market clock confirms Yahoo's own `partial`)
           changed.add(t);
-          store.set(t, { ...techEntry(bars, got.firstTrade, got.partial, bench, { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: new Date(), ern: opts.ern?.(t) ?? null, histFrom }), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
+          const observedAt = new Date();
+          const entry = techEntry(bars, got.firstTrade, got.partial, bench,
+            { src: nseOf ? 'yahoo+nse-bhav' : 'yahoo', ex: got.exchange, market: opts.market, now: observedAt, ern: opts.ern?.(t) ?? null, histFrom });
+          const session = lastCompletedSession(opts.market, observedAt);
+          let ath: RecordHigh | null = null;
+          if (opts.athEligible?.(t) && entry.scan?.asOf === session) {
+            const recentHigh = latestRecord(bars, session);
+            if (coversListing(bars, got.firstTrade)) ath = recentHigh;
+            else if (recordIsFresh(recentHigh) && got.firstTrade != null && extendedReads < 60 && Date.now() - t0 < opts.budgetMs - 20_000) {
+              const old = store.get(t)?.ath;
+              const oldClose = old && bars.c[bars.d.indexOf(old.session)];
+              // The older history remains on the same split basis if its previously verified close still matches.
+              if (old && oldClose === old.close) ath = old.peak >= recentHigh.peak ? { ...recentHigh, peak: old.peak, date: old.date } : recentHigh;
+              else {
+                extendedReads++;
+                const days = Math.ceil((observedAt.getTime() / 1000 - got.firstTrade) / 86_400) + 10;
+                const history = await yahooDaily(opts.symbolOf(t), Math.max(HISTORY_DAYS, days));
+                const complete = 'j' in history ? barsFromYahoo(history.j) : null;
+                if (complete && coversListing(complete.bars, got.firstTrade)) {
+                  const mergedFull = nseOf ? overlayNse(complete.bars, nseOf(t)) : complete.bars;
+                  const full = opts.market === 'IN' ? adjustIndiaGapsDaily(mergedFull).bars : mergedFull;
+                  ath = latestRecord(full, session);
+                }
+                if (!ath) extendedMissing++;
+              }
+            }
+          }
+          const jCurve = entry.scan?.asOf === session ? jCurvePrices(bars, opts.jCurveFiling?.(t), observedAt, opts.market) : null;
+          const earlyEma = entry.scan?.asOf === session ? earlyEmaFields(bars, trendBench, opts.market, observedAt) : {};
+          store.set(t, { ...entry, ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
@@ -214,6 +261,7 @@ export async function refreshTech(opts: {
     else if (st === 'invalid-data') bad++;
     else if (st === 'error') errs++;
   }
+  if (extendedReads) opts.notes.push(`All-Time High: ${extendedReads} full-history reads, ${extendedMissing} without verified listing coverage`);
   opts.notes.push(`chart patterns (Pine Screener, from the same daily bars): ${scanned} of ${store.size} companies scanned with the current pattern rules, ${withPat} show at least one pattern${short ? `, ${short} too little price history (< 30 sessions)` : ''}${bad ? `, ${bad} price data rejected` : ''}${errs ? `, ${errs} scans failed (price figures kept)` : ''}${stale ? ` — ${stale} read by an older scan version (patterns withheld until re-read with the prices)` : ''}${compat ? ` — ${compat} of the scanned were read by scan version ${PATTERN_SCAN_DAILY_COMPAT.join('/')}: their daily patterns are shown, their weekly / monthly patterns wait for the re-read` : ''}`);
   opts.notes.push(`weekly / monthly chart patterns (completed weeks / months of the same daily bars): ${sw} companies scanned weekly (${pw} with a pattern), ${sm} monthly (${pm} with a pattern) — about 10 years of daily history is read for the monthly scan (up to ${MONTHLY_HISTORY_REQ} monthly bars; at least 24 completed months needed — younger listings show "too little history" there, and a U base is read at its full 60-month length only with ~68 months of history); weekly scans read the last ~5 years`);
   opts.notes.push(setupCoverageNote(store));   // zzz1020

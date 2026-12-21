@@ -15,7 +15,7 @@ export const RESULT_SCAN_DAYS = 100;          // calendar days of graded results
 export const RESULT_TTL_MS = 30 * 60_000;     // a built index is reused for 30 minutes
 const PARTIAL_TTL_MS = 5 * 60_000;            // … 5 minutes when the scan ran out of time
 const SCAN_BUDGET_MS = 25_000;
-export const resultKvKey = (market: 'US' | 'IN') => `pine-latest-result:v1:${market}`;
+export const resultKvKey = (market: 'US' | 'IN') => `pine-latest-result:v2:${market}`;
 
 export interface ResultPayload {
   market: 'US' | 'IN'; at: string; today: string; days: number;
@@ -40,12 +40,14 @@ const rowCount = (p: any): number => (!p?.by_tier ? 0 : Object.values(p.by_tier)
 
 /** zzz1032 — a graded day reduced to the fields the index reads. Days older than FRESH_DAYS are kept in memory for DAY_TTL_MS, so a
  *  rebuild re-reads only the last few days from KV (a settled day does not change; it is re-read twice a day anyway). */
-const SLIM_KEYS = ['ticker', 'company', 'tier', 'filing_date', 'quarter', 'fiscal_year', 'sales_yoy_pct', 'net_profit_yoy_pct', 'eps_yoy_pct', 'composite_score', 'quality', 'seen_date'] as const;
-export function slimDay(p: any): any {
+const J_CURVE_KEYS = ['period_end', 'revenue_curr_musd', 'revenue_prev_musd', 'net_income_curr_musd', 'net_income_prev_musd', 'opm_pct', 'opm_prev_pct', 'opm_basis'] as const;
+const SLIM_KEYS = ['ticker', 'company', 'tier', 'filing_date', 'quarter', 'fiscal_year', 'latest_quarter_end_iso', 'sales_yoy_pct', 'net_profit_yoy_pct', 'eps_yoy_pct', 'composite_score', 'quality', 'seen_date'] as const;
+export function slimDay(p: any, includeUsFinancials = false): any {
   const by_tier: Record<string, any[]> = {};
+  const keys = includeUsFinancials ? [...SLIM_KEYS, ...J_CURVE_KEYS] : SLIM_KEYS;
   for (const [t, rows] of Object.entries(p?.by_tier || {})) {
     if (!Array.isArray(rows)) continue;
-    by_tier[t] = rows.map((r: any) => { const o: Record<string, unknown> = {}; for (const k of SLIM_KEYS) if (r?.[k] != null) o[k] = r[k]; return o; });
+    by_tier[t] = rows.map((r: any) => { const o: Record<string, unknown> = {}; for (const k of keys) if (r?.[k] != null) o[k] = r[k]; return o; });
   }
   return { by_tier };
 }
@@ -83,7 +85,7 @@ async function readUs(today: string): Promise<{ days: GradedDay[]; legacy: numbe
   const s = await loadUsSessions(read, [US_ENGINE_VERSION, ...US_ENGINE_PREVIOUS_VERSIONS], (keys) => kvMGet<any>(keys), 6, { concurrency: 4, budgetMs: SCAN_BUDGET_MS });
   const timedOut = Date.now() - t0 >= SCAN_BUDGET_MS;
   // an older engine's day is regraded in-process (the graded-US route does the same), so its grade follows the current rules
-  const days = s.rows.map((r) => ({ date: r.date, payload: slimDay(r.version === US_ENGINE_VERSION ? r.payload : (() => { try { return regradeDayPayload(r.payload) ?? r.payload; } catch { return r.payload; } })()) }));
+  const days = s.rows.map((r) => ({ date: r.date, payload: slimDay(r.version === US_ENGINE_VERSION ? r.payload : (() => { try { return regradeDayPayload(r.payload) ?? r.payload; } catch { return r.payload; } })(), true) }));
   const got = new Map(days.map((d) => [d.date, d.payload]));
   for (const d of read) if (got.has(d) || !timedOut) remember('US', d, got.get(d) ?? null);
   return { days: [...days, ...cached], legacy: s.olderEngine, partial: timedOut && s.warm < read.length };

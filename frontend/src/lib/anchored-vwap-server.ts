@@ -6,25 +6,29 @@
 // A result whose date is blank (a Conviction Beats name without a filing on record) is skipped.
 import type { ResultsDate } from './anchored-vwap';
 
-/** Per-company lookup of the latest Earnings Opportunities results date. Never throws: on failure every lookup is null and a note
- *  says so (the Earnings VWAP then falls back to the estimate, labelled). */
-export async function resultsDatesFor(market: 'US' | 'IN', universe: ReadonlyArray<{ t: string; n?: string | null }>, notes?: string[]): Promise<(t: string) => ResultsDate | null> {
+/** Shares the dated results read between Earnings VWAP and the US J-curve build. */
+export async function latestFiledResults(market: 'US' | 'IN', universe: ReadonlyArray<{ t: string; n?: string | null }>, notes?: string[]) {
+  const { getResultPayload } = await import('./screener/latest-result-server');
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const [{ getResultPayload }, { resultKey }] = await Promise.all([import('./screener/latest-result-server'), import('./screener/latest-result')]);
-    const p = await Promise.race([
+    const payload = await Promise.race([
       getResultPayload(market, async () => universe),
-      new Promise<null>((r) => setTimeout(() => r(null), 40_000)),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 40_000); }),
     ]);
-    if (!p?.results) { notes?.push('Earnings VWAP: the Earnings Opportunities results dates could not be read this run — companies without another results date use the estimate (marked)'); return () => null; }
-    const idx = p.results;
-    return (t: string) => {
-      const r = idx[resultKey(t)];
-      return r?.d && /^\d{4}-\d{2}-\d{2}/.test(r.d) ? { date: r.d.slice(0, 10), src: 'EO' } : null;
-    };
-  } catch {
-    notes?.push('Earnings VWAP: the Earnings Opportunities results dates could not be read this run');
-    return () => null;
-  }
+    if (payload?.results) return payload.results;
+  } catch { /* the caller handles unavailable earnings dates */ }
+  finally { clearTimeout(timer); }
+  notes?.push('Earnings VWAP: the Earnings Opportunities results dates could not be read this run — companies without another results date use the estimate (marked)');
+  return {};
+}
+
+export function filedResultsDate(date: string | null | undefined): ResultsDate | null {
+  return date && /^\d{4}-\d{2}-\d{2}/.test(date) ? { date: date.slice(0, 10), src: 'EO' } : null;
+}
+
+export async function resultsDatesFor(market: 'US' | 'IN', universe: ReadonlyArray<{ t: string; n?: string | null }>, notes?: string[]): Promise<(t: string) => ResultsDate | null> {
+  const [{ resultKey }, index] = await Promise.all([import('./screener/latest-result'), latestFiledResults(market, universe, notes)]);
+  return (t) => filedResultsDate(index[resultKey(t)]?.d);
 }
 
 /** One company's latest results date (for the chart): the Earnings Opportunities filing, and for India also the screener.in

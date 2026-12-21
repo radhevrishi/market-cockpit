@@ -15,7 +15,11 @@ import { refreshTech, type TechStored } from './tech-fetch';
 import { applyRsLine } from './rs-line';
 import { usSessionOpen } from './tech';
 import { vwapRowFields } from '../anchored-vwap';
-import { resultsDatesFor } from '../anchored-vwap-server';
+import { filedResultsDate, latestFiledResults } from '../anchored-vwap-server';
+import { lastCompletedSession } from '../exchange-calendar';
+import { resultKey, type LatestResultIndex } from './latest-result';
+import { trendCap, trendSnapshotFields } from './fresh-trends';
+import { jCurveSnapshotFields } from './j-curve';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -263,7 +267,8 @@ export async function loadProfiles(market: 'US' | 'IN', tickers: string[], notes
 
 /** Pure: one screener row per listed company from the pieces the build read (used by the build and by the cross-check). */
 export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>, fd: FrameData, periods: ReturnType<typeof framePeriods>,
-  tech: Map<string, TechStored>, closes: Map<string, number[]>, profiles: Map<string, Prof>, cfq: Map<string, CfStored> = new Map()): { rows: ScreenRow[]; noSec: number } {
+  tech: Map<string, TechStored>, closes: Map<string, number[]>, profiles: Map<string, Prof>, cfq: Map<string, CfStored> = new Map(),
+  results: LatestResultIndex = {}, currentSession = lastCompletedSession('US', new Date())): { rows: ScreenRow[]; noSec: number } {
   const ysym = (t: string) => t.replace(/[./]/g, '-');
   const rows: ScreenRow[] = [];
   let noSec = 0;
@@ -307,6 +312,9 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
         ...(tf.cc ? { cc: tf.cc } : usSessionOpen() && tf.close != null ? { cc: { px: tf.close, chg: null } } : {}),
       } : {}),
       ipoD,
+      ...trendSnapshotFields(tf, currentSession, 'US'),
+      ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
+      ...jCurveSnapshotFields(results[resultKey(r.t)]?.j, tf?.jCurve, currentSession),
       ...vwapRowFields(tf, rq.px),   // zzz1310d — IPO / Earnings VWAP and the % from them
       ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
@@ -343,9 +351,13 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   // price figures: one Yahoo chart per company (5 years of daily bars), refreshed every run within the time left
   const ysym = (t: string) => t.replace(/[./]/g, '-');
   // zzz1310d — the latest results date per company (Earnings Opportunities, graded SEC results filings) for the Earnings VWAP
-  const ernUs = await resultsDatesFor('US', universe.map((r) => ({ t: r.t, n: r.n })), notes);
+  const results = await latestFiledResults('US', universe, notes);
+  const capEligible = new Set(universe.filter(r => (r.mc ?? 0) >= trendCap('US')).map(r => r.t));
+  const earnings = (t: string) => results[resultKey(t)];
   const tech = await refreshTech({
-    market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8, ern: ernUs,
+    market: 'US', tickers: universe.map((r) => r.t), symbolOf: ysym, notes, concurrency: 8, ern: t => filedResultsDate(earnings(t)?.d),
+    athEligible: t => capEligible.has(t),
+    jCurveFiling: t => earnings(t)?.j ? earnings(t).d : null,
     due: () => true, budgetMs: Math.max(60_000, Math.min(6.5 * 60_000, deadline - Date.now() - 3 * 60_000)),
   });
   // a company Yahoo's chart did not answer for and that has no stored figures: SMA 50 / 200 from the lighter price call
@@ -363,8 +375,9 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   // zzz957: in slices, letting other requests in between (the build runs inside the web server)
   const rows: ScreenRow[] = [];
   let noSec = 0;
+  const currentSession = lastCompletedSession('US', new Date());
   for (let k = 0; k < universe.length; k += 200) {
-    const part = assembleUsRows(universe.slice(k, k + 200), ciks, fd, periods, tech, closes, profiles, cfq);
+    const part = assembleUsRows(universe.slice(k, k + 200), ciks, fd, periods, tech, closes, profiles, cfq, results, currentSession);
     rows.push(...part.rows); noSec += part.noSec;
     await yieldToServer();
   }
