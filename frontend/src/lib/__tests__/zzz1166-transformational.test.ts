@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { transformationalFrom, themeOf, multibaggerOf, buildBoard, inflectionOf, OTHER_THEME, type TgItem } from '../transformational/core';
+import { transformationalFrom, themeOf, multibaggerOf, buildBoard, evidenceChain, inflectionOf, reviewItem, OTHER_THEME, type TgItem } from '../transformational/core';
 import { MIGRATIONS, migrationsValid } from '../db-migrate';
 import { APP_JOBS, sessionDatesBack } from '../app-scheduler';
 import { MB_TOOL } from '../transformational/ai';
 import { isStrictSchema, toStrictSchema } from '../ai-schemas';
 import { navSrc } from './fixtures/nav-src';   // zzz1294
+import { usResearchSession } from '../ai-gainers/research-present';
 
 const inItem = (over: any = {}) => ({
   ticker: 'GRWRHITECH', company: 'Garware Hi-Tech Films', market: 'IN', eventClass: 'CONFIRMED_MATERIAL', direction: 'positive',
@@ -84,13 +85,72 @@ test('the board: 60 days, newest first, themes counted, new themes and new compa
   assert.deepEqual(b.newCompanies, ['IN:CCC']);
 });
 
+test('a later sighting keeps an event in view without making it a new company', () => {
+  const [x] = transformationalFrom([inItem()], 'IN', '2026-10-23');
+  const board = buildBoard([{ ...x, lastSession: '2026-11-11' }], '2026-11-12', 7);
+  assert.equal(board.items[0]?.id, x.id);
+  assert.equal(board.themes[0]?.lastSeen, '2026-11-11');
+  assert.deepEqual(board.newCompanies, []);
+});
+
+test('price room uses current three-month performance and requires evidence for a pass', () => {
+  const [x] = transformationalFrom([inItem()], 'IN', '2026-10-23');
+  const price = (item: TgItem) => evidenceChain(item).stages.find(s => s.id === 'price')?.state;
+  assert.equal(price({ ...x, pe: 25, returns: { ...x.returns, m3: null } }), 'unknown');
+  const refreshed = reviewItem(x, { pe: 25, perf3M: 92 });
+  assert.ok(refreshed);
+  assert.equal(price(refreshed), 'missing');
+});
+
+test('the requested US archive date survives a replay during the next session', () => {
+  const now = new Date('2026-12-18T21:40:00Z');
+  assert.equal(usResearchSession('2026-12-17', '1D', now).date, '2026-12-17');
+  assert.equal(usResearchSession('2026-12-17', '1D', now).status, 'previous_session');
+  assert.equal(usResearchSession('2026-12-18', '1D', now).status, 'today_final');
+  assert.equal(usResearchSession('2026-12-18', '1W', now).status, 'weekly_export');
+});
+
+test('scheduled US research archives the completed daily scan under its own session', async () => {
+  const job = APP_JOBS.find(j => j.name === 'daily-research-gainers-us')!;
+  const requested: unknown[] = [];
+  const result = (json: any) => ({ status: 200, ok: true, json, error: null, text: '', ms: 1 });
+  const ctx = {
+    slot: new Date('2026-12-18T21:30:00Z'), deadline: Infinity, sleep: async () => {}, log: () => {},
+  };
+  const scan = {
+    ok: true, run: { sessionDate: '2026-12-18', isFinal: true }, generated_at: '2026-12-18T21:30:01Z',
+    source_list: { move_window: '1D' }, scanned: [{ ticker: 'SYNTH', move_pct: 8 }],
+  };
+  const out = await job.run({
+    ...ctx,
+    call: async (path, opts) => {
+      if (path.includes('fresh=1')) return result(scan);
+      requested.push(opts?.body);
+      return result({ ok: true, remaining: 0 });
+    },
+  });
+  assert.ok(out.ok);
+  assert.equal(requested.length, 1);
+  assert.equal((requested[0] as { date: string }).date, '2026-12-18');
+  assert.equal((requested[0] as { move_window: string }).move_window, '1D');
+  const weekly = await job.run({
+    ...ctx,
+    call: async path => {
+      assert.match(path, /fresh=1/);
+      return result({ ...scan, run: null, source_list: { move_window: '1W' } });
+    },
+  });
+  assert.equal(weekly.ok, false);
+  assert.match(weekly.error ?? '', /completed daily/);
+});
+
 test('wiring: migration, archive hook, daily job, AI tool strict, nav + favourites, card badge, protected API', () => {
   assert.ok(migrationsValid()); assert.ok(MIGRATIONS.find((m) => m.name === 'transformational_event'));
   const job = APP_JOBS.find((j) => j.name === 'transformational-archive');
   assert.ok(job); assert.equal(sessionDatesBack(new Date('2026-10-26T12:00:00Z')).length, 11);
   assert.ok(isStrictSchema(toStrictSchema(MB_TOOL.input_schema as any) as any));
   const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  assert.match(src('../../app/api/v1/ai-gainers/research/route.ts'), /archiveView\(view, market, date/);
+  assert.match(src('../../app/api/v1/ai-gainers/research/route.ts'), /archiveView\(dailyView, market, date/);
   assert.match(navSrc(), /\/transformational-gainers/);
   assert.match(src('../../app/(dashboard)/page.tsx'), /'\/transformational-gainers', label: '🧬 Transformational Gainers'/);
   assert.match(src('../../components/ai-gainers/ResearchCard.tsx'), /<TgCardBadge it=\{it\} \/>/);

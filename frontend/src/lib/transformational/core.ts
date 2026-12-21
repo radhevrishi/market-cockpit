@@ -30,6 +30,8 @@ export interface TgItem {
   /** zzz1352 — US quality filters (owner 8 Dec): rules failed, and checks that could not be made for missing data */
   usGate?: { fails: string[]; missing: string[] } | null;
   sessionDate: string; eventDate: string | null;
+  lastSession?: string;
+  firstSeenAt?: string;
   movePct: number | null; moveWindow: '1D' | '1W'; returns: { w1: number | null; m1: number | null; m3: number | null };
   marketCap: number | null;   // ₹ Cr (IN) / $ M (US)
   kind: TgKind; strength: TgStrength; signals: string[];
@@ -59,6 +61,11 @@ export interface TgItem {
 export type ChainState = 'met' | 'unknown' | 'missing';
 export interface ChainStage { id: 'advantage' | 'material' | 'timing' | 'perShare' | 'price'; name: string; state: ChainState; why: string }
 export interface EvidenceChain { stages: ChainStage[]; met: number; missing: number }
+
+export const latestTgSession = (x: Pick<TgItem, 'sessionDate' | 'lastSession'>): string =>
+  x.lastSession && x.lastSession > x.sessionDate ? x.lastSession : x.sessionDate;
+export const priceRoomFailed = (x: Pick<TgItem, 'chain'>): boolean =>
+  !!x.chain?.stages?.some(g => g.id === 'price' && g.state === 'missing');
 
 // ── the signals ────────────────────────────────────────────────────────────
 const STRONG: Record<string, TgKind> = {
@@ -423,7 +430,7 @@ const NOT_ORDER_RE = /\b(?:refund|high court|supreme court|tribunal|nclt order|a
 const RESULTS_TEXT_RE = /\b(?:results?|quarter(?:ly)?|Q[1-4]\s?FY|net (?:income|profit)|EBITDA|PBT|revenue (?:of|rose|grew|was|up)|news release|financial news)\b/i;
 const ORDER_WORD_RE = /\b(?:orders?|contracts?|LoA|LoI|letter of (?:award|acceptance|intent)|awarded|bagged|won|wins?|purchase orders?)\b/i;
 
-export interface SnapFacts { revQYoY?: number | null; epsQYoY?: number | null; q?: string | null; ind?: string | null; sec?: string | null; ps?: number | null; pe?: number | null; de?: number | null;
+export interface SnapFacts { revQYoY?: number | null; epsQYoY?: number | null; q?: string | null; ind?: string | null; sec?: string | null; ps?: number | null; pe?: number | null; de?: number | null; perf3M?: number | null;
   px?: number | null; avgVol10?: number | null; avgVol30?: number | null; exch?: string[] | null; nmTTM?: number | null; revAYoY?: number | null }
 
 /**
@@ -591,7 +598,7 @@ export function evidenceChain(x: Pick<TgItem, 'kind' | 'evidence' | 'orderToReve
     why: x.dilution ? 'new shares — the gain is shared with new holders' : cash != null && cash < 0.5 ? `profit not backed by cash (${cash.toFixed(2)})` : de != null && de > 1.5 ? `heavy debt (debt ÷ equity ${de.toFixed(1)})` : [cash != null ? `cash ÷ profit ${cash.toFixed(2)}` : null, de != null ? `debt ÷ equity ${de.toFixed(2)}` : null].filter(Boolean).join(', ') || 'cash conversion and debt not known' });
   // 5. price: the share has not already priced it in
   const pe = x.pe; const m3 = x.returns?.m3;
-  const rich = (pe != null && pe > 80) || (m3 != null && m3 > 80); const room = (pe != null && pe > 0 && pe <= 40) && (m3 == null || m3 < 60);
+  const rich = (pe != null && pe > 80) || (m3 != null && m3 > 80); const room = (pe != null && pe > 0 && pe <= 40) && (m3 != null && m3 < 60);
   st.push({ id: 'price', name: 'Price room', state: rich ? 'missing' : room ? 'met' : 'unknown',
     why: [pe != null ? (pe > 0 ? `P/E ${Math.round(pe)}` : 'loss-making (no P/E)') : 'P/E not known', m3 != null ? `3 months ${m3 >= 0 ? '+' : ''}${Math.round(m3)}%` : null].filter(Boolean).join(', ') + (rich ? ' — much already priced in' : room ? ' — room left' : '') });
   return { stages: st, met: st.filter((s) => s.state === 'met').length, missing: st.filter((s) => s.state === 'missing').length };
@@ -647,6 +654,7 @@ export function fixIndiaQuarterLabel(text: string, filed: string | null): string
 
 export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
   const x: TgItem = { ...x0, facts: { ...x0.facts }, signals: [...x0.signals] };
+  if (typeof snap?.perf3M === 'number' && Number.isFinite(snap.perf3M)) x.returns = { ...x.returns, m3: snap.perf3M };
   // zzz1228: a stored revenue growth that fights the release's own stated company figure was read from a product line
   // (Bausch + Lomb: MIEBO +42% stored, company +7% as reported) — the stated figure wins; the bogus outlook line goes
   if (x.market === 'US') {
@@ -743,11 +751,14 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
 // ── zzz1169: one ranking — the rules read, blended with the AI read when there is one ──
 // zzz1278 — the AI label's points; an AI read from an older prompt (aiIsCurrent false) is shown but not blended
 export const AI_POINTS: Record<MbLabel, number> = { HIGH: 85, MEDIUM: 62, LOW: 35, UNLIKELY: 12 };
-export function chanceOf(x: Pick<TgItem, 'mb' | 'ai'>): { score: number; label: MbLabel; from: 'rules' | 'rules + AI' } {
-  if (!aiIsCurrent(x.ai)) return { score: x.mb.score, label: x.mb.label, from: 'rules' };
-  let s = Math.round((x.mb.score + AI_POINTS[x.ai.label]) / 2);
+export function chanceOf(x: Pick<TgItem, 'mb' | 'ai' | 'chain'>): { score: number; label: MbLabel; from: 'rules' | 'rules + AI' } {
+  const ai = aiIsCurrent(x.ai) ? x.ai : null;
+  const priceFailed = priceRoomFailed(x);
+  if (!ai && !priceFailed) return { score: x.mb.score, label: x.mb.label, from: 'rules' };
+  let s = ai ? Math.round((x.mb.score + AI_POINTS[ai.label]) / 2) : x.mb.score;
   if (x.mb.minus.some((m) => /^already large/.test(m))) s = Math.min(s, 60);   // zzz1279 — a large company is never High
-  return { score: s, label: s >= 65 ? 'HIGH' : s >= 45 ? 'MEDIUM' : s >= 25 ? 'LOW' : 'UNLIKELY', from: 'rules + AI' };
+  if (priceFailed) s = Math.min(s, 64);
+  return { score: s, label: s >= 65 ? 'HIGH' : s >= 45 ? 'MEDIUM' : s >= 25 ? 'LOW' : 'UNLIKELY', from: ai ? 'rules + AI' : 'rules' };
 }
 
 // ── the 60-day board: themes, new names, ordering ────────────────────────────
@@ -771,17 +782,20 @@ export function unifyCompanyThemes(all: TgItem[]): TgItem[] {
 export function buildBoard(all0: TgItem[], today: string, days = 60): TgBoard {
   const all = unifyCompanyThemes(all0);
   const from = addDays(today, -days), recent = addDays(today, -7);
-  const inWin = all.filter((x) => x.sessionDate >= from && x.sessionDate <= today);
-  const needsCheck = inWin.filter((x) => x.needsCheck).sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
+  const inWin = all.filter((x) => latestTgSession(x) >= from && latestTgSession(x) <= today);
+  const newestFirst = (a: TgItem, b: TgItem) => latestTgSession(b).localeCompare(latestTgSession(a));
+  const needsCheck = inWin.filter((x) => x.needsCheck).sort(newestFirst);
   const items = inWin.filter((x) => !x.needsCheck)
-    .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate) || chanceOf(b).score - chanceOf(a).score);
+    .sort((a, b) => newestFirst(a, b) || chanceOf(b).score - chanceOf(a).score);
   const firstByTicker = new Map<string, string>();
   for (const x of all) { const k = `${x.market}:${x.ticker}`; const f = firstByTicker.get(k); if (!f || x.sessionDate < f) firstByTicker.set(k, x.sessionDate); }
   const th = new Map<string, TgThemeRow & { set: Set<string> }>();
   for (const x of items) {
-    const r = th.get(x.theme) || { theme: x.theme, structural: STRUCTURAL_THEMES.has(x.theme), companies: 0, events: 0, firstSeen: x.sessionDate, lastSeen: x.sessionDate, isNew: false, tickers: [], set: new Set<string>() };
+    const r = th.get(x.theme) || { theme: x.theme, structural: STRUCTURAL_THEMES.has(x.theme), companies: 0, events: 0, firstSeen: x.sessionDate, lastSeen: latestTgSession(x), isNew: false, tickers: [], set: new Set<string>() };
     r.events++; r.set.add(`${x.market}:${x.ticker}`);
-    if (x.sessionDate < r.firstSeen) r.firstSeen = x.sessionDate; if (x.sessionDate > r.lastSeen) r.lastSeen = x.sessionDate;
+    if (x.sessionDate < r.firstSeen) r.firstSeen = x.sessionDate;
+    const latest = latestTgSession(x);
+    if (latest > r.lastSeen) r.lastSeen = latest;
     th.set(x.theme, r);
   }
   const themes = [...th.values()].map(({ set, ...r }) => ({ ...r, companies: set.size, tickers: [...set].map((k) => k.split(':')[1]), isNew: r.firstSeen >= recent && r.theme !== OTHER_THEME }))

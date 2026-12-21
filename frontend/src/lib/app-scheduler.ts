@@ -20,6 +20,8 @@
 // Pure decision logic (cron parsing, slots, windows, due, staleness, loop rounds) is exported and unit-tested
 // (src/lib/__tests__/zzz907-app-scheduler.test.ts). `startAppScheduler` is the timer, started from instrumentation.ts.
 
+import { isTradingDay, marketDate } from './exchange-calendar';
+
 // ── cron (5 fields, UTC) ─────────────────────────────────────────────────────
 
 interface CronSpec { min: Set<number>; hour: Set<number>; dom: Set<number>; mon: Set<number>; dow: Set<number>; domStar: boolean; dowStar: boolean }
@@ -277,6 +279,7 @@ export function sessionDatesBack(now: Date, days = 14): string[] {
 }
 async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
   let saved = 0;
+  let archiveError: CallResult | null = null;
   // zzz1168 — a research view is heavy (seconds of server time each): a past session is archived ONCE (marked in Redis); only
   // today and the previous two days are re-read each run, spaced out so the site stays fast.
   const { kvGet, kvSet } = await import('./kv');
@@ -288,7 +291,12 @@ async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
       if (i > 2 && await kvGet(mark).catch(() => null)) continue;
       const r = await ctx.call(`/api/v1/ai-gainers/research?market=${market}&date=${d}&archive=1&lite=1`, { timeoutMs: 60_000, retry: false });
       saved += Number(r.json?.archived || 0);
-      if (r.ok && r.json?.viewBuilt) await kvSet(mark, 1, 30 * 86_400).catch(() => undefined);
+      if (!r.ok || r.json?.ok === false) {
+        archiveError = r;
+        ctx.log(`${market} ${d}: archive failed (HTTP ${r.status || 'unavailable'})`);
+      } else if (r.json?.viewBuilt) {
+        await kvSet(mark, 1, r.json.complete ? 30 * 86_400 : 6 * 3_600).catch(() => undefined);
+      }
       await ctx.sleep(5_000);
     }
   }
@@ -303,7 +311,7 @@ async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
     ctx.log(`verified: ${v.json?.decided ?? '?'} (accepted ${v.json?.accepted ?? '?'}, rejected ${v.json?.rejected ?? '?'}, not verifiable ${v.json?.unverifiable ?? '?'}, pending ${v.json?.pending ?? '?'})`);
   }
   ctx.log(`transformational events saved: ${saved}`);
-  return { ok: true, status: 200 };
+  return archiveError ? fail(archiveError, 'transformational archive') : { ok: true, status: 200 };
 }
 
 async function scoreLedgerJob(ctx: JobCtx): Promise<JobOutcome> {
@@ -384,27 +392,40 @@ async function resultsPdfJob(ctx: JobCtx): Promise<JobOutcome> {
 // daily-research.yml (gainers-us, portfolio) — the same steps as .github/scripts/daily-research.mjs. gainers-in stays on
 // GitHub: it pre-fetches screener.in pages from GitHub's network (screener.in does not answer the app's host).
 async function gainersJob(ctx: JobCtx, market: 'US'): Promise<JobOutcome> {
+  const date = marketDate(market, ctx.slot);
+  if (!isTradingDay(market, date)) {
+    ctx.log(`${date}: US market closed`);
+    return { ok: true, status: 200 };
+  }
   const scan = await ctx.call(`/api/v1/ai-gainers?market=${market}&limit=15&fresh=1`, { timeoutMs: 120_000 });
-  if (!scan.ok || !scan.json) return fail(scan, 'ai-gainers');
+  if (!scan.ok || !scan.json?.ok) return fail(scan, 'ai-gainers');
+  if (scan.json.source_list?.move_window !== '1D' || scan.json.run?.sessionDate !== date || !scan.json.run.isFinal) {
+    return { ok: false, status: 502, error: `No completed daily US gainer scan for ${date}` };
+  }
   const scanned: any[] = Array.isArray(scan.json.scanned) ? scan.json.scanned : [];
   if (!scanned.length) { ctx.log('no gainers list was read — nothing researched'); return { ok: true, status: 200 }; }
   const rows = scanned.map((g) => ({ ticker: g.ticker, company: g.company, move_pct: g.move_pct, volume: g.volume ?? null, price: g.price ?? null, market_cap: g.market_cap ?? null, perf: g.perf ?? null, filed_result: !!g.matched }));
   let last: any = null;
   for (let i = 0; i < 30; i++) {
     if (Date.now() >= ctx.deadline) break;
-    const j = await ctx.call('/api/v1/ai-gainers/research', { method: 'POST', timeoutMs: 110_000, retry: false, body: { market, rows: i === 0 ? rows : [], budget_ms: 40_000, ...(i === 0 ? { reprocess: true } : {}) } });
-    if (!j.ok || !j.json) { await ctx.sleep(10_000); continue; }
+    const first = !last;
+    const j = await ctx.call('/api/v1/ai-gainers/research', { method: 'POST', timeoutMs: 110_000, retry: false,
+      body: { market, date, rows: first ? rows : [], budget_ms: 40_000, ...(first ? { reprocess: true, move_window: '1D', scan_at: scan.json.generated_at } : {}) } });
+    if (!j.ok || !j.json?.ok) { await ctx.sleep(10_000); continue; }
     last = j.json;
     if (!last.remaining || last.researched_now === 0) break;
   }
   for (let k = 0; k < 3 && last && Object.values(last.findings || {}).some((f: any) => f?.status === 'source_failed'); k++) {
     if (Date.now() >= ctx.deadline) break;
     await ctx.sleep(20_000 * (k + 1));
-    const j = await ctx.call('/api/v1/ai-gainers/research', { method: 'POST', timeoutMs: 110_000, retry: false, body: { market, rows: [], budget_ms: 40_000, retry_failed: true } });
-    if (!j.ok || !j.json) break;
+    const j = await ctx.call('/api/v1/ai-gainers/research', { method: 'POST', timeoutMs: 110_000, retry: false, body: { market, date, rows: [], budget_ms: 40_000, retry_failed: true } });
+    if (!j.ok || !j.json?.ok) break;
     last = j.json;
   }
-  ctx.log(`board ${rows.length} names · model reads today ${last?.model_reads ?? '?'}`);
+  const remaining = last?.remaining;
+  const sourceFailed = Object.values(last?.findings || {}).filter((f: any) => f?.status === 'source_failed').length;
+  ctx.log(`${date}: board ${rows.length} names · ${remaining ?? '?'} remaining · ${sourceFailed} source failures · model reads ${last?.model_reads ?? '?'}`);
+  if (remaining !== 0 || sourceFailed) return { ok: false, status: 502, error: `US gainers research incomplete for ${date}` };
   return { ok: true, status: 200 };
 }
 
