@@ -38,6 +38,6 @@ test('stock detail wiring: collapsed first, chart outside panel, note shortcut o
  assert.match(s,/aria-expanded=\{detailsOpen\}/);
  assert.match(s,/if \(!detailsOpen \|\| !labMarket/);
  assert.match(s,/setDetailsOpen\(true\);setNotesOpen\(true\)/);
- assert.match(s,/id="mc-cc-stock-details" hidden=\{!detailsOpen \|\| !sym\}/);
+ assert.match(s,/id="mc-cc-stock-details" hidden=\{!detailsOpen \|\| !sym \|\| commodityChart\}/);
  assert.ok(s.indexOf('id="mc-cc-stock-details"')<s.indexOf('className="mc-mgrid" data-n={L.charts}'));
 });

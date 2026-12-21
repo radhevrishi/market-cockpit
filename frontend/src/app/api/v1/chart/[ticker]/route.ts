@@ -2,6 +2,8 @@
 // plus the header numbers (ADR%, RVol, average traded value, last price, day change) worked out from DAILY bars.
 // Public market data (Yahoo). Cached in memory only: 5 min for daily, 30 min for weekly / monthly. Nothing written to Redis.
 import { NextRequest, NextResponse } from 'next/server';
+import { dollarVolumeAverage, dollarVolumeBars } from '@/lib/dollar-volume';
+import { commoditySpec } from '@/lib/commodities';
 import { TOTAL_RETURN_LABEL, aggregateBars, backAdjustDividendsDetailed, cleanTicker, floatPct, headerStats, validTicker, type Bar, type Market, type Timeframe } from '@/lib/chart-math';
 import { dbAvailable } from '@/lib/db';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
@@ -82,6 +84,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
   const series = await getDailySeries(market, ticker, range, exchange);
   t.add('series', t.elapsed() - s0, 'daily bars (memory / database / Yahoo)');
   if (!series) return NextResponse.json({ ok: false, error: `No price history found for ${ticker} (${market === 'IN' ? 'NSE / BSE' : 'US'}).` }, { status: 404 });
+  const contract = commoditySpec(ticker);
+  const fx = series.currency === 'INR' ? await getDailySeries('US', 'USDINR', range).catch(() => null) : null;
+  const rates = new Map(fx?.bars.map(b => [new Date(b.t).toISOString().slice(0, 10), b.c] as const));
+  const dv = dollarVolumeBars(series.bars, ticker, series.currency, tf, rates);
+  const dailyDv = tf === 'D' ? dv : dollarVolumeBars(series.bars, ticker, series.currency, 'D', rates);
   const divs = series.divs || [];
   const adj = basis === 'tr' ? backAdjustDividendsDetailed(series.bars, divs) : null;
   const bars = aggregateBars(adj ? adj.bars : series.bars, tf);
@@ -89,13 +96,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
     ok: true, ticker, market, interval, range, basis, dividends: divs.length, requestedExchange: market === 'IN' ? (exchange ?? null) : null,   // zzz967 (CH-02)
     symbol: series.symbol, name: series.name, currency: series.currency, exchange: series.exchange,
     stats: { ...headerStats(series.bars), floatPct: await floatP },
-    bars: packBars(bars),
+    bars: { ...packBars(bars), ...(dv.some(v => v !== null) ? { dv } : {}) },
+    dollarVolume: { latest: dailyDv.at(-1) ?? null, average20: dollarVolumeAverage(dailyDv, 20), contract: contract?.unit ?? null },
     asOf: new Date().toISOString(),
     lastBarAt: series.bars.length ? new Date(series.bars[series.bars.length - 1].t).toISOString().slice(0, 10) : null,   // zzz957: date of the newest daily candle
     firstTradeT: series.firstTradeT ?? null,   // zzz990 (CP-03): listing / first-trade date (ms) for the chart-pattern IPO-base rule
     // zzz967 (DT-01) — where the numbers come from and what was filled in
     provenance: {
-      source: 'Yahoo Finance chart API', nativeGranularity: series.granularity || '1d', displayInterval: interval,
+      source: series.source ?? 'Yahoo Finance chart API', nativeGranularity: series.granularity || '1d', displayInterval: interval,
       firstBarAt: series.bars.length ? new Date(series.bars[0].t).toISOString().slice(0, 10) : null,
       quoteAt: series.quoteAt ?? null,
       priceBasis: adj

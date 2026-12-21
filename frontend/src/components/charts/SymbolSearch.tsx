@@ -3,7 +3,11 @@
 // US + India matches (ticker, name, market). ↑ / ↓ move, Enter opens, Esc closes. The full list is fetched once per tab
 // (/api/v1/symbol-list) and kept in memory + sessionStorage; matching runs in the browser (lib/symbol-search).
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { COMMODITIES, commoditySymbol } from '@/lib/commodities';
 import { buildSymbolIndex, fromTuple, searchSymbols, type SymbolIndex, type SymbolItem, type SymbolMarket } from '@/lib/symbol-search';
+
+const futures = COMMODITIES.map(c => ({ t: c.symbol, n: c.name + ' Futures', m: 'US' as const, x: c.group }));
+const futuresIndex = buildSymbolIndex(futures);
 
 const SS_KEY = 'mc:symbol-list:v1';   // per-tab convenience only
 const SS_MAX_AGE = 12 * 3600_000;
@@ -17,7 +21,7 @@ function loadIndex(): Promise<SymbolIndex | null> {
       if (raw) {
         const j = JSON.parse(raw) as { at: number; symbols: unknown[] };
         if (Date.now() - j.at < SS_MAX_AGE && Array.isArray(j.symbols) && j.symbols.length > 1000) {
-          return buildSymbolIndex(j.symbols.map(fromTuple).filter((x): x is SymbolItem => !!x));
+          return buildSymbolIndex([...futures, ...j.symbols.map(fromTuple).filter((x): x is SymbolItem => !!x)]);
         }
       }
     } catch { /* storage blocked or bad copy: fetch */ }
@@ -27,7 +31,7 @@ function loadIndex(): Promise<SymbolIndex | null> {
       const j = await r.json() as { symbols?: unknown[] };
       const tuples = Array.isArray(j.symbols) ? j.symbols : [];
       if (tuples.length > 1000) { try { window.sessionStorage.setItem(SS_KEY, JSON.stringify({ at: Date.now(), symbols: tuples })); } catch { /* full / blocked */ } }
-      return buildSymbolIndex(tuples.map(fromTuple).filter((x): x is SymbolItem => !!x));
+      return buildSymbolIndex([...futures, ...tuples.map(fromTuple).filter((x): x is SymbolItem => !!x)]);
     } catch {
       indexPromise = null;   // let a later keystroke try again
       return null;
@@ -71,7 +75,12 @@ export default function SymbolSearch({ value, onChange, market, onPick, onSubmit
     loadIndex().then((ix) => { if (ix) setIndex(ix); }).finally(() => setLoading(false));
   };
 
-  const results = useMemo(() => (index && term.trim() ? searchSymbols(index, term, 15, market) : []), [index, term, market]);
+  const results = useMemo(() => {
+    if (!term.trim()) return [];
+    const contract = commoditySymbol(term);
+    if (contract) return futures.filter(s => s.t === contract);
+    return searchSymbols(index ?? futuresIndex, term, 15, market);
+  }, [index, term, market]);
   // a new result list starts with nothing highlighted (state adjusted during render, React's documented pattern)
   const [prevResults, setPrevResults] = useState(results);
   if (prevResults !== results) { setPrevResults(results); setActive(-1); }

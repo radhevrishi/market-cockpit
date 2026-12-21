@@ -24,6 +24,7 @@ import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
 import VolumeQualityStrip from '@/components/command-center/VolumeQualityStrip';
+import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
 import { OverlaySummary, useChartDisplay } from './OverlaySummary';
 import CreateAlertDialog from '@/components/alerts/CreateAlertDialog';
 import type {AlertCondition} from '@/lib/alerts/types';
@@ -146,7 +147,7 @@ async function chartLib() {
 /** zzz1098 (retest R5) — every loaded answer carries the request it answers (`url` = instrument + listing + timeframe). The header,
  *  VWAP and candles are shown ONLY when that equals the current selection; while a new selection loads, nothing from the old one
  *  is shown under the new name. */
-interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string; firstTradeT: number | null }
+interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string; firstTradeT: number | null; dollarVolume?: { latest: number | null; average20: number | null } }
 
 /** zzz1321/1323 — `pro`: the Command Center chart = the owner's TradingView setup: EMA 50 + EMA 200 on price, volume pane with its
  *  20-session average, wide candles. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
@@ -165,6 +166,9 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const [error, setError] = useState<{ url: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [input, setInput] = useState(cell.t);
+  const contract = commoditySpec(cell.t);
+  const [volumePreference, setVolumePreference] = useState<{ ticker: string; usd: boolean } | null>(null);
+  const dollarMode = volumePreference?.ticker === cell.t ? volumePreference.usd : !!contract;
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { setInput(cell.t); }, [cell.t]);
   const intraday = isIntraday(cell.tf);
@@ -176,7 +180,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const [display, setDisplay] = useChartDisplay();
   const atf = !intraday ? (cell.tf as 'D' | 'W' | 'M') : 'D';
   const aBars: Bar[] = useMemo(() => (current ? current.bars.map((d) => ({ t: d.timestamp, o: d.open, h: d.high, l: d.low, c: d.close, v: d.volume ?? 0 })) : []), [current]);
-  const anaOn = pro && !intraday && aBars.length > 0;
+  const anaOn = pro && !contract && !intraday && aBars.length > 0;
   const [lineAlert,setLineAlert]=useState<{url:string;condition:AlertCondition}|null>(null);
   const [eventOn,setEventOn]=useState(false);
   // zzz1329 — full official event history + market reaction (components/command-center/EventsPanel)
@@ -207,7 +211,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   // zzz1369 — anchored VWAPs: Results / Catalyst / 52W high / IPO (daily / weekly / monthly candles)
   const vwapOnMap = useMemo(() => ({ res: ov.vRes, cat: ov.vCat, hi: ov.vHi, ipo: ov.vIpo }), [ov.vRes, ov.vCat, ov.vHi, ov.vIpo]);
   const avw = useCcVwaps({ on: vwapOnMap, enabled: anaOn, market: cell.m, ticker: cell.t, exchange: cell.x, tf: atf, bars: aBars, firstTradeT: current?.firstTradeT ?? null });
-  const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: true, volPane: 'mc_vol' });
+  const accInd = useAccIndicator({ on: anaOn && ov.acc, ready, market: cell.m, bars: aBars, tf: atf, chartRef, light, display, volumeOn: !dollarMode, volPane: 'mc_vol' });
 
   // the chart: made once per cell
   useEffect(() => {
@@ -227,16 +231,11 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
         subscribeBar: ({ callback }) => { barUpdateRef.current = callback; },
         unsubscribeBar: () => { barUpdateRef.current = null; },
       });
-      const volBars = { bars: [{ upColor: 'rgba(8,153,129,0.55)', downColor: 'rgba(242,54,69,0.55)', noChangeColor: 'rgba(120,123,134,0.5)' }], lines: [{ color: '#F59E0B', size: 1.2 }] };
       if (pro) {
         // zzz1323 — the owner's TradingView look: EMA 50 (blue) + EMA 200 (ink), volume pane ~quarter of the height with its
         // 20-session average, solid up / down volume bars, no lower studies (price gets the room), ~75 candles in view
-        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: { bars: [{ upColor: UP, downColor: DOWN, noChangeColor: '#787B86' }], lines: [{ color: '#2962FF', size: 1 }] } } as any);
-        chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) });
         // EMAs: the effect below (EMA 10 / 21 follow the owner's toggles)
       } else {
-        chart.createIndicator({ name: 'VOL', paneId: 'mc_vol', calcParams: [20], styles: volBars } as any);
-        chart.setPaneOptions({ id: 'mc_vol', height: 70 });
         chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: [21, 50], styles: { lines: [{ color: '#2962FF', size: 1.2 }, { color: '#F59E0B', size: 1.2 }] } as any });
       }
       ro = new ResizeObserver(() => { if (pro) { try { chart.setPaneOptions({ id: 'mc_vol', height: Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) }); } catch { /* older engine */ } } chart.resize(); });
@@ -265,6 +264,19 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     try { chart.removeIndicator({ name: 'MC_EMA' }); } catch { /* none yet */ }
     chart.createIndicator({ name: 'MC_EMA', paneId: 'candle_pane', calcParams: emaParams, styles: { lines: emaParams.map((p) => ({ color: color[p], size: p <= 21 ? 1 : 1.2 })) } as any }, true);
   }, [pro, ready, light, emaParams]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const el = elRef.current;
+    if (!ready || !chart || !el) return;
+    chart.removeIndicator({ name: 'VOL' });
+    chart.removeIndicator({ name: 'MC_DOLLAR_VOL' });
+    chart.createIndicator({ name: dollarMode ? 'MC_DOLLAR_VOL' : 'VOL', paneId: 'mc_vol', calcParams: [20], styles: {
+      bars: [{ upColor: UP, downColor: DOWN, noChangeColor: '#787B86' }],
+      lines: [{ color: pro ? '#2962FF' : '#F59E0B', size: 1 }],
+    } });
+    chart.setPaneOptions({ id: 'mc_vol', height: pro ? Math.max(80, Math.min(220, Math.round(el.clientHeight * 0.24))) : 70 });
+  }, [ready, dollarMode, pro]);
 
   // zzz1394 — EMA / volume last-value tags on the price axis (TradingView's coloured axis labels; /charts' mcLastValues overlay)
   useEffect(() => {
@@ -323,7 +335,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       if (wantUrlRef.current !== forUrl) return;
       if (!r.ok || !j?.ok || !j.bars) throw new Error(j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`);
       const b = j.bars;
-      const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], ...(b.s ? { s: b.s[i] } : {}) }));
+      const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null, ...(b.s ? { s: b.s[i] } : {}) }));
       const n = bars.length;
       const last = n ? bars[n - 1].close : null;
       let prev: number | null = null;
@@ -365,7 +377,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           shownUrlRef.current = forUrl;
         }
       }
-      setData({ url: forUrl, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString(), firstTradeT: typeof j.firstTradeT === 'number' ? j.firstTradeT : null });
+      setData({ url: forUrl, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString(), firstTradeT: typeof j.firstTradeT === 'number' ? j.firstTradeT : null, dollarVolume: j.dollarVolume });
       setError(null);
     } catch (e: any) {
       if (signal?.aborted || wantUrlRef.current !== forUrl) return;
@@ -386,6 +398,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
 
   const submit = () => {
     const raw = input.trim().toUpperCase();
+    const future = commoditySymbol(raw);
+    if (future) { setInput(future); setError(null); onChange({ ...cell, t: future, m: 'US', x: undefined, tf: intraday ? 'D' : cell.tf }); return; }
     const p = raw.match(/^(NSE|BSE|US|NYSE|NASDAQ|AMEX):(.+)$/);
     const m = p ? (p[1] === 'NSE' || p[1] === 'BSE' ? 'IN' : 'US') : cell.m;
     const t = p ? p[2] : raw;
@@ -402,7 +416,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   return (
     <section className="mc-mcell" aria-label={`Chart ${index + 1}: ${cellLabel(cell)}`}>
       <header className="mc-mcell-hd">
-        {!pro&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
+        {!pro&&!contract&&<VolumeQualityStrip key={cell.m+":"+cell.t+":"+(cell.x||"")} symbol={cell}/>}
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'inline-flex', gap: 4 }}>
           <select aria-label="Market and listing" value={cell.m === 'US' ? 'US' : cell.x === 'BSE' ? 'BSE' : 'NSE'} className="mc-min"
             onChange={(e) => { const v = e.target.value; const { x: _d, ...rest } = cell; void _d; onChange(v === 'US' ? { ...rest, m: 'US' } : { ...rest, m: 'IN', ...(v === 'BSE' ? { x: 'BSE' as const } : {}) }); }}>
@@ -411,25 +425,26 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {/* zzz1400 — suggestions with the company name (same list as /charts): type HPL → HPL Electric & Power */}
           <SymbolSearch value={input} onChange={setInput} market={cell.m === 'US' ? 'US' : 'IN'} idPrefix={`mc-cell${index}`} floating
             placeholder="Ticker or company" inputClassName="mc-min" inputStyle={{ width: 150, fontWeight: 650 }}
-            onPick={(s) => { setInput(s.t); setError(null); const { x: _d, ...rest } = cell; void _d; onChange({ ...rest, t: s.t, m: s.m, ...(s.m === 'IN' && s.x === 'BSE' ? { x: 'BSE' as const } : {}) }); }}
-            onSubmitTyped={submit} isTypedTicker={(v) => { const t = v.trim().toUpperCase().replace(/^(NSE|BSE|US|NYSE|NASDAQ|AMEX):/, ''); return !!t && validFor(cell.m, t); }} />
+            onPick={(s) => { setInput(s.t); setError(null); const { x: _d, ...rest } = cell; void _d; onChange({ ...rest, t: s.t, m: s.m, tf: commoditySpec(s.t) && intraday ? 'D' : cell.tf, ...(s.m === 'IN' && s.x === 'BSE' ? { x: 'BSE' as const } : {}) }); }}
+            onSubmitTyped={submit} isTypedTicker={(v) => { const t = v.trim().toUpperCase().replace(/^(NSE|BSE|US|NYSE|NASDAQ|AMEX):/, ''); return !!t && (!!commoditySymbol(v) || validFor(cell.m, t)); }} />
         </form>
         <span className="mc-mseg" role="group" aria-label="Timeframe">
-          {GRID_TFS.map((tf) => <button key={tf} type="button" aria-pressed={cell.tf === tf} onClick={() => onChange({ ...cell, tf })} title={isIntraday(tf) ? `${INTRADAY_META[tf].label} bars, ${INTRADAY_META[tf].days} (regular session)` : tf === 'D' ? 'Daily' : tf === 'W' ? 'Weekly' : 'Monthly'}>{GRID_TF_LABEL[tf]}</button>)}
+          {GRID_TFS.filter(tf => !contract || !isIntraday(tf)).map((tf) => <button key={tf} type="button" aria-pressed={cell.tf === tf} onClick={() => onChange({ ...cell, tf })} title={isIntraday(tf) ? `${INTRADAY_META[tf].label} bars, ${INTRADAY_META[tf].days} (regular session)` : tf === 'D' ? 'Daily' : tf === 'W' ? 'Weekly' : 'Monthly'}>{GRID_TF_LABEL[tf]}</button>)}
         </span>
-        {pro && !intraday ? <span className="mc-mseg" role="group" aria-label="Analysis overlays">
+        {pro && !intraday && !contract ? <span className="mc-mseg" role="group" aria-label="Analysis overlays">
           <button type="button" aria-pressed={ov.lines} onClick={() => toggleOv('lines')} title="Auto trendlines + support / resistance levels (3+ touches)">Lines</button>
           <button type="button" aria-pressed={ov.acc} onClick={() => toggleOv('acc')} title="Volume & accumulation: accumulation / distribution days marked on the volume bars">Vol marks</button>
           {eventAllowed&&<button type="button" aria-pressed={eventOn} onClick={()=>setEventOn(v=>!v)} title="Every official filing for 2 years (results, orders, ratings, deals, insiders …) with how the stock reacted">Events</button>}
           <button type="button" aria-pressed={ov.setups} onClick={() => toggleOv('setups')} title="Trader setups: 3 weeks tight, pocket pivots, squeezes, Darvas, NR7 …">Setups</button>
         </span> : null}
-        {pro && !intraday ? <span className="mc-mseg mc-mvw" role="group" aria-label="Anchored VWAPs">
+        {pro && !intraday && !contract ? <span className="mc-mseg mc-mvw" role="group" aria-label="Anchored VWAPs">
           {CC_VWAP_KEYS.map((k) => <button key={k} type="button" aria-pressed={ov[VWAP_FLAG[k]] as boolean} onClick={() => toggleOv(VWAP_FLAG[k])} title={`${CC_VWAP_META[k].label} — ${CC_VWAP_META[k].hint}`}><i style={{ background: CC_VWAP_META[k].color }} />{CC_VWAP_META[k].short}</button>)}
         </span> : null}
         {pro ? <span className="mc-mseg mc-mvw" role="group" aria-label="Short EMAs">
           <button type="button" aria-pressed={ov.e10} onClick={() => toggleOv('e10')} title="10-day EMA: the fastest trend line — strong names pull back to it"><i style={{ background: EMA10_COLOR }} />EMA 10</button>
           <button type="button" aria-pressed={ov.e21} onClick={() => toggleOv('e21')} title="21-day EMA: early warning before the 50 / 200 rule — a close below it in a strong name is the first sign of a pullback"><i style={{ background: EMA21_COLOR }} />EMA 21</button>
         </span> : null}
+        <button type="button" className="mc-mchk" aria-pressed={dollarMode} onClick={() => setVolumePreference({ ticker: cell.t, usd: !dollarMode })}>Dollar volume</button>
         {draw.bar}
         {intraday ? <label className="mc-mchk" title="Session VWAP: average price weighted by volume since the session opened; resets every session (exchange time)"><input type="checkbox" checked={cell.vwap} onChange={(e) => onChange({ ...cell, vwap: e.target.checked })} /> VWAP</label> : null}
         <span style={{ flex: 1 }} />
@@ -442,6 +457,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {current.last != null ? <span> · {fmt(current.last)}</span> : null}
           {current.chg != null ? <span style={{ color: current.chg >= 0 ? UP : DOWN }}> {current.chg >= 0 ? '+' : ''}{current.chg.toFixed(2)}%</span> : null}
           {vwapNow != null && current.last != null ? <span style={{ color: VWAP_COLOR }} title="Price vs the session VWAP"> · VWAP {fmt(vwapNow)} ({current.last >= vwapNow ? 'above' : 'below'})</span> : null}
+          {dollarMode && <span className="dim"> · $ Volume {fmtDollarVolume(lastBar?.dollarVolume as number | null)}{current.dollarVolume ? ` · Avg $ Vol 20D ${fmtDollarVolume(current.dollarVolume.average20)}` : ''}</span>}
           <span className="dim"> · {pro ? `EMA ${emaParams.join(' / ')} · Vol 20` : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
         </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}

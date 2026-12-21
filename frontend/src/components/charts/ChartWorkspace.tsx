@@ -52,13 +52,15 @@ import { CHART_CSS } from './chart-workspace-css';
 import { Icon, SessionBadge, ShortcutsOverlay, useMedia } from './chart-chrome';
 import { ChartContextMenu, chartMenuItems, type ChartMenuItem } from './ChartContextMenu';
 import type { SymbolItem } from '@/lib/symbol-search';
+import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
 
 type KC = typeof import('klinecharts');
 type Tool = 'cursor' | 'mcHLine' | 'segment' | 'rayLine' | 'mcRect' | 'parallelStraightLine' | 'fibonacciLine' | 'mcText' | 'mcMeasure'
   | 'horizontalRayLine' | 'verticalStraightLine' | 'straightLine' | 'mcPosition';   // zzz1390
 interface ChartResponse {
   ok: boolean; error?: string; ticker: string; market: Market; name: string | null; currency: string | null; exchange: string | null;
-  stats: HeaderStats; bars: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
+  stats: HeaderStats; bars: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[]; dv?: Array<number | null> };
+  dollarVolume?: { latest: number | null; average20: number | null; contract: string | null };
   asOf?: string; lastBarAt?: string | null;
   interval?: string; range?: string;   // zzz982 — lets the chart-pattern indicator reuse daily bars already on screen
   firstTradeT?: number | null;   // zzz990 (CP-03) — Yahoo's first-trade (listing) date, ms; the IPO-base rule needs it
@@ -184,7 +186,7 @@ export default function ChartWorkspace() {
   // the screener opens /charts?symbol=<SYM>&exchange=<EX>&review=screener; the page's own links use t / m / x
   const urlSymbol = sp.get('symbol');
   const urlExchange = (sp.get('exchange') || '').trim().toUpperCase();
-  const initialMarket: Market = urlSymbol ? marketOfExchange(urlExchange) : (sp.get('m') || '').toUpperCase() === 'IN' ? 'IN' : 'US';
+  const initialMarket: Market = commoditySymbol(urlSymbol || sp.get('t') || '') ? 'US' : urlSymbol ? marketOfExchange(urlExchange) : (sp.get('m') || '').toUpperCase() === 'IN' ? 'IN' : 'US';
   const initialTicker = (() => { const t = cleanTicker(urlSymbol || sp.get('t') || ''); return validTicker(initialMarket, t) ? t : initialMarket === 'IN' ? 'RELIANCE' : 'QQQ'; })();
   const view0 = useMemo(() => loadView(), []);   // zzz956: his last timeframe + the range he chose per timeframe (TradingView-like default: D, 3M)
   const initialTf: Timeframe = (['D', 'W', 'M'] as const).find((x) => x === (sp.get('tf') || '').toUpperCase()) || view0.tf;
@@ -203,6 +205,9 @@ export default function ChartWorkspace() {
   });
   const [reviewIdx, setReviewIdx] = useState(-1);
   const [ticker, setTicker] = useState(initialTicker);
+  const contract = commoditySpec(ticker);
+  const [volumePreference, setVolumePreference] = useState<{ ticker: string; usd: boolean } | null>(null);
+  const dollarMode = volumePreference?.ticker === ticker ? volumePreference.usd : !!contract;
   const wmRef = useRef('');
   const [tf, setTf] = useState<Timeframe>(initialTf);
   wmRef.current = `${ticker}, ${tf}`;
@@ -463,7 +468,7 @@ export default function ChartWorkspace() {
   const applyIndicators = useCallback((lay: ChartLayout) => {
     const chart = chartRef.current;
     if (!chart) return;
-    for (const n of ['MC_EMA', 'MC_LINES', 'VOL', 'MC_RSI', 'MC_MACD', 'MC_ATR', 'MC_OBV']) chart.removeIndicator({ name: n });
+    for (const n of ['MC_EMA', 'MC_LINES', 'VOL', 'MC_DOLLAR_VOL', 'MC_RSI', 'MC_MACD', 'MC_ATR', 'MC_OBV']) chart.removeIndicator({ name: n });
     const series = withVwapAnchors(priceSeriesOf(lay), vwapTimesRef.current);   // zzz1310d — anchored VWAP start bars
     const tagPanes: string[] = [];
     if (series.length) {
@@ -478,7 +483,7 @@ export default function ChartWorkspace() {
     }
     if (lay.volume.on) {
       // volume bars in the candle colours (half strength), like TradingView's Volume
-      chart.createIndicator({ name: 'VOL', paneId: VOL_PANE, calcParams: [lay.volume.avg], styles: { bars: [{ upColor: 'rgba(8,153,129,0.5)', downColor: 'rgba(242,54,69,0.5)', noChangeColor: 'rgba(120,123,134,0.5)' }], lines: [{ color: '#F59E0B', size: 1.5, style: 'solid', smooth: false, dashedValue: [2, 2] }] } });
+      chart.createIndicator({ name: dollarMode ? 'MC_DOLLAR_VOL' : 'VOL', paneId: VOL_PANE, calcParams: [lay.volume.avg], styles: { bars: [{ upColor: 'rgba(8,153,129,0.5)', downColor: 'rgba(242,54,69,0.5)', noChangeColor: 'rgba(120,123,134,0.5)' }], lines: [{ color: '#F59E0B', size: 1.5, style: 'solid', smooth: false, dashedValue: [2, 2] }] } });
       chart.setPaneOptions({ id: VOL_PANE, height: 100 });
       tagPanes.push(VOL_PANE);
     }
@@ -504,7 +509,7 @@ export default function ChartWorkspace() {
     }
     applyScale(lay);
     fitPanesRef.current();   // zzz1045c — the new panes never squeeze the price pane below its minimum
-  }, [applyScale]);
+  }, [dollarMode, applyScale]);
 
   // zzz943: re-colour the chart when the page switches between white and dark (the class is on the page, not on <html>)
   useEffect(() => {
@@ -644,7 +649,7 @@ export default function ChartWorkspace() {
       const b = j.bars;
       const prior = barsRef.current;
       const sameUrl = loadedUrlRef.current === url;
-      barsRef.current = b.t.map((t, i) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i] }));
+      barsRef.current = b.t.map((t, i) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null }));
       setBars({ id, bars: b.t.map((t, i) => ({ t, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: b.v[i] })) });
       loadedIdRef.current = id;
       setHoverIdx(null);
@@ -958,11 +963,13 @@ export default function ChartWorkspace() {
   const submitSearch = (e?: React.FormEvent) => {
     e?.preventDefault();
     const t = cleanTicker(query);
-    if (!validTicker(queryMarket, t)) { setError(`"${query}" does not look like a ${queryMarket === 'IN' ? 'NSE / BSE' : 'US'} ticker.`); return; }
+    const nextMarket = commoditySpec(t) ? 'US' : queryMarket;
+    if (!validTicker(nextMarket, t)) { setError(`"${query}" does not look like a ${queryMarket === 'IN' ? 'NSE / BSE' : 'US'} ticker.`); return; }
     setQuery(t);
-    setMarket(queryMarket);
+    setMarket(nextMarket);
+    setQueryMarket(nextMarket);
     setTicker(t);
-    setExchange(queryMarket === 'IN' && (/^BSE:/i.test(query) || /\.BO$/i.test(query)) ? 'BSE' : queryMarket === 'IN' && (/^NSE:/i.test(query) || /\.NS$/i.test(query)) ? 'NSE' : undefined);
+    setExchange(nextMarket === 'IN' && (/^BSE:/i.test(query) || /\.BO$/i.test(query)) ? 'BSE' : nextMarket === 'IN' && (/^NSE:/i.test(query) || /\.NS$/i.test(query)) ? 'NSE' : undefined);
   };
 
   // zzz986 — a suggestion picked in the ticker box: its own market (and BSE when that is its exchange)
@@ -1021,7 +1028,7 @@ export default function ChartWorkspace() {
   // its right-edge tags keep clear of the last-price tag and the drawn pattern's pivot tag
   const alines = useAutoLines({ on: autoLinesOn(L.working), ready, market, bars, tf, log: L.working.scale.log, chartRef, light: chartLight, display, avoid: patterns.pivots });
   // zzz1046b — "Volume & accumulation": marks on the volume bars + a money-flow pane, read on the completed candles on screen
-  const accInd = useAccIndicator({ on: accOn(L.working), ready, market, bars, tf, chartRef, light: chartLight, display, volumeOn: L.working.volume.on, volPane: VOL_PANE, layoutRev: L.working });
+  const accInd = useAccIndicator({ on: !contract && accOn(L.working), ready, market, bars, tf, chartRef, light: chartLight, display, volumeOn: L.working.volume.on && !dollarMode, volPane: VOL_PANE, layoutRev: L.working });
   const nOverlays = [patterns.on, stageInd.on, setupsInd.on, alines.on, accInd.on].filter(Boolean).length;
   const [overlayRowH, setOverlayRowH] = useState(26);
   const legendTop = nOverlays ? 4 + overlayRowH + 4 : 28;   // zzz1031 — under the overlay row, also when it wraps onto two lines
@@ -1105,12 +1112,13 @@ export default function ChartWorkspace() {
   // legend rows + their values (same maths as the lines on the chart)
   // zzz1310d — the anchored-VWAP rows carry their start bar in the label and in the series they draw
   const rows = useMemo(() => legendRowsWithVolume(L.working).map((r) => {
+    if (r.source === 'volume' && dollarMode) return { ...r, label: `Dollar volume ${L.working.volume.avg}` };
     const ex = r.source === 'extra' ? L.working.extras.find((e) => e.id === r.id) : null;
     if (!ex || (ex.type !== 'IVW' && ex.type !== 'EVW')) return r;
     const text = ex.type === 'IVW' ? vwapA.ipoText : vwapA.ernText;
     const short = text.split(' — ')[0];
     return { ...r, label: `${r.label}${short ? ` · ${short}` : ''}`, series: withVwapAnchors(r.series, vwapA.times) };
-  }), [L.working, vwapA]);
+  }), [L.working, vwapA, dollarMode]);
   const rowValues = useMemo(() => {
     const out = new Map<string, (number | null)[][]>();
     if (!bars.length) return out;
@@ -1148,7 +1156,7 @@ export default function ChartWorkspace() {
       <style>{LAYOUT_CSS}</style>
       {/* zzz1013 — one toolbar: symbol · chart period · range | layout · indicators | view controls */}
       <div className="ct-bar">
-        {ticker&&<VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
+        {ticker && !contract && <VolumeQualityStrip key={market+":"+ticker+":"+(exchange||"")} symbol={{m:market,t:ticker,x:exchange==="NSE"||exchange==="BSE"?exchange:undefined}}/>}
         <form onSubmit={submitSearch} className="ct-search" role="search" aria-label="Open a chart">
           <select aria-label="Market" value={queryMarket} onChange={(e) => setQueryMarket(e.target.value as Market)}>
             <option value="US">US</option>
@@ -1207,7 +1215,7 @@ export default function ChartWorkspace() {
           <span className="ct-tk" title={live?.name || undefined}>{ticker}</span>
           {live ? <>{live.name && <span className="ct-name" title={live.name}>{live.name}</span>}{live.exchange && <span className="ct-ex">{live.exchange}</span>}</>
             : <span className="ct-name">{loading ? `Loading ${ticker}…` : ''}</span>}
-          <SessionBadge market={market} />
+          {!contract && <SessionBadge market={market} />}
         </div>
         {stats?.last != null && (
           <div className="ct-px" aria-live="polite">
@@ -1222,7 +1230,10 @@ export default function ChartWorkspace() {
           <Stat label="RVol" value={stats?.rvol != null ? `${stats.rvol.toFixed(2)}×` : '—'} title="Today's volume ÷ the average volume of the 20 days before it" />
           <Stat label="PVol" value={stats?.pvol != null ? `${stats.pvol.toFixed(0)}%` : '—'} title="Today's volume as a % of the highest daily volume of the 50 days before it" />
           <Stat label="Float %" value={stats?.floatPct != null ? `${stats.floatPct.toFixed(1)}%` : '—'} title={market === 'US' ? 'Shares that trade freely, as a % of all shares (from the stock screener data)' : 'Not available for India yet (needs the promoter holding)'} />
-          <Stat label={market === 'IN' ? 'Avg ₹ Vol' : 'Avg $ Vol'} value={fmtMoney(stats?.avgValue ?? null, market)} title="Average traded value (close × volume) over the last 20 days" />
+          <button type="button" aria-pressed={dollarMode} onClick={() => setVolumePreference({ ticker, usd: !dollarMode })}>Dollar volume</button>
+          <Stat label="$ Volume" value={fmtDollarVolume(live?.dollarVolume?.latest)} title={contract ? 'Estimated futures notional · close × contracts × contract multiplier' : 'Daily traded-value estimate in USD'} />
+          {market === 'IN' && <Stat label="Avg ₹ Vol" value={fmtMoney(stats?.avgValue ?? null, market)} title="Average traded value (close × volume) over the last 20 days" />}
+          <Stat label="Avg $ Vol · 20D" value={fmtDollarVolume(live?.dollarVolume?.average20)} title="Recent 20 daily bars with known USD turnover" />
         </dl>
         <div className="ct-inst-end">
           {/* zzz1013 — on narrow screens the watchlist is a drawer: one obvious button to open it */}

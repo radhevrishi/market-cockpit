@@ -30,6 +30,27 @@ export function registerChartExtras(): typeof kc {
   if (registered) return kc;
   registered = true;
 
+  kc.registerIndicator<{ volume?: number; mean?: number; direction: number }, number>({
+    name: 'MC_DOLLAR_VOL', shortName: 'Dollar volume', series: 'volume', precision: 0,
+    calcParams: [20], minValue: 0, shouldFormatBigNumber: true,
+    figures: [
+      { key: 'volume', title: '$ Volume: ', type: 'bar', baseValue: 0,
+        styles: ({ data }) => ({ color: (data.current?.direction ?? 0) >= 0 ? '#089981' : '#F23645' }) },
+      { key: 'mean', title: ' Avg $: ', type: 'line' },
+    ],
+    calc: (bars, indicator) => {
+      const window = Math.max(1, Number(indicator.calcParams[0]) || 20);
+      let sum = 0, known = 0;
+      const volumes = bars.map(b => typeof b.dollarVolume === 'number' && Number.isFinite(b.dollarVolume) ? b.dollarVolume : null);
+      return bars.map((bar, i) => {
+        const volume = volumes[i];
+        if (volume !== null) { sum += volume; known++; }
+        const removed = i >= window ? volumes[i - window] : null;
+        if (removed !== null) { sum -= removed; known--; }
+        return { ...(volume === null ? {} : { volume }), ...(known === window ? { mean: sum / window } : {}), direction: bar.close - bar.open };
+      });
+    },
+  });
   // Moving averages (EMA), one line per period; colours come from the indicator's styles.lines.
   kc.registerIndicator<Record<string, number>, number>({
     name: 'MC_EMA',
@@ -195,7 +216,7 @@ export function registerChartExtras(): typeof kc {
           } catch { /* keep the default colour */ }
           const v = data[fig.key];
           if (typeof v !== 'number' || !Number.isFinite(v) || !color) continue;
-          const text = ind.shouldFormatBigNumber ? kc.utils.formatBigNumber(String(Math.round(v))) : fmtPrice(v, ind.precision ?? 2);
+          const text = (ind.name === 'MC_DOLLAR_VOL' ? '$' : '') + (ind.shouldFormatBigNumber ? kc.utils.formatBigNumber(String(Math.round(v))) : fmtPrice(v, ind.precision ?? 2));
           out.push({
             type: 'text', ignoreEvent: true,
             attrs: { x: fromZero ? 0 : bounding.width, y: yAxis.convertToNicePixel(v), text, align: fromZero ? 'left' : 'right', baseline: 'middle' },

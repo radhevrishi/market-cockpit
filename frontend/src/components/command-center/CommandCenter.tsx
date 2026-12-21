@@ -13,6 +13,8 @@ import { AI_SETUPS_ID, AI_SOURCE_NAMES, indexAiSetups } from '@/lib/command-cent
 import { normalizeDecisionSymbol } from '@/lib/decisions';
 import { useAiSetups } from './useAiSetups';
 import { useResearchShortlists } from './useResearchShortlists';
+import CommodityList from '@/components/charts/CommodityList';
+import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
 import { IBD_LEADERS_ID, IBD_LEADERS_NAME, IBD_METHODOLOGY, IBD_OFFICIAL, rankIbdLeaders, type IbdWeekly } from '@/lib/command-center/ibd-leaders';
 import { IBD_REFERENCE } from '@/lib/command-center/ibd-reference';
 import { SHORTLISTS, SHORTLIST_LIMIT, datedShortlistEntries, evidenceDate, rankTechnicalShortlist } from '@/lib/command-center/research-shortlists';
@@ -95,6 +97,7 @@ export default function CommandCenter() {
     window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
   }, []);
   const m = L.market;
+  const commoditiesMode = L.screen === 'commodities';
   const ibdLeaders = m === 'US' && L.screen === IBD_LEADERS_ID;
   const [ibdReference, setIbdReference] = useState(false);
   const [techOnly,setTechOnly]=useState(false);
@@ -102,9 +105,12 @@ export default function CommandCenter() {
   useEffect(()=>{
     const q=new URLSearchParams(window.location.search),market=q.get('market');
     const screen=q.get('screen');
-    const deepLinkScreen = screen && [NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, ...SHORTLISTS.map(s => s.id)].includes(screen);
+    const deepLinkScreen = screen && [NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen);
     if (deepLinkScreen) setSort(null);
-    if (screen === IBD_LEADERS_ID) save({ market: 'US', screen });
+    if (screen === 'commodities') {
+      save({ market: 'US', screen });
+      setSym({ t: commoditySymbol(q.get('symbol') ?? q.get('t') ?? '') ?? 'GC=F', m: 'US' });
+    } else if (screen === IBD_LEADERS_ID) save({ market: 'US', screen });
     else if (market === 'US' || market === 'IN' || deepLinkScreen)
       save({ ...(market === 'US' || market === 'IN' ? { market } : {}), ...(deepLinkScreen ? { screen } : {}) });
     if(q.get('scope')==='technicals')setTechOnly(true);
@@ -152,6 +158,9 @@ export default function CommandCenter() {
   }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
   const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
+  useEffect(() => {
+    if (commoditiesMode && !sym) setSym({ t: 'GC=F', m: 'US' });
+  }, [commoditiesMode, sym]);
   const [volumeReports,setVolumeReports]=useState<Record<string,VolumeScoreReport|null>>({});
   const volumeKey=(market:CcMarket,ticker:string,exchange?:string)=>market+':'+ticker+':'+(exchange??'');
   const onVolumeReport=useCallback((symbol:VolumeSymbol,report:VolumeScoreReport|null)=>{
@@ -302,7 +311,7 @@ export default function CommandCenter() {
   // zzz1324 — live prices for EVERY screen (the snapshot's "today" is the last build's session): a live screen fetches its whole pool
   // (today's move decides), any other screen the names it lists (+ the chosen stock). Polled each minute while the market is open.
   const snapResult = useMemo(() => {
-    if (!rows) return [];
+    if (!rows || commoditiesMode) return [];
     if (reviewUniverse) return rows;
     if (ibdLeaders) return (ibdReference ? IBD_REFERENCE : ibdList ?? []).map(({ ticker }) =>
       marketRowsByTicker.get(ticker) ?? { t: ticker, n: '' } as ScreenRow);
@@ -320,10 +329,10 @@ export default function CommandCenter() {
     if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
     if (ssScreen) return runScreen(rows, ssScreen.filters, ctx.now).filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
-    if (sym && sym.m === m && !t.includes(sym.t)) t.push(sym.t);
+    if (sym && sym.m === m && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
     return t.join(',');
   }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker]);
   useEffect(() => {
@@ -510,7 +519,7 @@ export default function CommandCenter() {
   const labTicker = sym?.t;
   const labCached = lab[labKey];
   useEffect(() => {
-    if (!detailsOpen || !labMarket || !labTicker || labCached !== undefined) return;
+    if (!detailsOpen || !labMarket || !labTicker || commoditySpec(labTicker) || labCached !== undefined) return;
     const ctl = new AbortController();
     fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
       .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
@@ -521,7 +530,7 @@ export default function CommandCenter() {
   const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
   const filingCached = labCached || chartFilings[labKey];
   useEffect(() => {
-    if (!labMarket || !labTicker || filingCached !== undefined) return;
+    if (!labMarket || !labTicker || commoditySpec(labTicker) || filingCached !== undefined) return;
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       const url = `/api/v1/command-center/chart-fundamentals?market=${labMarket}&ticker=${encodeURIComponent(labTicker)}`;
@@ -549,8 +558,9 @@ export default function CommandCenter() {
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
   const supportLens=researchLens&&!rsLens;
   const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow):null;
+  const commodityChart = !!commoditySpec(sym?.t ?? '');
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
-  const shownCells = cells.slice(0, L.charts);
+  const shownCells = cells.slice(0, L.charts).map(c => commoditySpec(c.t) && c.tf !== 'D' && c.tf !== 'W' && c.tf !== 'M' ? { ...c, tf: 'D' as const } : c);
   // zzz1395 — TradingView-fast list stepping: the next two rows (and the one before) are loaded in the background for every
   // open chart's timeframe once the current charts have their answers, so ↓ / Next shows candles from memory
   useEffect(() => {
@@ -574,7 +584,7 @@ export default function CommandCenter() {
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
-          {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(x === 'IN' && ibdLeaders ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
+          {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(x === 'IN' && (ibdLeaders || commoditiesMode) ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
         <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
         <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
@@ -615,7 +625,9 @@ export default function CommandCenter() {
             {m === 'US' && <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
               <b>17</b> {IBD_LEADERS_NAME}
             </button>}
+            <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSym({ t: 'GC=F', m: 'US' }); setSort(null); }}>Commodities</button>
           </div>
+          {commoditiesMode ? <CommodityList selected={sym?.t} onPick={t => setSym({ t, m: 'US' })} /> : <>
           <select className="mc-min" value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
@@ -707,7 +719,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', aiSetups || otherSetups || reviewUniverse || shortlist || ibdLeaders ? 'Technical' : 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', aiSetups || otherSetups || reviewUniverse || shortlist || ibdLeaders ? 'Technical' : 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
                 <tbody>
                   {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
                     const i = firstRow + offset;
@@ -733,6 +745,7 @@ export default function CommandCenter() {
                         <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
+                        <td className="n" title="Average daily traded value over 20 sessions">{m === 'US' ? fmtDollarVolume(fin(r['adv$']) ? r['adv$'] * 1e6 : null) : fmtMoney(r['adv$'], m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
                         {([r.perf1W, r.perf1M, r.perf3M] as unknown[]).map((v, k) => <td key={k} className={`n ${fin(v) ? (v >= 0 ? 'up' : 'dn') : ''}`}>{pct(v, 0)}</td>)}
                         {showMetric && <td className="n">{metric(r).text}</td>}
@@ -753,12 +766,13 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn" disabled={page + 1 === pageCount} onClick={() => { setOtherPage(page + 1); if (listRef.current) listRef.current.scrollTop = 0; }}>Next page</button>
           </div>}
           <div className="mc-cc-foot dim">Vol. Score from completed-session screener build; selected stock may include results evidence; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+          </>}
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
         {/* ── charts ── */}
         <section className="mc-cc-charts" aria-label="Charts">
-          {sym && <div className="mc-cc-nav">
+          {sym && !commodityChart && <div className="mc-cc-nav">
             <VolumeQualityStrip key={sym.m+":"+sym.t+":"+(sym.x||"")} symbol={sym} onReport={onVolumeReport}/>
             <ContractionStrip key={'ctr:'+sym.m+":"+sym.t+":"+(sym.x||"")} symbol={{t:sym.t,m:sym.m,x:sym.x}}/>
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
@@ -775,12 +789,12 @@ export default function CommandCenter() {
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
-          {sym && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
+          {sym && !commodityChart && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
             {fundamentals.map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym} className="mc-cc-details">
-          {detailsOpen && sym && <>
+          <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
+          {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
             <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)}>{notesOpen?'Hide note':'Stock note'}</button>
             {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}

@@ -15,7 +15,7 @@ const IN_ALIAS: Record<string, string> = {
   TATAMOTORS: 'TMPV.NS',
 };
 const US_ALIAS: Record<string, string> = {
-  SPX: '^GSPC', SP500: '^GSPC', NDX: '^NDX', IXIC: '^IXIC', NASDAQ: '^IXIC', DJI: '^DJI', DJIA: '^DJI', VIX: '^VIX', RUT: '^RUT', DXY: 'DX-Y.NYB',
+  USDINR: 'INR=X', SPX: '^GSPC', SP500: '^GSPC', NDX: '^NDX', IXIC: '^IXIC', NASDAQ: '^IXIC', DJI: '^DJI', DJIA: '^DJI', VIX: '^VIX', RUT: '^RUT', DXY: 'DX-Y.NYB',
 };
 
 /** Yahoo symbols to try, best first. */
