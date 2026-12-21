@@ -11,6 +11,7 @@
 //   • the neighbours of the open symbol (next / previous rows of the watchlist or of the screener review list) are
 //     fetched in the background once the open chart has its answer, two at a time, so ↓ shows candles from memory
 //   • a stale copy (older than the refresh time, younger than STALE_MAX_MS) is shown at once while the fresh answer loads
+import { commoditySpec } from './commodities';
 import { cacheChart, freshChart, type CachedChart } from './chart-refresh';
 import type { Market, Timeframe } from './chart-math';
 
@@ -50,7 +51,12 @@ function shared(url: string): Promise<Answer> {
   p = (async () => {
     try {
       const r = await _fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(CHART_FETCH_TIMEOUT_MS) });
-      return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
+      const body = await r.json().catch(() => null);
+      const ticker = decodeURIComponent(/^\/api\/v1\/chart\/([^?]+)/.exec(url)?.[1] ?? '');
+      if (body?.ok && commoditySpec(ticker) && (body.ticker !== ticker || body.symbol !== ticker)) {
+        return { ok: false, status: 502, body: { error: `The price feed returned a different contract for ${ticker}.` } };
+      }
+      return { ok: r.ok, status: r.status, body };
     } finally { _inflight.delete(url); }
   })();
   _inflight.set(url, p);

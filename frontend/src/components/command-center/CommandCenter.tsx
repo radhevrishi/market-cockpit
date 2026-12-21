@@ -15,7 +15,7 @@ import { useAiSetups } from './useAiSetups';
 import { useResearchShortlists } from './useResearchShortlists';
 import CommodityList from '@/components/charts/CommodityList';
 import { commoditySpec, commoditySymbol, fmtDollarVolume } from '@/lib/commodities';
-import { IBD_LEADERS_ID, IBD_LEADERS_NAME, IBD_METHODOLOGY, IBD_OFFICIAL, rankIbdLeaders, type IbdWeekly } from '@/lib/command-center/ibd-leaders';
+import { IBD_LEADERS_ID, IBD_LEADERS_NAME, IBD_METHODOLOGY, IBD_OFFICIAL, ibdMarketRules, rankIbdLeaders, type IbdWeekly } from '@/lib/command-center/ibd-leaders';
 import { TREND_SCREENS, trendEvidenceKeys, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
 import { IBD_REFERENCE } from '@/lib/command-center/ibd-reference';
 import { SHORTLISTS, SHORTLIST_LIMIT, datedShortlistEntries, evidenceDate, rankTechnicalShortlist } from '@/lib/command-center/research-shortlists';
@@ -112,8 +112,10 @@ export default function CommandCenter() {
     try { localStorage.setItem('mc:command-center:future', next); } catch { /* selection works for this visit */ }
   }, []);
   const trendScreen = trendScreenFor(L.screen.replace(/^ss:/, ''), m);
-  const ibdLeaders = m === 'US' && L.screen === IBD_LEADERS_ID;
-  const [ibdReference, setIbdReference] = useState(false);
+  const ibdLeaders = L.screen === IBD_LEADERS_ID;
+  const [referenceOpen, setIbdReference] = useState(false);
+  const ibdReference = m === 'US' && referenceOpen;
+  const ibdRules = ibdMarketRules(m);
   const [techOnly,setTechOnly]=useState(false);
   const [techList,setTechList]=useState<(TechList&{market:CcMarket})|null>(null);
   useEffect(()=>{
@@ -125,7 +127,7 @@ export default function CommandCenter() {
     if (screen === 'commodities') {
       save({ market: 'US', screen });
       pickFuture(q.get('symbol') ?? q.get('t') ?? '');
-    } else if (screen === IBD_LEADERS_ID) save({ market: 'US', screen });
+    } else if (screen === IBD_LEADERS_ID) save({ market: market === 'IN' ? 'IN' : 'US', screen });
     else if (market === 'US' || market === 'IN' || deepLinkScreen)
       save({ ...(market === 'US' || market === 'IN' ? { market } : {}), ...(deepLinkScreen ? { screen } : {}) });
     if(q.get('scope')==='technicals')setTechOnly(true);
@@ -265,7 +267,7 @@ export default function CommandCenter() {
   const setupsToday = marketDate(m, ctx.now);
   const newRead = setupHistory?.market === m ? setupHistory : null;
   const marketRowsByTicker = useMemo(() => new Map(rows?.map(r => [normalizeDecisionSymbol(r.t), r])), [rows]);
-  const ibdComparison = useMemo(() => ibdLeaders && rows ? rankIbdLeaders(rows, new Date(nowTick)) : null, [ibdLeaders, rows, nowTick]);
+  const ibdComparison = useMemo(() => ibdLeaders && rows ? rankIbdLeaders(rows, new Date(nowTick), m) : null, [ibdLeaders, rows, nowTick, m]);
   const ibdWeekly = ibdLeaders && m === newRead?.market ? newRead.ibdWeekly : undefined;
   const ibdList = ibdWeekly?.leaders ?? ibdComparison?.leaders;
   const ibdRanks = useMemo(() => new Map(ibdList?.map(row => [row.ticker, row])), [ibdList]);
@@ -276,7 +278,7 @@ export default function CommandCenter() {
   const sourceNames = useMemo(() => {
     const names = new Map(newRead?.sources.map(s => [s.id, s.name]));
     if (newSetups) {
-      if (m === 'US') names.set(IBD_LEADERS_ID, IBD_LEADERS_NAME);
+      names.set(IBD_LEADERS_ID, IBD_LEADERS_NAME);
       for (const screen of CC_SCREENS) names.set(screen.id, screen.name);
       for (const screen of SHORTLISTS) if (screen.id !== 'technicals-best' && (m === 'IN' || screen.id !== 'transformation-radar')) names.set(screen.id, screen.name);
       for (const id of m === 'IN' ? ['PUTS', 'PROOF'] : ['PUTS']) names.set('ai:' + id, AI_SOURCE_NAMES[id]);
@@ -619,7 +621,7 @@ export default function CommandCenter() {
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
-          {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(trendScreen ? { screen: 'ss:' + trendScreenId(trendScreen, x) } : x === 'IN' && (ibdLeaders || commoditiesMode) ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
+          {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(trendScreen ? { screen: 'ss:' + trendScreenId(trendScreen, x) } : x === 'IN' && commoditiesMode ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
         <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
         <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
@@ -662,9 +664,9 @@ export default function CommandCenter() {
             </button>)}
             {TREND_SCREENS.map(screen => <button key={screen.id} type="button" aria-pressed={trendScreen === screen.id}
               onClick={() => { save({ screen: 'ss:' + trendScreenId(screen.id, m) }); setSort(null); setSym(null); }}>{screen.name}</button>)}
-            {m === 'US' && <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
+            <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
               <b>17</b> {IBD_LEADERS_NAME}
-            </button>}
+            </button>
             <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSort(null); }}>Commodities</button>
           </div>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
@@ -678,19 +680,19 @@ export default function CommandCenter() {
           <div><ScoreHistory market={m}/></div>
           <div className="mc-cc-plain">
             {ibdLeaders ? <>
-              <div className="mc-mseg" role="group" aria-label="IBD-style view">
+              {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">
                 <button type="button" aria-pressed={!ibdReference} onClick={() => { setIbdReference(false); setSort(null); setSym(null); }}>Portal ranking</button>
                 <button type="button" aria-pressed={ibdReference} onClick={() => { setIbdReference(true); setSort(null); setSym(null); }}>Reference screenshot</button>
-              </div>
+              </div>}
               <div>{ibdReference ? `Undated reference · ${ibdCoverage}/50 tickers in the US snapshot · ${ibdOverlap} overlap with portal selections`
                 : ibdWeekly ? `Weekly selection · close ${ibdWeekly.session} · ${ibdList?.length ?? 0}/50 qualified`
-                : ibdComparison?.session ? `Preview · close ${ibdComparison.session} · ${ibdList?.length ?? 0}/50 qualified` : 'Waiting for completed US market data.'}</div>
+                : ibdComparison?.session ? `Preview · close ${ibdComparison.session} · ${ibdList?.length ?? 0}/50 qualified` : 'Waiting for completed market data.'}</div>
               {!!ibdProxyCount && !ibdReference && <small>{ibdProxyCount} use a 50-day proxy until 10-week data is available.</small>}
               <details><summary>Selection rules</summary>
-                <div>NYSE, Nasdaq or NYSE American with quarterly filing data. Close ≥ $10, ≥ $15M average daily traded, above the 10-week average, and portal RS and composite both 90+. Weekly selections use the final completed session of the week.</div>
+                <div>{ibdRules.listing} with quarterly filing data. Close ≥ {ibdRules.priceText}, ≥ {ibdRules.volumeText} average daily traded, above the 10-week average, and portal RS and composite both 90+. Weekly selections use the final completed session of the week.</div>
                 <div>Portal composite uses RS (50%), EPS growth (25%), sales growth, operating margin and ROE (15%), accumulation (5%), and industry strength (5%). IBD’s exact ratings and selection are proprietary.</div>
               </details>
-              <NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink>
+              {m === 'US' && <><NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink></>}
             </> : portfolio ? <>
               <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed.
               <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>

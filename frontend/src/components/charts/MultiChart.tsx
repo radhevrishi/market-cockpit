@@ -334,7 +334,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       const j = hit ?? await (r as any).json().catch(() => null);
       if (signal?.aborted || wantUrlRef.current !== forUrl) return;
       if (!r.ok || !j?.ok || !j.bars) throw new Error(j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`);
-      if (commoditySpec(c.t) && j.ticker !== c.t) throw new Error(`The price feed returned a different contract for ${c.t}.`);
+      if (commoditySpec(c.t) && (j.ticker !== c.t || j.symbol !== c.t)) throw new Error(`The price feed returned a different contract for ${c.t}.`);
       const b = j.bars;
       const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null, ...(b.s ? { s: b.s[i] } : {}) }));
       const n = bars.length;

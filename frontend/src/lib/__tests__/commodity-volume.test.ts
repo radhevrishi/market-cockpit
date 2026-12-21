@@ -96,3 +96,22 @@ test('commodity chart API returns per-bar notional and one venue-specific daily 
       { symbol: 'ZC=F', price: 449, change: 0, asOf: '2026-11-20', dollarVolume: 8_980_000, average20: 8_980_000 });
   } finally { global.fetch = original; _resetChartDataForTests(); _setChartSeriesStore(null); }
 });
+
+test('a provider response with another futures symbol never enters the shared chart cache', async () => {
+  const { chartFetch, sharedChartCache } = await import('../chart-load-cache');
+  const url = cellUrl({ t: 'SI=F', m: 'US', tf: 'D' });
+  const original = global.fetch;
+  try {
+    global.fetch = (async () => Response.json({ ok: true, ticker: 'SI=F', symbol: 'GC=F', bars: {} })) as typeof fetch;
+    const rejected = await chartFetch(url);
+    assert.equal(rejected.status, 502);
+    assert.equal(sharedChartCache().has(url), false);
+    global.fetch = (async () => Response.json({ ok: true, ticker: 'SI=F', symbol: 'SI=F', bars: {} })) as typeof fetch;
+    const retried = await chartFetch(url);
+    assert.equal(retried.ok, true);
+    assert.equal((await retried.json()).symbol, 'SI=F');
+  } finally {
+    global.fetch = original;
+    sharedChartCache().delete(url);
+  }
+});

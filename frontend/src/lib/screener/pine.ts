@@ -238,7 +238,7 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   let vw: VwapFigures = {};
   try { vw = vwapFigures(bars, ipoD != null ? new Date(ipoD * DAY).toISOString().slice(0, 10) : null, src?.ern ?? null, src?.histFrom ?? null); } catch { vw = {}; }
   return {
-    ...techFigures(recent), ...(src?.market === 'US' ? { sma10W: tenWeekAverage(done, now) } : {}), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
+    ...techFigures(recent), ...(src?.market ? { sma10W: tenWeekAverage(done, now, src.market) } : {}), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
     patW: w.pat, scanW: w.scan, patM: m.pat, scanM: m.scan,
     ...(lv ? { patLive: lv.pat, scanLive: lv.scan } : {}),
     ...(scanPx != null ? { scanPx, scanAt: recent.d[n - 1] } : {}), scanSrc: src?.src || 'yahoo', ...(src?.ex ? { scanEx: src.ex } : {}),
