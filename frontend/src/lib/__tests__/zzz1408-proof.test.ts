@@ -34,6 +34,11 @@ test('real statements still count', () => {
   assert.match(tr(ti('The company acquired 100% of ABC Ltd, a business which makes valves.')), /Acquisition/);
   assert.match(tr(ti('We continue gaining market share in the segment.')), /Consolidation/);
 });
+test('live follow-ups: U.S. is not a sentence end; production of a named part counts', () => {
+  assert.equal(ti('We secured repeat orders from the U.S. customer.', 'We won orders worth ₹50 crore.').stage, 9);
+  assert.equal(ti('Commercial production of our extruded axle beam has commenced.').stage, 6);
+  assert.ok((ti('These initiatives are aimed at new plant commissioned capacity.').stage ?? 0) < 3);
+});
 test('stage 10 needs a first round before it', () => {
   assert.equal(ti('We expanded our capacity to 40,000 tonnes.').stage, 3);
   assert.equal(ti('The first plant was commissioned in 2024.', 'Orders worth ₹200 Cr were received.', 'We doubled our capacity in October.').stage, 10);
@@ -61,6 +66,7 @@ test('guidance raise in points is not the old rate; board approval of results is
 test('exchange query and results press release are classified right', () => {
   assert.notEqual(classifyNse('Clarification - Financial Results', 'The Exchange has sought clarification with respect to financial results').kind, 'RESULTS');
   assert.equal(classifyNse('Press Release', 'Talbros reports Q2 FY27 revenue up 23% and EBITDA of ₹45 crore; orders worth ₹400 crore').kind, 'RESULTS');
+  assert.equal(classifyNse('', 'The Exchange has sought clarification from Nelcast Limited for the quarter ended 30-Sep-2026 with respect to Regulation 33 of the SEBI rules').importance, 0);
   assert.equal(classifyNse('Press Release', 'Azad bags order worth ₹400 crore').kind, 'ORDER');
   assert.equal(classifyNse('Outcome of Board Meeting', 'submitted unaudited financial results for the quarter').kind, 'RESULTS');
 });

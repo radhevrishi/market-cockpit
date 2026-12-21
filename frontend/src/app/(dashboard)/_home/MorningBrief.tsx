@@ -354,7 +354,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         try { const f = usPresetFilters(); for (const b of getUsConvictionList()) { try { if (passesUsConvictionFilter(b, f)) benchUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
         const [ci, cu] = await Promise.all([
           fetch(`/api/v1/earnings/calendar?from=${from}&to=${to}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          (async () => { for (let k = 0; k < 2; k++) { const r = await fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: AbortSignal.timeout(k ? 30_000 : 15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r) return r; } return null; })(),
         ]);
         if (alive) { if (inSyms.length) gate('India calendar', !!ci?.by_date, 'the India results calendar could not be read'); if (usSyms.length) gate('US calendar', !!cu?.days, 'the US results calendar could not be read'); }
         const out: Array<{ sym: string; m: Mk; days: number; name?: string; when?: string; held: boolean }> = [];
@@ -624,7 +624,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
             </div>
             {actionItems.map((a, i) => (
               <Line key={a.key} href={a.href} color={a.color}
-                left={<><span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}>{i + 1}.</span> <Flag m={a.m} /> {a.sym} · <span style={{ color: a.color }}>{a.kind}</span> — {a.head}</>}
+                left={<><span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}>{i + 1}.</span> <Flag m={a.m} /> {a.sym} · <span style={{ color: a.color }}>{a.kind}</span> {a.act === 'SELL_NEW' ? null : <> — {a.head.replace(/^warning — /, '')}</>}</>}
                 right={<span style={{ color: a.color }}>{a.eur != null ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 700, marginRight: 8 }}>{eur(a.eur)}</span> : null}{a.right}</span>}
                 sub={a.sub} />
             ))}

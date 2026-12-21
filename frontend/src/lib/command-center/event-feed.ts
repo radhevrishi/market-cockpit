@@ -53,7 +53,7 @@ export function classifyNse(descIn: string, textIn: string): { kind: EvKind; ton
   if (has(/financial results?|results? for the (?:quarter|half|year)|unaudited|audited (?:standalone|consolidated)/i, all) && !has(/intimation|to consider|will be held|is scheduled|prior intimation|clarification|reply to/i, all))
     return t('Results filed', 'RESULTS', 3);
   // zzz1408 — the exchange's own query is not a result; a results press release that mentions orders is a result, not an order win
-  if (has(/clarification|reply to/i, all) && has(/financial results?|results?/i, all)) return t('Exchange query about the results (not a new result)', 'OTHER', 0);
+  if (has(/exchange ha[sd] sought clarification/i, all) || (has(/clarification|reply to/i, all) && has(/financial results?|results?/i, all))) return t('Exchange query to the company (not a new result)', 'OTHER', 0);
   // (only when the release OPENS as a results release: "X reports Q2 FY27 revenue …"; an order "to be executed in Q4", a rating note quoting
   // Q2 revenue or an acquired company's quarter is not one)
   if (has(/press release|media release|updates?\b|outcome of board/i, desc)
