@@ -23,7 +23,7 @@ test('five lines: about, catalysts (routine left out), ladder, transformations, 
   assert.doesNotMatch(lines[1].text, /Analyst meet|Old deal/);
   assert.match(lines[2].text, /stage 5 .* sweet spot/);
   assert.match(lines[3].text, /3 showing: New product line, Mix shift, Export growth/);
-  assert.match(lines[4].text, /Score 62\/100 · ADD · evidence 7 of 11 · numbers 1\/5 pass · also passes: Earnings momentum/);
+  assert.match(lines[4].text, /Score 62\/100 · good proof · evidence 7 of 11 · numbers 1\/5 pass · also passes: Earnings momentum/);
 });
 
 test('no screener read: says so instead of guessing', () => {

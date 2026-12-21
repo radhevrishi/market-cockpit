@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cleanLabTicker } from '@/lib/company-lab/server';
 import { yahooAbout } from '@/lib/us-prices';
-import { officialEvents } from '@/lib/command-center/event-feed-server';
+import { GET as eventsGET } from '../events/route';
 import { screenOne } from '@/lib/ai-screeners/server';
 import { isLender } from '@/lib/ai-screeners/core';
 import { companyBrief } from '@/lib/command-center/company-brief';
@@ -25,7 +25,9 @@ export async function GET(req: NextRequest) {
   const aboutHit = ABOUT.get(key);
   const [about, ev, one] = await Promise.all([
     aboutHit && Date.now() - aboutHit.at < 7 * 86_400_000 ? aboutHit.v : yahooAbout(ticker, market === 'IN' ? '.NS' : '').catch(() => null),
-    officialEvents(market, ticker, from, today).catch(() => ({ events: [], error: 'unavailable' })),
+    // zzz1404 — the same feed as the Events panel (official filings + graded results + archives), not filings alone
+    eventsGET(new NextRequest(new URL(`/api/v1/command-center/events?feed=1&market=${market}&ticker=${encodeURIComponent(ticker)}&days=200`, req.nextUrl.origin)))
+      .then((r) => r.json()).then((j: any) => ({ events: Array.isArray(j?.events) ? j.events : [] })).catch(() => ({ events: [] as any[] })),
     screenOne(market, ticker).catch(() => null),
   ]);
   if (about) { ABOUT.set(key, { at: Date.now(), v: about }); if (ABOUT.size > 500) ABOUT.delete(ABOUT.keys().next().value!); }

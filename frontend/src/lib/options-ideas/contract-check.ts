@@ -151,8 +151,11 @@ export function checkContracts(inp: CheckInput): CheckResult {
       rows.push({ ...base, checks, passes, warns, fails, meetsAll: fails === 0, score });
     }
   }
-  rows.sort((a, b) => Number(b.meetsAll) - Number(a.meetsAll) || b.score - a.score || (b.probability ?? 0) - (a.probability ?? 0) || (a.spreadPct ?? 99) - (b.spreadPct ?? 99));
-  const note = !rows.length ? (scanned ? 'Contracts were found but none had a usable price.' : 'No contracts 20–220 days out within −15% … +20% of the price.') : null;
+  // zzz1404 — fewer failed rules first (a contract with no bid used to top the list on score alone)
+  rows.sort((a, b) => Number(b.meetsAll) - Number(a.meetsAll) || a.fails - b.fails || Number(b.bid != null) - Number(a.bid != null) || b.score - a.score || (b.probability ?? 0) - (a.probability ?? 0) || (a.spreadPct ?? 99) - (b.spreadPct ?? 99));
+  const noBid = rows.filter((r) => r.bid == null).length;
+  const note = !rows.length ? (scanned ? 'Contracts were found but none had a usable price.' : 'No contracts 20–220 days out within −15% … +20% of the price.')
+    : noBid > rows.length / 2 ? `${noBid} of ${rows.length} contracts show no live bid — the market is probably closed. Spread, bid and probability checks are reliable only during trading hours.` : null;
   return { side, spot, rows, chartChecks: chartChecks(inp.chart, side), scanned, note };
 }
 

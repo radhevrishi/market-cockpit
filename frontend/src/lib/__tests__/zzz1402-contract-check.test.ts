@@ -50,3 +50,11 @@ test('EMA facts: rising series is rising and above', () => {
   assert.equal(e.rising, true);
   assert.ok(e.v! < c[c.length - 1]);
 });
+
+test('a contract with no bid ranks below one with fewer failed rules; closed-market note', () => {
+  const T = 90 / 365, mid = bs(100, 105, T, 0.04, 0.3, true).price;
+  const r = checkContracts({ chain: chain('2027-03-19', [q(100, null, 9, { iv: 0.3 }), q(105, mid * 0.99, mid * 1.01, { iv: 0.6, oi: 50 })]), spot: 100, market: 'US', side: 'call', now: NOW, multiplier: 100 });
+  assert.equal(r.rows[0].strike, 105);
+  const closed = checkContracts({ chain: chain('2027-03-19', [q(100, null, 9), q(105, null, 5)]), spot: 100, market: 'US', side: 'call', now: NOW, multiplier: 100 });
+  assert.match(closed.note ?? '', /market is probably closed/);
+});

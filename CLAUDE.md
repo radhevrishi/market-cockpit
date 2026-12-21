@@ -5060,3 +5060,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   the contract checker said "source refused"). `inChain` now reads `/api/option-chain-contract-info` (expiries) and
   `/api/option-chain-v3?type=Equity&symbol=&expiry=` per expiry (≤ 6, merged by `mergeChains`); old address kept as a last try. NSE
   v3 rows: buyPrice1/sellPrice1/buyQuantity1/sellQuantity1 (bid / ask / sizes). Brief catalyst lines cut at a word end (`clip`).
+- zzz1404 (21 Dec): live test of zzz1402/1403. Command Center brief reads the SAME event feed as the Events panel
+  (events route `?feed=1`, incl. graded India results — India catalysts were empty because `officialEvents` alone has no graded
+  results); TI verdict in the brief in plain words (AVOID = "no proof yet", not a sell call). Contract checker: fewer failed rules
+  first, then contracts with a live bid (a no-bid contract had topped the list), note when most contracts have no bid ("market
+  probably closed"). Checked OK live: US / India calls + puts, budget, unknown ticker, non-F&O India name, both portfolio screens
+  (India 52, US 17), Codex screens Potential J-Curve / All-Time High / Early Stage 2, New Stocks 7 days, Reject.

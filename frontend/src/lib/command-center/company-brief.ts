@@ -12,6 +12,7 @@ export interface BriefInput {
 
 const ROUTINE = new Set(['MEETING', 'REPORT', 'OTHER', 'MGMT']);
 const KIND_WORD: Record<string, string> = { RESULTS: 'Results', GUIDANCE: 'Guidance', ORDER: 'Order', CAPACITY: 'Capacity', RATING: 'Rating', DEAL: 'Deal', FUNDRAISE: 'Fund-raise', INSIDER: 'Insider', CORP_ACTION: 'Corporate action', LEGAL: 'Legal' };
+const VERDICT_WORD: Record<string, string> = { BUILD: 'strong proof', ADD: 'good proof', WATCH: 'some proof', EARLY: 'early — little proof', AVOID: 'no proof yet', NA: 'not scored' };
 const SCREEN_NAME: Record<string, string> = { TI: 'Transformation', EPS: 'EPS 5-bagger', HB: '100-bagger', EM: 'Earnings momentum', RC: 'Rotation', BB: 'Base breakout' };
 /** cut at a word end, never mid-word */
 export const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const sp = t.slice(0, n + 1).lastIndexOf(' '); return (sp > n * 0.6 ? t.slice(0, sp) : t.slice(0, n)).replace(/[\s,;:(·-]+$/, '') + '…'; };
@@ -58,7 +59,7 @@ export function companyBrief(x: BriefInput): BriefLine[] {
     tone: trList.length >= 3 ? 'pos' : trList.length ? undefined : 'muted' });
   const ev = get('evid'), numbersOk = ti.checks.filter((c) => c.id.startsWith('v-') && c.state === 'pass').length;
   const others = x.passes.filter((p) => p !== 'TI' && SCREEN_NAME[p]).map((p) => SCREEN_NAME[p]);
-  lines.push({ icon: '✅', label: 'Story → Evidence', text: `Score ${ti.score}/100 · ${ti.verdict} · evidence ${ev?.why.split(' — ')[0] ?? '—'} · numbers ${numbersOk}/5 pass${others.length ? ` · also passes: ${others.join(', ')}` : ''}${ti.missing.length ? ` · still missing: ${ti.missing.slice(0, 2).join('; ')}` : ''}`,
-    tone: ti.verdict === 'BUILD' || ti.verdict === 'ADD' ? 'pos' : ti.verdict === 'AVOID' ? 'neg' : undefined });
+  lines.push({ icon: '✅', label: 'Story → Evidence', text: `Score ${ti.score}/100 · ${VERDICT_WORD[ti.verdict] ?? ti.verdict} · evidence ${ev?.why.split(' — ')[0] ?? '—'} · numbers ${numbersOk}/5 pass${others.length ? ` · also passes: ${others.join(', ')}` : ''}${ti.missing.length ? ` · still missing: ${ti.missing.slice(0, 2).join('; ')}` : ''}`,
+    tone: ti.verdict === 'BUILD' || ti.verdict === 'ADD' ? 'pos' : ti.verdict === 'AVOID' ? 'muted' : undefined });
   return lines;
 }
