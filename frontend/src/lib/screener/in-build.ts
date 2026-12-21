@@ -259,7 +259,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const sales = f?.salesTTM ?? null;
   const earnIso = f?.earnD ?? store?.qSeen?.at ?? null;
   const currentSession = lastCompletedSession('IN', observedAt);
-  const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
+  const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt), f?.earnD);
   return {
     ...trendSnapshotFields(tf, currentSession, 'IN'),
     ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
@@ -361,8 +361,9 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
     athEligible: (t) => (figuresOf(funds.get(t))?.shares ?? 0) * latest.px[t][0] >= trendCap('IN'),
     jCurveFiling: (t) => {
       const result = resultFor(t);
-      const quarter = linkIndiaQuarter(figuresOf(funds.get(t))?.trendQuarter, result?.d, result?.periodEnd, today);
-      return quarter?.jcFiling != null ? result.d : null;
+      const f = figuresOf(funds.get(t));
+      const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, today, f?.earnD);
+      return quarter?.jcFiling != null ? new Date(quarter.jcFiling * 86_400_000).toISOString().slice(0, 10) : null;
     },
     due: (s) => !s || s.d !== latest.date,
     budgetMs: Math.max(30_000, Math.min(3.5 * 60_000, deadline - Date.now() - 2.5 * 60_000)),

@@ -49,11 +49,11 @@ export interface ScreenRow {
   exch?: string[] | null;    // exchanges the stock trades on: NASDAQ / NYSE / AMEX, or NSE / BSE
   // ── price-based (daily bars) ─────────────────────────────────────────────────────────────────────────────────────────
   jcPeriod?: number; jcFiling?: number; jcSession?: number;  // UTC days
-  jcRevenue?: number; jcIncome?: number; jcMargin?: number; jcPriorMargin?: number; jcMarginGrowth?: number;
+  jcRevenue?: number; jcIncome?: number; jcMargin?: number; jcPriorMargin?: number; jcMarginGrowth?: number; jcMarginPp?: number; jcTurn?: number;
   jcReaction?: number; jcClose?: number; jcStop?: number;
   athPrice?: number; athDate?: number; athSession?: number; athDays?: number; athGap?: number;
   etDebtEquity?: number;
-  etEma30?: number; etEma40?: number; etGap?: number; etRs26?: number; etSession?: number;
+  etEma30?: number; etEma40?: number; etGap?: number; etRs26?: number; etSession?: number; etCross?: number;
   sma10W?: number | null;    // average of the last ten completed US weekly closes
   sma21?: number | null; sma100?: number | null; sma150?: number | null;
   ema10?: number | null; ema21?: number | null; ema50?: number | null; ema200?: number | null;

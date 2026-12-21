@@ -5056,3 +5056,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (`yahooAbout`), last 6 months' notable filings, ladder stage / 15 transformations / Story → Evidence from AI Screeners TI
   (`screenOne` — any company in the snapshot, lenders not scored). Reviewed Codex PRs #81–#90 (new setups 7-day window, reject,
   chart fundamentals, tradebook price recovery) — correct as shipped.
+- zzz1403 (21 Dec): trend screens from PR #91 tightened (owner asked for a review). J-Curve: margin test is +1 percentage point
+  (`jcMarginPp`; the relative 10% passed 2.0% → 2.2% and failed 30% → 32.9%), a year-ago loss → profit quarter counts (`jcTurn`,
+  growth vs |loss|; loss → smaller loss still does not), `perf1Y < 200` (owner: first-stage names only, as choke-themes `lateCurve`),
+  India filing falls back to the screener.in page's results date when 1–75 days after the quarter (`J_CURVE_FILING_DAYS`; before,
+  only Earnings-Opportunities-graded companies could ever pass). Early Stage 2: `etCross` = weeks since the 30W EMA crossed above the
+  40W EMA, must be ≤ 26 (a pullback in an old uptrend passed before). TREND_SCREENS_VERSION 2 (one re-read).
