@@ -1,4 +1,5 @@
 // zzz937 — server-only: daily OHLCV for the /charts page from Yahoo's chart API, India via .NS (falling back to .BO).
+import { commoditySpec } from './commodities';
 import { yahooCandidates } from './yahoo-symbol';
 // Kept in memory only (a few minutes) — chart series are large and must not go to Redis.
 import type { Bar, Market } from './chart-math';
@@ -11,7 +12,7 @@ export type DataRange = '2y' | '5y' | '10y' | 'max';
 export const DATA_RANGES: DataRange[] = ['2y', '5y', '10y', 'max'];
 
 export interface DailySeries {
-  symbol: string; name: string | null; currency: string | null; exchange: string | null; bars: Bar[];
+  symbol: string; name: string | null; currency: string | null; exchange: string | null; bars: Bar[]; source?: string;
   /** zzz967 (DT-01) — provenance: Yahoo's own granularity, the quote time, and whether the newest bar was built from the quote */
   granularity?: string | null;
   quoteAt?: string | null;
@@ -244,6 +245,10 @@ function fetchShared(market: Market, ticker: string, range: DataRange, exchange:
     for (const sym of yahooSymbolsFor(market, ticker, exchange)) {
       data = await fetchYahooDaily(sym, range);
       if (data) break;
+    }
+    if (!data && market === 'US' && commoditySpec(ticker)) {
+      const { readCommodityHistory } = await import('./commodity-history');
+      data = await readCommodityHistory(ticker, range);
     }
     const at = Date.now();
     const prev = _cache.get(key);

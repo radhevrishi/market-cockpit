@@ -3,6 +3,8 @@
 // drawings / settings shapes (stored in the browser and synced to the owner's database through user-vault-keys).
 
 import { atrSeries } from './atr';
+import { commoditySymbol } from './commodities';
+
 export interface Bar { t: number; o: number; h: number; l: number; c: number; v: number }
 export type Market = 'IN' | 'US';
 
@@ -35,10 +37,12 @@ export const RANGE_KEYS: RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', '5Y', 'All
 export const IN_TICKER_RE = /^[A-Z0-9][A-Z0-9&-]{0,19}$/;
 export const US_TICKER_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 export function validTicker(market: Market, ticker: string): boolean {
-  return (market === 'IN' ? IN_TICKER_RE : US_TICKER_RE).test(ticker);
+  return (market === 'US' && commoditySymbol(ticker) === ticker) || (market === 'IN' ? IN_TICKER_RE : US_TICKER_RE).test(ticker);
 }
 /** Upper-case, drop exchange prefixes / suffixes the owner may paste (NSE:ABC, ABC.NS). */
 export function cleanTicker(raw: string): string {
+  const future = commoditySymbol(raw);
+  if (future) return future;
   let t = String(raw || '').trim().toUpperCase();
   t = t.replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX|NYSEARCA|BATS):/, '');
   t = t.replace(/\.(NS|BO)$/, '');

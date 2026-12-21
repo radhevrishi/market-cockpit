@@ -4,7 +4,8 @@
 // zzz948 — all of the owner's own TradingView screens are built in (grouped USA / India, under their TradingView names), with
 // "≥ another field", "within 0–10% above", exchange and date filters, and a note on a filter whose data is still being filled.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
+import NavLink from '@/components/NavLink';
+import CommodityList from '@/components/charts/CommodityList';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import type { ScreenRow, ScreenMarket } from '@/lib/screener/types';
 import { HIDDEN_SCREENS_KEY, readHiddenScreens, writeHiddenScreens } from '@/lib/screener/screen-picker';
 import { fcfmSourceText, 
@@ -85,6 +86,7 @@ function firstScreen(): Screen {
 }
 
 export default function StockScreener() {
+  const [commoditiesOpen, setCommoditiesOpen] = useState(false);
   const [light, toggleLight] = useWorkspaceLight();   // zzz954: shared white / dark choice
   // zzz957: "exact figures only" — approximate (≈) figures fail filters instead of passing on an assumption; remembered here
   const [exactOnly, setExactOnly] = useState(() => { try { return localStorage.getItem('mc:screener-exact:v1') === '1'; } catch { return false; } });
@@ -642,6 +644,7 @@ export default function StockScreener() {
       {/* ── top bar: title · market · screen · Save · ⋯ ─────────────────────────────────────────────────────────── */}
       <div className="mcss-top">
         <h1 className="mcss-title">Stock Screener</h1>
+        <button type="button" className="mcss-btn" aria-expanded={commoditiesOpen} onClick={() => setCommoditiesOpen(v => !v)}>Commodities</button>
         <span className="mcss-seg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((m) => <button key={m} type="button" aria-pressed={market === m} title={m === market ? undefined : `Open your last ${m === 'US' ? 'USA' : 'India'} screen (use ⋯ → "Copy these rules to ${m === 'US' ? 'USA' : 'India'}" to carry this screen over)`} onClick={() => switchMarket(m)}>{m === 'US' ? '🇺🇸 USA' : '🇮🇳 India'}</button>)}
         </span>
@@ -682,6 +685,7 @@ export default function StockScreener() {
           <button type="button" className="mcss-btn sm" onClick={() => setPendingSwitch(null)}>Stay</button>
         </div>
       ) : null}
+      {commoditiesOpen && <CommodityList />}
       {draftNote ? <div className="mcss-row" style={{ fontSize: 12.5, color: C.amber }}>✎ {draftNote} <button type="button" className="mcss-btn sm" onClick={() => save(false)}>Save</button> <button type="button" className="mcss-btn sm" onClick={discardDraft}>Discard draft</button></div> : null}
       {impact ? (
         <div className="mcss-note">

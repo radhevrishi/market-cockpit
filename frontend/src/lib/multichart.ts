@@ -1,7 +1,8 @@
 // zzz1088 — the multi-chart page's state: 1, 2 or 4 charts side by side, each with its own symbol, market and timeframe (daily /
 // weekly / monthly, or intraday 5 / 15 / 60 minutes with an optional session VWAP). "Same timeframe" makes one timeframe apply to
 // every chart. Kept in this browser ('mc:multichart:v1'). Pure.
-import { IN_TICKER_RE, US_TICKER_RE, type Market } from './chart-math';
+import { validTicker, type Market } from './chart-math';
+import { commoditySymbol, commoditySpec } from './commodities';
 import { isIntraday, type IntradayTf } from './intraday';
 
 export type GridTf = 'D' | 'W' | 'M' | IntradayTf;
@@ -22,7 +23,7 @@ const DEFAULT_CELLS: GridCell[] = [
 export const defaultGrid = (): GridState => ({ n: 2, sync: false, cells: DEFAULT_CELLS.map((c) => ({ ...c })) });
 
 const isTf = (x: unknown): x is GridTf => typeof x === 'string' && (GRID_TFS as readonly string[]).includes(x);
-export const validFor = (m: Market, t: string) => (m === 'IN' ? IN_TICKER_RE : US_TICKER_RE).test(t);
+export const validFor = validTicker;
 
 export function cleanGrid(raw: unknown): GridState {
   const d = defaultGrid();
@@ -35,7 +36,7 @@ export function cleanGrid(raw: unknown): GridState {
     const t = typeof c?.t === 'string' ? c.t.trim().toUpperCase() : '';
     const ok = !!t && validFor(m, t);
     const ex: 'NSE' | 'BSE' | undefined = ok && m === 'IN' && (c?.x === 'BSE' || c?.x === 'NSE') ? c.x : undefined;
-    cells.push({ t: ok ? t : d.cells[i].t, m: ok ? m : d.cells[i].m, tf: isTf(c?.tf) ? c.tf : d.cells[i].tf, vwap: typeof c?.vwap === 'boolean' ? c.vwap : true, ...(ex ? { x: ex } : {}) });
+    cells.push({ t: ok ? t : d.cells[i].t, m: ok ? m : d.cells[i].m, tf: commoditySpec(t) && isIntraday(c?.tf) ? 'D' : isTf(c?.tf) ? c.tf : d.cells[i].tf, vwap: typeof c?.vwap === 'boolean' ? c.vwap : true, ...(ex ? { x: ex } : {}) });
   }
   return { n, sync: !!x.sync, cells };
 }
@@ -50,6 +51,8 @@ export function gridFromParams(base: GridState, tParam: string | null, mParam: s
   list.forEach((raw, i) => {
     let m: Market = def, t = raw;
     let x: 'NSE' | 'BSE' | undefined;
+    const future = commoditySymbol(raw);
+    if (future) { cells[i] = { t: future, m: 'US', tf: isIntraday(cells[i].tf) ? 'D' : cells[i].tf, vwap: cells[i].vwap }; return; }
     const p = raw.match(/^(NSE|BSE|US|NYSE|NASDAQ|AMEX):(.+)$/);
     if (p) { m = p[1] === 'NSE' || p[1] === 'BSE' ? 'IN' : 'US'; t = p[2]; if (p[1] === 'NSE' || p[1] === 'BSE') x = p[1]; }
     if (validFor(m, t)) { const { x: _old, ...rest } = cells[i]; void _old; cells[i] = { ...rest, t, m, ...(x ? { x } : {}) }; }
@@ -78,9 +81,9 @@ export const EXCHANGE_TZ: Record<Market, string> = { IN: 'Asia/Kolkata', US: 'Am
  *  zoom; `reload`: an earlier candle was corrected (a provider revision, a split / rebase) or the window moved — the whole set is
  *  redrawn (the page restores the zoom and scroll position). */
 export type PollPlan = { kind: 'tail'; from: number } | { kind: 'reload' };
-type PollBar = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
+type PollBar = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number; dollarVolume?: number | null };
 const sameBar = (a: PollBar, b: PollBar | undefined) => !!b && a.timestamp === b.timestamp && a.open === b.open && a.high === b.high
-  && a.low === b.low && a.close === b.close && (a.volume ?? 0) === (b.volume ?? 0);
+  && a.low === b.low && a.close === b.close && (a.volume ?? 0) === (b.volume ?? 0) && a.dollarVolume === b.dollarVolume;
 export function pollPlan(prior: readonly PollBar[], next: readonly PollBar[]): PollPlan {
   if (!prior.length || !next.length || next.length < prior.length - 1) return { kind: 'reload' };
   for (let i = 0; i < prior.length - 1; i++) if (!sameBar(prior[i], next[i])) return { kind: 'reload' };

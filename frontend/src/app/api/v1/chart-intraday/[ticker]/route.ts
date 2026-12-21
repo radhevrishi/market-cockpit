@@ -2,6 +2,9 @@
 // Regular-session intraday bars (Yahoo chart API, includePrePost=false) with each bar's exchange session date, for the multi-chart
 // page's intraday views and session VWAP. Public market data; memory cache only (60 s for 5-minute bars, 3 min otherwise).
 import { NextRequest, NextResponse } from 'next/server';
+import { commoditySpec } from '@/lib/commodities';
+import { barDollarVolume, inrToUsdRate } from '@/lib/dollar-volume';
+import { getDailySeries as getFxDailySeries } from '@/lib/chart-data';
 import { cleanTicker, validTicker, type Market } from '@/lib/chart-math';
 import { yahooSymbolsFor } from '@/lib/chart-data';
 import { INTRADAY_META, isIntraday, parseYahooIntraday, type IntradaySeries, type IntradayTf } from '@/lib/intraday';
@@ -36,6 +39,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
   const exchange = sp.get('exchange') === 'BSE' ? 'BSE' : sp.get('exchange') === 'NSE' ? 'NSE' : undefined;
   const ticker = cleanTicker(decodeURIComponent(raw || ''));
   if (!validTicker(market, ticker)) return NextResponse.json({ ok: false, error: 'That does not look like a ticker.' }, { status: 400 });
+  if (commoditySpec(ticker)) return NextResponse.json({ ok: false, error: 'Commodity futures support daily, weekly and monthly bars.' }, { status: 400 });
   const interval = String(sp.get('interval') || '5m');
   if (!isIntraday(interval)) return NextResponse.json({ ok: false, error: 'interval must be 5m, 15m or 60m.' }, { status: 400 });
   const ttl = interval === '5m' ? 60_000 : 180_000;
@@ -47,9 +51,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
   if (!p) { p = load(yahooSymbolsFor(market, ticker, exchange), interval, market).finally(() => _inflight.delete(key)); _inflight.set(key, p); }
   const s = await p;
   if (!s) return NextResponse.json({ ok: false, error: `No ${INTRADAY_META[interval].label} bars found for ${ticker}. Intraday bars come from Yahoo and cover the ${INTRADAY_META[interval].days}; some small companies have none.` }, { status: 404 });
+  const fx = s.currency === 'INR' ? await getFxDailySeries('US', 'USDINR', '2y').catch(() => null) : null;
+  const rates = new Map(fx?.bars.map(b => [new Date(b.t).toISOString().slice(0, 10), b.c] as const));
+  const dv = s.bars.map(b => {
+    const rate = s.currency === 'USD' ? 1 : s.currency === 'INR' ? inrToUsdRate(b.s, rates) : null;
+    return rate === null ? null : barDollarVolume(b.c, b.v, 1, rate);
+  });
   const body = {
     ok: true, ticker, market, interval, symbol: s.symbol, name: s.name, currency: s.currency, exchange: s.exchange, tz: s.tz, lastLive: s.lastLive,
-    bars: { t: s.bars.map((b) => b.t), o: s.bars.map((b) => b.o), h: s.bars.map((b) => b.h), l: s.bars.map((b) => b.l), c: s.bars.map((b) => b.c), v: s.bars.map((b) => Math.round(b.v)), s: s.bars.map((b) => b.s) },
+    bars: { t: s.bars.map((b) => b.t), o: s.bars.map((b) => b.o), h: s.bars.map((b) => b.h), l: s.bars.map((b) => b.l), c: s.bars.map((b) => b.c), v: s.bars.map((b) => Math.round(b.v)), s: s.bars.map((b) => b.s), ...(dv.some(v => v !== null) ? { dv } : {}) },
     asOf: new Date().toISOString(),
     provenance: { source: 'Yahoo Finance chart API', interval, window: INTRADAY_META[interval].days, session: 'regular session only (no pre- or after-market)' },
   };

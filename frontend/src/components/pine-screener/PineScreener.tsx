@@ -11,6 +11,7 @@
 //     Screener, and any Stock screen (built-in or saved) can be the company list here ("Companies"), so the two combine;
 //   · setup cards to start from (with today's counts), a compact filter panel on the left (on top on a phone), a ranked table with
 //     fewer default columns and an expandable detail per company, and a "My portfolio" check of every holding.
+import CommodityList from '@/components/charts/CommodityList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import type { ScreenMarket, ScreenRow } from '@/lib/screener/types';
@@ -184,6 +185,7 @@ function Section({ title, hint, open, onToggle, children, id }: { title: string;
 }
 
 export default function PineScreener() {
+  const [commoditiesOpen, setCommoditiesOpen] = useState(false);
   const [light, toggleLight] = useWorkspaceLight();
   const [saved, setSaved] = useState<PineScreen[]>(() => readSaved());
   const screens = useMemo(() => {
@@ -788,6 +790,7 @@ export default function PineScreener() {
       <header style={{ display: 'grid', gap: 6 }}>
         <div className="pnx-head">
           <h1 className="pnx-title">Pine Screener</h1>
+          <button type="button" className="pnx-btn" aria-expanded={commoditiesOpen} onClick={() => setCommoditiesOpen(v => !v)}>Commodities</button>
           <span role="radiogroup" aria-label="Market" className="pnx-seg" style={{ width: 'auto' }}>
             {(['US', 'IN'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={market === m} style={{ padding: '4px 14px' }} onClick={() => { setMarket(m); setShowAll(false); setSelected(new Set()); setExpanded(null); }}>{m === 'US' ? '🇺🇸 USA' : '🇮🇳 India'}</button>)}
           </span>
@@ -797,6 +800,7 @@ export default function PineScreener() {
           <button type="button" className="pnx-btn pnx-btn-ic pnx-hide-sm" onClick={() => setHelp(true)} title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><Kbd>?</Kbd> Shortcuts</button>
           <NavLink href="/stock-screener" className="pnx-link" style={{ fontSize: 12.5 }}>Fundamentals: Stock Screener</NavLink>
         </div>
+        {commoditiesOpen && <CommodityList />}
         {/* zzz1033 — the lede line removed at the owner's request (the 'How the patterns are found' panel explains the engine) */}
       </header>
 
