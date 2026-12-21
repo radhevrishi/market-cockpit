@@ -2,6 +2,7 @@
 // 10-stage ladder, which of the 15 transformations show, and the Story → Evidence score. Only facts we already have; a missing
 // piece says so instead of guessing.
 import type { FeedEvent } from './event-feed';
+import { isSlideRunOn } from '../radar-insight';
 import type { ScreenResult, EvidenceLine, ScreenId } from '../ai-screeners/core';
 
 export interface BriefLine { icon: string; label: string; text: string; tone?: 'pos' | 'neg' | 'muted' }
@@ -39,7 +40,7 @@ export function companyBrief(x: BriefInput): BriefLine[] {
   const seen = new Set<string>(); const pick: FeedEvent[] = [];
   for (const e of cats) { const k = e.kind + ':' + e.title.slice(0, 40); if (seen.has(k)) continue; seen.add(k); pick.push(e); if (pick.length === 3) break; }
   const extraCats = pick.every((e) => e.kind === 'RESULTS')
-    ? x.evidence.filter((e) => (e.family === 'EVENT' || e.family === 'GUIDANCE' || e.family === 'RADAR') && (!e.date || e.date >= since)).slice(0, 3 - Math.min(pick.length, 1))
+    ? ['EVENT', 'GUIDANCE', 'RADAR'].flatMap((f) => x.evidence.filter((e) => e.family === f && (!e.date || e.date >= since))).slice(0, 2)
     : [];
   const famWord: Record<string, string> = { EVENT: 'Event', GUIDANCE: 'Guidance', RADAR: 'Management' };
   if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: [...pick.slice(0, extraCats.length ? 1 : 3).map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${clip(e.title, 110)}${e.grade ? ` (${e.grade})` : ''}`),
@@ -91,8 +92,11 @@ export function briefEvidence(events: readonly FeedEvent[], t: TextEvidence | nu
     else if (['ORDER', 'CAPACITY', 'DEAL', 'APPROVAL', 'PRODUCT'].includes(String(e.kind)) && e.tone !== 'neg') push('EVENT', 'Filing', line, e.date);
   }
   if (!t) return out;
-  for (const l of t.radar.slice(0, 8)) push('RADAR', 'Concall / presentation', l, null);
-  for (const g of t.guides) push('GUIDANCE', 'Guidance', g.line, g.date);
+  // a management sentence, not slide text / a page footer / a table run (zzz1405b)
+  const sentence = (l: string) => !isSlideRunOn(l) && !/\bpage \d+ of \d+\b/i.test(l) && /^[A-Z"'(]/.test(l.trim()) && (l.match(/\d/g) ?? []).length < l.length / 6
+    && /\b(we|our|the company|has|have|is|are|was|were|will)\b/i.test(l);
+  for (const l of t.radar.filter(sentence).slice(0, 8)) push('RADAR', 'Concall / presentation', l, null);
+  for (const g of t.guides) if (!/period not stated/i.test(g.line) && /[a-z]{3,}.*\d|\d.*[a-z]{3,}/i.test(g.line) && !isSlideRunOn(g.line)) push('GUIDANCE', 'Guidance', g.line, g.date);
   if (t.raised && (!t.cut || t.raised > t.cut)) push('GUIDANCE', 'Guidance', `Guidance raised ${t.raised}`, t.raised);
   for (const c of t.capex.slice(0, 4)) push('EVENT', 'Capex', c.line, c.date);
   for (const l of [...t.headlines, ...t.filings]) if (CHANGE_RE.test(l) && !ROUTINE_RE.test(l) && out.length < 30) push('EVENT', 'Filing', l, null);

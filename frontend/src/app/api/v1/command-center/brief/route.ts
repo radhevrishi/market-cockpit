@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   if ((market !== 'US' && market !== 'IN') || !ticker) return NextResponse.json({ ok: false, error: 'Invalid market or ticker' }, { status: 400 });
   const key = `${market}:${ticker}`;
   const hit = memo.get(key);
-  if (hit && Date.now() - hit.at < 30 * 60_000) return NextResponse.json(hit.v, { headers: { 'Cache-Control': 'private, max-age=600' } });
+  if (hit && Date.now() - hit.at < 30 * 60_000 && req.nextUrl.searchParams.get('debug') !== '1') return NextResponse.json(hit.v, { headers: { 'Cache-Control': 'private, max-age=600' } });
   const today = new Date().toISOString().slice(0, 10);
   const from = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10);
   const aboutHit = ABOUT.get(key);
@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
   const lines = companyBrief({ name, industry, about: about?.summary ?? null, today, events: ev.events, ti: one?.ti ?? null,
     passes: one?.passes ?? [], evidence: one?.evidence ?? [], lender: isLender(industry) });
   const v = { ok: true, market, ticker, name, lines, at: new Date().toISOString() };
+  if (req.nextUrl.searchParams.get('debug') === '1') return NextResponse.json({ ...v, evidence: extra, sources: txt && { radar: txt.radar.length, filings: txt.filings.length, guides: txt.guides.length, capex: txt.capex.length, headlines: txt.headlines.length }, ti: one?.ti });
   memo.set(key, { at: Date.now(), v }); if (memo.size > 300) memo.delete(memo.keys().next().value!);
   return NextResponse.json(v, { headers: { 'Cache-Control': 'private, max-age=600' } });
 }
