@@ -114,7 +114,7 @@ export function nseDateIso(s: string): string | null {
 }
 function nq(o: any, strike: number): ChainQuote {
   const iv = num(o?.impliedVolatility);
-  return { strike, bid: num(o?.bidprice ?? o?.buyPrice1), ask: num(o?.askPrice ?? o?.sellPrice1), last: num(o?.lastPrice), iv: iv != null && iv > 0 ? iv / 100 : null, oi: num(o?.openInterest), volume: num(o?.totalTradedVolume), bidSize: num(o?.bidQty), askSize: num(o?.askQty) };
+  return { strike, bid: num(o?.bidprice ?? o?.buyPrice1), ask: num(o?.askPrice ?? o?.sellPrice1), last: num(o?.lastPrice), iv: iv != null && iv > 0 ? iv / 100 : null, oi: num(o?.openInterest), volume: num(o?.totalTradedVolume), bidSize: num(o?.bidQty ?? o?.buyQuantity1), askSize: num(o?.askQty ?? o?.sellQuantity1) };
 }
 /** NSE equity option chain → Chain (pure; exported for tests) */
 export function parseNseChain(j: any): Chain | null {
@@ -139,12 +139,29 @@ export function parseNseChain(j: any): Chain | null {
   return { expiries, byExpiry, source: 'NSE option chain', asOf: spotAt ? new Date(spotAt).toISOString() : null,
     spot: num(rec?.underlyingValue), spotAt };
 }
+/** one Chain from several per-expiry answers (pure) */
+export function mergeChains(parts: (Chain | null)[]): Chain | null {
+  const ok = parts.filter((c): c is Chain => !!c);
+  if (!ok.length) return null;
+  const byExpiry: Chain['byExpiry'] = {};
+  for (const c of ok) for (const e of c.expiries) byExpiry[e] = c.byExpiry[e];
+  const best = ok.find((c) => c.spot) ?? ok[0];
+  return { ...best, expiries: Object.keys(byExpiry).sort(), byExpiry };
+}
 export async function inChain(symbol: string): Promise<Chain | null> {
   const k = `in:${symbol}`;
   const hit = getMemo<Chain | null>(k, CHAIN_TTL);
   if (hit !== undefined) return hit;
   let chain: Chain | null = null;
-  try { chain = parseNseChain(await nseApiFetch(`/api/option-chain-equities?symbol=${encodeURIComponent(symbol)}`, CHAIN_TTL)); } catch { chain = null; }
+  // zzz1403 — NSE retired /api/option-chain-equities (answers {}); the v3 chain needs one expiry per call, expiries from contract-info
+  try {
+    const sym = encodeURIComponent(symbol);
+    const info: any = await nseApiFetch(`/api/option-chain-contract-info?symbol=${sym}`, CHAIN_TTL);
+    const exps: string[] = (Array.isArray(info?.expiryDates) ? info.expiryDates : []).filter((e: unknown) => typeof e === 'string').slice(0, 6);
+    const parts = await Promise.all(exps.map((e) => nseApiFetch(`/api/option-chain-v3?type=Equity&symbol=${sym}&expiry=${encodeURIComponent(e)}`, CHAIN_TTL).then(parseNseChain).catch(() => null)));
+    chain = mergeChains(parts);
+    if (!chain) chain = parseNseChain(await nseApiFetch(`/api/option-chain-equities?symbol=${sym}`, CHAIN_TTL));
+  } catch { chain = null; }
   if (chain) chainError.delete(k); else chainError.set(k, 'NSE option chain could not be read from the server');
   setMemo(k, chain);
   return chain;

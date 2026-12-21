@@ -5056,3 +5056,7 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (`yahooAbout`), last 6 months' notable filings, ladder stage / 15 transformations / Story → Evidence from AI Screeners TI
   (`screenOne` — any company in the snapshot, lenders not scored). Reviewed Codex PRs #81–#90 (new setups 7-day window, reject,
   chart fundamentals, tradebook price recovery) — correct as shipped.
+- zzz1403 (21 Dec): NSE retired `/api/option-chain-equities` (answers `{}`), so every India option chain was empty (Options Ideas India +
+  the contract checker said "source refused"). `inChain` now reads `/api/option-chain-contract-info` (expiries) and
+  `/api/option-chain-v3?type=Equity&symbol=&expiry=` per expiry (≤ 6, merged by `mergeChains`); old address kept as a last try. NSE
+  v3 rows: buyPrice1/sellPrice1/buyQuantity1/sellQuantity1 (bid / ask / sizes). Brief catalyst lines cut at a word end (`clip`).

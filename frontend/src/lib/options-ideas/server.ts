@@ -397,7 +397,7 @@ export async function contractCheck(market: Mkt, tickerIn: string, opt: { side?:
   }
   const pick = (exps: string[]) => { const now = Date.now(); return exps.filter((e) => { const d = (Date.parse(e) - now) / 86_400_000; return d >= 20 && d <= 220; }).slice(0, 8); };
   const chain = market === 'US' ? await usChain(ticker, pick).catch(() => null) : await inChain(ticker).catch(() => null);
-  if (!chain) return { ...empty(`No live option chain could be read (${chainError.get(market === 'US' ? `us:${ticker}` : ticker) ?? 'source refused'}).`, s.name ?? null), multiplier };
+  if (!chain) return { ...empty(`No live option chain could be read (${chainError.get(market === 'US' ? `us:${ticker}` : `in:${ticker}`) ?? 'source refused'}).`, s.name ?? null), multiplier };
   const spot = chain.spot && chain.spot > 0 ? chain.spot : last.c;
   const ib = await benchBars(market);
   const ic = ib.map((b) => b.c);
