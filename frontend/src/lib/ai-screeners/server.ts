@@ -100,7 +100,7 @@ export async function bookCheck(m: Mkt, tickers: string[]): Promise<Array<{ t: s
 }
 
 /** zzz1402 — the Transformation read for ONE company (Command Center brief), in or out of the screens' universe. */
-export async function screenOne(m: Mkt, ticker: string): Promise<{ ti: ScreenResult | null; passes: ScreenId[]; name: string; ind: string | null; evidence: EvidenceLine[]; outOf: string | null } | null> {
+export async function screenOne(m: Mkt, ticker: string, extra: EvidenceLine[] = []): Promise<{ ti: ScreenResult | null; passes: ScreenId[]; name: string; ind: string | null; evidence: EvidenceLine[]; outOf: string | null } | null> {
   const t = bare(ticker);
   const [snap, intel] = await Promise.all([getSnapshot(m), intelMap(m)]);
   const rows: any[] = snap?.rows ?? [];
@@ -108,7 +108,7 @@ export async function screenOne(m: Mkt, ticker: string): Promise<{ ti: ScreenRes
   if (!r) return null;
   const rs = rsRanks(rows);
   const iv = intel.by.get(t);
-  const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], held: !!iv?.held, rejected: false };
+  const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: [...(iv?.ev ?? []), ...extra], held: !!iv?.held, rejected: false };
   const all = runAll(x);
   const ti = all ? all.res.TI : isLenderInd(x.ind) ? null : RUNNERS.TI(x);
   return { ti, passes: all?.passes ?? [], name: x.n, ind: x.ind, evidence: x.evidence, outOf: outOfUniverse(m, r) };

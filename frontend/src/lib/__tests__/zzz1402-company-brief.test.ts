@@ -38,3 +38,15 @@ test('clip cuts at a word end', async () => {
   assert.equal(clip('Talbros reported revenue up 23% and secured orders (more text here)', 50), 'Talbros reported revenue up 23% and secured orders…');
   assert.equal(clip('short', 50), 'short');
 });
+
+test('zzz1405 briefEvidence: business-change text becomes TI evidence; routine filings do not', async () => {
+  const { briefEvidence } = await import('../command-center/company-brief');
+  const ev = briefEvidence([
+    { id: 'a', date: '2026-11-12', kind: 'RESULTS', title: 'Results graded', grade: 'STRONG · Q2 FY27', importance: 3, tone: null, source: 'graded' } as any,
+    { id: 'b', date: '2026-10-01', kind: 'ORDER', title: 'Order received from railways', importance: 2, tone: 'pos', source: 'nse' } as any,
+  ], { radar: ['We commissioned the new 20,000 tonne foundry line and utilisation is now 78%'], filings: ['Closure of trading window', 'Commissioning of new moulding line at Gudur plant'],
+    orders: 1, guides: [{ date: '2026-11-13', line: 'REVENUE FY27: 15% growth' }], raised: null, cut: null, capex: [], headlines: [] }, '2026-12-21');
+  const fam = ev.map((e) => e.family);
+  assert.ok(fam.includes('EARNINGS') && fam.includes('RADAR') && fam.includes('GUIDANCE') && fam.includes('EVENT'));
+  assert.ok(!ev.some((e) => /trading window/i.test(e.line)));
+});

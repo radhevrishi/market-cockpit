@@ -6,7 +6,8 @@ import { yahooAbout } from '@/lib/us-prices';
 import { GET as eventsGET } from '../events/route';
 import { screenOne } from '@/lib/ai-screeners/server';
 import { isLender } from '@/lib/ai-screeners/core';
-import { companyBrief } from '@/lib/command-center/company-brief';
+import { companyBrief, briefEvidence } from '@/lib/command-center/company-brief';
+import { companyTextEvidence } from '@/lib/transformational/next-pgel-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 40;
@@ -23,13 +24,17 @@ export async function GET(req: NextRequest) {
   const today = new Date().toISOString().slice(0, 10);
   const from = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10);
   const aboutHit = ABOUT.get(key);
-  const [about, ev, one] = await Promise.all([
+  const [about, ev, txt] = await Promise.all([
     aboutHit && Date.now() - aboutHit.at < 7 * 86_400_000 ? aboutHit.v : yahooAbout(ticker, market === 'IN' ? '.NS' : '').catch(() => null),
     // zzz1404 — the same feed as the Events panel (official filings + graded results + archives), not filings alone
     eventsGET(new NextRequest(new URL(`/api/v1/command-center/events?feed=1&market=${market}&ticker=${encodeURIComponent(ticker)}&days=200`, req.nextUrl.origin)))
       .then((r) => r.json()).then((j: any) => ({ events: Array.isArray(j?.events) ? j.events : [] })).catch(() => ({ events: [] as any[] })),
-    screenOne(market, ticker).catch(() => null),
+    // zzz1405 — the company's own text (radar lines, filings, guidance, capex, cards): the ladder used to read only the
+    // Intelligence tab's evidence, which covers a few hundred names, so almost every company said "no evidence on file"
+    companyTextEvidence(market, ticker).catch(() => null),
   ]);
+  const extra = briefEvidence(ev.events, txt, today);
+  const one = await screenOne(market, ticker, extra).catch(() => null);
   if (about) { ABOUT.set(key, { at: Date.now(), v: about }); if (ABOUT.size > 500) ABOUT.delete(ABOUT.keys().next().value!); }
   const name = one?.name ?? ticker, industry = one?.ind ?? about?.industry ?? null;
   const lines = companyBrief({ name, industry, about: about?.summary ?? null, today, events: ev.events, ti: one?.ti ?? null,

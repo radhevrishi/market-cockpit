@@ -322,3 +322,25 @@ export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgI
     return { key: `${m}:${t}`, input: { base, quarters: p?.quarters ?? [], guides: guides.get(t) ?? [], capex: capex.get(t) ?? [], extraTexts: [...(heads.get(`${m}:${t}`) ?? []), ...(fo?.texts ?? []), ...(radar.get(t) ?? [])], rewarded: rewardedOf(snap) }, snap };
   });
 }
+
+/** zzz1405 — one company's own text evidence for the Command Center brief (the TI ladder / transformations / Story → Evidence):
+ *  Transformation Radar management lines, filing-archive subjects, guidance ledger + guidance cards, capex sightings and
+ *  official headlines. Each source has its own time limit; a missing source is simply empty. */
+export async function companyTextEvidence(m: TgMarket, ticker: string): Promise<{ radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[] }> {
+  const t = ticker.toUpperCase();
+  const [radar, files, gl, gc, cx, hl] = await Promise.all([
+    m === 'IN' ? radarLines().then((r) => r.get(t) ?? []).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+    (m === 'IN' ? filingTexts([t]) : usFilingTexts([t], 20_000)).then((r) => r.get(t) ?? null).catch(() => null),
+    guidesFor(m, [t]).then((r) => r.get(t) ?? []).catch(() => [] as CupidGuide[]),
+    guidance([t]).then((r) => r.get(`${m}:${t}`) ?? null).catch(() => null),
+    capexFor(m, new Set([t])).then((r) => r.get(t) ?? []).catch(() => [] as CupidCapex[]),
+    officialHeadlines([t]).then((r) => r.get(`${m}:${t}`) ?? []).catch(() => [] as string[]),
+  ]);
+  return {
+    radar, filings: files?.texts ?? [], orders: files?.orders ?? 0,
+    guides: gl.filter((g) => !g.withdrawn && g.statement).slice(-6).map((g) => ({ date: g.date, line: `${g.metric} ${g.period}: ${g.statement}`.slice(0, 300) })),
+    raised: gc?.raised ?? null, cut: gc?.cut ?? null,
+    capex: cx.map((c) => ({ date: c.date, line: c.headline || c.text })).filter((c) => c.line),
+    headlines: hl,
+  };
+}

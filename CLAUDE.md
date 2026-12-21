@@ -5066,3 +5066,10 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   first, then contracts with a live bid (a no-bid contract had topped the list), note when most contracts have no bid ("market
   probably closed"). Checked OK live: US / India calls + puts, budget, unknown ticker, non-F&O India name, both portfolio screens
   (India 52, US 17), Codex screens Potential J-Curve / All-Time High / Early Stage 2, New Stocks 7 days, Reject.
+- zzz1405 (21 Dec): Command Center. Buy score chip always visible beside Volume / VCP (it sat only in the folded stock details);
+  the list column is "Buy" on every screen (was "Technical" on IBD / shortlists); commodities say futures are not scored; CFO/PAT
+  in a loss year says "n/m · loss FYxx", gross profit growth says "not reported" when the company files no gross profit line.
+  Brief (all companies, not only the Intelligence few hundred): `companyTextEvidence` (next-pgel-server: radar lines, filing
+  archive / SEC 8-K text, growth-guidance ledger, guidance cards, capex sightings, intel_event headlines) → `briefEvidence`
+  (company-brief, pure: EARNINGS / GUIDANCE / RADAR / EVENT / FLOW; routine filings dropped) → `screenOne(m, t, extra)`. The ladder,
+  transformations and Story → Evidence now read the company's own text; Catalysts add business events when only results show.

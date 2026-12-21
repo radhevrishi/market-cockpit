@@ -44,7 +44,7 @@ test('chart fundamentals label comparable periods, operating margin points and s
   assert.deepEqual(chartFundamentals(row, lab).map(s => s.v), ['+23.0%', '+15.0%', '-9.0%', '2.00×', '14.5% · ↓ 1.5 pp YoY', '21.2×', '3.4×']);
   assert.equal(chartFundamentals(null)[3].v, '—');
   assert.equal(chartFundamentals({ ...row, pe: -9 })[5].v, '—');
-  assert.equal(chartFundamentals(row, { ...lab, rows: [{ ...lab.rows[0], netIncome: -10 }] })[3].v, '—');
+  assert.equal(chartFundamentals(row, { ...lab, rows: [{ ...lab.rows[0], netIncome: -10 }] })[3].v, 'n/m · loss Mar 2026');
 });
 
 test('dated shortlist evidence is market-local and excludes stale and future events', () => {

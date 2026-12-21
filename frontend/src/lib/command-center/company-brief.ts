@@ -38,7 +38,12 @@ export function companyBrief(x: BriefInput): BriefLine[] {
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance);
   const seen = new Set<string>(); const pick: FeedEvent[] = [];
   for (const e of cats) { const k = e.kind + ':' + e.title.slice(0, 40); if (seen.has(k)) continue; seen.add(k); pick.push(e); if (pick.length === 3) break; }
-  if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: pick.map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${clip(e.title, 110)}${e.grade ? ` (${e.grade})` : ''}`).join(' · '),
+  const extraCats = pick.every((e) => e.kind === 'RESULTS')
+    ? x.evidence.filter((e) => (e.family === 'EVENT' || e.family === 'GUIDANCE' || e.family === 'RADAR') && (!e.date || e.date >= since)).slice(0, 3 - Math.min(pick.length, 1))
+    : [];
+  const famWord: Record<string, string> = { EVENT: 'Event', GUIDANCE: 'Guidance', RADAR: 'Management' };
+  if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: [...pick.slice(0, extraCats.length ? 1 : 3).map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${clip(e.title, 110)}${e.grade ? ` (${e.grade})` : ''}`),
+      ...extraCats.map((e) => `${famWord[e.family] ?? e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`)].join(' · '),
     tone: pick.some((e) => e.tone === 'neg') && !pick.some((e) => e.tone === 'pos') ? 'neg' : 'pos' });
   else if (x.evidence.length) lines.push({ icon: '⚡', label: 'Catalysts', text: x.evidence.slice(0, 3).map((e) => `${e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`).join(' · ') });
   else lines.push({ icon: '⚡', label: 'Catalysts', text: 'No notable filing or event in the last 6 months.', tone: 'muted' });
@@ -62,4 +67,34 @@ export function companyBrief(x: BriefInput): BriefLine[] {
   lines.push({ icon: '✅', label: 'Story → Evidence', text: `Score ${ti.score}/100 · ${VERDICT_WORD[ti.verdict] ?? ti.verdict} · evidence ${ev?.why.split(' — ')[0] ?? '—'} · numbers ${numbersOk}/5 pass${others.length ? ` · also passes: ${others.join(', ')}` : ''}${ti.missing.length ? ` · still missing: ${ti.missing.slice(0, 2).join('; ')}` : ''}`,
     tone: ti.verdict === 'BUILD' || ti.verdict === 'ADD' ? 'pos' : ti.verdict === 'AVOID' ? 'muted' : undefined });
   return lines;
+}
+
+// zzz1405 — the company's own evidence turned into the TI families (pure). Only business-change text counts as EVENT; routine
+// filings (meetings, trading window, newspaper ads) are left out so a busy filer does not look transformed.
+export interface TextEvidence { radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[] }
+const CHANGE_RE = /\b(order|contract|letter of (award|intent)|capacity|commission|new (plant|facility|line|product|segment)|plant|expansion|capex|acquisition|acquire|merger|joint venture|approval|approved|launch|export|agreement|supply|qualif|backward integration|value[- ]added|utili[sz]ation|margin|debt[- ]free|deleverag|market share)/i;
+const ROUTINE_RE = /\b(trading window|newspaper|board meeting|intimation of (the )?board|loss of share certificate|duplicate share|investor meet|analyst meet|schedule of|compliance certificate|regulation 74|closure of)/i;
+export function briefEvidence(events: readonly FeedEvent[], t: TextEvidence | null, today: string): EvidenceLine[] {
+  const out: EvidenceLine[] = []; const seen = new Set<string>();
+  const push = (family: string, tool: string, line: string, date: string | null) => {
+    const l = line.replace(/\s+/g, ' ').trim(); if (l.length < 12) return;
+    const k = family + ':' + l.slice(0, 60).toLowerCase(); if (seen.has(k)) return; seen.add(k);
+    out.push({ family, tool, line: l.slice(0, 300), date });
+  };
+  const since = new Date(Date.parse(today + 'T00:00:00Z') - 365 * 86_400_000).toISOString().slice(0, 10);
+  for (const e of events) {
+    if (e.date < since || e.importance < 2) continue;
+    const line = `${e.title}${e.detail ? ' — ' + e.detail : ''}`;
+    if (e.kind === 'RESULTS' && e.grade && /BLOCKBUSTER|STRONG/.test(e.grade)) push('EARNINGS', 'Results', `${e.grade} results`, e.date);
+    else if (e.kind === 'GUIDANCE' && e.tone !== 'neg') push('GUIDANCE', 'Filing', line, e.date);
+    else if (e.kind === 'INSIDER' && e.tone === 'pos') push('FLOW', 'Insider trade', line, e.date);
+    else if (['ORDER', 'CAPACITY', 'DEAL', 'APPROVAL', 'PRODUCT'].includes(String(e.kind)) && e.tone !== 'neg') push('EVENT', 'Filing', line, e.date);
+  }
+  if (!t) return out;
+  for (const l of t.radar.slice(0, 8)) push('RADAR', 'Concall / presentation', l, null);
+  for (const g of t.guides) push('GUIDANCE', 'Guidance', g.line, g.date);
+  if (t.raised && (!t.cut || t.raised > t.cut)) push('GUIDANCE', 'Guidance', `Guidance raised ${t.raised}`, t.raised);
+  for (const c of t.capex.slice(0, 4)) push('EVENT', 'Capex', c.line, c.date);
+  for (const l of [...t.headlines, ...t.filings]) if (CHANGE_RE.test(l) && !ROUTINE_RE.test(l) && out.length < 30) push('EVENT', 'Filing', l, null);
+  return out;
 }
