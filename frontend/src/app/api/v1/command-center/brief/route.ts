@@ -35,6 +35,7 @@ export async function GET(req: NextRequest) {
   ]);
   // zzz1405d — India: read the company's own newest concall transcript / investor presentation from the event feed (cached
   // PDF text, no AI) when the docs store has nothing for it — most small companies have no stored document
+  const docDiag: string[] = [];
   if (market === 'IN' && txt && !txt.docs.length) {
     const DOC_RE = /transcript|investor presentation|earnings (call|presentation)|con\.? ?call|analysts?\/institutional|presentation/i;
     const urls: Array<{ url: string; date: string }> = ev.events.filter((e: any) => e?.url && /\.pdf(\?|$)/i.test(String(e.url)) && DOC_RE.test(`${e.title} ${e.detail ?? ''}`))
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       const { concallLinks } = await import('@/lib/gu-ai-check-server');
       for (const u of [`https://www.screener.in/company/${encodeURIComponent(ticker)}/consolidated/`, `https://www.screener.in/company/${encodeURIComponent(ticker)}/`]) {
         const got: any = await fetchScreenerHtml(u, 10_000).catch(() => null);
+        docDiag.push(`screener ${u.includes('consolidated') ? 'consolidated' : 'standalone'}: ${got?.html ? `${got.html.length} bytes, concall links ${(got.html.match(/concall-link/g) || []).length}` : `no page (${got?.error ?? 'failed'})`}`);
         if (!got?.html || !/concall-link/.test(got.html)) continue;
         const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
         for (const l of concallLinks(got.html).slice(0, 2)) { const [mo, y] = l.date.split(/\s+/); urls.push({ url: l.url, date: `${y}-${MI[mo] ?? '01'}-15` }); }
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
     }
     for (const e of urls) {
       const pdf = await extractPdfText(String(e.url), { maxBytes: 15_000_000, timeoutMs: 15_000, parseTimeoutMs: 20_000 }).catch(() => null);
+      docDiag.push(`${e.url.slice(0, 90)}: ${pdf?.text ? `${pdf.text.length} chars` : 'no text'}`);
       if (!pdf?.text) continue;
       for (const sen of pdf.text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z"])/)) {
         if (sen.length >= 40 && sen.length <= 360) txt.docs.push({ date: String(e.date).slice(0, 10), line: sen.trim() });
@@ -68,7 +71,7 @@ export async function GET(req: NextRequest) {
   const lines = companyBrief({ name, industry, about: about?.summary ?? null, today, events: ev.events, ti: one?.ti ?? null,
     passes: one?.passes ?? [], evidence: one?.evidence ?? [], lender: isLender(industry) });
   const v = { ok: true, market, ticker, name, lines, at: new Date().toISOString() };
-  if (req.nextUrl.searchParams.get('debug') === '1') return NextResponse.json({ ...v, evidence: extra, sources: txt && { radar: txt.radar.length, filings: txt.filings.length, guides: txt.guides.length, capex: txt.capex.length, headlines: txt.headlines.length, docs: txt.docs.length }, ti: one?.ti });
+  if (req.nextUrl.searchParams.get('debug') === '1') return NextResponse.json({ ...v, evidence: extra, sources: txt && { radar: txt.radar.length, filings: txt.filings.length, guides: txt.guides.length, capex: txt.capex.length, headlines: txt.headlines.length, docs: txt.docs.length }, docDiag, ti: one?.ti });
   memo.set(key, { at: Date.now(), v }); if (memo.size > 300) memo.delete(memo.keys().next().value!);
   return NextResponse.json(v, { headers: { 'Cache-Control': 'private, max-age=600' } });
 }
