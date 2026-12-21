@@ -50,7 +50,7 @@ export function classifyNse(descIn: string, textIn: string): { kind: EvKind; ton
     && !has(/result|order|award|acqui|rating|preferential|allot/i, desc)) return t(desc || 'Routine filing', 'OTHER', 0);
   if (has(/analysts?\/institutional investor meet|con\.? ?call|earnings call|transcript|audio recording|investor presentation|analyst meet/i, desc))
     return t(desc.replace(/Analysts\/Institutional Investor Meet\/Con\. Call Updates/i, 'Investor meet / call update'), 'OTHER', 0);
-  if (has(/financial results?|results? for the (?:quarter|half|year)|unaudited|audited (?:standalone|consolidated)/i, all) && !has(/intimation|to consider|will be held|is scheduled|prior intimation/i, all))
+  if (has(/financial results?|results? for the (?:quarter|half|year)|unaudited|audited (?:standalone|consolidated)/i, all) && !has(/intimation|to consider|will be held|is scheduled|prior intimation|clarification|reply to/i, all))
     return t('Results filed', 'RESULTS', 3);
   if (has(/board meeting/i, desc) && has(/result|financial/i, all)) return t('Board meeting to approve results', 'MEETING', 1);
   if (has(/credit rating/i, all)) {

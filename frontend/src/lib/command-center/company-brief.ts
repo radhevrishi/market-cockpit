@@ -97,7 +97,7 @@ export function briefEvidence(events: readonly FeedEvent[], t: TextEvidence | nu
     && /\b(we|our|the company|has|have|is|are|was|were|will)\b/i.test(l);
   for (const l of t.radar.filter(sentence).slice(0, 8)) push('RADAR', 'Concall / presentation', l, null);
   let nd = 0;
-  for (const d of t.docs ?? []) if (nd < 6 && sentence(d.line) && CHANGE_RE.test(d.line)) { nd++; push('RADAR', 'Concall / presentation', d.line, d.date); }
+  for (const d of t.docs ?? []) if (nd < 8 && sentence(d.line) && CHANGE_RE.test(d.line)) { nd++; push('RADAR', 'Concall / presentation', d.line, d.date); }
   for (const g of t.guides) if (!/period not stated/i.test(g.line) && /[a-z]{3,}.*\d|\d.*[a-z]{3,}/i.test(g.line) && !isSlideRunOn(g.line)) push('GUIDANCE', 'Guidance', g.line, g.date);
   if (t.raised && (!t.cut || t.raised > t.cut)) push('GUIDANCE', 'Guidance', `Guidance raised ${t.raised}`, t.raised);
   for (const c of t.capex.slice(0, 4)) push('EVENT', 'Capex', c.line, c.date);

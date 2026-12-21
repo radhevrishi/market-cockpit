@@ -33,6 +33,22 @@ export async function GET(req: NextRequest) {
     // Intelligence tab's evidence, which covers a few hundred names, so almost every company said "no evidence on file"
     companyTextEvidence(market, ticker).catch(() => null),
   ]);
+  // zzz1405d — India: read the company's own newest concall transcript / investor presentation from the event feed (cached
+  // PDF text, no AI) when the docs store has nothing for it — most small companies have no stored document
+  if (market === 'IN' && txt && !txt.docs.length) {
+    const DOC_RE = /transcript|investor presentation|earnings (call|presentation)|con\.? ?call|analysts?\/institutional|presentation/i;
+    const urls = ev.events.filter((e: any) => e?.url && /\.pdf(\?|$)/i.test(String(e.url)) && DOC_RE.test(`${e.title} ${e.detail ?? ''}`))
+      .sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))).slice(0, 2);
+    const { extractPdfText } = await import('@/lib/pdf-text-extractor');
+    for (const e of urls) {
+      const pdf = await extractPdfText(String(e.url), { maxBytes: 15_000_000, timeoutMs: 15_000, parseTimeoutMs: 20_000 }).catch(() => null);
+      if (!pdf?.text) continue;
+      for (const sen of pdf.text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z"])/)) {
+        if (sen.length >= 40 && sen.length <= 360) txt.docs.push({ date: String(e.date).slice(0, 10), line: sen.trim() });
+        if (txt.docs.length >= 400) break;
+      }
+    }
+  }
   const extra = briefEvidence(ev.events, txt, today);
   const one = await screenOne(market, ticker, extra).catch(() => null);
   if (about) { ABOUT.set(key, { at: Date.now(), v: about }); if (ABOUT.size > 500) ABOUT.delete(ABOUT.keys().next().value!); }
