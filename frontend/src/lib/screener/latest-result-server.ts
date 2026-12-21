@@ -47,7 +47,13 @@ export function slimDay(p: any, includeUsFinancials = false): any {
   const keys = includeUsFinancials ? [...SLIM_KEYS, ...J_CURVE_KEYS] : SLIM_KEYS;
   for (const [t, rows] of Object.entries(p?.by_tier || {})) {
     if (!Array.isArray(rows)) continue;
-    by_tier[t] = rows.map((r: any) => { const o: Record<string, unknown> = {}; for (const k of keys) if (r?.[k] != null) o[k] = r[k]; return o; });
+    by_tier[t] = rows.map((r: any) => {
+      const o: Record<string, unknown> = {};
+      for (const k of keys) if (r?.[k] != null) o[k] = r[k];
+      const period = r?.grade_input?.latest_quarter_end_iso;
+      if (!includeUsFinancials && o.latest_quarter_end_iso == null && typeof period === 'string') o.latest_quarter_end_iso = period;
+      return o;
+    });
   }
   return { by_tier };
 }

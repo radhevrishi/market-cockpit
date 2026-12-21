@@ -77,7 +77,7 @@ export function resultFromRow(r: any, gradedDay: string | null, src: ResultSourc
   const d = ISO.test(fd) ? fd : gradedDay && ISO.test(gradedDay) ? gradedDay : '';
   if (!d || d > today) return null;
   const out: LatestResult = { d, g, src };
-  const period = r.latest_quarter_end_iso ?? r.period_end;
+  const period = r.latest_quarter_end_iso ?? r.period_end ?? r.grade_input?.latest_quarter_end_iso;
   if (typeof period === 'string' && ISO.test(period)) out.periodEnd = period;
   const j = jCurveQuarter(r, today);
   if (j) out.j = j;

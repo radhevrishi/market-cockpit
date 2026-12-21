@@ -52,6 +52,12 @@ test('India reads same-quarter sales, PAT and OPM and requires a filing tied to 
   assert.equal(result.jcMarginGrowth, 10);
   assert.equal(linkIndiaQuarter(result, '2026-12-01', '2026-06-30', '2026-12-18')?.jcFiling, undefined);
   assert.equal(linkIndiaQuarter(result, '2026-12-01', '2026-09-30', '2026-12-18')?.jcFiling, quarter.jcFiling);
+  const date = '2026-11-13';
+  const compact = slimDay({ by_tier: { STRONG: [{ ticker: 'NIDHGRN', tier: 'STRONG', filing_date: date,
+    grade_input: { latest_quarter_end_iso: '2026-09-30', financials_source: 'exchange filing' } }] } });
+  const filed = buildLatestResultIndex({ today: '2026-12-18', days: [{ date, payload: compact }] }).index.NIDHGRN;
+  assert.equal(filed.periodEnd, '2026-09-30');
+  assert.equal(linkIndiaQuarter(result, filed.d, filed.periodEnd, '2026-12-18')?.jcFiling, Date.parse(date) / 86_400_000);
 });
 
 test('earnings return uses known completed closes and a holiday-aware confirmed weekly stop', () => {
