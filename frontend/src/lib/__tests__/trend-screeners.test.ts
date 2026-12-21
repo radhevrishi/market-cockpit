@@ -33,7 +33,7 @@ test('US J-Curve uses a single dated report and keeps improving negative operati
   assert.equal(jCurveQuarter({ ...filings, opm_prev_pct: 0 }, '2026-12-18')?.jcMarginGrowth, undefined);
   assert.equal(jCurveQuarter({ ...filings, opm_basis: 'pretax' }, '2026-12-18')?.jcMarginGrowth, undefined);
   assert.equal(quarter.jcMarginPp, 1);
-  // zzz1403 — a year-ago loss turned into a profit is the classic J-curve: growth vs the size of the loss, flagged jcTurn
+  // zzz1404 — a year-ago loss turned into a profit is the classic J-curve: growth vs the size of the loss, flagged jcTurn
   const turn = jCurveQuarter({ ...filings, net_income_prev_musd: -20 }, '2026-12-18');
   assert.equal(turn?.jcTurn, 1);
   assert.equal(turn?.jcIncome, 230);
@@ -65,7 +65,7 @@ test('India reads same-quarter sales, PAT and OPM and requires a filing tied to 
   const filed = buildLatestResultIndex({ today: '2026-12-18', days: [{ date, payload: compact }] }).index.NIDHGRN;
   assert.equal(filed.periodEnd, '2026-09-30');
   assert.equal(linkIndiaQuarter(result, filed.d, filed.periodEnd, '2026-12-18')?.jcFiling, Date.parse(date) / 86_400_000);
-  // zzz1403 — not graded on Earnings Opportunities: the screener.in page's results date, only just after the quarter end
+  // zzz1404 — not graded on Earnings Opportunities: the screener.in page's results date, only just after the quarter end
   assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-11-10')?.jcFiling, Date.parse('2026-11-10') / 86_400_000);
   assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-09-30')?.jcFiling, undefined);
   assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-12-20')?.jcFiling, undefined);

@@ -32,3 +32,9 @@ test('no screener read: says so instead of guessing', () => {
   assert.match(lines[0].text, /no business description/);
   assert.match(lines[2].text, /not scored for lenders/);
 });
+
+test('clip cuts at a word end', async () => {
+  const { clip } = await import('../command-center/company-brief');
+  assert.equal(clip('Talbros reported revenue up 23% and secured orders (more text here)', 50), 'Talbros reported revenue up 23% and secured orders…');
+  assert.equal(clip('short', 50), 'short');
+});

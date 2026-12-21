@@ -7,7 +7,7 @@ export const ATH_ID = 'all-time-high';
 export const ATH_NAME = 'All-Time High';
 export const EARLY_EMA_ID = 'early-stage2-ema';
 export const EARLY_EMA_NAME = 'Early Stage 2 · 30W EMA';
-export const TREND_SCREENS_VERSION = 2;   // zzz1403 — etCross + India J-Curve filings from screener.in: re-read once
+export const TREND_SCREENS_VERSION = 2;   // zzz1404 — etCross + India J-Curve filings from screener.in: re-read once
 export const TREND_SCREENS = [
   { id: J_CURVE_ID, name: J_CURVE_NAME },
   { id: ATH_ID, name: ATH_NAME },
@@ -23,7 +23,7 @@ export const trendEvidenceKeys = (id: TrendScreen) => id === J_CURVE_ID
   : id === ATH_ID ? ['athPrice', 'athDate', 'athDays', 'athGap', 'athSession'] as const
     : ['jcRevenue', 'jcIncome', 'roceFY', 'etDebtEquity', 'etGap', 'etEma30', 'etEma40', 'etCross', 'etRs26', 'etSession'] as const;
 export const ATH_RULES = { maxDays: 30, maxFromHigh: 5 } as const;
-// zzz1403 — maxCrossWeeks: "early" = the 30-week EMA crossed above the 40-week EMA within ~6 months (a pullback to the 30-week
+// zzz1404 — maxCrossWeeks: "early" = the 30-week EMA crossed above the 40-week EMA within ~6 months (a pullback to the 30-week
 // EMA in an uptrend that is years old passed before).
 export const EARLY_EMA_RULES = { revenue: 15, income: 20, roce: 12, debtEquity: 1.2, maxAboveEma: 5, relativeWeeks: 26, maxCrossWeeks: 26 } as const;
 

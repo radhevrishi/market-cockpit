@@ -13,6 +13,8 @@ export interface BriefInput {
 const ROUTINE = new Set(['MEETING', 'REPORT', 'OTHER', 'MGMT']);
 const KIND_WORD: Record<string, string> = { RESULTS: 'Results', GUIDANCE: 'Guidance', ORDER: 'Order', CAPACITY: 'Capacity', RATING: 'Rating', DEAL: 'Deal', FUNDRAISE: 'Fund-raise', INSIDER: 'Insider', CORP_ACTION: 'Corporate action', LEGAL: 'Legal' };
 const SCREEN_NAME: Record<string, string> = { TI: 'Transformation', EPS: 'EPS 5-bagger', HB: '100-bagger', EM: 'Earnings momentum', RC: 'Rotation', BB: 'Base breakout' };
+/** cut at a word end, never mid-word */
+export const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const sp = t.slice(0, n + 1).lastIndexOf(' '); return (sp > n * 0.6 ? t.slice(0, sp) : t.slice(0, n)).replace(/[\s,;:(·-]+$/, '') + '…'; };
 const day = (d: string) => { const t = Date.parse(d + 'T00:00:00Z'); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : d; };
 
 /** First one or two sentences of a business description, at most `max` characters. */
@@ -35,9 +37,9 @@ export function companyBrief(x: BriefInput): BriefLine[] {
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance);
   const seen = new Set<string>(); const pick: FeedEvent[] = [];
   for (const e of cats) { const k = e.kind + ':' + e.title.slice(0, 40); if (seen.has(k)) continue; seen.add(k); pick.push(e); if (pick.length === 3) break; }
-  if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: pick.map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${e.title.replace(/\s+/g, ' ').slice(0, 90)}${e.grade ? ` (${e.grade})` : ''}`).join(' · '),
+  if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: pick.map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${clip(e.title, 110)}${e.grade ? ` (${e.grade})` : ''}`).join(' · '),
     tone: pick.some((e) => e.tone === 'neg') && !pick.some((e) => e.tone === 'pos') ? 'neg' : 'pos' });
-  else if (x.evidence.length) lines.push({ icon: '⚡', label: 'Catalysts', text: x.evidence.slice(0, 3).map((e) => `${e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${e.line.slice(0, 90)}`).join(' · ') });
+  else if (x.evidence.length) lines.push({ icon: '⚡', label: 'Catalysts', text: x.evidence.slice(0, 3).map((e) => `${e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`).join(' · ') });
   else lines.push({ icon: '⚡', label: 'Catalysts', text: 'No notable filing or event in the last 6 months.', tone: 'muted' });
 
   const ti = x.ti;

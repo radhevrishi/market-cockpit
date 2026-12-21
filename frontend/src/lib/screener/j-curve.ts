@@ -7,7 +7,7 @@ import { pxFull, type DailyBars } from './tech';
 
 export const J_CURVE_ID = 'j-curve';
 export const J_CURVE_NAME = 'Potential J-Curve';
-// zzz1403 — margin test is in percentage POINTS (a relative % rewarded 2.0% → 2.2% and failed 30% → 32.9%); a loss → profit
+// zzz1404 — margin test is in percentage POINTS (a relative % rewarded 2.0% → 2.2% and failed 30% → 32.9%); a loss → profit
 // quarter is the classic J-curve and now counts (jcTurn); names already up 3x in a year are late in the curve (owner: first stage only).
 export const J_CURVE_RULES = { revenue: 20, income: 30, marginPp: 1, reaction: 5, weeks: 10, atrFactor: 2, maxPerf1Y: 200 } as const;
 /** A results filing that screener.in lists counts for the quarter only when it comes this many days after the quarter end. */
@@ -61,7 +61,7 @@ export function linkIndiaQuarter(quarter: JCurveQuarter | undefined, filing: str
   if (!quarter) return quarter;
   if (iso(filing) && iso(filedPeriod) && Date.parse(filedPeriod) / dayMs === quarter.jcPeriod
     && filedPeriod < filing && filing <= today && filing >= addDays(today, -100)) return { ...quarter, jcFiling: Date.parse(filing) / dayMs };
-  // zzz1403 — most India companies are never graded on Earnings Opportunities, so the J-Curve never saw their filing. The
+  // zzz1404 — most India companies are never graded on Earnings Opportunities, so the J-Curve never saw their filing. The
   // screener.in page the quarter was read from also lists its latest results date: use it when it falls just after that quarter.
   if (iso(pageFiling) && pageFiling <= today && pageFiling >= addDays(today, -100)) {
     const days = Date.parse(pageFiling) / dayMs - quarter.jcPeriod;
