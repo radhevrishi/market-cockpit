@@ -68,4 +68,8 @@ test('shortlist fallback scores verified chart history and explains sparse or mi
  assert.match(tableVolumeFromChart({...raw,bars:pack(b.slice(-40))},'US','ABC',cut)?.warnings[0]??'',/110 valid/);
  assert.equal(tableVolumeFromChart(raw,'IN','ABC',cut),null);
  assert.equal(tableVolumeFromChart({...raw,ticker:'XYZ'},'US','ABC',cut),null);
+ const bse={...raw,market:'IN',requestedExchange:'BSE',symbol:'ABC.BO'};
+ assert.equal(tableVolumeFromChart(bse,'IN','ABC',cut,'BSE')?.venue,'BSE');
+ assert.equal(tableVolumeFromChart({...bse,symbol:'ABC.NS'},'IN','ABC',cut,'BSE'),null);
+ assert.equal(tableVolumeFromChart(bse,'IN','ABC',cut),null);
 });
