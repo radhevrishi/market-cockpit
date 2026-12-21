@@ -56,7 +56,7 @@ import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { createAlertApi } from '@/lib/alerts/client';
 import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL, REJECT_SCANNER_ID } from '@/lib/screener/other-presets';
-import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, fmtValue, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
+import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
   CC_KEY, CC_SCREENS, NO_200_RULE, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
   type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
@@ -154,9 +154,16 @@ export default function CommandCenter() {
   const [snap, setSnap] = useState<{ m: CcMarket; rows: ScreenRow[]; builtAt: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [snapshotRetry,setSnapshotRetry]=useState(0);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const watchResearchSnapshot = !!trendScreen || ibdLeaders;
+  useEffect(() => {
+    if (!watchResearchSnapshot) return;
+    return pollWhenVisible(() => setSnapshotRetry(count => count + 1), 180_000, { runImmediately: false });
+  }, [watchResearchSnapshot]);
   useEffect(() => {
     const ctl = new AbortController();
     setErr(null);
+    setSnapshotLoading(true);
     const url=`/api/v1/stock-screener?market=${m}`;
     async function read(retry=false){
       const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
@@ -167,10 +174,10 @@ export default function CommandCenter() {
       if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
       if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
     }
-    void read().catch(async()=>{
+    void read(snapshotRetry > 0).catch(async()=>{
       if(ctl.signal.aborted)return;
       try{await read(true)}catch(e){if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')}
-    });
+    }).finally(() => { if (!ctl.signal.aborted) setSnapshotLoading(false); });
     return () => ctl.abort();
   }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
@@ -260,6 +267,11 @@ export default function CommandCenter() {
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
+  const trendCoverage = useMemo(() => {
+    if (!trendScreen || !ssScreen || !rows) return null;
+    const keys = [...new Set(ssScreen.filters.filter(rule => !rule.off).flatMap(filterKeys))];
+    return rows.filter(r => keys.every(key => fin(r[key]))).length;
+  }, [trendScreen, ssScreen, rows]);
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNowTick(Date.now()), 60_000); return () => clearInterval(h); }, []);
   const ctx: CcCtx = useMemo(() => { const now = new Date(nowTick); return { market: m, now, sessionDone: sessionDone(m, now), smallMid: L.smallMid, liquidOnly: L.liquidOnly }; }, [m, nowTick, L.smallMid, L.liquidOnly]);
@@ -742,6 +754,9 @@ export default function CommandCenter() {
           <div className="mc-cc-count">
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
+            {trendCoverage != null && <span className="dim">· {trendCoverage.toLocaleString()} with complete inputs</span>}
+            {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
+              onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
             <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
             {techOnly&&!noMarketFilters&&<span className="dim" role="status">{techList?.market!==m?'Reading Technicals…':techList.tickers.length?techKeys.size+' symbols · '+techList.source:techList.error||'No Technicals symbols found'}</span>}
@@ -761,7 +776,7 @@ export default function CommandCenter() {
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{trendScreen && !rows.some(r => fin(r[trendSortKey(trendScreen)])) ? 'No stocks with the required data in the current snapshot.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{trendCoverage === 0 ? 'This snapshot has no complete inputs for the scan. The list refreshes when updated market data is available.' : trendScreen ? 'No stocks with complete inputs passed all of the current filters.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
                 <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{trendColumns.map(key => <Fragment key={key}>{th(key, fieldOf(key)?.label ?? key)}</Fragment>)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy')}{th('volumeQuality','Vol. Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}</tr></thead>
