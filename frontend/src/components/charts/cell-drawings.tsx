@@ -24,6 +24,9 @@ const TOOLS: Array<{ id: DrawingName; label: string; tip: string }> = [
   { id: 'horizontalRayLine', label: '⟶', tip: 'Horizontal ray — a level from a point to the right (Alt+J)' },
   { id: 'verticalStraightLine', label: '│', tip: 'Vertical line — mark a date (Alt+V)' },
   { id: 'mcPosition', label: '⇅', tip: 'Long / short position — click entry, stop, target: shows % and reward ÷ risk' },
+  { id: 'mcPriceRange', label: '↕', tip: 'Price range — click two prices: change, % and ticks (Alt+P)' },
+  { id: 'mcDateRange', label: '↔', tip: 'Date range — click two dates: bars and days (Alt+D)' },
+  { id: 'mcDatePriceRange', label: '⊞', tip: 'Date and price range — two clicks: change, %, bars and days (Alt+Shift+D)' },
 ];
 
 export function useCellDrawings(o: { chartRef: MutableRefObject<Chart | null>; ready: boolean; market: 'IN' | 'US'; ticker: string; exchange?: string; shownUrl: string | null; light: boolean; on: boolean }) {

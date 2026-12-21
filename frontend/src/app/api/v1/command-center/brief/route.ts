@@ -37,9 +37,21 @@ export async function GET(req: NextRequest) {
   // PDF text, no AI) when the docs store has nothing for it — most small companies have no stored document
   if (market === 'IN' && txt && !txt.docs.length) {
     const DOC_RE = /transcript|investor presentation|earnings (call|presentation)|con\.? ?call|analysts?\/institutional|presentation/i;
-    const urls = ev.events.filter((e: any) => e?.url && /\.pdf(\?|$)/i.test(String(e.url)) && DOC_RE.test(`${e.title} ${e.detail ?? ''}`))
+    const urls: Array<{ url: string; date: string }> = ev.events.filter((e: any) => e?.url && /\.pdf(\?|$)/i.test(String(e.url)) && DOC_RE.test(`${e.title} ${e.detail ?? ''}`))
       .sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))).slice(0, 2);
     const { extractPdfText } = await import('@/lib/pdf-text-extractor');
+    // zzz1405e — no concall document in the exchange feed (it is only days deep): take screener.in's concall list (transcript / PPT)
+    if (!urls.length) {
+      const { fetchScreenerHtml } = await import('@/lib/earnings/screener-fetch');
+      const { concallLinks } = await import('@/lib/gu-ai-check-server');
+      for (const u of [`https://www.screener.in/company/${encodeURIComponent(ticker)}/consolidated/`, `https://www.screener.in/company/${encodeURIComponent(ticker)}/`]) {
+        const got: any = await fetchScreenerHtml(u, 10_000).catch(() => null);
+        if (!got?.html || !/concall-link/.test(got.html)) continue;
+        const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+        for (const l of concallLinks(got.html).slice(0, 2)) { const [mo, y] = l.date.split(/\s+/); urls.push({ url: l.url, date: `${y}-${MI[mo] ?? '01'}-15` }); }
+        break;
+      }
+    }
     for (const e of urls) {
       const pdf = await extractPdfText(String(e.url), { maxBytes: 15_000_000, timeoutMs: 15_000, parseTimeoutMs: 20_000 }).catch(() => null);
       if (!pdf?.text) continue;

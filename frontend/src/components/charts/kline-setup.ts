@@ -2,7 +2,7 @@
 // lib/chart-math so it is unit-tested), a horizontal line with its price label on the right edge, a rectangle, a text
 // note and the measure tool. Browser-only: this module is imported from inside a useEffect.
 import * as kc from 'klinecharts';
-import { atr, barsBetween, ema, fitPriceRange, fmtPrice, macd, measureLabel, rsi, type Bar } from '@/lib/chart-math';
+import { atr, barsBetween, ema, fitPriceRange, fmtPrice, macd, measureLabel, priceRangeLabel, dateRangeLabel, rsi, type Bar } from '@/lib/chart-math';
 import { seriesValues, type PriceSeries } from '@/lib/chart-layouts';
 import { textOnColor } from '@/lib/readable-color';
 import { obvValues } from './acc-view';
@@ -379,6 +379,48 @@ export function registerChartExtras(): typeof kc {
       return out;
     },
   });
+
+  // zzz1406 — TradingView's three range tools (saved like any drawing). Price range: two clicks, shaded band across the two
+  // anchors with an arrow from the first price to the second and "+12.30 (+4.56%) · 1,230 ticks". Date range: the bars and
+  // calendar span between two dates. Date and price range: both labels in one box.
+  const rangeFigures = (kind: 'price' | 'date' | 'both') => ({ chart, coordinates, overlay }: any): kc.OverlayFigure[] => {
+    if (coordinates.length < 2) return [];
+    const [a, b] = coordinates;
+    const p0 = overlay.points[0]?.value, p1 = overlay.points[1]?.value;
+    const t0 = overlay.points[0]?.timestamp, t1 = overlay.points[1]?.timestamp;
+    if (typeof p0 !== 'number' || typeof p1 !== 'number') return [];
+    const times = chart.getDataList().map((d: any) => d.timestamp);
+    const bars = typeof t0 === 'number' && typeof t1 === 'number' ? barsBetween(times, t0, t1) : 0;
+    const up = kind === 'date' ? b.x >= a.x : p1 >= p0;
+    const c = up ? '#2962FF' : '#F23645';
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.max(2, Math.abs(b.x - a.x)), h = Math.max(2, Math.abs(b.y - a.y));
+    const prec = pricePrecision(chart);
+    const lines: string[] = [];
+    if (kind !== 'date') lines.push(priceRangeLabel(p0, p1, prec));
+    if (kind !== 'price' && typeof t0 === 'number' && typeof t1 === 'number') lines.push(dateRangeLabel(t0, t1, bars));
+    const midX = x + w / 2, midY = y + h / 2;
+    const out: kc.OverlayFigure[] = [{ type: 'rect', ignoreEvent: true, attrs: { x, y, width: w, height: h }, styles: { style: 'fill', color: alpha(c, 0.13) } }];
+    if (kind !== 'date') {
+      out.push({ type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x, y: a.y }, { x: x + w, y: a.y }] }, styles: { color: c, size: 1 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x, y: b.y }, { x: x + w, y: b.y }] }, styles: { color: c, size: 1 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: midX, y: a.y }, { x: midX, y: b.y }] }, styles: { color: c, size: 1.5 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: midX - 5, y: b.y + (up ? 6 : -6) }, { x: midX, y: b.y }, { x: midX + 5, y: b.y + (up ? 6 : -6) }] }, styles: { color: c, size: 1.5 } });
+    }
+    if (kind !== 'price') {
+      const ax = b.x >= a.x ? 1 : -1;
+      out.push({ type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: a.x, y }, { x: a.x, y: y + h }] }, styles: { color: c, size: 1 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: b.x, y }, { x: b.x, y: y + h }] }, styles: { color: c, size: 1 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: a.x, y: midY }, { x: b.x, y: midY }] }, styles: { color: c, size: 1.5 } },
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: b.x - 6 * ax, y: midY - 5 }, { x: b.x, y: midY }, { x: b.x - 6 * ax, y: midY + 5 }] }, styles: { color: c, size: 1.5 } });
+    }
+    const below = kind === 'date' ? true : !up;
+    out.push({ type: 'text', ignoreEvent: true, attrs: { x: midX, y: below ? y + h + 6 : y - 6, text: lines.join('  ·  '), align: 'center', baseline: below ? 'top' : 'bottom' },
+      styles: { color: '#fff', backgroundColor: c, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 3, paddingBottom: 3, size: 12, weight: 600 } });
+    return out;
+  };
+  for (const [name, kind] of [['mcPriceRange', 'price'], ['mcDateRange', 'date'], ['mcDatePriceRange', 'both']] as const) {
+    kc.registerOverlay({ name, totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: kind !== 'price', needDefaultYAxisFigure: kind !== 'date', createPointFigures: rangeFigures(kind) });
+  }
 
   // Measure: drag A → B; shaded box plus "+112.63 (+17.76%) · 34 bars".
   kc.registerOverlay({

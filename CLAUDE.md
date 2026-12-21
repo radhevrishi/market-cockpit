@@ -5073,3 +5073,9 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   archive / SEC 8-K text, growth-guidance ledger, guidance cards, capex sightings, intel_event headlines) → `briefEvidence`
   (company-brief, pure: EARNINGS / GUIDANCE / RADAR / EVENT / FLOW; routine filings dropped) → `screenOne(m, t, extra)`. The ladder,
   transformations and Story → Evidence now read the company's own text; Catalysts add business events when only results show.
+- zzz1405e / zzz1406 (21 Dec): (a) Command Center brief: when no concall document is in our stores or the exchange feed (NSE feed is days
+  deep), the brief route reads screener.in's concall list (`concallLinks` from gu-ai-check-server, newest 2 transcript / PPT PDFs) and feeds
+  their sentences in as company text. (b) TradingView's three range tools on /charts and every Command Center / multi-chart cell:
+  Price range (`mcPriceRange`, Alt+P: change, %, ticks), Date range (`mcDateRange`, Alt+D: bars + calendar span), Date and price range
+  (`mcDatePriceRange`, Alt+Shift+D). Overlays in kline-setup (`rangeFigures`), labels `priceRangeLabel` / `dateRangeLabel` (chart-math),
+  saved like any drawing (DRAWING_NAMES). Alt+R stays "reset chart". Test zzz1406-price-range.

@@ -32,7 +32,7 @@ export function notchZoomFactor(deltaY: number): number {
 
 /** TradingView drawing shortcuts (key codes, so ⌥ on a Mac works): Alt+H horizontal line, Alt+T trend line, Alt+F Fibonacci,
  *  Alt+Shift+R rectangle. Alt+R alone stays "reset chart". */
-export type DrawKey = 'mcHLine' | 'segment' | 'fibonacciLine' | 'mcRect' | 'horizontalRayLine' | 'verticalStraightLine';
+export type DrawKey = 'mcHLine' | 'segment' | 'fibonacciLine' | 'mcRect' | 'horizontalRayLine' | 'verticalStraightLine' | 'mcPriceRange' | 'mcDateRange' | 'mcDatePriceRange';
 export function drawingHotkey(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; code: string }): DrawKey | null {
   if (!e.altKey || e.ctrlKey || e.metaKey) return null;
   if (e.code === 'KeyH' && !e.shiftKey) return 'mcHLine';
@@ -41,6 +41,9 @@ export function drawingHotkey(e: { altKey: boolean; ctrlKey: boolean; metaKey: b
   if (e.code === 'KeyR' && e.shiftKey) return 'mcRect';
   if (e.code === 'KeyJ' && !e.shiftKey) return 'horizontalRayLine';
   if (e.code === 'KeyV' && !e.shiftKey) return 'verticalStraightLine';
+  if (e.code === 'KeyP' && !e.shiftKey) return 'mcPriceRange';        // zzz1406 price range
+  if (e.code === 'KeyD' && !e.shiftKey) return 'mcDateRange';
+  if (e.code === 'KeyD' && e.shiftKey) return 'mcDatePriceRange';
   return null;
 }
 

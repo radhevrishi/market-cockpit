@@ -56,7 +56,7 @@ import { commodityQuotesInCents, commoditySpec, commoditySymbol, fmtDollarVolume
 
 type KC = typeof import('klinecharts');
 type Tool = 'cursor' | 'mcHLine' | 'segment' | 'rayLine' | 'mcRect' | 'parallelStraightLine' | 'fibonacciLine' | 'mcText' | 'mcMeasure'
-  | 'horizontalRayLine' | 'verticalStraightLine' | 'straightLine' | 'mcPosition';   // zzz1390
+  | 'horizontalRayLine' | 'verticalStraightLine' | 'straightLine' | 'mcPosition' | 'mcPriceRange' | 'mcDateRange' | 'mcDatePriceRange';   // zzz1390, zzz1406
 interface ChartResponse {
   ok: boolean; error?: string; ticker: string; market: Market; name: string | null; currency: string | null; exchange: string | null;
   stats: HeaderStats; bars: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[]; dv?: Array<number | null> };
@@ -94,6 +94,9 @@ const TOOLS: { id: Tool; label: string; icon: string; hint: string; group: numbe
   { id: 'fibonacciLine', label: 'Fibonacci', icon: 'fib', hint: 'Fibonacci levels: click two points', group: 2 },
   { id: 'mcText', label: 'Text', icon: 'text', hint: 'Text note: click where it goes', group: 2 },
   { id: 'mcPosition', label: 'Long / short position', icon: 'position', hint: 'Position: click entry, then stop, then target — shows % moves and reward ÷ risk', group: 3 },
+  { id: 'mcPriceRange', label: 'Price range', icon: 'prange', hint: 'Price range: click the first price, then the second — change, % and ticks (Alt+P)', group: 3 },
+  { id: 'mcDateRange', label: 'Date range', icon: 'drange', hint: 'Date range: click two dates — bars and calendar days (Alt+D)', group: 3 },
+  { id: 'mcDatePriceRange', label: 'Date and price range', icon: 'dprange', hint: 'Date and price range: two clicks — change, %, bars and days (Alt+Shift+D)', group: 3 },
   { id: 'mcMeasure', label: 'Measure', icon: 'measure', hint: 'Measure: click A, then B', group: 3 },
 ];
 const PANEL_OPEN_KEY = 'mc:chart-panel-open';   // per-browser convenience only

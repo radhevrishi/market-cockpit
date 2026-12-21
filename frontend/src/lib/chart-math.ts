@@ -337,6 +337,21 @@ export function measureLabel(fromPrice: number, toPrice: number, bars: number, d
   return `${sign(d)}${fmtPrice(Math.abs(d), decimals)} (${sign(pct)}${Math.abs(pct).toFixed(2)}%) · ${bars} bar${bars === 1 ? '' : 's'}`;
 }
 
+/** zzz1406 — TradingView 'Price range' label: "+12.30 (+4.56%) · 1,230 ticks" (tick = 0.01 for prices ≥ 1, else 0.0001). */
+export function priceRangeLabel(from: number, to: number, decimals = 2): string {
+  const d = to - from, pct = from !== 0 ? (100 * d) / from : 0;
+  const sign = (x: number) => (x > 0 ? '+' : x < 0 ? '−' : '');
+  const tick = Math.abs(from) >= 1 ? 0.01 : 0.0001;
+  const ticks = Math.round(Math.abs(d) / tick);
+  return `${sign(d)}${fmtPrice(Math.abs(d), decimals)} (${sign(pct)}${Math.abs(pct).toFixed(2)}%) · ${ticks.toLocaleString('en-US')} ticks`;
+}
+/** zzz1406 — 'Date range' label: "34 bars · 48 days" (calendar days between the two anchors; weeks / months beyond 60 / 365 days). */
+export function dateRangeLabel(t0: number, t1: number, bars: number): string {
+  const days = Math.round(Math.abs(t1 - t0) / 86_400_000);
+  const span = days >= 365 ? `${(days / 365.25).toFixed(1)} yrs` : days >= 60 ? `${(days / 30.44).toFixed(1)} months` : `${days} day${days === 1 ? '' : 's'}`;
+  return `${bars} bar${bars === 1 ? '' : 's'} · ${span}`;
+}
+
 /** Start time of a visible range ending at `lastT`. 'All' → null (show everything). */
 export function rangeStart(range: RangeKey, lastT: number): number | null {
   const d = new Date(lastT);
@@ -405,7 +420,8 @@ export function sanitizeSettings(raw: unknown): ChartSettings {
 
 // ── saved drawings: time + price anchors, never pixels, so they survive a timeframe change ──────────────────────
 export const DRAWING_NAMES = ['mcHLine', 'segment', 'rayLine', 'mcRect', 'mcText', 'parallelStraightLine', 'fibonacciLine',
-  'horizontalRayLine', 'verticalStraightLine', 'straightLine', 'mcPosition'] as const;   // zzz1390: + horizontal ray, vertical line, extended line, long / short position
+  'horizontalRayLine', 'verticalStraightLine', 'straightLine', 'mcPosition', 'mcPriceRange', 'mcDateRange', 'mcDatePriceRange'] as const;   // zzz1406: TradingView's price / date / date-and-price range
+//   // zzz1390: + horizontal ray, vertical line, extended line, long / short position
 export type DrawingName = (typeof DRAWING_NAMES)[number];
 export interface SavedDrawing { name: DrawingName; points: { t: number; p: number }[]; text?: string; color?: string; /** zzz1390 line width 1–4 */ w?: number; dash?: boolean; lock?: boolean }
 export type DrawingStore = Record<string, SavedDrawing[]>;
