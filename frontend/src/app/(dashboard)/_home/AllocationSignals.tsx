@@ -71,15 +71,15 @@ function BreadthScale({ id, state, next }: { id: AllocationIndicator; state?: Al
   );
 }
 
-function BreadthCard({ id, state, expectedSession, failed }: {
-  id: AllocationIndicator; state?: AllocationState; expectedSession?: string; failed: boolean;
+function BreadthCard({ id, state, expectedSession, failed, loading }: {
+  id: AllocationIndicator; state?: AllocationState; expectedSession?: string; failed: boolean; loading?: boolean;
 }) {
   const late = !!state && !!expectedSession && marketDate('US', new Date(state.at)) < expectedSession;
   const loadingUsTarget = id === 'NDFI' && state?.equity === null;
   const paused = failed || late;
   const action = state && !paused && !loadingUsTarget ? currentAction(id, state) : null;
   const tone = action?.tone ?? (paused ? 'watch' : 'muted');
-  const title = action?.title ?? (paused ? 'Wait for a fresh reading' : loadingUsTarget ? 'Building US paper target' : 'Waiting for first reading');
+  const title = action?.title ?? (paused ? 'Wait for a fresh reading' : loadingUsTarget ? 'Building US paper target' : loading ? 'Loading…' : 'Waiting for first reading');
   const detail = action?.detail ?? (state
     ? 'The scale shows the last available session.'
     : failed ? 'The data feed could not be reached.' : 'The signal uses the completed US session.');
@@ -124,12 +124,12 @@ export function MarketBreadthCards({ data, failed = false }: { data: AllocationO
   return (
     <section id="allocation-signals" aria-labelledby="allocation-title" className={styles.section}>
       <div className={styles.heading}>
-        <div><h2 id="allocation-title">Market breadth</h2><span>TradingView · US session close</span></div>
+        <div><h2 id="allocation-title">Market breadth</h2><span>paper test of two breadth rules · can disagree with the market regime above</span></div>
         <NavLink href="/price-alerts">Alert history <span aria-hidden="true">→</span></NavLink>
       </div>
       <div className={styles.grid}>
         {ALLOCATION_INDICATORS.map(id => (
-          <BreadthCard key={id} id={id} state={data?.states[id]} expectedSession={data?.expectedSession} failed={failed} />
+          <BreadthCard key={id} id={id} state={data?.states[id]} expectedSession={data?.expectedSession} failed={failed} loading={!data && !failed} />
         ))}
       </div>
     </section>

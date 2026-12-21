@@ -14,6 +14,7 @@
 // Every check says PASS / FAIL / NOT KNOWN with the figure behind it. A missing figure never passes.
 // Owner rules applied to all five: small and mid companies only, enough trading to enter and exit.
 
+import { clausesOf, proved, stated, DEAL_RE, NOT_DEAL_RE, NOT_APPROVAL_RE, STAGE_RE, TR_RE, type Clause } from './proof';   // zzz1408
 export type Mkt = 'IN' | 'US';
 export type ScreenId = 'TI' | 'EPS' | 'HB' | 'EM' | 'RC' | 'BB' | 'SD';
 export type Verdict = 'BUILD' | 'ADD' | 'WATCH' | 'EARLY' | 'AVOID' | 'NA';
@@ -92,7 +93,8 @@ export function figs(x: AsInput): Figs {
   return {
     revQ: num(r.revQYoY), revT: num(r.revTTMYoY), revA: num(r.revAYoY), epsQ: num(r.epsQYoY), epsT: num(r.epsTTMYoY),
     opmT: num(r.opmTTM), opmF: num(r.opmFY), gm: num(r.gmFY), fcfm: num(r.fcfmT ?? r.fcfmTTM), nm: num(r.nmTTM),
-    roce: num(r.roceTTM ?? r.roceFY), roceF: num(r.roceTTM != null ? r.roceFY : (r.roceP ?? r.roceFY)), roe: num(r.roeTTM ?? r.roeFY), de: num(r.de), deF: num(r.deFY),
+    roce: num(r.roceTTM ?? r.roceFY), roceF: num(x.m === 'IN' ? r.roceP : r.roceTTM != null ? r.roceFY : r.roceP),   // zzz1408: India's roceTTM IS roceFY (screener.in is yearly) — compare with the year before
+     roe: num(r.roeTTM ?? r.roeFY), de: num(r.de), deF: num(r.deFY),
     pe: num(r.pe), mc: num(r.mc), prom: num(r.prom), hiPct: px != null && hi != null && hi > 0 ? (px / hi) * 100 : null,
     p3m: num(r.perf3M), p1y: num(r.perf1Y),
   };
@@ -100,17 +102,10 @@ export function figs(x: AsInput): Figs {
 const revGrowth = (g: Figs) => g.revQ ?? g.revT ?? g.revA;
 
 // ═══ 1. TRANSFORMATION INFLECTION ════════════════════════════════════════════
-const LADDER: Array<{ stage: number; label: string; re: RegExp | null }> = [
-  { stage: 1, label: 'Strategy announced', re: /\b(strategy|plan to|targets?|guidance|guided|vision|roadmap)\b/ },
-  { stage: 2, label: 'Partnership / capex approved', re: /\b(capex|joint venture|\bjv\b|partnership|tie-up|collaboration|acqui)/ },
-  { stage: 3, label: 'Facility ready', re: /\b(commission|plant (is )?ready|facility (is )?ready|new (plant|facility|line)|capacity (added|commissioned))/ },
-  { stage: 4, label: 'Customer qualification', re: /\b(qualif|usfda|\beir\b|certif|validated|empanel)|received[^.]{0,40}approval|approval (received|granted)|(product|drug|customer) approv/ },
-  { stage: 5, label: 'First commercial order', re: /\b(orders? (win|won|worth|inflow|received|of)|wins? orders?|bags? (an? )?orders?|contract (win|worth|awarded|of)|letter of award|\bloa\b|offtake|supply agreement)/ },
-  { stage: 6, label: 'First revenue', re: /\b(commercial production|first revenue|production (started|began|commenced)|ramp[- ]?up)/ },
-  { stage: 7, label: 'Revenue accelerates', re: null },
-  { stage: 8, label: 'Margin expands', re: null },
-  { stage: 9, label: 'Second / third customer', re: /\b(second customer|new customers?|new market|export|new geograph|repeat order)/ },
-  { stage: 10, label: 'Capacity expanded again', re: /\b(capacity expan|expansion of capacity|phase[- ]?(2|ii)|brownfield|greenfield|doubl(e|ing)( of)? (its |the )?capacity)/ },
+const LADDER: Array<{ stage: number; label: string }> = [
+  { stage: 1, label: 'Strategy announced' }, { stage: 2, label: 'Partnership / capex approved' }, { stage: 3, label: 'Facility ready' },
+  { stage: 4, label: 'Customer qualification' }, { stage: 5, label: 'First commercial order' }, { stage: 6, label: 'First revenue' },
+  { stage: 7, label: 'Revenue accelerates' }, { stage: 8, label: 'Margin expands' }, { stage: 9, label: 'Second / third customer' }, { stage: 10, label: 'Capacity expanded again' },
 ];
 export const TRANSFORMS: Array<{ id: number; label: string }> = [
   { id: 1, label: 'Low → high margin' }, { id: 2, label: 'Commodity → CDMO / specialty' }, { id: 3, label: 'Debt → growth' },
@@ -120,48 +115,50 @@ export const TRANSFORMS: Array<{ id: number; label: string }> = [
   { id: 13, label: 'Recurring revenue' }, { id: 14, label: 'Consolidation winner' }, { id: 15, label: 'Perception (not counted)' },
 ];
 
-export function ladderStage(x: AsInput, g: Figs): { stage: number; reached: number[] } {
-  const tx = text(x);
-  const reached: number[] = [];
-  for (const s of LADDER) {
-    if (s.re) { if (tx && s.re.test(tx)) reached.push(s.stage); continue; }
-    const rg = revGrowth(g);
-    if (s.stage === 7 && rg != null && rg >= 25 && (g.revA == null || rg >= g.revA + 8)) reached.push(7);
-    if (s.stage === 8 && g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1.5) reached.push(8);
-  }
+/** Evidence that is an actual statement about the business: an app score ("Next PGEL score 62") proves nothing. */
+const proofLines = (x: AsInput) => x.evidence.filter((e) => e.tool !== 'Next PGEL' && ['EVENT', 'RADAR', 'GUIDANCE', 'FLOW'].includes(e.family)).map((e) => e.line);
+const dealIn = (cs: Clause[], f: typeof proved) => f(cs.filter((c) => !NOT_DEAL_RE.test(c.t)), DEAL_RE);
+
+/** zzz1408 — a stage from 3 up needs a clause saying it HAPPENED (lib/ai-screeners/proof). 9 and 10 are second rounds: they need a
+ *  first round (an order, production or accelerating revenue; for 10 also a facility already running) — one loose word is not enough. */
+export function ladderStage(x: AsInput, g: Figs, cs: Clause[] = clausesOf(proofLines(x))): { stage: number; reached: number[]; quotes: Record<number, string> } {
+  const reached: number[] = []; const quotes: Record<number, string> = {};
+  const hit = (n: number, q: string | null) => { if (q) { reached.push(n); quotes[n] = q; } };
+  hit(1, stated(cs, STAGE_RE[1])); hit(2, stated(cs, STAGE_RE[2]) ?? dealIn(cs, stated));
+  for (const n of [3, 4, 5, 6]) hit(n, proved(n === 4 ? cs.filter((c) => !NOT_APPROVAL_RE.test(c.t)) : cs, STAGE_RE[n]));
+  const rg = revGrowth(g);
+  if (rg != null && rg >= 25 && (g.revA == null || rg >= g.revA + 8)) reached.push(7);
+  if (g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1.5) reached.push(8);
+  const first = reached.some((n) => n === 5 || n === 6 || n === 7);
+  if (first) hit(9, proved(cs, STAGE_RE[9]));
+  const again = proved(cs, STAGE_RE[10]);
+  if (again) { if (first && reached.includes(3) && quotes[3] !== again) hit(10, again); else if (!reached.includes(3)) hit(3, again); }
   // the ladder position comes from business evidence (text). Figures alone can only confirm the commercial phase (7):
   // margin expansion is checked separately as validation, so a figure-only stage 8 never pushes a name past the sweet spot.
   const said = reached.filter((s) => s !== 7 && s !== 8);
   const fig = reached.some((s) => s === 7 || s === 8) && said.length ? 7 : 0;
-  const stage = Math.max(0, ...said, fig);
-  return { stage, reached };
+  return { stage: Math.max(0, ...said, fig), reached, quotes };
 }
 
-export function transformations(x: AsInput, g: Figs, reached: number[]): number[] {
-  const tx = text(x), out: number[] = [];
-  const has = (re: RegExp) => !!tx && re.test(tx);
+export function transformations(x: AsInput, g: Figs, reached: number[], cs: Clause[] = clausesOf(proofLines(x))): number[] {
+  const out: number[] = [];
   const rg = revGrowth(g);
   if (g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 2) out.push(1);
-  if (has(/\b(cdmo|crams|custom (manufactur|synthesis)|specialty)/)) out.push(2);
-  if ((g.de != null && g.deF != null && g.deF - g.de >= 0.15 && (rg ?? 0) > 10) || has(/\b(deleverag|debt[- ]free|repaid|prepaid)/)) out.push(3);
-  if (has(/\b(semiconductor|\bai\b|data cent|electronics|defen[cs]e electronic|\bev\b|battery|software|digital)/)) out.push(4);
+  if ((g.de != null && g.deF != null && g.deF - g.de >= 0.15 && (rg ?? 0) > 10)) out.push(3);
   if (reached.includes(3) || reached.includes(10)) out.push(5);
   if (reached.includes(5) || reached.includes(4)) out.push(6);
-  if (has(/\b(open offer|takeover|new promoter|change in control|stake acquired|parent)/)) out.push(7);
-  if (has(/\bacqui/)) out.push(8);
-  if (has(/\b(mix|premium|value[- ]added|higher[- ]margin product)/)) out.push(9);
-  if (has(/\b(new categor|new segment|new vertical|diversif|enter(s|ed|ing)? (the|a|new))/)) out.push(10);
-  if (has(/\bexport/)) out.push(11);
-  if (has(/utili[sz]ation/) || ((rg ?? 0) >= 20 && g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1)) out.push(12);
-  if (has(/\b(recurring|repeat order|annuity|subscription|long[- ]term (contract|agreement)|multi[- ]year)/)) out.push(13);
-  if (x.rs != null && x.rs >= 85 && (rg ?? 0) >= 20 || has(/market share/)) out.push(14);
+  if (dealIn(cs, proved)) out.push(8);
+  if ((rg ?? 0) >= 20 && g.opmT != null && g.opmF != null && g.opmT - g.opmF >= 1) out.push(12);
+  for (const [id, re] of Object.entries(TR_RE)) if (proved(cs, re)) out.push(Number(id));
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
 export function screenTI(x: AsInput): ScreenResult {
   const g = figs(x);
-  const { stage, reached } = ladderStage(x, g);
-  const tr = transformations(x, g, reached);
+  const cs = clausesOf(proofLines(x));
+  const { stage, reached, quotes } = ladderStage(x, g, cs);
+  const tr = transformations(x, g, reached, cs);
+  const why = quotes[stage] ?? (stage === 7 ? `revenue ${pct(revGrowth(g))} now vs ${pct(g.revA)} last year` : '');
   const tx = text(x);
   const rg = revGrowth(g);
   // Story → Evidence checklist (11)
@@ -190,12 +187,12 @@ export function screenTI(x: AsInput): ScreenResult {
   const stagePts = stage >= 3 && stage <= 7 ? 25 : stage >= 8 ? 18 : stage === 2 ? 12 : stage === 1 ? 5 : 0;
   const score = Math.round(stagePts + (evid / 11) * 30 + (Math.min(tr.length, 5) / 5) * 25 + (vPass / 5) * 20);
   const checks: Check[] = [
-    ck('stage', 'Ladder stage in the sweet spot (3–7)', stage === 0 ? null : stage >= 3 && stage <= 7, stage ? `stage ${stage} · ${LADDER[stage - 1].label}` : 'no business evidence on file'),
+    ck('stage', 'Ladder stage in the sweet spot (3–7)', stage === 0 ? null : stage >= 3 && stage <= 7, stage ? `stage ${stage} · ${LADDER[stage - 1].label}${why ? ` (“${why.length > 90 ? `${why.slice(0, 88).replace(/\s+\S*$/, '')}…` : why}”)` : ''}` : 'no business evidence on file'),
     ck('tr', '3+ transformations at once', tr.length >= 3, tr.length ? tr.map((i) => TRANSFORMS[i - 1].label).join(', ') : 'none found'),
     ck('evid', 'Evidence checklist ≥ 7 of 11', evid >= 7, `${evid} of 11 — ${list.filter(([, v]) => v === true).map(([l]) => l).join('; ') || 'nothing proven yet'}`),
     ...valid,
   ];
-  const pass = stage >= 3 && stage <= 7 && tr.length >= 3 && vPass >= 3;
+  const pass = stage >= 3 && stage <= 7 && tr.length >= 3 && vPass >= 3 && evid >= 5;   // zzz1408: a pass can no longer carry the verdict EARLY
   let verdict: Verdict = evid >= 9 ? 'BUILD' : evid >= 7 ? 'ADD' : evid >= 5 ? 'WATCH' : evid >= 3 ? 'EARLY' : 'AVOID';
   if (vPass < 3 && (verdict === 'BUILD' || verdict === 'ADD')) verdict = 'WATCH';
   const missing = list.filter(([, v]) => v !== true).map(([l]) => l).slice(0, 4);
@@ -439,6 +436,17 @@ export interface AsRow {
   passes: ScreenId[];
   evidence: EvidenceLine[];
 }
+/** zzz1408 — two things that must never look like a buy, whatever the screen's own checks say. Said on the row as a failed check. */
+export function guardResult(x: AsInput, r: ScreenResult): ScreenResult {
+  if (r.id === 'SD' || r.verdict === 'NA') return r;
+  const g = figs(x), st = num(x.r.twSt), add: Check[] = [];
+  if (st === 4) add.push(ck('g-stage', 'Not in a downtrend (weekly Stage 4)', false, 'weekly Stage 4 — the share price is falling; wait for a base'));
+  const lowBase = g.revQ != null && g.revQ >= 300, burn = g.fcfm != null && g.fcfm <= -50 && (g.roce == null || g.roce < 0);
+  if (lowBase || burn) add.push(ck('g-base', 'Growth is real (not a near-zero base or heavy cash burn)', false, lowBase ? `sales ${pct(g.revQ)} in the quarter: the year-ago quarter was close to nothing, so the growth rate says little` : `FCF margin ${pct(g.fcfm)} with ROCE ${pct(g.roce)}`));
+  if (!add.length) return r;
+  return { ...r, pass: false, verdict: r.verdict === 'BUILD' || r.verdict === 'ADD' ? 'WATCH' : r.verdict, score: Math.min(r.score, 55), checks: [...r.checks, ...add],
+    headline: `${st === 4 ? 'Downtrend (Stage 4)' : 'Low base / cash burn'} — held back · ${r.headline}` };
+}
 /** Run all five screens on one company (null when outside the owner's universe). */
 export function runAll(x: AsInput): AsRow | null {
   if (outOfUniverse(x.m, x.r)) return null;
@@ -447,7 +455,7 @@ export function runAll(x: AsInput): AsRow | null {
   for (const id of Object.keys(RUNNERS) as ScreenId[]) {
     // margin / FCF / capacity screens do not fit a lender's accounts — said so instead of a misleading score
     if (lender && (id === 'TI' || id === 'HB')) { res[id] = { id, score: 0, pass: false, verdict: 'NA', headline: 'Not scored for lenders (margins and FCF do not fit their accounts)', checks: [], missing: [] }; continue; }
-    res[id] = RUNNERS[id](x);
+    res[id] = guardResult(x, RUNNERS[id](x));
   }
   const passes = (Object.keys(res) as ScreenId[]).filter((id) => id !== 'SD' && res[id].pass);   // the book check is not a buy screen
   return { key: `${x.m}:${x.t}`, m: x.m, t: x.t, n: x.n, ind: x.ind, mc: num(x.r.mc), px: num(x.r.px ?? x.r.scanPx), chg: num(x.r.chg), rs: x.rs,

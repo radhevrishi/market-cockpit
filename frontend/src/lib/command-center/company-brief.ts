@@ -3,6 +3,7 @@
 // piece says so instead of guessing.
 import type { FeedEvent } from './event-feed';
 import { isSlideRunOn } from '../radar-insight';
+import { clausesOf } from '../ai-screeners/proof';
 import type { ScreenResult, EvidenceLine, ScreenId } from '../ai-screeners/core';
 
 export interface BriefLine { icon: string; label: string; text: string; tone?: 'pos' | 'neg' | 'muted' }
@@ -29,24 +30,41 @@ export function shortAbout(s: string | null, max = 240): string | null {
   return out.length > max ? out.slice(0, max - 1).replace(/\s+\S*$/, '') + '…' : out;
 }
 
+const month = (d: string) => new Date(Date.parse(d.slice(0, 7) + '-01T00:00:00Z')).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** Green only for good news, red only for bad news, no colour for a mix or for something neutral (a rights issue, a MIXED result). */
+export function catTone(es: readonly FeedEvent[]): 'pos' | 'neg' | undefined {
+  const of = (e: FeedEvent) => (/\b(BLOCKBUSTER|STRONG)\b/.test(e.grade || '') ? 'pos' : /\bAVOID\b/.test(e.grade || '') ? 'neg' : e.grade ? null : e.kind === 'FUNDRAISE' ? null : e.tone);
+  const t = es.map(of); const p = t.includes('pos'), n = t.includes('neg');
+  return p && !n ? 'pos' : n && !p ? 'neg' : undefined;
+}
+export function isCatalystLine(line: string, family: string): boolean {
+  if (/news release|for immediate|safe harbou?r|forward[- ]looking|(?:increase|decrease) (?:was|is) (?:primarily |mainly )?(?:due|attributable)|mark-to-market|incorporation of|^guidance (?:upgrade|downgrade)s?$/i.test(line.trim())) return false;
+  if (/^(?:so|and|but|well|yes|no|okay|ok|see|now|actually)\b/i.test(line.trim())) return false;   // the middle of a spoken answer
+  if (family === 'GUIDANCE') return /\d/.test(line);
+  return clausesOf([line]).some((c) => !c.plan && !c.against && !c.other && HAPPENED_RE.test(c.t));
+}
+const HAPPENED_RE = /\b(commissioned|commenced|started|completed|won|bagged|received|secured|awarded|signed|acquired|launched|approved|approval|inaugurated|expanded|doubled|added|entered|qualified|orders? (?:worth|of|win)|contracts? (?:worth|of|win))\b/;
 export function companyBrief(x: BriefInput): BriefLine[] {
   const lines: BriefLine[] = [];
   const about = shortAbout(x.about);
   lines.push({ icon: '🏢', label: 'What it does', text: about ?? `${x.name}${x.industry ? ` — ${x.industry}` : ''} (no business description available)`, tone: about ? undefined : 'muted' });
 
   const since = new Date(Date.parse(x.today + 'T00:00:00Z') - 180 * 86_400_000).toISOString().slice(0, 10);
-  const cats = [...x.events].filter((e) => e.importance >= 2 && !ROUTINE.has(e.kind) && e.date >= since && e.date <= x.today)
+  const cats = [...x.events].filter((e) => e.importance >= 2 && !ROUTINE.has(e.kind) && !/^(?:news release|for immediate)|for immediate release/i.test(e.title) && e.date >= since && e.date <= x.today)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance);
   const seen = new Set<string>(); const pick: FeedEvent[] = [];
   for (const e of cats) { const k = e.kind + ':' + e.title.slice(0, 40); if (seen.has(k)) continue; seen.add(k); pick.push(e); if (pick.length === 3) break; }
+  // zzz1408 — an extra line must be dated and say something that happened (or a guidance figure): no release boilerplate, no accounting
+  // remark ("the increase was due to…"), no undated fragment, never our own score
   const extraCats = pick.every((e) => e.kind === 'RESULTS')
-    ? ['EVENT', 'GUIDANCE', 'RADAR'].flatMap((f) => x.evidence.filter((e) => e.family === f && (!e.date || e.date >= since))).slice(0, 2)
+    ? x.evidence.filter((e) => ['EVENT', 'GUIDANCE', 'RADAR'].includes(e.family) && e.tool !== 'Next PGEL' && !!e.date && e.date >= since && isCatalystLine(e.line, e.family))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 2)
     : [];
   const famWord: Record<string, string> = { EVENT: 'Event', GUIDANCE: 'Guidance', RADAR: 'Management' };
   if (pick.length) lines.push({ icon: '⚡', label: 'Catalysts', text: [...pick.slice(0, extraCats.length ? 1 : 3).map((e) => `${KIND_WORD[e.kind] ?? e.kind} ${day(e.date)}: ${clip(e.title, 110)}${e.grade ? ` (${e.grade})` : ''}`),
-      ...extraCats.map((e) => `${famWord[e.family] ?? e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`)].join(' · '),
-    tone: pick.some((e) => e.tone === 'neg') && !pick.some((e) => e.tone === 'pos') ? 'neg' : 'pos' });
-  else if (x.evidence.length) lines.push({ icon: '⚡', label: 'Catalysts', text: x.evidence.slice(0, 3).map((e) => `${e.family}${e.date ? ` ${day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`).join(' · ') });
+      ...extraCats.map((e) => `${famWord[e.family] ?? e.family}${e.date ? ` ${/~$/.test(e.date) ? month(e.date) : day(e.date.slice(0, 10))}` : ''}: ${clip(e.line, 110)}`)].join(' · '),
+    tone: catTone(pick) });
+  else if (extraCats.length) lines.push({ icon: '⚡', label: 'Catalysts', text: extraCats.map((e) => `${famWord[e.family] ?? e.family} ${/~$/.test(e.date!) ? month(e.date!) : day(e.date!.slice(0, 10))}: ${clip(e.line, 110)}`).join(' · ') });
   else lines.push({ icon: '⚡', label: 'Catalysts', text: 'No notable filing or event in the last 6 months.', tone: 'muted' });
 
   const ti = x.ti;
@@ -57,7 +75,7 @@ export function companyBrief(x: BriefInput): BriefLine[] {
   }
   const get = (id: string) => ti.checks.find((c) => c.id === id);
   const stage = ti.stage ?? 0, st = get('stage');
-  lines.push({ icon: '🪜', label: '10-stage ladder', text: stage ? `${st?.why ?? `stage ${stage}`}${stage >= 3 && stage <= 7 ? ' — in the 3–7 sweet spot' : stage > 7 ? ' — late, much already proven and likely priced' : ' — early, still mostly story'}` : 'No business-change evidence on file yet.',
+  lines.push({ icon: '🪜', label: '10-stage ladder', text: stage ? `${st?.why ?? `stage ${stage}`}${stage >= 3 && stage <= 7 ? ' — in the 3–7 sweet spot' : stage > 7 ? ' — a second round: check how much the price already reflects' : ' — early, still mostly story'}` : 'No business-change evidence on file yet.',
     tone: stage >= 3 && stage <= 7 ? 'pos' : stage ? undefined : 'muted' });
   const tr = get('tr');
   const trList = tr && tr.why !== 'none found' ? tr.why.split(', ') : [];

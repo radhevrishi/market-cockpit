@@ -89,6 +89,12 @@ export async function archivedFilings(symbol: string, from: string): Promise<Fee
     if (!(await ensureSchema())) return null;
     const { dbQuery } = await import('@/lib/db');
     const rows = await dbQuery<any>("SELECT id,at,d::text AS d,kind,importance,tone,title,text,url FROM filing_archive WHERE market='IN' AND symbol=$1 AND d >= $2::date ORDER BY at DESC LIMIT 600", [symbol.toUpperCase(), from]);
-    return rows.map((r) => ({ id: r.id, date: r.d, at: new Date(r.at).toISOString(), kind: r.kind, importance: r.importance, tone: r.tone || null, title: r.title, detail: r.text, url: r.url, source: 'NSE' as const }));
+    return rows.map((r0) => {
+      // zzz1408 — rows keep the kind they were stored with, so an old rule's mistakes stayed for a year (an exchange clarification request
+      // shown as "Results filed"). NSE's category is not stored, so only the safe correction is applied on read, from the filing's own line.
+      const c = classifyNse('', String(r0.text || ''));
+      if (r0.kind === 'RESULTS' && /^Exchange query/.test(c.title)) return { ...r0, kind: c.kind, importance: c.importance, tone: c.tone, title: c.title };
+      return r0;
+    }).filter((r) => r.importance >= 1).map((r) => ({ id: r.id, date: r.d, at: new Date(r.at).toISOString(), kind: r.kind, importance: r.importance, tone: r.tone || null, title: r.title, detail: r.text, url: r.url, source: 'NSE' as const }));
   } catch { return null; }
 }

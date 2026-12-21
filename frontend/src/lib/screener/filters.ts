@@ -570,16 +570,16 @@ const S15: TvSector[] = allSectorsExcept('Energy Minerals', 'Finance', 'Health S
 const S15_IS: TvSector[] = allSectorsExcept('Energy Minerals', 'Finance', 'Health Services', 'Health Technology', 'Transportation', 'Non-Energy Minerals');
 
 // screens that exist for both markets in TradingView ([america, india]) — one copy per market
-const CASH_UP_NOTE = 'Free cash flow per share up 30%+ while the share price moved between −15% and +10% over the last year, FCF margin above 5%. A rising FCF/share line with a flat share price is a research lead — not an automatic undervaluation signal. The market may be anticipating weaker future economics: check why (one-off working-capital release, capex cut, cycle peak, lost customer) in Company Lab before acting.';
+const CASH_UP_NOTE = 'Free cash flow per share up 30%+ over up to three years, while the share price moved only between −15% and +10% in the last ONE year (two different periods — the price may have run earlier); FCF margin above 5%; banks and insurers left out. A rising FCF/share line with a flat share price is a research lead — not an automatic undervaluation signal. The market may be anticipating weaker future economics: check why (one-off working-capital release, capex cut, cycle peak, lost customer) in Company Lab before acting.';
 function dual(id: string, name: string, f: (m: ScreenMarket) => Filter[], note?: Partial<Record<ScreenMarket, string>>): Screen[] {
   return (['US', 'IN'] as const).map((m) => ({ id: `${m === 'US' ? 'us' : 'in'}-${id}`, name, market: m, builtIn: true, filters: f(m), ...(note?.[m] ? { note: note[m] } : {}) }));
 }
 
 /** zzz999 — moved here from the Pine Screener (it is about fundamentals only): his "Revenue Growth YoY + FCF Margin" script.
  *  The US copy keeps the old Pine id 'tv-rule-of-40'; the Pine Screener can use either copy as its company list. */
-export const RULE_OF_40_NOTE = 'Your "Revenue Growth YoY + FCF Margin" script: latest quarter\'s revenue growth % + FCF margin % ≥ 40. The FCF margin is the latest full fiscal year (not trailing twelve months); in India it is a cash-flow proxy (see the filter tip). Moved here from the Pine Screener; pick it there under Companies to see which of these charts are setting up.';
+export const RULE_OF_40_NOTE = 'Your "Revenue Growth YoY + FCF Margin" script: latest quarter\'s revenue growth % + FCF margin % ≥ 40. The FCF margin is the latest full fiscal year (not trailing twelve months); in India it is a cash-flow proxy (see the filter tip). Banks, lenders and insurers are left out: a free-cash-flow margin says nothing about them. Moved here from the Pine Screener; pick it there under Companies to see which of these charts are setting up.';
 function RULE_OF_40(m: ScreenMarket): Screen {
-  return { id: m === 'US' ? 'tv-rule-of-40' : 'tv-rule-of-40-in', name: 'Rule of 40 (based on your TradingView script)', market: m, builtIn: true, filters: [n('r40', 'ge', 40)], note: RULE_OF_40_NOTE };
+  return { id: m === 'US' ? 'tv-rule-of-40' : 'tv-rule-of-40-in', name: 'Rule of 40 (based on your TradingView script)', market: m, builtIn: true, filters: [n('r40', 'ge', 40), secEx('Finance')], note: RULE_OF_40_NOTE };
 }
 
 const US_SCREENS: Screen[] = [
@@ -649,7 +649,7 @@ export const VOL_ACC_NOTE = 'Big money buying, confirmed by price and business. 
 const DUAL_SCREENS: Screen[] = [
   // zzz1291 — free cash flow per share rising while the price went nowhere: a research lead, never a buy signal
   ...dual('cash-up-price-flat', 'Cash Up, Price Flat — FCF/share rising, price flat (research leads)', (m) => [
-    n('fcfPsG', 'ge', 30), btw('perf1Y', -15, 10), n('fcfmTTM', 'gt', 5), cap(m, 300e6, 500e9), n('avgVol60', 'gt', m === 'US' ? 200_000 : 50_000),
+    n('fcfPsG', 'ge', 30), btw('perf1Y', -15, 10), n('fcfmTTM', 'gt', 5), secEx('Finance'), cap(m, 300e6, 500e9), n('avgVol60', 'gt', m === 'US' ? 200_000 : 50_000),
   ], { US: CASH_UP_NOTE + ' USA: FCF per share is the latest fiscal year vs 3 years earlier (fewer when older years are not filed).', IN: CASH_UP_NOTE + ' India: FCF per share is the latest year vs 3 years earlier, from operating + investing cash (approximate).' }),
   ...dual('qullamaggie-leaders', 'Qualmaggie Leader Stocks in Bearmarket or Corrections', (m) => [
     sec(...S15), n('revQYoY', 'gt', 20), cap(m, 300e6, 500e9), n('px', 'ge', 5), cmp('px', 'ge', 'ema21'), cmp('px', 'ge', 'ema50'), cmp('sma50', 'above', 'sma200'),

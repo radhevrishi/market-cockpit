@@ -5082,3 +5082,19 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   zzz1406c: screener.in changed its concall markup to <a class="button-chip">Transcript / PPT / REC</a> — `concallLinks` (gu-ai-check-server)
   reads both shapes and is now the ONE reader (guidance AI check, Haiku forward-guidance fallback, Command Center brief). The GitHub
   guidance-docs collector already read both. Brief `?debug=1` shows `docDiag`.
+- zzz1407 (21 Dec): Home. (a) EUR bar (`_home/BookRisk.tsx`): whole book, last move, gain on cost, split, biggest name, 1-day 95% VaR / CVaR,
+  independent bets (diversification ratio²), what-if (beta shocks, −8% currency), risk share per name, freshness per market. `lib/home-risk.ts`
+  (pure, historical simulation with today's weights on a shared calendar, EUR; < 80% of the value covered = no number, names listed) +
+  POST `/api/v1/portfolio/home-risk` (30-min memo; GET `?usResults=` = latest graded result of US holdings, which Home never counted).
+  (b) `lib/home-actions.ts`: sell signal is NEW for 3 sessions, then "open" with the cost of still holding; order = kind then euros; the count is
+  only new things. (c) `gates`: a source that failed is named and Home never says "nothing urgent" over a gap (a failed US book used to read
+  as an empty one). (d) prices re-read each minute while a market is open + once after the close (was once per visit). (e) "Since your last visit"
+  (`mc:home:last-visit:v1`, base rolls after 4 h). (f) dates use the exchange day. (g) breadth note (BULL with < 50% above the 200-day =
+  narrow). (h) the breadth paper tracker sits after the book and says Loading… while loading.
+- zzz1408 (21 Dec): `/api/v1/ai-screeners` was open without login and marked the owner's holdings → protected. Ladder + 15 transformations read
+  clause by clause (`lib/ai-screeners/proof.ts`: plan / against / other subject never prove a stage ≥ 3; 9 and 10 need a first round; the
+  proving words are printed on the stage). Audit of 23 briefs before: stage wrong in 10, ~half the text transformations false. India ROCE is
+  compared with the year before (roceTTM IS roceFY there; the "ROCE falling" sell check could never fire). `guardResult`: weekly Stage 4 and
+  near-zero-base growth (≥ +300% quarter) / heavy cash burn never pass a buy screen. TI pass needs evidence ≥ 5. Rule of 40 + Cash Up Price
+  Flat leave out Finance. Home guidance size: "25% → 30%" = +5 pts (was "+25%"). Exchange clarification rows are not results (corrected on
+  read in filing-archive). Brief colour: green only for good news; extra catalysts dated + happened.

@@ -1,0 +1,134 @@
+// zzz1407 — HOME RISK (pure): one risk read of the whole book (India + USA) in EUR, for the owner's base currency.
+//
+// Method (each number is reproducible from the inputs):
+//   • Weights      w_i = value_i(EUR) ÷ Σ value(EUR). Cash is left out (it has no price risk); shown apart by the caller.
+//   • Returns      r_i,t(EUR) = (1 + r_i,t local) × (1 + r_fx,t) − 1 on a shared calendar of weekdays (a closed market = 0 local).
+//   • Book return  R_t = Σ w_i · r_i,t with TODAY'S weights (historical simulation — "today's shares held through the past year",
+//                  NOT what the account really earned).
+//   • VaR95 1-day  = −(5th percentile of R); CVaR95 = −mean of the days at or beyond it (≥ 60 sessions needed).
+//   • Volatility   = stdev(R) × √252.
+//   • Risk share   RC_i = w_i · cov(r_i, R) ÷ var(R); Σ RC_i = 100%.
+//   • Beta         cov(sleeve, index) ÷ var(index), local currency, per market, on 2-session sums (thin names trade late).
+//   • Independent bets = (Σ w_i σ_i ÷ σ_book)² — the diversification ratio squared (Choueifaty 2008).
+// A name with less history than the window has its missing days filled with its own market's index move (said in `proxied`).
+// A name with no usable history is left out and NAMED; under 80% of the value covered, nothing is shown (`ok: false`).
+// Limits, stated on the card: one year of history, normal weeks dominate, India and New York close at different hours (same-day
+// correlation between them is understated), no liquidity cost.
+
+export type Mk = 'IN' | 'US';
+export interface Series { d: string[]; c: number[] }
+export interface RiskPos { key: string; market: Mk; valueEur: number; hist: Series | null }
+export interface RiskInput { positions: RiskPos[]; index: Record<Mk, Series | null>; /** price of one local unit in EUR, by day */ fx: Record<Mk, Series | null> }
+
+export interface RiskRead {
+  ok: boolean; reason?: string; sessions: number; from: string | null; to: string | null;
+  coveragePct: number; missing: string[]; proxied: string[];
+  valueEur: number; volPct: number | null; var95Pct: number | null; cvar95Pct: number | null;
+  worstDay: { d: string; pct: number } | null; worstWeek: { d: string; pct: number } | null;
+  maxDrawdownPct: number | null; bets: number | null;
+  beta: Record<Mk, number | null>;
+  contrib: Array<{ key: string; market: Mk; weightPct: number; riskPct: number; volPct: number }>;
+}
+
+export const RISK_WINDOW = 250;
+export const RISK_MIN_SESSIONS = 60;
+export const RISK_MIN_COVERAGE = 80;
+
+const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
+export function cov(a: number[], b: number[]): number {
+  const ma = mean(a), mb = mean(b); let s = 0;
+  for (let i = 0; i < a.length; i++) s += (a[i] - ma) * (b[i] - mb);
+  return s / (a.length - 1);
+}
+/** Linear-interpolated percentile (p in 0–1) of an unsorted list. */
+export function percentile(a: number[], p: number): number {
+  const s = [...a].sort((x, y) => x - y); const i = (s.length - 1) * p; const lo = Math.floor(i), hi = Math.ceil(i);
+  return s[lo] + (s[hi] - s[lo]) * (i - lo);
+}
+const isWeekday = (d: string) => { const k = new Date(`${d}T00:00:00Z`).getUTCDay(); return k !== 0 && k !== 6; };
+
+/** Daily returns by date; a jump over 60% in a day is a data break (unadjusted action), not a return → treated as missing. */
+export function returnsOf(s: Series | null): Map<string, number> {
+  const m = new Map<string, number>(); if (!s) return m;
+  for (let i = 1; i < s.c.length; i++) { const a = s.c[i - 1], b = s.c[i]; if (!(a > 0) || !(b > 0)) continue; const r = b / a - 1; if (Math.abs(r) > 0.6) continue; m.set(s.d[i], r); }
+  return m;
+}
+
+/** Returns between consecutive days of the shared calendar, from the last close on or before each day — a move on a day the calendar
+ *  misses (a special session) lands on the next one instead of being lost. No entry before the first bar or over a data break. */
+export function alignedReturns(s: Series | null, cal: readonly string[]): Map<string, number> {
+  const m = new Map<string, number>(); if (!s) return m;
+  let j = -1; let prev: number | null = null;
+  cal.forEach((d, k) => {
+    while (j + 1 < s.d.length && s.d[j + 1] <= d) j++;
+    const v = j >= 0 && s.c[j] > 0 ? s.c[j] : null;
+    if (k > 0 && prev != null && v != null) { const r = v / prev - 1; if (Math.abs(r) <= 0.6) m.set(d, r); }
+    prev = v;
+  });
+  return m;
+}
+export function bookRisk(input: RiskInput, window = RISK_WINDOW): RiskRead {
+  const pos = input.positions.filter((p) => p.valueEur > 0);
+  const total = pos.reduce((a, p) => a + p.valueEur, 0);
+  const none = (reason: string, x: Partial<RiskRead> = {}): RiskRead => ({ ok: false, reason, sessions: 0, from: null, to: null, coveragePct: 0, missing: [], proxied: [], valueEur: total,
+    volPct: null, var95Pct: null, cvar95Pct: null, worstDay: null, worstWeek: null, maxDrawdownPct: null, bets: null, beta: { IN: null, US: null }, contrib: [], ...x });
+  if (!pos.length || !(total > 0)) return none('No priced holdings.');
+  const markets = [...new Set(pos.map((p) => p.market))];
+  for (const m of markets) { if (!input.index[m]) return none(`No ${m === 'IN' ? 'Nifty' : 'S&P 500'} history right now.`); if (!input.fx[m]) return none(`No ${m === 'IN' ? 'rupee' : 'dollar'} / euro history right now.`); }
+  const idx = Object.fromEntries(markets.map((m) => [m, returnsOf(input.index[m])])) as Record<Mk, Map<string, number>>;
+  // shared calendar: weekdays on which at least one of the held markets traded, up to the last day EVERY held market has closed
+  const lastCommon = markets.map((m) => { const d = input.index[m]!.d; return d[d.length - 1]; }).sort()[0];
+  const cal0 = [...new Set(markets.flatMap((m) => [...idx[m].keys()]))].filter((d) => isWeekday(d) && d <= lastCommon).sort().slice(-(window + 1));
+  const cal = cal0.slice(1);   // the first day is only the base of the first return
+  const ixA = Object.fromEntries(markets.map((m) => [m, alignedReturns(input.index[m], cal0)])) as Record<Mk, Map<string, number>>;
+  const fxA = Object.fromEntries(markets.map((m) => [m, alignedReturns(input.fx[m], cal0)])) as Record<Mk, Map<string, number>>;
+  if (cal.length < RISK_MIN_SESSIONS) return none(`Only ${cal.length} shared sessions — ${RISK_MIN_SESSIONS} needed.`);
+  const missing: string[] = [], proxied: string[] = [];
+  const rows: Array<{ p: RiskPos; r: number[] }> = [];
+  for (const p of pos) {
+    const own = alignedReturns(p.hist, cal0);
+    const have = own.size, lastBar = p.hist?.d[p.hist.d.length - 1] ?? '';
+    if (have < RISK_MIN_SESSIONS / 2 || lastBar < cal[Math.max(0, cal.length - 10)]) { missing.push(p.key); continue; }   // too new, or prices stopped
+    if (have < cal.length * 0.9) proxied.push(p.key);
+    rows.push({ p, r: cal.map((d) => { const f = fxA[p.market].get(d) ?? 0; const l = own.get(d) ?? ixA[p.market].get(d) ?? 0; return (1 + l) * (1 + f) - 1; }) });
+  }
+  const covered = rows.reduce((a, x) => a + x.p.valueEur, 0);
+  const coveragePct = (covered / total) * 100;
+  if (coveragePct < RISK_MIN_COVERAGE) return none(`Price history covers only ${coveragePct.toFixed(0)}% of the book (${RISK_MIN_COVERAGE}% needed).`, { coveragePct, missing });
+  const w = rows.map((x) => x.p.valueEur / covered);
+  const R = cal.map((_, t) => rows.reduce((a, x, i) => a + w[i] * x.r[t], 0));
+  const vR = cov(R, R), sd = Math.sqrt(vR);
+  const q = percentile(R, 0.05), tail = R.filter((x) => x <= q);
+  let peak = 1, eq = 1, dd = 0; for (const r of R) { eq *= 1 + r; peak = Math.max(peak, eq); dd = Math.min(dd, eq / peak - 1); }
+  let wd = 0; R.forEach((r, i) => { if (r < R[wd]) wd = i; });
+  let ww: { d: string; pct: number } | null = null;
+  for (let i = 4; i < R.length; i++) { const x = R.slice(i - 4, i + 1).reduce((a, r) => a * (1 + r), 1) - 1; if (!ww || x < ww.pct) ww = { d: cal[i], pct: x }; }
+  const sds = rows.map((x) => Math.sqrt(cov(x.r, x.r)));
+  const contrib = rows.map((x, i) => ({ key: x.p.key, market: x.p.market, weightPct: w[i] * 100, riskPct: vR > 0 ? (w[i] * cov(x.r, R) / vR) * 100 : 0, volPct: sds[i] * Math.sqrt(252) * 100 })).sort((a, b) => b.riskPct - a.riskPct);
+  const two = (a: number[]) => { const o: number[] = []; for (let i = 1; i < a.length; i += 2) o.push(a[i] + a[i - 1]); return o; };
+  const beta: Record<Mk, number | null> = { IN: null, US: null };
+  for (const m of markets) {
+    const days = cal; const rs = rows.filter((x) => x.p.market === m); const sum = rs.reduce((a, x) => a + x.p.valueEur, 0);
+    if (days.length < RISK_MIN_SESSIONS || !(sum > 0)) continue;
+    const maps = rs.map((x) => alignedReturns(x.p.hist, cal0));
+    const sl = two(days.map((d) => rs.reduce((a, x, i) => a + (x.p.valueEur / sum) * (maps[i].get(d) ?? ixA[m].get(d) ?? 0), 0))), ix = two(days.map((d) => ixA[m].get(d) ?? 0));
+    const vi = cov(ix, ix); if (vi > 0) beta[m] = cov(sl, ix) / vi;
+  }
+  const weighted = w.reduce((a, x, i) => a + x * sds[i], 0);
+  return { ok: true, sessions: cal.length, from: cal[0], to: cal[cal.length - 1], coveragePct, missing, proxied, valueEur: total,
+    volPct: sd * Math.sqrt(252) * 100, var95Pct: Math.max(0, -q * 100), cvar95Pct: Math.max(0, -mean(tail) * 100),
+    worstDay: { d: cal[wd], pct: R[wd] * 100 }, worstWeek: ww ? { d: ww.d, pct: ww.pct * 100 } : null, maxDrawdownPct: dd * 100,
+    bets: sd > 0 ? (weighted / sd) ** 2 : null, beta, contrib };
+}
+
+export interface Stress { id: string; label: string; eur: number; how: string }
+/** What-if losses in EUR. Market shocks go through each sleeve's beta; currency shocks are a plain translation of the value. */
+export function stressBook(x: { inEur: number; usEur: number; usCashEur: number; beta: Record<Mk, number | null> }): Stress[] {
+  const out: Stress[] = [];
+  if (x.inEur > 0 && x.beta.IN != null) out.push({ id: 'in10', label: 'Nifty −10%', eur: -0.10 * x.beta.IN * x.inEur, how: `India holdings × beta ${x.beta.IN.toFixed(2)} × −10%` });
+  if (x.usEur > 0 && x.beta.US != null) out.push({ id: 'us10', label: 'S&P 500 −10%', eur: -0.10 * x.beta.US * x.usEur, how: `US holdings × beta ${x.beta.US.toFixed(2)} × −10%` });
+  const usd = x.usEur + x.usCashEur;
+  if (usd > 0) out.push({ id: 'usd8', label: 'Dollar −8% vs euro', eur: -0.08 * usd, how: 'dollar holdings + dollar cash × −8% (share prices unchanged)' });
+  if (x.inEur > 0) out.push({ id: 'inr8', label: 'Rupee −8% vs euro', eur: -0.08 * x.inEur, how: 'India holdings × −8% (share prices unchanged)' });
+  return out;
+}

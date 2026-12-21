@@ -207,7 +207,8 @@ test('zzz984 built-in screens: well formed, grouped, and the owner\'s scripts ar
   assert.equal(byId.get('tv-rule-of-40')?.q.r40Min, 40, 'Rule of 40 is a Pine screen again (zzz1007)');
   const r40s = BUILT_IN_SCREENS.find((s) => s.id === 'tv-rule-of-40')!;
   assert.equal(r40s.name, 'Rule of 40 (based on your TradingView script)'); assert.equal(r40s.market, 'US');
-  assert.deepEqual(r40s.filters, [{ kind: 'num', key: 'r40', op: 'ge', v: 40 }]);
+  assert.deepEqual(r40s.filters, [{ kind: 'num', key: 'r40', op: 'ge', v: 40 }, r40s.filters[1]]);
+  assert.equal((r40s.filters[1] as any).kind, 'sector');   // zzz1408 — banks / insurers left out (an FCF margin says nothing about them)
   assert.equal(BUILT_IN_SCREENS.find((s) => s.id === 'tv-rule-of-40-in')?.market, 'IN');
   assert.ok(byId.get('minervini-vcp')!.q.filters.some((f) => f.kind === 'num' && f.key === 'ttOk'), 'Minervini VCP uses the trend-template script');
   assert.equal(byId.get('tt-bullish-base')!.q.need, 'pattern');

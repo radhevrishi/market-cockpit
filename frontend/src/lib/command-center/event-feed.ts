@@ -52,6 +52,15 @@ export function classifyNse(descIn: string, textIn: string): { kind: EvKind; ton
     return t(desc.replace(/Analysts\/Institutional Investor Meet\/Con\. Call Updates/i, 'Investor meet / call update'), 'OTHER', 0);
   if (has(/financial results?|results? for the (?:quarter|half|year)|unaudited|audited (?:standalone|consolidated)/i, all) && !has(/intimation|to consider|will be held|is scheduled|prior intimation|clarification|reply to/i, all))
     return t('Results filed', 'RESULTS', 3);
+  // zzz1408 — the exchange's own query is not a result; a results press release that mentions orders is a result, not an order win
+  if (has(/clarification|reply to/i, all) && has(/financial results?|results?/i, all)) return t('Exchange query about the results (not a new result)', 'OTHER', 0);
+  // (only when the release OPENS as a results release: "X reports Q2 FY27 revenue …"; an order "to be executed in Q4", a rating note quoting
+  // Q2 revenue or an acquired company's quarter is not one)
+  if (has(/press release|media release|updates?\b|outcome of board/i, desc)
+    && has(/^.{0,90}\b(?:reports?|reported|announce[sd]?|posts?|posted|delivers?|registers?|records?|clocks?)\b.{0,60}\b(?:q[1-4]|h[12]|9m|quarter|half[- ]year)\b|^.{0,60}\bq[1-4] ?(?:fy)? ?\d{2,4}\b.{0,40}\b(?:results?|revenue|ebitda|pat|performance)\b/i, text)
+    && has(/\b(?:revenue|total income|sales|ebitda|pat|net profit|profit after tax)\b/i, text) && has(/\d\s*(?:%|per ?cent|crore|cr\b|lakh)/i, text)
+    && !has(/^.{0,80}\b(?:bags?|bagged|wins?|secures?|receives?|receipt|awarded|acquir\w*|commission\w*|crisil|icra|care ratings|rating)\b/i, text))
+    return t('Results filed', 'RESULTS', 3);
   if (has(/board meeting/i, desc) && has(/result|financial/i, all)) return t('Board meeting to approve results', 'MEETING', 1);
   if (has(/credit rating/i, all)) {
     const up = has(/upgrad|positive|reaffirm(?:ed)? .*positive|enhanced/i, text), dn = has(/downgrad|negative|watch with negative|withdrawn/i, text);

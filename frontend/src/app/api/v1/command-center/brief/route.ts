@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
         docDiag.push(`screener ${u.includes('consolidated') ? 'consolidated' : 'standalone'}: ${got?.html ? `${got.html.length} bytes, concall documents ${concallLinks(got.html).length}` : `no page (${got?.error ?? 'failed'})`}`);
         if (!got?.html || !concallLinks(got.html).length) continue;
         const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
-        for (const l of concallLinks(got.html).slice(0, 2)) { const [mo, y] = l.date.split(/\s+/); urls.push({ url: l.url, date: `${y}-${MI[mo] ?? '01'}-15` }); }
+        for (const l of concallLinks(got.html).slice(0, 2)) { const [mo, y] = l.date.split(/\s+/); urls.push({ url: l.url, date: MI[mo] ? `${y}-${MI[mo]}-01~` : '' }); }   // zzz1408: only the month is known — '~' prints as "Nov 2026", never an invented day
         break;
       }
     }
@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
       docDiag.push(`${e.url.slice(0, 90)}: ${pdf?.text ? `${pdf.text.length} chars` : 'no text'}`);
       if (!pdf?.text) continue;
       for (const sen of pdf.text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z"])/)) {
-        if (sen.length >= 40 && sen.length <= 360) txt.docs.push({ date: String(e.date).slice(0, 10), line: sen.trim() });
+        if (sen.length >= 40 && sen.length <= 360) txt.docs.push({ date: /~$/.test(String(e.date)) ? String(e.date) : String(e.date).slice(0, 10), line: sen.trim() });
         if (txt.docs.length >= 400) break;
       }
     }

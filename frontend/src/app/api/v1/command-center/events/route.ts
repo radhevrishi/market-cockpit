@@ -1,3 +1,4 @@
+import { classifyNse } from '@/lib/command-center/event-feed';
 import {NextRequest,NextResponse} from 'next/server';
 import {kvGet} from '@/lib/kv';
 import {dbQuery} from '@/lib/db';
@@ -101,9 +102,9 @@ async function archiveFeed(market:'IN'|'US',ticker:string,since:string,now:strin
  if(intel.status==='rejected')unavailable.push('filing intelligence');
  else for(const r of intel.value){const d=archiveDate(r.date),k=str(r.event_type);if(!d||!k||d>now)continue;
   const g=/GUIDANCE/.test(k);events.push({id:'intel:'+r.id,date:d,kind:g?'GUIDANCE':/ORDER/.test(k)?'ORDER':/CAPEX|CAPACITY/.test(k)?'CAPACITY':/RESULT|EARN/.test(k)?'RESULTS':'OTHER',
-   title:str(r.headline).slice(0,140)||k,detail:k.replace(/_/g,' ').toLowerCase(),tone:/UPGRADE|RAISE/.test(k)?'pos':/DOWNGRADE|CUT/.test(k)?'neg':null,importance:g?3:2,source:'filing intelligence',url:archiveUrl(r.source_url)});}
+   title:(/^guidance[ _]/i.test(str(r.headline))&&str(r.headline).length<32?'':str(r.headline).slice(0,140))||(g?(/DOWNGRADE|CUT/.test(k)?'Guidance lowered':/UPGRADE|RAISE/.test(k)?'Guidance raised — figures on Guidance Upgrades':'Guidance given'):k.replace(/_/g,' ').toLowerCase()),detail:k.replace(/_/g,' ').toLowerCase(),tone:/UPGRADE|RAISE/.test(k)?'pos':/DOWNGRADE|CUT/.test(k)?'neg':null,importance:g?3:2,source:'filing intelligence',url:archiveUrl(r.source_url)});}
  if(tg.status==='rejected')unavailable.push('transformation archive');
- else for(const r of tg.value){const d=archiveDate(r.date),x=r.data;if(!d||!x||d>now)continue;const k=str(x.kind);
+ else for(const r of tg.value){const d=archiveDate(r.date),x=r.data;if(!d||!x||d>now)continue;const k0=str(x.kind),k=k0==='ORDERS'&&classifyNse('Press Release',str(x.headline)).kind==='RESULTS'?'RESULTS':k0;   // zzz1408: a results release that mentions orders
   events.push({id:'tg:'+r.id,date:d,kind:k==='ORDERS'?'ORDER':k==='GUIDANCE'?'GUIDANCE':k==='RESULTS'?'RESULTS':k==='CAPACITY'?'CAPACITY':'OTHER',title:str(x.headline).slice(0,160),
    importance:k==='RESULTS'?3:2,tone:k==='RESULTS'?null:'pos',source:'transformation archive',url:archiveUrl(x.sourceUrl)});}
  return{events,unavailable};

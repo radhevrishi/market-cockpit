@@ -6,7 +6,7 @@
 //      Darvas box, NR7) adds. A FAILED pattern subtracts.
 //   2. Trend (20) — confirmed Stage 2 (healthy), Minervini trend template, 50-day above 200-day; early in Stage 2 scores higher
 //      than a late, long-running one.
-//   3. Relative strength (20) — RS rank, the RS line at / near a new high, RS rank rising over 4 weeks.
+//   3. Relative strength (20) — RS rank, the RS line at / near a new high, the RS line's own month.
 //   4. Volume / demand (15) — accumulation grade, up / down volume, pocket pivots, volume breakouts, quiet pullbacks; a pile-up of
 //      distribution days subtracts.
 //   5. Entry / not extended (20) — distance above the 50-day in ATRs (the rule traders use for "extended"), distance from the
@@ -132,7 +132,6 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
     if (a.rslD <= 5) { rsp += 5; plus.push(a.rslD === 0 ? 'RS line at a new high' : 'RS line new high in the last week'); }
     else if (fin(a.rslG) && a.rslG <= 5) rsp += 3;
   }
-  if (rs != null && fin(a.rsS20) && fin(a.rs1) === false) { /* rank history needs the market's ranks — handled by rsRise below */ }
   if (fin(a.rsl1M) && a.rsl1M > 3) { rsp += 3; plus.push(`RS line +${a.rsl1M.toFixed(0)}% in a month`); } else if (fin(a.rsl1M) && a.rsl1M < -5) rsp -= 2;
   rsp = clamp(rsp, 0, 20);
 

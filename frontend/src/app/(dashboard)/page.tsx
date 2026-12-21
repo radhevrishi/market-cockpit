@@ -4328,8 +4328,7 @@ export default function HomeDashboard() {
   const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
   return (
     <div style={{ padding: '14px clamp(12px, 1.6vw, 28px) 40px', width: '100%', boxSizing: 'border-box' }}>
-      <AllocationSignals />
-      <MorningBrief />
+      <MorningBrief afterBook={<AllocationSignals />} />
       {!legacy && (
         <div style={{ marginTop: 18 }}>
           <div style={{ fontSize: 11, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: 6 }}>⭐ Main hubs</div>

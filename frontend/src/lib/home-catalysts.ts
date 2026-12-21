@@ -28,6 +28,7 @@ const ORDER_RE = /\b(secured|bagged|received|won|bags|wins|secures|receives)\b[^
 export function catTypeOf(e: CatEvidence, ctx?: CatCtx): CatType | null {
   if (!CAT_FAMILIES.has(e.family)) return null;
   const t = String(e.tool || '');
+  if (t === 'Next PGEL') return null;   // zzz1408: our own score is not a catalyst
   const l = String(e.line || '').toLowerCase();
   if (e.family === 'EARNINGS') return 'RESULTS';
   if (e.family === 'GUIDANCE') return /\b(cut|lowered|reduced)\b/.test(l) ? null : 'GUIDANCE';
@@ -36,7 +37,8 @@ export function catTypeOf(e: CatEvidence, ctx?: CatCtx): CatType | null {
   if (e.family === 'RADAR') return 'TRANSFORM';
   if (t === 'Rating action' || /rating (upgrade|upgraded)|raised the outlook/.test(l)) return 'RATING';
   if (/warrant|preferential/.test(l)) return 'WARRANT';
-  if (/usfda|\bfda\b|\beir\b|\banda\b|approval|approved/.test(l)) return 'APPROVAL';
+  if (/board (?:has |of directors )?(?:\w+ )?approved|approved (?:the )?(?:un)?audited|financial results/.test(l) && !/usfda|\beir\b/.test(l)) { if (/financial results|audited/.test(l)) return null; }
+  else if (/usfda|\bfda\b|\beir\b|\banda\b|approval|approved/.test(l)) return 'APPROVAL';
   if (/acqui|merger|amalgamation|demerger|spin-?off|joint venture|\bjv\b|open offer|takeover|stake/.test(l)) return 'DEAL';
   if (/promoter|insider|buyback|bought/.test(l)) return 'INSIDER';
   if (/appoint|\bceo\b|\bcfo\b|\bcoo\b|managing director/.test(l)) return 'HIRE';
@@ -69,7 +71,11 @@ export interface CatSize { text: string; factor: number }
 export function catSize(type: CatType, e: CatEvidence, ctx?: CatCtx): CatSize | null {
   const l = String(e.line || '');
   if (type === 'GUIDANCE') {
-    const m = l.match(/\(\s*\+\s*(\d+(?:\.\d+)?)\s*%\s*\)/) || l.match(/raised?[^.]{0,40}?\+?(\d+(?:\.\d+)?)\s*%/i);
+    // zzz1408 — "25% → 30% (+5.0 pts)" is a raise of 5 POINTS; the old rate was read as "raise of +25%"
+    const pts = l.match(/\+\s*(\d+(?:\.\d+)?)\s*(?:pts?|percentage points|pp)\b/i), ab = l.match(/(\d+(?:\.\d+)?)\s*%?\s*(?:→|->)\s*(\d+(?:\.\d+)?)\s*%/) || l.match(/\bfrom (\d+(?:\.\d+)?)\s*%?\s*to\s*(\d+(?:\.\d+)?)\s*%/i);   // "margin 18% to 20%" is a range
+    const up = pts ? Number(pts[1]) : ab && Number(ab[2]) > Number(ab[1]) && !/\(\s*\+\s*\d+(?:\.\d+)?\s*%\s*\)/.test(l) ? Number(ab[2]) - Number(ab[1]) : null;
+    if (up != null) return { text: `raise of +${Math.round(up * 10) / 10} pts`, factor: up < 1 ? 0.45 : up < 3 ? 0.75 : up < 8 ? 1 : 1.25 };
+    const m = l.match(/\(\s*\+\s*(\d+(?:\.\d+)?)\s*%\s*\)/) || l.match(/raised? by (?:about |around )?\+?(\d+(?:\.\d+)?)\s*%/i);
     if (!m) return null;
     const p = Number(m[1]);
     return { text: `raise of +${p}%`, factor: p < 5 ? 0.45 : p < 10 ? 0.75 : p < 20 ? 1 : 1.25 };
