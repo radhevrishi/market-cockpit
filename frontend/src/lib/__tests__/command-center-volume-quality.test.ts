@@ -56,3 +56,16 @@ test('delayed completed session shows a dated score only within three sessions',
  assert.equal(volumeQualityWithFreshness(old.slice(-40),'US',cut).score,null);
  assert.equal(volumeQualityWithFreshness(b,'US',cut).staleSessions,0);
 });
+
+test('shortlist fallback scores verified chart history and explains sparse or mismatched inputs', async () => {
+ const {tableVolumeFromChart}=await import('../command-center/table-volume');
+ const b=fixture(),cut=b.at(-1)!.date;
+ const pack=(bars:VolumeBar[])=>({t:bars.map(z=>Date.parse(z.date)),o:bars.map(z=>z.open),h:bars.map(z=>z.high),
+  l:bars.map(z=>z.low),c:bars.map(z=>z.close),v:bars.map(z=>z.volume)});
+ const raw={ok:true,market:'US',ticker:'ABC',interval:'1d',basis:'price',requestedExchange:null,bars:pack(b)};
+ assert.equal(tableVolumeFromChart(raw,'US','ABC',cut)?.score,volumeQuality(b,'US',cut).score);
+ assert.equal(tableVolumeFromChart({...raw,provenance:{lastBarFromQuote:true}},'US','ABC',cut)?.staleSessions,1);
+ assert.match(tableVolumeFromChart({...raw,bars:pack(b.slice(-40))},'US','ABC',cut)?.warnings[0]??'',/110 valid/);
+ assert.equal(tableVolumeFromChart(raw,'IN','ABC',cut),null);
+ assert.equal(tableVolumeFromChart({...raw,ticker:'XYZ'},'US','ABC',cut),null);
+});
