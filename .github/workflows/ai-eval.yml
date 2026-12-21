@@ -33,6 +33,8 @@ jobs:
           print(f"prompt {d.get('promptVersion')} · model {d.get('model')} · precision {d.get('precision')} · recall {d.get('recall')} · false-positive rate {d.get('falsePositiveRate')} · cost ${d.get('costUsd')} · avg {d.get('avgMs')} ms")
           for c in d.get('cases', []):
               print(f"  {c['id']:16s} {c['status']:12s} expected {c['expected']} found {c['found']} TP {c['truePos']} FP {c['falsePos']} FN {c['falseNeg']}")
+          if d.get('completed') is False:
+              print('::error::the full guidance evaluation could not run'); sys.exit(1)
           p, r = d.get('precision'), d.get('recall')
           if p is None or r is None or p < 0.90 or r < 0.80:
               print('::error::guidance extractor below the bar (precision ≥ 0.90, recall ≥ 0.80)'); sys.exit(1)

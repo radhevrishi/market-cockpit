@@ -5,13 +5,12 @@
 // name is historical: the callers speak Anthropic's Messages shape (system,
 // messages, tools with input_schema, forced tool_choice) and read Anthropic's
 // response shape (content blocks, usage, stop_reason). zzz750 adds OpenAI as
-// a provider BEHIND that shape: the request is translated to Chat Completions
-// on the way out and the answer translated back on the way in, so the eight
-// callers, their prompts, tool schemas, quote gates and tests are untouched.
+// a provider behind that shape. Requests use Chat Completions or Responses
+// and the answers come back through the same Messages interface.
 //
 //   AI_PROVIDER=openai | anthropic   (default: openai when OPENAI_API_KEY is
 //                                     set, else anthropic)
-//   OPENAI_MODEL                     (default gpt-5-mini; every caller's
+//   OPENAI_MODEL                     (default gpt-6.1-terra; every caller's
 //                                     Claude model id maps to this one)
 //   OPENAI_REASONING_EFFORT          (default minimal — these are extraction
 //                                     calls, not essays)
@@ -48,6 +47,7 @@
 
 import { withUntrustedRule } from './ai-fence';
 import { kvGet, kvSet, isRedisAvailable, kvIncrByFloat } from '@/lib/kv';
+import { isUnavailableAiModel } from './ai-model-unavailable';
 import { toStrictSchema } from './ai-schemas';
 import type { AiRunOutcome } from './ai-runs';
 import { reserveBudget, settleBudget, type Reservation } from './ai-budget';
@@ -85,7 +85,7 @@ export const PRICING: Record<string, { input: number; output: number; cacheRead:
   'gpt-5-mini':        { input: 0.25, output: 2.00, cacheRead: 0.025, cacheWrite: 0.25 },
   'gpt-5':             { input: 1.25, output: 10,   cacheRead: 0.125, cacheWrite: 1.25 },
   // zzz1182 — GPT-6 family (owner, 26 Oct 2026: "gpt-6.1-terra $1 in / $0.05 cached / $5 out"). The stronger pass uses it
-  // instead of gpt-5 (cheaper and stronger); routine calls stay on gpt-5-mini, which is cheaper still. Verify on the pricing page.
+  // The provider lists Terra as the replacement for gpt-5-mini. Verify rates on the pricing page.
   'gpt-6.1-terra':     { input: 1,    output: 5,    cacheRead: 0.05,  cacheWrite: 1 },
   'gpt-4.1-nano':      { input: 0.10, output: 0.40, cacheRead: 0.025, cacheWrite: 0.10 },
   'gpt-4.1-mini':      { input: 0.40, output: 1.60, cacheRead: 0.10,  cacheWrite: 0.40 },
@@ -249,7 +249,7 @@ export function provider(): Provider {
   if (p === 'openai' || p === 'anthropic') return p;
   return process.env.OPENAI_API_KEY ? 'openai' : 'anthropic';
 }
-export const openaiModel = () => process.env.OPENAI_MODEL || 'gpt-5-mini';
+export const openaiModel = () => process.env.OPENAI_MODEL || 'gpt-6.1-terra';
 /** True when the active provider has a key. Callers ask THIS, never the env. */
 export const modelConfigured = () => (provider() === 'openai' ? !!process.env.OPENAI_API_KEY : !!process.env.ANTHROPIC_API_KEY);
 /** The env var a human must set for the active provider — for error text. */
@@ -411,6 +411,8 @@ function contentText(c: any): string {
   return String(c ?? '');
 }
 
+const usesGpt6 = (model: string) => /^gpt-(?:[6-9]|\d{2})/.test(model);
+
 /** Anthropic Messages request → OpenAI Chat Completions request. */
 export function toOpenAIRequest(body: MessagesBody, model: string, reasoningEffort = 'low'): Record<string, any> {
   const messages: any[] = [];
@@ -438,10 +440,7 @@ export function toOpenAIRequest(body: MessagesBody, model: string, reasoningEffo
   const out: Record<string, any> = { model, messages, max_completion_tokens: reasoning ? body.max_tokens * 2 + 4000 : body.max_tokens };
   // gpt-5 models take reasoning_effort and refuse a non-default temperature;
   // older models take temperature and ignore reasoning.
-  // zzz1183 — GPT-6 on /v1/chat/completions refuses function tools together with reasoning_effort (live error, 26 Oct:
-  // "use /v1/responses or set reasoning_effort to 'none'"). Tool calls to GPT-6+ go with 'none'.
-  const gpt6Tools = /^gpt-(?:[6-9]|\d{2})/.test(model) && !!body.tools?.length;
-  if (reasoning) out.reasoning_effort = gpt6Tools ? 'none' : reasoningEffort;
+  if (reasoning) out.reasoning_effort = usesGpt6(model) && (body.tools?.length || reasoningEffort === 'minimal') ? 'none' : reasoningEffort;
   else if (typeof body.temperature === 'number') out.temperature = body.temperature;
   if (body.tools?.length) {
     // zzz1050: Structured Outputs — a tool whose schema is strict-valid (every property required, objects closed) is sent with
@@ -459,6 +458,24 @@ export function toOpenAIRequest(body: MessagesBody, model: string, reasoningEffo
     else if (tc?.type === 'none') out.tool_choice = 'none';
   }
   return out;
+}
+
+// GPT-6 function tools use Responses. Reuse the already normalised messages,
+// schema and token budget so callers keep the same input and output contract.
+function toOpenAIToolRequest(chat: Record<string, any>): Record<string, unknown> {
+  const input = chat.messages.map((m: any) => Array.isArray(m.content) ? {
+    ...m, content: m.content.map((part: any) => part.type === 'file'
+      ? { type: 'input_file', ...part.file }
+      : { type: 'input_text', text: part.text }),
+  } : m);
+  const choice = chat.tool_choice;
+  return {
+    model: chat.model, input, store: false, max_output_tokens: chat.max_completion_tokens,
+    reasoning: { effort: chat.reasoning_effort },
+    tools: chat.tools.map((t: any) => ({ type: 'function', strict: false, ...t.function })),
+    ...(choice ? { tool_choice: typeof choice === 'string' ? choice : { type: 'function', name: choice.function.name } } : {}),
+    ...(chat.parallel_tool_calls === false ? { parallel_tool_calls: false } : {}),
+  };
 }
 
 /** OpenAI Chat Completions response → Anthropic Messages response shape. */
@@ -486,6 +503,21 @@ export function fromOpenAIResponse(j: any): Record<string, any> {
     output_tokens: Number(u.completion_tokens || 0),
   };
   return { id: j?.id, type: 'message', role: 'assistant', model: j?.model, content, stop_reason, usage };
+}
+
+function fromOpenAIToolResponse(j: any): Record<string, any> {
+  const output: any[] = Array.isArray(j?.output) ? j.output : [];
+  const text = output.filter(o => o.type === 'message').flatMap(o => Array.isArray(o.content) ? o.content : [])
+    .filter(c => c.type === 'output_text').map(c => c.text).join('');
+  const tool_calls = output.filter(o => o.type === 'function_call').map(o => ({
+    type: 'function', id: o.call_id ?? o.id, function: { name: o.name, arguments: o.arguments },
+  }));
+  const finish_reason = j?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : tool_calls.length ? 'tool_calls' : 'stop';
+  const u = j?.usage;
+  return fromOpenAIResponse({
+    id: j?.id, model: j?.model, choices: [{ finish_reason, message: { content: text, tool_calls } }],
+    usage: { prompt_tokens: u?.input_tokens, completion_tokens: u?.output_tokens, prompt_tokens_details: u?.input_tokens_details },
+  });
 }
 
 /**
@@ -551,8 +583,6 @@ export async function anthropicMessages(feature: string, body: MessagesBody, opt
   return resp;
 }
 
-const STRONG_FALLBACK = 'gpt-5';
-
 /** OpenAI behind the Anthropic shape. Same gate, same ledger, same failure accounting. */
 async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOpts = {}): Promise<Response> {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -565,8 +595,10 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
     return new Response(JSON.stringify({ error: { type: 'unpriced_model', message: `model ${opts.openaiModel} has no price in the meter, so it is not used` } }), { status: 400, headers: { 'content-type': 'application/json' } });
   }
   const startedAt = new Date();
-  const req = toOpenAIRequest(body, model, opts.reasoningEffort || process.env.OPENAI_REASONING_EFFORT || 'minimal');
-  const gate = await spendGate(estimateCallUsd(model, { ...body, max_tokens: Number(req.max_completion_tokens) || body.max_tokens }));
+  const chat = toOpenAIRequest(body, model, opts.reasoningEffort || process.env.OPENAI_REASONING_EFFORT || 'minimal');
+  const useResponses = usesGpt6(model) && !!body.tools?.length;
+  const req = useResponses ? toOpenAIToolRequest(chat) : chat;
+  const gate = await spendGate(estimateCallUsd(model, { ...body, max_tokens: Number(chat.max_completion_tokens) || body.max_tokens }));
   if (!gate.allowed) {
     await record(feature, 0, null, true);
     track(feature, opts.run, model, startedAt, null, 0, 'cap_reached', gate.message);
@@ -574,7 +606,7 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
   }
   let resp: Response;
   try {
-    resp = await fetch('https://api.openai.com/v1/chat/completions', {
+    resp = await fetch(useResponses ? 'https://api.openai.com/v1/responses' : 'https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify(req),
@@ -588,25 +620,29 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
   if (!resp.ok) {
     // OpenAI's error body is `{ error: { message, type, code } }` — the same
     // shape callers already parse, so it is passed through untouched.
-    let message = '';
-    try { const t = await resp.clone().text(); const je = JSON.parse(t); message = String(je?.error?.message || je?.message || t); } catch { message = `HTTP ${resp.status}`; }
+    let message = `HTTP ${resp.status}`;
+    let code = '';
+    try { const t = await resp.clone().text(); const je = JSON.parse(t); message = String(je?.error?.message || je?.message || t); code = String(je?.error?.code || je?.error?.type || ''); } catch { /* keep status */ }
     await record(feature, 0, null, false, { status: resp.status, message }, resp.status >= 400 && resp.status < 500 ? gate.reservation : undefined);
     track(feature, opts.run, model, startedAt, null, 0, 'failed', `HTTP ${resp.status}: ${message}`);
-    // zzz1182 — a stronger model the account cannot use (wrong name, not yet enabled) falls back once to gpt-5, so a model
-    // switch never breaks the guidance escalation or the research panels
     // zzz1183 — a model that refuses the reasoning setting is asked once more without it
     if (resp.status === 400 && /reasoning_effort/i.test(message) && opts.reasoningEffort !== 'none') {
       return openaiMessages(feature, body, { ...opts, reasoningEffort: 'none' });
     }
-    if (opts.openaiModel && opts.openaiModel !== STRONG_FALLBACK && [400, 403, 404].includes(resp.status)
-        && /model/i.test(message) && /(not exist|not found|does not have access|invalid|unknown|unsupported)/i.test(message)) {
-      return openaiMessages(feature, body, { ...opts, openaiModel: STRONG_FALLBACK });
+    // Retry an unavailable override once with the configured model and its own budget check.
+    if (opts.openaiModel && model !== openaiModel() && isUnavailableAiModel(resp.status, message, code)) {
+      return openaiMessages(feature, body, { ...opts, openaiModel: undefined });
     }
     return resp;
   }
   let translated: Record<string, any>;
   let hasUsage = false;
-  try { const answer = await resp.json(); hasUsage = !!answer?.usage; translated = fromOpenAIResponse(answer); }
+  try {
+    const answer = await resp.json();
+    if (useResponses && (answer?.status === 'failed' || answer?.status === 'cancelled')) throw new Error(`OpenAI response ${answer.status}`);
+    hasUsage = !!answer?.usage;
+    translated = useResponses ? fromOpenAIToolResponse(answer) : fromOpenAIResponse(answer);
+  }
   catch (e: any) {
     await record(feature, 0, null, false, { status: 502, message: `unreadable OpenAI answer: ${String(e?.message || e)}` });
     track(feature, opts.run, model, startedAt, null, 0, 'failed', 'OpenAI answered with something that was not JSON');

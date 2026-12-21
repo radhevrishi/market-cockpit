@@ -22,6 +22,17 @@ test('scoring: precision, recall, false positives on negatives', () => {
   const s = summarise([a, b], { promptVersion: 'gx-1', model: 'm', at: 'now' });
   assert.equal(s.precision, 0.5); assert.equal(s.recall, 1); assert.equal(s.falsePositiveRate, 1); assert.equal(s.costUsd, 0.005);
 });
+test('a provider block leaves a partial evaluation unscored', () => {
+  const c = GUIDANCE_GOLDEN[0];
+  const caseScore = { ...scoreCase(c, [row({ metric: 'REVENUE_GROWTH', low: 40, high: 50, unit: '%' })] as any), costUsd: 0.003, ms: 900, status: 'ok' };
+  const s = summarise([caseScore], { promptVersion: 'gx-1', model: 'm', at: 'now' }, GUIDANCE_GOLDEN.length, 'Model unavailable');
+  assert.equal(s.completed, false);
+  assert.equal(s.expectedCases, GUIDANCE_GOLDEN.length);
+  assert.equal(s.blockedReason, 'Model unavailable');
+  assert.equal(s.precision, null);
+  assert.equal(s.recall, null);
+  assert.equal(s.costUsd, 0.003);
+});
 import { normPeriodEval } from '../ai-eval';
 test('period and margin matching are tolerant of format, not of value', () => {
   assert.equal(normPeriodEval('FY2027'), 'FY27'); assert.equal(normPeriodEval('fy 27'), 'FY27'); assert.equal(normPeriodEval('Q1 FY27'), 'Q1FY27');

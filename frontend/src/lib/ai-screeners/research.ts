@@ -26,6 +26,7 @@ export interface Candidate {
 export interface Research {
   market: Mkt; view: Lens; snapshot: string; radar: string | null; eligible: number;
   evaluated: number; matches: Candidate[]; review: Candidate[]; omitted: number;
+  topGap?: { label: string; count: number };
 }
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -174,5 +175,15 @@ export function rankCandidates(candidates: Candidate[]) {
   const others = sorted.filter(r => !r.pass);
   // Never truncate matches. Bound only the diagnostic examples, and report the omitted count.
   const review = others.filter(r => r.passed >= r.tests.length - 2).slice(0, 50);
-  return { matches, review, omitted: others.length - review.length };
+  let topGap: Research['topGap'];
+  if (!matches.length) {
+    const counts = new Map<string, number>();
+    for (const candidate of others) {
+      for (const check of candidate.tests) {
+        if (check.ok !== true) counts.set(check.label, (counts.get(check.label) ?? 0) + 1);
+      }
+    }
+    for (const [label, count] of counts) if (!topGap || count > topGap.count) topGap = { label, count };
+  }
+  return { matches, review, omitted: others.length - review.length, ...(topGap ? { topGap } : {}) };
 }
