@@ -1,6 +1,7 @@
 import { dbQuery } from '../db';
 import { ensureSchema } from '../db-migrate';
-import { addDays, marketDate } from '../exchange-calendar';
+import { IBD_LEADERS_ID, IBD_LEADERS_NAME, rankIbdLeaders, weekLastSession } from './ibd-leaders';
+import { addDays, lastCompletedSession, marketDate } from '../exchange-calendar';
 import { publicationQuery } from '../screener/build-lease';
 import { BUILT_IN_SCREENS, runScreen } from '../screener/filters';
 import { TV_REPLACEMENT_FILES } from '../screener/tv-replacement';
@@ -28,9 +29,12 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   const date = marketDate(market, now);
   const allNamed = BUILT_IN_SCREENS.filter(s => s.market === market && s.id !== REJECT_SCANNER_ID && s.filters.length);
   const existing = new Set(previous?.sources.map(s => s.id));
+  const previousIbd = previous?.ibdWeekly;
+  const close = lastCompletedSession(market, now);
+  const canArchiveIbd = market === 'US' && !baseline && weekLastSession(close) === close && (!previousIbd || previousIbd.session < close);
   const missingSources = allNamed.some(s => !existing.has(`ss:${s.id}`)) || !existing.has('technicals-best');
   if (previous?.hash === hash && marketDate(market, new Date(previous.checkedAt)) === date
-      && !missingSources && (baseline || previous.sources.some(s => s.id.startsWith('ai:')))) return;
+      && !missingSources && !canArchiveIbd && (baseline || previous.sources.some(s => s.id.startsWith('ai:')))) return;
   const ctx = { market, now, sessionDone: sessionDone(market, now), smallMid: false, liquidOnly: false };
   const makeSource = (id: string, name: string, members: readonly ScreenRow[]): SetupSource => ({
     id, name, tickers: [...new Set(members.map(r => r.t))],
@@ -60,7 +64,14 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   }
   const prime = rankConvergence(rows, ctx, collectEvidence(rows, ctx, [], checkedAt));
   sources.push(makeSource(CONVERGENCE_ID, 'Prime Setups · All Screens', prime.map(c => c.row)));
+  let ibdWeekly = previousIbd;
+  if (canArchiveIbd) {
+    const rank = rankIbdLeaders(rows, now);
+    if (rank.session === close && rank.evaluated >= 100) ibdWeekly = { session: close, leaders: rank.leaders };
+  }
+  if (ibdWeekly) sources.push({ id: IBD_LEADERS_ID, name: IBD_LEADERS_NAME, tickers: ibdWeekly.leaders.map(r => r.ticker) });
   const state = observeSetups(previous, sources, date, checkedAt, hash);
+  if (ibdWeekly && state !== previous) state.ibdWeekly = ibdWeekly;
   if (state === previous) return;
   const entries = new Map(state.entries.map(e => [`${e.source}:${e.ticker}`, e]));
   for (const entry of ccDatedSignals(rows, ctx, date)) {
@@ -93,6 +104,6 @@ export async function readNewSetups(market: ScreenMarket, now = new Date()) {
   })));
   const sources = state?.sources.map(({ id, name }) => ({ id, name })) ?? [];
   if (market === 'IN') sources.push({ id: 'ai:PROOF', name: AI_SOURCE_NAMES.PROOF });
-  return { market, today, baseline: state?.baseline ?? null, checkedAt: state?.checkedAt ?? null,
+  return { market, today, ...(state?.ibdWeekly ? { ibdWeekly: state.ibdWeekly } : {}), baseline: state?.baseline ?? null, checkedAt: state?.checkedAt ?? null,
     sources, entries: setupsInWindow([...(state?.entries ?? []), ...filed], today) };
 }

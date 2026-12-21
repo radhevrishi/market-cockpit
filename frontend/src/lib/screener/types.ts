@@ -48,6 +48,7 @@ export interface ScreenRow {
   tvSec?: string | null;     // TradingView sector (worked out from the industry — lib/screener/tv-sectors.ts)
   exch?: string[] | null;    // exchanges the stock trades on: NASDAQ / NYSE / AMEX, or NSE / BSE
   // ── price-based (daily bars) ─────────────────────────────────────────────────────────────────────────────────────────
+  sma10W?: number | null;    // average of the last ten completed US weekly closes
   sma21?: number | null; sma100?: number | null; sma150?: number | null;
   ema10?: number | null; ema21?: number | null; ema50?: number | null; ema200?: number | null;
   rsi?: number | null; rsiW?: number | null; rsiM?: number | null;   // RSI 14 on daily / weekly / monthly closes

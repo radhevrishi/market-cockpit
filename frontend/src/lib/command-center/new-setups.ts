@@ -1,3 +1,4 @@
+import type { IbdWeekly } from './ibd-leaders';
 import { addDays } from '../exchange-calendar';
 
 export const NEW_SETUPS_ID = 'new-setups';
@@ -15,6 +16,7 @@ export interface SetupHistory {
   hash: string;
   sources: SetupSource[];
   entries: SetupEntry[];
+  ibdWeekly?: IbdWeekly;
 }
 
 export function setupsInWindow(entries: readonly SetupEntry[], today: string): SetupEntry[] {
