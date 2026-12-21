@@ -326,21 +326,40 @@ export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgI
 /** zzz1405 — one company's own text evidence for the Command Center brief (the TI ladder / transformations / Story → Evidence):
  *  Transformation Radar management lines, filing-archive subjects, guidance ledger + guidance cards, capex sightings and
  *  official headlines. Each source has its own time limit; a missing source is simply empty. */
-export async function companyTextEvidence(m: TgMarket, ticker: string): Promise<{ radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[] }> {
+export async function companyTextEvidence(m: TgMarket, ticker: string): Promise<{ radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[]; docs: Array<{ date: string; line: string }> }> {
   const t = ticker.toUpperCase();
-  const [radar, files, gl, gc, cx, hl] = await Promise.all([
+  // zzz1405c — the company's stored concall transcripts / presentations (guidance-relevant passages kept by the docs store)
+  const docLines = (async () => {
+    const { kvGet } = await import('../kv');
+    const { DOCS_INDEX_KEY, getDoc } = await import('../guidance-docs-store');
+    const idx: any = await race(kvGet(DOCS_INDEX_KEY), 6_000, null);
+    const rows = (Array.isArray(idx?.rows) ? idx.rows : []).filter((r: any) => String(r?.ticker || '').toUpperCase() === t && r?.market === m && r?.textBytes !== 0)
+      .sort((a: any, b: any) => String(b.filedAt).localeCompare(String(a.filedAt))).slice(0, 3);
+    const out: Array<{ date: string; line: string }> = [];
+    for (const r of rows) {
+      const d = await race(getDoc(String(r.docId)), 5_000, null);
+      for (const sen of String(d?.text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z"])/)) {
+        if (sen.length < 40 || sen.length > 360) continue;
+        out.push({ date: String(r.filedAt).slice(0, 10), line: sen.trim() });
+        if (out.length >= 80) break;
+      }
+    }
+    return out;
+  })().catch(() => [] as Array<{ date: string; line: string }>);
+  const [radar, files, gl, gc, cx, hl, docs] = await Promise.all([
     m === 'IN' ? radarLines().then((r) => r.get(t) ?? []).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     (m === 'IN' ? filingTexts([t]) : usFilingTexts([t], 20_000)).then((r) => r.get(t) ?? null).catch(() => null),
     guidesFor(m, [t]).then((r) => r.get(t) ?? []).catch(() => [] as CupidGuide[]),
     guidance([t]).then((r) => r.get(`${m}:${t}`) ?? null).catch(() => null),
     capexFor(m, new Set([t])).then((r) => r.get(t) ?? []).catch(() => [] as CupidCapex[]),
     officialHeadlines([t]).then((r) => r.get(`${m}:${t}`) ?? []).catch(() => [] as string[]),
+    docLines,
   ]);
   return {
     radar, filings: files?.texts ?? [], orders: files?.orders ?? 0,
     guides: gl.filter((g) => !g.withdrawn && g.statement).slice(-6).map((g) => ({ date: g.date, line: `${g.metric} ${g.period}: ${g.statement}`.slice(0, 300) })),
     raised: gc?.raised ?? null, cut: gc?.cut ?? null,
     capex: cx.map((c) => ({ date: c.date, line: c.headline || c.text })).filter((c) => c.line),
-    headlines: hl,
+    headlines: hl, docs,
   };
 }

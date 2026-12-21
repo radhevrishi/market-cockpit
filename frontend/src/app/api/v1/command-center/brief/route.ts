@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   const lines = companyBrief({ name, industry, about: about?.summary ?? null, today, events: ev.events, ti: one?.ti ?? null,
     passes: one?.passes ?? [], evidence: one?.evidence ?? [], lender: isLender(industry) });
   const v = { ok: true, market, ticker, name, lines, at: new Date().toISOString() };
-  if (req.nextUrl.searchParams.get('debug') === '1') return NextResponse.json({ ...v, evidence: extra, sources: txt && { radar: txt.radar.length, filings: txt.filings.length, guides: txt.guides.length, capex: txt.capex.length, headlines: txt.headlines.length }, ti: one?.ti });
+  if (req.nextUrl.searchParams.get('debug') === '1') return NextResponse.json({ ...v, evidence: extra, sources: txt && { radar: txt.radar.length, filings: txt.filings.length, guides: txt.guides.length, capex: txt.capex.length, headlines: txt.headlines.length, docs: txt.docs.length }, ti: one?.ti });
   memo.set(key, { at: Date.now(), v }); if (memo.size > 300) memo.delete(memo.keys().next().value!);
   return NextResponse.json(v, { headers: { 'Cache-Control': 'private, max-age=600' } });
 }

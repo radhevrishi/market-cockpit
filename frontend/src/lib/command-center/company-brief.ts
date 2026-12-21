@@ -72,7 +72,7 @@ export function companyBrief(x: BriefInput): BriefLine[] {
 
 // zzz1405 — the company's own evidence turned into the TI families (pure). Only business-change text counts as EVENT; routine
 // filings (meetings, trading window, newspaper ads) are left out so a busy filer does not look transformed.
-export interface TextEvidence { radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[] }
+export interface TextEvidence { radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[]; docs?: Array<{ date: string; line: string }> }
 const CHANGE_RE = /\b(order|contract|letter of (award|intent)|capacity|commission|new (plant|facility|line|product|segment)|plant|expansion|capex|acquisition|acquire|merger|joint venture|approval|approved|launch|export|agreement|supply|qualif|backward integration|value[- ]added|utili[sz]ation|margin|debt[- ]free|deleverag|market share)/i;
 const ROUTINE_RE = /\b(trading window|newspaper|board meeting|intimation of (the )?board|loss of share certificate|duplicate share|investor meet|analyst meet|schedule of|compliance certificate|regulation 74|closure of)/i;
 export function briefEvidence(events: readonly FeedEvent[], t: TextEvidence | null, today: string): EvidenceLine[] {
@@ -96,6 +96,8 @@ export function briefEvidence(events: readonly FeedEvent[], t: TextEvidence | nu
   const sentence = (l: string) => !isSlideRunOn(l) && !/\bpage \d+ of \d+\b/i.test(l) && /^[A-Z"'(]/.test(l.trim()) && (l.match(/\d/g) ?? []).length < l.length / 6
     && /\b(we|our|the company|has|have|is|are|was|were|will)\b/i.test(l);
   for (const l of t.radar.filter(sentence).slice(0, 8)) push('RADAR', 'Concall / presentation', l, null);
+  let nd = 0;
+  for (const d of t.docs ?? []) if (nd < 6 && sentence(d.line) && CHANGE_RE.test(d.line)) { nd++; push('RADAR', 'Concall / presentation', d.line, d.date); }
   for (const g of t.guides) if (!/period not stated/i.test(g.line) && /[a-z]{3,}.*\d|\d.*[a-z]{3,}/i.test(g.line) && !isSlideRunOn(g.line)) push('GUIDANCE', 'Guidance', g.line, g.date);
   if (t.raised && (!t.cut || t.raised > t.cut)) push('GUIDANCE', 'Guidance', `Guidance raised ${t.raised}`, t.raised);
   for (const c of t.capex.slice(0, 4)) push('EVENT', 'Capex', c.line, c.date);
