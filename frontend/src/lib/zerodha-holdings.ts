@@ -50,8 +50,28 @@ export function normalizeKiteHoldings(data:unknown,now=Date.now()):string{
  *    (0 left = sold out → absent, removed only after two separate checks)
  *  - BSE-listed, pledged, MTF, discrepancy, zero cost, odd product = kept as is */
 export type KiteKept={symbol:string;reason:string};
-export function classifyKiteHoldings(data:unknown,now=Date.now()):{csv:string|null;kept:KiteKept[];written:number}{
- if(!Array.isArray(data)||data.length<1||data.length>SNAPSHOT_MAX_ROWS)throw Error('Empty or oversized broker holdings; no snapshot generated.');
+/** zzz1402 — today's delivery (CNC) executions on NSE, per symbol. Kite lists a stock under holdings only from the day after
+ * it is bought, so a check on the buy day used to miss it (owner, 17 Dec: TALBROAUTO / EIHOTEL / KARAMTARA … never added). */
+export interface DayFlow{buyQty:number;buyCost:number;sellQty:number}
+export function cncDayFlows(data:unknown,now=Date.now()):Map<string,DayFlow>{
+ const out=new Map<string,DayFlow>();
+ if(!Array.isArray(data))return out;
+ const day=new Date(now+330*60_000).toISOString().slice(0,10);
+ for(const raw of data){
+  const t=record(raw);
+  if(t.exchange!=='NSE'||t.product!=='CNC')continue;
+  const sym=typeof t.tradingsymbol==='string'?t.tradingsymbol.toUpperCase():'';
+  const qty=Number(t.quantity??t.filled),px=Number(t.average_price);
+  if(!/^[A-Z0-9][A-Z0-9&-]{0,29}$/.test(sym)||typeof t.fill_timestamp!=='string'||t.fill_timestamp.slice(0,10)!==day)continue;
+  if(!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(px)||px<=0)continue;
+  const f=out.get(sym)??{buyQty:0,buyCost:0,sellQty:0};
+  if(t.transaction_type==='BUY'){f.buyQty+=qty;f.buyCost+=qty*px;}else if(t.transaction_type==='SELL')f.sellQty+=qty;else continue;
+  out.set(sym,f);
+ }
+ return out;
+}
+export function classifyKiteHoldings(data:unknown,now=Date.now(),flows:ReadonlyMap<string,DayFlow>=new Map()):{csv:string|null;kept:KiteKept[];written:number}{
+ if(!Array.isArray(data)||(data.length<1&&!flows.size)||data.length>SNAPSHOT_MAX_ROWS)throw Error('Empty or oversized broker holdings; no snapshot generated.');
  const at=new Date(now).toISOString().replace(/\.\d{3}Z$/,'Z');
  const kept:KiteKept[]=[];
  const good=new Map<string,{qty:number;avg:number}>();
@@ -73,9 +93,20 @@ export function classifyKiteHoldings(data:unknown,now=Date.now()):{csv:string|nu
   else if(h.discrepancy!==false&&h.discrepancy!==undefined)reason='broker shows a discrepancy';
   else if(typeof h.average_price!=='number'||!Number.isFinite(h.average_price)||h.average_price<=0||/[eE]/.test(String(h.average_price)))reason='average cost not available';
   if(reason){kept.push({symbol:sym,reason});dup.add(sym);continue;}
-  const net=q+t1-used;
+  // today's CNC buys are not in holdings yet; a sell beyond the settled shares (used) came out of today's buy
+  const f=flows.get(sym);
+  const held=q+t1-used,todayBuys=f?Math.max(0,f.buyQty-Math.max(0,f.sellQty-used)):0;
+  const net=held+todayBuys;
   if(net<=0)continue; // sold out today → absent (two separate checks before removal)
-  good.set(sym,{qty:net,avg:h.average_price as number});
+  const avg=todayBuys>0&&f?(Math.max(0,held)*(h.average_price as number)+todayBuys*(f.buyCost/f.buyQty))/net:h.average_price as number;
+  good.set(sym,{qty:net,avg:Math.round(avg*100)/100});
+ }
+ // bought today and not in holdings at all (first purchase of that company)
+ const listed=new Set(data.map(r=>{const t=record(r).tradingsymbol;return typeof t==='string'?t.toUpperCase():'';}));
+ for(const [sym,f] of flows){
+  if(listed.has(sym)||good.has(sym)||dup.has(sym))continue;
+  const net=f.buyQty-f.sellQty;
+  if(net>0&&f.buyQty>0)good.set(sym,{qty:net,avg:Math.round(f.buyCost/f.buyQty*100)/100});
  }
  for(const s of dup)if(!good.has(s)&&!kept.some(k=>k.symbol===s))kept.push({symbol:s,reason:'listed twice by the broker'});
  const rows=['symbol,exchange,quantity,average_price,as_of'];

@@ -32,8 +32,11 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import {readTechListLocal,loadTechListServer,type TechList} from '@/lib/screener/tech-lists';
 import {normTicker} from '@/lib/screener/pine-handoff';
 import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
+// zzz1402 — 'My portfolio' screen (India portfolio / US Portfolio Book)
+const PORTFOLIO_ID = 'my-portfolio';
 import { chartFundamentals, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
+import { CompanyBrief } from './CompanyBrief';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
 import MarketContext from './MarketContext';
 import ScoreHistory from './ScoreHistory';
@@ -105,7 +108,7 @@ export default function CommandCenter() {
   useEffect(()=>{
     const q=new URLSearchParams(window.location.search),market=q.get('market');
     const screen=q.get('screen');
-    const deepLinkScreen = screen && [NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen);
+    const deepLinkScreen = screen && [PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen);
     if (deepLinkScreen) setSort(null);
     if (screen === 'commodities') {
       save({ market: 'US', screen });
@@ -234,12 +237,15 @@ export default function CommandCenter() {
   const otherSource = otherOptions.some(s => s.id === pickedOtherSource) ? pickedOtherSource : '';
   const reviewUniverse = (otherSetups && otherSource === REJECT_SCANNER_ID) || (m === 'IN' && L.screen === `ss:${REJECT_SCANNER_ID}`);
   const shortlist = SHORTLISTS.find(s => s.id === L.screen);
+  // zzz1402 — 'My portfolio': India = the India portfolio, USA = the US Portfolio Book; follows the book automatically (useReview re-reads it).
+  const portfolio = L.screen === PORTFOLIO_ID;
+  const heldList = useMemo(() => review.heldSymbols ? review.heldSymbols.split(',') : [], [review.heldSymbols]);
   const researchLists = useResearchShortlists(m, shortlist?.id ?? '', newSetups);
   const technicalHits = useMemo(() => technicalShortlist && rows ? rankTechnicalShortlist(rows, techKeys, new Date(snap?.builtAt ?? Date.now())) : [], [rows, technicalShortlist, techKeys, snap?.builtAt]);
   const researchLoading = newSetups && (!researchLists?.['conviction-beats'] || !researchLists?.['special-situations'] || !researchLists?.['transformational-gainers'] || (m === 'IN' && !researchLists?.['transformation-radar']));
   const shortlistResult = shortlist && shortlist.id !== 'technicals-best' ? researchLists?.[shortlist.id] : undefined;
   const shortlistHits = technicalShortlist ? technicalHits : shortlistResult?.hits;
-  const noMarketFilters = reviewUniverse || newSetups || !!shortlist || ibdLeaders;
+  const noMarketFilters = reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
     : [...saved, ...BUILT_IN_SCREENS].find((s) => `ss:${s.id}` === L.screen && s.market === m) || null;
@@ -313,6 +319,7 @@ export default function CommandCenter() {
   const snapResult = useMemo(() => {
     if (!rows || commoditiesMode) return [];
     if (reviewUniverse) return rows;
+    if (portfolio) return heldList.map(t => marketRowsByTicker.get(normalizeDecisionSymbol(t)) ?? { t, n: t } as ScreenRow);
     if (ibdLeaders) return (ibdReference ? IBD_REFERENCE : ibdList ?? []).map(({ ticker }) =>
       marketRowsByTicker.get(ticker) ?? { t: ticker, n: '' } as ScreenRow);
     if (shortlist) return (shortlistHits ?? []).slice(0, SHORTLIST_LIMIT).map(h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker))
@@ -329,7 +336,7 @@ export default function CommandCenter() {
     if (ccScreen) return ccScreen.live && open ? poolForLive(rows, ccScreen, ctx).sort((a, b) => ((b as any).rsR ?? 0) - ((a as any).rsR ?? 0)) : runCc(rows, ccScreen, ctx);
     if (ssScreen) return runScreen(rows, ssScreen.filters, ctx.now).filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
@@ -361,7 +368,7 @@ export default function CommandCenter() {
 
   const result = useMemo(() => {
     if (!rows) return [];
-    if(newSetups||aiSetups||otherSetups||shortlist||ibdLeaders)return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
+    if(newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||portfolio)return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     if(convergence)return ranked.map(c=>c.row);
     if(researchLens){const r=withLive(snapResult,freshQuotes,m);return r.filter(x=>lensMatches(x,L.screen,ctx,research.byTicker.get(tickerKey(x.t))));}
     if (ccScreen) {
@@ -372,7 +379,7 @@ export default function CommandCenter() {
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
 
   // ── active symbol + charts ──
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
@@ -509,7 +516,7 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
-  const showMetric = !ibdLeaders && !shortlist && !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
+  const showMetric = !portfolio && !ibdLeaders && !shortlist && !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? rows.find((r) => r.t === sym.t) || result.find(r => r.t === sym.t) || null : null), [sym, rows, result, m]);
   const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
@@ -619,6 +626,9 @@ export default function CommandCenter() {
             <button type="button" aria-pressed={otherSetups} onClick={() => { save({ screen: OTHER_SCREENERS_ID }); setSort(null); setSym(null); }}>
               {OTHER_SCREENERS_LABEL}
             </button>
+            <button type="button" aria-pressed={portfolio} title={m === 'IN' ? 'Your India portfolio holdings — updates when the portfolio changes' : 'Your US Portfolio Book holdings — updates when the book changes'} onClick={() => { save({ screen: PORTFOLIO_ID }); setSort(null); setSym(null); setReviewFilter('all'); }}>
+              <b>💼</b> {m === 'IN' ? 'My India Portfolio' : 'My US Portfolio'}
+            </button>
             {SHORTLISTS.map(s => <button key={s.id} type="button" aria-pressed={shortlist?.id === s.id} onClick={() => { save({ screen: s.id }); setSort(null); setSym(null); }}>
               <b>{s.num}</b> {s.id === 'technicals-best' ? (m === 'IN' ? 'India Technicals' : 'USA Technicals') : s.name}
             </button>)}
@@ -628,7 +638,7 @@ export default function CommandCenter() {
             <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSym({ t: 'GC=F', m: 'US' }); setSort(null); }}>Commodities</button>
           </div>
           {commoditiesMode ? <CommodityList selected={sym?.t} onPick={t => setSym({ t, m: 'US' })} /> : <>
-          <select className="mc-min" value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
+          <select className="mc-min" value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders || portfolio ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
             <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
@@ -651,6 +661,9 @@ export default function CommandCenter() {
                 <div>Portal composite uses RS (50%), EPS growth (25%), sales growth, operating margin and ROE (15%), accumulation (5%), and industry strength (5%). IBD’s exact ratings and selection are proprietary.</div>
               </details>
               <NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink>
+            </> : portfolio ? <>
+              <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed.
+              <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>
             </> : shortlist ? <>
               {shortlist.id === 'conviction-beats' && <b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b>}
               {technicalShortlist && 'Best entries from the market’s Technicals list · technical score 60+ near a valid pivot.'}
@@ -793,6 +806,7 @@ export default function CommandCenter() {
             {fundamentals.map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
+          {sym && !commodityChart && <CompanyBrief market={sym.m} ticker={sym.t} />}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">

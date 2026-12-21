@@ -462,6 +462,24 @@ export async function yahooProfileStats(ticker: string, suffix: '' | '.NS' = '')
   } catch { return null; }
 }
 
+/** zzz1402 — what a company does (Yahoo assetProfile), for the Command Center 5-line brief. '.NS' = an NSE company. */
+export async function yahooAbout(ticker: string, suffix: '' | '.NS' = ''): Promise<{ summary: string | null; sector: string | null; industry: string | null } | null> {
+  const base = String(ticker || '').toUpperCase().replace(/[./]/g, '-');
+  if (!/^[A-Z0-9&][A-Z0-9&-]{0,19}$/.test(base)) return null;
+  try {
+    const c = await yahooCrumb();
+    if (!c) return null;
+    const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(base + suffix)}?modules=assetProfile&crumb=${encodeURIComponent(c.crumb)}`;
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, 'Cookie': c.cookie }, cache: 'no-store', signal: AbortSignal.timeout(9000) });
+    if (res.status === 401) { _crumb = null; return null; }
+    if (!res.ok) return null;
+    const a = (await res.json())?.quoteSummary?.result?.[0]?.assetProfile;
+    if (!a) return null;
+    const str = (x: unknown) => typeof x === 'string' && x.trim() ? x.trim() : null;
+    return { summary: str(a.longBusinessSummary), sector: str(a.sector), industry: str(a.industry) };
+  } catch { return null; }
+}
+
 /** Small concurrency-limited map — keeps us polite to both Yahoo and SEC. */
 export async function pooled<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);

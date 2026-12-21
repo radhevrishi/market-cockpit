@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {ownerCredentialFingerprint,safeEqual} from './site-auth';
-import {readKiteData,verifyKiteProfile,classifyKiteHoldings,type KiteSnapshotCredentials} from './zerodha-holdings';
+import {readKiteData,verifyKiteProfile,classifyKiteHoldings,cncDayFlows,type KiteSnapshotCredentials} from './zerodha-holdings';
 import {readPortfolioState,savePortfolioState} from './portfolio-durable';
 import {planAutoSnapshot,nextKiteExpiry,nextBerlinSync} from './zerodha-auto-plan';
 import {tradeIdentity,type Trade} from './tradebook/core';
@@ -37,9 +37,8 @@ export function normalizeKiteDayTrades(data:unknown,now=Date.now()):Trade[]{
  }
  return [...out.values()];
 }
-async function archiveTrades(s:Session){
- const c=s.credentials;
- const trades=normalizeKiteDayTrades(await readKiteData(c,'/trades'));
+async function archiveTrades(s:Session,raw:unknown){
+ const trades=normalizeKiteDayTrades(raw);
  if(!trades.length)return;
  if(!(await ensureSchema()))throw Error('Tradebook storage unavailable.');
  // Before writing, verify that any prior Console-import execution with the
@@ -96,12 +95,13 @@ async function run(s:Session){
   if(base.version!==s.revision){if(s.enrolling)s.revision=base.version;else throw Error('Portfolio revision changed.');}
   await verifyKiteProfile(s.credentials);
   if(runtime.session!==s||Date.now()>=s.expires)return;
-  // Daily executions may be available even when holdings are unsettled.
-  // Never apply them to holdings; the settled holdings snapshot is authoritative.
-  let tradeSyncError=false;
-  try{await archiveTrades(s);s.status.lastTradeSync=new Date().toISOString();}
+  // Daily executions are archived to the tradebook; today's delivery (CNC) buys are also added to the snapshot (zzz1402).
+  // Intraday (MIS) trades never touch holdings.
+  let tradeSyncError=false,rawTrades:unknown=null;
+  try{rawTrades=await readKiteData(s.credentials,'/trades');await archiveTrades(s,rawTrades);s.status.lastTradeSync=new Date().toISOString();}
   catch(e){if(/HTTP (401|403)\b/.test(e instanceof Error?e.message:''))throw e;tradeSyncError=true;}
-  const read=classifyKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'));
+  // zzz1402 — today's delivery buys count now (Kite moves them into holdings only tomorrow)
+  const read=classifyKiteHoldings(await readKiteData(s.credentials,'/portfolio/holdings'),Date.now(),cncDayFlows(rawTrades));
   if(!read.csv)throw Error('No readable holdings in this check.');
   const csv=read.csv;
   if(runtime.session!==s||Date.now()>=s.expires)return;

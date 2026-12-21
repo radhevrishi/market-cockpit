@@ -5041,3 +5041,18 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   (HPL → "HPL Electric & Power Limited · IN · NSE"), the same list and ranking as /charts (`SymbolSearch`, /api/v1/symbol-list).
   SymbolSearch gained `idPrefix` (unique ids per cell), `floating` (list drawn position-fixed above the page — chart cells clip
   overflow), `placeholder`, `inputClassName`. Picking a suggestion sets ticker + market (+ BSE); Enter on a typed ticker still opens it.
+- zzz1402 (21 Dec): (a) Zerodha sync missed shares bought TODAY — Kite lists a buy under /portfolio/holdings only from the next day,
+  so the 08:00 / 12:00 checks never added new names (owner's manual tradebook upload showed 5 adds). `cncDayFlows` (zerodha-holdings)
+  reads today's NSE CNC executions from the same /trades call and `classifyKiteHoldings(data, now, flows)` adds new buys and top-ups
+  (weighted cost); sells of settled shares (used_quantity) are not counted twice; MIS never touches holdings. (b) Command Center
+  "💼 My India Portfolio / My US Portfolio" screen (id 'my-portfolio'): held names from useReview (India portfolio / US Portfolio Book,
+  re-read on book change), review filter set to all. (c) Options Ideas "🎯 Contract checker" tab (`lib/options-ideas/contract-check.ts`,
+  `components/options-ideas/ContractChecker.tsx`, GET /api/v1/options-ideas?check=T&side=&budget=&contracts=): every contract 20–220 days
+  out, −15…+20% from the price, against the owner's 10 PDF rules (catalyst before expiry, ~90 DTE, < 10% OTM, IV < 50–60%, spread
+  tiers, OI 1,000+, volume 100+, bid size (NSE only), break-even vs expected move, cost vs budget) + chart (above rising 9/21 EMA, 50-day,
+  index above 9/21 EMA); IV from the quote else implied from the mid; probability = chance past break-even at expiry under the option's
+  IV (not a forecast); "meets all" = no fail. NSE bidQty/askQty now in ChainQuote. (d) Command Center 5-line brief
+  (`lib/command-center/company-brief.ts`, `/api/v1/command-center/brief`, `components/command-center/CompanyBrief.tsx`): Yahoo profile
+  (`yahooAbout`), last 6 months' notable filings, ladder stage / 15 transformations / Story → Evidence from AI Screeners TI
+  (`screenOne` — any company in the snapshot, lenders not scored). Reviewed Codex PRs #81–#90 (new setups 7-day window, reject,
+  chart fundamentals, tradebook price recovery) — correct as shipped.

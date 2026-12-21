@@ -19,7 +19,7 @@ import { isTradingDay } from '../exchange-calendar';
 export type Mkt = 'US' | 'IN';
 /** India national holidays on fixed dates (the collected NSE list may not reach next year yet) */
 const IN_FIXED_HOLIDAYS = ['01-26', '05-01', '08-15', '10-02', '12-25'];
-export interface ChainQuote { strike: number; bid: number | null; ask: number | null; last: number | null; iv: number | null; oi: number | null; volume: number | null }
+export interface ChainQuote { strike: number; bid: number | null; ask: number | null; last: number | null; iv: number | null; oi: number | null; volume: number | null; bidSize?: number | null; askSize?: number | null }
 export interface Chain { expiries: string[]; byExpiry: Record<string, { calls: ChainQuote[]; puts: ChainQuote[] }>; source: string; asOf: string | null; spot?: number | null; spotAt?: number | null }
 
 const SQ2 = Math.SQRT2;
@@ -29,7 +29,7 @@ function erf(x: number): number {
   const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
   return s * y;
 }
-const ncdf = (x: number) => 0.5 * (1 + erf(x / SQ2));
+export const ncdf = (x: number) => 0.5 * (1 + erf(x / SQ2));
 
 /** Risk-neutral chance of finishing below the long put's ask-based breakeven. */
 export function putExpiryProbability(spot: number, breakEven: number, years: number, r: number, iv: number): number {

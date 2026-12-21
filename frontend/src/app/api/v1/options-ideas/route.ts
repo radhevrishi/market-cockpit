@@ -4,11 +4,12 @@
 //   GET ?market=US|IN                 the last scheduled scan (KV)
 //   GET ?log=1                        the live track record
 //   GET ?market=&tickers=A,B&structure=1  slim structure per company (≤ 12) for other boards
+//   GET ?market=&check=X&side=call|put&budget=N&contracts=N  contract checker: every listed contract against the 10 buying rules (zzz1402)
 //   GET ?panel=1                      market panel: index trend, VIX / India VIX, breadth, fear & greed, what to do
 //   POST ?market=US|IN&run=1          run the scan now (owner / service key)
 //   POST ?grade=1                     grade the live track record now (owner / service key)
 import { NextRequest, NextResponse } from 'next/server';
-import { analyseTicker, readScan, readLog, runScan, gradeLog, structureBriefs, type Mkt } from '@/lib/options-ideas/server';
+import { analyseTicker, contractCheck, readScan, readLog, runScan, gradeLog, structureBriefs, type Mkt } from '@/lib/options-ideas/server';
 import { STUDY } from '@/lib/options-ideas/model-coeffs';
 import { putScreenFresh } from '@/lib/options-ideas/put-screen';
 import { marketPanel } from '@/lib/options-ideas/market-panel';
@@ -30,6 +31,14 @@ export async function GET(req: NextRequest) {
   }
   if (sp.get('panel') === '1') return NextResponse.json({ ok: true, panel: await marketPanel() }, { headers: { 'Cache-Control': 'private, max-age=120' } });
   if (sp.get('log') === '1') return NextResponse.json({ ok: true, log: await readLog(), study: STUDY }, { headers: { 'Cache-Control': 'no-store' } });
+  const chk = sp.get('check');
+  if (chk) {
+    const t = clean(chk);
+    if (!t) return NextResponse.json({ ok: false, error: 'Add a ticker.' }, { status: 400 });
+    const budget = Number(sp.get('budget')), contracts = Math.max(1, Math.min(100, Math.floor(Number(sp.get('contracts')) || 1)));
+    const r = await contractCheck(market, t, { side: sp.get('side') === 'put' ? 'put' : 'call', budget: budget > 0 ? budget : null, contracts });
+    return NextResponse.json(r, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const one = sp.get('ticker');
   if (one) {
     const t = clean(one);

@@ -376,3 +376,37 @@ export async function structureBriefs(market: Mkt, tickers: string[]): Promise<S
   }));
   return out;
 }
+
+// ── zzz1402 — option contract checker for one company (owner's four options PDFs) ──
+import { checkContracts, emaFacts, type CheckResult } from './contract-check';
+import { histVol } from './options';
+export interface ContractCheckAnswer extends CheckResult { ok: boolean; market: Mkt; ticker: string; name: string | null; asOf: string | null;
+  chainSource: string | null; chainAsOf: string | null; multiplier: number; catalystDate: string | null; error?: string }
+export async function contractCheck(market: Mkt, tickerIn: string, opt: { side?: 'call' | 'put'; budget?: number | null; contracts?: number } = {}): Promise<ContractCheckAnswer> {
+  const ticker = tickerIn.trim().toUpperCase(), side = opt.side ?? 'call';
+  const empty = (error: string, name: string | null = null): ContractCheckAnswer => ({ ok: false, market, ticker, name, asOf: null, chainSource: null, chainAsOf: null,
+    multiplier: market === 'US' ? 100 : 0, catalystDate: null, side, spot: 0, rows: [], chartChecks: [], scanned: 0, note: null, error });
+  const s = await getDailySeries(market, ticker, '2y').catch(() => null);
+  if (!s?.bars?.length) return empty('No price history found for this ticker.');
+  const bars = toP(s.bars), closes = bars.map((b) => b.c), last = bars[bars.length - 1];
+  let multiplier = 100;
+  if (market === 'IN') {
+    const lot = (await nseLots().catch(() => null))?.[ticker] ?? null;
+    if (!lot) return empty(`${ticker} is not in NSE's stock options (F&O) list, so it has no option contracts.`, s.name ?? null);
+    multiplier = lot;
+  }
+  const pick = (exps: string[]) => { const now = Date.now(); return exps.filter((e) => { const d = (Date.parse(e) - now) / 86_400_000; return d >= 20 && d <= 220; }).slice(0, 8); };
+  const chain = market === 'US' ? await usChain(ticker, pick).catch(() => null) : await inChain(ticker).catch(() => null);
+  if (!chain) return { ...empty(`No live option chain could be read (${chainError.get(market === 'US' ? `us:${ticker}` : ticker) ?? 'source refused'}).`, s.name ?? null), multiplier };
+  const spot = chain.spot && chain.spot > 0 ? chain.spot : last.c;
+  const ib = await benchBars(market);
+  const ic = ib.map((b) => b.c);
+  const e9 = emaFacts(closes, 9), e21 = emaFacts(closes, 21), i9 = emaFacts(ic, 9), i21 = emaFacts(ic, 21);
+  const sma50 = closes.length >= 50 ? closes.slice(-50).reduce((a, b) => a + b, 0) / 50 : null;
+  const catalystDate = await resultsFor(market, ticker).catch(() => null);
+  const res = checkContracts({ chain, spot, market, side, now: new Date(), multiplier, catalystDate, budget: opt.budget ?? null, contracts: opt.contracts ?? 1,
+    chart: { close: spot, ema9: e9.v, ema21: e21.v, ema9Rising: e9.rising, ema21Rising: e21.rising, sma50, hv20: histVol(closes, 20),
+      index: ic.length ? { name: market === 'US' ? 'S&P 500 (SPY)' : 'Nifty 50 (NIFTYBEES)', close: ic[ic.length - 1], ema9: i9.v, ema21: i21.v } : null } });
+  return { ...res, rows: res.rows.slice(0, 40), ok: true, market, ticker, name: s.name ?? null, asOf: new Date(barMs(last.t)).toISOString().slice(0, 10),
+    chainSource: chain.source, chainAsOf: chain.asOf, multiplier, catalystDate };
+}

@@ -1,0 +1,38 @@
+// zzz1402 — Command Center 5-line brief: what the company does (Yahoo profile), recent catalysts (official filing feed),
+// 10-stage ladder, 15 transformations and the Story → Evidence score (AI Screeners' Transformation read). No AI model call.
+import { NextRequest, NextResponse } from 'next/server';
+import { cleanLabTicker } from '@/lib/company-lab/server';
+import { yahooAbout } from '@/lib/us-prices';
+import { officialEvents } from '@/lib/command-center/event-feed-server';
+import { screenOne } from '@/lib/ai-screeners/server';
+import { isLender } from '@/lib/ai-screeners/core';
+import { companyBrief } from '@/lib/command-center/company-brief';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 40;
+const memo = new Map<string, { at: number; v: unknown }>();
+const ABOUT = new Map<string, { at: number; v: Awaited<ReturnType<typeof yahooAbout>> }>();
+
+export async function GET(req: NextRequest) {
+  const market = req.nextUrl.searchParams.get('market');
+  const ticker = cleanLabTicker(req.nextUrl.searchParams.get('ticker') ?? '');
+  if ((market !== 'US' && market !== 'IN') || !ticker) return NextResponse.json({ ok: false, error: 'Invalid market or ticker' }, { status: 400 });
+  const key = `${market}:${ticker}`;
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < 30 * 60_000) return NextResponse.json(hit.v, { headers: { 'Cache-Control': 'private, max-age=600' } });
+  const today = new Date().toISOString().slice(0, 10);
+  const from = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10);
+  const aboutHit = ABOUT.get(key);
+  const [about, ev, one] = await Promise.all([
+    aboutHit && Date.now() - aboutHit.at < 7 * 86_400_000 ? aboutHit.v : yahooAbout(ticker, market === 'IN' ? '.NS' : '').catch(() => null),
+    officialEvents(market, ticker, from, today).catch(() => ({ events: [], error: 'unavailable' })),
+    screenOne(market, ticker).catch(() => null),
+  ]);
+  if (about) { ABOUT.set(key, { at: Date.now(), v: about }); if (ABOUT.size > 500) ABOUT.delete(ABOUT.keys().next().value!); }
+  const name = one?.name ?? ticker, industry = one?.ind ?? about?.industry ?? null;
+  const lines = companyBrief({ name, industry, about: about?.summary ?? null, today, events: ev.events, ti: one?.ti ?? null,
+    passes: one?.passes ?? [], evidence: one?.evidence ?? [], lender: isLender(industry) });
+  const v = { ok: true, market, ticker, name, lines, at: new Date().toISOString() };
+  memo.set(key, { at: Date.now(), v }); if (memo.size > 300) memo.delete(memo.keys().next().value!);
+  return NextResponse.json(v, { headers: { 'Cache-Control': 'private, max-age=600' } });
+}

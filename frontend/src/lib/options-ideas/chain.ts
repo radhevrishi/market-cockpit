@@ -114,7 +114,7 @@ export function nseDateIso(s: string): string | null {
 }
 function nq(o: any, strike: number): ChainQuote {
   const iv = num(o?.impliedVolatility);
-  return { strike, bid: num(o?.bidprice ?? o?.buyPrice1), ask: num(o?.askPrice ?? o?.sellPrice1), last: num(o?.lastPrice), iv: iv != null && iv > 0 ? iv / 100 : null, oi: num(o?.openInterest), volume: num(o?.totalTradedVolume) };
+  return { strike, bid: num(o?.bidprice ?? o?.buyPrice1), ask: num(o?.askPrice ?? o?.sellPrice1), last: num(o?.lastPrice), iv: iv != null && iv > 0 ? iv / 100 : null, oi: num(o?.openInterest), volume: num(o?.totalTradedVolume), bidSize: num(o?.bidQty), askSize: num(o?.askQty) };
 }
 /** NSE equity option chain → Chain (pure; exported for tests) */
 export function parseNseChain(j: any): Chain | null {

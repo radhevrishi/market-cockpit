@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { IdeaCard, GradeBadge, SideBadge, HistoryLine, GRADE_COL, StructureChart, type Bar5 } from '@/components/options-ideas/IdeaCard';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';
 import { MarketPanel } from '@/components/options-ideas/MarketPanel';
+import { ContractChecker } from '@/components/options-ideas/ContractChecker';
 import { getConvictionTickers } from '@/lib/conviction-beats';
 import { getUsConvictionList } from '@/lib/conviction-beats-us';
 
 type Mkt = 'US' | 'IN';
-type Tab = 'scan' | 'one' | 'lists' | 'record' | 'how';
-const TABS: Array<[Tab, string]> = [['scan', 'Scanner'], ['one', 'Analyse a company'], ['lists', 'My lists'], ['record', 'Track record'], ['how', 'How it works']];
+type Tab = 'scan' | 'check' | 'one' | 'lists' | 'record' | 'how';
+const TABS: Array<[Tab, string]> = [['scan', 'Scanner'], ['check', '🎯 Contract checker'], ['one', 'Analyse a company'], ['lists', 'My lists'], ['record', 'Track record'], ['how', 'How it works']];
 const card: CSSProperties = { background: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderRadius: 12, padding: 16 };
 const th: CSSProperties = { padding: '7px 8px', textAlign: 'left', fontSize: 11.5, color: 'var(--mc-text-3)', fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' };
 const td: CSSProperties = { padding: '7px 8px', borderTop: '1px solid var(--mc-border-1)', fontSize: 13.5, verticalAlign: 'top', fontVariantNumeric: 'tabular-nums' };
@@ -115,6 +116,7 @@ export default function OptionsIdeasPage() {
       </div>
       {!ready ? <div style={card}>Loading…</div> : <>
         {tab === 'scan' && <ScanTab key={market} market={market} />}
+        {tab === 'check' && <ContractChecker key={market} market={market} />}
         {tab === 'one' && <OneTab key={market} market={market} />}
         {tab === 'lists' && <ListsTab key={market} market={market} />}
         {tab === 'record' && <RecordTab key={market} market={market} />}
