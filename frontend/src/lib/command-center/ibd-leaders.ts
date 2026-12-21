@@ -1,5 +1,5 @@
 import { addDays, isTradingDay, lastCompletedSession } from '../exchange-calendar';
-import type { ScreenRow } from '../screener/types';
+import type { ScreenMarket, ScreenRow } from '../screener/types';
 import { smaOf, weekStart, type DailyBars } from '../screener/tech';
 
 export const IBD_LEADERS_ID = 'ibd-50';
@@ -9,21 +9,25 @@ export const IBD_METHODOLOGY = 'https://www.capforceetf.com/hubfs/Regulatory_Doc
 export const IBD_OFFICIAL = 'https://research.investors.com/stock-lists/ibd-50/';
 export const IBD_LIMITS = { price: 10, dailyMillions: 15, rs: 90, composite: 90 } as const;
 
-const exchanges = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSE AMERICAN']);
+export const INDIA_IBD_LIMITS = { price: 100, dailyCrores: 20 } as const;
+const exchanges = { US: new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSE AMERICAN']), IN: new Set(['NSE', 'BSE']) };
+export const ibdMarketRules = (market: ScreenMarket) => market === 'IN'
+  ? { listing: 'India Screener universe (NSE listings, including cross-listings)', price: INDIA_IBD_LIMITS.price, volume: INDIA_IBD_LIMITS.dailyCrores, priceText: '₹100', volumeText: '₹20 Cr' }
+  : { listing: 'NYSE, Nasdaq or NYSE American', price: IBD_LIMITS.price, volume: IBD_LIMITS.dailyMillions, priceText: '$10', volumeText: '$15M' };
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const positive = (x: unknown): x is number => fin(x) && x > 0;
 
 
-export function weekLastSession(date: string): string {
+export function weekLastSession(date: string, market: ScreenMarket = 'US'): string {
   let end = addDays(weekStart(date), 4);
-  while (!isTradingDay('US', end)) end = addDays(end, -1);
+  while (!isTradingDay(market, end)) end = addDays(end, -1);
   return end;
 }
 
-export function tenWeekAverage(bars: Pick<DailyBars, 'd' | 'c'>, now: Date): number | null {
-  const close = lastCompletedSession('US', now);
-  const completedWeek = weekLastSession(close);
-  const cutoff = completedWeek <= close ? completedWeek : weekLastSession(addDays(close, -7));
+export function tenWeekAverage(bars: Pick<DailyBars, 'd' | 'c'>, now: Date, market: ScreenMarket = 'US'): number | null {
+  const close = lastCompletedSession(market, now);
+  const completedWeek = weekLastSession(close, market);
+  const cutoff = completedWeek <= close ? completedWeek : weekLastSession(addDays(close, -7), market);
   const oldest = addDays(cutoff, -70);
   const closes = new Map<string, { date: string; close: number }>();
   for (let i = bars.d.length - 1; i >= 0; i--) {
@@ -33,7 +37,7 @@ export function tenWeekAverage(bars: Pick<DailyBars, 'd' | 'c'>, now: Date): num
     const week = weekStart(date);
     if (!closes.has(week) && positive(bars.c[i])) closes.set(week, { date, close: bars.c[i] });
   }
-  const ends = Array.from({ length: 10 }, (_, i) => weekLastSession(addDays(cutoff, -i * 7)));
+  const ends = Array.from({ length: 10 }, (_, i) => weekLastSession(addDays(cutoff, -i * 7), market));
   const values = ends.map(end => {
     const bar = closes.get(weekStart(end));
     return bar?.date === end ? bar.close : null;
@@ -79,10 +83,12 @@ export interface IbdRanking {
   leaders: IbdCandidate[];
   byTicker: Map<string, IbdCandidate>;
   evaluated: number;
+  weeklyRead: number;
 }
 
-export function rankIbdLeaders(rows: readonly ScreenRow[], now: Date): IbdRanking {
-  const last = lastCompletedSession('US', now);
+export function rankIbdLeaders(rows: readonly ScreenRow[], now: Date, market: ScreenMarket = 'US'): IbdRanking {
+  const last = lastCompletedSession(market, now);
+  const rules = ibdMarketRules(market);
   const session = rows.reduce<string | null>((latest, row) => {
     const date = observedDate(row);
     return date && date <= last && (!latest || date > latest) ? date : latest;
@@ -93,11 +99,11 @@ export function rankIbdLeaders(rows: readonly ScreenRow[], now: Date): IbdRankin
   for (const row of rows) {
     const ticker = idOf(row.t);
     if (listed.has(ticker) || reasons.has(ticker)) continue;
-    const reason = !row.exch?.some(e => exchanges.has(e.toUpperCase())) ? 'Outside listed exchange universe'
+    const reason = !row.exch?.some(e => exchanges[market].has(e.toUpperCase())) ? 'Outside listed exchange universe'
       : !row.q ? 'Quarterly filing data unavailable'
       : !session || observedDate(row) !== session || row.pxConflict ? 'Comparable close unavailable'
-      : !positive(row.scanPx) || row.scanPx < IBD_LIMITS.price ? 'Close below $10 or unavailable'
-      : !fin(row['adv$']) || row['adv$'] < IBD_LIMITS.dailyMillions ? 'Less than $15M average daily traded or unavailable' : null;
+      : !positive(row.scanPx) || row.scanPx < rules.price ? `Close below ${rules.priceText} or unavailable`
+      : !fin(row['adv$']) || row['adv$'] < rules.volume ? `Less than ${rules.volumeText} average daily traded or unavailable` : null;
     if (reason) reasons.set(ticker, reason);
     else listed.set(ticker, row);
   }
@@ -138,7 +144,7 @@ export function rankIbdLeaders(rows: readonly ScreenRow[], now: Date): IbdRankin
     const score = scores.get(ticker);
     const composite = fin(score) ? Math.min(99, Math.max(1, Math.floor(score + 1e-8))) : null;
     const exactTrend = positive(row.sma10W);
-    const trend = exactTrend ? row.sma10W : row.sma50;
+    const trend = exactTrend ? row.sma10W : market === 'US' ? row.sma50 : null;
     const reason = reasons.get(ticker) ?? (!positive(trend) ? 'Weekly trend unavailable'
       : !positive(row.scanPx) || row.scanPx <= trend ? 'Close below the trend requirement'
       : rs == null || rs < IBD_LIMITS.rs ? 'Portal RS below 90 or unavailable'
@@ -151,5 +157,5 @@ export function rankIbdLeaders(rows: readonly ScreenRow[], now: Date): IbdRankin
   const leaders = ready.slice(0, IBD_LEADERS_MAX).map((row, i) => ({ ...row, rank: i + 1, reason: 'Ranked' }));
   for (const row of ready.slice(IBD_LEADERS_MAX)) row.reason = 'Qualified outside the top 50';
   for (const row of leaders) byTicker.set(row.ticker, row);
-  return { session, leaders, byTicker, evaluated: peers.length };
+  return { session, leaders, byTicker, evaluated: peers.length, weeklyRead: peers.filter(row => positive(row.sma10W)).length };
 }

@@ -61,3 +61,19 @@ test('uses ten actual completed weekly closes, including a holiday-shortened wee
   assert.equal(tenWeekAverage({ d, c }, new Date('2026-12-23T23:00:00Z')), null);
   assert.equal(tenWeekAverage({ d: d.filter((_, i) => i !== 4), c: c.filter((_, i) => i !== 4) }, new Date('2026-12-24T20:00:00Z')), null);
 });
+
+test('India IBD-style ranks NSE and BSE stocks using rupee price, crore turnover and actual weekly history', () => {
+  const india = (r: ScreenRow): ScreenRow => ({ ...r, exch: ['NSE'], scanPx: 100, sma10W: 95, 'adv$': 20 });
+  const fixtures = [...candidates.map(india), { ...india(row('NSELEADER', 1200)), exch: ['BSE'] },
+    { ...india(row('LOWTURNOVER', 1100)), 'adv$': 19.99 }, { ...india(row('PENNY', 1100)), scanPx: 99.99 },
+    { ...india(row('NO10W', 1100)), sma10W: null, sma50: 80 }, row('USONLY', 1200)];
+  const result = rankIbdLeaders(fixtures, today, 'IN');
+  assert.equal(result.leaders.length, 50);
+  assert.equal(result.leaders[0].ticker, 'NSELEADER');
+  assert.ok(result.leaders.every(x => !x.proxy));
+  for (const ticker of ['LOWTURNOVER', 'PENNY', 'NO10W', 'USONLY']) assert.equal(result.byTicker.get(ticker)?.rank, null);
+  const d = Array.from({ length: 10 }, (_, i) => weekLastSession(addDays('2026-12-24', -7 * (9 - i)), 'IN'));
+  const c = d.map((_, i) => 11 + i);
+  assert.equal(tenWeekAverage({ d, c }, new Date('2026-12-24T11:00:00Z'), 'IN'), 15.5);
+  assert.equal(tenWeekAverage({ d, c }, new Date('2026-12-24T09:00:00Z'), 'IN'), null);
+});

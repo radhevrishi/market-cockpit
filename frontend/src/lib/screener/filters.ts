@@ -1,3 +1,5 @@
+import { J_CURVE_ID, J_CURVE_NAME, J_CURVE_NOTE, J_CURVE_RULES } from './j-curve';
+import { ATH_ID, ATH_NAME, ATH_RULES, EARLY_EMA_ID, EARLY_EMA_NAME, EARLY_EMA_RULES, trendCap, trendScreenId } from './fresh-trends';
 // zzz938 — screener filters: the list of fields, how a filter is checked, and the owner's saved screens (copied from his
 // TradingView screens). Pure — used by the page and the tests. A company whose figure is not known FAILS a filter on that
 // figure (TradingView does the same), so a missing number never sneaks a company in.
@@ -58,6 +60,27 @@ function accField(key: NumKey, label: string, unit: FieldUnit, rule: string, spa
   return [{ key, label, unit, markets: BOTH, group: 'Volume & accumulation', approxNote: { US: note, IN: note }, ...(sparse ? { sparse: { US: sparse, IN: sparse } } : {}) }];
 }
 export const FIELDS: readonly FieldDef[] = [
+  { key: 'jcRevenue', label: 'Quarterly revenue growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
+  { key: 'jcIncome', label: 'Quarterly PAT / net income growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
+  { key: 'jcMargin', label: 'Operating margin · quarter', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcPriorMargin', label: 'Operating margin · year ago', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcMarginGrowth', label: 'Operating margin improvement YoY', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcFiling', label: 'Results filing date', unit: 'date', markets: BOTH, group: 'Company' },
+  { key: 'jcSession', label: 'J-Curve price session', unit: 'date', markets: BOTH, group: 'Company' },
+  { key: 'jcClose', label: 'J-Curve completed close', unit: 'price', markets: BOTH, group: 'Price & volume' },
+  { key: 'jcReaction', label: 'Return since results', unit: '%', markets: BOTH, group: 'Momentum' },
+  { key: 'jcStop', label: 'Weekly Volatility Stop', unit: 'price', markets: BOTH, group: 'Moving averages' },
+  { key: 'athPrice', label: 'All-time high', unit: 'price', markets: BOTH, group: 'Price & volume' },
+  { key: 'athDate', label: 'All-time high date', unit: 'date', markets: BOTH, group: 'Price & volume' },
+  { key: 'athDays', label: 'Days since all-time high', unit: 'num', markets: BOTH, group: 'Momentum' },
+  { key: 'athGap', label: 'Below all-time high', unit: '%', markets: BOTH, group: 'Momentum' },
+  { key: 'athSession', label: 'All-time high price session', unit: 'date', markets: BOTH, group: 'Company' },
+  { key: 'etDebtEquity', label: 'Reported debt / equity', unit: 'x', markets: BOTH, group: 'Balance sheet' },
+  { key: 'etEma30', label: '30-week EMA', unit: 'price', markets: BOTH, group: 'Moving averages' },
+  { key: 'etEma40', label: '40-week EMA', unit: 'price', markets: BOTH, group: 'Moving averages' },
+  { key: 'etGap', label: 'Above 30-week EMA', unit: '%', markets: BOTH, group: 'Moving averages' },
+  { key: 'etRs26', label: '26-week return vs benchmark', unit: '%', markets: BOTH, group: 'Momentum' },
+  { key: 'etSession', label: 'Early Stage 2 price session', unit: 'date', markets: BOTH, group: 'Company' },
   // price & volume
   { key: 'px', label: 'Price', unit: 'price', markets: BOTH, group: 'Price & volume' },
   { key: 'chg', label: 'Change today', unit: '%', markets: BOTH, group: 'Price & volume' },
@@ -712,10 +735,34 @@ const IN_SCREENS: Screen[] = [
   ] },
 ];
 
+function trendPresets(market: ScreenMarket): Screen[] {
+  const cap = trendCap(market);
+  const earlyCap = trendCap(market, true);
+  const capText = market === 'IN' ? '₹1,000 Cr' : '$110M';
+  const earlyCapText = market === 'IN' ? '₹500 Cr' : '$55M';
+  const benchmark = market === 'IN' ? 'Nifty 500' : 'S&P 500';
+  return [
+    { id: trendScreenId(J_CURVE_ID, market), name: J_CURVE_NAME, market, builtIn: true,
+      filters: [n('jcRevenue', 'ge', J_CURVE_RULES.revenue), n('jcIncome', 'ge', J_CURVE_RULES.income),
+        n('jcMarginGrowth', 'ge', J_CURVE_RULES.margin), n('jcReaction', 'ge', J_CURVE_RULES.reaction),
+        cmp('jcClose', 'ge', 'jcStop'), n('mc', 'ge', cap)],
+      note: J_CURVE_NOTE + ` Market cap ≥ ${capText}. For a non-trading-day filing, the preceding close is used.` },
+    { id: trendScreenId(ATH_ID, market), name: ATH_NAME, market, builtIn: true,
+      filters: [n('athDays', 'le', ATH_RULES.maxDays), n('athGap', 'le', ATH_RULES.maxFromHigh), n('mc', 'ge', cap)],
+      note: `A new split-adjusted lifetime high in the last 30 calendar days and a completed close within 5%. Market cap ≥ ${capText}. Requires available price history back to listing.` },
+    { id: trendScreenId(EARLY_EMA_ID, market), name: EARLY_EMA_NAME, market, builtIn: true,
+      filters: [n('jcRevenue', 'ge', EARLY_EMA_RULES.revenue), n('jcIncome', 'ge', EARLY_EMA_RULES.income),
+        n('roceFY', 'ge', EARLY_EMA_RULES.roce), n('etDebtEquity', 'le', EARLY_EMA_RULES.debtEquity),
+        btw('etGap', 0, EARLY_EMA_RULES.maxAboveEma), cmp('etEma30', 'ge', 'etEma40'),
+        n('etRs26', 'ge', 0), n('mc', 'ge', earlyCap)],
+      note: `Quarterly revenue +15%, profit +20% YoY, FY ROCE ≥12%, debt/equity ≤1.2 and market cap ≥ ${earlyCapText}. Completed close 0–5% above the 30-week EMA, 30-week EMA ≥40-week EMA and 26-week relative return ≥0 versus ${benchmark}.` },
+  ];
+}
+
 /** Every built-in screen: USA first, then India (the page groups them). */
 export const BUILT_IN_SCREENS: readonly Screen[] = [
-  ...US_SCREENS, ...DUAL_SCREENS.filter((s) => s.market === 'US'),
-  ...IN_SCREENS, ...DUAL_SCREENS.filter((s) => s.market === 'IN'),
+  ...US_SCREENS, ...trendPresets('US'), ...DUAL_SCREENS.filter((s) => s.market === 'US'),
+  ...IN_SCREENS, ...trendPresets('IN'), ...DUAL_SCREENS.filter((s) => s.market === 'IN'),
 ];
 
 /** Saved screens are kept in the browser (synced to the owner's database by the vault). Pure clean-up of what was stored. */

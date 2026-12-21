@@ -1,3 +1,4 @@
+import { growthQuarter, type JCurveQuarter } from './j-curve';
 // zzz939 — India company figures for the screener, from one screener.in company page plus three of its small "schedule" answers
 // (the expense split, the year's expense split and the other-assets split). Pure: the server fetches (lib/screener/in-build.ts).
 // zzz948 — the page is boiled down to the few table rows we use (InRaw) and THAT is stored, so a new figure or a fixed formula
@@ -35,6 +36,8 @@ export interface InRaw {
 }
 
 export interface InFigures {
+  trendQuarter?: JCurveQuarter;
+  trendDebtEquity?: number;
   q: string | null;               // latest quarter, e.g. 'Jun 2026'
   revQYoY: number | null; revAYoY: number | null; gpQYoY: number | null; gmFY: number | null;
   ebitdaQoQ: number | null; ebitdaAYoY: number | null; epsQYoY: number | null; opmTTM: number | null;
@@ -223,7 +226,7 @@ export function inFiguresFromRaw(raw: InRaw): InFigures {
     const eq = (eqc[c] as number) + (fin(res?.[c]) ? (res![c] as number) : 0);
     const debt = fin(bor?.[c]) ? (bor![c] as number) : 0;
     const liab = debt + (fin(ol?.[c]) ? (ol![c] as number) : 0) + (fin(dep?.[c]) ? (dep![c] as number) : 0);
-    return { eq, debt, liab, assets: fin(ta?.[c]) ? (ta![c] as number) : null };
+    return { eq, debt, debtReported: fin(bor?.[c]), liab, assets: fin(ta?.[c]) ? (ta![c] as number) : null };
   };
   const ratiosOf = (b: NonNullable<ReturnType<typeof bsAt>>) => ({
     de: b.eq > 0 ? r2(b.debt / b.eq) : 99,
@@ -243,6 +246,13 @@ export function inFiguresFromRaw(raw: InRaw): InFigures {
       out.q = qHeader = H[L];
       const Y = colBack(H, L, 12), P = colBack(H, L, 3);
       out.revQYoY = Y >= 0 ? g(sales[L], sales[Y]) : null;
+      const month = monthIndex(H[L]);
+      if (Y >= 0 && month != null) {
+        const period = new Date(Date.UTC(Math.floor(month / 12), month % 12 + 1, 0)).toISOString().slice(0, 10);
+        // Screen reference uses the quarter table's OPM (operating profit ÷ sales, before depreciation).
+        const margin = (i: number) => fin(op?.[i]) && fin(sales[i]) && sales[i] > 0 ? 100 * op![i]! / sales[i] : null;
+        out.trendQuarter = growthQuarter(period, sales[L], sales[Y], np?.[L], np?.[Y], margin(L), margin(Y));
+      }
       if (eps && Y >= 0) out.epsQYoY = g(eps[L], eps[Y]);
       if (op && P >= 0) out.ebitdaQoQ = g(op[L], op[P]);
       if (op && Y >= 0) out.ebitdaQYoY = g(op[L], op[Y]);
@@ -367,6 +377,7 @@ export function inFiguresFromRaw(raw: InRaw): InFigures {
     if (c >= 0) {
       const newest = bsAt(H[c])!;
       out.borrowings = newest.debt;
+      if (newest.debtReported && newest.eq > 0) out.trendDebtEquity = newest.debt / newest.eq;
       const cash = raw.cash || {};
       if (fin(cash[H[c]])) out.cash = cash[H[c]];
       else { const ks = Object.keys(cash).sort((x, y) => (monthIndex(y) ?? 0) - (monthIndex(x) ?? 0)); if (ks.length) out.cash = cash[ks[0]]; }

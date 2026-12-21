@@ -31,7 +31,7 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   const existing = new Set(previous?.sources.map(s => s.id));
   const previousIbd = previous?.ibdWeekly;
   const close = lastCompletedSession(market, now);
-  const canArchiveIbd = market === 'US' && !baseline && weekLastSession(close) === close && (!previousIbd || previousIbd.session < close);
+  const canArchiveIbd = !baseline && weekLastSession(close, market) === close && (!previousIbd || previousIbd.session < close);
   const missingSources = allNamed.some(s => !existing.has(`ss:${s.id}`)) || !existing.has('technicals-best');
   if (previous?.hash === hash && marketDate(market, new Date(previous.checkedAt)) === date
       && !missingSources && !canArchiveIbd && (baseline || previous.sources.some(s => s.id.startsWith('ai:')))) return;
@@ -66,8 +66,8 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   sources.push(makeSource(CONVERGENCE_ID, 'Prime Setups · All Screens', prime.map(c => c.row)));
   let ibdWeekly = previousIbd;
   if (canArchiveIbd) {
-    const rank = rankIbdLeaders(rows, now);
-    if (rank.session === close && rank.evaluated >= 100) ibdWeekly = { session: close, leaders: rank.leaders };
+    const rank = rankIbdLeaders(rows, now, market);
+    if (rank.session === close && rank.evaluated >= 100 && (market === 'US' || rank.weeklyRead >= 100)) ibdWeekly = { session: close, leaders: rank.leaders };
   }
   if (ibdWeekly) sources.push({ id: IBD_LEADERS_ID, name: IBD_LEADERS_NAME, tickers: ibdWeekly.leaders.map(r => r.ticker) });
   const state = observeSetups(previous, sources, date, checkedAt, hash);

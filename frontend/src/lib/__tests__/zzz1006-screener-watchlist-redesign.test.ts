@@ -27,7 +27,7 @@ const NEW_DRIVER: Driver = {
 
 // ── 1 · identical results and exports ──────────────────────────────────────────────────────────────────────────────────
 test('zzz1006 every built-in + saved screen: same match line, order, copied tickers and CSV as before the redesign', async () => {
-  const now = await runScreens(NEW_DRIVER);
+  const now = await runScreens(NEW_DRIVER, Object.keys(GOLDEN));
   assert.deepEqual(Object.keys(now).sort(), Object.keys(GOLDEN).sort(), 'the same screens');
   for (const id of Object.keys(GOLDEN)) assert.deepEqual(now[id], GOLDEN[id], `screen ${id}`);
   assert.ok(Object.values(now).filter((x) => x.order.length).length >= 25, 'most screens have matches in the fixture (a meaningful comparison)');
@@ -51,7 +51,8 @@ test('zzz1006 screening logic is untouched: counts per built-in screen on the fi
     const rows = { US: mapped('US'), IN: mapped('IN') };
     for (const s of BUILT_IN_SCREENS) {
       const res = runScreen(rows[s.market], s.filters, new Date(), false);
-      assert.equal(`${res.length} of ${rows[s.market].length} companies match`, GOLDEN[s.id].match, s.id);
+      if (GOLDEN[s.id]) assert.equal(`${res.length} of ${rows[s.market].length} companies match`, GOLDEN[s.id].match, s.id);
+      else assert.equal(res.length, 0, `${s.id} requires new data fields`);
       const c = filterCounts(rows[s.market], s.filters, new Date(), false);
       assert.equal(c.length, s.filters.length);
     }

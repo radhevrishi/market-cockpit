@@ -4,6 +4,7 @@
 // zzz948 — all of the owner's own TradingView screens are built in (grouped USA / India, under their TradingView names), with
 // "≥ another field", "within 0–10% above", exchange and date filters, and a note on a filter whose data is still being filled.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TREND_SCREENS, trendEvidenceKeys, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
 import NavLink from '@/components/NavLink';
 import CommodityList from '@/components/charts/CommodityList';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import type { ScreenRow, ScreenMarket } from '@/lib/screener/types';
@@ -81,9 +82,14 @@ const pxDiffers = (r: ScreenRow) => typeof r.scanPx === 'number' && typeof r.px 
 const GROUPS: FieldGroup[] = ['Price & volume', 'Moving averages', 'Momentum', 'Trader setups', 'Volume & accumulation', 'Growth', 'Margins & returns', 'Valuation', 'Balance sheet', 'Company'];
 function firstScreen(): Screen {
   let id: string | null = null;
-  try { id = typeof window === 'undefined' ? null : localStorage.getItem(LAST_KEY); } catch { /* blocked */ }
+  try { id = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('screen') || localStorage.getItem(LAST_KEY); } catch { /* blocked */ }
   return saved0().find((x) => x.id === id) || BUILT_IN_SCREENS.find((x) => x.id === id) || BUILT_IN_SCREENS[0];
 }
+
+const defaultSort = (screen: Screen): { key: string; dir: 1 | -1 } => {
+  const trend = trendScreenFor(screen.id, screen.market);
+  return trend ? { key: trendSortKey(trend), dir: trend === 'j-curve' ? -1 : 1 } : { key: 'mc', dir: -1 };
+};
 
 export default function StockScreener() {
   const [commoditiesOpen, setCommoditiesOpen] = useState(false);
@@ -111,7 +117,7 @@ export default function StockScreener() {
   const [dirty, setDirty] = useState(!!draft0);
   const [editIdx, setEditIdx] = useState<number | null>(null);
   // zzz974 — coming back from a chart keeps the sort, the find text and the place on the page (this tab only)
-  const [sort, setSortRaw] = useState<{ key: string; dir: 1 | -1 }>(() => readViewState(first.id)?.sort || { key: 'mc', dir: -1 });
+  const [sort, setSortRaw] = useState<{ key: string; dir: 1 | -1 }>(() => readViewState(first.id)?.sort || defaultSort(first));
   const [findText, setFindTextRaw] = useState<string>(() => readViewState(first.id)?.find || '');
   const [resultsPage, setResultsPage] = useState(() => readViewState(first.id)?.page ?? 1);
   const setFindText = (value: string) => { setFindTextRaw(value); setResultsPage(1); };
@@ -162,9 +168,10 @@ export default function StockScreener() {
     const s = list.find((x) => x.id === id);
     if (!s) return;
     setScreenId(s.id); setMarket(s.market); setFilters(JSON.parse(JSON.stringify(s.filters))); setName(s.name); setDirty(false); setEditIdx(null);
-    const vs = readViewState(s.id); setSortRaw(vs?.sort || { key: 'mc', dir: -1 }); setFindTextRaw(vs?.find || ''); setResultsPage(vs?.page ?? 1);
+    const vs = readViewState(s.id); setSortRaw(vs?.sort || defaultSort(s)); setFindTextRaw(vs?.find || ''); setResultsPage(vs?.page ?? 1);
     try { localStorage.setItem(LAST_KEY, s.id); localStorage.setItem(LAST_BY_MARKET_KEY, JSON.stringify({ ...readLastByMarket(), [s.market]: s.id })); } catch { /* blocked */ }
   }, [screens]);
+  const trendScreen = trendScreenFor(screenId, market);
   const note = BUILT_IN_SCREENS.find((s) => s.id === screenId)?.note;
 
   useEffect(() => {
@@ -400,7 +407,7 @@ export default function StockScreener() {
   const screenForMarket = (m: ScreenMarket): string | null => {
     const last = readLastByMarket()[m];
     const ok = (x: Screen) => x.market === m && !hiddenScreens.includes(x.id);
-    return screens.find((x) => x.id === last && ok(x))?.id || screens.find(ok)?.id || null;
+    return (trendScreen && screens.find(x => x.id === trendScreenId(trendScreen, m) && ok(x))?.id) || screens.find((x) => x.id === last && ok(x))?.id || screens.find(ok)?.id || null;
   };
   const switchMarket = (m: ScreenMarket) => { if (m === market) return; const id = screenForMarket(m); if (id) askSwitch(id); };
   /** zzz1044 (F11) — "carry these rules to the other market": a NEW unsaved screen; money thresholds keep their numbers but change unit
@@ -563,7 +570,10 @@ export default function StockScreener() {
   const latestQ = useMemo(() => { const m = new Map<string, number>(); for (const r of rows) if (r.q) m.set(r.q, (m.get(r.q) || 0) + 1); return Array.from(m.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || null; }, [rows]);
   const isBuiltIn = builtInIds.has(screenId);
   const pausedCount = filters.filter((f) => f.off).length;
-  const visibleCols = useMemo(() => viewColumns(colView, filters, market), [colView, filters, market]);
+  const visibleCols = useMemo(() => {
+    const standard = viewColumns(colView, filters, market);
+    return trendScreen && colView === 'screen' ? [...new Set([...standard, ...trendEvidenceKeys(trendScreen)])] : standard;
+  }, [colView, filters, market, trendScreen]);
   const showPatCol = (patternFilters.length > 0 || ((colView === 'technicals' || patCol) && hasPatternData));
   const fillingNote = filters.some((f) => filterKeys(f).some((k) => rows.length && !fieldOf(k)?.sparse?.[market] && (known.get(k) || 0) < rows.length * 0.5));
   const detailRow = detailT ? rows.find((r) => r.t === detailT) || null : null;
@@ -685,6 +695,14 @@ export default function StockScreener() {
           <button type="button" className="mcss-btn sm" onClick={() => setPendingSwitch(null)}>Stay</button>
         </div>
       ) : null}
+      <div className="mcss-row" aria-label="Growth and trend screeners">
+        {TREND_SCREENS.map(screen => {
+          const id = trendScreenId(screen.id, market);
+          return <button key={id} type="button" className="mcss-btn sm" aria-pressed={id === screenId} onClick={() => askSwitch(id)}>{screen.name}</button>;
+        })}
+        {trendScreen && <NavLink className="mcss-btn sm" href={`/command-center?market=${market}&screen=ss:${screenId}`}>Open in Command Center ↗</NavLink>}
+      </div>
+      {trendScreen && !!rows.length && !(known.get(trendSortKey(trendScreen)) || 0) && <div className="mcss-note" role="status">No stocks with the required data in the current snapshot.</div>}
       {commoditiesOpen && <CommodityList />}
       {draftNote ? <div className="mcss-row" style={{ fontSize: 12.5, color: C.amber }}>✎ {draftNote} <button type="button" className="mcss-btn sm" onClick={() => save(false)}>Save</button> <button type="button" className="mcss-btn sm" onClick={discardDraft}>Discard draft</button></div> : null}
       {impact ? (

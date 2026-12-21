@@ -19,7 +19,11 @@ import { inFiguresFromRaw, rawFromHtml, type InFigures, type InRaw } from './in-
 import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { vwapRowFields, newestResultsDate, type ResultsDate } from '../anchored-vwap';
-import { resultsDatesFor } from '../anchored-vwap-server';
+import { filedResultsDate, latestFiledResults } from '../anchored-vwap-server';
+import { lastCompletedSession, marketDate } from '../exchange-calendar';
+import { resultKey, type LatestResult } from './latest-result';
+import { jCurveSnapshotFields, linkIndiaQuarter } from './j-curve';
+import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { applyRsLine } from './rs-line';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { NseDay } from './tech';
@@ -187,7 +191,16 @@ export async function readCompany(t: string): Promise<FundStore> {
   }
   return { err: last || 'not read' };
 }
-const figuresOf = (s: FundStore | undefined): InFigures | undefined => (s?.raw ? inFiguresFromRaw(s.raw) : s?.f);
+const parsedFigures = new WeakMap<InRaw, InFigures>();
+const figuresOf = (s: FundStore | undefined): InFigures | undefined => {
+  if (!s?.raw) return s?.f;
+  let figures = parsedFigures.get(s.raw);
+  if (!figures) {
+    figures = inFiguresFromRaw(s.raw);
+    parsedFigures.set(s.raw, figures);
+  }
+  return figures;
+};
 async function refreshFunds(universe: string[], budgetMs: number, notes: string[]): Promise<Map<string, FundStore>> {
   const store = new Map<string, FundStore>();
   const age = new Map<string, number>();
@@ -234,7 +247,7 @@ async function refreshFunds(universe: string[], budgetMs: number, notes: string[
 }
 
 /** Pure: one screener row from the pieces the build read (used by the build and by the cross-check). */
-export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined): ScreenRow {
+export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: BhavDay[], store: FundStore | undefined, tf: TechStored | undefined, p: Prof | undefined, result?: LatestResult, observedAt = new Date()): ScreenRow {
   const [fileClose, prev, vol] = latest.px[t];
   // zzz1043 — after the close, before NSE's file for the day is out: the completed Yahoo session close (change from NSE's close)
   const rq = resolveInQuote({ px: fileClose, at: latest.date }, tf);
@@ -245,7 +258,12 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const vols = bhav.slice(0, 10).map((b) => b.px[t]?.[2]).filter(fin);
   const sales = f?.salesTTM ?? null;
   const earnIso = f?.earnD ?? store?.qSeen?.at ?? null;
+  const currentSession = lastCompletedSession('IN', observedAt);
+  const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
   return {
+    ...trendSnapshotFields(tf, currentSession, 'IN'),
+    ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
+    ...jCurveSnapshotFields(quarter, tf?.jCurve, currentSession, 'IN'),
     t, n: name, sec: f?.sector ?? null, ind: f?.industry ?? null, px: close, chg, ...(rq.pxAlt != null ? { pxAlt: rq.pxAlt } : {}),
     vol, avgVol10: tf?.avgVol10 ?? (vols.length >= 5 ? Math.round(vols.reduce((a, b) => a + b, 0) / vols.length) : null), mc,
     sma50: tf?.sma50 ?? null, sma200: tf?.sma200 ?? null,
@@ -257,7 +275,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     ...(f?.approx?.length ? { approx: f.approx } : {}),
     tvSec: tvSectorOf('IN', f?.sector, f?.industry, t), exch: f ? (f.bse ? ['NSE', 'BSE'] : ['NSE']) : ['NSE'],
     ...(tf ? {
-      sma21: tf.sma21, sma100: tf.sma100, sma150: tf.sma150, ema10: tf.ema10, ema21: tf.ema21, ema50: tf.ema50, ema200: tf.ema200, rsi: tf.rsi, rsiW: tf.rsiW, rsiM: tf.rsiM,
+      sma10W: tf.sma10W, sma21: tf.sma21, sma100: tf.sma100, sma150: tf.sma150, ema10: tf.ema10, ema21: tf.ema21, ema50: tf.ema50, ema200: tf.ema200, rsi: tf.rsi, rsiW: tf.rsiW, rsiM: tf.rsiM,
       atrP: tf.atrP, adrP: tf.adrP, chgOpen: tf.chgOpen, chg1W: tf.chg1W, perf1W: tf.perf1W, perf1M: tf.perf1M, perf3M: tf.perf3M,
       perf6M: tf.perf6M, perfYTD: tf.perfYTD, perf1Y: tf.perf1Y, perf5Y: tf.perf5Y, perfAll: tf.perfAll, avgVol30: tf.avgVol30, avgVol60: tf.avgVol60, vol1W: tf.vol1W, hi52: tf.hi52,
       ipoD: tf.ipoD, perf5D: tf.perf5D ?? null,
@@ -324,19 +342,28 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   // price figures once per trading day: Yahoo history + NSE's own prices for the last ~3 months (65 sessions)
   // zzz1310d — the latest results date per company for the Earnings VWAP: the newer of the screener.in results announcement and
   // the Earnings Opportunities filing; the day the quarter was first seen in our weekly read only when neither is known (approximate)
-  const ernEo = await resultsDatesFor('IN', universe.map((t) => ({ t, n: names.get(t) || null })), notes);
+  const results = await latestFiledResults('IN', universe.map((t) => ({ t, n: names.get(t) || null })), notes);
+  const observedAt = new Date();
+  const today = marketDate('IN', observedAt);
+  const resultFor = (t: string) => results[resultKey(t)];
   const ernMemo = new Map<string, ResultsDate | null>();
   const ernIn = (t: string): ResultsDate | null => {
     if (ernMemo.has(t)) return ernMemo.get(t)!;
     const st = funds.get(t);
     const f = figuresOf(st);
-    const exact = newestResultsDate([f?.earnD ? { date: f.earnD, src: 'screener.in' } : null, ernEo(t)]);
+    const exact = newestResultsDate([f?.earnD ? { date: f.earnD, src: 'screener.in' } : null, filedResultsDate(resultFor(t)?.d)]);
     const r: ResultsDate | null = exact ?? (st?.qSeen?.at ? { date: st.qSeen.at.slice(0, 10), src: 'seen' } : null);
     ernMemo.set(t, r);
     return r;
   };
   const tech = await refreshTech({
     market: 'IN', tickers: universe, symbolOf: (t) => `${t}.NS`, notes, concurrency: 8, ern: ernIn,
+    athEligible: (t) => (figuresOf(funds.get(t))?.shares ?? 0) * latest.px[t][0] >= trendCap('IN'),
+    jCurveFiling: (t) => {
+      const result = resultFor(t);
+      const quarter = linkIndiaQuarter(figuresOf(funds.get(t))?.trendQuarter, result?.d, result?.periodEnd, today);
+      return quarter?.jcFiling != null ? result.d : null;
+    },
     due: (s) => !s || s.d !== latest.date,
     budgetMs: Math.max(30_000, Math.min(3.5 * 60_000, deadline - Date.now() - 2.5 * 60_000)),
     nse: async () => {
@@ -349,7 +376,7 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   // zzz957: the build runs inside the web server — let other requests in between slices, so a build never freezes the site
   const rows: ScreenRow[] = [];
   for (let k = 0; k < universe.length; k += 25) {   // zzz1366 — 25 a slice (was 100: ~130 ms held per slice)
-    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t)));
+    for (const t of universe.slice(k, k + 25)) rows.push(assembleInRow(t, names.get(t) || t, latest, bhav, funds.get(t), tech.get(t), profiles.get(t), resultFor(t), observedAt));
     await yieldToServer();
   }
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole India snapshot
