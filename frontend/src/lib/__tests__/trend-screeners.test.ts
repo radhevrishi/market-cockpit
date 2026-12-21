@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, isTradingDay, lastCompletedSession } from '../exchange-calendar';
 import { J_CURVE_ID, jCurvePrices, jCurveQuarter, jCurveSnapshotFields, linkIndiaQuarter, weeklyVolatilityStop } from '../screener/j-curve';
-import { ATH_ID, coversListing, earlyEmaFields, EARLY_EMA_ID, latestRecord, recordFields, recordIsFresh, trendScreenId, trendSnapshotFields } from '../screener/fresh-trends';
+import { ATH_ID, coversListing, earlyEmaFields, EARLY_EMA_ID, latestRecord, recordFields, recordIsFresh, trendScreenId, trendSnapshotFields, weeksSinceCross } from '../screener/fresh-trends';
 import { BUILT_IN_SCREENS, runScreen } from '../screener/filters';
 import { inFiguresFromRaw, type InRaw } from '../screener/in-assemble';
 import { buildLatestResultIndex } from '../screener/latest-result';
@@ -32,7 +32,14 @@ test('US J-Curve uses a single dated report and keeps improving negative operati
   assert.equal(jCurveQuarter({ ...filings, opm_pct: -11 }, '2026-12-18')?.jcMarginGrowth, -10);
   assert.equal(jCurveQuarter({ ...filings, opm_prev_pct: 0 }, '2026-12-18')?.jcMarginGrowth, undefined);
   assert.equal(jCurveQuarter({ ...filings, opm_basis: 'pretax' }, '2026-12-18')?.jcMarginGrowth, undefined);
-  assert.equal(jCurveQuarter({ ...filings, net_income_prev_musd: -20 }, '2026-12-18'), undefined);
+  assert.equal(quarter.jcMarginPp, 1);
+  // zzz1404 — a year-ago loss turned into a profit is the classic J-curve: growth vs the size of the loss, flagged jcTurn
+  const turn = jCurveQuarter({ ...filings, net_income_prev_musd: -20 }, '2026-12-18');
+  assert.equal(turn?.jcTurn, 1);
+  assert.equal(turn?.jcIncome, 230);
+  assert.equal(jCurveQuarter({ ...filings, net_income_prev_musd: -20, net_income_curr_musd: -5 }, '2026-12-18'), undefined);
+  assert.equal(jCurveQuarter({ ...filings, net_income_prev_musd: 0 }, '2026-12-18'), undefined);
+  assert.equal(jCurveQuarter({ ...filings, opm_prev_pct: 0 }, '2026-12-18')?.jcMarginPp, -9);
   assert.equal(jCurveQuarter({ ...filings, filing_date: '2026-12-19' }, '2026-12-18'), undefined);
   const payload = (r: unknown) => slimDay({ by_tier: { STRONG: [r] } }, true);
   const idx = buildLatestResultIndex({ today: '2026-12-18', days: [{ date: '2026-12-01', payload: payload(filings) }] }).index;
@@ -58,6 +65,12 @@ test('India reads same-quarter sales, PAT and OPM and requires a filing tied to 
   const filed = buildLatestResultIndex({ today: '2026-12-18', days: [{ date, payload: compact }] }).index.NIDHGRN;
   assert.equal(filed.periodEnd, '2026-09-30');
   assert.equal(linkIndiaQuarter(result, filed.d, filed.periodEnd, '2026-12-18')?.jcFiling, Date.parse(date) / 86_400_000);
+  // zzz1404 — not graded on Earnings Opportunities: the screener.in page's results date, only just after the quarter end
+  assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-11-10')?.jcFiling, Date.parse('2026-11-10') / 86_400_000);
+  assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-09-30')?.jcFiling, undefined);
+  assert.equal(linkIndiaQuarter(result, null, undefined, '2026-12-18', '2026-12-20')?.jcFiling, undefined);
+  assert.equal(linkIndiaQuarter(result, null, undefined, '2027-03-30', '2026-12-20')?.jcFiling, undefined);
+  assert.equal(linkIndiaQuarter(result, '2026-12-01', '2026-09-30', '2026-12-18', '2026-11-10')?.jcFiling, quarter.jcFiling);
 });
 
 test('earnings return uses known completed closes and a holiday-aware confirmed weekly stop', () => {
@@ -108,6 +121,7 @@ test('Early Stage 2 uses completed 30W/40W EMAs and exact same-week benchmark cl
     assert.equal(r.etRs26, 0);
     assert.ok(r.etEma30! > r.etEma40!);
     assert.ok(r.etGap! > 0 && r.etGap! < 5);
+    assert.equal(r.etCross, undefined);   // above since the first comparable week: an old uptrend, never "early"
     benchmark.delete('2026-12-18');
     assert.equal(earlyEmaFields(bars, benchmark, market, now).etRs26, undefined);
     const shorter = Object.fromEntries(Object.entries(bars).map(([k, v]) => [k, v.slice(-12)])) as unknown as DailyBars;
@@ -118,13 +132,28 @@ test('Early Stage 2 uses completed 30W/40W EMAs and exact same-week benchmark cl
 test('every threshold is inclusive and independently gates results across both markets', () => {
   for (const market of ['US', 'IN'] as const) {
     const cap = market === 'US' ? 110 : 1000;
-    expectFilters(J_CURVE_ID, market, { mc: cap, ...quarter, jcClose: 100, jcStop: 100, jcReaction: 5 },
-      [{ mc: cap - .01 }, { jcRevenue: 19.99 }, { jcIncome: 29.99 }, { jcMarginGrowth: 9.99 }, { jcReaction: 4.99 }, { jcStop: 100.01 }, { jcStop: undefined }]);
+    expectFilters(J_CURVE_ID, market, { mc: cap, ...quarter, jcClose: 100, jcStop: 100, jcReaction: 5, perf1Y: 199.99 },
+      [{ mc: cap - .01 }, { jcRevenue: 19.99 }, { jcIncome: 29.99 }, { jcMarginPp: .99 }, { jcMarginPp: undefined }, { jcReaction: 4.99 },
+        { jcStop: 100.01 }, { jcStop: undefined }, { perf1Y: 200 }, { perf1Y: undefined }]);
     expectFilters(ATH_ID, market, { mc: cap, athDays: 30, athGap: 5 },
       [{ mc: cap - .01 }, { athDays: 31 }, { athGap: 5.01 }, { athDays: undefined }]);
-    const early = { mc: cap / 2, jcRevenue: 15, jcIncome: 20, roceFY: 12, etDebtEquity: 1.2, etGap: 5, etEma30: 100, etEma40: 100, etRs26: 0 };
+    const early = { mc: cap / 2, jcRevenue: 15, jcIncome: 20, roceFY: 12, etDebtEquity: 1.2, etGap: 5, etEma30: 100, etEma40: 100, etRs26: 0, etCross: 26 };
     expectFilters(EARLY_EMA_ID, market, early, [{ mc: cap / 2 - .01 }, { jcRevenue: 14.99 }, { jcIncome: 19.99 }, { roceFY: 11.99 },
-      { etDebtEquity: 1.21 }, { etDebtEquity: undefined }, { etGap: -.01 }, { etGap: 5.01 }, { etEma40: 100.01 }, { etRs26: -.01 }, { etRs26: undefined }]);
+      { etDebtEquity: 1.21 }, { etDebtEquity: undefined }, { etGap: -.01 }, { etGap: 5.01 }, { etEma40: 100.01 }, { etRs26: -.01 }, { etRs26: undefined },
+      { etCross: 27 }, { etCross: undefined }]);
     assert.equal(runScreen([{ ...early, etGap: 0 } as ScreenRow], preset(EARLY_EMA_ID, market).filters, now).length, 1);
   }
+});
+
+test('weeksSinceCross counts weeks since the 30-week EMA last crossed above the 40-week EMA', () => {
+  const down = Array.from({ length: 80 }, (_, i) => 200 - i);
+  const up = Array.from({ length: 40 }, (_, i) => 121 + i * 3);
+  const series = [...down, ...up];
+  const age = weeksSinceCross(series, 30, 40);
+  assert.ok(age !== null && age >= 0 && age < 40);
+  // the cross week is where the fast EMA first sits at or above the slow one
+  assert.equal(weeksSinceCross(series.slice(0, series.length - age!), 30, 40), 0);
+  assert.equal(weeksSinceCross(down, 30, 40), null);
+  assert.equal(weeksSinceCross(Array.from({ length: 80 }, (_, i) => 100 + i), 30, 40), null);
+  assert.equal(weeksSinceCross(series.slice(0, 30), 30, 40), null);
 });

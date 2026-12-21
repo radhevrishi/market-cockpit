@@ -64,7 +64,9 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'jcIncome', label: 'Quarterly PAT / net income growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
   { key: 'jcMargin', label: 'Operating margin · quarter', unit: '%', markets: BOTH, group: 'Margins & returns' },
   { key: 'jcPriorMargin', label: 'Operating margin · year ago', unit: '%', markets: BOTH, group: 'Margins & returns' },
-  { key: 'jcMarginGrowth', label: 'Operating margin improvement YoY', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcMarginGrowth', label: 'Operating margin improvement YoY (relative %)', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcMarginPp', label: 'Operating margin change YoY (percentage points)', unit: 'num', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcTurn', label: 'Quarter turned a year-ago loss into a profit (1 = yes)', unit: 'num', markets: BOTH, group: 'Growth', sparse: { US: 'only loss → profit quarters', IN: 'only loss → profit quarters' } },
   { key: 'jcFiling', label: 'Results filing date', unit: 'date', markets: BOTH, group: 'Company' },
   { key: 'jcSession', label: 'J-Curve price session', unit: 'date', markets: BOTH, group: 'Company' },
   { key: 'jcClose', label: 'J-Curve completed close', unit: 'price', markets: BOTH, group: 'Price & volume' },
@@ -80,6 +82,7 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'etEma40', label: '40-week EMA', unit: 'price', markets: BOTH, group: 'Moving averages' },
   { key: 'etGap', label: 'Above 30-week EMA', unit: '%', markets: BOTH, group: 'Moving averages' },
   { key: 'etRs26', label: '26-week return vs benchmark', unit: '%', markets: BOTH, group: 'Momentum' },
+  { key: 'etCross', label: 'Weeks since the 30-week EMA crossed above the 40-week EMA', unit: 'num', markets: BOTH, group: 'Moving averages' },
   { key: 'etSession', label: 'Early Stage 2 price session', unit: 'date', markets: BOTH, group: 'Company' },
   // price & volume
   { key: 'px', label: 'Price', unit: 'price', markets: BOTH, group: 'Price & volume' },
@@ -744,8 +747,8 @@ function trendPresets(market: ScreenMarket): Screen[] {
   return [
     { id: trendScreenId(J_CURVE_ID, market), name: J_CURVE_NAME, market, builtIn: true,
       filters: [n('jcRevenue', 'ge', J_CURVE_RULES.revenue), n('jcIncome', 'ge', J_CURVE_RULES.income),
-        n('jcMarginGrowth', 'ge', J_CURVE_RULES.margin), n('jcReaction', 'ge', J_CURVE_RULES.reaction),
-        cmp('jcClose', 'ge', 'jcStop'), n('mc', 'ge', cap)],
+        n('jcMarginPp', 'ge', J_CURVE_RULES.marginPp), n('jcReaction', 'ge', J_CURVE_RULES.reaction),
+        cmp('jcClose', 'ge', 'jcStop'), n('perf1Y', 'lt', J_CURVE_RULES.maxPerf1Y), n('mc', 'ge', cap)],
       note: J_CURVE_NOTE + ` Market cap ≥ ${capText}. For a non-trading-day filing, the preceding close is used.` },
     { id: trendScreenId(ATH_ID, market), name: ATH_NAME, market, builtIn: true,
       filters: [n('athDays', 'le', ATH_RULES.maxDays), n('athGap', 'le', ATH_RULES.maxFromHigh), n('mc', 'ge', cap)],
@@ -754,8 +757,8 @@ function trendPresets(market: ScreenMarket): Screen[] {
       filters: [n('jcRevenue', 'ge', EARLY_EMA_RULES.revenue), n('jcIncome', 'ge', EARLY_EMA_RULES.income),
         n('roceFY', 'ge', EARLY_EMA_RULES.roce), n('etDebtEquity', 'le', EARLY_EMA_RULES.debtEquity),
         btw('etGap', 0, EARLY_EMA_RULES.maxAboveEma), cmp('etEma30', 'ge', 'etEma40'),
-        n('etRs26', 'ge', 0), n('mc', 'ge', earlyCap)],
-      note: `Quarterly revenue +15%, profit +20% YoY, FY ROCE ≥12%, debt/equity ≤1.2 and market cap ≥ ${earlyCapText}. Completed close 0–5% above the 30-week EMA, 30-week EMA ≥40-week EMA and 26-week relative return ≥0 versus ${benchmark}.` },
+        n('etRs26', 'ge', 0), n('etCross', 'le', EARLY_EMA_RULES.maxCrossWeeks), n('mc', 'ge', earlyCap)],
+      note: `Quarterly revenue +15%, profit +20% YoY, FY ROCE ≥12%, debt/equity ≤1.2 and market cap ≥ ${earlyCapText}. Completed close 0–5% above the 30-week EMA, 30-week EMA ≥40-week EMA, the 30-week EMA crossed above the 40-week EMA within the last ${EARLY_EMA_RULES.maxCrossWeeks} weeks (early — not a pullback in an old uptrend) and 26-week relative return ≥0 versus ${benchmark}.` },
   ];
 }
 
