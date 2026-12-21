@@ -12,7 +12,7 @@ export const IBD_LIMITS = { price: 10, dailyMillions: 15, rs: 90, composite: 90 
 export const INDIA_IBD_LIMITS = { price: 100, dailyCrores: 20 } as const;
 const exchanges = { US: new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSE AMERICAN']), IN: new Set(['NSE', 'BSE']) };
 export const ibdMarketRules = (market: ScreenMarket) => market === 'IN'
-  ? { listing: 'NSE or BSE', price: INDIA_IBD_LIMITS.price, volume: INDIA_IBD_LIMITS.dailyCrores, priceText: '₹100', volumeText: '₹20 Cr' }
+  ? { listing: 'India Screener universe (NSE listings, including cross-listings)', price: INDIA_IBD_LIMITS.price, volume: INDIA_IBD_LIMITS.dailyCrores, priceText: '₹100', volumeText: '₹20 Cr' }
   : { listing: 'NYSE, Nasdaq or NYSE American', price: IBD_LIMITS.price, volume: IBD_LIMITS.dailyMillions, priceText: '$10', volumeText: '$15M' };
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const positive = (x: unknown): x is number => fin(x) && x > 0;

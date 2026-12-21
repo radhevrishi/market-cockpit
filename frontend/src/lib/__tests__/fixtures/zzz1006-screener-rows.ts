@@ -34,6 +34,7 @@ export function fixtureRows(market: ScreenMarket, n = 1500): ScreenRow[] {
       if (f.key === 'twH' || f.key === 'twDd' || f.key === 'ema200') continue;   // zzz1047, zzz1048b — added after the golden file (same reason)
       if (f.key === 'fcfPsG') continue;   // zzz1291 — added after the golden file (same reason)
       if (/^(avwap|pctFrom)/.test(f.key)) continue;   // zzz1310d — anchored VWAP fields, added after the golden file (same reason)
+      if (/^(jc|ath|et[A-Z])/.test(f.key)) continue;   // trend screener fields are covered by their own fixtures
       if (r() < 0.08) { row[f.key] = null; continue; }
       const u = f.unit;
       let v: number;
