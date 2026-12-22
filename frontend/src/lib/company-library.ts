@@ -1,7 +1,7 @@
 // zzz1439 — 📚 Company library: one entry per company from what the server already holds. Before this the page showed only documents
 // uploaded by hand (none), while the store held guidance for more than a thousand companies and thousands of their documents.
 // Pure (no store, no fetch): the route gives it the active guidance records, the document index and the stock-screener rows.
-import { growthLabelHold, growthStatementHold } from './guidance-prior-match';
+import { growthLabelHold, growthScopeIssue, growthStatementHold } from './guidance-prior-match';
 
 export type LibMarket = 'IN' | 'US';
 export interface LibDoc { id: string; kind: string; date: string; url: string }
@@ -32,11 +32,16 @@ export const shortFigure = (s: string): string => {
   return c ? `${c[1]} a year` : f;
 };
 
-export function lineOf(p: any): LibLine {
+/** zzz1445 — a target amount this far below the sales of today is nearly always one part of the business, not a fall in sales. */
+export const PART_FALL = -30;
+// only the two answers that hold for every company; its 'one part of the company' rule reads slide headings as names
+const scopeOf = (p: any, company?: string): string | null => { const w = growthScopeIssue(p.statement, p.metric, company); return w && /^(?:about the industry|a reported result)/.test(w) && !/\breported basis\b/i.test(String(p.statement || '')) ? w : null; };
+export function lineOf(p: any, company?: string): LibLine {
   const worked = p.implied === true || p.growthType === 'DERIVED' || p.verificationState === 'DERIVED' || p.verification === 'DERIVED';
   const low = num(p.low), high = num(p.high) ?? low;
   const prev = p.revisionVsPriorGuidance?.previous?.display;
-  const check = growthLabelHold(p.sourceMetricLabel, p.metric) || growthStatementHold(p.statement, p.metric, worked ? low : null);
+  const check = growthLabelHold(p.sourceMetricLabel, p.metric) || growthStatementHold(p.statement, p.metric, worked ? low : null) || scopeOf(p, company)
+    || (worked && low != null && low < PART_FALL && p.metric === 'REVENUE' ? 'the amount is far below today’s figure, so it is probably one part of the business' : null);
   return {
     metric: String(p.metric || ''), period: String(p.periodNormalized || p.period || ''), text: shortFigure(p.display), low, high, worked,
     move: p.revision && p.revision !== 'NONE' ? String(p.revision) : null, date: day(p.sourceDate),
@@ -77,7 +82,7 @@ export function buildLibrary(records: readonly any[], docs: readonly any[], rows
     const rec = r?.record; if (!rec?.ticker || rec.market !== market) continue;
     const e = get(String(rec.ticker), String(rec.company || ''));
     for (const p of r.points || []) {
-      const l = lineOf(p); e.lines.push(l);
+      const l = lineOf(p, e.n); e.lines.push(l);
       if (e.gap == null) { const g = yearGrowth(p, l, now); if (g != null && e.now != null && e.now > NOW_FLOOR) e.gap = Math.round((g - e.now) * 10) / 10; }
     }
   }

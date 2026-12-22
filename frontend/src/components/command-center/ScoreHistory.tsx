@@ -1,4 +1,5 @@
 'use client';
+import { GradeKey } from '@/components/GradeKey';
 import {useEffect,useState} from 'react';
 import type {Outcome} from '@/lib/command-center/score-history';
 import PROOF from '@/data/buy-score-proof.json';
@@ -41,6 +42,7 @@ export default function ScoreHistory({market}:{market:'US'|'IN'}){
  <section style={{width:'min(980px,100%)',maxHeight:'90vh',overflow:'auto',background:'var(--mc-bg-0)',color:'var(--mc-text-0)',padding:20,borderRadius:10}}>
  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h2>Buy-score forward outcomes · {market}</h2><button autoFocus type="button" className="mc-cc-btn" onClick={()=>setOpen(false)}>Close</button></div>
  <p className="dim">The score was rebuilt on 22 Dec 2026, so this record starts again; the days of the old score are kept but not mixed in. One record a session, taken after the close. Reference close-to-close price returns (not executable trade returns; excludes dividends, fees and slippage). 180 calendar-day report window. Each score is a stock-day observation; overlapping horizons are not independent.</p>
+ <GradeKey page="buy-score" />
  <PastTest market={market}/>
  <h3>Record since the new score went live</h3>
  {err?<p role="alert">{err}</p>:!r?<p role="status">Reading archive…</p>:!r.capturedDays?<p>No recorded sessions yet. Collection starts with eligible future screener builds; no historical scores are fabricated.</p>:<>

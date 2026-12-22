@@ -12,6 +12,7 @@ import { absentAnswer, chooseAnswer, decide, findCompany, showMoney, type WhyAns
 
 export const AS_VERSION = 'as-1';
 const MEMO_MS = 30 * 60_000;
+type AiColsIndex = import('@/lib/use-ai-columns').AiColsIndex;
 const memo = new Map<Mkt, { at: number; p: Promise<AsMarket> }>();
 
 export interface AsMarket {
@@ -22,6 +23,8 @@ export interface AsMarket {
   lists: Record<Exclude<ScreenId, 'SD'>, AsRow[]>; convergence: AsRow[];
   counts: Record<string, number>;
   commandCenter: AiSetupHit[];
+  /** zzz1445 — three screens' results for EVERY scored company, for the columns and filters of other pages */
+  columns: AiColsIndex;
   /** rows behind the lists, so the page can look a company up by key */
   index: Record<string, AsRow>;
 }
@@ -75,7 +78,14 @@ async function build(m: Mkt): Promise<AsMarket> {
   for (const r of [...Object.values(lists).flat(), ...conv]) index[r.key] = slim(r);
   return { v: AS_VERSION, market: m, at: new Date().toISOString(), snapshotAt: (snap as any)?.builtAt ?? null, intelAt: intel.at,
     text: own ? { at: own.at, companies: Object.keys(own.by).length, notes: own.notes } : null,
-    universe: out.length, skipped, commandCenter: coreAiSetupHits(out), lists: mapLists(lists), convergence: conv.map(slim), counts, index };
+    columns: columnsOf(out), universe: out.length, skipped, commandCenter: coreAiSetupHits(out), lists: mapLists(lists), convergence: conv.map(slim), counts, index };
+}
+/** zzz1445 — ticker → score / pass / one line, for 5-Bagger, 100-Bagger and Earnings Momentum. Not applicable = null, never 0. */
+export function columnsOf(rows: AsRow[]): AiColsIndex {
+  const cell = (r: ScreenResult) => ({ s: r.verdict === 'NA' ? null : Math.round(r.score), p: !!r.pass, h: r.headline.slice(0, 160) });
+  const o: AiColsIndex = {};
+  for (const r of rows) o[bare(r.t)] = { eps: cell(r.res.EPS), hb: cell(r.res.HB), em: cell(r.res.EM) };
+  return o;
 }
 /** Lists carry only what the table needs; the full checks sit in `index` once per company. */
 const thin = (r: AsRow): AsRow => ({ ...r, evidence: [], res: Object.fromEntries(Object.entries(r.res).map(([k, v]) => [k, { ...v, checks: [] }])) as unknown as AsRow['res'] });

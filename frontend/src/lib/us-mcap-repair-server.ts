@@ -1,6 +1,6 @@
 // zzz1367 — ticker → market value ($ million) from the US stock-screener snapshot, kept 10 minutes. See us-mcap-repair.ts.
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
-import { repairUsMarketCap } from '@/lib/us-mcap-repair';
+import { repairAdsMarketCap, repairUsMarketCap } from '@/lib/us-mcap-repair';
 
 let memo: { built: string; at: number; map: Map<string, number> } | null = null;
 
@@ -19,9 +19,12 @@ export async function usSnapshotCaps(): Promise<Map<string, number>> {
 export async function repairUsMarketCaps(rows: any[]): Promise<number> {
   try {
     const mc = await usSnapshotCaps();
-    if (!mc.size) return 0;
     let n = 0;
-    for (const r of rows || []) if (r?.ticker && repairUsMarketCap(r, mc.get(String(r.ticker).toUpperCase()))) n++;
+    for (const r of rows || []) {
+      if (!r?.ticker) continue;
+      const own = mc.get(String(r.ticker).toUpperCase());
+      if (own ? repairUsMarketCap(r, own) : repairAdsMarketCap(r)) n++;
+    }
     return n;
   } catch { return 0; }
 }

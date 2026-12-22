@@ -19,8 +19,10 @@ export async function GET(req: Request) {
     }
     const d = await getAiScreeners(m, sp.get('force') === '1');
     if (!d.universe) return NextResponse.json({ ok: false, error: 'the stock-screener snapshot is not built yet' }, { status: 503 });
-    const { commandCenter, ...screens } = d;
-    const payload = sp.get('view') === 'command-center' ? { market: m, hits: commandCenter } : screens;
+    const { commandCenter, columns, ...screens } = d;
+    const payload = sp.get('view') === 'command-center' ? { market: m, hits: commandCenter }
+      : sp.get('view') === 'columns' ? { market: m, at: d.at, columns }   // zzz1445 — for Multibagger, Earnings and Conviction
+      : screens;
     return NextResponse.json({ ok: true, ...payload }, { headers: { 'cache-control': 'private, max-age=60' } });
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: String(e?.message || e).slice(0, 200) }, { status: 500 });

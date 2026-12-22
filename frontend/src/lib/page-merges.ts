@@ -25,6 +25,9 @@
 //   🧭 /my-system       playbook · investing-os · journey
 //   🛡 /book-tools      risk · position-sizing · coffee-can · tax-planner · book-watch
 //   📡 /event-trackers  strategic-hires · marquee-capital · marketing-auth
+// zzz1445:
+//   🧬 /business-change inflection-radar · transformational-gainers · the Transformation screen
+//   🔎 /screeners also  rs-scanner · ai-screeners · J-Curve;  🎟 /special-situations also warrants
 //   💸 /flows           fii-dii · smart-money · ipos
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -110,6 +113,12 @@ export const PAGE_MERGES: Record<string, string> = {
   '/earnings-trigger': '/earnings-hub?tab=trigger',
   '/market-cycles': '/library?view=cycles',
   '/calendars': '/earnings-hub?tab=calendar',
+  // zzz1445 — 19 tabs to 13 (owner's choice, 22 Dec 2026)
+  '/inflection-radar': '/business-change?view=industry',
+  '/transformational-gainers': '/business-change?view=companies',
+  '/rs-scanner': '/screeners?view=strength',
+  '/ai-screeners': '/screeners?view=ai',
+  '/warrants': '/special-situations?tab=warrants',
 };
 
 /** Where an old address goes now (its own address values kept; the target's tab wins), or null. */
@@ -121,6 +130,14 @@ export function mergedTarget(path: string, search = ''): string | null {
     if (old.get('tab') !== 'theme-rotation') return null;
     const region = old.get('region');
     return `/market-leadership${region === 'us' || region === 'india' ? `?market=${region}` : ''}`;
+  }
+  // zzz1445 — an AI screen was named by ?view=; `view` is the Screeners tab now, so the screen moves to ?ai=
+  if (p === '/ai-screeners') {
+    const old = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const screen = old.get('view'); old.delete('view');
+    if (screen && !old.has('ai')) old.set('ai', screen);
+    const rest = old.toString();
+    return `/screeners?view=ai${rest ? `&${rest}` : ''}`;
   }
   const to = PAGE_MERGES[p];
   if (!to) return null;

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { applyForcedRanking, scoreExcelRow } from '@/lib/multibagger-india-scoring';
 import type { ExcelRow, ExcelResult } from '@/lib/multibagger-india-scoring';
 import { MultibaggerAnalytics } from './analytics';
@@ -17,6 +19,8 @@ import { TurnaroundCompare } from './turnaround-tab';
 import { USAAnalytics } from './usa-analytics';
 import { USACompare } from './usa-tab';
 
+const AiScreens = dynamic(() => import('@/components/ai-screeners/AiScreens'), { ssr: false, loading: () => <p role="status">Loading…</p> });
+
 export default function MultibaggerPage() {
   // PATCH 0492 — 'analytics' tab added as DEFAULT landing view. User wanted to land
   // on the cross-stock analytics overview, not the per-row ranking table.
@@ -24,8 +28,8 @@ export default function MultibaggerPage() {
   // dedicated dashboards for the USA Multibagger universe and the
   // Turnaround universe respectively. The original 'analytics' tab stays
   // as the cross-market overview (India-led).
-  type MbTab = 'analytics'|'excel'|'usa'|'usa-analytics'|'technicals'|'technicals-usa'|'technicals-ind'|'theme-rotation'|'turnaround'|'turnaround-analytics'|'usa-checklist'|'checklist'|'capital-alloc'|'reference'|'auto-screens';
-  const VALID_TABS: MbTab[] = ['analytics','excel','usa','usa-analytics','technicals','technicals-usa','technicals-ind','turnaround','turnaround-analytics','usa-checklist','checklist','capital-alloc','reference'];
+  type MbTab = 'analytics'|'excel'|'usa'|'usa-analytics'|'technicals'|'technicals-usa'|'technicals-ind'|'theme-rotation'|'turnaround'|'turnaround-analytics'|'usa-checklist'|'checklist'|'capital-alloc'|'reference'|'auto-screens'|'five'|'hundred';
+  const VALID_TABS: MbTab[] = ['analytics','excel','usa','usa-analytics','technicals','technicals-usa','technicals-ind','turnaround','turnaround-analytics','usa-checklist','checklist','capital-alloc','reference','five','hundred'];
   // zzz166 — Support deep-links like /multibagger?tab=technicals-usa from home nav chips.
   const initialTab = React.useMemo<MbTab>(() => {
     if (typeof window === 'undefined') return 'analytics';
@@ -42,6 +46,14 @@ export default function MultibaggerPage() {
   React.useEffect(() => { if (typeof window !== 'undefined' && activeTab === 'auto-screens') { window.location.href = '/multibagger/screens'; }
     if (typeof window !== 'undefined' && activeTab === 'theme-rotation') { window.location.href = '/market-leadership'; }   // zzz1424 — Theme Rotation lives in Rotation & Leadership
   }, [activeTab]);
+  // zzz1445 — the tab is in the address, so a link to another tab of this page works while the page is open
+  const urlTab = useSearchParams()?.get('tab') as MbTab | null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (urlTab && VALID_TABS.includes(urlTab)) setActiveTab(urlTab); }, [urlTab]);
+  const openTab = (id: MbTab) => {
+    setActiveTab(id);
+    if (VALID_TABS.includes(id)) window.history.replaceState(null, '', `/multibagger?tab=${id}`);
+  };
   React.useEffect(() => {
     const onSwitch = (e: Event) => {
       const ce = e as CustomEvent<{ tab: 'excel' | 'usa' }>;
@@ -325,6 +337,8 @@ export default function MultibaggerPage() {
               {id:'analytics',              label:'📊 Analytics'},
               {id:'excel',                  label:'🇮🇳 India Multibagger Ranking'},
               {id:'usa',                    label:'🇺🇸 USA Multibagger'},
+              {id:'five',                   label:'🚀 5-Bagger Path'},
+              {id:'hundred',                label:'💯 100-Bagger'},
               {id:'usa-analytics',          label:'📊 USA Analytics'},
               {id:'technicals-usa',         label:'📈 USA Technicals (Qulla/Zanger/Bonde/Minervini)'},
               {id:'technicals-ind',         label:'📈 India Technicals (Qulla/Zanger/Bonde/Minervini)'},
@@ -338,7 +352,7 @@ export default function MultibaggerPage() {
             ] as const).map(tab=>{
               const active=activeTab===tab.id;
               return (
-                <button key={tab.id} onClick={()=>setActiveTab(tab.id)} style={{padding:'12px 22px',border:'none',cursor:'pointer',backgroundColor:'transparent',color:active?PURPLE:MUTED,fontSize:F.md,fontWeight:active?700:400,borderBottom:active?`2px solid ${PURPLE}`:'2px solid transparent',marginBottom:-1,flexShrink:0,transition:'all 0.15s'}}>
+                <button key={tab.id} onClick={()=>openTab(tab.id)} style={{padding:'12px 22px',border:'none',cursor:'pointer',backgroundColor:'transparent',color:active?PURPLE:MUTED,fontSize:F.md,fontWeight:active?700:400,borderBottom:active?`2px solid ${PURPLE}`:'2px solid transparent',marginBottom:-1,flexShrink:0,transition:'all 0.15s'}}>
                   {tab.label}
                 </button>
               );
@@ -350,6 +364,9 @@ export default function MultibaggerPage() {
       {activeTab==='analytics'             && <MultibaggerAnalytics indiaRows={excelRows} onSwitchTab={(t) => setActiveTab(t as any)} />}
       {activeTab==='excel'                 && <ExcelCompare rows={excelRows} setRows={setExcelRows} />}
       {activeTab==='usa'                   && <USACompare />}
+      {/* zzz1445 — the two long-term AI screens live here; their scores are also columns of both rankings */}
+      {activeTab==='five'                  && <AiScreens key="five" only={['EPS']} />}
+      {activeTab==='hundred'               && <AiScreens key="hundred" only={['HB']} />}
       {/* PATCH 0872 — dedicated USA + Turnaround analytics dashboards */}
       {/* PATCH 1101ff — route USA Analytics through the full MultibaggerAnalytics
           component (which already supports INDIA/USA/BOTH scope) instead of the

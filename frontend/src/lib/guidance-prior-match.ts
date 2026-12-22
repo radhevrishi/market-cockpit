@@ -87,6 +87,11 @@ const MARGIN_ONLY = /\bmargins?\b/i;
 const LEADING_NAME = /^\s*([A-Z][A-Za-z&/-]+(?:\s+[A-Z][A-Za-z&/-]+){0,3})\s*[:\-–—]?\s*(?:up\s+|~\s*|\+\s*)?\d/;
 const NOT_A_PART = /^(?:(?:FY|CY|Q[1-4]|H[12])\S*|Fiscal|Full|Year|Annual|Total|Overall|Consolidated|Company|Group|Revenues?|Net|Sales|Turnover|Top|Guidance|Outlook|Expected|Expect|We|Our|The|For|In|Approximately|About|Around|Over|Growth|Organic|Reported|Adjusted|EBITDA|EPS|PAT|Profit|Income|Operating|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*$/i;
 
+const PAST_YEARS = /\b(?:grew|grown|increased|expanded|multiplied|scaled)\b(?:[^.;]|\.\d){0,70}\b(?:over|in|during|across)\s+(?:the\s+)?(?:(?:last|past|previous)\s+)?(?:\d+|two|three|four|five|six|seven|ten)\s+years?\b/i;
+const AHEAD = /\b(?:will|expect\w*|target\w*|guid\w*|aim\w*|plan\w*|next|coming|by (?:FY|20)|going forward|aspir\w*|should|continue|vision|to (?:grow|reach|double))\b/i;
+const MARKET_GROWS = /\b(?:market|industry|sector)\b(?:\s+(?:itself|as a whole|size))?\s+(?:(?:is|are|will|would|should|can|has been|also|likely|expected|projected|estimated|poised|set|to|be|keep|continue\w*|roughly|currently|now|about|still)\s+)*(?:grow\w*|expand\w*)\b/i;
+const OWN_GROWTH = /\b(?:we|our (?:company|revenue|sales|top ?line|growth|business)|the company|company'?s)\b[^.;]{0,80}\b(?:grow\w*|growth|increase|guid\w*|target\w*|double\w*|outperform\w*)\b/i;
+
 /** Why a guidance point must not be ranked as company-wide growth (null = fine). `company` (optional): its own name is never "a part". */
 /** zzz1223 — a guided figure that is not a target for the year (owner's focus list, 3 Nov): a capacity / "potential" figure
  *  (Solex "revenue potential of ₹4,500 Cr", Trualt "full utilisation would give ₹4,000 Cr"), a run-rate (Novartis "annualised run
@@ -109,6 +114,9 @@ export function growthStatementHold(statement: string | null | undefined, family
   if (family === 'REVENUE' && /\bpipeline\b/i.test(t) && !/\b(?:revenues?|turnover|sales|top ?line|income)\b/i.test(t)) return 'an order pipeline, not sales';
   // zzz1440 — KEI: "grow more than 20% in next 2 to 3 years" — a year or altogether? The words do not say; as a total it is 6–9% a year
   if (family === 'REVENUE' && workedGrowthPct != null && workedGrowthPct < 10 && /\bgrow\w*[^.;]{0,40}\d\s*(?:%|per ?cent)[^.;]{0,12}\b(?:in|over|within) (?:the )?next\b[^.;]{0,20}\byears\b/i.test(t)) return 'the words do not say whether this is a year or altogether';
+  // zzz1445 — Power Mech: "Revenue grew ~3.2x over five years" (history shown as a plan); Bosch, Orient Cable: the growth of their market
+  if (PAST_YEARS.test(t) && !AHEAD.test(t)) return 'growth of past years, not guidance';
+  if (family === 'REVENUE' && MARKET_GROWS.test(t) && !OWN_GROWTH.test(t)) return 'growth of the market, not of the company';
   if (family === 'REVENUE' && /\bas (?:overall )?exports\b|\btotal export (?:sales|revenue)\b|\bexports? (?:will|to|should|would) (?:grow|increase)\b/i.test(t)) return 'exports only, not all sales';
   // a slide row ("Revenue from Operation ₹875 – 910 Cr") takes its year from the slide; only a very large worked-out jump needs the year in the sentence
   if (workedGrowthPct != null && workedGrowthPct >= 150 && !/\bFY ?'?\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:this|next|current|coming|following) (?:financial )?year\b|\bper (?:year|annum)\b|\bannual\b|\byear\b|\bquarter\b|\bQ[1-4]\b|\b'\d{2}\b|\bH[12]\b/i.test(t))

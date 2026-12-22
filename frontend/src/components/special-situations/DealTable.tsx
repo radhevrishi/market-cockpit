@@ -79,7 +79,7 @@ export default function DealTable() {
 
 function Name({ r }: { r: DealRow }) {
   return r.ticker ? <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=US`} style={{ fontWeight: 800, fontSize: 15, color: 'var(--mc-accent)' }}>{r.ticker} <span style={{ fontWeight: 500, color: 'var(--mc-text-2)', fontSize: 13 }}>{r.name}</span></NavLink>
-    : <strong style={{ fontSize: 15 }}>{r.name}</strong>;
+    : <span><strong style={{ fontSize: 15 }}>{r.name}</strong> <span style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>{r.state === 'CLOSED' ? 'no ticker: no longer traded' : 'ticker not found'}</span></span>;
 }
 function Why({ r }: { r: DealRow }) {
   return <div style={{ fontSize: 13, lineHeight: 1.45 }}>

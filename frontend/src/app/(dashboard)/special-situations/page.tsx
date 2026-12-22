@@ -18,6 +18,7 @@ import { type SpecSitFinalMeta, type FinalCounts } from '@/lib/special-sit-final
 import { computeDealAnalytics, milestoneFor, rankEstablished, effectiveEventType, type DealAnalytics } from '@/lib/special-sit-analytics';
 import { finalListOf, evidenceOf, applyEvidenceFilter } from '@/components/special-situations/final-set';
 
+const Warrants = dynamic(() => import('../warrants/page'), { loading: () => <p role="status">Loading warrants…</p> });
 const MultibaggerRadar = dynamic(() => import('@/components/special-situations/MultibaggerRadar'), {
   loading: () => <p role="status">Loading catalysts…</p>,
 });
@@ -183,11 +184,12 @@ const CAT_META: Record<Category, { label: string; color: string; icon: string }>
 // PAGE
 // ═══════════════════════════════════════════════════════════════════════════
 
-type Tab = 'demand' | 'deals' | 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
+type Tab = 'demand' | 'deals' | 'warrants' | 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'demand',    label: 'Demand Research' },
   { id: 'deals',     label: 'Takeover offers' },
+  { id: 'warrants',  label: 'Warrants' },   // zzz1445 — was a page of its own
   { id: 'radar',     label: 'Event Radar' },
   { id: 'all',       label: 'Event List' },
   // PATCH 0584 — Special Situations Analytics (mirrors Multibagger Analytics).
@@ -207,9 +209,9 @@ export default function SpecialSituationsPage() {
   const active = TABS.find(t => t.id === tab)?.id ?? (searchParams?.has('event') ? 'all' : 'demand');
   const demandView = active === 'demand';
   const eventView = ['radar', 'all', 'analytics', 'discover'].includes(active);
-  const primaryTabs = TABS.slice(0, 5);
-  const tools = TABS.slice(5).filter(t => t.id !== 'discover');
-  const activeTool = TABS.slice(5).find(t => t.id === active);
+  const primaryTabs = TABS.slice(0, 6);
+  const tools = TABS.slice(6).filter(t => t.id !== 'discover');
+  const activeTool = TABS.slice(6).find(t => t.id === active);
 
   function selectTab(next: Tab) {
     const url = new URL(window.location.href);
@@ -360,6 +362,7 @@ export default function SpecialSituationsPage() {
         )}
         {demandView && <DemandResearch />}
         {active === 'deals' && <DealTable />}
+        {active === 'warrants' && <Warrants />}
         {active === 'radar' && (
           <MultibaggerRadar events={canonicalEvents} region={region} isLoading={isLoading} error={error} confirmedIds={confirmedIds} />
         )}

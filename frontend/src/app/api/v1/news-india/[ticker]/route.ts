@@ -13,6 +13,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { companyNameOf } from '@/lib/filing-leak-server';
+import { searchName } from '@/lib/news-search-name';
 import { fetchIndianNews, type NewsItem } from '@/lib/indian-news-rss';
 
 export const runtime = 'nodejs';
@@ -29,9 +31,9 @@ const KEY = (ticker: string, company?: string) => {
   if (company && company.trim()) {
     // Stable suffix from company hint, lowercased + whitespace-collapsed.
     const suffix = company.trim().toLowerCase().replace(/\s+/g, '-').slice(0, 40);
-    return `news-india:v2:${t}::${suffix}`;
+    return `news-india:v3:${t}::${suffix}`;
   }
-  return `news-india:v2:${t}`;
+  return `news-india:v3:${t}`;
 };
 const TTL_SECONDS = 6 * 60 * 60; // 6h
 
@@ -55,7 +57,8 @@ export async function GET(
   }
 
   const url = new URL(req.url);
-  const company = (url.searchParams.get('company') || '').trim();
+  // zzz1445 — a bare ticker finds little in Indian news ("KMEW" is written "Knowledge Marine"), so the company name is looked up here
+  const company = searchName((url.searchParams.get('company') || '').trim() || (await companyNameOf('IN', sym).catch(() => null)) || '');
 
   // ── Cache read ──────────────────────────────────────────────────
   // PATCH 0888 — cache key now includes the company hint so ticker-only
@@ -162,6 +165,7 @@ export async function GET(
 
   return NextResponse.json({
     ticker: sym,
+    company: company || null,
     articles,
     cached: false,
     generatedAt,

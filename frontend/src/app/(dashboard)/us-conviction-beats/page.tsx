@@ -19,6 +19,8 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
+import { passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneMore } from '@/components/PhoneMore';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { useDebtEquityEntries, DebtEquityContext, type DeIndex } from '@/lib/use-debt-equity';   // zzz1068 · zzz1077
@@ -807,11 +809,14 @@ export default function UsConvictionBeatsPage() {
   const markReader = useMemo(() => cbMarkReader(decisionsMap, 'US'), [decisionsMap]);
   const [markFilter, setMarkFilter] = useState<CbMarkFilter>('all');
   const [showRejected, setShowRejected] = useState(false);
+  const [emOnly, setEmOnly] = useState(false);   // zzz1445 — Earnings Momentum screen as a filter
+  const aiCols = useAiColumns('US', emOnly);
   const filteredPre = useMemo(() => {
     let rows = entries.filter((e) => usCheckOf.get(e)?.state !== 'fail');
     // The funnel and the bucket chips are filters like any other — clicking a
     // stage shows exactly what survived it, which is the only way to check the
     // staircase rather than take its word for it.
+    if (emOnly) rows = rows.filter((e) => passesMomentum(aiCols.of(e.ticker.split('@')[0])));
     if (bucketFilter) rows = rows.filter((e) => funnel.bucketOf.get(`${e.ticker}|${e.filing_date}`)?.bucket === bucketFilter);
     if (confFilter) rows = rows.filter((e) => confOf(e).kind === confFilter);
     if (funnelStop) {
@@ -856,7 +861,7 @@ export default function UsConvictionBeatsPage() {
       if (c !== 0) return c * dir;
       return (b.composite_score ?? 0) - (a.composite_score ?? 0);
     });
-  }, [entries, filters, sort, sortDir, newWindow, bucketFilter, funnelStop, funnel, confFilter, confOf, patternOnly, usCheckOf]);
+  }, [entries, filters, sort, sortDir, newWindow, bucketFilter, funnelStop, funnel, confFilter, confOf, patternOnly, usCheckOf, emOnly, aiCols.state]);
   // zzz1041 — the mark layer on top of every other filter. The preset counts as
   // ON whenever its gates are live (the chip's own "ON · customised" rule):
   // Rejected names are then hidden (or shown greyed on "show") and never exported.
@@ -1255,6 +1260,7 @@ export default function UsConvictionBeatsPage() {
           })}
           {(() => { const unk = entries.filter((e) => stageOf(e).st == null).length; return unk ? <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>· stage unknown {unk}</span> : null; })()}
         </span>
+        <MomentumChip on={emOnly} ai={aiCols} n={filteredPre.length} onClick={() => setEmOnly((v) => !v)} />
         {/* Deliberately a SEPARATE control. Folding "show the numbers" into the
             same click as "turn it on" means a reader cannot look without also
             changing what they are looking at. */}
@@ -1417,6 +1423,7 @@ export default function UsConvictionBeatsPage() {
           could say this alone. The two disagreements are one click away and
           deliberately not hidden: a screen that shows only its agreements is
           a screen that flatters you. */}
+      <PhoneFold label="Theme agreement and process" note="which names agree">
       {tvTimedOut && tvLoading0 && (
         <div data-testid="us-cb-theme-timeout" style={{ fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-3)', marginBottom: 8 }}>
           Theme reading (aligned / tape against): not available — the rotation board did not answer within 30 seconds. Every other part of the page is unaffected.
@@ -1598,6 +1605,7 @@ export default function UsConvictionBeatsPage() {
           </button>
         </div>
       )}
+      </PhoneFold>
 
       {/* ── filters row ── */}
       <PhoneFold label="Search, size, sort and export">
@@ -1857,7 +1865,7 @@ export default function UsConvictionBeatsPage() {
 
       {view === 'cards' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 12 }}>
-          <PhoneMore items={filtered}>{(part) => part.map((e) => {
+          <PhoneMore items={filtered} first={5}>{(part) => part.map((e) => {
             const k = cardKey(e);
             return (
               <BenchCard key={k} e={e} conf={confOf(e)} mark={markReader(e.ticker)}

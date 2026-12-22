@@ -11,7 +11,7 @@ export function PhoneMore<T>({ items, first = 10, children }: { items: readonly 
   return (
     <>
       {children(cut ? items.slice(0, n) : items)}
-      {cut && <button type="button" onClick={() => setN((v) => v + first)} style={{ padding: 12, fontSize: 14, fontWeight: 700, borderRadius: 10, cursor: 'pointer', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-cyan)' }}>
+      {cut && <button type="button" onClick={() => setN((v) => v + first)} style={{ padding: 12, width: '100%', marginTop: 8, fontSize: 14, fontWeight: 700, borderRadius: 10, cursor: 'pointer', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-cyan)' }}>
         Show {Math.min(first, items.length - n)} more ({items.length - n} left)</button>}
     </>
   );

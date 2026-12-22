@@ -1,12 +1,16 @@
 'use client';
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { GradeKey } from '@/components/GradeKey';
+import { BaggerCell } from '@/components/ai-screeners/AiColumnParts';
+import { useAiColumns } from '@/lib/use-ai-columns';
 import ListRecord from '@/components/ListRecord';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getDecision, subscribeDecisions, type DecisionStatus } from '@/lib/decisions';
 import { PhoneFold } from '@/components/PhoneFold';
 import { usePhone } from '@/lib/use-phone';
-import { MbPhoneRow, usFacts } from './phone-row';
+import { PhoneMore } from '@/components/PhoneMore';
+import { MbPhoneRow, baggerFacts, usFacts } from './phone-row';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
 import { detectCsvMarket } from '@/lib/multibagger-csv-parsers';
 import { SYNC_ROUTING, shouldAutoLoad, markAutoLoaded, type SyncStatus, getTradingviewSyncStatus, fetchTradingviewCsvsAsFiles } from '@/lib/screener-data-loader';
@@ -215,7 +219,7 @@ export function USACompare() {
   // Touch usDecisionsV so it's read on render (avoids unused-var lint)
   void usDecisionsV;
   // USA sortable columns
-  type USASort = 'score'|'fwdPe'|'peg'|'revGrowthAnn'|'ruleOf40'|'fcfMargin'|'marketCapB'|'grossMargin';
+  type USASort = 'score'|'fwdPe'|'peg'|'revGrowthAnn'|'ruleOf40'|'fcfMargin'|'marketCapB'|'grossMargin'|'five'|'hundred';
   const [usSortField, setUsSortField] = React.useState<USASort>('score');
   const [usSortAsc,   setUsSortAsc]   = React.useState(false);
   function handleUSASort(field: USASort) {
@@ -223,6 +227,7 @@ export function USACompare() {
     setUsSortField(field);
     setUsSortAsc(['fwdPe','peg','marketCapB'].includes(field));
   }
+  const aiCols = useAiColumns('US');   // zzz1445 — 5-Bagger and 100-Bagger scores
   const usSortIcon = (f: USASort) => usSortField===f ? (usSortAsc?' ▲':' ▼') : '';
   // USA score baseline
   const USA_PREV_KEY = 'mb_usa_prev_scores_v1';
@@ -458,6 +463,8 @@ export function USACompare() {
         case 'fcfMargin':   return r.fcfMarginAnn ?? (usSortAsc?-1:999);
         case 'marketCapB':  return r.marketCapB ?? (usSortAsc?999:-1);
         case 'grossMargin': return (r.grossMarginTtm??r.grossMarginAnn) ?? (usSortAsc?-1:999);
+        case 'five':        return aiCols.of(r.symbol)?.eps.s ?? (usSortAsc?1e9:-1e9);
+        case 'hundred':     return aiCols.of(r.symbol)?.hb.s ?? (usSortAsc?1e9:-1e9);
         default:            return r.score;
       }
     };
@@ -571,6 +578,7 @@ export function USACompare() {
             </div>
           )}
           <ListRecord market="US" ids={['mb:top', 'mb:low']} />
+          <GradeKey page="multibagger" />
           {/* Summary */}
           <div style={{display:'flex',gap:14,marginBottom:18,flexWrap:'wrap',alignItems:'stretch'}}>
             {[
@@ -779,18 +787,19 @@ export function USACompare() {
           {/* Table Header — sortable */}
           {/* PATCH 0346 — Added dedicated R40 column (Quarterly Rev + FCF margin),
               made sortable. Grid now has 9 columns instead of 8. */}
-          {!phone && <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 1fr 60px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
+          {!phone && <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 82px 1fr 60px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
             <span>TICKER</span><span>COMPANY</span>
             <span onClick={()=>handleUSASort('score')} style={{cursor:'pointer',color:usSortField==='score'?ACCENT:MUTED}}>SCORE{usSortIcon('score')}</span>
             <span>GRADE</span>
             <span onClick={()=>handleUSASort('fwdPe')} style={{cursor:'pointer',color:usSortField==='fwdPe'||usSortField==='peg'?YELLOW:MUTED}}>VAL{usSortIcon('fwdPe')}</span>
             <span onClick={()=>handleUSASort('revGrowthAnn')} style={{cursor:'pointer',color:usSortField==='revGrowthAnn'?GREEN:MUTED}}>ACCEL{usSortIcon('revGrowthAnn')}</span>
             <span onClick={()=>handleUSASort('ruleOf40')} style={{cursor:'pointer',color:usSortField==='ruleOf40'?'var(--mc-state-persistent)':MUTED}} title="Rule of 40 = Quarterly Rev Growth + FCF Margin (≥40 = institutional benchmark)">R40{usSortIcon('ruleOf40')}</span>
+            <span title="5-Bagger Path and 100-Bagger screen scores, 0 to 100. A tick means the company passes that screen. They describe the shape of the business, they are not a forecast."><span onClick={()=>handleUSASort('five')} style={{cursor:'pointer',color:usSortField==='five'?ACCENT:MUTED}}>5X{usSortIcon('five')}</span> · <span onClick={()=>handleUSASort('hundred')} style={{cursor:'pointer',color:usSortField==='hundred'?ACCENT:MUTED}}>100X{usSortIcon('hundred')}</span></span>
             <span onClick={()=>handleUSASort('grossMargin')} style={{cursor:'pointer',color:usSortField==='grossMargin'||usSortField==='fcfMargin'?'var(--mc-state-persistent)':MUTED}}>PILLARS{usSortIcon('grossMargin')}</span>
             <span onClick={()=>handleUSASort('marketCapB')} style={{cursor:'pointer',color:usSortField==='marketCapB'?ORANGE:MUTED}}>COV{usSortIcon('marketCapB')}</span>
           </div>}
 
-          {filtered.map((r,idx)=>{
+          <PhoneMore items={filtered} first={15}>{(part) => part.map((r,idx)=>{
             const isExp=expandAll||expRow===r.symbol;
             return (
               <div key={r.symbol+idx} style={{borderBottom:`1px solid rgba(255,255,255,0.05)`, position:'relative'}}>
@@ -798,9 +807,9 @@ export function USACompare() {
                   <NewSeenCheckbox isNew={usaNewSet.has(r.symbol)} isAcked={usaAckSet.has(r.symbol)} onToggle={()=>toggleUsaAck(r.symbol)} />
                 </div>
                 <button onClick={()=>setExpRow(isExp?null:r.symbol)} style={{width:'100%',background:isExp?CARD_BG:'transparent',border:'none',cursor:'pointer',textAlign:'left',padding:'12px 14px'}}>
-                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR_US[r.grade]} facts={usFacts(r)} open={isExp}
+                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR_US[r.grade]} facts={[...usFacts(r), ...baggerFacts(aiCols.of(r.symbol))]} open={isExp}
                     warn={r.earningsProximityDays !== undefined && r.earningsProximityDays >= 0 && r.earningsProximityDays <= 7 ? `Results in ${r.earningsProximityDays} days` : r.fcfOpDivergence ? 'Cash flow far above profit: check why' : r.postRunStretched ? `Already up ${Math.round(r.perf1y ?? 0)}% in a year at a high price` : null} /> :
-                  <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 1fr 60px',gap:8,alignItems:'center'}}>
+                  <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 82px 1fr 60px',gap:8,alignItems:'center'}}>
                     <div>
                       <div style={{display:'flex',alignItems:'center',gap:5}}>
                         <span style={{fontSize:F.lg,fontWeight:800,color:TEXT}}>{r.symbol}</span>
@@ -936,6 +945,7 @@ export function USACompare() {
                         <span style={{fontSize:F.xs,color:`${MUTED}60`}}>—</span>
                       )}
                     </div>
+                    <BaggerCell c={aiCols.of(r.symbol)} state={aiCols.state} />
                     <div style={{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap'}}>
                       {(r.pillarScores || []).map(p=>(
                         <div key={p.id} style={{display:'flex',flexDirection:'column',alignItems:'center',gap:2,minWidth:32}}>
@@ -1003,7 +1013,7 @@ export function USACompare() {
                 )}
               </div>
             );
-          })}
+          })}</PhoneMore>
         </>
       )}
       {!rows.length&&!loading&&(

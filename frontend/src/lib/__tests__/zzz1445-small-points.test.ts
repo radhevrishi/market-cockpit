@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { repairAdsMarketCap } from '../us-mcap-repair';
+import { searchName } from '../news-search-name';
+
+test('BeOne: filing counts ordinary shares, one certificate is 13 of them', () => {
+  const r: any = { ticker: 'ONC', market_cap_musd: 665133.9, market_cap_bucket: 'mega' };
+  assert.equal(repairAdsMarketCap(r), true);
+  assert.ok(Math.abs(r.market_cap_musd - 51164) < 5);
+  assert.equal(repairAdsMarketCap(r), false, 'never divided twice');
+  assert.equal(repairAdsMarketCap({ ticker: 'AAPL', market_cap_musd: 100 }), false);
+});
+test('India news is searched by the name papers use', () => {
+  assert.equal(searchName('Knowledge Marine & Engineering Works Limited'), 'Knowledge Marine & Engineering Works');
+  assert.equal(searchName('Talbros Automotive Components Ltd.'), 'Talbros Automotive Components');
+  assert.equal(searchName('Hindustan Oil (India) Ltd'), 'Hindustan Oil');
+});

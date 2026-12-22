@@ -1,5 +1,7 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
+import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { resolveFyYear } from '@/lib/calendar-dates';
 import { newInfoScore } from '@/lib/cb-new-info';
@@ -86,6 +88,8 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
   // narrows the bench to radar names. Tolerant of fetch failure (empty map).
   const [radarMap, setRadarMap] = useState<Map<string, any>>(new Map());
   const [onRadarOnly, setOnRadarOnly] = useState(false);
+  const [emOnly, setEmOnly] = useState(false);   // zzz1445 — Earnings Momentum screen as a filter
+  const aiCols = useAiColumns('IN', emOnly);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -936,6 +940,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
     filteredEntries = [...filteredEntries.filter(isNew), ...filteredEntries.filter((e) => !isNew(e))];
   }
   // ── ADDITIVE zzzUP1 — "On Radar" narrows to transformation-screener names.
+  if (emOnly) filteredEntries = filteredEntries.filter((e) => passesMomentum(aiCols.of(e.ticker)));
   if (onRadarOnly) {
     filteredEntries = filteredEntries.filter((e) => radarMap.has(String(e.ticker || '').toUpperCase()));
   }
@@ -1279,6 +1284,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
               🚀 On Radar {onRadarOnly ? '✓' : ''}
               {radarMap.size > 0 && <span style={{ color: onRadarOnly ? '#10B981' : 'var(--mc-text-4)', marginLeft: 3 }}>({radarMap.size})</span>}
             </button>
+            <MomentumChip on={emOnly} ai={aiCols} n={filteredEntries.length} onClick={() => setEmOnly((v) => !v)} />
             {/* ── ADDITIVE zzzUP2 — Cheap + Strong valuation view */}
             <button onClick={() => setCheapStrong((v) => !v)}
               title="Show BLOCKBUSTER/STRONG names with a positive trailing P/E ≤ 35, sorted cheapest-first. Uses the trailing P/E already on each card."
@@ -1425,12 +1431,13 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
           </div>
         )}
         {/* zzz1415 — any company: on the bench and hidden, filed before the start date, or graded below STRONG */}
-        <WhyMissing testId="cb-why" style={{ margin: '6px 0' }} scope={JSON.stringify([filters, onRadarOnly, cheapStrong, markFilter, showRejected, filteredEntries.map((e) => e.ticker).join()])} check={(q) => whyCbIndia(q, {
+        <WhyMissing testId="cb-why" style={{ margin: '6px 0' }} scope={JSON.stringify([filters, emOnly, aiCols.state, onRadarOnly, cheapStrong, markFilter, showRejected, filteredEntries.map((e) => e.ticker).join()])} check={(q) => whyCbIndia(q, {
           entries, older: olderDe, benchSince: benchSince ?? null, filters,
           shown: (e) => filteredEntries.includes(e),
           extra: (e) => {
             const mark = markReader(e.ticker).mark, pe = (e as any).trailing_pe ?? (e as any).pe;
             return [
+              ...(emOnly ? [{ label: 'Earnings momentum', ok: passesMomentum(aiCols.of(e.ticker)), detail: momentumDetail(aiCols, e.ticker) }] : []),
               ...(onRadarOnly ? [{ label: 'On Radar only', ok: radarMap.has(String(e.ticker || '').toUpperCase()) }] : []),
               ...(cheapStrong ? [{ label: 'Cheap + Strong (P/E above 0, at most 35)', ok: typeof pe === 'number' && pe > 0 && pe <= 35, detail: typeof pe === 'number' ? `P/E ${pe.toFixed(1)}` : 'P/E not known' }] : []),
               ...(markFilter !== 'all' ? [{ label: `Your mark: ${markFilter}`, ok: (mark ?? 'unmarked') === markFilter, detail: mark ?? 'unmarked' }]
@@ -2219,7 +2226,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                   ⭐ BLOCKBUSTER · {blockbusters.length}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  <PhoneMore items={blockbusters}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                  <PhoneMore items={blockbusters} first={5}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
                     : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}</PhoneMore>
                 </div>
@@ -2235,7 +2242,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                   🟢 STRONG · {strongs.length}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  <PhoneMore items={strongs}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                  <PhoneMore items={strongs} first={5}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
                     : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}</PhoneMore>
                 </div>

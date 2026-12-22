@@ -12,6 +12,10 @@ const chip = (on: boolean): React.CSSProperties => ({
   background: on ? 'color-mix(in srgb, var(--mc-cyan) 12%, transparent)' : 'transparent',
 });
 
+// zzz1445 — these pages show their tabs themselves, so the small link row does not repeat them (the side menu still lists them)
+const OWN_TABS = new Set(['/business-change', '/screeners', '/special-situations', '/multibagger']);
+const repeats = (href: string, pathname: string) => OWN_TABS.has(pathname) && new RegExp(`^${pathname}[?](view|tab)=[^&]+$`).test(href);
+
 export default function HubTabs({ pathname, search }: { pathname: string; search: string }) {
   const [hash, setHash] = useState('');
   const [expandedHub,setExpandedHub]=useState<string|null>(null);
@@ -20,6 +24,7 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
   const isOn = (t: HubTab) => at?.tab === t;
   const extras=at?.hub.tabs.filter(t=>t.secondary&&!isOn(t))??[];
   const expanded=!!at&&expandedHub===at.hub.id;
+  const more = (at?.tab.more ?? []).filter((m) => !repeats(m.href, pathname));
   const linkOn = (l: string) => linkMatch(l, pathname, search, hash) >= 0 && at?.link === l;
   return (
     <nav aria-label="Main hubs" data-testid="hub-tabs" style={{ borderBottom: '1px solid var(--mc-border-1)', background: 'var(--mc-bg-1)', padding: '6px 12px', display: 'grid', gap: 5 }}>
@@ -48,11 +53,11 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
           {extras.length>0&&<button type="button" aria-expanded={expanded} onClick={()=>setExpandedHub(expanded?null:at.hub.id)} style={{...chip(false),cursor:'pointer',flexShrink:0}}>{expanded?'Fewer tools':`More tools (${extras.length})`}</button>}
         </div>
       )}
-      {pathname !== '/market-leadership' && at?.tab.more?.length ? (
+      {pathname !== '/market-leadership' && at && more.length ? (
         <div style={{ display: 'flex', gap: 10, overflowX: 'auto', alignItems: 'center', fontSize: 12 }}>
           <span style={{ color: 'var(--mc-text-4)', fontWeight: 800 }}>{at.tab.label.toUpperCase()} ›</span>
           <NavLink href={at.tab.href} style={{ color: linkOn(at.tab.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(at.tab.href) ? 900 : 600, textDecoration: 'none' }}>Main page</NavLink>
-          {at.tab.more.map((m) => /^https?:/.test(m.href) ? <a key={m.href} href={m.href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-text-3)', fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</a> : <NavLink key={m.href} href={m.href} style={{ color: linkOn(m.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(m.href) ? 900 : 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</NavLink>)}
+          {more.map((m) => /^https?:/.test(m.href) ? <a key={m.href} href={m.href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-text-3)', fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</a> : <NavLink key={m.href} href={m.href} style={{ color: linkOn(m.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(m.href) ? 900 : 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</NavLink>)}
         </div>
       ) : null}
     </nav>

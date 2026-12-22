@@ -5,7 +5,7 @@ import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover /
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getFavourites, toggleFavourite, subscribeFavourites } from '@/lib/nav-favourites';
-import { HUBS, SYSTEM_PAGES } from '@/lib/nav-hubs';
+import { HUBS, MAIN_TABS, SYSTEM_PAGES } from '@/lib/nav-hubs';
 import HubTabs from '@/components/HubTabs';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -465,6 +465,23 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
           <nav style={{ flex: 1, padding: '8px 8px 16px', overflowY: 'auto' }}>
             <input value={railQ} onChange={(e) => setRailQ(e.target.value)} placeholder="Find a page…" aria-label="Find a page"
               style={{ width: '100%', boxSizing: 'border-box', margin: '2px 0 8px', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--mc-bg-4)', background: 'var(--mc-bg-2)', color: 'var(--mc-text-1)', fontSize: 13.5 }} />
+            {/* zzz1445 — the 13 main tabs first; every other page stays in its hub below */}
+            {!railQ && (
+              <div style={{ marginBottom: 8 }} data-testid="rail-main-tabs">
+                {MAIN_TABS.map((g) => (
+                  <div key={g.group}>
+                    <div className="mc-rail-head" style={{ cursor: 'default', opacity: 0.75 }}><span>{g.group}</span></div>
+                    {g.tabs.map((t) => (
+                      <div key={t.href} className="mc-rail-row">
+                        <NavLink href={t.href} prefetch={navPrefetch(t.href, null)} title={t.what} className={`mc-rail-link${isActive(t.href) ? ' on' : ''}`}>{t.label}</NavLink>
+                        {t.us && <NavLink href={t.us} prefetch={navPrefetch(t.us, null)} title={`${t.label} — USA`} className={`mc-rail-mk${isActive(t.us) ? ' on' : ''}`}>US</NavLink>}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                <div className="mc-rail-head" style={{ cursor: 'default', borderTop: '1px solid var(--mc-bg-4)', marginTop: 6 }}><span>All pages</span></div>
+              </div>
+            )}
             {favGroup && !railQ && (
               <div style={{ marginBottom: 8 }}>
                 <div className="mc-rail-head" style={{ cursor: 'default' }}><span>⭐</span><span>Favourites</span></div>

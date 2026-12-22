@@ -49,7 +49,6 @@ export const HUBS: Hub[] = [
       { href: '/watchlists?tab=conviction', label: 'Conviction Beats', us: '/us-conviction-beats' },
       { href: '/guidance', label: 'Guidance' },
       { href: '/ai-gainers', label: 'AI Daily Gainers' },
-      { href: '/transformational-gainers', label: 'Transformational Gainers' },
       { href: '/concall-intel', label: 'Concall Intelligence', more: [{ href: '/concall-intel?tab=radar', label: 'Transformation Radar' }, { href: '/concall-intel?tab=library', label: 'Company library' }] },
       { href: '/earnings-hub', label: 'Earnings Hub', more: [{ href: '/earnings-hub?tab=calendar', label: 'Calendar' }, { href: '/earnings-scan', label: 'Earnings Scan (new)' }, { href: '/earnings-hub?tab=trigger', label: 'Earnings Trigger' }, { href: '/research', label: 'Research' }, { href: '/research?view=search', label: 'Document search' }, { href: '/research?view=desk', label: 'AI Research Desk' }] },
     ],
@@ -69,13 +68,12 @@ export const HUBS: Hub[] = [
   {
     id: 'discover', label: 'Discover', icon: '🔍', home: '/screeners', blurb: 'Find new names: screens, the lab, radars, multibaggers.',
     tabs: [
-      { href: '/ai-screeners', label: 'AI Screeners', us: '/ai-screeners?market=US', more: [{ href: '/ai-screeners?view=CV', label: 'Convergence' }, { href: '/ai-screeners?view=SD', label: 'Hold / Sell check' }] },   // zzz1396
-      { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
+      { href: '/business-change', label: 'Business Change', more: [{ href: '/business-change?view=industry', label: 'Industry news (Inflection Radar)' }, { href: '/business-change?view=companies', label: 'Companies (Transformational Gainers)' }, { href: '/business-change?view=proof', label: 'Proof (Transformation screen)' }] },   // zzz1445
+      { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=jcurve', label: 'J-Curve' }, { href: '/screeners?view=patterns', label: 'Chart patterns' }, { href: '/screeners?view=strength', label: 'RS Scanner' }, { href: '/screeners?view=ai', label: 'AI Screeners' }, { href: '/screeners?view=ai&ai=CV', label: 'Convergence' }, { href: '/screeners?view=ai&ai=SD', label: 'Hold / Sell check' }, { href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
       { href: '/company-lab', label: 'Company Lab', more: [{ href: '/stock-sheet', label: 'Stock Sheet' }] },
-      { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/hundred-baggers', label: 'Future 100-baggers' }] },
+      { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger?tab=five', label: '5-Bagger Path' }, { href: '/multibagger?tab=hundred', label: '100-Bagger screen' }, { href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/hundred-baggers', label: 'Future 100-baggers' }] },
       { href: '/capex-tracker', label: 'Capex Tracker', more: [{ href: '/capex-tracker?tab=board', label: 'Capex scoring (uploads)' }, { href: '/capex-tracker?tab=verdict', label: 'Verdict' }] },   // zzz1310c
-      { href: '/inflection-radar', label: 'Inflection Radar' },
-      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/special-situations?tab=deals', label: 'Takeover offers' }, { href: '/warrants', label: 'Warrants' }, { href: '/event-trackers', label: 'Event Trackers' }, { href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
+      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/special-situations?tab=deals', label: 'Takeover offers' }, { href: '/special-situations?tab=warrants', label: 'Warrants' }, { href: '/event-trackers', label: 'Event Trackers' }, { href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
     ],
   },
   {
@@ -84,7 +82,6 @@ export const HUBS: Hub[] = [
       { href: '/command-center', label: 'Command Center' },   // zzz1320
       { href: '/charts', label: 'Charts + Watchlist', more: [{ href: '/charts/grid', label: 'Multi-chart · Intraday' }] },
       { href: '/multibagger?tab=technicals-ind', label: 'Technicals', us: '/multibagger?tab=technicals-usa' },
-      { href: '/rs-scanner', label: 'RS Scanner' },   // zzz1310e
       { href: '/cheat-entry', label: 'Entry Desk', more: [{ href: '/cheat-entry?lens=bounce', label: 'Oversold bounces' }, { href: '/cheat-entry?lens=retest', label: 'Breakout + retest' }] },
       { href: '/options-ideas', label: 'Options Ideas' },
     ],
@@ -109,6 +106,27 @@ export const HUBS: Hub[] = [
       { href: '/library', label: 'Library', more: [{ href: '/library?view=mastery', label: 'Earnings Mastery' }, { href: '/library?view=masterclass', label: 'ET Masterclass' }, { href: '/library?view=winning', label: 'Winning Playbook' }, { href: '/library?view=baid', label: 'Baid Playbook' }, { href: '/library?view=volume', label: 'Volume Rules' }, { href: '/library?view=bottoms', label: 'Bottom Picking' }, { href: '/library?view=cycles', label: 'Market Cycles' }] },   // zzz1319 / zzz1362
     ],
   },
+];
+
+/** zzz1445 — the 13 main tabs, in the order of the question they answer (owner chose "Merge to 13", 22 Dec 2026). Alerts opens from Home. */
+export const MAIN_TABS: Array<{ group: string; tabs: Array<{ href: string; label: string; what: string; us?: string }> }> = [
+  { group: 'Today', tabs: [{ href: '/', label: 'Home', what: 'What needs you today' }] },
+  { group: 'My money', tabs: [
+    { href: '/portfolio', label: 'Portfolio Book', us: '/us-portfolio-book', what: 'What you own and where it needs a look' },
+    { href: '/command-center', label: 'Command Center', what: 'Lists, charts and the state of the book' }] },
+  { group: 'Evidence', tabs: [
+    { href: '/guidance?view=upgrades', label: 'Guidance Upgrades', what: 'Who raised the outlook' },
+    { href: '/earnings-opportunities', label: 'Earnings Opportunities', us: '/us-earnings-opportunities', what: 'New strong results' },
+    { href: '/watchlists?tab=conviction', label: 'Conviction', us: '/us-conviction-beats', what: 'The strong results worth keeping' },
+    { href: '/concall-intel?tab=library', label: 'Company Library', what: 'What a company said, in its own words' }] },
+  { group: 'Ideas', tabs: [
+    { href: '/business-change', label: 'Business Change', what: 'Industry news, companies, proof' },
+    { href: '/multibagger', label: 'Multibagger', what: 'Long-term ranking with 5- and 100-Bagger scores' },
+    { href: '/special-situations', label: 'Special Situations', what: 'Takeovers, warrants and other events' },
+    { href: '/ai-gainers', label: 'AI Daily Gainers', what: 'Why a share jumped today' }] },
+  { group: 'Charts', tabs: [
+    { href: '/charts', label: 'Chart + Watchlist', what: 'One chart, your lists' },
+    { href: '/screeners', label: 'Screeners', what: 'J-Curve, patterns, strength, AI screens' }] },
 ];
 
 /** Not a hub — reachable from the sidebar's System group only. */

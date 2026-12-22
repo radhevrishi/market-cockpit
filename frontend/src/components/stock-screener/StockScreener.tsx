@@ -82,8 +82,15 @@ const rowKey = (r: ScreenRow) => r.t;
 /** zzz994 (MC-01 display) — the latest quote differs from the scan close the averages / patterns were read from (beyond rounding). */
 const pxDiffers = (r: ScreenRow) => typeof r.scanPx === 'number' && typeof r.px === 'number' && r.scanPx > 0 && Math.abs(r.px / r.scanPx - 1) * 100 >= 0.15;
 const GROUPS: FieldGroup[] = ['Price & volume', 'Moving averages', 'Momentum', 'Trader setups', 'Volume & accumulation', 'Growth', 'Margins & returns', 'Valuation', 'Balance sheet', 'Company'];
-function firstScreen(): Screen {
+function firstScreen(startWith?: string): Screen {
   let id: string | null = null;
+  // zzz1445 — a tab of its own (J-Curve) opens its built-in screen, in the market looked at last
+  if (startWith) {
+    let m = 'US'; try { m = BUILT_IN_SCREENS.find((x) => x.id === localStorage.getItem(LAST_KEY))?.market || m; } catch { /* blocked */ }
+    const own = BUILT_IN_SCREENS.filter((x) => x.id.endsWith(`-${startWith}`));
+    const hit = own.find((x) => x.market === m) || own[0];
+    if (hit) return hit;
+  }
   try { id = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('screen') || localStorage.getItem(LAST_KEY); } catch { /* blocked */ }
   return saved0().find((x) => x.id === id) || BUILT_IN_SCREENS.find((x) => x.id === id) || BUILT_IN_SCREENS[0];
 }
@@ -93,7 +100,7 @@ const defaultSort = (screen: Screen): { key: string; dir: 1 | -1 } => {
   return trend ? { key: trendSortKey(trend), dir: trend === 'j-curve' ? -1 : 1 } : { key: 'mc', dir: -1 };
 };
 
-export default function StockScreener() {
+export default function StockScreener({ startWith }: { startWith?: string } = {}) {
   const [commoditiesOpen, setCommoditiesOpen] = useState(false);
   const [light, toggleLight] = useWorkspaceLight();   // zzz954: shared white / dark choice
   // zzz957: "exact figures only" — approximate (≈) figures fail filters instead of passing on an assumption; remembered here
@@ -102,7 +109,7 @@ export default function StockScreener() {
   // zzz969 — close-confirmed mode: price figures of the last COMPLETED session when the snapshot was read during trading
   const [closeOnly, setCloseOnly] = useState(() => { try { return localStorage.getItem('mc:screener-close-only:v1') === '1'; } catch { return false; } });
   const toggleClose = () => setCloseOnly((v) => { try { localStorage.setItem('mc:screener-close-only:v1', v ? '0' : '1'); } catch { /* this visit only */ } return !v; });
-  const [first] = useState<Screen>(() => firstScreen());
+  const [first] = useState<Screen>(() => firstScreen(startWith));
   const [draft0] = useState<Draft | null>(() => { const d = readDrafts()[first.id]; return d && Array.isArray(d.filters) ? d : null; });
   const [market, setMarket] = useState<ScreenMarket>(draft0?.market || first.market);
   const [snaps, setSnaps] = useState<Partial<Record<ScreenMarket, Snap>>>({});

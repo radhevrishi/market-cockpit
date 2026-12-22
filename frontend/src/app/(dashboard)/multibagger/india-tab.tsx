@@ -1,10 +1,14 @@
 'use client';
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { GradeKey } from '@/components/GradeKey';
+import { BaggerCell } from '@/components/ai-screeners/AiColumnParts';
+import { useAiColumns } from '@/lib/use-ai-columns';
 import ListRecord from '@/components/ListRecord';
 import { PhoneFold } from '@/components/PhoneFold';
 import { usePhone } from '@/lib/use-phone';
-import { MbPhoneRow, inFacts } from './phone-row';
+import { PhoneMore } from '@/components/PhoneMore';
+import { MbPhoneRow, baggerFacts, inFacts } from './phone-row';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getConvictionTickers } from '@/lib/conviction-beats';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';
@@ -690,7 +694,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
   }, [syncStatus?.lastSync, rows.length]);
 
   // ── SORTABLE COLUMNS ──────────────────────────────────────────────────────
-  type IndiaSort = 'score'|'pe'|'peg'|'roce'|'revCagr'|'profitCagr'|'marketCapCr'|'revenueAcceleration'|'opm'|'cfoToPat';
+  type IndiaSort = 'score'|'pe'|'peg'|'roce'|'revCagr'|'profitCagr'|'marketCapCr'|'revenueAcceleration'|'opm'|'cfoToPat'|'five'|'hundred';
   const [sortField, setSortField] = useState<IndiaSort>('score');
   const [sortAsc,   setSortAsc]   = useState(false);
   function handleSort(field: IndiaSort) {
@@ -699,6 +703,8 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
     setSortField(field);
     setSortAsc(['pe','peg','marketCapCr'].includes(field));
   }
+  // zzz1445 — 5-Bagger and 100-Bagger scores (the two long-term AI screens) next to our own score
+  const aiCols = useAiColumns('IN');
   // Sort indicator helper
   const sortIcon = (f: IndiaSort) => sortField===f ? (sortAsc?' ▲':' ▼') : '';
 
@@ -986,6 +992,8 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
         case 'revenueAcceleration': return r.revenueAcceleration ?? (sortAsc ? 1e9 : -1e9);
         case 'opm':                 return r.opm ?? (sortAsc ? 1e9 : -1e9);
         case 'cfoToPat':            return r.cfoToPat ?? (sortAsc ? 1e9 : -1e9);
+        case 'five':                return aiCols.of(r.symbol)?.eps.s ?? (sortAsc ? 1e9 : -1e9);
+        case 'hundred':             return aiCols.of(r.symbol)?.hb.s ?? (sortAsc ? 1e9 : -1e9);
         default:                    return r.score; // 'score'
       }
     };
@@ -1256,6 +1264,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             </div>
           </div>
           <ListRecord market="IN" ids={['mb:top', 'mb:low']} />
+          <GradeKey page="multibagger" />
           {/* Bucket + quick filters row */}
           <PhoneFold label="Filters" note="bucket, sector, quality, P/E">
           <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
@@ -1790,7 +1799,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
           })()}
 
           {/* Table header */}
-          {!phone && <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 120px 1fr 76px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
+          {!phone && <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 180px 82px 1fr 76px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
             {/* Clickable sort headers */}
             <span>TICKER</span><span>COMPANY</span>
             <span onClick={()=>handleSort('score')} style={{cursor:'pointer',userSelect:'none',color:sortField==='score'?ACCENT:MUTED}}>SCORE{sortIcon('score')}</span>
@@ -1798,6 +1807,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             <span onClick={()=>handleSort('pe')} style={{cursor:'pointer',userSelect:'none',color:sortField==='pe'||sortField==='peg'?YELLOW:MUTED}}>P/E{sortIcon('pe')} · <span onClick={e=>{e.stopPropagation();handleSort('peg')}} style={{cursor:'pointer'}}>PEG{sortIcon('peg')}</span></span>
             <span style={{color:guidanceMode?'var(--mc-warn)':MUTED}}>GUIDANCE{!guidanceMode&&<span style={{fontSize:9,fontWeight:400}}> ↑📡</span>}</span>
             <span>DECISION STRIP</span>
+            <span title="5-Bagger Path and 100-Bagger screen scores, 0 to 100. A tick means the company passes that screen. They describe the shape of the business, they are not a forecast."><span onClick={()=>handleSort('five')} style={{cursor:'pointer',color:sortField==='five'?ACCENT:MUTED}}>5X{sortIcon('five')}</span> · <span onClick={()=>handleSort('hundred')} style={{cursor:'pointer',color:sortField==='hundred'?ACCENT:MUTED}}>100X{sortIcon('hundred')}</span></span>
             <span onClick={()=>handleSort('revenueAcceleration')} style={{cursor:'pointer',userSelect:'none',color:sortField==='revenueAcceleration'?GREEN:MUTED}}>SQGLP PILLARS{sortIcon('revenueAcceleration')}</span>
             <span onClick={()=>handleSort('marketCapCr')} style={{cursor:'pointer',userSelect:'none',color:sortField==='marketCapCr'?'var(--mc-warn)':MUTED}}>COV{sortIcon('marketCapCr')}</span>
           </div>}
@@ -1865,7 +1875,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             );
           })()}
 
-          {filtered.map((r,idx)=>{
+          <PhoneMore items={filtered} first={15}>{(part) => part.map((r,idx)=>{
             const isExp=expandAll || expRow===r.symbol;
             // PATCH 1101d — null-safe redFlags access (Screener CSV gaps).
             const hasCrit=(r.redFlags ?? []).some(f=>f.severity==='CRITICAL');
@@ -1875,9 +1885,9 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                   <NewSeenCheckbox isNew={indNewSet.has(r.symbol)} isAcked={indAckSet.has(r.symbol)} onToggle={()=>toggleIndAck(r.symbol)} />
                 </div>
                 <button onClick={()=>setExpRow(isExp?null:r.symbol)} style={{width:'100%',background:isExp?CARD_BG:'transparent',border:'none',cursor:'pointer',textAlign:'left',padding:'12px 14px'}}>
-                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR[r.grade]} facts={inFacts(r)} open={isExp}
+                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR[r.grade]} facts={[...inFacts(r), ...baggerFacts(aiCols.of(r.symbol))]} open={isExp}
                     warn={hasCrit ? `Red flag: ${(r.redFlags ?? []).find(f=>f.severity==='CRITICAL')?.label ?? 'see below'}` : null} /> :
-                  <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 180px 1fr 76px',gap:8,alignItems:'center'}}>
+                  <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 180px 82px 1fr 76px',gap:8,alignItems:'center'}}>
                     {/* Ticker + bucket + accel badge */}
                     <div style={{display:'flex',flexDirection:'column',gap:3}}>
                       <div style={{display:'flex',alignItems:'center',gap:5}}>
@@ -2187,6 +2197,8 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                         </div>
                       ))}
                     </div>
+
+                    <BaggerCell c={aiCols.of(r.symbol)} state={aiCols.state} />
 
                     {/* SQGLP pillar bars */}
                     <div style={{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap'}}>
@@ -2783,7 +2795,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                 )}
               </div>
             );
-          })}
+          })}</PhoneMore>
         </>
       )}
 

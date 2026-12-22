@@ -2,6 +2,7 @@
 // zzz1442 — one company on a phone: what it is, the score, and the five facts that decide whether to open it. A tap opens the full
 // row below, as on a computer (the nine-column table was cut off after the score, with 270 px of height per company).
 import React from 'react';
+import type { AiCols } from '@/lib/use-ai-columns';
 import { CARD2, F, GREEN, MUTED, RED, TEXT, YELLOW } from './constants';
 
 export interface PhoneFact { k: string; v: string; good?: boolean | null }
@@ -28,6 +29,13 @@ export function inFacts(r: { yoySalesGrowth?: number; yoyProfitGrowth?: number; 
     { k: 'P/E', v: r.pe == null || r.pe <= 0 ? '—' : r.pe.toFixed(0) },
     { k: 'Size', v: r.marketCapCr == null ? '—' : `₹${Math.round(r.marketCapCr).toLocaleString('en-IN')} Cr` },
   ];
+}
+
+/** zzz1445 — the two long-term AI screens; nothing when the company is not scored. */
+export function baggerFacts(c: AiCols | null): PhoneFact[] {
+  if (!c) return [];
+  const f = (k: string, x: AiCols['eps']): PhoneFact => ({ k, v: x.s == null ? '—' : `${x.s}${x.p ? ' ✓' : ''}`, good: x.p ? true : null });
+  return [f('5-Bagger', c.eps), f('100-Bagger', c.hb)];
 }
 
 export function MbPhoneRow({ rank, symbol, company, score, grade, color, facts, warn, open }: {

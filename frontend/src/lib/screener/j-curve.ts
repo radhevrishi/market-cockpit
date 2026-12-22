@@ -5,7 +5,8 @@ import type { ScreenMarket } from './types';
 import { weeklyBars } from '../stage-analysis';
 import { pxFull, type DailyBars } from './tech';
 
-export const J_CURVE_ID = 'j-curve';
+import { J_CURVE_ID } from './j-curve-id';
+export { J_CURVE_ID };
 export const J_CURVE_NAME = 'Potential J-Curve';
 export const J_CURVE_RULES = { revenue: 20, income: 30, margin: 10, marginStep: 1, reaction: 5, weeks: 10, atrFactor: 2 } as const;
 export const J_CURVE_NOTE = 'Quarterly revenue +20% and profit +30% YoY, with operating margin improving at least 10% relative to the prior-year margin and by at least 1 percentage point (so 1.0% to 1.1% does not count). Price must be up at least 5% from the results filing-day close and at or above the weekly Volatility Stop (10-week ATR × 2). The scan uses completed sessions. Improving negative operating margins qualify.';

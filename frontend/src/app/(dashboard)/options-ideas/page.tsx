@@ -2,6 +2,7 @@
 // 🎯 Options Ideas (zzz1301) — calls and puts from price structure only (trendlines, breakout + retest, cups), graded with a
 // historical study of ~44,400 past setups (2017–2026) (lib/options-ideas). Tabs: Scanner · Analyse a company · My lists · Track record ·
 // How it works. Nothing here is a buy or sell order.
+import { GradeKey } from '@/components/GradeKey';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { IdeaCard, GradeBadge, SideBadge, HistoryLine, GRADE_COL, StructureChart, type Bar5 } from '@/components/options-ideas/IdeaCard';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';
@@ -170,6 +171,7 @@ function ScanTab({ market }: { market: Mkt }) {
       </div>
       {scan?.regime ? <div style={{ ...card, padding: '10px 14px', borderLeft: `4px solid ${scan.regime.up ? '#10B981' : '#EF4444'}`, fontSize: 14 }}><b>Market today:</b> {scan.regime.label}</div> : null}
       {msg ? <div style={{ fontSize: 13, color: 'var(--mc-text-2)' }}>{msg}</div> : null}
+      <GradeKey page="options" />
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button style={chip(grade === 'A+')} onClick={() => setGrade('A+')}>A+ only (best)</button>
         <button style={chip(grade === 'A')} onClick={() => setGrade('A')}>A+ and A</button>

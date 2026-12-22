@@ -827,7 +827,7 @@ export default function CommandCenter() {
               <div><label>Source <select className="mc-min" aria-label="AI Screener source" value={aiSources.includes(aiSource) ? aiSource : ''} onChange={e => setAiSource(e.target.value)}>
                 <option value="">All AI screens</option>
                 {aiSources.map(id => <option key={id} value={id}>{AI_SOURCE_NAMES[id] ?? id}</option>)}
-              </select></label> · <NavLink href={`/ai-screeners?market=${m}`} className="mc-mlink">Open AI Screeners</NavLink></div>
+              </select></label> · <NavLink href={`/screeners?view=ai&market=${m}`} className="mc-mlink">Open AI Screeners</NavLink></div>
             </> : newSetups ? <>
               <b>{addDays(setupsToday, -6)} through {setupsToday}</b> · market calendar.
               {setupError ? ' New setup history could not be refreshed.' : !newRead ? ' Loading setup history…' : !newRead.baseline

@@ -13,6 +13,8 @@
 // getting correct data'.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
+import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { resolveFyYear } from '@/lib/calendar-dates';
 import { pendingReasonMap, pendingReasonWord, settledPendingWhy, pendingDayIsOld, shownOnOtherDay } from '@/lib/eo-pending-reason';   // zzz879
@@ -1814,6 +1816,9 @@ export default function EarningsOpportunitiesPage() {
   const entry = useEntryStatus(deTickers, 'IN');
   const [readyOnly, setReadyOnly] = useState(false);
   const isReady = (s: any) => readyStage2(entry.of(s?.ticker));
+  // zzz1445 — the Earnings Momentum screen as a filter here (it was a tab of AI Screeners only)
+  const [emOnly, setEmOnly] = useState(false);
+  const aiCols = useAiColumns('IN', emOnly);
   const deIdx = useMemo(() => ({ ...deIdxRaw }), [deIdxRaw, Object.keys(deIdxRaw).length, deAnswered.size]);   // eslint-disable-line react-hooks/exhaustive-deps
   // zzz1089 — cards with no D/E in the snapshot, or no cash figures (non-banks), read the company's own screener.in page
   const fbTickers = useMemo(() => {
@@ -1862,11 +1867,12 @@ export default function EarningsOpportunitiesPage() {
     if (capFilter !== 'all') stocks = stocks.filter((s: any) => capInRange(s.market_cap_cr, capFilter));
     if (smallMidOnly) stocks = stocks.filter((s: any) => passesSmallMid(s.market_cap_cr, true));   // zzz898
     if (readyOnly) stocks = stocks.filter(isReady);
+    if (emOnly) stocks = stocks.filter((s: any) => passesMomentum(aiCols.of(s.ticker)));
     // zzz703 — pattern filter, applied last so it composes with the rest.
     if (patternOnly) stocks = stocks.filter((s: any) => classifyGradedRow(s)?.pattern === patternOnly);
     return stocks;
   };
-  const anyRowFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly;
+  const anyRowFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly || emOnly;
   /** Within one tier, the order the active filter implies — else FRESHEST
    *  FIRST (zzz815, the owner's default): latest filing time on top, a card
    *  with only a date goes last within that date. */
@@ -1885,7 +1891,7 @@ export default function EarningsOpportunitiesPage() {
     const passSet = new Set<any>(applyRowFilters(win.entries as unknown as ParsedEarning[]));
     return dedupeWindowEntries(win.entries, (e) => passSet.has(e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly, readyOnly, entry]);
+  }, [windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
   /** zzz817 — the tier chips' counts, with every OTHER filter applied, so a
    *  chip always says how many cards clicking it shows. */
   const tierChipCounts: Record<EarningsTier, number> = windowOn
@@ -1921,14 +1927,15 @@ export default function EarningsOpportunitiesPage() {
     if (capFilter !== 'all' && !capInRange(s.market_cap_cr, capFilter)) out.push(`cap filter: ${capFilter}`);
     if (!passesSmallMid(s.market_cap_cr, smallMidOnly)) out.push('Small & mid only (market cap ≥ ₹30,000 Cr)');   // zzz898
     if (patternOnly && classifyGradedRow(s)?.pattern !== patternOnly) out.push(`pattern ${patternOnly}`);
+    if (emOnly && !passesMomentum(aiCols.of(s.ticker))) out.push(`Earnings momentum (${momentumDetail(aiCols, s.ticker)})`);
     if (readyOnly && !isReady(s)) out.push(`Stage 2, not extended (${entry.of(s.ticker)?.label || 'loading'})`);
     // zzz817 — the tier chips filter too.
     if (tierSel.length > 0 && !passesTier(s, tierSel)) out.push(`tier filter: ${tierSel.join(' + ')}`);
-    const anyFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly || tierSel.length > 0;
+    const anyFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly || emOnly || tierSel.length > 0;
     if (!anyFilter && s.tier && !expanded[s.tier as EarningsTier]) out.push(`tier ${s.tier} collapsed`);
     if (viewMode !== 'GRADED') out.push('Calendar view open');
     return out;
-  }, [eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly, readyOnly, entry]);
+  }, [eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
   const [searchPin, setSearchPin] = useState<{ ticker: string; nonce: number } | null>(null);
   const pinTicker = useCallback((ticker: string) => {
     setViewMode('GRADED');
@@ -2716,6 +2723,7 @@ Source label: ${coverageStats.source}`}
               return <ReadyChip on={on} top={isTopTiersSel(tierSel)} n={top.filter(isReady).length} of={top.length} wait={wait}
                 onClick={() => { if (on) { setReadyOnly(false); setTierSel((sel) => (isTopTiersSel(sel) ? [] : sel)); } else { setReadyOnly(true); setTierSel((sel) => (isTopTiersSel(sel) ? sel : toggleTopTiers([]))); } }} />;
             })()}
+            <MomentumChip on={emOnly} ai={aiCols} onClick={() => setEmOnly((v) => !v)} />
             {counts.map((c) => {
               const on = tierSel.includes(c.tier);
               const m = TIER_META[c.tier];
@@ -3219,12 +3227,12 @@ Source label: ${coverageStats.source}`}
           );
         })()}
         {/* zzz818 — a tier chip that leaves nothing on this date says so. */}
-        {viewMode === 'GRADED' && !windowOn && (tierFilterOn || readyOnly) && view.candidates_total > 0
+        {viewMode === 'GRADED' && !windowOn && (tierFilterOn || readyOnly || emOnly) && view.candidates_total > 0
           && TIER_ORDER.every((t) => !passesTier({ tier: t }, tierSel) || applyRowFilters(view.by_tier[t] || []).length === 0) && (
           <div className="eo-tier-empty" style={{ color: 'var(--mc-text-2)', fontSize: 13, padding: '24px', textAlign: 'center', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 'var(--mc-radius)' }}>
             {tierFilterOn ? tierEmptyMessage(tierSel, 'date') : 'No results on this date pass the current filters'}.{' '}
             {tierFilterOn && <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Show all tiers</button>}
-            <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />
+            <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />{emOnly && <span> The filter “Earnings momentum” is on. <button type="button" onClick={() => setEmOnly(false)} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Turn it off</button></span>}
           </div>
         )}
         {viewMode === 'GRADED' && !windowOn && TIER_ORDER.map((tier) => {
@@ -3432,7 +3440,7 @@ Source label: ${coverageStats.source}`}
                 <div style={{ color: 'var(--mc-text-3)', fontSize: 13, padding: '28px', textAlign: 'center', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 'var(--mc-radius)' }}>
                   {tierFilterOn ? tierEmptyMessage(tierSel, 'window') + '.' : `${win.rows.length} companies in the window — none pass the current filters.`}
                   {tierFilterOn && <> <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Show all tiers</button></>}
-                  <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />
+                  <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />{emOnly && <span> The filter “Earnings momentum” is on. <button type="button" onClick={() => setEmOnly(false)} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Turn it off</button></span>}
                 </div>
               )}
 

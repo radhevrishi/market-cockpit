@@ -91,7 +91,8 @@ import { HomeStatusStrip } from './_home/HomeStatusStrip';   // zzz1065 — stat
 import { ToolsDrawer } from './_home/ToolsDrawer';
 import MorningBrief from './_home/MorningBrief';   // zzz1363 — morning start
 import AllocationSignals from './_home/AllocationSignals';
-import { HubTiles } from './_home/HubTiles';   // zzz1294           // zzz1065 — searchable All tools drawer
+import { usePhone } from '@/lib/use-phone';
+import { HubTiles, MainTabs } from './_home/HubTiles';   // zzz1294           // zzz1065 — searchable All tools drawer
 import { sessionMemo, peekSessionMemo } from '@/lib/session-memo';
 
 const HOME_TECH_TIERS_KEY = 'home:tech-tiers:v1';
@@ -4324,15 +4325,22 @@ function FavouritesGrid() {
 const LEGACY_OPEN_KEY = 'mc:home:legacy-open:v1';
 export default function HomeDashboard() {
   const [legacy, setLegacy] = useState(false);
+  const phone = usePhone();
   useEffect(() => { try { setLegacy(localStorage.getItem(LEGACY_OPEN_KEY) === '1'); } catch { /* private mode */ } }, []);
   const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
   return (
     <div style={{ padding: '14px clamp(12px, 1.6vw, 28px) 40px', width: '100%', boxSizing: 'border-box' }}>
+      {/* zzz1445 — on a phone there is no side menu: the 13 main tabs are one tap away at the top */}
+      {phone && <details style={{ marginBottom: 12, border: '1px solid var(--mc-border-2)', borderRadius: 10, padding: '10px 12px', background: 'var(--mc-bg-1)' }}>
+        <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 800, color: 'var(--mc-text-1)' }}>Your 13 main tabs</summary>
+        <div style={{ marginTop: 10 }}><MainTabs /></div>
+      </details>}
       <MorningBrief afterBook={<AllocationSignals />} />
       {!legacy && (
         <div style={{ marginTop: 18 }}>
-          <div style={{ fontSize: 11, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: 6 }}>⭐ Main hubs</div>
-          <HubTiles />
+          <h2 style={{ fontSize: 16, color: 'var(--mc-text-1)', fontWeight: 800, margin: '0 0 8px' }}>Your 13 main tabs</h2>
+          <MainTabs />
+          <details><summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--mc-text-3)', padding: '4px 0 8px' }}>All other pages</summary><HubTiles /></details>
         </div>
       )}
       <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 10 }}>
