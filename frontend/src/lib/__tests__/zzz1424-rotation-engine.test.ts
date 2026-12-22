@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { ScreenRow } from '../screener/types';
 import { WEIGHTS, type Mkt } from '../rotation-engine/config';
 import { basePart, capOf, growthPart, instPart, median, percentiles, ramp, rsPart, scoreRow, stagePart } from '../rotation-engine/score';
-import { above50Before, boardOf, capWeighted, estimate, groupStats, industryId, quadOf, quadShown, type Member } from '../rotation-engine/groups';
+import { above50Before, addMainNames, buildGroups, inGroup, themeOf, boardOf, capWeighted, estimate, groupStats, industryId, quadOf, quadShown, type Member } from '../rotation-engine/groups';
 import { marketState } from '../rotation-engine/regime';
 import { buildSignals, isUp, smartLists, stateOf, tightBreakout } from '../rotation-engine/signals';
 import { addTrack, trackOf, TRACK_WINDOW } from '../rotation-engine/track';
@@ -150,4 +150,18 @@ test('index return over the same window as the stocks', () => {
   for (let i = 0; i < 400; i++) { d.push(new Date(Date.UTC(2025, 10, 20) + i * 86400000).toISOString().slice(0, 10)); c.push(100 + i); }
   const r = benchReturns({ d, c, v: c }, d[399]);
   assert.equal(r.m1, Math.round((499 / 468 - 1) * 10000) / 100); assert.ok(r.y1! > 0);
+});
+
+test('zzz1427: every theme that is shown has companies to click through to', () => {
+  const r = (t: string, ind: string) => themeOf({ t, n: `${t} Ltd`, ind, sec: null } as never, 'IN');
+  assert.equal(r('MODIS', 'Residential, Commercial Projects'), 'in-realty'); assert.equal(r('AAA', 'Civil Construction'), 'in-infra');
+  assert.equal(r('SKYGOLD', 'Civil Construction'), 'in-retail');   // a hand-checked name wins over the label
+  const a = [mem({ t: 'CRWD', th: 'us-software', ind: 'ind:Software' }), mem({ t: 'ZS', th: 'us-software', ind: 'ind:Software' }), ...Array.from({ length: 6 }, (_, i) => mem({ t: `S${i}`, th: 'us-software', ind: 'ind:Software' }))];
+  addMainNames(a, 'US'); addMainNames(a, 'US');
+  assert.equal(a[0].s.th, 'us-software'); assert.equal(inGroup(a[0].s, 'us-cyber'), true); assert.equal(inGroup(a[2].s, 'us-cyber'), false);
+  assert.equal(a[0].s.also!.filter((x) => x === 'us-cyber').length, 1);
+  assert.equal(a.some((x) => x.s.also?.includes('us-software')), false);   // a full theme is left alone
+  const g = buildGroups(a, 'US', [{ id: 'us-cyber', rsRatio: 101, rsMomentum: 101, quadrant: 'Leading' }, { id: 'us-copper', rsRatio: 101, rsMomentum: 101, quadrant: 'Leading' }]);
+  const cyber = g.find((x) => x.id === 'us-cyber')!;
+  assert.equal(cyber.n, 2); assert.equal(cyber.main, true); assert.equal(g.some((x) => x.id === 'us-copper'), false);
 });

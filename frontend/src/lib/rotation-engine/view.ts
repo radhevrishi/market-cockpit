@@ -2,7 +2,7 @@
 import { tvSymbol } from '../chart-watchlist';
 import { buildTvExport } from '../us-tradingview';
 import { SMALL_MID, type Mkt } from './config';
-import { quadShown } from './groups';
+import { inGroup, quadShown } from './groups';
 import type { GroupRow, Quad, StockRow } from './types';
 
 export type SortKey = 's' | 'rs' | 'rs4' | 'x1' | 'x3' | 'x6' | 'x12' | 'dd' | 'ct' | 'chg' | 'mc' | 'rev' | 'eps' | 'dl' | 'udv' | 't';
@@ -11,7 +11,7 @@ export const NO_FILTER: LeaderFilter = { group: null, list: null, smallMid: true
 
 export function filterStocks(a: readonly StockRow[], f: LeaderFilter, m: Mkt): StockRow[] {
   const q = f.q.trim().toUpperCase();
-  return a.filter((x) => (!f.group || x.th === f.group || x.ind === f.group)
+  return a.filter((x) => (!f.group || inGroup(x, f.group))
     && (!f.list || f.list.has(x.t))
     && (!f.smallMid || x.mc <= SMALL_MID[m])
     && (!f.stage2 || x.st === 2)

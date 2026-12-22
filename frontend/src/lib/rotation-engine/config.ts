@@ -3,7 +3,7 @@
 // a higher score did better afterwards; until that record says so the page calls the score "not proven".
 export type Mkt = 'US' | 'IN';
 
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;   // 2 = every theme has companies (zzz1427)
 
 /** Points per part; they add up to 100. */
 export const WEIGHTS = { rs: 35, stage: 20, inst: 20, base: 15, growth: 10 } as const;

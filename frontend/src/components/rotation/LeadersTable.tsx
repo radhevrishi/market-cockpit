@@ -112,7 +112,7 @@ function Detail({ x, p, market, nameOf, onClose, onGroup }: { x: StockRow; p: Ro
     <aside className="rot-detail" aria-label={`${x.t} score`}>
       <div className="rot-detail-top">
         <div><b>{x.t}</b> {x.n} <span>{money(x.mc, market)}, {p.market === 'IN' ? `₹${x.adv} Cr` : `$${x.adv}M`} traded a day</span></div>
-        <div>{x.th ? <Chip onClick={() => onGroup(x.th!)}>{nameOf(x.th)}</Chip> : null}{x.ind && p.groups.some((g) => g.id === x.ind) ? <Chip onClick={() => onGroup(x.ind!)}>{nameOf(x.ind)}</Chip> : null}
+        <div>{x.th ? <Chip onClick={() => onGroup(x.th!)}>{nameOf(x.th)}</Chip> : null}{(x.also || []).map((id) => <Chip key={id} onClick={() => onGroup(id)}>{nameOf(id)}</Chip>)}{x.ind && p.groups.some((g) => g.id === x.ind) ? <Chip onClick={() => onGroup(x.ind!)}>{nameOf(x.ind)}</Chip> : null}
           <Link href={`/charts?${q}`}>Chart</Link><Link href={`/company-lab?add=${p.market}:${encodeURIComponent(x.t)}`}>Company Lab</Link><button type="button" className="rot-chip" onClick={onClose} aria-label="Close">✕</button></div>
       </div>
       <div className="rot-parts">

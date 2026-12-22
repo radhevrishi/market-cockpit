@@ -64,7 +64,7 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel }: { p:
           return (
             <div key={g.id} role="row" tabIndex={0} aria-selected={sel === g.id} className={`rot-gr${sel === g.id ? ' on' : ''}${hover === g.id ? ' hov' : ''}`} style={grid}
               onClick={() => pick(g.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g.id); } }} onMouseEnter={() => setHover(g.id)} onMouseLeave={() => setHover(null)}>
-              <span className="rot-name" title={g.name}>{g.emoji} {g.name} <small>{g.n}</small></span>
+              <span className="rot-name" title={g.name}>{g.emoji} {g.name} <small title={g.main ? 'Main names of this theme only' : undefined}>{g.n}{g.main ? ' main' : ''}</small></span>
               <span><QuadTag q={quadShown(g)} was={g.board?.from} soft={!g.board} />{h && h.speed ? <small title={`Moved ${h.speed} in the last week`}> {h.arrow}</small> : null}</span>
               {cols.map(([k]) => {
                 if (k === 'x3' || k === 'x1' || k === 'dlv') { const v = g[k]; return <span key={k} style={{ color: toneOf(v) }}>{n1(v)}</span>; }

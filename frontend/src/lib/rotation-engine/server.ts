@@ -13,7 +13,7 @@ import { THEME_ROTATION_KEY, THEME_ROTATION_LAST_KEY } from '../theme-rotation/c
 import { benchBars, buildMarket, LR_VERSION, type MarketPayload } from '../market-leadership/server';
 import type { Bars } from '../market-leadership/core';
 import { ENGINE_VERSION, LIQUID, STALE_DAYS, type Mkt, type PartKey } from './config';
-import { buildGroups, industryId, regionOf, themeOf, type Member } from './groups';
+import { addMainNames, buildGroups, industryId, regionOf, themeOf, type Member } from './groups';
 import { marketState } from './regime';
 import { isNum, offHigh, percentiles, PERF_FIELD, scoreRow, type BenchRet, type Horizon } from './score';
 import { buildSignals, smartLists, stateOf, type DayState } from './signals';
@@ -137,6 +137,7 @@ export async function buildRotation(m: Mkt): Promise<RotationPayload> {
   await yieldToServer();
   const themes = Array.isArray(board?.themes) ? (board!.themes as Parameters<typeof buildGroups>[2]) : null;
   if (!themes?.length) notes.push('The theme board is not built yet: themes are placed from their members only, without a trail.');
+  addMainNames(members, m);
   const groups = buildGroups(members, m, themes);
   const left = { ...pick.left, noScore: members.filter((x) => x.s.s == null).length, circuit: members.filter((x) => x.s.fl.includes('circuit')).length };
 

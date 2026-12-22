@@ -7,6 +7,8 @@ export interface StockRow {
   t: string; n: string; ex: string | null;
   /** curated theme id, and industry group id ("ind:<industry>") */
   th: string | null; ind: string | null;
+  /** further themes this company is a main name of (Cybersecurity inside Software); only for themes the classifier leaves empty */
+  also?: string[];
   mc: number; adv: number; px: number; chg: number | null;
   s: number | null; cov: number; p: Record<PartKey, [number, number]>; cap: string | null;
   /** RS rank inside the liquid market now, 5 and 20 sessions ago (1–99) */
@@ -24,6 +26,8 @@ export interface StockRow {
 export interface GroupRow {
   id: string; name: string; emoji: string; kind: 'theme' | 'industry'; group: string;
   n: number;
+  /** true = the theme lists its main names only, not every company in it */
+  main?: boolean;
   /** rotation from the theme board (price series against the index); null for industry groups */
   board: { x: number; y: number; quad: Quad; trail: Array<{ x: number; y: number }>; vel: number | null; from: Quad | null } | null;
   /** rotation read from all liquid members in our own data: 3-month lead over the index, and whether the last month ran faster */

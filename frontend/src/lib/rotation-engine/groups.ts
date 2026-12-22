@@ -3,7 +3,7 @@
 //   industry  the exchange's own industry label; any label with 5+ liquid companies becomes a group by itself, so a new corner
 //             of the market shows up without anybody adding it
 import { classifyThemeDetailed } from '../theme-classify';
-import { themesForRegion } from '../theme-universe';
+import { drillSymbolsFor, themesForRegion } from '../theme-universe';
 import type { ScreenRow } from '../screener/types';
 import { MIN_GROUP, SCORE_BANDS, type Mkt } from './config';
 import { isNum, median } from './score';
@@ -12,11 +12,30 @@ import type { GroupRow, Quad, StockRow } from './types';
 export const regionOf = (m: Mkt) => (m === 'IN' ? 'india' : 'us') as 'india' | 'us';
 const VAGUE = /^(n\/?a|other|others|unknown|miscellaneous|diversified|blank checks?|shell compan(y|ies))$/i;
 export const industryId = (ind: string | null | undefined): string | null => { const s = (ind || '').trim(); return s && !VAGUE.test(s) ? `ind:${s}` : null; };
+/** Exchange labels the shared classifier files elsewhere ("Residential, Commercial Projects" is not consumer services). */
+const IN_LABEL: ReadonlyArray<[RegExp, string]> = [[/^residential, commercial projects$|^real estate related services$/i, 'in-realty'], [/^civil construction$/i, 'in-infra']];
 export function themeOf(r: Pick<ScreenRow, 't' | 'n' | 'ind' | 'sec'>, m: Mkt): string | null {
   const c = classifyThemeDetailed(r.sec, r.ind, regionOf(m), r.t, r.n);
+  if (m === 'IN' && c?.via !== 'override') { const l = IN_LABEL.find(([re]) => re.test((r.ind || '').trim())); if (l) return l[1]; }
   // a match on the company name or ticker alone is a guess: fine for a tile, not for moving a group's figures
   return c && c.via !== 'name' && c.via !== 'ticker' ? c.theme : null;
 }
+
+/** Narrow themes (Cybersecurity, Cloud, Copper …) share an industry label with a wider one, so the classifier files nobody under
+ *  them. They get their main names from the site's theme list; those companies stay in their wider theme as well. */
+export function addMainNames(members: readonly Member[], m: Mkt): void {
+  const count = new Map<string, number>(), by = new Map<string, Member>();
+  for (const x of members) { by.set(x.s.t.toUpperCase(), x); if (x.s.th) count.set(x.s.th, (count.get(x.s.th) ?? 0) + 1); }
+  for (const t of themesForRegion(regionOf(m))) {
+    if ((count.get(t.id) ?? 0) >= MIN_GROUP) continue;
+    for (const sym of drillSymbolsFor(t)) {
+      const s = by.get(sym.toUpperCase().replace(/\.(NS|BO)$/, ''))?.s;
+      if (s && s.th !== t.id && !s.also?.includes(t.id)) (s.also ??= []).push(t.id);
+    }
+  }
+}
+/** Does the company belong to this theme or industry? */
+export const inGroup = (s: Pick<StockRow, 'th' | 'ind' | 'also'>, id: string): boolean => s.th === id || s.ind === id || !!s.also?.includes(id);
 
 export const quadOf = (x: number, y: number): Quad => (x >= 100 ? (y >= 100 ? 'Leading' : 'Weakening') : y >= 100 ? 'Improving' : 'Lagging');
 const clip = (v: number, a: number) => Math.max(-a, Math.min(a, v));
@@ -81,13 +100,14 @@ export function boardOf(t: BoardTheme | undefined): GroupRow['board'] {
 export function buildGroups(members: readonly Member[], m: Mkt, board: ReadonlyArray<BoardTheme> | null): GroupRow[] {
   const by = new Map<string, Member[]>();
   const put = (k: string | null, x: Member) => { if (!k) return; const a = by.get(k); if (a) a.push(x); else by.set(k, [x]); };
-  for (const x of members) { put(x.s.th, x); put(x.s.ind, x); }
+  for (const x of members) { put(x.s.th, x); put(x.s.ind, x); for (const id of x.s.also || []) put(id, x); }
   const boards = new Map((board || []).map((t) => [t.id, t]));
   const out: GroupRow[] = [];
   for (const t of themesForRegion(regionOf(m))) {
     const mem = by.get(t.id) || [], b = boardOf(boards.get(t.id));
-    if (mem.length < 3 && !b) continue;
-    out.push(groupStats(t.id, t.name, t.emoji, 'theme', t.group, mem, b));
+    if (!mem.length || (mem.length < 3 && !b)) continue;   // a theme without a single company has no leaders to show
+    const g = groupStats(t.id, t.name, t.emoji, 'theme', t.group, mem, b);
+    out.push(mem.some((x) => x.s.also?.includes(t.id)) ? { ...g, main: true } : g);
   }
   for (const [id, mem] of by) if (id.startsWith('ind:') && mem.length >= MIN_GROUP) out.push(groupStats(id, id.slice(4), '', 'industry', 'Industry', mem, null));
   return out;
