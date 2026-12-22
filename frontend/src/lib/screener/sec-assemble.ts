@@ -242,12 +242,14 @@ const instantShift = (I: string, k: number): string => { const m = /^CY(\d{4})Q(
 /** zzz1419 — borrowings only (no operating leases: the score was tested without them). null = no debt line filed. */
 function borrowingsAt(fd: FrameData, cik: number, I: string): number | null {
   const nonCur = valueAt(fd, DEBT_NONCUR, cik, I), cur = valueAt(fd, DEBT_CUR, cik, I), cl = valueAt(fd, DEBT_CL, cik, I), clCur = valueAt(fd, DEBT_CL_CUR, cik, I);
+  const all = valueAt(fd, ['DebtCurrent'], cik, I);   // zzz1426: already holds the short-term borrowings, which were counted twice
   const long = [valueAt(fd, DEBT_TOTAL, cik, I), nonCur != null || cur != null ? (nonCur ?? 0) + (cur ?? 0) : null, cl != null ? cl + (clCur ?? 0) : null].filter(fin);
   const st = valueAt(fd, STB, cik, I);
-  return long.length || st != null ? (long.length ? Math.max(...long) : 0) + (st ?? 0) : null;
+  const stIn = st != null && all != null && all >= st && long.length > 0 && Math.max(...long) === (nonCur ?? 0) + (cur ?? 0);
+  return long.length || st != null ? (long.length ? Math.max(...long) : 0) + (stIn ? 0 : st ?? 0) : null;
 }
 /** zzz1419 — up to three fiscal years for the forensic score, newest first. `ends` = each year's balance-sheet label. */
-function forensicYears(fd: FrameData, cik: number, A: string, IA: string): Array<FrYear | null> {
+export function forensicYears(fd: FrameData, cik: number, A: string, IA: string): Array<FrYear | null> {
   const m = (v: number | null) => (v == null ? null : v / M);
   return [0, 1, 2].map((k) => {
     const y = `CY${Number(A.slice(2)) - k}`, I = instantShift(IA, -4 * k);

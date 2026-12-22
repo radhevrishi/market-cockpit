@@ -226,7 +226,8 @@ export interface ScreenRow {
   fscAt?: string;            // year-end of the accounts used
   fscW?: FrWarning[];        // [check, points off, figure], biggest first
   fscK?: string;             // checks known / total
-  fscN?: 'lender' | 'thin';  // why there is no score
+  fscM?: string[]; fscQ?: Array<[string, number]>;  // checks not read · cash notes without points (zzz1426)
+  fscN?: 'lender' | 'thin' | 'old';  // why there is no score
 }
 
 export interface ScreenSnapshot {

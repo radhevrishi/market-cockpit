@@ -1,6 +1,6 @@
 'use client';
 // zzz1419 — the forensic score as a chip and as a short list of its warnings (lib/forensic-risk.ts).
-import { FR_COLOR, FR_WORD, forensicTip, type ForensicRead } from '@/lib/forensic-risk';
+import { FR_COLOR, FR_WORD, forensicTip, unreadLine, type ForensicRead } from '@/lib/forensic-risk';
 
 export function ForensicChip({ f, label, words = true }: { f: ForensicRead; label?: string; words?: boolean }) {
   const lab = label ? <b>{label} </b> : null;
@@ -20,7 +20,8 @@ export function ForensicPanel({ f, style }: { f: ForensicRead; style?: React.CSS
       {f.warnings.length > 0 && <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
         {f.warnings.map((w) => <li key={w.id}>{w.text} <span style={{ opacity: 0.7 }}>(−{w.points})</span></li>)}
       </ul>}
-      {f.score != null && <div style={{ fontSize: 11.5, opacity: 0.75, marginTop: 2 }}>100 = no warning sign. Yearly accounts{f.at ? ` to ${f.at}` : ''}, {f.checked?.replace('/', ' of ')} checks known. It cannot see fraud hidden in clean-looking accounts.</div>}
+      {f.notes.length > 0 && <div data-testid="forensic-notes" style={{ marginTop: 3 }}><b>Also look at</b> (no points off): {f.notes.join(' · ')}</div>}
+      {f.score != null && <div style={{ fontSize: 11.5, opacity: 0.75, marginTop: 2 }}>100 = no warning sign of bankruptcy. Yearly accounts{f.at ? ` to ${f.at}` : ''}, {f.checked?.replace('/', ' of ')} checks known.{unreadLine(f)} It cannot see fraud hidden in clean-looking accounts.</div>}
     </div>
   );
 }

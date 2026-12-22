@@ -21,7 +21,9 @@ import { resultKey, type LatestResultIndex } from './latest-result';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { jCurveSnapshotFields } from './j-curve';
 import { strongCloseRowFields } from './strong-close';
-import { forensicLender, forensicRowFields } from '../forensic-risk';
+import { accountsAgeDays, forensicLender, forensicRisk, forensicRowFields, FR_MAX_AGE_DAYS, type FrYear } from '../forensic-risk';
+import { betterForensic, capIn, type FrFacts } from './forensic-facts';
+import { loadForensicFacts, usdPerUnit, type FactsNeed } from './forensic-facts-server';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -270,7 +272,8 @@ export async function loadProfiles(market: 'US' | 'IN', tickers: string[], notes
 /** Pure: one screener row per listed company from the pieces the build read (used by the build and by the cross-check). */
 export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>, fd: FrameData, periods: ReturnType<typeof framePeriods>,
   tech: Map<string, TechStored>, closes: Map<string, number[]>, profiles: Map<string, Prof>, cfq: Map<string, CfStored> = new Map(),
-  results: LatestResultIndex = {}, currentSession = lastCompletedSession('US', new Date())): { rows: ScreenRow[]; noSec: number } {
+  results: LatestResultIndex = {}, currentSession = lastCompletedSession('US', new Date()),
+  facts: ReadonlyMap<string, FrFacts> = new Map(), usdPer: ReadonlyMap<string, number> = new Map()): { rows: ScreenRow[]; noSec: number } {
   const ysym = (t: string) => t.replace(/[./]/g, '-');
   const rows: ScreenRow[] = [];
   let noSec = 0;
@@ -280,6 +283,8 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
     const cf = cfq.get(r.t);
     const f = cik ? usFigures(fd, cik, periods, cf ? { cfo: cf.cfo, cx: cf.cx } : null) : null;
     if (!f?.q) noSec++;
+    // zzz1426 — the forensic score reads the company's own SEC file where that is newer or more complete than the frames
+    const own = facts.get(r.t), fr = betterForensic<{ at: string | null; years: Array<FrYear | null>; cur?: string | null }>(f?.fr ?? null, own?.at ? own : null, (x) => forensicRisk('US', x.years)?.known ?? 0);
     const p = profiles.get(r.t);
     const tf = tech.get(r.t);
     const c = closes.get(key) || [];
@@ -322,7 +327,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
       ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
       ...rowTvFields(tf, 'US'),   // zzz984 — the owner's TradingView script fields
-      ...forensicRowFields('US', f?.fr, { marketCap: mc, lender: forensicLender(r.sec, r.ind) }),   // zzz1419
+      ...forensicRowFields('US', fr, { marketCap: capIn(mc, fr?.cur, usdPer), lender: forensicLender(r.sec, r.ind) }),   // zzz1419
       ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, ...(f.fcfPsY ? { fcfPsY: f.fcfPsY } : {}) } : {}),
       ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),
       // zzz1045e — the true trailing-12-month FCF margin and its Rule of 40 (new fields; fcfmTTM / r40 above keep their meaning)
@@ -374,6 +379,17 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   // zzz1045e — cash-flow quarters: at most 2.5 minutes a run (largest companies first; afterwards only companies with a new quarter)
   const cfq = await loadCashFlowQuarters(universe.flatMap((r) => { const cik = ciks.get(ysym(r.t)); return cik ? [{ t: r.t, cik, mc: r.mc }] : []; }), fd, periods, notes,
     Math.max(0, Math.min(2.5 * 60_000, deadline - Date.now() - 2.5 * 60_000)));
+  // zzz1426 — forensic score: which companies need their own SEC file (nothing, something or only old accounts in the frames)
+  const need: FactsNeed[] = [];
+  for (let k = 0; k < universe.length; k++) {
+    const r = universe[k], cik = ciks.get(ysym(r.t));
+    if (k % 100 === 99) await yieldToServer();
+    if (!cik || forensicLender(r.sec, r.ind)) continue;
+    const fr = usFigures(fd, cik, periods, null)?.fr, s = fr ? forensicRisk('US', fr.years) : null;
+    if (!s || s.known < s.total || (accountsAgeDays(fr!.at) ?? 0) > FR_MAX_AGE_DAYS) need.push({ t: r.t, cik, mc: r.mc, known: s?.known ?? 0 });
+  }
+  const facts = await loadForensicFacts(need, notes, Math.max(0, Math.min(4 * 60_000, deadline - Date.now() - 75_000)));
+  const usdPer = await usdPerUnit([...facts.values()].flatMap((x) => (x.cur ? [x.cur] : [])));
   const profiles = await loadProfiles('US', universe.filter((r) => (r.mc ?? 0) >= 100).map((r) => r.t), notes, Math.max(30_000, deadline - Date.now() - 30_000));
 
   // zzz957: in slices, letting other requests in between (the build runs inside the web server)
@@ -381,7 +397,7 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
   let noSec = 0;
   const currentSession = lastCompletedSession('US', new Date());
   for (let k = 0; k < universe.length; k += 200) {
-    const part = assembleUsRows(universe.slice(k, k + 200), ciks, fd, periods, tech, closes, profiles, cfq, results, currentSession);
+    const part = assembleUsRows(universe.slice(k, k + 200), ciks, fd, periods, tech, closes, profiles, cfq, results, currentSession, facts, usdPer);
     rows.push(...part.rows); noSec += part.noSec;
     await yieldToServer();
   }

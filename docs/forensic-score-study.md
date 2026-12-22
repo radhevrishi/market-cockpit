@@ -52,3 +52,12 @@ The first India result (71% in DANGER, 93% at 60 or less, area 0.91, 28 companie
 - The market-value check was tested only on the public US set; the live score uses it in both markets.
 - Banks, NBFCs, insurers and REITs are not scored.
 - Yearly accounts only: a rescue or a collapse since the last year-end is not in the score.
+
+## Check of 22 Dec 2026 (zzz1426), after "RATNAVEER 90: are you sure?"
+- **RATNAVEER was too high.** 90 rested on 10 of 12 checks; the three-year checks stayed unread because the page's 2024 year is the parent company's own accounts ("Mar 2024 (S)", before group accounts existed). Read with that year, a second warning fires (borrowed more while three years burned cash) and the score is about 82. Such years now count as earlier years. Known weakness: the step from parent-only to group accounts can itself add some debt.
+- **USA, 58 companies against their own SEC filing:** where all 12 checks were known the score was the same every time. Differences came only from unread checks or a newer year.
+- **Unread checks are named** in the tooltip and in the opened row, because with them the score could be lower.
+- **Accounts older than 20 months are not scored** (some were from 2018); the chip says so.
+- **80+ is called "Low risk", not "Strong"**: the score says how little a company looks like one that goes bankrupt, not how good it is.
+- **Cash notes, no points:** profit that did not arrive as cash, three years of negative free cash flow, equity from new shares. They were not part of the back-test, so they do not change the score.
+- **Second source for the USA:** the yearly accounts from the company's own SEC file, for foreign companies (IFRS, other currencies), partnerships and companies with a new SEC number (Exxon, Sysco). Nothing is estimated: a line that is not filed stays unknown.

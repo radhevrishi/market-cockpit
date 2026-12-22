@@ -214,14 +214,18 @@ export function inFigures(html: string, s: InSchedules = {}): InFigures { return
 export function inForensicYears(raw: InRaw): NonNullable<InFigures['fr']> | null {
   const { a: A, bs: BS, cf: CF, r: R } = raw.T;
   if (!A || !BS) return null;
+  // zzz1426: "Mar 2024 (S)" = a year from before the company published group accounts (parent company only). It is that year's
+  // full set of accounts, so it counts as an earlier year; it was skipped before, and three-year checks stayed unread.
+  const month = (h: string) => monthIndex(h.replace(/\s*\(S\)$/, ''));
   const at = (t: Table | null, h: string, ...labels: string[]): number | null => { const i = t ? t.headers.indexOf(h) : -1; const v = i >= 0 ? row(t, ...labels)?.[i] : null; return fin(v) ? v : null; };
   const lender = !!row(A, 'Financing Profit') || (row(BS, 'Deposits') || []).some((v) => fin(v) && v > 0);
   // the newest year-end that has both a profit line and total assets
   let n = -1;
   for (let i = A.headers.length - 1; i >= 0; i--) if (monthIndex(A.headers[i]) != null && fin(at(BS, A.headers[i], 'Total Assets')) && fin(at(A, A.headers[i], 'Net Profit'))) { n = i; break; }
   if (n < 0) return null;
+  const m0 = month(A.headers[n])!;
   const years = [0, 12, 24].map((back): FrYear | null => {
-    const c = back ? colBack(A.headers, n, back) : n;
+    const c = back ? A.headers.findIndex((h) => month(h) === m0 - back) : n;
     if (c < 0) return null;
     const h = A.headers[c], cap = at(BS, h, 'Equity Capital'), res = at(BS, h, 'Reserves'), debt = at(BS, h, 'Borrowings', 'Borrowing'), ol = at(BS, h, 'Other Liabilities');
     const op = at(A, h, 'Operating Profit'), cfo = at(CF, h, 'Cash from Operating Activity'), cfi = at(CF, h, 'Cash from Investing Activity');

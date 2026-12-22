@@ -90,7 +90,7 @@ test('zzz1419 bands and lenders', () => {
   assert.equal(readForensic(forensicRowFields('US', null, { marketCap: 1, lender: true }), 'US')!.score, null);
 });
 test('zzz1419 stored on the row and read back in plain words, biggest warning first', () => {
-  const row = forensicRowFields('IN', { at: 'Mar 2018', years: RAW.JET.map(yr) }, { marketCap: 1000, lender: false });
+  const row = forensicRowFields('IN', { at: 'Mar 2018', years: RAW.JET.map(yr) }, { marketCap: 1000, lender: false, now: Date.parse('2018-12-01') });
   const f = readForensic(JSON.parse(JSON.stringify(row)), 'IN')!;
   assert.equal(f.band, 'DANGER'); assert.equal(f.at, 'Mar 2018');
   assert.match(f.warnings[0].text, /Owes more than it owns/);
@@ -102,5 +102,5 @@ test('zzz1419 both pages show it, and a filter that hides names also gives the r
   const cc = read('components/command-center/CommandCenter.tsx'), tg = read('app/(dashboard)/transformational-gainers/page.tsx');
   assert.match(cc, /th\('fsc','Forensic'\)/); assert.match(tg, /tg-forensic/);
   for (const s of [cc, tg]) { assert.match(s, /band !== 'DANGER'/); assert.match(s, /label: 'Forensic score not in the danger zone'/); assert.match(s, /<ForensicPanel/); }
-  assert.match(read('app/api/v1/stock-screener/route.ts'), /SLIM_FR = \['fsc', 'fscAt', 'fscW', 'fscK', 'fscN'\]/);
+  assert.match(read('app/api/v1/stock-screener/route.ts'), /SLIM_FR = \['fsc', 'fscAt', 'fscW', 'fscK', 'fscM', 'fscQ', 'fscN'\]/);
 });

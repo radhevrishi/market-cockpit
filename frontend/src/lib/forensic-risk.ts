@@ -33,7 +33,7 @@ export type FrId = 'liab' | 'cover' | 'cash' | 'hole' | 'repay' | 'debt' | 'equi
 /** a warning: check, points taken off, the figure behind it */
 export type FrWarning = [id: FrId, points: number, figure: number];
 export type FrBand = 'STRONG' | 'OK' | 'WEAK' | 'DANGER';
-export interface FrResult { score: number; warnings: FrWarning[]; known: number; total: number }
+export interface FrResult { score: number; warnings: FrWarning[]; known: number; total: number; /** checks that could not be read */ unread: FrId[] }
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const div = (a: number | null | undefined, b: number | null | undefined): number | null => (fin(a) && fin(b) && b !== 0 ? a / b : null);
@@ -47,12 +47,12 @@ export const forensicBand = (score: number): FrBand => (score <= FR_DANGER ? 'DA
 export function forensicRisk(market: FrMarket, years: ReadonlyArray<FrYear | null>, marketCap?: number | null): FrResult | null {
   const [a, b, c] = [years[0] ?? null, years[1] ?? null, years[2] ?? null];
   if (!a || !fin(a.assets) || a.assets <= 0 || !fin(a.liab) || a.liab <= 0) return null;
-  const warnings: FrWarning[] = [];
+  const warnings: FrWarning[] = [], unread: FrId[] = [];
   let known = 0, total = 0;
   /** `figure` null = the check could not be read: it neither passes nor fails */
   const check = (id: FrId, figure: number | null, points: (v: number) => number) => {
     total++;
-    if (figure == null) return;
+    if (figure == null) { unread.push(id); return; }
     known++;
     const p = points(figure);
     if (p > 0) warnings.push([id, p, r2(figure)]);
@@ -93,8 +93,34 @@ export function forensicRisk(market: FrMarket, years: ReadonlyArray<FrYear | nul
   if (marketCap !== undefined) check('mcap', fin(marketCap) && marketCap > 0 ? marketCap / a.liab : null, (v) => (v < 0.3 ? 12 : v < 0.6 ? 6 : 0));
   if (known < 7) return null;
   warnings.sort((x, y) => y[1] - x[1]);
-  return { score: Math.max(0, 100 - warnings.reduce((s, w) => s + w[1], 0)), warnings, known, total };
+  return { score: Math.max(0, 100 - warnings.reduce((s, w) => s + w[1], 0)), warnings, known, total, unread };
 }
+
+// ── zzz1426: cash notes ──────────────────────────────────────────────────────
+// Facts a buyer wants next to the score. They take NO points off: they were not part of the back-test (docs/forensic-score-study.md),
+// so nothing shows that they warn of a bankruptcy, but a high score must not hide them.
+export type FrNoteId = 'conv' | 'fcf3' | 'issue';
+export type FrNote = [id: FrNoteId, figure: number];
+export function forensicCashNotes(years: ReadonlyArray<FrYear | null>): FrNote[] {
+  const y = [years[0], years[1], years[2]], out: FrNote[] = [];
+  const sum = (k: 'profit' | 'cfo' | 'fcf', n = 3) => (y.slice(0, n).every((v) => v && fin(v[k])) ? y.slice(0, n).reduce((s, v) => s + (v![k] as number), 0) : null);
+  const np = sum('profit'), cfo = sum('cfo'), fcf = sum('fcf');
+  if (np != null && np > 0 && cfo != null && cfo < 0.5 * np) out.push(['conv', r2(cfo / np)]);
+  if (fcf != null && fcf < 0) out.push(['fcf3', r2(fcf)]);
+  // equity that did not come from profit in the last two years, against the equity it started with (a bonus issue or split changes nothing here)
+  const e0 = y[0]?.equity, e2 = y[2]?.equity, p2 = sum('profit', 2);
+  if (fin(e0) && fin(e2) && e2 > 0 && p2 != null && (e0 - e2 - p2) / e2 > 0.25) out.push(['issue', r2((e0 - e2 - p2) / e2)]);
+  return out;
+}
+
+/** Days since a year-end written "Mar 2026" or "2025-12-31"; null when unreadable. */
+export function accountsAgeDays(at: string | null | undefined, now = Date.now()): number | null {
+  const s = String(at || ''), m = /^([A-Z][a-z]{2}) (\d{4})/.exec(s);
+  const t = m ? Date.parse(`1 ${m[1]} ${m[2]} UTC`) + 30 * 86_400_000 : Date.parse(s);
+  return Number.isFinite(t) ? Math.floor((now - t) / 86_400_000) : null;
+}
+/** a newer yearly report is overdue by then (India files within 6 months of the next year-end, US filers within 4) */
+export const FR_MAX_AGE_DAYS = 610;
 
 /** Companies whose debt IS the business: the checks do not fit them. */
 const LENDER = /\bbank|nbfc|\blend|insur|\bfinance\b|financial (?:institution|service|product)|micro ?fin|savings inst|investment (?:compan|manag|bank)|holding compan|asset manag|brok|capital market|\breits?\b|real estate investment trust|blank check|trusts except/i;
@@ -105,18 +131,23 @@ export const forensicLender = (sector: string | null | undefined, industry: stri
 };
 
 // ── the snapshot row ─────────────────────────────────────────────────────────
-/** fields on ScreenRow: fsc score · fscAt year-end · fscW warnings · fscK "known/total" · fscN why there is no score */
-export interface FrRowFields { fsc?: number; fscAt?: string; fscW?: FrWarning[]; fscK?: string; fscN?: 'lender' | 'thin' }
-export function forensicRowFields(market: FrMarket, d: { at: string | null; years: ReadonlyArray<FrYear | null> } | null | undefined, o: { marketCap: number | null; lender: boolean }): FrRowFields {
+/** fields on ScreenRow: fsc score · fscAt year-end · fscW warnings · fscK "known/total" · fscM checks not read · fscQ cash notes
+ *  (no points) · fscN why there is no score */
+export interface FrRowFields { fsc?: number; fscAt?: string; fscW?: FrWarning[]; fscK?: string; fscM?: FrId[]; fscQ?: FrNote[]; fscN?: 'lender' | 'thin' | 'old' }
+export function forensicRowFields(market: FrMarket, d: { at: string | null; years: ReadonlyArray<FrYear | null> } | null | undefined, o: { marketCap: number | null; lender: boolean; now?: number }): FrRowFields {
   if (o.lender) return { fscN: 'lender' };
   const r = d ? forensicRisk(market, d.years, o.marketCap) : null;
   if (!r) return { fscN: 'thin' };
-  return { fsc: r.score, ...(d!.at ? { fscAt: d!.at } : {}), ...(r.warnings.length ? { fscW: r.warnings } : {}), fscK: `${r.known}/${r.total}` };
+  if ((accountsAgeDays(d!.at, o.now) ?? 0) > FR_MAX_AGE_DAYS) return { fscN: 'old', fscAt: d!.at! };   // zzz1426: a 2018 balance sheet says nothing about today
+  const notes = forensicCashNotes(d!.years);
+  return { fsc: r.score, ...(d!.at ? { fscAt: d!.at } : {}), ...(r.warnings.length ? { fscW: r.warnings } : {}), fscK: `${r.known}/${r.total}`, ...(r.unread.length ? { fscM: r.unread } : {}), ...(notes.length ? { fscQ: notes } : {}) };
 }
 
 export interface ForensicRead {
   score: number | null; band: FrBand | null; at: string | null; checked: string | null;
   /** biggest first, plain words */ warnings: Array<{ id: FrId; points: number; text: string }>;
+  /** facts to look at, no points off */ notes: string[];
+  /** checks that could not be read, plain words; empty when all were */ unread: string[];
   note: string;
   /** zzz1423 — only without a score: the reason in two or three words */ why?: string;
 }
@@ -137,13 +168,21 @@ const TEXT: Record<FrId, (v: number, m: FrMarket) => string> = {
   borrow: (v) => (v >= 5 ? 'Spends more cash than it makes, and debt has multiplied' : `Spends more cash than it makes, and debt is up ${pc(v)}`),
   mcap: (v) => `The market values it at only ${x1(v)} times what it owes`,
 };
+const NOTE: Record<FrNoteId, (v: number, m: FrMarket) => string> = {
+  conv: (v) => (v < 0 ? 'Three years of profit, but operations burned cash over the same time' : `Only ${pc(v)} of three years of profit arrived as cash`),
+  fcf3: () => 'Spent more cash than it made over three years, investments included',
+  issue: (v) => `Equity grew ${pc(v)} beyond its profits in two years, usually from issuing new shares`,
+};
+const UNREAD: Record<FrId, string> = { liab: 'liabilities', cover: 'interest cover', cash: 'operating cash', hole: 'cash hole', repay: 'years to repay debt', debt: 'debt', equity: 'change in equity', liabUp: 'rise in liabilities', loss: 'losses', short: 'short-term bills', recv: 'days to collect', borrow: 'borrowing to cover a cash hole', mcap: 'market value' };
 export const FR_COLOR: Record<FrBand, string> = { STRONG: '#15803d', OK: '#4d7c0f', WEAK: '#b45309', DANGER: '#dc2626' };
-export const FR_WORD: Record<FrBand, string> = { STRONG: 'Strong', OK: 'OK', WEAK: 'Weak', DANGER: 'Danger' };
+/** zzz1426: 'Low risk', not 'Strong': the score says how little a company looks like one that goes bankrupt, not how good it is */
+export const FR_WORD: Record<FrBand, string> = { STRONG: 'Low risk', OK: 'OK', WEAK: 'Weak', DANGER: 'Danger' };
 
 // zzz1423 — an empty score always says why, in a word on the chip and in a sentence on hover / in the panel.
-const EMPTY: Record<'lender' | 'thin' | 'pending' | 'absent', [string, string]> = {
+const EMPTY: Record<'lender' | 'thin' | 'old' | 'pending' | 'absent', [string, string]> = {
   lender: ['bank / lender', 'Not scored: a bank, lender, insurer or property trust lives on debt, so these checks do not fit.'],
   thin: ['too few figures', 'Not scored: too few figures in the yearly accounts we hold.'],
+  old: ['accounts too old', 'Not scored: the newest yearly accounts we can read are more than 20 months old.'],
   pending: ['next data update', 'Not scored yet: the score is filled in when our stock data is next rebuilt.'],
   absent: ['not in our list', 'Not scored: this company is not in our stock screener data, so we hold no accounts for it.'],
 };
@@ -153,16 +192,19 @@ export function readForensic(row: unknown, market: FrMarket): ForensicRead {
   const r = row as FrRowFields | null | undefined;
   if (!r || !fin(r.fsc)) {
     const [why, note] = EMPTY[!r ? 'absent' : r.fscN ?? 'pending'];
-    return { score: null, band: null, at: null, checked: null, warnings: [], note, why };
+    return { score: null, band: null, at: r?.fscAt ?? null, checked: null, warnings: [], notes: [], unread: [], note: r?.fscN === 'old' && r.fscAt ? `${note.slice(0, -1)} (${r.fscAt}).` : note, why };
   }
   const band = forensicBand(r.fsc);
   return {
     score: r.fsc, band, at: r.fscAt ?? null, checked: r.fscK ?? null,
     warnings: (r.fscW || []).map(([id, points, v]) => ({ id, points, text: TEXT[id] ? TEXT[id](v, market) : id })),
-    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like Indian companies in or near default: 4 in 10 first-time failures scored this low beforehand, against 1 in 10 of the others.') : band === 'WEAK' ? (market === 'US' ? 'Several warning signs. Check debt and cash before buying.' : 'Several warning signs. Check debt and cash before buying: 9 in 10 Indian first-time failures scored 60 or less beforehand, against 2 in 10 of the others.') : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy.',
+    notes: (r.fscQ || []).flatMap(([id, v]) => (NOTE[id] && !(id === 'fcf3' && (r.fscW || []).some((w) => w[0] === 'borrow')) ? [NOTE[id](v, market)] : [])),
+    unread: (r.fscM || []).map((id) => UNREAD[id] ?? id),
+    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like Indian companies in or near default: 4 in 10 first-time failures scored this low beforehand, against 1 in 10 of the others.') : band === 'WEAK' ? (market === 'US' ? 'Several warning signs. Check debt and cash before buying.' : 'Several warning signs. Check debt and cash before buying: 9 in 10 Indian first-time failures scored 60 or less beforehand, against 2 in 10 of the others.') : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy. It does not say the business is good.',
   };
 }
+export const unreadLine = (f: ForensicRead): string => (f.unread.length ? ` Not readable: ${f.unread.join(', ')}; with them the score could be lower.` : '');
 export function forensicTip(f: ForensicRead): string {
   if (f.score == null) return f.note;
-  return [`Forensic score ${f.score}/100: ${FR_WORD[f.band!]}`, f.note, ...f.warnings.map((w) => `− ${w.points}  ${w.text}`), `Yearly accounts${f.at ? ` to ${f.at}` : ''}, ${f.checked?.replace('/', ' of ')} checks known. It cannot see fraud hidden in clean accounts.`].join('\n');
+  return [`Forensic score ${f.score}/100: ${FR_WORD[f.band!]} (bankruptcy check)`, f.note, ...f.warnings.map((w) => `− ${w.points}  ${w.text}`), ...f.notes.map((n) => `•  ${n} (no points off)`), `Yearly accounts${f.at ? ` to ${f.at}` : ''}, ${f.checked?.replace('/', ' of ')} checks known.${unreadLine(f)} It cannot see fraud hidden in clean accounts.`].join('\n');
 }
