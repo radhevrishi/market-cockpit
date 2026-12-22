@@ -3,6 +3,7 @@
 //
 // Lesson from the TradingView session: relative volume is LOW in the middle of a session (half the day = about half the volume),
 // so the volume screens never ask for 1.5x+; "Volume Surge" asks for 0.8x of a full day, scaled down while the market is open.
+import { passesStrongClose } from '@/lib/screener/strong-close';
 import type { ScreenRow } from '@/lib/screener/types';
 import {dayWindows,marketParts} from '../exchange-calendar';
 
@@ -80,6 +81,10 @@ export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'vcp', num: '10', name: 'VCP setups (score 65+)', sortKey: 'ctrS' as keyof ScreenRow,
     plain: 'Contraction (VCP) Score 65 or more: 2+ shrinking pullbacks, last one tight, volume drying up; price between 10% under and 3% over the pivot, liquid.',
     test: (r, c) => { const a = r as any; return fin(a.ctrS) && a.ctrS >= 65 && fin(a.ctrT) && a.ctrT >= 2 && fin(a.ctrTp) && a.ctrTp >= -10 && a.ctrTp <= 3 && liquid(r, c.market); } },
+  // zzz1409 — the Home "Strong closes" list, with this page's own liquidity and size switches
+  { id: 'strong-close', num: '11', name: 'Strong closes · Stage 2/2A', sortKey: 'sesV',
+    plain: 'Last completed session: up 4%+, closed in the top fifth of the day\'s range (DCR above 80%), confirmed weekly Stage 2 or early Stage 2 (2A), above the 200-day. Most traded first.',
+    test: (r, c) => passesStrongClose(r, c.market, 0) },
 ];
 
 /** zzz1322 — owner rule: every screen except IPO Leaders needs the price above its 200-day EMA (SMA 200 when the EMA is missing;

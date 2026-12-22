@@ -23,6 +23,7 @@ import { benchWeekly } from '../stage-analysis';
 import { ACC_VERSION } from '../accumulation';
 import { accCoverageNote, type AccStored } from './acc-row';
 import type { ResultsDate, VwapFigures } from '../anchored-vwap';
+import { STRONG_CLOSE_VERSION, type StrongCloseFigures } from './strong-close';
 import { rsLineFigures, benchDailyMap, RSL_VERSION, type RsLineFigures } from './rs-line';   // zzz1310e — RS line vs the index
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
@@ -54,7 +55,7 @@ export type TechStored = TechFigures & {
   adjD?: string[];
   /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
   rslV?: number;
-} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures;
+} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures;
 
 let route = 0;
 let lastErr: string | null = null;
@@ -146,7 +147,7 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;

@@ -25,6 +25,7 @@ import { resultKey, type LatestResult } from './latest-result';
 import { jCurveSnapshotFields, linkIndiaQuarter } from './j-curve';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { applyRsLine } from './rs-line';
+import { strongCloseRowFields } from './strong-close';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { NseDay } from './tech';
 import { deliveryFigures } from '../accumulation';
@@ -289,7 +290,8 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     ...vwapRowFields(tf, close),   // zzz1310d — IPO / Earnings VWAP and the % from them
     ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
     ...rowScanFields(tf, { px: close, src: rq.src, at: rq.at ?? latest.date }),   // zzz993 (MC-01) — scan close vs NSE's close
-    ...rowTvFields(tf, 'IN'),   // zzz984 — the owner's TradingView script fields
+    ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
+      ...rowTvFields(tf, 'IN'),   // zzz984 — the owner's TradingView script fields
     ...deliveryFields(bhav, t),   // zzz1046a — delivery % from NSE's price files
     ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, fcfPsY: 3 } : {}),
     ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),

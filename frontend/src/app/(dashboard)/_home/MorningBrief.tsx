@@ -8,6 +8,7 @@
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
 import { exitHomeLine } from '@/lib/exit-home';
+import StrongCloses from './StrongCloses';   // zzz1409
 import BookRisk, { SinceLast, eur, type EurPos } from './BookRisk';   // zzz1407
 import { breadthNote, costOfWaiting, diffSnap, gateProblems, isToday, orderActions, sellKind, type ActKind, type Change, type Gate, type Snap } from '@/lib/home-actions';
 import { marketDate } from '@/lib/exchange-calendar';
@@ -632,7 +633,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </div>
         ) : null}
         <nav aria-label="Home sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
-          {([['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News']] as const).map(([id, t]) => (
+          {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News']] as const).map(([id, t]) => (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
               style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
           ))}
@@ -672,6 +673,9 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           })}
         </div>
       </section>
+
+      {/* ── zzz1409: strong closes (owner: at the top, every day) ── */}
+      <StrongCloses show={show} owned={(m, t) => heldSet.has(`${m}:${norm(t)}`)} />
 
       {/* ── book ── */}
       <Card id="home-book" title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>

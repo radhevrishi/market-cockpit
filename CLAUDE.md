@@ -5098,3 +5098,8 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   near-zero-base growth (≥ +300% quarter) / heavy cash burn never pass a buy screen. TI pass needs evidence ≥ 5. Rule of 40 + Cash Up Price
   Flat leave out Finance. Home guidance size: "25% → 30%" = +5 pts (was "+25%"). Exchange clarification rows are not results (corrected on
   read in filing-archive). Brief colour: green only for good news; extra catalysts dated + happened.
+- zzz1409 (22 Dec): Home top card "🔥 Strong closes in Stage 2 / 2A" (`_home/StrongCloses.tsx`, `/api/v1/home/strong-closes`, pure rules
+  `lib/screener/strong-close.ts`; owner's reference list of 21 Dec reproduced name for name in the test): up ≥ 4%, DCR > 80, ≥ $50M / ₹20 Cr a
+  day, weekly Stage 2, or 2A = weekly Stage 1 already above the 50-day and a 30-week average that is not falling; sorted by value traded that
+  day; last COMPLETED session only. Also Command Center screen 11 and Stock Screener fields dcr / sesChg / sesV / ma30S. US quote fix: a
+  Nasdaq list one session behind is now also replaced when both closes are nearly equal (AKAM / S showed Friday's +6% as Monday's move).

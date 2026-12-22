@@ -20,6 +20,7 @@ import { techFigures, closedFigures, usSessionOpen, liveSessionBar, recentBars, 
 import { fcfmSourceText, passes, cleanScreens, fieldOf, filterKeys, filterLabel, evalPattern, patMissingWhy, tagDirDist, shapeWord, PATTERN_TFS, FIELDS, type Filter, type NumKey, type PatTf, type PatternEval } from './filters';
 import type { ScreenMarket, ScreenRow } from './types';
 import type { TechStored } from './tech-fetch';
+import { strongCloseFigures } from './strong-close';
 import { tvFigures, rsRatings, type TvFigures } from './tv-screens';
 import { setupFigures, SETUP_FIGURE_KEYS, type SetupBar, type SetupFigures } from '../setups';
 import { passesResult, resultRuleOn, resultRuleText, marketToday } from './latest-result';
@@ -230,6 +231,8 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   const st = setupEntry(done, src?.market, now);
   // zzz1046a — volume & accumulation from the same COMPLETED sessions (big-volume weeks: completed exchange weeks only)
   const acc = accEntry(done, src?.market, now);
+  // zzz1409 — the last completed session: change, daily closing range, value traded, distance from the 30-week average
+  const ses = src?.market ? strongCloseFigures(done, src.market) : {};
   // zzz993 (MC-01) — the close every price figure of this entry was worked out from, and its date / source
   const scanPx = n && Number.isFinite(recent.c[n - 1]) ? Number(recent.c[n - 1].toPrecision(6)) : null;
   // zzz993 — weekly / monthly patterns from the same daily bars (completed periods only); zzz1003 — monthly from the full ~10 years
@@ -238,7 +241,7 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   let vw: VwapFigures = {};
   try { vw = vwapFigures(bars, ipoD != null ? new Date(ipoD * DAY).toISOString().slice(0, 10) : null, src?.ern ?? null, src?.histFrom ?? null); } catch { vw = {}; }
   return {
-    ...techFigures(recent), ...(src?.market ? { sma10W: tenWeekAverage(done, now, src.market) } : {}), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc,
+    ...techFigures(recent), ...(src?.market ? { sma10W: tenWeekAverage(done, now, src.market) } : {}), ipoD, ...vw, ...(cc ? { cc } : {}), pat: p.pat, patAt: p.patAt, patV: PATTERN_SCAN_VERSION, scan: p.scan, ...tv, ...st, ...acc, ...ses,
     patW: w.pat, scanW: w.scan, patM: m.pat, scanM: m.scan,
     ...(lv ? { patLive: lv.pat, scanLive: lv.scan } : {}),
     ...(scanPx != null ? { scanPx, scanAt: recent.d[n - 1] } : {}), scanSrc: src?.src || 'yahoo', ...(src?.ex ? { scanEx: src.ex } : {}),
@@ -346,7 +349,9 @@ export function resolveUsQuote(
   const prev = tf.prevClose, prev2 = tf.prev2Close;
   if (last == null || !(last > 0) || !fin(prev) || !(prev > 0) || !fin(prev2) || !(prev2 > 0)) return keep;
   const near = (x: number, y: number) => Math.abs(x / y - 1) < 0.0015;
-  if (!near(q.px, prev) || near(q.px, last)) return keep;
+  // zzz1409 — two almost equal closes (AKAM 119.17 → 119.34, S 34.01 → 34.05 on 21 Dec 2026) are both "near": the old rule then kept
+  // Friday's quote WITH Friday's +6% as today's move. The closer close decides; the change test below still has to agree.
+  if (!near(q.px, prev) || Math.abs(q.px - last) <= Math.abs(q.px - prev)) return keep;
   const prevChg = (prev / prev2 - 1) * 100, lastChg = (last / prev - 1) * 100;
   if (Math.abs(q.chg - prevChg) > QUOTE_CHG_TOL || Math.abs(q.chg - lastChg) <= QUOTE_CHG_TOL) return keep;
   return { px: last, chg: Math.round(lastChg * 100) / 100, src: liveBar ? 'yahoo live bar (provisional; Nasdaq list a session behind)' : 'yahoo (Nasdaq list a session behind)', at: tf.scanAt || tf.d || null, pxAlt: q.px, mcScale: last / q.px, ...(liveBar ? { live: true } : {}) };

@@ -210,6 +210,14 @@ export interface ScreenRow {
   rslG?: number | null;      // % the RS line is under that high
   rsl1M?: number | null;     // RS line change over 21 sessions, %
   rsS5?: number | null;      // weighted RS score (3M 40 / 6M 30 / 1Y 30) as it stood 5 sessions ago
+  // ── zzz1409: the last COMPLETED session (lib/screener/strong-close.ts) ──
+  sesD?: number | null;      // that session, days since 1970
+  sesC?: number | null;      // its close
+  sesChg?: number | null;    // its change, %
+  sesV?: number | null;      // value traded that day (US $ million, India ₹ crore)
+  dcr?: number | null;       // daily closing range, 0–100 (100 = closed on the high)
+  ma30P?: number | null;     // close vs the 30-week average, %
+  ma30S?: number | null;     // 30-week average vs 5 weeks earlier, %
   rsS20?: number | null;     // …and 20 sessions ago (ranked across the snapshot = RS rank 1 / 4 weeks ago)
 }
 

@@ -59,6 +59,7 @@ function accField(key: NumKey, label: string, unit: FieldUnit, rule: string, spa
   const note = `${rule} — ${ACC_NOTE}`;
   return [{ key, label, unit, markets: BOTH, group: 'Volume & accumulation', approxNote: { US: note, IN: note }, ...(sparse ? { sparse: { US: sparse, IN: sparse } } : {}) }];
 }
+const DCR_NOTE = '(close − low) ÷ (high − low) × 100: 100 = closed on the day\'s high, 0 = on the low; a day locked at one price counts as 100 when up';
 export const FIELDS: readonly FieldDef[] = [
   { key: 'jcRevenue', label: 'Quarterly revenue growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
   { key: 'jcIncome', label: 'Quarterly PAT / net income growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
@@ -142,6 +143,10 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'st12', label: 'Stage 1 → 2 transition, fast method (1 = yes)', unit: 'num', markets: BOTH, group: 'Momentum', approxNote: { US: STAGE_FAST_NOTE, IN: STAGE_FAST_NOTE } },
   { key: 'ppD', label: 'Sessions since volume pocket pivot', unit: 'num', markets: BOTH, group: 'Price & volume', sparse: { US: 'only pocket pivots in the last 10 sessions', IN: 'only pocket pivots in the last 10 sessions' } },
   { key: 'rvol', label: 'Relative volume (vs 50 sessions)', unit: 'x', markets: BOTH, group: 'Price & volume' },
+  { key: 'dcr', label: 'Daily closing range (DCR), last completed session', unit: '%', markets: BOTH, group: 'Price & volume', approxNote: { US: DCR_NOTE, IN: DCR_NOTE } },
+  { key: 'sesChg', label: 'Change in the last completed session', unit: '%', markets: BOTH, group: 'Price & volume' },
+  { key: 'sesV', label: 'Value traded in the last completed session', unit: 'money', markets: BOTH, group: 'Price & volume' },
+  { key: 'ma30S', label: '30-week average, change over 5 weeks', unit: '%', markets: BOTH, group: 'Momentum' },
   { key: 'adv$', label: 'Average daily traded value, 20 sessions', unit: 'money', markets: BOTH, group: 'Price & volume' },
   { key: 'ripB', label: 'Ripster EMA clouds bullish (1 = yes)', unit: 'num', markets: BOTH, group: 'Momentum' },
   // zzz987 — Stage Analysis (TheWrap method): our own version that follows the published rules (lib/stage-analysis.ts), not the original script

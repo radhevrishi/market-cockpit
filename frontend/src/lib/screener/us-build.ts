@@ -20,6 +20,7 @@ import { lastCompletedSession } from '../exchange-calendar';
 import { resultKey, type LatestResultIndex } from './latest-result';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { jCurveSnapshotFields } from './j-curve';
+import { strongCloseRowFields } from './strong-close';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -291,7 +292,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
     const evDebt = f?.debt ?? (noDebtFiled ? 0 : null);
     const approx = [...(f?.approx || []), ...(noDebtFiled ? ['evRev'] : []), ...(f?.fcfmFY != null ? ['fcfmTTM', 'r40'] : [])];   // zzz984: FCF margin is the latest full year's
     rows.push({
-      t: r.t, n: r.n, sec: r.sec, ind: r.ind, px: rq.px, chg: rq.chg, ...(rq.pxAlt != null ? { pxAlt: rq.pxAlt } : {}), ...(rq.live ? { pxLive: 1 as const } : {}), vol: r.vol, avgVol10: tf?.avgVol10 ?? null, mc,
+      t: r.t, n: r.n, sec: r.sec, ind: r.ind, px: rq.px, chg: rq.chg, ...(rq.pxAlt != null ? { pxAlt: rq.pxAlt } : {}), ...(rq.live ? { pxLive: 1 as const } : {}), vol: rq.src !== 'nasdaq' && !rq.live && tf?.sesSh != null && tf.scanAt != null && Date.parse(tf.scanAt) / DAY === tf.sesD ? tf.sesSh : r.vol, avgVol10: tf?.avgVol10 ?? null, mc,
       sma50: tf?.sma50 ?? sma(c, 50), sma200: tf?.sma200 ?? sma(c, 200),
       revQYoY: f?.revQYoY ?? null, revAYoY: f?.revAYoY ?? null, gpQYoY: f?.gpQYoY ?? null, gmFY: f?.gmFY ?? null,
       ebitdaQoQ: f?.ebitdaQoQ ?? null, ebitdaAYoY: f?.ebitdaAYoY ?? null, epsQYoY: f?.epsQYoY ?? null, opmTTM: f?.opmTTM ?? null,
@@ -318,6 +319,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
       ...vwapRowFields(tf, rq.px),   // zzz1310d — IPO / Earnings VWAP and the % from them
       ...rowPatternFields(tf),   // zzz983 — chart patterns (Pine Screener)
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
+      ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
       ...rowTvFields(tf, 'US'),   // zzz984 — the owner's TradingView script fields
       ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, ...(f.fcfPsY ? { fcfPsY: f.fcfPsY } : {}) } : {}),
       ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),
