@@ -583,13 +583,14 @@ export function useBook(opts?: { includeBench?: boolean }) {
         };
         universe = bookUniverse(resolved.names, candidates);
         paint(universe);
-        setRows((cur) => {
+        const withLabels = (cur: Record<string, BookRow>) => {
           const out = { ...cur };
           for (const s of candidates) if (out[s]) out[s] = { ...out[s], benchSource: IN_CB_SOURCE, preset: sel.labels[s] || null };
           // A held name on the list under another spelling (ABC-BE / ABC) gets its label on the book row.
           for (const s of sel.heldPassing) { const h = heldByKey.get(heldKey(s)) || s; if (out[h]) out[h] = { ...out[h], preset: sel.labels[s] || null }; }
           return out;
-        });
+        };
+        setRows(withLabels);
         cbPassing = sel.passing.map((s) => heldByKey.get(heldKey(s)) || s);
 
         // ── zzz1293 — THE WATCHLIST IS READ TOO. Names on it that are neither held nor on Conviction Beats join the
@@ -600,7 +601,13 @@ export function useBook(opts?: { includeBench?: boolean }) {
         const wlKeys = new Set(wl.map((t) => heldKey(t)));
         const inUni = new Set([...universe.keys()].map((t) => heldKey(t)));
         const extra = Array.from(new Set(wl.filter((t) => !inUni.has(heldKey(t)))));
-        if (extra.length) { universe = bookUniverse(resolved.names, [...candidates, ...extra]); paint(universe); }
+        if (extra.length) {
+          universe = bookUniverse(resolved.names, [...candidates, ...extra]);
+          paint(universe);
+          // zzz1411 — paint() rebuilds the rows from the last RENDERED ones, which do not carry the labels set a moment ago. Without
+          // this every bench name lost its pass / fail label and all 454 were shown (and counted as "held") instead of the 66 that pass.
+          setRows(withLabels);
+        }
         const extraSet = new Set(extra);
         for (const x of extra) watchExtra.add(x);
         setRows((cur) => {

@@ -208,3 +208,21 @@ describe('zzz780 persistent catalyst layer', () => {
     assert.ok(cap.toQualify.some((q: string) => /utilisation|installed base/.test(q)));
   });
 });
+
+test('zzz1411 — a single small order filed as an order book is not the base of a bigger book', () => {
+  const l = ledger({
+    'Q4 FY26': [fact('Q4 FY26', 'order_book', '₹14.3 crores', { date: '2026-05-01' }), fact('Q4 FY26', 'order_intake', '₹116 crores', { date: '2026-05-01' })],
+    'Q1 FY27': [fact('Q1 FY27', 'order_book', '₹1,575 crores', { date: '2026-08-01' })],
+  });
+  const ob = kind(detect(l, { quarterRevenueCr: 220 }), 'ORDER_VISIBILITY');
+  assert.ok(ob);
+  assert.doesNotMatch(ob.mechanism, /14\.3/);
+  assert.match(ob.mechanism, /1,575/);
+  assert.notEqual(ob.state, 'SCALING');
+});
+
+test('zzz1411 — the pass / fail labels are set again after the watchlist names join (they were lost)', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'thesis', 'use-book.ts'), 'utf8');
+  const second = src.indexOf('[...candidates, ...extra]');
+  assert.ok(second > 0 && src.indexOf('setRows(withLabels)', second) > second);
+});

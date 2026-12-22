@@ -5121,3 +5121,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   · Conviction Beats: the note says how many older results the date filter leaves out; the breadth strip gives no cash advice (every breadth rule tested lost to holding); one US row per company.
   · screener.in queries: 'OPM' was after depreciation but 'OPM last year' before it, so "OPM > OPM last year" hid most companies (Improving OPM 23 vs 88 there). Same line now.
   · Checked with no fault found: 65 Pine screens (fresh, 0 stale, no breakout under its pivot), J-curve rules (recomputed: India 83, USA 34 pass).
+- zzz1411 (22 Dec): Portfolio Catalysts India showed all 454 bench names (count line "404 held") since zzz1293: adding watchlist names rebuilt the rows and dropped the
+  Conviction Beats pass / fail labels — they are set again after it. An "order book" more than 8 times smaller than another disclosed one is a single order, left out (ADVAIT ₹14.3 Cr → ₹1,575 Cr).

@@ -778,12 +778,17 @@ function evaluate(kind: PersistKind, all: PersistItem[], ctx: Ctx): PersistentCa
     confirmWith = 'utilisation rising on the new base, volume growth, and a disclosed revenue / EBITDA contribution';
     invalidateIf = 'utilisation falls, volume declines, or the new capacity stays idle / is delayed';
   } else if (kind === 'ORDER_VISIBILITY') {
-    const ob = series(items, 'order_book').filter((i) => CUR.test(i.after || ''));
+    // zzz1411 — a book does not grow or shrink eightfold between two disclosures: a "book" of ₹14.3 Cr beside one of ₹1,575 Cr is a single
+    // order filed under the wrong heading. Such figures are left out instead of being shown as "order book up from ₹14.3 Cr".
+    const obAll = series(items, 'order_book').filter((i) => CUR.test(i.after || ''));
+    const obMax = Math.max(0, ...obAll.map((i) => i.numeric!));
+    const ob = obAll.filter((i) => i.numeric! >= obMax / 8);
+    const sameSize = (i: PersistItem) => i.numericBefore! >= i.numeric! / 8 && i.numeric! >= i.numericBefore! / 8 && i.numeric! >= obMax / 8;
     const btb = items.find((i) => i.metric === 'book_to_bill' && i.cls === 'HARD');
     const btbX = btb ? Number((/(\d+(?:\.\d+)?)\s*x/i.exec(btb.after || '') || [])[1]) : NaN;
     const sameMoney = (i: PersistItem) => CUR.test(i.before || '') && CUR.test(i.after || '');
-    const obUp = items.find((i) => i.metric === 'order_book' && i.cls === 'HARD' && sameMoney(i) && i.numericBefore != null && i.numeric != null && i.numeric > i.numericBefore);
-    const obDown = items.find((i) => i.metric === 'order_book' && i.cls === 'HARD' && sameMoney(i) && i.numericBefore != null && i.numeric != null && i.numeric < i.numericBefore * 0.97)
+    const obUp = items.find((i) => i.metric === 'order_book' && i.cls === 'HARD' && sameMoney(i) && i.numericBefore != null && i.numeric != null && i.numeric > i.numericBefore && sameSize(i));
+    const obDown = items.find((i) => i.metric === 'order_book' && i.cls === 'HARD' && sameMoney(i) && i.numericBefore != null && i.numeric != null && i.numeric < i.numericBefore * 0.97 && sameSize(i))
       || (ob.length >= 2 && ob[ob.length - 1].numeric! < ob[0].numeric! * 0.97 ? ob[ob.length - 1] : null);
     const obSeriesUp = ob.length >= 2 && ob[ob.length - 1].numeric! > ob[0].numeric! * 1.03;
     const intake = items.filter((i) => i.metric === 'order_intake' && i.cls === 'HARD');
