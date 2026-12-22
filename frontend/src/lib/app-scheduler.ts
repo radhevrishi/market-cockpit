@@ -854,14 +854,20 @@ function makeCall(base: string, secret: string, deadline: number, log: (m: strin
       if (left <= 1_000) { last = { ...last, error: last.error === 'not started' ? 'job time budget used' : last.error }; break; }
       const t0 = Date.now();
       try {
-        const r = await fetch(base + path, {
-          method: opts.method || 'GET',
-          headers: { 'content-type': 'application/json', 'x-cron-secret': secret, 'x-mc-key': secret, 'x-app-scheduler': '1', ...(opts.headers || {}) },
-          body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-          signal: AbortSignal.timeout(Math.min(opts.timeoutMs || 90_000, left)),
-          cache: 'no-store',
-        });
-        const text = await r.text().catch(() => '');
+        const method = opts.method || 'GET';
+        const headers = { 'content-type': 'application/json', 'x-cron-secret': secret, 'x-mc-key': secret, 'x-app-scheduler': '1', ...(opts.headers || {}) };
+        const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+        const limit = Math.min(opts.timeoutMs || 90_000, left);
+        let r: { status: number }, text: string;
+        const { longRequest, LONG_REQUEST_MS } = await import('./long-request');
+        if (limit > LONG_REQUEST_MS && base.startsWith('http://')) {
+          // zzz1436: fetch gives up after 300 s without an answer
+          const a = await longRequest(base + path, { method, headers, body, timeoutMs: limit });
+          r = a; text = a.text;
+        } else {
+          const f = await fetch(base + path, { method, headers, body, signal: AbortSignal.timeout(limit), cache: 'no-store' });
+          r = f; text = await f.text().catch(() => '');
+        }
         let json: any = null; try { json = JSON.parse(text); } catch { /* not JSON */ }
         last = { status: r.status, ok: ok2xx(r.status), json, text: ok2xx(r.status) ? '' : text.slice(0, 500), error: null, ms: Date.now() - t0 };
       } catch (e: any) {

@@ -87,14 +87,16 @@ export async function runJobInWorker(name: string, slotIso: string, timeoutMs: n
     S.startFailedAt = 0; S.runs++;
     const secret = process.env.CRON_SECRET || '';
     try {
-      const r = await fetch(`${workerBase()}/api/v1/ops/run-job`, {
-        method: 'POST', cache: 'no-store',
+      // zzz1436: not fetch — it gives up after 300 s, and jobs may run 40 minutes
+      const { longRequest } = await import('@/lib/long-request');
+      const r = await longRequest(`${workerBase()}/api/v1/ops/run-job`, {
+        method: 'POST',
         headers: { 'content-type': 'application/json', 'x-cron-secret': secret },
         body: JSON.stringify({ name, slot: slotIso }),
-        signal: AbortSignal.timeout(timeoutMs + 60_000),
+        timeoutMs: timeoutMs + 60_000,
       });
-      const j: any = await r.json().catch(() => null);
-      if (!r.ok || !j || typeof j.ok !== 'boolean') return { ok: false, status: r.status, error: `job worker HTTP ${r.status}${j?.error ? `: ${String(j.error).slice(0, 200)}` : ''}` };
+      let j: any = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
+      if (r.status < 200 || r.status > 299 || !j || typeof j.ok !== 'boolean') return { ok: false, status: r.status, error: `job worker HTTP ${r.status}${j?.error ? `: ${String(j.error).slice(0, 200)}` : ''}` };
       return { ok: j.ok, status: Number(j.status) || 0, error: j.error ?? null };
     } catch (e: any) {
       return { ok: false, status: 0, error: `job worker: ${String(e?.name === 'TimeoutError' ? 'timeout' : e?.message || e).slice(0, 200)}` };
