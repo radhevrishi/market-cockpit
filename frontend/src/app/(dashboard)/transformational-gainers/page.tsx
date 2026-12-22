@@ -456,7 +456,7 @@ export default function TransformationalGainersPage() {
                                 <div style={{ fontWeight: 900, fontSize: 14 }}>{g.ticker} {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
                                 <div style={{ fontSize: 12, color: R.dim }}>{g.market === 'IN' ? '🇮🇳' : '🇺🇸'} {g.company}</div>
                                 <div style={{ fontSize: 11, color: R.faint }}>{fmtCap(x)}</div>
-                                <div data-testid="tg-forensic" style={{ fontSize: 11, color: R.dim, marginTop: 3 }}>{frOf(g) === undefined ? '🛡 …' : <ForensicChip f={frOf(g) ?? null} label="🛡 Forensic" />}</div>
+                                <div data-testid="tg-forensic" style={{ fontSize: 11, color: R.dim, marginTop: 3 }}>{((f) => (f ? <ForensicChip f={f} label="🛡 Forensic" /> : '🛡 …'))(frOf(g))}</div>
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
                                   {rj.state === 'hidden' && <span style={{ fontSize: 10, fontWeight: 800, color: R.red }}>✕ Rejected {rj.date}</span>}
                                   {rj.state === 'resurfaced' && <span style={{ fontSize: 10, fontWeight: 800, color: R.amber }} title="You rejected it; it has a new event on the board since then">✕ Rejected {rj.date} · new event since</span>}
@@ -518,7 +518,7 @@ export default function TransformationalGainersPage() {
                                   <NavLink href={`/ai-gainers?market=${g.market}`} style={{ color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
                                   {x.themeWhy && <span style={{ color: R.faint }}>Theme from {x.themeWhy}</span>}
                                 </div>
-                                <ForensicPanel f={frOf(g) ?? null} style={{ marginBottom: 8 }} />
+                                {((f) => f && <ForensicPanel f={f} style={{ marginBottom: 8 }} />)(frOf(g))}
                                 <details style={{ fontSize: 12.5, marginBottom: 6 }}>
                                   <summary style={{ cursor: 'pointer', color: R.cyan, fontWeight: 700 }}>📄 One-page investment case — answer before buying</summary>
                                   <ol style={{ margin: '4px 0 0', paddingLeft: 20, lineHeight: 1.55 }}>{ONE_PAGE_CASE.map((q) => <li key={q}>{q}</li>)}</ol>

@@ -8,6 +8,7 @@ import { createHash } from 'crypto';
 import { publicationQuery as dbQuery } from './build-lease';
 import { noteSnapshotWritten, noteSnapshotMetadataWritten } from './snapshot-cache';
 import { archiveNewSetups } from '../command-center/new-setups-server';
+import { SCREENER_ROWS_V } from './rows-version';
 import { NEW_SETUPS_KIND } from '../command-center/new-setups';
 import { rowsJson, type ScreenRow, type ScreenMarket } from './types';
 
@@ -33,7 +34,7 @@ export async function publishSnapshot(m: ScreenMarket, rows: ScreenRow[], meta: 
     stored = existing?.h ?? null;
     if (existing?.baseline?.length) baseline = { rows: existing.baseline, builtAt: new Date(existing.built_at).toISOString() };
   } catch { stored = null; } // unknown → publish
-  const full = JSON.stringify({ ...meta, rowsHash: hash, checkedAt, runner: process.env.SCREENER_BUILD_RUNNER === 'github' ? 'github' : 'railway' });
+  const full = JSON.stringify({ ...meta, rowsHash: hash, rowsV: SCREENER_ROWS_V, checkedAt, runner: process.env.SCREENER_BUILD_RUNNER === 'github' ? 'github' : 'railway' });
   const archive = (observed = rows, at = checkedAt, fingerprint = hash, seed = false) => archiveNewSetups(m, observed, fingerprint, at, seed).catch(e => {
     console.warn('[new-setups] Could not archive', m, e instanceof Error ? e.message : e);
   });

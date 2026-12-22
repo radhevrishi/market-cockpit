@@ -513,6 +513,11 @@ export const APP_JOBS: readonly AppJob[] = [
   { name: 'hub-ingest-next', crons: ['15 18 * * *'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'POST /api/market/earnings?ingest=1&force=1&month=<slot month + 1>', run: http('POST', (s) => `/api/market/earnings?ingest=1&force=1&month=${ym(s, 1)}`, 240_000) },
   // zzz938 — our own stock screener (USA): Nasdaq list + SEC figures + Yahoo prices, after the US close on weekdays
   { name: 'build-screener-us', crons: ['45 14,18,22 * * 1-5', '45 2 * * 2-6'], timeoutMs: 15 * MIN, workflow: BRIDGE, does: 'POST /api/v1/cron/build-screener?market=US (Railway fallback when external runner is enabled)', run: screenerBuildJob('US') },
+  // zzz1423 — new screener fields reach the USA within the hour after a deploy, not at its next slot (does nothing when up to date)
+  { name: 'screener-fill-us', crons: ['35 * * * *'], timeoutMs: 15 * MIN, workflow: BRIDGE, does: 'POST /api/v1/cron/build-screener?market=US, only when the stored snapshot was written by older code (lib/screener/rows-version)', run: async (ctx) => {
+    if (!(await (await import('./screener/rows-version')).snapshotOutdated('US'))) return { ok: true, status: 200 };
+    return http('POST', '/api/v1/cron/build-screener?market=US', 840_000, { retry: false })(ctx);
+  } },
   // zzz939 — India screener: NSE price files + screener.in company pages (a slice each hour until every company is read, then ~weekly)
   // The 90-day concall scan needs heavy upstream fetches when Redis windows expire. Run hourly rather than three times/hour so page navigation isn't competing with repeated 85s rebuilds.
   // zzz1212 — Transformation Radar coverage: read the next ≤150 unread transcripts / investor presentations / results documents

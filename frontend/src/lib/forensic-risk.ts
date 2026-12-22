@@ -118,6 +118,7 @@ export interface ForensicRead {
   score: number | null; band: FrBand | null; at: string | null; checked: string | null;
   /** biggest first, plain words */ warnings: Array<{ id: FrId; points: number; text: string }>;
   note: string;
+  /** zzz1423 — only without a score: the reason in two or three words */ why?: string;
 }
 const pc = (v: number) => `${Math.round(v * 100)}%`;
 const x1 = (v: number) => (Math.abs(v) >= 10 ? String(Math.round(v)) : v.toFixed(1));
@@ -139,13 +140,20 @@ const TEXT: Record<FrId, (v: number, m: FrMarket) => string> = {
 export const FR_COLOR: Record<FrBand, string> = { STRONG: '#15803d', OK: '#4d7c0f', WEAK: '#b45309', DANGER: '#dc2626' };
 export const FR_WORD: Record<FrBand, string> = { STRONG: 'Strong', OK: 'OK', WEAK: 'Weak', DANGER: 'Danger' };
 
-/** Reads the fields back; null = the snapshot was built before the score existed or does not hold the company. */
-export function readForensic(row: unknown, market: FrMarket): ForensicRead | null {
+// zzz1423 — an empty score always says why, in a word on the chip and in a sentence on hover / in the panel.
+const EMPTY: Record<'lender' | 'thin' | 'pending' | 'absent', [string, string]> = {
+  lender: ['bank / lender', 'Not scored: a bank, lender, insurer or property trust lives on debt, so these checks do not fit.'],
+  thin: ['too few figures', 'Not scored: too few figures in the yearly accounts we hold.'],
+  pending: ['next data update', 'Not scored yet: the score is filled in when our stock data is next rebuilt.'],
+  absent: ['not in our list', 'Not scored: this company is not in our stock screener data, so we hold no accounts for it.'],
+};
+/** Reads the fields back. Without a score, `why` + `note` say the reason: a lender, too few figures, a snapshot built before the score
+ *  existed (row without the fields), or a company the snapshot does not hold (no row). */
+export function readForensic(row: unknown, market: FrMarket): ForensicRead {
   const r = row as FrRowFields | null | undefined;
-  if (!r) return null;
-  if (!fin(r.fsc)) {
-    if (!r.fscN) return null;
-    return { score: null, band: null, at: null, checked: null, warnings: [], note: r.fscN === 'lender' ? 'Not scored: a bank, lender, insurer or property trust lives on debt, so these checks do not fit.' : 'Not scored: too few figures in the yearly accounts we hold.' };
+  if (!r || !fin(r.fsc)) {
+    const [why, note] = EMPTY[!r ? 'absent' : r.fscN ?? 'pending'];
+    return { score: null, band: null, at: null, checked: null, warnings: [], note, why };
   }
   const band = forensicBand(r.fsc);
   return {

@@ -96,7 +96,7 @@ test('zzz1419 stored on the row and read back in plain words, biggest warning fi
   assert.match(f.warnings[0].text, /Owes more than it owns/);
   assert.deepEqual(f.warnings.map((w) => w.points), f.warnings.map((w) => w.points).sort((a, b) => b - a));
   assert.equal(f.score, Math.max(0, 100 - f.warnings.reduce((s, w) => s + w.points, 0)));
-  assert.equal(readForensic({ t: 'X' }, 'IN'), null);   // a snapshot built before the score
+  assert.equal(readForensic({ t: 'X' }, 'IN').score, null);   // a snapshot built before the score
 });
 test('zzz1419 both pages show it, and a filter that hides names also gives the reason', () => {
   const cc = read('components/command-center/CommandCenter.tsx'), tg = read('app/(dashboard)/transformational-gainers/page.tsx');

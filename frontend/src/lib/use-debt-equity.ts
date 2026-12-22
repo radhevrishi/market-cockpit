@@ -29,7 +29,7 @@ const _enCache: Record<string, Record<string, EntryStatus>> = { IN: {}, US: {} }
 // zzz1414d — India: promoter shares pledged, only companies where screener.in flags a pledge
 const _plCache: Record<string, number> = {};
 // zzz1419 — the forensic score, from the same answer
-const _frCache: Record<string, Record<string, ForensicRead | null>> = { IN: {}, US: {} };
+const _frCache: Record<string, Record<string, ForensicRead>> = { IN: {}, US: {} };
 const keepRows = (rows: any[], market: 'IN' | 'US') => { Object.assign(_enCache[market], entryIndex(rows)); for (const r of rows) if (r?.t) _frCache[market][String(r.t).toUpperCase()] = readForensic(r, market); if (market === 'IN') for (const r of rows) if (r?.t && typeof r.plg === 'number') _plCache[String(r.t).toUpperCase()] = r.plg; };
 const entryIndex = (rows: any[]) => Object.fromEntries(rows.filter((r) => r?.t).map((r) => [String(r.t).toUpperCase(), entryStatus(r)]));
 let _ver = 0;   // bumps on every answer, so a stage-only answer still refreshes the cards
@@ -100,11 +100,11 @@ export function useEntryStatus(tickers: ReadonlyArray<string | undefined | null>
   const ver = _ver;
   return useMemo(() => ({ ver, of: (t: string | null | undefined) => { const k = tick(t); return _enCache[market][k] ?? (answered.has(k) ? entryStatus(null) : null); } }), [market, answered, ver]);
 }
-/** zzz1419 — forensic score per ticker. undefined = still loading, null = the snapshot has no score for it. */
-export function useForensic(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): (t: string | null | undefined) => ForensicRead | null | undefined {
+/** zzz1419 — forensic score per ticker. undefined = still loading; without a score the read says why (zzz1423). */
+export function useForensic(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): (t: string | null | undefined) => ForensicRead | undefined {
   const { answered } = useDebtEquityState(tickers, market);
   const ver = _ver;
-  return useMemo(() => (t: string | null | undefined) => { const k = tick(t); return _frCache[market][k] ?? (answered.has(k) ? null : undefined); }, [market, answered, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => (t: string | null | undefined) => { const k = tick(t); return _frCache[market][k] ?? (answered.has(k) ? readForensic(null, market) : undefined); }, [market, answered, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 export function useDebtEquityIndex(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): DeIndex {
   const { idx } = useDebtEquityState(tickers, market);

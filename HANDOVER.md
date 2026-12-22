@@ -165,7 +165,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 | Conviction Beats | `/watchlists?tab=conviction` · US `/us-conviction-beats` | His bench: BLOCKBUSTER/STRONG names that pass his Quality Preset (CFO/PAT ≥ 0.5, Rule of 40 ≥ 20, D/E ≤ 0.5, Stage 2, liquidity, ≤ ₹30,000 Cr / $10B). Has a Conviction Analytics tab. |
 | Guidance | `/guidance` | Guidance upgrades universe + focus list with one decision per company (Top setup … Weak), Sky Gold score, fair value, delivery vs guide, track record, AI check. |
 | AI Daily Gainers | `/ai-gainers` | Each day's gainers researched for the catalyst (filings + AI read), ranked queue, turnaround filter. |
-| Transformational Gainers | `/transformational-gainers` | 60-day board of events that can change future earnings; multibagger chance, Next PGEL, **Next Cupid** score + whole-market Cupid scan, since-added return, Watch/Reject marks. |
+| Transformational Gainers | `/transformational-gainers` | 60-day board of events that can change future earnings; multibagger chance, Next PGEL, **Next Cupid** score + whole-market Cupid scan, since-added return, forensic (bankruptcy) score, Watch/Reject marks. |
 | Transformation Radar | `/concall-intel?tab=radar` | Concall / presentation documents read for real business change (mix shift, new segment, capacity step); confirmed vs research watch. |
 | Concall Intelligence | `/concall-intel` | Live NSE/BSE filing feed classified (orders, ratings, capex, buybacks…), analytics, warrant module, company library. |
 | Research | `/research` | Document search (embeddings) + AI Research Desk. |
@@ -202,7 +202,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 ### 📈 Charts — price action
 | Tab | Address | What it does |
 |---|---|---|
-| Command Center | `/command-center` | His TradingView-style workspace: screens + 1/2/4 charts + buy score + trade plan + events panel + drawings. Full screen. |
+| Command Center | `/command-center` | His TradingView-style workspace: screens + 1/2/4 charts + buy score + forensic (bankruptcy) score + trade plan + events panel + drawings. Full screen. |
 | Charts + Watchlist | `/charts` (+ `/charts/grid`) | Single chart with overlays (lines, patterns, stage, VWAPs) and chart lists; multi-chart grid. |
 | Technicals | `/multibagger?tab=technicals-ind` / `-usa` | Technical rows (stage, RS, VCP score, patterns) for the universes. |
 | RS Scanner | `/rs-scanner` | Relative strength, RS line new highs, top groups. |
@@ -241,6 +241,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1419 / 1419b / 1423 | 22 Dec | Forensic (bankruptcy) score, 0–100, for every company in the stock data; Command Center + Transformational Gainers. Study and limits: `docs/forensic-score-study.md`. An empty score says why. New row field = raise `SCREENER_ROWS_V`, the USA then refills within the hour. | Live |
 | zzz1418 | 22 Dec | IBD-style 50 was empty for India while the market was open; it now ranks on the last completed close. | Live |
 | zzz1416 | 22 Dec | Open items of the Home audit: signal scorecard, sell-rule record with the euro range of waiting, habits from the tradebook, test a buy, check of the bad-day number, India gain at buy-date euro rates, independent evidence count, one ideas list, Zerodha cash on Home, calm / stormy model (tested, not used unless it passes), companies tied by a document. | Live |
 | zzz1415 | 22 Dec | "Why is this name missing?" on Home strong closes, Transformational Gainers, Command Center, AI Screeners and Conviction Beats India: every rule with the company's own figure. The other lists already explained it. | Live |
