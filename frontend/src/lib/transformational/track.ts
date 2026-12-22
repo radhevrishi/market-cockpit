@@ -9,11 +9,13 @@ export const TRACK_INDEX: Record<TgMarket, { ticker: string; name: string }> = {
   IN: { ticker: 'HDFCSML250', name: 'Nifty Smallcap 250' },
   US: { ticker: 'IWM', name: 'Russell 2000' },
 };
+import { ROUND_TRIP_COST } from '../screener/strong-history';
+
 export const TRACK_MIN_SESSIONS = 10;
 export const TRACK_KV = 'tg-track:v1';
 
 export interface TrackBand { band: 'HIGH' | 'MEDIUM' | 'LOW'; n: number; excess: number | null; beat: number | null }
-export interface MarketTrack { market: TgMarket; index: string; n: number; sessions: number | null; median: number | null; excess: number | null; beat: number | null; bands: TrackBand[]; verdict: string }
+export interface MarketTrack { market: TgMarket; index: string; n: number; sessions: number | null; median: number | null; excess: number | null; beat: number | null; bands: TrackBand[]; verdict: string; /** round-trip cost taken off (absent before zzz1414) */ costPct?: number }
 export interface BoardTrack { at: string; markets: MarketTrack[] }
 export interface TrackRow { market: TgMarket; score: number; pct: number; index: number; sessions: number }
 
@@ -34,7 +36,7 @@ export function trackRows(first: ReadonlyArray<TgItem>, moves: Record<string, Si
   for (const x of first) {
     const s = moves[`${x.market}:${x.ticker}:${x.sessionDate}`], b = moves[`${x.market}:${TRACK_INDEX[x.market].ticker}:${x.sessionDate}`];
     if (!s || !b || s.sessions < TRACK_MIN_SESSIONS) continue;
-    out.push({ market: x.market, score: chanceOf(x).score, pct: s.pct, index: b.pct, sessions: s.sessions });
+    out.push({ market: x.market, score: chanceOf(x).score, pct: Math.round((s.pct - ROUND_TRIP_COST[x.market]) * 10) / 10, index: b.pct, sessions: s.sessions });
   }
   return out;
 }
@@ -58,7 +60,7 @@ export function boardTrackOf(rows: ReadonlyArray<TrackRow>, at: string): BoardTr
     const band = (b: TrackBand['band'], f: (s: number) => boolean): TrackBand => { const a = ex(r.filter((x) => f(x.score))); return { band: b, n: a.length, excess: mid(a), beat: beatOf(a) }; };
     const t = { market, index: TRACK_INDEX[market].name, n: r.length, sessions: mid(r.map((x) => x.sessions)), median: mid(r.map((x) => x.pct)), excess: mid(ex(r)), beat: beatOf(ex(r)),
       bands: [band('HIGH', (s) => s >= 65), band('MEDIUM', (s) => s >= 45 && s < 65), band('LOW', (s) => s < 45)] };
-    return { ...t, verdict: verdictOf(t) };
+    return { ...t, verdict: verdictOf(t), costPct: ROUND_TRIP_COST[market] };
   });
   return { at, markets };
 }

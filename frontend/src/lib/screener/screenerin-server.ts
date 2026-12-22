@@ -82,7 +82,7 @@ export async function buildScreenerInFiles(force = false) {
         source = saved ? 'your pasted query, run on our data' : 'your screener.in query, run on our data';
         const bits: string[] = [];
         if (cq.unknown.length) bits.push(`not known here (those conditions fail): ${cq.unknown.join(', ')}`);
-        if (cq.assumed.length) bits.push(`no data here, taken as passing: ${cq.assumed.join(', ')}`);
+        if (cq.assumed.length) bits.push(`passes when no figure is flagged on the company page: ${cq.assumed.join(', ')}`);
         note = bits.length ? bits.join(' · ') : null;
       }
     }

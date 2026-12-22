@@ -19,7 +19,7 @@ export const trendScreenFor = (id: string, market: ScreenMarket) => TREND_SCREEN
 export const trendCap = (market: ScreenMarket, early = false) => (market === 'IN' ? 1000 : 110) / (early ? 2 : 1);
 export const trendSortKey = (id: TrendScreen) => id === J_CURVE_ID ? 'jcReaction' : id === ATH_ID ? 'athDays' : 'etGap';
 export const trendEvidenceKeys = (id: TrendScreen) => id === J_CURVE_ID
-  ? ['jcRevenue', 'jcIncome', 'jcMargin', 'jcPriorMargin', 'jcMarginGrowth', 'jcReaction', 'jcStop', 'jcFiling', 'jcSession'] as const
+  ? ['jcRevenue', 'jcIncome', 'jcMargin', 'jcPriorMargin', 'jcMarginGrowth', 'jcMarginStep', 'jcReaction', 'jcStop', 'jcFiling', 'jcSession'] as const
   : id === ATH_ID ? ['athPrice', 'athDate', 'athDays', 'athGap', 'athSession'] as const
     : ['jcRevenue', 'jcIncome', 'roceFY', 'etDebtEquity', 'etGap', 'etEma30', 'etEma40', 'etRs26', 'etSession'] as const;
 export const ATH_RULES = { maxDays: 30, maxFromHigh: 5 } as const;

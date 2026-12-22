@@ -9,6 +9,8 @@
 // The old "BLOCKBUSTER backtest" route read graded:v8 keys that nothing has written since v9 — it is replaced by this.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { ROUND_TRIP_COST } from './screener/strong-history';
+
 export const TR_HORIZONS = [5, 20, 60] as const;
 export type TrTier = 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID';
 export const TR_TIERS: readonly TrTier[] = ['BLOCKBUSTER', 'STRONG', 'MIXED', 'AVOID'];
@@ -16,10 +18,11 @@ export const TR_BENCH = 'NIFTYBEES';
 /** zzz1410 — small and mid caps are judged against the Nifty Smallcap 250 ETF (large caps against the Nifty 50 ETF). */
 export const TR_BENCH_SMALL = 'HDFCSML250';
 export const TR_LARGE_CR = 30_000;
-export interface TrRules { small: string; big: string; large: number; investable: number }
+/** zzz1414c — `cost` = assumed cost of buying and selling once, in % (same figure as the Home strong-close test). */
+export interface TrRules { small: string; big: string; large: number; investable: number; cost: number }
 export const TR_RULES: Record<'IN' | 'US', TrRules> = {
-  IN: { small: TR_BENCH_SMALL, big: TR_BENCH, large: TR_LARGE_CR, investable: 500 },
-  US: { small: 'IWM', big: 'SPY', large: 10_000, investable: 300 },   // market value in $ million
+  IN: { small: TR_BENCH_SMALL, big: TR_BENCH, large: TR_LARGE_CR, investable: 500, cost: ROUND_TRIP_COST.IN },
+  US: { small: 'IWM', big: 'SPY', large: 10_000, investable: 300, cost: ROUND_TRIP_COST.US },   // market value in $ million
 };
 /** Daily bars of one company → close ÷ previous close per date (Yahoo closes are split-adjusted). Pure. */
 export function ratiosFromBars(bars: ReadonlyArray<{ t: number; c: number }>, from: string): Array<[string, number]> {
@@ -44,6 +47,8 @@ export interface TrSummary {
   investable: Record<TrTier, Record<number, TrCell>>;
   best: TrCall[]; worst: TrCall[];
   recent: TrCall[];
+  /** round-trip cost already taken off every 5 / 20 / 60-session figure (absent on results stored before zzz1414) */
+  costPct?: number;
 }
 
 const pct = (x: number) => Math.round(x * 1000) / 10;
@@ -104,7 +109,7 @@ export function trackRecord(events: TrEvent[], sessions: TrSession[], rules: TrR
       if (b != null) push(`${e.tier}|react`, { ex: react - b, ret: react });
     }
     for (const h of TR_HORIZONS) {
-      const r = cumulative(sessions, sym, s0 + 1, s0 + h);
+      const gross = cumulative(sessions, sym, s0 + 1, s0 + h); const r = gross == null ? null : gross - rules.cost / 100;
       const b = benchRet(e.mc, s0 + 1, s0 + h);
       if (r == null || b == null) { c.ex[h] = null; continue; }
       c.ex[h] = pct(r - b);
@@ -129,6 +134,6 @@ export function trackRecord(events: TrEvent[], sessions: TrSession[], rules: TrR
     events: events.length, priced: calls.length, noPrice, beforeData,
     byTier, investable,
     best: top.slice(0, 10), worst: top.slice(-10).reverse(),
-    recent,
+    recent, costPct: rules.cost,
   };
 }

@@ -24,6 +24,7 @@ import { ACC_VERSION } from '../accumulation';
 import { accCoverageNote, type AccStored } from './acc-row';
 import type { ResultsDate, VwapFigures } from '../anchored-vwap';
 import { STRONG_CLOSE_VERSION, type StrongCloseFigures } from './strong-close';
+import { strongHistory, strongSummary, STRONG_HISTORY_KV, STRONG_HISTORY_VERSION, type StrongHistory } from './strong-history';
 import { rsLineFigures, benchDailyMap, RSL_VERSION, type RsLineFigures } from './rs-line';   // zzz1310e — RS line vs the index
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
@@ -55,7 +56,7 @@ export type TechStored = TechFigures & {
   adjD?: string[];
   /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
   rslV?: number;
-} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures;
+} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures & StrongHistory;
 
 let route = 0;
 let lastErr: string | null = null;
@@ -147,7 +148,7 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || s.shV !== STRONG_HISTORY_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -227,7 +228,14 @@ export async function refreshTech(opts: {
           }
           const jCurve = entry.scan?.asOf === session ? jCurvePrices(bars, opts.jCurveFiling?.(t), observedAt, opts.market) : null;
           const earlyEma = entry.scan?.asOf === session ? earlyEmaFields(bars, trendBench, opts.market, observedAt) : {};
-          store.set(t, { ...entry, ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
+          // zzz1414 — two-year replay of Home's strong-close rule (completed sessions only; stamped only when the index was read)
+          let sh: StrongHistory = {};
+          if (benchDaily?.size) {
+            const n = bars.d.filter((d) => d <= session).length;
+            try { sh = strongHistory({ d: bars.d.slice(0, n), o: bars.o.slice(0, n), h: bars.h.slice(0, n), l: bars.l.slice(0, n), c: bars.c.slice(0, n), v: bars.v.slice(0, n) }, opts.market, benchDaily, bench); }
+            catch { sh = { shV: STRONG_HISTORY_VERSION }; }
+          }
+          store.set(t, { ...entry, ...sh, ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
@@ -265,6 +273,11 @@ export async function refreshTech(opts: {
   if (extendedReads) opts.notes.push(`All-Time High: ${extendedReads} full-history reads, ${extendedMissing} without verified listing coverage`);
   opts.notes.push(`chart patterns (Pine Screener, from the same daily bars): ${scanned} of ${store.size} companies scanned with the current pattern rules, ${withPat} show at least one pattern${short ? `, ${short} too little price history (< 30 sessions)` : ''}${bad ? `, ${bad} price data rejected` : ''}${errs ? `, ${errs} scans failed (price figures kept)` : ''}${stale ? ` — ${stale} read by an older scan version (patterns withheld until re-read with the prices)` : ''}${compat ? ` — ${compat} of the scanned were read by scan version ${PATTERN_SCAN_DAILY_COMPAT.join('/')}: their daily patterns are shown, their weekly / monthly patterns wait for the re-read` : ''}`);
   opts.notes.push(`weekly / monthly chart patterns (completed weeks / months of the same daily bars): ${sw} companies scanned weekly (${pw} with a pattern), ${sm} monthly (${pm} with a pattern) — about 10 years of daily history is read for the monthly scan (up to ${MONTHLY_HISTORY_REQ} monthly bars; at least 24 completed months needed — younger listings show "too little history" there, and a U base is read at its full 60-month length only with ~68 months of history); weekly scans read the last ~5 years`);
+  { // zzz1414 — the replay of the strong-close rule over every company held, for Home
+    const sum = strongSummary(opts.market, Array.from(store.values()), store.size, new Date().toISOString());
+    if (sum) await (await import('@/lib/kv')).kvSet(STRONG_HISTORY_KV(opts.market), sum, 30 * 86_400).catch(() => null);
+    if (sum) opts.notes.push(`strong-close test: ${sum.strong['20'].n} finished cases in two years from ${sum.read} of ${sum.companies} companies`);
+  }
   opts.notes.push(setupCoverageNote(store));   // zzz1020
   opts.notes.push(accCoverageNote(store));   // zzz1046a
   { // zzz1310d — anchored VWAP coverage

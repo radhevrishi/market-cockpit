@@ -573,7 +573,7 @@ export default function CommandCenter() {
     return { mine, bi };
   }, [saved, m]);
   const metric = (r: ScreenRow) => metricOf(ccScreen, r);
-  const trendColumns = trendScreen ? trendEvidenceKeys(trendScreen).filter(key => !key.endsWith('Session') && !['jcPriorMargin', 'jcFiling', 'jcMarginGrowth', 'etEma30', 'etEma40'].includes(key)) : [];
+  const trendColumns = trendScreen ? trendEvidenceKeys(trendScreen).filter(key => !key.endsWith('Session') && !['jcPriorMargin', 'jcFiling', 'jcMarginGrowth', 'jcMarginStep', 'etEma30', 'etEma40'].includes(key)) : [];
   const showMetric = !trendScreen && !portfolio && !ibdLeaders && !shortlist && !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m ? marketRowsByTicker.get(normalizeDecisionSymbol(sym.t)) ?? null : null), [sym, rows, marketRowsByTicker, m]);
   const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;

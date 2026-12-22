@@ -12,9 +12,9 @@
 // the owner sees why a screen is empty.
 // zzz1238 — also: "20%" (the % sign is dropped), coalesce(a, b), "Is not SME"
 // (always true here: our India list is main-board NSE only) and "Is SME"
-// (always false). Pledged percentage has no data here: a condition that uses
-// it PASSES and is reported as "assumed", so a pledge gate does not empty a
-// screen — the owner checks pledges himself.
+// (always false). Pledged percentage is known only when screener.in
+// flags a pledge (zzz1414d): a flagged figure is compared; without one the
+// condition PASSES and is reported, so a pledge gate does not empty a screen.
 // ═══════════════════════════════════════════════════════════════════════════
 import { SCREENERIN_COLUMNS, SCREENERIN_QUERY_COLUMNS, type ScreenerInRow } from './screenerin-columns';
 
@@ -30,7 +30,7 @@ const ALIASES: Record<string, string> = {
   'operating cash flow 3 years': 'Operating cash flow 3years', 'cash equivalent': 'Cash Equivalents', 'cash and equivalents': 'Cash Equivalents',
   'net block 3 years back': 'Net block 3Years back', 'debt 3 years back': 'Debt 3Years back', 'roe': 'Return on equity',
 };
-/** No data here — a condition using one of these passes and is reported as assumed. */
+/** Often no figure — a condition using one of these passes when there is none, and is reported. */
 export const ASSUMED_PASS = new Set(['Pledged percentage']);
 // longest names first, so "Sales growth 3Years" wins over "Sales growth"
 const NAMES = [...[...SCREENERIN_COLUMNS, ...SCREENERIN_QUERY_COLUMNS].map((c) => [c.toLowerCase(), c] as const), ...Object.entries(ALIASES)].sort((a, b) => b[0].length - a[0].length);
@@ -80,7 +80,7 @@ export function compileQuery(q: string): CompiledQuery {
     const t = toks[i++];
     if (!t) fail('the query ends too early');
     if (t.k === 'num') { const v = t.v; return () => v; }
-    if (t.k === 'col' && ASSUMED_PASS.has(t.v)) { assumed.add(t.v); usesAssumed = true; return () => null; }
+    if (t.k === 'col' && ASSUMED_PASS.has(t.v)) { assumed.add(t.v); usesAssumed = true; const c = t.v; return (r) => { const v = (r as any)[c]; return typeof v === 'number' && Number.isFinite(v) ? v : null; }; }
     if (t.k === 'fn') {
       if (toks[i++]?.k !== '(') fail('coalesce needs brackets');
       const parts: Num[] = [sum()];
@@ -126,10 +126,9 @@ export function compileQuery(q: string): CompiledQuery {
     const b = sum();
     const op = c.v;
     const assume = usesAssumed; usesAssumed = before;
-    if (assume) return () => true;
     return (r) => {
       const x = a(r), y = b(r);
-      if (x == null || y == null) return false;
+      if (x == null || y == null) return assume;   // zzz1414d — no pledge flagged: passes; a flagged one is compared
       return op === '>' ? x > y : op === '<' ? x < y : op === '>=' ? x >= y : op === '<=' ? x <= y : op === '=' ? Math.abs(x - y) < 1e-9 : Math.abs(x - y) >= 1e-9;
     };
   };

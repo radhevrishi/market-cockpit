@@ -29,6 +29,9 @@ function expectFilters(id: Parameters<typeof trendScreenId>[0], market: ScreenMa
 
 test('US J-Curve uses a single dated report and keeps improving negative operating margins', () => {
   assert.deepEqual([quarter.jcRevenue, quarter.jcIncome, quarter.jcMargin, quarter.jcMarginGrowth], [20, 30, -9, 10]);
+  assert.equal(quarter.jcMarginStep, 1);
+  // zzz1414 — 1.0% to 1.1% is +10% relative but only 0.1 of a point
+  assert.equal(jCurveQuarter({ ...filings, opm_pct: 1.1, opm_prev_pct: 1 }, '2026-12-18')?.jcMarginStep, 0.1);
   assert.equal(jCurveQuarter({ ...filings, opm_pct: -11 }, '2026-12-18')?.jcMarginGrowth, -10);
   assert.equal(jCurveQuarter({ ...filings, opm_prev_pct: 0 }, '2026-12-18')?.jcMarginGrowth, undefined);
   assert.equal(jCurveQuarter({ ...filings, opm_basis: 'pretax' }, '2026-12-18')?.jcMarginGrowth, undefined);
@@ -119,7 +122,7 @@ test('every threshold is inclusive and independently gates results across both m
   for (const market of ['US', 'IN'] as const) {
     const cap = market === 'US' ? 110 : 1000;
     expectFilters(J_CURVE_ID, market, { mc: cap, ...quarter, jcClose: 100, jcStop: 100, jcReaction: 5 },
-      [{ mc: cap - .01 }, { jcRevenue: 19.99 }, { jcIncome: 29.99 }, { jcMarginGrowth: 9.99 }, { jcReaction: 4.99 }, { jcStop: 100.01 }, { jcStop: undefined }]);
+      [{ mc: cap - .01 }, { jcRevenue: 19.99 }, { jcIncome: 29.99 }, { jcMarginGrowth: 9.99 }, { jcMarginStep: 0.99 }, { jcReaction: 4.99 }, { jcStop: 100.01 }, { jcStop: undefined }]);
     expectFilters(ATH_ID, market, { mc: cap, athDays: 30, athGap: 5 },
       [{ mc: cap - .01 }, { athDays: 31 }, { athGap: 5.01 }, { athDays: undefined }]);
     const early = { mc: cap / 2, jcRevenue: 15, jcIncome: 20, roceFY: 12, etDebtEquity: 1.2, etGap: 5, etEma30: 100, etEma40: 100, etRs26: 0 };

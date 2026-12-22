@@ -7,6 +7,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { BoardTrack } from '@/lib/transformational/track';
+import { useEntryStatus } from '@/lib/use-debt-equity';
+import { ENTRY_RANK, type EntryState } from '@/lib/entry-status';
 import type { SinceAdded } from '@/lib/transformational/since-added';
 import NavLink from '@/components/NavLink';
 import { R, tint } from '@/components/special-situations/radar-tokens';
@@ -29,6 +31,7 @@ type Mkt = 'ALL' | 'IN' | 'US';
 const STRENGTH_COLOR: Record<TgStrength, string> = { TRANSFORMATIONAL: R.green, INFLECTION: R.cyan, NOTABLE: R.amber };
 const STRENGTH_WORD: Record<TgStrength, string> = { TRANSFORMATIONAL: 'Transformational', INFLECTION: 'Inflection', NOTABLE: 'Notable' };
 const FILTER_KEY = 'mc:transformational:filters:v2';
+const EN_COLOR: Record<EntryState, string> = { ENTRY: R.green, BETWEEN: R.cyan, EXTENDED: R.amber, NO: R.red, UNKNOWN: R.faint };
 
 const fmtCap = (x: TgItem) => (x.marketCap == null ? 'size n/a' : x.market === 'IN' ? `₹${Math.round(x.marketCap).toLocaleString('en-IN')} Cr` : x.marketCap >= 1000 ? `$${(x.marketCap / 1000).toFixed(1)}B` : `$${Math.round(x.marketCap)}M`);
 // zzz1350 (owner, 8 Dec: "strong events only, both markets") — the default board: Transformational rows or High multibagger potential
@@ -61,7 +64,8 @@ export default function TransformationalGainersPage() {
   const [turnOnly, setTurnOnly] = useState(false);   // zzz1227 — Turnaround → Compounder only
   const [pgelOnly, setPgelOnly] = useState(false);   // zzz1310b — Next PGEL ≥ 60 only
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'newest' | 'chance' | 'move' | 'since' | 'pgel' | 'cupid'>('chance');
+  const [sort, setSort] = useState<'entry' | 'newest' | 'chance' | 'move' | 'since' | 'pgel' | 'cupid'>('entry');   // zzz1414b — entry first: the score has not picked winners so far
+  const [entryOnly, setEntryOnly] = useState(false);
   const [cupidOnly, setCupidOnly] = useState(false);   // zzz1341 — Next Cupid ≥ 65 only
   const [sortDesc, setSortDesc] = useState(true);   // zzz1282 — Move / Since added: highest first, click again for lowest first
   const pickSort = (k: 'move' | 'since' | 'chance' | 'pgel' | 'cupid') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
@@ -69,9 +73,9 @@ export default function TransformationalGainersPage() {
   const [aiNote, setAiNote] = useState<string | null>(null);
 
   useEffect(() => {
-    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setStrongOnly(s.strongOnly !== false); setUsQuality(s.usQuality !== false); setSort(['newest', 'move', 'since', 'pgel'].includes(s.sort) ? s.sort : 'chance'); } } catch { /* defaults */ }
+    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); if (s) { setMkt(s.mkt || 'ALL'); setSmallMid(s.smallMid !== false); setStrongOnly(s.strongOnly !== false); setUsQuality(s.usQuality !== false); setSort(s.v === 3 && ['entry', 'newest', 'chance', 'move', 'since', 'pgel', 'cupid'].includes(s.sort) ? s.sort : ['newest', 'move', 'since', 'pgel'].includes(s.sort) ? s.sort : 'entry'); } } catch { /* defaults */ }
   }, []);
-  useEffect(() => { try { localStorage.setItem(FILTER_KEY, JSON.stringify({ mkt, smallMid, strongOnly, usQuality, sort })); } catch { /* optional */ } }, [mkt, smallMid, strongOnly, usQuality, sort]);
+  useEffect(() => { try { localStorage.setItem(FILTER_KEY, JSON.stringify({ v: 3, mkt, smallMid, strongOnly, usQuality, sort })); } catch { /* optional */ } }, [mkt, smallMid, strongOnly, usQuality, sort]);
 
   const load = useCallback(async () => {
     setState('loading'); setErr(null);
@@ -167,7 +171,13 @@ export default function TransformationalGainersPage() {
     const d = cbMarkReader(decisions, g.market)(g.ticker).decision;
     return { state: tgRejectState(d?.status, d?.date, g.items[0].sessionDate), date: d?.date?.slice(0, 10) || '', mark: markOfDecision(d) };
   }, [decisions]);
+  // zzz1414b — where each company's price is against its averages (stock screener, last build)
+  const enIN = useEntryStatus(useMemo(() => groups0.filter((g) => g.market === 'IN').map((g) => g.ticker), [groups0]), 'IN');
+  const enUS = useEntryStatus(useMemo(() => groups0.filter((g) => g.market === 'US').map((g) => g.ticker), [groups0]), 'US');
+  const entryOf = useCallback((g: Group) => (g.market === 'IN' ? enIN : enUS).of(g.ticker), [enIN, enUS]);
   const groupsSorted = useMemo(() => {
+    // at an entry first, then between lines, extended, no uptrend, no data; the newest event first within each (groups0 order)
+    if (sort === 'entry') return [...groups0].sort((a, b) => ENTRY_RANK[entryOf(a)?.state ?? 'UNKNOWN'] - ENTRY_RANK[entryOf(b)?.state ?? 'UNKNOWN']);
     if (sort !== 'move' && sort !== 'since') return groups0;
     const val = (g: Group): number | null => {
       if (sort === 'move') return g.best.movePct ?? null;
@@ -179,12 +189,14 @@ export default function TransformationalGainersPage() {
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return sortDesc ? y - x : x - y;
     });
-  }, [groups0, sort, sortDesc, since, addedOn]);
+  }, [groups0, sort, sortDesc, since, addedOn, entryOf]);
   // zzz1283 — rejected companies leave the list, counts and tiles unless "Show rejected" is on
   const rejHidden = useMemo(() => groupsSorted.filter((g) => rejOf(g).state === 'hidden').length, [groupsSorted, rejOf]);
   const watchCount = useMemo(() => groupsSorted.filter((g) => rejOf(g).mark === 'watchlist').length, [groupsSorted, rejOf]);
-  const groups = useMemo(() => watchOnly ? groupsSorted.filter((g) => rejOf(g).mark === 'watchlist')
+  const groupsAll = useMemo(() => watchOnly ? groupsSorted.filter((g) => rejOf(g).mark === 'watchlist')
     : showMineRej ? groupsSorted : groupsSorted.filter((g) => rejOf(g).state !== 'hidden'), [groupsSorted, rejOf, showMineRej, watchOnly]);
+  const entryCount = useMemo(() => groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY').length, [groupsAll, entryOf]);
+  const groups = useMemo(() => entryOnly ? groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY') : groupsAll, [groupsAll, entryOnly, entryOf]);
   const watchGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'watchlist' : null, { company: g.company });
   const rejectGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'rejected' : null, { company: g.company });
 
@@ -322,6 +334,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(smallMid, R.green)} onClick={() => setSmallMid((v) => !v)} title="India under ₹25,000 Cr, USA under $10B">Small & mid only</button>
                 <button type="button" style={chip(strongOnly, R.green)} onClick={() => setStrongOnly((v) => !v)} title="Only Transformational events or High multibagger potential (both markets). Click to see every event.">💪 Strong only</button>
                 <button type="button" style={chip(usQuality, R.green)} onClick={() => setUsQuality((v) => !v)} title="USA: $300M–$10B, price ≥ $5, ≥ $5M traded a day, NYSE / Nasdaq only, sales growth ≥ 15% or profitable, no pre-revenue biotech. Rows whose data is missing stay, marked.">🇺🇸 US quality</button>
+                <button type="button" style={chip(entryOnly, R.green)} onClick={() => setEntryOnly((v) => !v)} title="Only companies in an uptrend whose price is just above its 21-day EMA, 50-day or 200-day average and not extended">🎯 At an entry · {entryCount}</button>
                 <button type="button" style={chip(onlyNew, R.violet)} onClick={() => setOnlyNew((v) => !v)}>🆕 New this week</button>
                 <button type="button" style={chip(turnOnly, R.violet)} onClick={() => setTurnOnly((v) => !v)}
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
@@ -340,6 +353,7 @@ export default function TransformationalGainersPage() {
                 {[5, 4, 3].map((n) => <button key={n} type="button" style={chip(chainMin === n, n === 5 ? R.green : n === 4 ? R.cyan : R.amber)} onClick={() => setChainMin((v) => (v === n ? null : n))} title={n === 5 ? 'all 5 stages met' : n === 4 ? `at least ${n} met, none failing` : `at least ${n} met, at most one failing`}>{n === 5 ? 'All 5 ✓' : `${n}+ ✓`}</button>)}
               </div><div style={{ fontSize: 11, color: R.faint, marginTop: 4 }}>{data?.items ? `${data.items.filter((x) => (x.chain?.met ?? 0) >= 4 && (x.chain?.missing ?? 1) === 0).length} events with 4+ met and none failing` : ''}</div></div>
               <div><div style={sectionTitle}>Sort</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" style={chip(sort === 'entry')} onClick={() => setSort('entry')} title="Price near support first, then the newest event">🎯 Entry first</button>
                 <button type="button" style={chip(sort === 'newest')} onClick={() => setSort('newest')}>Newest</button>
                 <button type="button" style={chip(sort === 'chance')} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI), highest first; click again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : ''}</button>
                 <button type="button" style={chip(sort === 'move')} onClick={() => pickSort('move')} title="The day's move; click again to flip">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : ''}</button>
@@ -397,7 +411,7 @@ export default function TransformationalGainersPage() {
                   <div key={t.market} data-testid="tg-track" title={`Every company on the 60-day board that has been there for 10+ sessions, not only the ones shown. Move from the close of its first day on the board, minus the ${t.index} over the same days. Today's rules applied to stored events; one short market phase; past moves say nothing certain about the next ones.`}
                     style={{ padding: '9px 12px', borderBottom: `1px solid ${R.border}`, fontSize: 12.5, lineHeight: 1.5, color: R.dim, background: R.bg2 }}>
                     <b style={{ color: R.text }}>{t.market === 'IN' ? '🇮🇳' : '🇺🇸'} Does this board work?</b>{' '}
-                    {t.n} companies, about {t.sessions} sessions: typical move against the {t.index} <b style={{ color: (t.excess ?? 0) >= 0 ? R.green : R.red }}>{(t.excess ?? 0) >= 0 ? '+' : ''}{t.excess} points</b>, {t.beat}% beat it.{' '}
+                    {t.n} companies, about {t.sessions} sessions: typical move against the {t.index}{t.costPct ? ` after ${t.costPct}% trading costs` : ''} <b style={{ color: (t.excess ?? 0) >= 0 ? R.green : R.red }}>{(t.excess ?? 0) >= 0 ? '+' : ''}{t.excess} points</b>, {t.beat}% beat it.{' '}
                     By score: {t.bands.map((b) => `${b.band[0]}${b.band.slice(1).toLowerCase()} ${b.excess == null ? '—' : `${b.excess >= 0 ? '+' : ''}${b.excess}`} (${b.n})`).join(' · ')}.{' '}
                     <b style={{ color: R.text }}>{t.verdict}</b>
                   </div>
@@ -405,7 +419,7 @@ export default function TransformationalGainersPage() {
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
-                      <th>Company</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('cupid')} title="Next Cupid score (12 traits from Cupid's 36x run; ⚡ = demand and capacity converging) — re-scored after each result; click to sort, again to flip">Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
+                      <th>Company</th><th style={{ cursor: 'pointer' }} onClick={() => setSort('entry')} title="Where the price is against its 21-day EMA, 50-day and 200-day averages at the last screener prices. Click: entries first.">Entry {sort === 'entry' ? '↓' : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('cupid')} title="Next Cupid score (12 traits from Cupid's 36x run; ⚡ = demand and capacity converging) — re-scored after each result; click to sort, again to flip">Next Cupid {sort === 'cupid' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('pgel')} title="Next PGEL score (10 tests from the PG Electroplast journey) — click to sort, again to flip">Next PGEL {sort === 'pgel' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Theme</th><th>What changed</th><th className="tg-hide-sm">Growth (latest quarter)</th><th style={{ cursor: 'pointer' }} onClick={() => pickSort('chance')} title="Overall multibagger score (rules + AI) — click to sort, again to flip">{MB_NAME} {sort === 'chance' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('move')} title="Sort by the day's move (click again to flip)">Move {sort === 'move' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm" style={{ cursor: 'pointer' }} onClick={() => pickSort('since')} title="Share move from the close of the first session the company appeared on this board to the latest close — click to sort (again to flip)">Since added {sort === 'since' ? (sortDesc ? '↓' : '↑') : '⇅'}</th><th className="tg-hide-sm">Session</th>
                     </tr></thead>
                     <tbody>
                       {groups.map((g) => {
@@ -427,6 +441,10 @@ export default function TransformationalGainersPage() {
                                   {!rj.state && <button type="button" onClick={(e) => { e.stopPropagation(); watchGroup(g, rj.mark !== 'watchlist'); }} title={rj.mark === 'watchlist' ? 'Remove from your watchlist (also on Conviction Beats / Decision Logbook)' : 'Watch: mark this company Watchlist (same mark as Conviction Beats / Decision Logbook)'} style={{ fontSize: 10, fontWeight: 800, color: R.cyan, background: 'none', border: `1px solid ${R.cyan}`, borderRadius: 999, padding: '0 7px', cursor: 'pointer' }}>{rj.mark === 'watchlist' ? 'Unwatch' : '👁 Watch'}</button>}
                                   <button type="button" onClick={(e) => { e.stopPropagation(); rejectGroup(g, !rj.state); }} title={rj.state ? 'Undo the reject (also clears it on Conviction Beats and the Decision Logbook)' : 'Reject: hide this company here (and mark it Rejected on Conviction Beats / Decision Logbook). It comes back if a new event is filed.'} style={{ fontSize: 10, fontWeight: 800, color: rj.state ? R.cyan : R.red, background: 'none', border: `1px solid ${rj.state ? R.cyan : R.red}`, borderRadius: 999, padding: '0 7px', cursor: 'pointer' }}>{rj.state ? 'Undo' : '✕ Reject'}</button>
                                 </div>
+                              </td>
+                              <td style={{ minWidth: 96, fontSize: 12 }}>
+                                {(() => { const e = entryOf(g); if (!e) return <span style={{ color: R.faint }}>…</span>;
+                                  return <span title={`${e.note}${e.stage != null ? ` · weekly Stage ${e.stage}` : ''}`}><b style={{ color: EN_COLOR[e.state] }}>{e.label}</b><div style={{ fontSize: 11, color: R.faint }}>{e.state === 'EXTENDED' ? 'wait for a pullback' : e.stage != null && !e.label.startsWith('Stage') ? `Stage ${e.stage}` : ''}</div></span>; })()}
                               </td>
                               <td style={{ minWidth: 92 }}><CupidChip c={data.cupid?.[g.key]} hist={data.patternHist?.[g.key]?.c} onOpen={() => setOpenKey(open ? null : g.key)} /></td>
                               <td style={{ minWidth: 92 }}><PgelChip p={data.pgel?.[g.key]} onOpen={() => setOpenKey(open ? null : g.key)} /><HistTagP h={data.patternHist?.[g.key]?.p} /></td>
@@ -470,7 +488,7 @@ export default function TransformationalGainersPage() {
                               <td className="tg-hide-sm" style={{ whiteSpace: 'nowrap', fontSize: 12, color: R.dim }}>{g.items[0].sessionDate}<div style={{ color: R.faint }}>{open ? '▲ less' : '▼ more'}</div></td>
                             </tr>
                             {open && (
-                              <tr><td colSpan={10} style={{ background: R.bg2, padding: '10px 14px' }}>
+                              <tr><td colSpan={11} style={{ background: R.bg2, padding: '10px 14px' }}>
                                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, marginBottom: 6 }}>
                                   <NavLink href={`/charts?m=${g.market}&t=${encodeURIComponent(g.ticker)}`} style={{ color: R.cyan, fontWeight: 700 }}>Open chart →</NavLink>
                                   <NavLink href={`/ai-gainers?market=${g.market}`} style={{ color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>

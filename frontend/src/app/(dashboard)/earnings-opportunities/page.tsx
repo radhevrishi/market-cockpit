@@ -62,7 +62,10 @@ import { useIndiaEarningsWindow } from './useIndiaEarningsWindow';
 // zzz820 — what a card may honestly show (quarter label, year-ago base, margin
 // for lenders / "0.0%" unknowns, words instead of 0–100 numbers).
 import { checkQuarterLabel, growthView, marginView, driftWord, notRecordedNote, narrativeForDisplay, prepareDisplayPayload, yearAgoUnverified, stripGradeInputForStorage, UNCONFIRMED_LABEL, capReasonOf, caveatTagsForDisplay, liquidityView, decodeEntities, capBucket, capInBand, CAP_BUCKETS, cashTileView, type CashTileView, financialKindOfRow } from '@/lib/india-eo-card-data';
-import { DebtEquityContext, useDebtEquityState, useDebtEquityOf, FinFallbackContext, useFinFallbackIndex, useFinFallbackOf } from '@/lib/use-debt-equity';   // zzz1077 / zzz1089
+import { DebtEquityContext, useDebtEquityState, useDebtEquityOf, FinFallbackContext, useFinFallbackIndex, useFinFallbackOf, useEntryStatus } from '@/lib/use-debt-equity';
+import { readyStage2 } from '@/lib/entry-status';
+import ReadyChip, { ReadyOffNote } from '@/components/eo/ReadyChip';
+import GradeRecordLine from '@/components/eo/GradeRecordLine';   // zzz1077 / zzz1089
 import { deTileView } from '@/lib/de-tile';   // zzz1089
 import { deCell, TONE_COLOR } from '@/lib/cb-metric-view';   // zzz1077
 import type { CalendarPayload, EarningsTier, ParsedEarning, OpportunitiesPayload, ViewMode } from './types';
@@ -1806,6 +1809,10 @@ export default function EarningsOpportunitiesPage() {
   const deTickers = useMemo(() => (windowOn ? win.rows.map((r: any) => r.ticker) : TIER_ORDER.flatMap((t) => (view.by_tier?.[t] || []).map((x: any) => x.ticker))), [windowOn, win.rows, view]);
   // zzz1091 — `answered`: the snapshot has been asked about the ticker (a card is only sent to the company page AFTER that)
   const { idx: deIdxRaw, answered: deAnswered } = useDebtEquityState(deTickers, 'IN');
+  // zzz1414b — "top grade + Stage 2 + not extended"
+  const entry = useEntryStatus(deTickers, 'IN');
+  const [readyOnly, setReadyOnly] = useState(false);
+  const isReady = (s: any) => readyStage2(entry.of(s?.ticker));
   const deIdx = useMemo(() => ({ ...deIdxRaw }), [deIdxRaw, Object.keys(deIdxRaw).length, deAnswered.size]);   // eslint-disable-line react-hooks/exhaustive-deps
   // zzz1089 — cards with no D/E in the snapshot, or no cash figures (non-banks), read the company's own screener.in page
   const fbTickers = useMemo(() => {
@@ -1853,11 +1860,12 @@ export default function EarningsOpportunitiesPage() {
     // PATCH 1022 — market-cap range filter (₹ Cr)
     if (capFilter !== 'all') stocks = stocks.filter((s: any) => capInRange(s.market_cap_cr, capFilter));
     if (smallMidOnly) stocks = stocks.filter((s: any) => passesSmallMid(s.market_cap_cr, true));   // zzz898
+    if (readyOnly) stocks = stocks.filter(isReady);
     // zzz703 — pattern filter, applied last so it composes with the rest.
     if (patternOnly) stocks = stocks.filter((s: any) => classifyGradedRow(s)?.pattern === patternOnly);
     return stocks;
   };
-  const anyRowFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly;
+  const anyRowFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly;
   /** Within one tier, the order the active filter implies — else FRESHEST
    *  FIRST (zzz815, the owner's default): latest filing time on top, a card
    *  with only a date goes last within that date. */
@@ -1876,7 +1884,7 @@ export default function EarningsOpportunitiesPage() {
     const passSet = new Set<any>(applyRowFilters(win.entries as unknown as ParsedEarning[]));
     return dedupeWindowEntries(win.entries, (e) => passSet.has(e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly]);
+  }, [windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly, readyOnly, entry]);
   /** zzz817 — the tier chips' counts, with every OTHER filter applied, so a
    *  chip always says how many cards clicking it shows. */
   const tierChipCounts: Record<EarningsTier, number> = windowOn
@@ -1912,13 +1920,14 @@ export default function EarningsOpportunitiesPage() {
     if (capFilter !== 'all' && !capInRange(s.market_cap_cr, capFilter)) out.push(`cap filter: ${capFilter}`);
     if (!passesSmallMid(s.market_cap_cr, smallMidOnly)) out.push('Small & mid only (market cap ≥ ₹30,000 Cr)');   // zzz898
     if (patternOnly && classifyGradedRow(s)?.pattern !== patternOnly) out.push(`pattern ${patternOnly}`);
+    if (readyOnly && !isReady(s)) out.push(`Stage 2, not extended (${entry.of(s.ticker)?.label || 'loading'})`);
     // zzz817 — the tier chips filter too.
     if (tierSel.length > 0 && !passesTier(s, tierSel)) out.push(`tier filter: ${tierSel.join(' + ')}`);
-    const anyFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || tierSel.length > 0;
+    const anyFilter = eliteOnly || peadOnly || multibaggerOnly || turnaroundOnly || radarOnly || beatCheapOnly || capFilter !== 'all' || !!patternOnly || readyOnly || tierSel.length > 0;
     if (!anyFilter && s.tier && !expanded[s.tier as EarningsTier]) out.push(`tier ${s.tier} collapsed`);
     if (viewMode !== 'GRADED') out.push('Calendar view open');
     return out;
-  }, [eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly]);
+  }, [eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly, readyOnly, entry]);
   const [searchPin, setSearchPin] = useState<{ ticker: string; nonce: number } | null>(null);
   const pinTicker = useCallback((ticker: string) => {
     setViewMode('GRADED');
@@ -2695,6 +2704,13 @@ Source label: ${coverageStats.source}`}
                 </button>
               );
             })()}
+            {(() => {
+              const on = readyOnly;
+              const top = (['BLOCKBUSTER', 'STRONG'] as EarningsTier[]).flatMap((t) => (activeView.by_tier[t] || []) as any[]);
+              const wait = top.some((s) => !entry.of(s.ticker));
+              return <ReadyChip on={on} top={isTopTiersSel(tierSel)} n={top.filter(isReady).length} of={top.length} wait={wait}
+                onClick={() => { if (on) { setReadyOnly(false); setTierSel((sel) => (isTopTiersSel(sel) ? [] : sel)); } else { setReadyOnly(true); setTierSel((sel) => (isTopTiersSel(sel) ? sel : toggleTopTiers([]))); } }} />;
+            })()}
             {counts.map((c) => {
               const on = tierSel.includes(c.tier);
               const m = TIER_META[c.tier];
@@ -2708,6 +2724,7 @@ Source label: ${coverageStats.source}`}
               );
             })}
           </span>
+          <GradeRecordLine market="IN" />
           {/* PATCH 1017 — ELITE / PEAD / MULTIBAGGER filter chips (clickable toggles) */}
           {(() => {
             const allC = TIER_ORDER.flatMap((t) => (activeView.by_tier[t] || []) as any[]);
@@ -3195,11 +3212,12 @@ Source label: ${coverageStats.source}`}
           );
         })()}
         {/* zzz818 — a tier chip that leaves nothing on this date says so. */}
-        {viewMode === 'GRADED' && !windowOn && tierFilterOn && view.candidates_total > 0
+        {viewMode === 'GRADED' && !windowOn && (tierFilterOn || readyOnly) && view.candidates_total > 0
           && TIER_ORDER.every((t) => !passesTier({ tier: t }, tierSel) || applyRowFilters(view.by_tier[t] || []).length === 0) && (
           <div className="eo-tier-empty" style={{ color: 'var(--mc-text-2)', fontSize: 13, padding: '24px', textAlign: 'center', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 'var(--mc-radius)' }}>
-            {tierEmptyMessage(tierSel, 'date')}.{' '}
-            <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Show all tiers</button>
+            {tierFilterOn ? tierEmptyMessage(tierSel, 'date') : 'No results on this date pass the current filters'}.{' '}
+            {tierFilterOn && <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Show all tiers</button>}
+            <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />
           </div>
         )}
         {viewMode === 'GRADED' && !windowOn && TIER_ORDER.map((tier) => {
@@ -3407,6 +3425,7 @@ Source label: ${coverageStats.source}`}
                 <div style={{ color: 'var(--mc-text-3)', fontSize: 13, padding: '28px', textAlign: 'center', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 'var(--mc-radius)' }}>
                   {tierFilterOn ? tierEmptyMessage(tierSel, 'window') + '.' : `${win.rows.length} companies in the window — none pass the current filters.`}
                   {tierFilterOn && <> <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Show all tiers</button></>}
+                  <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />
                 </div>
               )}
 

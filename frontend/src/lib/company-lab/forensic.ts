@@ -471,7 +471,7 @@ export function forensicReport(x: ForensicInput): ForensicReport {
     { label: 'Related-party transactions', why: 'Sales to / purchases from / loans to group companies (annual report notes). Not in our data.' },
     { label: 'Contingent liabilities', why: 'Guarantees, tax disputes and claims not on the balance sheet. Compare with net worth. Not in our data.' },
     { label: 'Auditor', why: 'Auditor changes, resignations, qualified opinions, emphasis of matter, small audit firm for a large company. Not in our data.' },
-    ...(m === 'IN' ? [{ label: 'Promoter pledge', why: 'Shares pledged by promoters (exchange shareholding filings). Not in our data.' }] : [{ label: 'Insider selling', why: 'Form 4 sales by officers and directors. Not in our data here.' }]),
+    ...(m === 'IN' ? [{ label: 'Promoter pledge', why: 'Shares pledged by promoters (exchange shareholding filings). Not part of this check; Conviction Beats shows a pledge when screener.in flags one.' }] : [{ label: 'Insider selling', why: 'Form 4 sales by officers and directors. Not in our data here.' }]),
     { label: 'Management pay and loans', why: 'Pay out of line with profit; loans to directors or promoter entities.' },
     { label: 'Subsidiaries and structure', why: 'Many small or overseas subsidiaries, frequent reshuffles, standalone vs consolidated profit gaps.' },
     { label: 'Accounting policy changes', why: 'Revenue-recognition, depreciation-life or capitalisation changes in the notes.' },

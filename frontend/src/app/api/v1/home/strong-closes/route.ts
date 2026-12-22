@@ -4,22 +4,35 @@
 import { NextResponse } from 'next/server';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { strongCloseList, type StrongCloseList } from '@/lib/screener/strong-close';
+import { STRONG_HISTORY_KV, STRONG_HISTORY_VERSION, type ShSummary } from '@/lib/screener/strong-history';
+import { kvGet } from '@/lib/kv';
 import { lastCompletedSession } from '@/lib/exchange-calendar';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const history = new Map<string, { at: number; s: ShSummary | null }>();
+/** zzz1414 — the two-year replay of the rule, worked out by the screener build. */
+async function historyOf(m: 'IN' | 'US'): Promise<ShSummary | null> {
+  const hit = history.get(m);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.s;
+  const got = await kvGet<ShSummary>(STRONG_HISTORY_KV(m)).catch(() => null);
+  const s = got?.v === STRONG_HISTORY_VERSION ? got : null;
+  history.set(m, { at: Date.now(), s });
+  return s;
+}
 
 const memo = new Map<string, { builtAt: string; list: StrongCloseList }>();
 
 export async function GET() {
   const now = new Date();
   const read = async (m: 'IN' | 'US') => {
-    const snap = await getSnapshot(m);
+    const [snap, test] = await Promise.all([getSnapshot(m), historyOf(m)]);
     if (!snap) return { ok: false as const, error: 'screener data could not be read' };
     let hit = memo.get(m);
     if (!hit || hit.builtAt !== snap.builtAt) { hit = { builtAt: snap.builtAt, list: strongCloseList(snap.rows, m) }; memo.set(m, hit); }
     const expected = lastCompletedSession(m, now);
-    return { ok: true as const, ...hit.list, builtAt: snap.builtAt, expected, behind: !!hit.list.session && hit.list.session < expected };
+    return { ok: true as const, ...hit.list, builtAt: snap.builtAt, test, expected, behind: !!hit.list.session && hit.list.session < expected };
   };
   const [IN, US] = await Promise.all([read('IN'), read('US')]);
   return NextResponse.json({ ok: IN.ok || US.ok, IN, US }, { headers: { 'cache-control': 'private, max-age=120' } });

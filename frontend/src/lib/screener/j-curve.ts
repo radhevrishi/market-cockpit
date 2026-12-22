@@ -7,8 +7,8 @@ import { pxFull, type DailyBars } from './tech';
 
 export const J_CURVE_ID = 'j-curve';
 export const J_CURVE_NAME = 'Potential J-Curve';
-export const J_CURVE_RULES = { revenue: 20, income: 30, margin: 10, reaction: 5, weeks: 10, atrFactor: 2 } as const;
-export const J_CURVE_NOTE = 'Quarterly revenue +20% and profit +30% YoY, with operating margin improving at least 10% relative to the prior-year margin. Price must be up at least 5% from the results filing-day close and at or above the weekly Volatility Stop (10-week ATR × 2). The scan uses completed sessions. Improving negative operating margins qualify.';
+export const J_CURVE_RULES = { revenue: 20, income: 30, margin: 10, marginStep: 1, reaction: 5, weeks: 10, atrFactor: 2 } as const;
+export const J_CURVE_NOTE = 'Quarterly revenue +20% and profit +30% YoY, with operating margin improving at least 10% relative to the prior-year margin and by at least 1 percentage point (so 1.0% to 1.1% does not count). Price must be up at least 5% from the results filing-day close and at or above the weekly Volatility Stop (10-week ATR × 2). The scan uses completed sessions. Improving negative operating margins qualify.';
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const positive = (n: unknown): n is number => finite(n) && n > 0;
@@ -24,6 +24,8 @@ export interface JCurveQuarter {
   jcMargin?: number;
   jcPriorMargin?: number;
   jcMarginGrowth?: number;
+  /** zzz1414 — the same improvement in percentage points */
+  jcMarginStep?: number;
 }
 
 export function growthQuarter(period: unknown, sales: unknown, oldSales: unknown, income: unknown, oldIncome: unknown,
@@ -31,7 +33,7 @@ export function growthQuarter(period: unknown, sales: unknown, oldSales: unknown
   if (!iso(period) || !positive(sales) || !positive(oldSales) || !positive(oldIncome) || !finite(income)) return undefined;
   return { jcPeriod: Date.parse(period) / dayMs, jcRevenue: growth(sales, oldSales), jcIncome: growth(income, oldIncome),
     ...(finite(margin) && finite(oldMargin) && oldMargin !== 0
-      ? { jcMargin: margin, jcPriorMargin: oldMargin, jcMarginGrowth: growth(margin, oldMargin) } : {}) };
+      ? { jcMargin: margin, jcPriorMargin: oldMargin, jcMarginGrowth: growth(margin, oldMargin), jcMarginStep: pxFull(margin - oldMargin) } : {}) };
 }
 
 /** All growth legs come from the same dated US results filing. */

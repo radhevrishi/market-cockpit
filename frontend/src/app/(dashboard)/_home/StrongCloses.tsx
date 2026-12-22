@@ -4,14 +4,52 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import NavLink from '@/components/NavLink';
 import type { StrongCloseRow } from '@/lib/screener/strong-close';
 import { STRONG_LIQ_TEXT } from '@/lib/screener/strong-close';
+import type { ShCell, ShSummary } from '@/lib/screener/strong-history';
 
 type Mk = 'IN' | 'US';
-interface Side { ok: boolean; error?: string; session?: string | null; expected?: string; behind?: boolean; have?: number; of?: number; universe?: number; rows?: StrongCloseRow[] }
+interface Side { ok: boolean; error?: string; session?: string | null; expected?: string; behind?: boolean; have?: number; of?: number; universe?: number; test?: ShSummary | null; rows?: StrongCloseRow[] }
 const SHOWN = 10;
 const day = (iso?: string | null) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—');
 const value = (m: Mk, v: number) => (m === 'US' ? (v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`) : `₹${Math.round(v).toLocaleString('en-IN')} Cr`);
 const cell: CSSProperties = { padding: '4px 6px', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
 const small: CSSProperties = { fontSize: 13, color: 'var(--mc-text-4)' };
+
+const pts = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}`);
+const Cells = ({ label, title, s }: { label: string; title: string; s: Record<string, ShCell> }) => (
+  <tr style={{ borderTop: '1px solid var(--mc-border-2)' }}>
+    <td style={{ ...cell, textAlign: 'left' }} title={title}>{label}</td>
+    {['5', '20', '60'].map((h) => <td key={h} style={cell} title={`${s[h]?.n ?? 0} finished cases on ${s[h]?.days ?? 0} different days · average ${pts(s[h]?.mean ?? null)} points`}>
+      <b style={{ color: (s[h]?.median ?? 0) > 0 ? 'var(--mc-bullish)' : 'var(--mc-text-2)' }}>{pts(s[h]?.median ?? null)}</b> <span style={{ color: 'var(--mc-text-4)' }}>· {s[h]?.beat ?? '—'}%</span></td>)}
+    <td style={{ ...cell, color: 'var(--mc-text-4)' }}>{(s['20']?.n ?? 0).toLocaleString('en-US')}</td>
+  </tr>
+);
+/** zzz1414 — did this rule work in the last two years? */
+function Test({ m, t }: { m: Mk; t: ShSummary }) {
+  const part = t.read < t.companies * 0.9;
+  return (
+    <details data-testid={`strong-test-${m}`} style={{ marginTop: 8, fontSize: 13.5, color: 'var(--mc-text-3)' }}>
+      <summary style={{ cursor: 'pointer' }}><b>Did this rule work?</b> {t.verdict}</summary>
+      <div style={{ overflowX: 'auto', marginTop: 6 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+          <thead><tr style={{ color: 'var(--mc-text-4)', fontSize: 12.5 }}>
+            <th style={{ ...cell, textAlign: 'left', fontWeight: 600 }}>Middle result against the {m === 'US' ? 'S&P 500' : 'Nifty 50'}, points · % that beat it</th>
+            {['5', '20', '60'].map((h) => <th key={h} style={{ ...cell, fontWeight: 600 }}>{h} sessions</th>)}<th style={{ ...cell, fontWeight: 600 }}>Cases</th></tr></thead>
+          <tbody>
+            <Cells label="Strong close, all" title="Every company on every session that met the rule of this list" s={t.strong} />
+            <Cells label="· confirmed Stage 2" title="Weekly Stage 2 on that day" s={t.stage2} />
+            <Cells label="· early 2A" title="Early Stage 2 on that day" s={t.stage2A} />
+            <Cells label="Ordinary day, same kind of stock" title="The same liquid Stage 2 / 2A companies on every 10th session, without a strong close" s={t.ordinary} />
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: 4 }}>
+        {day(t.from)} {t.from?.slice(0, 4)} to {day(t.to)} {t.to?.slice(0, 4)}. Bought at the next session's open, sold at the close, less {t.cost}% assumed for costs. The index is measured from the close of the signal day. A company counts once in 20 sessions.
+        By half: {t.halves.map((h) => `${h.from.slice(0, 7)} to ${h.to.slice(0, 7)} ${pts(h.strong.median)} (ordinary ${pts(h.ordinary.median)})`).join(' · ')}.
+        Only companies still listed today are in it, so real results were probably a little worse.{part ? ` ${t.read.toLocaleString('en-US')} of ${t.companies.toLocaleString('en-US')} companies read so far.` : ''}
+      </div>
+    </details>
+  );
+}
 
 function List({ m, side, owned }: { m: Mk; side: Side | null; owned: (m: Mk, t: string) => boolean }) {
   const [all, setAll] = useState(false);
@@ -65,6 +103,7 @@ function List({ m, side, owned }: { m: Mk; side: Side | null; owned: (m: Mk, t: 
             {rows.length > SHOWN ? <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontSize: 13.5, fontWeight: 700, padding: '4px 6px', cursor: 'pointer' }}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : null}
           </div>
         )}
+      {side?.test ? <Test m={m} t={side.test} /> : null}
     </div>
   );
 }

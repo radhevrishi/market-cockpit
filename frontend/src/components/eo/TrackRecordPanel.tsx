@@ -8,7 +8,7 @@ type Call = { t: string; c?: string; tier: string; fd: string; q: string | null;
 type Res = {
   at: string; sessions: number; from: string | null; to: string | null; events: number; priced: number; noPrice: number; beforeData?: number; daysMissing?: string[];
   byTier: Record<string, Record<string, Cell>>; investable: Record<string, Record<string, Cell>>;
-  best: Call[]; worst: Call[]; recent: Call[];
+  best: Call[]; worst: Call[]; recent: Call[]; costPct?: number;
 };
 const TIERS = ['BLOCKBUSTER', 'STRONG', 'MIXED', 'AVOID'];
 const TIER_C: Record<string, string> = { BLOCKBUSTER: '#a855f7', STRONG: '#10b981', MIXED: '#f59e0b', AVOID: '#ef4444' };
@@ -94,6 +94,7 @@ export default function TrackRecordPanel({ market = 'IN' }: { market?: 'IN' | 'U
           </div>
           <div style={{ fontSize: 12, color: 'var(--mc-text-4)', marginTop: 4 }}>
             Bought at the close of the first session after the filing (the first-day jump is not counted), {market === 'US' ? 'split-adjusted daily closes, measured against the Russell 2000 ETF for companies under $10 billion and the S&P 500 ETF above that.' : 'returns from NSE’s own adjusted daily closes, measured against the Nifty Smallcap 250 ETF for companies under ₹30,000 Cr and the Nifty 50 ETF above that.'}
+            {res.costPct ? ` ${res.costPct}% is taken off each result for the cost of buying and selling.` : ' Trading costs are not taken off yet.'}
             {` ${res.priced} of ${res.events} graded results priced (${res.noPrice} ${market === 'US' ? 'without prices' : 'not on NSE’s file — BSE-only'}${res.beforeData ? `, ${res.beforeData} filed before our price files start` : ''}), ${res.sessions} sessions ${res.from} → ${res.to}. Updated ${new Date(res.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`}
             {' '}Past grades, not a promise — the window is one results season.
           </div>

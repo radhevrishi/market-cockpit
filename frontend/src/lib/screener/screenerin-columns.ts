@@ -11,7 +11,8 @@
 // boiled-down screener.in page (InRaw — quarters, years, balance sheet, cash
 // flow, ratios, shareholding) and the snapshot row (price, returns, averages).
 // A column we cannot work out honestly is left EMPTY (the analysers treat an
-// empty cell as "not known"); none is guessed. Empty today: ROIC, pledged %,
+// empty cell as "not known"); none is guessed. Empty today: ROIC,
+// pledged % when screener.in flags none (zzz1414d),
 // historical P/E 5 years, GPM latest quarter when no expense split is filed.
 // ═══════════════════════════════════════════════════════════════════════════
 import type { InRaw } from './in-assemble';
@@ -86,6 +87,7 @@ export function screenerInColumns(raw: InRaw | null | undefined, r: any, industr
   o['DMA 200'] = fin(r?.sma200) ? r2(r.sma200) : null;
   o['DMA 50'] = fin(r?.sma50) ? r2(r.sma50) : null;
   o['Promoter holding'] = fin(r?.prom) ? r.prom : raw?.shp?.prom ?? null;
+  o['Pledged percentage'] = fin(r?.plg) ? r.plg : raw?.plg ?? null;   // zzz1414d
   o['Industry PE'] = fin(industryPe) ? r2(industryPe) : null;
   // zzz1238 — price / volume names used by the queries
   const num = (k: string) => (fin(r?.[k]) ? (r[k] as number) : null);

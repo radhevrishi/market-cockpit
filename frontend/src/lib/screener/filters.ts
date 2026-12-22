@@ -66,6 +66,7 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'jcMargin', label: 'Operating margin · quarter', unit: '%', markets: BOTH, group: 'Margins & returns' },
   { key: 'jcPriorMargin', label: 'Operating margin · year ago', unit: '%', markets: BOTH, group: 'Margins & returns' },
   { key: 'jcMarginGrowth', label: 'Operating margin improvement YoY', unit: '%', markets: BOTH, group: 'Margins & returns' },
+  { key: 'jcMarginStep', label: 'Operating margin change YoY, percentage points', unit: 'num', markets: BOTH, group: 'Margins & returns' },
   { key: 'jcFiling', label: 'Results filing date', unit: 'date', markets: BOTH, group: 'Company' },
   { key: 'jcSession', label: 'J-Curve price session', unit: 'date', markets: BOTH, group: 'Company' },
   { key: 'jcClose', label: 'J-Curve completed close', unit: 'price', markets: BOTH, group: 'Price & volume' },
@@ -750,7 +751,7 @@ function trendPresets(market: ScreenMarket): Screen[] {
   return [
     { id: trendScreenId(J_CURVE_ID, market), name: J_CURVE_NAME, market, builtIn: true,
       filters: [n('jcRevenue', 'ge', J_CURVE_RULES.revenue), n('jcIncome', 'ge', J_CURVE_RULES.income),
-        n('jcMarginGrowth', 'ge', J_CURVE_RULES.margin), n('jcReaction', 'ge', J_CURVE_RULES.reaction),
+        n('jcMarginGrowth', 'ge', J_CURVE_RULES.margin), n('jcMarginStep', 'ge', J_CURVE_RULES.marginStep), n('jcReaction', 'ge', J_CURVE_RULES.reaction),
         cmp('jcClose', 'ge', 'jcStop'), n('mc', 'ge', cap)],
       note: J_CURVE_NOTE + ` Market cap ≥ ${capText}. For a non-trading-day filing, the preceding close is used.` },
     { id: trendScreenId(ATH_ID, market), name: ATH_NAME, market, builtIn: true,

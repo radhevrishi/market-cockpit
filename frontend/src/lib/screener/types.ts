@@ -49,7 +49,7 @@ export interface ScreenRow {
   exch?: string[] | null;    // exchanges the stock trades on: NASDAQ / NYSE / AMEX, or NSE / BSE
   // ── price-based (daily bars) ─────────────────────────────────────────────────────────────────────────────────────────
   jcPeriod?: number; jcFiling?: number; jcSession?: number;  // UTC days
-  jcRevenue?: number; jcIncome?: number; jcMargin?: number; jcPriorMargin?: number; jcMarginGrowth?: number;
+  jcRevenue?: number; jcIncome?: number; jcMargin?: number; jcPriorMargin?: number; jcMarginGrowth?: number; jcMarginStep?: number;
   jcReaction?: number; jcClose?: number; jcStop?: number;
   athPrice?: number; athDate?: number; athSession?: number; athDays?: number; athGap?: number;
   etDebtEquity?: number;
@@ -81,6 +81,7 @@ export interface ScreenRow {
   // ── company figures ──────────────────────────────────────────────────────────────────────────────────────────────────
   roeTTM?: number | null; roeFY?: number | null; roceTTM?: number | null; roceFY?: number | null;
   roceP?: number | null;     // zzz1231 — ROCE of the fiscal year before roceFY
+  plg?: number | null;       // zzz1414d — India: promoter shares pledged, % of their holding, only when screener.in flags one
   prom?: number | null;      // zzz1231 — India: promoter holding %, latest quarter (free float = 100 − this)
   nmTTM?: number | null;     // net margin, last 4 quarters
   ptmTTM?: number | null;    // pre-tax margin, last 4 quarters

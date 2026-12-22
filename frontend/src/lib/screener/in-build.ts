@@ -233,7 +233,7 @@ async function refreshFunds(universe: string[], budgetMs: number, notes: string[
   const lacksCfi = (t: string) => { const cf = store.get(t)?.raw?.T?.cf; return !!cf && !Object.keys(cf.rows).some((k) => /cash from investing/i.test(k)); };
   // zzz1231 — and pages stored before the shareholding table was kept (free float for the Conviction Beats liquidity check)
   // zzz1234 — and pages boiled down before interest / working-capital days / shareholding history were kept (screener.in columns)
-  const lacksShp = (t: string) => { const raw = store.get(t)?.raw; return !!raw && (raw.shp === undefined || (raw.rv ?? 0) < 4); };
+  const lacksShp = (t: string) => { const raw = store.get(t)?.raw; return !!raw && (raw.shp === undefined || (raw.rv ?? 0) < 5); };
   const reread = (t: string) => (lacksCfi(t) || lacksShp(t)) && (age.get(t) as number) > 0.25;
   const rank = (t: string) => (!age.has(t) ? 0 : !store.get(t)?.raw && !store.get(t)?.err ? 1 : reread(t) ? 1.5 : 2);
   const due = universe
@@ -293,7 +293,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     ebitdaQoQ: f?.ebitdaQoQ ?? null, ebitdaAYoY: f?.ebitdaAYoY ?? null, epsQYoY: f?.epsQYoY ?? null, opmTTM: store?.raw ? f?.opmTTM ?? null : null,
     ps: mc != null && sales != null && sales > 0 ? r2(mc / sales) : null,
     evRev: mc != null && sales != null && sales > 0 && f?.borrowings != null && f?.cash != null ? r2((mc + f.borrowings - f.cash) / sales) : null,
-    de: store?.raw ? f?.de ?? null : null, cash: f?.cash ?? null, emp: p?.emp ?? null, flt: f?.prom != null ? r1(100 - f.prom) : null, ...(f?.prom != null ? { prom: f.prom } : {}), bb: null, fs: f?.fs ?? null, q: f?.q ?? null,
+    de: store?.raw ? f?.de ?? null : null, cash: f?.cash ?? null, emp: p?.emp ?? null, flt: f?.prom != null ? r1(100 - f.prom) : null, ...(f?.prom != null ? { prom: f.prom } : {}), ...(f?.plg != null ? { plg: f.plg } : {}), bb: null, fs: f?.fs ?? null, q: f?.q ?? null,
     ...(f?.approx?.length ? { approx: f.approx } : {}),
     tvSec: tvSectorOf('IN', f?.sector, f?.industry, t), exch: f ? (f.bse ? ['NSE', 'BSE'] : ['NSE']) : ['NSE'],
     ...(tf ? {

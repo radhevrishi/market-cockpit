@@ -33,6 +33,8 @@ export interface InRaw {
   shpQ?: { h: string[]; prom: (number | null)[]; fii: (number | null)[]; dii: (number | null)[] } | null;
   /** zzz1234 — 3 when the page was boiled down with interest, working-capital days and the shareholding history kept; 4 (zzz1238) + net block / CWIP / investments */
   rv?: number;
+  /** zzz1414d — promoter shares pledged, % of the promoter holding, from the page's own remark; null = the page flags none (not the same as a filed 0%) */
+  plg?: number | null;
 }
 
 export interface InFigures {
@@ -64,6 +66,7 @@ export interface InFigures {
   roceP?: number | null;
   /** zzz1231 — promoter holding %, latest quarter, and that quarter */
   prom?: number | null; promAt?: string | null;
+  /** zzz1414d — promoter shares pledged, % of their holding, when screener.in flags one */ plg?: number | null;
 }
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -142,6 +145,13 @@ export function parseShareholding(html: string): InRaw['shp'] {
   return out.prom == null && out.pub == null ? null : out;
 }
 
+/** zzz1414d — "Promoters have pledged 30.0% of their holding." (screener.in prints it only when it flags a pledge). */
+export function parsePledge(html: string): number | null {
+  const m = /promoters?\s+ha(?:s|ve)\s+pledged(?:\s+or\s+encumbered)?\s+([\d.]+)\s*%\s+of\s+(?:their|its|his|the)\s+holding/i.exec(html.replace(/&nbsp;/g, ' '));
+  const v = m ? parseFloat(m[1]) : NaN;
+  return Number.isFinite(v) && v > 0 && v <= 100 ? v : null;
+}
+
 /** zzz1234 — the whole quarterly shareholding table (oldest first): promoters, FIIs, DIIs. */
 export function parseShareholdingSeries(html: string): InRaw['shpQ'] {
   const i = html.indexOf('<div id="quarterly-shp"');
@@ -189,7 +199,8 @@ export function rawFromHtml(html: string, s: InSchedules = {}): InRaw {
     ann,
     shp: parseShareholding(html),
     shpQ: parseShareholdingSeries(html),
-    rv: 4,
+    plg: parsePledge(html),
+    rv: 5,
   };
 }
 
@@ -208,6 +219,7 @@ export function inFiguresFromRaw(raw: InRaw): InFigures {
   };
   if (fin(raw.price) && raw.price > 0 && fin(raw.mcapCr) && raw.mcapCr > 0) out.shares = raw.mcapCr / raw.price;
   if (raw.shp && fin(raw.shp.prom)) { out.prom = raw.shp.prom; out.promAt = raw.shp.at; }
+  if (fin(raw.plg)) out.plg = raw.plg;
   const { q: Q, a: A, bs: BS, cf: CF, r: R } = raw.T;
   const cogsQ = raw.cogsQ || {}, cogsA = raw.cogsA || {};
   // gross profit as TradingView has it for Indian companies (checked on 80: median gap 0.8 points of margin):

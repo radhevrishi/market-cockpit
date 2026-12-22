@@ -6,22 +6,29 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { deIndex } from '@/lib/cb-metric-view';
 import { stageIndex } from '@/lib/cb-stage2';   // zzz1207
+import { entryStatus, type EntryStatus } from '@/lib/entry-status';   // zzz1414b
 import { extrasIndex, type CbExtras } from '@/lib/cb-extras';   // zzz1231
 
 const tick = (t: unknown) => String(t || '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '');
 
-export function withDebtEquity<T extends { ticker?: string }>(entries: T[], idx: Record<string, { de: number; basis: string }>, st: StageIdx = {}, xs: Record<string, CbExtras> = {}): T[] {
-  if (!entries.length || (!Object.keys(idx).length && !Object.keys(st).length && !Object.keys(xs).length)) return entries;
+export function withDebtEquity<T extends { ticker?: string }>(entries: T[], idx: Record<string, { de: number; basis: string }>, st: StageIdx = {}, xs: Record<string, CbExtras> = {}, pl: Record<string, number> = {}): T[] {
+  if (!entries.length || (!Object.keys(idx).length && !Object.keys(st).length && !Object.keys(xs).length && !Object.keys(pl).length)) return entries;
   return entries.map((e) => {
     const k = tick(e.ticker);
-    const v = idx[k], s = st[k], x = xs[k];   // zzz1207 — the weekly stage rides along with D/E (same slim screener answer); zzz1231 — and the extras
-    if (!v && !s && !x) return e;
-    return { ...e, ...(v ? { de_ratio: v.de, de_basis: v.basis } : {}), ...(s ? s : {}), ...(x ? { cbx: x } : {}) } as T;
+    const v = idx[k], s = st[k], x = xs[k], p = pl[k];   // zzz1207 — the weekly stage rides along with D/E (same slim screener answer); zzz1231 — and the extras
+    if (!v && !s && !x && p == null) return e;
+    return { ...e, ...(v ? { de_ratio: v.de, de_basis: v.basis } : {}), ...(s ? s : {}), ...(x ? { cbx: x } : {}), ...(p != null ? { pledged_pct: p } : {}) } as T;
   });
 }
 const _xCache: Record<string, Record<string, CbExtras>> = { IN: {}, US: {} };
 export type StageIdx = Record<string, { wst: number | null; wst_h: number | null; wst_wk: number | null; st30: number | null }>;
 const _stCache: Record<string, StageIdx> = { IN: {}, US: {} };
+// zzz1414b — where the price is against its averages, from the same answer
+const _enCache: Record<string, Record<string, EntryStatus>> = { IN: {}, US: {} };
+// zzz1414d — India: promoter shares pledged, only companies where screener.in flags a pledge
+const _plCache: Record<string, number> = {};
+const keepRows = (rows: any[], market: 'IN' | 'US') => { Object.assign(_enCache[market], entryIndex(rows)); if (market === 'IN') for (const r of rows) if (r?.t && typeof r.plg === 'number') _plCache[String(r.t).toUpperCase()] = r.plg; };
+const entryIndex = (rows: any[]) => Object.fromEntries(rows.filter((r) => r?.t).map((r) => [String(r.t).toUpperCase(), entryStatus(r)]));
 let _ver = 0;   // bumps on every answer, so a stage-only answer still refreshes the cards
 
 export type DeIndex = Record<string, { de: number; basis: string }>;
@@ -35,6 +42,7 @@ const _deCache: Record<string, Record<string, { de: number; basis: string }>> = 
 const _deAsked: Record<string, Set<string>> = { IN: new Set(), US: new Set() };
 const _deListeners = new Set<() => void>();
 const _deInflight: Record<string, Set<string>> = { IN: new Set(), US: new Set() };
+const _deRetried = new Set<string>();
 function askDe(market: 'IN' | 'US', list: string[]): void {
   const todo = list.filter((t) => !_deAsked[market].has(t) && !_deInflight[market].has(t));
   if (!todo.length) return;
@@ -44,10 +52,12 @@ function askDe(market: 'IN' | 'US', list: string[]): void {
   for (const c of chunks) {
     const pending = new Set(c);
     fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(30_000) })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market) } : null)).catch(() => null)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market), rows: j.rows as any[] } : null)).catch(() => null)
       .then((part) => {
-        if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); for (const t of pending) _deAsked[market].add(t); _ver++; }
+        if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); keepRows(part.rows, market); for (const t of pending) _deAsked[market].add(t); _ver++; }
         for (const t of pending) _deInflight[market].delete(t);
+        // zzz1414b — a failed answer is asked once more, so a chip does not wait for ever
+        if (!part) { const k = `${market}:${c.join(',')}`; if (!_deRetried.has(k)) { _deRetried.add(k); setTimeout(() => askDe(market, c), 8_000); } }
         for (const f of _deListeners) f();
       });
   }
@@ -66,12 +76,12 @@ export async function withCbFigures<T extends { ticker?: string }>(entries: T[],
     .then((r) => (r.ok ? r.json() : null)).catch(() => null)
     .then((j) => {
       if (!j || !Array.isArray(j.rows)) return;
-      Object.assign(_deCache[market], deIndex(j.rows)); Object.assign(_stCache[market], stageIndex(j.rows)); Object.assign(_xCache[market], extrasIndex(j.rows, market));
+      Object.assign(_deCache[market], deIndex(j.rows)); Object.assign(_stCache[market], stageIndex(j.rows)); Object.assign(_xCache[market], extrasIndex(j.rows, market)); keepRows(j.rows, market);
       for (const t of c) _deAsked[market].add(t);
       _ver++;
       for (const f of _deListeners) f();
     })));
-  return withDebtEquity(entries, _deCache[market], _stCache[market], _xCache[market]);
+  return withDebtEquity(entries, _deCache[market], _stCache[market], _xCache[market], market === 'IN' ? _plCache : {});
 }
 
 export function useDebtEquityState(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): { idx: DeIndex; answered: ReadonlySet<string> } {
@@ -80,6 +90,12 @@ export function useDebtEquityState(tickers: ReadonlyArray<string | undefined | n
   useEffect(() => { const f = () => setTick((x) => x + 1); _deListeners.add(f); return () => { _deListeners.delete(f); }; }, []);
   useEffect(() => { if (key) askDe(market, key.split(',')); }, [key, market]);
   return { idx: _deCache[market], answered: _deAsked[market] };
+}
+/** zzz1414b — entry status per ticker (lib/entry-status). `answered` = asked and answered, so "no data" is told apart from "loading". */
+export function useEntryStatus(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): { of: (t: string | null | undefined) => EntryStatus | null; ver: number } {
+  const { answered } = useDebtEquityState(tickers, market);
+  const ver = _ver;
+  return useMemo(() => ({ ver, of: (t: string | null | undefined) => { const k = tick(t); return _enCache[market][k] ?? (answered.has(k) ? entryStatus(null) : null); } }), [market, answered, ver]);
 }
 export function useDebtEquityIndex(tickers: ReadonlyArray<string | undefined | null>, market: 'IN' | 'US'): DeIndex {
   const { idx } = useDebtEquityState(tickers, market);
@@ -93,7 +109,7 @@ export function useDebtEquityEntries<T extends { ticker?: string }>(entries: T[]
   const idx = useDebtEquityIndex(tickers as string[], market);
   // zzz1207 — and the weekly stage (Stage Analysis) from the same answer
   const ver = _ver;
-  return useMemo(() => withDebtEquity(entries, idx, { ..._stCache[market] }, { ..._xCache[market] }), [entries, idx, market, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => withDebtEquity(entries, idx, { ..._stCache[market] }, { ..._xCache[market] }, market === 'IN' ? { ..._plCache } : {}), [entries, idx, market, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** zzz1077 — the Earnings Opportunities cards (India + USA) read D/E from here; the page provides the index. */

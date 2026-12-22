@@ -33,7 +33,8 @@ test('earnings track record: a result filed long before the first price file is 
   const old = eoTrack([ev('2026-10-20', 900)], ses);
   assert.equal(old.priced, 0); assert.equal(old.beforeData, 1);
   const small = eoTrack([ev('2026-12-07', 900)], ses).byTier.STRONG[5].avgEx!, large = eoTrack([ev('2026-12-07', 90_000)], ses).byTier.STRONG[5].avgEx!;
-  assert.equal(large, 5.1); assert.ok(small < large);   // small caps against the small-cap index
+  assert.equal(large, 4.7);   // zzz1414: after the 0.4% trading cost (5.1 before)
+  assert.ok(small < large);   // small caps against the small-cap index
   assert.deepEqual(firstPerQuarter([ev('2026-12-07', 1), ev('2026-11-02', 1)]).map((e) => e.fd), ['2026-11-02']);
   assert.deepEqual(dayRatiosOf({ AAA: [110, 100, 5] as any, BAD: [0, 10, 1] as any }), { AAA: 1.1 });
 });
