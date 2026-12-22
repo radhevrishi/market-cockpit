@@ -1,6 +1,6 @@
 // zzz1424 — the daily feed and the automatic lists. Pure: today's rows, the previous sessions' stored states, and rules.
 // Every signal says what happened with its figures. None of them is a buy or sell signal.
-import { BREADTH_DROP, NEW_RS, SCORE_BANDS, TIGHT, type Mkt } from './config';
+import { BREADTH_DROP, FRESH_MAX, NEW_RS, SCORE_BANDS, TIGHT, type Mkt } from './config';
 import { above50Before, quadShown, type Member } from './groups';
 import { isNum } from './score';
 import type { GroupRow, Quad, Signal, SmartList, StockRow } from './types';
@@ -86,8 +86,8 @@ export function smartLists(members: readonly Member[], groups: readonly GroupRow
   const by = (f: (x: Member) => boolean) => members.filter(f).map((x) => x.s).sort((a, b) => (b.s ?? 0) - (a.s ?? 0) || a.t.localeCompare(b.t)).map((s) => s.t);
   const newRs = new Set(sig.filter((x) => x.kind === 'NEW_RS').map((x) => x.ref));
   return [
-    { id: 'fresh', name: 'Fresh Rotation Leaders', rule: `Theme or industry now Improving, or just turned Leading; score ${SCORE_BANDS.strong}+; healthy Stage 2; above the 50-day line; within ${TIGHT.offHigh}% of the 52-week high.`,
-      t: by(({ s }) => sound(s) && (s.s ?? 0) >= SCORE_BANDS.strong && (s.dd ?? 99) <= TIGHT.offHigh && ((!!s.th && fresh.has(s.th)) || (!!s.ind && fresh.has(s.ind)))) },
+    { id: 'fresh', name: 'Fresh Rotation Leaders', rule: `Theme or industry now Improving, or just turned Leading; score ${SCORE_BANDS.strong}+; healthy Stage 2; above the 50-day line; within ${TIGHT.offHigh}% of the 52-week high. The ${FRESH_MAX} strongest.`,
+      t: by(({ s }) => sound(s) && (s.s ?? 0) >= SCORE_BANDS.strong && (s.dd ?? 99) <= TIGHT.offHigh && ((!!s.th && fresh.has(s.th)) || (!!s.ind && fresh.has(s.ind)))).slice(0, FRESH_MAX) },
     { id: 'tight', name: 'Tight Base Leaders', rule: `Base score ${TIGHT.score}+ with a last pullback of ${TIGHT.lastPullback}% or less; not broken out yet; RS rank 70+; healthy Stage 2; within ${TIGHT.offHigh}% of the high.`,
       t: by(({ row, s }) => sound(s) && (s.ct ?? 0) >= TIGHT.score && (s.ctl ?? 99) <= TIGHT.lastPullback && s.bo == null && !(isNum(row.vboD) && row.vboD <= 5) && (s.rs ?? 0) >= 70 && (s.dd ?? 99) <= TIGHT.offHigh) },
     { id: 'newrs', name: 'New Strength', rule: 'Entered the top 5% of the market by relative strength; Stage 2.', t: by(({ s }) => newRs.has(s.t)) },

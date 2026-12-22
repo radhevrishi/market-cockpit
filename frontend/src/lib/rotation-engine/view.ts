@@ -79,3 +79,9 @@ export function windowOf(total: number, top: number, height: number, rowH: numbe
   const from = Math.max(0, Math.min(total, Math.floor(top / rowH) - over));
   return { from, to: Math.min(total, Math.ceil((top + height) / rowH) + over) };
 }
+
+/** Distance to the buy point of a base. Negative = the price is already above it. */
+export function pivotGap(pct: number): string {
+  const n = Math.round(Math.abs(pct));
+  return n === 0 ? 'at the pivot' : pct > 0 ? `${n}% to go` : `${n}% above pivot`;
+}

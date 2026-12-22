@@ -39,7 +39,7 @@ import { gradedKeyCandidates } from '@/lib/graded-cache-key';
 import { readUsProfiles } from '@/lib/us-book-store';
 import { fetchUsProfiles, profileIsFresh, type UsProfile } from '@/lib/us-book/profile';
 import { gzipSync, gunzipSync } from 'zlib';
-import { THEME_ROTATION_KEY } from '@/lib/theme-rotation/cache-key';
+import { THEME_ROTATION_KEY, THEME_ROTATION_LAST_KEY, THEME_ROTATION_LAST_TTL_S } from '@/lib/theme-rotation/cache-key';
 import { benchBars } from '@/lib/market-leadership/server';
 import { seriesFromTs, referenceWindow, themeCycle } from '@/lib/theme-cycle/core';
 
@@ -1337,6 +1337,7 @@ export async function GET(request: Request) {
     }
     const payload = await build(region);
     try { await kvSet(CACHE_KEY(region), payload, CACHE_TTL); } catch { /* best effort */ }
+    if (payload?.themes?.length) { try { await kvSet(THEME_ROTATION_LAST_KEY(region), payload, THEME_ROTATION_LAST_TTL_S); } catch { /* best effort */ } }
     await writeBaseSnapshot(region, payload);
     return NextResponse.json(payload);
   } catch (e: any) {

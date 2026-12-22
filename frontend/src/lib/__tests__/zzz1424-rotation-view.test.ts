@@ -52,3 +52,10 @@ test('old Theme Rotation links land on the merged page', () => {
   assert.equal(hubFor('/multibagger', 'tab=theme-rotation')?.tab.label, 'Rotation & Leadership');
   assert.equal(hubFor('/market-leadership', 'tab=risk')?.link, '/market-leadership?tab=risk');
 });
+
+test('zzz1425: a price above its buy point never reads "-3% to go"', async () => {
+  const { pivotGap } = await import('../rotation-engine/view');
+  assert.equal(pivotGap(4.2), '4% to go');
+  assert.equal(pivotGap(-3.1), '3% above pivot');
+  assert.equal(pivotGap(-0.2), 'at the pivot');
+});

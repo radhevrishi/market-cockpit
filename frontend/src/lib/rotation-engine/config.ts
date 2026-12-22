@@ -30,6 +30,8 @@ export const SCORE_BANDS = { leader: 75, strong: 65 } as const;
 export const MIN_GROUP = 5;          // fewer liquid companies than this is not a group
 export const NEW_RS = 95;            // top 5% of the liquid market
 export const BREADTH_DROP = 10;      // points of "above the 50-day" a leading group may lose before it is a warning
+/** Fresh Rotation Leaders is a list to read through: when most themes turn up together it would name 200 stocks. */
+export const FRESH_MAX = 40;
 export const TIGHT = { score: 60, lastPullback: 10, offHigh: 15 } as const;
 /** A price older than this many sessions behind the market's session is left out (halted, or no data). */
 export const STALE_DAYS = 6;

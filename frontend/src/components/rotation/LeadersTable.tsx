@@ -6,7 +6,7 @@ import { T } from '@/components/dashboard/theme-rotation/tokens';
 import type { Market } from '@/lib/theme-rotation/types';
 import { PART_LABEL, SCORE_BANDS, WEIGHTS, type PartKey } from '@/lib/rotation-engine/config';
 import type { RotationPayload, StockRow } from '@/lib/rotation-engine/types';
-import { csvText, filterStocks, sortStocks, tvText, windowOf, type SortKey } from '@/lib/rotation-engine/view';
+import { csvText, filterStocks, pivotGap, sortStocks, tvText, windowOf, type SortKey } from '@/lib/rotation-engine/view';
 import { HeldDot, useHeld } from '@/components/market-leadership/PerfTabs';
 import { Chip, copyText, n1, pct, saveFile, toneOf } from './bits';
 
@@ -98,7 +98,7 @@ const Row = React.memo(function Row({ s, top, on, held, sub, onOpen }: { s: Stoc
       <span style={{ color: toneOf(s.x3) }}>{n1(s.x3, 0)}<small style={{ color: toneOf(s.x1) }}>{s.x1 == null ? '' : `1M ${n1(s.x1, 0)}`}</small></span>
       <span>{s.st == null ? '—' : <>{s.st}{s.st === 2 && s.h === 0 ? ' ▾' : ''}<small>{s.wk != null ? `${s.wk} wk` : ''}</small></>}</span>
       <span>{s.acc ?? '—'} {s.udv != null ? `${s.udv.toFixed(1)}×` : ''}<small>{s.dl != null ? `dlv ${Math.round(s.dl)}%` : s.vb != null && s.vb <= 10 ? 'vol. breakout' : s.vq === 1 ? 'quiet pullback' : ''}</small></span>
-      <span>{s.ct ?? '—'}<small>{s.ctp != null && s.bo == null ? `${s.ctp.toFixed(0)}% to go` : s.bo != null ? `out ${s.bo}d` : ''}</small></span>
+      <span>{s.ct ?? '—'}<small>{s.ctp != null && s.bo == null ? pivotGap(s.ctp) : s.bo != null ? `out ${s.bo}d` : ''}</small></span>
       <span>{s.dd == null ? '—' : s.dd < 0.5 ? 'at high' : `−${s.dd.toFixed(0)}%`}</span>
       <span>{pct(s.rev, 0)}<small style={{ color: toneOf(s.eps) }}>{s.eps == null ? '' : `EPS ${pct(s.eps, 0)}`}</small></span>
       <span style={{ color: toneOf(s.chg) }}>{pct(s.chg)}</span>

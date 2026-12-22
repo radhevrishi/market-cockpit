@@ -52,7 +52,7 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel }: { p:
         {QUADS.map((q) => <Chip key={q} on={quad === q} onClick={() => setQuad(quad === q ? null : q)}>{q} {count[q] || 0}</Chip>)}
       </header>
       <div className="rot-map"><RrgMap themes={dots} hover={hover} setHover={setHover} onPick={pick} highlight={mark} /></div>
-      <p className="rot-note">{kind === 'theme' ? `Against the ${p.benchName}, with an eight-week trail. Ringed = changed quadrant this week.` : `Placed by the middle stock: lead over the ${p.benchName} in 3 months (→) and whether the last month ran faster (↑).`} Click a group to see its leaders.</p>
+      <p className="rot-note">{kind === 'theme' ? `Against the ${p.benchName}, ${all.some((g) => g.board?.trail?.length) ? 'with an eight-week trail. Ringed = changed quadrant this week' : 'placed by the middle stock until the theme board is built'}.` : `Placed by the middle stock: lead over the ${p.benchName} in 3 months (→) and whether the last month ran faster (↑).`} Click a group to see its leaders.</p>
       <div className="rot-scroll rot-matrix" role="table" aria-label="Rotation matrix">
         <div className="rot-gr rot-head" role="row" style={grid}>
           <button type="button" onClick={() => setSort(['name', sort[0] === 'name' ? (sort[1] === 1 ? -1 : 1) : 1])}>{kind === 'theme' ? 'Theme' : 'Industry'}</button>

@@ -9,7 +9,7 @@ import { rsScore } from '../screener/rs-rank';
 import type { ScreenRow } from '../screener/types';
 import { kvGet, kvMGet, kvSet } from '../kv';
 import { swrGet, type SwrResult } from '../swr-cache';
-import { THEME_ROTATION_KEY } from '../theme-rotation/cache-key';
+import { THEME_ROTATION_KEY, THEME_ROTATION_LAST_KEY } from '../theme-rotation/cache-key';
 import { benchBars, buildMarket, LR_VERSION, type MarketPayload } from '../market-leadership/server';
 import type { Bars } from '../market-leadership/core';
 import { ENGINE_VERSION, LIQUID, STALE_DAYS, type Mkt, type PartKey } from './config';
@@ -112,9 +112,16 @@ async function flows(): Promise<MarketBar['flows']> {
 
 const marketOf = (m: Mkt) => swrGet<MarketPayload>({ key: `leadership-risk:v${LR_VERSION}:${m}`, freshMs: 30 * 60_000, maxStaleMs: 3 * DAY, waitMs: 45_000, build: () => buildMarket(m), isUsable: (v) => !!v && !!v.regime }).then((r) => r.value).catch(() => null);
 
+type Board = { themes?: unknown[]; asOf?: string };
+/** Today's theme board; when its 6-hour copy has run out, the last good one (its time is in `boardAt`). */
+async function boardOf(m: Mkt): Promise<Board | null> {
+  const now = await kvGet<Board>(THEME_ROTATION_KEY(regionOf(m))).catch(() => null);
+  return now?.themes?.length ? now : kvGet<Board>(THEME_ROTATION_LAST_KEY(regionOf(m))).catch(() => null);
+}
+
 export async function buildRotation(m: Mkt): Promise<RotationPayload> {
   const [snap, lr, board, fl, bars500, bars50] = await Promise.all([
-    getSnapshot(m), marketOf(m), kvGet<{ themes?: unknown[]; asOf?: string }>(THEME_ROTATION_KEY(regionOf(m))).catch(() => null),
+    getSnapshot(m), marketOf(m), boardOf(m),
     m === 'IN' ? flows() : Promise.resolve(null), benchBars(m === 'IN' ? '^CRSLDX' : '^GSPC', m), m === 'IN' ? benchBars('^NSEI', m) : Promise.resolve(null),
   ]);
   if (!snap?.rows?.length) throw new Error('no screener snapshot');
