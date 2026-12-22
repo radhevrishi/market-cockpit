@@ -22,7 +22,8 @@ const calm = (s: string) => s.replace(/\b(?:despite|notwithstanding)\b[^,]{0,90}
 export function clausesOf(lines: readonly string[]): Clause[] {
   const out: Clause[] = [];
   for (const l of lines) {
-    for (const sentence of calm(l.toLowerCase().replace(/\s+/g, ' ')).split(/(?<=\w[\w%)][.!?;])\s+|\s[—–•|]\s|;/)) {
+    // slide text glues words: "₹50 croreto be commercialized in Q4FY27" is a plan (zzz1413)
+    for (const sentence of calm(l.toLowerCase().replace(/\s+/g, ' ').replace(/([a-z\d])to be (?=\w+(?:ed|en)\b)/g, '$1 to be ')).split(/(?<=\w[\w%)][.!?;])\s+|\s[—–•|]\s|;/)) {
       const whole = OTHER_RE.test(sentence) && !/\b(we|our|the company|company's)\b/.test(sentence);
       for (const c of sentence.split(/,\s+(?=(?:which|while|whereas|but|and (?:we|it|the|will|is|are|plan|expect))\b)|\s+(?:but|while|whereas|although|however|or (?=(?:plan|will|expect|intend)))\s*|\s+and (?=(?:we |it |the company )?(?:will|plan|expect|intend|aim|is expected|are expected)\b)/)) {
         // "received an order worth ₹450 crore, | to be executed by March 2028": the order happened, the execution is the plan

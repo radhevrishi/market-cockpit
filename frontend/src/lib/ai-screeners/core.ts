@@ -138,7 +138,9 @@ export function ladderStage(x: AsInput, g: Figs, cs: Clause[] = clausesOf(proofL
   // the ladder position comes from business evidence (text). Figures alone can only confirm the commercial phase (7):
   // margin expansion is checked separately as validation, so a figure-only stage 8 never pushes a name past the sweet spot.
   const said = reached.filter((s) => s !== 7 && s !== 8);
-  const fig = reached.some((s) => s === 7 || s === 8) && said.length ? 7 : 0;
+  // zzz1413: 7 is only said when revenue really accelerates (a margin gain alone put LB, +40% after +81%, there), and only on top of
+  // a step that happened (3+): a plan plus a good quarter is still a plan.
+  const fig = reached.includes(7) && said.some((s) => s >= 3) ? 7 : 0;
   return { stage: Math.max(0, ...said, fig), reached, quotes };
 }
 

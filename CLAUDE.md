@@ -5125,3 +5125,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   Conviction Beats pass / fail labels — they are set again after it. An "order book" more than 8 times smaller than another disclosed one is a single order, left out (ADVAIT ₹14.3 Cr → ₹1,575 Cr).
 - zzz1412 (22 Dec): Home strong-closes line says "traded a day on average" (the filter is the 20-session average; the column is that day's value). Live after the audit: India earnings track record rebuilt,
   9 Jul–21 Dec, 4,377 results: middle result against the index after 20 sessions BLOCKBUSTER −2.7, STRONG −1.8, MIXED −3.6, AVOID −4.3 — the grades avoid the worst, they do not by themselves beat the index.
+- zzz1413 (22 Dec): AI Screeners Transformation stage 7 ("Revenue accelerates") was given for a better margin alone (LB +40% after +81%, RNG +6% after +5%) and on top of a mere plan; it now
+  needs revenue ≥ 25% and 8 pts faster than last year AND a finished step (3+). Glued slide text ("50 croreto be commercialized in Q4FY27") reads as a plan. Home strong closes checked for 21 Dec: all nine of the owner's reference names are there, plus 8 more.
