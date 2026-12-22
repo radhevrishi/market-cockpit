@@ -10,7 +10,7 @@ import { BG, F, MUTED, PURPLE, RED, TEXT } from './constants';
 import { ExcelCompare } from './india-tab';
 import { _setIndiaRowsMemCache } from './mem-cache';
 import { MultibaggerReference } from './reference';
-import { STORAGE_KEY, STORAGE_META, mbIdbDel, mbIdbGetWithRetry, mbIdbSet, mbRequestPersistentStorage, mbServerSnapshotLoad, mbServerSnapshotSave } from './storage';
+import { STORAGE_KEY, STORAGE_META, mbIdbDel, mbIdbGetWithRetry, mbIdbSet, mbRequestPersistentStorage, mbServerSavedAt, mbServerSnapshotLoad, mbServerSnapshotSave } from './storage';
 import { TechnicalsTab } from './technicals-tab';
 import { TurnaroundAnalytics } from './turnaround-analytics';
 import { TurnaroundCompare } from './turnaround-tab';
@@ -132,7 +132,7 @@ export default function MultibaggerPage() {
             try { localStorage.setItem(STORAGE_KEY, __mbS); } catch {}
             try {
               localStorage.setItem(STORAGE_META, JSON.stringify({
-                savedAt: new Date().toISOString(),
+                savedAt: mbServerSavedAt.IN ?? new Date().toISOString(),
                 count: sorted.length,
                 restoredFrom: 'server',
               }));

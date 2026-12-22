@@ -220,6 +220,16 @@ export function twins(b: RiskBasis, min = 0.35): Array<{ a: string; b: string; c
   for (let i = 0; i < res.length; i++) for (let j = i + 1; j < res.length; j++) { if (b.rows[i].market !== b.rows[j].market) continue; const c = corr(res[i], res[j]); if (c >= min) out.push({ a: b.rows[i].key, b: b.rows[j].key, corr: Math.round(c * 100) / 100 }); }
   return out.sort((x, y) => y.corr - x.corr);
 }
+/** zzz1431 — how alike the holdings move: the value-weighted average correlation and the closest pairs, on 2-session sums (India and New York
+ *  close at different hours, so single days understate the link between them). */
+export function pairsOf(b: RiskBasis, top = 6): { avg: number | null; pairs: Array<{ a: string; am: Mk; b: string; bm: Mk; corr: number; weightPct: number }> } {
+  const two = b.rows.map((x) => { const o: number[] = []; for (let i = 1; i < x.r.length; i += 2) o.push(x.r[i] + x.r[i - 1]); return o; }), all: Array<{ a: string; am: Mk; b: string; bm: Mk; corr: number; weightPct: number }> = []; let s = 0, w = 0;
+  for (let i = 0; i < two.length; i++) for (let j = i + 1; j < two.length; j++) {
+    const c = corr(two[i], two[j]), k = b.rows[i].valueEur * b.rows[j].valueEur; s += c * k; w += k;
+    all.push({ a: b.rows[i].key, am: b.rows[i].market, b: b.rows[j].key, bm: b.rows[j].market, corr: Math.round(c * 100) / 100, weightPct: ((b.rows[i].valueEur + b.rows[j].valueEur) / b.covered) * 100 });
+  }
+  return { avg: w > 0 ? s / w : null, pairs: all.sort((x, y) => y.corr - x.corr).slice(0, top) };
+}
 /** The last `n` sessions of a longer basis. */
 export const lastSessions = (b: RiskBasis, n: number): RiskBasis => ({ ...b, cal: b.cal.slice(-n), R: b.R.slice(-n), rows: b.rows.map((x) => ({ ...x, r: x.r.slice(-n) })) });
 // Yahoo stamps a currency day at midnight LONDON: 23:00 UTC of the day before in summer. Put it back on its own date.

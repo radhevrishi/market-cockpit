@@ -25,10 +25,10 @@ export const maxDuration = 30;
 
 const MAX_SNAPSHOT_BYTES = 12 * 1024 * 1024; // 12MB hard cap — generous
 
-let tableEnsured = false;
+// one shared promise: two first reads at the same time (India + USA) both ran CREATE TABLE and one failed (zzz1431)
+let ensuring: Promise<unknown> | null = null;
 async function ensureTable(): Promise<void> {
-  if (tableEnsured) return;
-  await dbQuery(`
+  ensuring ??= dbQuery(`
     CREATE TABLE IF NOT EXISTS mb_snapshots (
       client_id text NOT NULL,
       market text NOT NULL DEFAULT 'IN',
@@ -37,8 +37,8 @@ async function ensureTable(): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (client_id, market)
     )
-  `);
-  tableEnsured = true;
+  `).catch((e) => { ensuring = null; throw e; });
+  await ensuring;
 }
 
 function isValidClientId(cid: unknown): cid is string {

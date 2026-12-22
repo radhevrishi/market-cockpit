@@ -136,12 +136,15 @@ export async function mbServerSnapshotSave(snapshot: string, count: number, mark
     return false;
   }
 }
+/** zzz1431 — when the copy last loaded from the server was saved there; a restore must keep this date, not show today. */
+export const mbServerSavedAt: { IN: string | null; USA: string | null } = { IN: null, USA: null };
 export async function mbServerSnapshotLoad(market: 'IN' | 'USA' = 'IN'): Promise<string | null> {
   try {
     const clientId = mbGetClientId();
     const res = await fetch(`/api/v1/multibagger/snapshot?clientId=${encodeURIComponent(clientId)}&market=${market}`);
     if (!res.ok) return null;
     const j = await res.json();
+    mbServerSavedAt[market] = j?.updatedAt ? new Date(j.updatedAt).toISOString() : null;
     return (j?.snapshot as string) || null;
   } catch (e) {
     try { console.warn('[mb-server-snapshot] load threw', e); } catch {}

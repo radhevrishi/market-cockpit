@@ -12,7 +12,7 @@ import type { USARow, USAGrade, USAResult } from '@/lib/multibagger-usa-scoring'
 import { ACCENT, BORDER, CARD2, CARD_BG, F, GREEN, MUTED, ORANGE, RED, TEXT, YELLOW } from './constants';
 import { USA_SLIM_KEY, USA_STORAGE_KEY, _getUsaRowsMemCache, _setUsaRowsMemCache, toSlimUsaRows } from './mem-cache';
 import { NewSeenCheckbox, RecentlyAddedPanel, useNewTracker } from './new-tracker';
-import { mbServerSnapshotLoad, mbServerSnapshotSave } from './storage';
+import { mbServerSavedAt, mbServerSnapshotLoad, mbServerSnapshotSave } from './storage';
 import { parseUSARow } from './usa-parse';
 import { DecisionBar, ScoreMoversStrip, ThesisDriftStrip } from './widgets';
 
@@ -285,7 +285,10 @@ export function USACompare() {
           return;
         }
         try { console.log(`[mb-usa] restored ${serverRows.length} USA stocks from Railway (local had ${localCount})`); } catch {}
-        setRowsState(applyUSARanking(serverRows as USAResult[]));
+        // zzz1431: score the saved rows again like the local copy above; before, the server copy put old-rule scores back on the screen
+        const again = serverRows.map((r) => { try { return scoreUSARow(r as USARow) as USAResult; } catch { return r as USAResult; } });
+        setRowsState(applyUSARanking(again.sort((a, b) => b.score - a.score)));
+        try { if (!localStorage.getItem('mb_usa_uploaded_at_v1') && mbServerSavedAt.USA) localStorage.setItem('mb_usa_uploaded_at_v1', String(Date.parse(mbServerSavedAt.USA))); } catch {}
         try { localStorage.setItem(USA_STORAGE_KEY, serverRaw); } catch {}
         try { window.dispatchEvent(new CustomEvent('mb-upload:updated', { detail: { market: 'USA', count: serverRows.length } })); } catch {}
       } catch (e) {
