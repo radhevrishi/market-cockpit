@@ -8,6 +8,7 @@
 //      RSI, ATR, performance, volumes; once per trading day (zzz948; before: SMA 50 / 200 from closes only);
 //   5. Yahoo company profile (.NS) — employees, a slice per run, about weekly per company (zzz948).
 // Market cap = shares (screener.in market cap ÷ its price) × today's NSE close, so it moves with the price every day.
+import { forensicLender, forensicRowFields } from '../forensic-risk';   // zzz1419
 import { dbQuery, getPool } from '@/lib/db';
 import { ensureSchema } from '@/lib/db-migrate';
 import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
@@ -314,6 +315,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
       ...rowTvFields(tf, 'IN'),   // zzz984 — the owner's TradingView script fields
     ...deliveryFields(bhav, t),   // zzz1046a — delivery % from NSE's price files
+    ...forensicRowFields('IN', f?.fr, { marketCap: mc, lender: !!f?.fr?.lender || forensicLender(f?.sector, f?.industry) }),   // zzz1419
     ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, fcfPsY: 3 } : {}),
     ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),
     earnD: earnIso ? Math.floor(Date.parse(`${earnIso.slice(0, 10)}T00:00:00Z`) / DAY) : null,

@@ -7,7 +7,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { BoardTrack } from '@/lib/transformational/track';
-import { useEntryStatus } from '@/lib/use-debt-equity';
+import { useEntryStatus, useForensic } from '@/lib/use-debt-equity';
+import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';   // zzz1419
 import { ENTRY_RANK, type EntryState } from '@/lib/entry-status';
 import type { SinceAdded } from '@/lib/transformational/since-added';
 import NavLink from '@/components/NavLink';
@@ -68,6 +69,7 @@ export default function TransformationalGainersPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'entry' | 'newest' | 'chance' | 'move' | 'since' | 'pgel' | 'cupid'>('entry');   // zzz1414b — entry first: the score has not picked winners so far
   const [entryOnly, setEntryOnly] = useState(false);
+  const [noDanger, setNoDanger] = useState(false);   // zzz1419
   const [cupidOnly, setCupidOnly] = useState(false);   // zzz1341 — Next Cupid ≥ 65 only
   const [sortDesc, setSortDesc] = useState(true);   // zzz1282 — Move / Since added: highest first, click again for lowest first
   const pickSort = (k: 'move' | 'since' | 'chance' | 'pgel' | 'cupid') => { if (sort === k) setSortDesc((d) => !d); else { setSort(k); setSortDesc(true); } };
@@ -175,6 +177,10 @@ export default function TransformationalGainersPage() {
   const enIN = useEntryStatus(useMemo(() => groups0.filter((g) => g.market === 'IN').map((g) => g.ticker), [groups0]), 'IN');
   const enUS = useEntryStatus(useMemo(() => groups0.filter((g) => g.market === 'US').map((g) => g.ticker), [groups0]), 'US');
   const entryOf = useCallback((g: Group) => (g.market === 'IN' ? enIN : enUS).of(g.ticker), [enIN, enUS]);
+  // zzz1419 — does it look like companies that went bankrupt a year later (lib/forensic-risk)
+  const frIN = useForensic(useMemo(() => groups0.filter((g) => g.market === 'IN').map((g) => g.ticker), [groups0]), 'IN');
+  const frUS = useForensic(useMemo(() => groups0.filter((g) => g.market === 'US').map((g) => g.ticker), [groups0]), 'US');
+  const frOf = useCallback((g: Group) => (g.market === 'IN' ? frIN : frUS)(g.ticker), [frIN, frUS]);
   const groupsSorted = useMemo(() => {
     // at an entry first, then between lines, extended, no uptrend, no data; the newest event first within each (groups0 order)
     if (sort === 'entry') return [...groups0].sort((a, b) => ENTRY_RANK[entryOf(a)?.state ?? 'UNKNOWN'] - ENTRY_RANK[entryOf(b)?.state ?? 'UNKNOWN']);
@@ -196,7 +202,8 @@ export default function TransformationalGainersPage() {
   const groupsAll = useMemo(() => watchOnly ? groupsSorted.filter((g) => rejOf(g).mark === 'watchlist')
     : showMineRej ? groupsSorted : groupsSorted.filter((g) => rejOf(g).state !== 'hidden'), [groupsSorted, rejOf, showMineRej, watchOnly]);
   const entryCount = useMemo(() => groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY').length, [groupsAll, entryOf]);
-  const groups = useMemo(() => entryOnly ? groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY') : groupsAll, [groupsAll, entryOnly, entryOf]);
+  const dangerCount = useMemo(() => groupsAll.filter((g) => frOf(g)?.band === 'DANGER').length, [groupsAll, frOf]);
+  const groups = useMemo(() => groupsAll.filter((g) => (!entryOnly || entryOf(g)?.state === 'ENTRY') && (!noDanger || frOf(g)?.band !== 'DANGER')), [groupsAll, entryOnly, entryOf, noDanger, frOf]);
   const whyCheck = (text: string) => whyTg(text, {
     items: data?.items || [], needsCheck: data?.needsCheck || [], rejected: data?.rejected || [], days, filters: F, aux,
     company: (key) => {
@@ -206,6 +213,7 @@ export default function TransformationalGainersPage() {
       return [
         ...(watchOnly ? [{ label: 'Watchlist only', ok: r.mark === 'watchlist' }] : showMineRej ? [] : [{ label: 'Not rejected by you', ok: r.state !== 'hidden', detail: r.state === 'hidden' ? `rejected ${r.date}` : undefined }]),
         ...(entryOnly ? [{ label: 'At an entry', ok: e?.state === 'ENTRY', detail: e ? `${e.label}: ${e.note}` : 'price position still loading' }] : []),
+        ...(noDanger ? [{ label: 'Forensic score not in the danger zone', ok: frOf(g)?.band !== 'DANGER', detail: frOf(g)?.score == null ? 'not scored, so it stays' : `${frOf(g)!.score}/100` }] : []),
       ];
     },
     shown: (key) => groups.some((g) => g.key === key),
@@ -311,7 +319,7 @@ export default function TransformationalGainersPage() {
       <div className="tg-kpis">
         {[
           { k: 'Companies', v: kpi.cos, c: R.text, sub: `${filtered.length} events · click: clear filters`, on: false,
-            click: () => { setTheme(null); setStrength(null); setMbMin(null); setOnlyNew(false); setQ(''); setMkt('ALL'); setWatchOnly(false); setTurnOnly(false); setPgelOnly(false); } },
+            click: () => { setTheme(null); setStrength(null); setMbMin(null); setOnlyNew(false); setQ(''); setMkt('ALL'); setWatchOnly(false); setTurnOnly(false); setPgelOnly(false); setNoDanger(false); } },
           { k: 'Transformational', v: kpi.trans, c: R.green, sub: 'lasting change to earnings', on: strength === 'TRANSFORMATIONAL', click: () => setStrength((v) => (v === 'TRANSFORMATIONAL' ? null : 'TRANSFORMATIONAL')) },
           { k: `High ${MB_NAME.toLowerCase()}`, v: kpi.high, c: R.green, sub: `rules + AI · AI reviewed ${kpi.aiCos} of ${kpi.cos}`, on: mbMin === 'HIGH', click: () => setMbMin((v) => (v === 'HIGH' ? null : 'HIGH')) },
           { k: 'New this week', v: kpi.fresh, c: R.violet, sub: data?.historyFrom && data.historyFrom > shortHistory ? `history only since ${data.historyFrom} — 'new' settles after 2 weeks` : 'first seen in 7 days', on: onlyNew, click: () => setOnlyNew((v) => !v) },
@@ -348,6 +356,7 @@ export default function TransformationalGainersPage() {
                 <button type="button" style={chip(strongOnly, R.green)} onClick={() => setStrongOnly((v) => !v)} title="Only Transformational events or High multibagger potential (both markets). Click to see every event.">💪 Strong only</button>
                 <button type="button" style={chip(usQuality, R.green)} onClick={() => setUsQuality((v) => !v)} title="USA: $300M–$10B, price ≥ $5, ≥ $5M traded a day, NYSE / Nasdaq only, sales growth ≥ 15% or profitable, no pre-revenue biotech. Rows whose data is missing stay, marked.">🇺🇸 US quality</button>
                 <button type="button" style={chip(entryOnly, R.green)} onClick={() => setEntryOnly((v) => !v)} title="Only companies in an uptrend whose price is just above its 21-day EMA, 50-day or 200-day average and not extended">🎯 At an entry · {entryCount}</button>
+                <button type="button" data-testid="tg-no-danger" style={chip(noDanger, R.red)} onClick={() => setNoDanger((v) => !v)} title="Leaves out companies with a forensic score of 40 or less: they look like companies that later went bankrupt. Companies without a score stay.">🛡 Hide danger · {dangerCount}</button>
                 <button type="button" style={chip(onlyNew, R.violet)} onClick={() => setOnlyNew((v) => !v)}>🆕 New this week</button>
                 <button type="button" style={chip(turnOnly, R.violet)} onClick={() => setTurnOnly((v) => !v)}
                   title="Turnaround → Compounder: a new owner, a new brand licence, a format roll-out, a funding repair or loss → profit — with the six-stage clock, survival / dilution / governance gates and the next proof">🔄 Turnarounds · {taById.size}</button>
@@ -404,7 +413,7 @@ export default function TransformationalGainersPage() {
 
           {/* results */}
           <section style={{ minWidth: 0 }}>
-            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F, days, watchOnly, entryOnly, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
+            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F, days, watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
                 No events match these filters.{data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : ''}
@@ -447,6 +456,7 @@ export default function TransformationalGainersPage() {
                                 <div style={{ fontWeight: 900, fontSize: 14 }}>{g.ticker} {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
                                 <div style={{ fontSize: 12, color: R.dim }}>{g.market === 'IN' ? '🇮🇳' : '🇺🇸'} {g.company}</div>
                                 <div style={{ fontSize: 11, color: R.faint }}>{fmtCap(x)}</div>
+                                <div data-testid="tg-forensic" style={{ fontSize: 11, color: R.dim, marginTop: 3 }}>{frOf(g) === undefined ? '🛡 …' : <ForensicChip f={frOf(g) ?? null} label="🛡 Forensic" />}</div>
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
                                   {rj.state === 'hidden' && <span style={{ fontSize: 10, fontWeight: 800, color: R.red }}>✕ Rejected {rj.date}</span>}
                                   {rj.state === 'resurfaced' && <span style={{ fontSize: 10, fontWeight: 800, color: R.amber }} title="You rejected it; it has a new event on the board since then">✕ Rejected {rj.date} · new event since</span>}
@@ -508,6 +518,7 @@ export default function TransformationalGainersPage() {
                                   <NavLink href={`/ai-gainers?market=${g.market}`} style={{ color: R.cyan, fontWeight: 700 }}>AI Daily Gainers →</NavLink>
                                   {x.themeWhy && <span style={{ color: R.faint }}>Theme from {x.themeWhy}</span>}
                                 </div>
+                                <ForensicPanel f={frOf(g) ?? null} style={{ marginBottom: 8 }} />
                                 <details style={{ fontSize: 12.5, marginBottom: 6 }}>
                                   <summary style={{ cursor: 'pointer', color: R.cyan, fontWeight: 700 }}>📄 One-page investment case — answer before buying</summary>
                                   <ol style={{ margin: '4px 0 0', paddingLeft: 20, lineHeight: 1.55 }}>{ONE_PAGE_CASE.map((q) => <li key={q}>{q}</li>)}</ol>

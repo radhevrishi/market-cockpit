@@ -59,6 +59,8 @@ import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
 import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
+import { readForensic } from '@/lib/forensic-risk';   // zzz1419
+import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';
 import { createAlertApi } from '@/lib/alerts/client';
 import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL, REJECT_SCANNER_ID } from '@/lib/screener/other-presets';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -465,6 +467,7 @@ export default function CommandCenter() {
   }, [result, ranks, marketRowsByTicker]);
   const [minBuy, setMinBuy] = useState(0);
   const [bothStrong,setBothStrong]=useState(false);
+  const [noDanger, setNoDanger] = useState(false);   // zzz1419 — leave out companies whose forensic score is in the danger zone
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
   const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
@@ -478,7 +481,7 @@ export default function CommandCenter() {
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const ibdCard = (ticker: string) => ibdRanks.get(ticker) ?? ibdComparison?.byTicker.get(ticker);
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'fsc' ? r.fsc ?? null : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const query = otherSetups ? otherSearch.trim().toLowerCase() : '';
     const base = result.filter(r =>
@@ -488,6 +491,7 @@ export default function CommandCenter() {
         (!techOnly || techKeys.has(normTicker(r.t))) &&
         (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) &&
         (!topGroups || (groups.get(industryKey(r))?.rank ?? Infinity) <= 20) &&
+        (!noDanger || readForensic(r, m)?.band !== 'DANGER') &&
         (!bothStrong || ((buyOf.get(r.t)?.score ?? 0) >= 75 && (businessOf.get(r.t)?.score ?? 0) >= 80))
       ))
     );
@@ -499,14 +503,14 @@ export default function CommandCenter() {
       return (typeof x === 'string' ? String(x).localeCompare(String(y)) : (x as number) - (y as number)) * d;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker]);
+  }, [result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker]);
   const selectable = (row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t));
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
     if (!sym && row) setSym({ t: row.t, m });
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker]);
-  const whyScope = useMemo(() => JSON.stringify([L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, otherSearch, sorted.map(r => r.t).sort().join()]),
-    [L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, otherSearch, sorted]);
+  const whyScope = useMemo(() => JSON.stringify([L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
+    [L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
   // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
   const whyCheck = (text: string): WhyAnswer => {
     // lists such as the portfolio also show companies the snapshot does not have
@@ -529,6 +533,7 @@ export default function CommandCenter() {
       if (techOnly) steps.push({ label: 'On the Technicals list', ok: techKeys.has(normTicker(r0.t)) });
       if (minBuy) steps.push({ label: `Buy score ${minBuy} or more`, ok: buy >= minBuy, detail: String(buy) });
       if (topGroups) { const rank = groups.get(industryKey(r0))?.rank; steps.push({ label: 'In a top 20 industry group', ok: (rank ?? Infinity) <= 20, detail: rank == null ? 'group rank not known' : `rank ${rank}` }); }
+      if (noDanger) { const fr = readForensic(shown, m); steps.push({ label: 'Forensic score not in the danger zone', ok: fr?.band !== 'DANGER', detail: fr?.score == null ? 'not scored, so it stays' : `${fr.score}/100` }); }
       if (bothStrong) { const biz = businessScore(shown).score ?? 0; steps.push({ label: 'Both strong: buy 75 or more and business 80 or more', ok: buy >= 75 && biz >= 80, detail: `buy ${buy}, business ${biz}` }); }
     }
     if (otherSetups && otherSearch.trim()) steps.push({ label: `Search text "${otherSearch.trim()}"`, ok: `${r0.t} ${r0.n ?? ''}`.toLowerCase().includes(otherSearch.trim().toLowerCase()) });
@@ -820,6 +825,7 @@ export default function CommandCenter() {
               <option value="flagged">Any flag</option><option value="unflagged">Unflagged</option><option value="rejected">Rejected only</option>
             </select>
             <label className="mc-mchk" title="Buy ≥75 and business ≥80 with all five checks known"><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && bothStrong} onChange={e=>setBothStrong(e.target.checked)} /> Both strong</label>
+            <label className="mc-mchk" title="Leaves out companies with a forensic score of 40 or less: they look like companies that later went bankrupt. Companies without a score stay."><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && noDanger} onChange={e => setNoDanger(e.target.checked)} /> 🛡 Hide danger</label>
             <label className="mc-mchk" title="Top 20 industries by median 3/6-month price momentum, minimum five known members; distinct from RS percentile group rank"><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && topGroups} onChange={(e) => setTopGroups(e.target.checked)} /> Top 20 groups</label>
             <select className="mc-min" disabled={noMarketFilters} value={noMarketFilters ? 0 : minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
@@ -834,7 +840,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{trendCoverage === 0 ? 'This snapshot has no complete inputs for the scan. The list refreshes when updated market data is available.' : trendScreen ? 'No stocks with complete inputs passed all of the current filters.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy Score')}{th('volumeQuality','Volume Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}{trendColumns.map(key => <Fragment key={key}>{th(key, fieldOf(key)?.label ?? key)}</Fragment>)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy Score')}{th('volumeQuality','Volume Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('fsc','Forensic')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}{trendColumns.map(key => <Fragment key={key}>{th(key, fieldOf(key)?.label ?? key)}</Fragment>)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}</tr></thead>
                 <tbody>
                   {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
                     const i = firstRow + offset;
@@ -858,6 +864,7 @@ export default function CommandCenter() {
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}{'venue' in v && v.venue && <small> · {v.venue}</small>}</b>:<span className="dim" title={tableVolume[r.t]?.warnings[0] ?? (missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Reading completed daily chart bars' : 'No recent verified volume score. Select this stock to check its chart evidence.')}>{missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Loading…' : 'N/A'}</span>})()}</td>
                         <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
+                        <td className="n"><ForensicChip f={readForensic(r, m)} words={false} /></td>
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className="n" title="Average daily traded value over 20 sessions">{m === 'US' ? fmtDollarVolume(fin(r['adv$']) ? r['adv$'] * 1e6 : null) : fmtMoney(r['adv$'], m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
@@ -896,6 +903,7 @@ export default function CommandCenter() {
               <b>Buy score</b>{symBuy ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span> : <span className="dim">— not in snapshot</span>}
             </span>
             <VolumeQualityStrip key={sym.m+":"+sym.t+":"+(sym.x||"")} symbol={sym} onReport={onVolumeReport}/>
+            <span data-testid="cc-forensic" style={{display:'inline-flex',alignItems:'center',fontSize:12,lineHeight:1.3,padding:'4px 8px',border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:5}}><ForensicChip f={readForensic(liveRow, sym.m)} label="Forensic" /></span>
             <ContractionStrip key={'ctr:'+sym.m+":"+sym.t+":"+(sym.x||"")} symbol={{t:sym.t,m:sym.m,x:sym.x}}/>
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
@@ -937,6 +945,7 @@ export default function CommandCenter() {
               <br /><span style={{ color: '#089981' }}>+ {symBuy.plus.slice(0, 5).join(' · ') || '—'}</span>
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
+          {sym && liveRow && <ForensicPanel f={readForensic(liveRow, sym.m)} style={{ padding: '4px 10px' }} />}
           {selectedSupport&&liveRow&&<div className="mc-cc-plain"><b>Support research:</b> {selectedSupport.setup} · {pct(selectedSupport.pivotD)} from {selectedSupport.stopMa} · indicative risk {selectedSupport.riskPct?.toFixed(1)??'—'}%. Confirm support before entry; no automatic buy plan.</div>}
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
           {!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}

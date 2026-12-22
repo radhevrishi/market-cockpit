@@ -1,0 +1,28 @@
+'use client';
+// zzz1419 — the forensic score as a chip and as a short list of its warnings (lib/forensic-risk.ts).
+import { FR_COLOR, FR_WORD, forensicTip, type ForensicRead } from '@/lib/forensic-risk';
+
+export function ForensicChip({ f, label, words = true }: { f: ForensicRead | null; label?: string; words?: boolean }) {
+  const lab = label ? <b>{label} </b> : null;
+  if (!f) return <span title="Not in the current stock screener data yet">{lab}—</span>;
+  if (f.score == null) return <span title={f.note}>{lab}<span style={{ opacity: 0.75 }}>not scored</span></span>;
+  return (
+    <span title={forensicTip(f)} style={{ whiteSpace: 'nowrap' }}>{lab}
+      <span style={{ display: 'inline-block', minWidth: 24, textAlign: 'center', padding: '1px 6px', borderRadius: 4, fontWeight: 800, color: '#fff', background: FR_COLOR[f.band!] }}>{f.score}</span>
+      {words && <span style={{ marginLeft: 5, fontWeight: 700 }}>{FR_WORD[f.band!]}</span>}
+    </span>
+  );
+}
+
+export function ForensicPanel({ f, style }: { f: ForensicRead | null; style?: React.CSSProperties }) {
+  if (!f) return null;
+  return (
+    <div data-testid="forensic-panel" style={{ fontSize: 12.5, lineHeight: 1.5, ...style }}>
+      <div><ForensicChip f={f} label="🛡 Forensic score" /> <span>{f.note}</span></div>
+      {f.warnings.length > 0 && <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+        {f.warnings.map((w) => <li key={w.id}>{w.text} <span style={{ opacity: 0.7 }}>(−{w.points})</span></li>)}
+      </ul>}
+      {f.score != null && <div style={{ fontSize: 11.5, opacity: 0.75, marginTop: 2 }}>100 = no warning sign. Yearly accounts{f.at ? ` to ${f.at}` : ''}, {f.checked?.replace('/', ' of ')} checks known. It cannot see fraud hidden in clean-looking accounts.</div>}
+    </div>
+  );
+}

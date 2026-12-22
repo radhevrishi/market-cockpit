@@ -1,4 +1,5 @@
 import { growthQuarter, type JCurveQuarter } from './j-curve';
+import type { FrYear } from '../forensic-risk';
 // zzz939 — India company figures for the screener, from one screener.in company page plus three of its small "schedule" answers
 // (the expense split, the year's expense split and the other-assets split). Pure: the server fetches (lib/screener/in-build.ts).
 // zzz948 — the page is boiled down to the few table rows we use (InRaw) and THAT is stored, so a new figure or a fixed formula
@@ -67,6 +68,8 @@ export interface InFigures {
   /** zzz1231 — promoter holding %, latest quarter, and that quarter */
   prom?: number | null; promAt?: string | null;
   /** zzz1414d — promoter shares pledged, % of their holding, when screener.in flags one */ plg?: number | null;
+  /** zzz1419 — the last fiscal years for the forensic score, ₹ crore, newest first; lender = the page prints "Financing Profit" or deposits */
+  fr?: { at: string | null; years: Array<FrYear | null>; lender: boolean } | null;
 }
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -207,6 +210,30 @@ export function rawFromHtml(html: string, s: InSchedules = {}): InRaw {
 /** All figures from one company page (kept for the tests and older callers). */
 export function inFigures(html: string, s: InSchedules = {}): InFigures { return inFiguresFromRaw(rawFromHtml(html, s)); }
 
+/** zzz1419 — up to three fiscal years for the forensic score (lib/forensic-risk), from the stored page. */
+export function inForensicYears(raw: InRaw): NonNullable<InFigures['fr']> | null {
+  const { a: A, bs: BS, cf: CF, r: R } = raw.T;
+  if (!A || !BS) return null;
+  const at = (t: Table | null, h: string, ...labels: string[]): number | null => { const i = t ? t.headers.indexOf(h) : -1; const v = i >= 0 ? row(t, ...labels)?.[i] : null; return fin(v) ? v : null; };
+  const lender = !!row(A, 'Financing Profit') || (row(BS, 'Deposits') || []).some((v) => fin(v) && v > 0);
+  // the newest year-end that has both a profit line and total assets
+  let n = -1;
+  for (let i = A.headers.length - 1; i >= 0; i--) if (monthIndex(A.headers[i]) != null && fin(at(BS, A.headers[i], 'Total Assets')) && fin(at(A, A.headers[i], 'Net Profit'))) { n = i; break; }
+  if (n < 0) return null;
+  const years = [0, 12, 24].map((back): FrYear | null => {
+    const c = back ? colBack(A.headers, n, back) : n;
+    if (c < 0) return null;
+    const h = A.headers[c], cap = at(BS, h, 'Equity Capital'), res = at(BS, h, 'Reserves'), debt = at(BS, h, 'Borrowings', 'Borrowing'), ol = at(BS, h, 'Other Liabilities');
+    const op = at(A, h, 'Operating Profit'), cfo = at(CF, h, 'Cash from Operating Activity'), cfi = at(CF, h, 'Cash from Investing Activity');
+    return {
+      assets: at(BS, h, 'Total Assets'), liab: ol == null ? null : (debt ?? 0) + ol, equity: cap == null ? null : cap + (res ?? 0), debt: debt ?? (cap == null ? null : 0),
+      ebit: op == null ? null : op - (at(A, h, 'Depreciation') ?? 0), ebitda: op, interest: at(A, h, 'Interest'), profit: at(A, h, 'Net Profit'),
+      cfo, fcf: cfo == null || cfi == null ? null : cfo + cfi, recvDays: at(R, h, 'Debtor Days'),
+    };
+  });
+  return { at: A.headers[n], years, lender };
+}
+
 export function inFiguresFromRaw(raw: InRaw): InFigures {
   const approx: string[] = [];
   const out: InFigures = {
@@ -220,6 +247,7 @@ export function inFiguresFromRaw(raw: InRaw): InFigures {
   if (fin(raw.price) && raw.price > 0 && fin(raw.mcapCr) && raw.mcapCr > 0) out.shares = raw.mcapCr / raw.price;
   if (raw.shp && fin(raw.shp.prom)) { out.prom = raw.shp.prom; out.promAt = raw.shp.at; }
   if (fin(raw.plg)) out.plg = raw.plg;
+  out.fr = inForensicYears(raw);
   const { q: Q, a: A, bs: BS, cf: CF, r: R } = raw.T;
   const cogsQ = raw.cogsQ || {}, cogsA = raw.cogsA || {};
   // gross profit as TradingView has it for Indian companies (checked on 80: median gap 0.8 points of margin):

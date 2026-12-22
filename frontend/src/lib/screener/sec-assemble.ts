@@ -38,6 +38,7 @@ export const CASH = ['CashAndCashEquivalentsAtCarryingValue'];
  *  included, banks report "cash and due from banks", a few report plain "Cash". Without these their EV and cash filters were blank. */
 export const CASH_ALT = ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'CashAndDueFromBanks', 'Cash'];
 import { fcfTtm, type CfQuarter } from './fcf-ttm';
+import type { FrYear } from '../forensic-risk';
 
 // zzz948 — more figures for the owner's full set of screens
 // net income: the first one filed, in this order (Broadcom / Caterpillar file only the second or third)
@@ -53,6 +54,9 @@ export const CASH_STI = ['CashCashEquivalentsAndShortTermInvestments'];
 export const SHARES_OUT = ['CommonStockSharesOutstanding'];
 export const STI = ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'];
 
+// zzz1419 — the forensic score (lib/forensic-risk): interest cover. First filed, in this order (many filers moved to the second in 2024).
+export const INTEREST = ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt', 'InterestPaidNet'];
+
 /** Which frames to download: [concept, taxonomy, unit, kind]. kind q = quarterly + annual durations, a = annual only, i = instants. */
 const fq = (c: string, unit = 'USD') => [c, 'us-gaap', unit, 'q'] as [string, 'us-gaap', string, 'q'];
 const fa = (c: string, unit = 'USD') => [c, 'us-gaap', unit, 'a'] as [string, 'us-gaap', string, 'a'];
@@ -60,7 +64,7 @@ const fi = (c: string, unit = 'USD') => [c, 'us-gaap', unit, 'i'] as [string, 'u
 export const FRAME_PLAN: ReadonlyArray<[string, 'us-gaap' | 'dei', string, 'q' | 'a' | 'i']> = [
   ...REV.map((c) => fq(c)), ...COGS.map((c) => fq(c)), fq('GrossProfit'), fq('OperatingIncomeLoss'), ...DDA.map((c) => fq(c)),
   ...EPS.map((c) => fq(c, 'USD-per-shares')), ...NI.map((c) => fq(c)), ...PRETAX.map((c) => fq(c)),
-  fa('WeightedAverageNumberOfDilutedSharesOutstanding', 'shares'), ...CFO.map((c) => fa(c)), ...CAPEX.map((c) => fa(c)),
+  fa('WeightedAverageNumberOfDilutedSharesOutstanding', 'shares'), ...CFO.map((c) => fa(c)), ...CAPEX.map((c) => fa(c)), ...INTEREST.map((c) => fa(c)),
   ...[...EQ, ...DEBT_TOTAL, ...DEBT_NONCUR, ...DEBT_CUR, ...STB, ...DEBT_CL, ...DEBT_CL_CUR, ...OPLEASE, ...OPLEASE_PARTS, ...FINLEASE, ...CASH, ...CASH_ALT, ...CASH_STI, ...STI, ...ASSETS, ...LIAB, ...ASSETS_CUR, ...LIAB_CUR].map((c) => fi(c)),
   ...SHARES_OUT.map((c) => fi(c, 'shares')),
 ];
@@ -199,6 +203,8 @@ export interface UsFigures {
    *  revenue; null otherwise. fcfmTAt = that last quarter's end date. */
   fcfmT?: number | null;
   fcfmTAt?: string | null;
+  /** zzz1419 — the last fiscal years for the forensic score, $ million, newest first */
+  fr?: { at: string | null; years: Array<FrYear | null> } | null;
 }
 const M = 1e6;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -232,6 +238,33 @@ function cashAt(fd: FrameData, cik: number, I: string): number | null {
   return both ?? sum;
 }
 const instantShift = (I: string, k: number): string => { const m = /^CY(\d{4})Q(\d)I$/.exec(I)!; return `${qLabel(qShift({ y: Number(m[1]), q: Number(m[2]) }, k))}I`; };
+
+/** zzz1419 — borrowings only (no operating leases: the score was tested without them). null = no debt line filed. */
+function borrowingsAt(fd: FrameData, cik: number, I: string): number | null {
+  const nonCur = valueAt(fd, DEBT_NONCUR, cik, I), cur = valueAt(fd, DEBT_CUR, cik, I), cl = valueAt(fd, DEBT_CL, cik, I), clCur = valueAt(fd, DEBT_CL_CUR, cik, I);
+  const long = [valueAt(fd, DEBT_TOTAL, cik, I), nonCur != null || cur != null ? (nonCur ?? 0) + (cur ?? 0) : null, cl != null ? cl + (clCur ?? 0) : null].filter(fin);
+  const st = valueAt(fd, STB, cik, I);
+  return long.length || st != null ? (long.length ? Math.max(...long) : 0) + (st ?? 0) : null;
+}
+/** zzz1419 — up to three fiscal years for the forensic score, newest first. `ends` = each year's balance-sheet label. */
+function forensicYears(fd: FrameData, cik: number, A: string, IA: string): Array<FrYear | null> {
+  const m = (v: number | null) => (v == null ? null : v / M);
+  return [0, 1, 2].map((k) => {
+    const y = `CY${Number(A.slice(2)) - k}`, I = instantShift(IA, -4 * k);
+    const assets = valueAt(fd, ASSETS, cik, I), equity = valueAt(fd, EQ, cik, I), profit = firstAt(fd, NI, cik, y);
+    if (assets == null && profit == null) return null;
+    const op = valueAt(fd, OPI, cik, y) ?? null, pt = valueAt(fd, PRETAX, cik, y), intr = firstAt(fd, INTEREST, cik, y), interest = intr == null ? null : Math.abs(intr);
+    const ebit = op ?? (pt != null ? pt + (interest ?? 0) : null), dep = valueAt(fd, DDA, cik, y);
+    const cfo = valueAt(fd, CFO, cik, y), cx = valueAt(fd, CAPEX, cik, y), debt = borrowingsAt(fd, cik, I);
+    return {
+      assets: m(assets), liab: m(valueAt(fd, LIAB, cik, I) ?? (assets != null && equity != null ? assets - equity : null)), equity: m(equity),
+      // no capex line filed: negative operating cash alone already shows the hole; otherwise free cash flow is not known
+      // no debt line at all: 0 only when there is no interest bill either
+      debt: m(debt ?? (assets != null && !interest ? 0 : null)), ebit: m(ebit), ebitda: m(ebit == null ? null : ebit + Math.abs(dep ?? 0)), interest: m(interest), profit: m(profit),
+      cfo: m(cfo), fcf: m(cfo == null ? null : cx != null ? cfo - Math.abs(cx) : cfo < 0 ? cfo : null), cash: m(cashAt(fd, cik, I)), curAssets: m(valueAt(fd, ASSETS_CUR, cik, I)), curLiab: m(valueAt(fd, LIAB_CUR, cik, I)),
+    };
+  });
+}
 
 /** The newest calendar-quarter label (CY2026Q2) with revenue for one company, filed or worked out; null when none. */
 export function latestRevenueQuarter(fd: FrameData, cik: number, quarters: string[]): string | null {
@@ -374,7 +407,7 @@ export function usFigures(fd: FrameData, cik: number, periods: { quarters: strin
       }
     }
     const lab = e1 ? quarterLabelForEnd(e1) : null;
-    if (lab) { IA = `${lab}I`; IAprev = instantShift(IA, -4); }
+    if (lab) { IA = `${lab}I`; IAprev = instantShift(IA, -4); out.fr = { at: e1, years: forensicYears(fd, cik, A, IA) }; }
   }
   // balance sheet: the newest instant with equity filed
   const I = instants.find((p) => valueAt(fd, EQ, cik, p) != null) || instants.find((p) => valueAt(fd, CASH, cik, p) != null || altCash(fd, cik, p) != null) || null;

@@ -21,6 +21,7 @@ import { resultKey, type LatestResultIndex } from './latest-result';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { jCurveSnapshotFields } from './j-curve';
 import { strongCloseRowFields } from './strong-close';
+import { forensicLender, forensicRowFields } from '../forensic-risk';
 import { rowPatternFields, rowScanFields, resolveUsQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -321,6 +322,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
       ...rowScanFields(tf, { px: rq.px, src: rq.src, at: rq.at }),   // zzz993 (MC-01) — scan close (Yahoo bars) vs latest quote (Nasdaq)
       ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
       ...rowTvFields(tf, 'US'),   // zzz984 — the owner's TradingView script fields
+      ...forensicRowFields('US', f?.fr, { marketCap: mc, lender: forensicLender(r.sec, r.ind) }),   // zzz1419
       ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, ...(f.fcfPsY ? { fcfPsY: f.fcfPsY } : {}) } : {}),
       ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),
       // zzz1045e — the true trailing-12-month FCF margin and its Rule of 40 (new fields; fcfmTTM / r40 above keep their meaning)
