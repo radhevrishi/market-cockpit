@@ -1,4 +1,7 @@
 // zzz1231 — tradebook storage (Postgres) + the analytics run (prices from the chart data cache, Yahoo). Server only.
+import { behaviour, type Behaviour, type EuroLot } from './behaviour';
+import type { ExitBar } from '../exit-rule';
+import { yieldToServer } from '../screener/yield';
 import { dbQuery, getPool } from '../db';
 import type { PoolClient } from 'pg';
 import { kvDel, kvGet, kvSet } from '../kv';
@@ -162,10 +165,10 @@ export async function clearTradebook(): Promise<void> {
 
 // ── prices ─────────────────────────────────────────────────────────────────────
 
-interface Px { t: Float64Array; c: Float64Array; splits?: Split[]; divs?: Array<{ t: number; amount: number }>; at: string | null }
+interface Px { /** zzz1416 — the main series' own candles, untouched by the close repairs below */ bars?: ExitBar[]; t: Float64Array; c: Float64Array; splits?: Split[]; divs?: Array<{ t: number; amount: number }>; at: string | null }
 function compact(s: DailySeries | null): Px | null {
   if (!s || !s.bars.length) return null;
-  return { t: Float64Array.from(s.bars.map((b) => b.t)), c: Float64Array.from(s.bars.map((b) => b.c)), splits: s.splits, divs: s.divs, at: isoDay(s.bars[s.bars.length - 1].t) };
+  return { bars: s.bars as ExitBar[], t: Float64Array.from(s.bars.map((b) => b.t)), c: Float64Array.from(s.bars.map((b) => b.c)), splits: s.splits, divs: s.divs, at: isoDay(s.bars[s.bars.length - 1].t) };
 }
 function closeAt(p: Px | null | undefined, t: number, maxAge = MAX_CLOSE_AGE): number | null {
   if (!p || !p.t.length || t < p.t[0]) return null;
@@ -283,6 +286,9 @@ export interface TradebookAnalytics {
   ledgerPositions: Array<{ symbol: string; qty: number; avgCost: number; isin: string }>;
   unmatchedIsins: string[];
   tradedSymbols: Array<{ symbol: string; isin: string }>;
+  /** zzz1416 — lots still held (euro cost at the buy-date rate) and the behaviour mirror */
+  openLots?: EuroLot[];
+  behaviour?: Behaviour;
 }
 
 // zzz1243 — the last result is STORED (key-value store, kept 2 years) and served as it is on every visit. Prices and returns
@@ -502,6 +508,8 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
     unmatched: { count: l.unmatched.length, symbols: Array.from(new Set(l.unmatched.map((u) => u.symbol))).slice(0, 60) },
     notes,
     ledgerPositions: l.positions.map((p) => ({ symbol: showSym(p.isin, p.symbol), qty: p.qty, avgCost: p.avgCost, isin: p.isin })),
+    openLots: l.positions.flatMap((p) => p.lots.filter((x) => x.qty > 0 && x.px > 0).map((x) => ({ symbol: showSym(p.isin, p.symbol), date: x.date, qty: x.qty, px: x.px }))),
+    behaviour: await behaviour(l, trades, (k) => px.get(k)?.bars, (t) => (bench ? closeAt(bench, t) : null), showSym, new Date().toISOString(), yieldToServer),
     unmatchedIsins: Array.from(new Set(l.unmatched.map((u) => u.isin))),
     tradedSymbols: Array.from(new Set([...trades.map((t) => `${t.symbol}|${t.isin}`), ...l.positions.map((p) => `${showSym(p.isin, p.symbol)}|${p.isin}`)])).map((x) => { const [symbol, isin] = x.split('|'); return { symbol, isin }; }),
   };

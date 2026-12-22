@@ -10,6 +10,12 @@
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
 import BookRisk, { SinceLast, eur, type EurPos } from './BookRisk';   // zzz1407
+import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
+import CashEntry from './CashEntry';
+import { Scorecard, Mirror, Links } from './CheckYourself';
+import { useDecisions } from './useDecisions';
+import { waitingRisk } from '@/lib/screener/sell-history';
+import { independentSources, SOURCE_WORD } from '@/lib/evidence-sources';
 import { breadthNote, costOfWaiting, diffSnap, gateProblems, isToday, orderActions, sellKind, type ActKind, type Change, type Gate, type Snap } from '@/lib/home-actions';
 import { marketDate } from '@/lib/exchange-calendar';
 import { pollWhenVisible } from '@/lib/client-fetch';
@@ -433,7 +439,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const eurPos = useMemo<EurPos[] | null>(() => {
     if (!held || !px || !fx) return null;
     return held.filter((h) => px.get(`${h.market}:${h.sym}`)).map((h) => { const q = px.get(`${h.market}:${h.sym}`)!; const f = perEur(h.market)!; const prev = q.prev ?? (q.chg != null ? q.price / (1 + q.chg / 100) : null);
-      return { sym: h.sym, market: h.market, valueLocal: q.price * h.qty, valueEur: (q.price * h.qty) / f, dayEur: prev != null ? ((q.price - prev) * h.qty) / f : null, costEur: h.cost != null ? (h.cost * h.qty) / f : null }; });
+      return { sym: h.sym, market: h.market, valueLocal: q.price * h.qty, valueEur: (q.price * h.qty) / f, dayEur: prev != null ? ((q.price - prev) * h.qty) / f : null, costEur: h.cost != null ? (h.cost * h.qty) / f : null, qty: h.qty }; });
   }, [held, px, fx, perEur]);
   const eurOf = useMemo(() => new Map((eurPos || []).map((x) => [`${x.market}:${x.sym}`, x.valueEur])), [eurPos]);
   const cashEur = fx ? { US: cash.US ? cash.US.usd / fx.eurUsd : 0, IN: cash.IN ? cash.IN / (fx.eurUsd * fx.usdInr) : 0 } : { US: 0, IN: 0 };
@@ -448,6 +454,9 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
   const [concallX, setConcallX] = useState<Map<string, string[]>>(new Map());
+  // zzz1416 — independent kinds of evidence (one per original source), not the number of tabs that saw the same thing
+  const srcOf = useCallback((r: any) => independentSources(r.evidence, r.families, r.market === 'IN' && concallX.has(String(r.ticker).toUpperCase())), [concallX]);
+  const decisions = useDecisions(held);
   const toolsOf = useCallback((r: any) => toolsOfBase(r, concallX), [concallX]);
   const rows: any[] = intel?.rows || [];
   const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
@@ -479,14 +488,14 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     for (const r of newEntries) for (const t of toolsOf(r)) c.set(t, (c.get(t) || 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]);
   }, [newEntries, toolsOf]);
-  // "Multiple tools": names flagged by 4+ tools; falls back to 3+ when fewer than 5 names reach 4.
-  const multiMin = useMemo(() => (newEntries.filter((r) => toolsOf(r).length >= 4).length >= 5 ? 4 : 3), [newEntries, toolsOf]);
-  const multiCount = useMemo(() => newEntries.filter((r) => toolsOf(r).length >= multiMin).length, [newEntries, multiMin, toolsOf]);
+  // zzz1416 — "3+ kinds of evidence" (was: 4+ tools, which counted one price chart several times)
+  const multiMin = 3;
+  const multiCount = useMemo(() => newEntries.filter((r) => srcOf(r).length >= multiMin).length, [newEntries, srcOf]);
   const entries = useMemo(() => {
-    if (tool === 'MULTI') return newEntries.filter((r) => toolsOf(r).length >= multiMin)
-      .sort((a, b) => toolsOf(b).length - toolsOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
+    if (tool === 'MULTI') return newEntries.filter((r) => srcOf(r).length >= multiMin)
+      .sort((a, b) => srcOf(b).length - srcOf(a).length || (b.score ?? 0) - (a.score ?? 0)).slice(0, 10);
     return newEntries.filter((r) => tool === 'ALL' || toolsOf(r).includes(tool)).slice(0, 10);
-  }, [newEntries, tool, multiMin, toolsOf]);
+  }, [newEntries, tool, toolsOf, srcOf]);
   // zzz1367 — names at an entry AND clean names still waiting for one (no vetoes); never names you own.
   const catPool = useMemo(() => rows.filter((r) => show(r.market) && !isHeldRow(r)
     && (r.list === 'READY' || (r.list === 'WATCH' && !(r.vetoes || []).length))), [rows, mk, heldSet]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -536,6 +545,22 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const soonHeld = useMemo(() => soonShown.filter((s) => s.held), [soonShown]);
   const soonBench = soonShown.filter((s) => !s.held);
   const beatsShown = (beats || []).filter((b) => show(b.m));
+  // zzz1416 — the three idea cards as one list (each company once); the cards stay one click away
+  const [ideasView, setIdeasView] = useState<'one' | 'cards'>('one');
+  useEffect(() => { try { if (localStorage.getItem('mc:home:ideas-view:v1') === 'cards') setIdeasView('cards'); } catch { /* */ } }, []);
+  const pickIdeas = (v: 'one' | 'cards') => { setIdeasView(v); try { localStorage.setItem('mc:home:ideas-view:v1', v); } catch { /* */ } };
+  const ideas = useMemo<Idea[]>(() => {
+    const dt = (d: any) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null);
+    const base = (r: any) => ({ m: r.market as Mk, sym: String(r.ticker), company: r.company, score: r.score ?? null, sources: srcOf(r), warn: (r.warnings || [])[0] ?? null });
+    const at = (r: any) => (r.list === 'READY' && r.entry && !/wait/i.test(r.entry.kind || '') && (r.entry.riskPct ?? 99) <= 12 && !(r.vetoes || []).length ? { entry: String(r.entry.kind || 'support'), entryRisk: r.entry.riskPct != null ? Number(r.entry.riskPct) : null } : {});
+    const cat = catalysts.map((r: any): Idea => { const c = r.cat, k = c.ev.date ? `${r.market}:${r.ticker}:${String(c.ev.date).slice(0, 10)}` : ''; return { ...base(r), ...at(r), line: c.line, tag: CAT_LABEL[c.type as CatType], size: c.size?.text ?? null, when: dt(c.ev.date), since: k ? since[k]?.pct ?? null : null, kinds: ['catalyst'] }; });
+    const ent = newEntries.map((r: any): Idea => { const e = (r.evidence || []).find((x: any) => ['EARNINGS', 'GUIDANCE', 'EVENT', 'RADAR'].includes(x.family)); return { ...base(r), ...at(r), line: e?.line ?? null, when: dt(e?.date), kinds: ['entry'] }; });
+    const row = new Map(rows.map((r) => [`${r.market}:${r.ticker}`, r]));
+    const bt = beatsShown.filter((b) => !b.held).map(({ m, e }): Idea => { const r = row.get(`${m}:${e.ticker}`); return { m, sym: String(e.ticker), company: e.company, score: r?.score ?? null, sources: r ? srcOf(r) : ['COMPANY'], ...(r ? at(r) : {}), line: `${e.quarter || ''} sales ${pct(e.sales_yoy_pct, 0)}, profit ${pct(e.net_profit_yoy_pct, 0)}`, tag: e.tier, when: dt(e.filing_date), warn: (e.caveat_tags || [])[0] ?? null, kinds: ['beat'] }; });
+    // an extended name stays out here too, whichever list it came from
+    return mergeIdeas([...cat, ...ent, ...bt].filter((x) => { const r = row.get(`${x.m}:${x.sym}`); return showExt || !r || !extOf(r); }));
+  }, [catalysts, newEntries, beats, mk, since, srcOf, rows, tech, showExt]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // zzz1381 — the "N things need you today" count is THIS list (owner: clicking the count must show exactly those N things)
   // zzz1407 — new signals first, then by euros at stake; a sell signal older than 3 sessions is listed apart with the cost of waiting
   const allActions = useMemo(() => {
@@ -633,7 +658,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </div>
         ) : null}
         <nav aria-label="Home sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
-          {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News']] as const).map(([id, t]) => (
+          {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News'], ['home-check', '5 · Check yourself']] as const).map(([id, t]) => (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
               style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
           ))}
@@ -683,7 +708,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           cashEur={(show('IN') ? cashEur.IN : 0) + (show('US') ? cashEur.US : 0)} usCashEur={show('US') && fx && cash.US ? (cash.US.usd - (cash.US.eur ? cash.US.eur.eur * cash.US.eur.rate : 0)) / fx.eurUsd : 0}
           pricesAt={(['IN', 'US'] as Mk[]).filter((m) => show(m) && pxAt[m]).map((m) => `${m === 'IN' ? 'India' : 'USA'} prices read ${new Date(pxAt[m]!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}`).join(' · ')}
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}
-          unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} /> : null}
+          unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} /> : null}
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
             {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
@@ -729,8 +754,9 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                             {other.length ? <span title="Other currencies in the US account, not added to the USD figure"> · also {other.map(([k, a]) => `${k} ${a.toLocaleString('en-US', { maximumFractionDigits: 0 })}`).join(', ')}</span> : null}
                           </span>
                         ) : (
-                          <span>💵 Cash: not known — {m === 'IN' ? <>your Zerodha tradebook has trades only, no fund balance; <NavLink href="/portfolio" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>enter it in Portfolio →</NavLink></> : <>import an IBKR statement with the Cash Report on <NavLink href="/us-portfolio-book" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>US Book →</NavLink></>}</span>
+                          <span>💵 Cash: not known — {m === 'IN' ? <>your Zerodha tradebook has trades only, no fund balance</> : <>import an IBKR statement with the Cash Report on <NavLink href="/us-portfolio-book" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>US Book →</NavLink></>}</span>
                         )}
+                        {m === 'IN' ? <CashEntry onSaved={(v) => setCash((x) => ({ ...x, IN: v }))} /> : null}
                         {unpriced.length ? <span title="No live quote and no last close in our data">⚠ No price: <b style={{ color: 'var(--mc-warn)' }}>{unpriced.join(', ')}</b> (not in the value)</span> : null}
                       </div>
                     );
@@ -785,11 +811,11 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
             ) : exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>{exitsShown.length} of {(held || []).filter((h) => show(h.market)).length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
               <div>
                 {(exitsAll ? sellRows : sellRows.slice(0, 6)).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); const old = sellKind(r.status, r.sessionsSinceExit) === 'SELL_OPEN';
-                  const w = r.status === 'EXIT' ? costOfWaiting(h.qty, r.exit?.price, px?.get(`${h.market}:${h.sym}`)?.price ?? r.close) : null; const v = eurOf.get(`${h.market}:${h.sym}`); return (
+                  const w = r.status === 'EXIT' ? costOfWaiting(h.qty, r.exit?.price, px?.get(`${h.market}:${h.sym}`)?.price ?? r.close) : null; const v = eurOf.get(`${h.market}:${h.sym}`); const wr = r.status === 'EXIT' ? waitingRisk(v, decisions?.sell?.[h.market]) : null; return (
                   <Line key={`${h.market}:${h.sym}`} href="/exit-rules" color={x.severity === 'sell' ? 'var(--mc-bearish)' : 'var(--mc-warn)'}
                     left={<><Flag m={h.market} /> {h.sym} · {x.head}{r.status === 'EXIT' ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}> · {old ? `${r.sessionsSinceExit} sessions ago` : 'new'}</span> : null}</>}
                     right={<span style={{ color: tone(x.rightPct) }}>{v != null ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 700, marginRight: 8 }}>{eur(v)}</span> : null}{x.right}</span>}
-                    sub={<>{x.sub}{w && Math.abs(w.pct) >= 0.5 ? <span style={{ color: w.amount < 0 ? 'var(--mc-bearish)' : 'var(--mc-bullish)' }}> · holding on since the signal {w.amount < 0 ? 'cost' : 'gained'} {money(h.market, Math.abs(w.amount))} ({pct(w.pct)})</span> : null}{x.whyNotable ? <span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.why}</span> : null}</>} />
+                    sub={<>{x.sub}{w && Math.abs(w.pct) >= 0.5 ? <span style={{ color: w.amount < 0 ? 'var(--mc-bearish)' : 'var(--mc-bullish)' }}> · holding on since the signal {w.amount < 0 ? 'cost' : 'gained'} {money(h.market, Math.abs(w.amount))} ({pct(w.pct)})</span> : null}{wr ? <span title="This holding's value times the move of every liquid company in the 20 sessions after the same signal, last two years" style={{ display: 'block' }}>Holding 20 more sessions after this signal: middle case {eur(wr.mid, true)}, 9 in 10 between {eur(wr.lo, true)} and {eur(wr.hi, true)}</span> : null}{x.whyNotable ? <span style={{ display: 'block', fontSize: 13, color: 'var(--mc-text-4)', marginTop: 1 }}>{x.why}</span> : null}</>} />
                 ); })}
                 {exitAlerts.length > 6 ? (
                   <button type="button" onClick={() => setExitsAll((v) => !v)} style={{ margin: '6px 0', background: 'transparent', border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '3px 12px', color: 'var(--mc-cyan)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
@@ -843,9 +869,18 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </Card>
           </div>
       </Masonry>
-      <SectionHead id="home-ideas" n={2} title="New opportunities" sub="names you do not own — catalysts, entries, fresh beats, concall signals" />
+      <SectionHead id="home-ideas" n={2} title="New opportunities" sub="names you do not own" />
+      <div role="tablist" aria-label="Ideas view" style={{ display: 'flex', gap: 6 }}>
+        {([['one', `One list${intel === undefined ? '' : ` (${ideas.length})`}`], ['cards', 'Separate cards']] as const).map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={ideasView === k} onClick={() => pickIdeas(k)} style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '4px 14px', fontSize: 14, fontWeight: 800, cursor: 'pointer', background: ideasView === k ? 'var(--mc-cyan)' : 'transparent', color: ideasView === k ? '#001018' : 'var(--mc-text-2)' }}>{t}</button>)}
+      </div>
+      {ideasView === 'one' ? (
+        <Card title="💡 Ideas, best supported first" link="/ideas" linkLabel="Daily Ideas →" note={<>Catalysts, names at an entry and new beats, each company once. At an entry first, then independent kinds of evidence, then score.{intelAgeH != null && intelAgeH >= 1 ? ` Ranked ${Math.round(intelAgeH)} h ago.` : ''}<ExtNote n={Math.max(catExtHidden, extHiddenEntries.length)} on={showExt} set={setShowExt} /></>}>
+          {intel === undefined ? <Loading what="today's ranking" /> : ideas.length === 0 ? <Empty>No idea to show right now.</Empty> : <IdeasList ideas={ideas} positions={eurPos} />}
+          {heldEntries.length ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 8 }}>Your holdings also at an entry: {heldEntries.map((r) => r.ticker).join(', ')}</div> : null}
+        </Card>
+      ) : null}
       <Masonry>
-          <div style={brick}>
+          {ideasView === 'cards' ? <div style={brick}>
           <Card title="⚡ Top catalysts" link="/ideas" linkLabel="Daily Ideas →"
             note={<>{`names you do not own · sized against sales or market value · results at most 2${intel?.at ? ` · ranked ${new Date(intel.at).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}${intelAgeH != null && intelAgeH >= 1 ? ` (${Math.round(intelAgeH)} h ago)` : ''}` : ''}`}<ExtNote n={catExtHidden} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : catalysts.length === 0 ? <Empty>No ranking stored yet.</Empty> : catalysts.map((r) => {
@@ -876,7 +911,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                           : <>price since: <b style={{ color: mv.pct >= 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)' }}>{mv.pct >= 0 ? '+' : ''}{mv.pct.toFixed(1)}%</b>{mv.pct >= 25 ? ' (much already priced in)' : ''}</>}
                       </span>
                       <span>{at ? <b style={{ color: 'var(--mc-bullish)' }}>At an entry: {String(r.entry.kind || 'support')}{r.entry.riskPct != null ? `, stop ${Number(r.entry.riskPct).toFixed(1)}% below` : ''}</b> : <span style={{ color: 'var(--mc-warn)' }}>No entry yet — wait for a pullback / base</span>}</span>
-                      <span title={(r.hubs || []).join(', ')}>{toolsOf(r).length} tools{c.others.length ? ` · also ${c.others.slice(0, 3).map((t: CatType) => CAT_LABEL[t].toLowerCase()).join(', ')}` : ''}</span>
+                      <span title={srcOf(r).map((s) => SOURCE_WORD[s]).join(', ')}>{srcOf(r).length} kind{srcOf(r).length === 1 ? '' : 's'} of evidence{c.others.length ? ` · also ${c.others.slice(0, 3).map((t: CatType) => CAT_LABEL[t].toLowerCase()).join(', ')}` : ''}</span>
                       <span style={{ marginLeft: 'auto' }}>score {r.score}</span>
                     </div>
                   </div>
@@ -884,8 +919,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
               );
             })}
           </Card>
-          </div>
-          <div style={brick}>
+          </div> : null}
+          {ideasView === 'cards' ? <div style={brick}>
           <Card title="🎯 New names at an entry" link="/cheat-entry" linkLabel="Entry Desk →" note={<>names you do not own, resting on support, stop within 12% — tagged with the tools that flagged them<ExtNote n={extHiddenEntries.length} on={showExt} set={setShowExt} /></>}>
             {intel === undefined ? <Loading what="today's ranking" /> : newEntries.length === 0 ? <Empty>No name you do not own is sitting at a clean entry right now.</Empty> : (
               <div>
@@ -894,14 +929,14 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                     <button key={t} type="button" onClick={() => setTool(t)}
                       style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 9px', fontSize: 13, fontWeight: 800, cursor: 'pointer',
                         background: tool === t ? 'var(--mc-cyan)' : 'transparent', color: tool === t ? '#000' : 'var(--mc-text-2)' }}>
-                      {t === 'MULTI' ? `★ Multiple tools (${multiMin}+)` : t === 'ALL' ? 'All tools' : t} {n}
+                      {t === 'MULTI' ? `★ ${multiMin}+ kinds of evidence` : t === 'ALL' ? 'All tools' : t} {n}
                     </button>
                   ))}
                 </div>
                 {entries.map((r) => (
                   <Line key={`e-${r.key || r.market + r.ticker}`} href={`/command-center?symbol=${r.ticker}&market=${r.market}`}
                     left={<><Flag m={r.market} /> {r.ticker} <span style={{ fontWeight: 600, color: 'var(--mc-text-3)' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span></>}
-                    right={<span>{toolsOf(r).length >= multiMin ? <span style={{ color: 'var(--mc-cyan)', marginRight: 6 }}>{toolsOf(r).length} tools</span> : null}score {r.score}</span>}
+                    right={<span>{srcOf(r).length >= multiMin ? <span title={srcOf(r).map((s) => SOURCE_WORD[s]).join(', ')} style={{ color: 'var(--mc-cyan)', marginRight: 6 }}>{srcOf(r).length} kinds</span> : null}score {r.score}</span>}
                     sub={<>
                       <span>{r.entry.kind} · stop {money(r.market, r.entry.stop)} ({Number(r.entry.riskPct).toFixed(1)}% risk){r.rs != null ? ` · RS ${r.rs}` : ''}{r.stage ? ` · stage ${r.stage}` : ''}{(r.warnings || [])[0] ? ` · ⚠ ${r.warnings[0]}` : ''}</span>
                       <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
@@ -919,8 +954,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
               </div>
             )}
           </Card>
-          </div>
-          <div style={brick}>
+          </div> : null}
+          {ideasView === 'cards' ? <div style={brick}>
           <Card title="🏆 New conviction beats" link="/watchlists?tab=conviction" linkLabel="Conviction Beats →" note="STRONG / BLOCKBUSTER in the last few days, passing your Quality Preset">
             {beats == null ? <Loading what="the bench" /> : beatsShown.length === 0 ? <Empty>No new STRONG or BLOCKBUSTER result passed your preset in the last few days.</Empty> : beatsShown.slice(0, 8).map(({ m, e, held: isHeld }) => (
               <Line key={`b-${m}:${e.ticker}`} href={m === 'US' ? '/us-conviction-beats' : '/watchlists?tab=conviction'}
@@ -929,7 +964,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                 sub={`${e.quarter || ''} filed ${whenText(dayDiff(e.filing_date) ?? 0)} · sales ${pct(e.sales_yoy_pct, 0)} · profit ${pct(e.net_profit_yoy_pct, 0)}${e.eps_yoy_pct != null ? ` · EPS ${pct(e.eps_yoy_pct, 0)}` : ''}${(e.caveat_tags || []).length ? ` · ⚠ ${(e.caveat_tags as string[]).slice(0, 2).join(', ')}` : ''}${isHeld ? ' · you hold this' : ''}`} />
             ))}
           </Card>
-          </div>
+          </div> : null}
           <div style={brick}>
           <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
           </div>
@@ -942,6 +977,12 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       </Masonry>
       <SectionHead id="home-news" n={4} title="News on your names" sub="owned, bench and watchlist first" />
       <NewsCard show={newsShow} mineOf={mineOf} />
+      <SectionHead id="home-check" n={5} title="Check yourself" sub="do the signals work, and what do your own trades show" />
+      <Scorecard d={decisions} show={newsShow} />
+      <Masonry>
+          {show('IN') ? <div style={brick}><Mirror d={decisions} /></div> : null}
+          <div style={brick}><Links d={decisions} show={newsShow} /></div>
+      </Masonry>
     </div>
   );
 }

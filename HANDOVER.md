@@ -241,6 +241,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1416 | 22 Dec | Open items of the Home audit: signal scorecard, sell-rule record with the euro range of waiting, habits from the tradebook, test a buy, check of the bad-day number, India gain at buy-date euro rates, independent evidence count, one ideas list, Zerodha cash on Home, calm / stormy model (tested, not used unless it passes), companies tied by a document. | Live |
 | zzz1415 | 22 Dec | "Why is this name missing?" on Home strong closes, Transformational Gainers, Command Center, AI Screeners and Conviction Beats India: every rule with the company's own figure. The other lists already explained it. | Live |
 | zzz1414–1414e | 22 Dec | Two-year test of the strong-close rule, J-curve margin +1 point, entry status, "Top grade + Stage 2 + not extended", records after costs, India pledged shares; a session Yahoo skips is filled from the NSE file. | Live |
 | zzz1411 | 22 Dec | Portfolio Catalysts India: only names that pass the Conviction Beats criteria are shown again (454 were); a single small order is no longer read as an order book. | Live |

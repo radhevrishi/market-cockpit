@@ -13,6 +13,7 @@ import type { ScreenMarket, ScreenRow } from './types';
 import { STRONG_RULES, dailyClosingRange, passesStrongClose, strongStage, type StrongStage } from './strong-close';
 import { STAGE_RULES, stageAnalysis, weeklyBars, weekKey } from '../stage-analysis';
 import { addDays, isTradingDay } from '../exchange-calendar';
+import { gapInterval, halfLife, medianOf, statusOf, walkBrier, type Case, type Interval, type SignalStatus } from '../signal-stats';
 
 export const STRONG_HISTORY_VERSION = 1;
 export const SH_SESSIONS = 504;            // two years
@@ -139,3 +140,14 @@ export function strongSummary(m: ScreenMarket, all: ReadonlyArray<StrongHistory>
     strong, stage2: cells(E.filter((c) => c[1] === 2)), stage2A: cells(E.filter((c) => c[1] === 1)), ordinary, halves, verdict: shVerdict(strong['20'], ordinary['20'], halves) };
 }
 export const STRONG_HISTORY_KV = (m: ScreenMarket) => `strong-history:v1:${m}`;
+
+/** zzz1416 — is the gap to an ordinary day more than luck? 90% interval over 4-week blocks, hit-rate check, fading time. */
+export interface ShJudge { n: number; edge: number | null; interval: Interval | null; status: SignalStatus; brier: ReturnType<typeof walkBrier>; halfLife: number | null }
+export function strongJudge(all: ReadonlyArray<StrongHistory>): ShJudge | null {
+  const read = all.filter((h) => h.shV === STRONG_HISTORY_VERSION), E = read.flatMap((h) => h.shE || []), B = read.flatMap((h) => h.shB || []);
+  const col = (cs: ShCase[], k: 2 | 3 | 4): Case[] => cs.filter((c) => c[k] != null).map((c) => [c[0], c[k] as number]);
+  const edge = (k: 2 | 3 | 4) => { const a = medianOf(col(E, k).map((c) => c[1])), b = medianOf(col(B, k).map((c) => c[1])); return a == null || b == null ? null : r1(a - b); };
+  const e = col(E, 3); if (!e.length) return null;
+  const interval = gapInterval(e, col(B, 3)), status = statusOf(e.length, interval);
+  return { n: e.length, edge: edge(3), interval, status, brier: walkBrier(e, (v) => v > 0), halfLife: halfLife({ 5: edge(2), 20: edge(3), 60: edge(4) }, status === 'WORKS') };
+}

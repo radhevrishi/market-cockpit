@@ -132,3 +132,86 @@ export function stressBook(x: { inEur: number; usEur: number; usCashEur: number;
   if (x.inEur > 0) out.push({ id: 'inr8', label: 'Rupee −8% vs euro', eur: -0.08 * x.inEur, how: 'India holdings × −8% (share prices unchanged)' });
   return out;
 }
+
+// ── zzz1416: the basis of the read (kept on the server for the two questions below) ──
+export interface RiskBasis { cal: string[]; R: number[]; rows: Array<{ key: string; market: Mk; valueEur: number; r: number[] }>; covered: number; fx: Record<Mk, Map<string, number>> }
+/** The same shared-calendar euro returns bookRisk uses, over `window` sessions. Null when the book cannot be read. */
+export function riskBasis(input: RiskInput, window = RISK_WINDOW): RiskBasis | null {
+  const pos = input.positions.filter((p) => p.valueEur > 0), markets = [...new Set(pos.map((p) => p.market))];
+  if (!pos.length || markets.some((m) => !input.index[m] || !input.fx[m])) return null;
+  const lastCommon = markets.map((m) => { const d = input.index[m]!.d; return d[d.length - 1]; }).sort()[0];
+  const cal0 = [...new Set(markets.flatMap((m) => [...returnsOf(input.index[m]).keys()]))].filter((d) => isWeekday(d) && d <= lastCommon).sort().slice(-(window + 1)), cal = cal0.slice(1);
+  if (cal.length < RISK_MIN_SESSIONS) return null;
+  // both currencies, also one the book does not hold yet: a candidate may be the first name in that market
+  const fx = Object.fromEntries((['IN', 'US'] as Mk[]).map((m) => [m, alignedReturns(input.fx[m], cal0)])) as Record<Mk, Map<string, number>>;
+  const ix = Object.fromEntries(markets.map((m) => [m, alignedReturns(input.index[m], cal0)])) as Record<Mk, Map<string, number>>;
+  const recent = cal[Math.max(0, cal.length - 10)], rows: RiskBasis['rows'] = [];
+  for (const p of pos) {
+    const own = alignedReturns(p.hist, cal0), lastBar = p.hist?.d[p.hist.d.length - 1] ?? '';
+    if (own.size < RISK_MIN_SESSIONS / 2 || lastBar < recent) continue;
+    rows.push({ key: p.key, market: p.market, valueEur: p.valueEur, r: cal.map((d) => (1 + (own.get(d) ?? ix[p.market].get(d) ?? 0)) * (1 + (fx[p.market].get(d) ?? 0)) - 1) });
+  }
+  const covered = rows.reduce((a, x) => a + x.valueEur, 0);
+  if (covered < pos.reduce((a, p) => a + p.valueEur, 0) * (RISK_MIN_COVERAGE / 100)) return null;
+  return { cal, rows, covered, fx, R: cal.map((_, t) => rows.reduce((a, x) => a + (x.valueEur / covered) * x.r[t], 0)) };
+}
+const cvarOf = (R: number[]) => { const q = percentile(R, 0.05), t = R.filter((x) => x <= q); return -mean(t); };
+const corr = (a: number[], b: number[]) => { const x = cov(a, a), y = cov(b, b); return x > 0 && y > 0 ? cov(a, b) / Math.sqrt(x * y) : 0; };
+
+export interface AddRead {
+  key: string; market: Mk; ok: boolean; reason?: string; sessions: number;
+  /** euros more (+) or less (−) lost on an average bad day (worst 5%) after buying `amount` with new money */
+  addEur: number | null;
+  /** the same for `amount` spread over today's holdings: the yardstick */
+  bookEur: number | null;
+  corrBook: number | null;
+  like: { key: string; corr: number } | null;
+}
+/** What does buying `amount` euros of a name add to a bad day? ΔCVaR = (V + a)·CVaR(blend) − V·CVaR(book), over the days the name traded. */
+export function addRisk(b: RiskBasis, cand: { key: string; market: Mk; hist: Series | null }, amount = 1000): AddRead {
+  const out = (reason: string, sessions = 0): AddRead => ({ key: cand.key, market: cand.market, ok: false, reason, sessions, addEur: null, bookEur: null, corrBook: null, like: null });
+  if (!cand.hist?.c.length) return out('no price history');
+  if (cand.hist.d[cand.hist.d.length - 1] < b.cal[Math.max(0, b.cal.length - 10)]) return out('its prices stopped');
+  if (!b.fx[cand.market].size) return out('no exchange-rate history');
+  const own = alignedReturns(cand.hist, b.cal), at = b.cal.map((d, i) => (own.has(d) ? i : -1)).filter((i) => i >= 0);
+  if (at.length < RISK_MIN_SESSIONS) return out(`only ${at.length} sessions of prices, ${RISK_MIN_SESSIONS} needed`, at.length);
+  const X = at.map((i) => (1 + own.get(b.cal[i])!) * (1 + (b.fx[cand.market].get(b.cal[i]) ?? 0)) - 1), B = at.map((i) => b.R[i]), V = b.covered, w = amount / (V + amount);
+  const base = cvarOf(B), mix = cvarOf(B.map((x, i) => (1 - w) * x + w * X[i]));
+  let like: AddRead['like'] = null;
+  for (const h of b.rows) { if (h.key === cand.key && h.market === cand.market) continue; const c = corr(X, at.map((i) => h.r[i])); if (!like || c > like.corr) like = { key: h.key, corr: c }; }
+  return { key: cand.key, market: cand.market, ok: true, sessions: at.length, addEur: (V + amount) * mix - V * base, bookEur: amount * base, corrBook: corr(X, B), like: like && like.corr >= 0.5 ? like : null };
+}
+
+export interface VarCheck { days: number; worse: number; expected: number; pValue: number; ok: boolean; from: string; to: string; scaled: { worse: number; pValue: number; varPct: number } | null }
+const chi1 = (lr: number) => { const z = Math.sqrt(Math.max(0, lr)); const t = 1 / (1 + 0.3275911 * (z / Math.SQRT2)); return Math.min(1, ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(z * z) / 2)); };
+/** Kupiec's test: chance of a miss count this far from the expected share when the number is right. */
+export function kupiec(n: number, x: number, p = 0.05): number {
+  const l = (q: number) => (n - x) * (q < 1 ? Math.log(1 - q) : 0) + (x ? x * Math.log(q) : 0);
+  return chi1(-2 * (l(p) - l(x / n)));
+}
+export const VAR_TEST_DAYS = 250, VAR_MAX_WORSE = 20;
+/** Was the bad-day number right? For each of the last 250 sessions the number is worked out from the sessions BEFORE it (as Home would
+ *  have shown it for today's holdings), then compared with what that day brought. 12–13 worse days are expected; over 20 = too low.
+ *  `scaled` = the same number with each past day resized to today's volatility (used instead when the plain one fails). */
+export function varCheck(R: number[], cal: readonly string[], window = RISK_WINDOW): VarCheck | null {
+  const n = R.length - window; if (n < 100) return null;
+  const s: number[] = []; let v = cov(R.slice(0, 60), R.slice(0, 60));
+  for (const x of R) { s.push(Math.sqrt(v)); v = 0.94 * v + 0.06 * x * x; }   // s[t] uses the days before t only
+  const now = Math.sqrt(v), scaledAt = (t: number, sd: number) => percentile(R.slice(t - window, t).map((x, i) => (x / s[t - window + i]) * sd), 0.05);
+  const from = Math.max(window, R.length - VAR_TEST_DAYS); let worse = 0, sw = 0;
+  for (let t = from; t < R.length; t++) { if (R[t] < percentile(R.slice(t - window, t), 0.05)) worse++; if (R[t] < scaledAt(t, s[t])) sw++; }
+  const days = R.length - from;
+  return { days, worse, expected: days * 0.05, pValue: kupiec(days, worse), ok: worse <= (VAR_MAX_WORSE * days) / VAR_TEST_DAYS, from: cal[from], to: cal[cal.length - 1], scaled: { worse: sw, pValue: kupiec(days, sw), varPct: Math.max(0, -scaledAt(R.length, now) * 100) } };
+}
+/** Names that move together after the market's own move is taken out (correlation of what the book's average does not explain). */
+export function twins(b: RiskBasis, min = 0.35): Array<{ a: string; b: string; corr: number }> {
+  const res = b.rows.map((x) => { const V = cov(b.R, b.R), be = V > 0 ? cov(x.r, b.R) / V : 0; return x.r.map((v, i) => v - be * b.R[i]); });
+  const out: Array<{ a: string; b: string; corr: number }> = [];
+  for (let i = 0; i < res.length; i++) for (let j = i + 1; j < res.length; j++) { if (b.rows[i].market !== b.rows[j].market) continue; const c = corr(res[i], res[j]); if (c >= min) out.push({ a: b.rows[i].key, b: b.rows[j].key, corr: Math.round(c * 100) / 100 }); }
+  return out.sort((x, y) => y.corr - x.corr);
+}
+/** The last `n` sessions of a longer basis. */
+export const lastSessions = (b: RiskBasis, n: number): RiskBasis => ({ ...b, cal: b.cal.slice(-n), R: b.R.slice(-n), rows: b.rows.map((x) => ({ ...x, r: x.r.slice(-n) })) });
+// Yahoo stamps a currency day at midnight LONDON: 23:00 UTC of the day before in summer. Put it back on its own date.
+const londonDay = (d: string) => { const h = Number(new Date(`${d}T12:00:00Z`).toLocaleString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false })); return h === 13 ? new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : d; };
+export const fxDates = (s: Series | null): Series | null => (s ? { d: s.d.map(londonDay), c: s.c } : null);

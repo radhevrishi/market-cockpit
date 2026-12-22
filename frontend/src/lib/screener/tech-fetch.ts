@@ -24,7 +24,8 @@ import { ACC_VERSION } from '../accumulation';
 import { accCoverageNote, type AccStored } from './acc-row';
 import type { ResultsDate, VwapFigures } from '../anchored-vwap';
 import { STRONG_CLOSE_VERSION, type StrongCloseFigures } from './strong-close';
-import { strongHistory, strongSummary, STRONG_HISTORY_KV, STRONG_HISTORY_VERSION, type StrongHistory } from './strong-history';
+import { sellHistory, sellSummary, SELL_HISTORY_KV, SELL_HISTORY_VERSION, type SellHistory } from './sell-history';   // zzz1416
+import { strongHistory, strongJudge, strongSummary, STRONG_HISTORY_KV, STRONG_HISTORY_VERSION, type StrongHistory } from './strong-history';
 import { rsLineFigures, benchDailyMap, RSL_VERSION, type RsLineFigures } from './rs-line';   // zzz1310e — RS line vs the index
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
@@ -56,7 +57,7 @@ export type TechStored = TechFigures & {
   adjD?: string[];
   /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
   rslV?: number;
-} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures & StrongHistory;
+} & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures & StrongHistory & SellHistory;
 
 let route = 0;
 let lastErr: string | null = null;
@@ -109,6 +110,7 @@ async function saveTechRows(market: 'US' | 'IN', tickers: string[], store: Map<s
   return allOk;
 }
 
+const sellSummed = new Map<string, { at: number; read: number }>();
 /** Reads (or refreshes) the price figures for a list of companies. `symbolOf` turns our ticker into Yahoo's; `due` decides which
  *  stored entries are refreshed this run (oldest first) within `budgetMs`. Results are kept in one database row per market. */
 export async function refreshTech(opts: {
@@ -148,7 +150,7 @@ export async function refreshTech(opts: {
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
-  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || s.shV !== STRONG_HISTORY_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
+  const due = opts.tickers.filter((t) => { const s = store.get(t); return firstDueT(t) || (!!s && (s.setV !== SETUP_VERSION || s.accV !== ACC_VERSION || s.figV !== TECH_FIGURES_VERSION || s.rslV !== RSL_VERSION || s.sesVer !== STRONG_CLOSE_VERSION || s.shV !== STRONG_HISTORY_VERSION || s.sxV !== SELL_HISTORY_VERSION || (opts.athEligible && s.trendsV !== TREND_SCREENS_VERSION) || (opts.market === 'IN' && s.adjV !== IN_ADJ_VERSION) || (s as any).ctrV !== CONTRACTION_VERSION)); })   // zzz1337: VCP score
     .sort((a, b) => rank(a) - rank(b) || (store.get(a)?.d || '').localeCompare(store.get(b)?.d || ''));
   if (!due.length) return store;
   const nseOf = opts.nse ? await opts.nse() : null;
@@ -229,11 +231,14 @@ export async function refreshTech(opts: {
           const jCurve = entry.scan?.asOf === session ? jCurvePrices(bars, opts.jCurveFiling?.(t), observedAt, opts.market) : null;
           const earlyEma = entry.scan?.asOf === session ? earlyEmaFields(bars, trendBench, opts.market, observedAt) : {};
           // zzz1414 — two-year replay of Home's strong-close rule (completed sessions only; stamped only when the index was read)
-          let sh: StrongHistory = {};
+          let sh: StrongHistory & SellHistory = {};
           if (benchDaily?.size) {
             const n = bars.d.filter((d) => d <= session).length;
-            try { sh = strongHistory({ d: bars.d.slice(0, n), o: bars.o.slice(0, n), h: bars.h.slice(0, n), l: bars.l.slice(0, n), c: bars.c.slice(0, n), v: bars.v.slice(0, n) }, opts.market, benchDaily, bench); }
+            const doneBars = { d: bars.d.slice(0, n), o: bars.o.slice(0, n), h: bars.h.slice(0, n), l: bars.l.slice(0, n), c: bars.c.slice(0, n), v: bars.v.slice(0, n) };
+            try { sh = strongHistory(doneBars, opts.market, benchDaily, bench); }
             catch { sh = { shV: STRONG_HISTORY_VERSION }; }
+            // zzz1416 — the owner's sell rule replayed over the same bars
+            try { sh = { ...sh, ...sellHistory(doneBars, opts.market, benchDaily) }; } catch { sh.sxV = SELL_HISTORY_VERSION; }
           }
           store.set(t, { ...entry, ...sh, ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
@@ -278,6 +283,12 @@ export async function refreshTech(opts: {
     if (sum) await (await import('@/lib/kv')).kvSet(STRONG_HISTORY_KV(opts.market), sum, 30 * 86_400).catch(() => null);
     if (sum) opts.notes.push(`strong-close test: ${sum.strong['20'].n} finished cases in two years from ${sum.read} of ${sum.companies} companies`);
   }
+  // zzz1416 — the sell-rule record: at most every 3 hours (the interval resamples every case), sooner while companies are still being added
+  { const done = Array.from(store.values()).filter((v) => v.sxV === SELL_HISTORY_VERSION).length, was = sellSummed.get(opts.market);
+    if (done && (!was || Date.now() - was.at > 3 * 3_600_000 || done > was.read * 1.1)) {
+      const sum = sellSummary(opts.market, Array.from(store.values()), store.size, new Date().toISOString());
+      if (sum) { await yieldToServer(); sum.strong = strongJudge(Array.from(store.values())); sellSummed.set(opts.market, { at: Date.now(), read: done }); await (await import('@/lib/kv')).kvSet(SELL_HISTORY_KV(opts.market), sum, 30 * 86_400).catch(() => null); opts.notes.push(`sell-rule test: ${sum.h['20'].n} finished signals in two years from ${sum.read} of ${sum.companies} companies`); }
+    } }
   opts.notes.push(setupCoverageNote(store));   // zzz1020
   opts.notes.push(accCoverageNote(store));   // zzz1046a
   { // zzz1310d — anchored VWAP coverage
