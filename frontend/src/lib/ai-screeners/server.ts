@@ -130,6 +130,16 @@ export async function screenOne(m: Mkt, ticker: string, extra: EvidenceLine[] = 
   return { ti, passes: all?.passes ?? [], name: x.n, ind: x.ind, evidence: x.evidence, outOf: outOfUniverse(m, r) };
 }
 
+/** zzz1446 — every AI screen's own result for one company (company page). Same inputs as the lists, so the same scores. */
+export async function screensFor(m: Mkt, ticker: string): Promise<{ row: AsRow | null; outOf: string | null } | null> {
+  const t = bare(ticker);
+  const [snap, intel, own] = await Promise.all([getSnapshot(m), intelMap(m), readTextStore(m)]);
+  const rows: any[] = snap?.rows ?? [], r = rows.find((x) => bare(x.t) === t);
+  if (!r) return null;
+  const iv = intel.by.get(t);
+  return { row: runAll({ m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rsRanks(rows).get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], own: own?.by[t], held: false, rejected: false }), outOf: outOfUniverse(m, r) };
+}
+
 /** zzz1415 — why one company is (not) on one AI screen, or on Convergence ('CV'): every check with its figure. */
 export async function whyAi(m: Mkt, q: string, screen: Exclude<ScreenId, 'SD'> | 'CV', all = false): Promise<WhyAnswer> {
   const [snap, intel, own] = await Promise.all([getSnapshot(m), intelMap(m), readTextStore(m)]);

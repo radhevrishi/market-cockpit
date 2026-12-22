@@ -661,7 +661,7 @@ function BottleneckIntelOverlay({ themeId, label }: { themeId: string; label?: s
             🇮🇳 INDIA-LISTED PROXIES ({theme.inProxies.length})
           </div>
           <div style={{ fontSize: 10.5, color: TOKENS.surface.textMuted, marginBottom: 10, lineHeight: 1.5 }}>
-            Curated NSE/BSE beneficiaries with primary exposure to this theme. Open the stock sheet for fundamentals.
+            Curated NSE/BSE beneficiaries with primary exposure to this theme. Open the company page for fundamentals.
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 6 }}>
             {theme.inProxies.map((p, i) => {

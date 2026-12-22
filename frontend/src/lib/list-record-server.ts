@@ -7,13 +7,29 @@ type Get = (path: string) => Promise<any | null>;
 const LARGE: Record<LrMarket, number> = { IN: 30_000, US: 10_000 };   // ₹ crore / $ million
 const nap = () => new Promise<void>((r) => setImmediate(r));
 
-async function multibagger(m: LrMarket, mc: Map<string, number>): Promise<Record<string, string[]>> {
+/** zzz1446 — the grade of EVERY company on the Multibagger list, for the company page. Same calculation as the page and the list record. */
+export interface MbGrades { at: string; by: Record<string, [grade: string, score: number | null]> }
+export const mbGradesKey = (m: LrMarket) => `mb-grades:v1:${m}`;
+async function keepGrades(m: LrMarket, ranked: ReadonlyArray<{ symbol: string; grade: string; score?: number }>): Promise<MbGrades> {
+  const g: MbGrades = { at: new Date().toISOString(), by: {} };
+  for (const r of ranked) g.by[r.symbol.toUpperCase()] = [r.grade, typeof r.score === 'number' ? r.score : null];
+  if (ranked.length) { const { kvSet } = await import('./kv'); await kvSet(mbGradesKey(m), g, 10 * 86_400).catch(() => undefined); }
+  return g;
+}
+const gradesRun = new Map<LrMarket, Promise<MbGrades>>();
+/** For the first day only (the nightly job keeps the grades afterwards). One calculation at a time per market. */
+export function buildMbGrades(m: LrMarket): Promise<MbGrades> {
+  const running = gradesRun.get(m); if (running) return running;
+  const p = rankedNow(m).then((r) => keepGrades(m, r)).finally(() => gradesRun.delete(m));
+  gradesRun.set(m, p); return p;
+}
+
+async function rankedNow(m: LrMarket): Promise<Array<{ symbol: string; grade: string; score?: number }>> {
   const XLSX = await import('xlsx');
   const { SYNC_ROUTING } = await import('./screener-data-loader');
   const { buildTvFile } = await import('./screener/tv-replacement-server');
   const records = (csv: string) => { const wb = XLSX.read(csv, { type: 'string' }); return XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: '' }); };
   const by = new Map<string, any>();
-  let ranked: Array<{ symbol: string; grade: string }> = [];
   if (m === 'US') {
     const { parseUSARow } = await import('../app/(dashboard)/multibagger/usa-parse');
     const { scoreUSARow, applyUSARanking } = await import('./multibagger-usa-scoring');
@@ -22,22 +38,26 @@ async function multibagger(m: LrMarket, mc: Map<string, number>): Promise<Record
       for (const r of records(x.text)) { const p = parseUSARow(r); if (p && !by.has(p.symbol)) by.set(p.symbol, p); }
       await nap();
     }
-    ranked = applyUSARanking([...by.values()].map((p) => scoreUSARow(p)));
-  } else {
-    const { buildColMap, rawRowToExcelRow } = await import('../app/(dashboard)/multibagger/column-map');
-    const { scoreExcelRow, applyForcedRanking } = await import('./multibagger-india-scoring');
-    const { buildScreenerInFiles } = await import('./screener/screenerin-server');
-    const built = (await buildScreenerInFiles()).built, csvs: string[] = [];
-    for (const f of SYNC_ROUTING.multibaggerIndia) { const b = built.get(f.replace(/\.csv$/, '')); if (b?.csv) csvs.push(b.csv); }
-    for (const f of SYNC_ROUTING.multibaggerIndiaTV) { const x = await buildTvFile(f); if (x?.text && x.source === 'own-screener') csvs.push(x.text); }
-    for (const c of csvs) {
-      const rs = records(c); if (!rs.length) continue;
-      const map = buildColMap(rs[0]);
-      for (const r of rs) { const p = rawRowToExcelRow(r, map); if (p && !by.has(p.symbol)) by.set(p.symbol, p); }
-      await nap();
-    }
-    ranked = applyForcedRanking([...by.values()].map((p) => scoreExcelRow(p)));
+    return applyUSARanking([...by.values()].map((p) => scoreUSARow(p)));
   }
+  const { buildColMap, rawRowToExcelRow } = await import('../app/(dashboard)/multibagger/column-map');
+  const { scoreExcelRow, applyForcedRanking } = await import('./multibagger-india-scoring');
+  const { buildScreenerInFiles } = await import('./screener/screenerin-server');
+  const built = (await buildScreenerInFiles()).built, csvs: string[] = [];
+  for (const f of SYNC_ROUTING.multibaggerIndia) { const b = built.get(f.replace(/\.csv$/, '')); if (b?.csv) csvs.push(b.csv); }
+  for (const f of SYNC_ROUTING.multibaggerIndiaTV) { const x = await buildTvFile(f); if (x?.text && x.source === 'own-screener') csvs.push(x.text); }
+  for (const c of csvs) {
+    const rs = records(c); if (!rs.length) continue;
+    const map = buildColMap(rs[0]);
+    for (const r of rs) { const p = rawRowToExcelRow(r, map); if (p && !by.has(p.symbol)) by.set(p.symbol, p); }
+    await nap();
+  }
+  return applyForcedRanking([...by.values()].map((p) => scoreExcelRow(p)));
+}
+
+async function multibagger(m: LrMarket, mc: Map<string, number>): Promise<Record<string, string[]>> {
+  const ranked = await rankedNow(m);
+  await keepGrades(m, ranked);
   const small = ranked.filter((r) => { const v = mc.get(r.symbol.toUpperCase()); return v != null && v <= LARGE[m]; });
   return { 'mb:top': small.filter((r) => r.grade === 'A+' || r.grade === 'A').map((r) => r.symbol), 'mb:low': small.filter((r) => r.grade === 'D').map((r) => r.symbol) };
 }

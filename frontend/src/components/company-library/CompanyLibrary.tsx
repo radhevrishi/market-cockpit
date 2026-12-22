@@ -12,7 +12,7 @@ const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', line: 'var(--mc-border-
 interface Body { ok: boolean; error?: string; builtAt: string; stockDataAt: string | null; missing: string[]; documents: number; rows: LibEntry[] }
 interface Full { entry: LibEntry | null; documents: { id: string; kind: string; date: string; url: string }[] }
 const LS = 'mc:company-library:v1';
-const KIND: Record<string, string> = { TRANSCRIPT: 'Call transcript', PRESENTATION: 'Presentation', RESULTS_RELEASE: 'Results release', AGM_SPEECH: 'Annual meeting speech', OTHER_COMPANY_DOC: 'Company document' };
+export const KIND: Record<string, string> = { TRANSCRIPT: 'Call transcript', PRESENTATION: 'Presentation', RESULTS_RELEASE: 'Results release', AGM_SPEECH: 'Annual meeting speech', OTHER_COMPANY_DOC: 'Company document' };
 const METRIC: Record<string, string> = { REVENUE: 'Sales', PAT: 'Profit', EPS: 'Profit per share', EBITDA: 'Operating profit', FCF: 'Free cash flow' };
 const MOVE: Record<string, { w: string; c: string }> = { RAISED: { w: '▲ raised', c: C.green }, LOWERED: { w: '▼ lowered', c: C.red }, MAINTAINED: { w: 'repeated', c: C.dim }, INITIAL: { w: 'first time', c: C.cyan } };
 const day = (s: string | null | undefined) => (s ? new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) : '—');
@@ -30,7 +30,7 @@ const SHOW: { id: LibShow; w: string; tip: string }[] = [
 ];
 const SORT: { id: LibSort; w: string }[] = [{ id: 'new', w: 'Newest first' }, { id: 'gap', w: 'Largest speed-up' }, { id: 'growth', w: 'Highest guided sales growth' }, { id: 'docs', w: 'Most documents' }, { id: 'size', w: 'Largest company' }];
 
-function Line({ l, full }: { l: LibLine; full?: boolean }) {
+export function Line({ l, full }: { l: LibLine; full?: boolean }) {
   const mv = l.move ? MOVE[l.move] : null;
   return (
     <div style={{ marginBottom: full ? 12 : 6 }}>

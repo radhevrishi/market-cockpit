@@ -721,7 +721,7 @@ export function watchlistCommandItems(extra: string[] = []) {
   const all = Array.from(new Set([...raw, ...extra.map((x) => x.toUpperCase())])).filter(Boolean);
   return all.map((t) => ({
     label: t,
-    hint: 'open Stock Sheet',
+    hint: 'open the company page',
     url: `/stock-sheet?ticker=${encodeURIComponent(t)}`,
     keywords: 'ticker stock',
   }));

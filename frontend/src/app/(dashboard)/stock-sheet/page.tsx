@@ -36,10 +36,14 @@
 import { Component, ErrorInfo, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { Search, Save, Trash2, FileDown, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Save, Trash2, FileDown, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 import api from '@/lib/api';
 // PATCH 0455 — Surface Company Intelligence guidance items on every stock sheet.
 import { CompanyIntelGuidance } from '@/components/CompanyIntelGuidance';
+// zzz1446 — the company page: every score and its evidence first, the owner's checklist folded under it
+import { EvidencePage } from '@/components/evidence/EvidencePage';
+import { usePhone } from '@/lib/use-phone';
+import SymbolSearch from '@/components/charts/SymbolSearch';
 import { readExactChartQuotes, readNseQuotes } from '@/lib/stock-directory';
 
 // PATCH 0108 — BUG-01 fix: defensive scalar extraction.  Some quote APIs
@@ -93,7 +97,7 @@ class StockSheetErrorBoundary extends Component<{ children: ReactNode }, { hasEr
         <div style={{ margin: 18, padding: 16, backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bearish)', borderRadius: 10, color: '#FCA5A5', fontSize: 13, lineHeight: 1.55 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6, color: 'var(--mc-bearish)' }}>
             <AlertTriangle style={{ width: 16, height: 16 }} />
-            Stock Sheet — render error
+            Company page — render error
           </div>
           <div style={{ marginBottom: 8 }}>{this.state.message}</div>
           <div style={{ fontSize: 11, color: 'var(--mc-text-3)', marginBottom: 8 }}>
@@ -848,6 +852,8 @@ export default function StockSheetPage() {
   const [tickerInput, setTickerInput] = useState(activeTicker);
   const [state, setState] = useState<SheetState>({});
   const [openSections, setOpenSections] = useState<Record<number, boolean>>({});
+  const phone = usePhone();   // zzz1446 — on a phone the whole page scrolls, not a box under a tall header
+  const [checklist, setChecklist] = useState(false);   // zzz1446 — folded until asked for
   const [savedList, setSavedList] = useState<string[]>([]);
   // PATCH 0114 — IMP-11: blank-state shortcuts state
   const [recentList, setRecentList] = useState<string[]>([]);
@@ -878,10 +884,10 @@ export default function StockSheetPage() {
   // The URL also changes when global search selects another ticker on this page.
   useEffect(() => { setTickerInput(activeTicker); }, [activeTicker]);
 
-  function selectTicker(ticker: string) {
+  function selectTicker(ticker: string, market?: 'IN' | 'US') {
     const url = new URL(window.location.href);
     url.searchParams.set('ticker', ticker);
-    url.searchParams.delete('market');
+    if (market) url.searchParams.set('market', market); else url.searchParams.delete('market');
     window.history.replaceState(null, '', url);
   }
 
@@ -979,43 +985,28 @@ export default function StockSheetPage() {
 
   return (
     <StockSheetErrorBoundary>
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: 'var(--mc-bg-0)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: phone ? 'auto' : '100%', backgroundColor: 'var(--mc-bg-0)' }}>
       {/* ── Header ─────────────────────────────────────────────────── */}
       <div style={{ backgroundColor: 'var(--mc-bg-1)', borderBottom: '1px solid var(--mc-border-1)', padding: '14px 20px', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
           <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--mc-cyan)', letterSpacing: '0.6px' }}>
-            🧠 SINGLE-STOCK SHEET
+            Company page
           </span>
-          <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>16-section institutional checklist · auto-pre-fill where data exists</span>
+          <span style={{ fontSize: 12, color: 'var(--mc-text-4)' }}>Every score and the evidence behind it. Your checklist and notes are at the end.</span>
         </div>
 
         <form onSubmit={(e) => { e.preventDefault(); handleSubmit(); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ position: 'relative', flex: '1 1 320px', minWidth: 220 }}>
-            <Search style={{ position: 'absolute', left: 10, top: 12, width: 14, height: 14, color: 'var(--mc-text-4)' }} />
-            <input
-              aria-label="Stock sheet ticker"
-              value={tickerInput}
-              onChange={(e) => setTickerInput(e.target.value)}
-              placeholder="Enter ticker (e.g. LEU, NBIS, RELIANCE.NS, POWERGRID.NS)"
-              style={{
-                width: '100%', padding: '10px 12px 10px 34px',
-                backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-bg-4)',
-                borderRadius: 8, color: 'var(--mc-text-1)', fontSize: 14, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                outline: 'none',
-              }}
-            />
+            <SymbolSearch value={tickerInput} onChange={setTickerInput} market={newsMarket === 'IN' ? 'IN' : 'US'} idPrefix="mc-company"
+              placeholder="Company name or ticker" isTypedTicker={(v) => /^[A-Z0-9][A-Z0-9&.\-]{0,19}$/i.test(v.trim())}
+              onPick={(x) => { setTickerInput(x.t); selectTicker(x.t, x.m); }} onSubmitTyped={handleSubmit}
+              inputStyle={{ width: '100%', padding: '10px 12px', backgroundColor: 'var(--mc-bg-0)', border: '1px solid var(--mc-border-2)', borderRadius: 8, color: 'var(--mc-text-1)', fontSize: 16 }} />
           </div>
           <button type="submit" style={{ padding: '10px 18px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-cyan) 13%, transparent)', color: 'var(--mc-cyan)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-            Run sheet
+            Open
           </button>
           {activeTicker && (
             <>
-              <button type="button" onClick={handleSave} style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--mc-bullish) 38%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-bullish) 13%, transparent)', color: 'var(--mc-bullish)', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Save style={{ width: 14, height: 14 }} />Save
-              </button>
-              <button type="button" onClick={handleDelete} style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--mc-bearish) 38%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-bearish) 13%, transparent)', color: 'var(--mc-bearish)', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Trash2 style={{ width: 14, height: 14 }} />Delete
-              </button>
               <button type="button" onClick={() => window.print()} style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid var(--mc-bg-4)', backgroundColor: 'transparent', color: 'var(--mc-text-3)', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <FileDown style={{ width: 14, height: 14 }} />Print / PDF
               </button>
@@ -1023,7 +1014,7 @@ export default function StockSheetPage() {
           )}
         </form>
 
-        {savedList.length > 0 && (
+        {!activeTicker && savedList.length > 0 && (
           <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: 'var(--mc-text-4)' }}>SAVED:</span>
             {savedList.map((t) => (
@@ -1044,11 +1035,10 @@ export default function StockSheetPage() {
             <div style={{ textAlign: 'center', marginBottom: 28 }}>
               <div style={{ fontSize: 44, marginBottom: 8 }}>📋</div>
               <div style={{ fontSize: 17, color: 'var(--mc-text-1)', fontWeight: 700, marginBottom: 4 }}>
-                Enter a ticker to run the 16-section institutional checklist
+                Pick a company to see all its scores and evidence
               </div>
               <div style={{ fontSize: 12, color: 'var(--mc-text-4)', lineHeight: 1.55 }}>
-                Live data auto-fills theme / catalyst / sentiment / financial-quality where available.<br/>
-                Remaining sections are manual research with evidence notes.
+                Results, guidance, events, chart and risk on one page, for India and the USA.
               </div>
             </div>
 
@@ -1125,7 +1115,24 @@ export default function StockSheetPage() {
           </div>
         </div>
       ) : (
-        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="mc-company-body" style={{ flex: phone ? 'none' : 1, overflowY: phone ? 'visible' : 'auto', padding: '14px clamp(10px, 2vw, 20px) 40px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 14}}>
+          {resolvingNse ? <div style={{ color: 'var(--mc-text-3)' }}>Looking the ticker up…</div>
+            : <EvidencePage ticker={activeTicker.replace(/\.(NS|BO)$/, '')} market={newsMarket === 'IN' ? 'IN' : 'US'} />}
+
+          <div style={{ width: '100%', maxWidth: 1240, margin: '0 auto' }}>
+          <button type="button" aria-expanded={checklist} onClick={() => setChecklist((v) => !v)} style={{ width: '100%', whiteSpace: 'normal', display: 'flex', flexWrap: 'wrap', gap: '2px 12px', alignItems: 'baseline', padding: '14px 16px', minHeight: 48, textAlign: 'left', cursor: 'pointer', borderRadius: 12, border: '1px solid var(--mc-border-1)', background: 'var(--mc-bg-1)', color: 'var(--mc-text-0)', fontSize: 17, fontWeight: 800 }}>
+            <span>{checklist ? '▾' : '▸'} My checklist</span><span style={{ fontSize: 13, fontWeight: 400, color: 'var(--mc-text-3)' }}>Your 16 sections of yes / no questions with notes, and the decision memo{savedList.includes(activeTicker) ? '. Saved for this company' : ''}</span>
+          </button>
+          </div>
+          {checklist && <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" onClick={handleSave} style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--mc-bullish) 38%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-bullish) 13%, transparent)', color: 'var(--mc-bullish)', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Save style={{ width: 14, height: 14 }} />Save
+              </button>
+              <button type="button" onClick={handleDelete} style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--mc-bearish) 38%, transparent)', backgroundColor: 'color-mix(in srgb, var(--mc-bearish) 13%, transparent)', color: 'var(--mc-bearish)', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Trash2 style={{ width: 14, height: 14 }} />Delete
+              </button>
+          </div>
           {/* Scorecard */}
           <div style={{ backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-border-1)', borderLeft: `4px solid ${VERDICT_COLOR[score.verdict]}`, borderRadius: 12, padding: '14px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -1291,6 +1298,7 @@ export default function StockSheetPage() {
               </button>
             </div>
           </div>
+          </>}
         </div>
       )}
       </StockSheetErrorBoundary>

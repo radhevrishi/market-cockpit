@@ -4070,7 +4070,7 @@ function LegacyHome() {
                 { href: '/themes', label: '🏷 Themes' },
                 { href: '/calendars', label: '📅 Calendars' },
                 { href: '/company-intel', label: '🏢 Company Intel' },
-                { href: '/stock-sheet', label: '📄 Stock Sheet' },
+                { href: '/stock-sheet', label: '📄 Company page' },
                 { href: '/ai-desk', label: '🤖 AI Desk' },
                 { href: '/status', label: '🛠 System Status' },
               ].map((l) => (

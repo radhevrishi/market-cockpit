@@ -60,7 +60,7 @@ export default function CompanyDetail({ facts, row, market, filters, exactOnly, 
         <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
           <NavLink href={chartHref} className="mcss-btn primary sm" onClick={onChart}>Open chart</NavLink>
           <a href={`/pine-screener?from=stock&market=${market}`} className="mcss-btn sm" onClick={onPine} title="Opens the Pine Screener limited to this company">Pine Screener</a>
-          <a href={`/stock-sheet?ticker=${encodeURIComponent(row.t)}&market=${market}`} className="mcss-btn sm" title="Fundamental analysis on the Stock Sheet">Stock Sheet</a>
+          <a href={`/stock-sheet?ticker=${encodeURIComponent(row.t)}&market=${market}`} className="mcss-btn sm" title="All scores and evidence on the company page">Company page</a>
         </div>
       </div>
       <div className="bd">

@@ -173,7 +173,7 @@ function IdeaDetail({ idea, focus, saved, reviewsReady, onSaved, inCompare, comp
         <div className={styles.detailActions}>
           <button type="button" aria-pressed={inCompare} onClick={compare}>{inCompare ? 'In comparison' : 'Add to comparison'}</button>
           <NavLink className={styles.sourceLink} href={`/stock-sheet?ticker=${encodeURIComponent(chartSymbol(idea))}&market=${idea.market === 'US' ? 'us' : 'india'}`}>
-            Stock Sheet <ArrowUpRight size={14} aria-hidden />
+            Company page <ArrowUpRight size={14} aria-hidden />
           </NavLink>
           <NavLink className={styles.sourceLink} href={`/special-situations?tab=all&market=${idea.market}&issuer=${encodeURIComponent(idea.ticker)}`}>
             Issuer events <ChevronRight size={14} aria-hidden />

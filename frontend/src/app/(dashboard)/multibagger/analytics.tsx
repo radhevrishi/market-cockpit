@@ -1150,7 +1150,7 @@ export function MultibaggerAnalytics({
           </div>
           <div style={{ fontSize: 11, color: 'var(--mc-text-3)', marginBottom: 10, lineHeight: 1.5 }}>
             The highest-conviction A+/A names you have not yet added to the bench. Open the row in Earnings
-            Opportunities to add, or click the company name to open the stock sheet.
+            Opportunities to add, or click the company name to open the company page.
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
             {top3Shown.map((s, i) => (

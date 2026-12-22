@@ -1083,7 +1083,7 @@ function MarginExpansionPanel({ rows, loading, color, convictionSet }: { rows: M
                   if (typeof window !== 'undefined') window.location.href = `/stock-sheet?ticker=${encodeURIComponent(t)}`;
                 }}
                 style={{ borderTop: '1px solid var(--mc-bg-4)', cursor: 'pointer' }}
-                title="Click to open Stock Sheet"
+                title="Click to open the company page"
               >
                 <td style={td()}>{i + 1}</td>
                 <td style={tdMono()}>{r.ticker}<CbBadge ticker={r.ticker} convictionSet={convictionSet} /></td>
@@ -1210,7 +1210,7 @@ function MultipleExpansionPanel({ rows, loading, color, convictionSet }: { rows:
                   if (typeof window !== 'undefined') window.location.href = `/stock-sheet?ticker=${encodeURIComponent(t)}`;
                 }}
                 style={{ borderTop: '1px solid var(--mc-bg-4)', cursor: 'pointer' }}
-                title="Click to open Stock Sheet"
+                title="Click to open the company page"
               >
                 <td style={td()}>{i + 1}</td>
                 <td style={tdMono()}>{r.ticker}<CbBadge ticker={r.ticker} convictionSet={convictionSet} /></td>

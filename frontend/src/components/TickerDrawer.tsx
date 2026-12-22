@@ -69,7 +69,7 @@ export default function TickerDrawer({ symbol, exchange, onClose }: { symbol: st
                 <div style={soft}>{at}{cur.row ? ` · ${[cur.row.sec, cur.row.ind].filter(Boolean).join(' · ')}` : ''}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
                   <NavLink href={`/command-center?symbol=${encodeURIComponent(t)}&market=${cur.m}`} onClick={onClose} style={link}>Chart</NavLink>
-                  <NavLink href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${cur.m}`} onClick={onClose} style={link}>Stock sheet</NavLink>
+                  <NavLink href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${cur.m}`} onClick={onClose} style={link}>Company page</NavLink>
                 </div>
                 {cur.row ? <>
                   <h2 style={h2}>Key figures</h2>

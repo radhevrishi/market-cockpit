@@ -48,7 +48,7 @@ const LEGACY_PAGES: CommandItem[] = [
   { label: 'IPOs',                 url: '/ipos' },
   { label: 'Smart Money',          url: '/smart-money' },
   { label: 'Market Snapshot',      url: '/market-snapshot' },
-  { label: 'Stock Sheet',          url: '/stock-sheet' },
+  { label: 'Company page',         url: '/stock-sheet' },
   { label: 'Auto Valuation',       url: '/auto-valuation' },
   { label: 'Valuations',           url: '/valuations' },
   { label: 'Themes',               url: '/themes' },
