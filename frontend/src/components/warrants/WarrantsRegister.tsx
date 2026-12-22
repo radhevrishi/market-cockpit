@@ -3,6 +3,7 @@
 // allotment → conversion), whether the price is above the warrant price ("in the money"), the money paid and still to
 // come, the 18-month deadline and a plain verdict. Data: /api/v1/concall-intel/warrant-feed (NSE + BSE filings, PDFs
 // read for issue price / allottees), grouped by lib/warrant-register.
+import { PhoneMore } from '@/components/PhoneMore';
 import ListRecord from '@/components/ListRecord';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -197,7 +198,7 @@ export default function WarrantsRegister() {
 
           {phone ? (
             <div style={{ display: 'grid', gap: 8 }}>
-              {shown.map((x) => <IssueCard key={x.symbol} x={x} open={open === x.symbol} onToggle={() => setOpen(open === x.symbol ? null : x.symbol)} />)}
+              <PhoneMore items={shown}>{(part) => part.map((x) => <IssueCard key={x.symbol} x={x} open={open === x.symbol} onToggle={() => setOpen(open === x.symbol ? null : x.symbol)} />)}</PhoneMore>
               {!shown.length && <div style={{ padding: 20, textAlign: 'center', color: C.muted, border: `1px solid ${C.border}`, borderRadius: 8 }}>{emptyText}</div>}
             </div>
           ) : (
