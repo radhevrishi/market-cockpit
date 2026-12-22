@@ -1,6 +1,7 @@
 'use client';
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import ListRecord from '@/components/ListRecord';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getDecision, subscribeDecisions, type DecisionStatus } from '@/lib/decisions';
 import { PhoneFold } from '@/components/PhoneFold';
@@ -569,6 +570,7 @@ export function USACompare() {
               </span>
             </div>
           )}
+          <ListRecord market="US" ids={['mb:top', 'mb:low']} />
           {/* Summary */}
           <div style={{display:'flex',gap:14,marginBottom:18,flexWrap:'wrap',alignItems:'stretch'}}>
             {[

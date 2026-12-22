@@ -274,6 +274,13 @@ async function guidanceExtractJob(ctx: JobCtx): Promise<JobOutcome> {
   return { ok: true, status: 200 };
 }
 
+const listRecordJob = (m: 'IN' | 'US') => async (ctx: JobCtx): Promise<JobOutcome> => {
+  const get = async (path: string) => { const r = await ctx.call(path, { timeoutMs: 90_000 }); return r.ok ? r.json : null; };
+  const x = await (await import('./list-record-server')).runListRecord(m, get, ctx.deadline - 10_000);
+  ctx.log(`list record ${m} ${x.day}: ${x.added} names added, ${x.filled} results filled, ${x.open} left for the next run${x.failed.length ? `; not read: ${x.failed.join(', ')}` : ''}`);
+  return x.failed.length ? { ok: false, status: 206, error: x.failed.join(', ') } : { ok: true, status: 200 };
+};
+
 /** zzz1166 — save the transformational events of every stored gainers session (KV reads, no AI), then the AI read for the strongest. */
 export function sessionDatesBack(now: Date, days = 14): string[] {
   const out: string[] = [];
@@ -685,6 +692,9 @@ export const APP_JOBS: readonly AppJob[] = [
   { name: 'next-cupid-in', crons: ['13 2 * * 2-6', '13 12 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (India) → KV next-cupid:v1:scan:IN', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'IN') },
   { name: 'next-cupid-us', crons: ['43 23 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (USA) → KV next-cupid:v1:scan:US', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'US') },
   // zzz1409b — each company's own text for the Transformation Inflection screen, after the US scan stored the night's 8-K sentences
+  // zzz1443 — the names of J-Curve, AI Screeners, Multibagger, Warrants and Inflection are stored after each session and measured later
+  { name: 'list-record-in', crons: ['36 17 * * 1-5'], timeoutMs: 14 * MIN, workflow: BRIDGE, does: 'in-process: lib/list-record-server (names on each list + prices afterwards, no AI) → KV list-record:v1:IN', run: listRecordJob('IN') },
+  { name: 'list-record-us', crons: ['33 4 * * 2-6'], timeoutMs: 14 * MIN, workflow: BRIDGE, does: 'in-process: lib/list-record-server → KV list-record:v1:US', run: listRecordJob('US') },
   { name: 'ai-screen-text', crons: ['24 1 * * 2-6', '49 13 * * 1-5'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/ai-screeners/text-store (stored text only, no AI) → KV ai-screen-text:v1:<market>', run: async (ctx) => (await import('./ai-screeners/text-store')).textStoreJob(ctx) },
   { name: 'intelligence', crons: ['47 2 * * 2-6', '53 11 * * 1-5', '21 16 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'POST /api/v1/intelligence?refresh=1 (lib/intelligence/run: stored data only, no AI → KV intelligence-tab:v1:latest)', run: async (ctx) => {
     const r = await ctx.call('/api/v1/intelligence?refresh=1', { method: 'POST', timeoutMs: 230_000, retry: false });

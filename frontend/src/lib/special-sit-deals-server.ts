@@ -13,7 +13,7 @@ interface DocFacts { offer: number | null; quote: string | null; partial: boolea
 
 async function docFacts(url: string, deadline: number): Promise<DocFacts | null> {
   const { kvGet, kvSet } = await import('./kv');
-  const key = `ss-deal-doc:v2:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
+  const key = `ss-deal-doc:v3:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
   const kept = await kvGet<DocFacts>(key).catch(() => null);
   if (kept) return kept;
   if (Date.now() > deadline) return null;

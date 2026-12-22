@@ -1614,6 +1614,22 @@ html[data-theme="light"] .desktop-sidebar .mc-rail-star.starred { color: #D97706
 
 /* zzz1438 — PhoneFold: a filter / tool block that is one button on a phone and untouched on a computer. */
 @media (max-width: 767px) {
+  /* zzz1443 — AI Screeners list as one block per company: name + verdict + score on top, the reason below at full width */
+  .mc-as-list, .mc-as-list tbody { display: block; }
+  .mc-as-list thead { display: none; }
+  .mc-as-list tr { display: block; }
+  .mc-as-list tr > td[colspan] { display: block; }
+  .mc-as-list tr.mc-as-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto auto; column-gap: 4px; align-items: start; padding: 10px 0; }
+  .mc-as-row > td { padding: 2px 4px !important; min-width: 0; }
+  .mc-as-row > td:nth-child(4) { font-size: 17px; }
+  .mc-as-row > td:nth-child(5) { grid-column: 2 / -1; grid-row: 2; max-width: none !important; line-height: 1.45; }
+  .mc-as-row > td:nth-child(7) { grid-column: 2; grid-row: 3; }
+  .mc-as-row > td:nth-child(6) { grid-column: 3; grid-row: 3; }
+  .mc-as-row > td:nth-child(8) { grid-column: 4 / -1; grid-row: 3; text-align: right; }
+  .mc-as-row > td:nth-child(8)::before { content: 'RS '; opacity: .65; }
+  .mc-as-row > td:nth-child(9) { grid-column: 5; grid-row: 1; }
+  .mc-as-check { grid-template-columns: 18px minmax(0, 1fr) !important; }
+  .mc-as-check > :nth-child(3) { grid-column: 2; }
   .mc-fold { display: block; width: 100%; min-width: 0; margin-bottom: 10px; }
   .mc-fold-btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--mc-border-2); background: var(--mc-bg-1); color: var(--mc-text-1); font: inherit; font-size: 14px; font-weight: 800; text-align: left; cursor: pointer; }

@@ -1,6 +1,7 @@
 'use client';
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import ListRecord from '@/components/ListRecord';
 import { PhoneFold } from '@/components/PhoneFold';
 import { usePhone } from '@/lib/use-phone';
 import { MbPhoneRow, inFacts } from './phone-row';
@@ -1254,6 +1255,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                 );})}
             </div>
           </div>
+          <ListRecord market="IN" ids={['mb:top', 'mb:low']} />
           {/* Bucket + quick filters row */}
           <PhoneFold label="Filters" note="bucket, sector, quality, P/E">
           <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>

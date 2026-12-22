@@ -3,6 +3,8 @@
 // browser, so every change is instant. Filters are chips like TradingView's: click to change, × to remove, + to add.
 // zzz948 — all of the owner's own TradingView screens are built in (grouped USA / India, under their TradingView names), with
 // "≥ another field", "within 0–10% above", exchange and date filters, and a note on a filter whose data is still being filled.
+import { PhoneFold } from '@/components/PhoneFold';
+import ListRecord from '@/components/ListRecord';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_SCREENS, trendEvidenceKeys, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
 import NavLink from '@/components/NavLink';
@@ -702,6 +704,7 @@ export default function StockScreener() {
         })}
         {trendScreen && <NavLink className="mcss-btn sm" href={`/command-center?market=${market}&screen=ss:${screenId}`}>Open in Command Center ↗</NavLink>}
       </div>
+      {trendScreen === 'j-curve' && <ListRecord market={market} ids={['jcurve']} />}
       {trendScreen && !!rows.length && !(known.get(trendSortKey(trendScreen)) || 0) && <div className="mcss-note" role="status">No stocks with the required data in the current snapshot.</div>}
       {commoditiesOpen && <CommodityList />}
       {draftNote ? <div className="mcss-row" style={{ fontSize: 12.5, color: C.amber }}>✎ {draftNote} <button type="button" className="mcss-btn sm" onClick={() => save(false)}>Save</button> <button type="button" className="mcss-btn sm" onClick={discardDraft}>Discard draft</button></div> : null}
@@ -717,6 +720,7 @@ export default function StockScreener() {
       ) : null}
 
       {/* ── filter chips ───────────────────────────────────────────────────────────────────────────────────────────── */}
+      <PhoneFold label="Filters of this screen" note={`${filters.filter((f) => !f.off).length} on`}>
       <div className="mcss-chips" role="group" aria-label="Filters">
         {filters.map((f, i) => {
           const keys = filterKeys(f);
@@ -745,6 +749,7 @@ export default function StockScreener() {
         })}
         <AddFilterPanel market={market} onPick={pick} />
       </div>
+      </PhoneFold>
       {editIdx != null && filters[editIdx] ? (
         <div className="mcss-editor">
           <FilterEditor f={filters[editIdx]} market={market} tvSecCount={tvSecCount} onChange={(nf) => change(filters.map((x, k) => (k === editIdx ? nf : x)))} onClose={() => setEditIdx(null)} />

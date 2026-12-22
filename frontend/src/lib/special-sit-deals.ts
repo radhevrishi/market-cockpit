@@ -10,9 +10,9 @@
 export type DealState = 'OPEN' | 'CLOSED' | 'ENDED' | 'UNKNOWN';
 export interface DealBar { d: string; c: number }
 
-const PAR_RE = /par value|stated value|dividend|earnings per|FFO|EPS|exercise price|conversion price/i;
+const PAR_RE = /par value|nominal value|stated value|dividend|earnings per|FFO|EPS|exercise price|conversion price/i;
 /** Preferred-share terms and depositary fees: amounts per share that are not the offer. */
-const NOT_OFFER_RE = /per annum|one-twelfth|liquidation preference|option payments?|\b(?:depositary|cancellation|processing) fees?\b|\bfees? (?:of|equal|up)\b|withh(?:e|o)ld/i;
+const NOT_OFFER_RE = /per annum|one-twelfth|liquidation preference|option payments?|\b(?:depositary|cancellation|processing) fees?\b|\bfees? (?:of|equal|up)\b|\bwithheld\b/i;
 const AMT = '(?:US\\s?)?\\$\\s?(\\d{1,4}(?:,\\d{3})*(?:\\.\\d+)?)';
 const UNIT = '(?:(?:net|in cash|cash)[ ,]+)?(?:per|for each|a|\\/)\\s+(?:outstanding\\s+)?(?:(?:class [ab]|common|ordinary|company|american depositary|equity|public|target)\\s+){0,3}(?:share|ads|unit)';
 
@@ -28,7 +28,7 @@ export function offerFromText(text: string | null | undefined): OfferRead | null
     const v = Number((m[1] || m[2]).replace(/,/g, ''));
     if (!(v > 0) || (m[2] && v > 2_000)) continue;   // "purchase price of $35,000,000" is the whole deal, not a share
     const before = t.slice(Math.max(0, at - 70), at), after = t.slice(at + m[0].length, at + m[0].length + 60);
-    if (/(?:par|stated) value(?: of)?\s*$/i.test(before) || !m[2] && PAR_RE.test(before.slice(-32)) && !/(?:offer|purchase|tender) price(?: equal)?(?: of| to)?\s*$/i.test(before) || /^\s*,?\s*par value/i.test(after)) continue;
+    if (/(?:par|stated|nominal) value(?: of)?\s*$/i.test(before) || !m[2] && PAR_RE.test(before.slice(-32)) && !/(?:offer|purchase|tender) price(?: equal)?(?: of| to)?\s*$/i.test(before) || /^\s*,?\s*par value/i.test(after)) continue;
     const near = t.slice(Math.max(0, at - 220), at + m[0].length + 120);
     if (!/\boffer|tender|merger|acquir|right to receive|purchase|will receive|consideration|buy\b/i.test(near)) continue;
     if (NOT_OFFER_RE.test(t.slice(Math.max(0, at - 160), at + m[0].length + 80))) continue;   // preferred-share terms, depositary fees

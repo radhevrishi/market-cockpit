@@ -3,6 +3,7 @@
 // 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
 // sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
 // No model call. A missing figure is "not known" and never passes.
+import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import PutScreener from '@/components/options-ideas/PutScreener';
@@ -49,7 +50,7 @@ function Checks({ res }: { res: ScreenResult }) {
   return (
     <div style={{ display: 'grid', gap: 3 }}>
       {res.checks.map((c) => (
-        <div key={c.id} style={{ display: 'grid', gridTemplateColumns: '18px minmax(220px, 38%) 1fr', gap: 8, fontSize: 13 }}>
+        <div key={c.id} className="mc-as-check" style={{ display: 'grid', gridTemplateColumns: '18px minmax(220px, 38%) 1fr', gap: 8, fontSize: 13 }}>
           <span style={{ color: c.state === 'pass' ? C.green : c.state === 'fail' ? C.red : C.dim }}>{c.state === 'pass' ? '✓' : c.state === 'fail' ? '✗' : '?'}</span>
           <span style={{ color: C.text2 }}>{c.label}</span>
           <span style={{ color: C.muted }}>{c.why}</span>
@@ -221,6 +222,7 @@ export default function AiScreenersPage() {
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
+          <ListRecord market={market} ids={[`ai:${tab}`]} />
           <WhyMissing key={market} testId="ai-why" scope={`${tab}:${onlyPass}:${rows.map((r) => r.t).join()}`} style={{ marginBottom: 10 }} check={async (q) => {
             const a = await askWhy(`/api/v1/ai-screeners?market=${market}&screen=${tab}${onlyPass ? '' : '&all=1'}&why=${encodeURIComponent(q)}`);
             // your own rejects live in this browser, the server does not know them
@@ -228,7 +230,7 @@ export default function AiScreenersPage() {
             return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }
               : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
           }} />
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+          <table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
             <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}>
               <th style={{ padding: 6 }}>#</th><th>Company</th><th>{tab === 'CV' ? 'Screens passed' : 'Verdict'}</th><th>Score</th><th>Why</th><th>Also passes</th><th>Size</th><th>RS</th><th></th>
             </tr></thead>
@@ -239,7 +241,7 @@ export default function AiScreenersPage() {
                 const isOpen = open === r.key;
                 const dm = decisionLookup(dec, r.t, r.m);
                 return [
-                  <tr key={r.key} onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
+                  <tr key={r.key} className="mc-as-row" onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
                     <td style={{ padding: 6, color: C.dim }}>{i + 1}</td>
                     <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
@@ -247,7 +249,7 @@ export default function AiScreenersPage() {
                     <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}</td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? '' : r.passes.filter((p) => p !== tab).map((p) => <span key={p} title={SCREENS.find((s) => s.id === p)?.name} style={{ marginRight: 3 }}>{ICON[p]}</span>)}</td>
                     <td style={{ padding: 6, color: C.muted, whiteSpace: 'nowrap' }}>{money(r.m, r.mc)}</td>
-                    <td style={{ padding: 6 }}>{r.rs ?? '—'}</td>
+                    <td data-l="RS" style={{ padding: 6 }}>{r.rs ?? '—'}</td>
                     <td style={{ padding: 6, color: C.dim }}>{isOpen ? '▲' : '▼'}</td>
                   </tr>,
                   isOpen && (

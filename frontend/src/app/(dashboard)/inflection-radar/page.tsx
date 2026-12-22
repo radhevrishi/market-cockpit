@@ -4,6 +4,7 @@
 // zzz1241 — full-width layout: overview tiles, a score bar per industry, cards in two columns, colour by score band,
 // signal-type chips, score parts as small bars, one card per story (×N sources), quiet industries folded away, and
 // the EPS sensitivity prefilled from a chosen company's sales and shares.
+import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useState } from 'react';
 import { SIGNAL_WORD, epsSensitivity, type SignalClass } from '@/lib/inflection/core';
 import type { RadarData, RadarIndustry } from '@/lib/inflection/server';
@@ -226,6 +227,7 @@ export default function InflectionRadarPage() {
         </div>
       </div>
 
+      <ListRecord market={market} ids={['infl']} />
       {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err}</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}
 

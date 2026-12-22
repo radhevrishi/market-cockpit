@@ -3,6 +3,7 @@
 // allotment → conversion), whether the price is above the warrant price ("in the money"), the money paid and still to
 // come, the 18-month deadline and a plain verdict. Data: /api/v1/concall-intel/warrant-feed (NSE + BSE filings, PDFs
 // read for issue price / allottees), grouped by lib/warrant-register.
+import ListRecord from '@/components/ListRecord';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PhoneFold } from '@/components/PhoneFold';
@@ -147,6 +148,8 @@ export default function WarrantsRegister() {
         {[45, 90, 180].map((d) => <button key={d} type="button" onClick={() => setP((s) => ({ ...s, days: d }))} style={chip(p.days === d)}>{d} days</button>)}
         <button type="button" onClick={() => load(p.days)} disabled={loading} style={chip(false)}>{loading ? 'Loading…' : '↻ Refresh'}</button>
       </div>
+
+      <ListRecord market="IN" ids={['wr:good', 'wr:risk']} />
 
       {/* summary strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
