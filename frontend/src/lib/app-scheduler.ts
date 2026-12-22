@@ -610,6 +610,12 @@ export const APP_JOBS: readonly AppJob[] = [
     console.log('[capex-news]', r.days, 'days', JSON.stringify(r.bySource), r.notes.join(' | '));
     return { ok: r.ok, status: 200 };
   } },
+  // zzz1441 — cards graded on parent-only figures are graded again on the group's figures (stored pages only, no outside calls, no AI)
+  { name: 'india-basis-check', crons: ['35 13 * * *', '50 1 * * *'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/india-basis-server repairIndiaBasis (graded days of the last 80 days against the stored group accounts)', run: async () => {
+    const r = await (await import('./india-basis-server')).repairIndiaBasis();
+    console.log('[india-basis-check]', r.sessions, 'sessions', r.changed.length, 'cards corrected', JSON.stringify(r.changed.slice(0, 40)), 'bench', JSON.stringify(r.bench));
+    return { ok: r.sessions > 0, status: 200 };
+  } },
   // zzz1364 — India earnings track record: grades vs the later share move (NSE daily files, no AI) → KV eo-track:v2:IN
   { name: 'eo-track-record', crons: ['5 14 * * 1-5'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/eo-track-record-server buildTrackRecordIn (graded sessions × NSE bhav ratios); by hand: GET /api/v1/earnings/track-record?run=1', run: async () => {
     const r = await (await import('./eo-track-record-server')).buildTrackRecordIn({ budgetMs: 8 * MIN });

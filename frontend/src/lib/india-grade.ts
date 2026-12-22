@@ -107,6 +107,7 @@ const GRADE_INPUT_FIELDS = [
   // zzz826 — days the liquidity average covers, the one-day turnover kept
   // apart from it, and the cash / year-ago rule versions of the figures.
   'adtv_days', 'turnover_1d_cr', 'cash_rule_v', 'yoy_rule_v',
+  'basis_note', 'basis_fixed',   // zzz1441 — parent-only figures / replaced by the group's
 ] as const;
 const GRADE_INPUT_TEXT_FIELDS = ['guidance_text', 'narrative_text', 'announcement_text', 'attachment', 'headline', 'title'] as const;
 
@@ -1512,6 +1513,7 @@ function _gradeIndiaRow(rowIn: any, drop: (reason: string) => null): IndiaGraded
     //    the exceptional item relative to pre-tax profit — and half of PBT
     //    arriving from a one-off is not a quarter the business produced.
     const _excShare = typeof row?.exceptional_pct_pbt === 'number' ? Math.abs(row.exceptional_pct_pbt) : null;
+    if (typeof row?.basis_note === 'string' && row.basis_note) capTier('MIXED', row.basis_note);   // zzz1441 — parent-only figures
     if (_excShare != null && _excShare >= 50) capTier('MIXED', 'headline leans on a one-off');
     else if (_excShare != null && _excShare >= 25) capTier('STRONG', 'headline leans on a one-off');
     else if (_excShare == null && _carried.includes('headline leans on a one-off')) {

@@ -1,5 +1,6 @@
 'use client';
 
+import DealTable from '@/components/special-situations/DealTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
@@ -182,10 +183,11 @@ const CAT_META: Record<Category, { label: string; color: string; icon: string }>
 // PAGE
 // ═══════════════════════════════════════════════════════════════════════════
 
-type Tab = 'demand' | 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
+type Tab = 'demand' | 'deals' | 'radar' | 'all' | 'analytics' | 'timing' | 'playbook' | 'math' | 'discover';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'demand',    label: 'Demand Research' },
+  { id: 'deals',     label: 'Takeover offers' },
   { id: 'radar',     label: 'Event Radar' },
   { id: 'all',       label: 'Event List' },
   // PATCH 0584 — Special Situations Analytics (mirrors Multibagger Analytics).
@@ -205,9 +207,9 @@ export default function SpecialSituationsPage() {
   const active = TABS.find(t => t.id === tab)?.id ?? (searchParams?.has('event') ? 'all' : 'demand');
   const demandView = active === 'demand';
   const eventView = ['radar', 'all', 'analytics', 'discover'].includes(active);
-  const primaryTabs = TABS.slice(0, 4);
-  const tools = TABS.slice(4).filter(t => t.id !== 'discover');
-  const activeTool = TABS.slice(4).find(t => t.id === active);
+  const primaryTabs = TABS.slice(0, 5);
+  const tools = TABS.slice(5).filter(t => t.id !== 'discover');
+  const activeTool = TABS.slice(5).find(t => t.id === active);
 
   function selectTab(next: Tab) {
     const url = new URL(window.location.href);
@@ -357,6 +359,7 @@ export default function SpecialSituationsPage() {
           </div>
         )}
         {demandView && <DemandResearch />}
+        {active === 'deals' && <DealTable />}
         {active === 'radar' && (
           <MultibaggerRadar events={canonicalEvents} region={region} isLoading={isLoading} error={error} confirmedIds={confirmedIds} />
         )}

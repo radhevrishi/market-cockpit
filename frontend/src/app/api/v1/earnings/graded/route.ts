@@ -24,6 +24,8 @@
 
 import { quarterEndDate as _quarterEndDateZ897 } from '@/lib/earnings/quarter-window';   // zzz897
 import { NextResponse } from 'next/server';
+import { basisVerdict, PARENT_ONLY_NOTE, withGroupFigures } from '@/lib/india-basis';
+import { groupRefs } from '@/lib/india-basis-server';
 import { gradedKey, gradedKeyCandidates, gradedMemoTtl, GRADED_CACHE_VERSION } from '@/lib/graded-cache-key';
 import { regradeIndiaDayPayload, versionOfGradedKey } from '@/lib/india-regrade';
 // zzz669 — the grader and its two date helpers now live in ONE place, shared
@@ -621,7 +623,7 @@ async function gradedLegacyGET(req: Request) {
             rs_rating: e.rs_rating ?? c.rs_rating, stage: e.stage ?? c.stage,
             trend_template_passes: e.trend_template_passes,
             ocf_annual_cr: e.ocf_annual_cr, pat_annual_cr: e.pat_annual_cr, ocf_to_pat_ratio: e.ocf_to_pat_ratio,
-            cash_fy: e.cash_fy ?? null, cash_basis: e.cash_basis ?? null,   // zzz821
+            cash_fy: e.cash_fy ?? null, basis_note: e.basis_note ?? null, basis_fixed: e.basis_fixed ?? null, cash_basis: e.cash_basis ?? null,   // zzz821
             industry: e.industry ?? null, broad_industry: e.broad_industry ?? null, broad_sector: e.broad_sector ?? null,
             period_ended: e.period_ended, latest_quarter_end_iso: e.latest_quarter_end_iso ?? _isoFromQuarterLabel(e.latest_quarter_label),  // zzz414
             announce_date_iso: e.announce_date_iso,
@@ -1216,6 +1218,18 @@ async function gradedLegacyGET(req: Request) {
     }
   }
 
+  // zzz1441 — parent-only figures are replaced by the group's when the stored company page has the quarter; when only the year-ago
+  // quarter shows the mismatch the card keeps its figures, says so and is not graded above MIXED (lib/india-basis)
+  try {
+    const refs = await groupRefs(symbols);
+    for (const t of symbols) {
+      const e = enrich[t]; const ref = refs.get(String(t).toUpperCase()); if (!e || !ref) continue;
+      const fixed = withGroupFigures(e, ref);
+      if (fixed) enrich[t] = fixed;
+      else if (basisVerdict(e, ref) === 'YEAR_AGO_DIFFERENT') enrich[t] = { ...e, basis_note: PARENT_ONLY_NOTE };
+    }
+  } catch { /* the figures stay as read */ }
+
   // Join + grade
   // PATCH 0403 — Defensive guard against today-live ghost-filings.
   // If a ticker came from today-live ONLY (not hub) AND enrich can't
@@ -1443,7 +1457,7 @@ async function gradedLegacyGET(req: Request) {
       // zzz821 — the fiscal year the cash figures belong to; without it the
       // grader treats cash as unknown. Industry chain for lender / investment-
       // company detection.
-      cash_fy: e.cash_fy ?? null, cash_basis: e.cash_basis ?? null,
+      cash_fy: e.cash_fy ?? null, basis_note: e.basis_note ?? null, basis_fixed: e.basis_fixed ?? null, cash_basis: e.cash_basis ?? null,
       industry: e.industry ?? null, broad_industry: e.broad_industry ?? null, broad_sector: e.broad_sector ?? null,
       period_ended: e.period_ended,
       // zzz414 — fall back to deriving the quarter-end from the Screener

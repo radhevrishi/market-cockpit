@@ -192,6 +192,20 @@ export function dayRatiosOf(px: Record<string, NseDay>): Record<string, number> 
 /** One company as stored. `raw` = the page boiled down (zzz948); `f` = figures stored by builds before zzz948 (used until re-read).
  *  `qSeen` = the latest quarter and the day a read first found it (to date results the page does not list). */
 export interface FundStore { raw?: InRaw; f?: InFigures; err?: string; basis?: string; qSeen?: { q: string | null; at: string | null } }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const quarterIndex = (q: string | null | undefined): number | null => { const m = /^([A-Z][a-z]{2}) (\d{4})$/.exec(String(q || '')); const k = m ? MONTHS.indexOf(m[1]) : -1; return k < 0 ? null : +m![2] * 12 + k; };
+/** More than 5 months after its end the next quarter should be out (45 days to file + a margin). */
+export function quarterOverdue(q: string | null | undefined, now = new Date()): boolean {
+  const k = quarterIndex(q); return k != null && now.getUTCFullYear() * 12 + now.getUTCMonth() - k > 5;
+}
+/** The parent page is newer and its sales agree (within 10%) with the group page in the newest quarter both have. */
+export function sameCompanyNewer(group: InRaw, parent: InRaw): boolean {
+  const g = group.T.q, p = parent.T.q; const gl = g?.headers[g.headers.length - 1], pl = p?.headers[p.headers.length - 1];
+  if (!g || !p || (quarterIndex(pl) ?? 0) <= (quarterIndex(gl) ?? 0)) return false;
+  const at = (t: NonNullable<typeof g>, h: string) => { const i = t.headers.indexOf(h); return i < 0 ? null : (t.rows.sales || t.rows.revenue)?.[i] ?? null; };
+  const a = at(g, gl!), b = at(p, gl!);
+  return a != null && b != null && a > 0 && b > 0 && Math.abs(a - b) <= Math.max(2, a * 0.1);
+}
 export async function readCompany(t: string): Promise<FundStore> {
   const sym = encodeURIComponent(screenerSymbol(t));
   let last = '';
@@ -200,6 +214,12 @@ export async function readCompany(t: string): Promise<FundStore> {
     if (!got.html) { last = got.error ? got.error.slice(0, 120) : 'no answer'; continue; }
     const first = inFiguresFromRaw(rawFromHtml(got.html, {}));
     if (!first.q || !isCurrentPeriod(first.q)) { last = first.q ? `latest ${basis} quarter is ${first.q} — too old` : `no ${basis} quarterly table`; continue; }
+    // zzz1441 — a group page that has stopped (MTARTECH: still June in December) while the parent page has the newer quarter: the parent
+    // page is used when the two showed the same sales in the quarter both have (then parent and group are practically one company)
+    if (basis === 'consolidated' && quarterOverdue(first.q)) {
+      const alone = await fetchScreenerHtml(`https://www.screener.in/company/${sym}/`, 15_000);
+      if (alone.html && sameCompanyNewer(rawFromHtml(got.html, {}), rawFromHtml(alone.html, {}))) { last = `the group page stops at ${first.q}`; continue; }
+    }
     const id = /data-company-id="(\d+)"/.exec(got.html)?.[1];
     const sched = async (parent: string, section: string) => {
       if (!id) return undefined;

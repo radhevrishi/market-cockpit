@@ -75,7 +75,7 @@ export const HUBS: Hub[] = [
       { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/hundred-baggers', label: 'Future 100-baggers' }] },
       { href: '/capex-tracker', label: 'Capex Tracker', more: [{ href: '/capex-tracker?tab=board', label: 'Capex scoring (uploads)' }, { href: '/capex-tracker?tab=verdict', label: 'Verdict' }] },   // zzz1310c
       { href: '/inflection-radar', label: 'Inflection Radar' },
-      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/warrants', label: 'Warrants' }, { href: '/event-trackers', label: 'Event Trackers' }, { href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
+      { href: '/special-situations', label: 'Special Situations', more: [{ href: '/special-situations?tab=deals', label: 'Takeover offers' }, { href: '/warrants', label: 'Warrants' }, { href: '/event-trackers', label: 'Event Trackers' }, { href: '/event-trackers?view=hires', label: 'Strategic Hires' }, { href: '/event-trackers?view=capital', label: 'Marquee Capital' }, { href: '/event-trackers?view=pharma', label: 'Pharma approvals' }] },
     ],
   },
   {
