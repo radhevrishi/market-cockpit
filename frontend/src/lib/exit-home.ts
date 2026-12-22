@@ -16,7 +16,7 @@ const p1 = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
  *  uses for this stock and why (shown smaller under it). Rule logic unchanged. */
 export function exitHomeLine(r: R, money: (v: number | null | undefined) => string): ExitHomeLine {
   const lineName = r.ref === 'EMA50' ? '50-day' : '200-day';
-  const th = r.extThresholdPct ?? 20;
+  const th = Math.round(r.extThresholdPct ?? 20);
   const dt = (d: string | null | undefined) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(d || ''); };
   const live = r.live != null && r.live > 0 && r.liveAt && r.at && r.liveAt > r.at ? r.live : null;
   const px = live ?? r.close;

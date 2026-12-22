@@ -55,7 +55,8 @@ async function mirror() {
 }
 async function euroCost(lots: Awaited<ReturnType<typeof mirror>>['lots']) {
   if (!lots?.length) return null;
-  const from = Date.parse(lots.reduce((a, x) => (x.date < a ? x.date : a), '9999')) / 1000 - 10 * 86_400;
+  // at least 500 days: the reader refuses a series under 200 sessions, so a book bought this year got no rates at all
+  const from = Math.floor(Math.min(Date.parse(lots.reduce((a, x) => (x.date < a ? x.date : a), '9999')) - 10 * DAY, Date.now() - 500 * DAY) / 1000);
   const h = fxDates(await dailyHistory('EURINR=X', from).catch(() => null)); if (!h?.c.length) return null;
   const at = (d: string) => { let lo = 0, hi = h.d.length; while (lo < hi) { const k = (lo + hi) >> 1; if (h.d[k] <= d) lo = k + 1; else hi = k; } const i = lo - 1; return i >= 0 && Date.parse(d) - Date.parse(h.d[i]) <= 7 * DAY ? h.c[i] : null; };
   const qty: Record<string, number> = {}; for (const x of lots) qty[x.symbol] = (qty[x.symbol] ?? 0) + x.qty;

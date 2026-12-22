@@ -75,11 +75,12 @@ export function Mirror({ d }: { d: Decisions | null | undefined }) {
 
 export function Links({ d, show }: { d: Decisions | null | undefined; show: (m: 'IN' | 'US') => boolean }) {
   const rows = (d?.links || []).filter((x) => show(x.market));
-  if (!rows.length) return null;   // only a link a document states; nothing found = nothing shown
+  if (!d) return null;   // only a link a document states
   return (
     <section data-testid="home-links" style={box}>
       <H>🔗 Companies tied to your holdings</H>
       <div style={{ ...small, marginBottom: 6 }}>Only ties a company document states, with the sentence. News on the one can matter for the other.</div>
+      {!rows.length ? <div style={{ ...small, fontSize: 13.5 }}>{d.links ? 'No stored company document names a tie with one of your holdings yet.' : 'The documents could not be read just now.'}</div> : null}
       {rows.slice(0, 12).map((x) => <div key={`${x.market}:${x.holding}|${x.other}`} style={{ padding: '6px 0', borderTop: '1px solid var(--mc-border-1)', fontSize: 14 }}><b style={{ color: 'var(--mc-text-1)' }}>{x.holding} ↔ {x.name}</b><div style={small}>“{x.line}”{x.date ? ` (${dm(x.date)})` : ''}</div></div>)}
     </section>
   );

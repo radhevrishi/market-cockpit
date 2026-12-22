@@ -26,7 +26,7 @@ export function AddText({ a, amount }: { a: AddRead; amount: number }) {
   if (!a.ok || a.addEur == null) return <span style={{ color: 'var(--mc-text-4)' }}>risk not shown: {a.reason}</span>;
   const v = Math.round(a.addEur), book = Math.round(a.bookEur ?? 0);
   return <span title={`Average loss on the worst 1 day in 20, with ${a.sessions} sessions of its prices in euros. €${amount.toLocaleString('en-GB')} spread over your present holdings would add €${book}.`} style={{ color: v > book * 1.25 ? 'var(--mc-warn)' : 'var(--mc-text-3)' }}>
-    €{amount.toLocaleString('en-GB')} here {v < 0 ? <>takes €{-v} off</> : <>adds €{v} to</>} a bad day (your book: €{book}){a.like ? ` · moves like ${a.like.key}` : ''}</span>;
+    €{amount.toLocaleString('en-GB')} here {v < 0 ? <>takes €{-v} off</> : <>adds €{v} to</>} a bad day (the same money in your present book: €{book}){a.like ? ` · moves like ${a.like.key}` : ''}</span>;
 }
 
 export default function IdeasList({ ideas, positions, note }: { ideas: Idea[]; positions: EurPos[] | null; note?: ReactNode }) {

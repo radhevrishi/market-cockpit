@@ -39,10 +39,18 @@ const TIE_RE = /\b(customers?|clients?|suppl(?:y|ies|ied|ier|iers)|vendor|orders
 const TAIL_RE = /\b(limited|ltd|inc|corp|corporation|company|co|plc|the|holdings?|group|india|industries|technologies)\b\.?/gi;
 /** Only a name that cannot be an ordinary word: two or more distinctive words, matched whole. */
 export function nameKey(name: string): string | null {
-  const full = name.replace(/&amp;/g, '&').replace(/\b(limited|ltd|inc|corp|plc)\b\.?.*$/i, '').replace(/[^A-Za-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let full = name.replace(/&amp;/g, '&').replace(/\b(limited|ltd|inc|corp|plc)\b\.?.*$/i, '').replace(/[^A-Za-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  while (full.split(' ').length > 2 && /\s(company|co|corporation|enterprises|holdings?|group)$/i.test(full)) full = full.replace(/\s\S+$/, '');   // documents write "Tata Power", not "Tata Power Company"
   const own = full.replace(TAIL_RE, ' ').split(/\s+/).filter((w) => w.length > 2);
   return full.split(' ').length >= 2 && own.length >= 1 && full.length >= 9 ? full.toLowerCase() : null;
 }
+/** Large customers and partners documents call by a short name. Matched with their capitals, so an ordinary word is never one. */
+const KNOWN: ReadonlyArray<[string, RegExp]> = ([
+  ['Indian Railways', 'Indian Railways'], ['NTPC', 'NTPC'], ['ONGC', 'ONGC'], ['Indian Oil', 'Indian Oil|IOCL'], ['BHEL', 'BHEL'], ['Hindustan Aeronautics', 'HAL'], ['Bharat Electronics', 'BEL'], ['Power Grid', 'PGCIL|Power ?Grid'], ['DRDO', 'DRDO'], ['ISRO', 'ISRO'],
+  ['Larsen & Toubro', 'L&T|Larsen (?:&|and) Toubro'], ['Tata Motors', 'Tata Motors'], ['Maruti Suzuki', 'Maruti'], ['Mahindra', 'M&M|Mahindra (?:&|and) Mahindra'], ['Reliance Industries', 'RIL|Reliance Industries'],
+  ['Microsoft', 'Microsoft'], ['Amazon', 'Amazon|AWS'], ['Google', 'Google'], ['Meta Platforms', 'Meta Platforms'], ['NVIDIA', 'NVIDIA|Nvidia'], ['Oracle', 'Oracle'], ['Broadcom', 'Broadcom'], ['TSMC', 'TSMC'], ['Intel', 'Intel'], ['Samsung', 'Samsung'], ['Micron', 'Micron'], ['Boeing', 'Boeing'], ['Airbus', 'Airbus'], ['Lockheed Martin', 'Lockheed Martin'], ['Northrop Grumman', 'Northrop Grumman'], ['Raytheon (RTX)', 'RTX|Raytheon'], ['GE Vernova', 'GE Vernova'], ['Siemens', 'Siemens'], ['Caterpillar', 'Caterpillar'], ['NASA', 'NASA'], ['U.S. Space Force', 'Space Force'], ['U.S. Army', 'U\\.?S\\.? Army'], ['OpenAI', 'OpenAI'],
+] as Array<[string, string]>).map(([n, r]) => [n, new RegExp(`(?<![A-Za-z&])(?:${r})(?![A-Za-z&])`)]);
+
 /** A sentence of one company that names another and says how they are tied. `names` = every listed company of the market. */
 export function docLinks(by: Record<string, ReadonlyArray<{ line: string; date?: string | null; tool?: string }>>, names: ReadonlyMap<string, string>, holdings: ReadonlySet<string>): DocLink[] {
   const keys = [...names].map(([t, n]) => ({ t, n, k: nameKey(n) })).filter((x): x is { t: string; n: string; k: string } => !!x.k);
@@ -51,6 +59,7 @@ export function docLinks(by: Record<string, ReadonlyArray<{ line: string; date?:
   const out = new Map<string, DocLink>();
   for (const [t, lines] of Object.entries(by)) for (const e of lines) {
     if (!TIE_RE.test(e.line)) continue;
+    if (holdings.has(t)) for (const [n, re] of KNOWN) if (re.test(e.line) && !(names.get(t) ?? '').toLowerCase().includes(n.toLowerCase().split(' ')[0])) out.set(`${t}|${n}`, { holding: t, other: n, name: n, line: e.line.slice(0, 260), date: e.date ?? null, tool: e.tool ?? 'document' });
     const text = ` ${e.line.replace(/[^A-Za-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').toLowerCase()} `;
     const heldT = holdings.has(t);
     for (const w of new Set(text.split(' '))) for (const x of byWord.get(w) ?? []) {

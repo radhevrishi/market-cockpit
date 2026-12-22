@@ -124,4 +124,6 @@ test('document links: whole distinctive names with a stated tie only', () => {
   const names = new Map([['HAL', 'Hindustan Aeronautics Limited'], ['TITAN', 'Titan Company Limited'], ['ABC', 'Abcor Castings Ltd'], ['TATAP', 'Tata Power Company Limited']]);
   const by = { ABC: [{ line: 'We received orders worth ₹20 crore from Hindustan Aeronautics Limited for titan rings.', date: '2026-11-01' }, { line: 'Hindustan Aeronautics published its results.' }] };
   const l = docLinks(by, names, new Set(['HAL', 'TITAN'])); assert.equal(l.length, 1); assert.equal(l[0].other, 'ABC'); assert.equal(nameKey('Titan Limited'), null);
+  assert.equal(nameKey('Tata Power Company Limited'), 'tata power');
+  const k = docLinks({ HAL: [{ line: 'We signed an agreement with Airbus and our customers include NASA.' }, { line: 'Our customers rely on artificial intelligence.' }, { line: 'HAL won an order from the ministry.' }] }, names, new Set(['HAL'])); assert.deepEqual(k.map((x) => x.name).sort(), ['Airbus', 'NASA']);
 });
