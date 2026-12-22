@@ -752,6 +752,7 @@ export default function CommandCenter() {
               <div>{ibdReference ? `Undated reference · ${ibdCoverage}/50 tickers in the US snapshot · ${ibdOverlap} overlap with portal selections`
                 : ibdWeekly ? `Weekly selection · close ${ibdWeekly.session} · ${ibdList?.length ?? 0}/50 qualified`
                 : ibdComparison?.session ? `Preview · close ${ibdComparison.session} · ${ibdList?.length ?? 0}/50 qualified` : 'Waiting for completed market data.'}</div>
+              {!ibdWeekly && !ibdReference && !!ibdComparison?.live && <small>Prices are the last completed close. RS was read during trading, so ranks can shift a little until the close.</small>}
               {!!ibdProxyCount && !ibdReference && <small>{ibdProxyCount} use a 50-day proxy until 10-week data is available.</small>}
               <details><summary>Selection rules</summary>
                 <div>{ibdRules.listing} with quarterly filing data. Close ≥ {ibdRules.priceText}, ≥ {ibdRules.volumeText} average daily traded, above the 10-week average, and portal RS and composite both 90+. Weekly selections use the final completed session of the week.</div>

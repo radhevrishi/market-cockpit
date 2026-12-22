@@ -77,3 +77,29 @@ test('India IBD-style ranks NSE and BSE stocks using rupee price, crore turnover
   assert.equal(tenWeekAverage({ d, c }, new Date('2026-12-24T11:00:00Z'), 'IN'), 15.5);
   assert.equal(tenWeekAverage({ d, c }, new Date('2026-12-24T09:00:00Z'), 'IN'), null);
 });
+
+test('the list stays full while the market is open: live rows rank on their last completed close', () => {
+  const open = new Date('2026-12-22T06:34:00Z');   // 12:04 in India
+  const completed = (r: ScreenRow): ScreenRow => ({ ...r, exch: ['NSE', 'BSE'], scanPx: 150, sma10W: 120, 'adv$': 20,
+    scanAt: '2026-12-21', scan: { session: 'completed', asOf: '2026-12-21', px: 150 } } as ScreenRow);
+  const live = (r: ScreenRow, px = 150): ScreenRow => ({ ...completed(r), scanAt: '2026-12-22', scanPx: 90,
+    scan: { session: 'completed', asOf: '2026-12-21', px }, cc: { sma50: 110 } } as unknown as ScreenRow);
+  const few = Array.from({ length: 10 }, (_, i) => completed({ ...row('OLD' + i, i), rsR: 40 }));
+  const rows = [...few, live(row('UNDER10W', 1000), 119), ...candidates.map(r => live(r))];
+  const result = rankIbdLeaders(rows, open, 'IN');
+  assert.equal(result.session, '2026-12-21');
+  assert.equal(result.leaders.length, 50);
+  assert.equal(result.live, 601);
+  assert.equal(result.byTicker.get('UNDER10W')?.reason, 'Close below the trend requirement');
+  // the stored weekly selection still reads finished sessions only
+  assert.equal(rankIbdLeaders(rows, open, 'IN', true).evaluated, 10);
+});
+
+test('the first companies of a new session do not empty the list for the rest', () => {
+  const evening = new Date('2026-12-21T22:00:00Z');
+  const next = (r: ScreenRow): ScreenRow => ({ ...r, scanAt: '2026-12-21', scan: { session: 'completed', asOf: '2026-12-21' } } as ScreenRow);
+  const early = rankIbdLeaders(candidates.map((r, i) => i < 30 ? next(r) : r), evening);
+  assert.equal(early.session, session);
+  assert.equal(early.leaders.length, 50);
+  assert.equal(rankIbdLeaders(candidates.map((r, i) => i < 400 ? next(r) : r), evening).session, '2026-12-21');
+});

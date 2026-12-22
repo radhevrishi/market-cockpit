@@ -66,7 +66,7 @@ export async function archiveNewSetups(market: ScreenMarket, rows: ScreenRow[], 
   sources.push(makeSource(CONVERGENCE_ID, 'Prime Setups · All Screens', prime.map(c => c.row)));
   let ibdWeekly = previousIbd;
   if (canArchiveIbd) {
-    const rank = rankIbdLeaders(rows, now, market);
+    const rank = rankIbdLeaders(rows, now, market, true);
     if (rank.session === close && rank.evaluated >= 100 && (market === 'US' || rank.weeklyRead >= 100)) ibdWeekly = { session: close, leaders: rank.leaders };
   }
   if (ibdWeekly) sources.push({ id: IBD_LEADERS_ID, name: IBD_LEADERS_NAME, tickers: ibdWeekly.leaders.map(r => r.ticker) });
