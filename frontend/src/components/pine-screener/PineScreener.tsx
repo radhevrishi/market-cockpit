@@ -37,6 +37,7 @@ import {
   type PineHandoff, type Workflow, type SetupCard, type PortfolioMode,
 } from '@/lib/screener/pine-view';
 import { loadHoldings, localIndiaHoldings } from '@/lib/screener/portfolio-scope';
+import ScreenProof from '@/components/ScreenProof';
 import { scopedNotes } from '@/lib/screener/scope-notes';   // zzz1084 — warnings say which companies they count
 import { readTechListLocal, loadTechListServer, techRowsKey, TECH_LIST_LABEL } from '@/lib/screener/tech-lists';   // zzz1090
 import { pollWhenVisible } from '@/lib/client-fetch';
@@ -1117,6 +1118,7 @@ export default function PineScreener() {
                   {family.items.map((it) => <button key={it.presetId} type="button" role="radio" aria-checked={screenId === it.presetId && !dirty} onClick={() => loadScreen(it.presetId)}>{it.label}</button>)}
                 </span>
               ) : null}
+              {!dirty ? <ScreenProof market={market} id={`pine:${screenId}`} /> : null}
               {/* zzz1004 (PS-02 / PS-03) — coverage of the SELECTED timeframes within the CURRENT list, each with its own as-of and
                   session state (a provisional daily reading is never called a close) */}
               {showDetails && snap && scopeCov ? (

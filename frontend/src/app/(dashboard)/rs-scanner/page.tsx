@@ -3,6 +3,7 @@
 // Data: /api/v1/rs-scanner (lib/rs-scanner — the stock-screener snapshot). Small / mid by default; a missing figure shows "—"
 // and never passes a preset.
 import { useEffect, useMemo, useState } from 'react';
+import ScreenProof from '@/components/ScreenProof';
 import { PRESETS, filterRows, MIN_TRADED, type RsPreset, type RsRow, type RsGroup } from '@/lib/rs-scanner/core';
 
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
@@ -78,7 +79,7 @@ export default function RsScannerPage() {
     <div style={{ padding: '16px 20px', width: '100%', boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: C.text }}>💪 RS Scanner</h1>
-        <span style={{ fontSize: 13.5, color: C.muted }}>Which companies beat the market — and which are starting to. Strength before price is the early sign.</span>
+        <span style={{ fontSize: 13.5, color: C.muted }}>Which companies beat the market, and which are starting to. Use it to find names; the test under each list shows what happened afterwards.</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
           {(['IN', 'US'] as const).map((m) => <button key={m} onClick={() => setMarket(m)} style={chip(market === m)}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>)}
         </div>
@@ -92,6 +93,7 @@ export default function RsScannerPage() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find ticker, name or industry" style={{ padding: '4px 8px', borderRadius: 6, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: 12.5 }} />
         <span style={{ color: C.muted }}>{PRESETS.find((p) => p.id === preset)?.hint}</span>
       </div>
+      {preset !== 'all' && <ScreenProof market={market} id={`rs:${preset}`} />}
       {state === 'loading' && <div style={{ marginTop: 20, color: C.muted }}>Reading the screener snapshot…</div>}
       {state === 'error' && <div style={{ marginTop: 20, color: C.red }}>Could not build the scan: {data?.error || 'no answer'}.</div>}
       {state === 'ready' && data && (
@@ -101,8 +103,8 @@ export default function RsScannerPage() {
             {(() => { const all = filterRows(data.rows, { preset: 'all', includeLarge: true, minTraded: null }).length; const big = includeLarge ? 0 : data.rows.filter((r: any) => r.large).length; const kept = filterRows(data.rows, { preset: 'all', includeLarge, minTraded: liquidOnly ? MIN_TRADED[market] : null }).length; const thin = Math.max(0, all - big - kept); return kept < all ? <> {kept} in the list ({big ? `${big} large companies left out` : ''}{big && thin ? ', ' : ''}{thin ? `${thin} thinly traded left out` : ''} — see the boxes above) ·</> : null; })()}
             RS line known for {withLine} of {data.rows.length} (filled in as each company's prices are re-read; a company without it shows "—" and never passes an RS-line preset) · {data.past?.note}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(260px, 1fr)', gap: 14, marginTop: 10, alignItems: 'start' }}>
-            <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'auto', maxHeight: 'calc(100vh - 260px)', background: C.bg }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10, alignItems: 'start' }}>{/* zzz1432: side by side on a computer, under each other on a phone */}
+            <div style={{ flex: '3 1 540px', minWidth: 0, maxWidth: '100%', border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'auto', maxHeight: 'calc(100vh - 260px)', background: C.bg }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr>{COLS.map((c) => (
                   <th key={c.label} title={c.tip} onClick={() => { if (!c.k) return; if (sortK === c.k) setDesc(!desc); else { setSortK(c.k); setDesc(true); } }}
@@ -133,7 +135,7 @@ export default function RsScannerPage() {
               </table>
               {rows.length > 400 && <div style={{ padding: 8, fontSize: 12, color: C.dim }}>Showing the first 400 of {rows.length}.</div>}
             </div>
-            <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg, padding: 10 }}>
+            <div style={{ flex: '1 1 260px', minWidth: 0, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg, padding: 10 }}>
               <div style={{ fontWeight: 900, color: C.text, fontSize: 14 }}>Strongest industry groups</div>
               <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 6 }}>Median RS of the group's companies (3+ companies). Large companies count here.</div>
               {groups.slice(0, 20).map((g) => (
