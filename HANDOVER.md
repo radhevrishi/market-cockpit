@@ -242,6 +242,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 |---|---|---|---|
 | zzz1429 | 22 Dec | **Guidance Upgrades: Raise board**. Every raise, cut and repeat of 120 days, one explained score, test of what the shares did afterwards; misread figures (ratios, years, page numbers) thrown out at the source. | Live |
 | zzz1430 | 22 Dec | **Guidance scores rebuilt**. Sky Gold, Multibagger, Opportunity, price against peers, Decision and an overall score on the Raise board and in Focus from one calculation; missing USA figures filled; tested on 5 years and 118 raises. | Live |
+| zzz1433 | 22 Dec | Forensic score, US debt: "no debt line found" is no longer read as "no debt" (Ford), and debt filed only as convertible notes, bank loans or credit lines is counted. Points unchanged. | Live |
 | zzz1431 | 22 Dec | **Command Center control panel**. Second view with eight cards in one form: holdings, spread, risk, correlation, style, alerts, Multibagger, position size. Two Multibagger restore bugs fixed. | Live |
 | zzz1432 | 22 Dec | **Every price list tested**. 77 lists of RS Scanner, Chart Patterns and Command Center run again on 36 past dates in India and the USA; result under each list. Almost none has a proven edge. RS Scanner readable on the phone. | Live |
 | zzz1424 | 22 Dec | **Rotation & Leadership**: Theme Rotation and Market Leadership in one page for India + USA; leadership score with parts, daily feed, automatic lists, own track record; India themes against the Nifty 500. | Live |

@@ -61,3 +61,10 @@ The first India result (71% in DANGER, 93% at 60 or less, area 0.91, 28 companie
 - **80+ is called "Low risk", not "Strong"**: the score says how little a company looks like one that goes bankrupt, not how good it is.
 - **Cash notes, no points:** profit that did not arrive as cash, three years of negative free cash flow, equity from new shares. They were not part of the back-test, so they do not change the score.
 - **Second source for the USA:** the yearly accounts from the company's own SEC file, for foreign companies (IFRS, other currencies), partnerships and companies with a new SEC number (Exxon, Sysco). Nothing is estimated: a line that is not filed stays unknown.
+
+## Second check of the US debt figures (22 December 2026, zzz1433)
+
+- **"No debt line found" was read as "no debt"** when SEC's market-wide data also had no interest line. Ford passed its debt checks that way. Such companies are now read from their own SEC file. If that shows an interest bill but no usable debt total, the debt checks stay unread and are named.
+- **Debt filed only as an instrument** (convertible notes, senior notes, bank loans, credit lines) is now counted, each kind once. Before, it was unknown, so many technology companies with convertible notes looked better than their accounts.
+- For the same year the company's own file wins, unless the market-wide data answers more checks and does not rest on an assumed zero.
+- The points of the score did not change.

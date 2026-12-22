@@ -75,12 +75,13 @@ test('zzz1426 SEC file: debt filed under a name we do not read = unknown, never 
   assert.equal(forensicFromFacts({ facts: {} }), null);
   assert.equal(OLD_CIK.XOM, 34088);
 });
-test('zzz1426 newer accounts win; for the same year the fuller reading; frames on a tie', () => {
+test('zzz1426 newer accounts win; for the same year the fuller reading; the company\'s own file on a tie', () => {
   const k = (x: { at: string | null; n: number }) => x.n, a = { at: '2025-12-31', n: 8 };
   assert.equal(betterForensic(a, { at: '2026-09-30', n: 7 }, k)!.at, '2026-09-30');
   assert.equal(betterForensic(a, { at: '2024-12-31', n: 12 }, k), a);
   assert.equal(betterForensic(a, { at: '2025-12-28', n: 12 }, k)!.n, 12);
-  assert.equal(betterForensic(a, { at: '2025-12-31', n: 8 }, k), a);
+  assert.notEqual(betterForensic(a, { at: '2025-12-31', n: 8 }, k), a);   // zzz1433
+  assert.equal(betterForensic(a, { at: '2025-12-31', n: 7 }, k), a);
   assert.equal(betterForensic(a, null, k), a); assert.equal(betterForensic(null, a, k), a);
   const c = { ver: FORENSIC_FACTS_VERSION, read: new Date(NOW - 3 * 86_400_000).toISOString() };
   assert.equal(factsDue(c, NOW), false); assert.equal(factsDue({ ...c, ver: 0 }, NOW), true); assert.equal(factsDue(c, NOW + 12 * 86_400_000), true); assert.equal(factsDue(undefined), true);

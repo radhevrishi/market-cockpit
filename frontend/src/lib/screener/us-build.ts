@@ -386,7 +386,8 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
     if (k % 100 === 99) await yieldToServer();
     if (!cik || forensicLender(r.sec, r.ind)) continue;
     const fr = usFigures(fd, cik, periods, null)?.fr, s = fr ? forensicRisk('US', fr.years) : null;
-    if (!s || s.known < s.total || (accountsAgeDays(fr!.at) ?? 0) > FR_MAX_AGE_DAYS) need.push({ t: r.t, cik, mc: r.mc, known: s?.known ?? 0 });
+    // zzz1433: also when "no debt" was only assumed because no debt line was found (Ford) — 12 of 12 checks, but on a guess
+    if (!s || s.known < s.total || fr!.years[0]?.debtAssumed || (accountsAgeDays(fr!.at) ?? 0) > FR_MAX_AGE_DAYS) need.push({ t: r.t, cik, mc: r.mc, known: s?.known ?? 0 });
   }
   const facts = await loadForensicFacts(need, notes, Math.max(0, Math.min(4 * 60_000, deadline - Date.now() - 75_000)));
   const usdPer = await usdPerUnit([...facts.values()].flatMap((x) => (x.cur ? [x.cur] : [])));

@@ -28,6 +28,7 @@ export interface FrYear {
   interest: number | null; profit: number | null; cfo: number | null;
   /** free cash flow: operating cash − capex (USA), operating + investing cash (India) */ fcf: number | null;
   cash?: number | null; curAssets?: number | null; curLiab?: number | null; recvDays?: number | null;
+  /** no debt line and no interest bill were found, so debt was taken as 0 without proof (USA, SEC frames only) */ debtAssumed?: true;
 }
 export type FrId = 'liab' | 'cover' | 'cash' | 'hole' | 'repay' | 'debt' | 'equity' | 'liabUp' | 'loss' | 'short' | 'recv' | 'borrow' | 'mcap';
 /** a warning: check, points taken off, the figure behind it */

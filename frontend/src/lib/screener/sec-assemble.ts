@@ -264,6 +264,7 @@ export function forensicYears(fd: FrameData, cik: number, A: string, IA: string)
       // no debt line at all: 0 only when there is no interest bill either
       debt: m(debt ?? (assets != null && !interest ? 0 : null)), ebit: m(ebit), ebitda: m(ebit == null ? null : ebit + Math.abs(dep ?? 0)), interest: m(interest), profit: m(profit),
       cfo: m(cfo), fcf: m(cfo == null ? null : cx != null ? cfo - Math.abs(cx) : cfo < 0 ? cfo : null), cash: m(cashAt(fd, cik, I)), curAssets: m(valueAt(fd, ASSETS_CUR, cik, I)), curLiab: m(valueAt(fd, LIAB_CUR, cik, I)),
+      ...(debt == null && assets != null && !interest ? { debtAssumed: true as const } : {}),   // zzz1433: the company's own file decides
     };
   });
 }

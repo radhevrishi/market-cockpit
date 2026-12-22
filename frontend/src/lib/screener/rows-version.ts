@@ -2,7 +2,7 @@
 // publication now records which fields its code writes; the hourly 'screener-fill-us' job rebuilds the USA once when the stored
 // snapshot is older than the code. India rebuilds every 20 minutes anyway.
 /** Raise this whenever a build starts writing a new field (or a field changes meaning). */
-export const SCREENER_ROWS_V = 1426;
+export const SCREENER_ROWS_V = 1433;
 
 /** Pure: was the stored snapshot written by older code? No snapshot at all is the first-visit build's job, not this one's. */
 export function rowsOutdated(meta: { rowsV?: unknown } | null | undefined, code = SCREENER_ROWS_V): boolean {
