@@ -1,23 +1,25 @@
 // zzz1326 — Command Center BUY SCORE (0–100): is this a good place to BUY now? Pure, from one screener snapshot row.
-//
-// What a strong technical buyer checks, in order of weight, each with a plain reason:
-//   1. Base / pattern (25) — a bullish base forming near its pivot or a fresh breakout, on daily / weekly / monthly charts. Weekly and
-//      monthly bases count more (bigger structures). Two or more timeframes agreeing = bonus. Tightness (3 weeks tight, squeeze,
-//      Darvas box, NR7) adds. A FAILED pattern subtracts.
-//   2. Trend (20) — confirmed Stage 2 (healthy), Minervini trend template, 50-day above 200-day; early in Stage 2 scores higher
-//      than a late, long-running one.
-//   3. Relative strength (20) — RS rank, the RS line at / near a new high, the RS line's own month.
-//   4. Volume / demand (15) — accumulation grade, up / down volume, pocket pivots, volume breakouts, quiet pullbacks; a pile-up of
-//      distribution days subtracts.
-//   5. Entry / not extended (20) — distance above the 50-day in ATRs (the rule traders use for "extended"), distance from the
-//      10-day EMA, how far over the pivot. A great stock 8 ATRs above its 50-day is a WAIT, not a buy.
-// Hard caps (a strong part can never hide a broken one): Stage 4 ≤ 25, Stage 3 ≤ 45, under the 200-day ≤ 40, very extended
-// (≥ 7 ATR over the 50-day) ≤ 50, Stage 2 weakening ≤ 55, distribution warning ≤ 65; grade A (75+) also needs volume ≥ 7/15 and RS ≥ 70.
-// This is a rules score from published methods (O'Neil, Minervini, Weinstein), not a back-tested forecast.
+// zzz1434 — version 2. The first version (base 25, trend 20, RS 20, volume 15, entry 20) was run on 36 past dates with 1,293 small and mid
+// caps of India and the USA (scripts/screen-proof): grade A did no better than B, its volume part pointed the wrong way in India, and a
+// sign error gave every company 3 RS points. The weights now follow what lined up with the NEXT 60 sessions in BOTH markets, and only
+// where a published reason exists:
+//   1. Leadership (35) — close to the 52-week high (14: George & Hwang 2004), RS line close to its own high (13), RS rank (8).
+//   2. Trend (25) — confirmed healthy Stage 2 (12), 8+ weeks in it (4: a young Stage 2 was NOT better), SATA stage points (9).
+//   3. Entry (25) — a calm daily range (12: low-volatility effect), not stretched over the 10-day (8: short-term reversal), nor the 50-day (5).
+//   4. Base / pattern (10) — tells you WHERE to act (the pivot); by itself it did not separate winners.
+//   5. Volume / demand (5) — context only, no proven link.
+// Hard caps: Stage 4 ≤ 25, Stage 3 ≤ 45, under the 200-day ≤ 40, 7+ ATR over the 50-day ≤ 50, Stage 2 weakening ≤ 55, distribution
+// warning ≤ 65; RS under 70 cannot be an A. Then checked ONCE on 1,290 other companies
+// (data/buy-score-proof.json, do not tune on them): India held up (grade A +4.2 points after 60 sessions, D −1.4), the USA did NOT (A −1.4, D +0.5).
+// So: a tilt in India, only a checklist in the USA. The page says so.
 import type { ScreenRow } from '@/lib/screener/types';
 import { PATTERN_META, type PatternId } from '@/lib/chart-patterns';
 import { patTagsOf, type PatTf } from '@/lib/screener/filters';
 
+/** Bump when a weight or rule changes: the daily record starts again under its own name (score-history.ts). */
+export const BUY_SCORE_VERSION = 2;
+export const BUY_MAX = { rs: 35, trend: 25, entry: 25, base: 10, volume: 5 } as const;
+export const partsText = (p: BuyScore['parts']) => `Leadership ${p.rs}/35 · Trend ${p.trend}/25 · Entry ${p.entry}/25 · Base ${p.base}/10 · Volume ${p.volume}/5`;
 export type BuyGrade = 'A' | 'B' | 'C' | 'D';
 export interface BuyScore {
   score: number; grade: BuyGrade;
@@ -99,7 +101,8 @@ function bestBase(r: ScreenRow): { pts: number; text: string | null; tfs: number
 export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): BuyScore {
   const a = r as any;
   const plus: string[] = [], minus: string[] = [];
-  // ── 1. base / pattern (25) ──
+  const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from), 0, 1);
+  // ── base / pattern: worked out on 25 points, counted as 10 ──
   const bb = bestBase(r);
   let base = bb.pts;
   if (bb.text) plus.push(bb.text);
@@ -111,31 +114,30 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
   if (a.nr7 === 7 || a.ib === 1) base += 1;
   if (bb.failed && !bb.text) { base -= 4; minus.push('a recent base failed'); }
   if (!bb.text) minus.push('no bullish base on daily / weekly / monthly');
-  base = clamp(base, 0, 25);
+  base = clamp(base, 0, 25) * 0.4;
 
-  // ── 2. trend (20) ──
+  // ── trend (25) ──
   let trend = 0;
   const st = fin(a.twSt) ? a.twSt : fin(a.stage) ? a.stage : null;
   if (st === 2) {
-    trend += a.twH === 0 ? 5 : a.twH === 1 ? 8 : 11;
-    if (fin(a.twWk)) { if (a.twWk <= 12) { trend += 2; plus.push(`early Stage 2 (${a.twWk} weeks)`); } else if (a.twWk > 52) { trend -= 2; minus.push(`late Stage 2 (${a.twWk} weeks)`); } }
+    trend += a.twH === 0 ? 5 : a.twH === 1 ? 9 : 12;
+    if (fin(a.twWk) && a.twWk >= 8) { trend += 4; plus.push(`Stage 2 held for ${a.twWk} weeks`); } else if (fin(a.twWk)) plus.push(`new Stage 2 (${a.twWk} weeks)`);
     if (a.twH === 0) minus.push('Stage 2 weakening');
-  } else if (st === 1) { trend += 4; if (a.st12 === 1) { trend += 4; plus.push('turning from Stage 1 to 2'); } }
-  if (a.ttOk === 1) { trend += 5; plus.push('trend template: all 6 rules'); } else if (fin(a.tt)) trend += a.tt * 0.6;
-  if (fin(r.sma50) && fin(r.sma200) && r.sma50 > r.sma200) trend += 2;
-  trend = clamp(trend, 0, 20);
+  } else if (st === 1) { trend += 4; if (a.st12 === 1) plus.push('turning from Stage 1 to 2'); }
+  // SATA (0–10); when it is not known, the six trend-template rules take its place
+  if (fin(a.sata)) trend += a.sata * 0.9; else if (fin(a.tt)) trend += a.tt * 1.5;
+  if (a.ttOk === 1) plus.push('trend template: all 6 rules');
+  trend = clamp(trend, 0, 25);
 
-  // ── 3. relative strength (20) ──
+  // ── leadership (35) ──
   let rsp = 0;
-  if (rs != null) { rsp += (rs / 99) * 12; if (rs >= 85) plus.push(`RS rank ${rs}`); else if (rs < 50) minus.push(`weak RS rank ${rs}`); }
-  if (fin(a.rslD)) {
-    if (a.rslD <= 5) { rsp += 5; plus.push(a.rslD === 0 ? 'RS line at a new high' : 'RS line new high in the last week'); }
-    else if (fin(a.rslG) && a.rslG <= 5) rsp += 3;
-  }
-  if (fin(a.rsl1M) && a.rsl1M > 3) { rsp += 3; plus.push(`RS line +${a.rsl1M.toFixed(0)}% in a month`); } else if (fin(a.rsl1M) && a.rsl1M < -5) rsp -= 2;
-  rsp = clamp(rsp, 0, 20);
+  const high = fin(r.px) && fin(a.hi52) && a.hi52 > 0 ? r.px / a.hi52 : null;
+  if (high != null) { rsp += 14 * ramp(high, 0.7, 1); if (high >= 0.95) plus.push(high >= 0.995 ? 'at its 52-week high' : `${((1 - high) * 100).toFixed(0)}% under its 52-week high`); else if (high < 0.75) minus.push(`${((1 - high) * 100).toFixed(0)}% under its 52-week high`); }
+  if (fin(a.rslG)) { rsp += 13 * ramp(a.rslG, -25, 0); if (a.rslD === 0) plus.push('RS line at a new high'); else if (a.rslG >= -3) plus.push('RS line close to its high'); else if (a.rslG < -20) minus.push(`RS line ${Math.abs(a.rslG).toFixed(0)}% under its high`); }
+  if (rs != null) { rsp += (rs / 99) * 8; if (rs >= 85) plus.push(`RS rank ${rs}`); else if (rs < 50) minus.push(`weak RS rank ${rs}`); }
+  rsp = clamp(rsp, 0, 35);
 
-  // ── 4. volume / demand (15) ──
+  // ── volume / demand: worked out on 15 points, counted as 5 ──
   let vol = 0;
   if (fin(a.accR)) { vol += a.accR >= 5 ? 9 : a.accR >= 4 ? 7 : a.accR >= 3 ? 4 : a.accR >= 2 ? 1 : 0; if (a.accR >= 4) plus.push(`accumulation grade ${a.accG || (a.accR >= 5 ? 'A' : 'B')}`); if (a.accR <= 2) minus.push(`accumulation grade ${a.accG || 'D'}`); }
   else if (fin(a.udv)) vol += a.udv >= 1.5 ? 6 : a.udv >= 1.2 ? 4 : a.udv >= 1 ? 2 : 0;
@@ -144,24 +146,15 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
   if (a.vdu === 1) { vol += 1.5; plus.push('quiet pullback (volume drying up)'); } else if (a.vdu === 0) { vol -= 2; minus.push('pullback on heavy volume'); }
   if (fin(a.bigUpW) && fin(a.bigDnW) && a.bigUpW > a.bigDnW) vol += 1;
   if (a.distWarn === 1) { vol -= 5; minus.push('distribution days piling up'); }
-  vol = clamp(vol, 0, 15);
+  vol = clamp(vol, 0, 15) / 3;
 
-  // ── 5. entry / not extended (20) ──
-  let entry = 10;
-  if (fin(a.x50A)) {
-    const x = a.x50A;
-    entry = x < -1 ? 6 : x <= 2 ? 20 : x <= 3.5 ? 16 : x <= 5 ? 10 : x <= 7 ? 4 : 0;
-    if (x > 5) minus.push(`extended: ${x.toFixed(1)} ATR over the 50-day`);
-    else if (x >= -1 && x <= 2) plus.push(`close to the 50-day (${x.toFixed(1)} ATR)`);
-    else if (x < -1) minus.push('under the 50-day');
-  } else if (fin(r.px) && fin(r.sma50)) {
-    const p = (r.px / r.sma50 - 1) * 100;
-    entry = p < -3 ? 6 : p <= 8 ? 18 : p <= 15 ? 12 : p <= 25 ? 6 : 0;
-    if (p > 25) minus.push(`extended: ${p.toFixed(0)}% over the 50-day`);
-  }
-  if (fin(a.x10A) && a.x10A > 3) { entry -= 3; minus.push(`stretched over the 10-day (${a.x10A.toFixed(1)} ATR)`); }
-  if (fin(r.px) && fin(a.ema21) && r.px > a.ema21 * 1.15) entry -= 2;
-  entry = clamp(entry, 0, 20);
+  // ── entry (25): calm, and not stretched. An unknown figure gives half the points, never full ones ──
+  let entry = 0;
+  if (fin(a.adrP)) { entry += 12 * (1 - ramp(a.adrP, 2.5, 7)); if (a.adrP <= 3) plus.push(`calm: moves ${a.adrP.toFixed(1)}% a day`); else if (a.adrP >= 6) minus.push(`wild: moves ${a.adrP.toFixed(1)}% a day`); } else entry += 6;
+  if (fin(a.x10A)) { entry += 8 * (1 - ramp(a.x10A, 1, 3.5)); if (a.x10A > 3) minus.push(`stretched over the 10-day (${a.x10A.toFixed(1)} ATR)`); } else entry += 4;
+  if (fin(a.x50A)) { entry += 5 * (1 - ramp(a.x50A, 3.5, 7)); if (a.x50A > 5) minus.push(`extended: ${a.x50A.toFixed(1)} ATR over the 50-day`); else if (a.x50A < -1) minus.push('under the 50-day'); }
+  else if (fin(r.px) && fin(r.sma50)) { const p = (r.px / r.sma50 - 1) * 100; entry += 5 * (1 - ramp(p, 15, 30)); if (p > 25) minus.push(`extended: ${p.toFixed(0)}% over the 50-day`); } else entry += 2.5;
+  entry = clamp(entry, 0, 25);
 
   let score = base + trend + rsp + vol + entry;
   // ── hard caps ──
@@ -173,8 +166,6 @@ export function buyScore(r: ScreenRow, rs: number | null, now = new Date()): Buy
   if (fin(a.x50A) && a.x50A >= 7) caps.push([50, 'very extended']);
   if (st === 2 && a.twH === 0) caps.push([55, 'Stage 2 weakening']);
   if (a.distWarn === 1) caps.push([65, 'distribution warning']);
-  // grade A needs demand and leadership, not just a nice shape
-  if (vol < 7) caps.push([74, 'volume not confirming (A needs accumulation)']);
   if (rs == null || rs < 70) caps.push([74, 'RS under 70 (A needs a leader)']);
   let cap: string | null = null;
   for (const [c, why] of caps) if (score > c) { score = c; cap = `${why} — capped at ${c}`; }

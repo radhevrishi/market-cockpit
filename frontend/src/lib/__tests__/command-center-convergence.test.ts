@@ -5,7 +5,7 @@ import type {ScreenRow} from '../screener/types';
 import type {CcCtx} from '../command-center/screens';
 const row=(p:Partial<ScreenRow>)=>p as ScreenRow;
 const ctx:CcCtx={market:'US',now:new Date('2026-12-03T20:00:00Z'),smallMid:true,liquidOnly:false,sessionDone:1};
-const base=row({t:'GOOD',px:105,scanPx:105,sma50:100,sma200:80,ema200:80,atrP:3,adrP:4,mc:1000,avgVol10:2e6,twSt:2,twH:2,twWk:5,ttOk:1,rsR:95,rslD:0,accR:5,ppD:0,wt3:3,sqzF:1,dvx:1,revQYoY:30,epsQYoY:35,opmTTM:20,roceTTM:20,de:0.1});
+const base=row({hi52:104,rslG:-2,sata:8,t:'GOOD',px:105,scanPx:105,sma50:100,sma200:80,ema200:80,atrP:3,adrP:4,mc:1000,avgVol10:2e6,twSt:2,twH:2,twWk:5,ttOk:1,rsR:95,rslD:0,accR:5,ppD:0,wt3:3,sqzF:1,dvx:1,revQYoY:30,epsQYoY:35,opmTTM:20,roceTTM:20,de:0.1});
 const hits:ScreenHit[]=[{id:'rs-stage2',name:'RS',family:'Trend'},{id:'trend-template',name:'Trend',family:'Trend'},{id:'pocket-pivot',name:'Pivot',family:'Demand'},{id:'tight',name:'Tight',family:'Setup'}];
 test('entry gates use actual price distance and ATR, not stale stored x50A',()=>{
  assert.equal(entryWindow(base)?.ok,true);

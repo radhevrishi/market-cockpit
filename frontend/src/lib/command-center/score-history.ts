@@ -1,9 +1,10 @@
 // Immutable forward score observations. No historical scores are reconstructed from today's universe.
 import type {ScreenRow,ScreenMarket} from '../screener/types';
-import {buyScore} from './buy-score';
+import {buyScore,BUY_SCORE_VERSION} from './buy-score';
 import {rsRanks} from '../screener/rs-rank';
 import {addDays,isTradingDay,marketDate,prevTradingDay,sessionCloseUtc,lastCompletedSession} from '../exchange-calendar';
-export const SCORE_HISTORY_KIND='cc-score-v1';
+/** One record per version of the rules: scores of two versions are never mixed (zzz1434; the v1 days stay stored). */
+export const SCORE_HISTORY_KIND=`cc-score-v${BUY_SCORE_VERSION}`;
 export type ScorePoint=[ticker:string,score:number|null,gross:number|null];
 export interface ScoreDay {date:string;observedAt:string;universe:number;/** zzz1409d — companies with a score */scored?:number;points:ScorePoint[]}
 type Previous={prevD?:string|null;prevClose?:number|null};

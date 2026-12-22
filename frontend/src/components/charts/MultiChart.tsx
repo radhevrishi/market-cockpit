@@ -516,7 +516,7 @@ export const MULTICHART_CSS = EVENTS_CSS + `
 .mc-mgrid[data-n="1"] { grid-template-columns: 1fr; }
 .mc-mgrid[data-n="2"] { grid-template-columns: 1fr 1fr; }
 .mc-mgrid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-rows: auto auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-mcell { border: 1px solid var(--mc-border-2); border-radius: 10px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; min-height: 340px; background: var(--mc-bg-0); overflow: hidden; }
 .mc-mcell-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--mc-border-3); flex-wrap: wrap; }
 .mc-mcell-info { padding: 4px 10px; font-size: 12.5px; color: var(--mc-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-mcell-info .dim, .mc-mtop .dim { color: var(--mc-text-3); }
@@ -538,6 +538,19 @@ export const MULTICHART_CSS = EVENTS_CSS + `
 .mc-merr { position: absolute; inset: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; font-size: 13px; color: var(--mc-text-1); background: color-mix(in srgb, var(--mc-bg-0) 92%, transparent); }
 .mc-merr button { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 @media (max-width: 900px) { .mc-mgrid[data-n="2"], .mc-mgrid[data-n="4"] { grid-template-columns: 1fr; grid-template-rows: none; } .mc-mcell { min-height: 380px; } }
+/* zzz1434 — phone: the toolbar was wider than the screen (the price scale was cut off) and the chips lay over the candles: one swipeable line each */
+@media (max-width: 700px) {
+  .mc-mcell-hd { flex-wrap: nowrap; overflow-x: auto; }
+  .mc-mcell-hd > * { flex: none; }
+  .mc-mcell-vw { flex-wrap: nowrap; overflow-x: auto; }
+  .mc-mcell-vw > span { overflow: visible; max-width: none; flex: none; }
+  /* no overflow here: the details panel of a chip hangs from this row */
+  .mc-mcell .mc-overlay-row[data-testid][data-testid] { flex-wrap: nowrap !important; }
+  .mc-mcell .mc-overlay-row > div { flex: 1 1 0 !important; min-width: 0 !important; }
+  .mc-mcell .mc-overlay-row > div > div[data-testid$="-banner"][data-testid] { flex-wrap: nowrap !important; }
+  .mc-mcell .mc-overlay-row > div > div > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .mc-mcell .mc-overlay-row > div > div > button:nth-of-type(2) { display: none; }
+}
 `;
 
 export default function MultiChart() {

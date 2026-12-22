@@ -9,9 +9,9 @@ const COL = { pos: '#10B981', neg: '#EF4444', muted: 'var(--mc-text-3)' } as con
 
 export function CompanyBrief({ market, ticker }: { market: 'IN' | 'US'; ticker: string }) {
   const k = `${market}:${ticker}`;
-  const [on, setOn] = useState(true);
+  const [on, setOn] = useState(false);
   const [lines, setLines] = useState<Line[] | null | undefined>(() => memo.get(k));
-  useEffect(() => { try { if (localStorage.getItem(KEY) === 'off') setOn(false); } catch { /* */ } }, []);
+  useEffect(() => { try { if (localStorage.getItem(KEY) === 'on') setOn(true); } catch { /* */ } }, []);
   useEffect(() => {
     if (!on) return;
     if (memo.has(k)) { setLines(memo.get(k)); return; }

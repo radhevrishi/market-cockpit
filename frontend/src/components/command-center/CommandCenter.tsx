@@ -59,7 +59,7 @@ import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
-import { buyScore, BUY_COLOR, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
+import { buyScore, BUY_COLOR, partsText, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { readForensic } from '@/lib/forensic-risk';   // zzz1419
 import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';
 import { createAlertApi } from '@/lib/alerts/client';
@@ -215,6 +215,10 @@ export default function CommandCenter() {
   const [topGroups, setTopGroups] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('active');
   const [notesOpen, setNotesOpen] = useState(false);
+  // zzz1434 — 24 screen buttons and nine filters left room for seven companies: both fold to one line and open on a click
+  const [screensOpen, setScreensOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), [optsOpen, setOptsOpen] = useState(false);
+  const chartsRef = useRef<HTMLElement | null>(null);
+  useEffect(() => { setScreensOpen(false); }, [L.screen]);
   // Chart-first layout: do not restore an expanded panel from a previous visit.
   const [detailsOpen, setDetailsOpen] = useState(false);
   const review = useReview(m);
@@ -685,13 +689,18 @@ export default function CommandCenter() {
     if (urls.length) prefetchCharts([...new Set(urls)]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx, sorted, m, shownCells.map((c) => c.tf).join()]);
+  const filtersOn = noMarketFilters ? 0 : [techOnly, bothStrong, noDanger, topGroups, minBuy > 0, reviewFilter !== 'active'].filter(Boolean).length;
+  const pickScreen = (id: string) => { save({ screen: id }); setSym(null); setSort(id === CONVERGENCE_ID ? { k: 'convergence', d: -1 } : CC_SCREENS.some((x) => x.id === id) ? { k: 'buy', d: -1 } : null); if (id === PORTFOLIO_ID) setReviewFilter('all'); };
+  const screenName = newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
+    : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
+    : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
   const cols = `${L.leftW}px 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
       <style>{MULTICHART_CSS}{CC_CSS}</style>
-      <div className="mc-cc-top">
+      <div className={`mc-cc-top${optsOpen ? ' opts' : ''}`}>
         <NavLink href="/" className="mc-mlink" title="Home (the Command Center hides the site menus)">← Home</NavLink>
         <NavLink href="/charts" className="mc-mlink">Charts</NavLink>
         <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
@@ -700,6 +709,7 @@ export default function CommandCenter() {
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(trendScreen ? { screen: 'ss:' + trendScreenId(trendScreen, x) } : x === 'IN' && commoditiesMode ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
         </span>
+        <button type="button" className="mc-cc-btn mc-cc-optbtn" aria-expanded={optsOpen} onClick={() => setOptsOpen((v) => !v)}>Options {optsOpen ? '▴' : '▾'}</button>
         <label className="mc-mchk" title={`Only companies worth ${CAP_BAND[m].text}`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.smallMid} onChange={(e) => save({ smallMid: e.target.checked })} /> Small &amp; mid caps ({CAP_BAND[m].text})</label>
         <label className="mc-mchk" title={`Only names traded ${LIQ_TEXT[m]} (20-session average)`}><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && L.liquidOnly} onChange={(e) => save({ liquidOnly: e.target.checked })} /> Liquid only ({LIQ_TEXT[m]})</label>
         <span className="mc-mseg" role="group" aria-label="How many charts">
@@ -717,7 +727,13 @@ export default function CommandCenter() {
       <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
         {/* ── screener ── */}
         <section className="mc-cc-pane" aria-label="Screener">
-          <div className="mc-cc-chips" role="group" aria-label="Screens">
+          <div className="mc-cc-pick">
+            <button type="button" className="mc-cc-btn mc-cc-now" aria-expanded={screensOpen} aria-controls="mc-cc-screens" onClick={() => setScreensOpen((v) => !v)}><b>{screenName}</b> <span className="dim">{screensOpen ? 'close ▴' : 'all screens ▾'}</span></button>
+            <div className="mc-cc-chips quick" role="group" aria-label="Often used screens">
+              {([[NEW_SETUPS_ID, 'New'], ['rs-stage2', 'Leaders'], ['strong-close', 'Strong closes'], [CONVERGENCE_ID, 'Prime'], [PORTFOLIO_ID, 'My book']] as const).filter(([id]) => id !== L.screen).slice(0, 4).map(([id, text]) => <button key={id} type="button" onClick={() => pickScreen(id)}>{text}</button>)}
+            </div>
+          </div>
+          <div id="mc-cc-screens" hidden={!screensOpen} className="mc-cc-chips" role="group" aria-label="Screens">
             <button type="button" aria-pressed={newSetups} onClick={() => { save({ screen: NEW_SETUPS_ID }); setSort(null); setSym(null); }}>
               New Stocks <small>· 7 days</small>
             </button>
@@ -747,14 +763,13 @@ export default function CommandCenter() {
             <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSort(null); }}>Commodities</button>
           </div>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
-          <select className="mc-min" value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders || portfolio || trendScreen ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
+          <select className="mc-min" hidden={!screensOpen} value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders || portfolio || trendScreen ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
             <option value="">More: any Stock Screener screen…</option>
             {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
             <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
             <optgroup label="Support entries — shared Entry Desk engine">{SUPPORT_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
             <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
           </select>
-          <div><ScoreHistory market={m}/></div>
           <div className="mc-cc-plain">
             {ibdLeaders ? <>
               {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">
@@ -824,6 +839,10 @@ export default function CommandCenter() {
             {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
+            <button type="button" className="mc-cc-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>Filters{filtersOn ? ` (${filtersOn} on)` : ''} {filtersOpen ? '▴' : '▾'}</button>
+            {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
+          </div>
+          <div className="mc-cc-count" hidden={!filtersOpen}>
             <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
             {techOnly&&!noMarketFilters&&<span className="dim" role="status">{techList?.market!==m?'Reading Technicals…':techList.tickers.length?techKeys.size+' symbols · '+techList.source:techList.error||'No Technicals symbols found'}</span>}
             <select className="mc-min" aria-label="Review status filter" value={reviewFilter} onChange={e => setReviewFilter(e.target.value as ReviewFilter)}>
@@ -837,9 +856,9 @@ export default function CommandCenter() {
             <select className="mc-min" disabled={noMarketFilters} value={noMarketFilters ? 0 : minBuy} onChange={(e) => setMinBuy(Number(e.target.value))} title="Only names with at least this buy score" aria-label="Minimum buy score">
               <option value={0}>Any buy score</option><option value={45}>Buy ≥ 45</option><option value={60}>Buy ≥ 60 (B)</option><option value={75}>Buy ≥ 75 (A)</option>
             </select>
-            {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
+            <ScoreHistory market={m}/>
           </div>
-          {rows && !commoditiesMode && <WhyMissing key={m} testId="cc-why" check={whyCheck} scope={whyScope} style={{ padding: '4px 10px', maxHeight: '45%', overflow: 'auto', flex: '0 0 auto' }} />}
+          {filtersOpen && rows && !commoditiesMode && <WhyMissing key={m} testId="cc-why" check={whyCheck} scope={whyScope} style={{ padding: '4px 10px', maxHeight: '45%', overflow: 'auto', flex: '0 0 auto' }} />}
           {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
@@ -859,7 +878,7 @@ export default function CommandCenter() {
                     const sourceDetail = reference ? [reference.industry, ibdRanks.has(key) ? 'In portal top 50' : model?.reason || 'Ticker unavailable'].join(' · ')
                       : ibdLeaders ? r.ind || r.sec : shortlist ? sourceDetails.get(key) : aiSetups && aiSources.includes(aiSource) ? aiByTicker.get(key)?.[0]?.detail : undefined;
                     return (
-                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); listRef.current?.focus(); } }}>
+                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); if (window.innerWidth <= 1100) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }}>
                         <td className="dim">{reference?.rank ?? (ibdLeaders ? model?.rank : null) ?? i + 1}</td>
                         <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{sourceDetail ? ' · ' + sourceDetail : ''}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{review.record(r.t).status?' · '+review.record(r.t).status:''}{review.record(r.t).note?' · NOTE':''}</div></td>
                         {newSetups && <td>{(recentByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).slice(0, 1).map(h => (
@@ -867,7 +886,7 @@ export default function CommandCenter() {
                         ))}</td>}
                         {convergence&&<><td className="n" title="45% technical + 25% independent family confirmation + 15% business + 10% entry + 5% industry">{convergenceOf.get(r.t)?.score??'—'}</td><td className="n" title={convergenceOf.get(r.t)?.hits.map(h=>h.name+' ('+(h.family??'context only')+')').join('\n')}>{convergenceOf.get(r.t)?.families.length??0}/{convergenceOf.get(r.t)?.hits.length??0}</td><td className="n" title={convergenceOf.get(r.t)?.quoted?'Fresh quote; snapshot indicators':'Snapshot price; not live-verified'}>{pct(convergenceOf.get(r.t)?.window.pct)}{convergenceOf.get(r.t)?.quoted?' ●':''}</td></>}
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
-                        <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}Base ${b.parts.base}/25 · Trend ${b.parts.trend}/20 · RS ${b.parts.rs}/20 · Volume ${b.parts.volume}/15 · Entry ${b.parts.entry}/20${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
+                        <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}${partsText(b.parts)}${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}{'venue' in v && v.venue && <small> · {v.venue}</small>}</b>:<span className="dim" title={tableVolume[r.t]?.warnings[0] ?? (missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Reading completed daily chart bars' : 'No recent verified volume score. Select this stock to check its chart evidence.')}>{missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Loading…' : 'N/A'}</span>})()}</td>
                         <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
@@ -895,17 +914,18 @@ export default function CommandCenter() {
             <span>Page {page + 1} of {pageCount}</span>
             <button type="button" className="mc-cc-btn" disabled={page + 1 === pageCount} onClick={() => { setOtherPage(page + 1); if (listRef.current) listRef.current.scrollTop = 0; }}>Next page</button>
           </div>}
-          <div className="mc-cc-foot dim">Volume Score uses completed daily bars; selected stocks may include results evidence; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
+          <div className="mc-cc-foot dim">{m === 'IN' ? 'Buy score: in our past test higher grades did a little better in India. ' : 'Buy score: in our past test high grades did not do better in the USA, so use it as a checklist. '}Volume Score uses completed daily bars; selected stocks may include results evidence; * delayed · ↑ ↓ moves through the list · 1–5 flag, 0 clear, W watchlist, N note · <NavLink href={ssScreen ? `/stock-screener` : '/stock-screener'} className="mc-mlink">Stock Screener ↗</NavLink></div>
           </>}
         </section>
         <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize screener" onPointerDown={drag('l')} />
 
         {/* ── charts ── */}
-        <section className="mc-cc-charts" aria-label="Charts">
+        <section className="mc-cc-charts" aria-label="Charts" ref={chartsRef}>
+          <button type="button" className="mc-cc-btn mc-cc-back" onClick={() => rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>↑ Back to the list</button>
           {commodityChart && <div className="mc-cc-plain dim">Buy, Volume and VCP scores are worked out for listed stocks only — futures are not scored.</div>}
           {sym && !commodityChart && <div className="mc-cc-nav">
             {/* zzz1405 — Buy score always visible beside Volume / VCP (it sat only in the folded stock details) */}
-            <span title={symBuy ? `${symBuy.verdict}${symBuy.cap ? ' · ' + symBuy.cap : ''}\nBase ${symBuy.parts.base}/25 · Trend ${symBuy.parts.trend}/20 · RS ${symBuy.parts.rs}/20 · Volume ${symBuy.parts.volume}/15 · Entry ${symBuy.parts.entry}/20` : 'Not in the current screener snapshot, so the Buy score cannot be worked out'}
+            <span title={symBuy ? `${symBuy.verdict}${symBuy.cap ? ' · ' + symBuy.cap : ''}\n${partsText(symBuy.parts)}` : 'Not in the current screener snapshot, so the Buy score cannot be worked out'}
               style={{display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap',fontSize:12,lineHeight:1.3,padding:'4px 8px',border:'1px solid var(--mc-border-2,#94a3b8)',borderRadius:5}}>
               <b>Buy score</b>{symBuy ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span> : <span className="dim">— not in snapshot</span>}
             </span>
@@ -948,7 +968,7 @@ export default function CommandCenter() {
           {symBuy && <div className="mc-cc-buyrow">
             <span className="mc-cc-buy big" style={{ background: BUY_COLOR[symBuy.grade] }}>{symBuy.score}</span>
             <span><b>{symBuy.verdict}</b>{symBuy.pattern ? <span className="dim"> · {symBuy.pattern}</span> : null}{symBuy.cap ? <span style={{ color: '#D97706' }}> · {symBuy.cap}</span> : null}
-              <span className="dim"> · Base {symBuy.parts.base}/25 · Trend {symBuy.parts.trend}/20 · RS {symBuy.parts.rs}/20 · Volume {symBuy.parts.volume}/15 · Entry {symBuy.parts.entry}/20</span>
+              <span className="dim"> · {partsText(symBuy.parts)}</span>
               <br /><span style={{ color: '#089981' }}>+ {symBuy.plus.slice(0, 5).join(' · ') || '—'}</span>
               {symBuy.minus.length ? <span style={{ color: '#F23645' }}>{'  '}− {symBuy.minus.slice(0, 4).join(' · ')}</span> : null}</span>
           </div>}
@@ -999,6 +1019,10 @@ const CC_CSS = `
 .mc-cc-chips > button b { color: var(--mc-text-3); font-weight: 700; margin-right: 2px; }
 .mc-cc-chips > button[aria-pressed="true"] { background: var(--mc-accent); border-color: var(--mc-accent); color: #fff; }
 .mc-cc-chips > button[aria-pressed="true"] b { color: #fff; }
+.mc-cc [hidden] { display: none !important; }
+.mc-cc-pick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-cc-now { font-size: 14px; padding: 5px 12px; border-color: var(--mc-accent); }
+.mc-cc-optbtn, .mc-cc-back { display: none; }
 .mc-cc-plain { font-size: 12.5px; color: var(--mc-text-2); line-height: 1.35; }
 .mc-cc-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .mc-cc-count > span, .mc-cc-count > label, .mc-cc-count > button { white-space: nowrap; }
@@ -1040,19 +1064,37 @@ const CC_CSS = `
 .mc-cc-stat i { font-style: normal; font-size: 10.5px; color: var(--mc-text-3); text-transform: uppercase; letter-spacing: .03em; }
 .mc-cc-stat b { font-size: 13px; color: var(--mc-text-0); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mc-cc-stat.good b { color: #089981; } .mc-cc-stat.bad b { color: #F23645; } .mc-cc-stat.warn b { color: #D97706; }
-.mc-cc-charts .mc-mgrid { min-height: 0; }
+.mc-cc-charts { overflow-y: auto; }
+.mc-cc-charts .mc-mgrid { flex: 1 0 auto; min-height: min(620px, 76vh); }
+.mc-cc-chart-fund .mc-cc-stat { flex-direction: row; align-items: baseline; gap: 5px; border: 0; padding: 0 8px 0 0; min-width: 0; }
+.mc-cc-chart-fund .mc-cc-stat i { text-transform: none; font-size: 12px; letter-spacing: 0; }
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; flex-shrink: 0; }
 .mc-cc-detail-toggle { margin-left: auto; white-space: nowrap; }
 .mc-cc-details:not([hidden]) { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; max-height: 48%; min-height: 0; overflow: auto; padding: 2px 0; }
 .mc-cc-details[hidden] { display: none; }
 @media (max-width: 1100px) {
-  .mc-cc { height: auto; }
-  .mc-cc-body { grid-template-columns: 1fr !important; gap: 10px; }
+  .mc-cc { height: auto; min-height: 0; overflow: visible; grid-template-rows: auto auto; }
+  .mc-cc-body { grid-template-columns: minmax(0,1fr) !important; gap: 10px; }
   .mc-cc-split { display: none; }
-  .mc-cc-pane { max-height: 460px; }
-  .mc-cc-charts .mc-mcell { min-height: 380px; }
-  .mc-cc-details:not([hidden]) { max-height: 50vh; }
+  .mc-cc-pane { overflow: visible; }
+  .mc-cc-list { flex: none; height: min(56vh, 520px); }
+  .mc-cc-charts { overflow: visible; }
+  .mc-cc-charts > * { order: 3; flex: none; }   /* the chart comes right under the name; figures, brief and results follow it */
+  .mc-cc-charts > .mc-cc-back { align-self: flex-start; }
+  .mc-cc-charts > .mc-cc-back, .mc-cc-charts > .mc-cc-nav { order: 1; }
+  .mc-cc-charts > .mc-mgrid { order: 2; }
+  .mc-cc-charts .mc-mgrid { height: auto; min-height: 0; }
+  .mc-cc-charts .mc-mcell { height: 78vh; min-height: 560px; }
+  .mc-cc-back { display: inline-block; }
+  .mc-cc-details:not([hidden]) { max-height: 60vh; }
+}
+@media (max-width: 700px) {
+  .mc-cc-optbtn { display: inline-block; }
+  .mc-cc-top:not(.opts) > .mc-mlink, .mc-cc-top:not(.opts) > .mc-mchk, .mc-cc-top:not(.opts) > .mc-mseg:not([aria-label="Market"]) { display: none; }
+  .mc-cc-top:not(.opts) > button:last-child { display: none; }
+  .mc-cc-chips.quick { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .mc-cc-chips.quick > button { white-space: nowrap; }
 }
 `;
 

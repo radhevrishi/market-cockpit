@@ -99,7 +99,7 @@ test('zzz1325 fundamentals row is always complete: gross profit growth shown, bl
 // zzz1326 — buy score
 import { buyScore } from '@/lib/command-center/buy-score';
 test('buy score: clean Stage 2 base near the 50-day beats an extended name; caps bind', () => {
-  const good: any = { t: 'GOOD', px: 100, sma50: 95, sma200: 80, ema200: 82, twSt: 2, twH: 2, twWk: 8, ttOk: 1, rslD: 0, accR: 5, accG: 'A', x50A: 1.2, wt3: 3,
+  const good: any = { t: 'GOOD', px: 100, sma50: 95, sma200: 80, ema200: 82, twSt: 2, twH: 2, twWk: 8, ttOk: 1, rslD: 0, rslG: 0, hi52: 102, sata: 9, adrP: 3, x10A: 0.5, accR: 5, accG: 'A', x50A: 1.2, wt3: 3,
     pat: [{ id: 'vcp', b: 'U', s: 'f', c: 80, p: 102, d: -2 }] };
   const ext: any = { ...good, t: 'EXT', x50A: 8.5, x10A: 4 };
   const g = buyScore(good, 92), e = buyScore(ext, 92);
