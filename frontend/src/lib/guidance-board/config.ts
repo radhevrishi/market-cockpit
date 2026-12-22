@@ -1,6 +1,6 @@
 // zzz1429 — Guidance board: every weight and limit in one place. The weights are a judgement, not a tested optimum; the page tests them.
 import type { GbMarket, GbPartKey } from './types';
-export const GB_VERSION = 1;
+export const GB_VERSION = 2;
 export const WEIGHT: Record<GbPartKey, number> = { size: 25, breadth: 5, beat: 15, street: 15, record: 10, revisions: 15, answer: 10, room: 5 };
 export const PART_NAME: Record<GbPartKey, string> = { size: 'Size of the raise', breadth: 'How many measures', beat: 'More than the beat', street: 'Against analysts', record: 'Track record', revisions: 'Analysts follow', answer: 'Market’s answer', room: 'Not stretched' };
 /** parts known on the day of the announcement: only these may be tested against later prices */

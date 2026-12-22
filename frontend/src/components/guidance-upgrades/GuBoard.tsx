@@ -14,7 +14,7 @@ import { saveFile } from '@/components/rotation/bits';
 export const sgn = (v: number | null | undefined, u = '%', dp = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}${u}`);
 export const tone = (v: number | null | undefined) => (v == null ? R.faint : v > 0 ? R.green : v < 0 ? R.red : R.dim);
 export const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const KIND_TONE: Record<GbKind, string> = { RAISE: R.green, CUT: R.red, MIXED: R.amber, REAFFIRM: R.grey, INITIATE: R.violet };
+const KIND_TONE: Record<GbKind, string> = { RAISE: R.green, CUT: R.red, MIXED: R.amber, REAFFIRM: R.grey, INITIATE: R.violet, UNSURE: R.amber };
 const BEAT = { MORE: ['More than the beat', R.green], NO_BEAT: ['Raised without a beat', R.green], SAME: ['Beat passed on', R.dim], LESS: ['Less than the beat', R.amber] } as const;
 const SEEN = 'mc:gu-board-seen:v1', PAGE = 40;
 
@@ -61,7 +61,7 @@ export function GuBoard({ held }: { held: string[] }) {
   const rows = useMemo(() => filterRows(all, f, { now, held: heldSet, seenAt }), [all, f, now, heldSet, seenAt]);
   const sectors = useMemo(() => [...new Set(all.filter((r) => f.market === 'ALL' || r.m === f.market).map((r) => r.sec).filter((s): s is string => !!s))].sort(), [all, f.market]);
   const fresh = useMemo(() => (seenAt ? all.filter((r) => r.first && r.first > seenAt && r.k !== 'INITIATE').length : 0), [all, seenAt]);
-  const counts = useMemo(() => { const w = filterRows(all, { ...f, kind: 'ALL', q: '' }, { now, held: heldSet, seenAt }); return { RAISE: w.filter((r) => r.k === 'RAISE' && !r.newer).length, CUT: w.filter((r) => r.k === 'CUT' || r.k === 'MIXED').length, REST: w.filter((r) => r.k === 'REAFFIRM' || r.k === 'INITIATE').length, ALL: w.length }; }, [all, f, now, heldSet, seenAt]);
+  const counts = useMemo(() => { const w = filterRows(all, { ...f, kind: 'ALL', q: '' }, { now, held: heldSet, seenAt }); return { RAISE: w.filter((r) => r.k === 'RAISE' && !r.newer).length, CUT: w.filter((r) => r.k === 'CUT' || r.k === 'MIXED').length, REST: w.filter((r) => r.k === 'REAFFIRM' || r.k === 'INITIATE').length, CHECK: w.filter((r) => r.k === 'UNSURE').length, ALL: w.length }; }, [all, f, now, heldSet, seenAt]);
   const shown = rows.slice(0, n);
   const key = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,select,textarea,button,a')) return;
@@ -86,7 +86,7 @@ export function GuBoard({ held }: { held: string[] }) {
         {fresh > 0 && <button type="button" style={btn(R.violet, f.fresh)} onClick={() => set({ fresh: !f.fresh, kind: 'ALL', cap: 'ALL' })}>{fresh} new since your last visit</button>}
       </div>
       <div className="gu-noprint" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {([['RAISE', 'Raises'], ['CUT', 'Cuts and mixed'], ['REST', 'Repeated and first'], ['ALL', 'All']] as const).map(([k, l]) => <Pick key={k} on={f.kind === k} onClick={() => set({ kind: k })}>{l} ({counts[k]})</Pick>)}
+        {([['RAISE', 'Raises'], ['CUT', 'Cuts and mixed'], ['REST', 'Repeated and first'], ['CHECK', 'To check'], ['ALL', 'All']] as const).map(([k, l]) => <Pick key={k} on={f.kind === k} onClick={() => set({ kind: k })}>{l} ({counts[k]})</Pick>)}
         <span aria-hidden style={{ width: 8 }} />
         {([['ALL', 'India + USA'], ['IN', 'India'], ['US', 'USA']] as const).map(([k, l]) => <Pick key={k} on={f.market === k} onClick={() => set({ market: k, sector: '' })}>{l}</Pick>)}
         <span aria-hidden style={{ width: 8 }} />
@@ -101,6 +101,7 @@ export function GuBoard({ held }: { held: string[] }) {
         <button type="button" style={btn(R.dim)} onClick={() => saveFile(`guidance-board-${now.slice(0, 10)}.csv`, boardCsv(rows, fx))}>Save as CSV</button>
         <span style={{ fontSize: 12, color: R.dim }}>{rows.length} {rows.length === 1 ? 'row' : 'rows'}.<span className="gub-wide"> Keys: J and K move, Enter opens.</span></span>
       </div>
+      {f.kind === 'CHECK' && <div style={{ fontSize: 13, color: R.dim }}>Old and new figures differ here, but the company’s words do not say that this guide moved: they may belong to two different measures. Open a row to read both sentences. These rows have no score and are not in the test below.</div>}
       <div className="gu-scroll" style={box({ padding: 0 })} tabIndex={0} onKeyDown={key} aria-label="Guidance board">
         <table className="gub-main" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>

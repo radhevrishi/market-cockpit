@@ -34,13 +34,14 @@ export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[],
   const out = now.map((r) => {
     const o = by.get(r.id); if (!o) return r;
     const ch = r.ch.map((c) => { const k = o.ch.find((x) => x.m === c.m && x.per === c.per && x.name === c.name && x.u === c.u); return k?.est != null ? { ...c, est: k.est } : c; });
-    return { ...r, ch, first: o.first, beat: o.beat ?? r.beat, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
+    return { ...r, ch, first: o.first, beat: o.beat ?? r.beat, jv: o.jv, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
   });
   const ids = new Set(now.map((r) => r.id));
   for (const r of old) if (!ids.has(r.id) && (r.d < from || !whole)) out.push(r);
   return out.filter((r) => daysBetween(r.d, today) <= KEEP_DAYS).sort((a, b) => b.d.localeCompare(a.d) || a.t.localeCompare(b.t));
 }
 
+const JOIN_V = 2;
 const FIG: Record<string, string[]> = { revenue: ['REVENUE'], eps: ['EPS', 'ADJ_EPS'], ebitda: ['EBITDA'], operating_income: ['EBIT'], net_income: ['NET_PROFIT'], free_cash_flow: ['FCF'] };
 const per = (p: unknown) => String(p ?? '').toUpperCase().replace(/\s+/g, ' ').replace(/FY(?:20)?(\d{2})\b/, 'FY$1').trim();
 const DIV: Record<string, number> = { B: 1e9, M: 1e6, K: 1e3, '': 1 };
@@ -49,10 +50,10 @@ export function joinGraded(r: GbRecord, row: any): GbRecord {
   const g = row?.grade_input ?? {}, figs: any[] = Array.isArray(row?.guidance_figures) ? row.guidance_figures : [];
   const ch: GbChange[] = r.ch.map((c) => {
     if (c.est != null || c.pct) return c;
-    const f = figs.find((x) => FIG[x?.metric]?.includes(c.m) && per(x.period) === per(c.per) && isNum(x.est) && (c.m !== 'ADJ_EPS' || x.basis === 'adjusted') && (c.m !== 'EPS' || x.basis !== 'adjusted'));
+    const f = figs.find((x) => FIG[x?.metric]?.includes(c.m) && (per(x.period_label) === per(c.per) || (/^(FULL[- ]YEAR)?$/.test(per(x.period_label)) && /^FY/.test(c.per))) && isNum(x.est) && (c.m !== 'ADJ_EPS' || (x.basis === 'adjusted' && /^Adj/.test(c.name))) && (c.m !== 'EPS' || x.basis !== 'adjusted'));
     return f && DIV[c.u] ? { ...c, est: Math.round((f.est / DIV[c.u]) * 10_000) / 10_000 } : c;
   });
-  return { ...r, ch, beat: { eps: isNum(g.consensus_beat_abs) ? g.consensus_beat_abs : null, revPct: isNum(g.revenue_beat_pct) ? g.revenue_beat_pct : null, revM: isNum(row?.revenue_curr_musd) ? row.revenue_curr_musd : null } };
+  return { ...r, ch, jv: JOIN_V, beat: { eps: isNum(g.consensus_beat_abs) ? g.consensus_beat_abs : null, revPct: isNum(g.revenue_beat_pct) ? g.revenue_beat_pct : null, revM: isNum(row?.revenue_curr_musd) ? row.revenue_curr_musd : null } };
 }
 /** Next year's EPS estimate now against the one before the announcement. The starting value is kept once seen; the fiscal year too. */
 export function readEstimate(rows: readonly EstimateTrendRow[], date: string, now: Date, old: GbEst | null | undefined): GbEst | null {
@@ -110,7 +111,7 @@ export function assemble(m: GbMarket, recs: readonly GbRecord[], x: Extra, now: 
   const rows: GbRow[] = recs.map((r) => {
     const s = x.snap.get(r.t), h = head(r), size = r.ch[h]?.e ?? null, own = byT.get(r.t)!, cred = credibility(earlier(r.t, r.d, own, x.led.get(r.t) || []), base);
     const bc = beatCheck(r.ch, r.beat), gap = streetGap(r.ch), e = r.k === 'RAISE' ? exp(size) : null, ext50 = s && isNum(s.px) && isNum(s.sma50) && s.sma50 > 0 ? Math.round((s.px / s.sma50 - 1) * 1000) / 10 : null;
-    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE').map((o) => o.d).sort().pop() ?? null;
+    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE' && o.k !== 'UNSURE').map((o) => o.d).sort().pop() ?? null;
     const sc = (r.k === 'RAISE' || r.k === 'MIXED') && r.ch.length ? scoreOf(partsOf({ r, cred, bc, gap, exp: e, ext50 }), freshness(r.d, today)) : null;
     return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: isNum(s?.mc) ? s!.mc : null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50, fsc: s?.fsc ?? null, head: h, bc, gap, cred, sc, exp: e, tide: null, newer: later, stop: r.k === 'RAISE' || r.k === 'MIXED' ? stopsOf(r, h) : [] };
   });
@@ -138,14 +139,14 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
 
   // the results of the day (USA): only for statements that do not have them yet
   if (m === 'US') {
-    const want = new Set<string>(); for (const r of recs) if (!r.beat && daysBetween(r.d, today) <= 125) for (let k = -1; k <= 3; k++) want.add(new Date(Date.parse(r.d) + k * DAY).toISOString().slice(0, 10));
-    const days = [...want].filter((d) => d <= today && ![0, 6].includes(new Date(d).getUTCDay())).sort().reverse(), by = new Map<string, Array<{ d: string; row: any }>>(), need = new Set(recs.filter((r) => !r.beat).map((r) => r.t));
+    const want = new Set<string>(); for (const r of recs) if (r.jv !== JOIN_V && daysBetween(r.d, today) <= 125) for (let k = -1; k <= 3; k++) want.add(new Date(Date.parse(r.d) + k * DAY).toISOString().slice(0, 10));
+    const days = [...want].filter((d) => d <= today && ![0, 6].includes(new Date(d).getUTCDay())).sort().reverse(), by = new Map<string, Array<{ d: string; row: any }>>(), need = new Set(recs.filter((r) => r.jv !== JOIN_V).map((r) => r.t));
     for (let i = 0; i < days.length && Date.now() < t0 + budgetMs / 3; i += 10) {
       const s = await loadUsSessions(days.slice(i, i + 10), [US_ENGINE_VERSION, ...US_ENGINE_PREVIOUS_VERSIONS.slice(0, 2)], kvMGet, 5, { concurrency: 2, budgetMs: 20_000 });
       for (const x of s.rows) for (const tier of Object.values(x.payload.by_tier as Record<string, any[]>)) for (const row of tier || []) { const t = String(row?.ticker || '').toUpperCase(); if (need.has(t)) by.set(t, [...(by.get(t) || []), { d: x.date, row }]); }
       await yieldToServer();
     }
-    recs = recs.map((r) => { if (r.beat) return r; const c = (by.get(r.t) || []).filter((x) => daysBetween(r.d, x.d) >= -1 && daysBetween(r.d, x.d) <= 3).sort((a, b) => Math.abs(daysBetween(r.d, a.d)) - Math.abs(daysBetween(r.d, b.d)))[0]; return c ? joinGraded(r, c.row) : r; });
+    recs = recs.map((r) => { if (r.jv === JOIN_V) return r; const c = (by.get(r.t) || []).filter((x) => daysBetween(r.d, x.d) >= -1 && daysBetween(r.d, x.d) <= 3).sort((a, b) => Math.abs(daysBetween(r.d, a.d)) - Math.abs(daysBetween(r.d, b.d)))[0]; return c ? joinGraded(r, c.row) : r; });
   }
 
   // prices: once per finished session and company

@@ -3,8 +3,8 @@ import type { GuMetric } from '../guidance-upgrades-types';
 import type { Interval, SignalStatus } from '../signal-stats';
 
 export type GbMarket = 'IN' | 'US';
-export type GbKind = 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE';
-export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price';
+export type GbKind = 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
+export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price' | 'other';
 export interface GbChange {
   m: GuMetric; name: string; per: string;
   b: [number, number] | null; a: [number, number];
@@ -27,7 +27,7 @@ export interface GbEst { chg: number | null; up: number | null; down: number | n
 export interface GbRecord {
   id: string; m: GbMarket; t: string; n: string; d: string; k: GbKind; ch: GbChange[]; also: string[];
   src: { n: string; u: string | null; ty: string }; why: string; fl: GbFlag[]; first: string; next?: string | null;
-  beat?: GbBeat; px?: GbPrice | null; est?: GbEst | null; text?: string[];
+  beat?: GbBeat; px?: GbPrice | null; est?: GbEst | null; /** the company's words the new and the old figure were read from */ text?: string[]; was?: string;  /** version of the graded-result join */ jv?: number;
 }
 export type GbPartKey = 'size' | 'breadth' | 'beat' | 'street' | 'record' | 'revisions' | 'answer' | 'room';
 export interface GbPart { k: GbPartKey; pts: number | null; max: number; why: string }

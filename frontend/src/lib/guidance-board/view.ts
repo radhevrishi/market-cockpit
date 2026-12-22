@@ -3,9 +3,9 @@ import { BENCH } from './config';
 import { showRange } from './normalise';
 import type { GbKind, GbMarket, GbPayload, GbRow } from './types';
 
-export interface GbFilter { market: 'ALL' | GbMarket; kind: 'RAISE' | 'CUT' | 'REST' | 'ALL'; cap: 'SMALL' | 'ALL'; sector: string; size: 0 | 5 | 10; days: 7 | 30 | 120; mine: boolean; fresh: boolean; q: string }
+export interface GbFilter { market: 'ALL' | GbMarket; kind: 'RAISE' | 'CUT' | 'REST' | 'CHECK' | 'ALL'; cap: 'SMALL' | 'ALL'; sector: string; size: 0 | 5 | 10; days: 7 | 30 | 120; mine: boolean; fresh: boolean; q: string }
 export const GB_DEFAULT: GbFilter = { market: 'ALL', kind: 'RAISE', cap: 'SMALL', sector: '', size: 0, days: 120, mine: false, fresh: false, q: '' };
-export const KIND_WORD: Record<GbKind, string> = { RAISE: 'Raised', CUT: 'Cut', MIXED: 'Mixed', REAFFIRM: 'Repeated', INITIATE: 'First guidance' };
+export const KIND_WORD: Record<GbKind, string> = { RAISE: 'Raised', CUT: 'Cut', MIXED: 'Mixed', REAFFIRM: 'Repeated', INITIATE: 'First guidance', UNSURE: 'To check' };
 /** market value in million euro, one unit for both markets */
 export function eurM(r: Pick<GbRow, 'm' | 'mc'>, fx: GbPayload['fx']): number | null {
   if (r.mc == null || !fx.eurUsd) return null;
@@ -18,7 +18,7 @@ export function filterRows(rows: readonly GbRow[], f: GbFilter, x: { now: string
   return rows.filter((r) => {
     if (q) return r.t.includes(q) || r.n.toUpperCase().includes(q);   // a search looks through everything
     if (f.market !== 'ALL' && r.m !== f.market) return false;
-    if (f.kind === 'RAISE' ? r.k !== 'RAISE' || !!r.newer : f.kind === 'CUT' ? r.k !== 'CUT' && r.k !== 'MIXED' : f.kind === 'REST' ? r.k !== 'REAFFIRM' && r.k !== 'INITIATE' : false) return false;
+    if (f.kind === 'RAISE' ? r.k !== 'RAISE' || !!r.newer : f.kind === 'CUT' ? r.k !== 'CUT' && r.k !== 'MIXED' : f.kind === 'CHECK' ? r.k !== 'UNSURE' : f.kind === 'REST' ? r.k !== 'REAFFIRM' && r.k !== 'INITIATE' : false) return false;
     if (f.cap === 'SMALL' && !(r.mc != null && r.mc <= BENCH[r.m].line)) return false;
     if (f.sector && r.sec !== f.sector) return false;
     if (f.size && !(Math.abs(r.ch[r.head]?.e ?? 0) >= f.size)) return false;

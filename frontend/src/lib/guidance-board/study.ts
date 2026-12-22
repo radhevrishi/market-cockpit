@@ -7,7 +7,7 @@ import type { GbCell, GbPartTest, GbRow, GbStudyRow } from './types';
 const DAY = 86_400_000, r1 = (v: number) => Math.round(v * 10) / 10, r2 = (v: number) => Math.round(v * 100) / 100;
 const dayNo = (d: string) => Math.floor(Date.parse(d) / DAY);
 export function cell(cs: Case[]): GbCell {
-  const v = cs.map((c) => c[1]), med = medianOf(v), iv = cs.length >= 8 ? gapInterval(cs, null) : null;
+  const v = cs.map((c) => c[1]), med = medianOf(v), iv0 = cs.length >= 8 ? gapInterval(cs, null) : null, iv = iv0 && iv0.blocks >= 6 ? iv0 : null;   // under 6 separate months a range means nothing
   let halves: GbCell['halves'] = null;
   if (cs.length >= 2 * MIN_CASES && med) {   // walk-forward in its simplest form: does the later half agree with the earlier one?
     const s = [...cs].sort((a, b) => a[0] - b[0]), m = s.length >> 1, a = medianOf(s.slice(0, m).map((c) => c[1]))!, b = medianOf(s.slice(m).map((c) => c[1]))!;
@@ -28,7 +28,7 @@ export function studyRows(rows: readonly Row[], cost: number): GbStudyRow[] {
     ['liked', 'Raise and the share rose 3%+', 'Two-day move without the index.', up.filter((r) => (r.px!.reactA ?? 0) >= 3)],
     ['sold', 'Raise but the share fell 3%+', 'Two-day move without the index.', up.filter((r) => (r.px!.reactA ?? 0) <= -3)],
     ['mixed', 'Mixed (one up, one down)', '', done.filter((r) => r.k === 'MIXED')],
-    ['same', 'Repeated without a change', '', done.filter((r) => r.k === 'REAFFIRM')],
+    ['same', 'Repeated or only narrowed', 'The middle moved by less than 0.5%.', done.filter((r) => r.k === 'REAFFIRM')],
     ['cut', 'All cuts', '', done.filter((r) => r.k === 'CUT')],
   ];
   return G.filter(([, , , g]) => g.length).map(([id, name, help, g]) => ({ id, name, help,

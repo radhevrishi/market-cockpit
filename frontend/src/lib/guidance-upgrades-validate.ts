@@ -137,6 +137,14 @@ export function notAnAmount(metric: GuMetric, p: GuGuidancePoint | null | undefi
   return null;
 }
 
+/**
+ * zzz1429b — the sentence reports a finished result ("profit increased 44.7% to $32.7 million", "sales were 19.4%", "EBITDA in the third
+ * quarter was $88.4 million") and holds no word about the future or about guidance. Such a figure is never a new guide.
+ */
+const FORWARD_WORD = /expect|guid|outlook|forecast|anticipat|target|project|\bnow\b|rais|previous|prior|\baims?\b|confident|\bwill\b|\bplan|between|\brange|upgrad|revis/i;
+const RESULT_WORD = /\b(?:was|were|totall?ed|reported)\s+(?:approximately\s+|~\s?)?[$₹€]?\d|\b(?:increased|decreased|rose|grew|declined|fell|expanded|expands)\b[^;\n]{0,24}?\bto\s+[$₹€]?\d/i;
+export function readsLikeResult(raw: string | null | undefined): boolean { const t = String(raw ?? ''); return RESULT_WORD.test(t) && !FORWARD_WORD.test(t); }
+
 /** Every check that applies to ONE comparison (old -> new). */
 export function validateChange(c: GuChange, x: { announcementDate: string; market: GuMarket }): GuValidationIssue[] {
   const out: GuValidationIssue[] = [];
@@ -148,6 +156,7 @@ export function validateChange(c: GuChange, x: { announcementDate: string; marke
     push('PER_SHARE_MISMATCH', 'INVALID', `Unit error: ${name} ${fmt(c.after)} has no scale (million, billion, crore) and is the size of a per-share amount, so it is not an absolute ${name} figure`);
   const junk = notAnAmount(m, c.after) ?? notAnAmount(m, c.before);
   if (junk) push('UNIT_ERROR', 'INVALID', `Not an amount: the ${name} figure read (${fmt(c.before)} → ${fmt(c.after)}) is ${junk}`);
+  if (!isRange(c.after) && readsLikeResult(c.after.raw)) push('ACTUAL_VS_GUIDANCE', 'INVALID', `Result, not guidance: the ${name} figure ${fmt(c.after)} was read from “${String(c.after.raw).replace(/\s+/g, ' ').trim().slice(0, 120)}”`);
   if (!c.before) return out;
   const bPer = c.before.period;
   if (per === 'UNSTATED' || bPer === 'UNSTATED') push('PERIOD_UNSTATED', 'REVIEW', `Period not stated: ${name} ${fmt(c.before)} → ${fmt(c.after)} — the source gives no fiscal year, so old and new cannot be confirmed as the same period`);

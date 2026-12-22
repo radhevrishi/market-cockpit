@@ -1,8 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateChange, notAnAmount } from '../guidance-upgrades-validate';
+import { validateChange, notAnAmount, readsLikeResult } from '../guidance-upgrades-validate';
 import type { GuChange, GuGuidancePoint, GuMetric } from '../guidance-upgrades-types';
-import { fromEvent, kindOf, measure, showRange, tidy, toChange } from '../guidance-board/normalise';
+import { fromEvent, kindOf, measure, showRange, stated, tidy, toChange } from '../guidance-board/normalise';
 import { beatCheck, credibility, freshness, partsOf, scoreOf, stopsOf, streetGap } from '../guidance-board/score';
 import { WEIGHT } from '../guidance-board/config';
 import { barsToCloses, betaOf, priceRead } from '../guidance-board/reaction';
@@ -62,10 +62,43 @@ describe('one size for every kind of guide', () => {
     assert.equal(showRange([-1.2, -1.1], { cur: '$', u: '', pct: false }), '−$1.20–−$1.10');
   });
   test('an event becomes a record; unverified ones do not', () => {
-    const e: any = { guidance_event_id: 'g1', ticker: 'abc', company: 'Abc', market: 'US', announcement_date: '2026-11-05T12:00:00Z', verification: 'VERIFIED', classification: 'RAISE', sources: [{ name: '8-K', tier: 'PRIMARY', type: 'SEC filing', url: 'https://x' }], guidance_driver: '', changes: [gc('REVENUE', pt('REVENUE', 5, 5.2), pt('REVENUE', 5.3, 5.5, { raw: 'revenue includes the acquisition of X' }))] };
+    const e: any = { guidance_event_id: 'g1', ticker: 'abc', company: 'Abc', market: 'US', announcement_date: '2026-11-05T12:00:00Z', verification: 'VERIFIED', classification: 'RAISE', sources: [{ name: '8-K', tier: 'PRIMARY', type: 'SEC filing', url: 'https://x' }], guidance_driver: '', changes: [gc('REVENUE', pt('REVENUE', 5, 5.2), pt('REVENUE', 5.3, 5.5, { raw: 'raises revenue guidance to $5.3 to $5.5 billion, which includes the acquisition of X' }))] };
     const r = fromEvent(e, '')!; assert.equal(r.t, 'ABC'); assert.equal(r.k, 'RAISE'); assert.equal(r.ch[0].e, 5.88); assert.deepEqual(r.fl, ['deal']);
     assert.equal(fromEvent({ ...e, verification: 'UNVERIFIED' }, ''), null);
     assert.equal(toChange(gc('EPS', null, { ...pt('EPS', 1, 1), low: null, high: null, midpoint: null })), null);
+  });
+});
+
+describe('the company’s own words must support the move (all cases read live on 22 Dec 2026)', () => {
+  const g = (b: [number, number], a: [number, number], raw: string, old: string, m = 'US', metric: GuMetric = 'REVENUE') => { const pct = /%/.test(raw), o = pct ? { isGrowthRate: true, currency: undefined, unit: '%' } : {}; return stated(gc(metric, pt(metric, ...b, { ...o, raw: old }), pt(metric, ...a, { ...o, raw })), m); };
+  test('confirmed', () => {
+    assert.ok(g([130, 150], [150, 150], 'revenue guidance to $150 million', '$130 million to $150 million'));
+    assert.ok(g([1.685, 1.693], [1.732, 1.734], 'revenue guidance to $1.732 billion to $1.734 billion', '$1.685 billion to $1.693 billion'));
+    assert.ok(g([23540, 24010], [23350, 23750], 'Net Sales $23,350 million - $23,750 million', 'Net Sales | $23,540 million - $24,010 million (earlier guidance: Results press release, 2026-07-31)'));
+    assert.ok(g([15.5, 15.5], [16, 16], 'We are pleased to raise our consolidated EBIT margin guidance for FY 27 to 16% from the 15.5% we had shared', '', 'IN', 'OP_MARGIN'));
+    assert.ok(g([500, 500], [450, 500], 'on our last call we spoke of crossing Rs. 500 crores in gross revenue and we now expect at least Rs. 450 crores', 'guidance of ₹500 crores', 'IN'));
+    assert.ok(g([1.5, 3], [1, 2], 'revised outlook for rest of the year, our revenue growth guidance is 1% to 2%', '', 'IN', 'REVENUE_GROWTH'));
+  });
+  test('not confirmed: another measure, a repeat, a result, half a range', () => {
+    assert.ok(!g([50, 50], [32, 32], 'Our Growth AUM are scaling up at 32% YoY', 'our earlier stated FY27 profit growth guidance of 50%', 'IN', 'REVENUE_GROWTH'));
+    assert.ok(!g([17, 18], [21, 22], 'As communicated earlier, we have guided for overall advances growth of approximately 21–22%.', 'CASA growth will be 17% to 18%', 'IN', 'REVENUE_GROWTH'));
+    assert.ok(!g([25, 25], [30, 30], 'management is maintaining its revenue growth guidance of approximately 30%.', 'we expect a growth of 25%', 'IN', 'REVENUE_GROWTH'));
+    assert.ok(!g([20, 50], [15, 18], 'we have increased our FY27 outlook. We now expect revenue growth of 15% to 18%', 'the healthcare business can grow 20% to 50%', 'IN', 'REVENUE_GROWTH'));
+    assert.ok(!g([11, 12], [12, 12], 'margins towards 11% to 12%', 'EBITDA Margin ~11%-12%', 'IN', 'OP_MARGIN'));
+    assert.ok(!g([0.57, 0.61], [0.86, 0.88], '$0.57 - $0.61\n$0.86 - $0.88', '$0.57 - $0.61\n$0.86 - $0.88', 'US', 'EPS'));
+    assert.ok(!g([1000, 1000], [1015, 1015], 'production of 1,015', '1,000', 'US', 'PRODUCTION'));
+  });
+  test('an unconfirmed move becomes “To check”: no score, not in the lists of raises and cuts', () => {
+    const e: any = { guidance_event_id: 'p', ticker: 'PF', company: 'P', market: 'IN', announcement_date: '2026-10-23', verification: 'VERIFIED', classification: 'RAISE', sources: [], guidance_driver: '', changes: [gc('REVENUE_GROWTH', pt('REVENUE_GROWTH', 32, 32, { isGrowthRate: true, unit: '%', currency: undefined, raw: 'AUM up 32%' }), pt('REVENUE_GROWTH', 50, 50, { isGrowthRate: true, unit: '%', currency: undefined, raw: 'confident of our earlier stated profit growth guidance of 50%' }))] };
+    assert.equal(fromEvent(e, '')!.k, 'UNSURE');
+  });
+  test('a finished result is never a new guide', () => {
+    for (const t of ['profit increased 44.7% to $32.7 million', 'sales were 19.4%', 'EBITDA in the third quarter 2026 was $88.4 million', 'margin expanded from 1.7% to 3.4%']) assert.ok(readsLikeResult(t), t);
+    for (const t of ['Net sales increased to a range of $1.760 billion to $1.800 billion.', 'Full year 2026 revenue guidance increased to $12 million', 'We now expect revenue of $5 billion', 'revenue outlook to more than $1 billion']) assert.ok(!readsLikeResult(t), t);
+  });
+  test('a narrower range is not a cut; FFO per share is a profit measure', () => {
+    assert.equal(kindOf([ch({ b: [4.7, 4.8], a: [4.72, 4.77] })], 'CUT'), 'REAFFIRM');
+    assert.equal(toChange(gc('OTHER', pt('OTHER', 0.56, 0.62, { unit: '' }), pt('OTHER', 0.46, 0.52, { unit: '', raw: 'Normalized FFO per Share $0.56 - $0.62 $0.46 - $0.52' })))!.name, 'FFO per share');
   });
 });
 
@@ -146,7 +179,7 @@ describe('the record', () => {
   });
   test('a half-empty answer of the engine deletes nothing', () => { const old = Array.from({ length: 10 }, (_, i) => rec({ t: `T${i}` })); assert.equal(mergeRecords(old, [rec({ t: 'T0' })], '2026-12-22').length, 10); });
   test('graded result of the day: beat and analysts’ figure in the guide’s unit', () => {
-    const r = joinGraded(rec({ ch: [ch({ m: 'REVENUE', u: 'B', b: [5, 5], a: [5.2, 5.2] })] }), { revenue_curr_musd: 1300, grade_input: { consensus_beat_abs: 0.12, revenue_beat_pct: 4 }, guidance_figures: [{ metric: 'revenue', period: 'FY2026', basis: null, est: 5_100_000_000 }] });
+    const r = joinGraded(rec({ ch: [ch({ m: 'REVENUE', u: 'B', b: [5, 5], a: [5.2, 5.2] })] }), { revenue_curr_musd: 1300, grade_input: { consensus_beat_abs: 0.12, revenue_beat_pct: 4 }, guidance_figures: [{ metric: 'revenue', period_label: 'FY2026', basis: null, est: 5_100_000_000 }] });
     assert.equal(r.ch[0].est, 5.1); assert.deepEqual(r.beat, { eps: 0.12, revPct: 4, revM: 1300 });
   });
   test('estimates: the value before the announcement is kept, also when next year becomes this year', () => {

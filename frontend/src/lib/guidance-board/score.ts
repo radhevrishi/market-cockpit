@@ -26,7 +26,7 @@ export function beatCheck(ch: readonly GbChange[], b: GbBeat | null | undefined)
     const ratio = Math.round((raise / beat) * 100) / 100;
     return { v: ratio >= 1.25 ? 'MORE' as const : ratio >= 0.75 ? 'SAME' as const : 'LESS' as const, ratio, on };
   };
-  const eps = ch.find((c) => c.m === 'ADJ_EPS' && full(c)) ?? ch.find((c) => c.m === 'EPS' && full(c));
+  const eps = ch.find((c) => c.m === 'ADJ_EPS' && /^Adj/.test(c.name) && full(c)) ?? ch.find((c) => c.m === 'EPS' && full(c));
   if (eps && isNum(b.eps)) return judge(mid(eps.a) - mid(eps.b!), b.eps, 'EPS');
   const rev = ch.find((c) => c.m === 'REVENUE' && full(c));
   const scale = rev ? ({ B: 1000, M: 1, K: 0.001 } as Record<string, number>)[rev.u] : undefined;
@@ -99,8 +99,8 @@ export function partsOf(x: ScoreIn): GbPart[] {
 const sum = (parts: readonly GbPart[], u: number) => parts.reduce((s, p) => s + (p.pts ?? p.max * u), 0);
 export function scoreOf(parts: GbPart[], fresh: number): GbScore {
   const ev = parts.filter((p) => EVENT_PARTS.includes(p.k)), top = ev.reduce((s, p) => s + p.max, 0);
-  const s = sum(parts, UNKNOWN.mid);
-  return { s: Math.round(s), now: Math.round(40 + (s - 40) * fresh), lo: Math.round(sum(parts, UNKNOWN.low)), hi: Math.round(sum(parts, UNKNOWN.high)), known: parts.filter((p) => p.pts != null).reduce((s, p) => s + p.max, 0), parts, ev: Math.round((sum(ev, UNKNOWN.mid) / top) * 100) };
+  const s = sum(parts, UNKNOWN.mid), aged = (v: number) => Math.round(40 + (v - 40) * fresh);
+  return { s: Math.round(s), now: aged(s), lo: aged(sum(parts, UNKNOWN.low)), hi: aged(sum(parts, UNKNOWN.high)), known: parts.filter((p) => p.pts != null).reduce((s, p) => s + p.max, 0), parts, ev: Math.round((sum(ev, UNKNOWN.mid) / top) * 100) };
 }
 /** Weight of an old statement today (1 on the day, one half after 45 days). */
 export const freshness = (date: string, now: string) => 0.5 ** (Math.max(0, (Date.parse(now) - Date.parse(date)) / 86_400_000) / HALF_LIFE_DAYS);

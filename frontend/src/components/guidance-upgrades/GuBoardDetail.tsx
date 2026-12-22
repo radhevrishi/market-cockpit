@@ -46,6 +46,8 @@ export function GuBoardDetail({ r, all, fx, onPick }: { r: GbRow; all: readonly 
           <H>The figures</H>
           {r.ch.map((c, i) => <div key={i} style={line}>{c.name} {c.per}: {c.b ? <>{showRange(c.b, c)} → <b>{showRange(c.a, c)}</b> <span style={{ color: tone(c.d) }}>({sgn(c.d, c.pct ? ' points' : '%')})</span></> : showRange(c.a, c)}{c.est != null && !c.pct ? <span style={{ color: R.dim }}> · analysts had {showRange([c.est, c.est], c)}</span> : null}</div>)}
           {r.also.map((a, i) => <div key={i} style={{ ...line, color: R.dim }}>{a} (no old figure)</div>)}
+          {!!r.text?.length && <blockquote style={{ margin: '8px 0 0', paddingLeft: 10, borderLeft: `2px solid ${R.border}`, fontSize: 12.5, color: R.dim }}>{r.text.map((t, i) => <div key={i}>New: “{t}”</div>)}{r.was && r.was !== r.text[0] && <div>Old: “{r.was}”</div>}</blockquote>}
+          {r.k === 'UNSURE' && <p style={{ ...line, margin: '8px 0 0', color: R.amber }}>{r.fl.includes('other') ? 'Another measure moved (for example investment, shops or shares), not sales or profit.' : 'Not counted as a raise or a cut: the words do not confirm that the same guide moved.'}</p>}
           {r.why && <p style={{ ...line, margin: '8px 0 0' }}>Company’s reason: {r.why}</p>}
           <div style={{ fontSize: 12, color: R.dim, marginTop: 8 }}>Source: {r.src.n}, {r.d}{r.first ? `. On this board since ${new Date(r.first).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.{r.fl.includes('prior-fixed') ? ' The old figure was replaced by the newest one the company had given.' : ''}{r.fl.includes('wording') ? ' The type follows the figures, not the headline.' : ''}</div>
         </div>
@@ -56,7 +58,7 @@ export function GuBoardDetail({ r, all, fx, onPick }: { r: GbRow; all: readonly 
               <b>{PART_NAME[p.k]}</b><span style={{ color: p.pts == null ? R.faint : R.text, whiteSpace: 'nowrap' }}>{p.pts == null ? 'unknown' : `${Math.round(p.pts)} of ${p.max}`}</span><span style={{ color: R.dim }}>{p.why}</span>
             </div>
           ))}
-          <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>Sum {r.sc.s} (range {r.sc.lo}–{r.sc.hi}, {r.sc.known}% of the points are known). Age pulls it toward 40: half after {HALF_LIFE_DAYS} days. The weights are a judgement; the table below tests them.</div>
+          <div style={{ fontSize: 12, color: R.dim, marginTop: 6 }}>Sum {r.sc.s} ({r.sc.known}% of the points are known). After age: {r.sc.now}, range {r.sc.lo}–{r.sc.hi}. Age pulls it toward 40: half after {HALF_LIFE_DAYS} days. The weights are a judgement; the table below tests them. The analysts’ figure is the one stored with the results of that day and may already include the raise.</div>
         </div>}
         <div style={card}>
           <H>Share price</H>
