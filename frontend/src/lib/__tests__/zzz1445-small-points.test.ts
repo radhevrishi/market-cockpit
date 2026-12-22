@@ -15,3 +15,13 @@ test('India news is searched by the name papers use', () => {
   assert.equal(searchName('Talbros Automotive Components Ltd.'), 'Talbros Automotive Components');
   assert.equal(searchName('Hindustan Oil (India) Ltd'), 'Hindustan Oil');
 });
+
+import { bingTarget, namesCompany } from '../indian-news-rss';
+test('zzz1445c: second news search keeps only results that name the company', () => {
+  assert.equal(namesCompany('Knowledge Marine bags dredging order', 'KMEW', 'Knowledge Marine & Engineering Works'), true);
+  assert.equal(namesCompany('KMEW shares hit upper circuit', 'KMEW', 'Knowledge Marine & Engineering Works'), true);
+  assert.equal(namesCompany('Marine knowledge centre opens', 'KMEW', 'Knowledge Marine & Engineering Works'), false);
+  assert.equal(namesCompany('Tata Steel plans a plant', 'TATAPOWER', 'Tata Power Company'), false);
+  assert.equal(bingTarget('http://www.bing.com/news/apiclick.aspx?ref=x&url=https%3a%2f%2fa.in%2fb&c=1'), 'https://a.in/b');
+  assert.equal(bingTarget('https://a.in/b'), 'https://a.in/b');
+});

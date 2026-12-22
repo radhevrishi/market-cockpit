@@ -31,16 +31,19 @@ const KEY = (ticker: string, company?: string) => {
   if (company && company.trim()) {
     // Stable suffix from company hint, lowercased + whitespace-collapsed.
     const suffix = company.trim().toLowerCase().replace(/\s+/g, '-').slice(0, 40);
-    return `news-india:v3:${t}::${suffix}`;
+    return `news-india:v4:${t}::${suffix}`;
   }
-  return `news-india:v3:${t}`;
+  return `news-india:v4:${t}`;
 };
 const TTL_SECONDS = 6 * 60 * 60; // 6h
+const FAILED_TTL_SECONDS = 15 * 60; // zzz1445c — a search engine did not answer: ask again soon, never keep that for 6 hours
+const LASTGOOD_TTL_SECONDS = 14 * 86400;
 
 interface CachedPayload {
   ticker: string;
   articles: NewsItem[];
   generatedAt: string;
+  notAnswering?: string[];
 }
 
 export async function GET(
@@ -70,8 +73,10 @@ export async function GET(
       if (cached && Array.isArray(cached.articles)) {
         return NextResponse.json({
           ticker: sym,
+          company: company || null,
           articles: cached.articles,
           cached: true,
+          notAnswering: cached.notAnswering || [],
           generatedAt: cached.generatedAt,
         });
       }
@@ -82,8 +87,9 @@ export async function GET(
 
   // ── Live fetch ──────────────────────────────────────────────────
   let articles: NewsItem[] = [];
+  const silent = new Map<string, string>();
   try {
-    articles = await fetchIndianNews(sym, company || undefined);
+    articles = await fetchIndianNews(sym, company || undefined, (src, why) => silent.set(src, why));
   } catch {
     articles = [];
   }
@@ -147,6 +153,22 @@ export async function GET(
   }
 
   const generatedAt = new Date().toISOString();
+  const notAnswering = [...silent].map(([src, why]) => `${src}: ${why}`);
+
+  // zzz1445c — while a search engine is silent, keep showing what an earlier complete search found (their dates stay on them)
+  if (isRedisAvailable()) {
+    const goodKey = `news-india:lastgood:v1:${sym}`;
+    try {
+      if (silent.size) {
+        const old = await kvGet<CachedPayload>(goodKey);
+        const have = new Set(articles.map((a) => a.title.toLowerCase()));
+        for (const a of old?.articles || []) if (!have.has(a.title.toLowerCase())) articles.push(a);
+        articles.sort((a, b) => (b.published_at || '').localeCompare(a.published_at || ''));
+        articles = articles.slice(0, 30);
+      }
+      if (articles.length) await kvSet(goodKey, { ticker: sym, articles, generatedAt } as CachedPayload, LASTGOOD_TTL_SECONDS);
+    } catch { /* best-effort */ }
+  }
 
   // Cache even empty results — prevents hammering RSS endpoints for
   // tickers genuinely without coverage. 6h TTL still gives them time
@@ -155,8 +177,8 @@ export async function GET(
     try {
       await kvSet(
         KEY(sym, company),                              // PATCH 0888 — same key as the read
-        { ticker: sym, articles, generatedAt } as CachedPayload,
-        TTL_SECONDS,
+        { ticker: sym, articles, generatedAt, notAnswering } as CachedPayload,
+        silent.size ? FAILED_TTL_SECONDS : TTL_SECONDS,
       );
     } catch {
       /* best-effort */
@@ -168,6 +190,7 @@ export async function GET(
     company: company || null,
     articles,
     cached: false,
+    notAnswering,
     generatedAt,
   });
 }

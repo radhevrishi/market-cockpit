@@ -13,7 +13,7 @@ export interface NewsItem {
   title: string;
   url: string;
   published_at: string;        // ISO 8601
-  source: 'Yahoo Finance' | 'Google News' | 'Moneycontrol' | 'Business Standard';
+  source: 'Yahoo Finance' | 'Google News' | 'Bing News' | 'Moneycontrol' | 'Business Standard';
   summary?: string;
 }
 
@@ -80,9 +80,9 @@ function splitItems(xml: string): string[] {
 }
 
 /** Bounded fetch with User-Agent + AbortController. Returns text or null. */
-async function fetchText(url: string): Promise<string | null> {
+async function fetchText(url: string, why?: (reason: string) => void, timeoutMs = FETCH_TIMEOUT_MS): Promise<string | null> {
   const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const t = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       headers: {
@@ -93,9 +93,10 @@ async function fetchText(url: string): Promise<string | null> {
       // RSS feeds are static enough — let the platform decide cache
       cache: 'no-store',
     });
-    if (!res.ok) return null;
+    if (!res.ok) { why?.(`HTTP ${res.status}`); return null; }
     return await res.text();
   } catch {
+    why?.(controller.signal.aborted ? 'no answer in time' : 'connection failed');
     return null;
   } finally {
     clearTimeout(t);
@@ -151,13 +152,15 @@ export async function fetchYahooFinanceRSS(
 
 export async function fetchGoogleNewsRSS(
   companyName: string,
+  why?: (reason: string) => void,
+  timeoutMs?: number,
 ): Promise<NewsItem[]> {
   const q = (companyName || '').trim();
   if (!q) return [];
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
     q,
   )}&hl=en-IN&gl=IN&ceid=IN:en`;
-  const xml = await fetchText(url);
+  const xml = await fetchText(url, why, timeoutMs);
   if (!xml) return [];
 
   try {
@@ -181,6 +184,38 @@ export async function fetchGoogleNewsRSS(
   } catch {
     return [];
   }
+}
+
+// ── Bing News RSS (zzz1445c) ─────────────────────────────────────────
+// Second search engine: on 22 Dec 2026 Google News stopped answering this server and the company news went empty.
+/** Bing wraps each link; the publisher's own address is in its `url` value. */
+export function bingTarget(link: string): string {
+  try { const u = new URL(link); return /(^|\.)bing\.com$/.test(u.hostname) ? u.searchParams.get('url') || link : link; } catch { return link; }
+}
+
+export async function fetchBingNewsRSS(query: string, why?: (reason: string) => void): Promise<NewsItem[]> {
+  const q = (query || '').trim();
+  if (!q) return [];
+  const xml = await fetchText(`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setmkt=en-IN`, why, 6_000);
+  if (!xml) return [];
+  if (!/<rss|<channel/i.test(xml)) { why?.('not a news feed'); return []; }
+  const out: NewsItem[] = [];
+  for (const it of splitItems(xml)) {
+    const title = extractTag(it, 'title'), link = extractTag(it, 'link');
+    if (!title || !link) continue;
+    out.push({ title, url: bingTarget(link), published_at: toIso(extractTag(it, 'pubDate')), source: 'Bing News', summary: stripHtml(extractTag(it, 'description')) || undefined });
+  }
+  return out;
+}
+
+/** Search engines answer loosely: keep a result only when it names the ticker or the first two words of the company name. */
+export function namesCompany(text: string, ticker: string, companyName?: string): boolean {
+  const flat = (x: string) => ` ${x.toLowerCase().replace(/&/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  const t = flat(text), sym = flat(ticker);
+  if (sym.trim() && t.includes(sym)) return true;
+  const w = flat(companyName || '').trim().split(' ').filter(Boolean);
+  if (!w.length) return false;
+  return t.includes(` ${w.slice(0, 2).join(' ')} `);
 }
 
 // ── Moneycontrol RSS — PATCH 0886 ────────────────────────────────────
@@ -325,6 +360,8 @@ function deriveNameTokens(ticker: string, explicitName?: string): string[] {
 export async function fetchIndianNews(
   ticker: string,
   companyName?: string,
+  /** zzz1445c — told when a search engine did not answer, so an empty list is not taken for "no news" */
+  failed?: (source: 'Google News' | 'Bing News', reason: string) => void,
 ): Promise<NewsItem[]> {
   const sym = (ticker || '').trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
   if (!sym) return [];
@@ -337,20 +374,22 @@ export async function fetchIndianNews(
 
   // PATCH 0886 — fire FOUR parallel queries; Promise.all so they all
   // get the same timeout budget. Failures fail-soft to [].
-  const [yahoo, google, moneycontrol, bs, googleAlt] = await Promise.all([
+  const g = (r: string) => failed?.('Google News', r);
+  const [yahoo, google, moneycontrol, bs, googleAlt, bing] = await Promise.all([
     fetchYahooFinanceRSS(sym),
-    fetchGoogleNewsRSS(gQuery),
+    fetchGoogleNewsRSS(gQuery, g, 6_000),
     fetchMoneycontrolRSS(matchTokens),
     fetchBusinessStandardRSS(matchTokens),
-    // Second Google News query with a wider phrasing — catches headlines
-    // that mention "<ticker> stock" / "<ticker> shares" / "<ticker> upper
-    // circuit" without explicitly naming the ticker symbol.
-    (companyName ? Promise.resolve([] as NewsItem[]) : fetchGoogleNewsRSS(`${sym} stock OR shares OR upper circuit`)),
+    // Second Google News query by ticker — catches headlines like "<ticker> shares hit upper circuit" that leave out
+    // the full name. zzz1445c: asked also when the name is known (name alone found far less).
+    fetchGoogleNewsRSS(`${sym} stock OR shares OR upper circuit`, undefined, 6_000),
+    fetchBingNewsRSS(companyName?.trim() ? `"${companyName.trim().split(/\s+/).slice(0, 3).join(' ')}"` : `${sym} share`, (r) => failed?.('Bing News', r))
+      .then((l) => l.filter((x) => namesCompany(`${x.title} ${x.summary || ''}`, sym, companyName))),
   ]);
 
   const seen = new Set<string>();
   const all: NewsItem[] = [];
-  for (const it of [...yahoo, ...google, ...googleAlt, ...moneycontrol, ...bs]) {
+  for (const it of [...yahoo, ...google, ...googleAlt, ...bing, ...moneycontrol, ...bs]) {
     const k = it.title.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!k || seen.has(k)) continue;
     seen.add(k);
