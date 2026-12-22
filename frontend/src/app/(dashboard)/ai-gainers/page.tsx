@@ -38,6 +38,7 @@ import { buildResearchView, isRealName, type ResearchView, type ResearchItem } f
 import { ResearchTriage } from '@/components/ai-gainers/ResearchTriage';
 import { isPriceCommentary } from '@/components/ai-gainers/tokens';
 import { GainersPdfButton } from '@/components/ai-gainers/GainersPdfButton';
+import { AfterRecord } from '@/components/ai-gainers/AfterRecord';   // zzz1442
 import { parseScreenerLink, US_SCAN_EXCHANGES, type UsScanCriteria as UsCriteria } from '@/lib/ai-gainers/us-scan-criteria';
 import { boardHash, serverViewMatchesBoard, needsBoardSync, usSessionPhrase, sweepStopReason } from '@/lib/ai-gainers/us-board-sync';
 
@@ -625,6 +626,8 @@ export default function AiGainersPage() {
 
   const techTabs: Array<[TechTab, string]> = [['sweep', 'Full catalyst sweep'], ['scanned', 'Scanned board'], ['filed', `Filed results${rows.length ? ` (${rows.length})` : ''}`], ['notes', 'Method notes']];
   const technical = data && !demo ? (
+    <>
+    <AfterRecord market={market} />
     <section style={{ border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg, padding: '8px 12px' }}>
       <button type="button" onClick={() => setTechOpen((o) => !o)} aria-expanded={techOpen}
         style={{ all: 'unset', cursor: 'pointer', fontSize: 13, fontWeight: 900, letterSpacing: 0.5, color: C.dim }}>
@@ -662,6 +665,7 @@ export default function AiGainersPage() {
         </div>
       )}
     </section>
+    </>
   ) : null;
 
   const asOf = data?.source_list?.as_of;

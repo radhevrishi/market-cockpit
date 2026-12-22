@@ -608,11 +608,17 @@ export function scoreUSARow(row: USARow): USARow & { score: number; grade: USAGr
   const val   = valS;
   const mkt   = mktS;
 
-  const filledFields = [effectiveGM, row.fcfMarginAnn, row.opmTtm, row.roe, row.evEbitda,
-    row.pe||row.forwardPe, row.marketCapUsd, row.netDebtUsd, row.revenueGrowthQtr,
-    row.revenueGrowthAnn, row.epsGrowth, row.roic, row.peg, row.revGrowth3yr,
-    row.analystRating ? 1 : undefined].filter(v=>v!==undefined).length;
-  const coverage = Math.min(100, Math.round(filledFields/15*100));
+  // zzz1442 - a figure counts when it, or its closest stand-in, is there (EV / EBITDA or EV / sales, ROIC or ROCE,
+  // PEG or P/E with EPS growth). Two columns our own data never has (analyst rating, multi-year sales growth)
+  // count only when a file brings them: before, every company lost 5 of 15 points for them, so nearly all
+  // sound companies were held at 70 for "low data".
+  const has = (v: unknown) => v !== undefined && v !== null && v !== '';
+  const needed = [effectiveGM, row.fcfMarginAnn ?? row.fcfMarginTtm, row.opmTtm, row.roe, row.evEbitda ?? row.evRevenue,
+    row.pe||row.forwardPe||undefined, row.marketCapUsd, row.netDebtUsd ?? row.de, row.revenueGrowthQtr,
+    row.revenueGrowthAnn, row.epsGrowth ?? row.epsGrowthQtr, row.roic ?? row.roce,
+    row.peg ?? (row.pe && (row.epsGrowth ?? row.epsGrowthQtr) !== undefined ? 1 : undefined)];
+  const extra = [row.revGrowth3yr, row.analystRating].filter(has).length;
+  const coverage = Math.min(100, Math.round((needed.filter(has).length + extra) / (needed.length + extra) * 100));
 
   const raw = qual*0.30 + growth*0.25 + accel*0.20 + val*0.15 + mkt*0.10;
   let score = Math.max(0, Math.min(100, Math.round(raw/5)*5));
@@ -856,7 +862,7 @@ export function scoreUSARow(row: USARow): USARow & { score: number; grade: USAGr
   // HGRAF, ABXXF, OTC names often have 40-50% coverage.
   if (coverage < 60 && score > 70) {
     score = Math.min(score, 70);
-    risks.push(`Low data coverage ${coverage}% — score capped at 70 until more columns added (need GPM, ROIC, FCF margin minimum).`);
+    risks.push(`Low data coverage ${coverage}% — score capped at 70: too few of its figures are known.`);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1061,6 +1067,8 @@ export function scoreUSARow(row: USARow): USARow & { score: number; grade: USAGr
   // (13) ABSOLUTE OTC CAP — re-apply at the end so elite-R40 bonus can't
   // bypass it. Deployed output showed ATZAF (OTC) scored 80A+ despite cap 78.
   if (isOTC) score = Math.min(score, 78);
+  // zzz1442 - a business that lost money on its capital in the last full year is a turnaround, not an A grade yet.
+  if (row.roce !== undefined && row.roce < 0) score = Math.min(score, 75);
 
   // (14) ABSOLUTE GOVERNANCE CRITICAL CAPS — re-apply after bonuses.
   // R40 catastrophic (< -50) speculative cap (set in section 1) and CRITICAL

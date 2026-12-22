@@ -530,6 +530,15 @@ export function industriesOf(text: string): string[] {
 /** zzz1238 — our own alert / summary lines ("[STRUCTURAL ALERT] …") are not news. */
 export const isSyntheticHeadline = (t: string) => /^\s*\[[^\]]{2,40}\]/.test(t) || /^\s*(?:structural alert|bottleneck alert)\b/i.test(t);
 
+/**
+ * zzz1442 — text that is no evidence of an industry change: market-research adverts ("Market to Hit USD 62 Billion by 2034"), stock tips
+ * ("3 Uranium Stocks to Watch"), opinions on one share, and one company's yearly or half-year figures.
+ */
+export const isWeakEvidence = (t: string) =>
+  /\bmarket\b.{0,40}\b(?:to (?:hit|reach|surpass|exceed|grow|rise|expand|touch)|size|worth|forecast|outlook)\b.{0,60}\b(?:20[3-9]\d|billion|CAGR)\b|\bdemand to (?:rise|grow) through 20\d\d|\bCAGR\b|\bIndexBox\b|\bMarket Research\b/i.test(t)
+  || /\bstocks? to (?:watch|buy|consider|own)\b|\b(?:\d+|these|top|best)\b.{0,30}\bstocks\b.{0,40}(?:[‘'"“]?buy|to buy|watch|rate)|\bshould you (?:buy|sell)\b|\bprice target\b|\bdemanding price\b|\((?:NYSE|NASDAQ|NSE|BSE)\s*:\s*[A-Z.]+\)/i.test(t)
+  || /\bPAT (?:surges?|soars?)\b|\bannual report\b|\bfiscal (?:Q[1-4]|year|20\d\d)\b.{0,30}\b(?:net )?(?:sales|revenue|profit)\b|\bposts? record\b.{0,30}\b(?:quarter|sales|revenue|profit)/i.test(t);
+
 /** zzz1238 — older news counts less: ≤ 14 days in full, ≤ 30 days 90%, ≤ 60 days 75%, older 60%. */
 export function recencyWeight(ageDays: number): number {
   return ageDays <= 14 ? 1 : ageDays <= 30 ? 0.9 : ageDays <= 60 ? 0.75 : 0.6;

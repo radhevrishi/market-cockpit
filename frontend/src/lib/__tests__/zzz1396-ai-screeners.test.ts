@@ -92,3 +92,16 @@ test('EPS: no P/E rise without ROCE ≥ 18% and FCF > 0; cyclical growth capped 
   const steel = screenEPS({ ...good, ind: 'Iron & Steel', r: { ...good.r, pe: 6, revQYoY: 60, revTTMYoY: 60, revAYoY: 60 } });
   assert.ok((steel.multiple ?? 99) <= Math.pow(1.15, 4) + 0.01);
 });
+test('zzz1442 — the hold / sell check never gives a loss-making company full marks, and says when the price trend disagrees', () => {
+  const lossy = screenSD({ ...good, r: { ...good.r, roceTTM: -10, roceFY: 46, roceP: 46, revAYoY: 80, revTTMYoY: 76 } });
+  assert.equal(lossy.verdict, 'AVOID'); assert.match(lossy.headline, /fell below zero/);
+  const early = screenSD({ ...good, r: { ...good.r, roceTTM: -10, roceFY: -20, roceP: -20 } });
+  assert.equal(early.verdict, 'BUILD'); assert.ok(early.score < 100); assert.match(early.headline, /still loses money/);
+  assert.match(screenSD({ ...good, r: { ...good.r, twSt: 4 } }).headline, /trend is DOWN/);
+  const thin = screenSD({ ...good, r: { t: 'X', revAYoY: 20, revTTMYoY: 20, roceTTM: -5, epsQYoY: 1, revQYoY: 20 } });
+  assert.ok(thin.score < 80, 'unknown checks are not counted as passed'); assert.match(thin.headline, /checks known/);
+});
+test('zzz1442 — a compounder needs a full year with an operating profit', () => {
+  const r = screenHB({ ...good, r: { ...good.r, opmFY: -10 } });
+  assert.equal(r.pass, false); assert.notEqual(r.verdict, 'BUILD');
+});

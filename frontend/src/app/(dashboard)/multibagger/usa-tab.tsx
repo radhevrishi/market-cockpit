@@ -3,6 +3,9 @@
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getDecision, subscribeDecisions, type DecisionStatus } from '@/lib/decisions';
+import { PhoneFold } from '@/components/PhoneFold';
+import { usePhone } from '@/lib/use-phone';
+import { MbPhoneRow, usFacts } from './phone-row';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
 import { detectCsvMarket } from '@/lib/multibagger-csv-parsers';
 import { SYNC_ROUTING, shouldAutoLoad, markAutoLoaded, type SyncStatus, getTradingviewSyncStatus, fetchTradingviewCsvsAsFiles } from '@/lib/screener-data-loader';
@@ -189,7 +192,9 @@ export function USACompare() {
   // PATCH 1101dd — Good Only toggle for USA tab (parity with India).
   // "Good" = score ≥ 60 AND accelerating (not decelerating) AND no critical fraud
   // risks AND R40 ≥ 0. Catches the spirit of India's gooCompanies filter.
+  const phone = usePhone();
   const [usGoodOnly, setUsGoodOnly] = React.useState(false);
+  const [usSmallMid, setUsSmallMid] = React.useState(true); // small + mid caps first; one tap shows the large ones too
   const [usPeMax,       setUsPeMax]       = React.useState<'ALL'|15|25|40|60|100>('ALL');
   const [usPegMax,      setUsPegMax]      = React.useState<'ALL'|0.8|1.0|1.5|2.0>('ALL');
   const [usFcfOnly,     setUsFcfOnly]     = React.useState(false);
@@ -404,6 +409,8 @@ export function USACompare() {
   const GRADES: USAGrade[] = ['A+','A','B+','B','C','D'];
   const GRADE_COLOR_US: Record<USAGrade,string> = {'A+':'#10b981','A':'#34d399','B+':'#f59e0b','B':'#f97316','C':'#fb923c','D':'#ef4444'};
   let filtered = gradeFilter.has('ALL') ? rows : rows.filter(r=>gradeFilter.has(r.grade));
+  const usLarge = rows.filter(r => (r.marketCapB ?? 0) > 10).length;
+  if (usSmallMid)       filtered = filtered.filter(r => (r.marketCapB ?? 0) <= 10);
   if (accelOnly)        filtered = filtered.filter(r=>r.accelSignal==='ACCELERATING');
   if (usFcfOnly)        filtered = filtered.filter(r=>(r.fcfMarginAnn ?? -99) >= 10);
   // PATCH 1101dd — Good Only USA composite filter
@@ -472,9 +479,43 @@ export function USACompare() {
       <ScoreMoversStrip rows={rows} prevKey="mb_usa_prev_scores_v1" />
       {/* THESIS DRIFT — current re-score vs Decision Logbook (REOPEN / BREAK) */}
       <ThesisDriftStrip rows={rows} market="US" />
+      <div style={{fontSize:F.lg,fontWeight:800,color:'#38bdf8',marginBottom:10}}>🇺🇸 USA Multibagger</div>
+      {/* zzz162 — Auto-sync of the USA Multibagger screens.
+          zzz1048 — built by our own Stock Screener (/api/v1/tv-data), no TradingView login. */}
+      <div style={{marginBottom:14,padding:'12px 16px',background:CARD2,border:`1px solid ${BORDER}`,borderRadius:10,display:'flex',flexWrap:'wrap',alignItems:'center',gap:12}}>
+        <span style={{fontSize:F.md,color:'#22D3EE',fontWeight:800}}>📡 Our own stock data</span>
+        <span style={{fontSize:F.sm,color:MUTED}}>
+          {usaSyncStatus?.hasManifest
+            ? <>Own screener snapshot: <b style={{color:'#e6edf3'}}>{usaSyncStatus.lastSync?.toLocaleString()}</b> ({usaSyncStatus.hoursOld != null ? Math.round(usaSyncStatus.hoursOld) : '?'}h ago) · {usaSyncStatus.okCount} screens ready{usaSyncStatus.oldDataFiles?.length ? <b style={{color:'#F59E0B'}}> · OLD TradingView data for: {usaSyncStatus.oldDataFiles.join(', ')} (our snapshot was not available)</b> : null}</>
+            : <>No screener snapshot yet — click below to pull the USA Multibagger screens from our own Stock Screener.</>}
+        </span>
+        <button
+          onClick={()=>runUsaAutoSync(true)}
+          disabled={usaSyncLoading || loading}
+          style={{marginLeft:'auto',background:'#38bdf8',color:'#0B1220',border:'none',padding:'8px 14px',borderRadius:6,fontSize:F.sm,fontWeight:800,cursor:(usaSyncLoading||loading)?'wait':'pointer'}}
+        >{usaSyncLoading ? '⏳ Pulling…' : '🔄 Get latest'}</button>
+      </div>
+      {/* zzz1442 — the list fills itself from our own data; the file upload and its column help are for own files only */}
+      <details style={{marginBottom:16}} open={rows.length===0 || undefined}>
+        <summary style={{cursor:'pointer',fontSize:F.sm,fontWeight:700,color:MUTED,padding:'8px 2px'}}>Use my own TradingView file{fileName ? ` · loaded now: ${fileName}` : ''}</summary>
+      {/* Upload */}
+      <div
+        onClick={()=>fileRef.current?.click()}
+        onDragOver={e=>e.preventDefault()}
+        onDrop={e=>{e.preventDefault();if(e.dataTransfer.files.length)handleFiles(e.dataTransfer.files);}}
+        style={{marginBottom:20,padding:'32px 24px',border:`2px dashed #38bdf840`,borderRadius:14,textAlign:'center',cursor:'pointer',backgroundColor:'#38bdf805'}}
+      >
+        <div style={{fontSize:40,marginBottom:10}}>{loading?'⏳':'📁'}</div>
+        <div style={{fontSize:F.xl,fontWeight:700,color:'#38bdf8'}}>
+          {loading?'Scoring...' : fileName?`✅ ${fileName}` : 'Upload TradingView CSV'}
+        </div>
+        <div style={{fontSize:F.md,color:MUTED,marginTop:6}}>Export any TradingView screen · .csv · all columns auto-detected · <span style={{color:YELLOW}}>or use auto-sync above</span></div>
+        <input ref={fileRef} type="file" accept=".csv,.xlsx" multiple style={{display:'none'}}
+          onChange={e=>{if(e.target.files?.length)handleFiles(e.target.files);}} />
+      </div>
       {/* Header */}
       <div style={{marginBottom:20,padding:'18px 20px',backgroundColor:CARD_BG,border:`1px solid ${BORDER}`,borderRadius:12}}>
-        <div style={{fontSize:F.lg,fontWeight:800,color:'#38bdf8',marginBottom:8}}>🇺🇸 USA Multibagger — TradingView Export</div>
+        <div style={{fontSize:F.lg,fontWeight:800,color:'#38bdf8',marginBottom:8}}>Columns that help the score</div>
         <div style={{fontSize:F.md,color:MUTED,lineHeight:1.8,marginBottom:12}}>
           Export from TradingView Screener as CSV and upload. All columns auto-detected.
           <span style={{color:YELLOW}}> Recommended extra columns to add:</span>
@@ -507,36 +548,7 @@ export function USACompare() {
         </div>
       </div>
 
-      {/* zzz162 — Auto-sync of the USA Multibagger screens.
-          zzz1048 — built by our own Stock Screener (/api/v1/tv-data), no TradingView login. */}
-      <div style={{marginBottom:14,padding:'12px 16px',background:CARD2,border:`1px solid ${BORDER}`,borderRadius:10,display:'flex',flexWrap:'wrap',alignItems:'center',gap:12}}>
-        <span style={{fontSize:F.md,color:'#22D3EE',fontWeight:800}}>📡 Server Auto-Sync</span>
-        <span style={{fontSize:F.sm,color:MUTED}}>
-          {usaSyncStatus?.hasManifest
-            ? <>Own screener snapshot: <b style={{color:'#e6edf3'}}>{usaSyncStatus.lastSync?.toLocaleString()}</b> ({usaSyncStatus.hoursOld != null ? Math.round(usaSyncStatus.hoursOld) : '?'}h ago) · {usaSyncStatus.okCount} screens ready{usaSyncStatus.oldDataFiles?.length ? <b style={{color:'#F59E0B'}}> · OLD TradingView data for: {usaSyncStatus.oldDataFiles.join(', ')} (our snapshot was not available)</b> : null}</>
-            : <>No screener snapshot yet — click below to pull the USA Multibagger screens from our own Stock Screener.</>}
-        </span>
-        <button
-          onClick={()=>runUsaAutoSync(true)}
-          disabled={usaSyncLoading || loading}
-          style={{marginLeft:'auto',background:'#38bdf8',color:'#0B1220',border:'none',padding:'8px 14px',borderRadius:6,fontSize:F.sm,fontWeight:800,cursor:(usaSyncLoading||loading)?'wait':'pointer'}}
-        >{usaSyncLoading ? '⏳ Pulling…' : '🔄 Pull latest from server'}</button>
-      </div>
-      {/* Upload */}
-      <div
-        onClick={()=>fileRef.current?.click()}
-        onDragOver={e=>e.preventDefault()}
-        onDrop={e=>{e.preventDefault();if(e.dataTransfer.files.length)handleFiles(e.dataTransfer.files);}}
-        style={{marginBottom:20,padding:'32px 24px',border:`2px dashed #38bdf840`,borderRadius:14,textAlign:'center',cursor:'pointer',backgroundColor:'#38bdf805'}}
-      >
-        <div style={{fontSize:40,marginBottom:10}}>{loading?'⏳':'📁'}</div>
-        <div style={{fontSize:F.xl,fontWeight:700,color:'#38bdf8'}}>
-          {loading?'Scoring...' : fileName?`✅ ${fileName}` : 'Upload TradingView CSV'}
-        </div>
-        <div style={{fontSize:F.md,color:MUTED,marginTop:6}}>Export any TradingView screen · .csv · all columns auto-detected · <span style={{color:YELLOW}}>or use auto-sync above</span></div>
-        <input ref={fileRef} type="file" accept=".csv,.xlsx" multiple style={{display:'none'}}
-          onChange={e=>{if(e.target.files?.length)handleFiles(e.target.files);}} />
-      </div>
+      </details>
       {parseError && <div style={{marginBottom:14,padding:'12px',backgroundColor:`${RED}10`,border:`1px solid ${RED}30`,borderRadius:10,fontSize:F.md,color:RED}}>{parseError}</div>}
 
       {rows.length>0&&(
@@ -572,6 +584,11 @@ export function USACompare() {
             ))}
             <div style={{display:'flex',gap:6,alignItems:'center',marginLeft:'auto',flexWrap:'wrap'}}>
               {/* PATCH 1101dd — Good Only filter on USA tab (parity with India). */}
+              <button onClick={()=>setUsSmallMid(v=>!v)} aria-pressed={usSmallMid}
+                title="Companies up to $10 billion. A company without a known size stays in the list."
+                style={{fontSize:F.sm,fontWeight:800,padding:'8px 16px',borderRadius:8,border:`2px solid ${usSmallMid?'#38bdf880':BORDER}`,background:usSmallMid?'#38bdf818':'transparent',color:usSmallMid?'#38bdf8':MUTED,cursor:'pointer'}}>
+                {usSmallMid ? `Small + mid only (${usLarge} large hidden)` : 'Small + mid only'}
+              </button>
               <button
                 onClick={()=>setUsGoodOnly(v=>!v)}
                 style={{
@@ -596,6 +613,7 @@ export function USACompare() {
                   {g}{g!=='ALL'&&` (${rows.filter(r=>r.grade===g).length})`}
                 </button>;
               })}
+              <PhoneFold label="More filters" note="growth, cash, P/E, my decisions">
               <button onClick={()=>setAccelOnly(v=>!v)} style={{fontSize:F.xs,fontWeight:700,padding:'5px 12px',borderRadius:7,border:`1px solid ${accelOnly?GREEN+'60':BORDER}`,background:accelOnly?`${GREEN}14`:'transparent',color:accelOnly?GREEN:MUTED,cursor:'pointer'}}>
                 🚀 Accelerating ({rows.filter(r=>r.accelSignal==='ACCELERATING').length})
               </button>
@@ -697,6 +715,7 @@ export function USACompare() {
                 </button>
               ))}
 
+              </PhoneFold>
               <button onClick={()=>{setExpandAll(v=>!v);setExpRow(null);}} style={{fontSize:F.xs,fontWeight:700,padding:'5px 12px',borderRadius:7,cursor:'pointer',border:`1px solid ${expandAll?ACCENT+'60':BORDER}`,background:expandAll?ACCENT+'14':'transparent',color:expandAll?ACCENT:MUTED}}>
                 {expandAll?'⊟ Collapse All':'⊞ Expand All'}
               </button>
@@ -745,12 +764,12 @@ export function USACompare() {
             const tvExchange: 'NASDAQ' | 'NYSE' = firstExch.includes('NYSE') ? 'NYSE' : 'NASDAQ';
             return (
               <div style={{ margin: '10px 0' }}>
-                <TickerExportToolbar
+                <PhoneFold label="Export this list" note="TradingView, Excel, CSV"><TickerExportToolbar
                   tickers={filtered.map(r => r.symbol).filter(Boolean)}
                   exchange={tvExchange}
                   filenameHint="multibagger-usa"
                   compact
-                />
+                /></PhoneFold>
               </div>
             );
           })()}
@@ -758,7 +777,7 @@ export function USACompare() {
           {/* Table Header — sortable */}
           {/* PATCH 0346 — Added dedicated R40 column (Quarterly Rev + FCF margin),
               made sortable. Grid now has 9 columns instead of 8. */}
-          <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 1fr 60px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
+          {!phone && <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 1fr 60px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
             <span>TICKER</span><span>COMPANY</span>
             <span onClick={()=>handleUSASort('score')} style={{cursor:'pointer',color:usSortField==='score'?ACCENT:MUTED}}>SCORE{usSortIcon('score')}</span>
             <span>GRADE</span>
@@ -767,7 +786,7 @@ export function USACompare() {
             <span onClick={()=>handleUSASort('ruleOf40')} style={{cursor:'pointer',color:usSortField==='ruleOf40'?'var(--mc-state-persistent)':MUTED}} title="Rule of 40 = Quarterly Rev Growth + FCF Margin (≥40 = institutional benchmark)">R40{usSortIcon('ruleOf40')}</span>
             <span onClick={()=>handleUSASort('grossMargin')} style={{cursor:'pointer',color:usSortField==='grossMargin'||usSortField==='fcfMargin'?'var(--mc-state-persistent)':MUTED}}>PILLARS{usSortIcon('grossMargin')}</span>
             <span onClick={()=>handleUSASort('marketCapB')} style={{cursor:'pointer',color:usSortField==='marketCapB'?ORANGE:MUTED}}>COV{usSortIcon('marketCapB')}</span>
-          </div>
+          </div>}
 
           {filtered.map((r,idx)=>{
             const isExp=expandAll||expRow===r.symbol;
@@ -777,6 +796,8 @@ export function USACompare() {
                   <NewSeenCheckbox isNew={usaNewSet.has(r.symbol)} isAcked={usaAckSet.has(r.symbol)} onToggle={()=>toggleUsaAck(r.symbol)} />
                 </div>
                 <button onClick={()=>setExpRow(isExp?null:r.symbol)} style={{width:'100%',background:isExp?CARD_BG:'transparent',border:'none',cursor:'pointer',textAlign:'left',padding:'12px 14px'}}>
+                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR_US[r.grade]} facts={usFacts(r)} open={isExp}
+                    warn={r.earningsProximityDays !== undefined && r.earningsProximityDays >= 0 && r.earningsProximityDays <= 7 ? `Results in ${r.earningsProximityDays} days` : r.fcfOpDivergence ? 'Cash flow far above profit: check why' : r.postRunStretched ? `Already up ${Math.round(r.perf1y ?? 0)}% in a year at a high price` : null} /> :
                   <div style={{display:'grid',gridTemplateColumns:'120px 140px 60px 55px 90px 100px 70px 1fr 60px',gap:8,alignItems:'center'}}>
                     <div>
                       <div style={{display:'flex',alignItems:'center',gap:5}}>
@@ -935,7 +956,7 @@ export function USACompare() {
                         return <span style={{fontSize:9,fontWeight:700,color:d>0?GREEN:RED}}>{d>0?`↑${d}`:`↓${Math.abs(d)}`}</span>;
                       })()}
                     </div>
-                  </div>
+                  </div>}
                 </button>
                 {isExp&&(
                   <div style={{padding:'16px 14px 20px',backgroundColor:`${CARD_BG}CC`,borderTop:`1px solid ${BORDER}`}}>

@@ -20,7 +20,7 @@ export function parseUSARow(row: Record<string,unknown>): USARow | null {
     row['Cash and equivalents']
   );
   const ltDebtRaw = n(row['Long term debt, Annual']);
-  const netDebtRaw = n(row['Net debt, Annual']);
+  const netDebtRaw = n(row['Net debt, Annual'] || row['net_debt_fq']); // our own file has the latest quarter's figure
   const revQtr = n(row['Revenue growth %, Quarterly YoY']);
   const revAnn = n(row['Revenue growth %, Annual YoY']);
   return {

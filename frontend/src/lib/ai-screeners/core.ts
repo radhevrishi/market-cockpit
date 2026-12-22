@@ -298,13 +298,17 @@ export function screenHB(x: AsInput): ScreenResult {
   const match = dnaTotal / 80;
   // a not-known criterion counts 5 (neutral) so a thin record is not rewarded or punished; the count is shown
   const total = crit.reduce((a, c) => a + (c.v ?? 5), 0);
-  const klass = total >= 130 ? 'Potential 50–100×' : total >= 120 ? 'Strong 25–50×' : total >= 110 ? 'Solid 10–25×' : total >= 100 ? '5–10× compounder' : 'Speculative / value';
+  // the class names come from the owner's reports: how close the company is to PAST winners of that size, never a forecast
+  const klass = total >= 130 ? 'Fit with past 50–100× names' : total >= 120 ? 'Fit with past 25–50× names' : total >= 110 ? 'Fit with past 10–25× names' : total >= 100 ? 'Fit with past 5–10× names' : 'Speculative / value';
   const thin = known.length < 10;
   // the DNA match decides (Atlas: "the match-score is the decision"); the /150 places it on the reports' scale
-  const verdict: Verdict = thin ? 'WATCH' : match >= 0.85 ? 'BUILD' : match >= 0.78 && total >= 110 ? 'ADD' : match >= 0.70 ? 'WATCH' : total >= 100 ? 'EARLY' : 'AVOID';
-  return { id: 'HB', score: Math.round(match * 100), pass: match >= 0.78 && total >= 110 && !thin, verdict, klass,
+  // zzz1442 — a compounder has to have earned money over a whole year: one licence payment or one good quarter is not compounding
+  const lossYear = g.opmF != null && g.opmF <= 0;
+  const verdict: Verdict = thin || (lossYear && match >= 0.70) ? 'WATCH' : match >= 0.85 ? 'BUILD' : match >= 0.78 && total >= 110 ? 'ADD' : match >= 0.70 ? 'WATCH' : total >= 100 ? 'EARLY' : 'AVOID';
+  return { id: 'HB', score: Math.round(match * 100), pass: match >= 0.78 && total >= 110 && !thin && !lossYear, verdict, klass,
     checks: [
       ck('dna', 'DNA match ≥ 0.85 (Decision Atlas buy line; < 0.70 = skip)', match >= 0.85, `${dnaTotal}/80 = ${match.toFixed(2)} — ${dna.map(([l, s]) => `${l} ${s ?? '?'}`).join(' · ')}`),
+      ck('fullyear', 'Made an operating profit in its last full year', g.opmF == null ? null : !lossYear, `operating margin last full year ${pct(g.opmF)}`),
       ...crit.map((c) => ({ id: c.id, label: `${c.label} — ${c.v == null ? '?' : c.v}/10`, state: (c.v == null ? 'na' : c.v >= 7 ? 'pass' : 'fail') as CheckState, why: c.why })),
     ],
     missing: crit.filter((c) => c.v == null).map((c) => c.label).slice(0, 4),
@@ -413,10 +417,14 @@ export function screenSD(x: AsInput): ScreenResult {
   const bb = num(r.bb);   // shares buyback ratio, FY: negative = shares grew (dilution)
   const dilution = bb == null ? null : -bb;
   const deUp = g.de == null || g.deF == null ? null : g.de - g.deF > 0.3 && g.de > 0.8;
-  const thesis = growthGone === true && roceDown === true;
+  // zzz1442 — a fall from +46% to −10% is a business that stopped earning, not "falling because it is building capacity"
+  const capexPhase = roceDown === true && growthGone === false && (g.roce as number) >= 0;
+  const loses = g.roce == null ? null : g.roce < 0;
+  const thesis = (growthGone === true && roceDown === true) || (roceDown === true && loses === true);
   const checks: Check[] = [
     ck('growth', 'Growth intact (sales ≥ 10% this year or last year)', growthGone == null ? null : !growthGone, `sales last year ${pct(rgA)}, now ${pct(rgT)}`),
-    ck('roce', 'ROCE not falling — or falling while growth continues (capex phase = hold)', roceDown == null ? null : !roceDown || growthGone === false, `ROCE ${f1(g.roceF)}% → ${f1(g.roce)}%${roceDown && growthGone === false ? ' (falling, but growth continues — capex phase)' : ''}`),
+    ck('roce', 'ROCE not falling — or falling while growth continues (capex phase = hold)', roceDown == null ? null : !roceDown || capexPhase, `ROCE ${f1(g.roceF)}% → ${f1(g.roce)}%${capexPhase ? ' (falling, but growth continues — capex phase)' : ''}`),
+    ck('earns', 'The business earns money (ROCE above 0)', loses == null ? null : !loses, `ROCE ${f1(g.roce)}%${g.roceF == null ? '' : `, year before ${f1(g.roceF)}%`}`),
     ck('quarter', 'Latest quarter not weak (EPS not down 10%+ on flat sales) — one weak quarter = watch, two = reduce', weakQ == null ? null : !weakQ, `EPS ${pct(g.epsQ)}, sales ${pct(g.revQ)} (latest quarter)`),
     ck('debt', 'Debt not jumping (debt / equity rise ≤ 0.3)', deUp == null ? null : !deUp, `debt/equity ${f1(g.deF, 2)} → ${f1(g.de, 2)}`),
     ck('dil', 'No heavy dilution (shares up < 10% in the year)', dilution == null ? null : dilution < 10, dilution == null ? 'share count not in our data' : `shares ${pct(dilution, 1)} in the last full year`),
@@ -426,9 +434,11 @@ export function screenSD(x: AsInput): ScreenResult {
   if (known < 3) return { id: 'SD', score: 0, pass: false, verdict: 'NA', klass: 'NOT ENOUGH DATA', checks, missing: checks.filter((c) => c.state === 'na').map((c) => c.label).slice(0, 3), headline: `NOT ENOUGH DATA — only ${known} of ${checks.length} checks known; review this holding by hand` };
   const failN = checks.filter((c) => c.state === 'fail').length;
   const verdict: Verdict = thesis || failN >= 3 ? 'AVOID' : failN === 2 ? 'WATCH' : 'BUILD';
-  const action = thesis ? 'SELL CHECK — ROCE down and growth gone (the framework\'s exit rule; sell if this is the 2nd–3rd year running)' : failN >= 3 ? 'REDUCE — several checks broke' : failN === 2 ? 'WATCH — two checks weak; a second weak quarter means reduce' : 'HOLD — character intact; a price fall alone is not a reason to sell';
-  return { id: 'SD', score: Math.round((1 - failN / checks.length) * 100), pass: verdict === 'BUILD', verdict, klass: action.split(' — ')[0], checks,
-    missing: checks.filter((c) => c.state === 'na').map((c) => c.label).slice(0, 3), headline: action };
+  const action = thesis && loses && growthGone === false ? 'SELL CHECK — return on capital fell below zero (the business stopped earning on what it invests)' : thesis ? 'SELL CHECK — ROCE down and growth gone (the framework\'s exit rule; it counts from the 2nd–3rd year running)' : failN >= 3 ? 'REDUCE — several checks broke' : failN === 2 ? 'WATCH — two checks weak; a second weak quarter means reduce' : failN === 1 ? `HOLD — one check failed: ${loses ? 'it still loses money, so growth alone carries the case' : checks.find((c) => c.state === 'fail')!.label.split(' (')[0].split(' — ')[0].toLowerCase()}; a price fall alone is not a reason to sell` : 'HOLD — character intact; a price fall alone is not a reason to sell';
+  // the figures and the price are two questions: say so when they disagree, so this page never contradicts the sell rule on Home in silence
+  const trend = num(r.twSt) === 4 && verdict !== 'AVOID' ? ' · the price trend is DOWN (weekly Stage 4): read the sell rule on Home too' : '';
+  return { id: 'SD', score: Math.round((1 - failN / known) * 100), pass: verdict === 'BUILD', verdict, klass: action.split(' — ')[0], checks,
+    missing: checks.filter((c) => c.state === 'na').map((c) => c.label).slice(0, 3), headline: `${action}${known < checks.length ? ` · ${known} of ${checks.length} checks known` : ''}${trend}` };
 }
 
 export const RUNNERS: Record<ScreenId, (x: AsInput) => ScreenResult> = { TI: screenTI, EPS: screenEPS, HB: screenHB, EM: screenEM, RC: screenRC, BB: screenBB, SD: screenSD };

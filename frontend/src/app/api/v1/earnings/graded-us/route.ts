@@ -91,6 +91,7 @@ import {
 import { priorGuidanceFor, compareToGuide, type GuideVsActual } from '@/lib/us-prior-guidance';
 import { quadrantScore } from '@/lib/earnings-grade-shared';
 import { repairUsMarketCaps } from '@/lib/us-mcap-repair-server';
+import { toCommonTickers, withFinalDay } from '@/lib/us-final-grades-server';
 import {
   usEasternDate, edgarFilingDateNow, classifyXbrlFreshness, snapshotFresh, normalizeUsTicker, mergeExclusions, formatExclusions,
   type ExclusionCounts,
@@ -892,6 +893,7 @@ async function withSessionDedupe(payload: any, date: string, days: number, expli
       }
     }
   } catch { /* never let the margin rule break the page */ }
+  if (!explicit) payload = await withFinalDay(payload);   // zzz1442 — preliminary / note-symbol cards replaced by the full grade
   // zzz1367 — two-share-class companies: market value from the exchange list when the filing's share count is one class or missing
   if (payload?.by_tier) await repairUsMarketCaps((Object.values(payload.by_tier) as any[][]).flat());
   return withSessionDedupeInner(payload, date, days, explicit);
@@ -1209,6 +1211,7 @@ export async function GET(req: Request) {
     // filers (funds, trusts, private filers) — nothing to price or grade.
     const cikMap = await cikTickerMap();
     for (const f of filings) if (!f.ticker) f.ticker = cikMap.get(f.cikNum) || null;
+    await toCommonTickers(filings);   // zzz1442 — MBINN (a preferred share) → MBIN
     let listed = filings.filter((f) => !!f.ticker);
     listed.sort((a, b) => (b.filed.localeCompare(a.filed)) || a.company.localeCompare(b.company));
     if (listed.length > MAX_CANDIDATES) {

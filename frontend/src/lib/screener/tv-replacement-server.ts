@@ -9,10 +9,13 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { getSnapshot, r40GuardedRows } from './snapshot-cache';
 import { MemoLru, singleFlight } from '@/lib/server-memo';
+import { dbQuery } from '@/lib/db';
+import type { InRaw } from './in-assemble';
+import { industryPeMap, screenerInColumns, type ScreenerInRow } from './screenerin-columns';
 import { ruleOf40Usable } from './pine';
 import type { ScreenMarket, ScreenRow } from './types';
 import {
-  TV_REPLACEMENT_FILES, TV_BLANK_COLUMNS, TV_REPLACEMENT_APPROACH, tvFileOf, marketsOf, displayNameOf, screenRowsOf, bookRowsOf, fileCsv,
+  TV_REPLACEMENT_FILES, TV_BLANK_COLUMNS, TV_REPLACEMENT_APPROACH, tvFileOf, marketsOf, displayNameOf, screenRowsOf, bookRowsOf, fileCsv, wantsInExtra,
   type TvReplacementFile, type TvManifest, type TvManifestFile,
 } from './tv-replacement';
 
@@ -85,6 +88,17 @@ export async function buildTvFile(name: string, opts: { withPersonal?: boolean; 
   });
 }
 
+/** zzz1442 — screener.in-style figures for the companies of an India file, from their stored pages (missing page = price figures only) */
+async function inExtra(list: ScreenRow[], all: ScreenRow[]): Promise<(r: ScreenRow) => ScreenerInRow> {
+  const names = Array.from(new Set(list.map((r) => String(r.t).toUpperCase())));
+  const got = names.length ? await dbQuery<{ ticker: string; payload: { raw?: InRaw } | null }>(
+    `SELECT ticker, payload FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND split_part(upper(ticker), ':', 1) = ANY($1)`, [names]).catch(() => null) : null;
+  const raws = new Map<string, InRaw>();
+  for (const x of got || []) if (x.payload?.raw) raws.set(String(x.ticker).toUpperCase().split(':')[0], x.payload.raw);
+  const pe = industryPeMap(all);
+  return (r) => screenerInColumns(raws.get(String(r.t).toUpperCase()) || null, r, r.ind ? pe.get(r.ind) ?? null : null);
+}
+
 async function buildTvFileNow(f: TvReplacementFile, opts: { withPersonal?: boolean; now?: Date }): Promise<TvFileResult> {
   const markets = marketsOf(f);
   const snaps: Partial<Record<ScreenMarket, ScreenRow[]>> = {};
@@ -110,7 +124,7 @@ async function buildTvFileNow(f: TvReplacementFile, opts: { withPersonal?: boole
 
   if (missingMk.length === markets.length) return fallback(f, `the ${missingMk.join(' + ')} screener snapshot is not available`, null);
   const { rows, perScreen } = screenRowsOf(f, snaps, opts.now || new Date());
-  const text = fileCsv(f, rows);
+  const text = fileCsv(f, rows, wantsInExtra(f) && snaps.IN ? await inExtra(rows.map((x) => x.row), snaps.IN) : undefined);
   const parts = perScreen.map((p) => `${p.market === 'US' ? 'USA' : 'India'} ${p.count}`);
   return {
     file: f, text, rowCount: rows.length, source: 'own-screener', builtAt, error: null, screens: f.screens,

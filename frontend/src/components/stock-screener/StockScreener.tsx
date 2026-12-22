@@ -847,6 +847,13 @@ export default function StockScreener() {
         <div className="mcss-toolbar">
           <span className="mcss-count" aria-live="polite">{snap ? <><span className="n">{result.length}</span>{uSet.set ? ` of ${scopedRows.length} in ${uSet.label} match` : ` of ${rows.length} companies match`}</> : err ? 'No data' : 'Loading…'}</span>
           {snap ? <span className="mcss-dim" style={{ fontSize: 12.5 }} data-testid="result-counts">{countsLine(sCounts, searching)}</span> : <span aria-busy="true" className="mcss-dim">Loading counts…</span>}
+          {(() => {   // zzz1442 — one tap: leave the large companies out (his line: ₹30,000 Cr / $10B); an ordinary filter, so it is saved, copied and explained like the others
+            const lim = market === 'US' ? 10_000 : 30_000;
+            const mine = (f: Filter) => f.kind === 'num' && f.key === 'mc' && f.op === 'le' && f.v === lim;
+            const on = filters.some((f) => mine(f) && !f.off);
+            return <button type="button" className={`mcss-btn sm${on ? ' primary' : ''}`} aria-pressed={on} title={`Only companies with a market value up to ${market === 'US' ? '$10 billion' : '₹30,000 crore'}`}
+              onClick={() => { const rest = filters.filter((f) => !mine(f)); change(on ? rest : [...rest, { kind: 'num', key: 'mc', op: 'le', v: lim }]); setEditIdx(null); }}>{on ? '✓ ' : ''}Small + mid only</button>;
+          })()}
           {searching ? (
             <label className="mcss-dim" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }} title="Which companies Copy tickers, Download CSV, Save shortlist and Add matches act on">Actions apply to
               <select value={scopeNow} onChange={(e) => setActScope(e.target.value as ActionScope)} className="mcss-input" style={{ height: 26, fontSize: 12.5 }} aria-label="Action scope">

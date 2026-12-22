@@ -11,6 +11,8 @@ export type DealState = 'OPEN' | 'CLOSED' | 'ENDED' | 'UNKNOWN';
 export interface DealBar { d: string; c: number }
 
 const PAR_RE = /par value|stated value|dividend|earnings per|FFO|EPS|exercise price|conversion price/i;
+/** Preferred-share terms and depositary fees: amounts per share that are not the offer. */
+const NOT_OFFER_RE = /per annum|one-twelfth|liquidation preference|option payments?|\b(?:depositary|cancellation|processing) fees?\b|\bfees? (?:of|equal|up)\b|withh(?:e|o)ld/i;
 const AMT = '(?:US\\s?)?\\$\\s?(\\d{1,4}(?:,\\d{3})*(?:\\.\\d+)?)';
 const UNIT = '(?:(?:net|in cash|cash)[ ,]+)?(?:per|for each|a|\\/)\\s+(?:outstanding\\s+)?(?:(?:class [ab]|common|ordinary|company|american depositary|equity|public|target)\\s+){0,3}(?:share|ads|unit)';
 
@@ -24,11 +26,12 @@ export function offerFromText(text: string | null | undefined): OfferRead | null
   for (const m of t.matchAll(re)) {
     const at = m.index || 0;
     const v = Number((m[1] || m[2]).replace(/,/g, ''));
-    if (!(v > 0)) continue;
+    if (!(v > 0) || (m[2] && v > 2_000)) continue;   // "purchase price of $35,000,000" is the whole deal, not a share
     const before = t.slice(Math.max(0, at - 70), at), after = t.slice(at + m[0].length, at + m[0].length + 60);
     if (/(?:par|stated) value(?: of)?\s*$/i.test(before) || !m[2] && PAR_RE.test(before.slice(-32)) && !/(?:offer|purchase|tender) price(?: equal)?(?: of| to)?\s*$/i.test(before) || /^\s*,?\s*par value/i.test(after)) continue;
     const near = t.slice(Math.max(0, at - 220), at + m[0].length + 120);
     if (!/\boffer|tender|merger|acquir|right to receive|purchase|will receive|consideration|buy\b/i.test(near)) continue;
+    if (NOT_OFFER_RE.test(t.slice(Math.max(0, at - 160), at + m[0].length + 80))) continue;   // preferred-share terms, depositary fees
     if (/closing (?:sale |share |stock )?price|premium (?:of|to)|trading (?:price|day)|high and low|fair value|range of|net asset value|\bNAV\b/i.test(before)) continue;
     const e = votes.get(v) || { n: 0, s: '' };
     e.n += /in cash|net in cash|right to receive|offer to purchase|purchase price/i.test(near) ? 2 : 1;
@@ -37,14 +40,26 @@ export function offerFromText(text: string | null | undefined): OfferRead | null
   }
   // one offer stated for the ordinary share and for the American depositary share: the US-listed security is the ADS
   if (/\b(?:american depositary share|ADS)\b/i.test(t)) {
-    const ads = new RegExp(`${AMT}\\s*(?:\\([^)]{0,40}\\)\\s*)?(?:per|for each)\\s+(?:American Depositary Share|ADS)\\b`, 'i').exec(t);
-    if (ads) { const v = Number(ads[1].replace(/,/g, '')); if (v > 0) return { price: v, sentence: t.slice(Math.max(0, ads.index - 120), ads.index + ads[0].length + 40).trim(), votes: votes.get(v)?.n || 1 }; }
+    for (const ads of t.matchAll(new RegExp(`${AMT}\\s*(?:\\([^)]{0,40}\\)\\s*)?(?:per|for each)\\s+(?:American Depositary Share|ADS)\\b`, 'gi'))) {
+      const v = Number(ads[1].replace(/,/g, '')), at = ads.index || 0;
+      if (!(v > 0) || NOT_OFFER_RE.test(t.slice(Math.max(0, at - 160), at + ads[0].length + 80))) continue;
+      return { price: v, sentence: t.slice(Math.max(0, at - 120), at + ads[0].length + 40).trim(), votes: votes.get(v)?.n || 1 };
+    }
   }
   const ranked = [...votes.entries()].sort((a, b) => b[1].n - a[1].n);
   if (!ranked.length) return null;
   if (ranked.length > 1 && ranked[1][1].n === ranked[0][1].n) return null;
   return { price: ranked[0][0], sentence: ranked[0][1].s, votes: ranked[0][1].n };
 }
+
+/** A per-share offer lies in the range the share has traded in: 0.3 to 4 times the price now or before the news. Anything else was misread. */
+export function plausibleOffer(offer: number | null, now: number | null, before: number | null): boolean {
+  if (offer == null) return false;
+  const refs = [now, before].filter((x): x is number => x != null && x > 0);
+  return !refs.length || refs.some((x) => offer / x >= 0.3 && offer / x <= 4);
+}
+/** An end date more than 200 days after the filing is the deadline of the contract, not of the offer. */
+export const plausibleExpiry = (expiry: string | null, filed: string): string | null => (expiry && Date.parse(expiry) - Date.parse(filed) <= 200 * 86_400_000 ? expiry : null);
 
 /** An offer for a part of the shares ("up to 1,975,000 shares"). */
 export function isPartialOffer(text: string | null | undefined): boolean {
@@ -96,7 +111,7 @@ export function dealMaths(a: { offer: number | null; now: number | null; before:
   const gap = (a.offer / a.now - 1) * 100;
   const fail = a.before != null ? (a.before / a.now - 1) * 100 : null;
   // the offer must lie clearly above the old price, else the "odds" are noise
-  const odds = !a.partial && a.before != null && a.offer > a.before * 1.03 ? Math.max(0, Math.min(100, ((a.now - a.before) / (a.offer - a.before)) * 100)) : null;
+  const odds = !a.partial && a.before != null && a.offer > a.before * 1.1 ? Math.max(0, Math.min(100, ((a.now - a.before) / (a.offer - a.before)) * 100)) : null;
   const days = a.expiry ? Math.round((Date.parse(a.expiry) - Date.parse(a.today)) / 86_400_000) : null;
   const yearly = days != null && days >= 14 && gap > 0 ? gap * (365 / days) : null;   // under two weeks a yearly rate says nothing
   const read = a.partial ? 'Only part of the shares will be bought: the gap counts for the accepted part only'
@@ -104,6 +119,7 @@ export function dealMaths(a: { offer: number | null; now: number | null; before:
       : gap < -0.5 ? 'Trades above the offer: the market expects a higher bid'
       : gap <= 1.5 ? 'Almost nothing left: the market treats it as done'
         : fail != null && -fail > gap * 8 ? 'Little to gain, a lot to lose if it fails'
+          : odds == null && gap > 1.5 ? 'The share had already risen before this filing, so the odds cannot be read'
           : odds != null && odds < 60 ? 'The market has real doubts: read why before anything else'
             : 'A normal gap for a deal still open';
   return { gapPct: r1(gap), failPct: fail == null ? null : r1(fail), oddsPct: odds == null ? null : Math.round(odds), yearlyPct: yearly == null ? null : r1(yearly), read };

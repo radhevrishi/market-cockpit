@@ -36,7 +36,10 @@ export function archiveView(view: unknown, market: TgMarket, sessionDate: string
   if (!all.length || !/^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) return Promise.resolve(0);
   if (!force && Date.now() - (last.get(key) || 0) < EVERY_MS) return Promise.resolve(0);
   last.set(key, Date.now());
+  // zzz1442 — the nightly archive also keeps every name with its label, to measure what happened afterwards
+  const kept = force ? import('../gainers-after').then((m) => m.rememberSession(market, sessionDate, all)).catch((e) => console.warn('[gainers-after] save failed:', e?.message || e)) : null;
   return (async () => {
+    await kept;
     // zzz1167 — the company's industry (stock-screener snapshot) names the theme when the event text does not
     const ind = await industries(market);
     const items = transformationalFrom(all.map((it) => { const k = ind.get(String(it.ticker || '').toUpperCase()); return { ...it, market, industry: it.industry ?? k?.ind ?? null, sector: it.sector ?? k?.sec ?? null }; }), market, sessionDate);

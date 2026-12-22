@@ -292,7 +292,7 @@ async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
   for (const market of ['IN', 'US'] as const) {
     for (const [i, d] of dates.entries()) {
       if (Date.now() >= ctx.deadline) break;
-      const mark = `transformational:archived:v2:${market}:${d}`;
+      const mark = `transformational:archived:v3:${market}:${d}`;
       if (i > 2 && await kvGet(mark).catch(() => null)) continue;
       const r = await ctx.call(`/api/v1/ai-gainers/research?market=${market}&date=${d}&archive=1&lite=1`, { timeoutMs: 60_000, retry: false });
       saved += Number(r.json?.archived || 0);
@@ -311,6 +311,8 @@ async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
     ctx.log(`verified: ${v.json?.decided ?? '?'} (accepted ${v.json?.accepted ?? '?'}, rejected ${v.json?.rejected ?? '?'}, not verifiable ${v.json?.unverifiable ?? '?'}, pending ${v.json?.pending ?? '?'})`);
   }
   if (Date.now() < ctx.deadline) try { const t = await (await import('./transformational/track')).buildBoardTrack(); ctx.log(`track record: ${t.markets.map((m) => `${m.market} ${m.n} (${m.excess})`).join(', ')}`); } catch (e: any) { ctx.log(`track record skipped: ${String(e?.message || e).slice(0, 120)}`); }   // zzz1410
+  // zzz1442 — AI Daily Gainers: moves of the stored names after 5 / 20 sessions (free daily prices)
+  for (const m of ['IN', 'US'] as const) if (Date.now() < ctx.deadline) try { const g = await (await import('./gainers-after')).fillAfter(m, ctx.deadline - 5_000); ctx.log(`gainers after ${m}: ${g ? `${g.rows.length} names, ${g.all[0].n} finished 5 sessions, ${g.all[1].n} finished 20` : 'nothing stored yet'}`); } catch (e: any) { ctx.log(`gainers after ${m} skipped: ${String(e?.message || e).slice(0, 120)}`); }
   ctx.log(`transformational events saved: ${saved}`);
   return { ok: true, status: 200 };
 }
@@ -615,6 +617,12 @@ export const APP_JOBS: readonly AppJob[] = [
     const r = await (await import('./india-basis-server')).repairIndiaBasis();
     console.log('[india-basis-check]', r.sessions, 'sessions', r.changed.length, 'cards corrected', JSON.stringify(r.changed.slice(0, 40)), 'bench', JSON.stringify(r.bench));
     return { ok: r.sessions > 0, status: 200 };
+  } },
+  // zzz1442 — US cards still on press-release figures (or under a note / preferred symbol) graded again from the 10-Q data (SEC only, no AI)
+  { name: 'us-final-grades', crons: ['40 5 * * 2-6'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/us-final-grades-server refreshFinals (bench + last 60 graded-us sessions; GET graded-us?tickers= in fours)', run: async (ctx) => {
+    const r = await (await import('./us-final-grades-server')).refreshFinals(async (p) => (await ctx.call(p, { method: 'GET', timeoutMs: 3 * MIN, retry: false })).json, { budgetMs: 15 * MIN });
+    console.log('[us-final-grades]', r.looked, 'sessions', r.wanted, 'wanted', JSON.stringify(r.updated.slice(0, 40)));
+    return { ok: true, status: 200 };
   } },
   // zzz1364 — India earnings track record: grades vs the later share move (NSE daily files, no AI) → KV eo-track:v2:IN
   { name: 'eo-track-record', crons: ['5 14 * * 1-5'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/eo-track-record-server buildTrackRecordIn (graded sessions × NSE bhav ratios); by hand: GET /api/v1/earnings/track-record?run=1', run: async () => {

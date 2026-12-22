@@ -5,7 +5,7 @@ import { GET as feedGET } from '../app/api/v1/special-situations/feed/route';
 import { getDailySeries } from './chart-data';
 import { getSnapshot } from './screener/snapshot-cache';
 import { yieldToServer } from './screener/yield';
-import { dealMaths, dealNameKey, expiryFromText, isPartialOffer, offerFromText, sortDeals, stateFromText, targetFromSentence, undisturbed, type DealRow, type DealState } from './special-sit-deals';
+import { dealMaths, dealNameKey, expiryFromText, isPartialOffer, offerFromText, plausibleExpiry, plausibleOffer, sortDeals, stateFromText, targetFromSentence, undisturbed, type DealRow, type DealState } from './special-sit-deals';
 
 const US_TYPES = new Set(['TENDER_OFFER', 'GOING_PRIVATE', 'ACQUISITION_PUBLIC', 'MERGER_DEFINITIVE', 'MERGER_RECOMMENDATION', 'OPEN_OFFER']);
 const KIND: Record<string, string> = { TENDER_OFFER: 'Tender offer', GOING_PRIVATE: 'Going private', ACQUISITION_PUBLIC: 'Takeover', MERGER_DEFINITIVE: 'Merger', MERGER_RECOMMENDATION: 'Merger', OPEN_OFFER: 'Open offer' };
@@ -13,7 +13,7 @@ interface DocFacts { offer: number | null; quote: string | null; partial: boolea
 
 async function docFacts(url: string, deadline: number): Promise<DocFacts | null> {
   const { kvGet, kvSet } = await import('./kv');
-  const key = `ss-deal-doc:v1:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
+  const key = `ss-deal-doc:v2:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
   const kept = await kvGet<DocFacts>(key).catch(() => null);
   if (kept) return kept;
   if (Date.now() > deadline) return null;
@@ -68,10 +68,8 @@ export async function buildDeals(budgetMs = 45_000): Promise<DealBoard> {
     const last = newest && newest !== p.link ? await docFacts(newest, deadline) : null;
     if (doc || last) read++;
     // a raised offer stands in the newest amendment; the first filing and the checked sentence come next
-    const offer = last?.offer ?? sent?.price ?? doc?.offer ?? null;
     const partial = isPartialOffer(quote) || !!doc?.partial;
-    if (!cik && offer == null) return;
-    const expiry = last?.expiry || doc?.expiry || null;
+    const expiry = plausibleExpiry(last?.expiry || doc?.expiry || null, filed);
     let now: number | null = null, nowAt: string | null = null, before: ReturnType<typeof undisturbed> = null;
     if (ticker) {
       const s = await getDailySeries('US', ticker, '2y').catch(() => null);
@@ -79,6 +77,11 @@ export async function buildDeals(budgetMs = 45_000): Promise<DealBoard> {
       const l = bars[bars.length - 1];
       if (l) { now = l.c; nowAt = l.d; before = undisturbed(bars, filed); }
     }
+    // the first of the three that lies in the share's own price range (a deal value or a fee must never stand here)
+    const ok = (x: number | null | undefined): x is number => x != null && plausibleOffer(x, now, before?.price ?? null);
+    const from = ok(last?.offer) ? 'last' : ok(sent?.price) ? 'sent' : ok(doc?.offer) ? 'doc' : null;
+    const offer = from === 'last' ? last!.offer : from === 'sent' ? sent!.price : from === 'doc' ? doc!.offer : null;
+    if (!cik && offer == null) return;
     const quiet = nowAt ? Math.round((Date.parse(today) - Date.parse(nowAt)) / 86_400_000) : 99;
     const said = last?.state || stateFromText(quote);
     if (said) state = said;
@@ -89,8 +92,8 @@ export async function buildDeals(budgetMs = 45_000): Promise<DealBoard> {
     const row = ticker ? byT.get(ticker) : null;
     const mcapM = typeof row?.mc === 'number' ? row.mc : null;
     out.push({ id: e.event_id, market: 'US', ticker, name: name.replace(/\s+(?:Common Stock|Class A.*)$/i, ''), kind: KIND[e.event_type] || 'Deal', buyer: /Acquirer: ([^→]+?)\s*→/.exec(String(e.why_tradable?.what_happened || ''))?.[1]?.trim() || null,
-      offer, offerSource: last?.offer != null || (sent == null && doc?.offer != null) ? 'filing' : offer != null ? 'sentence' : null,
-      quote: (last?.offer != null ? last.quote : sent ? (quote || title) : doc?.quote)?.slice(0, 260) || null, url: (last?.offer != null ? newest : null) || p.link || null, filed, partial,
+      offer, offerSource: from == null ? null : from === 'sent' ? 'sentence' : 'filing',
+      quote: (from === 'last' ? last!.quote : from === 'sent' ? (quote || title) : from === 'doc' ? doc!.quote : null)?.slice(0, 260) || null, url: (from === 'last' ? newest : null) || p.link || null, filed, partial,
       now, nowAt, before: before?.price ?? null, beforeAt: before?.day ?? null, expiry, state, mcapM, large: mcapM == null ? null : mcapM > 10_000,
       maths: dealMaths({ offer, now, before: before?.price ?? null, expiry, partial, today, state }) });
   };

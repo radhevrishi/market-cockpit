@@ -5,10 +5,10 @@ import { fetchGoogleNewsRSS } from '../indian-news-rss';
 import { loadNews } from '../news/archive';
 import { getSnapshot } from '../screener/snapshot-cache';
 import { rsRanks } from '../screener/rs-rank';
-import { INDUSTRIES, dedupeSignals, geoOf, industryOnTab, newsFitsTab, isCompanyResultsHeadline, industriesOf, industryScore, isSyntheticHeadline, neglectFromPrices, readSignal, recencyWeight, scoreBand, scoreSignal, type ScoredSignal } from './core';
+import { INDUSTRIES, dedupeSignals, geoOf, industryOnTab, newsFitsTab, isCompanyResultsHeadline, industriesOf, industryScore, isSyntheticHeadline, isWeakEvidence, neglectFromPrices, readSignal, recencyWeight, scoreBand, scoreSignal, type ScoredSignal } from './core';
 
 import { rewardedWhy } from '../rewarded';
-export const KEY = 'inflection-radar:v7';   // zzz1244 — one news pass, an India map and a USA map (…:IN / …:US); zzz1246 v5 — news placed per tab
+export const KEY = 'inflection-radar:v8';   // zzz1244 — one news pass, an India map and a USA map (…:IN / …:US); zzz1246 v5 — news placed per tab
 export type RadarMarket = 'IN' | 'US';
 const TTL_S = 3 * 3600;
 
@@ -54,7 +54,7 @@ async function buildBothNow(): Promise<Record<RadarMarket, RadarData>> {
   const since = Date.now() - 90 * 86_400_000;   // zzz1246 — was 120 days while the notes said 90 (112-day-old news was shown)
   const pool = new Map<string, { title: string; url: string | null; source: string | null; at: string; ids: Set<string>; geos: ReturnType<typeof geoOf> }>();
   const add = (title: string, url: string | null, source: string | null, at: string, ids: string[]) => {
-    if (!title || !ids.length || !(Date.parse(at) >= since) || isSyntheticHeadline(title) || isCompanyResultsHeadline(title)) return;
+    if (!title || !ids.length || !(Date.parse(at) >= since) || isSyntheticHeadline(title) || isCompanyResultsHeadline(title) || isWeakEvidence(title)) return;
     const k = title.toLowerCase().replace(/\s*-\s*[^-]{2,40}$/, '').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120);
     const x = pool.get(k);
     if (x) { ids.forEach((i) => x.ids.add(i)); return; }

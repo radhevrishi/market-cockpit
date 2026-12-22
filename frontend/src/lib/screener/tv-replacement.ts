@@ -13,6 +13,7 @@
 // Honest gaps: a TradingView column our snapshot has no figure for is written EMPTY (never guessed). TV_BLANK_COLUMNS lists
 // them; the parsers already treat an empty cell as "not known".
 
+import { SCREENERIN_COLUMNS, type ScreenerInRow } from './screenerin-columns';
 import type { ScreenRow, ScreenMarket } from './types';
 import { BUILT_IN_SCREENS, runScreen, type Screen } from './filters';
 import { isoOfDays, ernSourceText, ernVwapNote } from '../anchored-vwap';
@@ -248,11 +249,27 @@ export function bookRowsOf(tickers: readonly string[], us: readonly ScreenRow[])
   return { rows, missing };
 }
 
-/** The CSV text of a file from its rows. India-only files carry the extra ₹ crore market-cap column. */
-export function fileCsv(f: TvReplacementFile, rows: ReadonlyArray<{ row: ScreenRow; market: ScreenMarket }>): string {
+/** zzz1442 — the screener.in-style columns added to an India-only file. The India Multibagger scorer knows screener.in's column names,
+ *  not TradingView's: without these its rows had no sales growth, profit growth, P/E, promoter holding or cash conversion and were
+ *  graded C or D for missing data. Left out: the codes ("Symbol" already names the company) and columns the file has already. */
+export const IN_EXTRA_COLUMNS: readonly string[] = SCREENERIN_COLUMNS.filter((c) =>
+  !['NSE Code', 'BSE Code', 'ISIN Code', IN_CRORE_CAP_COLUMN].includes(c) && !TV_COLUMNS.includes(c));
+
+/** Only the India Multibagger file gets them: the other India files are read by the Technicals tab, which uses TradingView's names. */
+export const wantsInExtra = (f: TvReplacementFile): boolean => f.name.startsWith('india-multibagger');
+
+/** The CSV text of a file from its rows. India-only files carry the ₹ crore market-cap column, the Multibagger file the screener.in-style columns too
+ *  (`extra` gives one company's figures; without it they stay empty). */
+export function fileCsv(f: TvReplacementFile, rows: ReadonlyArray<{ row: ScreenRow; market: ScreenMarket }>, extra?: (r: ScreenRow) => ScreenerInRow | null): string {
   const inOnly = marketsOf(f).length === 1 && marketsOf(f)[0] === 'IN';
-  const cols = inOnly ? [...TV_COLUMNS, IN_CRORE_CAP_COLUMN] : TV_COLUMNS;
-  return toCsv(rows.map(({ row, market }) => tvRecordOf(row, market, inOnly)), cols);
+  if (!inOnly) return toCsv(rows.map(({ row, market }) => tvRecordOf(row, market, false)), TV_COLUMNS);
+  const recs = rows.map(({ row, market }) => {
+    const rec = tvRecordOf(row, market, true);
+    const x = (extra && wantsInExtra(f) ? extra(row) : null) as Record<string, Cell | null | undefined> | null;
+    if (x) for (const c of IN_EXTRA_COLUMNS) { const v = x[c]; if (v != null) rec[c] = v; }
+    return rec;
+  });
+  return toCsv(recs, [...TV_COLUMNS, ...(wantsInExtra(f) ? IN_EXTRA_COLUMNS : []), IN_CRORE_CAP_COLUMN]);
 }
 
 /** The manifest the pages read (same shape as the old TradingView manifest.json, plus where each file came from). */

@@ -2,6 +2,8 @@
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import { PhoneFold } from '@/components/PhoneFold';
+import { usePhone } from '@/lib/use-phone';
+import { MbPhoneRow, inFacts } from './phone-row';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getConvictionTickers } from '@/lib/conviction-beats';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';
@@ -134,7 +136,9 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
   const [expRow, setExpRow] = useState<string|null>(null);
   const [expandAll, setExpandAll] = useState(false);
   const [gradeFilter, setGradeFilter] = useState<Set<string>>(new Set(['ALL']));
+  const phone = usePhone();
   const [goodOnly, setGoodOnly] = useState(false);
+  const [smallMid, setSmallMid] = useState(true); // small + mid caps first; one tap shows the large ones too
   const [bucketFilter, setBucketFilter] = useState<Bucket|'ALL'>('ALL');
   // PATCH 0127 — sector dropdown so the analyst can rank within a single
   // industry (e.g. compare HBLENGINE only against Defence peers, not all 84).
@@ -884,7 +888,9 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
   );
 
   // Apply all active filters in order
+  const largeCount = rows.filter(r => (r.marketCapCr ?? 0) > 30_000).length;
   let baseRows = goodOnly ? goodCompanies : rows;
+  if (smallMid) baseRows = baseRows.filter(r => (r.marketCapCr ?? 0) <= 30_000);
   if (bucketFilter !== 'ALL') baseRows = baseRows.filter(r => r.bucket === bucketFilter);
   // PATCH 1050 — AI tier filter (uses cached aiGuidanceMap)
   if (aiTierFilter !== 'ALL') {
@@ -1091,8 +1097,8 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
         <div style={{marginBottom:8,padding:'6px 12px',display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',backgroundColor:`${accent}10`,border:`1px solid ${accent}30`,borderRadius:8}}>
           <span style={{fontSize:F.xs,color:(broken||staleByAge)?accent:MUTED}}>
             {broken
-              ? <>⚠ screener.in auto-sync couldn't refresh — last attempt {lastRun} fetched <b>0 of {syncStatus.failCount}</b> screens (screener.in session likely expired). <b>Any CSV you uploaded is unaffected</b>; the built-in screens are serving the last good copy. Fix: refresh the <code>SCREENER_SESSION</code> GitHub secret, then re-run the sync.</>
-              : <>🔄 Auto-sync from screener.in · last run {lastRun} ({hrs}h ago){staleByAge && ' · built-in screens may be stale (>36h)'}</>}
+              ? <>⚠ The screens could not be rebuilt — last attempt {lastRun} fetched <b>0 of {syncStatus.failCount}</b> screens. <b>Any CSV you uploaded is unaffected</b>; the built-in screens are serving the last good copy. Fix: refresh the <code>SCREENER_SESSION</code> GitHub secret, then re-run the sync.</>
+              : <>🔄 Screens built from our own Stock Screener · last build {lastRun} ({hrs}h ago){staleByAge && ' · built-in screens may be stale (>36h)'}</>}
           </span>
           <button
             onClick={() => { resetAutoLoadFlag('multibagger-india'); runAutoSync(true); }}
@@ -1219,6 +1225,11 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
 
             <div style={{display:'flex',gap:6,alignItems:'center',marginLeft:'auto',flexWrap:'wrap'}}>
               {/* Good Companies Only */}
+              <button onClick={()=>setSmallMid(v=>!v)} aria-pressed={smallMid}
+                title="Companies up to ₹30,000 crore. A company without a known size stays in the list."
+                style={{fontSize:F.sm,fontWeight:800,padding:'8px 16px',borderRadius:8,border:`2px solid ${smallMid?'#38bdf880':BORDER}`,background:smallMid?'#38bdf818':'transparent',color:smallMid?'#38bdf8':MUTED,cursor:'pointer'}}>
+                {smallMid ? `Small + mid only (${largeCount} large hidden)` : 'Small + mid only'}
+              </button>
               <button onClick={()=>setGoodOnly(v=>!v)} style={{fontSize:F.sm,fontWeight:800,padding:'8px 16px',borderRadius:8,border:`2px solid ${goodOnly?GREEN+'80':BORDER}`,background:goodOnly?`${GREEN}18`:'transparent',color:goodOnly?GREEN:MUTED,cursor:'pointer'}}>
                 {goodOnly?`✅ Good Only (${goodCompanies.length})`:`🔍 Good Only`}
               </button>
@@ -1765,19 +1776,19 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             }
             return (
               <div style={{ margin: '10px 0' }}>
-                <TickerExportToolbar
+                <PhoneFold label="Export this list" note="TradingView, Excel, CSV"><TickerExportToolbar
                   tickers={filtered.map(r => r.symbol).filter(Boolean)}
                   exchange="NSE"
                   filenameHint="multibagger-india"
                   tickerCompanyMap={tickerCompanyMap}
                   compact
-                />
+                /></PhoneFold>
               </div>
             );
           })()}
 
           {/* Table header */}
-          <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 120px 1fr 76px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
+          {!phone && <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 120px 1fr 76px',gap:8,padding:'10px 14px',fontSize:F.xs,fontWeight:700,letterSpacing:'0.6px',color:MUTED,borderBottom:`1px solid ${BORDER}`}}>
             {/* Clickable sort headers */}
             <span>TICKER</span><span>COMPANY</span>
             <span onClick={()=>handleSort('score')} style={{cursor:'pointer',userSelect:'none',color:sortField==='score'?ACCENT:MUTED}}>SCORE{sortIcon('score')}</span>
@@ -1787,7 +1798,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             <span>DECISION STRIP</span>
             <span onClick={()=>handleSort('revenueAcceleration')} style={{cursor:'pointer',userSelect:'none',color:sortField==='revenueAcceleration'?GREEN:MUTED}}>SQGLP PILLARS{sortIcon('revenueAcceleration')}</span>
             <span onClick={()=>handleSort('marketCapCr')} style={{cursor:'pointer',userSelect:'none',color:sortField==='marketCapCr'?'var(--mc-warn)':MUTED}}>COV{sortIcon('marketCapCr')}</span>
-          </div>
+          </div>}
 
           {/* PATCH 1101d — Empty-state diagnostic. When the filter chain reduces
               the row list to zero but rows are loaded, surface which filters
@@ -1795,6 +1806,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
               longer look like a phantom data loss. */}
           {filtered.length === 0 && rows.length > 0 && (() => {
             const active: string[] = [];
+            if (smallMid && largeCount) active.push('Small + mid only');
             if (goodOnly) active.push('Good Only');
             if (!gradeFilter.has('ALL')) active.push(`Grade: ${Array.from(gradeFilter).join(', ')}`);
             if (bucketFilter !== 'ALL') active.push(`Bucket: ${bucketFilter}`);
@@ -1824,7 +1836,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                 </div>
                 {active.length > 0 && (
                   <button onClick={() => {
-                    setGoodOnly(false);
+                    setGoodOnly(false); setSmallMid(false);
                     setGradeFilter(new Set(['ALL']));
                     setBucketFilter('ALL');
                     setSectorFilter('ALL');
@@ -1861,6 +1873,8 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                   <NewSeenCheckbox isNew={indNewSet.has(r.symbol)} isAcked={indAckSet.has(r.symbol)} onToggle={()=>toggleIndAck(r.symbol)} />
                 </div>
                 <button onClick={()=>setExpRow(isExp?null:r.symbol)} style={{width:'100%',background:isExp?CARD_BG:'transparent',border:'none',cursor:'pointer',textAlign:'left',padding:'12px 14px'}}>
+                  {phone ? <MbPhoneRow rank={idx+1} symbol={r.symbol} company={r.company} score={r.score} grade={r.grade} color={GRADE_COLOR[r.grade]} facts={inFacts(r)} open={isExp}
+                    warn={hasCrit ? `Red flag: ${(r.redFlags ?? []).find(f=>f.severity==='CRITICAL')?.label ?? 'see below'}` : null} /> :
                   <div style={{display:'grid',gridTemplateColumns:'130px 130px 65px 90px 96px 86px 180px 1fr 76px',gap:8,alignItems:'center'}}>
                     {/* Ticker + bucket + accel badge */}
                     <div style={{display:'flex',flexDirection:'column',gap:3}}>
@@ -2301,7 +2315,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
                         );
                       })()}
                     </div>
-                  </div>
+                  </div>}
                 </button>
 
                 {isExp&&(

@@ -20,6 +20,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { repairUsMarketCaps } from '@/lib/us-mcap-repair-server';
+import { withFinalBench } from '@/lib/us-final-grades-server';
 import { NextResponse } from 'next/server';
 import { gunzipSync } from 'zlib';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -99,6 +100,8 @@ async function benchGET(req: Request) {
       engine_version: US_ENGINE_VERSION, current_engine_version: US_ENGINE_VERSION, note,
     }, { headers: { 'Cache-Control': 'no-store' } });
   }
+
+  { const entries = await withFinalBench(payload.entries); payload = { ...payload, entries, count: entries.length }; }   // zzz1442
 
   if (view === 'tickers') {
     const names = compactUsBench(payload.entries);

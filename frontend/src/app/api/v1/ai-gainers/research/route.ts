@@ -404,6 +404,13 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const market = (searchParams.get('market') || 'IN').toUpperCase() === 'US' ? 'US' : 'IN';
+    if (searchParams.get('after') === '1') {   // zzz1442 — how the names did afterwards (stored record, no price call)
+      const { gaKey, verdictOfRecord } = await import('@/lib/gainers-after');
+      const rec = await kvGet<import('@/lib/gainers-after').GaRecord>(gaKey(market));
+      if (!rec) return NextResponse.json({ ok: true, market, after: null });
+      const { rows, ...rest } = rec;
+      return NextResponse.json({ ok: true, market, after: { ...rest, names: rows.length, verdict: verdictOfRecord(rec) } });
+    }
     const date = searchParams.get('date') || todayFor(market);
     const session = market === 'IN' ? indiaSession() : null;
     const raw = await loadState(market, date);

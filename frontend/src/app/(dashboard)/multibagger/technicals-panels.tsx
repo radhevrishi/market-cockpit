@@ -251,7 +251,7 @@ export function VolumePocketsPanel({ techRows, onBest, onOpen }: { techRows: any
         </div>
       </div>
       <div style={{ fontSize: 12, color: MUTED, marginBottom: 12, lineHeight: 1.55 }}>
-        Screener.in screens <b style={{ color: TXT }}>Weekly (3771598)</b> + <b style={{ color: TXT }}>Monthly (3771541)</b>, auto-synced 4×/day.
+        Screener.in screens <b style={{ color: TXT }}>Weekly (3771598)</b> + <b style={{ color: TXT }}>Monthly (3771541)</b>, built from our own data.
         <b style={{ color: TXT }}> Pocket Score (0-100)</b>: volume surge vs 1Y avg (30) · trend vs 50/200-DMA (20) · near 52w high (10) · Q sales + profit growth (20) · 1Y return (5) · quality — ROCE, D/E, promoter, zero pledge (15).
         <b style={{ color: GREEN }}> 🟢 STRONG</b> = 65+ with no red flags · <b style={{ color: AMBER }}>🟡 WATCH</b> = 45+ · ⚠ flags listed per stock. TV column = tech score if the stock is in your TradingView universe.
       </div>
