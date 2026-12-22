@@ -300,26 +300,11 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   useEffect(() => startVaultSync(), []);
   useEffect(() => startTechRefresh(), []);
 
-  // Handle ?ticker= query parameter to open drawer
-  // PATCH 0692 — drop the hardcoded NASDAQ fallback so the drawer can infer
-  // exchange from the LIVE quote response (currency: 'INR' => NSE) rather
-  // than mis-labelling every non-allowlisted Indian ticker as NASDAQ.
+  // zzz1438: pages with their own ?ticker= (Charts, Stock Sheet, Options Ideas …) show the company themselves; the quick card opens
+  // from the address only on Home. Before, it covered every chart opened by a link.
   useEffect(() => {
-    if (pathname === '/stock-sheet') {
-      setDrawerTicker(null);
-      return;
-    }
-    const tickerParam = searchParams?.get('ticker');
-    if (tickerParam) {
-      const indianTickers = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'WIPRO', 'BAJFINANCE',
-                             'TATAMOTORS', 'SUNPHARMA', 'ADANIENT', 'SBIN', 'AXISBANK', 'KOTAKBANK',
-                             'HAL', 'BEL', 'NTPC', 'ONGC', 'MARUTI', 'HCLTECH', 'ITC', 'LT', 'POWERGRID',
-                             'MTAR', 'BDL'];
-      // Pass exchange ONLY when we're confident (allowlist hit). Otherwise leave
-      // undefined so TickerDrawer can infer from the live quote.
-      const exchange = indianTickers.includes(tickerParam.toUpperCase()) ? 'NSE' : undefined;
-      setDrawerTicker({ symbol: tickerParam, exchange });
-    }
+    const tk = pathname === '/' ? searchParams?.get('ticker') : null;
+    setDrawerTicker(tk ? { symbol: tk, exchange: searchParams?.get('market') ?? undefined } : null);
   }, [pathname, searchParams]);
 
   // Open the quote drawer for callers that dispatch a ticker event.

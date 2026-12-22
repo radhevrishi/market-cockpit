@@ -278,8 +278,9 @@ export async function fetchYahooSparkBatch(symbolsWithSuffix: string[], preserve
         const nowMs = Date.now();
         const xq = extendedHoursQuote(meta, nowMs);
         const quote: SparkQuote = { lastPrice: price, prevClose, pChange, companyName, extPct: extendedHoursPct(meta, nowMs), marketTime: typeof meta.regularMarketTime === 'number' ? meta.regularMarketTime * 1000 : null, volume: pos(meta.regularMarketVolume), dayHigh: pos(meta.regularMarketDayHigh), dayLow: pos(meta.regularMarketDayLow), extPrice: xq?.price ?? null, extSession: xq?.session ?? null, fetchedAt: nowMs };
-        out.set(baseSym, quote);
-        if (preserveExchange) out.set(sym, quote);   // opt in: existing consumers retain their base-symbol map
+        // zzz1438: with exchanges kept apart only the full symbol is a key. The bare name too meant "ACE.NS" (₹1,320) replaced "ACE" (Chubb)
+        // whenever both were asked together, in chart lists and in price alerts.
+        out.set(preserveExchange ? sym : baseSym, quote);
       }
     }
     if (i + CONC < chunks.length) await new Promise(r => setTimeout(r, GAP_MS));

@@ -1,5 +1,6 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { resolveFyYear } from '@/lib/calendar-dates';
 import { newInfoScore } from '@/lib/cb-new-info';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -1214,6 +1215,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
               >⚠ 0 match — Reset all filters</button>
             )}
           </div>
+      <PhoneFold label="Sort, table view and tools">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button onClick={() => setFilters((f) => ({ ...f, sortByPead: !f.sortByPead }))}
               style={filters.sortByPead ? chipActive('#22D3EE') : chipBase}>
@@ -1388,6 +1390,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
               Clear
             </button>
           </div>
+      </PhoneFold>
         </div>
         {/* zzz827 — WHY N NAMES ARE HIDDEN. Collapsed by default. Per criterion
             (a name can miss several), then per name with the figure against
@@ -1434,6 +1437,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
             ];
           },
         })} />
+      <PhoneFold label="Filters and quality preset" note={`${filteredEntries.length} of ${entries.length} shown`}>
         {/* zzz1041 — YOUR MARK chips (AND with every other filter) */}
         <CbMarkFilterRow value={markFilter} onChange={setMarkFilter} counts={markRes.counts} presetOn={presetOnForMarks} />
         {/* zzz226 — ⚡ QUALITY PRESET: one click applies PAT≥30 · EPS≥40 ·
@@ -2042,9 +2046,11 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
           );
         })()}
         </>)}
+      </PhoneFold>
       </div>
       {/* PATCH 0196 — Export toolbar (CSV, TradingView, .txt, Open chart). Tier-grouped.
           PATCH 0366 — tickerCompanyMap wired for Screener.in name-based matching. */}
+      <PhoneFold label="Copy or export the list">
       <TickerExportToolbar
         compact
         tickers={allTickers}
@@ -2087,6 +2093,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
           }, {})
         }
       />
+      </PhoneFold>
 
       {/* PATCH 0547 — Rich view + view-mode toggle REMOVED per user request.
           Hub-style enrichment fetch was unreliable for 200+ entries and

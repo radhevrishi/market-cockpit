@@ -1279,6 +1279,10 @@ html[data-theme="light"] {
 .mc-inbox-lanes { grid-template-columns: minmax(0, 1fr); }
 @container mc-inbox (min-width: 520px) { .mc-inbox-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container mc-inbox (min-width: 980px) { .mc-inbox-lanes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* zzz1438 — PhoneFold on a computer: no button, no box of its own (phone rules at the end of this file). */
+.mc-fold, .mc-fold-body { display: contents; }
+.mc-fold-btn { display: none; }
+
 /* zzz1065 — home: never scroll sideways (the phone rules are in the zzz796 phone section below) */
 .mc-home-root { overflow-x: clip; }
 
@@ -1605,3 +1609,15 @@ html[data-theme="light"] .desktop-sidebar .mc-rail-star.starred { color: #D97706
 
 
 
+
+/* zzz1438 — PhoneFold: a filter / tool block that is one button on a phone and untouched on a computer. */
+@media (max-width: 767px) {
+  .mc-fold { display: block; width: 100%; min-width: 0; margin-bottom: 10px; }
+  .mc-fold-btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--mc-border-2); background: var(--mc-bg-1); color: var(--mc-text-1); font: inherit; font-size: 14px; font-weight: 800; text-align: left; cursor: pointer; }
+  .mc-fold-note { font-size: 12.5px; font-weight: 600; color: var(--mc-text-3); text-align: right; }
+  .mc-fold-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; min-width: 0; }
+  .mc-fold-body > * { min-width: 0; max-width: 100%; }
+  .mc-fold[data-open="0"] > .mc-fold-body { display: none; }
+  .mc-hide-phone { display: none !important; }
+}

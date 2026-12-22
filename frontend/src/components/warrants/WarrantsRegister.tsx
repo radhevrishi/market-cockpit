@@ -5,6 +5,8 @@
 // read for issue price / allottees), grouped by lib/warrant-register.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PhoneFold } from '@/components/PhoneFold';
+import { usePhone } from '@/lib/use-phone';
 import { buildWarrantRegister, STAGE_LABEL, VERDICT_LABEL, type IssueVerdict, type RegisterFiling, type WarrantIssue, type WarrantStage } from '@/lib/warrant-register';
 
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', border: 'var(--mc-border-1)', border2: 'var(--mc-border-2)', text: 'var(--mc-text-1)', text2: 'var(--mc-text-2)', muted: 'var(--mc-text-3)', dim: 'var(--mc-text-4)', green: 'var(--mc-bullish)', red: 'var(--mc-bearish)', amber: 'var(--mc-warn)', cyan: 'var(--mc-cyan)' };
@@ -33,6 +35,8 @@ export default function WarrantsRegister() {
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [showUnread, setShowUnread] = useState(false);
+  const phone = usePhone();
   const [sort, setSort] = useState<'verdict' | 'itm' | 'size' | 'deadline' | 'recent'>('verdict');
 
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) setP({ ...DEF, ...s }); } catch {} }, []);
@@ -105,6 +109,11 @@ export default function WarrantsRegister() {
     return r;
   }, [all, p, q, sort, isLarge]);
 
+  // zzz1438 — an issue whose price or size could not be read has no verdict to compare; it used to fill most of the list as "Watch".
+  const read = useMemo(() => rows.filter((x) => x.issuePrice != null), [rows]);
+  const unread = useMemo(() => rows.filter((x) => x.issuePrice == null), [rows]);
+  const shown = showUnread ? [...read, ...unread] : read;
+
   const stats = useMemo(() => {
     const w = all.filter((x) => !x.sharesOnly);
     const by = (v: IssueVerdict) => w.filter((x) => x.verdict === v).length;
@@ -117,10 +126,12 @@ export default function WarrantsRegister() {
     };
   }, [all]);
 
+  const emptyText = loading ? 'Loading…' : unread.length ? 'No issue with readable terms matches these filters.' : all.length ? 'No issue matches these filters.' : 'No warrant filings in this window yet.';
+
   const toggle = <K extends 'verdicts' | 'stages'>(k: K, v: Prefs[K][number]) => setP((s) => ({ ...s, [k]: (s[k] as any[]).includes(v) ? (s[k] as any[]).filter((x) => x !== v) : [...(s[k] as any[]), v] }));
 
   return (
-    <div style={{ padding: '18px 22px', color: C.text, maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 12 }}>
+    <div style={{ padding: phone ? '14px 12px' : '18px 22px', color: C.text, maxWidth: 1400, margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
       <div>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 900 }}>🎟️ Warrants</h1>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 3, lineHeight: 1.5 }}>
@@ -160,6 +171,7 @@ export default function WarrantsRegister() {
 
       {view === 'register' && (
         <>
+          <PhoneFold label="Filters and sort" note={`${read.length} issues`}>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: C.dim, fontWeight: 800 }}>Verdict</span>
             {(['STRONG', 'GOOD', 'WATCH', 'WEAK', 'RISK'] as IssueVerdict[]).map((v) => <button key={v} type="button" onClick={() => toggle('verdicts', v)} style={chip(p.verdicts.includes(v), VCOL[v])}>{VERDICT_LABEL[v]}</button>)}
@@ -178,7 +190,14 @@ export default function WarrantsRegister() {
               <option value="verdict">Verdict, then score</option><option value="itm">Most in the money</option><option value="size">Largest issue</option><option value="deadline">Nearest deadline</option><option value="recent">Newest filing</option>
             </select>
           </div>
+          </PhoneFold>
 
+          {phone ? (
+            <div style={{ display: 'grid', gap: 8 }}>
+              {shown.map((x) => <IssueCard key={x.symbol} x={x} open={open === x.symbol} onToggle={() => setOpen(open === x.symbol ? null : x.symbol)} />)}
+              {!shown.length && <div style={{ padding: 20, textAlign: 'center', color: C.muted, border: `1px solid ${C.border}`, borderRadius: 8 }}>{emptyText}</div>}
+            </div>
+          ) : (
           <div style={{ overflowX: 'auto', border: `1px solid ${C.border}`, borderRadius: 8, maxHeight: '72vh' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr>
@@ -195,13 +214,19 @@ export default function WarrantsRegister() {
                 <th style={th}>Last filing</th>
               </tr></thead>
               <tbody>
-                {rows.map((x) => <IssueRow key={x.symbol} x={x} open={open === x.symbol} onToggle={() => setOpen(open === x.symbol ? null : x.symbol)} />)}
-                {!rows.length && <tr><td colSpan={11} style={{ ...td, textAlign: 'center', color: C.muted, padding: 24 }}>{loading ? 'Loading…' : all.length ? 'No issue matches these filters.' : 'No warrant filings in this window yet.'}</td></tr>}
+                {shown.map((x) => <IssueRow key={x.symbol} x={x} open={open === x.symbol} onToggle={() => setOpen(open === x.symbol ? null : x.symbol)} />)}
+                {!shown.length && <tr><td colSpan={11} style={{ ...td, textAlign: 'center', color: C.muted, padding: 24 }}>{emptyText}</td></tr>}
               </tbody>
             </table>
           </div>
+          )}
+          {unread.length > 0 && (
+            <button type="button" data-testid="warrants-unread" onClick={() => setShowUnread((v) => !v)} style={{ ...chip(showUnread), justifySelf: 'start', borderRadius: 8, padding: '8px 12px', textAlign: 'left', minHeight: 40 }}>
+              {showUnread ? '▾ Hide' : '▸ Show'} {unread.length} more where the filing does not state the warrant price (or it could not be read)
+            </button>
+          )}
           <div style={{ fontSize: 11.5, color: C.dim, lineHeight: 1.5 }}>
-            {rows.length} of {all.length} shown. Source: NSE / BSE filings{raw?.generated_at ? `, read ${new Date(raw.generated_at).toLocaleString('en-IN')}` : ''}. Issue price, allottees and use of money come from the filing PDFs; the newest filings are read first, so an older row can show “—”.
+            {shown.length} of {all.length} shown. Source: NSE / BSE filings{raw?.generated_at ? `, read ${new Date(raw.generated_at).toLocaleString('en-IN')}` : ''}. Issue price, allottees and use of money come from the filing PDFs; the newest filings are read first, so an older row can show “—”.
             {raw?.count_unchecked ? ` ${raw.count_unchecked} board-meeting outcomes were not opened in this pass and may hide more issues.` : ''} Not advice: check the filing before acting.
           </div>
         </>
@@ -236,7 +261,16 @@ function IssueRow({ x, open, onToggle }: { x: WarrantIssue; open: boolean; onTog
       </tr>
       {open && (
         <tr><td colSpan={11} style={{ ...td, textAlign: 'left', background: C.bg2 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) minmax(320px, 1.4fr)', gap: 16 }}>
+          <IssueDetail x={x} />
+        </td></tr>
+      )}
+    </>
+  );
+}
+
+function IssueDetail({ x }: { x: WarrantIssue }) {
+  return (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
             <div>
               <div style={{ fontSize: 12, fontWeight: 900, color: C.dim, marginBottom: 4 }}>WHY THIS VERDICT</div>
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.55 }}>{x.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
@@ -258,9 +292,32 @@ function IssueRow({ x, open, onToggle }: { x: WarrantIssue; open: boolean; onTog
               ))}
             </div>
           </div>
-        </td></tr>
-      )}
-    </>
+  );
+}
+
+// zzz1438 — phone: the eleven-column table needed four screens of sideways scrolling.
+function IssueCard({ x, open, onToggle }: { x: WarrantIssue; open: boolean; onToggle: () => void }) {
+  const itmCol = x.inTheMoneyPct == null ? C.muted : x.inTheMoneyPct >= 0 ? C.green : C.red;
+  const cell = (l: string, v: React.ReactNode, col = C.text) => <div><div style={{ fontSize: 11.5, color: C.muted }}>{l}</div><div style={{ fontSize: 14, fontWeight: 800, color: col }}>{v}</div></div>;
+  return (
+    <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, background: C.bg }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <Link href={`/charts?ticker=${encodeURIComponent(x.symbol)}&market=IN`} style={{ color: C.text, fontWeight: 900, fontSize: 16, textDecoration: 'none' }}>{x.symbol}</Link>
+          <div style={{ fontSize: 12.5, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.company}</div>
+        </div>
+        <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+          <div style={{ color: VCOL[x.verdict], fontWeight: 900, fontSize: 14 }}>{x.issuePrice == null ? 'Price not stated' : `${VERDICT_LABEL[x.verdict]} ${x.score}`}</div>
+          <div style={{ fontSize: 12.5, color: C.text2 }}>{STAGE_LABEL[x.stage]}</div>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px 8px', marginTop: 10 }}>
+        {cell('Warrant price', rs(x.issuePrice))}{cell('Price now', rs(x.cmp))}{cell('In the money', pct(x.inTheMoneyPct), itmCol)}
+        {cell('Issue size', cr(x.sizeCr))}{cell('Still to come', cr(x.balanceCr))}{cell('Convert by', day(x.deadline), x.daysLeft != null && x.daysLeft <= 120 ? C.amber : C.text)}
+      </div>
+      <button type="button" onClick={onToggle} aria-expanded={open} style={{ marginTop: 10, width: '100%', minHeight: 40, border: `1px solid ${C.border2}`, borderRadius: 8, background: 'transparent', color: C.text2, font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{open ? 'Close' : `${x.promoter ? 'Promoter pays · ' : ''}Why and filings`}</button>
+      {open && <div style={{ marginTop: 10, overflowWrap: 'anywhere' }}><IssueDetail x={x} /></div>}
+    </div>
   );
 }
 

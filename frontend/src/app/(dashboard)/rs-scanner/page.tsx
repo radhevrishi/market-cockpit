@@ -84,7 +84,7 @@ export default function RsScannerPage() {
           {(['IN', 'US'] as const).map((m) => <button key={m} onClick={() => setMarket(m)} style={chip(market === m)}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>)}
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
+      <div className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
         {PRESETS.map((p) => <button key={p.id} title={p.hint} onClick={() => setPreset(p.id)} style={chip(preset === p.id, C.green)}>{p.label} {counts.get(p.id) ?? ''}</button>)}
       </div>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', marginTop: 8, fontSize: 12.5, color: C.text2 }}>

@@ -150,7 +150,7 @@ function BannerCounts({ view }: { view: ResearchView }) {
     const p = view.partition;
     const shown = p.buckets.filter((x) => PARTITION_META[x.key].core || x.count > 0);
     return (
-      <div data-testid="partition-line" style={{ ...box, padding: '6px 11px', display: 'flex', flexWrap: 'wrap', gap: '3px 10px', alignItems: 'baseline' }}>
+      <div data-testid="partition-line" className="mc-hide-phone" style={{ ...box, padding: '6px 11px', display: 'flex', flexWrap: 'wrap', gap: '3px 10px', alignItems: 'baseline' }}>
         <b style={{ fontSize: 17, color: C.text }}>{p.scanned}</b><span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, color: C.faint }}>SCANNED =</span>
         {shown.map((x, i) => (
           <span key={x.key} title={`${x.meaning}${x.tickers.length ? `\n${x.tickers.slice(0, 40).join(', ')}` : ''}`} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 4 }}>

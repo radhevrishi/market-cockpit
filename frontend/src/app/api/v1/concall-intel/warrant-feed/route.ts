@@ -16,6 +16,8 @@ import { kvGet, kvSet, kvMGet, isRedisAvailable } from '@/lib/kv';
 import { swrGet, swrHeaders, privateCache, SwrPendingError, SwrUnusableError } from '@/lib/swr-cache';   // zzz1070
 import { fetchNSEAnnouncements, fetchBSEAnnouncements, type FilingRecord } from '@/lib/nse-bse-feed';
 import { isUsableSubwindow } from '@/lib/concall-feed';
+import { getDailySeries } from '@/lib/chart-data';   // zzz1438
+import { yieldToServer } from '@/lib/screener/yield';
 import { extractFirstPdf } from '@/lib/pdf-text-extractor';
 import { extractSections } from '@/lib/concall-sections';
 import { scoreBullish } from '@/lib/concall-bullish';
@@ -68,7 +70,7 @@ async function appendWarrantHistory(symbol: string, entry: PriorWarrant): Promis
 
 // ─── Price lookup via Yahoo Finance ─────────────────────────────────────
 // We compute current price + 90d perf + 52w-high distance to inform the
-// breakout/RS component. KV cached 30 min.
+// breakout/RS component.
 
 interface PriceContext {
   cmp: number | null;
@@ -76,50 +78,37 @@ interface PriceContext {
   perf_52w_high_pct: number | null;
   /** zzz1331c — close on (or just before) the filing day: the market price the warrant was priced against */
   at_filing?: number | null;
+  /** zzz1438 — the session `cmp` belongs to (YYYY-MM-DD) */
+  as_of?: string | null;
   /** internal only (never sent): day stamps (s) and closes of the last year, to find the close on a filing day */
   ts?: number[];
   cl?: number[];
 }
 
-async function fetchPriceContext(symbol: string, signal?: AbortSignal): Promise<PriceContext> {
-  if (!symbol) return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
-  const cacheKey = `price-context:v2:${symbol.toUpperCase()}`;   // zzz1331c — v2 keeps the daily series
-  if (isRedisAvailable()) {
-    const cached = await kvGet<PriceContext>(cacheKey);
-    if (cached) return cached;
-  }
+const NO_PRICE: PriceContext = { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
+
+/** zzz1438 — the shared daily series (the one the charts use: three routes, kept in Postgres). The old direct call to Yahoo was
+ *  refused for this server, so EVERY filing had no price: nothing could be "in the money" and 88 rows said "terms not read". */
+async function fetchPriceContext(symbol: string): Promise<PriceContext> {
+  if (!symbol) return NO_PRICE;
   try {
-    // Yahoo Finance v8 chart endpoint — 1y history
-    const yahooSymbol = `${symbol}.NS`;
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1y`;
-    const res = await fetch(url, { signal, cache: 'no-store' });
-    if (!res.ok) return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
-    const j = await res.json();
-    const result = j?.chart?.result?.[0];
-    const closes: number[] = result?.indicators?.quote?.[0]?.close || [];
-    const stamps: number[] = result?.timestamp || [];
-    const ts: number[] = []; const cl: number[] = [];
-    for (let i = 0; i < Math.min(stamps.length, closes.length); i++) {
-      if (closes[i] != null && closes[i] > 0 && stamps[i]) { ts.push(stamps[i]); cl.push(Math.round(closes[i] * 100) / 100); }
-    }
-    const validCloses = closes.filter((c: number) => c != null && c > 0);
-    if (validCloses.length < 30) return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
-    const cmp = validCloses[validCloses.length - 1];
-    const c90 = validCloses[validCloses.length - 90] || validCloses[0];
-    const perf90 = c90 > 0 ? ((cmp / c90) - 1) * 100 : null;
-    const peak52 = Math.max(...validCloses);
-    const dist52 = peak52 > 0 ? ((cmp / peak52) - 1) * 100 : null;
-    const out: PriceContext = {
-      cmp,
-      perf_90d_pct: perf90 != null ? Math.round(perf90 * 10) / 10 : null,
-      perf_52w_high_pct: dist52 != null ? Math.round(dist52 * 10) / 10 : null,
-      ts, cl,
+    const s = await getDailySeries('IN', symbol, '2y');
+    const all = (s?.bars || []).filter((b) => b.c > 0);
+    if (!all.length) return NO_PRICE;
+    const yearAgo = all[all.length - 1].t - 366 * 86_400_000;
+    const bars = all.filter((b) => b.t >= yearAgo);
+    const cmp = bars[bars.length - 1].c;
+    const d90 = bars.filter((b) => b.t <= bars[bars.length - 1].t - 90 * 86_400_000).pop();
+    const peak = Math.max(...bars.map((b) => b.h || b.c));
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return {
+      cmp: Math.round(cmp * 100) / 100,
+      perf_90d_pct: d90 ? r1((cmp / d90.c - 1) * 100) : null,
+      perf_52w_high_pct: peak > 0 ? r1((cmp / peak - 1) * 100) : null,
+      as_of: new Date(bars[bars.length - 1].t).toISOString().slice(0, 10),
+      ts: all.map((b) => Math.floor(b.t / 1000)), cl: all.map((b) => b.c),
     };
-    if (isRedisAvailable()) await kvSet(cacheKey, out, 30 * 60);
-    return out;
-  } catch {
-    return { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null };
-  }
+  } catch { return NO_PRICE; }
 }
 
 // ─── Feed payload ────────────────────────────────────────────────────────
@@ -346,18 +335,20 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
   if (!overBudget()) {
     const toExtract = withPdf.filter(c => !known.has(c.filing.content_hash)).slice(0, MAX_PDF_EXTRACTS);
     if (toExtract.length > 0) {
-      const results = await Promise.allSettled(
-        toExtract.map(async c => {
-          if (overBudget()) return null;
-          const ext = await extractFirstPdf(c.filing.attachment_urls);
-          const text = (ext?.text || '').slice(0, 20_000);
-          await kvSet(pdfKey(c.filing.content_hash), { t: text }, text ? 150 * 86_400 : 3 * 86_400).catch(() => {});
-          return { hash: c.filing.content_hash, text };
-        }),
-      );
-      for (const r of results) {
-        if (r.status === 'fulfilled' && r.value && r.value.text) extracts.set(r.value.hash, r.value.text);
-      }
+      // zzz1438 — four at a time, each one stored as soon as it is read, and none started after the time is up (all 40 used to start
+      // at once, so the budget was gone before the scoring loop and every price came out empty)
+      let next = 0;
+      await Promise.all([0, 1, 2, 3].map(async () => {
+        while (next < toExtract.length && !overBudget()) {
+          const c = toExtract[next++];
+          try {
+            const ext = await extractFirstPdf(c.filing.attachment_urls);
+            const text = (ext?.text || '').slice(0, 20_000);
+            await kvSet(pdfKey(c.filing.content_hash), { t: text }, text ? 150 * 86_400 : 3 * 86_400).catch(() => {});
+            if (text) extracts.set(c.filing.content_hash, text);
+          } catch { /* the next build tries this document again */ }
+        }
+      }));
     }
   }
 
@@ -374,10 +365,25 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
   // of warrants in the window even when fundamentals can't be fully scored.
   const all: ScoredWarrantFiling[] = [];
   let unchecked = 0;
+  // zzz1438 — prices and history once per COMPANY, before the loop, with their own time limit (30 s): documents can never use it up
+  const symbols = Array.from(new Set(candidates.filter((c) => !c.possible || extracts.has(c.filing.content_hash)).map((c) => c.filing.symbol).filter(Boolean)));
+  const prices = new Map<string, PriceContext>(); const histories = new Map<string, PriorWarrant[]>();
+  {
+    const until = Date.now() + 30_000;
+    let next = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (next < symbols.length && Date.now() < until) {
+        const sym = symbols[next++];
+        const [h, p] = await Promise.all([getWarrantHistory(sym).catch(() => [] as PriorWarrant[]), fetchPriceContext(sym)]);
+        histories.set(sym, h); prices.set(sym, p);
+      }
+    }));
+  }
+  let done = 0;
   for (const cand of candidates) {
+    if (++done % 25 === 0) await yieldToServer();
     const { filing: f, warrant_type } = cand;
-    const isOverBudget = overBudget();
-    const pdfText = isOverBudget ? '' : (extracts.get(f.content_hash) || '');
+    const pdfText = extracts.get(f.content_hash) || '';
     // zzz1331 — a POSSIBLE filing stays only when its PDF names warrants / a preferential issue
     let stage = cand.stage;
     let shares_only = cand.shares_only;
@@ -391,31 +397,26 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
       const deeper = warrantSignal('', '', pdfText);
       if (deeper && deeper.stage !== 'PROPOSED') stage = deeper.stage;
     }
-    const combinedText = `${f.subject}\n\n${pdfText}`;
+    // zzz1438 — the exchange's detail line is read too: it often names the count and who gets the warrants when the PDF does not open
+    const combinedText = `${f.subject}. ${f.detail || ''}\n\n${pdfText}`;
 
     // Extract warrant-specific details from full text
     const details = extractWarrantDetails(combinedText);
 
     // Business momentum from concall scoring on forward-looking sections
     let momentum: number | null = null;
-    if (!isOverBudget && pdfText.length > 300) {
+    if (pdfText.length > 300) {
       const sections = extractSections(pdfText);
       const bullish = scoreBullish(`${f.subject}\n${sections.forward_text}`);
       momentum = bullish.score;
     }
 
-    // Historical warrant memory + price context (parallel) —
-    // SKIP Yahoo network call when over budget; use neutral fallback values
-    const [history, price] = isOverBudget
-      ? [[] as PriorWarrant[], { cmp: null, perf_90d_pct: null, perf_52w_high_pct: null }]
-      : await Promise.all([
-          getWarrantHistory(f.symbol),
-          fetchPriceContext(f.symbol),
-        ]);
+    const history = histories.get(f.symbol) || [];
+    const price = prices.get(f.symbol) || NO_PRICE;
 
     // zzz1331c — the price the warrant was priced against is the close on the filing day, not today's price
     const atFiling = closeOnOrBefore(price.ts, price.cl, f.filing_datetime);
-    const priceOut: PriceContext = { cmp: price.cmp, perf_90d_pct: price.perf_90d_pct, perf_52w_high_pct: price.perf_52w_high_pct, at_filing: atFiling };
+    const priceOut: PriceContext = { cmp: price.cmp, perf_90d_pct: price.perf_90d_pct, perf_52w_high_pct: price.perf_52w_high_pct, at_filing: atFiling, as_of: price.as_of ?? null };
 
     // Compute prior_warrant_perf using stored prices + current price
     const prior_warrant_perf = history.map(h => ({
@@ -450,9 +451,8 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
       shares_only,
     });
 
-    // Append to history (for future runs to compare against) — skip when
-    // over budget to avoid KV write storm at end of loop
-    if (!isOverBudget && price.cmp != null) {
+    // Append to history (for future runs to compare against) — a day already stored is not written again
+    if (price.cmp != null && !history.some((h) => h.date.slice(0, 10) === f.filing_datetime.slice(0, 10))) {
       await appendWarrantHistory(f.symbol, {
         date: f.filing_datetime,
         price_at_filing: atFiling ?? price.cmp,
@@ -515,6 +515,11 @@ async function buildWarrantPayload(days: number, force: boolean): Promise<Warran
     if (!existing) { dedupBuckets.set(key, sf); continue; }
     // zzz1331 — keep the folded filing on the winner's time line (board approval + allotment in one fortnight are two stages)
     const fold = (into: typeof sf, from: typeof sf) => {
+      // zzz1438 — terms read in the folded filing (price, count, size) are kept when the winner has none
+      for (const k of ['issue_price', 'warrant_count', 'total_size_cr', 'conversion_period_months', 'promoter_participation_pct'] as const) {
+        if (into.details[k] == null && from.details[k] != null) (into.details as any)[k] = from.details[k];
+      }
+      if (from.details.is_promoter_subscribed) into.details.is_promoter_subscribed = true;
       into.related = [...(into.related || []), ...(from.related || []), { subject: from.subject, detail: from.detail, filing_datetime: from.filing_datetime, source_url: from.source_url, stage: from.stage }];
     };
     // Prefer higher conviction; tie-break on extraction richness
@@ -586,7 +591,7 @@ export async function GET(req: NextRequest) {
   try {
     // force=1 (the warm job, "rescan"): rebuild now, wait for it, and write it as the new last good copy.
     const r = await swrGet<WarrantFeedPayload>({
-      key: `warrant-feed:swr:v3:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
+      key: `warrant-feed:swr:v4:${days}`, freshMs: (days <= 3 ? CACHE_TTL_SHORT : CACHE_TTL_LONG) * 1000, maxStaleMs: 7 * 24 * 3_600_000,
       build: () => buildWarrantPayload(days, force), isUsable: (p) => !!p && Array.isArray(p.filings) && p.count_total > 0,
       force, waitMs: force ? undefined : WARRANT_WAIT_MS,
     });

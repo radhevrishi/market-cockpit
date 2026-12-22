@@ -45,7 +45,7 @@ export function warrantStage(text: string): WarrantStage | null {
   const t = (text || '').replace(/\s+/g, ' ');
   if (!WARRANT.test(t) && !PREF.test(t)) return null;
   const tL = t.replace(/\b(?:shall|will|would|may|liable\s+to|in\s+case|if)\b[^.]{0,90}\b(?:forfeit\w*|lapse\w*)/gi, ' ');
-  if (WARRANT.test(t) && /\b(?:have|has|had|stand|stood)\s+(?:been\s+)?(?:lapsed|forfeited)|\bwarrants?\s+(?:\S+\s+){0,3}lapsed\b|\blapse\s+of\s+(?:[\d,]+\s+)?(?:\S+\s+){0,2}warrants?|\bforfeiture\s+of\b[^.]{0,80}\b(?:on|due\s+to|upon)\s+(?:the\s+)?(?:lapse|non[-\s]?exercise|non[-\s]?conversion)/i.test(tL)) return 'LAPSED';
+  if (WARRANT.test(t) && /\b(?:have|has|had|stand|stood)\s+(?:been\s+)?(?:lapsed|forfeited)|\bwarrants?\s+(?:\S+\s+){0,3}lapsed\b|\blapse\s+(?:and\s+forfeiture\s+)?of\s+(?:[\d,]+\s+)?(?:\S+\s+){0,2}warrants?|\bforfeiture\s+of\b[^.]{0,80}\b(?:on|due\s+to|upon)\s+(?:the\s+)?(?:lapse|non[-\s]?exercise|non[-\s]?conversion)/i.test(tL)) return 'LAPSED';
   if (/(?:conversion|exercise|convert(?:ed|ing)?)\s+(?:of\s+)?(?:\S+\s+){0,6}warrants?|warrants?\s+(?:\S+\s+){0,4}(?:converted|into\s+equity)|pursuant\s+to\s+(?:the\s+)?(?:conversion|exercise)/i.test(t)
     && /\ballot/i.test(t)) return 'CONVERTED';
   if (/\bin[-\s]?principle\b/i.test(t)) return 'IN_PRINCIPLE';

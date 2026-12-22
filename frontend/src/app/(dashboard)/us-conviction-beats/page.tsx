@@ -19,6 +19,7 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { useDebtEquityEntries, DebtEquityContext, type DeIndex } from '@/lib/use-debt-equity';   // zzz1068 · zzz1077
 import { useCbFounderMoat } from '@/lib/use-cb-founder-moat';   // zzz1231
 import CbExtrasStrip from '@/components/conviction/CbExtrasStrip';   // zzz1231
@@ -1180,6 +1181,7 @@ export default function UsConvictionBeatsPage() {
           this page used to live at the tail of a wrapping status strip full of
           zeroes — findable only if you already knew they were there. Reload,
           how far back to reload, and clear are one row now. */}
+      <PhoneFold label="Reload and window">
       <div style={{
         display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12,
         padding: '10px 12px', borderRadius: 'var(--mc-radius)',
@@ -1227,8 +1229,10 @@ export default function UsConvictionBeatsPage() {
           ⟳ Hard re-scan
         </button>
       </div>
+      </PhoneFold>
 
       {/* ── quality preset + quick toggles ── */}
+      <PhoneFold label="Filters and quality preset" note={`${filtered.length} of ${entries.length} shown`}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
         <button onClick={togglePreset}
           title={`Sales YoY ≥${US_PRESET.sales}% · EPS YoY ≥${US_PRESET.eps}% · PEAD ≥${US_PRESET.pead} · OPM Δ ≥${US_PRESET.opmDelta}pp · CFO/NI ≥${US_PRESET.cfoPatMin} — operating cash and net income over the SAME period, the last twelve months where the filing gives four quarters, else this quarter; a missing ratio is shown as not checked, a loss fails (skipped for banks, insurers and REITs) · Market cap ≥ $${US_PRESET.mktCapMinMusd}M · debt ÷ equity ≤ ${US_PRESET.deMax} (banks, insurers, REITs and unknown pass) · Rule of 40 ≥ ${US_PRESET.r40Min} (quarterly revenue growth YoY + free-cash-flow margin; unknown passes) · not low float or low turnover (float at least 30% and worth at least $150M, at least $3M traded a day, at least 0.1% of the float trading a day; unknown passes) · price above BOTH its 50-day and 200-day averages · Quality read ${US_PRESET.verdicts.map((v) => usVerdictWord(v)).join(' / ')}. No promoter-pledge gate — that concept does not exist in US markets. The 200-day leg falls back to the Weinstein stage for entries benched before the figure was captured (stages 2 and 3 are above it); the 50-day leg has no fallback, so an entry carrying neither passes it and is counted as unverified rather than silently dropped.`}
@@ -1398,6 +1402,7 @@ export default function UsConvictionBeatsPage() {
           )}
         </div>
       )}
+      </PhoneFold>
 
       {/* ═══ CONFLUENCE — THE ANSWER, BEFORE THE EVIDENCE  (zzz651) ════════
           The bench has always opened with a hundred-row table and left the
@@ -1594,6 +1599,7 @@ export default function UsConvictionBeatsPage() {
       )}
 
       {/* ── filters row ── */}
+      <PhoneFold label="Search, size, sort and export">
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: 12, borderRadius: 'var(--mc-radius)', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', marginBottom: 14 }}>
         <input value={filters.q}
           onChange={(e) => { setFilters((p) => ({ ...p, q: e.target.value })); setLookup({ state: 'idle' }); }}
@@ -1667,6 +1673,7 @@ export default function UsConvictionBeatsPage() {
           title="The same grouped list as a .txt file">📈 .txt</button>
         <button onClick={() => { setFilters({ ...US_FILTER_DEFAULT, cap: 'all' }); try { localStorage.setItem(OPT_OUT_KEY, '1'); } catch {} }} style={chip(false)}>Clear filters</button>
       </div>
+      </PhoneFold>
 
       {/* ── status strip ── */}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: '10px 14px', borderRadius: 'var(--mc-radius)', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-bg-4)', fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-2)' }}>

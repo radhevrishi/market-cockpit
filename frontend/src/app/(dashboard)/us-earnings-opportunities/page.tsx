@@ -17,6 +17,7 @@
 // XBRL, rather than pretending they don't exist.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCachedDay, putCachedDay, scrubLegacyDayCaches, searchCachedDays } from '@/lib/us-day-cache';
 import { planDayRequest, pollDelayMs, dayStatusLine, rescanNoteText, windowStatusLine } from '@/lib/us-rescan';
@@ -996,6 +997,7 @@ export default function UsEarningsOpportunitiesPage() {
         <button onClick={() => shiftDate(1)} style={btn()}>→</button>
         <button onClick={() => setDate(today)} style={btn(date === today)}>Today</button>
 
+      <PhoneFold label="Window, size and tools">
         <span style={{ color: 'var(--mc-text-3)', fontSize: 'var(--mc-text-xs)', marginLeft: 8 }}>Window</span>
         {WINDOWS.map((d) => (
           <button key={d} onClick={() => setDays(d)} style={btn(days === d)}
@@ -1082,6 +1084,7 @@ export default function UsEarningsOpportunitiesPage() {
         {rescanNote && (
           <span style={{ fontSize: 'var(--mc-text-xs)', color: 'var(--mc-cyan)', maxWidth: 520 }}>{rescanNote}</span>
         )}
+      </PhoneFold>
       </div>
 
       {/* ── tier + quality + cap chips ──

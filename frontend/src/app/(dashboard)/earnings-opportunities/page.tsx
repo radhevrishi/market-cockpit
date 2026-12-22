@@ -13,6 +13,7 @@
 // getting correct data'.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { resolveFyYear } from '@/lib/calendar-dates';
 import { pendingReasonMap, pendingReasonWord, settledPendingWhy, pendingDayIsOld, shownOnOtherDay } from '@/lib/eo-pending-reason';   // zzz879
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
@@ -2294,6 +2295,7 @@ export default function EarningsOpportunitiesPage() {
             </button>
           )}
           <span style={{ flex: 1 }} />
+      <PhoneFold label="Refresh, backfill and export">
           {/* PATCH 0502 — Always-visible Force Re-scan button. Previously
               this was buried in the empty-state pill cluster, so users with
               partial coverage (a few stale cards) couldn't trigger a fresh
@@ -2509,6 +2511,7 @@ export default function EarningsOpportunitiesPage() {
               {backfillProgress}
             </span>
           )}
+      </PhoneFold>
       </div>
 
       {/* ── status: fallback / error banners, coverage and counts ── */}
@@ -2560,6 +2563,7 @@ export default function EarningsOpportunitiesPage() {
             );
           })()}
       </div>
+      <PhoneFold label="Counts and data coverage">
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           {/* AUDIT_100 #26 — confidence band: show "X of Y enriched · M missing" chip
               next to the refresh button so users see coverage at a glance. */}
@@ -2674,6 +2678,7 @@ Source label: ${coverageStats.source}`}
             })()}
           </span>
       </div>
+      </PhoneFold>
 
       {/* ── tier + quality + cap chips (the US chip row) ── */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
@@ -2798,6 +2803,7 @@ Source label: ${coverageStats.source}`}
           })()}
       </div>
 
+      <PhoneFold label="Missing a company? Coverage check">
         {/* ── Coverage Probe (PATCH 0174) ─────────────────────────────────── */}
         <div style={{
           ...panel(), padding: 12,
@@ -3057,6 +3063,7 @@ Source label: ${coverageStats.source}`}
             </div>
           )}
         </div>
+      </PhoneFold>
 
       {/* ── Tab toggle ──────────────────────────────────────────────────── */}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>

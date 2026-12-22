@@ -114,6 +114,83 @@ export interface WarrantDetails {
   has_external_investor: boolean;      // non-promoter institutional allottee present
 }
 
+const RUPEE = '(?:Rs\\.?|Re\\.?|₹|INR|Rupees)';
+
+/** The price of one warrant (= per share on conversion), or null. Face value, share premium on its own and the 25% / 75% part
+ *  payments are never the price. A price "including a premium of …" is. */
+export function warrantPriceOf(text: string): number | null {
+  const t = (text || '').replace(/\s+/g, ' ');
+  const num = `${RUPEE}\\s*([\\d,]+(?:\\.\\d+)?)`;
+  const patterns = [
+    new RegExp(`(?:issue|warrant(?:\\s+issue)?|exercise|conversion|subscription|offer)\\s+price\\s*(?:\\([^)]{0,40}\\)\\s*)?(?:(?:of|is|was|being|fixed|determined|at|per|warrant|equity|share|each|for|the|[:\\-–])\\s*){0,6}${num}`, 'gi'),
+    new RegExp(`${num}\\s*(?:\\/?-)?\\s*(?:\\([^)]{0,90}\\)\\s*)?(?:per|for\\s+each|for\\s+every)\\s+(?:fully\\s+|convertible\\s+|equity\\s+)*(?:warrant|share|security)`, 'gi'),
+    new RegExp(`at\\s+(?:a|an)\\s+(?:issue\\s+)?price\\s+of\\s+${num}`, 'gi'),
+    new RegExp(`(?:warrants?|shares?)\\s+at\\s+${num}`, 'gi'),
+    new RegExp(`(?:not\\s+(?:be\\s+)?(?:less|lower)\\s+than|floor\\s+price\\s+(?:of|is|at))\\s+${num}`, 'gi'),
+  ];
+  for (const re of patterns) {
+    for (const m of t.matchAll(re)) {
+      const at = m.index ?? 0;
+      const numAt = at + m[0].search(new RegExp(num, 'i'));
+      const before = t.slice(Math.max(0, numAt - 45), numAt);
+      const after = t.slice(at + m[0].length, at + m[0].length + 90);
+      if (/(?:face|nominal|par|paid[-\s]?up)\s+value\b[^₹]{0,22}$/i.test(before)) continue;
+      if (/(?<!including\s(?:a\s)?(?:share\s|securities\s)?)\bpremium\s+(?:of|@|at)?\s*$/i.test(before) && !/includ/i.test(before)) continue;
+      if (/includ\w*[^₹]{0,25}premium[^₹]{0,8}$/i.test(before)) continue;   // the premium part, not the price
+      if (/(?:upfront|up[-\s]front|balance|remaining|application\s+money|25\s*%|75\s*%)[^₹]{0,30}$/i.test(before)) continue;
+      if (/^[^.₹]{0,60}(?:\b(?:25|75)\s*%|twenty[-\s]five\s+per|seventy[-\s]five\s+per)/i.test(after)) continue;
+      if (/^\s*(?:lakhs?|crores?|cr\b|million|billion)/i.test(after)) continue;
+      const v = Number(m[1].replace(/,/g, ''));
+      if (Number.isFinite(v) && v > 0 && v < 200_000) return v;
+    }
+  }
+  return null;
+}
+
+/** How many warrants the text issues / allots. "10,00,000 securities by conversion of warrants" is shares, not a warrant count. */
+export function warrantCountOf(text: string): number | null {
+  const t = (text || '').replace(/\s+/g, ' ');
+  const re = /(?<![₹\d.,])([\d,]+(?:\.\d+)?)\s*(?:\/-)?\s*(lakhs?|crores?|cr)?\s*(?:\([^)]{0,140}\)\s*)?(?:(?:nos?\.?|number|of|fully|partly|paid|up|paid-up|convertible|share|equity|unlisted|unsecured|transferable|optionally|foreign|currency|into|new)\s+){0,7}warrants?\b/gi;
+  for (const m of t.matchAll(re)) {
+    let v = Number(m[1].replace(/,/g, ''));
+    if (/^lakh/i.test(m[2] || '')) v *= 1e5;
+    else if (/^cr/i.test(m[2] || '')) v *= 1e7;
+    if (Number.isFinite(v) && v >= 1000 && v <= 5e10) return Math.round(v);
+  }
+  return null;
+}
+
+/** Does the promoter group pay for this issue? The exchange's own first lines decide; the document only with a plain statement. */
+export function promoterRead(text: string): { subscribed: boolean; pct: number | null } {
+  // the feed joins "subject + detail", a blank line, then the document
+  const cut = (text || '').indexOf('\n\n');
+  const headRaw = cut > 0 && cut < 1200 ? (text || '').slice(0, cut) : (text || '').slice(0, 600);
+  const t = (text || '').replace(/\s+/g, ' ');
+  const strip = (x: string) => x.replace(/\b(?:non|other\s+than(?:\s+the)?|not\s+(?:belonging\s+to|part\s+of)(?:\s+the)?)[-\s–]*promoters?(?:\s*(?:and|&|\/)\s*promoters?\s+group)?(?:\s+group)?/gi, ' NONPROM ');
+  const S = '(?:the\\s+)?(?:existing\\s+|certain\\s+)?promoters?\\b';
+  const says = (x: string) => new RegExp(`\\b(?:to|by|from|in\\s+fav(?:o|ou)r\\s+of)\\s+(?:(?:one|some|members?|persons?|entit(?:y|ies))\\s+(?:of|belonging\\s+to|forming\\s+part\\s+of)\\s+)?${S}`, 'i').test(x)
+    || /\b(?:a|the)\s+promoters?(?:\s+group)?\s+(?:company|entity|of\s+the\s+company)\b/i.test(x)
+    || /\bpromoters?(?:\s+(?:and|&)\s+promoters?\s+group)?\s+(?:(?:has|have|will|shall|to|agreed|proposes?|proposed)\s+){0,3}(?:subscrib|infus)/i.test(x)
+    || /\b(?:limited|ltd|llp|family\s+trust)\.?\s*[,(–-]\s*(?:the\s+|a\s+|our\s+)?promoters?\b/i.test(x)
+    || /\bpromoters?\s+warrants?\b/i.test(x);
+  const head = strip(headRaw.replace(/\s+/g, ' '));
+  const near: string[] = [];
+  const body = strip((text || '').slice(headRaw.length).replace(/\s+/g, ' '));
+  for (const m of body.matchAll(/\b(?:allot|issu|subscri)\w*/gi)) {
+    if (near.length >= 60) break;
+    const from = m.index ?? 0;
+    near.push(body.slice(from, from + 170));
+  }
+  // lock-in and disclosure rules name the promoters without them paying anything
+  const rule = /lock[-\s]?in|contribution|regulation\s+16\d|shareholding\s+(?:pattern|of)|intention\s+of|wilful|fugitive|not\s+applicable/i;
+  const subscribed = says(head) || near.some((x) => says(x) && !rule.test(x));
+  let pct: number | null = null;
+  const p = t.match(/(\d{1,3}(?:\.\d+)?)\s*%\s+of\s+the\s+(?:issue|allotment|warrants)[^.]{0,40}\bpromoter/i);
+  if (subscribed && p && !/non[-\s]*$/i.test(t.slice(0, (p.index ?? 0) + p[0].length - 8))) { const v = Number(p[1]); if (v > 0 && v <= 100) pct = v; }
+  if (subscribed && pct == null && says(head) && !/NONPROM|\band\s+(?:other|certain)\b/i.test(head)) pct = 100;
+  return { subscribed, pct };
+}
+
 export function extractWarrantDetails(text: string): WarrantDetails {
   const t = text || '';
   const out: WarrantDetails = {
@@ -134,34 +211,10 @@ export function extractWarrantDetails(text: string): WarrantDetails {
   // conversion_period_months / promoter_participation_pct were all null.
   // Real NSE/BSE preferential allotment notices use varied phrasings.
 
-  // Issue price — many variants
-  const pricePatterns = [
-    /(?:issue\s+price|warrant\s+(?:issue\s+)?price|exercise\s+price|conversion\s+price|subscription\s+price)\s+(?:of\s+|fixed\s+at\s+|determined\s+at\s+)?(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)/i,
-    /(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)\s*(?:\/?-?\s*)?(?:per\s+(?:warrant|equity\s+share|share)|each)/i,
-    /(?:price|at\s+a\s+price\s+of|at)\s+(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)\s*(?:\/?-?\s*)?per\s+(?:warrant|share|equity)/i,
-    /(?:floor\s+price|minimum\s+price)\s+(?:of\s+|at\s+)?(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)/i,
-    /(?:warrants?|shares?)\s+at\s+(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)/i,
-    // ICDR reg 164 / 166 style: "shall not be less than Rs. X"
-    /(?:not\s+less\s+than|not\s+lower\s+than)\s+(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)\s*(?:\/?-?\s*)?per/i,
-  ];
-  for (const re of pricePatterns) {
-    const m = t.match(re);
-    if (m) {
-      const v = parseFloat(m[1].replace(/,/g, ''));
-      if (Number.isFinite(v) && v > 0 && v < 1_000_000) { out.issue_price = v; break; }
-    }
-  }
-
-  // Warrant count
-  const countMatch = t.match(/([\d,]+(?:\.\d+)?)\s*(?:lakh|crore|cr)?\s*(?:fully\s+(?:paid|paid[\s-]?up)\s+)?(?:convertible\s+)?warrants?\b/i);
-  if (countMatch) {
-    let cnt = parseFloat(countMatch[1].replace(/,/g, ''));
-    if (Number.isFinite(cnt)) {
-      if (/lakh/i.test(countMatch[0])) cnt *= 1e5;
-      if (/crore|\bcr\b/i.test(countMatch[0])) cnt *= 1e7;
-      if (cnt >= 1000) out.warrant_count = cnt;        // ignore tiny matches like "1 warrant"
-    }
-  }
+  // zzz1438 — price and count are read by `warrantPriceOf` / `warrantCountOf` (below): the old patterns took the FACE VALUE
+  // ("Rs. 10 each") and the 25% part payment for the warrant price, and missed "3900000 fully convertible warrants".
+  out.issue_price = warrantPriceOf(t);
+  out.warrant_count = warrantCountOf(t);
 
   // Conversion period
   const convPatterns = [
@@ -193,40 +246,18 @@ export function extractWarrantDetails(text: string): WarrantDetails {
     }
   }
 
-  // Promoter participation — much broader. The previous regex required exact
-  // "promoter ... subscribe" word order; misses real NSE phrasings like:
-  // "preferential allotment of warrants on a preferential basis to promoters",
-  // "warrants proposed to be issued and allotted to the promoter group",
-  // "the promoter and promoter group of the Company has agreed".
-  const promoterPatterns = [
-    /\b(?:promoter|promoter\s+group)\s+(?:has|have)?\s*(?:to\s+)?(?:agreed\s+to\s+|propose[ds]?\s+to\s+)?(?:subscrib|infus|invest)/i,
-    /(?:to|in\s+favour\s+of|in\s+favor\s+of)\s+(?:the\s+)?(?:promoter|promoter\s+group)/i,
-    /allotment\s+(?:to|in\s+favour\s+of|in\s+favor\s+of).{0,80}\bpromoter/i,
-    /(?:warrants?|securities|shares?)\s+(?:proposed\s+(?:to\s+be\s+)?|to\s+be\s+)?(?:issued|allotted)\s+(?:and\s+allotted\s+)?to\s+(?:the\s+)?(?:promoter|promoter\s+group)/i,
-    /promoter[s']?\s+(?:and\s+promoter\s+group['s]?\s+)?(?:participation|contribution|infusion|warrant)/i,
-    /(?:identified|designated)\s+(?:investor|allottee)s?.{0,40}promoter/i,
-    // ICDR Reg 164/166 promoter context
-    /\bpromoter[s']?(?:\s+group)?\s+category\s+(?:of\s+)?allotment/i,
-    // "Investor.*Promoter" table heading in PDFs
-    /\bpromoter\b.{0,30}\b(?:allottee|investor|subscriber|category)\b/i,
-  ];
-  out.is_promoter_subscribed = promoterPatterns.some(re => re.test(t));
-
-  // Promoter participation pct — broader proximity windows
-  const promPctPatterns = [
-    /promoter[\s\w]{0,40}(\d{1,3}(?:\.\d+)?)\s*%/i,
-    /(\d{1,3}(?:\.\d+)?)\s*%[\s\w]{0,40}(?:to\s+)?promoter/i,
-    /promoter\s+(?:and\s+promoter\s+group\s+)?(?:contribution|participation|subscription|allocation)[\s\w]{0,20}(\d{1,3}(?:\.\d+)?)\s*%/i,
-    // "100% of issue size to promoter"
-    /(\d{1,3}(?:\.\d+)?)\s*%\s+of\s+the\s+(?:issue|allotment).{0,40}promoter/i,
-  ];
-  for (const re of promPctPatterns) {
-    const m = t.match(re);
-    if (m) {
-      const pct = parseFloat(m[1]);
-      if (pct >= 0 && pct <= 100) { out.promoter_participation_pct = pct; break; }
-    }
+  if (out.total_size_cr == null) {
+    // "aggregating to Rs. 63,96,00,000/-": the full amount in rupees
+    const m = t.match(/(?:aggregating|amounting|consideration)(?:\s+(?:up\s*to|to|of|an\s+amount\s+of|total)){0,3}\s+(?:Rs\.?|₹|INR)\s*([\d,]{10,})(?!\s*(?:lakh|crore|cr\b|million))/i);
+    const v = m ? Number(m[1].replace(/,/g, '')) / 1e7 : NaN;
+    if (Number.isFinite(v) && v >= 1 && v < 200_000) out.total_size_cr = Math.round(v * 100) / 100;
   }
+
+  // zzz1438 — who subscribes: `promoterRead`. The old patterns also matched "to the NON-promoter group", lock-in rules and table
+  // headings, so nearly every issue was called promoter-backed (20 of 100 points). Now the words must say it.
+  const pr = promoterRead(t);
+  out.is_promoter_subscribed = pr.subscribed;
+  out.promoter_participation_pct = pr.pct;
 
   // PATCH 0426 — Capital use tagger. Scan PDF body for "use of proceeds"
   // language. Tier-1 institutional warrants identify CAPEX or strategic

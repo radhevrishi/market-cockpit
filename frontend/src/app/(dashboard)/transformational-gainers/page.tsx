@@ -5,6 +5,7 @@
 // 60 days, grouped by theme, with the themes and companies that are NEW this week and a multibagger-chance read (rules,
 // plus an AI second opinion on request). Filled automatically from the daily research; no AI runs on page load.
 // ═══════════════════════════════════════════════════════════════════════════
+import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { BoardTrack } from '@/lib/transformational/track';
 import { useEntryStatus, useForensic } from '@/lib/use-debt-equity';
@@ -343,6 +344,7 @@ export default function TransformationalGainersPage() {
         <div className="tg-grid">
           {/* side: filters + themes */}
           <aside className="tg-side">
+      <PhoneFold label="Filters, sort and themes" note={`${groups.length} companies`}>
             <div style={{ border: `1px solid ${R.border}`, borderRadius: 10, padding: 12, background: R.bg, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company, ticker, theme…" style={{ fontSize: 13, padding: '7px 10px', borderRadius: 8, border: `1px solid ${R.border}`, background: R.bg2, color: R.text, width: '100%', boxSizing: 'border-box' }} />
               <div><div style={sectionTitle}>Market</div><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -409,6 +411,7 @@ export default function TransformationalGainersPage() {
               </div>
               <div style={{ fontSize: 11, color: R.faint, marginTop: 8 }}>★ structural theme · 🆕 first seen this week</div>
             </div>
+      </PhoneFold>
           </aside>
 
           {/* results */}
