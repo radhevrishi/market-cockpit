@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart, DeepPartial, KLineData, Styles } from 'klinecharts';
 import NavLink from '@/components/NavLink';
 import { pollWhenVisible } from '@/lib/client-fetch';
-import { chartFetch, sharedChartCache } from '@/lib/chart-load-cache';
+import { chartFetch, isTransientStatus, sharedChartCache } from '@/lib/chart-load-cache';
 import { freshChart } from '@/lib/chart-refresh';
 import { cellUrl, cellLabel, pollPlan, fullChartHref, cleanGrid, gridFromParams, EXCHANGE_TZ, GRID_TFS, GRID_TF_LABEL, MULTICHART_KEY, validFor, type GridCell, type GridCount, type GridState, type GridTf } from '@/lib/multichart';
 import { INTRADAY_META, isIntraday, sessionVwap, intradayStatus, type IntradayTf } from '@/lib/intraday';
@@ -163,7 +163,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const wantUrlRef = useRef('');           // the request the cell wants now (answers for older requests are ignored)
   const [ready, setReady] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
-  const [error, setError] = useState<{ url: string; text: string } | null>(null);
+  const [error, setError] = useState<{ url: string; text: string; again?: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [input, setInput] = useState(cell.t);
   const contract = commoditySpec(cell.t);
@@ -334,7 +334,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       const j = hit ?? await (r as any).json().catch(() => null);
       if (wantUrlRef.current !== forUrl) return;
       if (signal?.aborted) return;
-      if (!r.ok || !j?.ok || !j.bars) throw new Error(j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`);
+      if (!r.ok || !j?.ok || !j.bars) throw Object.assign(new Error(r.ok || isTransientStatus(r.status) ? 'The chart could not be loaded just now.' : j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`), { final: !r.ok && !isTransientStatus(r.status) });
       if (commoditySpec(c.t) && (j.ticker !== c.t || j.symbol !== c.t)) throw new Error(`The price feed returned a different contract for ${c.t}.`);
       const b = j.bars;
       const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null, ...(b.s ? { s: b.s[i] } : {}) }));
@@ -383,7 +383,9 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       setError(null);
     } catch (e: any) {
       if (signal?.aborted || wantUrlRef.current !== forUrl) return;
-      setError({ url: forUrl, text: String(e?.message || e) });
+      // zzz1421 — a time-out, dropped connection or busy server is tried again by itself (below); "no price history" is final
+      const again = !e?.final;
+      setError({ url: forUrl, text: again ? 'The chart could not be loaded just now — trying again by itself.' : String(e?.message || e), again });
     } finally { if (!signal?.aborted && wantUrlRef.current === forUrl) setLoading(false); }
   }, []);
 
@@ -397,6 +399,23 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
     return () => { stop(); ctrl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, url]);
+
+  // zzz1421 — a chart that failed for a passing reason is asked for again: after 5 s, 10 s, then every 20 s while the tab is in view,
+  // and at once when the tab comes back or the connection returns
+  const retryRef = useRef({ url: '', n: 0 });
+  useEffect(() => {
+    if (!ready || !error?.again || error.url !== url) return;
+    if (retryRef.current.url !== url) retryRef.current = { url, n: 0 };
+    let used = false;
+    const go = () => { if (used || document.visibilityState === 'hidden') return; used = true; retryRef.current.n++; void load(url, cell); };
+    const t = setInterval(go, [5_000, 10_000][retryRef.current.n] ?? 20_000);
+    document.addEventListener('visibilitychange', go); window.addEventListener('online', go);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', go); window.removeEventListener('online', go); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, error, url]);
+  // zzz1421 — say so when a chart takes longer than usual (the request is being repeated behind it)
+  const [slowUrl, setSlowUrl] = useState('');
+  useEffect(() => { if (!loading) return; const t = setTimeout(() => setSlowUrl(url), 6_000); return () => { clearTimeout(t); setSlowUrl(''); }; }, [loading, url]);
 
   const submit = () => {
     const raw = input.trim().toUpperCase();
@@ -462,7 +481,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           {dollarMode && <span className="dim"> · $ Volume {fmtDollarVolume(lastBar?.dollarVolume as number | null)}{current.dollarVolume ? ` · Avg $ Vol 20D ${fmtDollarVolume(current.dollarVolume.average20)}` : ''}</span>}
           <span className="dim"> · {pro ? `EMA ${emaParams.join(' / ')} · Vol 20` : 'EMA 21 / 50'}{intraday ? ` · times in ${cell.m === 'IN' ? 'IST' : 'New York time'}` : ''}</span>
           {status ? <span className="dim" data-status={status.tone} title={`Loaded ${new Date(current.asOf).toLocaleTimeString()}`}> · {status.text}{loading ? ' · updating…' : ''}</span> : loading ? <span className="dim"> · updating…</span> : null}
-        </> : <span className="dim"> · {err ? 'not loaded' : 'loading…'}</span>}
+        </> : <span className="dim"> · {err ? (loading ? 'trying again…' : 'not loaded') : slowUrl === url ? 'taking longer than usual, trying again…' : 'loading…'}</span>}
       </div>
       {anaOn && (avw.lines.length || avw.missing.length) ? <div className="mc-mcell-vw" aria-label="Anchored VWAPs">
         {avw.lines.map((l) => <span key={l.key} title={`${l.label} from ${l.from} (${l.note}). ${CC_VWAP_META[l.key].hint}.${atf !== 'D' ? ' On weekly / monthly candles the line starts at the bar holding the anchor day.' : ''}`}>

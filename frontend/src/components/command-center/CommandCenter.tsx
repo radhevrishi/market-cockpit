@@ -101,10 +101,16 @@ export default function CommandCenter() {
   const [light, toggleLight] = useWorkspaceLight();
   const [L, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
   const save = useCallback((p: Partial<CcLayout>) => setL((x) => cleanLayout({ ...x, ...p })), []);
-  useEffect(() => { try { localStorage.setItem(CC_KEY, JSON.stringify(L)); } catch { /* this visit only */ } }, [L]);
+  // zzz1421 — a layout that arrived from another tab is shown, never written back: two open tabs answered each other's writes, so an
+  // older timeframe could overwrite the newer one and the charts started loading again and again
+  const remoteRef = useRef<CcLayout | null>(null);
+  useEffect(() => {
+    if (remoteRef.current === L) return;
+    try { const j = JSON.stringify(L); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
+  }, [L]);
   // another tab / device (vault sync) changed the layout
   useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { setL(cleanLayout(JSON.parse(e.newValue))); } catch { /* ignore */ } } };
+    const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { const next = cleanLayout(JSON.parse(e.newValue)); remoteRef.current = next; setL((x) => { if (JSON.stringify(x) === JSON.stringify(next)) return x; return next; }); } catch { /* ignore */ } } };
     window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
   }, []);
   const m = L.market;

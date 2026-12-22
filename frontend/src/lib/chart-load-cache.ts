@@ -19,8 +19,12 @@ import type { Market, Timeframe } from './chart-math';
 export const CHART_CACHE_LIMIT = 60;
 /** A stale answer older than this is not shown while the fresh one loads (it would be a different trading day). */
 export const STALE_MAX_MS = 6 * 3600_000;
-/** Give up on a shared chart request after this long. */
-export const CHART_FETCH_TIMEOUT_MS = 20_000;
+/** zzz1421 — how long each try of a chart request may take. One silent request (a server restart, a dropped connection, a computer
+ *  waking up) used to hold the chart on "loading…" for 20 s and then needed a click on Retry; now it is asked again by itself. */
+export const CHART_TRY_TIMEOUTS_MS = [8_000, 12_000, 20_000];
+const RETRY_PAUSE_MS = [400, 1_500];
+/** An answer worth asking again for: the server was restarting, overloaded or cut off — never "no such ticker". */
+export const isTransientStatus = (status: number): boolean => status === 0 || status === 408 || status === 429 || status >= 500;
 
 const _cache = new Map<string, CachedChart<any>>();
 /** The one chart cache of this browser tab (survives leaving and reopening /charts). */
@@ -45,13 +49,25 @@ const _inflight = new Map<string, Promise<Answer>>();
 let _primary = 0;   // chart loads the owner is waiting for (prefetches wait for these)
 let _fetcher: Fetcher = (url, init) => fetch(url, init);
 
+async function patiently(url: string): Promise<{ r: { ok: boolean; status: number }; body: any }> {
+  for (let k = 0; ; k++) {
+    const last = k >= CHART_TRY_TIMEOUTS_MS.length - 1;
+    try {
+      const r = await _fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(CHART_TRY_TIMEOUTS_MS[k]) });
+      let body: any = null, cut = false;
+      try { body = await r.json(); } catch { cut = r.ok; }   // a 200 whose body broke off is a failed try, not an answer
+      if (last || !(cut || isTransientStatus(r.status))) return { r, body };
+    } catch (e) { if (last) throw e; }
+    await new Promise((res) => setTimeout(res, RETRY_PAUSE_MS[k] ?? 1_500));
+  }
+}
+
 function shared(url: string): Promise<Answer> {
   let p = _inflight.get(url);
   if (p) return p;
   p = (async () => {
     try {
-      const r = await _fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(CHART_FETCH_TIMEOUT_MS) });
-      const body = await r.json().catch(() => null);
+      const { r, body } = await patiently(url);
       const ticker = decodeURIComponent(/^\/api\/v1\/chart\/([^?]+)/.exec(url)?.[1] ?? '');
       if (body?.ok && commoditySpec(ticker) && (body.ticker !== ticker || body.symbol !== ticker)) {
         return { ok: false, status: 502, body: { error: `The price feed returned a different contract for ${ticker}.` } };

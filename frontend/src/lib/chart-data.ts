@@ -1,6 +1,7 @@
 // zzz937 — server-only: daily OHLCV for the /charts page from Yahoo's chart API, India via .NS (falling back to .BO).
 import { commoditySpec } from './commodities';
 import { yahooCandidates } from './yahoo-symbol';
+import { bseChartSymbol, isBseCode } from './bse-chart-symbol';
 // Kept in memory only (a few minutes) — chart series are large and must not go to Redis.
 import type { Bar, Market } from './chart-math';
 import { isIndianMarketOpen, isUSMarketOpen } from './market-hours';
@@ -41,12 +42,12 @@ const MAX_ENTRIES = 600;
 //   • younger than STALE_SERVE_MS (a few minutes of a live session), or
 //   • the market was closed both when it was fetched and now, and it is younger than CLOSED_STALE_MS — a full session (US 6.5 h,
 //     India 6.25 h) cannot have happened in between, so the bars are the same.
-// The last good 2y / 5y series is also written to Postgres (sec_frame_cache, key chart-series:v1:…) at most every 5 minutes per
+// The last good 2y / 5y / 10y series is also written to Postgres (sec_frame_cache, key chart-series:v1:…) at most every 5 minutes per
 // key, so the first chart after a restart / deploy is read from the database (tens of ms) instead of Yahoo (1–2 s) — under the
 // same staleness rule, and refreshed behind it.
 export const STALE_SERVE_MS = 10 * 60_000;
 export const CLOSED_STALE_MS = 6 * 3_600_000;
-const PERSIST_RANGES: ReadonlySet<DataRange> = new Set<DataRange>(['2y', '5y']);
+const PERSIST_RANGES: ReadonlySet<DataRange> = new Set<DataRange>(['2y', '5y', '10y']);   // zzz1421: 10y = the weekly chart, which went back to the price feed after every restart
 const PERSIST_EVERY_MS = 5 * 60_000;
 const PERSIST_READ_WAIT_MS = 800;
 
@@ -172,21 +173,54 @@ export function parseYahooChart(j: any): DailySeries | null {
     firstTradeT: Number.isFinite(Number(m.firstTradeDate)) && m.firstTradeDate != null ? Number(m.firstTradeDate) * 1000 : null };
 }
 
+/** zzz1421 — how long the price feed may take before the next address is asked as well (the first good answer wins). Before, a
+ *  silent address held a chart for 10 s, then the next one another 10 s, per symbol tried — longer than the browser waits. */
+export const FEED_HEDGE_MS = [0, 2_500, 5_000];
+const FEED_TIMEOUT_MS = 9_000;
+type FeedTry = { data: DailySeries } | 'unknown-symbol' | 'failed';
+
+/** Runs the tries in order, starting the next one when the one before failed or has been silent for its hedge time. The first good
+ *  answer wins and stops the others; "unknown symbol" from two addresses (or from every address asked) ends it early. */
+export async function firstFeedAnswer(tries: Array<(signal: AbortSignal) => Promise<FeedTry>>, hedgeMs: number[] = FEED_HEDGE_MS): Promise<DailySeries | null> {
+  const ctl = new AbortController();
+  return new Promise<DailySeries | null>((resolve) => {
+    let next = 0, open = 0, unknown = 0, done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (d: DailySeries | null) => { if (done) return; done = true; clearTimeout(timer); ctl.abort(); resolve(d); };
+    const start = () => {
+      clearTimeout(timer);
+      if (done || next >= tries.length) return;
+      const k = next++; open++;
+      tries[k](ctl.signal).catch((): FeedTry => 'failed').then((r) => {
+        if (done) return;
+        open--;
+        if (typeof r === 'object') { finish(r.data); return; }
+        if (r === 'unknown-symbol' && ++unknown >= 2) { finish(null); return; }
+        if (next < tries.length) start(); else if (!open) finish(null);
+      });
+      if (next < tries.length) timer = setTimeout(start, Math.max(0, (hedgeMs[next] ?? 5_000) - (hedgeMs[k] ?? 0)));
+    };
+    start();
+  });
+}
+
 async function fetchYahooDaily(symbol: string, range: DataRange): Promise<DailySeries | null> {
-  for (const host of ['query1', 'query2']) {
-    try {
-      // zzz967 (CH-01) — Yahoo answers range=max with MONTHLY bars even when interval=1d is asked for (NVDA: 334 bars since
-      // 1999), which made "All" read monthly bars as days (ADR 17%, RVol 0.02×). period1=0 returns the real daily history.
-      const span = range === 'max' ? `period1=0&period2=${Math.floor(Date.now() / 1000) + 86_400}` : `range=${range}`;
-      const url = `https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${span}&interval=1d&includePrePost=false&events=div%2Csplit`;
-      const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, cache: 'no-store', signal: AbortSignal.timeout(range === 'max' ? 15_000 : 10_000) });
-      if (!res.ok) continue;
-      const parsed = parseYahooChart(await res.json());
-      // never pass anything but daily bars on as daily
-      if (parsed && (!parsed.granularity || parsed.granularity === '1d') && isDailyCadence(parsed.bars)) return parsed;
-    } catch { /* try the next host */ }
-  }
-  return null;
+  // zzz967 (CH-01) — Yahoo answers range=max with MONTHLY bars even when interval=1d is asked for (NVDA: 334 bars since
+  // 1999), which made "All" read monthly bars as days (ADR 17%, RVol 0.02×). period1=0 returns the real daily history.
+  const span = range === 'max' ? `period1=0&period2=${Math.floor(Date.now() / 1000) + 86_400}` : `range=${range}`;
+  const path = `finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${span}&interval=1d&includePrePost=false&events=div%2Csplit`;
+  const urls = [`https://query1.${path}`, `https://query2.${path}`];
+  // zzz1421 — the site's own relay as the last address, as the screener and the market-cycle history already do
+  const relay = (process.env.PROXY_URL || '').replace(/\/$/, ''), secret = process.env.PROXY_SECRET || '';
+  if (relay && secret) urls.push(`${relay}/proxy?url=${encodeURIComponent(urls[0])}&secret=${encodeURIComponent(secret)}`);
+  return firstFeedAnswer(urls.map((url) => async (signal): Promise<FeedTry> => {
+    const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(range === 'max' ? 14_000 : FEED_TIMEOUT_MS)]) });
+    if (res.status === 404) return 'unknown-symbol';
+    if (!res.ok) return 'failed';
+    const parsed = parseYahooChart(await res.json());
+    // never pass anything but daily bars on as daily
+    return parsed && (!parsed.granularity || parsed.granularity === '1d') && isDailyCadence(parsed.bars) ? { data: parsed } : 'failed';
+  }));
 }
 
 /** Daily bars are mostly 1–4 days apart; a median gap above a week means the provider sent weekly / monthly bars. */
@@ -242,7 +276,9 @@ function fetchShared(market: Market, ticker: string, range: DataRange, exchange:
   if (flying) return flying;
   const p = (async () => {
     let data: DailySeries | null = null;
-    for (const sym of yahooSymbolsFor(market, ticker, exchange)) {
+    // zzz1421 — a bare BSE code has no address of its own in the price feed: its symbol is looked up by company name
+    const bse = market === 'IN' && isBseCode(ticker) ? await bseChartSymbol(ticker) : null;
+    for (const sym of bse ? [bse, ...(bse.endsWith('.NS') ? [bse.replace(/\.NS$/, '.BO')] : [])] : market === 'IN' && isBseCode(ticker) ? [`${ticker}.BO`] : yahooSymbolsFor(market, ticker, exchange)) {
       data = await fetchYahooDaily(sym, range);
       if (data) break;
     }
