@@ -360,7 +360,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of getConvictionList()) { try { if (passesConvictionFilter(b, f)) benchIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
         try { const f = usPresetFilters(); for (const b of getUsConvictionList()) { try { if (passesUsConvictionFilter(b, f)) benchUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
         const [ci, cu] = await Promise.all([
-          fetch(`/api/v1/earnings/calendar?from=${from}&to=${to}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          (async () => { for (let k = 0; k < 2; k++) { const r = await fetch(`/api/v1/earnings/calendar?from=${from}&to=${to}`, { cache: 'no-store', signal: AbortSignal.timeout(k ? 30_000 : 15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r) return r; } return null; })(),   // a crowded page load can hold the first call back
           (async () => { for (let k = 0; k < 2; k++) { const r = await fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: AbortSignal.timeout(k ? 30_000 : 15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r) return r; } return null; })(),
         ]);
         if (alive) { if (inSyms.length) gate('India calendar', !!ci?.by_date, 'the India results calendar could not be read'); if (usSyms.length) gate('US calendar', !!cu?.days, 'the US results calendar could not be read'); }

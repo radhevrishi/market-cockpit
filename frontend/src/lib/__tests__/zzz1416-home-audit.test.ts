@@ -8,7 +8,7 @@ import { sellHistory, sellSummary, waitingRisk } from '../screener/sell-history'
 import { exitRule } from '../exit-rule';
 import { behaviour, euroCosts } from '../tradebook/behaviour';
 import { buildLedger, dayMs, type Trade } from '../tradebook/core';
-import { docLinks, nameKey, scoreRows } from '../signal-scorecard';
+import { docLinks, nameKey, quoteLine, scoreRows } from '../signal-scorecard';
 
 const lcg = (s: number) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 const normal = (r: () => number) => () => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
@@ -126,4 +126,10 @@ test('document links: whole distinctive names with a stated tie only', () => {
   const l = docLinks(by, names, new Set(['HAL', 'TITAN'])); assert.equal(l.length, 1); assert.equal(l[0].other, 'ABC'); assert.equal(nameKey('Titan Limited'), null);
   assert.equal(nameKey('Tata Power Company Limited'), 'tata power');
   const k = docLinks({ HAL: [{ line: 'We signed an agreement with Airbus and our customers include NASA.' }, { line: 'Our customers rely on artificial intelligence.' }, { line: 'HAL won an order from the ministry.' }] }, names, new Set(['HAL'])); assert.deepEqual(k.map((x) => x.name).sort(), ['Airbus', 'NASA']);
+});
+
+test('zzz1420: a quoted sentence loses the SEC cover text and never ends inside a word', () => {
+  assert.equal(quoteLine('EX-99.1 2 adea-ex99_1.htm EX-99.1 EX-99.1 Exhibit 99.1 FOR IMMEDIATE RELEASE ADEIA ANNOUNCES RESULTS Signed renewal with Google'), 'ADEIA ANNOUNCES RESULTS Signed renewal with Google');
+  assert.equal(quoteLine('We supply BHEL.'), 'We supply BHEL.');
+  assert.match(quoteLine('supply contract '.repeat(30)), /(supply|contract)…$/);
 });

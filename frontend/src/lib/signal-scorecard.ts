@@ -51,6 +51,13 @@ const KNOWN: ReadonlyArray<[string, RegExp]> = ([
   ['Microsoft', 'Microsoft'], ['Amazon', 'Amazon|AWS'], ['Google', 'Google'], ['Meta Platforms', 'Meta Platforms'], ['NVIDIA', 'NVIDIA|Nvidia'], ['Oracle', 'Oracle'], ['Broadcom', 'Broadcom'], ['TSMC', 'TSMC'], ['Intel', 'Intel'], ['Samsung', 'Samsung'], ['Micron', 'Micron'], ['Boeing', 'Boeing'], ['Airbus', 'Airbus'], ['Lockheed Martin', 'Lockheed Martin'], ['Northrop Grumman', 'Northrop Grumman'], ['Raytheon (RTX)', 'RTX|Raytheon'], ['GE Vernova', 'GE Vernova'], ['Siemens', 'Siemens'], ['Caterpillar', 'Caterpillar'], ['NASA', 'NASA'], ['U.S. Space Force', 'Space Force'], ['U.S. Army', 'U\\.?S\\.? Army'], ['OpenAI', 'OpenAI'],
 ] as Array<[string, string]>).map(([n, r]) => [n, new RegExp(`(?<![A-Za-z&])(?:${r})(?![A-Za-z&])`)]);
 
+/** The sentence without the SEC cover text a press release starts with ("EX-99.1 2 file.htm … FOR IMMEDIATE RELEASE"). */
+export function quoteLine(line: string): string {
+  let t = line.replace(/\s+/g, ' ').trim();
+  if (/^(?:EX-\d|Exhibit \d)/i.test(t)) t = t.replace(/^.{0,160}?FOR IMMEDIATE RELEASE:?\s*/i, '').replace(/^(?:(?:EX-|Exhibit )[\d.]+\s*|\d+\s+\S+\.html?\s*)+/i, '');
+  return t.length <= 260 ? t : `${t.slice(0, 259).replace(/\s+\S*$/, '')}…`;
+}
+
 /** A sentence of one company that names another and says how they are tied. `names` = every listed company of the market. */
 export function docLinks(by: Record<string, ReadonlyArray<{ line: string; date?: string | null; tool?: string }>>, names: ReadonlyMap<string, string>, holdings: ReadonlySet<string>): DocLink[] {
   const keys = [...names].map(([t, n]) => ({ t, n, k: nameKey(n) })).filter((x): x is { t: string; n: string; k: string } => !!x.k);
@@ -59,14 +66,14 @@ export function docLinks(by: Record<string, ReadonlyArray<{ line: string; date?:
   const out = new Map<string, DocLink>();
   for (const [t, lines] of Object.entries(by)) for (const e of lines) {
     if (!TIE_RE.test(e.line)) continue;
-    if (holdings.has(t)) for (const [n, re] of KNOWN) if (re.test(e.line) && !(names.get(t) ?? '').toLowerCase().includes(n.toLowerCase().split(' ')[0])) out.set(`${t}|${n}`, { holding: t, other: n, name: n, line: e.line.slice(0, 260), date: e.date ?? null, tool: e.tool ?? 'document' });
+    if (holdings.has(t)) for (const [n, re] of KNOWN) if (re.test(e.line) && !(names.get(t) ?? '').toLowerCase().includes(n.toLowerCase().split(' ')[0])) out.set(`${t}|${n}`, { holding: t, other: n, name: n, line: quoteLine(e.line), date: e.date ?? null, tool: e.tool ?? 'document' });
     const text = ` ${e.line.replace(/[^A-Za-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').toLowerCase()} `;
     const heldT = holdings.has(t);
     for (const w of new Set(text.split(' '))) for (const x of byWord.get(w) ?? []) {
       if (x.t === t || (!heldT && !holdings.has(x.t)) || !text.includes(` ${x.k} `)) continue;
       const own = nameKey(names.get(t) ?? ''); if (own && (own.includes(x.k) || x.k.includes(own))) continue;   // same family name
       const holding = holdings.has(t) ? t : x.t, other = holding === t ? x.t : t;
-      out.set(`${holding}|${other}`, { holding, other, name: names.get(other) ?? other, line: e.line.slice(0, 260), date: e.date ?? null, tool: e.tool ?? 'document' });
+      out.set(`${holding}|${other}`, { holding, other, name: names.get(other) ?? other, line: quoteLine(e.line), date: e.date ?? null, tool: e.tool ?? 'document' });
     }
   }
   return [...out.values()];
