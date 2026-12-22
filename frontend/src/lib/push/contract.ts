@@ -20,11 +20,14 @@
 //     tag      — notifications with the same tag replace each other ('mc-alert-<id>', 'mc-alerts', 'mc-push-test')
 //     eventId  — the price-alert event id (number) for one alert, null for a summary / test
 //
+//   GET  /api/v1/push?view=book     → { ok, mode }                 zzz1428: book alerts ('urgent' | 'all' | 'off')
+//   POST /api/v1/push { action: 'book', mode }                    → { ok, mode }
+//
 // Delivery: every fired price alert whose alert has push on (notify.push, missing = on) gets one outbox row for 'push'
 // (lib/alerts/delivery.ts). Several due events are grouped into ONE push per device. A device whose push service answers
 // 404 / 410 (subscription gone) is disabled and no longer sent to; it is enabled again when the browser subscribes again.
 
-export interface PushPayload { title: string; body: string; url: string; tag: string; eventId: number | null }
+export interface PushPayload { title: string; body: string; url: string; tag: string; eventId: number | null; /** zzz1428: label of the one button (opens `url`) */ button?: string }
 export interface PushDevice { id: number; label: string | null; endpointShort: string; createdAt: string; lastOkAt: string | null; lastError: string | null; disabled: boolean }
 export interface PushDeviceResult { id: number; label: string | null; endpointShort: string; ok: boolean; state: 'sent' | 'gone' | 'error'; status: number | null; error: string | null; disabled: boolean }
 

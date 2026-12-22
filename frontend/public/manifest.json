@@ -61,6 +61,45 @@
       ]
     },
     {
+      "name": "What needs me today",
+      "short_name": "Needs me",
+      "description": "New sell signals, results due and new results on your holdings",
+      "url": "/?show=actions",
+      "icons": [
+        {
+          "src": "/icons/shortcut-home.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Quick note",
+      "short_name": "Note",
+      "description": "A line on a company, saved to your logbook",
+      "url": "/?note=1",
+      "icons": [
+        {
+          "src": "/icons/shortcut-home.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Riskiest holdings",
+      "short_name": "Risk",
+      "description": "Where the risk of your book sits",
+      "url": "/?show=risk",
+      "icons": [
+        {
+          "src": "/icons/shortcut-portfolio.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Portfolio Book (India)",
       "short_name": "India Book",
       "description": "Your India holdings",

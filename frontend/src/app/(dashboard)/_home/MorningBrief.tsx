@@ -9,7 +9,12 @@
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
-import BookRisk, { SinceLast, eur, type EurPos } from './BookRisk';   // zzz1407
+import BookRisk, { SinceLast, eur, type EurPos, type HomeRisk } from './BookRisk';   // zzz1407
+import { eurPositions, norm, prevOf, readIndia, readIndiaCash, readQuotes, readUs, usCashNow, usDroppedNow, type Held, type Px } from './book-read';   // zzz1428
+import HomeTools from './HomeTools';
+import PastDays from './PastDays';
+import { saveCopy } from '@/lib/home-copy';
+import { bookTotals, kasselDay, type HomeState } from '@/lib/home-state';
 import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
 import CashEntry from './CashEntry';
 import { Scorecard, Mirror, Links } from './CheckYourself';
@@ -22,6 +27,7 @@ import { pollWhenVisible } from '@/lib/client-fetch';
 import { deadMoneyLine } from '@/lib/dead-money';
 import { pickDiverseCatalysts, CAT_LABEL, type CatType } from '@/lib/home-catalysts';
 import { Children, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
 import NavLink from '@/components/NavLink';
 import { setDockBadge } from '@/components/pwa/DesktopShortcuts';
 import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
@@ -35,10 +41,7 @@ import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/li
 const DM_ORDER: Record<string, number> = { BREAKOUT: 0, BASE: 1, SINKING: 2 };
 
 type Mk = 'IN' | 'US';
-interface Held { sym: string; market: Mk; qty: number; cost: number | null }
-interface Px { price: number; chg: number | null; prev: number | null; name?: string; close?: boolean }
 
-const norm = (s: string) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
 const money = (m: Mk, v: number | null | undefined, compact = false) => {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -60,100 +63,6 @@ const dayDiff = (iso: string, m: 'IN' | 'US' = 'IN') => {
   return Math.round((t - today) / 86_400_000);
 };
 const whenText = (d: number) => (d === 0 ? 'today' : d === 1 ? 'tomorrow' : d === -1 ? 'yesterday' : d > 0 ? `in ${d} days` : `${-d} days ago`);
-
-// ── sources ────────────────────────────────────────────────────────────────
-function readIndia(): Held[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
-    const out = new Map<string, Held>();
-    for (const h of Array.isArray(raw) ? raw : []) {
-      if (!h?.symbol || h.market === 'US') continue;
-      const q = Number(h.quantity);
-      if (!(q > 0)) continue;
-      const sym = norm(h.symbol);
-      const prev = out.get(sym);
-      const cost = Number(h.entryPrice) > 0 ? Number(h.entryPrice) : null;
-      if (prev) { const tq = prev.qty + q; prev.cost = prev.cost != null && cost != null ? (prev.cost * prev.qty + cost * q) / tq : null; prev.qty = tq; }
-      else out.set(sym, { sym, market: 'IN', qty: q, cost });
-    }
-    return [...out.values()];
-  } catch { return []; }
-}
-let usCashRead: Record<string, number> | null = null;
-let usDroppedRead: string[] = [];   // zzz1407: holdings on another exchange (Frankfurt …) are named, not silently left out
-async function readUs(): Promise<Held[] | null> {   // zzz1407: null = could not be read (never shown as an empty book)
-  try {
-    const j = await fetch('/api/v1/us-book', { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null));
-    if (!j) return null;
-    usCashRead = (j?.book?.cash && typeof j.book.cash === 'object') ? j.book.cash : (j?.cash && typeof j.cash === 'object' ? j.cash : null);
-    const hs = j?.book?.holdings || j?.holdings || [];
-    usDroppedRead = hs.filter((h: any) => h?.ticker && h.listing != null && h.listing !== 'US' && Number(h.quantity) > 0).map((h: any) => `${h.ticker} (${h.listing})`);
-    return hs.filter((h: any) => h?.ticker && (h.listing == null || h.listing === 'US') && Number(h.quantity) > 0)
-      .map((h: any) => ({ sym: norm(h.ticker), market: 'US' as Mk, qty: Number(h.quantity), cost: Number(h.avgPrice) > 0 ? Number(h.avgPrice) : null }));
-  } catch { return null; }
-}
-async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>> {
-  const out = new Map<string, Px>();
-  if (m === 'US') {
-    // the US quote list covers large caps only; the US book has its own quote route (every holding, Yahoo)
-    try {
-      const j = await fetch('/api/v1/us-book/quotes', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
-      for (const [k, q] of Object.entries<any>(j?.quotes || {})) {
-        const p = Number(q?.price);
-        if (!(p > 0) || q?.error) continue;
-        const prev = Number(q.prevClose) > 0 ? Number(q.prevClose) : null;
-        out.set(norm(k), { price: p, chg: prev ? ((p - prev) / prev) * 100 : null, prev, name: q.name || undefined });
-      }
-    } catch { /* stays unpriced */ }
-    return out;
-  }
-  // zzz1368 — each batch tried twice (a cold quote call after a deploy can take 20 s+ and left the whole book "0 priced")
-  const batches: string[][] = [];
-  for (let i = 0; i < syms.length; i += 80) batches.push(syms.slice(i, i + 80));
-  await Promise.all(batches.map(async (part) => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(attempt ? 30_000 : 20_000) }).then((r) => (r.ok ? r.json() : null));
-        let got = 0;
-        for (const s of j?.stocks || []) {
-          const p = Number(s?.price);
-          if (!s?.ticker || !(p > 0)) continue;
-          const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
-          out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
-          got++;
-        }
-        if (got) return;
-      } catch { /* try once more */ }
-    }
-  }));
-  // anything still unpriced: the last close from our own stock-screener snapshot (after hours this IS the price)
-  const left = syms.filter((x) => !out.has(norm(x)));
-  if (left.length) {
-    try {
-      const j = await fetch(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(left.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(25_000) }).then((r) => (r.ok ? r.json() : null));
-      for (const r of (Array.isArray(j?.rows) ? j.rows : [])) {
-        const p = Number(r?.px);
-        if (!r?.t || !(p > 0)) continue;
-        const chg = Number.isFinite(Number(r.chg)) ? Number(r.chg) : null;
-        out.set(norm(r.t), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: r.n || undefined, close: true });
-      }
-    } catch { /* stays unpriced */ }
-  }
-  // zzz1370c — BSE-only names (TANFACIND) are in neither list: the chart quote tries the NSE then the BSE listing
-  const left2 = syms.filter((x) => !out.has(norm(x))).slice(0, 60);
-  if (left2.length) {
-    try {
-      const j = await fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(left2.map((x) => `${m}:${x}`).join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null));
-      for (const [k, q] of Object.entries<any>(j?.quotes || {})) {
-        const p = Number(q?.last);
-        if (!(p > 0)) continue;
-        const chg = Number.isFinite(Number(q.chgPct)) ? Number(q.chgPct) : null;
-        out.set(norm(k.replace(/^(IN|US):/, '')), { price: p, chg, prev: chg != null ? p / (1 + chg / 100) : null, name: q.name || undefined });
-      }
-    } catch { /* stays unpriced */ }
-  }
-  return out;
-}
 
 // ── small UI pieces ────────────────────────────────────────────────────────
 const card: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 14, background: 'var(--mc-bg-1)', padding: '14px 16px', minWidth: 0 };
@@ -298,10 +207,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       .then((j) => { if (alive) setFx(j && typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' && (j.live || j.asOf) ? { eurUsd: j.eurUsd, usdInr: j.usdInr, live: !!j.live, asOf: j.asOf ?? null } : null); });
     (async () => {
       const us0 = await readUs(); const us = us0 || [];
-      if (alive) setUsDropped(usDroppedRead);
+      if (alive) setUsDropped(usDroppedNow());
       gate('US book', us0 != null, 'your US holdings could not be read');
-      if (usCashRead) {
-        const c = usCashRead;
+      const c = usCashNow();
+      if (c) {
         const other = Object.entries(c).filter(([k, v]) => k !== 'USD' && k !== 'BASE' && Number(v)) as Array<[string, number]>;
         // zzz1370b — euro cash (IBKR accounts in EUR) counted in dollars at today's rate; other currencies listed apart
         const eurUsd = other.some(([k]) => k === 'EUR') ? await fetch('/api/v1/fx', { signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.json() : null)).then((j) => (typeof j?.eurUsd === 'number' ? j.eurUsd : null)).catch(() => null) : null;
@@ -313,9 +222,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       if (!alive) return;
       setHeld(all);
       try {
-        const cp = JSON.parse(localStorage.getItem('mc_portfolio_cash_positions_v1') || '[]');
-        const inCash = (Array.isArray(cp) ? cp : []).reduce((a: number, c: any) => a + (Number(c?.amount) || 0), 0);
-        setCash((c) => ({ ...c, IN: Array.isArray(cp) && cp.length ? inCash : null }));
+        const inCash = readIndiaCash(); setCash((c) => ({ ...c, IN: inCash }));
       } catch { /* */ }
       const inSyms = india.map((h) => h.sym);
       const usSyms = us.map((h) => h.sym);
@@ -427,7 +334,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       const v = q.price * h.qty;
       b.value += v;
       if (h.cost != null) { b.cost += h.cost * h.qty; b.costKnown += v; }
-      const prev = q.prev ?? (q.chg != null ? q.price / (1 + q.chg / 100) : null);
+      const prev = prevOf(q);
       if (prev != null) { b.prevValue += prev * h.qty; b.day += (q.price - prev) * h.qty; }
       if (q.chg != null) b.moves.push({ sym: h.sym, chg: q.chg, dayAmt: prev != null ? (q.price - prev) * h.qty : 0, name: q.name });
     }
@@ -435,12 +342,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   }, [held, px]);
 
   // zzz1407 — every priced holding in euros (the owner's currency), for the EUR bar, the order of actions and the risk read
-  const perEur = useCallback((m: Mk): number | null => (fx ? (m === 'US' ? fx.eurUsd : fx.eurUsd * fx.usdInr) : null), [fx]);
   const eurPos = useMemo<EurPos[] | null>(() => {
     if (!held || !px || !fx) return null;
-    return held.filter((h) => px.get(`${h.market}:${h.sym}`)).map((h) => { const q = px.get(`${h.market}:${h.sym}`)!; const f = perEur(h.market)!; const prev = q.prev ?? (q.chg != null ? q.price / (1 + q.chg / 100) : null);
-      return { sym: h.sym, market: h.market, valueLocal: q.price * h.qty, valueEur: (q.price * h.qty) / f, dayEur: prev != null ? ((q.price - prev) * h.qty) / f : null, costEur: h.cost != null ? (h.cost * h.qty) / f : null, qty: h.qty }; });
-  }, [held, px, fx, perEur]);
+    return eurPositions(held, px, fx);
+  }, [held, px, fx]);
   const eurOf = useMemo(() => new Map((eurPos || []).map((x) => [`${x.market}:${x.sym}`, x.valueEur])), [eurPos]);
   const cashEur = fx ? { US: cash.US ? cash.US.usd / fx.eurUsd : 0, IN: cash.IN ? cash.IN / (fx.eurUsd * fx.usdInr) : 0 } : { US: 0, IN: 0 };
 
@@ -603,6 +508,32 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const actionsReady = held != null && exits != null && grades != null && soon != null && usResults != null;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
+  // zzz1428 — one small record of this page (offline page, past days, glance, ⌘K answers, briefing PDF). Written only once everything
+  // was asked for; a source that failed is named in it, never left out silently.
+  const [risk, setRisk] = useState<HomeRisk | null>(null);
+  const [actionsAt, setActionsAt] = useState<string | null>(null);
+  useEffect(() => { if (actionsReady) setActionsAt(new Date().toISOString()); }, [actionsReady]);
+  const homeState = useMemo<HomeState | null>(() => {
+    if (!actionsReady || !eurPos?.length || !fx || !held || !px || !actionsAt) return null;
+    const t = bookTotals(eurPos, cashEur.IN + cashEur.US), at = new Date(Math.max(pxAt.IN ?? 0, pxAt.US ?? 0, Date.parse(actionsAt)));
+    const plus = (m: Mk, n: number) => new Date(Date.parse(`${marketDate(m, at)}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    return { v: 1, at: at.toISOString(), day: kasselDay(at), scope: mk, pricesAt: pxAt, fxAsOf: fx.asOf, actionsAt, total: t.total, shares: t.value, cash: cashEur.IN + cashEur.US, dayEur: t.day, dayPct: t.dayPct, gainEur: t.gain,
+      badDayEur: risk?.scope === mk ? risk.badDayEur : null, bets: risk?.scope === mk ? risk.bets : null, riskTop: risk?.scope === mk ? risk.top : [],
+      positions: eurPos.map((x) => { const q = px.get(`${x.market}:${x.sym}`); return { sym: x.sym, m: x.market, eur: x.valueEur, day: x.dayEur, px: q?.price ?? null, chg: q?.chg ?? null }; }),
+      actions: actionItems.map((a) => ({ m: a.m, sym: a.sym, kind: a.kind, text: [a.head, a.right, a.sub].filter(Boolean).join(' · '), eur: a.eur, href: a.href })),
+      openSells: openSells.map((x) => x.sym), next: soonHeld.map((x) => ({ m: x.m, sym: x.sym, date: plus(x.m, x.days), name: x.name, when: x.when })),
+      unpriced: held.filter((h) => !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(usDropped), gaps: gaps.map((g) => g.detail) };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionsReady, actionsAt, eurPos, cash, fx, held, px, pxAt, mk, risk, actionItems, openSells, soonHeld, gaps, usDropped]);
+  const [copyAt, setCopyAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!homeState) return;
+    const t = setTimeout(() => { void saveCopy(homeState).then((ok) => setCopyAt(ok ? homeState.at : null)).catch(() => setCopyAt(null)); }, 4000);
+    return () => clearTimeout(t);
+  }, [homeState]);
+  // "/?show=actions" and "/?show=risk": Dock menu, notices and the glance window open the right part
+  const wantShow = useSearchParams()?.get('show') ?? null;
+  useEffect(() => { if (wantShow === 'actions' && actionsReady) { setActionsOpen(true); document.querySelector('[data-testid="morning-brief"]')?.scrollIntoView({ block: 'start' }); } }, [wantShow, actionsReady]);
   // zzz1407 — "since your last visit": compared with the state saved at least 4 hours ago, so a reload does not wipe the diff
   const snapDone = useRef(false);
   useEffect(() => {
@@ -663,6 +594,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
               style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
           ))}
         </nav>
+        <HomeTools state={homeState} copyAt={copyAt} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
           {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
             const r0 = regimeOf(m);
@@ -704,7 +636,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
       {/* ── book ── */}
       <Card id="home-book" title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
-        {fx !== undefined && px ? <BookRisk positions={eurPos ? eurPos.filter((x) => show(x.market)) : held?.length ? [{ sym: '', market: 'IN', valueLocal: 0, valueEur: 1, dayEur: null, costEur: null }] : null} fx={fx ?? null}
+        {fx !== undefined && px ? <BookRisk scope={mk} onRisk={setRisk} openRisk={wantShow === 'risk'} positions={eurPos ? eurPos.filter((x) => show(x.market)) : held?.length ? [{ sym: '', market: 'IN', valueLocal: 0, valueEur: 1, dayEur: null, costEur: null }] : null} fx={fx ?? null}
           cashEur={(show('IN') ? cashEur.IN : 0) + (show('US') ? cashEur.US : 0)} usCashEur={show('US') && fx && cash.US ? (cash.US.usd - (cash.US.eur ? cash.US.eur.eur * cash.US.eur.rate : 0)) / fx.eurUsd : 0}
           pricesAt={(['IN', 'US'] as Mk[]).filter((m) => show(m) && pxAt[m]).map((m) => `${m === 'IN' ? 'India' : 'USA'} prices read ${new Date(pxAt[m]!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}`).join(' · ')}
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}
@@ -978,6 +910,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       <SectionHead id="home-news" n={4} title="News on your names" sub="owned, bench and watchlist first" />
       <NewsCard show={newsShow} mineOf={mineOf} />
       <SectionHead id="home-check" n={5} title="Check yourself" sub="do the signals work, and what do your own trades show" />
+      <PastDays now={homeState} />
       <Scorecard d={decisions} show={newsShow} />
       <Masonry>
           {show('IN') ? <div style={brick}><Mirror d={decisions} /></div> : null}

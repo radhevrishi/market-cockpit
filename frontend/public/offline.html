@@ -23,6 +23,17 @@
     }
     h1 { font-size: 20px; line-height: 1.35; margin: 0 0 10px; }
     p { font-size: 14px; color: #AEBBCB; margin: 0 0 24px; line-height: 1.5; }
+    .has { display: block; text-align: left; height: auto; }
+    .has .card { max-width: 760px; margin: 0 auto; }
+    .has .logo { display: none; }
+    #copy { margin-top: 22px; font-size: 15px; line-height: 1.5; }
+    #copy h2 { font-size: 15px; margin: 20px 0 6px; color: #22D3EE; }
+    #copy .big { font-size: 30px; font-weight: 800; }
+    #copy .dim { color: #AEBBCB; font-size: 13.5px; }
+    #copy .warn { color: #FBBF24; }
+    #copy .row { display: flex; gap: 12px; padding: 5px 0; border-top: 1px solid #1E293B; }
+    #copy .row span:last-child { margin-left: auto; text-align: right; white-space: nowrap; }
+    #copy input { width: 100%; }
     button {
       font-size: 16px; font-weight: 800; padding: 14px 28px; min-height: 48px;
       border-radius: 12px; border: 0; background: #22D3EE; color: #0A0E1A; cursor: pointer;
@@ -33,11 +44,54 @@
   <main class="card">
     <div class="logo" aria-hidden="true">MC</div>
     <h1>You&rsquo;re offline &mdash; reconnect to load live data</h1>
-    <p>Market Cockpit only shows live prices and your own book, so it needs the internet. Nothing is stored on this phone while you&rsquo;re away.</p>
+    <p>Market Cockpit only shows live prices and your own book, so it needs the internet.<span id="none"> There is no saved copy on this device yet: open Home once while you are online.</span></p>
     <button type="button" onclick="location.reload()">Try again</button>
+    <div id="copy" hidden></div>
   </main>
   <script>
     window.addEventListener('online', function () { location.reload(); });
+    // zzz1428 — the copy of Home kept on this device (written by src/lib/home-copy.ts; same database, same shape). Everything is set as
+    // text, never as HTML. Opening never creates the database: a missing one is left missing.
+    (function () {
+      var tz = 'Europe/Berlin', box = document.getElementById('copy');
+      function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+      function eur(v, sign) { if (typeof v !== 'number' || !isFinite(v)) return '\u2014'; var r = Math.round(v); return (r < 0 ? '\u2212' : sign && r > 0 ? '+' : '') + '\u20ac' + Math.abs(r).toLocaleString('en-GB'); }
+      function when(t) { var d = t == null ? null : new Date(t); return d && isFinite(d.getTime()) ? d.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz }) : 'time not known'; }
+      function age(t) { var h = (Date.now() - new Date(t).getTime()) / 36e5; return h < 1 ? Math.max(0, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago'; }
+      function row(a, b) { var r = el('div', 'row'); r.appendChild(el('span', '', a)); r.appendChild(el('span', '', b || '')); return r; }
+      function ask(r) { return new Promise(function (ok, no) { r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; }); }
+      function open() { return new Promise(function (ok, no) { var r = indexedDB.open('mc-home-copy', 1), made = false; r.onupgradeneeded = function () { made = true; r.transaction.abort(); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function (e) { if (e.preventDefault) e.preventDefault(); no(made ? new Error('none') : r.error); }; }); }
+      function draw(s) {
+        var d = document.getElementById('day'); d.textContent = '';
+        d.appendChild(el('div', 'big', eur(s.total)));
+        d.appendChild(el('div', 'dim warn', 'Not live. Saved ' + when(s.at) + ' (' + age(s.at) + ')'));
+        d.appendChild(el('div', '', 'Last move ' + eur(s.dayEur, true) + ' \u00b7 shares ' + eur(s.shares) + ' \u00b7 cash ' + eur(s.cash) + (typeof s.badDayEur === 'number' ? ' \u00b7 bad day (1 in 20) ' + eur(-s.badDayEur) : '')));
+        d.appendChild(el('div', 'dim', [['IN', 'India'], ['US', 'USA']].filter(function (m) { return s.pricesAt && s.pricesAt[m[0]]; }).map(function (m) { return m[1] + ' prices ' + when(s.pricesAt[m[0]]); }).concat(s.fxAsOf ? ['exchange rate ' + when(s.fxAsOf)] : []).join(' \u00b7 ')));
+        d.appendChild(el('h2', '', 'Needed you' + (s.scope === 'IN' ? ' (India only)' : s.scope === 'US' ? ' (USA only)' : '') + ', checked ' + when(s.actionsAt || s.at)));
+        if (!s.actions.length) d.appendChild(el('div', '', s.gaps && s.gaps.length ? 'Nothing found, but the check was incomplete.' : 'Nothing new.'));
+        s.actions.forEach(function (a) { d.appendChild(row(a.sym + ' \u00b7 ' + a.kind, eur(a.eur))); d.appendChild(el('div', 'dim', a.text)); });
+        if (s.openSells && s.openSells.length) d.appendChild(el('div', 'dim', 'Older sell signals still open: ' + s.openSells.join(', ')));
+        d.appendChild(el('h2', '', 'Next results'));
+        if (!s.next.length) d.appendChild(el('div', '', 'None of your holdings within 10 days of that check.'));
+        s.next.forEach(function (n) { d.appendChild(row(n.sym + (n.name ? ' \u00b7 ' + n.name : ''), n.date + (n.when ? ' ' + n.when : ''))); });
+        d.appendChild(el('h2', '', 'Holdings'));
+        s.positions.slice().sort(function (a, b) { return b.eur - a.eur; }).forEach(function (p) { d.appendChild(row(p.sym, eur(p.eur) + (typeof p.chg === 'number' ? '  ' + (p.chg > 0 ? '+' : '') + p.chg.toFixed(1) + '%' : ''))); });
+        var bad = (s.gaps || []).concat(s.unpriced && s.unpriced.length ? ['no price: ' + s.unpriced.join(', ')] : []);
+        if (bad.length) d.appendChild(el('div', 'dim warn', 'Not checked: ' + bad.join(' \u00b7 ')));
+      }
+      if (!window.indexedDB || !window.crypto || !crypto.subtle) return;
+      open().then(function (db) {
+        return Promise.all([ask(db.transaction('keys').objectStore('keys').get('k')), ask(db.transaction('days').objectStore('days').getAll())]).then(function (x) {
+          db.close(); if (!x[0]) return [];
+          return Promise.all(x[1].map(function (r) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv }, x[0], r.data).then(function (b) { var s = JSON.parse(new TextDecoder().decode(b)); return s && s.v === 1 && s.actions && s.positions && s.next ? s : null; }).catch(function () { return null; }); }));
+        });
+      }).then(function (all) {
+        var days = all.filter(Boolean).sort(function (a, b) { return a.day < b.day ? -1 : 1; }); if (!days.length) return;
+        document.body.className = 'has'; document.getElementById('none').textContent = ' Below is the last copy saved on this device.'; box.hidden = false;
+        if (days.length > 1) { var i = el('input'); i.type = 'range'; i.min = 0; i.max = days.length - 1; i.value = days.length - 1; i.setAttribute('aria-label', 'Day'); i.oninput = function () { draw(days[+i.value]); }; box.appendChild(i); }
+        var d = el('div'); d.id = 'day'; box.appendChild(d); draw(days[days.length - 1]);
+      }).catch(function () { /* no copy on this device */ });
+    })();
   </script>
 </body>
 </html>

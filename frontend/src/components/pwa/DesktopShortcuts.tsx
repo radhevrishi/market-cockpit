@@ -2,8 +2,10 @@
 // zzz1379 — Mac desktop app: hub shortcuts (lib/desktop-keys) + a "?" list. Mounted once in the dashboard shell.
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { deskShortcut, shortcutList } from '@/lib/desktop-keys';
+import { deskShortcut, shortcutList, tickerFromHref } from '@/lib/desktop-keys';
 import { isStandalone } from './pwa-state';
+import { OPEN_NOTE } from './QuickNote';
+import { TOGGLE_GLANCE } from './Glance';
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '');
 const typingIn = (t: EventTarget | null) => {
@@ -33,15 +35,29 @@ export default function DesktopShortcuts() {
       if (e.key === 'Escape' && help) { setHelp(false); return; }
       const a = deskShortcut(e, { ...env, typing: typingIn(e.target) });
       if (!a) return;
+      // zzz1428 — the Command Center has its own N (its note box) and G; a dialog that is open keeps its keys
+      if ((a.kind === 'note' || a.kind === 'glance') && (window.location.pathname === '/command-center' || document.querySelector('dialog[open]') || e.defaultPrevented)) return;
       e.preventDefault();
       if (a.kind === 'go') router.push(a.href);
       else if (a.kind === 'back') window.history.back();
       else if (a.kind === 'forward') window.history.forward();
+      else if (a.kind === 'note') window.dispatchEvent(new Event(OPEN_NOTE));
+      else if (a.kind === 'glance') window.dispatchEvent(new Event(TOGGLE_GLANCE));
       else if (a.kind === 'help') setHelp((v) => !v);
     };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, [env, help, router]);
+  // zzz1428 — dragging a company link into a note, a chart or another app drops its ticker, not a long address
+  useEffect(() => {
+    const on = (e: DragEvent) => {
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null; if (!a || !e.dataTransfer || a.origin !== window.location.origin) return;
+      const t = tickerFromHref(a.href); if (!t) return;
+      e.dataTransfer.clearData(); e.dataTransfer.setData('text/plain', t);
+    };
+    document.addEventListener('dragstart', on);
+    return () => document.removeEventListener('dragstart', on);
+  }, []);
   if (!help) return null;
   return (
     <div role="dialog" aria-label="Keyboard shortcuts" onClick={() => setHelp(false)}

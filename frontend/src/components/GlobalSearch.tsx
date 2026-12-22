@@ -10,6 +10,8 @@ import {
   type CommandItem, type StockSearchHit,
 } from '@/lib/portal-search';
 import { loadUsStocks, searchIndianStocks } from '@/lib/stock-directory';
+import { searchAnswers, type HomeState } from '@/lib/home-state';   // zzz1428
+import { readCopy } from '@/lib/home-copy';
 import styles from './GlobalSearch.module.css';
 
 export interface CommandPaletteProps {
@@ -58,6 +60,8 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
   const searchUs = wanted.m !== 'IN' && wanted.t.length >= 2;
 
   useEffect(() => { setScored(readScoredStocks()); }, []);
+  const [home, setHome] = useState<HomeState | null>(null);
+  useEffect(() => { let on = true; void readCopy(true).then((a) => { if (on) setHome(a[0] ?? null); }).catch(() => undefined); return () => { on = false; }; }, []);
 
   useEffect(() => {
     if (!indiaTerm) return;
@@ -96,7 +100,8 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
     return { key: href, label: stock.ticker, detail: `${stock.name} · ${stock.exchange}`, href };
   });
   const exactTicker = !!term && stocks[0]?.ticker === wanted.t;
-  const results = exactTicker ? [...stockResults, ...pages] : [...pages, ...stockResults];
+  const answers = searchAnswers(home, term).map((a): Result => ({ key: `answer:${a.key}`, label: a.label, detail: a.detail, href: a.href }));   // “riskiest”, “next results”, “needs me”
+  const results = answers.length ? [...answers, ...pages, ...stockResults] : exactTicker ? [...stockResults, ...pages] : [...pages, ...stockResults];
   const selectedIndex = Math.max(0, results.findIndex(item => item.key === selectedKey));
   const loading = Boolean((indiaTerm && !indiaMatches) || (searchUs && !us));
   const unavailable = Boolean(indiaMatches?.failed || (searchUs && us?.failed));

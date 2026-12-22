@@ -182,6 +182,16 @@ export function addRisk(b: RiskBasis, cand: { key: string; market: Mk; hist: Ser
   return { key: cand.key, market: cand.market, ok: true, sessions: at.length, addEur: (V + amount) * mix - V * base, bookEur: amount * base, corrBook: corr(X, B), like: like && like.corr >= 0.5 ? like : null };
 }
 
+export interface ResizeRead { key: string; market: Mk; valueEur: number; baseEur: number; /** size in % of today → average loss on the worst 1 day in 20, euros */ curve: Array<{ pct: number; eur: number }> }
+/** zzz1428 — what if a holding were smaller or bigger? Replays the same days with that holding at 0–200% of today's size; the money goes
+ *  to or comes from cash (which has no price risk). Positive = euros lost. */
+export function resizeCurve(b: RiskBasis, key: string, market: Mk, step = 5): ResizeRead | null {
+  const h = b.rows.find((x) => x.key === key && x.market === market); if (!h) return null;
+  const at = (f: number) => cvarOf(b.R.map((r, t) => b.covered * r + (f - 1) * h.valueEur * h.r[t]));
+  const curve: ResizeRead['curve'] = []; for (let p = 0; p <= 200; p += step) curve.push({ pct: p, eur: at(p / 100) });
+  return { key, market, valueEur: h.valueEur, baseEur: at(1), curve };
+}
+
 export interface VarCheck { days: number; worse: number; expected: number; pValue: number; ok: boolean; from: string; to: string; scaled: { worse: number; pValue: number; varPct: number } | null }
 const chi1 = (lr: number) => { const z = Math.sqrt(Math.max(0, lr)); const t = 1 / (1 + 0.3275911 * (z / Math.SQRT2)); return Math.min(1, ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(z * z) / 2)); };
 /** Kupiec's test: chance of a miss count this far from the expected share when the number is right. */

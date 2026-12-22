@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
   try {
     const push = await import('@/lib/push/server');
     if (view === 'key') return json({ ok: true, publicKey: (await push.vapidKeys()).publicKey });
+    if (view === 'book') return json({ ok: true, mode: await (await import('@/lib/book-watch-server')).readMode() });   // zzz1428
     if (view === 'devices') return json({ ok: true, devices: await push.listDevices() });
     return json({ ok: false, error: 'unknown view' }, 400);
   } catch (e) { return err(e); }
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
         const replaces = typeof body.replaces === 'string' ? body.replaces.slice(0, 1000) : null;
         const r = await push.subscribe(body.subscription, label, req.headers.get('user-agent'), replaces);
         return r.ok ? json({ ok: true, device: r.device }) : json({ ok: false, error: r.error }, 400);
+      }
+      case 'book': {   // zzz1428 — which news of the book is pushed
+        const { isMode } = await import('@/lib/book-watch'); if (!isMode(body.mode)) return json({ ok: false, error: 'mode urgent, all or off' }, 400);
+        const saved = await (await import('@/lib/book-watch-server')).saveMode(body.mode);
+        return saved ? json({ ok: true, mode: body.mode }) : json({ ok: false, error: 'could not be saved, try again' }, 503);
       }
       case 'unsubscribe': return json({ ok: true, removed: await push.unsubscribe(String(body.endpoint || '')) });
       case 'test': {

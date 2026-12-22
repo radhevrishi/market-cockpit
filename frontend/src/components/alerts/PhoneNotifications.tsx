@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   detectPushEnv, pushState, pushStateText, turnOnPush, turnOffPush, sendTestPush, IOS_INSTALL_STEPS, PUSH_CHANGED_EVENT, type PushState,
 } from '@/lib/push-client';
+import { isMode, type BookMode } from '@/lib/book-watch';
 
 const DOT: Record<PushState, string> = {
   checking: '#9ca3af', on: '#16a34a', off: '#9ca3af', blocked: '#dc2626', 'ios-install': '#d97706', unsupported: '#9ca3af', 'server-missing': '#d97706',
@@ -31,6 +32,26 @@ const CSS = `
 .mcpn-c .mcpn-btn{padding:5px 10px;min-height:32px;font-size:12px}
 @media (max-width:520px){.mcpn-btns .mcpn-btn{flex:1 1 100%}}
 `;
+
+/** zzz1428 — news of the holdings as notices (jobs book-watch-in / -us): one setting for all devices. */
+function BookAlerts() {
+  const [mode, setMode] = useState<BookMode | null>(null), [msg, setMsg] = useState('');
+  useEffect(() => { let on = true; fetch('/api/v1/push?view=book', { cache: 'no-store', signal: AbortSignal.timeout(12_000) }).then((r) => r.json()).then((j) => { if (!on) return; if (isMode(j?.mode)) setMode(j.mode); else setMsg('The setting could not be read.'); }).catch(() => { if (on) setMsg('The setting could not be read.'); }); return () => { on = false; }; }, []);
+  const pick = async (m: BookMode) => {
+    const was = mode; setMode(m); setMsg('Saving…');
+    const j = await fetch('/api/v1/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'book', mode: m }), signal: AbortSignal.timeout(12_000) }).then((r) => r.json()).catch(() => null);
+    if (j?.ok) setMsg('Saved.'); else { setMode(was); setMsg('Not saved, try again.'); }
+  };
+  return (
+    <fieldset data-testid="book-alerts" style={{ border: 0, padding: 0, margin: '12px 0 0' }}>
+      <legend style={{ fontWeight: 800, fontSize: 14, padding: 0 }}>News of your holdings</legend>
+      {([['urgent', 'Urgent only: a new sell signal, or results due by the next session'], ['all', 'Also new results of your holdings'], ['off', 'Off']] as const).map(([v, t]) => (
+        <label key={v} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 14, padding: '3px 0', cursor: 'pointer' }}><input type="radio" name="book-alerts" checked={mode === v} disabled={!mode} onChange={() => void pick(v)} />{t}</label>
+      ))}
+      <p className="mcpn-detail">India is checked after its close (about 12:47 in Kassel in winter), the USA the morning after (about 07:10). Several things come as one notice, and each only once. <span role="status">{msg}</span></p>
+    </fieldset>
+  );
+}
 
 export default function PhoneNotifications({ compact = false }: { compact?: boolean }) {
   const [state, setState] = useState<PushState>('checking');
@@ -104,6 +125,7 @@ export default function PhoneNotifications({ compact = false }: { compact?: bool
         <p className="mcpn-detail">Turn this on once on each phone or computer you want alerts on. Each device is remembered separately.</p>
       )}
       <div className="mcpn-btns">{buttons}</div>
+      <BookAlerts />
       {note && <div className={`mcpn-note ${note.tone === 'bad' ? 'bad' : note.tone === 'good' ? 'good' : ''}`} role="status">{note.text}</div>}
     </section>
   );

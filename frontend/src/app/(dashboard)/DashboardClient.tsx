@@ -33,6 +33,10 @@ import VaultSyncNotice from '@/components/VaultSyncNotice';
 // zzz796 — installable app: phone tab bar, favourites sheet, menu drawer, install help.
 import MobileNav from '@/components/pwa/MobileNav';
 import { InstallBanner } from '@/components/pwa/InstallApp';
+import QuickNote from '@/components/pwa/QuickNote';   // zzz1428
+import Glance from '@/components/pwa/Glance';
+import OfflineBar from '@/components/pwa/OfflineBar';
+import { clearCopy } from '@/lib/home-copy';
 import DesktopShortcuts from '@/components/pwa/DesktopShortcuts';   // zzz1379 — Mac app: ⌘1–7 hubs, ? list
 import pwa from '@/components/pwa/pwa.module.css';
 import { navPrefetch, shellFetchJson, whenIdle } from '@/lib/shell-fetch';
@@ -417,6 +421,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
       return;
     }
     try { localStorage.removeItem('token'); } catch { /* ignore */ }
+    await clearCopy().catch(() => undefined);   // zzz1428 — the offline copy of the book leaves with the login
     window.location.replace('/login');
   }
 
@@ -648,6 +653,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         {/* zzz1294 — the seven hubs and the current hub's sub-tabs (every page keeps its own address) */}
         {/* zzz1324 — the Command Center is a full-screen workspace: no header, no hub tabs (it has its own way back) */}
         {pathname !== '/command-center' && <HubTabs pathname={pathname || '/'} search={searchParams?.toString() || ''} />}
+        <OfflineBar />
         <VaultSyncNotice />
         <main id="main-content" tabIndex={-1} className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
           {children}
@@ -669,6 +675,8 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
       />
       {pathname !== '/settings' && <InstallBanner />}
       <DesktopShortcuts />
+      <QuickNote pathname={pathname || '/'} search={searchParams?.toString() || ''} />
+      <Glance />
 
       {/* Click-away for user menu */}
       {userMenu && (

@@ -197,6 +197,7 @@ function mcPushNotice(raw) {
       icon: '/icon-192.png',
       badge: '/icon-maskable-192.png',
       timestamp: Date.now(),
+      actions: d.button ? [{ action: 'open', title: String(d.button).slice(0, 24) }] : [],   // zzz1428: one button, same page as the tap
       data: { url: mcSafePath(d.url), eventId: eventId },
     },
   };

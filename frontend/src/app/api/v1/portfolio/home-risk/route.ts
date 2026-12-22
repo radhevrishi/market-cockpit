@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { cleanTicker, validTicker } from '@/lib/chart-math';
 import { getDailySeries } from '@/lib/chart-data';
 import { dailyHistory } from '@/lib/theme-cycle/server';
-import { addRisk, bookRisk, fxDates, lastSessions, riskBasis, varCheck, RISK_WINDOW, VAR_TEST_DAYS, type AddRead, type Mk, type RiskBasis, type RiskPos, type RiskRead, type Series, type VarCheck } from '@/lib/home-risk';
+import { addRisk, bookRisk, fxDates, lastSessions, resizeCurve, riskBasis, varCheck, RISK_WINDOW, VAR_TEST_DAYS, type AddRead, type Mk, type RiskBasis, type RiskPos, type RiskRead, type Series, type VarCheck } from '@/lib/home-risk';
 import { MemoLru } from '@/lib/server-memo';
 import { yieldToServer } from '@/lib/screener/yield';
 
@@ -56,7 +56,9 @@ export async function POST(req: NextRequest) {
     const m: Mk = k.startsWith('US:') ? 'US' : 'IN', t = cleanTicker(k.replace(/^(IN|US):/, ''));
     return t && validTicker(m, t) ? addRisk(basis, { key: t, market: m, hist: await historyOf(m, t) }, amount) : null;
   }))).filter((x): x is AddRead => !!x) : [];
-  return NextResponse.json({ ok: true, ...value, ...(adds.length ? { add, amount } : {}), builtAt: new Date(at).toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const rz = String(body?.resize || '').toUpperCase(), rm: Mk = rz.startsWith('US:') ? 'US' : 'IN';   // zzz1428 — "IN:TICKER"
+  const resize = rz && basis ? resizeCurve(basis, cleanTicker(rz.replace(/^(IN|US):/, '')), rm) : null;
+  return NextResponse.json({ ok: true, ...value, ...(rz ? { resize } : {}), ...(adds.length ? { add, amount } : {}), builtAt: new Date(at).toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 async function historyOf(m: Mk, t: string): Promise<Series | null> {

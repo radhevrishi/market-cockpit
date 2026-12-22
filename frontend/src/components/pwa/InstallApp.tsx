@@ -45,6 +45,21 @@ export function InstallBanner() {
   );
 }
 
+/** zzz1428 — what the free app does beyond the website, and two things macOS adds for free. */
+function AppExtras() {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return (
+    <ul className={s.cardSteps}>
+      <li><b>G</b> opens the glance window: euro total, last move, top action, next results. In Chrome it stays on top of other apps; in Safari it is an ordinary small window.</li>
+      <li><b>N</b> writes a quick note on a company. Dragging a company name drops its ticker.</li>
+      <li>In <b>⌘K</b>, type <b>riskiest</b>, <b>next results</b>, <b>needs me</b> or <b>my book</b>.</li>
+      <li>Without internet the app shows the last saved copy of Home, with the time of every part.</li>
+      <li>To add a note from any app: open <b>Shortcuts</b> on the Mac, make a new shortcut with <b>Open URLs</b> and the address <code>{origin}/?note=1</code>, then add a keyboard shortcut in its details. The same works with <code>{origin}/?show=actions</code> and <code>{origin}/?show=risk</code>, and Spotlight finds them by name.</li>
+      <li>To let notices through in a Focus: <b>System Settings → Notifications</b> to allow them, then <b>Focus → Allowed Apps</b> and add Cockpit.</li>
+    </ul>
+  );
+}
+
 export function InstallAppCard({ compact = false }: { compact?: boolean }) {
   const st = useInstallState();
   const [msg, setMsg] = useState<string | null>(null);
@@ -53,7 +68,7 @@ export function InstallAppCard({ compact = false }: { compact?: boolean }) {
     <section className={s.card} style={compact ? { margin: 0 } : undefined} aria-label="Install app">
       <h2 className={s.cardTitle}><Smartphone size={18} aria-hidden /> Market Cockpit as an app</h2>
       {st.standalone ? (
-        <div className={s.ok}>✓ You&rsquo;re using the installed app.</div>
+        <><div className={s.ok}>✓ You&rsquo;re using the installed app.</div>{isMacDesktop() && <AppExtras />}</>
       ) : st.canPrompt ? (
         <>
           <div className={s.muted}>Install it once and open it from your home screen like any other app.</div>
@@ -76,6 +91,7 @@ export function InstallAppCard({ compact = false }: { compact?: boolean }) {
             <li>Open <b>Cockpit</b> from the Dock. The Dock icon shows how many things need you today; right-click it for quick links.</li>
             <li>In the app: <b>⌘1–7</b> the seven hubs, <b>⌘0</b> Home, <b>⌘K</b> search, <b>⌘[ / ⌘]</b> back / forward, <b>?</b> all shortcuts.</li>
           </ol>
+          <AppExtras />
         </>
       ) : st.ios ? (
         <ol className={s.cardSteps}>

@@ -4,7 +4,7 @@
 import { HUBS } from './nav-hubs';
 
 export interface KeyLike { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
-export type DeskAction = { kind: 'go'; href: string; label: string } | { kind: 'back' } | { kind: 'forward' } | { kind: 'help' } | null;
+export type DeskAction = { kind: 'go'; href: string; label: string } | { kind: 'back' } | { kind: 'forward' } | { kind: 'help' } | { kind: 'note' } | { kind: 'glance' } | null;
 
 const digitOf = (e: KeyLike): number | null => {
   const m = /^Digit([0-9])$/.exec(e.code || '');
@@ -26,8 +26,22 @@ export function deskShortcut(e: KeyLike, opts: { mac: boolean; standalone: boole
     if (e.key === '[') return { kind: 'back' };
     if (e.key === ']') return { kind: 'forward' };
   }
-  if (!opts.typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?') return { kind: 'help' };
+  if (!opts.typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.key === '?') return { kind: 'help' };
+    if (!e.shiftKey && e.key.toLowerCase() === 'n') return { kind: 'note' };     // zzz1428
+    if (!e.shiftKey && e.key.toLowerCase() === 'g') return { kind: 'glance' };
+  }
   return null;
+}
+
+/** zzz1428 — the company a link points to, so that dragging it drops the ticker instead of a long address. */
+export function tickerFromHref(href: string): string | null {
+  let u: URL; try { u = new URL(href, 'https://x.invalid'); } catch { return null; }
+  const q = u.searchParams.get('symbol') || u.searchParams.get('ticker') || u.searchParams.get('s') || '';
+  const m = /^\/(?:stock-sheet|company|stock)\/([^/]+)$/.exec(u.pathname);
+  let t = q; if (!t && m) { try { t = decodeURIComponent(m[1]); } catch { return null; } }
+  t = t.toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX|IN|US):/, '').replace(/\.(NS|BO)$/, '');
+  return /^[A-Z0-9][A-Z0-9&.\-]{0,19}$/.test(t) ? t : null;
 }
 
 /** The list shown by "?" — what each key does in this window. */
@@ -39,6 +53,8 @@ export function shortcutList(opts: { mac: boolean; standalone: boolean }): Array
     [`${hub}0`, '🏠 Home'],
     [`${c}K`, 'Search a company or page'],
     ...(opts.standalone ? [[`${c}[`, 'Back'], [`${c}]`, 'Forward'], [`${c}R`, 'Reload']] as Array<[string, string]> : []),
+    ['N', 'Quick note on a company'],
+    ['G', 'Glance window (euro total, top action)'],
     ['?', 'Show this list'],
   ];
 }
