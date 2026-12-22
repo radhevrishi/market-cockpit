@@ -73,8 +73,13 @@ export function stateFromText(text: string | null | undefined): DealState | null
   const t = String(text || '').replace(/\s+/g, ' ').slice(0, 60_000);
   if (/\b(?:terminated the (?:offer|merger agreement)|offer (?:has been|was) (?:terminated|withdrawn)|(?:withdrew|withdrawn) the offer|mutual(?:ly)? (?:agreed to )?terminat(?:e|ed|ion))/i.test(t)) return 'ENDED';
   if (/\b(?:accepted for payment (?:all|and)|has accepted for payment|completed the (?:cash )?(?:tender offer|merger|acquisition)|consummated the merger|merger (?:was|became) (?:completed|consummated|effective)|ceased to be (?:publicly )?(?:listed|traded))/i.test(t)) return 'CLOSED';
+  // zzz1444 — "…(the “Tender Offer”), which expired at one minute after midnight": over. "Waiting period expired" is a step, not the end
+  if (/\b(?:tender )?offer[”"’)\s,]{0,6}(?:which\s+)?(?:has\s+)?expired\s+(?:at|on|as)\b/i.test(t)) return 'CLOSED';
   return null;
 }
+/** An offer for part of the shares, no end date found, first filed over 60 days ago: such offers run about a month, so it is probably over. */
+export const staleOffer = (a: { partial: boolean; expiry: string | null; filed: string; today: string }): boolean =>
+  a.partial && !a.expiry && Date.parse(a.today) - Date.parse(a.filed) > 60 * 86_400_000;
 
 const MON: Record<string, number> = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
 /** The date the offer ends, as the filing states it (the latest date in an "expire" / "extended until" sentence). */

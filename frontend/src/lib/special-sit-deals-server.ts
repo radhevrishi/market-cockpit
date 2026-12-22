@@ -5,7 +5,7 @@ import { GET as feedGET } from '../app/api/v1/special-situations/feed/route';
 import { getDailySeries } from './chart-data';
 import { getSnapshot } from './screener/snapshot-cache';
 import { yieldToServer } from './screener/yield';
-import { dealMaths, dealNameKey, expiryFromText, isPartialOffer, offerFromText, plausibleExpiry, plausibleOffer, sortDeals, stateFromText, targetFromSentence, undisturbed, type DealRow, type DealState } from './special-sit-deals';
+import { dealMaths, dealNameKey, expiryFromText, isPartialOffer, offerFromText, plausibleExpiry, plausibleOffer, sortDeals, staleOffer, stateFromText, targetFromSentence, undisturbed, type DealRow, type DealState } from './special-sit-deals';
 
 const US_TYPES = new Set(['TENDER_OFFER', 'GOING_PRIVATE', 'ACQUISITION_PUBLIC', 'MERGER_DEFINITIVE', 'MERGER_RECOMMENDATION', 'OPEN_OFFER']);
 const KIND: Record<string, string> = { TENDER_OFFER: 'Tender offer', GOING_PRIVATE: 'Going private', ACQUISITION_PUBLIC: 'Takeover', MERGER_DEFINITIVE: 'Merger', MERGER_RECOMMENDATION: 'Merger', OPEN_OFFER: 'Open offer' };
@@ -13,7 +13,7 @@ interface DocFacts { offer: number | null; quote: string | null; partial: boolea
 
 async function docFacts(url: string, deadline: number): Promise<DocFacts | null> {
   const { kvGet, kvSet } = await import('./kv');
-  const key = `ss-deal-doc:v3:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
+  const key = `ss-deal-doc:v4:${url.replace(/^https?:\/\/(www\.)?/, '').slice(-150)}`;
   const kept = await kvGet<DocFacts>(key).catch(() => null);
   if (kept) return kept;
   if (Date.now() > deadline) return null;
@@ -88,7 +88,7 @@ export async function buildDeals(budgetMs = 45_000): Promise<DealBoard> {
     else if (quiet > 6 && (delisted || nowAt)) state = 'CLOSED';     // the share no longer trades
     else if (!ticker && delisted) state = 'CLOSED';
     else if (expiry && expiry < today && partial) state = 'CLOSED';
-    else state = ticker ? 'OPEN' : 'UNKNOWN';
+    else state = ticker && !staleOffer({ partial, expiry, filed, today }) ? 'OPEN' : 'UNKNOWN';
     const row = ticker ? byT.get(ticker) : null;
     const mcapM = typeof row?.mc === 'number' ? row.mc : null;
     out.push({ id: e.event_id, market: 'US', ticker, name: name.replace(/\s+(?:Common Stock|Class A.*)$/i, ''), kind: KIND[e.event_type] || 'Deal', buyer: /Acquirer: ([^→]+?)\s*→/.exec(String(e.why_tradable?.what_happened || ''))?.[1]?.trim() || null,
