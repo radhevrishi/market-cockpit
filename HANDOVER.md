@@ -241,6 +241,8 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1415 | 22 Dec | "Why is this name missing?" on Home strong closes, Transformational Gainers, Command Center, AI Screeners and Conviction Beats India: every rule with the company's own figure. The other lists already explained it. | Live |
+| zzz1414–1414e | 22 Dec | Two-year test of the strong-close rule, J-curve margin +1 point, entry status, "Top grade + Stage 2 + not extended", records after costs, India pledged shares; a session Yahoo skips is filled from the NSE file. | Live |
 | zzz1411 | 22 Dec | Portfolio Catalysts India: only names that pass the Conviction Beats criteria are shown again (454 were); a single small order is no longer read as an order book. | Live |
 | zzz1410 | 22 Dec | Audit of Conviction Beats, Transformational Gainers, Earnings Opportunities (India + USA) and the screens. India earnings track record rebuilt (results before 8 Dec had been measured from 8 Dec), USA record added, Transformational Gainers track record added (India lags the index), screener.in OPM compared like with like. | Live |
 | zzz1409–1409d | 22 Dec | Home "🔥 Strong closes in Stage 2 / 2A" (India + USA, every session), Command Center screen 11, US prices no longer one day behind, Transformation screen reads every company's documents, India breadth card, score record against the middle company of the day. | Live |
@@ -276,6 +278,7 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
    - Command Center Events NSE depth (filing_archive fill);
    - guidance AI-check budget raised to $0.40/day (zzz1366, owner-approved) — do not raise further without asking;
    - the 10-page learning document is done (`docs/MarketCockpit_Learning_Guide.docx`).
+   - **Command Center score re-weighting: not before mid-March 2027** (needs ~60 sessions of records). It is the only audit roadmap item left.
    - **Records to re-read in 2–3 months before changing any score:** Command Center buy score (first 13 days: grades A–D equal), Transformational Gainers (India behind the index), Earnings Opportunities (India + USA, both sort the right way in one season).
 6. **Owner actions (cannot be done from code):**
    - Railway "Wait for CI";

@@ -1,10 +1,11 @@
 // zzz1409 — GET /api/v1/home/strong-closes — Home's "Strong closes" list for India and the USA (lib/screener/strong-close.ts), read
 // from the stored screener snapshots. It changes by itself: the India snapshot is rebuilt every 20 minutes, the US one after each
 // close (22:45 and 02:45 UTC), and only the last completed session counts. Public market data; a few KB.
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { strongCloseList, type StrongCloseList } from '@/lib/screener/strong-close';
 import { STRONG_HISTORY_KV, STRONG_HISTORY_VERSION, type ShSummary } from '@/lib/screener/strong-history';
+import { whyStrongClose } from '@/lib/why-missing';   // zzz1415
 import { kvGet } from '@/lib/kv';
 import { lastCompletedSession } from '@/lib/exchange-calendar';
 
@@ -24,7 +25,15 @@ async function historyOf(m: 'IN' | 'US'): Promise<ShSummary | null> {
 
 const memo = new Map<string, { builtAt: string; list: StrongCloseList }>();
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // zzz1415 — ?why=TICKER&market=IN|US : why one company is not on the list, rule by rule
+  const why = (req.nextUrl.searchParams.get('why') || '').trim().slice(0, 60);
+  if (why) {
+    const m = req.nextUrl.searchParams.get('market') === 'US' ? 'US' as const : 'IN' as const;
+    const snap = await getSnapshot(m);
+    if (!snap) return NextResponse.json({ ok: false, error: 'screener data could not be read' }, { status: 503 });
+    return NextResponse.json({ ok: true, answer: whyStrongClose(snap.rows, why, m) }, { headers: { 'cache-control': 'no-store' } });
+  }
   const now = new Date();
   const read = async (m: 'IN' | 'US') => {
     const [snap, test] = await Promise.all([getSnapshot(m), historyOf(m)]);

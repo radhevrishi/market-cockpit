@@ -25,6 +25,8 @@ import { CupidScanPanel } from '@/components/transformational/CupidScanPanel';  
 import { CUPID_MIN_FILTER, type NextCupid } from '@/lib/transformational/next-cupid';
 import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
 import { isStrong, usFails, isSmallMid } from '@/lib/transformational/board-filters';
+import { tgKeeps, whyTg, type TgAux, type TgFilters } from '@/lib/transformational/why';   // zzz1415
+import WhyMissing from '@/components/WhyMissing';
 import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
 type Mkt = 'ALL' | 'IN' | 'US';
@@ -95,16 +97,14 @@ export default function TransformationalGainersPage() {
   const newSet = useMemo(() => new Set(data?.newCompanies || []), [data]);
   // zzz1227 — the Turnaround → Compounder read for every event (additive; nothing else on the board changes)
   const taById = useMemo(() => { const m = new Map<string, Turnaround>(); for (const x of data?.items || []) { try { const t = turnaroundFromTg(x as any); if (t) m.set(x.id, t); } catch { /* skip */ } } return m; }, [data]);
-  const rank: Record<MbLabel, number> = { HIGH: 3, MEDIUM: 2, LOW: 1, UNLIKELY: 0 };
-  const filtered = useMemo(() => (data?.items || []).filter((x) =>
-    (mkt === 'ALL' || x.market === mkt) && (!theme || x.theme === theme) && (!strength || x.strength === strength)
-    && (!mbMin || rank[chanceOf(x).label] >= rank[mbMin])
-    && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x)) && (!onlyNew || newSet.has(`${x.market}:${x.ticker}`))
-    && (chainMin == null || ((x.chain?.met ?? 0) >= chainMin && (chainMin < 5 || (x.chain?.missing ?? 1) === 0) && (x.chain?.missing ?? 0) <= (chainMin >= 4 ? 0 : 1)))
-    && (!turnOnly || taById.has(x.id))
-    && (!pgelOnly || (!data?.pgel?.[`${x.market}:${x.ticker}`]?.na && (data?.pgel?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= PGEL_MIN_FILTER))
-    && (!cupidOnly || (!data?.cupid?.[`${x.market}:${x.ticker}`]?.na && (data?.cupid?.[`${x.market}:${x.ticker}`]?.score ?? 0) >= CUPID_MIN_FILTER))
-    && (!q || `${x.ticker} ${x.company} ${x.headline} ${x.theme}`.toLowerCase().includes(q.toLowerCase()))), [data, mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, chainMin, q, newSet, turnOnly, taById, pgelOnly, cupidOnly]);
+  // zzz1415 — the filters live in lib/transformational/why: the list and "Why is a name missing?" use the same rules
+  const F: TgFilters = useMemo(() => ({ mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, chainMin, turnOnly, pgelMin: pgelOnly ? PGEL_MIN_FILTER : null, cupidMin: cupidOnly ? CUPID_MIN_FILTER : null, q }),
+    [mkt, theme, strength, mbMin, smallMid, strongOnly, usQuality, onlyNew, chainMin, turnOnly, pgelOnly, cupidOnly, q]);
+  const aux: TgAux = useMemo(() => {
+    const sc = (r: { na?: unknown; score?: number } | undefined) => (r && !r.na && typeof r.score === 'number' ? r.score : null);
+    return { isNew: (k) => newSet.has(k), isTurnaround: (id) => taById.has(id), pgel: (k) => sc(data?.pgel?.[k] as any), cupid: (k) => sc(data?.cupid?.[k] as any) };
+  }, [data, newSet, taById]);
+  const filtered = useMemo(() => (data?.items || []).filter((x) => tgKeeps(x, F, aux)), [data, F, aux]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -197,6 +197,19 @@ export default function TransformationalGainersPage() {
     : showMineRej ? groupsSorted : groupsSorted.filter((g) => rejOf(g).state !== 'hidden'), [groupsSorted, rejOf, showMineRej, watchOnly]);
   const entryCount = useMemo(() => groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY').length, [groupsAll, entryOf]);
   const groups = useMemo(() => entryOnly ? groupsAll.filter((g) => entryOf(g)?.state === 'ENTRY') : groupsAll, [groupsAll, entryOnly, entryOf]);
+  const whyCheck = (text: string) => whyTg(text, {
+    items: data?.items || [], needsCheck: data?.needsCheck || [], rejected: data?.rejected || [], days, filters: F, aux,
+    company: (key) => {
+      const g = groupsSorted.find((x) => x.key === key);
+      if (!g) return [];   // already out by a filter above
+      const r = rejOf(g), e = entryOf(g);
+      return [
+        ...(watchOnly ? [{ label: 'Watchlist only', ok: r.mark === 'watchlist' }] : showMineRej ? [] : [{ label: 'Not rejected by you', ok: r.state !== 'hidden', detail: r.state === 'hidden' ? `rejected ${r.date}` : undefined }]),
+        ...(entryOnly ? [{ label: 'At an entry', ok: e?.state === 'ENTRY', detail: e ? `${e.label}: ${e.note}` : 'price position still loading' }] : []),
+      ];
+    },
+    shown: (key) => groups.some((g) => g.key === key),
+  });
   const watchGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'watchlist' : null, { company: g.company });
   const rejectGroup = (g: Group, on: boolean) => setCbMark(g.ticker, g.market, on ? 'rejected' : null, { company: g.company });
 
@@ -391,6 +404,7 @@ export default function TransformationalGainersPage() {
 
           {/* results */}
           <section style={{ minWidth: 0 }}>
+            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F, days, watchOnly, entryOnly, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
                 No events match these filters.{data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : ''}

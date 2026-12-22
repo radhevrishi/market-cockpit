@@ -67,7 +67,11 @@ test('08 additive wiring: badge on the gainers card after the existing badge; fi
   assert.match(card, /<TgCardBadge it=\{it\} \/>\s*\{\/\* zzz1227[^]*?<TurnaroundBadge ta=/);
   const page = readFileSync(new URL('../../app/(dashboard)/transformational-gainers/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /🔄 Turnarounds/);
-  assert.match(page, /\(!turnOnly \|\| taById\.has\(x\.id\)\)/);
+  // zzz1415 moved the page's filters to lib/transformational/why.ts; the page hands over the switch and the turnaround read
+  assert.match(page, /isTurnaround: \(id\) => taById\.has\(id\)/);
+  assert.match(page, /const F: TgFilters = [^\n]*\bturnOnly\b/);
+  const why = readFileSync(new URL('../transformational/why.ts', import.meta.url), 'utf8');
+  assert.match(why, /add\(f\.turnOnly, 'Turnarounds only', a\.isTurnaround\(x\.id\)\)/);
 });
 
 test('09 live 3 Nov: a profit swing on flat or falling sales is not a revival (CPRI −5.5%, PTEN +9%); with growth it is', () => {

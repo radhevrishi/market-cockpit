@@ -5,6 +5,10 @@
 // owner's database, so the same screen opens on another device.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
+import WhyMissing from '@/components/WhyMissing';   // zzz1415
+import { absentAnswer, chooseAnswer, decide, findCompany, type WhyAnswer, type WhyStep } from '@/lib/why-missing';
+import { ccSteps, switchSteps } from '@/lib/command-center/why-cc';
+import { explainRow } from '@/lib/screener/research';
 import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
 import { itemKey, activeList, addItem, findItem, updateList } from '@/lib/chart-watchlist';
@@ -501,6 +505,35 @@ export default function CommandCenter() {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
     if (!sym && row) setSym({ t: row.t, m });
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker]);
+  const whyScope = useMemo(() => JSON.stringify([L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, otherSearch, sorted.map(r => r.t).sort().join()]),
+    [L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, otherSearch, sorted]);
+  // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
+  const whyCheck = (text: string): WhyAnswer => {
+    // lists such as the portfolio also show companies the snapshot does not have
+    const f = findCompany([...(rows ?? []), ...sorted.filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t)))], text, r => ({ t: r.t, n: r.n }));
+    if (f.kind === 'many') return chooseAnswer(text, f.rows.map(r => ({ t: r.t, n: r.n })));
+    if (f.kind === 'none') return absentAnswer(text, `No company in our ${m === 'IN' ? 'India' : 'USA'} data matches this. Check the ticker or the market.`);
+    const r0 = f.row, key = normalizeDecisionSymbol(r0.t);
+    // the list picks by live prices only on a live screen while the market is open; the buy score always reads the row as shown
+    const shown = liveNow ? withLive([r0], liveNow.q, m)[0] : r0, byLive = !!ccScreen?.live && open;
+    const r = byLive ? shown : r0;
+    const has = (list: readonly ScreenRow[]) => list.some(x => normalizeDecisionSymbol(x.t) === key);
+    const steps: WhyStep[] = ccScreen ? ccSteps(r, ccScreen, ctx)
+      : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
+      : [{ label: 'Picked by this list', ok: has(result), detail: has(result) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
+    if (ccScreen?.live) steps.push({ label: 'Price used', ok: null, detail: byLive && liveNow?.q[`${m}:${r0.t}`] ? 'live' : `last screener build${byLive ? '; the list itself uses live prices' : ''}` });
+    const st = review.record(r0.t).status, flag = reviewMap[reviewId(m, r0.t)]?.flag;
+    if (!reviewMatches(reviewFilter, st, flag)) steps.push({ label: 'Your review filter', ok: false, detail: st === 'REJECTED' ? 'you rejected this company' : 'another review status is chosen' });
+    if (!noMarketFilters) {
+      const buy = buyScore(shown, rsOf(shown)).score ?? 0;
+      if (techOnly) steps.push({ label: 'On the Technicals list', ok: techKeys.has(normTicker(r0.t)) });
+      if (minBuy) steps.push({ label: `Buy score ${minBuy} or more`, ok: buy >= minBuy, detail: String(buy) });
+      if (topGroups) { const rank = groups.get(industryKey(r0))?.rank; steps.push({ label: 'In a top 20 industry group', ok: (rank ?? Infinity) <= 20, detail: rank == null ? 'group rank not known' : `rank ${rank}` }); }
+      if (bothStrong) { const biz = businessScore(shown).score ?? 0; steps.push({ label: 'Both strong: buy 75 or more and business 80 or more', ok: buy >= 75 && biz >= 80, detail: `buy ${buy}, business ${biz}` }); }
+    }
+    if (otherSetups && otherSearch.trim()) steps.push({ label: `Search text "${otherSearch.trim()}"`, ok: `${r0.t} ${r0.n ?? ''}`.toLowerCase().includes(otherSearch.trim().toLowerCase()) });
+    return decide(r0.t, r0.n, steps, { listed: has(sorted), unclear: byLive ? 'The list uses live prices, this check may use the last screener build.' : undefined });
+  };
   const paged = otherSetups || reviewUniverse || newSetups;
   const pageCount = Math.max(1, Math.ceil(sorted.length / OTHER_PAGE_SIZE));
   const page = Math.min(otherPage, pageCount - 1);
@@ -791,6 +824,7 @@ export default function CommandCenter() {
             </select>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
           </div>
+          {rows && !commoditiesMode && <WhyMissing key={m} testId="cc-why" check={whyCheck} scope={whyScope} style={{ padding: '4px 10px', maxHeight: '45%', overflow: 'auto', flex: '0 0 auto' }} />}
           {err && <div className="mc-cc-err" role="status">Could not read the screener: {err} <button type="button" className="mc-cc-btn" onClick={()=>setSnapshotRetry(x=>x+1)}>Retry</button>{rows&&<span> · Retained snapshot</span>}</div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>

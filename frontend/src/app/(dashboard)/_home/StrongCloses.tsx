@@ -2,6 +2,8 @@
 // zzz1409 — top of Home: liquid stocks in Stage 2 / 2A that closed up 4%+ near the high of the day, most traded first (India + USA).
 import { useEffect, useState, type CSSProperties } from 'react';
 import NavLink from '@/components/NavLink';
+import WhyMissing from '@/components/WhyMissing';   // zzz1415
+import { askWhy } from '@/lib/why-ask';
 import type { StrongCloseRow } from '@/lib/screener/strong-close';
 import { STRONG_LIQ_TEXT } from '@/lib/screener/strong-close';
 import type { ShCell, ShSummary } from '@/lib/screener/strong-history';
@@ -103,6 +105,7 @@ function List({ m, side, owned }: { m: Mk; side: Side | null; owned: (m: Mk, t: 
             {rows.length > SHOWN ? <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontSize: 13.5, fontWeight: 700, padding: '4px 6px', cursor: 'pointer' }}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : null}
           </div>
         )}
+      {side?.ok ? <WhyMissing testId={`strong-why-${m}`} scope={side.session ?? ''} style={{ marginTop: 8 }} check={(q) => askWhy(`/api/v1/home/strong-closes?market=${m}&why=${encodeURIComponent(q)}`)} /> : null}
       {side?.test ? <Test m={m} t={side.test} /> : null}
     </div>
   );

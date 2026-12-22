@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import PutScreener from '@/components/options-ideas/PutScreener';
 import ResearchPanel from './ResearchPanel';
+import WhyMissing from '@/components/WhyMissing';   // zzz1415
+import { askWhy } from '@/lib/why-ask';
 import styles from './research.module.css';
 import type { Lens } from '@/lib/ai-screeners/research';
 import { SCREENS, TRANSFORMS, type AsRow, type ScreenId, type ScreenResult, type Verdict } from '@/lib/ai-screeners/core';
@@ -219,6 +221,13 @@ export default function AiScreenersPage() {
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
+          <WhyMissing key={market} testId="ai-why" scope={`${tab}:${onlyPass}:${rows.map((r) => r.t).join()}`} style={{ marginBottom: 10 }} check={async (q) => {
+            const a = await askWhy(`/api/v1/ai-screeners?market=${market}&screen=${tab}${onlyPass ? '' : '&all=1'}&why=${encodeURIComponent(q)}`);
+            // your own rejects live in this browser, the server does not know them
+            const mark = a.verdict === 'listed' ? decisionLookup(dec, a.t, market) : null;
+            return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }
+              : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
+          }} />
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
             <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}>
               <th style={{ padding: 6 }}>#</th><th>Company</th><th>{tab === 'CV' ? 'Screens passed' : 'Verdict'}</th><th>Score</th><th>Why</th><th>Also passes</th><th>Size</th><th>RS</th><th></th>

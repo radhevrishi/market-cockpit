@@ -23,6 +23,8 @@ import { useDebtEquityEntries } from '@/lib/use-debt-equity';   // zzz1068
 import { useCbFounderMoat } from '@/lib/use-cb-founder-moat';   // zzz1231
 import { STAGE2_PICKS, writeStage2, stageOf } from '@/lib/cb-stage2';   // zzz1207
 import { DE_MAX_OPTIONS } from '@/lib/cb-metric-view';
+import WhyMissing from '@/components/WhyMissing';   // zzz1415
+import { whyCbIndia } from '@/lib/why-cb-india';
 import { HubFilterRail } from './HubFilterRail';
 import { HUB_FILTER_DEFAULT } from './constants';
 import { passesHubFilter, cbDriftState } from './helpers';
@@ -1418,6 +1420,20 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
             )}
           </div>
         )}
+        {/* zzz1415 — any company: on the bench and hidden, filed before the start date, or graded below STRONG */}
+        <WhyMissing testId="cb-why" style={{ margin: '6px 0' }} scope={JSON.stringify([filters, onRadarOnly, cheapStrong, markFilter, showRejected, filteredEntries.map((e) => e.ticker).join()])} check={(q) => whyCbIndia(q, {
+          entries, older: olderDe, benchSince: benchSince ?? null, filters,
+          shown: (e) => filteredEntries.includes(e),
+          extra: (e) => {
+            const mark = markReader(e.ticker).mark, pe = (e as any).trailing_pe ?? (e as any).pe;
+            return [
+              ...(onRadarOnly ? [{ label: 'On Radar only', ok: radarMap.has(String(e.ticker || '').toUpperCase()) }] : []),
+              ...(cheapStrong ? [{ label: 'Cheap + Strong (P/E above 0, at most 35)', ok: typeof pe === 'number' && pe > 0 && pe <= 35, detail: typeof pe === 'number' ? `P/E ${pe.toFixed(1)}` : 'P/E not known' }] : []),
+              ...(markFilter !== 'all' ? [{ label: `Your mark: ${markFilter}`, ok: (mark ?? 'unmarked') === markFilter, detail: mark ?? 'unmarked' }]
+                : mark === 'rejected' && presetOnForMarks && !showRejected ? [{ label: 'Not rejected by you', ok: false, detail: 'rejected names are hidden while the Quality Preset is on' }] : []),
+            ];
+          },
+        })} />
         {/* zzz1041 — YOUR MARK chips (AND with every other filter) */}
         <CbMarkFilterRow value={markFilter} onChange={setMarkFilter} counts={markRes.counts} presetOn={presetOnForMarks} />
         {/* zzz226 — ⚡ QUALITY PRESET: one click applies PAT≥30 · EPS≥40 ·

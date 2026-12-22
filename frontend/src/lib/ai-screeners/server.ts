@@ -8,6 +8,8 @@ import { INTEL_KEY, type IntelPayload } from '@/lib/intelligence/run';
 import { readTextStore, type TextStore } from './text-store';   // zzz1409b
 import { isLender as isLenderInd, runAll, rankFor, convergence, outOfUniverse, RUNNERS, SCREENS, type AsInput, type AsRow, type Mkt, type ScreenId, type EvidenceLine, type ScreenResult } from './core';
 
+import { absentAnswer, chooseAnswer, decide, findCompany, showMoney, type WhyAnswer, type WhyStep } from '../why-missing';   // zzz1415
+
 export const AS_VERSION = 'as-1';
 const MEMO_MS = 30 * 60_000;
 const memo = new Map<Mkt, { at: number; p: Promise<AsMarket> }>();
@@ -116,4 +118,38 @@ export async function screenOne(m: Mkt, ticker: string, extra: EvidenceLine[] = 
   const all = runAll(x);
   const ti = all ? all.res.TI : isLenderInd(x.ind) ? null : RUNNERS.TI(x);
   return { ti, passes: all?.passes ?? [], name: x.n, ind: x.ind, evidence: x.evidence, outOf: outOfUniverse(m, r) };
+}
+
+/** zzz1415 — why one company is (not) on one AI screen, or on Convergence ('CV'): every check with its figure. */
+export async function whyAi(m: Mkt, q: string, screen: Exclude<ScreenId, 'SD'> | 'CV', all = false): Promise<WhyAnswer> {
+  const [snap, intel, own] = await Promise.all([getSnapshot(m), intelMap(m), readTextStore(m)]);
+  const rows: any[] = snap?.rows ?? [];
+  if (!rows.length) throw new Error('the stock-screener snapshot is not built yet');
+  const f = findCompany(rows, q, (r) => ({ t: bare(r.t), n: r.n }));
+  if (f.kind === 'none') return absentAnswer(q, `No company in our ${m === 'IN' ? 'India' : 'USA'} data matches this. Check the ticker or the market.`);
+  if (f.kind === 'many') return chooseAnswer(q, f.rows.map((r) => ({ t: bare(r.t), n: String(r.n || r.t) })));
+  const r = f.row, t = bare(r.t), iv = intel.by.get(t);
+  const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rsRanks(rows).get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], own: own?.by[t], held: !!iv?.held, rejected: !!iv?.rejected };
+  const lists = await getAiScreeners(m);
+  return explainAi(x, screen, (screen === 'CV' ? lists.convergence : lists.lists[screen]).some((z) => z.t === t && (all || screen === 'CV' || z.res[screen].pass)), all);
+}
+/** Pure part of whyAi. `listed` = on the list the page shows (its best 60, kept 30 minutes; `all` = "passes only" is off). */
+export function explainAi(x: AsInput, screen: Exclude<ScreenId, 'SD'> | 'CV', listed: boolean, all = false): WhyAnswer {
+  const out = outOfUniverse(x.m, x.r);
+  const uni: WhyStep = { label: 'Small or mid size, and traded enough', ok: !out, detail: `${out ? `${out}; ` : ''}market value ${showMoney(x.r.mc, x.m)}` };
+  const row = runAll(x);
+  if (!row) return decide(x.t, x.n, [uni], { listed: false });
+  const late = 'The list shows the best 60 and is worked out every 30 minutes.';
+  if (screen === 'CV') {
+    const n = row.passes.length;
+    return decide(x.t, x.n, [uni, { label: 'Passes 2 or more of the six buy screens', ok: n >= 2, detail: `passes ${n}` },
+      ...SCREENS.filter((s) => s.id !== 'SD').map((s): WhyStep => ({ label: `${row.res[s.id].pass ? 'Passes' : 'Does not pass'} ${s.name}`, ok: null, detail: row.res[s.id].headline }))], { listed, unclear: late });
+  }
+  const res = row.res[screen], scored = res.verdict !== 'NA' && res.verdict !== 'AVOID';
+  const rules: WhyStep[] = !all ? [] : [{ label: 'Verdict better than Avoid', ok: scored, detail: res.verdict === 'NA' ? 'not scored' : res.verdict.toLowerCase() },
+    ...(scored && !listed ? [{ label: 'Among the best 60', ok: false, detail: 'the list stops at 60 companies, passes first' }] : [])];
+  // a screen weighs its checks: a failed check is shown as a note, only the screen's own result decides
+  return decide(x.t, x.n, [uni, { label: `Passes ${SCREENS.find((s) => s.id === screen)?.name}`, ok: all || (listed && !res.pass) ? null : res.pass, detail: `${res.pass ? '' : 'no: '}${res.headline} (score ${res.score})` }, ...rules,
+    ...res.checks.map((c): WhyStep => ({ label: `${c.state === 'pass' ? 'Check met' : c.state === 'fail' ? 'Check not met' : 'Not known'} · ${c.label}`, ok: null, detail: c.why })),
+    ...(res.missing.length ? [{ label: 'Next evidence to look for', ok: null, detail: res.missing.join(' · ') }] : [])], { listed, unclear: late });
 }

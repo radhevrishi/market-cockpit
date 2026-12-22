@@ -1,7 +1,7 @@
 // zzz1396 — /api/v1/ai-screeners?market=IN|US : the seven AI screens (lib/ai-screeners), worked out from the stock-screener
 // snapshot + the Intelligence evidence, kept 30 minutes in memory. POST { market, tickers } = the Hold / Sell check on holdings.
 import { NextResponse } from 'next/server';
-import { getAiScreeners, bookCheck } from '@/lib/ai-screeners/server';
+import { getAiScreeners, bookCheck, whyAi } from '@/lib/ai-screeners/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +11,12 @@ export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const m = sp.get('market') === 'US' ? 'US' : 'IN';
   try {
+    // zzz1415 — ?why=TICKER&screen=TI|EPS|HB|EM|RC|BB|CV : why one company is not on that screen
+    const why = (sp.get('why') || '').trim().slice(0, 60), screen = sp.get('screen') || '';
+    if (why) {
+      if (!['TI', 'EPS', 'HB', 'EM', 'RC', 'BB', 'CV'].includes(screen)) return NextResponse.json({ ok: false, error: 'unknown screen' }, { status: 400 });
+      return NextResponse.json({ ok: true, answer: await whyAi(m, why, screen as Parameters<typeof whyAi>[2], sp.get('all') === '1') }, { headers: { 'cache-control': 'no-store' } });
+    }
     const d = await getAiScreeners(m, sp.get('force') === '1');
     if (!d.universe) return NextResponse.json({ ok: false, error: 'the stock-screener snapshot is not built yet' }, { status: 503 });
     const { commandCenter, ...screens } = d;
