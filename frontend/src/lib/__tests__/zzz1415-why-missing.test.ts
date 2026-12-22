@@ -147,5 +147,6 @@ test('zzz1415 company lookup: exact ticker wins, one name fits, several names as
   assert.equal(findCompany(rows, 'tata', of).kind, 'many');
   assert.equal((findCompany(rows, '360one', of) as any).row.t, '360ONE');
   assert.equal(findCompany(rows, 'QQQQ', of).kind, 'none');
+  assert.match(decide('X', 'X', [{ label: 'EPS growth', ok: false }, { label: 'Sales growth', ok: false }], { listed: false }).headline, /: EPS growth; sales growth\./);
   assert.match(decide('X', 'X', [{ label: 'A', ok: true }], { listed: false }).headline, /meets every rule checked here, but is not on the list now/);
 });

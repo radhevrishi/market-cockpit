@@ -47,7 +47,7 @@ export function decide(t: string, n: string, steps: WhyStep[], opts: { listed?: 
   return {
     verdict: listed ? 'listed' : 'hidden', t, n, steps,
     headline: listed ? `${t} is on this list.`
-      : bad.length ? `${t} is left out by ${bad.length} of ${rules} rules: ${bad.slice(0, 3).map((s) => s.label.charAt(0).toLowerCase() + s.label.slice(1)).join('; ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}.`
+      : bad.length ? `${t} is left out by ${bad.length} of ${rules} rules: ${bad.slice(0, 3).map((s) => /^[A-Z][a-z]/.test(s.label) ? s.label.charAt(0).toLowerCase() + s.label.slice(1) : s.label).join('; ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}.`
         : `${t} meets every rule checked here, but is not on the list now. ${opts.unclear || 'Reload the page to read the list again.'}`,
   };
 }
