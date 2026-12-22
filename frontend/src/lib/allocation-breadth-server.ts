@@ -1,11 +1,12 @@
 import { getPool } from './db';
+import { kvGet } from './kv';
 import { ensureSchema } from './db-migrate';
 import { insertEvents } from './alerts/store';
 import { noteOutboxWork } from './alerts/delivery';
 import { lastCompletedSession, marketDate } from './exchange-calendar';
 import { readAllocationBreadth } from './allocation-breadth-feed';
 import {
-  ALLOCATION_INDICATORS, ALLOCATION_RULES, applyAllocationReading,
+  ALLOCATION_INDICATORS, ALLOCATION_RULES, applyAllocationReading, indiaBreadthOf,
   type AllocationIndicator, type AllocationOverview, type AllocationReading, type AllocationState, type AllocationTransition,
 } from './allocation-signals';
 
@@ -27,13 +28,14 @@ async function readStates() {
   return Object.fromEntries(rows.filter(r => r.state).map(r => [r.indicator, r.state])) as AllocationOverview['states'];
 }
 
-/** Both TradingView indices publish on the US market calendar. */
+/** The TradingView index publishes on the US market calendar. */
 export function readingSession(at: number): string {
   return marketDate('US', new Date(at));
 }
 
 export async function allocationOverview(now = Date.now()): Promise<AllocationOverview> {
-  return { expectedSession: lastCompletedSession('US', new Date(now - 45 * MIN)), states: await readStates() };
+  const [states, history] = await Promise.all([readStates(), kvGet<Parameters<typeof indiaBreadthOf>[0]>('mlr:breadth:v1:IN').catch(() => null)]);
+  return { expectedSession: lastCompletedSession('US', new Date(now - 45 * MIN)), states, india: indiaBreadthOf(history) };
 }
 
 function transitionMessage(t: AllocationTransition) {

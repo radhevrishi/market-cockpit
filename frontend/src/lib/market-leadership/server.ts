@@ -4,7 +4,8 @@
 // breadth moved over 5 / 10 / 20 sessions as the record grows.
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { liveSessionBar } from '@/lib/screener/tech';
-import {marketDate,lastCompletedSession,isTradingDay} from '@/lib/exchange-calendar';
+import {marketDate,lastCompletedSession,isTradingDay,prevTradingDay} from '@/lib/exchange-calendar';
+import { fetchDay, type IndexDayRow } from '@/lib/index-history';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { kvGet, kvSet } from '@/lib/kv';
 import { benchRead, breadthOf, emergingNames, leaderHealth, pickLeaders, postureOf, recoveryChecks, regimeOf, type Bars, type BenchRead, type Breadth, type Emerging, type Leader, type LeaderHealth, type Mkt, type PostureRead, type RegimeRead, type Row, type Check } from './core';
@@ -17,6 +18,25 @@ export const BENCHES: Record<Mkt, Array<{ symbol: string; name: string; primary?
   IN: [{ symbol: '^NSEI', name: 'Nifty 50', primary: true }, { symbol: '^CRSLDX', name: 'Nifty 500' }],
 };
 
+/** zzz1409d — Yahoo's daily list often lacks the last session of an Indian index for hours after the close, and the whole regime then
+ *  read "Insufficient data". When exactly ONE session is missing it is filled: first from the quote in the same answer, then (India)
+ *  from NSE's own index file, its volume scaled to Yahoo's units with the day before. Two missing sessions stay an honest gap. */
+export async function fillLastSession(bars: Bars, cut: string, m: Mkt, nseName: string | undefined,
+  meta: { regularMarketPrice?: number; regularMarketTime?: number; regularMarketVolume?: number } | undefined, readDay: (iso: string) => Promise<{ rows: IndexDayRow[] | null }> = fetchDay): Promise<Bars | null> {
+  const last = bars.d[bars.d.length - 1];
+  if (last >= cut || prevTradingDay(m, cut) !== last) return null;
+  const add = (c: number, v: number): Bars => ({ d: [...bars.d, cut], c: [...bars.c, c], v: [...bars.v, v] });
+  const mt = Number(meta?.regularMarketTime), mp = Number(meta?.regularMarketPrice), mv = Number(meta?.regularMarketVolume) || 0;
+  const fromQuote = mp > 0 && mt > 0 && marketDate(m, new Date(mt * 1000)) === cut;
+  if (fromQuote && mv > 0) return add(mp, mv);
+  if (m === 'IN' && nseName) {
+    const pick = (r: { rows: IndexDayRow[] | null }) => r.rows?.find((x) => x.name.toLowerCase() === nseName.toLowerCase());
+    const [day, before] = (await Promise.all([readDay(cut), readDay(last)])).map(pick);
+    if (day) return add(day.close, day.volume && before?.volume ? Math.round(day.volume * (bars.v[bars.v.length - 1] / before.volume)) : 0);
+  }
+  return fromQuote ? add(mp, 0) : null;
+}
+
 /** Yahoo daily OHLCV for ~2 years: query1 → query2 → Cloudflare relay. range=2y keeps bars daily. */
 export async function benchBars(symbol: string, m: Mkt): Promise<{ bars: Bars | null; why: string | null; live: string | null }> {
   const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1d&includePrePost=false`;
@@ -24,6 +44,7 @@ export async function benchBars(symbol: string, m: Mkt): Promise<{ bars: Bars | 
   const routes: Array<[string, string]> = [['query1', `https://query1.finance.yahoo.com${path}`], ['query2', `https://query2.finance.yahoo.com${path}`]];
   if (relay && secret) routes.push(['relay', `${relay}/proxy?url=${encodeURIComponent(`https://query1.finance.yahoo.com${path}`)}&secret=${encodeURIComponent(secret)}`]);
   const why: string[] = [];
+  const nseName = BENCHES[m].find((b) => b.symbol === symbol)?.name;
   for (const [name, url] of routes) {
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
@@ -46,7 +67,7 @@ export async function benchBars(symbol: string, m: Mkt): Promise<{ bars: Bars | 
       if (d.length && liveSessionBar(d[d.length - 1], m)) { live = d.pop()!; c.pop(); v.pop(); }
       const cut=lastCompletedSession(m,new Date());
       if(d.length>=210&&d[d.length-1]===cut)return {bars:{d,c,v},why:null,live};
-      if(d.length>=210){why.push(name+' stale benchmark '+d[d.length-1]+'; expected '+cut);continue;}
+      if(d.length>=210){const filled=await fillLastSession({d,c,v},cut,m,nseName,res.meta).catch(()=>null);if(filled)return {bars:filled,why:null,live};why.push(name+' stale benchmark '+d[d.length-1]+'; expected '+cut);continue;}
       why.push(`${name} ${d.length} bars`);
     } catch (e: any) { why.push(`${name} ${String(e?.name || e).slice(0, 24)}`); }
   }

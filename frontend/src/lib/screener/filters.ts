@@ -584,7 +584,8 @@ function dual(id: string, name: string, f: (m: ScreenMarket) => Filter[], note?:
  *  The US copy keeps the old Pine id 'tv-rule-of-40'; the Pine Screener can use either copy as its company list. */
 export const RULE_OF_40_NOTE = 'Your "Revenue Growth YoY + FCF Margin" script: latest quarter\'s revenue growth % + FCF margin % ≥ 40. The FCF margin is the latest full fiscal year (not trailing twelve months); in India it is a cash-flow proxy (see the filter tip). Banks, lenders and insurers are left out: a free-cash-flow margin says nothing about them. Moved here from the Pine Screener; pick it there under Companies to see which of these charts are setting up.';
 function RULE_OF_40(m: ScreenMarket): Screen {
-  return { id: m === 'US' ? 'tv-rule-of-40' : 'tv-rule-of-40-in', name: 'Rule of 40 (based on your TradingView script)', market: m, builtIn: true, filters: [n('r40', 'ge', 40), secEx('Finance')], note: RULE_OF_40_NOTE };
+  return { id: m === 'US' ? 'tv-rule-of-40' : 'tv-rule-of-40-in', name: 'Rule of 40 (based on your TradingView script)', market: m, builtIn: true, filters: [n('r40', 'ge', 40), secEx('Finance'), ...(m === 'IN' ? [n('adv$', 'ge', 1)] : [])],
+    note: m === 'IN' ? `${RULE_OF_40_NOTE} India also needs ₹1 Cr traded a day on average (20 sessions): without it 4 in 10 names were too thin to buy or sell.` : RULE_OF_40_NOTE };
 }
 
 const US_SCREENS: Screen[] = [

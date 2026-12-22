@@ -680,9 +680,9 @@ export default function CommandCenter() {
                 <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
               </button>
             ))}
-            <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>09</b> Prime Setups · All Screens</button>
+            <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>12</b> Prime Setups · All Screens</button>
             <button type="button" aria-pressed={aiSetups} onClick={() => { save({ screen: AI_SETUPS_ID }); setSort(null); setSym(null); }}>
-              <b>10</b> AI Screeners
+              <b>13</b> AI Screeners
             </button>
             <button type="button" aria-pressed={otherSetups} onClick={() => { save({ screen: OTHER_SCREENERS_ID }); setSort(null); setSym(null); }}>
               {OTHER_SCREENERS_LABEL}
@@ -696,7 +696,7 @@ export default function CommandCenter() {
             {TREND_SCREENS.map(screen => <button key={screen.id} type="button" aria-pressed={trendScreen === screen.id}
               onClick={() => { save({ screen: 'ss:' + trendScreenId(screen.id, m) }); setSort(null); setSym(null); }}>{screen.name}</button>)}
             <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
-              <b>17</b> {IBD_LEADERS_NAME}
+              <b>20</b> {IBD_LEADERS_NAME}
             </button>
             <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSort(null); }}>Commodities</button>
           </div>
@@ -948,7 +948,8 @@ const CC_CSS = `
 .mc-cc-chips > button[aria-pressed="true"] { background: var(--mc-accent); border-color: var(--mc-accent); color: #fff; }
 .mc-cc-chips > button[aria-pressed="true"] b { color: #fff; }
 .mc-cc-plain { font-size: 12.5px; color: var(--mc-text-2); line-height: 1.35; }
-.mc-cc-count { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mc-cc-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.mc-cc-count > span, .mc-cc-count > label, .mc-cc-count > button { white-space: nowrap; }
 .mc-cc-btn { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; font-size: 12px; padding: 2px 9px; cursor: pointer; }
 .mc-cc-btn:disabled { opacity: .45; cursor: default; }
 .mc-cc-err { color: #c0392b; font-size: 12.5px; }

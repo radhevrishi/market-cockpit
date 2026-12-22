@@ -629,6 +629,8 @@ export const APP_JOBS: readonly AppJob[] = [
   // USA after its evening results. Stored data only, no AI.
   { name: 'next-cupid-in', crons: ['13 2 * * 2-6', '13 12 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (India) → KV next-cupid:v1:scan:IN', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'IN') },
   { name: 'next-cupid-us', crons: ['43 23 * * 1-5'], timeoutMs: 12 * MIN, workflow: BRIDGE, does: 'in-process: lib/transformational/next-cupid-scan (USA) → KV next-cupid:v1:scan:US', run: async (ctx) => (await import('./transformational/next-cupid-scan')).nextCupidScanJob(ctx, 'US') },
+  // zzz1409b — each company's own text for the Transformation Inflection screen, after the US scan stored the night's 8-K sentences
+  { name: 'ai-screen-text', crons: ['24 1 * * 2-6', '49 13 * * 1-5'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/ai-screeners/text-store (stored text only, no AI) → KV ai-screen-text:v1:<market>', run: async (ctx) => (await import('./ai-screeners/text-store')).textStoreJob(ctx) },
   { name: 'intelligence', crons: ['47 2 * * 2-6', '53 11 * * 1-5', '21 16 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'POST /api/v1/intelligence?refresh=1 (lib/intelligence/run: stored data only, no AI → KV intelligence-tab:v1:latest)', run: async (ctx) => {
     const r = await ctx.call('/api/v1/intelligence?refresh=1', { method: 'POST', timeoutMs: 230_000, retry: false });
     ctx.log(`counts ${JSON.stringify(r.json?.counts ?? {})}`);
@@ -674,7 +676,7 @@ export interface LightJob {
 }
 export const LIGHT_JOBS: readonly LightJob[] = [
   { name: 'allocation-breadth', crons: ['*/5 * * * *'], heartbeatEveryMin: 60,
-    does: 'in-process: TradingView session breadth for US and India allocation alerts',
+    does: 'in-process: TradingView session breadth for the US paper allocation alert',
     run: async () => (await import('./allocation-breadth-server')).checkAllocationBreadth() },
   // price alerts (lib/alerts/engine): every minute Mon–Fri UTC + Saturday 00:00–01:59 UTC (US Friday after-hours); the job
   // returns at once (a clock test, no I/O) when neither NSE nor the US extended session is open.

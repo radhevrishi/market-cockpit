@@ -5103,3 +5103,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   day, weekly Stage 2, or 2A = weekly Stage 1 already above the 50-day and a 30-week average that is not falling; sorted by value traded that
   day; last COMPLETED session only. Also Command Center screen 11 and Stock Screener fields dcr / sesChg / sesV / ma30S. US quote fix: a
   Nasdaq list one session behind is now also replaced when both closes are nearly equal (AKAM / S showed Friday's +6% as Monday's move).
+- zzz1409b (22 Dec): AI Screeners Transformation (TI) list was always empty in India (0 of 1,160): evidence came only from the few hundred
+  Intelligence names. `lib/ai-screeners/text-store.ts` keeps every company's own document lines (radar, filings, guidance, capex, events —
+  `bulkTextEvidence` in next-pgel-server), refreshed by job `ai-screen-text` (01:24 Tue–Sat, 13:49 Mon–Fri UTC). Pass rule NOT loosened.
+- zzz1409c (22 Dec): India breadth card on Home from our own record (`mlr:breadth:v1:IN`, % of liquid India stocks above the 200-day). ESTH was a US
+  index. No cash rule: tested on 61 month-ends (Dec 2021–Dec 2026) every threshold rule returned LESS than holding (+59.5% hold; 80/65/30 rule
+  +37.5%) — do not add one. India Rule of 40 screen needs ₹1 Cr traded a day.
+- zzz1409d (22 Dec): Command Center: India regime no longer "Insufficient data" when Yahoo is one session behind (`fillLastSession`, market-leadership
+  server). Buy-score record: a fuller evening build replaces a thin one of the same session; results judged against the MIDDLE company of the same
+  day (`excess`, `beat`). First 13 US days: grades A–D do not differ yet (A −1.7%, D −1.9% after 5 sessions) — too few days, never call it proven.

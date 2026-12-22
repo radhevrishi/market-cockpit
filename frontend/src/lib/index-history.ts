@@ -11,25 +11,29 @@ const DAY = 86_400_000;
 export const fileDate = (iso: string) => `${iso.slice(8, 10)}${iso.slice(5, 7)}${iso.slice(0, 4)}`;
 export const indexCloseUrl = (iso: string) => `https://nsearchives.nseindia.com/content/indices/ind_close_all_${fileDate(iso)}.csv`;
 
+export interface IndexDayRow { name: string; close: number; volume?: number }
 /** The CSV → { name, close } for one day. Names are NSE's ("NIFTY Smallcap 100"). */
-export function parseIndexClose(csv: string, iso: string): Array<{ name: string; close: number }> {
+export function parseIndexClose(csv: string, iso: string): IndexDayRow[] {
   const lines = csv.split(/\r?\n/).filter(Boolean);
   if (!lines.length || !/index name/i.test(lines[0])) return [];
   const head = lines[0].split(',').map((h) => h.trim().toLowerCase());
   const iN = head.indexOf('index name'), iD = head.indexOf('index date'), iC = head.findIndex((h) => h.startsWith('closing index value'));
   const want = `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
-  const out: Array<{ name: string; close: number }> = [];
+  const iV = head.findIndex((h) => h.startsWith('volume'));
+  const out: IndexDayRow[] = [];
   for (const l of lines.slice(1)) {
     const c = l.split(',');
     const name = (c[iN] || '').trim(), close = Number(c[iC]);
     if (!name || !(close > 0)) continue;
     if (iD >= 0 && c[iD] && c[iD].trim() !== want) continue;
-    out.push({ name, close });
+    const volume = iV >= 0 ? Number(c[iV]) : NaN;
+    out.push(volume > 0 ? { name, close, volume } : { name, close });
   }
   return out;
 }
 
-async function fetchDay(iso: string): Promise<{ rows: Array<{ name: string; close: number }> | null; missing?: boolean }> {
+/** One session's index file, direct then through the relay. */
+export async function fetchDay(iso: string): Promise<{ rows: IndexDayRow[] | null; missing?: boolean }> {
   const url = indexCloseUrl(iso);
   const once = async (relay: boolean) => {
     const init = { headers: { 'User-Agent': UA, Accept: 'text/csv,*/*', Referer: 'https://www.nseindia.com/' }, signal: AbortSignal.timeout(12_000) };

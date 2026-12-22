@@ -33,6 +33,8 @@ export interface AsInput {
   r: Record<string, any>;
   rs: number | null;
   evidence: EvidenceLine[];
+  /** zzz1409b — the company's own text (text-store); read by the Transformation screen only */
+  own?: EvidenceLine[];
   held: boolean; rejected: boolean;
 }
 
@@ -153,7 +155,8 @@ export function transformations(x: AsInput, g: Figs, reached: number[], cs: Clau
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
-export function screenTI(x: AsInput): ScreenResult {
+export function screenTI(x0: AsInput): ScreenResult {
+  const x = x0.own?.length ? { ...x0, evidence: [...x0.evidence, ...x0.own] } : x0;
   const g = figs(x);
   const cs = clausesOf(proofLines(x));
   const { stage, reached, quotes } = ladderStage(x, g, cs);
@@ -459,7 +462,7 @@ export function runAll(x: AsInput): AsRow | null {
   }
   const passes = (Object.keys(res) as ScreenId[]).filter((id) => id !== 'SD' && res[id].pass);   // the book check is not a buy screen
   return { key: `${x.m}:${x.t}`, m: x.m, t: x.t, n: x.n, ind: x.ind, mc: num(x.r.mc), px: num(x.r.px ?? x.r.scanPx), chg: num(x.r.chg), rs: x.rs,
-    held: x.held, rejected: x.rejected, lender, res, passes, evidence: x.evidence.slice(0, 8) };
+    held: x.held, rejected: x.rejected, lender, res, passes, evidence: [...x.evidence.slice(0, 6), ...(x.own ?? [])].slice(0, 8) };
 }
 
 const VERDICT_RANK: Record<Verdict, number> = { BUILD: 0, ADD: 1, WATCH: 2, EARLY: 3, AVOID: 4, NA: 5 };

@@ -187,6 +187,27 @@ async function usFilingTexts(tickers: string[], budgetMs = 4 * 60_000): Promise<
   } catch { /* not known */ }
   return out;
 }
+/** the 8-K sentences already in our store (the nightly Next Cupid scan fetches them) */
+async function usStoredTexts(tickers: string[]): Promise<Map<string, { texts: string[]; orders: number }>> {
+  const out = new Map<string, { texts: string[]; orders: number }>();
+  try {
+    const [{ kvMGet }, { createHash }] = await Promise.all([import('../kv'), import('crypto')]);
+    const h = (u: string) => createHash('sha1').update(u).digest('hex').slice(0, 20);
+    for (let i = 0; i < tickers.length; i += 300) {
+      const part = tickers.slice(i, i + 300);
+      const lists = await race(kvMGet<string[]>(part.map((t) => `cupid-us-8k:list:v1:${t}`)), 15_000, [] as Array<string[] | null>);
+      const want = part.flatMap((t, k) => (lists[k] ?? []).map((u) => ({ t, u })));
+      if (!want.length) continue;
+      const docs = await race(kvMGet<string[]>(want.map((x) => `cupid-us-8k:doc:v1:${h(x.u)}`)), 20_000, [] as Array<string[] | null>);
+      want.forEach((x, k) => {
+        const o = out.get(x.t) || { texts: [], orders: 0 };
+        for (const l of docs[k] ?? []) { if (o.texts.length < 40) o.texts.push(l); if (ORDER_FILING_RE.test(l)) o.orders++; }
+        if (o.texts.length) out.set(x.t, o);
+      });
+    }
+  } catch { /* not known */ }
+  return out;
+}
 let radarMemo: { at: number; v: Map<string, string[]> } | null = null;
 async function radarLines(): Promise<Map<string, string[]>> {
   if (radarMemo && Date.now() - radarMemo.at < 30 * 60_000) return radarMemo.v;
@@ -323,6 +344,24 @@ export async function scanInputs(m: TgMarket, tickers: string[], boardItems: TgI
   });
 }
 
+/** zzz1409b — the same text evidence for many companies at once (lib/ai-screeners/text-store): stored sources only, no SEC request. */
+export async function bulkTextEvidence(m: TgMarket, tickers: string[]) {
+  const [radar, files, guides, cards, capex, heads] = await Promise.all([
+    m === 'IN' ? radarLines() : Promise.resolve(new Map<string, string[]>()), m === 'IN' ? filingTexts(tickers) : usStoredTexts(tickers),
+    guidesFor(m, tickers), guidance(tickers), capexFor(m, new Set(tickers)), officialHeadlines(tickers)]);
+  const out = new Map<string, { radar: string[]; filings: string[]; orders: number; guides: Array<{ date: string; line: string }>; raised: string | null; cut: string | null; capex: Array<{ date: string; line: string }>; headlines: string[] }>();
+  for (const t of tickers) {
+    const r = radar.get(t) ?? [], f = files.get(t), g = guides.get(t) ?? [], gc = cards.get(`${m}:${t}`), cx = capex.get(t) ?? [], hl = heads.get(`${m}:${t}`) ?? [];
+    if (!r.length && !f && !g.length && !gc && !cx.length && !hl.length) continue;
+    out.set(t, { radar: r, filings: f?.texts ?? [], orders: f?.orders ?? 0, ...guideParts(g, gc ?? null), capex: capexParts(cx), headlines: hl });
+  }
+  return out;
+}
+const guideParts = (gl: CupidGuide[], gc: { raised: string | null; cut: string | null } | null) => ({
+  guides: gl.filter((g) => !g.withdrawn && g.statement).slice(-6).map((g) => ({ date: g.date, line: `${g.metric} ${g.period}: ${g.statement}`.slice(0, 300) })),
+  raised: gc?.raised ?? null, cut: gc?.cut ?? null });
+const capexParts = (cx: CupidCapex[]) => cx.map((c) => ({ date: c.date, line: c.headline || c.text })).filter((c) => c.line);
+
 /** zzz1405 — one company's own text evidence for the Command Center brief (the TI ladder / transformations / Story → Evidence):
  *  Transformation Radar management lines, filing-archive subjects, guidance ledger + guidance cards, capex sightings and
  *  official headlines. Each source has its own time limit; a missing source is simply empty. */
@@ -357,9 +396,7 @@ export async function companyTextEvidence(m: TgMarket, ticker: string): Promise<
   ]);
   return {
     radar, filings: files?.texts ?? [], orders: files?.orders ?? 0,
-    guides: gl.filter((g) => !g.withdrawn && g.statement).slice(-6).map((g) => ({ date: g.date, line: `${g.metric} ${g.period}: ${g.statement}`.slice(0, 300) })),
-    raised: gc?.raised ?? null, cut: gc?.cut ?? null,
-    capex: cx.map((c) => ({ date: c.date, line: c.headline || c.text })).filter((c) => c.line),
+    ...guideParts(gl, gc), capex: capexParts(cx),
     headlines: hl, docs,
   };
 }

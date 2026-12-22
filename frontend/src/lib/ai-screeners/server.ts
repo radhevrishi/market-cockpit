@@ -5,6 +5,7 @@ import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { kvGet } from '@/lib/kv';
 import { INTEL_KEY, type IntelPayload } from '@/lib/intelligence/run';
+import { readTextStore, type TextStore } from './text-store';   // zzz1409b
 import { isLender as isLenderInd, runAll, rankFor, convergence, outOfUniverse, RUNNERS, SCREENS, type AsInput, type AsRow, type Mkt, type ScreenId, type EvidenceLine, type ScreenResult } from './core';
 
 export const AS_VERSION = 'as-1';
@@ -13,6 +14,8 @@ const memo = new Map<Mkt, { at: number; p: Promise<AsMarket> }>();
 
 export interface AsMarket {
   v: string; market: Mkt; at: string; snapshotAt: string | null; intelAt: string | null;
+  /** zzz1409b — companies whose own filings / concall text was read for the Transformation screen */
+  text: { at: string; companies: number; notes: string[] } | null;
   universe: number; skipped: Record<string, number>;
   lists: Record<Exclude<ScreenId, 'SD'>, AsRow[]>; convergence: AsRow[];
   counts: Record<string, number>;
@@ -34,7 +37,7 @@ async function intelMap(m: Mkt): Promise<{ at: string | null; by: Map<string, { 
   return { at: doc?.at ?? null, by };
 }
 
-async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<typeof intelMap>>) {
+async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<typeof intelMap>>, own: TextStore | null = null) {
   const rs = rsRanks(rows);
   const out: AsRow[] = [];
   const skipped: Record<string, number> = {};
@@ -45,7 +48,7 @@ async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<type
     const why = outOfUniverse(m, r);
     if (why) { skipped[why] = (skipped[why] || 0) + 1; continue; }
     const iv = intel.by.get(t);
-    const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], held: !!iv?.held, rejected: !!iv?.rejected };
+    const x: AsInput = { m, t, n: String(r.n || t), ind: r.ind ?? r.sec ?? null, r, rs: rs.get(String(r.t).toUpperCase()) ?? null, evidence: iv?.ev ?? [], own: own?.by[t], held: !!iv?.held, rejected: !!iv?.rejected };
     const row = runAll(x);
     if (row) out.push(row);
   }
@@ -53,13 +56,13 @@ async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<type
 }
 
 export async function aiHitsForSnapshot(m: Mkt, rows: any[]) {
-  const scored = await scoreSnapshot(m, rows, await intelMap(m));
+  const scored = await scoreSnapshot(m, rows, await intelMap(m), await readTextStore(m));
   return coreAiSetupHits(scored.out);
 }
 
 async function build(m: Mkt): Promise<AsMarket> {
-  const [snap, intel] = await Promise.all([getSnapshot(m), intelMap(m)]);
-  const { out, skipped } = await scoreSnapshot(m, snap?.rows ?? [], intel);
+  const [snap, intel, own] = await Promise.all([getSnapshot(m), intelMap(m), readTextStore(m)]);
+  const { out, skipped } = await scoreSnapshot(m, snap?.rows ?? [], intel, own);
   const ids = SCREENS.map((s) => s.id).filter((id) => id !== 'SD') as Array<Exclude<ScreenId, 'SD'>>;
   const lists = {} as AsMarket['lists'];
   const counts: Record<string, number> = { universe: out.length };
@@ -69,6 +72,7 @@ async function build(m: Mkt): Promise<AsMarket> {
   const index: Record<string, AsRow> = {};
   for (const r of [...Object.values(lists).flat(), ...conv]) index[r.key] = slim(r);
   return { v: AS_VERSION, market: m, at: new Date().toISOString(), snapshotAt: (snap as any)?.builtAt ?? null, intelAt: intel.at,
+    text: own ? { at: own.at, companies: Object.keys(own.by).length, notes: own.notes } : null,
     universe: out.length, skipped, commandCenter: coreAiSetupHits(out), lists: mapLists(lists), convergence: conv.map(slim), counts, index };
 }
 /** Lists carry only what the table needs; the full checks sit in `index` once per company. */

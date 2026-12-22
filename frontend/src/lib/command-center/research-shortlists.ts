@@ -6,11 +6,11 @@ import { rsRanks } from '../screener/rs-rank';
 import type { SetupEntry } from './new-setups';
 
 export const SHORTLISTS = [
-  { id: 'conviction-beats', name: 'Conviction Beats', num: '12', href: '/watchlists?tab=conviction' },
-  { id: 'technicals-best', name: 'Technicals', num: '13', href: '/multibagger?tab=technicals-ind' },
-  { id: 'special-situations', name: 'Special Situations', num: '14', href: '/special-situations' },
-  { id: 'transformation-radar', name: 'Transformation Radar', num: '15', href: '/concall-intel?tab=radar' },
-  { id: 'transformational-gainers', name: 'Transformational Gainers', num: '16', href: '/transformational-gainers' },
+  { id: 'conviction-beats', name: 'Conviction Beats', num: '15', href: '/watchlists?tab=conviction' },
+  { id: 'technicals-best', name: 'Technicals', num: '16', href: '/multibagger?tab=technicals-ind' },
+  { id: 'special-situations', name: 'Special Situations', num: '17', href: '/special-situations' },
+  { id: 'transformation-radar', name: 'Transformation Radar', num: '18', href: '/concall-intel?tab=radar' },
+  { id: 'transformational-gainers', name: 'Transformational Gainers', num: '19', href: '/transformational-gainers' },
 ] as const;
 export type ShortlistId = (typeof SHORTLISTS)[number]['id'];
 export const SHORTLIST_LIMIT = 40;

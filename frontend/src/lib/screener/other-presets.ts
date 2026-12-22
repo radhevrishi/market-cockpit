@@ -2,7 +2,7 @@ import { BUILT_IN_SCREENS, runScreen, type Screen } from './filters';
 import type { ScreenMarket, ScreenRow } from './types';
 
 export const OTHER_SCREENERS_ID = 'other-screeners';
-export const OTHER_SCREENERS_LABEL = '11 Other Screeners';
+export const OTHER_SCREENERS_LABEL = '14 Other Screeners';
 export const REJECT_SCANNER_ID = 'in-reject';
 
 const PRESETS = [
