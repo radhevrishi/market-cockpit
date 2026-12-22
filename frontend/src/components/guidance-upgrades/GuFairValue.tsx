@@ -34,7 +34,7 @@ export function FvCells({ fv, waiting, td }: { fv: FvResult | null; waiting: boo
       <td data-c="fair" style={{ ...td, whiteSpace: 'nowrap' }} title={tip}>
         <b>{fmtPrice(fv.base.fair, fv.currency)}</b>
         <div style={{ fontSize: 10.5, color: R.dim }}>{fmtPrice(fv.bear?.fair, fv.currency)} – {fmtPrice(fv.bull?.fair, fv.currency)}</div>
-        <div style={{ fontSize: 10.5, color: R.dim }}>{fv.basis === 'history' ? 'Historical-growth model' : 'Guidance-based model'}</div>
+        <div style={{ fontSize: 10.5, color: R.dim }}>{fv.basis === 'peers' ? 'From comparable companies' : fv.basis === 'history' ? 'Historical-growth model' : 'Guidance-based model'}</div>
         {fv.inputs.some((v) => v.includes('latest quarter × 4 used as the yearly base')) ? <div style={{ fontSize: 10.5, color: R.amber }}>Quarter ×4 base</div> : null}
       </td>
       <td data-c="upside" style={{ ...td, whiteSpace: 'nowrap' }} title={tip}>

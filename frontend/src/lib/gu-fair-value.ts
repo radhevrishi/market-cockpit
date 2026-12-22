@@ -51,7 +51,8 @@ export interface FvResult {
   /** plain notes that say "check this one": upside above +150%, methods that disagree, a capped growth, falling sales … */ checks: string[];
   methods: FvMethodRow[];
   sectorLabel: string; sectorKnown: boolean;
-  basis: 'guided' | 'history' | null;
+  basis: 'guided' | 'history' | /** zzz1430: comparable companies */ 'peers' | null;
+  /** zzz1430: upside of the second method, when 'peers' leads */ second?: number | null;
   /** the growth used in each case, % */ growth: { bear: number; base: number; bull: number } | null;
   /** short plain lines on the inputs used (shown in the tooltip) */ inputs: string[];
   /** zzz934: what the market pays today for one year of the company's profit (market value ÷ latest yearly profit), null when there is no profit */ marketPe?: number | null;

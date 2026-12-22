@@ -26,6 +26,8 @@ export interface FocusRow {
   growthType?: string | null; growthDerivation?: { previousValue: number; currentLow: number; currentHigh: number; unit: string; basePeriod: string } | null;
   /** zzz929: the old → new figures of the headline raise (metric, period, midpoints) — for the implied-profit change; null when the row has no raise */
   raiseDetail?: RaiseDetail | null;
+  /** zzz1430: every core figure of the raise, with its new value (for the growth the guide stands for) */ raiseGuides?: RaiseDetail[];
+  /** zzz1430: how the growth the scores use was worked out, when the company stated none */ growthNote?: string | null;
   /** zzz1193: the row was added by the guidance AI check (lib/gu-ai-check.ts), with the sentence checked in the document */
   aiAdded?: boolean; aiQuote?: string | null;
   /** zzz1223: growth-only row whose guidance document is older than STALE_GROWTH_DAYS (ranked lower, said in `why`) */
@@ -33,7 +35,7 @@ export interface FocusRow {
 }
 /** zzz1223 — about one results season: a growth guide older than this is likely superseded by a newer call. */
 export const STALE_GROWTH_DAYS = 75;
-export interface RaiseDetail { metric: string; period: string; beforeMid: number | null; afterMid: number | null; isGrowthRate: boolean; unit: string | null; currency: string | null; periodKind: string | null; periodYears: number | null }
+export interface RaiseDetail { /** zzz1430: a rate for one part of the business (same stores, rentals, a division), never the company's growth */ part?: boolean; metric: string; period: string; beforeMid: number | null; afterMid: number | null; isGrowthRate: boolean; unit: string | null; currency: string | null; periodKind: string | null; periodYears: number | null }
 export interface FocusSizeIn { caps?: { IN?: Record<string, number>; US?: Record<string, number> } | null; indiaLarge?: ReadonlySet<string> }
 /** India large cap from ₹30,000 Cr; US from $30B (Rishi's US default band). */
 export function sizeOf(market: 'IN' | 'US', ticker: string | null, s: FocusSizeIn | undefined): { size: FocusRow['size']; capText: string | null } {
@@ -85,7 +87,9 @@ function relMid(c: any): number | null {
   const b = num(c?.before?.midpoint), a = num(c?.after?.midpoint);
   return b != null && a != null && b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null;
 }
-export function raiseLine(e: GuidanceEvent): { text: string; pct: number | null; smallBaseOnly: boolean; pp: boolean; ppDelta: number | null; detail: RaiseDetail } | null {
+const detailOf = (c: any): RaiseDetail => ({ metric: String(c.metric), period: String(c.after.period || ''), beforeMid: num(c.before?.midpoint), afterMid: num(c.after?.midpoint), isGrowthRate: !!c.after.isGrowthRate, unit: c.after.unit ?? null, currency: c.after.currency ?? null,
+  periodKind: c.after.periodKind ?? null, periodYears: num(c.after.periodYears), part: !!c.part });
+export function raiseLine(e: GuidanceEvent): { text: string; pct: number | null; smallBaseOnly: boolean; pp: boolean; ppDelta: number | null; detail: RaiseDetail; guides: RaiseDetail[] } | null {
   // zzz1189 — a change is compared only like for like (same unit and currency, a believable size: First Industrial's "$0.08 →
   // 94.5–96.5 occupancy" read as +119,275%), and an "other" measure (occupancy, interest income, investment volume) never leads:
   // it is listed as "+ N more"; a filing whose only raises are such measures is a small raise, not table A.
@@ -123,8 +127,8 @@ export function raiseLine(e: GuidanceEvent): { text: string; pct: number | null;
     // zzz882: a growth-rate raise (25–30% → 40–50%, +17.5 pp) is sized by how much the guided growth itself rose (27.5 → 45 = +64%),
     // so India raises given as growth rates rank next to US raises given in dollars instead of sinking to the bottom
     pct: small ? null : isPp ? relMid(c) : pct, smallBaseOnly: small, pp: isPp, ppDelta: isPp ? pct : null,
-    detail: { metric: String(c.metric), period: String(c.after.period || ''), beforeMid: num(c.before?.midpoint), afterMid: num(c.after?.midpoint), isGrowthRate: !!c.after.isGrowthRate, unit: c.after.unit ?? null, currency: c.after.currency ?? null,
-      periodKind: c.after.periodKind ?? null, periodYears: num(c.after.periodYears) },
+    detail: detailOf(c),
+    guides: (e.changes || []).filter((x: any) => x?.after && x.metric !== 'OTHER' && (x === c || !MONEY.has(String(x.metric)) || !!x.after.isGrowthRate || hasMoneyUnit(x.after))).map(detailOf),
   };
 }
 
@@ -151,7 +155,7 @@ export function buildFocusList(groups: GuHighGrowthGroups | null | undefined, ev
     const l = raiseLine(e); if (!l) continue;
     const r = get(e.market === 'US' ? 'US' : 'IN', e.ticker || null, e.company || e.ticker);
     if (r.raiseDate && r.raiseDate >= e.announcement_date) continue;   // the newest raise wins
-    r.raised = l.text; r.raisePct = l.pct; r.raisePp = l.pp; r.raisePpDelta = l.ppDelta; r.smallRaise = l.smallBaseOnly || (l.pct != null && l.pct < 5); r.raiseDate = e.announcement_date; r.eventId = e.guidance_event_id; r.raiseDetail = l.detail;
+    r.raised = l.text; r.raisePct = l.pct; r.raisePp = l.pp; r.raisePpDelta = l.ppDelta; r.smallRaise = l.smallBaseOnly || (l.pct != null && l.pct < 5); r.raiseDate = e.announcement_date; r.eventId = e.guidance_event_id; r.raiseDetail = l.detail; r.raiseGuides = l.guides;
   }
   const rows: GuHgGroupRow[] = groups ? [...(groups.cohorts?.ANNUAL || []), ...(groups.cohorts?.MULTI_YEAR_CAGR || [])] : [];
   for (const g of rows) {

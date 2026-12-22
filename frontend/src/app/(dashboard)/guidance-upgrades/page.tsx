@@ -18,6 +18,7 @@ import { GuReviewQueue, GuVerificationBlock } from '@/components/guidance-upgrad
 import { GuDetailShell } from '@/components/guidance-upgrades/GuDetailShell';
 import { DetailLoader } from '@/components/guidance-upgrades/detail-loader';
 import { GuUniverseSummary } from '@/components/guidance-upgrades/GuUniverseSummary';
+import type { ScoreMap } from '@/lib/guidance-board/scores';
 import { GuBoard } from '@/components/guidance-upgrades/GuBoard';
 import { GuFocusList } from '@/components/guidance-upgrades/GuFocusList';
 import { GuStatusStrip } from '@/components/guidance-upgrades/GuStatusStrip';
@@ -62,6 +63,9 @@ export default function GuidanceUpgradesPage() {
     try { localStorage.setItem(GU_WS_KEY, w); } catch { /* blocked */ }
     try { const u = new URL(window.location.href); u.searchParams.set('ws', w); window.history.replaceState(null, '', u.toString()); } catch { /* cosmetic */ }
   }, []);
+  // zzz1430: the Focus list works out every score; the Raise board shows the same objects
+  const [board, setBoard] = useState<{ map: ScoreMap; state: { reading: boolean; failed: boolean } }>({ map: new Map(), state: { reading: true, failed: false } }), [allSizes, setAllSizes] = useState(false);
+  const onScores = useCallback((map: ScoreMap, state: { reading: boolean; failed: boolean }) => setBoard({ map, state }), []);
   const vis = (sec: Parameters<typeof sectionShown>[1]): CSSProperties | undefined => (sectionShown(ws, sec) ? undefined : { display: 'none' });
 
   const acRef = useRef<AbortController | null>(null);
@@ -183,9 +187,9 @@ export default function GuidanceUpgradesPage() {
         ))}
       </div>
       {ws !== 'all' && <div className="gu-noprint" style={{ fontSize: 12, color: R.dim, marginTop: -8 }}>{GU_WORKSPACES.find((w) => w.id === ws)?.hint}</div>}
-      {sectionShown(ws, 'board') && <GuBoard held={held} />}
+      {sectionShown(ws, 'board') && <GuBoard held={held} scores={board.map} state={board.state} onAllSizes={setAllSizes} />}
       {/* zzz880 — the companies to look at first, before any detail */}
-      <div style={vis('focus')}><GuFocusList events={events} window={window_} onOpen={select} caps={(data as any)?.caps ?? null} /></div>
+      <div style={vis('focus')}><GuFocusList events={events} onScores={onScores} allSizes={allSizes} onOpen={select} caps={(data as any)?.caps ?? null} /></div>
       <div style={vis('summary')}><GuUniverseSummary onFull={setGgOpen} /></div>
       <div style={vis('browser')}><GuUniverseBrowser held={held} onFull={setGgOpen} /></div>
       <div style={vis('namecheck')}><GuNameCheck /></div>

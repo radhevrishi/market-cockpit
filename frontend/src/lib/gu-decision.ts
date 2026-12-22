@@ -15,6 +15,7 @@ import type { SkyScore } from './gu-skygold-score';
 import type { FvResult } from './gu-fair-value';
 import type { Opportunity } from './gu-opportunity';
 
+import { overallScore } from './gu-overall';
 import type { TrackRecord } from '@/lib/gu-track-record';
 export type Delivery = 'AHEAD' | 'ON_TRACK' | 'BEHIND' | 'FAR_BEHIND' | 'UNKNOWN';
 export type Decision = 'TOP' | 'GOOD_WAIT_PRICE' | 'RECHECK' | 'WATCH' | 'BEHIND_PLAN' | 'WEAK';
@@ -27,12 +28,12 @@ export interface GuDecision {
   plan: string; reasons: string[];
 }
 export const DECISION_META: Record<Decision, { label: string; color: string; order: number; help: string }> = {
-  TOP: { label: '★ Top setup', color: '#047857', order: 0, help: 'current guidance, being delivered, a business that can carry it, a price that does not already assume it' },
-  GOOD_WAIT_PRICE: { label: 'Good — price ahead', color: '#B45309', order: 1, help: 'guidance and delivery good, but the price already assumes much of it' },
-  RECHECK: { label: 'Re-confirm', color: '#2563EB', order: 2, help: 'newer results are out since the guidance document — read the newest call before acting' },
-  WATCH: { label: 'Watch', color: '#6B7280', order: 3, help: 'interesting, but one of the five questions is open' },
-  BEHIND_PLAN: { label: 'Behind plan', color: '#DC2626', order: 4, help: 'the reported quarters are well behind the guided rate, or guidance was cut' },
-  WEAK: { label: 'Weak business', color: '#9CA3AF', order: 5, help: 'the business does not show it can carry the plan (Sky Gold weak)' },
+  TOP: { label: '★ Top setup', color: 'var(--mc-bullish)', order: 0, help: 'current guidance, being delivered, a business that can carry it, a price that does not already assume it' },
+  GOOD_WAIT_PRICE: { label: 'Good — price ahead', color: '#B7791F', order: 1, help: 'guidance and delivery good, but the price already assumes much of it' },
+  RECHECK: { label: 'Re-confirm', color: 'var(--mc-cyan)', order: 2, help: 'newer results are out since the guidance document — read the newest call before acting' },
+  WATCH: { label: 'Watch', color: 'var(--mc-text-2)', order: 3, help: 'interesting, but one of the five questions is open' },
+  BEHIND_PLAN: { label: 'Behind plan', color: 'var(--mc-bearish)', order: 4, help: 'the reported quarters are well behind the guided rate, or guidance was cut' },
+  WEAK: { label: 'Weak business', color: 'var(--mc-text-2)', order: 5, help: 'the business does not show it can carry the plan (Sky Gold weak)' },
 };
 
 const MON: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -53,7 +54,7 @@ export function deliveryOf(r: FocusRow, f: SkyFacts | null, opp: Opportunity | n
   const req = opp?.required;
   if (req?.computed && req.pacePct != null && req.needPct != null) {
     const pace = req.pacePct, need = req.needPct;
-    const d: Delivery = req.far ? 'FAR_BEHIND' : pace >= G + 5 ? 'AHEAD' : pace >= G - 5 || need - pace <= 5 ? 'ON_TRACK' : 'BEHIND';
+    const d: Delivery = req.far ? 'FAR_BEHIND' : pace >= G + 5 ? 'AHEAD' : pace >= G - 5 || need - pace <= 5 || (req.runRate != null && req.runRate <= 1.05) ? 'ON_TRACK' : 'BEHIND';
     return { d, text: `${req.quartersDone} quarter${req.quartersDone === 1 ? '' : 's'} of the guided year: ${sg(pace)} vs ${sg(G)} guided${d === 'AHEAD' ? ' — running ahead of its own guide' : d === 'ON_TRACK' ? ' — on track' : `; needs ${sg(need)} in the rest of the year`}` };
   }
   // otherwise the latest reported quarter, only when it came out AFTER the guidance document (it is then a real check)
@@ -80,7 +81,7 @@ export function freshnessOf(r: FocusRow, f: SkyFacts | null, now: Date): GuDecis
   return { docAgeDays: age, newerQuarter: newer, text, stale };
 }
 
-export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null, fv: FvResult | null, opp: Opportunity | null, opts: { rewarded?: boolean; now?: Date; track?: TrackRecord | null } = {}): GuDecision {
+export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null, fv: FvResult | null, opp: Opportunity | null, opts: { multibagger?: number | null; rewarded?: boolean; now?: Date; track?: TrackRecord | null } = {}): GuDecision {
   const now = opts.now ?? new Date();
   const fresh = freshnessOf(r, f, now);
   const { d: delivery, text: deliveryText } = deliveryOf(r, f, opp, r.raiseDate || r.growthDate || null);
@@ -92,14 +93,12 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
   const skyS = sky?.score ?? null;
   const reasons: string[] = [];
 
-  // conviction (sort key): delivery 30 · business 30 · valuation 20 · freshness 10 · guidance quality 10
-  const delPts: Record<Delivery, number> = { AHEAD: 30, ON_TRACK: 24, UNKNOWN: 10, BEHIND: 5, FAR_BEHIND: 0 };
-  let c = delPts[delivery];
-  c += skyS == null ? 9 : (skyS / 100) * 30;
-  const valPts = up == null && peg == null ? 8 : Math.max(up == null ? 0 : up >= 30 ? 20 : up >= 0 ? 14 : up >= -20 ? 7 : 0, peg == null ? 0 : peg <= 1 ? 18 : peg <= 1.5 ? 13 : peg <= 2.5 ? 6 : 0);
-  c += valPts;
-  c += fresh.docAgeDays == null ? 3 : fresh.newerQuarter && (delivery === 'AHEAD' || delivery === 'ON_TRACK') ? 8 : fresh.docAgeDays <= 45 ? 10 : fresh.docAgeDays <= 90 ? 6 : 2;
-  c += r.raised && !r.smallRaise ? 10 : r.growthTrust === 'verified' && (r.growthType == null || r.growthType === 'EXPLICIT') ? 6 : 2;
+  // zzz1430 — conviction (sort key) = the overall score (Sky Gold 40 · Multibagger 35 · price against peers 25), moved by what happened since the
+  // guide: delivery −15…+5, an old guide −3, already risen −4, track record −8…+5. Before, delivery and freshness made up 40 of 100 points
+  // while the parts with a tested link made up 50, and on 101 real raises its order was half as good as Sky Gold's own.
+  const all = overallScore(skyS, opts.multibagger ?? null, f?.peer?.gapPct ?? null);
+  const delPts: Record<Delivery, number> = { AHEAD: 5, ON_TRACK: 3, UNKNOWN: 0, BEHIND: -5, FAR_BEHIND: -15 };
+  let c = (all?.score ?? skyS ?? 35) + delPts[delivery] - (fresh.stale ? 3 : 0);
   if (opts.rewarded) c -= 4;
   // zzz1332: a company that delivers what it guides earns trust; one that cuts or misses loses it
   const tl = opts.track?.label;
@@ -108,11 +107,11 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
 
   let decision: Decision;
   const goodDelivery = delivery === 'AHEAD' || delivery === 'ON_TRACK';
-  const priced = (up != null && up < -15) || (peg != null && peg > 2.5);
+  const gap = f?.peer?.gapPct ?? null, priced = gap != null ? gap < -35 : (up != null && up < -15) || (peg != null && peg > 2.5);   // zzz1430: comparable companies decide when known
   if (r.cutDate || delivery === 'FAR_BEHIND') decision = 'BEHIND_PLAN';
   else if (skyS != null && skyS < 45) decision = 'WEAK';
   else if (delivery === 'UNKNOWN' && fresh.stale) decision = 'RECHECK';
-  else if (goodDelivery && (skyS ?? 0) >= 65 && !priced && (up == null || up >= 0 || (peg != null && peg <= 1.5)) && tl !== 'UNRELIABLE') decision = 'TOP';
+  else if (goodDelivery && (skyS ?? 0) >= 65 && !priced && (gap != null || up == null || up >= 0 || (peg != null && peg <= 1.5)) && tl !== 'UNRELIABLE') decision = 'TOP';
   else if (goodDelivery && (skyS ?? 0) >= 55 && priced) decision = 'GOOD_WAIT_PRICE';
   else if (delivery === 'BEHIND') decision = fresh.stale ? 'RECHECK' : 'WATCH';
   else decision = 'WATCH';
@@ -136,6 +135,6 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
 }
 
 export const DELIVERY_META: Record<Delivery, { label: string; color: string }> = {
-  AHEAD: { label: '▲ Ahead of guide', color: '#047857' }, ON_TRACK: { label: '● On track', color: '#059669' },
-  BEHIND: { label: '▼ Behind', color: '#B45309' }, FAR_BEHIND: { label: '▼▼ Far behind', color: '#DC2626' }, UNKNOWN: { label: '? Not yet checkable', color: '#6B7280' },
+  AHEAD: { label: '▲ Ahead of guide', color: 'var(--mc-bullish)' }, ON_TRACK: { label: '● On track', color: 'var(--mc-bullish)' },
+  BEHIND: { label: '▼ Behind', color: '#B7791F' }, FAR_BEHIND: { label: '▼▼ Far behind', color: 'var(--mc-bearish)' }, UNKNOWN: { label: '? Not yet checkable', color: 'var(--mc-text-2)' },
 };

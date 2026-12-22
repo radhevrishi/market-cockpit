@@ -13,7 +13,9 @@ import { rateLimitResponse } from '@/lib/rateLimit';
 import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
 import { screenerSymbol } from '@/lib/earnings/screener-documents';
 import { isCurrentPeriod } from '@/lib/thesis/screener-financials';
-import { inFactsFromHtml, usFactsFromRow, type SkyFacts } from '@/lib/gu-skygold-facts';
+import { peerValue, type PeerRow } from '@/lib/gu-peer-value';
+import { peersOf } from '@/lib/gu-peer-server';
+import { completeFacts, inFactsFromHtml, usFactsFromRow, type SkyFacts } from '@/lib/gu-skygold-facts';
 import { usFactsBatch } from '@/lib/us-thesis/facts-server';
 import { yahooEstimateTrend, pooled, type EstimateTrendRow } from '@/lib/us-prices';
 import { proxiedFetch } from '@/lib/proxy-fetch';
@@ -179,9 +181,12 @@ export async function GET(req: NextRequest) {
         return out;
       })().catch(() => ({} as Record<string, EstimateTrendRow[]>)),
       // zzz925: market caps, 6 at a time, each bounded (8 s) — names not answered stay "size not known"
+      // zzz1430: the screener's own table first (same price for every tab, no outside request); Nasdaq only for a name it does not hold
       (async () => {
         const out: Record<string, UsQuote> = {};
-        await pooled(US, 6, async (t) => {
+        const snap = await getSnapshot('US').catch(() => null);
+        if (snap) for (const t of US) { const q = fillUsQuoteFromSnapshot(null, t, snap.rows, snap.builtAt); if (q && q.cap != null && q.price != null) out[t] = q; }
+        await pooled(US.filter((t) => !out[t]), 6, async (t) => {
           if (Date.now() - t0 > DEADLINE_MS - 8_000) { capSkipped.add(t); return; }
           const c = await usCap(t).catch(() => null);
           if (c) out[t] = c;
@@ -222,6 +227,12 @@ export async function GET(req: NextRequest) {
   const complete = await waitForFacts(Promise.all([india, usa]), DEADLINE_MS);
   if (!complete) for (const key of [...IN.map((t) => `IN:${t}`), ...US.map((t) => `US:${t}`)]) {
     if (!(key in facts) && !pending.includes(key)) pending.push(key);
+  }
+  // zzz1430: what the page sources leave empty (USA: debt, P/E, yearly growth …), and the price against comparable companies
+  for (const m of ['IN', 'US'] as const) {
+    if (!Object.keys(facts).some((k) => k.startsWith(m) && facts[k])) continue;
+    const { model, row } = await peersOf(m).catch(() => ({ model: null, row: () => null }));
+    for (const [k, f] of Object.entries(facts)) if (f && k.startsWith(`${m}:`)) { const r = row(k.slice(3)); facts[k] = completeFacts(f, r, peerValue(model, r as PeerRow | null)); }
   }
   for (const [k, f] of Object.entries(facts)) if (k.startsWith('IN:') && f?.mcap != null && f.mcap > 0) caps.IN[k.slice(3)] = f.mcap;
   return NextResponse.json({ ok: true, facts, caps, errors, pending, ms: Date.now() - t0 }, { headers: { 'Cache-Control': 'private, max-age=600' } });

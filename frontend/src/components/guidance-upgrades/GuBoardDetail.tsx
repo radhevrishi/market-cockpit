@@ -3,7 +3,9 @@
 import React, { useState } from 'react';
 import { R, tint } from './gu-tokens';
 import { btn } from './GuBits';
-import { day, sgn, tone } from './GuBoard';
+import { BEAT, day, sgn, tone } from './GuBoard';
+import { BoardScoreDetail } from './BoardScores';
+import type { ScoreBundle } from '@/lib/gu-score-bundle';
 import { addToWatchlist, alertBelow, saveNote } from './board-actions';
 import { changeText, eurM, eurText, KIND_WORD } from '@/lib/guidance-board/view';
 import { showRange } from '@/lib/guidance-board/normalise';
@@ -26,7 +28,7 @@ function Spark({ p }: { p: GbPrice }) {
     </figure>
   );
 }
-export function GuBoardDetail({ r, all, fx, onPick }: { r: GbRow; all: readonly GbRow[]; fx: GbPayload['fx']; onPick: (id: string) => void }) {
+export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBundle | null; all: readonly GbRow[]; fx: GbPayload['fx']; onPick: (id: string) => void }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null), [busy, setBusy] = useState(false);
   const hist = all.filter((x) => x.m === r.m && x.t === r.t && x.id !== r.id && x.k !== 'INITIATE').sort((a, b) => b.d.localeCompare(a.d)).slice(0, 8);
   const pool = all.filter((x) => x.m === r.m && x.t !== r.t && x.sc && !x.newer), peers = (r.ind ? pool.filter((x) => x.ind === r.ind) : []).concat(r.sec ? pool.filter((x) => x.sec === r.sec && x.ind !== r.ind) : []).slice(0, 6).sort((a, b) => b.sc!.now - a.sc!.now);
@@ -41,10 +43,13 @@ export function GuBoardDetail({ r, all, fx, onPick }: { r: GbRow; all: readonly 
         {r.src.u && <a href={r.src.u} target="_blank" rel="noopener noreferrer" style={{ ...btn(R.dim), textDecoration: 'none' }}>Read the source</a>}
         {msg && <span role="status" style={{ fontSize: 12.5, color: msg.ok ? R.green : R.amber }}>{msg.text}</span>}
       </div>
+      {b && <BoardScoreDetail b={b} />}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 22 }}>
         <div style={card}>
           <H>The figures</H>
           {r.ch.map((c, i) => <div key={i} style={line}>{c.name} {c.per}: {c.b ? <>{showRange(c.b, c)} → <b>{showRange(c.a, c)}</b> <span style={{ color: tone(c.d) }}>({sgn(c.d, c.pct ? ' points' : '%')})</span></> : showRange(c.a, c)}{c.est != null && !c.pct ? <span style={{ color: R.dim }}> · analysts had {showRange([c.est, c.est], c)}</span> : null}</div>)}
+          {r.bc && <div style={line}>Against the last quarter’s beat: <b style={{ color: BEAT[r.bc.v][1] }}>{BEAT[r.bc.v][0]}</b>{r.bc.ratio != null ? ` (${r.bc.ratio}× the beat)` : ''}.</div>}
+          {(r.gap?.pct != null || r.est?.chg != null) && <div style={line}>Analysts: {[r.gap?.pct != null ? `guide ${sgn(r.gap.pct)} against their figure` : '', r.est?.chg != null ? `profit per share estimate ${sgn(r.est.chg)} since` : ''].filter(Boolean).join(', ')}.</div>}
           {r.also.map((a, i) => <div key={i} style={{ ...line, color: R.dim }}>{a} (no old figure)</div>)}
           {!!r.text?.length && <blockquote style={{ margin: '8px 0 0', paddingLeft: 10, borderLeft: `2px solid ${R.border}`, fontSize: 12.5, color: R.dim }}>{r.text.map((t, i) => <div key={i}>New: “{t}”</div>)}{r.was && r.was !== r.text[0] && <div>Old: “{r.was}”</div>}</blockquote>}
           {r.k === 'UNSURE' && <p style={{ ...line, margin: '8px 0 0', color: R.amber }}>{r.fl.includes('other') ? 'Another measure moved (for example investment, shops or shares), not sales or profit.' : 'Not counted as a raise or a cut: the words do not confirm that the same guide moved.'}</p>}
@@ -52,7 +57,7 @@ export function GuBoardDetail({ r, all, fx, onPick }: { r: GbRow; all: readonly 
           <div style={{ fontSize: 12, color: R.dim, marginTop: 8 }}>Source: {r.src.n}, {r.d}{r.first ? `. On this board since ${new Date(r.first).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.{r.fl.includes('prior-fixed') ? ' The old figure was replaced by the newest one the company had given.' : ''}{r.fl.includes('wording') ? ' The type follows the figures, not the headline.' : ''}</div>
         </div>
         {r.sc && <div style={card}>
-          <H>Why {r.sc.now}</H>
+          <H>Raise score {r.sc.now}: why</H>
           {r.sc.parts.map((p) => (
             <div key={p.k} style={{ display: 'grid', gridTemplateColumns: '118px 58px 1fr', gap: 8, fontSize: 12.5, padding: '3px 0', alignItems: 'baseline' }}>
               <b>{PART_NAME[p.k]}</b><span style={{ color: p.pts == null ? R.faint : R.text, whiteSpace: 'nowrap' }}>{p.pts == null ? 'unknown' : `${Math.round(p.pts)} of ${p.max}`}</span><span style={{ color: R.dim }}>{p.why}</span>

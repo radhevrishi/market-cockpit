@@ -175,14 +175,25 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
     const pe = f?.pe, G = g.growthPct;
     let st: SkyStatus = 'unknown', detail = `P/E ${NK}`;
     if (n(pe) && pe > 0 && n(G) && G > 0) { const peg = Math.round((pe / G) * 100) / 100; st = peg <= 1.2 ? 'pass' : peg <= 2 ? 'partial' : 'fail'; detail = `P/E ${pe} for ${G}% guided growth (P/E ÷ growth = ${peg})`; }
+    // zzz1430: comparable companies first (lib/gu-peer-value); P/E ÷ growth said little in the 5-year test
+    const gap = f?.peer?.gapPct;
+    if (n(gap)) { st = gap >= 0 ? 'pass' : gap >= -35 ? 'partial' : 'fail'; detail = `${gap >= 0 ? `${gap}% below` : `${Math.round((1 / (1 + gap / 100) - 1) * 100)}% above`} what comparable companies cost${n(pe) && pe > 0 ? ` · P/E ${pe}` : ''}`; }
     add({ id: 'valuation', label: 'Price not already assuming the whole plan', kind: 'support', weight: 5, status: st, detail });
   }
   {
     const b = f?.salesBase;
     const [lo, hi] = f?.market === 'US' ? [1000, 3000] : [2000, 6000];
     const st: SkyStatus = !n(b) ? 'unknown' : b < lo ? 'pass' : b < hi ? 'partial' : 'fail';
-    add({ id: 'base', label: 'Small starting base (room to multiply)', kind: 'support', weight: 4, status: st,
+    // zzz1430: shown, no points — in the 5-year test the smallest companies did worse, not better
+    add({ id: 'base', label: 'Small starting base (shown only, no points)', kind: 'support', weight: 0, status: st,
       detail: n(b) ? `yearly sales about ${money}${Math.round(b).toLocaleString('en-US')}${unit}` : `sales base ${NK}` });
+  }
+
+  {
+    // zzz1430: profit already growing — with sales growth the strongest single check of the 5-year test
+    const v = n(f?.patYoyQ) ? f!.patYoyQ : n(f?.opGrowthFy) ? f!.opGrowthFy : f?.profitCagr3y;
+    const st: SkyStatus = f?.lossMaking === true ? 'fail' : !n(v) ? 'unknown' : v >= 20 ? 'pass' : v >= 5 ? 'partial' : 'fail';
+    add({ id: 'profitGrowth', label: 'Profit already growing 20%+', kind: 'support', weight: 8, status: st, detail: f?.lossMaking === true ? 'latest quarter is a loss' : n(v) ? `profit ${pc(v)}` : `profit growth ${NK}` });
   }
 
   // zzz1193 — framework items the numbers cannot show, from the AI check of the company's own document (only when it was run)
@@ -211,6 +222,8 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
   if (n(f?.otherIncomePctOfPbt) && f!.otherIncomePctOfPbt! > 30)
     flags.push({ id: 'otherIncome', label: 'Profit leans on other income', points: 5, detail: `other income is ${f!.otherIncomePctOfPbt}% of profit before tax` });
 
+  if (n(f?.pledge) && f!.pledge! > 10) flags.push({ id: 'pledge', label: 'Promoter shares pledged', points: f!.pledge! > 40 ? 8 : 5, detail: `${f!.pledge}% of the promoter holding is pledged to lenders` });
+  if (n(f?.accounts) && f!.accounts! <= 40) flags.push({ id: 'accounts', label: 'Accounts check shows warning signs', points: 5, detail: `accounts check ${f!.accounts} (low = signs of stress or stretched accounts)` });
   if (ai?.deferral) flags.push({ id: 'deferral', label: 'Target pushed out / made conditional', points: 6, detail: ai.deferral });
   if (ai && ai.language === 'ASPIRATIONAL' && ai.cover === 'NOT_COVERED') flags.push({ id: 'powerpoint', label: 'Plan not backed by capacity, orders or customers', points: 8, detail: 'aspirational wording and nothing yet covers the plan — the framework\'s "PowerPoint" plan' });
   const must = checks.filter((c) => c.kind === 'must');
@@ -229,7 +242,8 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
   // zzz1193 — the framework's last gate: "valuation does NOT already price the full target". A price far ahead of the guided growth
   // (P/E ÷ growth above 2.5, or a P/E over 100) holds the score in MIXED, however good the plan is
   { const pe = f?.pe, G = g.growthPct; const peg = n(pe) && pe > 0 && n(G) && G > 0 ? pe / G : null;
-    if ((peg != null && peg > 2.5) || (n(pe) && pe > 100)) { if (PRICED_IN_CAP < cap) { cap = PRICED_IN_CAP; capNote = `price already pays for the plan (P/E ${Math.round(pe!)}${peg != null ? `, P/E ÷ growth ${Math.round(peg * 10) / 10}` : ''}) — score held at ${PRICED_IN_CAP} or below`; } } }
+    const gap = f?.peer?.gapPct, dear = n(gap) ? gap <= -35 : true;   // zzz1430: dear against comparable companies too
+    if (((peg != null && peg > 2.5) || (n(pe) && pe > 100)) && dear) { if (PRICED_IN_CAP < cap) { cap = PRICED_IN_CAP; capNote = `price already pays for the plan (P/E ${Math.round(pe!)}${peg != null ? `, P/E ÷ growth ${Math.round(peg * 10) / 10}` : ''}) — score held at ${PRICED_IN_CAP} or below`; } } }
   score = Math.max(0, Math.min(cap, score));
   return { score, band: bandOf(score), mustMet, mustKnown, mustTotal: must.length, checks, flags, capNote, summary };
 }

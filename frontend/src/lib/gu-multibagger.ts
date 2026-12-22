@@ -13,10 +13,10 @@ import type { SkyFacts } from './gu-skygold-facts';
 
 export type MbBand = 'HIGH' | 'GOOD' | 'WATCH' | 'LOW';
 export const MB_BAND: Record<MbBand, { label: string; color: string; min: number }> = {
-  HIGH: { label: 'High multibagger potential', color: '#047857', min: 75 },
-  GOOD: { label: 'Good potential', color: '#16A34A', min: 60 },
-  WATCH: { label: 'Watch', color: '#CA8A04', min: 45 },
-  LOW: { label: 'Low', color: '#94A3B8', min: 0 },
+  HIGH: { label: 'High multibagger potential', color: 'var(--mc-bullish)', min: 75 },
+  GOOD: { label: 'Good potential', color: 'var(--mc-bullish)', min: 60 },
+  WATCH: { label: 'Watch', color: '#B7791F', min: 45 },
+  LOW: { label: 'Low', color: 'var(--mc-text-2)', min: 0 },
 };
 export const mbBandOf = (s: number): MbBand => (s >= 75 ? 'HIGH' : s >= 60 ? 'GOOD' : s >= 45 ? 'WATCH' : 'LOW');
 export const MB_WEIGHTS = { runway: 20, credibility: 15, stage: 15, evidence: 15, patterns: 15, validation: 20 } as const;
@@ -163,7 +163,9 @@ export function validationChecks(i: MbInput): MbValidation[] {
   const up = fin(i.fvUpsidePct) ? i.fvUpsidePct : null;
   if (peg == null && up == null) out.push({ key: 'valuation', label: 'Valuation', result: 'UNKNOWN', text: pe == null ? 'no P/E (loss-making or not known)' : 'no growth to compare the P/E with' });
   else {
-    const good = (peg != null && peg <= 1.2) || (up != null && up >= 20), bad = (peg != null && peg > 2.5) || (pe != null && pe > 100) || (up != null && up < -20);
+    // zzz1430: with a price against comparable companies, that decides; P/E ÷ growth only when there is none
+    const peer = f && fin(f.peer?.gapPct) ? f.peer!.gapPct : null;
+    const good = peer != null ? peer >= 15 : (peg != null && peg <= 1.2) || (up != null && up >= 20), bad = peer != null ? peer <= -45 : (peg != null && peg > 2.5) || (pe != null && pe > 100) || (up != null && up < -20);
     out.push({ key: 'valuation', label: 'Valuation', result: bad ? 'FAIL' : good ? 'PASS' : 'PARTIAL', text: [pe != null ? `P/E ${Math.round(pe)}` : null, peg != null ? `÷ guided growth = ${peg.toFixed(1)}` : null, up != null ? `fair value ${pct(up)}` : null].filter(Boolean).join(' · ') });
   }
   return out;
@@ -250,7 +252,7 @@ export function multibaggerScore(i: MbInput): Multibagger {
   let score = parts.reduce((s, p) => s + p.points, 0);
 
   // red flags from the Sky Gold read (−4 each, at most −12)
-  const flagIds = new Set(['dilution', 'promoter', 'otherIncome', 'receivables', 'deferral', 'powerpoint']);
+  const flagIds = new Set(['dilution', 'promoter', 'otherIncome', 'receivables', 'deferral', 'powerpoint', 'pledge', 'accounts']);
   const flags = (i.sky?.flags || []).filter((x) => flagIds.has(x.id));
   if (flags.length) { const pen = Math.min(12, flags.length * 4); score -= pen; minus.push(...flags.map((x) => x.label.toLowerCase())); }
 

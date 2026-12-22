@@ -140,6 +140,7 @@ export function qualityOf(r: OppRow, f: SkyFacts | null): Quality {
 
 // ── growth still needed in the rest of the guided year (item 3) ─────────────────────────────────────────────────────────────
 export interface Required {
+  /** zzz1430: sales or profit still needed per remaining quarter ÷ the last reported quarter */ runRate?: number | null;
   computed: boolean; reason: string | null;
   needPct: number | null; pacePct: number | null; quartersDone: number | null; far: boolean; text: string;
 }
@@ -190,11 +191,14 @@ export function requiredRemaining(r: OppRow, f: SkyFacts | null): Required {
   const targetGrowth = g.cls === 'revenue' ? g.raw : g.base;
   const target = priorFy * (1 + targetGrowth / 100);
   const need = r1(((target - ytd) / (priorFy - pytd) - 1) * 100), pace = r1((ytd / pytd - 1) * 100);
-  const far = need - pace > 15 && (pace <= 0 || need >= 1.4 * pace);
   const left = 4 - n;
+  // zzz1430 — what the rest of the year asks per quarter against the quarter just reported: a company whose last quarter already does it is not
+  // behind, however steep the growth looks (Eton: +159% needed in Q4, but the last quarter was already above the amount)
+  const last = cur.get(n) as number, runRate = last > 0 ? Math.round(((target - ytd) / left / last) * 100) / 100 : null;
+  const far = need - pace > 15 && (pace <= 0 || need >= 1.4 * pace) && !(runRate != null && runRate <= 1.1);
   const word = key === 'sales' ? 'sales' : key === 'op' ? 'operating profit' : 'net profit';
-  return { computed: true, reason: null, needPct: need, pacePct: pace, quartersDone: n, far,
-    text: `Needs ${sg(need)} in the remaining ${left} quarter${left === 1 ? '' : 's'} to reach the guided ${word} (${sg(targetGrowth)} for the year); so far ${sg(pace)} over ${n} quarter${n === 1 ? '' : 's'}${far ? ' — far above the current pace' : ''}` };
+  return { computed: true, reason: null, needPct: need, pacePct: pace, quartersDone: n, far, runRate,
+    text: `Needs ${sg(need)} in the remaining ${left} quarter${left === 1 ? '' : 's'} to reach the guided ${word} (${sg(targetGrowth)} for the year); so far ${sg(pace)} over ${n} quarter${n === 1 ? '' : 's'}${far ? ' — far above the current pace' : ''}${runRate != null ? `. That is ${runRate}× the last quarter${left > 1 ? ' in each quarter left' : ''}` : ''}` };
 }
 
 // ── guidance against the street (item 5, USA only) ────────────────────────────────────────────────────────────────────────
@@ -256,7 +260,7 @@ export function opportunityScore(r: OppRow, f: SkyFacts | null, fv: FvResult | n
     let frac: number | null = null, detail = '';
     if (required.computed && required.needPct != null && required.pacePct != null) {
       const diff = required.needPct - required.pacePct;
-      frac = required.far ? 0.2 : diff <= 5 ? 1 : 0.7;
+      frac = required.far ? 0.2 : diff <= 5 || (required.runRate != null && required.runRate <= 1.05) ? 1 : 0.7;
       detail = required.text;
     } else {
       const gd = statedGrowth(r as any);

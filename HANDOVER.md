@@ -241,6 +241,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 | Patch | Date | What | State |
 |---|---|---|---|
 | zzz1429 | 22 Dec | **Guidance Upgrades: Raise board**. Every raise, cut and repeat of 120 days, one explained score, test of what the shares did afterwards; misread figures (ratios, years, page numbers) thrown out at the source. | Live |
+| zzz1430 | 22 Dec | **Guidance scores rebuilt**. Sky Gold, Multibagger, Opportunity, price against peers, Decision and an overall score on the Raise board and in Focus from one calculation; missing USA figures filled; tested on 5 years and 118 raises. | Live |
 | zzz1424 | 22 Dec | **Rotation & Leadership**: Theme Rotation and Market Leadership in one page for India + USA; leadership score with parts, daily feed, automatic lists, own track record; India themes against the Nifty 500. | Live |
 | zzz1419 / 1419b / 1423 | 22 Dec | Forensic (bankruptcy) score, 0–100, for every company in the stock data; Command Center + Transformational Gainers. Study and limits: `docs/forensic-score-study.md`. An empty score says why. New row field = raise `SCREENER_ROWS_V`, the USA then refills within the hour. | Live |
 | zzz1426 | 22 Dec | Forensic score checked: parent-only years counted, accounts older than 20 months not scored, "Low risk" instead of "Strong", unread checks and weak-cash notes shown, foreign US-listed companies read from their own SEC file. | Live |

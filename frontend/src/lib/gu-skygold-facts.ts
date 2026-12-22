@@ -8,6 +8,7 @@
 import { financialsFromHtml, parseSection } from './thesis/screener-financials';
 import { parseTopRatios } from './ai-gainers/screener-company';
 
+import type { PeerValue } from './gu-peer-value';
 export interface SkyFacts {
   market: 'IN' | 'US'; ticker: string;
   /** where the figures came from, in words */ source: string;
@@ -43,6 +44,11 @@ export interface SkyFacts {
   streetEpsGrowthPct: number | null; streetEpsEndYear: number | null;
   /** zzz931 (USA, Yahoo estimate trend): the street's EPS estimate for the next fiscal year, $ a share (fair value: a P/E for a company with no current profit) */
   streetEpsNext?: number | null;
+  /** zzz1430: sales / net profit of the last four reported quarters */ salesTtm?: number | null; patTtm?: number | null;
+  /** zzz1430: the year `salesBase` stands for, when it is not the latest one */ baseLabel?: string | null;
+  /** zzz1430: price against comparable companies (lib/gu-peer-value) */ peer?: PeerValue | null;
+  /** zzz1430: accounts check of the screener (0–100, low = warning signs), chart stage, move of the last 3 months */ accounts?: number | null; stage?: number | null; perf3m?: number | null;
+  /** zzz1430: promoter shares pledged, % (India, only when the page flags a pledge) */ pledge?: number | null;
 }
 /** zzz929: parallel arrays, oldest first; a figure the page does not print is null. */
 export interface PeriodSeries { labels: string[]; sales: (number | null)[]; op: (number | null)[]; pat: (number | null)[] }
@@ -163,6 +169,26 @@ export function inFactsFromHtml(ticker: string, html: string, basis: 'consolidat
   const pr = promoterTrend(html);
   f.promoterNow = pr.now; f.promoterYearAgo = pr.yearAgo;
   return f;
+}
+
+const sum4 = (v: (number | null)[] | undefined) => { const l = (v || []).slice(-4); return l.length === 4 && l.every((x) => typeof x === 'number' && Number.isFinite(x)) ? Math.round((l as number[]).reduce((a, b) => a + b, 0) * 100) / 100 : null; };
+/** zzz1430 — fills what the page source leaves empty from the screener's own row and the quarterly table. USA: debt, P/E, yearly growth, return on
+ *  capital, free cash flow and a true four-quarter base (it was the latest quarter × 4, wrong for every seasonal company). India: a pledge.
+ *  A figure the source gave stays, except the ones named here as replaced. Pure. */
+export function completeFacts(f: SkyFacts, r: Record<string, any> | null | undefined, peer: PeerValue | null): SkyFacts {
+  const o: SkyFacts = { ...f, salesTtm: sum4(f.quarters?.sales), patTtm: sum4(f.quarters?.pat), peer, accounts: fin(r?.fsc), stage: fin(r?.stage), perf3m: fin(r?.perf3M), pledge: fin(r?.plg) };
+  if (f.market !== 'US') return o;
+  const ys = f.years?.sales || [], yp = f.years?.pat || [], n = ys.length, cagr = (a: number | null | undefined, b: number | null | undefined) => (a != null && b != null && a > 0 && b > 0 ? r1(((b / a) ** (1 / 3) - 1) * 100) : null);
+  if (o.salesTtm == null) { const mc = fin(r?.mc), ps = fin(r?.ps); if (mc && ps) o.salesTtm = Math.round(mc / ps); }
+  if (o.patTtm == null && o.salesTtm != null && fin(r?.nmTTM) != null) o.patTtm = r1((o.salesTtm * r!.nmTTM) / 100);
+  if (o.salesTtm != null && o.salesTtm > 0) { o.salesBase = Math.round(o.salesTtm); if (o.patTtm != null) o.patFy = Math.round(o.patTtm); if (fin(r?.fcfmT) != null) o.fcf = r1((o.salesTtm * r!.fcfmT) / 100); }
+  o.salesGrowthFy ??= n >= 2 && ys[n - 1] != null && ys[n - 2] ? pctChange(ys[n - 1], ys[n - 2]) : fin(r?.revAYoY);
+  o.salesCagr3y ??= cagr(ys[n - 4], ys[n - 1]); o.profitCagr3y ??= cagr(yp[n - 4], yp[n - 1]);
+  o.roce = fin(r?.roceTTM) ?? o.roce;
+  o.debtToEquity ??= fin(r?.de);
+  { const nd = fin(r?.netDebt), c = fin(r?.cash); if (o.borrowings == null && nd != null && c != null) o.borrowings = Math.max(0, r1(nd + c)!); }
+  o.pe ??= o.mcap && o.patTtm != null && o.patTtm > 0 ? r1(o.mcap / o.patTtm) : fin(r?.pe);
+  return o;
 }
 
 /** Pure: the cached SEC row (us-thesis:facts) and the estimate trend rows into SkyFacts. Null when the row has no figures. */
