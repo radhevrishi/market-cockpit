@@ -19,6 +19,7 @@ import TickerExportToolbar from '@/components/TickerExportToolbar';
 import { CbMarkControl, CbMarkBadge, CbMarkFilterRow, CbRejectedToggle, useDecisionsMap } from '@/components/CbMarkControl';
 import { applyCbMarks, cbMarkReader, type CbMarkFilter } from '@/lib/cb-decisions';
 import { EarningsCardComponent, CoverageStatsBar, type EarningsScanCard } from '@/components/EarningsScanCard';
+import { PhoneMore } from '@/components/PhoneMore';
 import { ConvictionTable, ConvictionRow } from './ConvictionTable';
 import { useDebtEquityEntries } from '@/lib/use-debt-equity';   // zzz1068
 import { useCbFounderMoat } from '@/lib/use-cb-founder-moat';   // zzz1231
@@ -2218,9 +2219,9 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                   ⭐ BLOCKBUSTER · {blockbusters.length}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  {blockbusters.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                  <PhoneMore items={blockbusters}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
-                    : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}
+                    : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}</PhoneMore>
                 </div>
               </div>
             )}
@@ -2234,9 +2235,9 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                   🟢 STRONG · {strongs.length}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${density === 'ultra' ? 300 : density === 'compact' ? 340 : 380}px, 1fr))`, gap: density === 'ultra' ? 6 : 10 }}>
-                  {strongs.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
+                  <PhoneMore items={strongs}>{(part) => part.map((e) => { const ck = cbCheckOf.get(e); return ck?.state === 'unknown'
                     ? <div key={e.ticker}><div data-testid="cb-row-not-checked" style={{ fontSize: 11, fontWeight: 700, color: 'var(--mc-text-3)', padding: '0 4px 2px' }}>◌ {notCheckedText(ck.missing)} — shown, not failed</div><ConvictionRow entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} /></div>
-                    : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}
+                    : <ConvictionRow key={e.ticker} entry={e} onRemove={onRemove} density={density} radarEntry={radarMap.get(String(e.ticker || '').toUpperCase())} markSlot={markSlotFor(e)} markBadge={<CbMarkBadge mark={markReader(e.ticker).mark} />} dimmed={isDimmed(e)} />; })}</PhoneMore>
                 </div>
               </div>
             )}

@@ -19,6 +19,7 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { PhoneMore } from '@/components/PhoneMore';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { useDebtEquityEntries, DebtEquityContext, type DeIndex } from '@/lib/use-debt-equity';   // zzz1068 · zzz1077
 import { useCbFounderMoat } from '@/lib/use-cb-founder-moat';   // zzz1231
@@ -1856,14 +1857,14 @@ export default function UsConvictionBeatsPage() {
 
       {view === 'cards' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 12 }}>
-          {filtered.map((e) => {
+          <PhoneMore items={filtered}>{(part) => part.map((e) => {
             const k = cardKey(e);
             return (
               <BenchCard key={k} e={e} conf={confOf(e)} mark={markReader(e.ticker)}
                 open={openCards.has(k)} onToggle={() => toggleCard(k)}
                 onRemove={() => { removeUsConviction(e.bench_key || e.ticker); reload(); }} />
             );
-          })}
+          })}</PhoneMore>
         </div>
       ) : (
         <BenchTable rows={filtered} sort={sort} dir={sortDir} onSort={setSortKey} onRemove={(t) => { removeUsConviction(t); reload(); }} markOf={markReader} />

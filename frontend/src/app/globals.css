@@ -1508,6 +1508,8 @@ html[data-theme="light"] .desktop-sidebar .mc-rail-star.starred { color: #D97706
   /* zzz1435: one line to swipe. Class repeated so it outranks the P0727 "every flex row wraps" rule. */
   .mc-swipe-mobile.mc-swipe-mobile.mc-swipe-mobile.mc-swipe-mobile { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .mc-swipe-mobile > * { flex: none; white-space: nowrap; }
+  /* zzz1439: a tick box stays on one line with its company name in a table row (the wrap rule put it above the ticker). */
+  main td:not(#_#_) [style*="flex"]:has(> input[type="checkbox"]) { flex-wrap: nowrap !important; }
   /* A desktop "app" layout (fixed-height column with its own inner scroller)
      flows with the page instead — on a phone the header alone is taller than
      the screen and the inner scroller was squeezed to nothing. */

@@ -8,7 +8,7 @@
 // retrievable site-wide (Stock Sheet, Multibagger, Earnings Hub all read
 // from the same store).
 //
-// Two main views:
+// Views (zzz1439 — 📚 All companies comes first: guidance and documents the site collected itself):
 //   1. UPLOAD — paste / drop text per ticker; auto-extract guidance
 //      preview before saving.
 //   2. GUIDANCE TABLE — flat list across all stored companies (mirrors the
@@ -18,18 +18,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Upload, Trash2, Search, RefreshCw } from 'lucide-react';
+import CompanyLibrary from '@/components/company-library/CompanyLibrary';
 import { extractGuidance, categoryLabel, type GuidanceItem } from '@/lib/company-intel/guidance-extractor';
 // PATCH 0581 — Capacity-utilization extractor (§17.4 B-6)
 import { extractCapacity, summarizeCapacity, type CapacityMention } from '@/lib/capacity-util-extractor';
 
-const BG = '#0A0E1A';
-const CARD = '#0D1623';
-const BORDER = '#1A2540';
-const TEXT = '#E6EDF3';
-const DIM = '#8A95A3';
-const ACCENT = '#22D3EE';
+const BG = 'var(--mc-bg-0)';
+const CARD = 'var(--mc-bg-1)';
+const BORDER = 'var(--mc-border-1)';
+const TEXT = 'var(--mc-text-1)';
+const DIM = 'var(--mc-text-3)';
+const ACCENT = 'var(--mc-cyan)';
 
-type Tab = 'upload' | 'table' | 'drilldown';
+type Tab = 'library' | 'upload' | 'table' | 'drilldown';
 
 // PATCH 0569 (UX #8) — Sample company shown only when the corpus is
 // empty. Demonstrates what the table will look like once the user
@@ -80,7 +81,7 @@ interface IntelCorpus {
 }
 
 export default function CompanyIntelPage() {
-  const [tab, setTab] = useState<Tab>('table');
+  const [tab, setTab] = useState<Tab>('library');
   const [rows, setRows] = useState<TableRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -222,26 +223,20 @@ export default function CompanyIntelPage() {
   }, [rows, search]);
 
   return (
-    <div style={{ minHeight: '100%', background: BG, color: TEXT, padding: '20px 24px' }}>
+    <div style={{ minHeight: '100%', background: BG, color: TEXT, padding: 'clamp(10px, 2.5vw, 20px) clamp(8px, 2.5vw, 24px)' }}>
       <div style={{ maxWidth: 1500, margin: '0 auto' }}>
         {/* ── Header ─────────────────────────────────────────────────── */}
         <div style={{ marginBottom: 16 }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>📚 Company Intelligence</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 12, color: DIM, maxWidth: 900, lineHeight: 1.5 }}>
-            Upload concall transcripts, earnings PPTs, guidance docs per ticker.
-            All data persists across sessions and is available site-wide. Re-uploads
-            merge into the existing corpus (no overwrites). Guidance items (revenue,
-            EBITDA, capex, operating leverage, peak revenue, order book) are auto-extracted
-            with source quotes preserved for auditability.
-          </p>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900 }}>📚 Company library</h1>
         </div>
 
         {/* ── Tab bar ────────────────────────────────────────────────── */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
           {[
-            { id: 'table' as Tab, label: '📋 Guidance Table', desc: 'all stored companies' },
-            { id: 'upload' as Tab, label: '⬆ Upload Document', desc: 'transcripts / PPTs / guidance' },
-            { id: 'drilldown' as Tab, label: '🔎 Company Drilldown', desc: 'pick a ticker, see full corpus' },
+            { id: 'library' as Tab, label: '📚 All companies', desc: 'guidance and documents the site collected' },
+            { id: 'table' as Tab, label: '📋 My uploads', desc: 'companies you added documents for' },
+            { id: 'upload' as Tab, label: '⬆ Add a document', desc: 'transcripts / PPTs / guidance' },
+            { id: 'drilldown' as Tab, label: '🔎 One upload', desc: 'everything stored from your uploads for one company' },
           ].map(t => {
             const active = tab === t.id;
             return (
@@ -252,7 +247,7 @@ export default function CompanyIntelPage() {
                 style={{
                   padding: '8px 14px', borderRadius: 8,
                   border: `1px solid ${active ? ACCENT : BORDER}`,
-                  background: active ? `${ACCENT}20` : 'transparent',
+                  background: active ? `color-mix(in srgb, var(--mc-cyan) 13%, transparent)` : 'transparent',
                   color: active ? ACCENT : DIM,
                   fontSize: 13, fontWeight: 700, cursor: 'pointer',
                 }}
@@ -262,13 +257,15 @@ export default function CompanyIntelPage() {
           <button
             onClick={loadIndex}
             disabled={loading}
-            title="Reload guidance table"
-            style={{ marginLeft: 'auto', padding: '6px 12px', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'transparent', color: DIM, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            title="Reload my uploads"
+            style={{ marginLeft: 'auto', padding: '6px 12px', borderRadius: 6, border: `1px solid ${BORDER}`, background: 'transparent', color: DIM, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: tab === 'library' ? 'none' : 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             <RefreshCw size={12} style={{ animation: loading ? 'spin 0.8s linear infinite' : 'none' }} /> RELOAD
             <style>{`@keyframes spin{to{transform:rotate(360deg);}}`}</style>
           </button>
         </div>
+
+        {tab === 'library' && <CompanyLibrary onUpload={() => setTab('upload')} />}
 
         {/* ── TABLE VIEW ──────────────────────────────────────────────── */}
         {tab === 'table' && (
@@ -297,7 +294,7 @@ export default function CompanyIntelPage() {
                   </p>
                   <button onClick={() => setTab('upload')} style={{
                     marginTop: 14, padding: '8px 18px', borderRadius: 6,
-                    background: `${ACCENT}15`, border: `1px solid ${ACCENT}60`, color: ACCENT,
+                    background: `color-mix(in srgb, var(--mc-cyan) 8%, transparent)`, border: `1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)`, color: ACCENT,
                     fontSize: 12, fontWeight: 700, cursor: 'pointer',
                   }}>⬆ Upload Your First Document</button>
                 </div>
@@ -381,7 +378,7 @@ export default function CompanyIntelPage() {
 
         {/* ── UPLOAD VIEW ─────────────────────────────────────────────── */}
         {tab === 'upload' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
             <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 8, padding: 16 }}>
               <h3 style={{ margin: '0 0 12px', fontSize: 14, color: TEXT, fontWeight: 700 }}>📤 Upload to corpus</h3>
               <div style={{ display: 'grid', gap: 10 }}>
@@ -535,7 +532,7 @@ export default function CompanyIntelPage() {
                 onKeyDown={(e) => { if (e.key === 'Enter' && drillTicker.trim()) loadCorpus(drillTicker.trim()); }}
               />
               <button onClick={() => drillTicker.trim() && loadCorpus(drillTicker.trim())}
-                style={{ padding: '8px 14px', borderRadius: 6, border: `1px solid ${ACCENT}`, background: `${ACCENT}20`, color: ACCENT, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                style={{ padding: '8px 14px', borderRadius: 6, border: `1px solid ${ACCENT}`, background: `color-mix(in srgb, var(--mc-cyan) 13%, transparent)`, color: ACCENT, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
                 Load
               </button>
               {drillTicker && (
@@ -569,7 +566,7 @@ export default function CompanyIntelPage() {
                 <p style={{ margin: '6px 0 0', fontSize: 12 }}>Switch to ⬆ Upload to add documents for this company.</p>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
                 {/* Guidance items */}
                 <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 8, padding: 16 }}>
                   <h3 style={{ margin: '0 0 12px', fontSize: 14, color: TEXT, fontWeight: 700 }}>
@@ -646,11 +643,11 @@ const inputStyle: React.CSSProperties = {
   padding: '8px 10px',
   borderRadius: 6,
   border: `1px solid ${BORDER}`,
-  background: '#0A1422',
+  background: 'var(--mc-bg-2)',
   color: TEXT,
   fontSize: 13,
   outline: 'none',
   boxSizing: 'border-box',
 };
-const th: React.CSSProperties = { padding: '10px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#8BA3C1', letterSpacing: '0.5px' };
+const th: React.CSSProperties = { padding: '10px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--mc-text-3)', letterSpacing: '0.5px' };
 const td: React.CSSProperties = { padding: '10px 12px', verticalAlign: 'middle' };

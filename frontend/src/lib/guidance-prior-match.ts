@@ -104,6 +104,10 @@ export function growthStatementHold(statement: string | null | undefined, family
     return 'collections / pre-sales, not revenue';
   if (/\bpost[- ](?:merger|acquisition|amalgamation)\b|\bincluding (?:the )?(?:acquisition|merger|acquired)\b|\bwith (?:the )?(?:acquisition|merger) of\b/i.test(t))
     return 'includes a merger / acquisition — not the same business growing';
+  // zzz1439 — Salzer: "In EV space, through …, our associate company, we have sold …" was read as the whole company doubling
+  if (/\b(?:our|an|the) associate compan(?:y|ies)\b/i.test(t) && !/\bconsolidated\b/i.test(t)) return 'about an associate company, not the company itself';
+  if (family === 'REVENUE' && /\bpipeline\b/i.test(t) && !/\b(?:revenues?|turnover|sales|top ?line|income)\b/i.test(t)) return 'an order pipeline, not sales';
+  if (family === 'REVENUE' && /\bas (?:overall )?exports\b|\bexports? (?:will|to|should|would) (?:grow|increase)\b/i.test(t)) return 'exports only, not all sales';
   // a slide row ("Revenue from Operation ₹875 – 910 Cr") takes its year from the slide; only a very large worked-out jump needs the year in the sentence
   if (workedGrowthPct != null && workedGrowthPct >= 150 && !/\bFY ?'?\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:this|next|current|coming|following) (?:financial )?year\b|\bper (?:year|annum)\b|\bannual\b|\byear\b|\bquarter\b|\bQ[1-4]\b|\b'\d{2}\b|\bH[12]\b/i.test(t))
     return 'the sentence names no year — the year was assumed, so the growth worked out from it is not used';

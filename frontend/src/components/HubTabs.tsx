@@ -51,7 +51,7 @@ export default function HubTabs({ pathname, search }: { pathname: string; search
       {pathname !== '/market-leadership' && at?.tab.more?.length ? (
         <div style={{ display: 'flex', gap: 10, overflowX: 'auto', alignItems: 'center', fontSize: 12 }}>
           <span style={{ color: 'var(--mc-text-4)', fontWeight: 800 }}>{at.tab.label.toUpperCase()} ›</span>
-          <NavLink href={at.tab.href} style={{ color: linkOn(at.tab.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(at.tab.href) ? 900 : 600, textDecoration: 'none' }}>main</NavLink>
+          <NavLink href={at.tab.href} style={{ color: linkOn(at.tab.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(at.tab.href) ? 900 : 600, textDecoration: 'none' }}>Main page</NavLink>
           {at.tab.more.map((m) => /^https?:/.test(m.href) ? <a key={m.href} href={m.href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-text-3)', fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</a> : <NavLink key={m.href} href={m.href} style={{ color: linkOn(m.href) ? 'var(--mc-cyan)' : 'var(--mc-text-3)', fontWeight: linkOn(m.href) ? 900 : 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{m.label}</NavLink>)}
         </div>
       ) : null}

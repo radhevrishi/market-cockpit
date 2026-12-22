@@ -253,7 +253,7 @@ function IssueRow({ x, open, onToggle }: { x: WarrantIssue; open: boolean; onTog
         <td style={td}>{rs(x.issuePrice)}</td>
         <td style={td}>{rs(x.cmp)}</td>
         <td style={{ ...td, color: itmCol, fontWeight: 800 }}>{pct(x.inTheMoneyPct)}</td>
-        <td style={td}>{cr(x.sizeCr)}</td>
+        <td style={td}>{cr(x.sizeCr)}{x.sizeConflict && <div style={{ fontSize: 11, color: C.amber }}>check: warrants × price = {cr(x.sizeConflict.worked)}</div>}</td>
         <td style={{ ...td, fontSize: 12.5 }}>{x.upfrontCr != null ? `${cr(x.upfrontCr)} · ${cr(x.balanceCr)}` : '—'}</td>
         <td style={{ ...td, color: dlCol, whiteSpace: 'nowrap' }}>{x.deadline ? <>{day(x.deadline)}<div style={{ fontSize: 11 }}>{x.daysLeft == null ? '' : x.daysLeft >= 0 ? `${x.daysLeft} days` : 'deadline passed'}</div></> : '—'}</td>
         <td style={{ ...td, textAlign: 'left', fontSize: 12.5 }}>{x.promoter ? <span style={{ color: C.green, fontWeight: 800 }}>Promoter{x.promoterPct != null ? ` ${Math.round(x.promoterPct)}%` : ''}</span> : x.externalInvestor ? 'Investor' : <span style={{ color: C.muted }}>Not named</span>}<div style={{ color: C.muted, fontSize: 11.5 }}>{x.capitalUse === 'UNKNOWN' ? '' : x.capitalUse.replace(/_/g, ' ').toLowerCase()}</div></td>
@@ -313,7 +313,7 @@ function IssueCard({ x, open, onToggle }: { x: WarrantIssue; open: boolean; onTo
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px 8px', marginTop: 10 }}>
         {cell('Warrant price', rs(x.issuePrice))}{cell('Price now', rs(x.cmp))}{cell('In the money', pct(x.inTheMoneyPct), itmCol)}
-        {cell('Issue size', cr(x.sizeCr))}{cell('Still to come', cr(x.balanceCr))}{cell('Convert by', day(x.deadline), x.daysLeft != null && x.daysLeft <= 120 ? C.amber : C.text)}
+        {cell(x.sizeConflict ? 'Issue size (filing)' : 'Issue size', cr(x.sizeCr))}{x.sizeConflict && cell('Warrants × price', cr(x.sizeConflict.worked), C.amber)}{cell('Still to come', cr(x.balanceCr))}{cell('Convert by', day(x.deadline), x.daysLeft != null && x.daysLeft <= 120 ? C.amber : C.text)}
       </div>
       <button type="button" onClick={onToggle} aria-expanded={open} style={{ marginTop: 10, width: '100%', minHeight: 40, border: `1px solid ${C.border2}`, borderRadius: 8, background: 'transparent', color: C.text2, font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{open ? 'Close' : `${x.promoter ? 'Promoter pays · ' : ''}Why and filings`}</button>
       {open && <div style={{ marginTop: 10, overflowWrap: 'anywhere' }}><IssueDetail x={x} /></div>}
@@ -325,7 +325,7 @@ function MoneyView({ all }: { all: WarrantIssue[] }) {
   const paid = all.filter((x) => !x.sharesOnly && (x.stage === 'ALLOTTED' || x.stage === 'CONVERTED') && x.balanceCr != null).sort((a, b) => (b.balanceCr || 0) - (a.balanceCr || 0));
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>Issues already allotted: the 75% balance the company receives when holders convert. In the money and close to the deadline usually means the cash arrives soon; under water means it may never come.</div>
+      <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>Issues already allotted: the 75% balance the company receives when holders convert. In the money and close to the deadline usually means the cash arrives soon; under water means it may never come. Issues where the filing does not say how much was converted, or where its total does not fit warrants × price, are left out.</div>
       <div style={{ overflowX: 'auto', border: `1px solid ${C.border}`, borderRadius: 8 }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>{['Company', 'Still to come', 'Paid so far', 'In the money', 'Days left', 'Converted shares', 'Verdict'].map((h, i) => <th key={h} style={{ ...th, textAlign: i === 0 || i === 6 ? 'left' : 'right' }}>{h}</th>)}</tr></thead>

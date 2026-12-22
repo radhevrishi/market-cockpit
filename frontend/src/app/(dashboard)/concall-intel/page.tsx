@@ -161,7 +161,7 @@ export default function ConcallIntelPage() {
         marginBottom: 14,
         fontSize: 11,
         color: 'var(--mc-text-2)',
-        display: 'flex',
+        display: tab === 'library' ? 'none' : 'flex',
         flexWrap: 'wrap',
         alignItems: 'center',
         gap: 6,
@@ -210,7 +210,7 @@ export default function ConcallIntelPage() {
           { id: 'analytics', label: '📊 Analytics',   hint: 'Institutional-format consolidated dashboard' },
           { id: 'transform', label: '🚀 Transformation', hint: 'Multibagger transformation-hunting framework — auto-radar runs on any analysed transcript' },
           { id: 'radar',     label: '🔭 Radar',          hint: 'Auto-scans EVERY concall in the live feed for transformation patterns — ranked leaderboard, no pasting' },
-          { id: 'library',   label: '📚 Company library', hint: 'Your uploaded transcripts and decks per company, the guidance table and capacity use (was Company Intelligence)' },
+          { id: 'library',   label: '📚 Company library', hint: 'What every company says about its own growth, with its words and the documents, plus your own uploads' },
         ] as const).map((t) => {
           const isActive = tab === t.id;
           return (

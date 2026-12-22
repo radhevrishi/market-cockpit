@@ -112,6 +112,16 @@ export default function DocumentSearchPage() {
     setLoading(false);
   };
 
+  // zzz1439 — ?q= and ?tickers= from other pages (the company library): fill the form and search once
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search); const text = sp.get('q'), tk = sp.get('tickers');
+    if (tk) setTickersText(tk.toUpperCase().replace(/[^A-Z0-9&,. -]/g, '').slice(0, 200));
+    if (text && text.trim().length > 1) { setQ(text.slice(0, 200)); setAuto(true); }
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (auto) { setAuto(false); void run(q); } }, [auto]);
+
   // group passages by company, in the order of each company's best passage
   const groups = useMemo(() => {
     const m = new Map<string, Hit[]>();

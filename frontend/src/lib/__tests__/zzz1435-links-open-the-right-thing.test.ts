@@ -13,6 +13,8 @@ const PAGES: Record<string, [string, string[]]> = {
   '/news': [`${D}/news/page.tsx`, ['search']],
   '/screener': [`${D}/screener/page.tsx`, ['q', 'sector']],
   '/us-conviction-beats': [`${D}/us-conviction-beats/page.tsx`, ['q']],
+  '/search-docs': [`${D}/search-docs/page.tsx`, ['q', 'tickers']],
+  '/company-lab': [`${D}/company-lab/page.tsx`, ['add']],
   '/guidance-upgrades': ['src/components/guidance-upgrades/GuBoard.tsx', ['q']],
 };
 test('zzz1435: a parameter used in links to these pages is read by the page (a link to one stock opened another stock)', () => {

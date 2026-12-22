@@ -977,9 +977,9 @@ export function MultibaggerAnalytics({
         <div style={{ fontSize: 36, marginBottom: 12 }}>{noDataAnywhere ? '📊' : '⚠️'}</div>
         {noDataAnywhere ? (
           <>
-            <p style={{ margin: 0, fontWeight: 700, color: 'var(--mc-text-1)' }}>No Multibagger data uploaded yet</p>
+            <p style={{ margin: 0, fontWeight: 700, color: 'var(--mc-text-1)' }}>The lists are not on this device yet</p>
             <p style={{ margin: '8px 0 16px', fontSize: 12, lineHeight: 1.5, maxWidth: 480, marginLeft: 'auto', marginRight: 'auto' }}>
-              Upload your Screener.in CSV (India) or TradingView CSV (USA) on the ranking tabs.
+              Open the India or the USA list once. It fills itself from the site's own stock data in a few seconds, no file needed. After that this page has the figures. Your own CSV files still work there too.
             </p>
           </>
         ) : (
@@ -1000,11 +1000,11 @@ export function MultibaggerAnalytics({
           <button onClick={() => onSwitchTab('excel')} style={{
             padding: '6px 14px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--mc-bullish) 38%, transparent)',
             background: 'color-mix(in srgb, var(--mc-bullish) 8%, transparent)', color: 'var(--mc-bullish)', fontSize: 12, fontWeight: 700, cursor: 'pointer',
-          }}>🇮🇳 India tab</button>
+          }}>🇮🇳 Open the India list</button>
           <button onClick={() => onSwitchTab('usa')} style={{
             padding: '6px 14px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)',
             background: 'color-mix(in srgb, var(--mc-cyan) 8%, transparent)', color: 'var(--mc-cyan)', fontSize: 12, fontWeight: 700, cursor: 'pointer',
-          }}>🇺🇸 USA tab</button>
+          }}>🇺🇸 Open the USA list</button>
           {dataExistsElsewhere && (
             <button onClick={() => setScope('BOTH')} style={{
               padding: '6px 14px', borderRadius: 6, border: '1px solid #8B5CF640',

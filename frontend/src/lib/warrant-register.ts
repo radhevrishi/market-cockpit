@@ -40,6 +40,17 @@ export interface WarrantSignal {
   sharesOnly: boolean;
 }
 
+/** zzz1439: filings that only REPORT on an issue (monitoring agency, use of proceeds, trading approval). They are not a new
+ *  proposal: read as one, each quarter's report restarted a finished issue. */
+const REPORT_ONLY = /\bmonitoring\s+agency\b|\butili[sz]ation\s+of\s+(?:the\s+)?(?:\S+\s+){0,3}proceeds\b|\bregulation\s+32\b|\b(?:trading|listing)\s+(?:and\s+trading\s+)?approval\b|\bstatement\s+of\s+deviation\b/i;
+/** A results filing whose PDF mentions warrants: usually a note about an older issue, sometimes a new one. */
+const RESULTS_NOTE = /\bfinancial\s+results?\b/i;
+export function filingRole(subject: string, detail = ''): 'EVENT' | 'REPORT' | 'RESULTS' {
+  const t = `${subject || ''}. ${detail || ''}`;
+  if (REPORT_ONLY.test(t)) return 'REPORT';
+  return RESULTS_NOTE.test(t) && !WARRANT.test(t) && !PREF.test(t) ? 'RESULTS' : 'EVENT';
+}
+
 /** The stage a filing's text describes, or null when it is not about equity warrants / a preferential issue. */
 export function warrantStage(text: string): WarrantStage | null {
   const t = (text || '').replace(/\s+/g, ' ');
@@ -137,6 +148,10 @@ export interface WarrantIssue {
   inTheMoneyPct: number | null;
   warrants: number | null;
   sizeCr: number | null;
+  /** the filing's own total and warrants × price differ by more than 10% (both in ₹ Cr) */
+  sizeConflict?: { stated: number; worked: number } | null;
+  /** the only trace is a results filing whose PDF mentions warrants */
+  resultsOnly?: boolean;
   /** 25% received at allotment / 75% still to come on conversion — ₹ Cr, only once allotted */
   upfrontCr: number | null;
   balanceCr: number | null;
@@ -236,6 +251,7 @@ export function scoreIssue(x: Omit<WarrantIssue, 'score' | 'verdict' | 'reasons'
   if (x.redFlags.some((f) => /governance|pledge|default|sebi\s+order|forensic/i.test(f))) return { score, verdict: 'RISK', reasons: [...x.redFlags.slice(0, 2), ...reasons] };
   // unknown is not weak: with no price and no allottee read from the filing, keep it on watch and say why
   if (x.issuePrice == null && !x.promoter && !x.externalInvestor) return { score, verdict: 'WATCH', reasons: ['Terms not read from the filing yet (price, who subscribes) — open the filing', ...reasons.filter((r) => r !== 'No promoter named')] };
+  if (x.resultsOnly) return { score, verdict: 'WATCH', reasons: ['Only mentioned inside a results filing — may be an older issue, open the filing', ...reasons] };
   const verdict: IssueVerdict = score >= 70 ? 'STRONG' : score >= 55 ? 'GOOD' : score >= 40 ? 'WATCH' : 'WEAK';
   return { score, verdict, reasons };
 }
@@ -264,6 +280,11 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
       .filter((e) => { const k = `${e.date}|${e.subject}|${(e.detail || '').slice(0, 60)}`; if (seen.has(k)) return false; seen.add(k); return true; })
       .sort((a, b) => a.date.localeCompare(b.date));
     if (!timeline.length) continue;
+    // reports never carry a stage; a results filing only when the company has nothing clearer
+    for (const e of timeline) if (filingRole(e.subject, e.detail) === 'REPORT') e.stage = null;
+    if (!timeline.some((e) => e.stage)) continue;   // nothing happened to an issue in this window, it was only reported on
+    const clear = timeline.some((e) => e.stage && filingRole(e.subject, e.detail) === 'EVENT');
+    if (clear) for (const e of timeline) if (filingRole(e.subject, e.detail) === 'RESULTS') e.stage = null;
     const staged = timeline.filter((e) => e.stage);
     // furthest stage reached (a later "proposal" for a NEW issue after a conversion restarts the cycle)
     let stage: WarrantStage = 'PROPOSED';
@@ -283,20 +304,32 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
     const cycleStart = timeline[cycle]?.date ?? '';
     const refPx = [...rows].filter((f) => f.filing_datetime >= cycleStart && fin(f.price?.at_filing) && f.price!.at_filing! > 0)
       .sort((a, b) => a.filing_datetime.localeCompare(b.filing_datetime))[0]?.price?.at_filing ?? null;
+    // an issue first seen when it is converted or lapses was priced long before: that day's close says nothing about its price
+    const oldIssue = (() => { const first = timeline.slice(cycle).find((e) => e.stage)?.stage; return first === 'CONVERTED' || first === 'LAPSED'; })();
     const okPrice = (f: RegisterFiling): number | null => {
       const p = f.details?.issue_price;
       if (!fin(p) || p <= 0) return null;
+      if (oldIssue) { const c = f.price?.at_filing ?? f.price?.cmp ?? cmp; return plausibleIssuePrice(p, c) ? p : null; }
       const byFiling = plausibleAtFiling(p, refPx ?? f.price?.at_filing);
       if (byFiling === false) return null;
       if (byFiling === null && !plausibleIssuePrice(p, f.price?.cmp ?? cmp)) return null;
       return p;
     };
-    const issuePrice = pick(okPrice);
+    // two filings of one old issue that name different prices: one is misread and we cannot tell which. A price more than 4× (or
+    // under ⅛ of) today's share price usually means a split or bonus since: the two cannot be compared.
+    const accepted = rows.map(okPrice).filter(fin);
+    const disagree = oldIssue && accepted.length > 1 && Math.max(...accepted) / Math.min(...accepted) > 1.1;
+    const picked = disagree ? null : pick(okPrice);
+    const issuePrice = picked != null && plausibleIssuePrice(picked, cmp) ? picked : null;
     // premium / discount at issue = warrant price vs the close on that filing's day (never vs today's price)
-    const premiumAtIssue = pick((f) => { const p = okPrice(f); const a = refPx ?? f.price?.at_filing; return p != null && fin(a) && a > 0 ? (p / a - 1) * 100 : null; });
+    const premiumAtIssue = oldIssue ? null : pick((f) => { const p = okPrice(f); const a = refPx ?? f.price?.at_filing; return p != null && fin(a) && a > 0 ? (p / a - 1) * 100 : null; });
     const warrants = pick((f) => (fin(f.details?.warrant_count) && f.details!.warrant_count! > 0 ? f.details!.warrant_count : null));
     const sizeStated = pick((f) => (fin(f.details?.total_size_cr) && f.details!.total_size_cr! > 0 ? f.details!.total_size_cr : null));
-    const sizeCr = sizeStated ?? (issuePrice && warrants ? (issuePrice * warrants) / 1e7 : null);
+    // zzz1439: the 25% / 75% split belongs to the warrants alone. When the filing's total and warrants × price disagree, one of
+    // them covers something else (shares in the same issue, a misread count): show the total, never a balance made from it.
+    const sizeWorked = issuePrice && warrants ? (issuePrice * warrants) / 1e7 : null;
+    const sizeCr = sizeStated ?? sizeWorked;
+    const sizeConflict = sizeStated != null && sizeWorked != null && Math.abs(sizeWorked / sizeStated - 1) > 0.1 ? { stated: sizeStated, worked: sizeWorked } : null;
     const allot = timeline.slice(cycle).find((e) => e.stage === 'ALLOTTED');
     const allottedOn = allot ? allot.date : null;
     const deadline = allottedOn ? addMonths(allottedOn, CONVERSION_MONTHS) : null;
@@ -306,8 +339,10 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
     const paidStage = stage === 'ALLOTTED' || stage === 'CONVERTED';
     const sharesOnly = rows.every((f) => f.shares_only ?? !WARRANT.test(`${f.subject} ${f.detail || ''}`)) && !rows.some((f) => (f.details?.warrant_count ?? 0) > 0);
     // for plain preferential SHARES the whole amount is paid at once
-    const upfrontCr = paidStage && sizeCr ? (sharesOnly ? sizeCr : sizeCr * 0.25) : null;
-    let balanceCr = paidStage && sizeCr && !sharesOnly ? sizeCr * 0.75 : null;
+    const upfrontCr = paidStage && sizeCr && !(sizeConflict && !sharesOnly) ? (sharesOnly ? sizeCr : sizeCr * 0.25) : null;
+    let balanceCr = paidStage && sizeCr && !sharesOnly && !sizeConflict ? sizeCr * 0.75 : null;
+    // converted, but not how many (or tranches from before our window): what is still to come cannot be known
+    if (stage === 'CONVERTED' && (oldIssue || !sharesConverted || !issuePrice)) balanceCr = null;
     if (balanceCr != null && sharesConverted && issuePrice) balanceCr = Math.max(0, balanceCr - (sharesConverted * issuePrice * 0.75) / 1e7);
     const base = {
       symbol: sym,
@@ -318,7 +353,7 @@ export function buildWarrantRegister(filings: RegisterFiling[], now = new Date()
       timeline,
       issuePrice, cmp,
       inTheMoneyPct: issuePrice && cmp ? (cmp / issuePrice - 1) * 100 : null,
-      warrants, sizeCr, upfrontCr, balanceCr, allottedOn, deadline,
+      warrants, sizeCr, sizeConflict: sharesOnly ? null : sizeConflict, resultsOnly: !clear, upfrontCr, balanceCr, allottedOn, deadline,
       daysLeft: paidStage && !sharesOnly ? daysLeft : null,
       sharesConverted,
       promoter: rows.some((f) => !!f.details?.is_promoter_subscribed),

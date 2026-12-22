@@ -3,6 +3,7 @@
 // Data: /api/v1/rs-scanner (lib/rs-scanner — the stock-screener snapshot). Small / mid by default; a missing figure shows "—"
 // and never passes a preset.
 import { useEffect, useMemo, useState } from 'react';
+import { usePhone } from '@/lib/use-phone';
 import ScreenProof from '@/components/ScreenProof';
 import { PRESETS, filterRows, MIN_TRADED, type RsPreset, type RsRow, type RsGroup } from '@/lib/rs-scanner/core';
 
@@ -71,6 +72,9 @@ export default function RsScannerPage() {
   }, [data, preset, includeLarge, liquidOnly, market, q, sortK, desc]);
   const counts = useMemo(() => { const m = new Map<string, number>(); if (data?.rows) for (const p of PRESETS) m.set(p.id, filterRows(data.rows, { preset: p.id, includeLarge, minTraded: liquidOnly ? MIN_TRADED[market] : null }).length); return m; }, [data, includeLarge, liquidOnly, market]);
   const groups: RsGroup[] = data?.groups || [];
+  const phone = usePhone();
+  const [shownN, setShownN] = useState(40);
+  useEffect(() => { setShownN(40); }, [market, preset, includeLarge, liquidOnly, q, sortK, desc]);
   const withLine = useMemo(() => (data?.rows || []).filter((r: RsRow) => r.rslD != null).length, [data]);
   const chip = (on: boolean, color = C.cyan): React.CSSProperties => ({ padding: '5px 11px', borderRadius: 8, fontSize: 12.5, fontWeight: 800, cursor: 'pointer', border: `1px solid ${on ? color : C.border}`, background: on ? `color-mix(in srgb, ${color} 14%, transparent)` : 'transparent', color: on ? color : C.muted });
   const money = (v: number | null) => (v == null ? '—' : market === 'IN' ? `₹${v >= 100 ? Math.round(v) : v.toFixed(1)} Cr` : `$${v >= 100 ? Math.round(v) : v.toFixed(1)}M`);
@@ -104,6 +108,28 @@ export default function RsScannerPage() {
             RS line known for {withLine} of {data.rows.length} (filled in as each company's prices are re-read; a company without it shows "—" and never passes an RS-line preset) · {data.past?.note}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10, alignItems: 'start' }}>{/* zzz1432: side by side on a computer, under each other on a phone */}
+            {phone ? (
+              /* zzz1439: the 11-column table needed sideways scrolling on a phone; one card a company says the same in sentences */
+              <div style={{ flex: '1 1 100%', minWidth: 0, display: 'grid', gap: 8 }} data-testid="rs-cards">
+                <label style={{ fontSize: 13, color: C.muted }}>Order <select value={`${sortK}|${desc ? 1 : 0}`} onChange={(e) => { const [k, d] = e.target.value.split('|'); setSortK(k as SortK); setDesc(d === '1'); }} style={{ fontSize: 14, padding: '6px 8px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.bg, color: C.text }}>
+                  {COLS.filter((c) => c.k).flatMap((c) => [<option key={`${c.k}1`} value={`${c.k}|1`}>{c.label} (strongest first)</option>, <option key={`${c.k}0`} value={`${c.k}|0`}>{c.label} (weakest first)</option>])}
+                </select></label>
+                {rows.slice(0, shownN).map((r) => (
+                  <a key={r.t} href={`/charts?m=${market}&t=${encodeURIComponent(r.t)}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 10, padding: 12, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg, textDecoration: 'none', color: C.text2, fontSize: 13.5, lineHeight: 1.45 }}>
+                    <span style={{ minWidth: 0 }}>
+                      <b style={{ color: C.text, fontSize: 15 }}>{r.t}</b>{r.rslLead && <b style={{ marginLeft: 6, fontSize: 11, color: C.green }}>LEADS PRICE</b>}{r.large && <span style={{ marginLeft: 6, fontSize: 11, color: C.dim }}>LARGE</span>}
+                      <span style={{ display: 'block', color: C.muted, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.n || ''}{r.ind ? ` · ${r.ind}` : ''}</span>
+                    </span>
+                    <span style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><b style={{ fontSize: 20, color: (r.rs ?? 0) >= 80 ? C.green : (r.rs ?? 0) >= 60 ? C.cyan : C.muted }}>{r.rs ?? '—'}</b><span style={{ display: 'block', fontSize: 11.5, color: C.dim }}>RS of 99</span></span>
+                    <span style={{ gridColumn: '1 / -1', marginTop: 4 }}>
+                      Rank <b style={{ color: (r.rs1w ?? 0) > 0 ? C.green : (r.rs1w ?? 0) < 0 ? C.red : C.muted }}>{sgn(r.rs1w)}</b> in a week, <b style={{ color: (r.rs4w ?? 0) > 0 ? C.green : (r.rs4w ?? 0) < 0 ? C.red : C.muted }}>{sgn(r.rs4w)}</b> in four · Stage <b style={{ color: r.stage === 2 ? C.green : r.stage === 4 ? C.red : C.text2 }}>{r.stage ?? '—'}{r.stage === 2 && r.health === 0 ? ' weak' : ''}</b> · {r.hiGap == null ? 'high —' : `${r.hiGap}% from 52-week high`}
+                      <span style={{ display: 'block', color: C.muted }}>RS line high {r.rslD == null ? '—' : r.rslD === 0 ? 'today' : `${r.rslD} sessions ago`} · group {r.grpRank != null ? `#${r.grpRank}` : '—'} · moves {r.adr == null ? '—' : `${r.adr.toFixed(1)}%`} a day · {money(r.traded)} traded · last <b style={{ color: (r.chg ?? 0) >= 0 ? C.green : C.red }}>{r.chg == null ? '—' : `${r.chg > 0 ? '+' : ''}${r.chg.toFixed(1)}%`}</b></span>
+                    </span>
+                  </a>))}
+                {!rows.length && <div style={{ padding: 16, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 10 }}>No company passes this preset with these filters.{preset === 'rising' && data.past?.source === 'none' ? ' The rank change is not known yet (see the note above).' : ''}</div>}
+                {rows.length > shownN && <button type="button" onClick={() => setShownN((n) => n + 40)} style={{ ...chip(false), padding: 12 }}>Show 40 more ({rows.length - shownN} left)</button>}
+              </div>
+            ) : (
             <div style={{ flex: '3 1 540px', minWidth: 0, maxWidth: '100%', border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'auto', maxHeight: 'calc(100vh - 260px)', background: C.bg }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr>{COLS.map((c) => (
@@ -135,6 +161,7 @@ export default function RsScannerPage() {
               </table>
               {rows.length > 400 && <div style={{ padding: 8, fontSize: 12, color: C.dim }}>Showing the first 400 of {rows.length}.</div>}
             </div>
+            )}
             <div style={{ flex: '1 1 260px', minWidth: 0, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg, padding: 10 }}>
               <div style={{ fontWeight: 900, color: C.text, fontSize: 14 }}>Strongest industry groups</div>
               <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 6 }}>Median RS of the group's companies (3+ companies). Large companies count here.</div>
