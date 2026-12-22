@@ -1,6 +1,7 @@
 'use client';
 
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
+import { PhoneFold } from '@/components/PhoneFold';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getConvictionTickers } from '@/lib/conviction-beats';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';
@@ -1243,6 +1244,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             </div>
           </div>
           {/* Bucket + quick filters row */}
+          <PhoneFold label="Filters" note="bucket, sector, quality, P/E">
           <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
             <span style={{fontSize:F.xs,color:MUTED,fontWeight:700,letterSpacing:'0.5px'}}>BUCKET:</span>
             {(['ALL','CORE_COMPOUNDER','EMERGING_MULTIBAGGER','HIGH_RISK','MONITOR'] as const).map(b=>{
@@ -1647,6 +1649,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
               >⬇ CSV</button>
             )}
           </div>
+          </PhoneFold>
 
           {/* ── GAP 6: PORTFOLIO CONSTRUCTION PANEL ─────────────────────────── */}
           {(() => {

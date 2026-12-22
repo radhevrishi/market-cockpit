@@ -49,3 +49,13 @@ test('short texts', () => {
   const e = buildLibrary([rec('AAA', [pt({ statement: 'word '.repeat(80) }), pt({}), pt({})])], [], rows, 'IN')[0];
   assert.equal(listEntry(e).lines.length, 2); assert.ok(listEntry(e).lines[0].quote.length < 175); assert.equal(e.lines.length, 3);
 });
+
+test('zzz1440: a pace "for the next 5 years" stays yearly, an unclear total is held back', async () => {
+  const { totalToAnnual } = await import('../guidance-horizon');
+  const { growthStatementHold } = await import('../guidance-prior-match');
+  assert.equal(totalToAnnual('our target is to grow 15% to 20% for the next 5 years.', 15, 20, 'Next 5 years'), null);
+  assert.equal(totalToAnnual('we plan to grow 50% over the next 3 years', 50, 50, 'Next 3 years')!.low, 14.5);
+  assert.match(String(growthStatementHold('we are hopeful to grow more than 20% in next 2 to 3 years.', 'REVENUE', 6.3)), /a year or altogether/);
+  assert.equal(growthStatementHold('we plan to grow 50% over the next 3 years', 'REVENUE', 14.5), null);
+  assert.match(String(growthStatementHold('The total export sales which we are expecting this year is ₹750 crores.', 'REVENUE', -0.1)), /exports only/);
+});

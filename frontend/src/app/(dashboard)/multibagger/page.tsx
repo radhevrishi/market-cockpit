@@ -31,7 +31,9 @@ export default function MultibaggerPage() {
     if (typeof window === 'undefined') return 'analytics';
     try {
       const t = new URLSearchParams(window.location.search).get('tab') as MbTab | null;
-      return t && VALID_TABS.includes(t) ? t : 'analytics';
+      if (t && VALID_TABS.includes(t)) return t;
+      // zzz1440 — nothing on this device yet: open the India list (it fills itself) instead of an empty overview
+      return localStorage.getItem(STORAGE_KEY) || localStorage.getItem('mb_usa_scored_v1') ? 'analytics' : 'excel';
     } catch { return 'analytics'; }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -260,7 +262,7 @@ export default function MultibaggerPage() {
             <div>
               <h1 style={{fontSize:F.h1,fontWeight:900,color:PURPLE,margin:0}}>🚀 Multibagger Research Engine</h1>
               <p style={{fontSize:F.md,color:MUTED,margin:'5px 0 0'}}>
-                SQGLP (MOSL 100×) · Fisher 100-Bagger · Multibagger Framework · Upload Screener.in → instant institutional scoring
+                SQGLP (MOSL 100×) · Fisher 100-Bagger · Multibagger Framework · Scored from the site’s own stock data; your own Screener.in file still works
               </p>
             </div>
             {/* Tab-specific clear buttons — India and USA are independent datasets */}

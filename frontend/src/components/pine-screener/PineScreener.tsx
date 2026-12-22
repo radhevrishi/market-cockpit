@@ -555,7 +555,8 @@ export default function PineScreener() {
       if (x == null && y == null) return a.row.t.localeCompare(b.row.t);
       if (x == null) return 1;   // missing figures last, whichever way the column is sorted
       if (y == null) return -1;
-      return ((x as number) - (y as number)) * sort.dir || a.row.t.localeCompare(b.row.t);
+      // zzz1440 — equal figures (dozens of companies share shape score 100): the more traded company first, not the alphabet
+      return ((x as number) - (y as number)) * sort.dir || (turnoverOf(b.row, market) ?? -1) - (turnoverOf(a.row, market) ?? -1) || a.row.t.localeCompare(b.row.t);
     });
   }, [sort, market]);
   const sorted = useMemo(() => sortHits(hits), [hits, sortHits]);
@@ -1111,6 +1112,11 @@ export default function PineScreener() {
                   <b style={{ fontSize: 13, color: C.text1 }} aria-busy={!snap && !err} data-testid="match-count" data-batch={batchId} data-rows={shown.length}>{!snap ? (err ? '' : 'Loading…') : qRebuild.state === 'none' ? 'Matches cannot be determined yet' : qRebuild.state === 'partial' ? `${hits.length} companies match so far` : `${hits.length} companies match`}</b>
                 </div>
                 {/* zzz1011 — eligible / evaluated / matched / unavailable for this screen on this list */}
+                {/* zzz1440 — his size rule in one tap: small and mid companies that trade enough to get in and out */}
+                {(() => { const L = market === 'US' ? { mcMin: 300, mcMax: 10_000, turnMin: 5 } : { mcMin: 500, mcMax: 30_000, turnMin: 5 };
+                  const on = q.mcMin === L.mcMin && q.mcMax === L.mcMax && q.turnMin === L.turnMin;
+                  return <button type="button" className="pnx-btn" aria-pressed={on} data-on={on} style={on ? { borderColor: C.green, color: C.green } : undefined} onClick={() => change(on ? { mcMin: null, mcMax: null, turnMin: null } : L)}
+                    title={market === 'US' ? 'Market value $300 million to $10 billion, at least $5 million traded a day' : 'Market value ₹500 to ₹30,000 crore, at least ₹5 crore traded a day'}>{on ? '✓ ' : ''}Small + mid, easy to trade</button>; })()}
                 {funnel ? <FunnelStrip f={funnel} rebuilding={qRebuild.state === 'none'} /> : <div className="pnx-funnel" aria-hidden>{[0, 1, 2, 3].map((k) => <div key={k}><span className="pnx-skel" style={{ width: 46, height: 16 }} /><span className="pnx-skel" style={{ width: 60, height: 8, marginTop: 4 }} /></div>)}</div>}
               </div>
               {family ? (

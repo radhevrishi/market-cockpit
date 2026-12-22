@@ -113,6 +113,8 @@ export function totalToAnnual(quote: string | null | undefined, low: number | nu
     const phrase = (/(?:doubl\w*|tripl\w*|\d(?:\.\d)?\s?x|two[- ]fold|three[- ]fold|twice)\b[^.;,]{0,70}/i.exec(q)?.[0] || `${k}x`).trim();
     return { low: rate(k, yMax), high: rate(k, ymin), years: yMax, yearsMin: ymin, kind: 'multiple', factor: k, phrase };
   }
+  // zzz1440 — "grow 15% to 20% FOR the next 5 years" is the pace kept up in each of them (BLS was shown as +2.8–3.7% a year)
+  if (/\d\s*(?:%|per ?cent)[^.;]{0,40}\bfor (?:the |at least the |each of the )?(?:next|coming|following)\b/i.test(q)) return null;
   if (perYearStated(q) || !TOTAL_PCT.test(q) || hz?.kind !== 'NEXT_N_YEARS') return null;   // a % total needs a span in words ("over the next 3 years")
   const phrase = (TOTAL_PCT.exec(q)?.[0] || `${low}%`).trim();
   return { low: rate(1 + low / 100, yMax), high: rate(1 + hi / 100, ymin), years: yMax, yearsMin: ymin, kind: 'percent', factor: 1 + low / 100, phrase };

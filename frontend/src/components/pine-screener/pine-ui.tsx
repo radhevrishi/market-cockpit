@@ -217,7 +217,7 @@ export const PINE_CSS = `
   .pnx-hide-sm { display: none; }
   .pnx-title { font-size: 19px; }
 }
-@media (max-width: 520px) { .pnx-funnel { display: flex; justify-self: stretch; } .pnx-funnel > div { min-width: 0; flex: 1 1 40%; padding: 6px 10px; } }
+@media (max-width: 520px) { .pnx-rank { display: none; } .pnx-pin .pnx-co { padding-left: 0 !important; max-width: 108px; } .pnx-funnel { display: flex; justify-self: stretch; } .pnx-funnel > div { min-width: 0; flex: 1 1 40%; padding: 6px 10px; } }
 @media (prefers-reduced-motion: reduce) {
   .pnx *, .pnx *::before, .pnx-help-back { transition: none !important; animation: none !important; }
 }

@@ -249,7 +249,7 @@ export default function InflectionRadarPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', gap: '6px 22px' }}>
               {active.map((x) => (
                 <button key={x.id} onClick={() => go(x.id)} style={{ all: 'unset', cursor: 'pointer', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 140px 34px', gap: 10, alignItems: 'center', padding: '4px 6px', borderRadius: 7, background: open === x.id ? tint(bandCol(x.top), 14) : 'transparent' }}>
-                  <span style={{ fontSize: 12.5, color: C.txt, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.name}</span>
+                  <span style={{ fontSize: 12.5, color: C.txt, fontWeight: 700, lineHeight: 1.3 }}>{x.name}</span>
                   <ScoreBar v={x.top} c={bandCol(x.top)} w={140} />
                   <span style={{ fontSize: 12.5, fontWeight: 900, color: bandCol(x.top), textAlign: 'right' }}>{x.top}</span>
                 </button>
