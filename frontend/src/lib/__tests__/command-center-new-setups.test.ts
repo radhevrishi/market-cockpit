@@ -4,7 +4,7 @@ import { observeSetups, setupsInWindow, type SetupSource } from '../command-cent
 import { reviewMatches } from '../command-center/review';
 import { ccDatedSignals } from '../command-center/dated-setups';
 import { datedShortlistEntries, evidenceDate, rankRadarShortlist, rankTechnicalShortlist } from '../command-center/research-shortlists';
-import { chartFundamentals } from '../command-center/chart-fundamentals';
+import { chartFundamentals, dayChangeStat } from '../command-center/chart-fundamentals';
 import type { LabCard } from '../company-lab/server';
 import type { ScreenRow } from '../screener/types';
 
@@ -45,6 +45,18 @@ test('chart fundamentals label comparable periods, operating margin points and s
   assert.equal(chartFundamentals(null)[3].v, '—');
   assert.equal(chartFundamentals({ ...row, pe: -9 })[5].v, '—');
   assert.equal(chartFundamentals(row, { ...lab, rows: [{ ...lab.rows[0], netIncome: -10 }] })[3].v, 'n/m · loss Mar 2026');
+});
+
+test('zzz1417: daily change prefers the live quote and names its session', () => {
+  const now = new Date('2026-12-22T07:00:00Z');   // India open, New York still before the open
+  const row = { chg: 1.234 } as ScreenRow;
+  const at = (iso: string, chgPct: number | null) => ({ chgPct, marketTime: Date.parse(iso) });
+  const pick = (s: ReturnType<typeof dayChangeStat>) => [s.k, s.v, s.tone];
+  assert.deepEqual(pick(dayChangeStat(row, at('2026-12-22T06:59:00Z', 4.567), 'IN', now)), ['Daily change · today', '+4.57%', 'good']);
+  assert.deepEqual(pick(dayChangeStat(row, at('2026-12-21T21:00:00Z', -2), 'US', now)), ['Daily change · 21 Dec', '-2.00%', 'bad']);
+  assert.deepEqual(pick(dayChangeStat(row, at('2026-12-22T06:59:00Z', null), 'IN', now)), ['Daily change', '+1.23%', 'good']);
+  assert.deepEqual(pick(dayChangeStat(row, at('2026-12-22T06:59:00Z', -0.001), 'IN', now)), ['Daily change · today', '0.00%', undefined]);
+  assert.equal(dayChangeStat(null, undefined, 'US', now).v, '—');
 });
 
 test('dated shortlist evidence is market-local and excludes stale and future events', () => {

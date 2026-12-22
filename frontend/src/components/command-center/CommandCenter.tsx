@@ -39,7 +39,7 @@ import {normTicker} from '@/lib/screener/pine-handoff';
 import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
 // zzz1402 — 'My portfolio' screen (India portfolio / US Portfolio Book)
 const PORTFOLIO_ID = 'my-portfolio';
-import { chartFundamentals, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
+import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
 import { industryKey, rankIndustries, snapshotBreadth } from '@/lib/command-center/market-context';
@@ -644,6 +644,7 @@ export default function CommandCenter() {
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
   const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached), [symRow, filingCached]);
+  const dayChange = dayChangeStat(symRow, sym && sym.m === m ? liveNow?.q[`${m}:${sym.t}`] : null, m, ctx.now);
   const rejectSelected = () => {
     if (!sym) return;
     const wasRejected = selectedRecord?.status === 'REJECTED';
@@ -910,7 +911,7 @@ export default function CommandCenter() {
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
           </div>}
           {sym && !commodityChart && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
-            {fundamentals.map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
+            {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
           {sym && !commodityChart && <CompanyBrief market={sym.m} ticker={sym.t} />}

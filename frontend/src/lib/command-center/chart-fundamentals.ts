@@ -2,6 +2,7 @@ import type { AnnualRow } from '../company-lab/core';
 import type { QuarterReport } from '../company-lab/quarterly';
 import type { ScreenRow } from '../screener/types';
 import type { KeyStat } from './key-stats';
+import { marketParts } from '../exchange-calendar';
 
 export interface ChartFilingFigures {
   rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
@@ -53,4 +54,27 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
     multiple('P/E · TTM', row?.pe, 'Price divided by trailing 12-month earnings per share'),
     multiple('P/S · TTM', row?.ps, 'Market cap divided by trailing 12-month sales'),
   ];
+}
+
+/**
+ * zzz1417 — the stock's daily price change, first in the chart's figures strip. The live quote wins over the screener row. The label
+ * names the session the figure belongs to ("today" or its date), so a weekend or pre-market view never passes off an old move as today's.
+ */
+export function dayChangeStat(
+  row: Pick<ScreenRow, 'chg'> | null,
+  quote: { chgPct: number | null; marketTime?: number | null } | null | undefined,
+  m: 'US' | 'IN',
+  now: Date,
+): KeyStat {
+  const k = 'Daily change';
+  const live = fin(quote?.chgPct);
+  const v = live ? quote!.chgPct : row?.chg;
+  if (!fin(v)) return { k, v: '—', tip: 'No price change available for this company' };
+  const pct = Math.round(v * 100) / 100;
+  const text = `${pct > 0 ? '+' : ''}${(pct || 0).toFixed(2)}%`;
+  if (!live || !fin(quote?.marketTime)) return { k, v: text, tone: tone(pct), tip: `Price change against the previous close · ${live ? 'latest quote' : 'last screener update'}` };
+  const date = marketParts(m, new Date(quote!.marketTime!)).date;
+  const today = date === marketParts(m, now).date;
+  const day = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return { k: `${k} · ${today ? 'today' : day}`, v: text, tone: tone(pct), tip: `Price change against the previous close · session of ${day}` };
 }
