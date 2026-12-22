@@ -6,9 +6,11 @@ import type { SxSummary } from '@/lib/screener/sell-history';
 import type { Behaviour, EuroGain } from '@/lib/tradebook/behaviour';
 import type { RegimeTest } from '@/lib/regime-model';
 
+export type EuroRead = { by: Record<string, EuroGain>; missing: string[]; qty: Record<string, number>; rate: number } | null;
 export interface Decisions {
   scorecard: ScoreRow[] | null; sell: Partial<Record<'IN' | 'US', SxSummary | null>> | null; behaviour: Behaviour | null; pending: boolean;
-  euro: { by: Record<string, EuroGain>; missing: string[]; qty: Record<string, number>; rate: number } | null;
+  euro: EuroRead;
+  /** zzz1422 — the same from the IBKR statement's trades */ us?: { behaviour: Behaviour | null; left: string[]; pending: boolean; has: boolean; euro: EuroRead } | null;
   regime: Record<'IN' | 'US', RegimeTest | null> | null; links: Array<DocLink & { market: 'IN' | 'US' }> | null;
 }
 /** undefined = still reading, null = could not be read. */

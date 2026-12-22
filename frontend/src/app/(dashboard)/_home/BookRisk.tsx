@@ -24,9 +24,9 @@ function Stat({ label, value, sub, color, why }: { label: string; value: ReactNo
   );
 }
 
-export default function BookRisk({ positions, cashEur, usCashEur, unpriced, fx, pricesAt, stale, euro }: {   // zzz1407
+export default function BookRisk({ positions, cashEur, usCashEur, unpriced, fx, pricesAt, stale, euro, usEuro }: {   // zzz1407
   positions: EurPos[] | null; cashEur: number; usCashEur: number; unpriced: string[];
-  fx: { eurUsd: number; usdInr: number; live: boolean; asOf: string | null } | null; pricesAt: string; stale: boolean; euro?: Decisions['euro'];
+  fx: { eurUsd: number; usdInr: number; live: boolean; asOf: string | null } | null; pricesAt: string; stale: boolean; euro?: Decisions['euro']; usEuro?: Decisions['euro'];
 }) {
   const [risk, setRisk] = useState<RiskRead | null | undefined>(undefined);
   const [check, setCheck] = useState<VarCheck | null>(null);   // zzz1416
@@ -55,10 +55,10 @@ export default function BookRisk({ positions, cashEur, usCashEur, unpriced, fx, 
   const sorted = [...positions].sort((a, b) => b.valueEur - a.valueEur);
   const top = sorted[0], topPct = (top.valueEur / value) * 100, top5 = (sorted.slice(0, 5).reduce((a, x) => a + x.valueEur, 0) / value) * 100;
   const total = value + cashEur;
-  // zzz1416 — India cost at the euro rate of each buy day, only where the tradebook holds the same number of shares
-  const dated = costed.map((x) => { const g = x.market === 'IN' ? euro?.by[x.sym] : null; return g && x.qty && Math.abs((euro!.qty[x.sym] ?? 0) / x.qty - 1) < 0.01 ? { x, buy: g.costEur } : null; });
+  // zzz1416 / 1422 — cost at the euro rate of each buy day, only where the trades on file hold the same number of shares
+  const dated = costed.map((x) => { const e = x.market === 'IN' ? euro : usEuro, g = e?.by[x.sym]; return g && x.qty && Math.abs((e!.qty[x.sym] ?? 0) / x.qty - 1) < 0.01 ? { x, buy: g.costEur } : null; });
   const inCosted = costed.filter((x) => x.market === 'IN').length, hits = dated.filter((y): y is { x: EurPos; buy: number } => !!y);
-  const fxPart = hits.reduce((a, y) => a + y.x.costEur! - y.buy, 0), useDated = hits.length > 0 && hits.length >= inCosted * 0.8;
+  const fxPart = hits.reduce((a, y) => a + y.x.costEur! - y.buy, 0), inHits = hits.filter((y) => y.x.market === 'IN').length, usHits = hits.length - inHits, usCosted = costed.length - inCosted, useDated = hits.length > 0 && inHits >= inCosted * 0.8;
   const gainNow = costed.reduce((a, x) => a + x.valueEur - x.costEur!, 0), gain = useDated ? gainNow + fxPart : gainNow;
   const ok = risk?.ok ? risk : null;
   // zzz1416 — over 20 worse days in 250 = the plain number was too low: show the one scaled to today's volatility, if that one held
@@ -70,8 +70,8 @@ export default function BookRisk({ positions, cashEur, usCashEur, unpriced, fx, 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 28px' }}>
         <Stat label="Whole book" value={eur(total)} sub={`${eur(value)} shares${cashEur > 0 ? ` + ${eur(cashEur)} cash` : ''}`} why={`India ₹ ÷ ${(fx.eurUsd * fx.usdInr).toFixed(2)} + USA $ ÷ ${fx.eurUsd.toFixed(4)}, at today's exchange rates. Cash counted only where it is known.`} />
         <Stat label="Last move" value={eur(day, true)} color={tone(day)} sub={p(prev > 0 ? (day / prev) * 100 : null, 2)} why="Σ shares × (price − previous close), at today's exchange rate. The move of the euro itself is not in this number. India and the US can be on different days." />
-        <Stat label="Gain on cost" value={eur(gain, true)} color={tone(gain)} sub={useDated ? <>shares {eur(gainNow, true)} · rupee {eur(fxPart, true)}</> : "at today's rates"}
-          why={useDated ? `Value − purchase cost. ${hits.length} of ${inCosted} India holdings: cost at the euro rate of each buy day (oldest shares sold first). "Rupee" is what the exchange rate alone did. The US holdings and the rest use today's rate, because the IBKR import has no buy dates. A guide, not a tax figure.` : "Value − purchase cost, both turned into euros at TODAY'S rate. It is not your tax gain: German tax uses the euro rate on each buy and sell day."} />
+        <Stat label="Gain on cost" value={eur(gain, true)} color={tone(gain)} sub={useDated ? <>shares {eur(gainNow, true)} · {usHits ? 'currency' : 'rupee'} {eur(fxPart, true)}</> : "at today's rates"}
+          why={useDated ? `Value − purchase cost. ${[inCosted ? `${inHits} of ${inCosted} India` : '', usCosted ? `${usHits} of ${usCosted} US` : ''].filter(Boolean).join(' and ')} holdings: cost at the euro rate of each buy day (oldest shares sold first). "${usHits ? 'Currency' : 'Rupee'}" is what the exchange rates alone did. The rest use today's rate${usCosted && !usHits ? ': the US holdings have no buy dates until an IBKR statement with trades is read (US Portfolio Book, Manage tab)' : ''}. A guide, not a tax figure.` : "Value − purchase cost, both turned into euros at TODAY'S rate. It is not your tax gain: German tax uses the euro rate on each buy and sell day."} />
         <Stat label="Split" value={`${((inEur / value) * 100).toFixed(0)}% / ${((usEur / value) * 100).toFixed(0)}%`} sub="India / USA shares" why="Share of the holdings' value by market. Nothing in it is priced in euros, so all of it carries currency risk." />
         <Stat label="Biggest name" value={p(topPct, 1, false)} color={topPct > 10 ? 'var(--mc-warn)' : undefined} sub={`${top.sym} · top 5 = ${top5.toFixed(0)}%`} why="Largest holding ÷ value of all holdings. Shown in amber above 10%." />
         {risk === undefined ? <Stat label="Risk" value="…" sub="reading a year of prices" why="Loading" /> : ok ? (

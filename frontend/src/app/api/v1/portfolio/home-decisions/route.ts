@@ -10,6 +10,7 @@ import { TRACK_KV, type BoardTrack } from '@/lib/transformational/track';
 import { readScoreHistory } from '@/lib/command-center/score-history-server';
 import { docLinks, scoreRows } from '@/lib/signal-scorecard';
 import { tradebookAnalytics } from '@/lib/tradebook/server';
+import { usTradesResult } from '@/lib/us-book/trades-server';
 import { euroCosts } from '@/lib/tradebook/behaviour';
 import { dailyHistory } from '@/lib/theme-cycle/server';
 import { fxDates } from '@/lib/home-risk';
@@ -53,11 +54,11 @@ async function mirror() {
   if (old && await kvSetNX('home-decisions:tradebook:v1', 1, 3 * 3600).catch(() => false)) void tradebookAnalytics(true).catch((e) => console.warn('[home-decisions] tradebook', e?.message || e));
   return { behaviour: t.behaviour ?? null, lots: t.openLots ?? null, pending: old };
 }
-async function euroCost(lots: Awaited<ReturnType<typeof mirror>>['lots']) {
+async function euroCost(lots: Awaited<ReturnType<typeof mirror>>['lots'], pair = 'EURINR=X') {
   if (!lots?.length) return null;
   // at least 500 days: the reader refuses a series under 200 sessions, so a book bought this year got no rates at all
   const from = Math.floor(Math.min(Date.parse(lots.reduce((a, x) => (x.date < a ? x.date : a), '9999')) - 10 * DAY, Date.now() - 500 * DAY) / 1000);
-  const h = fxDates(await dailyHistory('EURINR=X', from).catch(() => null)); if (!h?.c.length) return null;
+  const h = fxDates(await dailyHistory(pair, from).catch(() => null)); if (!h?.c.length) return null;
   const at = (d: string) => { let lo = 0, hi = h.d.length; while (lo < hi) { const k = (lo + hi) >> 1; if (h.d[k] <= d) lo = k + 1; else hi = k; } const i = lo - 1; return i >= 0 && Date.parse(d) - Date.parse(h.d[i]) <= 7 * DAY ? h.c[i] : null; };
   const qty: Record<string, number> = {}; for (const x of lots) qty[x.symbol] = (qty[x.symbol] ?? 0) + x.qty;
   return { ...euroCosts(lots, at, h.c[h.c.length - 1]), qty, rate: h.c[h.c.length - 1] };
@@ -81,8 +82,8 @@ export async function POST(req: NextRequest) {
   const held = Object.fromEntries(MK.map((m) => [m, (Array.isArray(b?.holdings?.[m]) ? b.holdings[m] : []).slice(0, 200).map((x: any) => String(x).toUpperCase().slice(0, 24)).sort()])) as Record<Mk, string[]>;
   const k = MK.map((m) => held[m].join(',')).join('|'), was = linkMemo.get(k);
   const safe = <T,>(p: Promise<T>) => p.catch((e) => { console.warn('[home-decisions]', e?.message || e); return null; });
-  const [card, mir, reg, lk] = await Promise.all([safe(scorecard()), safe(mirror()), safe(regimes()), was && Date.now() - was.at < 6 * 3_600_000 ? was.v : safe(links(held))]);
+  const [card, mir, us, reg, lk] = await Promise.all([safe(scorecard()), safe(mirror()), safe(usTradesResult()), safe(regimes()), was && Date.now() - was.at < 6 * 3_600_000 ? was.v : safe(links(held))]);
   if (lk) { if (linkMemo.size > 4) linkMemo.clear(); linkMemo.set(k, was?.v === lk ? was : { at: Date.now(), v: lk }); }
-  const euro = mir ? await safe(euroCost(mir.lots)) : null;
-  return NextResponse.json({ ok: true, scorecard: card?.rows ?? null, sell: card?.sell ?? null, behaviour: mir?.behaviour ?? null, pending: mir?.pending ?? false, euro, regime: reg, links: lk }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const [euro, usEuro] = await Promise.all([mir ? safe(euroCost(mir.lots)) : null, us?.result ? safe(euroCost(us.result.lots, 'EURUSD=X')) : null]);
+  return NextResponse.json({ ok: true, scorecard: card?.rows ?? null, sell: card?.sell ?? null, behaviour: mir?.behaviour ?? null, pending: mir?.pending ?? false, euro, us: us ? { behaviour: us.result?.behaviour ?? null, left: us.result?.left ?? [], pending: us.pending, has: us.has, euro: usEuro } : null, regime: reg, links: lk }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

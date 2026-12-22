@@ -17,11 +17,15 @@
 // POST { action: 'cash', currency, amount|null }
 // POST { action: 'bench_add', ticker, exchange?, note? }
 // POST { action: 'bench_remove', ticker }
+// POST { action: 'trades', text }                   the dated trades of an IBKR statement only (zzz1422)
+// POST { action: 'trades_clear' }
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readUsBook, writeUsBook, US_BOOK_OWNER } from '@/lib/us-book-store';
 import { parseUsBookImport } from '@/lib/us-book/import';
+import { clearUsTrades, saveUsTrades, usTradesInfo } from '@/lib/us-book/trades-server';
+import { parseUsTrades } from '@/lib/us-book/trades';
 import {
   applyImport, upsertHolding, removeHolding, setCash, addBench, removeBench, sanitizeHolding, sanitizeBenchEntry, thesisUniverse,
 } from '@/lib/us-book/model';
@@ -30,7 +34,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
 
-const MAX_TEXT = 400_000;
+const MAX_TEXT = 4_000_000;   // zzz1422 — a year's activity statement with its trades
 
 export async function GET(req: NextRequest) {
   const view = new URL(req.url).searchParams.get('view');
@@ -48,7 +52,7 @@ export async function GET(req: NextRequest) {
       },
     }, { headers: { 'Cache-Control': 'no-store' } });
   }
-  return NextResponse.json({ ok: !error, error, exists, book }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ ok: !error, error, exists, book, trades: await usTradesInfo().catch(() => null) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {
@@ -58,7 +62,17 @@ export async function POST(req: NextRequest) {
 
   if (action === 'preview') {
     const text = String(body?.text || '').slice(0, MAX_TEXT);
-    return NextResponse.json({ ok: true, parsed: parseUsBookImport(text) });
+    const { trades, ...t } = parseUsTrades(text);
+    return NextResponse.json({ ok: true, parsed: parseUsBookImport(text), trades: { ...t, count: trades.length } });
+  }
+  if (action === 'trades' || action === 'trades_clear') {   // zzz1422 — holdings and cash are not touched
+    const text = String(body?.text || '');
+    if (text.length > MAX_TEXT) return NextResponse.json({ ok: false, error: 'the file is too large (4 MB at most): export a shorter period' }, { status: 413 });
+    try {
+      if (action === 'trades_clear') { await clearUsTrades(); return NextResponse.json({ ok: true }); }
+      const t = await saveUsTrades(text);
+      return t.count ? NextResponse.json({ ok: true, trades: t }) : NextResponse.json({ ok: false, error: 'no US stock trades found. In IBKR choose Activity Statement, a custom date range, English, and download it as CSV.' }, { status: 422 });
+    } catch (e: any) { return NextResponse.json({ ok: false, error: String(e?.message || e) }, { status: 503 }); }
   }
 
   const { book, error } = await readUsBook(US_BOOK_OWNER);
@@ -110,5 +124,6 @@ export async function POST(req: NextRequest) {
   }
 
   const saved = await writeUsBook(next);
+  if (action === 'import' && saved.ok) await saveUsTrades(String(body.text)).catch((e) => console.warn('[us-trades]', e?.message || e));
   return NextResponse.json({ ok: saved.ok, persisted: saved.ok, error: saved.error, book: next, ...(parsed ? { parsed } : {}) }, { status: saved.ok ? 200 : 503 });
 }

@@ -139,7 +139,7 @@ export function parseNum(raw: string | null | undefined): number | null {
   return Number.isFinite(n) ? (neg ? -n : n) : null;
 }
 
-function splitLine(line: string, delim: string): string[] {
+export function splitLine(line: string, delim: string): string[] {
   if (delim === '\t') return line.split('\t').map((c) => c.trim());
   const out: string[] = [];
   let cur = '', q = false;

@@ -1,6 +1,7 @@
 'use client';
 // zzz1416 — Home section 5: do the signals work, and what do the owner's own trades show? Describes the past; it gives no advice.
 import { useState, type CSSProperties } from 'react';
+import NavLink from '@/components/NavLink';
 import type { ScoreRow } from '@/lib/signal-scorecard';
 import type { Decisions } from './useDecisions';
 import { STATUS_WORD, type SignalStatus } from '@/lib/signal-stats';
@@ -9,6 +10,7 @@ const box: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadiu
 const small: CSSProperties = { fontSize: 13.5, color: 'var(--mc-text-3)', lineHeight: 1.45 };
 const n1 = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`);
 const inr = (v: number) => `${v < 0 ? '−' : ''}₹${Math.abs(v) >= 1e5 ? `${(Math.abs(v) / 1e5).toFixed(2)} L` : Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+const usd = (v: number) => `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? 'var(--mc-text-2)' : v > 0 ? 'var(--mc-bullish)' : 'var(--mc-bearish)');
 const COLOR: Record<SignalStatus, string> = { WORKS: 'var(--mc-bullish)', NO_EDGE: 'var(--mc-text-2)', RETIRED: 'var(--mc-bearish)', EARLY: 'var(--mc-text-4)' };
 const dm = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
@@ -50,20 +52,21 @@ export function Scorecard({ d, show }: { d: Decisions | null | undefined; show: 
   );
 }
 
-export function Mirror({ d }: { d: Decisions | null | undefined }) {
-  const b = d?.behaviour;
+export function Mirror({ d, market = 'IN' }: { d: Decisions | null | undefined; market?: 'IN' | 'US' }) {
+  const us = market === 'US', b = us ? d?.us?.behaviour : d?.behaviour, pending = us ? d?.us?.pending : d?.pending, cash = us ? usd : inr;
   return (
-    <section data-testid="home-mirror" style={box}>
-      <H>🪞 Your habits (India trades)</H>
-      <div style={{ ...small, marginBottom: 8 }}>From your Zerodha tradebook{b?.from && b?.to ? `, ${dm(b.from)} to ${dm(b.to)}` : ''}. The US account sends holdings only, no trade dates, so it cannot be read here.</div>
-      {d === undefined ? <div style={small}>Reading your trades…</div> : !b ? <div style={small}>{d?.pending ? 'Being worked out from your trades now (a few minutes). Open Home again later.' : 'No tradebook to read.'}</div> : (
+    <section data-testid={us ? 'home-mirror-us' : 'home-mirror'} style={box}>
+      <H>{us ? '🪞 Your habits (US trades)' : '🪞 Your habits (India trades)'}</H>
+      <div style={{ ...small, marginBottom: 8 }}>From your {us ? 'IBKR statement' : 'Zerodha tradebook'}{b?.from && b?.to ? `, ${dm(b.from)} to ${dm(b.to)}` : ''}.{us && d?.us?.left.length ? ` Left out, no price history that fits the trades: ${d.us.left.join(', ')}.` : ''}</div>
+      {d === undefined ? <div style={small}>Reading your trades…</div> : us && d?.us && !d.us.has ? <div style={{ fontSize: 14, color: 'var(--mc-text-2)', lineHeight: 1.5 }}>Your IBKR import has holdings but no trade dates. In IBKR open Performance &amp; Reports, Statements, Activity Statement, choose a custom period and download the CSV. Then read it in <NavLink href="/us-portfolio-book" style={{ color: 'var(--mc-cyan)', fontWeight: 700 }}>US Portfolio Book, Manage tab</NavLink> with “Read trades only”.</div>
+        : !b ? <div style={small}>{pending ? 'Being worked out from your trades now (a few minutes). Open Home again later.' : us ? 'The US trades could not be read.' : 'No tradebook to read.'}</div> : (
         <div style={{ display: 'grid', gap: 12, fontSize: 14, color: 'var(--mc-text-2)', lineHeight: 1.45 }}>
           <div><b style={{ color: 'var(--mc-text-1)' }}>Sell signals you held through</b>
-            {b.signals.kept.done < 10 ? <div>Not enough yet ({b.signals.kept.done} finished).</div> : <div>{b.signals.kept.done} times you kept at least half your shares 3 sessions after the signal. Over the next 20 sessions the middle move was <b style={{ color: tone(b.signals.kept.mid) }}>{n1(b.signals.kept.mid)}%</b>, {b.signals.kept.worse}% went lower, and all together it {b.signals.kept.amount < 0 ? 'cost' : 'gained'} <b style={{ color: tone(b.signals.kept.amount) }}>{inr(Math.abs(b.signals.kept.amount))}</b>.{b.signals.sold.done >= 10 ? ` In the ${b.signals.sold.done} cases where you had sold, the middle move afterwards was ${n1(b.signals.sold.mid)}%.` : ''}</div>}
-            {b.signals.worst.length ? <div style={small}>Most costly: {b.signals.worst.slice(0, 4).map((c) => `${c.symbol} ${dm(c.date)} (${inr(c.amount!)})`).join(', ')}.</div> : null}
+            {b.signals.kept.done < 10 ? <div>Not enough yet ({b.signals.kept.done} finished).</div> : <div>{b.signals.kept.done} times you kept at least half your shares 3 sessions after the signal. Over the next 20 sessions the middle move was <b style={{ color: tone(b.signals.kept.mid) }}>{n1(b.signals.kept.mid)}%</b>, {b.signals.kept.worse}% went lower, and all together it {b.signals.kept.amount < 0 ? 'cost' : 'gained'} <b style={{ color: tone(b.signals.kept.amount) }}>{cash(Math.abs(b.signals.kept.amount))}</b>.{b.signals.sold.done >= 10 ? ` In the ${b.signals.sold.done} cases where you had sold, the middle move afterwards was ${n1(b.signals.sold.mid)}%.` : ''}</div>}
+            {b.signals.worst.length ? <div style={small}>Most costly: {b.signals.worst.slice(0, 4).map((c) => `${c.symbol} ${dm(c.date)} (${cash(c.amount!)})`).join(', ')}.</div> : null}
             <div style={{ ...small, fontSize: 13, color: 'var(--mc-text-4)' }}>The rule exists since 7 Dec 2026. Earlier cases show what it would have said, not a signal you ignored.</div></div>
           <div><b style={{ color: 'var(--mc-text-1)' }}>Buying after a fast run</b>
-            {b.chase.after.n < 20 ? <div>Not enough yet: {b.chase.after.n} buys came within 5 sessions of a 20% rise.</div> : <div>{b.chase.after.n} buys came after a rise of 20% or more in 5 sessions: <b style={{ color: tone(b.chase.after.mid) }}>{n1(b.chase.after.mid)}</b> points against the Smallcap 100 after 20 sessions ({b.chase.after.beat}% beat it). Your {b.chase.other.n} other buys: <b style={{ color: tone(b.chase.other.mid) }}>{n1(b.chase.other.mid)}</b> ({b.chase.other.beat}%).</div>}</div>
+            {b.chase.after.n < 20 ? <div>Not enough yet: {b.chase.after.n} buys came within 5 sessions of a 20% rise.</div> : <div>{b.chase.after.n} buys came after a rise of 20% or more in 5 sessions: <b style={{ color: tone(b.chase.after.mid) }}>{n1(b.chase.after.mid)}</b> points against the {us ? 'Russell 2000' : 'Smallcap 100'} after 20 sessions ({b.chase.after.beat}% beat it). Your {b.chase.other.n} other buys: <b style={{ color: tone(b.chase.other.mid) }}>{n1(b.chase.other.mid)}</b> ({b.chase.other.beat}%).</div>}</div>
           <div><b style={{ color: 'var(--mc-text-1)' }}>How long you hold</b>
             {b.hold.winners.n + b.hold.losers.n < 20 ? <div>Not enough closed positions yet.</div> : <div>Winners: {b.hold.winners.days} days, {n1(b.hold.winners.pct)}% (middle of {b.hold.winners.n}). Losers: {b.hold.losers.days} days, {n1(b.hold.losers.pct)}% (middle of {b.hold.losers.n}). {b.hold.winShare}% of sales were at a profit.{b.hold.losers.days! > b.hold.winners.days! * 1.2 ? ' You keep losers longer than winners.' : b.hold.winners.days! > b.hold.losers.days! * 1.2 ? ' You keep winners longer than losers.' : ' About the same time for both.'}</div>}</div>
           {b.unread ? <div style={{ ...small, fontSize: 13, color: 'var(--mc-text-4)' }}>{b.unread} companies have no usable daily prices and are left out.</div> : null}

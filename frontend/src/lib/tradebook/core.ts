@@ -424,7 +424,7 @@ export interface Ledger {
  * are counted as held from the first day at that day's price (money in at the start), so selling them is not free money.
  * They still get no P&L (their real cost is not in the files).
  */
-export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split[] | undefined = () => undefined, openPrice?: (isin: string, startT: number) => { t: number; px: number } | null): Ledger {
+export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split[] | undefined = () => undefined, openPrice?: (isin: string, startT: number) => { t: number; px: number } | null, /** zzz1422 — US brokers hold fractions of a share */ fractions = false): Ledger {
   const tradedSyms = new Set(tradesIn.map((t) => t.symbol));
   const demerged: Ledger['demerged'] = [];
   const trades = dedupeTrades(tradesIn).slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')));
@@ -519,7 +519,7 @@ export function buildLedger(tradesIn: Trade[], splitsOf: (isin: string) => Split
     lastPx.set(isin, px);
     // zzz1239 — a fraction of a share left by a split / bonus / merger ratio was paid out in cash, not held
     const whole = lots.reduce((s, l) => s + l.qty, 0);
-    const dust = whole - Math.floor(whole + 1e-6);
+    const dust = fractions ? 0 : whole - Math.floor(whole + 1e-6);
     if (dust > 1e-6 && lots.length) {
       const lastT = Math.max(...Array.from(days.keys()).map(dayMs));
       ch.push({ t: lastT, dq: -dust });   // zzz1240 — and out of the book's value history, not only the holdings list

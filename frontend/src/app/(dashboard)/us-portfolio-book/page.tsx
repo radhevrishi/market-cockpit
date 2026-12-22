@@ -64,6 +64,7 @@ export default function UsPortfolioBookPage() {
   const [benchX, setBenchX] = useState('');
   const [cashCcy, setCashCcy] = useState('USD');
   const [cashAmt, setCashAmt] = useState('');
+  const [tradesOn, setTradesOn] = useState<{ count: number; from: string; to: string } | null>(null);   // zzz1422
   const [fileNote, setFileNote] = useState<string | null>(null);
 
   useEffect(() => { try { const t = localStorage.getItem(TAB_KEY); if (t && TABS.some(([k]) => k === t)) setTabState(t as Tab); } catch { /* per-viewer convenience only */ } }, []);
@@ -74,7 +75,7 @@ export default function UsPortfolioBookPage() {
       const r = await fetch('/api/v1/us-book', { cache: 'no-store' });
       const j = await r.json();
       if (!r.ok || !j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-      setBook(j.book); setErr(null);
+      setBook(j.book); setTradesOn(j.trades ?? null); setErr(null);
     } catch (e: any) { setErr(String(e?.message || e)); }
   }, []);
   const retryQuotesRef = useRef<((retried: boolean) => Promise<void>) | null>(null);
@@ -264,6 +265,10 @@ export default function UsPortfolioBookPage() {
                 const j = await post({ action: 'import', text, mode }, 'import');
                 if (j?.ok) { setFileNote(null); setMsg(`✓ imported ${j.parsed?.holdings?.length || 0} holdings${Object.keys(j.parsed?.cash || {}).length ? ` + cash ${Object.keys(j.parsed.cash).join(', ')}` : ''} (${mode})`); setText(''); setPreview(null); }
               }}>Import</button>
+              <button data-testid="us-trades-only" disabled={!text.trim() || !!busy} title="Reads only the dated trades of an IBKR activity statement. Your holdings and cash stay as they are." style={btn(C.cyan)} onClick={async () => {
+                const j = await post({ action: 'trades', text }, 'reading trades');
+                if (j?.ok) { const t = j.trades; setFileNote(null); setMsg(`✓ ${t.count} trades read (${t.from} to ${t.to}), ${t.added} new, ${t.total} on file${t.unread ? ` · ${t.unread} rows could not be read` : ''}. Home shows the result in a few minutes.`); setText(''); setPreview(null); void load(); }
+              }}>Read trades only</button>
               {busy && <span style={{ fontSize: 12.5, color: C.faint }}>{busy}…</span>}
             </div>
             {fileNote && <div style={{ fontSize: 13, color: fileNote.startsWith('✗') ? C.red : C.dim, marginTop: 6 }}>{fileNote}</div>}
@@ -276,6 +281,7 @@ export default function UsPortfolioBookPage() {
                 {preview.rejected.map((r) => <div key={r.line} style={{ color: C.red }}>line {r.line}: {r.reason}</div>)}
               </div>
             )}
+            <div style={{ fontSize: 12.5, color: C.faint, marginTop: 6 }}>Trades on file: {tradesOn ? `${tradesOn.count}, ${tradesOn.from} to ${tradesOn.to}` : 'none'}. For buy dates and your US habits on Home, load an IBKR activity statement (custom period, CSV) and press “Read trades only”. Several periods add up; the same trade is never counted twice.</div>
             {book?.lastImport && <div style={{ fontSize: 12, color: C.faint, marginTop: 6 }}>Last import {importAge} ({String(book.lastImport.at).slice(0, 16).replace('T', ' ')} UTC) · {book.lastImport.format} · {book.lastImport.mode} · {book.lastImport.holdings} holdings · cash {book.lastImport.cash.join(', ') || 'none'}{book.lastImport.rejected ? ` · ${book.lastImport.rejected} lines rejected` : ''}</div>}
           </div>
         </>

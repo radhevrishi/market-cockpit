@@ -708,7 +708,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           cashEur={(show('IN') ? cashEur.IN : 0) + (show('US') ? cashEur.US : 0)} usCashEur={show('US') && fx && cash.US ? (cash.US.usd - (cash.US.eur ? cash.US.eur.eur * cash.US.eur.rate : 0)) / fx.eurUsd : 0}
           pricesAt={(['IN', 'US'] as Mk[]).filter((m) => show(m) && pxAt[m]).map((m) => `${m === 'IN' ? 'India' : 'USA'} prices read ${new Date(pxAt[m]!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}`).join(' · ')}
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}
-          unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} /> : null}
+          unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} usEuro={decisions?.us?.euro ?? null} /> : null}
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
             {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
@@ -981,6 +981,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       <Scorecard d={decisions} show={newsShow} />
       <Masonry>
           {show('IN') ? <div style={brick}><Mirror d={decisions} /></div> : null}
+          {show('US') ? <div style={brick}><Mirror d={decisions} market="US" /></div> : null}
           <div style={brick}><Links d={decisions} show={newsShow} /></div>
       </Masonry>
     </div>
