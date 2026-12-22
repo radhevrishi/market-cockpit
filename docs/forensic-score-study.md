@@ -25,18 +25,29 @@ Code: `frontend/src/lib/forensic-risk.ts`. Test: `frontend/src/lib/__tests__/zzz
 Accruals (the classic "earnings quality" check) did not warn in either market. Slow-paying customers warned in India only.
 
 ## The score, on years it was not built on
-| | USA 2018–2024 | India 2019–2024 |
+| | USA 2018–2024 | India 2019–2024, first-time failures |
 |---|---|---|
-| Failures in DANGER (≤ 40) one year ahead | 71% | 71% (28 companies) |
+| Failures in DANGER (≤ 40) one year ahead | 71% | 41% (7 of 17) |
 | Others in DANGER | 12% | 9% |
-| Failures at 60 or less | 90% | 93% |
+| Failures at 60 or less | 90% | 88% (15 of 17) |
 | Others at 60 or less | 30% | 20% |
-| Area under the curve | 0.88 (Altman Z'' 0.84) | 0.91 |
+| Area under the curve | 0.88 (Altman Z'' 0.84) | 0.87 |
 
 Bankrupt within two years, USA: DANGER 9.5%, WEAK 2.6%, OK 1.0%, STRONG 0.3%.
 
+## India dates, checked against sources (22 Dec 2026)
+The first India result (71% in DANGER, 93% at 60 or less, area 0.91, 28 companies) used event months from general knowledge. Checked against rating notes, tribunal orders and news, it was too good:
+- **10 of the 28 were already in default years earlier**, so a low score was not an early warning. They are left out: HDIL (CARE D March 2013), CCCL (D by March 2016), Easun Reyrolle (D by March 2016), Rohit Ferro-Tech (debt restructuring before Nov 2014), ARSS Infra (bad loan from 2012), Gayatri Projects (D in Nov 2015, March 2018, Nov 2019), DQ Entertainment (loans unpaid from March 2016), McNally Bharat (preference shares D Sept 2016), GVK Power (group loans unpaid from 2017), Ballarpur (D April 2017).
+- **Mercator** first missed payments in Feb 2019, so its last accounts before that are FY2018 (score 36), outside this test period.
+- **Base year moved** for PC Jeweller (default rating Dec 2019, FY2021 to FY2019), Siti Networks (Oct 2019, FY2021 to FY2019), Future Consumer (Sept 2020, FY2021 to FY2020), Future Enterprises (Aug 2020, FY2021 to FY2020), Future Lifestyle (Sept 2020, FY2022 to FY2020).
+- **Same base year** for Cox & Kings, CG Power, Future Retail, Future Supply Chain, Sintex Industries, Sintex Plastics, Coffee Day, BGR Energy, Gensol, McLeod Russel, Simplex, Eros Media.
+- Not exact: CG Power and Coffee Day are dated by the disclosure, not a missed payment. For Future Supply Chain (D Aug 2022) an earlier unpaid bank loan was not found or ruled out.
+- Stricter still, using the year before when the event fell in April–September (the March accounts may not have been out): 7 of 16 in DANGER, 10 of 16 at 60 or less, area 0.81.
+- The dates of the 53 Indian failures before 2019 are not checked. The India column in the table of checks above uses all 81, so it is probably too good as well.
+- The points were not changed after this: 17 companies are too few to tune on.
+
 ## Limits
-- India: the event months were set from general knowledge, not checked against a filing for each company. The comparison companies are survivors, so the India false-alarm rate can be a little low.
+- The India comparison companies are survivors, so the India false-alarm rate can be a little low.
 - 12 of the 81 Indian failures scored above 60. Several were frauds with clean-looking accounts (Manpasand 100, Geodesic 88, Core Education 72).
 - The market-value check was tested only on the public US set; the live score uses it in both markets.
 - Banks, NBFCs, insurers and REITs are not scored.

@@ -12,7 +12,8 @@
 //     years: 9.5% of DANGER, 2.6% of WEAK, 1.0% of OK, 0.3% of STRONG. Better than Altman Z'' on the same companies.
 //   • India: companies that went into insolvency or collapsed, last accounts before the event, against today's listed companies.
 //     The shared weights came from the USA; the receivable and "borrowing to cover a cash hole" checks were added on 2010–2018
-//     and tested on 2019–2024: DANGER held 71% of the failures and 9% of the others.
+//     and tested on 2019–2024: of 17 companies failing for the first time (dates checked against
+//     sources) DANGER held 7 (41%), 60 or less held 15 (88%); of the others 9% and 20%. Details: docs/forensic-score-study.md.
 //   • The market-value check was tested on a second, public US data set (it is the best single check there).
 // LIMITS: fraud with clean-looking accounts gets through (Manpasand, Geodesic, Core Education all scored as fine). Most
 // companies in DANGER do not go bankrupt. Banks, NBFCs, insurers and REITs are not scored.
@@ -150,7 +151,7 @@ export function readForensic(row: unknown, market: FrMarket): ForensicRead | nul
   return {
     score: r.fsc, band, at: r.fscAt ?? null, checked: r.fscK ?? null,
     warnings: (r.fscW || []).map(([id, points, v]) => ({ id, points, text: TEXT[id] ? TEXT[id](v, market) : id })),
-    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like the Indian companies that later collapsed: 7 in 10 of them scored this low a year before, against 1 in 10 of the others.') : band === 'WEAK' ? 'Several warning signs. Check debt and cash before buying.' : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy.',
+    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like Indian companies in or near default: 4 in 10 first-time failures scored this low beforehand, against 1 in 10 of the others.') : band === 'WEAK' ? (market === 'US' ? 'Several warning signs. Check debt and cash before buying.' : 'Several warning signs. Check debt and cash before buying: 9 in 10 Indian first-time failures scored 60 or less beforehand, against 2 in 10 of the others.') : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy.',
   };
 }
 export function forensicTip(f: ForensicRead): string {
