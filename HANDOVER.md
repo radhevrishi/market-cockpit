@@ -241,6 +241,10 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1411 | 22 Dec | Portfolio Catalysts India: only names that pass the Conviction Beats criteria are shown again (454 were); a single small order is no longer read as an order book. | Live |
+| zzz1410 | 22 Dec | Audit of Conviction Beats, Transformational Gainers, Earnings Opportunities (India + USA) and the screens. India earnings track record rebuilt (results before 8 Dec had been measured from 8 Dec), USA record added, Transformational Gainers track record added (India lags the index), screener.in OPM compared like with like. | Live |
+| zzz1409–1409d | 22 Dec | Home "🔥 Strong closes in Stage 2 / 2A" (India + USA, every session), Command Center screen 11, US prices no longer one day behind, Transformation screen reads every company's documents, India breadth card, score record against the middle company of the day. | Live |
+| zzz1407–1408 | 21 Dec | Home in euros with book risk, live prices, honest gaps; ladder and transformations need proof in the text; AI Screeners behind login. | Live |
 | zzz1398–1400 | 16 Dec | Home "💤 Flat holdings" tab (breakout / base / sinking — never a sell signal; replaced the withdrawn zzz1397 dead-money sell rule). Request storm from the owner's own tabs fixed (us-book ~2,100 calls a minute → HTTP 429 on Transformation Radar): Command Center review hook, India industry look-up cache writes, US book read once per 30 s. Command Center / multi-chart ticker box suggests by ticker or company name. | Live (us-book 7 calls on 21 Dec — storm gone) |
 | zzz1373 | 14 Dec | Hourly 2–3.5 s pause in the :00–:20 windows profiled: the sell-rule check (`lib/exit-rule.ts` typicalLine — slice + sort per bar) not guidance. Sliding sorted window (same output on 200 random series, 26× faster) + pause between companies in `/api/v1/exit-rule`. | Live (re-check samples) |
 | zzz1378 | 14 Dec | Hourly 4–7 s pause (windows ending ~:16) profiled 14:08 UTC: `/api/v1/guidance-pipeline` (called each hour by the guidance-docs collector) re-marked extracted documents with `extracted.some()` per document per window (docs × results × 12). `allWindows` marks them once with a Set; same output (test). | Live — :16 windows 4.3–7.2 s → 2.6–3.3 s (14 Dec 15:16–18:15) |
@@ -272,6 +276,7 @@ Earlier work (Oct–Nov) is listed in `CLAUDE.md` §24–§33.
    - Command Center Events NSE depth (filing_archive fill);
    - guidance AI-check budget raised to $0.40/day (zzz1366, owner-approved) — do not raise further without asking;
    - the 10-page learning document is done (`docs/MarketCockpit_Learning_Guide.docx`).
+   - **Records to re-read in 2–3 months before changing any score:** Command Center buy score (first 13 days: grades A–D equal), Transformational Gainers (India behind the index), Earnings Opportunities (India + USA, both sort the right way in one season).
 6. **Owner actions (cannot be done from code):**
    - Railway "Wait for CI";
    - Telegram bot token returns 401 (Best Picks / alerts by Telegram fail; e-mail works);

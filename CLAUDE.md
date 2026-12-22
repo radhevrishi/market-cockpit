@@ -5123,3 +5123,5 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
   · Checked with no fault found: 65 Pine screens (fresh, 0 stale, no breakout under its pivot), J-curve rules (recomputed: India 83, USA 34 pass).
 - zzz1411 (22 Dec): Portfolio Catalysts India showed all 454 bench names (count line "404 held") since zzz1293: adding watchlist names rebuilt the rows and dropped the
   Conviction Beats pass / fail labels — they are set again after it. An "order book" more than 8 times smaller than another disclosed one is a single order, left out (ADVAIT ₹14.3 Cr → ₹1,575 Cr).
+- zzz1412 (22 Dec): Home strong-closes line says "traded a day on average" (the filter is the 20-session average; the column is that day's value). Live after the audit: India earnings track record rebuilt,
+  9 Jul–21 Dec, 4,377 results: middle result against the index after 20 sessions BLOCKBUSTER −2.7, STRONG −1.8, MIXED −3.6, AVOID −4.3 — the grades avoid the worst, they do not by themselves beat the index.

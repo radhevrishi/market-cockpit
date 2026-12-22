@@ -76,7 +76,7 @@ export const STRONG_RULES = {
   adv: { US: 50, IN: 20 } as Record<ScreenMarket, number>,
   px: { US: 5, IN: 20 } as Record<ScreenMarket, number>,
 } as const;
-export const STRONG_LIQ_TEXT: Record<ScreenMarket, string> = { US: '$50M+ traded a day', IN: '₹20 Cr+ traded a day' };
+export const STRONG_LIQ_TEXT: Record<ScreenMarket, string> = { US: '$50M+ traded a day on average', IN: '₹20 Cr+ traded a day on average' };
 
 /** The rule for one company. `minAdv` lets a caller use its own liquidity line. */
 export function passesStrongClose(r: ScreenRow, m: ScreenMarket, minAdv: number = STRONG_RULES.adv[m]): boolean {
