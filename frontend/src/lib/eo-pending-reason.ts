@@ -21,6 +21,12 @@ export function pendingReasonWord(reason?: string | null, failed = false): Pendi
   return { word: 'not graded yet', color: GREY, full: r };
 }
 
+/** zzz1410 — two weeks after the day, a name without figures is not "retrying" or "being read" any more. Pure. */
+export function pendingDayIsOld(day: string, now = Date.now()): boolean { const t = Date.parse(`${day}T12:00:00Z`); return Number.isFinite(t) && now - t > 14 * 86_400_000; }
+export function settledPendingWhy(w: PendingWhy): PendingWhy {
+  return /retrying|being read|waiting for the numbers|not out yet|not graded yet|no results filing/.test(w.word) ? { word: 'no figures found', color: GREY, full: w.full } : w;
+}
+
 /** ticker → reason, from the day's payload. */
 export function pendingReasonMap(payload: any): Map<string, PendingWhy> {
   const failed = new Set<string>((Array.isArray(payload?._failed_tickers) ? payload._failed_tickers : []).map((t: any) => String(t || '').toUpperCase()));

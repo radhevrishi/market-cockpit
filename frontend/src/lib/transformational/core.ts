@@ -645,6 +645,20 @@ export function fixIndiaQuarterLabel(text: string, filed: string | null): string
   return text.replace(/\bQ([1-4])\s?FY\s?'?(?:20)?(\d{2})\b/g, (m, qq, yy) => (Number(qq) === q && Math.abs(Number(yy) - fy) === 1 ? m.replace(new RegExp(`${yy}$`), String(fy).padStart(2, '0')) : m));
 }
 
+// zzz1410 — "Approved by the FDA on Sep. 20, 2024 …" led a Nov 2026 row (ZVRA): the results release repeats an old approval. The newest
+// date written in the sentence counts; more than 180 days before the session = old news. No date in the sentence = not judged.
+const LONG_DATE_RE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})\b/gi;
+export function staleApproval(text: string | null | undefined, sessionDate: string): string | null {
+  if (!/\bapprov|\bclear(?:ed|ance)\b/i.test(String(text || ''))) return null;
+  let newest = '';
+  for (const m of String(text).matchAll(LONG_DATE_RE)) {
+    const mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3 + 1;
+    const iso = `${m[3]}-${String(mo).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    if (iso > newest) newest = iso;
+  }
+  return newest && (Date.parse(sessionDate) - Date.parse(newest)) / 86_400_000 > 180 ? newest : null;
+}
+
 export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
   const x: TgItem = { ...x0, facts: { ...x0.facts }, signals: [...x0.signals] };
   // zzz1228: a stored revenue growth that fights the release's own stated company figure was read from a product line
@@ -691,6 +705,13 @@ export function reviewItem(x0: TgItem, snap?: SnapFacts | null): TgItem | null {
   if (orderV != null && /\(value not stated\)/.test(x.headline)) {
     const val = x.market === 'IN' ? `worth ₹${Math.round(orderV).toLocaleString('en-IN')} Cr` : `worth $${Math.round(orderV).toLocaleString('en-US')}M`;
     x.headline = x.headline.replace('(value not stated)', `${val} (read from the filing text)`);
+  }
+  if (x.kind === 'APPROVAL' && staleApproval(x.headline, x.sessionDate)) {
+    if (!inflect) return null;
+    x.kind = 'RESULTS'; x.signals = x.signals.filter((g) => !/approval|clearance/i.test(g));
+    x.headline = x.signals.find((g) => /^Earnings inflection/.test(g)) || x.headline;
+    if (staleApproval(x.quote, x.sessionDate)) x.quote = null;
+    if (staleApproval(x.whatChanged, x.sessionDate)) x.whatChanged = null;
   }
   x.whatChanged = x.whatChanged && !isJunkText(x.whatChanged) ? x.whatChanged.replace(OLDER, '') : null;
   if (x.quote && isJunkText(x.quote)) x.quote = null;

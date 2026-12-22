@@ -41,3 +41,10 @@ test('screener.in query: AND / OR, brackets, column against column, unknown name
   assert.equal(industryPeMap([{ ind: 'A', pe: 10 }, { ind: 'A', pe: 20 }, { ind: 'A', pe: 30 }]).get('A'), 20);
   assert.ok(SCREENERIN_FROZEN['watchlist-10432429'].length > 10);
 });
+
+test('zzz1410: OPM is before depreciation, the same line as OPM last year (never the after-depreciation snapshot figure)', () => {
+  const c = screenerInColumns(raw, { ...row, opmTTM: 1 }, 30) as any;
+  assert.ok(c['OPM'] > c['OPM latest quarter'] * 0.4 && c['OPM'] !== 1);
+  const none = screenerInColumns(null, { ...row, opmTTM: 1 }, 30) as any;
+  assert.equal(typeof none['Market Capitalization'], 'number');
+});

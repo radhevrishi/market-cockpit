@@ -302,6 +302,7 @@ async function transformationalJob(ctx: JobCtx): Promise<JobOutcome> {
     const v = await ctx.call('/api/v1/transformational/verify', { method: 'POST', timeoutMs: 170_000, retry: false, body: {} });
     ctx.log(`verified: ${v.json?.decided ?? '?'} (accepted ${v.json?.accepted ?? '?'}, rejected ${v.json?.rejected ?? '?'}, not verifiable ${v.json?.unverifiable ?? '?'}, pending ${v.json?.pending ?? '?'})`);
   }
+  if (Date.now() < ctx.deadline) try { const t = await (await import('./transformational/track')).buildBoardTrack(); ctx.log(`track record: ${t.markets.map((m) => `${m.market} ${m.n} (${m.excess})`).join(', ')}`); } catch (e: any) { ctx.log(`track record skipped: ${String(e?.message || e).slice(0, 120)}`); }   // zzz1410
   ctx.log(`transformational events saved: ${saved}`);
   return { ok: true, status: 200 };
 }
@@ -578,11 +579,20 @@ export const APP_JOBS: readonly AppJob[] = [
     console.log('[capex-news]', r.days, 'days', JSON.stringify(r.bySource), r.notes.join(' | '));
     return { ok: r.ok, status: 200 };
   } },
-  // zzz1364 — India earnings track record: grades vs the later share move (NSE daily files, no AI) → KV eo-track:v1:IN
+  // zzz1364 — India earnings track record: grades vs the later share move (NSE daily files, no AI) → KV eo-track:v2:IN
   { name: 'eo-track-record', crons: ['5 14 * * 1-5'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/eo-track-record-server buildTrackRecordIn (graded sessions × NSE bhav ratios); by hand: GET /api/v1/earnings/track-record?run=1', run: async () => {
     const r = await (await import('./eo-track-record-server')).buildTrackRecordIn({ budgetMs: 8 * MIN });
     console.log('[eo-track-record]', r.sessions, 'sessions', r.priced, 'priced of', r.events, 'missing days', r.daysMissing.length);
     return { ok: r.sessions > 0, status: 200 };
+  } },
+  // zzz1410 — the same record for the USA: ~2,000 daily price series, so once a week (Saturday); Sunday is the second try
+  { name: 'eo-track-record-us', crons: ['25 6 * * 6', '25 6 * * 0'], timeoutMs: 25 * MIN, workflow: BRIDGE, does: 'in-process: lib/eo-track-record-server buildTrackRecordUs (saved graded-us sessions × daily bars; free, no AI)', run: async (ctx) => {
+    const m = await import('./eo-track-record-server');
+    const last = await m.readTrackRecord('US');
+    if (last && Date.now() - Date.parse(last.at) < 2 * 86_400_000) return { ok: true, status: 200 };
+    const r = await m.buildTrackRecordUs(async (d) => (await ctx.call(`/api/v1/earnings/graded-us?date=${d}&days=1&cache_only=1`, { method: 'GET', timeoutMs: 40_000, retry: false })).json, { budgetMs: 18 * MIN });
+    ctx.log(`${r.priced} priced of ${r.events}, ${r.unreadSessions} without prices`);
+    return { ok: r.priced > 0, status: 200 };
   } },
   { name: 'transformational-archive', crons: ['17 3 * * 2-6', '23 12 * * 1-5', '43 13 * * 1-5', '27 17 * * 1-5', '47 23 * * 1-5'],   // zzz1188/1189 — + 17:53 / 19:13 / 22:57 IST: today's India gainers (swept from 16:20 IST, sometimes finishing late evening) reach the board the same day
     timeoutMs: 12 * MIN, workflow: 'daily-research.yml', does: 'GET /api/v1/ai-gainers/research?archive=1&lite=1 for the stored sessions of the last 14 days (IN + US), then POST /api/v1/transformational/ai {auto} per market', run: transformationalJob },

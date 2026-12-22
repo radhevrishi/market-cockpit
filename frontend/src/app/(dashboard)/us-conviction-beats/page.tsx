@@ -728,15 +728,21 @@ export default function UsConvictionBeatsPage() {
       && (e as any).pct_vs_ma50 == null).length;
   }, [entries, filters, newWindow]);
 
+  // zzz1410 — one entry per company (its newest filing): two quarters of FIGS took two of the eight places
+  const newestByTicker = useMemo(() => {
+    const m = new Map<string, UsConvictionEntry>();
+    for (const e of entries) { const c = m.get(e.ticker); if (!c || String(e.filing_date || '') > String(c.filing_date || '')) m.set(e.ticker, e); }
+    return [...m.values()];
+  }, [entries]);
   const confCounts = useMemo(() => {
     const c: Record<string, number> = {};
-    for (const e of entries) { const k = confOf(e).kind; c[k] = (c[k] || 0) + 1; }
+    for (const e of newestByTicker) { const k = confOf(e).kind; c[k] = (c[k] || 0) + 1; }
     return c;
-  }, [entries, confOf]);
+  }, [newestByTicker, confOf]);
   /** The aligned names, best engine score first — the strip at the top. */
-  const aligned = useMemo(() => entries
+  const aligned = useMemo(() => newestByTicker
     .filter((e) => confOf(e).kind === 'aligned')
-    .sort((a, b) => (b.composite_score ?? 0) - (a.composite_score ?? 0)), [entries, confOf]);
+    .sort((a, b) => (b.composite_score ?? 0) - (a.composite_score ?? 0)), [newestByTicker, confOf]);
 
   // ═══ ALIGNMENT CONCENTRATES, AND THAT IS THE TRAP  (zzz663) ══════════════
   //

@@ -12,11 +12,12 @@
 // refreshes whenever the underlying list changes.
 // ════════════════════════════════════════════════════════════════════════════
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getConvictionList } from '@/lib/conviction-beats';
 import type { ConvictionEntry } from '@/lib/conviction-beats';
 import { assessDecay, isStale, benchAge } from '@/lib/cb-decay';
 import { openPassport } from '@/lib/engines'; // zzz524 — ticker click → Stock Passport
+import { cbIsRemoved, tierNowLabel } from '@/lib/india-cb-view';
 import type { DecayAssessment, DecaySeverity } from '@/lib/cb-decay';
 
 const C = {
@@ -58,11 +59,12 @@ interface StaleRow {
   age: number;
 }
 
-function compute(): { decaying: DecayRow[]; stale: StaleRow[] } {
-  const list = getConvictionList();
+/** zzz1410 — the names the tab above really lists: names the server dropped (their card was removed) or that now grade lower are left out. */
+export function decayRowsOf(list: ReadonlyArray<ConvictionEntry>): { decaying: DecayRow[]; stale: StaleRow[] } {
   const decaying: DecayRow[] = [];
   const stale: StaleRow[] = [];
   for (const e of list) {
+    if (cbIsRemoved(e) || tierNowLabel(e) || String(e.ticker || '').includes('@')) continue;
     const a = assessDecay(e);
     if (a) decaying.push({ ...a, tier: e.tier, age: benchAge(e) });
     if (isStale(e)) stale.push({ ticker: e.ticker, company: e.company, tier: e.tier, age: benchAge(e) });
@@ -76,20 +78,22 @@ function compute(): { decaying: DecayRow[]; stale: StaleRow[] } {
   return { decaying, stale };
 }
 
-export function DecayWatch() {
-  const [state, setState] = useState<{ decaying: DecayRow[]; stale: StaleRow[] } | null>(null);
-
+export function DecayWatch({ entries, since }: { entries?: ConvictionEntry[]; since?: string | null } = {}) {
+  // zzz1410 — it read this browser's own copy, so it listed 18 names (KAYNES, VARROC … no longer on the results list) under a bench of 5
+  const [local, setLocal] = useState<ConvictionEntry[] | null>(null);
   useEffect(() => {
-    const refresh = () => setState(compute());
+    if (entries) return;
+    const refresh = () => setLocal(getConvictionList());
     refresh();
-    if (typeof window === 'undefined') return;
     window.addEventListener('conviction-beats:updated', refresh);
     window.addEventListener('storage', refresh);
     return () => {
       window.removeEventListener('conviction-beats:updated', refresh);
       window.removeEventListener('storage', refresh);
     };
-  }, []);
+  }, [entries]);
+  const src = entries ?? local;
+  const state = useMemo(() => (src ? decayRowsOf(src) : null), [src]);
 
   const card: React.CSSProperties = {
     background: C.bg,
@@ -117,13 +121,13 @@ export function DecayWatch() {
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.3, color: decaying.length ? C.amber : C.cyan, textTransform: 'uppercase' }}>
           {decaying.length ? `⚠ Decay watch · ${decaying.length} name${decaying.length === 1 ? '' : 's'} weakening` : '⚠ Decay watch'}
         </div>
-        <div style={{ fontSize: 9, color: C.dim }}>quality rolling over</div>
+        <div style={{ fontSize: 11, color: C.dim }}>{since ? `results filed from ${since}` : 'every name on the list'} · figures got weaker or the price fell after the result</div>
       </div>
 
       {/* ── decaying rows / empty state ────────────────────────────────────── */}
       {decaying.length === 0 ? (
         <div style={{ fontSize: 11, color: C.green, fontStyle: 'italic', padding: '4px 0' }}>
-          ✓ Bench is healthy — nothing decaying
+          ✓ None of the names listed above is weakening
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

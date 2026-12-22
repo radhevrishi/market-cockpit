@@ -68,7 +68,7 @@ test('EO page: window notes and the results-pending list come after the cards', 
   const cards = s.indexOf("{windowView === 'date' && dGroups.map(");
   const notes = s.indexOf('NOTES ON THIS WINDOW');
   const notGraded = s.indexOf("filed but couldn&apos;t be graded</strong>");
-  const pending = s.indexOf('📅 SCHEDULED TODAY · RESULTS PENDING');
+  const pending = s.indexOf('SCHEDULED TODAY · RESULTS PENDING');
   const tierCards = s.indexOf("{viewMode === 'GRADED' && !windowOn && TIER_ORDER.map((tier) =>");
   assert.ok(cards > 0 && notes > cards, 'notes box after the window cards');
   assert.ok(notGraded > notes, '"couldn\'t be graded" is inside the notes');

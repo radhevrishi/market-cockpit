@@ -7,7 +7,7 @@ import { getConvictionList, syncFromEarningsOps, setBenchSince, clearConvictionB
 import { peadScore } from '@/lib/pead-score';
 import { armBookFlag } from '@/lib/book-flags-client';
 import { resolveSector, type ConvFilters, FILTER_DEFAULT, indiaPresetFilters, isIndiaPresetActive, filingAgeDays, __NEW_WIN, computeNewWindow, setNewWindow, deriveQuarterFY, getD2Pct, cbIsFinancial, cbComputeQuality, passesConvictionFilter, CB_PRESET_OPTOUT_KEY, cbCriteriaCheck, cbFiltersForOwner, readCbPresetOptOut, CB_PRESET_CAP_KEY, CB_CAP_FLOORS, cbCapFloorRaw, type CbCapFloor, cbVerdictLabel } from '@/lib/conviction-filter-india';
-import { cbCompany, buildHiddenReport, hiddenReportLine, presetBarText, CB_GRADED_V_KEY, CB_RESYNC_MAX_DATES, needsCbResync, cbResyncPatch, resyncSummary, writeCbTabSnapshot, filtersMatchSaved, cbExportWords, type ResyncPatch } from '@/lib/india-cb-view';
+import { cbIsRemoved, cbCompany, buildHiddenReport, hiddenReportLine, presetBarText, CB_GRADED_V_KEY, CB_RESYNC_MAX_DATES, needsCbResync, cbResyncPatch, resyncSummary, writeCbTabSnapshot, filtersMatchSaved, cbExportWords, type ResyncPatch } from '@/lib/india-cb-view';
 import { GRADED_CACHE_VERSION } from '@/lib/graded-cache-key';
 import { CASH_RULE_V } from '@/lib/india-cash';
 import { selectIndiaCb } from '@/lib/thesis/pc-bench';
@@ -32,9 +32,13 @@ import { useEnrichedConvictionCards } from './useEnrichedConvictionCards';
 // zzz827 — true while a fill pass runs; a card says "Q-TRENDS loading…" only then.
 export let __cbFillRunning = false;
 
-export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll, onRebuild, onShowAll, benchSince, seasonBusy }: { entries: ConvictionEntry[]; onRemove: (t: string) => void; onClearAll?: () => void; onRebuild?: (days: number) => void | Promise<void>; onShowAll?: () => void; benchSince?: string | null; seasonBusy?: boolean }) {
+const NO_ENTRIES: ConvictionEntry[] = [];
+export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemove, onClearAll, onRebuild, onShowAll, benchSince, seasonBusy }: { entries: ConvictionEntry[]; olderEntries?: ConvictionEntry[]; onRemove: (t: string) => void; onClearAll?: () => void; onRebuild?: (days: number) => void | Promise<void>; onShowAll?: () => void; benchSince?: string | null; seasonBusy?: boolean }) {
   // zzz1068 — debt ÷ equity from the stock-screener snapshot, on every entry (card, D/E MAX filter, table, Excel)
   const entriesDe = useDebtEquityEntries(entriesIn, 'IN');
+  // zzz1410 — names filed before the start date: how many of them pass the same criteria (an empty tab must say what it hides)
+  const olderDe = useDebtEquityEntries(olderEntries || NO_ENTRIES, 'IN');
+  const olderPassing = useMemo(() => olderDe.filter((e) => !cbIsRemoved(e) && passesConvictionFilter(e, { ...FILTER_DEFAULT, ...indiaPresetFilters() })).length, [olderDe]);
   // zzz1231 — founder-led + moat (AI read) for the names the Quality Preset keeps
   const presetKept = useMemo(() => entriesDe.filter((e) => passesConvictionFilter(e, { ...FILTER_DEFAULT, ...indiaPresetFilters() })), [entriesDe]);
   const entries = useCbFounderMoat(entriesDe, presetKept, 'IN');
@@ -1117,7 +1121,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
           how aggressively to add given current breadth. Hidden on fetch fail. */}
       {regime && (() => {
         const c = regime.composite;
-        const framing = c >= 60 ? 'aggressive add' : c >= 40 ? 'selective' : 'defensive — trim weak names';
+        const framing = c >= 60 ? 'most stocks are taking part' : c >= 40 ? 'mixed — results still need a good chart' : 'few stocks are taking part — new results often fail here';
         return (
           <div style={{
             display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px',
@@ -1127,17 +1131,22 @@ export function ConvictionBeatsPanel({ entries: entriesIn, onRemove, onClearAll,
           }}
             title={regime.regime_desc || `Market breadth composite ${c}/100`}>
             <span style={{ fontWeight: 800, color: regime.regime_color, letterSpacing: '0.3px' }}>
-              {regime.regime || 'REGIME'}
+              India breadth: {regime.regime || 'not known'}
             </span>
             <span style={{ color: 'var(--mc-text-4)' }}>·</span>
-            <span style={{ color: 'var(--mc-text-2)' }}>breadth <strong style={{ color: 'var(--mc-text-1)' }}>{c}</strong>/100</span>
-            <span style={{ color: 'var(--mc-text-4)' }}>·</span>
-            <span style={{ color: 'var(--mc-text-2)' }}>suggested cash <strong style={{ color: 'var(--mc-text-1)' }}>{regime.suggested_cash_pct}%</strong></span>
+            <span style={{ color: 'var(--mc-text-2)' }}><strong style={{ color: 'var(--mc-text-1)' }}>{c}</strong>/100</span>
             <span style={{ color: 'var(--mc-text-4)' }}>·</span>
             <span style={{ fontWeight: 700, color: regime.regime_color }}>{framing}</span>
           </div>
         );
       })()}
+      {/* zzz1410 — the start date hides the rest of the season; say how much, and let him bring it back in one click */}
+      {benchSince && olderDe.length > 0 && (
+        <div data-testid="cb-older-note" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 12px', padding: '10px 14px', fontSize: 13, lineHeight: 1.45, color: 'var(--mc-text-1)', background: 'color-mix(in srgb, var(--mc-warn) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-warn) 40%, transparent)', borderRadius: 8 }}>
+          <span>This tab starts at results filed from <strong>{benchSince}</strong>. <strong>{olderDe.length}</strong> earlier BLOCKBUSTER / STRONG results are left out; <strong>{olderPassing}</strong> of them pass your Quality Preset today.</span>
+          {onShowAll && <button onClick={onShowAll} style={{ padding: '5px 12px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', borderRadius: 6, border: '1px solid var(--mc-warn)', background: 'var(--mc-bg-0)', color: 'var(--mc-text-1)' }}>Show the whole season</button>}
+        </div>
+      )}
       {/* USER-REQ — composable filter chips (Op-leverage / Sales / PAT / EPS YoY)
           + PEAD sort toggle. Renders at TOP of the Conviction Beats tab. */}
       <div style={{

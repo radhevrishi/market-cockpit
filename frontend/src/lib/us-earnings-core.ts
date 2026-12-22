@@ -3522,6 +3522,7 @@ export function blockbusterGate(i: BlockbusterGateInput): { tier: 'BLOCKBUSTER' 
   // 3 — cash backing, known.
   if (!i.isFinancial) {
     if (!i.cashKnown) misses.push('cash flow not yet reported');
+    else if (i.cfoToNi != null && i.cfoToNi >= 0.8 && i.fcf == null) misses.push('free cash flow not confirmed yet');
     else if (!(i.cfoToNi != null && i.cfoToNi >= 0.8) || !(i.fcf != null && i.fcf > 0)) misses.push('cash does not fully back the profit');
   }
   // 4 + 6 — independent confirmation, two for a micro-scale company.

@@ -1,7 +1,8 @@
 // zzz1364 — India earnings track record: how BLOCKBUSTER / STRONG / MIXED / AVOID grades did after the filing.
+// ?market=US (zzz1410) → the same for the USA (built by the app job eo-track-record-us).
 // GET → the stored result (built by the app job eo-track-record). ?run=1 (owner or service key) rebuilds now.
 import { NextResponse } from 'next/server';
-import { readTrackRecordIn, buildTrackRecordIn } from '@/lib/eo-track-record-server';
+import { readTrackRecord, buildTrackRecordIn } from '@/lib/eo-track-record-server';
 import { verifyCronSecret } from '@/lib/verifyAuth';
 import { siteAuthOk } from '@/lib/site-auth-request';
 
@@ -19,7 +20,9 @@ export async function GET(req: Request) {
     const r = await building;
     return NextResponse.json({ ok: true, result: r });
   }
-  const r = await readTrackRecordIn();
+  const market = u.searchParams.get('market') === 'US' ? 'US' as const : 'IN' as const;
+  const r = await readTrackRecord(market);
+  if (market === 'US') return NextResponse.json({ ok: true, result: r, building: false, note: r ? null : 'built every Saturday morning' }, { headers: { 'Cache-Control': 'no-store' } });
   if (!r && !building) building = buildTrackRecordIn().catch(() => null).finally(() => { building = null; });
   return NextResponse.json({ ok: true, result: r, building: !!building && !r }, { headers: { 'Cache-Control': 'no-store' } });
 }

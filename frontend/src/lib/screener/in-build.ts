@@ -166,6 +166,27 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
   return out;
 }
 
+/** zzz1410 — one session's close ÷ previous close per company, from the stored NSE file (read from NSE through the relay when it is
+ *  not stored yet). {} = the exchange was closed that day; null = the file could not be read (the caller must not treat it as closed). */
+export async function nseDayRatios(date: string): Promise<Record<string, number> | null> {
+  const rows = await dbQuery<{ data: Record<string, NseDay> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [`nse-bhav:${date}`]).catch(() => null);
+  let px: Record<string, NseDay> | null = rows?.[0]?.data ?? null;
+  if (!px) {
+    const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(new Date(`${date}T00:00:00Z`))}.csv`);
+    if (!r.text) return r.status === 404 && Date.now() - Date.parse(date) > 3 * DAY ? {} : null;
+    px = parseBhav(r.text);
+    if (Object.keys(px).length <= 500) return null;
+    await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);
+  }
+  return dayRatiosOf(px);
+}
+/** Pure. NSE adjusts the previous close on ex-dates, so a chain of these ratios is a split-proof return. */
+export function dayRatiosOf(px: Record<string, NseDay>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [t, d] of Object.entries(px)) { const c = Number(d?.[0]), p = Number(d?.[1]); if (c > 0 && p > 0) out[t] = Math.round((c / p) * 1e5) / 1e5; }
+  return out;
+}
+
 // ── screener.in figures, a slice per run ───────────────────────────────────────────────────────────────────────────────
 /** One company as stored. `raw` = the page boiled down (zzz948); `f` = figures stored by builds before zzz948 (used until re-read).
  *  `qSeen` = the latest quarter and the day a read first found it (to date results the page does not list). */

@@ -5112,3 +5112,12 @@ Operational blockers remain: GitHub Actions jobs fail before steps run; account 
 - zzz1409d (22 Dec): Command Center: India regime no longer "Insufficient data" when Yahoo is one session behind (`fillLastSession`, market-leadership
   server). Buy-score record: a fuller evening build replaces a thin one of the same session; results judged against the MIDDLE company of the same
   day (`excess`, `beat`). First 13 US days: grades A–D do not differ yet (A −1.7%, D −1.9% after 5 sessions) — too few days, never call it proven.
+- zzz1410 (22 Dec), audit of Conviction Beats, Transformational Gainers, Earnings Opportunities, screens:
+  · India earnings track record was WRONG: the old price reader's address refused this server and every day before 8 Dec was stored as "exchange closed", so Oct / Nov
+    results were measured from 8 Dec. Now `nseDayRatios` (screener's own stored NSE files), key `eo-track:v2:IN`; small and mid caps are measured against HDFCSML250, large against
+    NIFTYBEES (`TR_RULES`); a result must be priced within 7 days, one per company a quarter. USA has the same record (IWM / SPY, job `eo-track-record-us` Sat + Sun, `?market=US`).
+  · Transformational Gainers: `lib/transformational/track.ts` (KV `tg-track:v1`) shows how companies did after their first board day against the index, by score and event kind.
+    India was BEHIND the index (median −6 pts, 33% beat, score 65+ −10); USA ahead (+3, 56%). Never call the score proven. Old approvals are held back (`staleApproval`).
+  · Conviction Beats: the note says how many older results the date filter leaves out; the breadth strip gives no cash advice (every breadth rule tested lost to holding); one US row per company.
+  · screener.in queries: 'OPM' was after depreciation but 'OPM last year' before it, so "OPM > OPM last year" hid most companies (Improving OPM 23 vs 88 there). Same line now.
+  · Checked with no fault found: 65 Pine screens (fresh, 0 stale, no breakout under its pivot), J-curve rules (recomputed: India 83, USA 34 pass).

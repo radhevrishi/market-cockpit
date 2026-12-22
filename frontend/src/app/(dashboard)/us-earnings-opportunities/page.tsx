@@ -34,6 +34,7 @@ import { usEasternDate, snapshotFresh, encodeSelectedDate, restoreSelectedDate }
 // The card itself — shared with /us-conviction-beats so the two tabs can never
 // drift apart again. See src/components/us-earnings-card.tsx.
 import { DebtEquityContext, useDebtEquityIndex } from '@/lib/use-debt-equity';   // zzz1077
+import TrackRecordPanel from '@/components/eo/TrackRecordPanel';   // zzz1410
 import { UsEarningsCard, TIER_META, QUADRANT_META, rowKey, panelId, num, setAllAiSummaries, useAiSummaryQueue } from '@/components/us-earnings-card';
 import { CardBadgesToggle } from '@/components/card-badges';
 import { classifyGradedRow, ABFG_META, type AbfgPattern } from '@/lib/earnings/pattern-abfg';
@@ -974,6 +975,7 @@ export default function UsEarningsOpportunitiesPage() {
         post-earnings reaction from daily bars. Educational, not investment advice.
       </p>
 
+      <TrackRecordPanel market="US" />
       {/* ── controls ── */}
       <div style={{
         display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center',

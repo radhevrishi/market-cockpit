@@ -293,6 +293,10 @@ export default function WatchlistsPage() {
     })();
     return () => { cancelled = true; };
   }, []);
+  // zzz1410 — one merged list for the tab, its analytics and the decay watch; the names before the start date are kept apart so the tab can say what it hides
+  const cbMerged = useMemo(() => mergeCbEntries(convictionEntries, serverBench), [convictionEntries, serverBench]);
+  const cbShown = useMemo(() => cbMerged.filter(sinceOk), [cbMerged, sinceOk]);
+  const cbOlder = useMemo(() => (benchSince ? cbMerged.filter((e) => !sinceOk(e) && !String(e.ticker || '').includes('@')) : []), [cbMerged, sinceOk, benchSince]);
   const convictionCount = (() => {
     const set = new Set<string>();
     for (const e of convictionEntries) { if (!sinceOk(e)) continue; const t = String(e.ticker || '').toUpperCase(); if (t) set.add(t); }
@@ -698,10 +702,11 @@ export default function WatchlistsPage() {
         ))}
       </div>
 
-      {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={mergeCbEntries(convictionEntries, serverBench).filter(sinceOk)} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
+      {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
         <ConvictionBeatsPanel
-          entries={mergeCbEntries(convictionEntries, serverBench).filter(sinceOk) /* zzz426 merge server bench — zzz811: shared with Portfolio Catalysts */}
+          olderEntries={cbOlder}
+          entries={cbShown /* zzz426 merge server bench — zzz811: shared with Portfolio Catalysts */}
           onRemove={(t) => { removeConviction(t); setConvictionEntries(getConvictionList()); }}
           /* PATCH zzz99 — bulk Clear All for Conviction Beats. Iterates the
              current list and removes each ticker via the same per-entry API
@@ -730,7 +735,7 @@ export default function WatchlistsPage() {
           }}
           onShowAll={() => { setBenchSince(null); scanRef.current?.(); }}
         />
-        <DecayWatch />{/* zzz514 — moved below the panel per request */}
+        <DecayWatch entries={cbShown} since={benchSince} />{/* zzz514 — moved below the panel per request */}
         </>
       ) : (
       <>

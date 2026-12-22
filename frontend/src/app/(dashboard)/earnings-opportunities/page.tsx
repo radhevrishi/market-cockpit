@@ -14,7 +14,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { resolveFyYear } from '@/lib/calendar-dates';
-import { pendingReasonMap, pendingReasonWord, shownOnOtherDay } from '@/lib/eo-pending-reason';   // zzz879
+import { pendingReasonMap, pendingReasonWord, settledPendingWhy, pendingDayIsOld, shownOnOtherDay } from '@/lib/eo-pending-reason';   // zzz879
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -3609,11 +3609,11 @@ Source label: ${coverageStats.source}`}
                 {(() => {
                   const filed = view.candidates_total || 0;
                   const total = filed + pending.length;
-                  return `📊 ${total} ${total === 1 ? 'company' : 'companies'} on the calendar for ${filterDate} — ${filed} filed & graded below · ${pending.length} results still pending (shown here).`;
+                  return `📊 ${total} ${total === 1 ? 'company' : 'companies'} on the calendar for ${filterDate} — ${filed} filed & graded below · ${pending.length} ${pendingDayIsOld(filterDate) ? 'without figures' : 'results still pending'} (shown here).`;
                 })()}
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--mc-warn)' }}>📅 SCHEDULED TODAY · RESULTS PENDING</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--mc-warn)' }}>📅 {pendingDayIsOld(filterDate) ? 'ON THE CALENDAR · NO FIGURES FOUND' : 'SCHEDULED TODAY · RESULTS PENDING'}</span>
                 <span style={{ fontSize: 12, color: 'var(--mc-warn)', fontWeight: 800 }}>{pending.length} {pending.length === 1 ? 'company' : 'companies'}</span>
                 <span style={{ fontSize: 11.5, color: 'var(--mc-text-4)' }}>
                   · each name says why it is not a card yet (hover for the full reason)
@@ -3632,16 +3632,17 @@ Source label: ${coverageStats.source}`}
                 </span>
               </div>
               <div style={{ fontSize: 13, color: 'var(--mc-text-3)', marginBottom: 8, lineHeight: 1.5 }}>
-                These companies announced a board meeting for {filterDate} but their results aren&apos;t in the parser yet.
-                Graded tiers below show only filings that have actually been published + parsed. As each company files
-                throughout the day, they&apos;ll move out of this list and into the appropriate grade tier.{' '}
+                {pendingDayIsOld(filterDate)
+                  ? <>These companies announced a board meeting for {filterDate}, but no usable figures were found for them. They are not graded. </>
+                  : <>These companies announced a board meeting for {filterDate} but their results aren&apos;t in yet. Each one moves into its grade as soon as it files. </>}
                 <button onClick={() => refetch()} style={{ background: 'transparent', border: 'none', color: 'var(--mc-cyan)', cursor: 'pointer', fontSize: 11, fontWeight: 700, padding: 0, textDecoration: 'underline' }}>
                   ↻ Refresh to pull latest filings
                 </button>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                 {pending.slice(0, 60).map((it, i) => {
-                  const why = whyOf.get(String(it.symbol || '').toUpperCase()) || pendingReasonWord(null);
+                  let why = whyOf.get(String(it.symbol || '').toUpperCase()) || pendingReasonWord(null);
+                  if (pendingDayIsOld(filterDate)) why = settledPendingWhy(why);
                   return (
                   <a key={`${filterDate}::${it.symbol || 'nosym'}::${it.company || ''}::${i}`} href={it.source_url} target="_blank" rel="noopener noreferrer"
                     title={`${it.company || it.symbol} · ${why.full} · click to open NSE filing page`}

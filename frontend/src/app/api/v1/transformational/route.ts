@@ -6,6 +6,7 @@ import { loadReviewed } from '@/lib/transformational/reviewed';
 import { loadVerifies } from '@/lib/transformational/verify-server';
 import { applyVerify } from '@/lib/transformational/verify';
 import { patternReadsForItems } from '@/lib/transformational/next-pgel-server';   // zzz1310b / zzz1341
+import { TRACK_KV } from '@/lib/transformational/track';   // zzz1410
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,8 +31,9 @@ export async function GET(req: NextRequest) {
     // zzz1310b — the Next PGEL read per company (an extra field; nothing else on the board changes)
     // zzz1341 — and the Next Cupid read, and each company's scores after every reported quarter
     const { pgel, cupid, hist } = await patternReadsForItems(board.items);
+    const track = await import('@/lib/kv').then((k) => k.kvGet(TRACK_KV)).catch(() => null);
     return NextResponse.json({
-      ok: true, ...board,
+      ok: true, ...board, track,
       needsCheck: board.needsCheck.filter((x: any) => !x.verify),
       rejected: decided, pgel, cupid, patternHist: hist, verifiedCount: board.items.filter((x: any) => x.verify?.verdict === 'ACCEPTED').length,
       generatedAt: new Date().toISOString(),

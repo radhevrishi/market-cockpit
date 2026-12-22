@@ -130,6 +130,12 @@ export function screenerInColumns(raw: InRaw | null | undefined, r: any, industr
   o['Profit growth 3Years'] = cagr(last(ap, yi), last(ap, yi, 3), 3);
   const opmY = (back: number) => { const s = last(as, yi, back), p = last(aop, yi, back); return fin(s) && s > 0 && fin(p) ? r2((p / s) * 100) : null; };
   o['OPM last year'] = opmY(0); o['OPM preceding year'] = opmY(1);
+  // zzz1410 — screener.in's OPM is before depreciation (its operating profit line). The snapshot's opmTTM is after depreciation, so
+  // "OPM > OPM last year" compared two different margins and hid most companies. Same line for both now: the last four quarters, else the
+  // last full year. (Unknown is left empty, never the after-depreciation figure.)
+  const op4 = [0, 1, 2, 3].map((b) => qv(qop, b)), s4 = [0, 1, 2, 3].map((b) => qv(qs, b));
+  const sales4 = s4.every(fin) ? (s4 as number[]).reduce((x, v) => x + v, 0) : null;
+  o['OPM'] = fin(sales4) && sales4 > 0 && op4.every(fin) ? r2(((op4 as number[]).reduce((x, v) => x + v, 0) / sales4) * 100) : opmY(0);
   const op5 = [0, 1, 2, 3, 4].map(opmY).filter(fin);
   o['OPM 5Year'] = op5.length >= 3 ? r2(op5.reduce((s, v) => s + v, 0) / op5.length) : null;
   const pbtY = last(apbt, yi), intY = last(aint, yi);

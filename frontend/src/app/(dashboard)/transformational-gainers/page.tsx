@@ -6,6 +6,7 @@
 // plus an AI second opinion on request). Filled automatically from the daily research; no AI runs on page load.
 // ═══════════════════════════════════════════════════════════════════════════
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import type { BoardTrack } from '@/lib/transformational/track';
 import type { SinceAdded } from '@/lib/transformational/since-added';
 import NavLink from '@/components/NavLink';
 import { R, tint } from '@/components/special-situations/radar-tokens';
@@ -38,7 +39,7 @@ const pct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.t
 interface Group { key: string; market: 'IN' | 'US'; ticker: string; company: string; items: TgItem[]; best: TgItem }
 
 export default function TransformationalGainersPage() {
-  const [data, setData] = useState<(TgBoard & { rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number; pgel?: Record<string, NextPgel>; cupid?: Record<string, NextCupid>; patternHist?: Record<string, { p: HistPoint[]; c: HistPoint[] }> }) | null>(null);
+  const [data, setData] = useState<(TgBoard & { track?: BoardTrack | null; rejected?: Array<TgItem & { verify?: TgVerify | null }>; verifiedCount?: number; pgel?: Record<string, NextPgel>; cupid?: Record<string, NextCupid>; patternHist?: Record<string, { p: HistPoint[]; c: HistPoint[] }> }) | null>(null);
   const [verBusy, setVerBusy] = useState<string | null>(null);   // zzz1233
   const [showRej, setShowRej] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});   // zzz1283 — rejects (shared with Conviction Beats)
@@ -392,6 +393,15 @@ export default function TransformationalGainersPage() {
                     <span>best {sinceStats.best >= 0 ? '+' : ''}{sinceStats.best}% · worst {sinceStats.worst}%</span>
                   </div>
                 )}
+                {(data?.track?.markets || []).filter((t) => (mkt === 'ALL' || t.market === mkt) && t.n >= 30).map((t) => (
+                  <div key={t.market} data-testid="tg-track" title={`Every company on the 60-day board that has been there for 10+ sessions, not only the ones shown. Move from the close of its first day on the board, minus the ${t.index} over the same days. Today's rules applied to stored events; one short market phase; past moves say nothing certain about the next ones.`}
+                    style={{ padding: '9px 12px', borderBottom: `1px solid ${R.border}`, fontSize: 12.5, lineHeight: 1.5, color: R.dim, background: R.bg2 }}>
+                    <b style={{ color: R.text }}>{t.market === 'IN' ? '🇮🇳' : '🇺🇸'} Does this board work?</b>{' '}
+                    {t.n} companies, about {t.sessions} sessions: typical move against the {t.index} <b style={{ color: (t.excess ?? 0) >= 0 ? R.green : R.red }}>{(t.excess ?? 0) >= 0 ? '+' : ''}{t.excess} points</b>, {t.beat}% beat it.{' '}
+                    By score: {t.bands.map((b) => `${b.band[0]}${b.band.slice(1).toLowerCase()} ${b.excess == null ? '—' : `${b.excess >= 0 ? '+' : ''}${b.excess}`} (${b.n})`).join(' · ')}.{' '}
+                    <b style={{ color: R.text }}>{t.verdict}</b>
+                  </div>
+                ))}
                 <div style={{ overflowX: 'auto' }}>
                   <table className="tg-table">
                     <thead><tr>
