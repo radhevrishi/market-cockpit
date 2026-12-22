@@ -54,7 +54,7 @@ export default function GuidanceUpgradesPage() {
   const [ws, setWs0] = useState<GuWorkspace>('board');
   useEffect(() => {
     let w: GuWorkspace | null = null;
-    try { w = parseWorkspace(new URLSearchParams(window.location.search).get('ws')); } catch { /* none */ }
+    try { const p = new URLSearchParams(window.location.search); w = parseWorkspace(p.get('ws')) ?? (p.get('q') ? 'board' : null); } catch { /* none */ }
     if (!w) try { w = parseWorkspace(localStorage.getItem(GU_WS_KEY)); } catch { /* blocked */ }
     if (w) setWs0(w);
   }, []);

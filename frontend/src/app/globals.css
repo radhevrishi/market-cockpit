@@ -1501,6 +1501,9 @@ html[data-theme="light"] .desktop-sidebar .mc-rail-star.starred { color: #D97706
   .mc-grid-2-mobile > * { min-width: 0 !important; }
   .mc-grid-2-mobile > button { text-align: left; justify-content: flex-start; }
   .mc-wrap-mobile { flex-wrap: wrap !important; }
+  /* zzz1435: one line to swipe. Class repeated so it outranks the P0727 "every flex row wraps" rule. */
+  .mc-swipe-mobile.mc-swipe-mobile.mc-swipe-mobile.mc-swipe-mobile { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .mc-swipe-mobile > * { flex: none; white-space: nowrap; }
   /* A desktop "app" layout (fixed-height column with its own inner scroller)
      flows with the page instead — on a phone the header alone is taller than
      the screen and the inner scroller was squeezed to nothing. */

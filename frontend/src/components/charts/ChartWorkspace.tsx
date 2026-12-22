@@ -185,7 +185,9 @@ function themeStyles(): DeepPartial<Styles> {
 
 export default function ChartWorkspace() {
   const router = useRouter();
-  const sp = useSearchParams();
+  const sp0 = useSearchParams();
+  // zzz1435 — nine links across the site say ?ticker=&market= (warrants, guidance board, rotation, inflection radar); the page read only t / m and opened QQQ
+  const sp = useMemo(() => { const q = new URLSearchParams(sp0.toString()); for (const [from, to] of [['ticker', 't'], ['market', 'm']]) { const v = q.get(from); if (v && !q.get(to)) q.set(to, to === 'm' ? (/^in/i.test(v) ? 'IN' : 'US') : v); } return q; }, [sp0]);
   // the screener opens /charts?symbol=<SYM>&exchange=<EX>&review=screener; the page's own links use t / m / x
   const urlSymbol = sp.get('symbol');
   const urlExchange = (sp.get('exchange') || '').trim().toUpperCase();

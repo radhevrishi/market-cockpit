@@ -222,6 +222,7 @@ export default function ScreenerPage() {
     return convictionSet.has(sym.toUpperCase().replace(/\.NS$|\.BO$/i, ''));
   }, [convictionSet]);
   const [searchTerm, setSearchTerm] = useState('');
+  useEffect(() => { try { const q = new URLSearchParams(window.location.search).get('q'); if (q) setSearchTerm(q.trim()); } catch { /* no window */ } }, []);   // zzz1435 — ?q= from Budget Intel
   // PATCH 0460 — hydrate selectedSector from URL ?sector= so Heatmap
   // sector-click pivot lands here pre-filtered. Falls back to 'All'.
   const searchParamsHook = useSearchParams();

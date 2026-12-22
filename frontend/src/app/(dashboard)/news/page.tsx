@@ -74,7 +74,7 @@ export default function NewsFeedPage() {
   //   PERSISTENT: older than 7d AND flagged structural / persistent_theme
   //   ALL       : no lifecycle filter (legacy behaviour)
   const [lifecycleFilter, setLifecycleFilter] = useState<'LIVE_WARM'|'STALE'|'PERSISTENT'|'ALL'>(initParam('lc','LIVE_WARM') as any);
-  const [search,        setSearch]        = useState(initParam('q',''));
+  const [search,        setSearch]        = useState(initParam('q','') || initParam('search',''));
 
   // PATCH 0218 — Reflect filter state back to the URL (without adding history
   // entries — replaceState keeps Back button intuitive). Debounced via

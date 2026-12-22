@@ -12,7 +12,7 @@ export default function HomeTools({ state, copyAt }: { state: HomeState | null; 
   const b = { border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-cyan)', borderRadius: 999, padding: '2px 11px', fontSize: 14, fontWeight: 700, cursor: 'pointer' } as const;
   const pdf = async () => { if (!state) return; setBusy(true); try { await (await import('@/lib/home-brief-pdf')).saveBriefing(state); } catch { toast.error('The PDF could not be made. Try again.'); } setBusy(false); };
   return (
-    <div data-testid="home-tools" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 13.5, color: 'var(--mc-text-3)' }}>
+    <div data-testid="home-tools" className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 13.5, color: 'var(--mc-text-3)' }}>
       <button type="button" style={b} title="A small window with the euro total and the top action. In Chrome it stays on top of other apps. Key: G" onClick={() => window.dispatchEvent(new Event(TOGGLE_GLANCE))}>Glance window</button>
       <button type="button" style={b} title="Key: N" onClick={() => window.dispatchEvent(new Event(OPEN_NOTE))}>Quick note</button>
       <button type="button" style={{ ...b, opacity: state && !busy ? 1 : 0.5 }} disabled={!state || busy} title={state ? 'One or two pages, with the time of every number' : 'Ready once your book has been checked'} onClick={() => void pdf()}>{busy ? 'Making the PDF…' : 'Briefing PDF'}</button>

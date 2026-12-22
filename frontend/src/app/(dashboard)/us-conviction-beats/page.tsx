@@ -295,6 +295,7 @@ export default function UsConvictionBeatsPage() {
     try { localStorage.setItem(K, '1'); } catch { /* repeats harmlessly */ }
     setFilters((prev) => usCbMigrateAllSize(prev));
   }, []);
+  useEffect(() => { try { const q = new URLSearchParams(window.location.search).get('q'); if (q) setFilters((p) => ({ ...p, q: q.trim() })); } catch { /* no window */ } }, []);   // zzz1435 — ?q= from Company Lab
 
   // ── THE NEW DEFAULT HAS TO REACH AN EXISTING READER  (zzz612) ──────────
   //

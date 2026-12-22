@@ -574,21 +574,22 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         </div>
         {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => window.location.reload()} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
-        {actionsOpen && actionCount ? (
+        {actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
             <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
               The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: new sell signals (last 3 sessions) and warnings, holdings that reported in the last 3 days, and holdings reporting within 2 days. Biggest money first inside each group.
             </div>
-            {actionItems.map((a, i) => (
+            {(actionsOpen ? actionItems : actionItems.slice(0, 3)).map((a, i) => (
               <Line key={a.key} href={a.href} color={a.color}
                 left={<><span style={{ color: 'var(--mc-text-3)', fontWeight: 700 }}>{i + 1}.</span> <Flag m={a.m} /> {a.sym} · <span style={{ color: a.color }}>{a.kind}</span> {a.act === 'SELL_NEW' ? null : <> — {a.head.replace(/^warning — /, '')}</>}</>}
                 right={<span style={{ color: a.color }}>{a.eur != null ? <span style={{ color: 'var(--mc-text-3)', fontWeight: 700, marginRight: 8 }}>{eur(a.eur)}</span> : null}{a.right}</span>}
                 sub={a.sub} />
             ))}
+            {actionItems.length > 3 ? <button type="button" onClick={() => setActionsOpen((v) => !v)} aria-expanded={actionsOpen} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, padding: '6px 0', cursor: 'pointer' }}>{actionsOpen ? 'Show the first 3 only' : `Show all ${actionItems.length}`}</button> : null}
             {openSells.length ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-3)', marginTop: 8 }}>Plus {openSells.length} older sell signal{openSells.length === 1 ? '' : 's'} you still hold through ({eur(openSells.reduce((x, y) => x + (y.eur ?? 0), 0))}): {openSells.map((x) => x.sym).join(', ')} — see “Sell rule” below.</div> : null}
           </div>
         ) : null}
-        <nav aria-label="Home sections" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
+        <nav aria-label="Home sections" className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
           {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News'], ['home-check', '5 · Check yourself']] as const).map(([id, t]) => (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
               style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>

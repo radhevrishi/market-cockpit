@@ -59,6 +59,7 @@ import { businessScore } from '@/lib/command-center/business-score';
 import {RS_LENSES,SUPPORT_LENSES,isResearchLens,researchSnapshot,runResearchLens,lensMatches,tickerKey,supportEvidence,rsWhy} from '@/lib/command-center/research-lenses';
 import type {RsScan} from '@/lib/rs-scanner/core';
 import { CONVERGENCE_ID, collectEvidence, rankConvergence } from '@/lib/command-center/convergence';
+import { useSearchParams } from 'next/navigation';
 import { buyScore, BUY_COLOR, partsText, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { readForensic } from '@/lib/forensic-risk';   // zzz1419
 import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';
@@ -218,6 +219,15 @@ export default function CommandCenter() {
   // zzz1434 — 24 screen buttons and nine filters left room for seven companies: both fold to one line and open on a click
   const [screensOpen, setScreensOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), [optsOpen, setOptsOpen] = useState(false);
   const chartsRef = useRef<HTMLElement | null>(null);
+  // zzz1435 — "/command-center?symbol=X&market=IN" opens X. About twenty links (Home, notices, the glance window) used it, and the page ignored it and showed the first name of the list.
+  const linkQuery = useSearchParams(), linked = linkQuery?.get('symbol')?.trim().toUpperCase() ?? '', linkedM = linkQuery?.get('market') ?? null, linkedScreen = linkQuery?.get('screen') ?? null;
+  useEffect(() => {
+    if (!linked || linkedScreen === 'commodities' || !/^[A-Z0-9][A-Z0-9.&_-]{0,24}$/.test(linked)) return;
+    const mm: CcMarket = linkedM === 'US' ? 'US' : linkedM === 'IN' ? 'IN' : m;
+    save({ market: mm, ...(L.screen === 'commodities' ? { screen: 'rs-stage2' } : {}) }); setSym({ t: linked, m: mm });
+    if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 300);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked, linkedM, linkedScreen]);
   useEffect(() => { setScreensOpen(false); }, [L.screen]);
   // Chart-first layout: do not restore an expanded panel from a previous visit.
   const [detailsOpen, setDetailsOpen] = useState(false);

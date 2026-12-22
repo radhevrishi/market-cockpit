@@ -44,6 +44,7 @@ export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /
   const [f, setF] = useState<GbFilter>(GB_DEFAULT), [open, setOpen] = useState<string | null>(null), [n, setN] = useState(PAGE), [cur, setCur] = useState(-1), [seenAt, setSeenAt] = useState<string | null>(null);
   const body = useRef<HTMLTableSectionElement>(null);
   const set = useCallback((x: Partial<GbFilter>) => { setF((o) => ({ ...o, ...x })); setN(PAGE); setCur(-1); }, []);
+  useEffect(() => { try { const q = new URLSearchParams(window.location.search).get('q'); if (q) set({ q: q.trim() }); } catch { /* no window */ } }, [set]);   // zzz1435 — ?q= from Company Lab
   useEffect(() => { try { setSeenAt(localStorage.getItem(SEEN)); const t = setTimeout(() => { try { localStorage.setItem(SEEN, new Date().toISOString()); } catch { /* blocked */ } }, 20_000); return () => clearTimeout(t); } catch { return undefined; } }, []);
 
   const fx = packs[0]?.fx ?? { eurUsd: null, usdInr: null };
