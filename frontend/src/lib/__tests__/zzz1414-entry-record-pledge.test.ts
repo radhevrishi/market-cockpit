@@ -52,3 +52,14 @@ test('pledged shares: read from the page remark, unknown stays unknown', () => {
   const [a, b] = withDebtEquity([{ ticker: 'AAA' }, { ticker: 'BBB' }] as any[], {}, {}, {}, { AAA: 30 });
   assert.equal(a.pledged_pct, 30); assert.equal('pledged_pct' in b, false);
 });
+
+import { overlayNse } from '../screener/tech';
+test('a session Yahoo skips is filled from the NSE file, also when today is already in the list', () => {
+  const b = { d: ['2026-12-17', '2026-12-18', '2026-12-22'], o: [100, 101, 104], h: [102, 103, 106], l: [99, 100, 103], c: [101, 102, 105], v: [5, 6, 1] };
+  const day = (c: number) => [c, 102, 900, c - 1, c + 2, c - 2] as any;
+  const r = overlayNse(b, [{ date: '2026-12-21', day: day(104) }]);
+  assert.deepEqual(r.d, ['2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22']);
+  assert.deepEqual([r.o[2], r.h[2], r.l[2], r.c[2], r.v[2]], [103, 106, 102, 104, 900]);
+  assert.equal(overlayNse(b, [{ date: '2026-12-21', day: day(210) }]).d.length, 3, 'another price basis (split) is not mixed in');
+  assert.equal(overlayNse(b, [{ date: '2026-11-02', day: day(100) }]).d.length, 3, 'old days are left alone');
+});

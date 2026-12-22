@@ -253,6 +253,8 @@ export function closedFigures(b: DailyBars): Record<string, number | null> | nul
  *  the file has a delivery % but no open / high / low, those three are null (positions kept). Files saved before zzz1046a have no
  *  index 6. */
 export type NseDay = [number, number, number, (number | null)?, (number | null)?, (number | null)?, (number | null)?];
+/** How far back a session missing from Yahoo's list is filled from NSE's file (calendar days). */
+const GAP_FILL_DAYS = 10;
 /** India: Yahoo's history with NSE's own figures laid over it for the days we hold NSE's daily price files. NSE's close is the
  *  official closing price (an average of the last half hour) — what TradingView uses — while Yahoo keeps the last trade; volumes
  *  differ too. A day whose NSE close is more than 3% from Yahoo's is left alone (Yahoo has adjusted it for a later split or bonus). */
@@ -261,6 +263,7 @@ export function overlayNse(b: DailyBars, days: ReadonlyArray<{ date: string; day
   b.d.forEach((d, i) => idx.set(d, i));
   const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
   const extra: Array<{ d: string; o: number; h: number; l: number; c: number; v: number }> = [];
+  const gaps: typeof extra = [];
   const lastD = b.d[b.d.length - 1] || '';
   for (const { date, day } of days) {
     if (!day || !fin(day[0]) || day[0] <= 0) continue;
@@ -274,7 +277,16 @@ export function overlayNse(b: DailyBars, days: ReadonlyArray<{ date: string; day
       out.c[i] = bar.c; out.v[i] = bar.v;
     } else if (ohl && date > lastD && (!b.c.length || Math.abs(c / b.c[b.c.length - 1] - 1) < 0.25)) {
       extra.push({ d: date, ...bar });   // a day Yahoo has not published yet
-    }
+    } else if (ohl && date < lastD && Date.parse(lastD) - Date.parse(date) <= GAP_FILL_DAYS * 86_400_000) gaps.push({ d: date, ...bar });
+  }
+  // zzz1414e — a recent session missing INSIDE Yahoo's list: in Indian trading hours it already prints today's bar while most
+  // companies still have no bar for the session before (22 Dec 2026: 21 Dec missing for 1,709 of 2,576). NSE's own day goes in,
+  // when it sits on the same price basis as the bars on both sides.
+  gaps.sort((x, y) => (x.d < y.d ? -1 : 1));
+  for (const g of gaps) {
+    const at = out.d.findIndex((d) => d > g.d);
+    if (at < 1 || Math.abs(g.c / out.c[at - 1] - 1) >= 0.25 || Math.abs(out.c[at] / g.c - 1) >= 0.25) continue;
+    for (const k of ['d', 'o', 'h', 'l', 'c', 'v'] as const) (out[k] as Array<string | number>).splice(at, 0, g[k]);
   }
   extra.sort((x, y) => (x.d < y.d ? -1 : 1));
   for (const e of extra) { out.d.push(e.d); out.o.push(e.o); out.h.push(e.h); out.l.push(e.l); out.c.push(e.c); out.v.push(e.v); }
@@ -316,7 +328,7 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
  *  30%+ is a corporate action: earlier prices are scaled by open ÷ previous close (volumes left as they are). Same rule as
  *  lib/exit-rule adjustIndiaGaps; returns the dates adjusted. Without it every moving average, cross, stage and high was wrong. */
 export const IN_CORP_GAP = 0.30;
-export const IN_ADJ_VERSION = 1;
+export const IN_ADJ_VERSION = 2;
 export function adjustIndiaGapsDaily(b: DailyBars): { bars: DailyBars; adjusted: string[] } {
   const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
   const adjusted: string[] = [];
