@@ -27,6 +27,7 @@ import type { UsBook } from '@/lib/us-book/model';
 import type { UsImportResult } from '@/lib/us-book/import';
 import type { UsProfile } from '@/lib/us-book/profile';
 import { buildUsBookView, usBookAnalytics, ageInWords, fmtUsdShort, type FxDetail, type UsBookRow } from '@/lib/us-book/analytics';
+import { useHoldingsHealth } from '../portfolio/HoldingsHealth';
 import { useMarketLens } from './market-lens';
 import { HoldingsTab, AnalyticsTab, SectorsTab, CashTab, DataCheckTab } from './tabs';
 import { C, money, signedMoney, pct, tone, fmtEt, Tile } from './ui';
@@ -133,6 +134,7 @@ export default function UsPortfolioBookPage() {
 
   const view = useMemo(() => (book ? buildUsBookView({ book, quotes, fx, profiles }) : null), [book, quotes, fx, profiles]);
   const analytics = useMemo(() => (view ? usBookAnalytics(view) : null), [view]);
+  const health = useHoldingsHealth(useMemo(() => (view?.rows || []).filter((r) => r.listing === 'US').map((r) => r.ticker), [view]), tab === 'holdings', 'US');   // zzz1437
   const lens = useMarketLens(view);   // zzz1388
   const importAt = book?.lastImport?.at || null;
   const importAge = ageInWords(importAt);
@@ -181,7 +183,7 @@ export default function UsPortfolioBookPage() {
       {view && analytics && book && (
         book.holdings.length === 0 && tab !== 'manage' && tab !== 'cash'
           ? <div style={{ fontSize: 13.5, color: C.dim }}>No holdings yet — open the <button onClick={() => setTab('manage')} style={{ all: 'unset', cursor: 'pointer', color: C.cyan, fontWeight: 800 }}>Manage</button> tab to import your CSV or add one by hand.</div>
-          : tab === 'holdings' ? <HoldingsTab view={view} onEdit={onEdit} onRemove={onRemove} />
+          : tab === 'holdings' ? <HoldingsTab view={view} health={health} onEdit={onEdit} onRemove={onRemove} />
           : tab === 'analytics' ? <AnalyticsTab view={view} a={analytics} lens={lens} />
           : tab === 'sectors' ? <SectorsTab view={view} a={analytics} profileState={profileState} />
           : tab === 'cash' ? <CashTab view={view} a={analytics} />

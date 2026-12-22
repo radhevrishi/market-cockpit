@@ -51,7 +51,6 @@ export interface PortfolioRow {
   dayPnl: number;
   notes?: string;
   score?: number;
-  sectorTrend?: string;
   decision?: string;
   cap?: string;          // PATCH 1100 — Large/Mid/Small/Micro
   marketCap?: number;    // PATCH 1100

@@ -13,6 +13,9 @@ import type { UsBookView, UsBookRow, UsBookAnalytics, UsCashRow, SectorStat, Buc
 import { ageInWords, fmtUsdShort, STALE_PRICE_DAYS, BROKER_BASE_CURRENCY, MOVERS_TOP_N, nonUsTag } from '@/lib/us-book/analytics';
 import { SortableTable, type Col } from './sortable-table';
 import { MarketLensSection, type MarketLens } from './market-lens';
+import { HoldingCards, NeedsALook, TONE, usePhone, type Health } from '../portfolio/HoldingsHealth';
+import { lineText, sizeOfUs, stageText } from '@/lib/portfolio-health';
+import { capBadge } from '../portfolio/PortfolioAnalytics';
 import { C, money, signedMoney, pct, wt, tone, fmtEt, card, cardTitle, Tile, Bar } from './ui';
 
 const tdSum: React.CSSProperties = { padding: '6px 7px', textAlign: 'right', fontWeight: 900, color: C.text, fontVariantNumeric: 'tabular-nums' };
@@ -27,21 +30,21 @@ function statusChip(r: UsBookRow) {
 
 // ── HOLDINGS ───────────────────────────────────────────────────────────────
 
-export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEdit: (r: UsBookRow) => void; onRemove: (r: UsBookRow) => void }) {
+export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookView; health: Health; onEdit: (r: UsBookRow) => void; onRemove: (r: UsBookRow) => void }) {
   const [listing, setListing] = useState<'all' | 'US' | 'NON_US'>('all');
   const [q, setQ] = useState('');
   const shown = useMemo(() => view.rows.filter((r) => (listing === 'all' || r.listing === listing)
     && (!q.trim() || `${r.ticker} ${r.name || ''} ${r.sector}`.toLowerCase().includes(q.trim().toLowerCase()))), [view.rows, listing, q]);
   const filtered = listing !== 'all' || !!q.trim();
+  const phone = usePhone(), read = (r: UsBookRow) => (r.listing === 'US' ? health.reads.get(r.ticker.toUpperCase()) : undefined);
+  const chart = (t: string) => { window.location.href = `/charts?ticker=${encodeURIComponent(t)}&market=US`; };
   const cols: Col<UsBookRow>[] = [
     { key: 'ticker', label: 'Ticker', sort: (r) => r.ticker, render: (r) => (
       <div title={r.rawTicker !== r.ticker ? `imported as "${r.rawTicker}" · priced on Yahoo as ${r.quoteSymbol}` : `priced on Yahoo as ${r.quoteSymbol}`}>
-        <div style={{ fontWeight: 900 }}>{r.ticker}</div>
+        <div style={{ fontWeight: 900, whiteSpace: 'nowrap' }}>{r.ticker}{r.listing !== 'US' && <span title={r.listingNote} style={{ fontSize: 11, color: C.amber }}> NON-US · {r.exchange || '—'}</span>}</div>
         <div style={{ fontSize: 11, color: C.faint, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name || '—'}</div>
       </div>) },
     { key: 'sector', label: 'Sector', sort: (r) => (/^Unknown/.test(r.sector) ? null : r.sector), render: (r) => <span style={{ color: /^Unknown/.test(r.sector) ? C.faint : C.dim, fontSize: 12 }} title={r.sicDescription ? `SEC industry: ${r.sicDescription}` : undefined}>{r.sector}</span> },
-    { key: 'listing', label: 'Listing', sort: (r) => `${r.listing} ${r.exchange}`, render: (r) => (
-      <span title={r.listingNote} style={{ fontSize: 12, fontWeight: 800, color: r.listing === 'US' ? C.green : C.amber }}>{r.listing === 'US' ? 'US' : 'NON-US'} · {r.exchange || '—'}</span>) },
     { key: 'qty', label: 'Qty', align: 'right', sort: (r) => r.quantity, render: (r) => r.quantity.toLocaleString('en-US') },
     { key: 'avg', label: 'Avg cost', align: 'right', sort: (r) => (r.avgPrice == null || r.fxToUsd == null ? null : r.avgPrice * r.fxToUsd), title: 'Your average cost per share, in the currency you bought in', render: (r) => money(r.avgPrice, r.currency) },
     { key: 'price', label: 'Price', align: 'right', sort: (r) => (r.price == null || r.fxToUsd == null ? null : r.price * r.fxToUsd), title: 'Latest price in the listing currency (Yahoo Finance)', render: (r) => (
@@ -54,6 +57,9 @@ export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEd
     { key: 'pnl', label: 'P&L $', align: 'right', sort: (r) => r.pnlUsd, title: 'Unrealized profit or loss against your average cost', render: (r) => <span style={{ color: tone(r.pnlUsd) }}>{signedMoney(r.pnlUsd, 'USD')}</span> },
     { key: 'pnlp', label: 'Overall %', align: 'right', sort: (r) => r.pnlPct, render: (r) => <span style={{ color: tone(r.pnlPct) }} title={r.pnlPct == null ? r.priceReason || '' : undefined}>{pct(r.pnlPct)}</span> },
     { key: 'w', label: 'Weight', align: 'right', sort: (r) => r.weightPct, title: 'Share of the whole book (valued shares + cash)', render: (r) => wt(r.weightPct) },
+    { key: 'size', label: 'Size', sort: (r) => read(r)?.mc ?? null, title: 'Large from $10B, Mid from $2B, Small from $300M, Micro below', render: (r) => { const s = sizeOfUs(read(r)?.mc); return s ? capBadge(s) : '—'; } },
+    { key: 'stage', label: 'Weekly stage', sort: (r) => read(r)?.stage ?? null, title: 'Weekly stage from the stock screener, last completed week', render: (r) => { const x = stageText(read(r)); return <span style={{ color: TONE[x.tone], whiteSpace: 'nowrap' }}>{x.text}</span>; } },
+    { key: 'line', label: 'Sell rule line', sort: (r) => read(r)?.exit?.vsLinePct ?? null, title: 'How far the last completed close is from the average your sell rule watches', render: (r) => { const x = lineText(read(r)?.exit); return <span style={{ color: TONE[x.tone], whiteSpace: 'nowrap' }}>{x.text}</span>; } },
     { key: 'act', label: '', render: (r) => (
       <span style={{ whiteSpace: 'nowrap' }}>
         <button onClick={() => onEdit(r)} style={{ all: 'unset', cursor: 'pointer', color: C.cyan, fontSize: 12, fontWeight: 800, marginRight: 8 }}>edit</button>
@@ -68,36 +74,38 @@ export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEd
   const footer = (
     <>
       <tr style={{ borderTop: `2px solid ${C.border}` }}>
-        <td style={tdLbl} colSpan={8}>{filtered ? `Total of the ${shown.length} shown` : `Shares — ${shown.length} holdings`}{shown.some((r) => r.mvUsd == null) ? <span style={{ fontSize: 11, color: C.amber, fontWeight: 700 }}> · {shown.filter((r) => r.mvUsd == null).length} not valued (left out)</span> : null}</td>
+        <td style={tdLbl} colSpan={7}>{filtered ? `Total of the ${shown.length} shown` : `Shares — ${shown.length} holdings`}{shown.some((r) => r.mvUsd == null) ? <span style={{ fontSize: 11, color: C.amber, fontWeight: 700 }}> · {shown.filter((r) => r.mvUsd == null).length} not valued (left out)</span> : null}</td>
         <td style={{ ...tdSum, color: tone(day) }}>{signedMoney(day, 'USD', 0)}</td>
         <td style={tdSum} data-testid="us-total-mv">{money(mv, 'USD')}</td>
         <td style={tdSum}>{money(cost, 'USD')}</td>
         <td style={{ ...tdSum, color: tone(pnl) }}>{signedMoney(pnl, 'USD')}</td>
         <td style={{ ...tdSum, color: tone(pnl) }} title={`on the cost of the valued rows, ${money(costWithPnl, 'USD')}`}>{pct(costWithPnl ? (pnl / Math.abs(costWithPnl)) * 100 : null)}</td>
         <td style={tdSum}>{wt(w)}</td>
-        <td />
+        {blank(4)}
       </tr>
       {!filtered && view.cash.map((c) => (
         <tr key={c.currency}>
-          <td style={{ ...tdLbl, fontWeight: 700 }} colSpan={9}>Cash · {c.currency}{c.currency !== 'USD' ? ` (${money(c.amount, c.currency)})` : ''}{c.usd == null ? <span style={{ color: C.amber }}> — FX unavailable, left out</span> : ''}</td>
+          <td style={{ ...tdLbl, fontWeight: 700 }} colSpan={8}>Cash · {c.currency}{c.currency !== 'USD' ? ` (${money(c.amount, c.currency)})` : ''}{c.usd == null ? <span style={{ color: C.amber }}> — FX unavailable, left out</span> : ''}</td>
           <td style={{ ...tdSum, fontWeight: 700 }}>{money(c.usd, 'USD')}</td>
           {blank(3)}
           <td style={{ ...tdSum, fontWeight: 700 }}>{wt(c.weightPct)}</td>
-          <td />
+          {blank(4)}
         </tr>
       ))}
       {!filtered && (
         <tr style={{ borderTop: `1px solid ${C.border}` }}>
-          <td style={tdLbl} colSpan={9}>Whole book (shares + cash)</td>
+          <td style={tdLbl} colSpan={8}>Whole book (shares + cash)</td>
           <td style={tdSum} data-testid="us-total-book">{money(t.totalUsd, 'USD')}</td>
           {blank(3)}
           <td style={tdSum} data-testid="us-weight-sum">{wt(t.weightsHoldingsPct + t.weightsCashPct)}</td>
-          <td />
+          {blank(4)}
         </tr>
       )}
     </>
   );
   return (
+    <>
+    <NeedsALook rows={view.rows.filter((r) => r.listing === 'US').map((r) => ({ symbol: r.ticker, cmp: r.mvUsd == null ? 0 : r.price ?? 0, currentValue: r.mvUsd ?? 0, weight: r.weightPct ?? 0 }))} health={health} money={(n) => money(n, 'USD', 0)} onOpen={chart} />
     <div style={card}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
         {([['all', `All ${view.rows.length}`], ['US', `US-listed ${view.rows.filter((r) => r.listing === 'US').length}`], ['NON_US', `Non-US ${view.rows.filter((r) => r.listing !== 'US').length}`]] as const).map(([k, l]) => (
@@ -106,10 +114,15 @@ export function HoldingsTab({ view, onEdit, onRemove }: { view: UsBookView; onEd
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find ticker, name or sector" style={{ fontSize: 13, padding: '4px 8px', borderRadius: 6, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, width: 220 }} />
         <span style={{ fontSize: 12, color: C.faint }}>All $ amounts are US dollars. Avg cost and price are in the listing currency (€ for Frankfurt lines).</span>
       </div>
-      {!view.rows.length ? <div style={{ fontSize: 13.5, color: C.dim }}>No holdings yet — use the Manage tab to import or add one.</div> : (
+      {!view.rows.length ? <div style={{ fontSize: 13.5, color: C.dim }}>No holdings yet — use the Manage tab to import or add one.</div> : phone ? (
+        <HoldingCards onOpen={chart} onEdit={(k) => { const r = shown.find((x) => x.key === k); if (r) onEdit(r); }} onRemove={(k) => { const r = shown.find((x) => x.key === k); if (r) onRemove(r); }}
+          rows={[...shown].sort((a, b) => (b.mvUsd ?? -1) - (a.mvUsd ?? -1)).map((r) => ({ key: r.key, symbol: r.ticker, name: r.name || r.sector, value: r.mvUsd == null ? 'no price' : money(r.mvUsd, 'USD', 0), pnl: r.pnlUsd == null ? null : `${signedMoney(r.pnlUsd, 'USD', 0)} (${pct(r.pnlPct)})`, up: (r.pnlUsd ?? 0) >= 0,
+            price: r.price == null ? '—' : money(r.price, r.currency), day: r.dayChangePct, weight: wt(r.weightPct), size: sizeOfUs(read(r)?.mc), read: read(r), lineNote: r.listing === 'US' ? undefined : 'Not US-listed: no sell line here', foot: `${r.quantity.toLocaleString('en-US')} at ${money(r.avgPrice, r.currency)}` }))} />
+      ) : (
         <SortableTable testId="us-holdings" rows={shown} cols={cols} rowKey={(r) => r.key} defaultSort={{ key: 'mv', dir: 'desc' }} footer={footer} />
       )}
     </div>
+    </>
   );
 }
 

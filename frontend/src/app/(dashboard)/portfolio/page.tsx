@@ -15,14 +15,15 @@ import { CHAT_ID, BOT_SECRET } from '@/lib/config';
 // PATCH 0300 — Shared freshness chip for the quote refresh state.
 import { PanelFreshness } from '@/components/PanelFreshness';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
-import ReturnVsIndexCard from '@/components/ReturnVsIndexCard';
-import CockpitHero from '@/components/CockpitHero'; // zzz533 — premium market-context band
 import { isPricedRow, bookTotals, unpricedNote, neutralSignalLabel, positionDayPnl } from '@/lib/book-totals';
 import { openPassport } from '@/lib/engines';
 import { PortfolioAnalytics, capBadge } from './PortfolioAnalytics';
 import { PortfolioRegimeExposure } from './PortfolioRegimeExposure';
 import { PortfolioSummary } from './PortfolioSummary';
 import { CAP_COLORS } from './constants';
+import { cardRow, HoldingCards, NeedsALook, sizeFor, TONE, useHoldingsHealth, usePhone } from './HoldingsHealth';
+import { isCashFund } from '@/lib/tradebook/core';
+import { holdingKey, lineText, readOf, stageText } from '@/lib/portfolio-health';
 import { getStoredHoldings, setStoredHoldings, isConfirmedLocalCopy, fetchPortfolioQuotes, normCapBucket, fmt, fmtPct } from './helpers';
 import { AddHoldingForm, EditableCell, EditHoldingRow } from './holding-forms';
 import { type PortfolioHolding, type StockQuote, type Signal, type SortField, type SortOrder, type PortfolioRow } from './types';
@@ -35,7 +36,6 @@ const PORTFOLIO_VIEWS = ['holdings', 'analytics', 'regime', 'fundamentals', 'ear
 type PortfolioView = typeof PORTFOLIO_VIEWS[number];
 const NO_QUOTES: StockQuote[] = [];
 const NO_SIGNALS = new Map<string, Signal>();
-const NO_TRENDS = new Map<string, string>();
 
 export default function PortfolioPage() {
   const searchParams = useSearchParams();
@@ -230,16 +230,6 @@ export default function PortfolioPage() {
     },
     enabled: enrichmentEnabled, staleTime: 15 * 60_000, refetchInterval: 15 * 60_000, retry: false,
   });
-  const { data: trendMap = NO_TRENDS } = useQuery({
-    queryKey: ['portfolio', 'trend', wantsQuotes ? quoteSymbols : []],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await fetchJson<{ rows?: { ticker: string; label: string }[] }>(`/api/portfolio/trend?symbols=${quoteSymbols.map(encodeURIComponent).join(',')}`, { signal, timeoutMs: 15_000 });
-      if (error) throw new Error('Portfolio trends unavailable');
-      return new Map((data?.rows || []).filter(r => r?.ticker && r?.label).map(r => [r.ticker.toUpperCase(), r.label]));
-    },
-    enabled: enrichmentEnabled, staleTime: 15 * 60_000, refetchInterval: 15 * 60_000, retry: false,
-  });
-
   // Sync holdings to API
   // ── A WRITE THAT DID NOT LAND MUST NOT TOAST "ADDED".          (zzz756)
   //
@@ -382,46 +372,10 @@ export default function PortfolioPage() {
           }
         } catch {}
       }
-      // PATCH 0445 BUG-021 — Fall back to the RRG trend label when the
-      // intelligence service didn't supply sectorTrend. Map LEADING /
-      // IMPROVING / WEAKENING / LAGGING into Bullish / Neutral / Bearish
-      // tones so the existing badge colors still work.
-      const rrgRaw = trendMap.get(h.symbol.toUpperCase());
-      const rrgTone = rrgRaw === 'LEADING' ? 'Bullish'
-                    : rrgRaw === 'IMPROVING' ? 'Bullish'
-                    : rrgRaw === 'WEAKENING' ? 'Neutral'
-                    : rrgRaw === 'LAGGING' ? 'Bearish'
-                    : undefined;
-      // PATCH 0446 BUG-021 v2 — Last-resort fallback: classify by today's
-      // changePercent vs market when neither intelligence nor RRG produced a
-      // signal. Yahoo's /chart endpoint often rate-limits for India .NS
-      // tickers so the trend endpoint can return UNKNOWN for hours. This
-      // ensures the TREND column never permanently shows '—' for an active
-      // holding — at minimum it reflects today's price move.
-      const intradayTone = !rrgTone && hasQuoteFor(changePercent)
-        ? changePercent > 1.5 ? 'Bullish'
-        : changePercent < -1.5 ? 'Bearish'
-        : 'Neutral'
-        : undefined;
-      // PATCH 0569 (UX #3) — Final price-based trend fallback. When the
-      // intelligence signal, RRG endpoint, and intraday quote are all
-      // missing (e.g. weekend, frozen ticker, rate-limited Yahoo chart),
-      // use the holding's own price history vs the entry price as a
-      // direction proxy. This keeps the TREND column from ever showing
-      // '—' for an active, fully-priced position. A proper 50DMA would
-      // be nicer but requires a new API surface; cmp vs entry uses data
-      // we already have on every row.
-      const positionTone = !signal?.sectorTrend && !rrgTone && !intradayTone
-        && cmp > 0 && h.entryPrice > 0
-        ? cmp > h.entryPrice * 1.05 ? 'Bullish'
-        : cmp < h.entryPrice * 0.95 ? 'Bearish'
-        : 'Neutral'
-        : undefined;
       return { symbol: h.symbol, company: quote?.company || h.symbol, sector: quote?.sector || '—',
         entryPrice: h.entryPrice, quantity: h.quantity, cmp, change, changePercent,
         investedValue, currentValue, pnl, pnlPercent, dayPnl, notes: h.notes, weight: 0,
         score: signal?.weightedScore ?? fallbackScore,
-        sectorTrend: signal?.sectorTrend ?? rrgTone ?? intradayTone ?? positionTone,
         decision: signal?.action ?? fallbackDecision,
         cap: quote?.indexGroup || capMap[upperSym] || capMap[upperNorm] || '', marketCap: quote?.marketCap || 0 }; // PATCH 1100/1101
     });
@@ -430,7 +384,7 @@ export default function PortfolioPage() {
     // was diluting every real weight and could trip false over/under-weight flags.
     const totalCurrent = rawRows.reduce((s, r) => s + ((r.cmp || 0) > 0 ? r.currentValue : 0), 0);
     return rawRows.map(r => ({ ...r, weight: (totalCurrent > 0 && (r.cmp || 0) > 0) ? (r.currentValue / totalCurrent) * 100 : 0 }));
-  }, [holdings, quotes, intelligence, trendMap, capMap]);
+  }, [holdings, quotes, intelligence, capMap]);
 
   // Sorted rows
   const sortedRows = useMemo(() => {
@@ -451,14 +405,18 @@ export default function PortfolioPage() {
     return sorted;
   }, [rows, sortField, sortOrder]);
 
+  // zzz1437 — size from market value, weekly stage and the sell rule for every holding (the same figures as Home and the screener).
+  const health = useHoldingsHealth(useMemo(() => holdings.map((h) => holdingKey(h.symbol)), [holdings]), viewTab !== 'fundamentals' && viewTab !== 'earnings');
+  const phone = usePhone(), scored = sortedRows.some((r) => r.score !== undefined);
+  const sizedRows = useMemo(() => sortedRows.map((r) => ({ ...r, cap: sizeFor(r, health) })), [sortedRows, health]);
   // PATCH 1100 — cap normalization + cap-filtered view for the holdings table.
   const displayRows = useMemo(() => {
-    let out = capFilter === 'all' ? sortedRows : sortedRows.filter(r => normCapBucket(r.cap) === capFilter);
+    let out = capFilter === 'all' ? sortedRows : sortedRows.filter(r => normCapBucket(sizeFor(r, health)) === capFilter);
     if (tierFilter) {
       out = out.filter(r => (tickerToTier[String(r.symbol).toUpperCase()] || 'NONE') === tierFilter);
     }
     return out;
-  }, [sortedRows, capFilter, tierFilter, tickerToTier]);
+  }, [sortedRows, capFilter, tierFilter, tickerToTier, health]);
 
   // The bulk quote already carries classification for most holdings.
   useEffect(() => {
@@ -645,7 +603,8 @@ export default function PortfolioPage() {
       'P&L': isPricedRow(r) ? Math.round(r.pnl) : '' as any,
       'P&L %': isPricedRow(r) ? parseFloat(r.pnlPercent.toFixed(2)) : '' as any,
       'Score': r.score !== undefined ? parseFloat(r.score.toFixed(0)) : '',
-      'Trend': r.sectorTrend || '',
+      'Weekly stage': stageText(readOf(health.reads, r.symbol)).text,
+      'Sell rule line': lineText(readOf(health.reads, r.symbol)?.exit).text,
       // zzz883: the book never tells you to buy or sell — the column is the evidence signal, in neutral words
       'Signal': neutralSignalLabel(r.decision),
     }));
@@ -661,7 +620,7 @@ export default function PortfolioPage() {
       'Current Value': bt.pricedCount > 0 ? Math.round(bt.current) : '' as any,
       'P&L': bt.pnl !== null ? Math.round(bt.pnl) : '' as any,
       'P&L %': bt.pnlPct !== null ? parseFloat(bt.pnlPct.toFixed(2)) : '' as any,
-      'Score': '', 'Trend': '', 'Signal': '',
+      'Score': '', 'Weekly stage': '', 'Sell rule line': '', 'Signal': '',
     });
 
     const ws = XLSX.utils.json_to_sheet(data);
@@ -684,7 +643,7 @@ export default function PortfolioPage() {
   };
 
   return (
-    <div style={{ padding: 'clamp(12px, 3vw, 24px)', maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 24px)', maxWidth: '1760px', margin: '0 auto' }}>
       {showBroker&&<BrokerSnapshotPanel initialZerodha={initialZerodha} baseVersion={loading||syncIssue?null:revisionRef.current} holdings={holdings} onClose={()=>{setShowBroker(false);setInitialZerodha(null)}} onPreview={async(csv,account)=>(await brokerRequest('broker-preview',csv,account)).preview as ReturnType<typeof previewBrokerSnapshot>} onApply={async(csv,account,confirmation)=>{await brokerRequest('broker-confirm',csv,account,confirmation);return true}}/>}
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div className="mc-stack-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', gap: 12 }}>
@@ -725,7 +684,9 @@ export default function PortfolioPage() {
           >
             <Upload style={{ width: '14px', height: '14px' }} /> Import trades
           </button>
-          <button type="button" disabled={loading||!!syncIssue||savingHolding} onClick={()=>setShowBroker(true)} title="Connect Zerodha or preview a broker holdings statement">Connect Zerodha / Broker snapshot</button>
+          <button type="button" disabled={loading||!!syncIssue||savingHolding} onClick={()=>setShowBroker(true)} title="Connect Zerodha or preview a broker holdings statement" style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: '10px',
+              padding: '10px 14px', color: 'var(--mc-text-3)', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}>Connect Zerodha / Broker snapshot</button>
           <input
             ref={importInputRef}
             type="file"
@@ -759,10 +720,12 @@ export default function PortfolioPage() {
       {/* ── Add Form ────────────────────────────────────────────────── */}
       {showAdd && <AddHoldingForm onAdd={handleAdd} onCancel={closeAdd} quotes={quotes} />}
 
-      {showHoldingContext && <>
-        <div style={{ marginBottom: 16 }}><CockpitHero /></div>
-        {portfolioLoaded && <PortfolioSummary rows={sortedRows} />}
-        <div style={{ marginTop: 16 }}><ReturnVsIndexCard /></div>
+      {/* zzz1437: the two cards that counted the book a second time (without the names missing from the NSE list) are gone:
+          one page showed ₹16.9 L +102.6% and ₹17.1 L +87.2%. The return against an index lives in the Tradebook tab. */}
+      {showHoldingContext && portfolioLoaded && <>
+        {!loading && viewTab === 'holdings' && <NeedsALook rows={sortedRows} health={health} />}
+        <PortfolioSummary rows={sortedRows} />
+        <p style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '10px 0 0' }}>Yearly return and return against an index need your buy dates: <button type="button" onClick={() => setViewTab('tradebook')} style={{ border: 0, background: 'transparent', padding: 0, minHeight: 0, color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>open the Tradebook tab</button>.</p>
       </>}
 
       {/* PATCH 1100 — view tabs + market-cap filter */}
@@ -777,12 +740,11 @@ export default function PortfolioPage() {
             ))}
           
           </div>
-          {viewTab === 'holdings' && holdings.length > 0 && (<div style={{ marginBottom: 12 }}><TickerExportToolbar tickers={displayRows.map((r) => r.symbol)} /></div>)}
               {viewTab === 'holdings' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 10, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.5px' }}>MKT CAP</span>
+              <span style={{ fontSize: 10, color: 'var(--mc-text-4)', fontWeight: 800, letterSpacing: '0.5px' }}>SIZE</span>
               {([['all', 'All'], ['large', 'Large'], ['mid', 'Mid'], ['small', 'Small'], ['micro', 'Micro']] as const).map(([k, lbl]) => {
-                const cnt = k === 'all' ? sortedRows.length : sortedRows.filter(r => normCapBucket(r.cap) === k).length;
+                const cnt = k === 'all' ? sortedRows.length : sortedRows.filter(r => normCapBucket(sizeFor(r, health)) === k).length;
                 const active = capFilter === k;
                 const col = CAP_COLORS[k] || '#8BA3C1';
                 return (
@@ -807,11 +769,11 @@ export default function PortfolioPage() {
           return await syncToAPI(next as PortfolioHolding[], expectedVersion) ? revisionRef.current : null;
         }}
           portfolioAnalytics={holdings.length > 0 ? (<>{/* zzz1249 — the portfolio's own analytics, also inside the tradebook */}
-            <PortfolioAnalytics rows={sortedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
-            <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sortedRows} /></div></>) : undefined} />
+            <PortfolioAnalytics rows={sizedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
+            <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sizedRows} /></div></>) : undefined} />
       )}
         {!loading && holdings.length > 0 && viewTab === 'analytics' && (
-        <PortfolioAnalytics rows={sortedRows}
+        <PortfolioAnalytics rows={sizedRows}
           onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }}
           onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }}
           selectedTier={tierFilter}
@@ -820,7 +782,7 @@ export default function PortfolioPage() {
 
       {/* PATCH 1103 — Regime exposure view */}
       {!loading && holdings.length > 0 && viewTab === 'regime' && (
-        <PortfolioRegimeExposure rows={sortedRows} />
+        <PortfolioRegimeExposure rows={sizedRows} />
       )}
 
       {(syncIssue||hasRecoveryHistory||recovery)&&<div role="status" style={{padding:12,border:'1px solid var(--mc-border-2)',borderRadius:8,marginBottom:12}}>
@@ -863,6 +825,8 @@ export default function PortfolioPage() {
               {displayRows.length}{capFilter !== 'all' ? ` of ${sortedRows.length}` : ''}{displayRows.length === 1 && capFilter === 'all' ? ' holding' : ' holdings'} · Last refreshed: {lastRefresh ? lastRefresh.toLocaleTimeString() : '—'}
             </p>
           </div>
+          {phone ? <HoldingCards rows={displayRows.map((r) => cardRow(r, health))} editing={editSymbol} onEdit={(k) => setEditSymbol(editSymbol === k ? null : k)} onRemove={handleRemove} busy={savingHolding}
+            form={(k) => { const x = displayRows.find((r) => r.symbol === k); return x ? <EditHoldingRow row={x} colSpan={1} onSave={(patch) => handleSaveRow(x.symbol, patch)} onCancel={() => closeEdit(x.symbol)} /> : null; }} /> :
           <div style={{ overflowX: 'auto', border: '1px solid var(--mc-border-2)', borderRadius: '12px' }}>
             <table className="mc-sticky-first" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
               <thead>
@@ -871,7 +835,7 @@ export default function PortfolioPage() {
                     { key: 'symbol' as SortField, label: 'SYMBOL', align: 'left' },
                     { key: 'company' as SortField, label: 'COMPANY', align: 'left' },
                     { key: 'sector' as SortField, label: 'SECTOR', align: 'left' },
-                    { key: 'symbol' as SortField, label: 'MKT CAP', align: 'left', noSort: true },
+                    { key: 'symbol' as SortField, label: 'SIZE', align: 'left', noSort: true },
                     { key: 'cmp' as SortField, label: 'CMP (₹)', align: 'right' },
                     { key: 'entryPrice' as SortField, label: 'ENTRY (₹)', align: 'right' },
                     { key: 'quantity' as SortField, label: 'QTY', align: 'right' },
@@ -879,11 +843,12 @@ export default function PortfolioPage() {
                     { key: 'investedValue' as SortField, label: 'INVESTED', align: 'right' },
                     { key: 'currentValue' as SortField, label: 'CURRENT', align: 'right' },
                     { key: 'pnlPercent' as SortField, label: 'P&L', align: 'right' },
-                    { key: 'score' as SortField, label: 'SCORE', align: 'right' },
-                    { key: 'symbol' as SortField, label: 'TREND', align: 'right', noSort: true },
+                    ...(scored ? [{ key: 'score' as SortField, label: 'SCORE', align: 'right' }] : []),
+                    { key: 'symbol' as SortField, label: 'WEEKLY STAGE', align: 'left', noSort: true },
+                    { key: 'symbol' as SortField, label: 'SELL RULE LINE', align: 'left', noSort: true },
                     { key: 'changePercent' as SortField, label: 'DAY%', align: 'right' },
                     { key: 'symbol' as SortField, label: 'EDIT', align: 'right', noSort: true },
-                  ].map((col, i) => (
+                  ].map((col: { key: SortField; label: string; align: string; noSort?: boolean }, i) => (
                     // AUDIT_100 #8 — stable composite key on table headers.
                     <th key={`${col.key}|${col.label}|${i}`} onClick={() => !col.noSort && handleSort(col.key)} style={{
                       padding: '10px 12px', textAlign: col.align as any, fontSize: '10px', fontWeight: '700',
@@ -899,6 +864,7 @@ export default function PortfolioPage() {
               </thead>
               <tbody>
                 {displayRows.map((r, idx) => {
+                  const read = readOf(health.reads, r.symbol), st = stageText(read), ln = isCashFund(r.symbol) ? { text: 'Cash fund', tone: 'none' as const } : lineText(read?.exit);
                   const pnlColor = r.pnl >= 0 ? '#10B981' : '#EF4444';
                   // BUG-03 fix: null/undefined changePercent should be neutral grey, not green/red
                   const hasQuote = r.cmp > 0 && r.changePercent != null;
@@ -920,7 +886,7 @@ export default function PortfolioPage() {
                       <td onClick={() => openPassport(r.symbol)} title="Open Stock Passport" style={{ padding: '10px 12px', color: 'var(--mc-info)', fontWeight: '700', cursor: 'pointer' }}>{r.symbol}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-0)', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-3)', fontSize: '11px', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.sector}</td>
-                      <td style={{ padding: '10px 12px' }}>{capBadge(r.cap)}</td>
+                      <td title={read?.mc ? `Market value ₹${Math.round(read.mc).toLocaleString('en-IN')} Cr` : 'Market value not known; label from the exchange list'} style={{ padding: '10px 12px' }}>{capBadge(sizeFor(r, health))}</td>
                       <td style={{ padding: '10px 12px', textAlign: 'right', color: 'var(--mc-text-0)', fontVariantNumeric: 'tabular-nums' }}>
                         {r.cmp > 0 ? (
                           <span>
@@ -951,37 +917,8 @@ export default function PortfolioPage() {
                           red. Use 2x as 'overweight' threshold. */}
                       <td style={{ padding: '10px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                         {(() => {
-                          const sym = r.symbol.toUpperCase();
-                          let recommendedMax: number | undefined;
-                          try {
-                            const raw = typeof window !== 'undefined' ? localStorage.getItem('mb_usa_scored_v1') : null;
-                            if (raw) {
-                              const rows = JSON.parse(raw);
-                              if (Array.isArray(rows)) {
-                                const hit = rows.find((x: any) => String(x?.symbol || x?.ticker || '').toUpperCase() === sym);
-                                if (hit && typeof hit.suggestedMaxPositionPct === 'number') recommendedMax = hit.suggestedMaxPositionPct;
-                              }
-                            }
-                            // India side: derive from market-cap-bucket heuristic if available.
-                            if (recommendedMax === undefined) {
-                              const inRaw = typeof window !== 'undefined' ? localStorage.getItem('mb_excel_scored_v2') : null;
-                              if (inRaw) {
-                                const rows = JSON.parse(inRaw);
-                                if (Array.isArray(rows)) {
-                                  const hit = rows.find((x: any) => String(x?.symbol || x?.ticker || '').toUpperCase() === sym);
-                                  const mcapCr: number | undefined = hit?.marketCapCr;
-                                  if (typeof mcapCr === 'number' && mcapCr > 0) {
-                                    // India tiered position sizing: <500cr → 1%, <2000cr → 2.5%,
-                                    // <10000cr → 5%, <50000cr → 8%, else 15%.
-                                    recommendedMax = mcapCr < 500 ? 1
-                                      : mcapCr < 2000 ? 2.5
-                                      : mcapCr < 10000 ? 5
-                                      : mcapCr < 50000 ? 8 : 15;
-                                  }
-                                }
-                              }
-                            }
-                          } catch {}
+                          const mv = read?.mc;
+                          const recommendedMax = !mv || mv <= 0 ? undefined : mv < 500 ? 1 : mv < 2000 ? 2.5 : mv < 10000 ? 5 : mv < 50000 ? 8 : 15;
                           // zzz898: no price = no weight (left out of totals), never 0%
                           if (!isPricedRow(r)) return <span title="not available — no live price" style={{ color: 'var(--mc-text-4)' }}>—</span>;
                           if (recommendedMax === undefined) {
@@ -991,7 +928,7 @@ export default function PortfolioPage() {
                           const warn = r.weight > recommendedMax && !overweight;
                           const color = overweight ? '#EF4444' : warn ? '#F59E0B' : '#10B981';
                           return (
-                            <div title={`Recommended max ${recommendedMax}% (per Multibagger sizing). You're at ${r.weight.toFixed(1)}%.`}
+                            <div title={`Recommended max ${recommendedMax}% (size limit by market value). You're at ${r.weight.toFixed(1)}%.`}
                               style={{ color }}>
                               {r.weight.toFixed(1)}%
                               <div style={{ fontSize: 9, color: 'var(--mc-text-4)', fontWeight: 600 }}>
@@ -1010,7 +947,7 @@ export default function PortfolioPage() {
                       <td style={{ padding: '10px 12px', textAlign: 'right' }}>
                         {r.cmp > 0 ? (
                           <div>
-                            <span style={{ color: pnlColor, fontWeight: '600', fontVariantNumeric: 'tabular-nums' }}>
+                            <span style={{ color: pnlColor, fontWeight: '600', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                               {r.pnl >= 0 ? '+' : '-'}{fmt(Math.abs(r.pnl))}
                             </span>
                             <div style={{ fontSize: '10px', color: pnlColor, fontVariantNumeric: 'tabular-nums' }}>
@@ -1020,7 +957,7 @@ export default function PortfolioPage() {
                         ) : <span title="not available — no live price">—</span>}
                       </td>
                       {/* Score */}
-                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                      {scored && <td style={{ padding: '10px 12px', textAlign: 'right' }}>
                         {r.score !== undefined ? (
                           <span style={{
                             display: 'inline-block', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: '600',
@@ -1031,19 +968,9 @@ export default function PortfolioPage() {
                             {r.score.toFixed(0)}
                           </span>
                         ) : '—'}
-                      </td>
-                      {/* Trend */}
-                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                        {r.sectorTrend ? (
-                          <span style={{
-                            display: 'inline-block', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: '600',
-                            backgroundColor: r.sectorTrend === 'Bullish' ? 'rgba(16,185,129,0.1)' : r.sectorTrend === 'Bearish' ? 'rgba(239,68,68,0.1)' : 'rgba(251,191,36,0.1)',
-                            color: r.sectorTrend === 'Bullish' ? 'var(--mc-bullish)' : r.sectorTrend === 'Bearish' ? 'var(--mc-bearish)' : 'var(--mc-warn)',
-                          }}>
-                            {r.sectorTrend}
-                          </span>
-                        ) : '—'}
-                      </td>
+                      </td>}
+                      <td title="Weekly stage from the stock screener, last completed week" style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: TONE[st.tone] }}>{st.text}</td>
+                      <td title="How far the last completed close is from the average your sell rule watches" style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: TONE[ln.tone] }}>{ln.text}</td>
                       <td style={{ padding: '10px 12px', textAlign: 'right' }}>
                         <span style={{
                           display: 'inline-block', padding: '3px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: '600',
@@ -1072,12 +999,14 @@ export default function PortfolioPage() {
                     </tr>
                   );
                   return editSymbol === r.symbol
-                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={15} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => closeEdit(r.symbol)} /></React.Fragment>)
+                    ? (<React.Fragment key={r.symbol}>{row}<EditHoldingRow row={r} colSpan={scored ? 16 : 15} onSave={(patch) => handleSaveRow(r.symbol, patch)} onCancel={() => closeEdit(r.symbol)} /></React.Fragment>)
                     : row;
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}
+          <details style={{ marginTop: 10 }}><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--mc-text-3)' }}>Copy or download the tickers</summary>
+            <div style={{ marginTop: 8 }}><TickerExportToolbar tickers={displayRows.map((r) => r.symbol)} /></div></details>
         </>
       )}
 

@@ -98,12 +98,23 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
   const signedValue = (amount: number) => `${amount < 0 ? '-' : ''}${fmt(Math.abs(amount))}`;
 
   const cards = [
-    { label: 'INITIAL CAPITAL', value: fmt(inceptionCapital), sub: new Date(inceptionDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), color: '#F5F7FA' },
     {
-      label: 'CHANGE VS INITIAL CAPITAL',
-      value: balanceChange === null ? '—' : `${signedValue(balanceChange)} (${fmtPct(balanceChange / inceptionCapital * 100)})`,
-      sub: incomplete ? 'Requires a price for every holding' : 'Balance comparison · excludes cash-flow adjustments',
-      color: balanceChange === null ? '#F5F7FA' : balanceChange >= 0 ? '#10B981' : '#EF4444',
+      label: incomplete ? 'PRICED EQUITY VALUE' : 'CURRENT EQUITY VALUE',
+      value: priced.length > 0 ? fmt(totals.current) : '—',
+      sub: incomplete ? priceCoverage : undefined,
+      color: 'var(--mc-text-0)',
+    },
+    {
+      label: 'UNREALIZED P&L',
+      value: totals.pnl === null ? '—' : `${signedValue(totals.pnl)}${totals.pnlPct === null ? '' : ` (${fmtPct(totals.pnlPct)})`}`,
+      sub: incomplete ? priceCoverage : undefined,
+      color: totals.pnl === null ? 'var(--mc-text-0)' : totals.pnl >= 0 ? '#10B981' : '#EF4444',
+    },
+    {
+      label: 'DAY P&L',
+      value: priced.length > 0 ? signedValue(dayPnl) : '—',
+      sub: incomplete ? priceCoverage : undefined,
+      color: priced.length === 0 ? 'var(--mc-text-0)' : dayPnl >= 0 ? '#10B981' : '#EF4444',
     },
     ...(totalCash > 0 ? [{
       label: 'TOTAL WEALTH',
@@ -116,30 +127,12 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
       sub: cashPositions.length === 1 ? cashPositions[0].label : `${cashPositions.length} buckets`,
       color: '#FBBF24',
     }] : []),
-    { label: 'INVESTED VALUE', value: fmt(totals.investedAll), color: '#F5F7FA' },
-    {
-      label: incomplete ? 'PRICED EQUITY VALUE' : 'CURRENT EQUITY VALUE',
-      value: priced.length > 0 ? fmt(totals.current) : '—',
-      sub: incomplete ? priceCoverage : undefined,
-      color: '#F5F7FA',
-    },
-    {
-      label: 'UNREALIZED P&L',
-      value: totals.pnl === null ? '—' : `${signedValue(totals.pnl)}${totals.pnlPct === null ? '' : ` (${fmtPct(totals.pnlPct)})`}`,
-      sub: incomplete ? priceCoverage : undefined,
-      color: totals.pnl === null ? '#F5F7FA' : totals.pnl >= 0 ? '#10B981' : '#EF4444',
-    },
-    {
-      label: 'DAY P&L',
-      value: priced.length > 0 ? signedValue(dayPnl) : '—',
-      sub: incomplete ? priceCoverage : undefined,
-      color: priced.length === 0 ? '#F5F7FA' : dayPnl >= 0 ? '#10B981' : '#EF4444',
-    },
+    { label: 'INVESTED VALUE', value: fmt(totals.investedAll), color: 'var(--mc-text-0)' },
     {
       label: 'HOLDINGS',
       value: `${rows.length}`,
       sub: `${gainers} ↑  ${losers} ↓${incomplete ? `  ${totals.unpricedCount} unpriced` : ''}`,
-      color: '#F5F7FA',
+      color: 'var(--mc-text-0)',
     },
     ...(top ? [{
       label: 'TOP SECTOR',
@@ -149,6 +142,13 @@ export function PortfolioSummary({ rows }: { rows: PortfolioRow[] }) {
     }] : []),
     { label: 'BEST PERFORMER', value: best ? best.symbol : '—', sub: best ? fmtPct(best.pnlPercent) : 'needs 2+ priced holdings', color: '#10B981' },
     { label: 'WORST PERFORMER', value: worst ? worst.symbol : '—', sub: worst ? fmtPct(worst.pnlPercent) : 'needs 2+ priced holdings', color: '#EF4444' },
+    { label: 'INITIAL CAPITAL', value: fmt(inceptionCapital), sub: new Date(inceptionDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), color: 'var(--mc-text-0)' },
+    {
+      label: 'CHANGE VS INITIAL CAPITAL',
+      value: balanceChange === null ? '—' : `${signedValue(balanceChange)} (${fmtPct(balanceChange / inceptionCapital * 100)})`,
+      sub: incomplete ? 'Requires a price for every holding' : 'Not a return: money taken out counts as a fall',
+      color: 'var(--mc-text-2)', // not a return: money taken out would look like a loss
+    },
   ];
 
   return (

@@ -1,0 +1,99 @@
+'use client';
+// zzz1437 — stage, real size and sell line for every holding, the short list of names that need a look, and the phone cards.
+import React, { useEffect, useState } from 'react';
+import { needs, openRisk, readOf, stageText, lineText, sizeOf, type HealthRow, type HoldingRead } from '@/lib/portfolio-health';
+import { openPassport } from '@/lib/engines';
+import { isCashFund } from '@/lib/tradebook/core';
+import { capBadge } from './PortfolioAnalytics';
+import { fmt, fmtPct } from './helpers';
+import type { PortfolioRow } from './types';
+
+export const TONE = { good: 'var(--mc-bullish)', warn: 'var(--mc-warn)', bad: 'var(--mc-bearish)', none: 'var(--mc-text-3)' } as const;
+export interface Health { reads: Map<string, HoldingRead>; builtAt: string | null; state: 'loading' | 'ok' | 'part' }
+const get = async (u: string, ms: number) => { try { const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(ms) }); return r.ok ? await r.json() : null; } catch { return null; } };
+
+export function useHoldingsHealth(symbols: readonly string[], on: boolean, market: 'IN' | 'US' = 'IN'): Health {
+  const key = [...new Set(symbols.map((s) => s.toUpperCase()))].sort().join(',');
+  const [h, setH] = useState<Health>({ reads: new Map(), builtAt: null, state: 'loading' });
+  useEffect(() => {
+    if (!on || !key) return;
+    let alive = true;
+    void (async () => {
+      const all = key.split(','), parts: string[][] = []; for (let i = 0; i < all.length; i += 60) parts.push(all.slice(i, i + 60));
+      const [slim, ...ex] = await Promise.all([get(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(key)}`, 30_000), ...parts.map((p) => get(`/api/v1/exit-rule?market=${market}&tickers=${encodeURIComponent(p.join(','))}`, 65_000))]);
+      if (!alive) return;
+      const reads = new Map<string, HoldingRead>(), rows = new Map<string, any>((slim?.rows || []).map((r: any) => [String(r.t).toUpperCase(), r])), exits = Object.assign({}, ...ex.map((x) => x?.results || {}));
+      const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      for (const s of all) { const r = rows.get(s), x = exits[s]; if (!r && !x) continue;
+        reads.set(s, { mc: n(r?.mc), stage: n(r?.twSt), health: n(r?.twH), weeks: n(r?.twWk), rs: n(r?.rsR), exit: x ? { status: x.status, ref: x.ref, line: n(x.refValue), vsLinePct: n(x.refPct), exitDate: x.exit?.date ?? null, at: x.at ?? null, count: x.count || 0 } : null }); }
+      setH({ reads, builtAt: slim?.builtAt ?? null, state: slim && ex.every(Boolean) ? 'ok' : 'part' });
+    })();
+    return () => { alive = false; };
+  }, [key, on, market]);
+  return h;
+}
+export const usePhone = () => { const [p, setP] = useState(false); useEffect(() => { const q = window.matchMedia('(max-width: 760px)'), f = () => setP(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []); return p; };
+export const sizeFor = (r: PortfolioRow, h: Health) => sizeOf(readOf(h.reads, r.symbol)?.mc) || r.cap;
+
+export function NeedsALook({ rows, health, money = fmt, onOpen = openPassport }: { rows: readonly HealthRow[]; health: Health; money?: (n: number) => string; onOpen?: (symbol: string) => void }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const list = needs(rows, health.reads), risk = openRisk(rows, health.reads), at = [...health.reads.values()].map((x) => x.exit?.at).filter(Boolean).sort().at(-1);
+  return (
+    <section aria-label="Holdings that need a look" data-testid="needs-a-look" style={{ border: `1px solid ${list.some((x) => x.rank === 0) ? 'var(--mc-bearish)' : 'var(--mc-border-2)'}`, borderRadius: 12, padding: '10px 14px', marginBottom: 14, background: 'var(--mc-bg-2)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', alignItems: 'baseline' }}>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{health.state === 'loading' ? 'Checking your holdings…' : list.length ? `${list.length} holding${list.length === 1 ? '' : 's'} need a look` : 'No holding needs a look'}</h2>
+        <span style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>your sell rule{at ? `, close of ${at}` : ''} · weekly stage{health.builtAt ? `, read ${new Date(health.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+      </div>
+      {health.state === 'part' && <div role="alert" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>⚠ Part of the check could not be read. This list may be incomplete.</div>}
+      {health.state !== 'loading' && !rows.some((r) => r.cmp > 0) && <div role="status" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>Prices have not loaded yet, so amounts are missing.</div>}
+      {(all ? list : list.slice(0, 5)).map((x) => (
+        <button key={x.symbol} type="button" onClick={() => onOpen(x.symbol)} style={{ display: 'flex', width: '100%', gap: 10, alignItems: 'baseline', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid var(--mc-border-3, var(--mc-border-2))', padding: '7px 0', cursor: 'pointer', fontSize: 13.5, color: 'var(--mc-text-2)' }}>
+          <b style={{ color: x.rank === 0 ? TONE.bad : x.rank <= 2 ? TONE.warn : 'var(--mc-text-1)', flex: 'none' }}>{x.symbol}</b><span style={{ flex: 1, minWidth: 0 }}>{x.why}</span><span style={{ flex: 'none', color: 'var(--mc-text-3)' }}>{x.value > 0 ? money(x.value) : '—'}</span>
+        </button>))}
+      {list.length > 5 && <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>{all ? 'Show the first 5' : `Show all ${list.length}`}</button>}
+      {risk && <div style={{ fontSize: 13, color: 'var(--mc-text-3)', marginTop: 6 }}>If every holding fell to the line your sell rule watches, the book would lose about <b style={{ color: 'var(--mc-text-1)' }}>{money(risk.amount)} ({risk.pct.toFixed(1)}%)</b>. A gap down can make it more.{risk.unknown.length ? ` Not included: ${risk.unknown.slice(0, 5).join(', ')}${risk.unknown.length > 5 ? ` +${risk.unknown.length - 5}` : ''}.` : ''}</div>}
+    </section>
+  );
+}
+
+export interface CardRow { key: string; symbol: string; name: string; value: string; pnl: string | null; up: boolean; price: string; day: number | null; weight: string; size: string; read?: HoldingRead; lineNote?: string; foot: string }
+/** Phone: one card a holding (the tables showed only the name without swiping). Same card for the India and the US book. */
+export function HoldingCards({ rows, editing, onOpen = openPassport, onEdit, onRemove, busy, form }: { rows: CardRow[]; editing?: string | null; onOpen?: (s: string) => void; onEdit: (key: string) => void; onRemove: (key: string) => void; busy?: boolean; form?: (key: string) => React.ReactNode }) {
+  const small = { border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-text-2)', borderRadius: 8, padding: '4px 12px', fontSize: 13, fontWeight: 700 } as const;
+  const faint = { color: 'var(--mc-text-4)' };
+  return <div data-testid="holding-cards" style={{ display: 'grid', gap: 8 }}>{rows.map((r) => {
+    const st = stageText(r.read), ln = r.lineNote ? { text: r.lineNote, tone: 'none' as const } : lineText(r.read?.exit);
+    return <article key={r.key} style={{ border: '1px solid var(--mc-border-2)', borderRadius: 12, padding: '10px 12px', background: 'var(--mc-bg-2)' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <button type="button" onClick={() => onOpen(r.symbol)} style={{ border: 0, background: 'transparent', padding: 0, color: 'var(--mc-info)', fontWeight: 800, fontSize: 16, minHeight: 0 }}>{r.symbol}</button>
+        <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{r.value}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', fontSize: 13, color: 'var(--mc-text-3)' }}>
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+        <b style={{ color: r.pnl === null ? 'var(--mc-text-4)' : r.up ? TONE.good : TONE.bad, flex: 'none' }}>{r.pnl ?? '—'}</b>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 8, fontSize: 13, color: 'var(--mc-text-1)' }}>
+        <span><small style={faint}>Price</small><br />{r.price}</span>
+        <span><small style={faint}>Day</small><br /><b style={{ color: r.day === null ? 'var(--mc-text-4)' : r.day >= 0 ? TONE.good : TONE.bad }}>{r.day === null ? '—' : fmtPct(r.day)}</b></span>
+        <span><small style={faint}>Weight</small><br />{r.weight}</span>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginTop: 8, fontSize: 13, alignItems: 'center' }}>
+        {r.size && capBadge(r.size)}{st.text !== '—' && <span style={{ color: TONE[st.tone] }}>{st.text}</span>}{ln.text !== '—' && <span style={{ color: TONE[ln.tone] }}>{ln.text}</span>}
+        {st.text === '—' && ln.text === '—' && <span style={faint}>no stage or sell line for this name</span>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', fontSize: 12.5, color: 'var(--mc-text-3)' }}>
+        <span style={{ flex: 1 }}>{r.foot}</span>
+        <button type="button" disabled={busy} aria-expanded={form ? editing === r.key : undefined} onClick={() => onEdit(r.key)} style={small}>Edit</button>
+        <button type="button" disabled={busy} onClick={() => onRemove(r.key)} aria-label={`Remove ${r.symbol}`} style={small}>Remove</button>
+      </div>
+      {form && editing === r.key && <table style={{ width: '100%' }}><tbody>{form(r.key)}</tbody></table>}
+    </article>; })}</div>;
+}
+/** The India rows in that shape. */
+export const cardRow = (r: PortfolioRow, h: Health): CardRow => {
+  const priced = r.cmp > 0;
+  return { key: r.symbol, symbol: r.symbol, name: r.company, value: priced ? fmt(r.currentValue) : 'no price', pnl: priced ? `${r.pnl >= 0 ? '+' : '-'}${fmt(Math.abs(r.pnl))} (${fmtPct(r.pnlPercent)})` : null, up: r.pnl >= 0,
+    price: priced ? `₹${r.cmp.toFixed(r.cmp < 1000 ? 2 : 0)}` : '—', day: priced && r.changePercent != null ? r.changePercent : null, weight: priced ? `${r.weight.toFixed(1)}%` : '—',
+    size: sizeFor(r, h) ?? '', read: readOf(h.reads, r.symbol), lineNote: isCashFund(r.symbol) ? 'Cash fund' : undefined, foot: `${r.quantity} at ₹${r.entryPrice}` };
+};
