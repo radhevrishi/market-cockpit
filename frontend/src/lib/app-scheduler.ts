@@ -366,6 +366,17 @@ async function guidanceUpgradesJob(ctx: JobCtx): Promise<JobOutcome> {
   return bad ? fail(bad, 'guidance-upgrades') : { ok: true, status: 200 };
 }
 
+/** zzz1429 — the Raise board of both markets, after the hourly guidance refresh. Prices are read once per finished session, estimates once a day. */
+async function guidanceBoardJob(ctx: JobCtx): Promise<JobOutcome> {
+  let bad: CallResult | null = null;
+  for (const m of ['us', 'in']) {
+    const r = await ctx.call(`/api/v1/guidance-board?market=${m}&refresh=1&brief=1`, { timeoutMs: 7 * MIN, retry: false });
+    ctx.log(`${m}: ${JSON.stringify(r.json?.checks ?? r.json?.error ?? r.status)}`);
+    if (!r.ok) bad = r;
+  }
+  return bad ? fail(bad, 'guidance-board') : { ok: true, status: 200 };
+}
+
 async function bookWatchJob(ctx: JobCtx): Promise<JobOutcome> {
   await ctx.call('/api/v1/cron/refresh-bench', { timeoutMs: 60_000, retry: false });   // pre-warm the server bench first
   return http('GET', '/api/v1/cron/book-watch', 90_000)(ctx);
@@ -550,6 +561,7 @@ export const APP_JOBS: readonly AppJob[] = [
   // The next 15-minute slot retries naturally; SWR keeps the last-good feed for readers.
   { name: 'refresh-special-situations', crons: ['*/15 3-12 * * 1-5', '11 13-23 * * *', '11 0-2 * * *'], timeoutMs: 90_000, workflow: 'refresh-special-situations.yml', does: 'GET /api/v1/special-situations/feed?refresh=1', run: http('GET', '/api/v1/special-situations/feed?refresh=1', 60_000, { retry: false }) },
   { name: 'refresh-guidance-upgrades', crons: ['10 * * * *'], timeoutMs: 12 * MIN, workflow: 'refresh-guidance-upgrades.yml', does: 'GET /api/v1/guidance-upgrades (30D, 120D), GET /api/v1/guidance-universe, POST /api/v1/intel-archive', run: guidanceUpgradesJob },
+  { name: 'guidance-board', crons: ['28 * * * *'], timeoutMs: 15 * MIN, workflow: BRIDGE, does: 'GET /api/v1/guidance-board?refresh=1 for the USA and India (Raise board, no AI)', run: guidanceBoardJob },
   { name: 'daily-summary', crons: ['30 16 * * 1-5'], timeoutMs: 4 * MIN, workflow: 'daily-summary.yml', does: 'POST /api/v1/cron/daily-summary', run: http('POST', '/api/v1/cron/daily-summary', 60_000) },
   { name: 'data-watch', crons: ['30 5 * * *', '30 10 * * 1-5', '30 14 * * 1-5'], timeoutMs: 15 * MIN, workflow: 'data-watch.yml', does: 'GET /api/v1/cron/data-watch (heals what it can)', run: dataWatchJob },
   { name: 'ai-verify', crons: ['35 * * * *'], timeoutMs: 8 * MIN, workflow: 'ai-verify.yml', does: 'POST /api/v1/ai-verify, up to 4 rounds (100 claims, $1.50 a run)', run: aiVerifyJob },

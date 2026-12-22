@@ -2,6 +2,8 @@
 // (lib/growth-guidance-ledger), cut to the fields the track record needs (lib/gu-track-record). Public company data; no model call.
 import { NextRequest, NextResponse } from 'next/server';
 import { readGgLedgers } from '@/lib/growth-guidance-ledger';
+import { boardHistory } from '@/lib/guidance-board/server';
+import { withBoard } from '@/lib/guidance-board/track';
 import type { TrackEntry } from '@/lib/gu-track-record';
 
 export const runtime = 'nodejs';
@@ -18,6 +20,6 @@ export async function GET(req: NextRequest) {
     for (const [t, es] of m) o[t] = es.filter((e) => String(e?.date || '') >= since).map((e) => ({ date: String(e.date).slice(0, 10), metric: e.metric, period: e.period, periodKind: e.periodKind, low: e.low ?? null, high: e.high ?? null, revision: e.revision, withdrawn: e.withdrawn || undefined }));
     return o;
   };
-  const [a, b] = await Promise.all([IN.length ? readGgLedgers(IN, 'IN') : new Map(), US.length ? readGgLedgers(US, 'US') : new Map()]);
-  return NextResponse.json({ ok: true, IN: slim(a as Map<string, any[]>), US: slim(b as Map<string, any[]>) }, { headers: { 'Cache-Control': 'private, max-age=900' } });
+  const [a, b, ha, hb] = await Promise.all([IN.length ? readGgLedgers(IN, 'IN') : new Map(), US.length ? readGgLedgers(US, 'US') : new Map(), IN.length ? boardHistory('IN', new Set(IN)) : [], US.length ? boardHistory('US', new Set(US)) : []]);
+  return NextResponse.json({ ok: true, IN: withBoard(slim(a as Map<string, any[]>), ha, since), US: withBoard(slim(b as Map<string, any[]>), hb, since) }, { headers: { 'Cache-Control': 'private, max-age=900' } });
 }

@@ -119,6 +119,24 @@ const fmt = (p: GuGuidancePoint | null | undefined): string => {
   return p.low != null && p.high != null && p.low !== p.high ? `${one(p.low)}–${one(p.high)}` : one(p.midpoint);
 };
 
+/**
+ * zzz1429 — a number that is not a guided amount at all, judged from the sentence it was read from. Found live on 22 Dec 2026 among "verified"
+ * comparisons: "EBITDA to net debt ratio of 2.3", "EBITDA CAGR from 2026 to 2030", the footnote mark in "Adjusted EPS 1", "Page 2 of 15".
+ * Returns the reason, or null when the figure can be an amount.
+ */
+const MONEY_WORD = /[$₹€£]|\b(?:rs\.?|inr|usd|eur|dollars?|rupees?|cents?|crores?|cr|lakhs?|million|mn|billion|bn|thousand|per share)\b|\d\s?[mbk]\b/i;
+export function notAnAmount(metric: GuMetric, p: GuGuidancePoint | null | undefined): string | null {
+  const raw = String(p?.raw ?? '');
+  if (!p || !raw || p.isGrowthRate || !(ABSOLUTE_AMOUNT.has(metric) || PER_SHARE.has(metric))) return null;
+  const vals = [p.low, p.high, p.midpoint].filter((v): v is number => v != null && Number.isFinite(v));
+  const bare = !p.currency && !p.unit;
+  if (metric === 'EBITDA' && bare && /\b(?:ratio|net debt|leverage|coverage|times)\b|\d\s?x\b/i.test(raw)) return 'a debt ratio, not a profit figure';
+  if (bare && vals.length && vals.every((v) => Number.isInteger(v) && v >= 2015 && v <= 2045)) return 'a calendar year, not an amount';
+  if (bare && /\bpage\s+\d+\s+of\s+\d+/i.test(raw)) return 'a page number, not an amount';
+  if (bare && !MONEY_WORD.test(raw) && vals.every((v) => Number.isInteger(v) && Math.abs(v) < 20)) return 'a bare small number with no currency (a footnote or list mark)';
+  return null;
+}
+
 /** Every check that applies to ONE comparison (old -> new). */
 export function validateChange(c: GuChange, x: { announcementDate: string; market: GuMarket }): GuValidationIssue[] {
   const out: GuValidationIssue[] = [];
@@ -128,12 +146,20 @@ export function validateChange(c: GuChange, x: { announcementDate: string; marke
   if (c.after.periodKind !== 'MULTI_YEAR_CAGR' && isStalePeriod(per, x.announcementDate, x.market)) push('STALE_PERIOD', 'INVALID', `Stale period: ${name} for ${per} was announced on ${x.announcementDate.slice(0, 10)}, after that period had ended — a figure for a finished period is a result, not guidance`);
   if (ABSOLUTE_AMOUNT.has(m) && !c.after.isGrowthRate && c.after.currency && !c.after.unit && c.after.midpoint != null && Math.abs(c.after.midpoint) < 100)
     push('PER_SHARE_MISMATCH', 'INVALID', `Unit error: ${name} ${fmt(c.after)} has no scale (million, billion, crore) and is the size of a per-share amount, so it is not an absolute ${name} figure`);
+  const junk = notAnAmount(m, c.after) ?? notAnAmount(m, c.before);
+  if (junk) push('UNIT_ERROR', 'INVALID', `Not an amount: the ${name} figure read (${fmt(c.before)} → ${fmt(c.after)}) is ${junk}`);
   if (!c.before) return out;
   const bPer = c.before.period;
   if (per === 'UNSTATED' || bPer === 'UNSTATED') push('PERIOD_UNSTATED', 'REVIEW', `Period not stated: ${name} ${fmt(c.before)} → ${fmt(c.after)} — the source gives no fiscal year, so old and new cannot be confirmed as the same period`);
   else if (bPer !== per) push('PERIOD_MISMATCH', 'INVALID', `Period mismatch: old ${name} ${fmt(c.before)} is for ${bPer}, new ${fmt(c.after)} is for ${per} — not the same period, so not a raise`);
   if (c.before.grain === 'QUARTER' && periodGrain(per) !== 'QUARTER') push('PERIOD_MISMATCH', 'INVALID', `Period mismatch: old ${name} ${fmt(c.before)} is a single-quarter figure, new ${fmt(c.after)} is for ${per} — quarterly versus annual`);
   if (c.before.valueKind === 'ACTUAL') push('ACTUAL_VS_GUIDANCE', 'INVALID', `Actual versus guidance: old ${name} ${fmt(c.before)} is a reported result, not earlier guidance — the comparison is not a guidance raise`);
+  // zzz1429: a real-estate or lending company guides several "sales-like" amounts; two different ones are not one guide
+  const kind = (t?: string) => (/\b(?:sales value|pre-?sales|bookings?|collections?)\b/i.test(t || '') ? 'bookings' : /\b(?:AUM|assets under management|loan book|disbursements?)\b/i.test(t || '') ? 'loan book' : /\b(?:revenue|turnover|top ?line)\b/i.test(t || '') ? 'revenue' : null);
+  if (m === 'REVENUE' || m === 'REVENUE_GROWTH') {
+    const kb = kind(c.before.raw), ka = kind(c.after.raw);
+    if (kb && ka && kb !== ka) push('BASIS_MIX', 'INVALID', `Two different measures: old figure is ${kb}, new figure is ${ka} — not the same guide`);
+  }
   const p = pctOf(c);
   if (p != null) {
     const a = Math.abs(p);

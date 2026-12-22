@@ -9,7 +9,7 @@ import { uniqueWorkflows, WORKFLOWS, aliasListToRows, notInDataReason } from '..
 import { filterLabel, type Filter } from '../screener/filters';
 
 test('workspaces: every section belongs to one, Everything shows all, bad URL values are ignored', () => {
-  assert.deepEqual(GU_WORKSPACES.map((w) => w.id), ['focus', 'changes', 'active', 'review', 'all']);
+  assert.deepEqual(GU_WORKSPACES.map((w) => w.id), ['board', 'focus', 'changes', 'active', 'review', 'all']);
   assert.equal(parseWorkspace('active'), 'active'); assert.equal(parseWorkspace('nope'), null);
   assert.ok(sectionShown('focus', 'focus') && !sectionShown('focus', 'events'));
   assert.ok(sectionShown('active', 'summary') && sectionShown('active', 'browser'));

@@ -18,6 +18,7 @@ import { GuReviewQueue, GuVerificationBlock } from '@/components/guidance-upgrad
 import { GuDetailShell } from '@/components/guidance-upgrades/GuDetailShell';
 import { DetailLoader } from '@/components/guidance-upgrades/detail-loader';
 import { GuUniverseSummary } from '@/components/guidance-upgrades/GuUniverseSummary';
+import { GuBoard } from '@/components/guidance-upgrades/GuBoard';
 import { GuFocusList } from '@/components/guidance-upgrades/GuFocusList';
 import { GuStatusStrip } from '@/components/guidance-upgrades/GuStatusStrip';
 import { GuUniverseBrowser } from '@/components/guidance-upgrades/GuUniverseBrowser';
@@ -49,7 +50,7 @@ export default function GuidanceUpgradesPage() {
   const [ggOpen, setGgOpen] = useState<GgCompany | null>(null);
   const now = useMemo(() => new Date(), [data]);
   // zzz1123 — four workspaces (URL ?ws= first, then this browser's last choice, then Focus)
-  const [ws, setWs0] = useState<GuWorkspace>('focus');
+  const [ws, setWs0] = useState<GuWorkspace>('board');
   useEffect(() => {
     let w: GuWorkspace | null = null;
     try { w = parseWorkspace(new URLSearchParams(window.location.search).get('ws')); } catch { /* none */ }
@@ -182,6 +183,7 @@ export default function GuidanceUpgradesPage() {
         ))}
       </div>
       {ws !== 'all' && <div className="gu-noprint" style={{ fontSize: 12, color: R.dim, marginTop: -8 }}>{GU_WORKSPACES.find((w) => w.id === ws)?.hint}</div>}
+      {sectionShown(ws, 'board') && <GuBoard held={held} />}
       {/* zzz880 — the companies to look at first, before any detail */}
       <div style={vis('focus')}><GuFocusList events={events} window={window_} onOpen={select} caps={(data as any)?.caps ?? null} /></div>
       <div style={vis('summary')}><GuUniverseSummary onFull={setGgOpen} /></div>

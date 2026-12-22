@@ -501,7 +501,7 @@ export interface EstimateTrendRow { period: string; end_date: string | null; cur
 const _et = new Map<string, { at: number; data: EstimateTrendRow[] }>();
 export async function yahooEstimateTrend(ticker: string): Promise<EstimateTrendRow[]> {
   const t = String(ticker || '').toUpperCase();
-  if (!/^[A-Z0-9.\-]{1,10}$/.test(t)) return [];
+  if (!/^[A-Z0-9.\-]{1,24}$/.test(t)) return [];
   const hit = _et.get(t);
   if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.data;
   let out: EstimateTrendRow[] = [];
