@@ -137,7 +137,7 @@ function Body({ d, onRefresh }: { d: P; onRefresh: () => void }) {
                 <div style={{ fontSize: 12, color: T.dim, marginTop: 6 }}>{d.equity.reasons.slice(0, 2).join(' · ')}</div>
               </div>
             ) : <div style={{ fontSize: 12, color: T.faint, marginTop: 4 }}>Not known yet — its data is still being built.</div>}
-            <Link href="/market-leadership" style={{ fontSize: 12, color: T.accent, display: 'inline-block', marginTop: 6 }}>Open Market Leadership &amp; Risk →</Link>
+            <Link href="/market-leadership" style={{ fontSize: 12, color: T.accent, display: 'inline-block', marginTop: 6 }}>Open Rotation &amp; Leadership →</Link>
           </div>
         </div>
       </div>

@@ -126,7 +126,9 @@ export const INDIA_THEMES: ThemeDef[] = [
   { id: 'in-psubank2',     name: 'PSU (broad)',         emoji: '🏛️', group: 'Broad Sectors', basket: ['SBIN.NS','NTPC.NS','ONGC.NS','COALINDIA.NS','BEL.NS','POWERGRID.NS'], note: 'PSU heavyweights' },
 ];
 
-export const INDIA_BENCHMARK = { symbol: '^NSEI', name: 'NIFTY 50' };
+export const INDIA_BENCHMARK = { symbol: '^CRSLDX', name: 'Nifty 500' };
+/** Used, and named, only when the Nifty 500 cannot be read. */
+export const INDIA_BENCHMARK_FALLBACK = { symbol: '^NSEI', name: 'Nifty 50' };
 
 // ─── CONSTITUENT LEADERS (zzz481) — the buyable names inside each theme, shown
 // on drill-down so "buy Cybersecurity" resolves to "buy PANW / CRWD / ZS …".

@@ -26,7 +26,7 @@ import { NextResponse } from 'next/server';
 import { fetchChart } from '@/lib/yahoo';
 import { kvGet, kvSet, kvMGet, isRedisAvailable } from '@/lib/kv';
 import {
-  themesForRegion, benchmarkForRegion, leadersFor, subThemesFor, drillSymbolsFor,
+  themesForRegion, benchmarkForRegion, leadersFor, subThemesFor, drillSymbolsFor, INDIA_BENCHMARK_FALLBACK,
   type ThemeRegion, type ThemeDef,
 } from '@/lib/theme-universe';
 import { verdictFor as verdictForV2 } from '@/lib/theme-rotation/verdict';
@@ -39,6 +39,8 @@ import { gradedKeyCandidates } from '@/lib/graded-cache-key';
 import { readUsProfiles } from '@/lib/us-book-store';
 import { fetchUsProfiles, profileIsFresh, type UsProfile } from '@/lib/us-book/profile';
 import { gzipSync, gunzipSync } from 'zlib';
+import { THEME_ROTATION_KEY } from '@/lib/theme-rotation/cache-key';
+import { benchBars } from '@/lib/market-leadership/server';
 import { seriesFromTs, referenceWindow, themeCycle } from '@/lib/theme-cycle/core';
 
 export const dynamic = 'force-dynamic';
@@ -51,7 +53,7 @@ export const maxDuration = 60;
 // v23 (zzz797): 20-day line + tightened short-term break with its trigger,
 // 12-week RS line for the sparkline, 20/200-day constituent breadth.
 // v24 (zzz1289): per-theme `cycle` (same-window fall / recovery vs the benchmark) + payload `cycleRef`.
-const CACHE_KEY = (r: ThemeRegion) => `theme-rotation:v24:${r}`;
+const CACHE_KEY = THEME_ROTATION_KEY;
 // zzz483 — rotation is a slow (daily/weekly) signal, so a longer cache is safe and
 // keeps the tab instant. The cron pre-warm below refreshes it well within this
 // window, and the ↻ Refresh button always bypasses it for a live recompute.
@@ -376,14 +378,31 @@ async function fetchChunked(symbols: string[], range: string, interval: string, 
 // tested. Same vocabulary; a short-term break now blocks a BUY, and a
 // long-term leader pulling back is a HOLD with crowding flagged separately.
 
+/** zzz1424 — India is measured against the Nifty 500 (most theme members are small and mid caps; the Nifty 50 flattered or punished them
+ *  all together). Yahoo often publishes that index's last session hours late, which would compare today's themes with yesterday's
+ *  index, so a missing session is filled the way Market Leadership does it. No usable series → the Nifty 50, named as such. */
+async function usableBenchmark(region: ThemeRegion, data: Awaited<ReturnType<typeof fetchChunked>>) {
+  const want = benchmarkForRegion(region);
+  if (region !== 'india') return want;
+  const lastDay = (sym: string) => { const d = data.get(sym); if (!d) return null; for (let i = d.closes.length - 1; i >= 0; i--) if (d.closes[i] != null && !isNaN(d.closes[i])) return new Date(d.ts[i] * 1000).toISOString().slice(0, 10); return null; };
+  const a = lastDay(want.symbol), b = lastDay(INDIA_BENCHMARK_FALLBACK.symbol);
+  if (a && b && a >= b && (data.get(want.symbol)?.closes.length ?? 0) >= 210) return want;
+  const filled = (await benchBars(want.symbol, 'IN').catch(() => null))?.bars;
+  if (filled) {
+    const live = data.get(want.symbol);
+    data.set(want.symbol, { ts: filled.d.map((d) => Date.parse(`${d}T10:00:00Z`) / 1000), closes: filled.c, volumes: filled.v, price: live?.price || filled.c[filled.c.length - 1], dayChg: live?.dayKnown ? live.dayChg : 0, dayKnown: !!live?.dayKnown });
+    return want;
+  }
+  return INDIA_BENCHMARK_FALLBACK;
+}
+
 async function build(region: ThemeRegion) {
   const BUILD_START = Date.now();
   const themes = themesForRegion(region);
-  const bench = benchmarkForRegion(region);
   const range = '2y', interval = '1d';
 
   // Every symbol we need (benchmark + proxies + all basket members), fetched once.
-  const symbols = new Set<string>([bench.symbol]);
+  const symbols = new Set<string>([benchmarkForRegion(region).symbol]);
   for (const t of themes) { if (t.proxy) symbols.add(t.proxy); (t.basket || []).forEach((s) => symbols.add(s)); }
   // zzz656 — `^NSE:DEFENCE` and its siblings are INTERNAL names for indices NSE
   // publishes and Yahoo does not carry. Sending them to Yahoo would be twenty-odd
@@ -392,7 +411,9 @@ async function build(region: ThemeRegion) {
   // falls back to the constituent basket it used before, which is precisely the
   // behaviour we want when an ingestion has not run yet.
   const isInternal = (sym: string) => sym.startsWith('^NSE:');
+  if (region === 'india') symbols.add(INDIA_BENCHMARK_FALLBACK.symbol);
   const data = await fetchChunked([...symbols].filter((x) => !isInternal(x)), range, interval);
+  const bench = await usableBenchmark(region, data);
 
   // ═══ NSE'S OWN CLOSES BEAT ANYBODY'S COPY OF THEM  (zzz654) ═════════════
   //
@@ -946,7 +967,6 @@ async function build(region: ThemeRegion) {
 // "buy Cybersecurity" with "PANW / CRWD / ZS are the strongest, above their
 // 50-DMA". Lazy (only when a row is expanded) so the main call stays fast.
 async function buildDrill(region: ThemeRegion, themeId: string, extra: string[] = []) {
-  const bench = benchmarkForRegion(region);
   const theme = themesForRegion(region).find((t) => t.id === themeId);
   if (!theme) return { themeId, stocks: [], error: 'unknown theme' };
   // zzz621 — the drill now fetches the leader list UNION every sub-theme member,
@@ -962,7 +982,8 @@ async function buildDrill(region: ThemeRegion, themeId: string, extra: string[] 
   const extraSyms = extra.filter((x) => !declaredBare.has(x)).map((x) => (region === 'india' ? `${x}.NS` : x));
   const syms = [...declared, ...extraSyms];
   if (!syms.length) return { themeId, stocks: [], note: 'constituents not mapped for this theme yet' };
-  const data = await fetchChunked([bench.symbol, ...syms], '1y', '1d');
+  const data = await fetchChunked([benchmarkForRegion(region).symbol, ...(region === 'india' ? [INDIA_BENCHMARK_FALLBACK.symbol] : []), ...syms], '1y', '1d');
+  const bench = await usableBenchmark(region, data);
   const benchRet = (() => { const d = data.get(bench.symbol); return d ? returns(d.ts, d.closes) : null; })();
   const bench3m = benchRet?.m3 ?? 0;
   const bench1m = benchRet?.m1 ?? null;

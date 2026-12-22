@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import ThemeRotationTab from '@/components/dashboard/ThemeRotationTab'; // zzz480
 import { applyForcedRanking, scoreExcelRow } from '@/lib/multibagger-india-scoring';
 import type { ExcelRow, ExcelResult } from '@/lib/multibagger-india-scoring';
 import { MultibaggerAnalytics } from './analytics';
@@ -26,7 +25,7 @@ export default function MultibaggerPage() {
   // Turnaround universe respectively. The original 'analytics' tab stays
   // as the cross-market overview (India-led).
   type MbTab = 'analytics'|'excel'|'usa'|'usa-analytics'|'technicals'|'technicals-usa'|'technicals-ind'|'theme-rotation'|'turnaround'|'turnaround-analytics'|'usa-checklist'|'checklist'|'capital-alloc'|'reference'|'auto-screens';
-  const VALID_TABS: MbTab[] = ['analytics','excel','usa','usa-analytics','technicals','technicals-usa','technicals-ind','theme-rotation','turnaround','turnaround-analytics','usa-checklist','checklist','capital-alloc','reference'];
+  const VALID_TABS: MbTab[] = ['analytics','excel','usa','usa-analytics','technicals','technicals-usa','technicals-ind','turnaround','turnaround-analytics','usa-checklist','checklist','capital-alloc','reference'];
   // zzz166 — Support deep-links like /multibagger?tab=technicals-usa from home nav chips.
   const initialTab = React.useMemo<MbTab>(() => {
     if (typeof window === 'undefined') return 'analytics';
@@ -38,7 +37,9 @@ export default function MultibaggerPage() {
   }, []);
   const [activeTab, setActiveTab] = useState<MbTab>(initialTab);
   // zzz342 — clicking the Auto Screens tab navigates to the /multibagger/screens sub-route.
-  React.useEffect(() => { if (typeof window !== 'undefined' && activeTab === 'auto-screens') { window.location.href = '/multibagger/screens'; } }, [activeTab]);
+  React.useEffect(() => { if (typeof window !== 'undefined' && activeTab === 'auto-screens') { window.location.href = '/multibagger/screens'; }
+    if (typeof window !== 'undefined' && activeTab === 'theme-rotation') { window.location.href = '/market-leadership'; }   // zzz1424 — Theme Rotation lives in Rotation & Leadership
+  }, [activeTab]);
   React.useEffect(() => {
     const onSwitch = (e: Event) => {
       const ce = e as CustomEvent<{ tab: 'excel' | 'usa' }>;
@@ -325,7 +326,7 @@ export default function MultibaggerPage() {
               {id:'usa-analytics',          label:'📊 USA Analytics'},
               {id:'technicals-usa',         label:'📈 USA Technicals (Qulla/Zanger/Bonde/Minervini)'},
               {id:'technicals-ind',         label:'📈 India Technicals (Qulla/Zanger/Bonde/Minervini)'},
-              {id:'theme-rotation',         label:'🔄 Theme Rotation (US + India)'},
+              {id:'theme-rotation',         label:'🔄 Rotation & Leadership ↗'},
               {id:'turnaround',             label:'🔄 Turnarounds'},
               {id:'turnaround-analytics',   label:'📈 Turnaround Analytics'},
               {id:'usa-checklist',          label:'🇺🇸 USA Checklist'},
@@ -359,7 +360,6 @@ export default function MultibaggerPage() {
       {activeTab==='usa-analytics'         && <MultibaggerAnalytics indiaRows={excelRows} onSwitchTab={(t) => setActiveTab(t as any)} initialScope="USA" />}
       {activeTab==='technicals-usa'        && <TechnicalsTab market="USA" />}
       {activeTab==='technicals-ind'        && <TechnicalsTab market="IND" />}
-      {activeTab==='theme-rotation'        && <ThemeRotationTab />}
       {activeTab==='technicals'            && <TechnicalsTab market="USA" />}
       {activeTab==='turnaround'            && <TurnaroundCompare />}
       {activeTab==='turnaround-analytics'  && <TurnaroundAnalytics />}

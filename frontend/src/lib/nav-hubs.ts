@@ -92,9 +92,9 @@ export const HUBS: Hub[] = [
   {
     id: 'markets', label: 'Markets & News', icon: '🌐', home: '/market-leadership', blurb: 'The market regime, money flows, themes and the news.',
     tabs: [
-      { href: '/market-leadership', label: 'Market Leadership', more: [{ href: '/market-leadership?tab=risk', label: 'Risk & breadth' }, { href: '/market-leadership?tab=leaders', label: 'Stock leadership' }, { href: '/market-leadership?tab=themes', label: 'Theme radar' }, { href: '/market-leadership?tab=performance', label: 'Performance' }, { href: '/market-leadership?tab=cycles', label: 'Historical cycles' }, { href: '/market-snapshot', label: 'Market Snapshot' }, { href: '/market-snapshot?tab=movers', label: 'Movers' }] },
+      // zzz1424 — Theme Rotation and Market Leadership are one page
+      { href: '/market-leadership', label: 'Rotation & Leadership', more: [{ href: '/market-leadership?tab=evidence', label: 'Theme evidence' }, { href: '/market-leadership?tab=themes', label: 'Theme cycle' }, { href: '/market-leadership?tab=leaders', label: 'Large leaders + holdings' }, { href: '/market-leadership?tab=risk', label: 'Risk & breadth' }, { href: '/market-leadership?tab=performance', label: 'Performance' }, { href: '/market-leadership?tab=cycles', label: 'Past cycles' }, { href: '/theme-library', label: 'Theme library' }, { href: '/market-snapshot', label: 'Market Snapshot' }, { href: '/market-snapshot?tab=movers', label: 'Movers' }] },
       { href: '/macro', label: 'Macro Cycle' },   // zzz1310f
-      { href: '/multibagger?tab=theme-rotation', label: 'Theme Rotation', more: [{ href: '/theme-library', label: 'Theme library' }] },
       { href: '/flows', label: 'Flows', more: [{ href: '/flows?view=smart', label: 'Smart Money' }, { href: '/flows?view=ipos', label: 'IPOs' }] },   // zzz1319
       { href: '/news', label: 'News Feed', more: [{ href: '/library?view=triage', label: 'News Triage' }, { href: 'https://www.ibef.org/news/past-news', label: 'IBEF ↗' }] },
       { href: '/bottlenecks', label: 'Bottlenecks', more: [{ href: '/news?choke=1', label: 'Choke-Point Themes' }, { href: '/budget-intel', label: 'Budget Intel' }] },

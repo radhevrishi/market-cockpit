@@ -7,7 +7,7 @@
 //   • Thesis breaches (sell-discipline)        → /thesis
 //   • Your holdings that just reported          → /earnings-opportunities
 //   • Your holdings reporting soon (calendar)   → /earnings-hub
-//   • Theme rotation ADD / TRIM flips           → /multibagger?tab=theme-rotation
+//   • Theme rotation ADD / TRIM flips           → /market-leadership
 //   • Valuations that say BUY / got cheaper      → /valuation-calc
 //   • New conviction ideas on your bench         → /watchlists?tab=conviction
 // Everything degrades gracefully: each source is independent and try/caught,
@@ -333,7 +333,7 @@ export default function CockpitPage() {
               id: `theme-trim-${region}-${th.id}`, sev: 'act', priority: 70,
               icon: '✂️', kind: 'THEME', market: region === 'india' ? 'IN' : 'US', title: `${th.emoji || ''} ${th.name} is rotating OUT — you're exposed`,
               detail: `${yoursIn.join(', ')} sit in this theme (${th.verdict}). Rotation says trim / tighten stops.`,
-              href: `/multibagger?tab=theme-rotation&region=${region}`,
+              href: `/market-leadership?market=${region}&theme=${encodeURIComponent(th.id)}`,
             });
           }
         } else if (th.action === 'ADD' || th.verdict === 'EARLY BUY' || th.verdict === 'BUY') {
@@ -344,7 +344,7 @@ export default function CockpitPage() {
             note: `${region === 'india' ? '🇮🇳 India' : '🇺🇸 USA'} · ${th.verdict} · conviction ${th.conviction ?? '—'}/100${yoursIn.length ? ` · you hold ${yoursIn.join(', ')}` : ''}`,
             title: `${th.emoji || ''} ${th.name} rotating in — ${th.verdict}`,
             detail: `${region === 'india' ? '🇮🇳' : '🇺🇸'} conviction ${th.conviction ?? '—'}/100${yoursIn.length ? ` · you hold ${yoursIn.join(', ')}` : ' · new opportunity'}.`,
-            href: `/multibagger?tab=theme-rotation&region=${region}`,
+            href: `/market-leadership?market=${region}&theme=${encodeURIComponent(th.id)}`,
           });
         }
       }

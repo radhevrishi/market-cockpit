@@ -26,9 +26,8 @@ import './market-leadership.css';
 import { CyclePanel } from '@/components/dashboard/theme-rotation/CyclePanel';
 import {stockReview,filterStockReview,type ReviewFilter,type ReviewSort,type ReviewState} from '@/lib/market-leadership/stock-review';
 
-type Tab = 'overview' | 'risk' | 'leaders' | 'themes' | 'performance' | 'cycles' | 'compare';
+export type Tab = 'overview' | 'risk' | 'leaders' | 'themes' | 'performance' | 'cycles' | 'compare';
 type ThemeSection='radar'|'all'|'resilience'|'failed'|'held';
-const TABS: Array<[Tab, string]> = [['overview', 'Overview'], ['risk','Risk & breadth'], ['leaders', 'Stock leadership'], ['themes', 'Theme rotation'], ['performance', 'Performance'], ['cycles', 'Historical cycles'], ['compare', 'USA vs India']];
 
 type LR = MarketPayload & { ok: boolean; error?: string; detail?: string; ageMin?: number };
 const MK: Record<Market, { code: 'US' | 'IN'; q: string; flag: string; name: string }> = {
@@ -110,7 +109,7 @@ function useThemeSide(region: Market): ThemeSide {
     return out;
   }, [views, m.payload, prev]);
   const nameOf = useMemo(() => { const by = new Map(views.map((v) => [v.row.id, `${v.row.emoji} ${v.row.name}`])); return (id: string) => by.get(id) || id; }, [views]);
-  return { payload: m.payload, views, reads, nameOf, benchName: m.payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'Nifty 50'), payloadOk: !!m.payload, loading: m.board.loading, error: m.board.error ?? null, ref: m.payload?.cycleRef ?? null };
+  return { payload: m.payload, views, reads, nameOf, benchName: m.payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'Nifty 500'), payloadOk: !!m.payload, loading: m.board.loading, error: m.board.error ?? null, ref: m.payload?.cycleRef ?? null };
 }
 
 // ── small UI bits ──────────────────────────────────────────────────────────
@@ -234,10 +233,8 @@ function SurvivalMap({ side, region }: { side: ThemeSide; region: Market }) {
 }
 
 // ── main ───────────────────────────────────────────────────────────────────
-export default function MarketLeadership() {
-  const [reload, setReload] = useState(0);
-  const [sel, setSel] = useState<Market>('us');
-  useEffect(() => { try { const r = new URLSearchParams(window.location.search).get('market'); if (r === 'india' || r === 'us') setSel(r); } catch { /* ignore */ } }, []);
+/** zzz1424 — a section of the Rotation & Leadership page, which owns the market, the tab, the header and Refresh. */
+export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pickTab, reload }: { market: Market; onMarket: (m: Market) => void; tab: Tab; onTab: (t: Tab) => void; reload: number }) {
   const [poll, setPoll] = useState(0);
   const { d: lr, err } = useLR(reload, poll);
   const us = useThemeSide('us'), ind = useThemeSide('india');
@@ -248,15 +245,13 @@ export default function MarketLeadership() {
   const p = lr[sel];
   const [showAllLeaders, setShowAllLeaders] = useState(false);
   const [openTheme, setOpenTheme] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('overview');
   const hist=useCycleHist(tab==='cycles',sel);
   const [themeQuery,setThemeQuery]=useState('');
   const [leaderFilter,setLeaderFilter]=useState<ReviewFilter>('all');
   const [leaderQuery,setLeaderQuery]=useState('');
   const [leaderSort,setLeaderSort]=useState<ReviewSort>('priority');
-  const selectMarket=(m:Market)=>{setSel(m);setOpenTheme(null);setShowAllLeaders(false);try{const u=new URL(window.location.href);u.searchParams.set('market',m);window.history.replaceState(null,'',u.toString())}catch{}};
-  useEffect(() => { try { const t = new URLSearchParams(window.location.search).get('tab'); if (t && TABS.some(([k]) => k === t)) setTab(t as Tab); } catch { /* ignore */ } }, []);
-  const pickTab = (t: Tab) => { setTab(t); try { const u = new URL(window.location.href); u.searchParams.set('tab', t); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } };
+  const selectMarket = onMarket;
+  useEffect(() => { setOpenTheme(null); setShowAllLeaders(false); }, [sel]);
   // zzz1291 — always live: everything re-reads every 10 minutes while the page is open (the server caches keep it cheap)
   useEffect(() => { const id = setInterval(() => { if (document.visibilityState === 'visible') setPoll((r) => r + 1); }, 10 * 60_000); return () => clearInterval(id); }, []);
   const perf = usePerf(sel, reload + poll, ['leaders','themes','performance','cycles'].includes(tab));
@@ -301,22 +296,8 @@ export default function MarketLeadership() {
   const eps = hist[sel]?.episodes || [];
 
   return (
-    <div className="mlr-workspace" style={{color:T.text}}>
-      <div className="mlr-toolbar">
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 900, margin: 0, letterSpacing: 0.2 }}>Market Leadership &amp; Risk</h1>
-          <div style={{fontSize:12.5,color:T.faint,marginTop:2}}>Market context → stock and theme leadership → evidence. Completed-session data; not buy or sell signals.</div>
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <Btn on={sel === 'us'} onClick={() => selectMarket('us')}>🇺🇸 USA detail</Btn>
-          <Btn on={sel === 'india'} onClick={() => selectMarket('india')}>🇮🇳 India detail</Btn>
-          <Btn onClick={() => setReload((r) => r + 1)}>↻ Refresh</Btn>
-        </div>
-      </div>
-      <div className="mlr-asof"><span><b>{MK[sel].flag} {MK[sel].name}</b></span><span>Benchmark close: {p?.bench?.last??'—'}</span><span>Stock snapshot: {p?.snapshotAt?new Date(p.snapshotAt).toLocaleString('en-GB',{timeZone:'UTC',hour12:false})+' UTC':'—'}</span><span>Cache age: {p?.ageMin!=null?p.ageMin+' min':'—'}</span>{err[sel]&&<span role="status" style={{color:T.warn}}>Refresh failed — retained data shown where available</span>}{p&&!p.regime.complete&&<span style={{color:T.warn}}>Partial evidence</span>}</div>
-      <nav className="mlr-nav" aria-label="Market analysis sections">
-        {TABS.map(([k,l])=><button key={k} type="button" aria-pressed={tab===k} onClick={()=>pickTab(k)}>{l}</button>)}
-      </nav>
+    <div style={{color:T.text}}>
+      <div className="mlr-asof"><span>Completed-session data; not buy or sell signals.</span><span><b>{MK[sel].flag} {MK[sel].name}</b></span><span>Benchmark close: {p?.bench?.last??'—'}</span><span>Stock snapshot: {p?.snapshotAt?new Date(p.snapshotAt).toLocaleString('en-GB',{timeZone:'UTC',hour12:false})+' UTC':'—'}</span><span>Cache age: {p?.ageMin!=null?p.ageMin+' min':'—'}</span>{err[sel]&&<span role="status" style={{color:T.warn}}>Refresh failed — retained data shown where available</span>}{p&&!p.regime.complete&&<span style={{color:T.warn}}>Partial evidence</span>}</div>
       {tab === 'overview' && (<>
 
       {p&&<>
@@ -520,7 +501,7 @@ export default function MarketLeadership() {
                       <div><b style={{ color: T.up }}>For</b>{r.forEvidence.map((e) => <div key={e}>• {e}</div>)}</div>
                       <div><b style={{ color: T.down }}>Against / missing</b>{r.againstEvidence.map((e) => <div key={e}>• {e}</div>)}</div>
                       <div><b>Next confirmation</b><div>{r.milestone}</div><b>Invalidation</b><div>{r.invalidation}</div>
-                        <Link href={`/multibagger?tab=theme-rotation&region=${sel}`} style={{ color: T.accent, fontSize: 11.5 }}>Full evidence in Theme Rotation →</Link></div>
+                        <Link href={`/market-leadership?tab=evidence&market=${sel}`} style={{ color: T.accent, fontSize: 11.5 }}>Full evidence in Theme evidence →</Link></div>
                       <div><b>Best companies</b><BestCompanies th={perfTheme.get(t.id)} m={sel} max={5}/><Btn onClick={()=>{setLeaderQuery(t.name);setLeaderFilter('all');setShowAllLeaders(false);pickTab('leaders')}}>Review tracked stocks in theme →</Btn></div>
                     </div>
                   </td></tr> : null}
@@ -533,7 +514,7 @@ export default function MarketLeadership() {
         </div>
       ) : <div style={{ ...card, color: T.faint, fontSize: 12.5 }}>{side.error || 'Theme Rotation is loading (the first build of the day can take a minute)…'}</div>}
 
-      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}><Btn onClick={()=>{setLeaderFilter('emerging');setLeaderQuery('');setShowAllLeaders(false);pickTab('leaders')}}>Review emerging stocks · {p?.emerging.length??'—'}</Btn><Link href={'/multibagger?tab=theme-rotation&region='+sel} style={{color:T.accent,alignSelf:'center',fontSize:12}}>Specialist theme research →</Link></div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}><Btn onClick={()=>{setLeaderFilter('emerging');setLeaderQuery('');setShowAllLeaders(false);pickTab('leaders')}}>Review emerging stocks · {p?.emerging.length??'—'}</Btn><Link href={'/market-leadership?tab=evidence&market='+sel} style={{color:T.accent,alignSelf:'center',fontSize:12}}>Specialist theme research →</Link></div>
       <details style={{...card,marginTop:10,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Same-window drawdown &amp; survival map</summary><SurvivalMap side={side} region={sel}/></details>
       <details style={{...card,marginTop:10,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Potential leadership transitions · {trans.length}</summary>
       <H2 n={9} hint="Related themes only (same group or moving together). Relative-strength divergence — not evidence that money moved.">Potential leadership transitions</H2>

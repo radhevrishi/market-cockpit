@@ -13,11 +13,11 @@ import type { SourceStatus } from '@/lib/best-picks/render';
 import { rsEvidence, techEvidence, techWarnings, screenEvidence, dealEvidence, specsitEvidence, filingEvidence, signalEvidence, inflectionEvidence, chokeEvidence, themeRotationEvidence, capexEvidence, pgelEvidence, BEARISH_SCREEN_RE, type Deal } from './evidence';
 import { toRows, trimRows, evidenceIds, type IntelRow } from './rank';
 import { SOURCES } from './inventory';
+import { THEME_ROTATION_KEY } from '../theme-rotation/cache-key';
 
 export const INTEL_VERSION = 'intel-1';
 export const INTEL_KEY = 'intelligence-tab:v1:latest';
 const TTL_S = 14 * 86_400;
-const THEME_ROTATION_KEY = (r: 'india' | 'us') => `theme-rotation:v24:${r}`;   // app/api/market/theme-rotation CACHE_KEY (route files cannot export it)
 
 export interface IntelPayload {
   v: string; at: string; tookMs: number; today: string;

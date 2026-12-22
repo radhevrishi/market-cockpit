@@ -115,6 +115,13 @@ export const PAGE_MERGES: Record<string, string> = {
 /** Where an old address goes now (its own address values kept; the target's tab wins), or null. */
 export function mergedTarget(path: string, search = ''): string | null {
   const p = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  // zzz1424 — Theme Rotation was a Multibagger tab; it is now the Rotation & Leadership page
+  if (p === '/multibagger') {
+    const old = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    if (old.get('tab') !== 'theme-rotation') return null;
+    const region = old.get('region');
+    return `/market-leadership${region === 'us' || region === 'india' ? `?market=${region}` : ''}`;
+  }
   const to = PAGE_MERGES[p];
   if (!to) return null;
   const [tp, tq = ''] = to.split('?');

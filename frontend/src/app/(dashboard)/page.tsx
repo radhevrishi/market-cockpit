@@ -4148,7 +4148,7 @@ const FAVS: Array<{ href: string; label: string; color: string; ext?: boolean }>
   // zzz1166 — transformational events from the gainers, 60 days, themes + multibagger chance.
   { href: '/transformational-gainers', label: '🧬 Transformational Gainers', color: '#A78BFA' },
   // zzz1290 — USA + India regime, distribution, leader health, theme survival, next leadership, risk posture.
-  { href: '/market-leadership', label: '🛡️ Market Leadership & Risk', color: '#EF4444' },
+  { href: '/market-leadership', label: '🔄 Rotation & Leadership', color: '#EF4444' },
   // zzz1310f — RADHEV MACRO: FRED cycle phase, dual label, risk tilt, curve, VIX term structure, playbook, themes.
   { href: '/macro', label: '🧭 Macro Cycle', color: '#38BDF8' },
   { href: '/company-lab', label: '🧪 Company Lab', color: '#22D3EE' },
@@ -4181,7 +4181,7 @@ const FAVS: Array<{ href: string; label: string; color: string; ext?: boolean }>
   { href: '/multibagger?tab=technicals-usa', label: '📈 USA Technicals', color: '#22D3EE' },
   { href: '/valuation-calc', label: '🧮 Valuation Calc', color: '#22D3EE' },
   { href: '/multibagger?tab=technicals-ind', label: '📈 India Technicals', color: '#22D3EE' },
-  { href: '/multibagger?tab=theme-rotation', label: '🔄 Theme Rotation', color: '#10B981' },
+  { href: '/market-leadership?tab=evidence', label: '🔬 Theme evidence', color: '#10B981' },
   { href: '/market-cycles', label: '🎢 Market Cycles', color: '#A78BFA' },
   { href: '/news-triage', label: '📰 News Triage', color: '#EF4444' },
   { href: '/budget-intel', label: '📊 Budget Intel', color: '#F59E0B' },

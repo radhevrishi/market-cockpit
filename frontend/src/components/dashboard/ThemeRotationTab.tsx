@@ -28,7 +28,7 @@ import { heatmapRows, clusterGroups, exposureModel, smallMidBeneficiaries, type 
 import { splitPrints } from '@/lib/theme-rotation/layers';
 import { classifyThemeDetailed, type ClassifyResult } from '@/lib/theme-classify';
 import { themesForRegion, drillSymbolsFor, sizeClass } from '@/lib/theme-universe';
-import { buildTvExport } from '@/lib/us-tradingview';
+import { tvExport } from '@/lib/rotation-engine/view';
 import { useBoard, useHistory, useDrill, useClientLists, useNseIndustry, useCatalysts, useGradedHistory, useUsProfiles, useHoldingQuotes, postOverlay, CATALYST_WINDOW_DAYS } from './theme-rotation/useThemeRotationData';
 import { BreadthHeatmap, ChangeLogPanel, ClusterPanel, ExposurePanel } from './theme-rotation/AnalyticsPanels';
 import { SummaryStrip } from './theme-rotation/SummaryStrip';
@@ -42,9 +42,10 @@ import { ListsByTheme } from './theme-rotation/ListsByTheme';
 import { card } from './theme-rotation/ui';
 import { T, tint } from './theme-rotation/tokens';
 
-export default function ThemeRotationTab() {
+/** zzz1424 — inside Rotation & Leadership the page owns the market: it is passed in, and this tab hides its own switch. */
+export default function ThemeRotationTab({ market, onMarket }: { market?: Market; onMarket?: (m: Market) => void } = {}) {
   // zzz1316 — the market comes from the address (?region=india) or the last one used, read before the first fetch
-  const [region, setRegionState] = useState<Market>(() => {
+  const [own, setRegionState] = useState<Market>(() => {
     try {
       const r = new URLSearchParams(window.location.search).get('region');
       if (r === 'india' || r === 'us') return r;
@@ -53,11 +54,11 @@ export default function ThemeRotationTab() {
     } catch { /* server render */ }
     return 'us';
   });
-  const setRegion = useCallback((r: Market) => { setRegionState(r); try { localStorage.setItem('mc:theme-rotation:region:v1', r); const u = new URL(window.location.href); u.searchParams.set('region', r); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } }, []);
+  const region = market ?? own;
+  const setRegion = useCallback((r: Market) => { if (onMarket) { onMarket(r); return; } setRegionState(r); try { localStorage.setItem('mc:theme-rotation:region:v1', r); const u = new URL(window.location.href); u.searchParams.set('region', r); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } }, [onMarket]);
   type Section = 'board' | 'cycle' | 'map' | 'names' | 'history';
   const [section, setSectionState] = useState<Section>(() => { try { const s = localStorage.getItem('mc:theme-rotation:section:v1'); if (s === 'board' || s === 'cycle' || s === 'map' || s === 'names' || s === 'history') return s; } catch { /* ignore */ } return 'board'; });
   const setSection = useCallback((s: Section) => { setSectionState(s); try { localStorage.setItem('mc:theme-rotation:section:v1', s); } catch { /* ignore */ } }, []);
-  // A link like /multibagger?tab=theme-rotation&region=india opens that market.
   const [reloadKey, setReloadKey] = useState(0);
   const { drill, loadingKey, loadDrill, reset: resetDrill } = useDrill(region);
   const { board, history, lists, catalysts, nse, nsePending, payload, entries, secMap, graded, earningsSource, benchLoaded, capOf, extraFor, currentWeek, vm } = useThemeRotationModel(region, reloadKey);
@@ -167,10 +168,10 @@ export default function ThemeRotationTab() {
       if (region === 'us') {
         try { const r = await fetch(`/api/v1/us/exchange?tickers=${encodeURIComponent(all.slice(0, 600).join(','))}`, { cache: 'no-store' }); venues = (await r.json())?.map || {}; } catch { /* bare ticker still imports */ }
       }
-      const out = buildTvExport(tvGroups.ordered.map(([label, list]) => ({
+      const out = tvExport(tvGroups.ordered.map(([label, list]) => ({
         label: `${region === 'us' ? 'US' : 'IN'} ${label}`,
-        rows: list.map((t) => ({ ticker: t, exchange: region === 'us' ? (venues[t] ?? null) : (/^\d+$/.test(t) ? 'BSE' : 'NSE') })),
-      })));
+        rows: list.map((t) => ({ ticker: t, exchange: region === 'us' ? (venues[t] ?? null) : null })),
+      })), region === 'us' ? 'US' : 'IN');
       if (!out.count) return;
       try { await navigator.clipboard.writeText(out.text); setTvDone(true); setTimeout(() => setTvDone(false), 2500); }
       catch {
@@ -187,7 +188,7 @@ export default function ThemeRotationTab() {
     void board.load(region, true);
   }, [board, region, resetDrill]);
 
-  const benchName = payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'NIFTY 50');
+  const benchName = payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'Nifty 500');
   const flowsFor = (id: string) => (vm?.flows || []).filter((f) => f.from === id || f.to === id);
   const clusterPeers = (v: ThemeView) => (v.row.cluster == null || !vm ? [] : vm.themes.filter((o) => o.row.id !== v.row.id && o.row.cluster === v.row.cluster).map((o) => o.row.id));
   const highlight = useMemo(() => new Set([...(vm?.summary.early || []), ...(vm?.summary.breakdown || [])]), [vm]);
@@ -208,14 +209,14 @@ export default function ThemeRotationTab() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <div role="group" aria-label="Market" style={{ display: 'flex', background: T.card, border: `1px solid ${T.border}`, borderRadius: 8, overflow: 'hidden' }}>
+          {market ? null : <div role="group" aria-label="Market" style={{ display: 'flex', background: T.card, border: `1px solid ${T.border}`, borderRadius: 8, overflow: 'hidden' }}>
             {(['us', 'india'] as Market[]).map((r) => (
               <button key={r} type="button" onClick={() => setRegion(r)} aria-pressed={region === r}
                 style={{ padding: '6px 14px', border: 'none', cursor: 'pointer', background: region === r ? tint(T.accent, 22) : 'transparent', color: region === r ? T.text : T.faint, fontSize: 12.5, fontWeight: 800 }}>
                 {r === 'us' ? 'USA' : 'India'}
               </button>
             ))}
-          </div>
+          </div>}
           <button type="button" onClick={refresh} disabled={board.loading} title="Rebuild from live prices (skips the cache) and re-read your lists, filings and news"
             style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 11px', borderRadius: 7, cursor: board.loading ? 'wait' : 'pointer', border: `1px solid ${tint(T.up, 45)}`, background: 'transparent', color: T.up }}>
             {board.loading ? 'Refreshing…' : 'Refresh'}

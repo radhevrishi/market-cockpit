@@ -213,9 +213,8 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 ### 🌐 Markets & News — regime, flows, themes
 | Tab | Address | What it does |
 |---|---|---|
-| Market Leadership & Risk | `/market-leadership` | Regime per market, distribution days, breadth, leaders, themes, performance, cycles; regime-change alert. |
+| Rotation & Leadership | `/market-leadership` | One screen: market state bar → rotation map and matrix (themes + industries) → leaders with a 0–100 score; daily feed, automatic lists, exports. Tabs: theme evidence, theme cycle, large leaders + holdings, risk & breadth, performance, past cycles, USA vs India, daily brief. |
 | Macro Cycle | `/macro` | FRED + Yahoo macro cycle, risk tilt, playbook. |
-| Theme Rotation | `/multibagger?tab=theme-rotation` | Theme board, cycle & leadership transition, rotation map. |
 | Market Cycles | `/market-cycles` | Static handbook of past cycles. |
 | Flows | `/flows` | FII / DII flows, smart money (bulk/block deals), IPOs. |
 | Market Snapshot | `/market-snapshot` | Breadth, RRG, in-play, movers. |
@@ -241,6 +240,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1424 | 22 Dec | **Rotation & Leadership**: Theme Rotation and Market Leadership in one page for India + USA; leadership score with parts, daily feed, automatic lists, own track record; India themes against the Nifty 500. | Live |
 | zzz1419 / 1419b / 1423 | 22 Dec | Forensic (bankruptcy) score, 0–100, for every company in the stock data; Command Center + Transformational Gainers. Study and limits: `docs/forensic-score-study.md`. An empty score says why. New row field = raise `SCREENER_ROWS_V`, the USA then refills within the hour. | Live |
 | zzz1418 | 22 Dec | IBD-style 50 was empty for India while the market was open; it now ranks on the last completed close. | Live |
 | zzz1416 | 22 Dec | Open items of the Home audit: signal scorecard, sell-rule record with the euro range of waiting, habits from the tradebook, test a buy, check of the bad-day number, India gain at buy-date euro rates, independent evidence count, one ideas list, Zerodha cash on Home, calm / stormy model (tested, not used unless it passes), companies tied by a document. | Live |

@@ -37,7 +37,7 @@ export const SOURCES: SourceMeta[] = [
   { id: 'deals', label: 'Smart money (bulk / block deals)', kind: 'stock', families: ['FLOW'], href: '/smart-money', what: 'Last session\'s bulk / block BUYS by funds — trading desks and same-day round trips left out (India).' },
   { id: 'inflection', label: 'Inflection Radar', kind: 'stock', families: ['THEME'], href: '/inflection-radar', what: 'Companies in industries with a strong inflection signal.' },
   { id: 'choke', label: 'Choke-Point Themes', kind: 'stock', families: ['THEME'], href: '/news?choke=1', what: 'Small / mid candidates of qualifying choke-point themes.' },
-  { id: 'themes', label: 'Theme Rotation', kind: 'stock', families: ['THEME'], href: '/multibagger?tab=theme-rotation', what: 'Members of themes whose verdict is BUY or EARLY BUY.' },
+  { id: 'themes', label: 'Theme Rotation', kind: 'stock', families: ['THEME'], href: '/market-leadership', what: 'Members of themes whose verdict is BUY or EARLY BUY.' },
   { id: 'watch', label: 'Watchlist', kind: 'marks', families: [], href: '/watchlists', what: 'Names on your watchlist are marked WATCH.' },
   // ── built by other patches: wired after they merge (reported as "not available yet") ──
   { id: 'forensic', label: 'Company Lab forensic score', kind: 'placeholder', families: [], href: '/company-lab', what: 'Worked out per company when you load it in Company Lab (not for the whole market) — open a name there before buying.' },
@@ -101,8 +101,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/cheat-entry': { sources: ['tech', 'setups'], note: 'Support entries (50 / 200-day, 21-day EMA) and breakout retests. Oversold bounces are a trading lane, not a pick, and are not counted.' },
   '/rs-scanner': { sources: ['rs'] },
   // Markets & News
-  '/market-leadership': { sources: ['regime', 'rs'], note: 'Market leaders are large companies; group leadership is read through RS by industry group.' },
-  '/multibagger?tab=theme-rotation': { sources: ['themes'] },
+  '/market-leadership': { sources: ['regime', 'rs', 'themes'], note: 'Market leaders are large companies; group leadership is read through RS by industry group.' },
   '/market-cycles': { sources: [], note: 'History handbook — not a stock source.' },
   '/macro': { sources: ['regime'], note: 'The macro cycle reading — context for how careful to be, not a stock source.' },
   '/flows': { sources: ['deals'], note: 'Market-wide flows; company deals come from the bulk / block list.' },
@@ -126,5 +125,5 @@ export const TOOL_HREF: Record<string, string> = {
   'RS Scanner': '/rs-scanner', 'Chart patterns': '/screeners?view=patterns', 'Technicals': '/multibagger?tab=technicals-ind', 'Volume': '/library?view=volume',
   'Movers': '/market-snapshot?tab=movers', 'Your screens': '/screeners?view=fundamentals', 'Special Situations': '/special-situations',
   'Order book': '/concall-intel', 'Rating action': '/concall-intel', 'Signals': '/orders', 'Smart money': '/smart-money',
-  'Inflection Radar': '/inflection-radar', 'Choke-Point Themes': '/news?choke=1', 'Theme Rotation': '/multibagger?tab=theme-rotation',
+  'Inflection Radar': '/inflection-radar', 'Choke-Point Themes': '/news?choke=1', 'Theme Rotation': '/market-leadership',
 };

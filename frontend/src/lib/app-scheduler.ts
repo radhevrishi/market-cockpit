@@ -196,6 +196,14 @@ function http(method: 'GET' | 'POST', path: string | ((slot: Date) => string), t
   };
 }
 
+/** The theme board feeds the engine; when the board fails the engine still runs on the last good one. */
+function rotationJob(region: 'india' | 'us'): (ctx: JobCtx) => Promise<JobOutcome> {
+  return async (ctx) => {
+    await ctx.call(`/api/market/theme-rotation?region=${region}&refresh=1`, { method: 'GET', timeoutMs: 120_000 });
+    return http('GET', `/api/market/rotation-engine?market=${region}&refresh=1&brief=1`, 150_000)(ctx);
+  };
+}
+
 // ── loop jobs: pure round decisions (mirrors of the workflows' python) ─────────
 
 /** ai-verify.yml: up to 4 rounds; again while the server stopped on time, claims + budget remain and the queue is not empty. */
@@ -490,6 +498,9 @@ export const APP_JOBS: readonly AppJob[] = [
   // zzz1291 — Market Leadership regime-change alert: rebuild the payload after each close and tell the owner once when the regime changes.
   { name: 'leadership-regime-in', crons: ['13 11 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (India regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'IN') },
   { name: 'leadership-regime-us', crons: ['43 21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (USA regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'US') },
+  // zzz1424 — Rotation & Leadership: after each close the theme board first, then the scores, daily feed, lists and track record built on it.
+  { name: 'rotation-engine-in', crons: ['37 11 * * 1-5', '52 14 * * 1-5'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-rotation?region=india&refresh=1, then /api/market/rotation-engine?market=india&refresh=1 (no AI)', run: rotationJob('india') },
+  { name: 'rotation-engine-us', crons: ['17 23 * * 1-5', '19 3 * * 2-6'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-rotation?region=us&refresh=1, then /api/market/rotation-engine?market=us&refresh=1 (no AI)', run: rotationJob('us') },
   { name: 'theme-cycle-us', crons: ['53 21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-cycle?region=us&refresh=1', run: http('GET', '/api/market/theme-cycle?region=us&refresh=1', 150_000) },
   { name: 'strategic-hires', crons: ['43 11,15 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/strategic-hires-server (zzz1354 — reads up to 60 new NSE appointment PDFs from the filing archive; no AI)', run: async () => {
     const { strategicHires } = await import('./strategic-hires-server');
