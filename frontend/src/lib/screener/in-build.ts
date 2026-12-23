@@ -17,6 +17,7 @@ import { isCurrentPeriod } from '@/lib/thesis/screener-financials';
 import { yieldToServer } from './yield';
 import { pagedStoreRows } from './store-paged';
 import { inFiguresFromRaw, rawFromHtml, type InFigures, type InRaw } from './in-assemble';
+import { refreshExtra } from './in-extra';
 import { loadProfiles, type Prof } from './us-build';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { vwapRowFields, newestResultsDate, type ResultsDate } from '../anchored-vwap';
@@ -434,5 +435,6 @@ export async function buildInSnapshot(opts: { fundBudgetMs?: number } = {}): Pro
   const pub = await publishSnapshot('IN', rows, { notes, sources });   // zzz1197: unchanged rows are not re-written
   if (!pub.published) notes.push('No change since the last build: the published snapshot was kept');
   await archiveScoreDay('IN',rows,t=>tech.get(t)).catch(e=>{notes.push('Score archive unavailable: '+String(e?.message||e));console.warn('[score-history] IN archive failed',e?.message||e);});
+  await refreshExtra(universe, Math.min(60_000, deadline - Date.now()), notes).catch((e) => console.warn('[screener] accounts outside the list:', e?.message || e));   // zzz1449
   return { ok: true, rows: rows.length, notes, ms: Date.now() - t0 };
 }

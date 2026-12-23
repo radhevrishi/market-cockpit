@@ -102,5 +102,5 @@ test('zzz1419 both pages show it, and a filter that hides names also gives the r
   const cc = read('components/command-center/CommandCenter.tsx'), tg = read('app/(dashboard)/transformational-gainers/page.tsx');
   assert.match(cc, /th\('fsc','Forensic'\)/); assert.match(tg, /tg-forensic/);
   for (const s of [cc, tg]) { assert.match(s, /band !== 'DANGER'/); assert.match(s, /label: 'Forensic score not in the danger zone'/); assert.match(s, /<ForensicPanel/); }
-  assert.match(read('app/api/v1/stock-screener/route.ts'), /SLIM_FR = \['fsc', 'fscAt', 'fscW', 'fscK', 'fscM', 'fscQ', 'fscN'\]/);
+  assert.match(read('app/api/v1/stock-screener/route.ts'), /SLIM_FR = \['fsc', 'fscH', 'fscAt', 'fscW', 'fscK', 'fscM', 'fscQ', 'fscN'\]/);
 });

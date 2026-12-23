@@ -31,6 +31,8 @@ const _plCache: Record<string, number> = {};
 // zzz1419 — the forensic score, from the same answer
 const _frCache: Record<string, Record<string, ForensicRead>> = { IN: {}, US: {} };
 const keepRows = (rows: any[], market: 'IN' | 'US') => { Object.assign(_enCache[market], entryIndex(rows)); for (const r of rows) if (r?.t) _frCache[market][String(r.t).toUpperCase()] = readForensic(r, market); if (market === 'IN') for (const r of rows) if (r?.t && typeof r.plg === 'number') _plCache[String(r.t).toUpperCase()] = r.plg; };
+/** zzz1449 — companies outside the screener list for which only the forensic score is known */
+const keepForensicOnly = (rows: any, market: 'IN' | 'US') => { if (Array.isArray(rows)) for (const r of rows) if (r?.t) _frCache[market][String(r.t).toUpperCase()] = readForensic(r, market); };
 const entryIndex = (rows: any[]) => Object.fromEntries(rows.filter((r) => r?.t).map((r) => [String(r.t).toUpperCase(), entryStatus(r)]));
 let _ver = 0;   // bumps on every answer, so a stage-only answer still refreshes the cards
 
@@ -55,9 +57,9 @@ function askDe(market: 'IN' | 'US', list: string[]): void {
   for (const c of chunks) {
     const pending = new Set(c);
     fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(c.join(','))}`, { signal: AbortSignal.timeout(30_000) })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market), rows: j.rows as any[] } : null)).catch(() => null)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => (j && Array.isArray(j.rows) ? { de: deIndex(j.rows), st: stageIndex(j.rows), x: extrasIndex(j.rows, market), rows: j.rows as any[], only: j.forensicOnly } : null)).catch(() => null)
       .then((part) => {
-        if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); keepRows(part.rows, market); for (const t of pending) _deAsked[market].add(t); _ver++; }
+        if (part) { Object.assign(_deCache[market], part.de); Object.assign(_stCache[market], part.st); Object.assign(_xCache[market], part.x); keepRows(part.rows, market); keepForensicOnly(part.only, market); for (const t of pending) _deAsked[market].add(t); _ver++; }
         for (const t of pending) _deInflight[market].delete(t);
         // zzz1414b — a failed answer is asked once more, so a chip does not wait for ever
         if (!part) { const k = `${market}:${c.join(',')}`; if (!_deRetried.has(k)) { _deRetried.add(k); setTimeout(() => askDe(market, c), 8_000); } }
@@ -79,7 +81,7 @@ export async function withCbFigures<T extends { ticker?: string }>(entries: T[],
     .then((r) => (r.ok ? r.json() : null)).catch(() => null)
     .then((j) => {
       if (!j || !Array.isArray(j.rows)) return;
-      Object.assign(_deCache[market], deIndex(j.rows)); Object.assign(_stCache[market], stageIndex(j.rows)); Object.assign(_xCache[market], extrasIndex(j.rows, market)); keepRows(j.rows, market);
+      Object.assign(_deCache[market], deIndex(j.rows)); Object.assign(_stCache[market], stageIndex(j.rows)); Object.assign(_xCache[market], extrasIndex(j.rows, market)); keepRows(j.rows, market); keepForensicOnly(j.forensicOnly, market);
       for (const t of c) _deAsked[market].add(t);
       _ver++;
       for (const f of _deListeners) f();

@@ -1,4 +1,4 @@
-import type { FrWarning } from '../forensic-risk';
+import type { FrLater, FrWarning } from '../forensic-risk';
 // zzz938 — STOCK SCREENER (our own, replaces the TradingView screener). Shared shapes for the snapshot rows and the filters.
 // One row per company, built on the server from free sources (USA: Nasdaq list + SEC filings + Yahoo prices;
 // India: NSE + screener.in + Yahoo prices). The page downloads the whole snapshot once and filters in the browser, so changing a filter is instant.
@@ -224,6 +224,7 @@ export interface ScreenRow {
   // ── zzz1419: forensic score — does it look like companies that went bankrupt a year later (lib/forensic-risk.ts) ──
   fsc?: number;              // 0–100, 100 = no warning sign; ≤ 40 danger
   fscAt?: string;            // year-end of the accounts used
+  fscH?: FrLater;            // zzz1449: score with a newer half-year balance sheet, when it differs by 10+
   fscW?: FrWarning[];        // [check, points off, figure], biggest first
   fscK?: string;             // checks known / total
   fscM?: string[]; fscQ?: Array<[string, number]>;  // checks not read · cash notes without points (zzz1426)

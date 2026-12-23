@@ -42,7 +42,9 @@ const num = (s: unknown): number | null => { const v = parseFloat(String(s ?? ''
 export { usSessionOpen };
 
 /** Not common stock: warrants, rights, units, preferred, notes, depositary receipts (TradingView's "Common stock" leaves these out). */
-const NOT_COMMON = /\b(warrants?|rights?|units?|preferred|pref\.?|depositary|depository|\bADRs?\b|\bADSs?\b|notes? due|debentures?|subordinated|\d+(\.\d+)?%\s)/i;
+// zzz1449: whole words only. Without the closing \b "unit" matched "United" and "Uniti": UnitedHealth, UPS, United Rentals, United
+// Airlines, United Therapeutics and every other "United …" company were missing from all US screens.
+const NOT_COMMON = /\b(?:(?:warrants?|rights?|units?(?! corp)|preferred(?! bank)|pref|depositary|depository|ADRs?|ADSs?|notes? due|debentures?|subordinated)\b|\d+(\.\d+)?%\s)/i;
 /** Pure: the Nasdaq screener download → common-stock rows (market cap in $ million). */
 export function parseNasdaqList(j: any): NasdaqRow[] {
   const rows: any[] = j?.data?.rows || j?.data?.table?.rows || [];

@@ -8,6 +8,7 @@ import { rsRanks } from '@/lib/screener/rs-rank';
 import { ruleOf40Usable } from '@/lib/screener/pine';
 import { kickBuild } from '@/lib/screener/run';
 import { getPool } from '@/lib/db';
+import { extraForensic } from '@/lib/screener/in-extra';
 import { getSnapshot, r40GuardedRows } from '@/lib/screener/snapshot-cache';
 import { etagFor, sendText } from '@/lib/server-memo';
 import { serverTiming } from '@/lib/server-timing';
@@ -30,13 +31,16 @@ const SLIM_CB = ['gpQYoY', 'gpAYoY', 'revQYoY', 'fcfmTTM', 'fcfmAt', 'fcfmT', 'f
 // zzz1331d — valuation figures for the Valuation Calculators' auto-fill (profit = market cap ÷ P/E, sales = market cap ÷ P/S)
 const SLIM_VAL = ['pe', 'ps', 'niFY', 'revTTMYoY', 'epsTTMYoY', 'ebitdaTTMYoY'] as const;
 const SLIM_PANEL = ['sec', 'ind', 'mc', 'px', 'stage', 'rsR', 'nmTTM', 'revTTMYoY', 'adv$', 'n'] as const;   // zzz1431: Command Center control panel
-const SLIM_FR = ['fsc', 'fscAt', 'fscW', 'fscK', 'fscM', 'fscQ', 'fscN'] as const;   // zzz1419: forensic score (Transformational Gainers)
+const SLIM_FR = ['fsc', 'fscH', 'fscAt', 'fscW', 'fscK', 'fscM', 'fscQ', 'fscN'] as const;   // zzz1419: forensic score (Transformational Gainers)
 const SLIM_VWAP = ['avwapIpo', 'avwapIpoD', 'avwapIpoSt', 'pctFromIpoVwap', 'avwapErn', 'avwapErnD', 'avwapErnR', 'avwapErnSrc', 'avwapErnHow', 'avwapErnSt', 'avwapErnX', 'pctFromErnVwap'] as const;
-function slim(rows: any[] | undefined, builtAt: string | null | undefined, market: string, tickers: string[]) {
+async function slim(rows: any[] | undefined, builtAt: string | null | undefined, market: string, tickers: string[]) {
   const want = new Set(tickers);
   const rs = rsRanks(rows);   // zzz1263: relative-strength rank (1–99) inside this market's snapshot
   const out = (rows || []).filter((r) => r && want.has(String(r.t).toUpperCase())).map((r) => { const o: Record<string, unknown> = Object.fromEntries([...SLIM_KEYS, ...SLIM_EXTRA, ...SLIM_STAGE, ...SLIM_CB, ...SLIM_VWAP, ...SLIM_VAL, ...SLIM_FR, ...SLIM_PANEL].filter((k) => r[k] != null).map((k) => [k, r[k]])); const k = rs.get(String(r.t).toUpperCase()); if (k != null) o.rs = k; return o; });
-  return NextResponse.json({ ok: true, market, builtAt: builtAt ?? null, rows: out }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+  // zzz1449 — India companies outside the screener list (SME, BSE only): their forensic score alone, kept apart from `rows`
+  const have = new Set(out.map((r) => String(r.t).toUpperCase()));
+  const forensicOnly = market === 'IN' ? await extraForensic(tickers.filter((t) => !have.has(t))) : [];
+  return NextResponse.json({ ok: true, market, builtAt: builtAt ?? null, rows: out, ...(forensicOnly.length ? { forensicOnly } : {}) }, { headers: { 'Cache-Control': 'private, max-age=300' } });
 }
 export async function GET(req: Request) {
   const t = serverTiming();

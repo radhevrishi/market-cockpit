@@ -303,9 +303,13 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   const mbCell = (r: FocusRow) => <MbCell m={mbs.get(r.key) ?? null} open={openMb === r.key} onToggle={() => setOpenMb((v) => (v === r.key ? null : r.key))} td={td} />;
   const mbOpen = (r: FocusRow, cols: number) => { const m = openMb === r.key ? mbs.get(r.key) : null; return m ? <MbBreakdownRow key={`${r.key}-mb`} m={m} cols={cols} /> : null; };
   const byConv = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i, d: decs.get(r.key) })).sort((a, b) => (a.d ? DECISION_META[a.d.decision].order : 9) - (b.d ? DECISION_META[b.d.decision].order : 9) || (b.d?.conviction ?? -1) - (a.d?.conviction ?? -1) || a.i - b.i).map((x) => x.r);
+  // zzz1449 — "Hide danger" as on the Raise board: forensic score of 40 or less; a company without a score stays
+  const [safe, setSafe] = useState(false);
+  const isDanger = (m: 'IN' | 'US', t: string | null | undefined) => forensic(m, t)?.band === 'DANGER';
+  const safeOk = (r: FocusRow) => !safe || !isDanger(r.market, r.ticker);
   const decOk = (r: FocusRow) => !decFilter || decs.get(r.key)?.decision === decFilter;
-  const raisedSorted = (sortA === 'mb' ? byMb(raisedAll) : sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk).filter(mbOk);
-  const growthSorted = (sortB === 'mb' ? byMb(growthAll) : sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk).filter(mbOk);
+  const raisedSorted = (sortA === 'mb' ? byMb(raisedAll) : sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk).filter(mbOk).filter(safeOk);
+  const growthSorted = (sortB === 'mb' ? byMb(growthAll) : sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk).filter(mbOk).filter(safeOk);
   const fvCell = (r: FocusRow) => <FvCells fv={fvs.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} td={td} />;
   const raisedRows = allA ? raisedSorted : raisedSorted.slice(0, FOCUS_STEP);
   const growthRows = allB ? growthSorted : growthSorted.slice(0, FOCUS_STEP);
@@ -438,6 +442,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
               <b style={{ fontSize: 12.5 }}>Sky Gold:</b>
               {[0, 50, 65, 80].map((v) => <button key={v} type="button" aria-pressed={skyMin === v} title={v === 80 ? 'STRONG' : v === 65 ? 'GOOD or better' : v === 50 ? 'MIXED or better' : undefined} style={pillStyle(skyMin === v, R.amber)} onClick={() => setSkyMin(v)}>{v ? `${v}+` : 'Any'}{v ? ` (${[...raisedAll, ...growthAll].filter((r) => (scores.get(r.key)?.score ?? -1) >= v).length})` : ''}</button>)}
             </span>
+            <button type="button" data-gu-hide-danger aria-pressed={safe} style={pillStyle(safe, R.red)} title="Leaves out companies with a forensic score of 40 or less. Companies without a score stay." onClick={() => setSafe((v) => !v)}>🛡 Hide danger ({[...raisedAll, ...growthAll].filter((r) => isDanger(r.market, r.ticker)).length})</button>
             {mbMin > 0 && skyMin > 0 && (
               <span role="group" aria-label="Combine scores" style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginLeft: 6 }}>
                 <span style={{ fontSize: 12, color: R.dim }}>Show:</span>
@@ -502,6 +507,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
           const seen = new Set<string>();
           const rows = (data?.records || []).map((r: any) => ({ r, d: String(r.sourceDate || r.record?.sources?.[0]?.date || '').slice(0, 10) }))
             .filter(({ r, d }) => d >= since && (mk === 'ALL' || r.record?.market === mk))
+            .filter(({ r }) => !safe || !isDanger(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker))
             .filter(({ r }) => { const m = r.record?.market === 'US' ? 'US' : 'IN'; const k = `${m}:${String(r.record?.ticker || r.record?.company || '').toUpperCase()}`; if (inAB.has(k) || seen.has(k)) return false; seen.add(k); return !smid || sizeOf(m, r.record?.ticker || null, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'; })
             .sort((a, b) => Number(guideHasGrowth(b.r.display)) - Number(guideHasGrowth(a.r.display)) || b.d.localeCompare(a.d));
           if (!rows.length) return null;

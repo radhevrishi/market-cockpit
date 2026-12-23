@@ -1,5 +1,5 @@
 import { growthQuarter, type JCurveQuarter } from './j-curve';
-import type { FrYear } from '../forensic-risk';
+import type { FrSheet, FrYear } from '../forensic-risk';
 // zzz939 — India company figures for the screener, from one screener.in company page plus three of its small "schedule" answers
 // (the expense split, the year's expense split and the other-assets split). Pure: the server fetches (lib/screener/in-build.ts).
 // zzz948 — the page is boiled down to the few table rows we use (InRaw) and THAT is stored, so a new figure or a fixed formula
@@ -69,7 +69,7 @@ export interface InFigures {
   prom?: number | null; promAt?: string | null;
   /** zzz1414d — promoter shares pledged, % of their holding, when screener.in flags one */ plg?: number | null;
   /** zzz1419 — the last fiscal years for the forensic score, ₹ crore, newest first; lender = the page prints "Financing Profit" or deposits */
-  fr?: { at: string | null; years: Array<FrYear | null>; lender: boolean } | null;
+  fr?: { at: string | null; years: Array<FrYear | null>; lender: boolean; /** zzz1449: a balance sheet newer than the last full year (September) */ later?: FrSheet } | null;
 }
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -235,7 +235,16 @@ export function inForensicYears(raw: InRaw): NonNullable<InFigures['fr']> | null
       cfo, fcf: cfo == null || cfi == null ? null : cfo + cfi, recvDays: at(R, h, 'Debtor Days'),
     };
   });
-  return { at: A.headers[n], years, lender };
+  // zzz1449 — the newest balance sheet after the year-end: a listing or a share issue in between can turn the picture (HORIZONIND:
+  // debt 51% of assets in March, 28% in September)
+  let later: FrSheet | undefined;
+  for (let i = BS.headers.length - 1; i >= 0 && !later; i--) {
+    const h = BS.headers[i], m = monthIndex(h);
+    if (m == null || m <= m0 || m >= m0 + 12) continue;
+    const assets = at(BS, h, 'Total Assets'), ol = at(BS, h, 'Other Liabilities'), cap = at(BS, h, 'Equity Capital'), debt = at(BS, h, 'Borrowings', 'Borrowing');
+    if (assets != null && ol != null) later = { at: h, assets, liab: (debt ?? 0) + ol, equity: cap == null ? null : cap + (at(BS, h, 'Reserves') ?? 0), debt: debt ?? (cap == null ? null : 0) };
+  }
+  return { at: A.headers[n], years, lender, ...(later ? { later } : {}) };
 }
 
 export function inFiguresFromRaw(raw: InRaw): InFigures {
