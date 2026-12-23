@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { eurPositions, readIndia, readQuotes, readUs, usDroppedNow, type EurHolding, type Held, type Px } from '@/app/(dashboard)/_home/book-read';
 import { AddText, readAdd } from '@/app/(dashboard)/_home/IdeasList';
 import { stressBook, type AddRead, type Mk, type RiskRead, type VarCheck } from '@/lib/home-risk';
-import { ageDays, exposure, LIMITS, NO_SECTOR, sizeOf, style, topMultibaggers, type CardItem, type CardState, type MbLite, type SnapRow } from '@/lib/command-center/control';
+import { ageDays, exposure, LIMITS, mbLabel, NO_SECTOR, sizeOf, style, topMultibaggers, type CardItem, type CardState, type MbLite, type SnapRow } from '@/lib/command-center/control';
 import { ModuleCard } from './ModuleCard';
 
 type Fx = { eurUsd: number; usdInr: number; live: boolean; asOf: string | null };
@@ -123,8 +123,8 @@ async function readMultibagger(): Promise<CardState> {
   if (!pickTop.length) return { s: 'empty', text: 'No small or mid cap with a known market value in the saved lists.' };
   const dates = got.filter((j, i) => (i ? US : IN).length && j.updatedAt).map((j) => new Date(j.updatedAt).toISOString()).sort(), old = ageDays(dates[0] ?? null);
   const stale = old != null && old > LIMITS.stale;
-  return { s: 'ok', data: { headline: [ind[0]?.sym, usa[0]?.sym].filter(Boolean).join(' and '), sub: `First of ${[ind.length ? `${ind.length} in India` : '', usa.length ? `${usa.length} in the USA` : ''].filter(Boolean).join(' and of ')} (small and mid caps)`, asOf: dates[0] ?? null, confidence: stale || old == null ? 'Low' : 'Medium', why: 'Your uploaded lists, scored with the rules of the Multibagger page. India and USA scores use different rules, so do not compare them. Not tested against later prices.',
-    top: pickTop.map((r) => ({ label: `${r.sym} · ${r.market === 'IN' ? 'India' : 'USA'}${r.grade ? ` · ${r.grade}` : ''}`, value: String(Math.round(r.score)), href: chart(r.market, r.sym) })), note: stale ? `The older list is ${old} days old. Load a new file before you use this ranking.` : undefined } };
+  return { s: 'ok', data: { headline: [ind[0], usa[0]].filter(Boolean).map(mbLabel).join(' and '), sub: `First of ${[ind.length ? `${ind.length} in India` : '', usa.length ? `${usa.length} in the USA` : ''].filter(Boolean).join(' and of ')} (small and mid caps)`, asOf: dates[0] ?? null, confidence: stale || old == null ? 'Low' : 'Medium', why: 'Your uploaded lists, scored with the rules of the Multibagger page. India and USA scores use different rules, so do not compare them. Not tested against later prices.',
+    top: pickTop.map((r) => ({ label: `${mbLabel(r)} · ${r.market === 'IN' ? 'India' : 'USA'}${r.grade ? ` · ${r.grade}` : ''}`, value: String(Math.round(r.score)), href: chart(r.market, r.sym) })), note: stale ? `The older list is ${old} days old. Load a new file before you use this ranking.` : undefined } };
 }
 
 /** Shares for a chosen loss, and what the position does to a bad day of the whole book. */

@@ -9,12 +9,13 @@ import { yieldToServer } from '@/lib/screener/yield';
 import { repairBench, repairDay, type BasisRef } from '@/lib/india-basis';
 
 /** The quarterly tables of the stored group pages. A failed read is an empty map: nothing is judged. */
-export async function groupRefs(tickers: string[]): Promise<Map<string, BasisRef>> {
+export async function groupRefs(tickers: string[], query: typeof dbQuery = dbQuery): Promise<Map<string, BasisRef>> {
   const out = new Map<string, BasisRef>();
   const want = Array.from(new Set(tickers.map((t) => String(t).toUpperCase()).filter(Boolean)));
   for (let i = 0; i < want.length; i += 300) {
-    const r: any = await dbQuery(`SELECT ticker, payload->'raw'->'T'->'q' AS q, payload->>'basis' AS basis FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND ticker = ANY($1)`, [want.slice(i, i + 300)]).catch(() => null);
-    for (const x of r?.rows || []) if (x.q) out.set(String(x.ticker).toUpperCase(), { q: x.q, basis: x.basis });
+    // zzz1447 — dbQuery answers with the rows themselves. This read `.rows`, so nothing was ever found and no card was corrected.
+    const r = await query<{ ticker: string; q: BasisRef['q']; basis: string | null }>(`SELECT ticker, payload->'raw'->'T'->'q' AS q, payload->>'basis' AS basis FROM screener_store WHERE market = 'IN' AND kind = 'fund' AND ticker = ANY($1)`, [want.slice(i, i + 300)]).catch(() => []);
+    for (const x of r) if (x.q) out.set(String(x.ticker).toUpperCase(), { q: x.q, basis: x.basis });
     await yieldToServer();
   }
   return out;

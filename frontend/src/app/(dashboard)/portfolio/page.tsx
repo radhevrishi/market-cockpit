@@ -2,6 +2,7 @@
 
 import BrokerSnapshotPanel from './BrokerSnapshotPanel';
 import {appendPortfolioRecovery} from '@/lib/portfolio-recovery';
+import {dropSeriesTwins} from '@/lib/holding-twins';
 import type {BrokerConfirmation,previewBrokerSnapshot} from '@/lib/broker-snapshot';
 import dynamic from 'next/dynamic';
 import React, { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
@@ -152,7 +153,7 @@ export default function PortfolioPage() {
               return;
             }
             // Never auto-upload a stale local portfolio or resurrect deleted holdings.
-            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(local)!==JSON.stringify(remote)&&!isConfirmedLocalCopy(data.version)){
+            if(localStorage.getItem('mc_portfolio_holdings')!==null&&JSON.stringify(dropSeriesTwins(local))!==JSON.stringify(remote)&&!isConfirmedLocalCopy(data.version)){
               try{retainLocal(local)}
               catch{revisionRef.current=null;setHoldings(local);setSyncIssue('Local recovery could not be saved. Local copy retained; server writes blocked. Export your holdings before reloading.');return}
               setSyncIssue('The server portfolio differs from this device. The earlier local copy is retained for review; no automatic merge was performed.');

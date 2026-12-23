@@ -40,7 +40,7 @@ export function exitHomeLine(r: R, money: (v: number | null | undefined) => stri
   if (r.status === 'TOUCHED') {
     const abovelevel = px != null && r.level ? ((px - r.level) / r.level) * 100 : null;
     return { head: 'warning — not a sell', severity: 'warn', right, rightPct: vsLine ?? null, why, whyNotable,
-      sub: join(`Dipped under ${money(r.level)} on ${dt(r.touchedAt)} but closed above${abovelevel != null ? ` (now ${p1(abovelevel)} above it)` : ''}`,
+      sub: join(`Dipped under ${money(r.level)} on ${dt(r.touchedAt)} but closed above${abovelevel != null ? (abovelevel < 0 ? ` (now ${Math.abs(abovelevel).toFixed(1)}% under it)` : ` (now ${p1(abovelevel)} above it)`) : ''}`,
         `sell only on a close under ${money(r.level)}`, `clears on a close above ${money(r.refValue)} (${lineName})`, todayBit) };
   }
   if (r.status === 'ARMED') {

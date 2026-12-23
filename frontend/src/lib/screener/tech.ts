@@ -318,6 +318,22 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
   // zzz969 — is the last bar today's session, still trading?
   const reg = r.meta?.currentTradingPeriod?.regular;
   const nowS = Date.now() / 1000;
+  // zzz1447 — after the close Yahoo can leave the day's bar without a close for hours (22 Dec 2026: 4,098 of 4,265 US companies at 02:45
+  // UTC), so every US list stayed one session behind. The same answer holds the finished day in its quote; it is added, as the chart
+  // does (chart-data zzz957). Only with a day high, low and volume, never during trading, and never from an older day.
+  const live = !!reg && fin(reg.start) && fin(reg.end) && nowS >= reg.start && nowS < reg.end;
+  const m = r.meta || {};
+  if (!live && fin(m.regularMarketPrice) && m.regularMarketPrice > 0 && fin(m.regularMarketTime) && fin(m.regularMarketDayHigh) && fin(m.regularMarketDayLow) && m.regularMarketDayLow > 0 && fin(m.regularMarketVolume) && m.regularMarketVolume > 0) {
+    const d = new Date((m.regularMarketTime + off) * 1000).toISOString().slice(0, 10);
+    if (d > bars.d[bars.d.length - 1]) {
+      const c = m.regularMarketPrice as number, i = ts.length - 1;
+      const own = i >= 0 && new Date((ts[i] + off) * 1000).toISOString().slice(0, 10) === d && fin(q.open?.[i]) && q.open[i] > 0 ? (q.open[i] as number) : null;
+      const o = own ?? bars.c[bars.c.length - 1];
+      bars.d.push(d); bars.o.push(o); bars.c.push(c); bars.v.push(m.regularMarketVolume);
+      // an open taken from the previous close is not part of the day's range
+      bars.h.push(Math.max(m.regularMarketDayHigh, c, own ?? c)); bars.l.push(Math.min(m.regularMarketDayLow, c, own ?? c));
+    }
+  }
   const partial = !!reg && fin(reg.start) && fin(reg.end) && nowS >= reg.start && nowS < reg.end
     && bars.d[bars.d.length - 1] === new Date((reg.start + off) * 1000).toISOString().slice(0, 10);
   return { bars, firstTrade: fin(ft) ? ft : null, exchange: typeof r.meta?.fullExchangeName === 'string' ? r.meta.fullExchangeName : null, partial };

@@ -3,6 +3,7 @@
  * no trade actions. Existing holdings are reconciled, never averaged in.
  * Absent symbols are retained: a statement can cover only one account.
  */
+import {seriesBase,isSeriesTwin} from './holding-twins';
 export interface BrokerPosition {symbol:string;exchange:'NSE'|'BSE';entryPrice:number;quantity:number}
 export interface SnapshotHolding {symbol:string;entryPrice:number;quantity:number;weight:number;addedAt:string;notes?:string}
 export const SNAPSHOT_MAX_BYTES=200_000;
@@ -43,15 +44,30 @@ export function reconcileIndiaSnapshot(current:readonly SnapshotHolding[],positi
  const key=(s:string)=>s.trim().toUpperCase();
  const bySymbol=new Map<string,SnapshotHolding>();
  for(const h of current){const k=key(h.symbol);if(bySymbol.has(k))throw Error('Existing duplicate holding requires manual reconciliation.');bySymbol.set(k,h);}
- const seen=new Set<string>();const added:string[]=[],changed:string[]=[],unchanged:string[]=[];
+ const seen=new Set<string>();const added:string[]=[],changed:string[]=[],unchanged:string[]=[],relabeled:string[]=[];
+ // zzz1447 — the broker renames a share when its series changes (KABRAEXTRU → KABRAEXTRU-BE). When the book holds the company under
+ // one other label and the broker does not list that label, it is the same row: updated under its own name, never added a second time.
+ const listed=new Set(positions.map(p=>key(p.symbol)));
+ const rowFor=(k:string)=>{
+  if(bySymbol.has(k))return k;
+  const same=[...bySymbol.keys()].filter(x=>seriesBase(x)===seriesBase(k)&&!listed.has(x)&&!seen.has(x));
+  return same.length===1?same[0]:k;
+ };
  for(const p of positions){
-  const k=key(p.symbol);if(seen.has(k))throw Error('Duplicate snapshot holding.');seen.add(k);
+  const listedAs=key(p.symbol);if(seen.has(listedAs))throw Error('Duplicate snapshot holding.');
+  const k=rowFor(listedAs);seen.add(listedAs);seen.add(k);if(k!==listedAs)relabeled.push(k);
   const old=bySymbol.get(k);
   if(!old)added.push(k);else if(old.quantity!==p.quantity||old.entryPrice!==p.entryPrice)changed.push(k);else unchanged.push(k);
   bySymbol.set(k,old?{...old,quantity:p.quantity,entryPrice:p.entryPrice}:{symbol:k,quantity:p.quantity,entryPrice:p.entryPrice,weight:0,addedAt:now});
  }
+ // a second row of the same shares left by an earlier sync goes away
+ for(const h of current){
+  const k=key(h.symbol);if(seen.has(k))continue;
+  const twin=[...bySymbol.entries()].find(([x,y])=>x!==k&&seen.has(x)&&isSeriesTwin(y,h));
+  if(twin){bySymbol.delete(k);seen.add(k);changed.push(twin[0]);}
+ }
  const absent=current.filter(h=>!seen.has(key(h.symbol))).map(h=>h.symbol);
- return {holdings:[...bySymbol.values()],added,changed,unchanged,absent};
+ return {holdings:[...bySymbol.values()],added,changed,unchanged,absent,relabeled};
 }
 
 /** Preview is pure and binds the proposed import to a specific server revision

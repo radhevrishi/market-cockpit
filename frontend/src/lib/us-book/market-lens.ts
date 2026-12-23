@@ -71,6 +71,13 @@ function wAvg(rows: LensRow[], f: (r: LensRow) => number | null): number | null 
   for (const r of rows) { const v = f(r); if (v == null || r.mvUsd == null || r.mvUsd <= 0) continue; s += v * r.mvUsd; w += r.mvUsd; }
   return w > 0 ? Math.round((s / w) * 100) / 100 : null;
 }
+/** The book's own move today: gain in dollars ÷ what the same shares were worth at the last close, as at the top of the page (zzz1447;
+ *  weighting by today's value counted the winners too much, so one page showed two figures). */
+function bookDay(rows: LensRow[]): number | null {
+  let now = 0, before = 0;
+  for (const r of rows) { if (r.dayPct == null || r.dayPct <= -100 || r.mvUsd == null || r.mvUsd <= 0) continue; now += r.mvUsd; before += r.mvUsd / (1 + r.dayPct / 100); }
+  return before > 0 ? Math.round((now / before - 1) * 10000) / 100 : null;
+}
 /** share of value (among rows where the test is known) that passes */
 function wShare(rows: LensRow[], test: (r: LensRow) => boolean | null): number | null {
   let yes = 0, all = 0;
@@ -80,7 +87,7 @@ function wShare(rows: LensRow[], test: (r: LensRow) => boolean | null): number |
 
 export function lensSummary(rows: LensRow[], spDay: number | null): LensSummary {
   const valued = rows.filter((r) => r.mvUsd != null && r.mvUsd > 0);
-  const wDay = wAvg(valued, (r) => r.dayPct);
+  const wDay = bookDay(valued);
   const trendValue = { strong: 0, ok: 0, weak: 0, broken: 0, unknown: 0 } as Record<LensRow['trend'], number>;
   for (const r of valued) trendValue[r.trend] += r.mvUsd as number;
   const s: LensSummary = {

@@ -68,9 +68,14 @@ export function sizeOf(x: SizeIn): SizeOut | string {
 }
 
 export interface MbLite { sym: string; name: string; market: Mk; score: number; grade: string; mcap: number | null }
+const GRADES = ['A+', 'A', 'B+', 'B', 'C', 'D'];
+/** zzz1447 — equal scores: the better grade first. */
+const gradeRank = (g: string) => { const i = GRADES.indexOf(g); return i < 0 ? GRADES.length : i; };
+/** A company known only by its BSE number is shown by name. */
+export const mbLabel = (r: Pick<MbLite, 'sym' | 'name'>) => (/^BSE:\d+$/.test(r.sym) && r.name ? r.name : r.sym);
 /** Top small and mid caps of the owner's uploaded Multibagger lists; a name without a market value is left out of a ranking that has a size line. */
 export function topMultibaggers(rows: readonly any[], market: Mk): MbLite[] {
   return rows.map((r) => { const mc = market === 'IN' ? r?.marketCapCr : fin(r?.marketCapB) ? r.marketCapB * 1000 : null; return { sym: String(r?.symbol || r?.ticker || '').toUpperCase(), name: String(r?.company || r?.name || ''), market, score: Number(r?.score), grade: String(r?.grade || ''), mcap: fin(mc) ? mc : null }; })
-    .filter((r) => r.sym && Number.isFinite(r.score) && r.mcap != null && r.mcap <= SMALL_LINE[market]).sort((a, b) => b.score - a.score || a.sym.localeCompare(b.sym));
+    .filter((r) => r.sym && Number.isFinite(r.score) && r.mcap != null && r.mcap <= SMALL_LINE[market]).sort((a, b) => b.score - a.score || gradeRank(a.grade) - gradeRank(b.grade) || a.sym.localeCompare(b.sym));
 }
 export const ageDays = (iso: string | number | null | undefined, now = Date.now()): number | null => { const t = typeof iso === 'number' ? iso : Date.parse(String(iso || '')); return Number.isFinite(t) && t > 0 ? Math.floor((now - t) / 86_400_000) : null; };

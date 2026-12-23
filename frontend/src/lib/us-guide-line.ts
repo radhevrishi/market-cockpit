@@ -103,6 +103,15 @@ function moves(figs: Fig[], changes: GuideChangeLike[]): { up: string[]; down: s
   return { up, down, mainDown };
 }
 
+/** zzz1447 — ADI, Nov 2026: "Guidance kept — Asset->js('assets/js/cookie-banner' … Analog Devices keeps UBS target despite softer earnings guidance". */
+const PAGE_CODE = /->\w+\(|\{\{|\}\}|-->|<!--|<\/?[a-z][^>]*>|\bfunction\s*\(|=>\s*\{/i;
+const ANALYST_TARGET = /\bprice targets?\b|\b(?:analysts?|UBS|Goldman|Morgan Stanley|J\.?P\.? ?Morgan|Citi(?:group)?|Barclays|Jefferies|Wells Fargo|BofA|Bank of America|Deutsche Bank|Evercore|Bernstein|Piper Sandler|Needham|Stifel|KeyBanc|Truist|Mizuho|Cantor|Oppenheimer|Raymond James|TD Cowen|RBC)\b[^.]{0,25}\btargets?\b/i;
+export function notGuidance(gc: GuideCheckLike | null | undefined): boolean {
+  // a cut is never dropped here: losing a real one would be worse than an untidy sentence
+  if (!gc || gc.source !== 'call-coverage' || gc.lowered || ['lowered', 'withdrawn', 'mixed', 'cautious'].includes(String(gc.direction || ''))) return false;
+  const said = `${gc.quote || ''} ${gc.what || ''}`;
+  return PAGE_CODE.test(said) || ANALYST_TARGET.test(said);
+}
 /** The one-line guidance verdict for a graded US row. */
 const AI_CUT_WORDS = /\b(lower(?:ed|s|ing)?|reduc(?:e|ed|es|ing)|cut(?:s|ting)?|trim(?:med|s)?|below|declin(?:e|ed|es|ing)|weaker|soft(?:er|ness)?|withdr[ae]w|narrow(?:ed)? (?:to|down)|downward|decrease[ds]?)\b/i;
 const AI_HEARSAY = /\breportedly\b|\breports? (?:say|suggest|indicate)|\brumou?r|\bunconfirmed\b|follow-up reporting|\bmay have\b|\bcould have\b/i;
@@ -110,7 +119,8 @@ export function guideLine(r: any): GuideLine {
   const figs: Fig[] = Array.isArray(r?.guidance_figures) ? r.guidance_figures.filter(Boolean) : [];
   const changes: GuideChangeLike[] = Array.isArray(r?.guide_change) ? r.guide_change.filter(Boolean) : [];
   const label = String(r?.guidance || '').toUpperCase();
-  const gc: GuideCheckLike | null = r?.guide_check && typeof r.guide_check === 'object' ? r.guide_check : null;
+  // zzz1447 — a stored quote with website code in it, or one about an analyst's price target, is not the company's guidance
+  const gc: GuideCheckLike | null = r?.guide_check && typeof r.guide_check === 'object' && !notGuidance(r.guide_check) ? r.guide_check : null;
   let gcDir = gc ? String(gc.direction || (gc.lowered ? 'lowered' : '')) : '';
   // a stored free-source "raised" is re-read with today's rules (records made before a detector fix stay honest)
   if (gc && gcDir === 'raised' && gc.source !== 'ai-web' && !guideRaisedInText(String(gc.quote || gc.what || ''))) gcDir = '';

@@ -118,7 +118,7 @@ async function callCoverageCheck(row: any): Promise<GuideCheck | null> {
       const r = await fetch(l.url, { headers: { 'User-Agent': UA }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(12_000) });
       if (!r.ok) continue;
       const html = (await r.text()).slice(0, 1_500_000);
-      const text = htmlToText(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' '));
+      const text = htmlToText(html.replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' '));
       const hit = guideDirectionInCoverage(text, row.company || row.ticker);
       if (!hit) continue;
       if (best && rank[best.direction as keyof typeof rank] >= rank[hit.direction]) continue;

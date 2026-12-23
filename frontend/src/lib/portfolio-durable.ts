@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {kvGetPortfolioDurable,kvSetVersioned} from './kv';
 import type {SnapshotHolding,SnapshotCursor} from './broker-snapshot';
 import type {AutoScope} from './zerodha-auto-plan';
+import {dropSeriesTwins} from './holding-twins';
 export class PortfolioConflict extends Error {}
 export interface PortfolioState {holdings:SnapshotHolding[];updatedAt:string;version:number;exists:boolean;snapshotCursor?:SnapshotCursor;autoScope?:AutoScope}
 type SavedPortfolio=Omit<PortfolioState,'exists'>&{hash:string};
@@ -25,7 +26,10 @@ export function requirePortfolioRevision(current:number,expected:unknown,require
  if(typeof expected!=='number'||!Number.isSafeInteger(expected)||expected<0||expected!==current)throw new PortfolioConflict('Portfolio changed or revision missing; reload before saving.');
 }
 export async function readPortfolioState(key:string):Promise<PortfolioState>{
- return decodePortfolioState(await kvGetPortfolioDurable(key));
+ const state=decodePortfolioState(await kvGetPortfolioDurable(key));
+ // zzz1447 — the same shares stored under two series labels (KABRAEXTRU, KABRAEXTRU-BE) count once
+ const holdings=dropSeriesTwins(state.holdings);
+ return holdings===state.holdings?state:{...state,holdings};
 }
 export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString(),snapshotCursor=base.snapshotCursor,write:typeof kvSetVersioned=kvSetVersioned,autoScope=base.autoScope):Promise<PortfolioState>{
  // Validate every writer at the persistence boundary without rewriting notes or weights.

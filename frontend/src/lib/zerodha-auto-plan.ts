@@ -36,8 +36,11 @@ export function planAutoSnapshot(base:AutoBase,csv:string,accountHash:string,ali
  // Require a second complete nonempty snapshot at least 15 minutes later.
  // Unknown positions, including any pre-existing positions absent at enrollment,
  // are NEVER deleted by this integration.
+ // zzz1447 — a holding the broker now lists under another series label (KABRAEXTRU as KABRAEXTRU-BE) is present, not sold
+ for(const symbol of p.relabeled)managed.add(symbol);
+ const relabeled=new Set(p.relabeled);
  for(const symbol of managed){
-  if(present.has(symbol))continue;
+  if(present.has(symbol)||relabeled.has(symbol))continue;
   // zzz1384 — a holding the broker listed but we could not read (BSE, pledged, MTF…) is kept as it is: never counted absent.
   if(protect.has(symbol))continue;
   const since=old?.missing[symbol];

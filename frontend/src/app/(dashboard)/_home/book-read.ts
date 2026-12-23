@@ -1,4 +1,6 @@
 // zzz1428 — reading the owner's book and its prices (moved out of MorningBrief unchanged): Home and the glance window use the same code.
+import { dropSeriesTwins } from '@/lib/holding-twins';
+
 export type Mk = 'IN' | 'US';
 export interface Held { sym: string; market: Mk; qty: number; cost: number | null }
 export interface Px { price: number; chg: number | null; prev: number | null; name?: string; close?: boolean }
@@ -24,8 +26,7 @@ export function readIndia(): Held[] {
   try {
     const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
     const out = new Map<string, Held>();
-    for (const h of Array.isArray(raw) ? raw : []) {
-      if (!h?.symbol || h.market === 'US') continue;
+    for (const h of dropSeriesTwins(Array.isArray(raw) ? raw.filter((x: any) => x?.symbol && x.market !== 'US') : [])) {
       const q = Number(h.quantity);
       if (!(q > 0)) continue;
       const sym = norm(h.symbol);
