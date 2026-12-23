@@ -112,6 +112,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ ticker: str
       ...(adj ? { dividendMethod: 'reinvest-at-ex-date-close', dividendFallbacks: adj.fallbacks.map((f) => ({ date: new Date(f.t).toISOString().slice(0, 10), amount: f.amount, reason: f.reason })) } : {}),
       lastBarFromQuote: !!series.lastBarSynthetic, lastBarOpenInferred: !!series.lastBarOpenInferred,
       ...(series.adjustedFor?.length ? { corporateActionsAdjusted: series.adjustedFor } : {}),   // zzz1338
+      ...(series.filledFrom15m?.length ? { sessionsFrom15m: series.filledFrom15m } : {}),
       ...(series.filledFromNse?.length ? { sessionsFromNse: series.filledFromNse } : {}),
       highLowRepaired: 'high/low widened to include open and close when the provider row is inconsistent',
     },

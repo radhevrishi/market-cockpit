@@ -5,6 +5,7 @@
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { liveSessionBar } from '@/lib/screener/tech';
 import {marketDate,lastCompletedSession,isTradingDay,prevTradingDay} from '@/lib/exchange-calendar';
+import { missingDayBar } from '@/lib/missing-day';
 import { fetchDay, type IndexDayRow } from '@/lib/index-history';
 import { rsRanks } from '@/lib/screener/rs-rank';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -67,7 +68,10 @@ export async function benchBars(symbol: string, m: Mkt): Promise<{ bars: Bars | 
       if (d.length && liveSessionBar(d[d.length - 1], m)) { live = d.pop()!; c.pop(); v.pop(); }
       const cut=lastCompletedSession(m,new Date());
       if(d.length>=210&&d[d.length-1]===cut)return {bars:{d,c,v},why:null,live};
-      if(d.length>=210){const filled=await fillLastSession({d,c,v},cut,m,nseName,res.meta).catch(()=>null);if(filled)return {bars:filled,why:null,live};why.push(name+' stale benchmark '+d[d.length-1]+'; expected '+cut);continue;}
+      if(d.length>=210){const filled=await fillLastSession({d,c,v},cut,m,nseName,res.meta).catch(()=>null);if(filled)return {bars:filled,why:null,live};
+        // zzz1457 — during the next US session the daily list can still lack the day before: its 15-minute bars have it
+        const n=d.length-1,day=m==='US'&&prevTradingDay(m,cut)===d[n]?await missingDayBar(symbol,m,cut,{d:d[n],c:c[n],v:v[n]}):null;
+        if(day)return {bars:{d:[...d,cut],c:[...c,day.c],v:[...v,day.v]},why:null,live};why.push(name+' stale benchmark '+d[d.length-1]+'; expected '+cut);continue;}
       why.push(`${name} ${d.length} bars`);
     } catch (e: any) { why.push(`${name} ${String(e?.name || e).slice(0, 24)}`); }
   }

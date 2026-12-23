@@ -293,8 +293,22 @@ export function overlayNse(b: DailyBars, days: ReadonlyArray<{ date: string; day
   return out;
 }
 
+/** zzz1457 — the finished day that was taken from the quote ([day, open, high, low, close, volume]). It is kept with the company's figures:
+ *  Yahoo's daily list can still lack that day during the next session, when the quote already belongs to the new day. */
+export type QuoteBar = [string, number, number, number, number, number];
+/** Puts a kept day back when the list has the days around it but not the day itself (never across a price jump of 60%). */
+export function restoreQuoteBar(b: DailyBars, q: QuoteBar | undefined): DailyBars {
+  if (!q || !b.d.length || b.d.includes(q[0])) return b;
+  const at = b.d.findIndex((d) => d > q[0]), k = at < 0 ? b.d.length : at;
+  if (k < 1 || Math.abs(q[4] / b.c[k - 1] - 1) > 0.6 || (k < b.c.length && Math.abs(b.c[k] / q[4] - 1) > 0.6)) return b;
+  if (Date.parse(q[0]) - Date.parse(b.d[k - 1]) > 5 * 86_400_000) return b;
+  const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
+  (['d', 'o', 'h', 'l', 'c', 'v'] as const).forEach((f, i) => (out[f] as Array<string | number>).splice(k, 0, q[i]));
+  return out;
+}
+
 /** Yahoo v8 chart JSON → daily bars (sessions with no close dropped; a missing open / high / low falls back to the close). */
-export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | null; exchange: string | null; partial?: boolean } | null {
+export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | null; exchange: string | null; partial?: boolean; quoteBar?: QuoteBar } | null {
   const r = j?.chart?.result?.[0];
   if (!r) return null;
   const ts: number[] = r.timestamp || [];
@@ -323,6 +337,7 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
   // does (chart-data zzz957). Only with a day high, low and volume, never during trading, and never from an older day.
   const live = !!reg && fin(reg.start) && fin(reg.end) && nowS >= reg.start && nowS < reg.end;
   const m = r.meta || {};
+  let quoteBar: QuoteBar | undefined;
   if (!live && fin(m.regularMarketPrice) && m.regularMarketPrice > 0 && fin(m.regularMarketTime) && fin(m.regularMarketDayHigh) && fin(m.regularMarketDayLow) && m.regularMarketDayLow > 0 && fin(m.regularMarketVolume) && m.regularMarketVolume > 0) {
     const d = new Date((m.regularMarketTime + off) * 1000).toISOString().slice(0, 10);
     if (d > bars.d[bars.d.length - 1]) {
@@ -332,11 +347,13 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
       bars.d.push(d); bars.o.push(o); bars.c.push(c); bars.v.push(m.regularMarketVolume);
       // an open taken from the previous close is not part of the day's range
       bars.h.push(Math.max(m.regularMarketDayHigh, c, own ?? c)); bars.l.push(Math.min(m.regularMarketDayLow, c, own ?? c));
+      const e = bars.d.length - 1;
+      quoteBar = [d, bars.o[e], bars.h[e], bars.l[e], c, bars.v[e]];
     }
   }
   const partial = !!reg && fin(reg.start) && fin(reg.end) && nowS >= reg.start && nowS < reg.end
     && bars.d[bars.d.length - 1] === new Date((reg.start + off) * 1000).toISOString().slice(0, 10);
-  return { bars, firstTrade: fin(ft) ? ft : null, exchange: typeof r.meta?.fullExchangeName === 'string' ? r.meta.fullExchangeName : null, partial };
+  return { bars, firstTrade: fin(ft) ? ft : null, exchange: typeof r.meta?.fullExchangeName === 'string' ? r.meta.fullExchangeName : null, partial, ...(quoteBar ? { quoteBar } : {}) };
 }
 
 /** zzz1336 — India: Yahoo's history is sometimes NOT adjusted for a split / bonus / demerger (HEGAM 728 → 260 on 7 Sep 2026,

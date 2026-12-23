@@ -4,6 +4,7 @@ import { yahooCandidates } from './yahoo-symbol';
 import { bseChartSymbol, isBseCode } from './bse-chart-symbol';
 // Kept in memory only (a few minutes) — chart series are large and must not go to Redis.
 import type { Bar, Market } from './chart-math';
+import { missingDayBar, missingDays } from './missing-day';
 import { isIndianMarketOpen, isUSMarketOpen } from './market-hours';
 
 // The same User-Agent (and no other header) as lib/us-prices.ts — Yahoo refuses other agents from the deploy host.
@@ -26,6 +27,8 @@ export interface DailySeries {
   /** zzz1338 — India: dates of overnight jumps adjusted as corporate actions; recent sessions filled from NSE's price files */
   adjustedFor?: string[];
   filledFromNse?: string[];
+  /** zzz1457 — USA: finished sessions Yahoo's daily list lacked, built from its 15-minute bars */
+  filledFrom15m?: string[];
   /** zzz1231 — splits and bonus issues (Yahoo reports a bonus as a split): `ratio` = shares after ÷ shares before. Yahoo's
    *  closes and dividends are already adjusted for them; a tradebook is not. */
   splits?: Array<{ t: number; ratio: number }>;
@@ -237,6 +240,20 @@ export function yahooSymbolsFor(market: Market, ticker: string, exchange?: strin
   return yahooCandidates(market, ticker, exchange);   // zzz943: index names (CNXSMALLCAP, NIFTY, SPX…) and renamed tickers (TATAMOTORS) mapped
 }
 
+export async function fillMissingSessions(s: DailySeries, bar: typeof missingDayBar = missingDayBar): Promise<DailySeries> {
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const holes = missingDays('US', s.bars.slice(-12).map((b) => iso(b.t)));
+  if (!holes.length || !s.symbol) return s;
+  const bars = s.bars.slice(), filled: string[] = [];
+  for (const d of holes) {
+    const t = Date.parse(`${d}T00:00:00Z`), i = bars.findIndex((b) => b.t > t), prev = bars[i - 1];
+    if (i < 1) continue;
+    const x = await bar(s.symbol, 'US', d, { d: iso(prev.t), c: prev.c, v: prev.v });
+    if (x) { bars.splice(i, 0, { t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v }); filled.push(d); }
+  }
+  return filled.length ? { ...s, bars, filledFrom15m: filled } : s;
+}
+
 const _inflight = new Map<string, Promise<DailySeries | null>>();
 const RANGE_YEARS: Record<Exclude<DataRange, 'max'>, number> = { '2y': 2, '5y': 5, '10y': 10 };
 
@@ -286,6 +303,8 @@ function fetchShared(market: Market, ticker: string, range: DataRange, exchange:
       const { readCommodityHistory } = await import('./commodity-history');
       data = await readCommodityHistory(ticker, range);
     }
+    // zzz1457 — a finished US session missing from the daily list is built from the 15-minute bars (India has NSE's own files)
+    if (data && market === 'US' && !commoditySpec(ticker)) data = await fillMissingSessions(data).catch(() => data);
     const at = Date.now();
     const prev = _cache.get(key);
     if (data || !prev?.data) lruSet(key, { at, data });

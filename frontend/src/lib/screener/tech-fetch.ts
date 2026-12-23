@@ -14,7 +14,7 @@ import { pagedStoreRows } from './store-paged';
 import { yieldToServer } from './yield';
 import { dbQuery } from '@/lib/db';
 import { CONTRACTION_VERSION } from '../contraction-score';
-import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
+import { barsFromYahoo, overlayNse, adjustIndiaGapsDaily, restoreQuoteBar, type QuoteBar, IN_ADJ_VERSION, TECH_FIGURES_VERSION, type NseDay, type TechFigures } from './tech';
 import { techEntry, PATTERN_SCAN_VERSION, isScanned, MONTHLY_HISTORY_REQ, PATTERN_SCAN_DAILY_COMPAT, type ScreenPatternTag, type ScanMeta, type LiveScanMeta } from './pine';
 import type { TvFigures } from './tv-screens';
 import { SETUP_VERSION, setupCoverageNote } from './pine';
@@ -30,6 +30,7 @@ import { rsLineFigures, benchDailyMap, RSL_VERSION, type RsLineFigures } from '.
 
 // the same browser string the rest of the app uses for Yahoo (lib/us-prices.ts explains why it must be exactly this)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What is kept per company: the figures, the first trading day (days since 1970) and the date the figures were worked out. */
@@ -57,6 +58,8 @@ export type TechStored = TechFigures & {
   adjD?: string[];
   /** zzz1310e — RS-line figures version (rs-line.ts RSL_VERSION) */
   rslV?: number;
+  /** zzz1457 — USA: the finished day last taken from the quote (tech.ts QuoteBar) */
+  qb?: QuoteBar;
 } & Partial<RsLineFigures> & Partial<TvFigures> & Partial<SetupFigures> & Partial<AccStored> & VwapFigures & StrongCloseFigures & StrongHistory & SellHistory;
 
 let route = 0;
@@ -196,6 +199,8 @@ export async function refreshTech(opts: {
         streak = 0;
         const got = barsFromYahoo(r.j);
         if (got) {
+          const keptDay = opts.market === 'US' ? got.quoteBar ?? store.get(t)?.qb : undefined;
+          got.bars = restoreQuoteBar(got.bars, keptDay);
           const merged = nseOf ? overlayNse(got.bars, nseOf(t)) : got.bars;
           const adj = opts.market === 'IN' ? adjustIndiaGapsDaily(merged) : null;   // zzz1336
           const bars = adj ? adj.bars : merged;
@@ -240,7 +245,7 @@ export async function refreshTech(opts: {
             // zzz1416 — the owner's sell rule replayed over the same bars
             try { sh = { ...sh, ...sellHistory(doneBars, opts.market, benchDaily) }; } catch { sh.sxV = SELL_HISTORY_VERSION; }
           }
-          store.set(t, { ...entry, ...sh, ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
+          store.set(t, { ...entry, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;

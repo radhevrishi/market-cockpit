@@ -25,7 +25,7 @@ async function load(symbols: string[], tf: IntradayTf, market: Market): Promise<
         const res = await fetch(url, { headers: { 'User-Agent': UA }, cache: 'no-store', signal: AbortSignal.timeout(8_000) });
         if (!res.ok) continue;
         const s = parseYahooIntraday(await res.json(), tf, Date.now(), market);
-        if (s && (!s.granularity || s.granularity === tf)) return s;
+        if (s && (!s.granularity || s.granularity === tf || (tf === '60m' && s.granularity === '1h'))) return s;
       } catch { /* next host */ }
     }
   }
