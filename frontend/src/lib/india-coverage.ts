@@ -46,7 +46,7 @@ export function storedFigures(e: Record<string, any>, ref: BasisRef | null | und
 
 // ── what the results calendar says ──────────────────────────────────────────
 export interface HubRow { ticker: string; resultDate: string; quality?: string | null; quarter?: string | null; company?: string | null }
-export interface HubDays { /** days with a results filing */ filed: string[]; /** days with only a board meeting */ meeting: string[] }
+export interface HubDays { /** days with a results filing */ filed: string[]; /** days with only a board meeting */ meeting: string[]; /** the company's name on the calendar */ name?: string }
 /** ticker → its calendar days for the quarter that ends on `end`. A row that names another quarter is left out. */
 export function hubDaysFor(rows: readonly HubRow[], end: string): Map<string, HubDays> {
   const out = new Map<string, HubDays>();
@@ -57,6 +57,7 @@ export function hubDaysFor(rows: readonly HubRow[], end: string): Map<string, Hu
     if (qe && qe !== end) continue;
     let h = out.get(t); if (!h) out.set(t, h = { filed: [], meeting: [] });
     (String(r.quality || '') === 'Upcoming' ? h.meeting : h.filed).push(d);
+    const n = String(r.company || '').trim(); if (!h.name && n && up(n) !== t) h.name = n;
   }
   for (const h of out.values()) { h.filed.sort(); h.meeting.sort(); }
   return out;
@@ -228,15 +229,18 @@ export function findMissing(rows: readonly SnapRow[], seen: readonly SeenCard[],
     const at = dayForMissing(t, quarter, end, today, hub(end).get(t), archive.get(t), earn);
     missing.push({ t, n: r.n ?? null, quarter, end, mc: num(r.mc), day: at.day, dayBasis: at.basis, known: true });
   }
-  // calendar companies the screener does not carry (small and SME listings): the results filing or the board meeting is there, no card
+  // calendar companies without the new quarter in the screener list (small and SME listings, or a page not updated yet): the results filing or the board meeting is there, no card
   if (newest) {
-    const listed = new Set(rows.map((r) => up(r.t)));
+    // zzz1453: a listed company still on an older quarter in our list counts here too (its new quarter may be out: GICL, 14 Nov)
+    const now = rows.filter((r) => (endOfHeader(r.q) || '') >= newest);
+    const listed = new Set(now.map((r) => up(r.t))), names = new Set(now.map((r) => nameKey(r.n)).filter((k) => k.length >= 4));
     const q = fyQuarterLabelForEnd(newest)!;
     for (const [t, h] of hub(newest)) {
       if (listed.has(t) || haveT.has(`${t}|${newest}`)) continue;
+      const nk = nameKey(h.name); if (nk.length >= 4 && (names.has(nk) || haveN.has(`${nk}|${newest}`))) continue;   // the same company under another ticker
       const day = h.filed.find((d) => d <= today) || h.meeting.filter((d) => dayDiff(d, today) >= 2).pop();
       if (!day) continue;
-      missing.push({ t, n: null, quarter: q, end: newest, mc: null, day, dayBasis: h.filed.length ? 'calendar' : 'board meeting', known: false });
+      missing.push({ t, n: h.name ?? null, quarter: q, end: newest, mc: null, day, dayBasis: h.filed.length ? 'calendar' : 'board meeting', known: false });
     }
   }
   missing.sort((a, b) => Number(b.known) - Number(a.known) || (b.mc ?? 0) - (a.mc ?? 0) || (a.t < b.t ? -1 : 1));

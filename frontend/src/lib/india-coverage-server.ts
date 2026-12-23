@@ -143,7 +143,8 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   const key = (m: Missing) => `${m.t}|${m.end}`;
   const added: CoverageReport['added'] = [];
   if (!s.unread.length && hubOk) {
-    const byName = await pagesByName(f.missing.filter((m) => m.day && !m.known), nowMs, Math.min(4 * 60_000, left() / 3));
+    const own = new Set(((snap?.rows || []) as any[]).map((r) => up(r?.t)));   // these have a page under their ticker
+    const byName = await pagesByName(f.missing.filter((m) => m.day && !m.known && !own.has(m.t)), nowMs, Math.min(4 * 60_000, left() / 3));
     if (byName.silent) notes.push('company search did not answer');
     for (const m of f.missing) if (byName.found.has(m.t)) delete tried[key(m)];   // a page now: read it today
     const due = f.missing.filter((m) => m.day && dueAgain(m, tried[key(m)], nowMs));
@@ -185,7 +186,7 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   // 4. the report
   const done = new Set(added.map((a) => a.t));
   const open = f.missing.filter((m) => !done.has(m.t));
-  const why = (m: Missing) => (!m.day ? 'result day not known' : tried[key(m)]?.why || 'next run');
+  const why = (m: Missing) => (!m.day ? 'new listing: no results filing found yet, result day not known' : tried[key(m)]?.why || 'next run');
   const newest = [...new Set(f.missing.map((m) => m.end))].sort().pop() || endOfLabel(seen.map((x) => x.q).filter((q) => endOfLabel(q)).sort((a, b) => (endOfLabel(a)! < endOfLabel(b)! ? 1 : -1))[0]);
   const report: CoverageReport = {
     at: new Date().toISOString(), quarter: fyQuarterLabelForEnd(newest), expected: f.expected, shown: f.expected - open.filter((m) => m.known).length, moved: moves.length, added,

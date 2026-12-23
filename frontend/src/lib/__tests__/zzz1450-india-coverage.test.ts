@@ -131,3 +131,12 @@ test('zzz1451: a BSE-only company is found by its exact full name, never by a si
   assert.equal(pickScreenerByName('Accel Ltd', [...list, { url: '/company/ACC2/', name: 'ACCEL LIMITED' }]), null, 'two pages with the name: no answer');
   assert.equal(pickScreenerByName('', list), null);
 });
+
+test('zzz1453: calendar names reach the look-up; a listed company on an older quarter is checked too; the same company under another ticker is not', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ t: `T${i}`, n: `Tee ${i}`, q: 'Sep 2026' }));
+  const rows = [...many, { t: 'GICL', n: 'Globe International Carriers Limited', q: 'Jun 2026' }, { t: 'QUIET', n: 'Quiet Ltd', q: 'Jun 2026' }];
+  const seen = [...many.map((r) => ({ t: r.t, c: r.n, q: 'Q2 FY27', fig: true })), { t: '500672', c: 'Same Pharma Ltd', q: 'Q2 FY27', fig: true }];
+  const row = (ticker: string, company: string) => ({ ticker, company, resultDate: '2026-11-13', quality: 'Upcoming', quarter: 'Q2 FY27' });
+  const f = findMissing(rows as any, seen, (e) => hubDaysFor([row('ABCINDQ', 'ABC India Ltd'), row('GICL', 'Globe International Carriers Ltd'), row('SAMEPH', 'Same Pharma Limited'), row('T1', 'Tee 1'), row('NONAME', 'NONAME')], e), new Map(), T);
+  assert.deepEqual(f.missing.map((m) => [m.t, m.n, m.known]), [['ABCINDQ', 'ABC India Ltd', false], ['GICL', 'Globe International Carriers Ltd', false], ['NONAME', null, false]]);
+});
