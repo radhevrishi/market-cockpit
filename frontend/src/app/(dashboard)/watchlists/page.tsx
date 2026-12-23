@@ -668,7 +668,7 @@ export default function WatchlistsPage() {
 
       {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
-        <ResultsBoard market="IN" mode="conviction" cards={() => (
+        <ResultsBoard market="IN" mode="conviction" cards={() => (<>
         <ConvictionBeatsPanel
           olderEntries={cbOlder}
           entries={cbShown /* zzz426 merge server bench — zzz811: shared with Portfolio Catalysts */}
@@ -700,8 +700,8 @@ export default function WatchlistsPage() {
           }}
           onShowAll={() => { setBenchSince(null); scanRef.current?.(); }}
         />
-        )} />
-        <DecayWatch entries={cbShown} since={benchSince} />{/* zzz514 — moved below the panel per request */}
+        <DecayWatch entries={cbShown} since={benchSince} />{/* zzz1455c: with the detailed cards; the new list has its own "Fading" group */}
+        </>)} />
         </>
       ) : (
       <>

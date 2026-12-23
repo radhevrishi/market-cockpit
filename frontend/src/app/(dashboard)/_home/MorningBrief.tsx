@@ -34,6 +34,8 @@ import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
 import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
 import { getConvictionList } from '@/lib/conviction-beats';
+import { fetchPicks } from '@/lib/results-picks';
+import { benchCurrent } from '@/lib/bench-sync';
 import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
 import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';
 
@@ -265,8 +267,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         const to = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
         const heldIn = new Set(inSyms); const heldUs = new Set(usSyms);
         const benchIn = new Set<string>(); const benchUs = new Set<string>();
-        try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of getConvictionList()) { try { if (passesConvictionFilter(b, f)) benchIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
-        try { const f = usPresetFilters(); for (const b of getUsConvictionList()) { try { if (passesUsConvictionFilter(b, f)) benchUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+        // zzz1456 — the server's own list (same as the Conviction Beats page); this browser's copy only when it does not answer
+        const [pIn, pUs] = await Promise.all([fetchPicks('IN'), fetchPicks('US')]);
+        if (pIn) for (const x of pIn.rows) benchIn.add(norm(x.t)); else try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of getConvictionList()) { try { if (passesConvictionFilter(b, f)) benchIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+        if (pUs) for (const x of pUs.rows) benchUs.add(norm(x.t)); else try { const f = usPresetFilters(); for (const b of getUsConvictionList()) { try { if (passesUsConvictionFilter(b, f)) benchUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
         const [ci, cu] = await Promise.all([
           (async () => { for (let k = 0; k < 2; k++) { const r = await fetch(`/api/v1/earnings/calendar?from=${from}&to=${to}`, { cache: 'no-store', signal: AbortSignal.timeout(k ? 30_000 : 15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r) return r; } return null; })(),   // a crowded page load can hold the first call back
           (async () => { for (let k = 0; k < 2; k++) { const r = await fetch(`/api/v1/earnings/calendar-us?from=${from}&to=${to}`, { signal: AbortSignal.timeout(k ? 30_000 : 15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r) return r; } return null; })(),
@@ -295,6 +299,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         if (alive) setSoon(out);
         // ── new STRONG / BLOCKBUSTER results that pass the preset (last 3 trading days ≈ 5 calendar days) ──
         const nb: Array<{ m: Mk; e: any; held: boolean }> = [];
+        await benchCurrent();
         try { for (const e of getConvictionList()) { const d = dayDiff(e.filing_date); if (d != null && d >= -5 && benchIn.has(norm(e.ticker)) && (e.tier === 'STRONG' || e.tier === 'BLOCKBUSTER')) nb.push({ m: 'IN', e, held: heldIn.has(norm(e.ticker)) }); } } catch { /* */ }
         try { for (const e of getUsConvictionList()) { const d = dayDiff(e.filing_date, 'US'); if (d != null && d >= -5 && benchUs.has(norm(e.ticker)) && (e.tier === 'STRONG' || e.tier === 'BLOCKBUSTER')) nb.push({ m: 'US', e, held: heldUs.has(norm(e.ticker)) }); } } catch { /* */ }
         nb.sort((a, b) => String(b.e.filing_date).localeCompare(String(a.e.filing_date)) || (b.e.composite_score ?? 0) - (a.e.composite_score ?? 0));

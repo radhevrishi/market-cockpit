@@ -1,18 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { fetchBenchShared } from '@/lib/bench-client';
-import { getBenchSince, getConvictionList } from '@/lib/conviction-beats';
-import { getUsConvictionList, passesUsConvictionFilter, readUsConvictionBin, usPresetFilters, type UsConvictionEntry } from '@/lib/conviction-beats-us';
-import { FILTER_DEFAULT, indiaPresetFilters, mergeCbEntries, passesConvictionFilter, serverBenchToCbEntries } from '@/lib/conviction-filter-india';
+import { getConvictionList } from '@/lib/conviction-beats';
+import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
+import { FILTER_DEFAULT, indiaPresetFilters, passesConvictionFilter } from '@/lib/conviction-filter-india';
 import { pollWhenVisible } from '@/lib/client-fetch';
-import { normalizeDecisionSymbol } from '@/lib/decisions';
+import { PHASE } from '@/lib/results-book';
+import { fetchPicks, isLate } from '@/lib/results-picks';
 import { evidenceDate, uniqueShortlist, type ShortlistHit, type ShortlistId } from '@/lib/command-center/research-shortlists';
 import type { ScreenMarket } from '@/lib/screener/types';
 import type { TgBestRow } from '@/lib/transformational/board-filters';
 
 type RemoteId = Exclude<ShortlistId, 'technicals-best'>;
-type Result = { hits: ShortlistHit[]; error?: boolean };
+type Result = { hits: ShortlistHit[]; error?: boolean; at?: string };
 const sourceIds: RemoteId[] = ['conviction-beats', 'special-situations', 'transformation-radar', 'transformational-gainers'];
 
 async function json(url: string, signal: AbortSignal) {
@@ -23,34 +23,22 @@ async function json(url: string, signal: AbortSignal) {
   return data;
 }
 
-async function conviction(market: ScreenMarket, signal: AbortSignal): Promise<Result> {
-  const scoreRank = (a: { composite_score: number; filing_date: string }, b: typeof a) =>
+/** zzz1456 — the server's own Conviction Beats list. Only when it cannot answer: this browser's copy, completed with debt, float and trend first. */
+async function conviction(market: ScreenMarket): Promise<Result> {
+  const list = await fetchPicks(market);
+  if (list) return { at: list.at, hits: uniqueShortlist(list.rows.map(p => ({ ticker: p.t, name: p.c, date: evidenceDate(market, p.d), late: isLate(p),
+    detail: `${PHASE[p.ph].label} · ${p.tier === 'BLOCKBUSTER' ? 'Blockbuster' : 'Strong'} · ${Math.round(p.pts)} points${p.ok ? ' · not all figures known' : ''}` }))) };
+  const byScore = (a: { composite_score: number; filing_date: string }, b: typeof a) =>
     (b.composite_score || 0) - (a.composite_score || 0) || b.filing_date.localeCompare(a.filing_date);
-  if (market === 'IN') {
-    const remote = await fetchBenchShared();
-    const since = getBenchSince();
-    const preset = { ...FILTER_DEFAULT, ...indiaPresetFilters() };
-    const merged = mergeCbEntries(getConvictionList(), serverBenchToCbEntries(remote?.entries));
-    const hits = merged.filter(e => (!since || e.filing_date >= since) && passesConvictionFilter(e, preset)).sort(scoreRank);
-    return { hits: uniqueShortlist(hits.map(e => ({ ticker: e.ticker, name: e.company, detail: e.tier, date: evidenceDate(market, e.filing_date) }))), error: !remote };
-  }
-  const remote = await json('/api/v1/bench-us', signal).catch(() => null);
-  const versionsMatch = !remote?.engine_version || remote.engine_version === remote.current_engine_version;
-  const removed = new Set(readUsConvictionBin().map(e => normalizeDecisionSymbol(e.ticker)));
-  const by = new Map<string, UsConvictionEntry>();
-  for (const e of [...getUsConvictionList(), ...(versionsMatch ? remote?.entries ?? [] : [])]) {
-    const key = normalizeDecisionSymbol(e.ticker);
-    if (!key || removed.has(key)) continue;
-    const existing = by.get(key);
-    if (!existing || e.filing_date >= existing.filing_date) by.set(key, e);
-  }
-  const preset = usPresetFilters();
-  const hits = [...by.values()].filter(e => passesUsConvictionFilter(e, preset)).sort(scoreRank);
-  return { hits: uniqueShortlist(hits.map(e => ({ ticker: e.ticker, name: e.company, detail: e.tier, date: evidenceDate(market, e.filing_date) }))), error: !remote || !versionsMatch };
+  const { withCbFigures } = await import('@/lib/use-debt-equity');
+  const kept = market === 'IN'
+    ? (await withCbFigures(getConvictionList(), 'IN')).filter(e => passesConvictionFilter(e, { ...FILTER_DEFAULT, ...indiaPresetFilters() }))
+    : (await withCbFigures(getUsConvictionList(), 'US')).filter(e => passesUsConvictionFilter(e, usPresetFilters()));
+  return { hits: uniqueShortlist([...kept].sort(byScore).map(e => ({ ticker: e.ticker, name: e.company, detail: e.tier, date: evidenceDate(market, e.filing_date) }))), error: true };
 }
 
 async function load(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Promise<Result> {
-  if (id === 'conviction-beats') return conviction(market, signal);
+  if (id === 'conviction-beats') return conviction(market);
   if (id === 'transformation-radar' && market !== 'IN') return { hits: [] };
   const path = id === 'special-situations' ? '/api/v1/special-situations/feed?view=command-center&market=' + market
     : id === 'transformation-radar' ? '/api/v1/concall-intel/transformation-screener?view=command-center&days=90'

@@ -48,10 +48,22 @@ export function reconcileBench<E extends Entry>(mapIn: Record<string, E>, server
 
 const EVERY_MS = 10 * 60_000, RELEASED = 'mc:cb:since-released:v1';
 const last: Record<string, number> = {}, seen: Record<string, string> = {};
-/** One market now. Quiet: a failed read changes nothing. */
-export async function syncBench(market: 'IN' | 'US', force = false): Promise<Reconciled<any> | null> {
-  if (typeof window === 'undefined' || (!force && Date.now() - (last[market] || 0) < EVERY_MS - 5_000)) return null;
+const running: Partial<Record<'IN' | 'US', Promise<Reconciled<any> | null>>> = {};
+/** One market now; a read under way is shared. Quiet: a failed read changes nothing. */
+export function syncBench(market: 'IN' | 'US', force = false): Promise<Reconciled<any> | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (running[market]) return running[market]!;
+  if (!force && Date.now() - (last[market] || 0) < EVERY_MS - 5_000) return Promise.resolve(null);
   last[market] = Date.now();
+  const p = syncNow(market, force).finally(() => { delete running[market]; });
+  running[market] = p;
+  return p;
+}
+/** Both copies are current, or the time is up: for a page that reads them once while it opens. */
+export function benchCurrent(maxMs = 6_000): Promise<void> {
+  return Promise.race([Promise.all([syncBench('IN'), syncBench('US')]).then(() => undefined), new Promise<void>((r) => setTimeout(r, maxMs))]);
+}
+async function syncNow(market: 'IN' | 'US', force: boolean): Promise<Reconciled<any> | null> {
   try {
     const r = await fetch(`/api/v1/results-book?view=bench&market=${market}`, { cache: 'no-cache', signal: AbortSignal.timeout(30_000) });
     const j = r.ok ? await r.json() : null;

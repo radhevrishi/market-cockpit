@@ -1,10 +1,12 @@
 // zzz1455 — GET /api/v1/results-book?market=IN|US: every result of the season, newest per company, scored and ranked (lib/results-book-server).
+// ?view=conviction: only the names that meet his Conviction Beats criteria, in the page's order (Command Center, Home, Cockpit).
 // ?ticker=X: one company with everything known about its result. ?view=bench: the top grades as the browser's own Conviction Beats copy
 // stores them. ?view=status: how complete and how fresh it is, without the rows. Read-only; the list is kept current by the light job `results-book`.
 import { NextResponse } from 'next/server';
 import { getBook } from '@/lib/results-book-server';
 import { etagFor, sendText } from '@/lib/server-memo';
 import { BOOK_DAYS, isTop, listItem } from '@/lib/results-book';
+import { picksFrom } from '@/lib/results-picks';
 import { BENCH_KEY, US_BENCH_KEY_UPSERT } from '@/lib/server-bench-upsert';
 import { usBenchFields } from '@/lib/conviction-beats-us';
 import { kvGet } from '@/lib/kv';
@@ -15,6 +17,7 @@ export const maxDuration = 120;
 
 const text: Record<string, { v: string; body: string }> = {};
 const bench: Record<string, { v: string; body: string }> = {};
+const picks: Record<string, { v: string; body: string }> = {};
 /** a top-grade card without its long texts and nested parts: what lib/conviction-beats(-us) keeps in the browser */
 function browserCard(c: any, m: 'IN' | 'US'): any {
   const o: any = m === 'US' ? usBenchFields(c) : { ...c };
@@ -33,6 +36,10 @@ export async function GET(req: Request) {
   }
   const b = await getBook(m).catch(() => null);
   if (!b) return NextResponse.json({ ok: false, error: 'The results list is being built. Try again in a minute.' }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } });
+  if (q.get('view') === 'conviction') {
+    if (picks[m]?.v !== b.v) picks[m] = { v: b.v, body: JSON.stringify({ ok: true, market: m, at: b.builtAt, rows: picksFrom(b.rows) }) };
+    return sendText(req, { text: picks[m].body, contentType: 'application/json', etag: etagFor('results-picks', m, b.v), cacheControl: 'private, no-cache', compressKey: `results-picks|${m}|${b.v}` });
+  }
   if (q.get('view') === 'status') {
     const n = (t: string) => b.rows.filter((r) => r.tier === t).length;
     return NextResponse.json({ ok: true, market: m, builtAt: b.builtAt, pricesAt: b.pricesAt, season: b.season, results: b.rows.length, top: b.rows.filter((r) => isTop(r.tier)).length,

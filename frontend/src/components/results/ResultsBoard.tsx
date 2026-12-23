@@ -10,6 +10,7 @@ import {
   EVIDENCE, PHASE, growthText, isTop, setupChecks, storyOf,
   type BookItem, type BookMarket, type Change, type ListAnswer, type ListItem, type Live, type Phase,
 } from '@/lib/results-book';
+import { PICKS_MIN_CAP } from '@/lib/results-picks';
 import { RESULTS_CSS } from './results-css';
 
 type Mode = 'opportunities' | 'conviction';
@@ -17,7 +18,7 @@ type Tab = 'list' | 'soon' | 'log' | 'proof';
 type Sort = 'pts' | 'fd' | 'sg' | 'pg' | 'om' | 'x' | 'sn' | 'fs' | 'mc';
 interface Prefs { min: number; max: number; sec: string; sort: Sort; asc: boolean; top: boolean; crit: boolean; ext: boolean }
 
-const SIZES: Record<BookMarket, number[]> = { IN: [0, 500, 3000], US: [0, 300, 2000] };
+const SIZES: Record<BookMarket, number[]> = { IN: [0, PICKS_MIN_CAP.IN, 3000], US: [0, PICKS_MIN_CAP.US, 2000] };
 const LARGE = { IN: 30_000, US: 10_000 } as const;
 const SORTS: Array<[Sort, string]> = [['pts', 'Best points'], ['fd', 'Newest result'], ['fs', 'Follow-through'], ['pg', 'Profit growth'], ['sg', 'Sales growth'], ['om', 'Margin gain'], ['x', 'First-day move'], ['sn', 'Move since result'], ['mc', 'Company size']];
 const ORDER: Phase[] = ['READY', 'HOLD', 'WAIT', 'EXT', 'FADE'];

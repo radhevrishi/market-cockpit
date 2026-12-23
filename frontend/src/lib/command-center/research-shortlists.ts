@@ -20,6 +20,7 @@ export interface ShortlistHit {
   name?: string | null;
   date?: string | null;
   detail?: string;
+  /** extended or fading: listed only when asked for */ late?: boolean;
 }
 
 export function evidenceDate(market: ScreenMarket, timestamp?: string | null): string | null {

@@ -23,6 +23,8 @@ import { logSignals } from '@/lib/signal-log'; // zzz524 — feed the Signal Sco
 import { getEngineViews, openPassport } from '@/lib/engines'; // zzz525 — conflicts panel
 import { computeVerdict } from '@/lib/verdict';
 import { getConvictionList } from '@/lib/conviction-beats';
+import { fetchPicks } from '@/lib/results-picks';
+import { benchCurrent } from '@/lib/bench-sync';
 import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '@/lib/conviction-beats-us';
 import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';   // zzz1356 — bench ideas follow the Quality Preset
 import { maEntry, MA_LABEL } from '@/lib/ma-entries';
@@ -128,6 +130,7 @@ export default function CockpitPage() {
     let heldMap = new Map<string, any>();
     try { heldMap = getPortfolioMap(); } catch { /* */ }
     const held = new Set(Array.from(heldMap.keys()).map(norm));
+    await benchCurrent();   // zzz1456 — a device that has not opened the Conviction pages still gets the season's list
     let bench: any[] = [];
     try { bench = getConvictionList(); } catch { /* */ }
     const benchByTicker = new Map<string, any>();
@@ -152,8 +155,10 @@ export default function CockpitPage() {
     const presetIn = new Set<string>();
     const presetUs = new Set<string>();
     if (presetOn) {
-      try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of bench) { try { if (passesConvictionFilter(b, f)) presetIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
-      try { const f = usPresetFilters(); for (const b of usBench) { try { if (passesUsConvictionFilter(b, f)) presetUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+      // zzz1456 — the server's own list (same as the Conviction Beats page); this browser's copy only when it does not answer
+      const [pIn, pUs] = await Promise.all([fetchPicks('IN'), fetchPicks('US')]);
+      if (pIn) for (const x of pIn.rows) presetIn.add(norm(x.t)); else try { const f = { ...FILTER_DEFAULT, ...indiaPresetFilters() }; for (const b of bench) { try { if (passesConvictionFilter(b, f)) presetIn.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
+      if (pUs) for (const x of pUs.rows) presetUs.add(norm(x.t)); else try { const f = usPresetFilters(); for (const b of usBench) { try { if (passesUsConvictionFilter(b, f)) presetUs.add(norm(b.ticker)); } catch { /* */ } } } catch { /* */ }
     }
     const benchOk = (market: 'IN' | 'US', tk: string) => !presetOn || (market === 'US' ? presetUs.has(tk) : presetIn.has(tk));
 

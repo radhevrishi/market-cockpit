@@ -289,7 +289,11 @@ export default function CommandCenter() {
   const technicalHits = useMemo(() => technicalShortlist && rows ? rankTechnicalShortlist(rows, techKeys, new Date(snap?.builtAt ?? Date.now())) : [], [rows, technicalShortlist, techKeys, snap?.builtAt]);
   const researchLoading = newSetups && (!researchLists?.['conviction-beats'] || !researchLists?.['special-situations'] || !researchLists?.['transformational-gainers'] || (m === 'IN' && !researchLists?.['transformation-radar']));
   const shortlistResult = shortlist && shortlist.id !== 'technicals-best' ? researchLists?.[shortlist.id] : undefined;
-  const shortlistHits = technicalShortlist ? technicalHits : shortlistResult?.hits;
+  // zzz1456 — Conviction Beats = the page's own list: every name that meets the preset, extended and fading ones only when asked for.
+  const cbList = shortlist?.id === 'conviction-beats';
+  const [cbLate, setCbLate] = useState(false);
+  const cbLateCount = cbList ? (shortlistResult?.hits ?? []).filter(h => h.late && review.record(h.ticker).status !== 'REJECTED').length : 0;
+  const shortlistHits = useMemo(() => technicalShortlist ? technicalHits : cbList && !cbLate ? shortlistResult?.hits.filter(h => !h.late) : shortlistResult?.hits, [technicalShortlist, technicalHits, cbList, cbLate, shortlistResult]);
   const noMarketFilters = !!trendScreen || reviewUniverse || newSetups || !!shortlist || ibdLeaders || portfolio;
   const ccScreen = CC_SCREENS.find((s) => s.id === L.screen) || null;
   const ssScreen: Screen | null = ccScreen || convergence || researchLens ? null
@@ -372,7 +376,7 @@ export default function CommandCenter() {
     if (portfolio) return heldList.map(t => marketRowsByTicker.get(normalizeDecisionSymbol(t)) ?? { t, n: t } as ScreenRow);
     if (ibdLeaders) return (ibdReference ? IBD_REFERENCE : ibdList ?? []).map(({ ticker }) =>
       marketRowsByTicker.get(ticker) ?? { t: ticker, n: '' } as ScreenRow);
-    if (shortlist) return (shortlistHits ?? []).slice(0, SHORTLIST_LIMIT).map(h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker))
+    if (shortlist) return (cbList ? shortlistHits ?? [] : (shortlistHits ?? []).slice(0, SHORTLIST_LIMIT)).map(h => marketRowsByTicker.get(normalizeDecisionSymbol(h.ticker))
       ?? { t: h.ticker, n: h.name ?? h.ticker } as ScreenRow);
     if (otherSetups) return rows.filter(r => otherByTicker.has(r.t) && (!L.smallMid || inCapBand(r, m)) && (!L.liquidOnly || liquid(r, m)))
       .sort((a, b) => otherByTicker.get(b.t)!.length - otherByTicker.get(a.t)!.length || a.t.localeCompare(b.t));
@@ -394,7 +398,7 @@ export default function CommandCenter() {
       return matches.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
@@ -800,12 +804,13 @@ export default function CommandCenter() {
               <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed.
               <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>
             </> : shortlist ? <>
-              {shortlist.id === 'conviction-beats' && <b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b>}
+              {cbList && <><b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b> · the same list as the Conviction Beats page, best first. It renews itself{shortlistResult?.at ? `, last at ${new Date(shortlistResult.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.
+                {cbLateCount > 0 && <div><button type="button" className="mc-cc-btn" aria-pressed={cbLate} onClick={() => setCbLate(v => !v)}>{cbLate ? `Hide ${cbLateCount} extended or fading` : `Show ${cbLateCount} extended or fading`}</button></div>}</>}
               {technicalShortlist && 'Best entries from the market’s Technicals list · technical score 60+ near a valid pivot.'}
               {shortlist.id === 'special-situations' && 'Confirmed, higher-priority events with a verified stock ticker.'}
               {shortlist.id === 'transformation-radar' && (m === 'IN' ? 'India filings · confirmed changes first, followed by evidenced Watch names.' : 'The Transformation Radar covers India filings.')}
               {shortlist.id === 'transformational-gainers' && 'Strong events from the Transformational Gainers board, in its existing rank order.'}
-              {shortlistResult?.error && ' Source refresh unavailable.'}
+              {shortlistResult?.error && (cbList ? ' The live list did not answer; this is the copy kept in this browser.' : ' Source refresh unavailable.')}
               {technicalShortlist && techList?.market === m && techList.error && ' Technicals list unavailable.'}
               <div><NavLink href={m === 'US' && shortlist.id === 'conviction-beats' ? '/us-conviction-beats'
                 : m === 'US' && technicalShortlist ? '/multibagger?tab=technicals-usa' : shortlist.href} className="mc-mlink">Open {shortlist.name}</NavLink></div>
