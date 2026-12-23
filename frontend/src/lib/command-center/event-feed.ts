@@ -77,6 +77,9 @@ export function classifyNse(descIn: string, textIn: string): { kind: EvKind; ton
   if (has(/acquisition|acquire|amalgamation|merger|scheme of arrangement|demerger|joint venture|\bJV\b|strategic (?:partnership|investment)|subsidiar(?:y|ies) (?:incorporat|acqui)/i, all))
     return t(has(/demerger/i, all) ? 'Demerger' : has(/joint venture|\bJV\b/i, all) ? 'Joint venture' : has(/amalgamation|merger|scheme/i, all) ? 'Merger / scheme' : 'Acquisition / investment', 'DEAL', 2);
   if (has(/\bMoU\b|memorandum of understanding|tie-?up|collaboration/i, all)) return t('MoU / tie-up (not an order)', 'DEAL', 1);
+  // the company BUYS shares of its own subsidiary (often through that subsidiary's rights issue): it raises no money itself
+  if (has(/\b(?:invest(?:ment|ed|ing)?|subscri(?:be[ds]?|bing|ption))\b[^.]{0,220}\bsubsidiar(?:y|ies)\b/i, text) && !has(/\bQIP\b|qualified institutions? placement|warrants?/i, all))
+    return t('Money put into its own subsidiary', 'DEAL', 1);
   if (has(/preferential|qualified institutions? placement|\bQIP\b|rights issue|warrants?|allotment of (?:equity|shares|securities)|further issue|fund ?rais|ncd|debentures/i, all))
     return t(has(/warrant/i, all) ? 'Warrants / preferential issue' : has(/qip|qualified institution/i, all) ? 'QIP — shares sold to institutions' : has(/rights/i, all) ? 'Rights issue' : 'Shares / securities issued', 'FUNDRAISE', 2);
   if (has(/auditor/i, all) && has(/resign|cessation/i, all)) return t('Auditor resigned', 'LEGAL', 3, 'neg');

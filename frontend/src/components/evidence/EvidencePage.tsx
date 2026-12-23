@@ -13,7 +13,7 @@ import { capText } from '@/lib/quick-card';
 import { stageText, lineText } from '@/lib/portfolio-health';
 import { decisionLookup, readDecisions, DECISION_META } from '@/lib/decisions';
 import { norm, readIndia, readUs, type Held } from '@/app/(dashboard)/_home/book-read';
-import { countLine, evDay, gradeOf, gradeWord, KIND_STATE, kindsOf, newerResult, nextResults, PROOF_WORD, scoresOf, type EvEvent, type EvFacts, type EvLive, type EvScore, type Mkt, type Tone } from '@/lib/evidence-page';
+import { countLine, evDay, gradeOf, gradeWord, KIND_STATE, kindsOf, settledLine, newerResult, nextResults, PROOF_WORD, scoresOf, type EvEvent, type EvFacts, type EvLive, type EvScore, type Mkt, type Tone } from '@/lib/evidence-page';
 import type { LibEntry } from '@/lib/company-library';
 import { EvidenceChart, markTone } from './EvidenceChart';
 
@@ -114,7 +114,7 @@ function Evidence({ ticker, market, onAgain }: { ticker: string; market: Mkt; on
   const grade = gradeOf(f, live), next = nextResults(grade?.fd ?? c?.earnD ?? (live.events || []).filter((e) => e.kind === 'RESULTS').map((e) => e.date).sort().pop(), f.at), late = newerResult(f, live);
   const st = stageText(c ? { stage: c.st, health: c.health, weeks: c.wk } : null), ln = lineText(live.exit ? { ...live.exit, exitDate: null, at: null, count: 0 } : null);
   const amount = (v: number) => capText(v, market).split(' · ')[0];   // without the size word: the owner's own size line is another one
-  const guides = docs?.entry?.lines || [], guideEv = heavy.filter((e) => e.kind === 'GUIDANCE'), evShow = allEv ? heavy : heavy.slice(0, 6), cols = phone ? '1fr' : 'repeat(2, minmax(0, 1fr))';
+  const guides = (docs?.entry?.lines || []).map((l) => (f ? settledLine(f, l) : l)), guideEv = heavy.filter((e) => e.kind === 'GUIDANCE'), evShow = allEv ? heavy : heavy.slice(0, 6), cols = phone ? '1fr' : 'repeat(2, minmax(0, 1fr))';
   const facts: [string, ReactNode, string?][] = [
     ['Your sell rule', live.exit === undefined ? 'reading…' : live.exit === null ? 'no reading' : <span style={{ color: TONE[ln.tone] }}>{ruleText(live.exit, ln.text)}</span>, live.exit?.line ? `The line it watches is at ${money(live.exit.line)}. It gives recent days more weight, so it is not the same as the plain average below.` : undefined],
     ['Distance from averages', c && (fin(c.v50) || fin(c.v200)) ? `${pct(c.v50)} from the 50-day, ${pct(c.v200)} from the 200-day` : 'not known', c && fin(c.v50) && c.v50 > 15 ? 'Far above the 50-day average: a normal pullback would already hurt.' : undefined],

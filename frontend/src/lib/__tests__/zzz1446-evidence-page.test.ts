@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { countLine, gradeOf, indiaQuarterEnd, kindsOf, newerResult, nextResults, scoresOf, type EvCompany, type EvFacts, type EvLive } from '../evidence-page';
+import { classifyNse } from '../command-center/event-feed';
 
 const co = (x: Partial<EvCompany> = {}): EvCompany => ({ n: 'Test Ltd', ind: 'Industrial', mc: 2000, px: 100, chg: 1, asOf: '2026-12-22', q: 'Sep 2026', earnD: null, revQ: 30, epsQ: 40, revT: 20, epsT: 25, opm: 15, roce: 20, de: 0.2, pe: 30, ps: 3, p3m: 5, p1y: 20, st: 2, wk: 6, health: 2, v50: 4, v200: 20, vHi: -3, adr: 3, adv: 10, acc: 'B', accS: 70, ...x });
 const fr = (score: number | null, band: any) => ({ score, band, at: 'Mar 2026', checked: '12/12', warnings: [], notes: [], unread: [], note: score == null ? 'Banks and lenders are not scored.' : 'ok', ...(score == null ? { why: 'bank / lender' } : {}) }) as unknown as EvFacts['forensic'];
@@ -57,4 +58,17 @@ test('the next results date is an estimate and only when it is near', () => {
 });
 test('the company page shows the evidence first and keeps the old checklist', () => {
   const p = readFileSync('src/app/(dashboard)/stock-sheet/page.tsx', 'utf8'); assert.ok(p.indexOf('<EvidencePage') > 0 && p.indexOf('<EvidencePage') < p.indexOf('SECTIONS.map')); assert.match(p, /DECISION MEMO/); assert.match(p, /handleSave/);
+});
+
+test('a change the Raise board cannot confirm is not stated as raised or lowered', () => {
+  const l = { metric: 'REVENUE', period: 'FY26-30', text: '+22.1% a year', move: 'LOWERED', date: '2026-10-27', check: null, before: '₹18,000–19,000 Cr' };
+  const row = (kind: string) => ({ d: '2026-10-27', kind, word: kind === 'CUT' ? 'Cut' : 'To check', change: 'Sales FY30: a → b', score: null, react: null, text: null, url: null, src: 'call' });
+  const live = { ...done, guide: { lines: [l], gap: null, now: null } };
+  const g = by(facts({ board: [row('UNSURE')] }), live).guidance; assert.equal(g.state, 'mixed'); assert.match(g.text, /not certain/); assert.doesNotMatch(g.text, /Lowered/);
+  assert.equal(by(facts({ board: [row('CUT')] }), live).guidance.state, 'against'); assert.equal(by(facts(), live).guidance.state, 'against');
+});
+test('buying shares of its own subsidiary is not a fund raise', () => {
+  const k = (t: string) => classifyNse('General Updates', t);
+  assert.equal(k('approved an investment in the equity shares of its wholly-owned subsidiary, namely, M/s Star Private Limited, by way of rights issue').title, 'Money put into its own subsidiary');
+  assert.equal(k('approved the rights issue of equity shares of the Company').kind, 'FUNDRAISE'); assert.equal(k('approved a QIP to fund investment in its wholly owned subsidiary').kind, 'FUNDRAISE');
 });

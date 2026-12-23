@@ -75,6 +75,12 @@ export function gradeOf(f: EvFacts, live: EvLive): { tier: string; q: string | n
   return g;
 }
 
+/** A "raised" or "lowered" of the company library that the Raise board marks "To check" on the same filing is not stated as a fact. */
+export function settledLine<T extends { move: string | null; date: string | null; before?: string | null }>(f: Pick<EvFacts, 'board'>, l: T): T {
+  if (!l.move || !l.date || !f.board.some((b) => b.kind === 'UNSURE' && Math.abs(Date.parse(b.d) - Date.parse(l.date!)) <= 3 * 86_400_000)) return l;
+  return { ...l, move: null, before: null };
+}
+
 export function kindsOf(f: EvFacts, live: EvLive, now = f.at): KindRow[] {
   const c = f.co, out: KindRow[] = [];
   const add = (id: KindRow['id'], name: string, state: KindState, text: string, to: string) => out.push({ id, name, state, text, to });
@@ -91,11 +97,13 @@ export function kindsOf(f: EvFacts, live: EvLive, now = f.at): KindRow[] {
   }
 
   // guidance: the newest thing the company said about its own future, whichever tab found it
-  const b = f.board.find((r) => daysAgo(r.d, now) <= 180), ok = (live.guide?.lines || []).filter((l) => !l.check).sort((x, y) => y.date.localeCompare(x.date));
+  const b = f.board.find((r) => daysAgo(r.d, now) <= 180), ok = (live.guide?.lines || []).filter((l) => !l.check).map((l) => settledLine(f, l)).sort((x, y) => y.date.localeCompare(x.date));
   const moved = ok.find((l) => l.move === 'RAISED' || l.move === 'LOWERED'), first = moved ?? ok[0], gap = live.guide?.gap;
   const evG = (live.events || []).filter((e) => e.kind === 'GUIDANCE' && daysAgo(e.date, now) <= 180 && (e.tone === 'pos' || e.tone === 'neg')).sort((x, y) => y.date.localeCompare(x.date))[0];
   const said = first ? `It guides ${METRIC_WORD[first.metric] || first.metric.toLowerCase()} ${first.text} for ${first.period}${fin(gap) && first.metric === 'REVENUE' && live.guide?.now != null ? `; its sales grew ${sg(live.guide.now)} over the last 12 months` : ''}.` : '';
   if (b && (b.kind === 'RAISE' || b.kind === 'CUT' || b.kind === 'MIXED')) add('guidance', 'Guidance', b.kind === 'RAISE' ? 'for' : b.kind === 'CUT' ? 'against' : 'mixed', `${b.word} on ${evDay(b.d)}: ${b.change}. ${said}`.trim(), 'guidance');
+  // the Raise board could not confirm the change from the company's own words: it neither helps nor hurts
+  else if (b?.kind === 'UNSURE' && (!moved || moved.date <= b.d)) add('guidance', 'Guidance', 'mixed', `A possible change on ${evDay(b.d)} (${b.change}) is not certain, so read the source. ${said}`.trim(), 'guidance');
   else if (moved) add('guidance', 'Guidance', moved.move === 'RAISED' ? 'for' : 'against', `${moved.move === 'RAISED' ? 'Raised' : 'Lowered'} on ${evDay(moved.date)}. ${said}`, 'guidance');
   else if (evG) add('guidance', 'Guidance', evG.tone === 'pos' ? 'for' : 'against', `${evG.title.replace(/ — .*$/, '')} on ${evDay(evG.date)}. ${said}`.trim(), 'guidance');
   else if (first) add('guidance', 'Guidance', fin(gap) && gap >= 10 ? 'for' : fin(gap) && gap <= -10 ? 'against' : 'mixed', said, 'guidance');
