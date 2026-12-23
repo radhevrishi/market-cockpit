@@ -5,6 +5,7 @@
 import { dbQuery, getPool } from '@/lib/db';
 import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
 import { screenerSymbol } from '@/lib/earnings/screener-documents';
+import { pickScreenerHit } from '@/lib/screener-slug-pick';
 import { accountsAgeDays, forensicLender, forensicRowFields, type FrRowFields } from '../forensic-risk';
 import { inForensicYears, rawFromHtml, type InFigures } from './in-assemble';
 
@@ -15,9 +16,23 @@ const TICKER = /^[A-Z0-9][A-Z0-9&-]{1,19}$/;
 /** the address is public, so the list of noted names is bounded */
 const MAX_KEPT = 600, PER_RUN = 40, REREAD_DAYS = 6;
 
-/** Group accounts first; the parent company's when the group page has none, or older ones. Only the ticker's own page, never a search. */
-export async function readAccounts(t: string, get: (url: string) => Promise<{ html?: string | null }> = (u) => fetchScreenerHtml(u, 15_000)): Promise<ExtraStored> {
-  const sym = encodeURIComponent(screenerSymbol(t));
+/** BSE-only companies have their page under the BSE code (ZELIO = 544563). pickScreenerHit never takes a company on a fuzzy match. */
+async function bseCodeOf(t: string): Promise<string | null> {
+  const res = await fetch(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(t)}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json, text/plain, */*', Referer: 'https://www.screener.in/' }, cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  const slug = res.ok ? pickScreenerHit(t, await res.json())?.slug : null;
+  return slug && /^\d{5,7}$/.test(slug) ? slug : null;
+}
+
+/** Group accounts first; the parent company's when the group page has none, or older ones. No page under the ticker = the BSE code's page. */
+export async function readAccounts(t: string, get: (url: string) => Promise<{ html?: string | null }> = (u) => fetchScreenerHtml(u, 15_000), codeOf: (t: string) => Promise<string | null> = bseCodeOf): Promise<ExtraStored> {
+  const own = await readPage(screenerSymbol(t), get);
+  if (own.err !== NO_PAGE || /^\d+$/.test(t)) return own;
+  const code = await codeOf(t).catch(() => null);
+  return code ? readPage(code, get) : own;
+}
+const NO_PAGE = 'page not found';
+async function readPage(slug: string, get: (url: string) => Promise<{ html?: string | null }>): Promise<ExtraStored> {
+  const sym = encodeURIComponent(slug);
   let best: ExtraAccounts | null = null, seen = false;
   for (const url of [`https://www.screener.in/company/${sym}/consolidated/`, `https://www.screener.in/company/${sym}/`]) {
     const { html } = await get(url);
@@ -28,7 +43,7 @@ export async function readAccounts(t: string, get: (url: string) => Promise<{ ht
     if (best && (accountsAgeDays(fr.at) ?? 1e9) >= (accountsAgeDays(best.fr.at) ?? 1e9)) continue;
     best = { n: raw.name, mc: raw.mcapCr, lender: fr.lender || forensicLender(raw.sector, raw.industry), fr };
   }
-  return best ? { acc: best } : { err: seen ? 'no yearly accounts on the page' : 'page not found' };
+  return best ? { acc: best } : { err: seen ? 'no yearly accounts on the page' : NO_PAGE };
 }
 
 /** Pure: stored accounts → the forensic fields of a row. A noted ticker without a read yet = a bare row ("next data update"). */

@@ -60,7 +60,10 @@ test('companies outside the India list: noted, read from their own page, or left
   assert.ok(r.fsc! >= 80); assert.equal(r.n, 'SME Co');
   assert.equal(readForensic({ t: 'NEWCO' } as any, 'IN')!.score, null, 'waits for the next data update');
   const asked: string[] = [];
-  assert.deepEqual(await readAccounts('SMECO', async (u) => { asked.push(u); return { html: null }; }), { err: 'page not found' });
+  assert.deepEqual(await readAccounts('SMECO', async (u) => { asked.push(u); return { html: null }; }, async () => null), { err: 'page not found' });
+  const byCode: string[] = [];   // zzz1452: a BSE-only company's page is under its BSE code
+  await readAccounts('ZELIO', async (u) => { byCode.push(u); return { html: null }; }, async () => '544563');
+  assert.ok(byCode.some((u) => u.includes('/544563/')));
   assert.deepEqual(asked, ['https://www.screener.in/company/SMECO/consolidated/', 'https://www.screener.in/company/SMECO/'], 'own page only, never a search');
 });
 
