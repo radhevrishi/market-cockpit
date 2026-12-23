@@ -90,7 +90,7 @@ function SeasonMap({ rows, day, onDay, others }: { rows: ListItem[]; others: boo
   const max = Math.max(...days.map(([, n]) => n[0] + n[1] + n[2])), at = hover || day, one = days.find(([d]) => d === at);
   const H = (n: number) => `${Math.max(2, (n / max) * 88)}%`, fill = ['var(--a)', 'color-mix(in srgb,var(--a) 50%,var(--mc-bg-1))', 'color-mix(in srgb,var(--mc-text-3) 38%,var(--mc-bg-1))'];
   return <section className="rb-map" aria-label="Results by day">
-    <header><h3 style={{ margin: 0 }}>Results by day</h3><div className="rb-leg"><span><i style={{ background: fill[0] }} />Blockbuster</span><span><i style={{ background: fill[1] }} />Strong</span>{others && <span><i style={{ background: fill[2] }} />Mixed or avoid</span>}</div></header>
+    <div className="rb-mh"><h3 style={{ margin: 0 }}>Results by day</h3><div className="rb-leg"><span><i style={{ background: fill[0] }} />Blockbuster</span><span><i style={{ background: fill[1] }} />Strong</span>{others && <span><i style={{ background: fill[2] }} />Mixed or avoid</span>}</div></div>
     <div className="rb-bars" data-sel={day ? '1' : '0'} onMouseLeave={() => setHover(null)}>
       {days.map(([d, n]) => <button key={d} data-on={d === day ? '1' : '0'} aria-pressed={d === day} aria-label={`${dayText(d)}: ${n[0]} blockbuster, ${n[1]} strong, ${n[2]} mixed or avoid`} onMouseEnter={() => setHover(d)} onFocus={() => setHover(d)} onClick={() => onDay(d === day ? null : d)}>
         {n.map((x, i) => (x ? <i key={i} style={{ height: H(x), background: fill[i] }} /> : null))}

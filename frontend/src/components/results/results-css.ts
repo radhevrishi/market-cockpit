@@ -19,7 +19,7 @@ export const RESULTS_CSS = `
 .rb .rb-kpi button:hover,.rb .rb-kpi button[data-on="1"]{background:color-mix(in srgb,var(--a) 10%,transparent)}
 .rb-kpi b{display:block;font-size:24px;line-height:1.2;font-weight:700;color:var(--mc-text-0)}
 .rb-map{border:1px solid var(--line);border-radius:12px;background:var(--mc-bg-1);padding:12px 16px 8px;margin-bottom:14px}
-.rb .rb-map header{border:0;padding:0;background:none;position:static;display:flex;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;margin-bottom:8px}
+.rb-mh{display:flex;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;margin-bottom:8px}
 .rb-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mc-text-2)} .rb-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .rb-bars{display:flex;align-items:flex-end;gap:2px;height:96px;border-bottom:1px solid var(--line)}
 .rb .rb-bars button{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;border-radius:4px 4px 0 0}
@@ -52,7 +52,7 @@ export const RESULTS_CSS = `
 .rb-lk{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .rb-ev{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums} .rb-ev th,.rb-ev td{padding:8px 12px;border-top:1px solid var(--line);text-align:right} .rb-ev th{font-size:12.5px;color:var(--mc-text-3);font-weight:600} .rb-ev th:first-child,.rb-ev td:first-child{text-align:left}
 .rb-card{border:1px solid var(--line);border-radius:12px;background:var(--mc-bg-1);padding:16px;margin-bottom:14px} .rb-card p{margin:0 0 10px;max-width:80ch}
-.rb-up{display:grid;grid-template-columns:minmax(180px,2fr) 110px minmax(90px,.8fr) minmax(90px,.8fr) minmax(110px,1fr) minmax(150px,1.4fr);gap:0 14px;align-items:center;padding:9px 16px;border-top:1px solid var(--line)}
+.rb .rb-up{display:grid;grid-template-columns:minmax(180px,2fr) 110px minmax(90px,.8fr) minmax(90px,.8fr) minmax(110px,1fr) minmax(150px,1.4fr);gap:0 14px;align-items:center;padding:9px 16px;border-top:1px solid var(--line)}
 .rb-ck{display:inline-flex;gap:3px;margin-right:8px;vertical-align:middle} .rb-ck i{width:14px;height:8px;border-radius:2px;background:color-mix(in srgb,var(--mc-text-3) 35%,transparent)} .rb-ck i[data-v="1"]{background:var(--mc-bullish)} .rb-ck i[data-v="0"]{background:none;box-shadow:inset 0 0 0 1.5px var(--mc-bearish)}
 .rb .rb-more{display:block;width:100%;text-align:center;padding:13px;border-top:1px solid var(--line);font-weight:600;color:var(--mc-info)}
 .rb-m{display:none}
@@ -69,6 +69,6 @@ export const RESULTS_CSS = `
 .rb-m .fig{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 8px;margin-top:8px} .rb-m .fig span{display:block;font-size:12px;color:var(--mc-text-3)} .rb-m .fig b{font-weight:650;color:var(--mc-text-0)} .rb-m .fig b.up{color:var(--mc-bullish)} .rb-m .fig b.dn{color:var(--mc-bearish)}
 .rb-m .l3{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
 .rb-x{padding:14px 12px} .rb-x3{grid-template-columns:minmax(0,1fr);gap:16px} .rb .rb-sec{padding:11px 12px}
-.rb-up{grid-template-columns:1fr auto;gap:4px 12px;padding:10px 12px} .rb-up>.wide{grid-column:1/-1} .rb-up>.hd{display:none} .rb-up.head{display:none}
+.rb .rb-up{grid-template-columns:1fr auto;gap:4px 12px;padding:10px 12px} .rb-up>.wide{grid-column:1/-1} .rb-up>.hd{display:none} .rb .rb-up.head{display:none}
 .rb-ev th,.rb-ev td{padding:7px 3px;font-size:12.5px;white-space:normal!important} .rb-ev .wd{display:none}
 }`;
