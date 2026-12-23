@@ -187,8 +187,7 @@ describe('fair value — guided growth guards (the auto-valuation plausibility g
   test('worked-out growth (not stated by the company) is accepted but one confidence notch below stated', () => {
     const a = fairValue(F({ sector: 'Cement' }), G()), b = fairValue(F({ sector: 'Cement' }), G({ growthType: 'DERIVED', growthTrust: 'derived' }));
     assert.equal(a.ok && b.ok, true);
-    assert.ok(b.inputs.some((i) => /worked out from company numbers/.test(i)));
-    assert.ok(a.inputs.some((i) => /stated by the company/.test(i)));
+    for (const r of [a, b]) assert.ok(!r.inputs.some((i) => /worked out|stated by/.test(i)), 'zzz1448: no words about where the growth came from');
   });
   test('methods that disagree by more than 2.5× are flagged "check"', () => {
     // zzz931: a tiny profit no longer makes P/S and P/E disagree (P/S is scaled to the margin); heavy borrowings still pull EV/EBITDA far below

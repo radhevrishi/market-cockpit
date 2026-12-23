@@ -4,7 +4,7 @@
 import React from 'react';
 import type { GuReviewItem } from '@/lib/guidance-upgrades-types';
 import type { VerificationSummary } from '@/lib/ai-verify-types';
-import { PRIMARY_SOURCE_STATE_LABEL, TAXONOMY_LABEL } from '@/lib/guidance-upgrades-format';
+import { TAXONOMY_LABEL } from '@/lib/guidance-upgrades-format';
 import { verificationLine, awaitingRowLine, auditRowLine } from '@/components/special-situations/ss-counts';
 import { R, tint } from './gu-tokens';
 import { AiCheckBadge } from './GuBits';
@@ -30,9 +30,7 @@ export function GuReviewQueue({ items, count }: { items: ReviewRow[] | null | un
           <li key={r.id} style={{ fontSize: 12.5, borderTop: `1px solid ${R.border}`, paddingTop: 4, display: 'grid', gap: 2 }}>
             <div style={{ overflowWrap: 'anywhere' }}>{reviewQueueLine(r)}</div>
             <div style={{ color: R.dim, fontSize: 12 }}>
-              {r.taxonomy && TAXONOMY_LABEL[r.taxonomy] ? `${TAXONOMY_LABEL[r.taxonomy]} · ` : ''}
-              {r.primarySourceState ? PRIMARY_SOURCE_STATE_LABEL[r.primarySourceState] : 'Primary source: not stated'}
-              {r.primarySourceUrl ? <> · <a href={r.primarySourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>document</a></> : null}
+              {r.taxonomy && TAXONOMY_LABEL[r.taxonomy] ? `${TAXONOMY_LABEL[r.taxonomy]}` : ''}
             </div>
             {Array.isArray(r.figures) && r.figures.length > 0 && <div style={{ color: R.dim, fontSize: 12 }}>Read so far: {r.figures.join('; ')}</div>}
             {aiCheckOf(r) && <AiCheckBadge x={r} />}

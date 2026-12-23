@@ -4,7 +4,8 @@ import React from 'react';
 import type { GuidanceEvent } from '@/lib/guidance-upgrades-types';
 import { DURATION_LABEL, FLAG_LABEL, IMPACT_LABEL, MATERIALITY_LABEL, METRIC_LABEL, metricLabelOf, THESIS_LABEL, UNAVAILABLE, agoText, changeMarker, fmtBeforeAfter, fmtNumber, isHeadlineOnly, showsDecision, tickerText } from '@/lib/guidance-upgrades-format';
 import { IMPACT_COLOR, R, box } from './gu-tokens';
-import { AiCheckBadge, BasisNote, OtherChanges, ValidationNotes, Chip, ConsensusLine, CrossLinks, DecisionChip, HeadlineOnlyBanner, DetectedVia, DurabilityRow, GapBadge, InflectionBadge, List, MetricBasisChip, NumRow, RangeBlock, Scorecard, Section, SourceChip, StageChip, TopEndCutNote, UnitWarnings, UnverifiedBanner, WhyDecision, WhyNow, btn } from './GuBits';
+import { GuForensicPanel } from './GuForensic';
+import { AiCheckBadge, BasisNote, OtherChanges, ValidationNotes, Chip, ConsensusLine, CrossLinks, DecisionChip, HeadlineOnlyBanner, DurabilityRow, GapBadge, InflectionBadge, List, MetricBasisChip, NumRow, RangeBlock, Scorecard, Section, StageChip, TopEndCutNote, UnitWarnings, UnverifiedBanner, WhyDecision, WhyNow, btn } from './GuBits';
 
 const STAGES: Array<[string, keyof GuidanceEvent['chain']]> = [
   ['EVENT', 'event'], ['EVIDENCE', 'evidence'], ['DRIVER', 'driver'], ['EARNINGS', 'earnings'], ['GAP', 'gap'],
@@ -38,14 +39,13 @@ export function GuDetail({ e, onClose, now }: { e: GuidanceEvent; onClose: () =>
         <RangeBlock e={e} />
         <DurabilityRow e={e} />
         <Scorecard e={e} />
-        <DetectedVia e={e} />
         <CrossLinks e={e} />
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><GapBadge e={e} /><Chip color={R.dim}>Materiality: {MATERIALITY_LABEL[e.materiality]}</Chip><Chip color={R.dim}>{DURATION_LABEL[e.duration]}</Chip></div>
         <WhyDecision e={e} />
       </div>
 
       <Section n={1} title="What changed">
-        {isHeadlineOnly(e) && <div style={{ color: R.dim }}>Raise stated by the source. Before {UNAVAILABLE} · After {UNAVAILABLE}. No percentage is shown.</div>}
+        {isHeadlineOnly(e) && <div style={{ color: R.dim }}>Before {UNAVAILABLE} · After {UNAVAILABLE}. No percentage is shown.</div>}
         {!isHeadlineOnly(e) && e.changes.map((c, i) => { const b = fmtBeforeAfter(c); const mk = changeMarker(e, i); return (
           <div key={i}><b>{metricLabelOf(c.after)} {c.after.period}:</b> {b.before} → <b>{b.after}</b> {b.delta && c.before ? <b style={{ color: mk.kind === 'UP' ? R.green : mk.kind === 'DOWN' ? R.red : R.amber }}>{mk.glyph ? `${mk.glyph} ` : ''}{mk.kind === 'NEUTRAL' ? `midpoint ${b.delta}` : b.delta}</b> : <span style={{ color: R.faint }}>(change {UNAVAILABLE})</span>}
             {c.after.basis && c.after.basis !== 'UNSTATED' ? ` · ${c.after.basis.replace('_', '-')}` : ''}</div>); })}
@@ -54,9 +54,7 @@ export function GuDetail({ e, onClose, now }: { e: GuidanceEvent; onClose: () =>
         <div style={{ fontSize: 11, color: R.dim }}>Announced {e.announcement_date} ({agoText(e.announcement_timestamp || e.announcement_date, now)}). Percent is a relative change. pp is a change between two rates.</div>
       </Section>
 
-      <Section n={2} title="Primary evidence">
-        <SourceChip e={e} />
-        {e.sources.length > 1 && <div style={{ marginTop: 4 }}>{e.sources.map((s, i) => <div key={i} style={{ fontSize: 12 }}>{s.tier} · {s.type} · {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>{s.name}</a> : s.name}</div>)}</div>}
+      <Section n={2} title="What the company said">
         {e.changes.filter((c) => c.after.raw).slice(0, 3).map((c, i) => <blockquote key={i} style={{ margin: '6px 0 0', paddingLeft: 8, borderLeft: `2px solid ${R.border}`, fontSize: 12, color: R.dim }}>{c.after.raw}</blockquote>)}
       </Section>
 
@@ -106,13 +104,13 @@ export function GuDetail({ e, onClose, now }: { e: GuidanceEvent; onClose: () =>
           {e.links.bookThesisLabel ? ` Your thesis label: ${THESIS_LABEL[e.links.bookThesisLabel]}.` : ''} This shows how the raise reads against your thesis. It does not tell you to add.</> : <span style={{ color: R.faint }}>Not in your book, or your book is not loaded.</span>}
       </Section>
 
-      <Section n={12} title="Risks"><List items={e.risks.slice(0, 4)} /></Section>
+      <Section n={12} title="Risks"><GuForensicPanel market={e.market} ticker={e.ticker} /><List items={e.risks.slice(0, 4)} /></Section>
       <Section n={13} title="Evidence gaps"><List items={e.evidenceGaps.length ? e.evidenceGaps : []} empty="None listed." /></Section>
       <Section n={14} title="Next evidence"><List items={e.nextEvidence} /></Section>
 
       <Section n={15} title="Final decision">
         <div style={{ marginBottom: 6 }}><DecisionChip e={e} /></div>
-        {verified ? <List items={e.decisionReason} /> : <span>No decision, because there is no primary source.</span>}
+        {verified ? <List items={e.decisionReason} /> : <span>No decision, because this is not confirmed yet.</span>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 8 }}>
           {STAGES.map(([label, k], i) => (
             <div key={label} style={box({ padding: '4px 8px', fontSize: 11, flex: '1 1 200px' })}><b>{i + 1}. {label}</b><div style={{ color: R.dim }}>{e.chain[k] || UNAVAILABLE}</div></div>

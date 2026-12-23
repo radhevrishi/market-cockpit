@@ -57,7 +57,7 @@ export function GuRegressionTable() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr>{['Owner\'s list', 'Company (ticker)', 'Expected', 'Found', 'Source', 'Period', 'Metric', 'Status', 'Reason'].map((h) => <th key={h} style={th}>{h}</th>)}</tr>
+              <tr>{['Owner\'s list', 'Company (ticker)', 'Expected', 'Found', 'Date', 'Period', 'Metric', 'Status', 'Reason'].map((h) => <th key={h} style={th}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
@@ -67,7 +67,6 @@ export function GuRegressionTable() {
                   <td style={td}>{r.expected}</td>
                   <td style={td}>{r.found || '—'}</td>
                   <td style={td}>
-                    {r.source ? (/^https?:\/\//i.test(r.source) ? <a href={r.source} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>Open link</a> : r.source) : '—'}
                     {r.sourceDate ? <div style={{ fontSize: 11, color: R.dim }}>{r.sourceDate.slice(0, 10)}</div> : null}
                   </td>
                   <td style={td}>{r.period || '—'}</td>

@@ -123,7 +123,7 @@ export default function GrowthGuidancePage() {
         </div>
         {state === 'ok' && companies.length === 0 && (
           <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-            {incomplete ? SCAN_INCOMPLETE_NOTE : `No verified guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
+            {incomplete ? SCAN_INCOMPLETE_NOTE : `No guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
           </div>
         )}
         {companies.length > 0 && (
@@ -137,7 +137,7 @@ export default function GrowthGuidancePage() {
       {/* 🔎 DISCOVER: collapsed, clearly not verified */}
       <section aria-label="Discover">
         <button type="button" className="gg-noprint" aria-expanded={showDiscover} onClick={() => setShowDiscover((v) => !v)} style={{ ...btn(R.amber, showDiscover), fontSize: 12 }}>
-          🔎 {DISCOVER_HEADING} ({discovery.length}) — not verified {showDiscover ? '▲' : '▼'}
+          🔎 {DISCOVER_HEADING} ({discovery.length}) — not confirmed yet {showDiscover ? '▲' : '▼'}
         </button>
         {showDiscover && (
           <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
@@ -152,22 +152,10 @@ export default function GrowthGuidancePage() {
       {data?.scan && (
         <section aria-label="Scan coverage" style={box({ padding: 10, display: 'grid', gap: 6 })}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <Chip color={data.scan.complete ? R.green : R.amber} dashed={!data.scan.complete}>{scanHeadline(data.scan)}</Chip>
+            <b style={{ fontSize: 12, color: data.scan.complete ? R.green : R.amber }}>{scanHeadline(data.scan)}</b>
             <span style={{ fontSize: 11, color: R.dim }}>{lastScanText(data.scan.lastScanAt)}</span>
           </div>
           {data.scan.note && <div style={{ fontSize: 12, color: R.dim }}>{data.scan.note}</div>}
-          {safeList(data.scan.sources).length > 0 && (
-            <div style={{ display: 'grid', gap: 2 }}>
-              {safeList(data.scan.sources).map((s, i) => (
-                <div key={i} style={{ fontSize: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <b style={{ minWidth: 140 }}>{s.name}</b>
-                  <span style={{ color: s.state === 'COMPLETE' ? R.green : s.state === 'FAILED' ? R.red : R.amber, fontWeight: 800 }}>{SCAN_STATE_LABEL[s.state] ?? s.state}</span>
-                  <span style={{ color: R.dim }}>{s.scanned} read</span>
-                  {s.detail && <span style={{ color: R.dim }}>{s.detail}</span>}
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       )}
 

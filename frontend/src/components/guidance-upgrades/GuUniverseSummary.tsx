@@ -1,27 +1,22 @@
 'use client';
 // zzz848 — 🔥 ACTIVE HIGH-GROWTH GUIDANCE: market toggle, a compact summary (numbers from the response only) and the numbered lists.
-// zzz853 — four sections: HIGHEST ACTIVE GUIDANCE (everything that passes the checks), HIGHEST VERIFIED (strict), HIGHEST DERIVED (basis shown),
-// CLAIMS AWAITING VERIFICATION. Each is split by cohort (annual / multi-year CAGR / quarterly). Old cached answers without the groups still render the older list.
+// zzz1448 — one ranked list (was four, split by how each figure was sourced). It is split by cohort (annual / multi-year CAGR / quarterly). Old cached answers without the groups still render the older list.
 // Independent of the event window. Empty or failed fetch says 'not available', never an empty success claim.
 import React, { useMemo, useState } from 'react';
-import { UNIVERSE_UNAVAILABLE, VERIFICATION_LEGEND, ZERO_RECORDS_TEXT, buildHighGrowth, highGrowthLines, unlistedActiveLine } from '@/lib/guidance-upgrades-format';
+import { UNIVERSE_UNAVAILABLE, ZERO_RECORDS_TEXT, buildHighGrowth, highGrowthLines, unlistedActiveLine } from '@/lib/guidance-upgrades-format';
 import type { GgCompany } from '@/lib/growth-guidance-types';
 import type { GuUniverseRecord } from '@/lib/guidance-universe-types';
-import { R, box, tint } from './gu-tokens';
-import { QualityStrip, btn } from './GuBits';
+import { R, box } from './gu-tokens';
+import { btn } from './GuBits';
 import { GuGroupList, GuHighGrowthList } from './GuHighGrowthList';
 import { ageText } from '@/lib/gu-client-cache';
 import { universeStatusLine, useGuUniverse, type GuUniverseExt } from './useGuUniverse';
 import { useHeldKeys, withoutHeld } from '@/lib/gu-held-store';
 import { quarantineCounts } from '@/lib/gu-quarantine';
 import { GuFold, GuPanel, pillStyle } from './GuPanel';
-import { GuVerifyButton } from './GuVerifyButton';
-import { GuDataQuality } from './GuDataQuality';
-import { GuClaimsTable } from './GuClaimsTable';
-import { GuDerivedAudit } from './GuIntegrityAudit';
 import { GuAtAGlance } from './GuAtAGlance';
 import { SCOPE_NOTE, scopedTitle } from '@/lib/guidance-semantics';
-import { BADGE_LEGEND, SECTIONS, SECTION_ACTIVE, cohortCountsLine, cohortTotal, freshnessLines, highestActiveFinal, rowCohortLine, rowTrustLine, sectionRows } from './gu-ui';
+import { SECTIONS, SECTION_ACTIVE, cohortTotal, freshnessLines, highestActiveFinal, rowCohortLine, sectionRows } from './gu-ui';
 
 type Mk = 'IN' | 'US' | 'ALL';
 const TOGGLE: Array<[Mk, string]> = [['ALL', 'All markets'], ['IN', 'India'], ['US', 'USA']];
@@ -67,27 +62,12 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
             // zzz1116 (G04) — counted three ways from the same snapshot; the points really are out of every ranking now
             const q = quarantineCounts(data.invariantViolations);
             const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-            return <div role="alert" style={{ fontSize: 12.5, color: R.red }}>Data checks failed: {pl(q.checks, 'failed check', 'failed checks')}{q.points ? ` on ${pl(q.points, 'guidance point', 'guidance points')} of ${pl(q.companies, 'company', 'companies')}` : ''} — those points are kept out of every ranked list on this page (they stay under Review). Details under "Data quality and checks".</div>;
+            return <div role="alert" style={{ fontSize: 12.5, color: R.red }}>Data checks failed: {pl(q.checks, 'failed check', 'failed checks')}{q.points ? ` on ${pl(q.points, 'guidance point', 'guidance points')} of ${pl(q.companies, 'company', 'companies')}` : ''} — those points are kept out of every ranked list on this page (they stay under Review). </div>;
           })()}
-          <GuFold title="Data quality and checks" accent={R.grey} hint="Sources, scan coverage, verification, claims and how each growth figure was calculated">
-          <GuDataQuality quality={data.extractCoverage?.quality} />
-          <GuVerifyButton pending={data.viewCounts?.claimsAwaiting ?? null} />
-          <GuClaimsTable claims={data.pipeline?.claims} market={mk} />
-          <GuDerivedAudit audit={data.derivedAudit} />
-          {hasGroups && mk !== 'US' && cohortTotal(sectionRows(groups, 'active', 'IN')) === 0 && cohortTotal(sectionRows(groups, 'claimsAwaiting', 'IN')) > 0 && (
-            <div data-gu-india-note style={{ fontSize: 12.5, color: R.amber }}>India: no guidance is verified against the company's own document yet. {data.pipeline?.claimCounts?.IN?.claims ?? cohortTotal(sectionRows(groups, 'claimsAwaiting', 'IN'))} India claim rows reported by media ({cohortTotal(sectionRows(groups, 'claimsAwaiting', 'IN'))} of them at {thr}% or more, which is all this ranked list shows) wait for their company documents; see "Claims and what happens next".</div>
-          )}
-          <div data-gu-populations style={{ fontSize: 12.5, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-            <span><b>Active guidance universe:</b> {data.summary?.all?.active ?? data.records.length}</span>
-            <span><b>High-growth active subset ({thr}% or more):</b> {hasGroups ? cohortTotal(sectionRows(groups, 'active', mk)) : (legacy ? legacy.rows.length : 0)}</span>
-            <span style={{ color: R.dim }}>The second is a part of the first.</span>
-          </div>
-          <QualityStrip data={data} />
           {data.scan && !data.scan.complete && <div style={{ fontSize: 11.5, color: R.dim }}>Universe scan incomplete. {data.scan.note}</div>}
-          </GuFold>
           {data.records.length === 0 ? <div style={{ fontSize: 13, color: R.dim }}>{ZERO_RECORDS_TEXT}</div> : (
             <>
-              {hasGroups ? SECTIONS.map((sec) => {
+              {hasGroups ? SECTIONS.filter((sec) => sec.key === 'active').map((sec) => {
                 const rows = sectionRows(groups, sec.key, mk);
                 const total = cohortTotal(rows);
                 // zzz854: the Active heading carries its threshold and the backend equation, so 'Active N' vs 'Highest active M' is explained
@@ -102,17 +82,16 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
                     <div style={{ fontSize: 12, color: R.dim }}>{sec.hint}</div>
                     {sec.key === 'active' && groups && (
                       <div style={{ fontSize: 12.5, color: R.dim }}>
-                        <b data-gu-trust-line style={{ color: R.text }}>{rowTrustLine(rows)}</b> · {rowCohortLine(rows)}
+                        {rowCohortLine(rows)}
                       </div>
                     )}
                     <GuGroupList cohorts={rows} showMarket={mk === 'ALL'} findRecord={find} onFull={onFull}
-                      emptyText={sec.key === 'verified' ? `No strictly verified guidance of ${thr}% or more for ${scopeWord} in the current data.` : sec.key === 'derived' ? `No derived growth of this size for ${scopeWord}.` : sec.key === 'claimsAwaiting' ? `No claims awaiting verification for ${scopeWord}.` : `No active guidance of ${thr}% or more for ${scopeWord} in the current data.`} />
+                      emptyText={`No active guidance of ${thr}% or more for ${scopeWord} in the current data.`} />
                   </GuFold>
                   </div>
                 );
               }) : legacy && (
                 <>
-                  <div style={{ fontSize: 12, color: R.dim }} aria-label="Older verification legend">{VERIFICATION_LEGEND}</div>
                   <div style={box({ padding: '8px 12px', display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, alignItems: 'baseline' })}>
                     {lines.map((l, i) => (
                       <span key={i} style={{ color: R.dim }}>{l.value ? <>{l.label} <b style={{ color: R.text }}>{l.value}</b></> : <b style={{ color: R.text, fontSize: 14 }}>{l.label}</b>}</span>
@@ -125,9 +104,8 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
               )}
             </>
           )}
-          <GuFold title="Freshness, legend and scan notes" accent={R.grey} hint="Where the data came from and what the badges mean">
+          <GuFold title="How fresh is this" accent={R.grey} hint="When the list was built">
             <FreshnessBlockUniverse data={data} />
-            <div style={{ fontSize: 11.5, color: R.dim }} aria-label="Verification legend">{BADGE_LEGEND}</div>
             </GuFold>
         </>
       )}

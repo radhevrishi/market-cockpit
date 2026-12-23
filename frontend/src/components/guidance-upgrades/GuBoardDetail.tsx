@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { R, tint } from './gu-tokens';
 import { btn } from './GuBits';
+import { GuForensicPanel } from './GuForensic';
 import { BEAT, day, sgn, tone } from './GuBoard';
 import { BoardScoreDetail } from './BoardScores';
 import type { ScoreBundle } from '@/lib/gu-score-bundle';
@@ -40,7 +41,6 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
         {r.px && r.k !== 'CUT' && <button type="button" style={btn(R.cyan)} disabled={busy} onClick={async () => { setBusy(true); setMsg(await alertBelow(r)); setBusy(false); }}>{busy ? 'Saving…' : 'Alert if the raise is taken back'}</button>}
         <button type="button" style={btn(R.cyan)} onClick={() => setMsg(saveNote(r))}>Note in logbook</button>
         <a href={`/charts?ticker=${encodeURIComponent(r.t)}&market=${r.m}`} style={{ ...btn(R.dim), textDecoration: 'none' }}>Open chart</a>
-        {r.src.u && <a href={r.src.u} target="_blank" rel="noopener noreferrer" style={{ ...btn(R.dim), textDecoration: 'none' }}>Read the source</a>}
         {msg && <span role="status" style={{ fontSize: 12.5, color: msg.ok ? R.green : R.amber }}>{msg.text}</span>}
       </div>
       {b && <BoardScoreDetail b={b} />}
@@ -54,7 +54,7 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
           {!!r.text?.length && <blockquote style={{ margin: '8px 0 0', paddingLeft: 10, borderLeft: `2px solid ${R.border}`, fontSize: 12.5, color: R.dim }}>{r.text.map((t, i) => <div key={i}>New: “{t}”</div>)}{r.was && r.was !== r.text[0] && <div>Old: “{r.was}”</div>}</blockquote>}
           {r.k === 'UNSURE' && <p style={{ ...line, margin: '8px 0 0', color: R.amber }}>{r.fl.includes('other') ? 'Another measure moved (for example investment, shops or shares), not sales or profit.' : 'Not counted as a raise or a cut: the words do not confirm that the same guide moved.'}</p>}
           {r.why && <p style={{ ...line, margin: '8px 0 0' }}>Company’s reason: {r.why}</p>}
-          <div style={{ fontSize: 12, color: R.dim, marginTop: 8 }}>Source: {r.src.n}, {r.d}{r.first ? `. On this board since ${new Date(r.first).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.{r.fl.includes('prior-fixed') ? ' The old figure was replaced by the newest one the company had given.' : ''}{r.fl.includes('wording') ? ' The type follows the figures, not the headline.' : ''}</div>
+          <div style={{ fontSize: 12, color: R.dim, marginTop: 8 }}>{r.first ? `On this board since ${new Date(r.first).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : ''}{r.fl.includes('prior-fixed') ? ' The old figure was replaced by the newest one the company had given.' : ''}{r.fl.includes('wording') ? ' The type follows the figures, not the headline.' : ''}</div>
         </div>
         {r.sc && <div style={card}>
           <H>Raise score {r.sc.now}: why</H>
@@ -76,7 +76,8 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
           <H>Context</H>
           <div style={line}>{r.tide === 'sector' ? `Many companies in ${r.sec} raise at the moment: part of this is the sector, not the company.` : r.tide === 'against' ? `More companies than usual in ${r.sec} are cutting: this raise goes against its sector.` : r.sec ? `No clear sector wave in ${r.sec}: this looks like the company’s own news.` : 'Sector not known.'}</div>
           {r.cred.guidesLow && <div style={line}>Raised three times or more and never cut on record: it probably guides low on purpose, so a raise is less of a surprise.</div>}
-          {r.stage != null && <div style={line}>Stage {r.stage} · strength rating {r.rs ?? 'not known'}{r.fsc != null ? ` · accounts check ${r.fsc}${r.fsc <= 40 ? ' (warning signs)' : ''}` : ''}</div>}
+          {r.stage != null && <div style={line}>Stage {r.stage} · strength rating {r.rs ?? 'not known'}</div>}
+          <GuForensicPanel market={r.m} ticker={r.t} />
         </div>
         <div style={card}>
           <H>Earlier and later statements</H>

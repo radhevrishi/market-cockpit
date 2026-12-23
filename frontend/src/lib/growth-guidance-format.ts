@@ -183,10 +183,10 @@ export function mainPeriod(companies: ReadonlyArray<Pick<GgCompany, 'primary'>>)
   tally.forEach((v, k) => { if (v > n) { best = k; n = v; } });
   return best;
 }
-/** 'FY27 30%+ growth guidance — verified management guidance / targets' */
+/** 'FY27 30%+ growth guidance from management' */
 export function thresholdTitle(threshold: number, metric: GgMetric = 'REVENUE', period?: string | null): string {
   const metricWord = metric === 'REVENUE' ? '' : `${METRIC_SHORT[metric]} `;
-  return `${period ? period + ' ' : ''}${metricWord}${threshold}%+ growth guidance — verified management guidance / targets`;
+  return `${period ? period + ' ' : ''}${metricWord}${threshold}%+ growth guidance from management`;
 }
 export function universeHeading(threshold: number): string { return `${threshold}%+ UNIVERSE`; }
 export const DISCOVER_HEADING = 'DISCOVER';

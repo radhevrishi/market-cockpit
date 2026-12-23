@@ -104,7 +104,7 @@ export function evidenceItems(i: MbInput): MbEvidenceItem[] {
   const items: MbEvidenceItem[] = [
     { n: 0, label: 'Management statement (concall / filing)', state: 'yes', why: 'the company stated guidance' },
     fin(g.growthPct)
-      ? { n: 0, label: 'Investor presentation / guidance (quantified)', state: g.growthTrust === 'derived' ? 'unknown' : 'yes', why: g.growthTrust === 'derived' ? 'growth worked out from company numbers, not stated' : `guided ${pct(g.growthPct)}${g.growthPeriod ? ` (${g.growthPeriod})` : ''}` }
+      ? { n: 0, label: 'Investor presentation / guidance (quantified)', state: g.growthTrust === 'derived' ? 'unknown' : 'yes', why: g.growthTrust === 'derived' ? 'target given as an amount only: counts as open' : `guided ${pct(g.growthPct)}${g.growthPeriod ? ` (${g.growthPeriod})` : ''}` }
       : { n: 0, label: 'Investor presentation / guidance (quantified)', state: 'unknown', why: 'no growth figure stated' },
     byStage(2, 'Capex approved / partnership / JV signed'),
     byStage(3, 'Facility ready / commissioning update'),
@@ -182,7 +182,7 @@ export function multibaggerScore(i: MbInput): Multibagger {
     let p = 0;
     if (fin(gp)) p = gp >= 40 ? 20 : gp >= 30 ? 17 : gp >= 20 ? 13 : gp >= 15 ? 9 : gp >= 10 ? 5 : 2;
     if (fin(gp) && g.growthTrust === 'derived') p = Math.round(p * 0.8);
-    parts.push({ id: 'runway', label: 'Growth runway (guided)', max: 20, points: p, known: fin(gp), detail: fin(gp) ? `guided ${pct(gp)}${g.growthPeriod ? ` for ${g.growthPeriod}` : ''}${g.growthTrust === 'derived' ? ' (worked out, counts 80%)' : ''}` : 'no guided growth figure' });
+    parts.push({ id: 'runway', label: 'Growth runway (guided)', max: 20, points: p, known: fin(gp), detail: fin(gp) ? `guided ${pct(gp)}${g.growthPeriod ? ` for ${g.growthPeriod}` : ''}${g.growthTrust === 'derived' ? ' (counts 80%)' : ''}` : 'no guided growth figure' });
     if (fin(gp) && gp >= 30) plus.push(`guides ${pct(gp)} growth`);
   }
   // 2 · credibility: raise, delivery, track record, freshness, cut

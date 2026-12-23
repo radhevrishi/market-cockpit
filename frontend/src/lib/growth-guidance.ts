@@ -12,7 +12,7 @@ import type { GuCandidate } from './guidance-upgrades-types';
 
 export const GG_ENGINE_VERSION = 'zzz846-gg-v1';
 export const QUARTERLY_TIMING_DEFAULT = 'Quarterly timing cannot be reliably inferred from available evidence.';
-export const DRIVER_NOT_STATED = 'Management has not stated the driver in the source found';
+export const DRIVER_NOT_STATED = 'No reason given by management';
 export const DATA_UNAVAILABLE = 'DATA UNAVAILABLE';
 const DAY = 86_400_000;
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -516,7 +516,7 @@ export function whyOf(growthSentence: string, fullText: string, themes?: string[
   if (!all.length) return { driverText: DRIVER_NOT_STATED, mechanisms: [], catalysts, keys: [] };
   const labels = all.map((m) => m.label);
   const clause = /\b(?:on the back of|driven by|due to|led by|because of|supported by|on account of|backed by|owing to|thanks to)\b[^.;]{3,160}/i.exec(growthSentence) || /\b(?:on the back of|driven by|due to|led by|because of|supported by|on account of|backed by|owing to)\b[^.;]{3,160}/i.exec(fullText);
-  return { driverText: `Driver stated in the source: ${labels.slice(0, 5).join(', ')}${clause ? `. "${clean(clause[0])}"` : ''}`, mechanisms: labels, catalysts, keys: all.map((m) => m.key) };
+  return { driverText: `Driver: ${labels.slice(0, 5).join(', ')}${clause ? `. "${clean(clause[0])}"` : ''}`, mechanisms: labels, catalysts, keys: all.map((m) => m.key) };
 }
 
 // ── reported-data context (all optional) ─────────────────────────────────────────────────────
@@ -596,9 +596,9 @@ export function chainOf(why: WhyRead, primary: boolean, fullText: string, p: GgG
   const respKeys = ['capacity', 'plant', 'commission'].filter(has);
   const commissioned = /\b(?:commissioned|commenced (?:commercial )?production|now operational|started production)\b/i.test(fullText);
   const steps: GgChainStep[] = [];
-  steps.push(driverKeys.length ? { step: 'DRIVER', status: numericOrder && primary ? 'PROVEN' : stated, text: `Stated driver: ${why.mechanisms.filter((_, i) => driverKeys.includes(why.keys[i])).join(', ')}` } : { step: 'DRIVER', status: 'UNKNOWN', text: DRIVER_NOT_STATED });
-  steps.push(respKeys.length ? { step: 'COMPANY_RESPONSE', status: commissioned && primary ? 'PROVEN' : stated, text: commissioned ? 'Capacity is stated as commissioned / operational' : 'Capacity or plant expansion is stated; commissioning not evidenced' } : { step: 'COMPANY_RESPONSE', status: 'UNKNOWN', text: 'No capacity, plant or product response is stated in the source' });
-  steps.push(has('util') || has('order') || has('backlog') ? { step: 'CAPACITY_DEMAND', status: stated, text: has('util') ? 'Utilisation is referred to; level not evidenced' : 'Order book / backlog is referred to; conversion pace not evidenced' } : { step: 'CAPACITY_DEMAND', status: 'UNKNOWN', text: 'No utilisation or order-book evidence in the source' });
+  steps.push(driverKeys.length ? { step: 'DRIVER', status: numericOrder && primary ? 'PROVEN' : stated, text: `Driver: ${why.mechanisms.filter((_, i) => driverKeys.includes(why.keys[i])).join(', ')}` } : { step: 'DRIVER', status: 'UNKNOWN', text: DRIVER_NOT_STATED });
+  steps.push(respKeys.length ? { step: 'COMPANY_RESPONSE', status: commissioned && primary ? 'PROVEN' : stated, text: commissioned ? 'Capacity is stated as commissioned / operational' : 'Capacity or plant expansion is stated; commissioning not evidenced' } : { step: 'COMPANY_RESPONSE', status: 'UNKNOWN', text: 'No capacity, plant or product response is known yet' });
+  steps.push(has('util') || has('order') || has('backlog') ? { step: 'CAPACITY_DEMAND', status: stated, text: has('util') ? 'Utilisation is referred to; level not evidenced' : 'Order book / backlog is referred to; conversion pace not evidenced' } : { step: 'CAPACITY_DEMAND', status: 'UNKNOWN', text: 'No utilisation or order-book evidence yet' });
   const g = mid(p); const q = rep?.latestQuarterYoyPct ?? null;
   steps.push(p.metric === 'REVENUE' && q != null && g != null ? { step: 'REVENUE', status: q >= (p.growthLow ?? g) ? 'PROVEN' : q > 0 ? 'PARTIALLY_PROVEN' : 'ASSUMED', text: `Latest quarter revenue ${q >= 0 ? '+' : ''}${q}% YoY versus ${fmtGrowth(p)} guided` } : { step: 'REVENUE', status: g != null || absMid(p) != null ? 'ASSUMED' : 'UNKNOWN', text: g != null || absMid(p) != null ? `Guidance states ${fmtGrowth(p)}; not yet seen in reported numbers` : 'No revenue figure' });
   if (earn && earn.opmFrom != null && earn.opmTo != null) { const d = earn.opmTo - earn.opmFrom; steps.push({ step: 'MARGIN', status: d >= 0.3 ? 'PROVEN' : d > -0.3 ? 'PARTIALLY_PROVEN' : 'ASSUMED', text: `Operating margin ${earn.opmFrom}% → ${earn.opmTo}%${d < -0.3 ? ' (margin expansion not demonstrated)' : ''}` }); }

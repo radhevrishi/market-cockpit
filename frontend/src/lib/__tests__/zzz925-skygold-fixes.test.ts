@@ -36,7 +36,7 @@ test('main check 1: a target the company stated is met; one worked out from its 
   // even when the row's trust says verified, a DERIVED headline is not company-stated
   const mixed = skyGoldScore(G({ growthPct: 60, growthTrust: 'verified', growthType: 'DERIVED' }), facts());
   assert.equal(mixed.checks.find((c) => c.id === 'target')!.status, 'partial');
-  assert.match(mixed.checks.find((c) => c.id === 'target')!.detail, /worked out from the company's numbers/);
+  assert.match(mixed.checks.find((c) => c.id === 'target')!.detail, /the target is an amount only/);
   // a real raise of the company's own figures is met
   assert.equal(skyGoldScore(G({ growthPct: null, growthType: null, raised: true }), facts()).checks.find((c) => c.id === 'target')!.status, 'pass');
   assert.equal(guidanceOfRow({ growthPct: 50, growthTrust: 'derived', growthType: 'DERIVED', raised: null }).growthType, 'DERIVED');

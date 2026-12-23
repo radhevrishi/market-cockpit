@@ -77,7 +77,7 @@ export function impliedEps(r: OppRow, f: SkyFacts | null): ImpliedEps {
     if (!fin(f.patFy) || !fin(f.salesBase) || f.salesBase <= 0) { out.reason = "net profit or sales not read — today's margin is not known"; return out; }
     if (loss) { out.reason = 'the company is loss-making today — a profit growth percent is not meaningful'; return out; }
     out.pct = r1(g.base); out.approx = true;
-    out.basis = `guided sales growth of ${r1(g.raw)}%${g.capped ? ' (capped at 100% a year)' : ''} at today's net margin of ${r1((f.patFy / f.salesBase) * 100)}% (margin held steady — no margin guidance is read)`;
+    out.basis = `guided sales growth of ${r1(g.raw)}%${g.capped ? ' (capped at 100% a year)' : ''} at today's net margin of ${r1((f.patFy / f.salesBase) * 100)}%`;
     return out;
   }
   // no usable growth on the row: a growth-rate raise still says what the new rate is
@@ -253,7 +253,7 @@ export function opportunityScore(r: OppRow, f: SkyFacts | null, fv: FvResult | n
     parts.push({ id, label, max, points: frac == null ? 0 : Math.round(max * frac * 10) / 10, status: na ? 'na' : frac == null ? 'unknown' : 'known', detail });
 
   add('eps', 'Implied EPS growth', W.eps, implied.pct == null ? null : epsFrac(implied.pct) * (implied.approx ? 0.85 : 1),
-    implied.pct == null ? `not worked out — ${implied.reason}` : `${sg(implied.pct)}${implied.perYear ? ' a year' : ''} — ${implied.basis}${implied.approx ? ' (rough: counts at 85%)' : ''}`);
+    implied.pct == null ? `not known — ${implied.reason}` : `${sg(implied.pct)}${implied.perYear ? ' a year' : ''} — ${implied.basis}${implied.approx ? ' (rough: counts at 85%)' : ''}`);
   add('quality', 'Raise quality', W.quality, quality.tier == null ? null : TIER_FRAC[quality.tier], quality.tier == null ? `not rated — ${quality.detail}` : `Tier ${quality.tier} · ${quality.label} — ${quality.detail}`);
   // feasibility: growth still needed in the rest of the year; else the guided growth against the current pace
   {

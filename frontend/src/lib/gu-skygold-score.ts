@@ -81,7 +81,7 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
     const st: SkyStatus = stated || (g.raised && !g.smallRaise) ? 'pass' : big ? 'partial' : g.raised ? 'partial' : 'fail';
     add({ id: 'target', label: 'Big, clear target from the company', kind: 'must', weight: 12, status: st,
       detail: st === 'pass' ? (stated ? `the company itself guides ${g.growthPct}% growth` : 'the company raised its own figures (checked in its filing)')
-        : big ? `${g.growthPct}% growth is worked out from the company's numbers, not stated by it` : g.raised ? 'only a small raise' : 'no big target stated' });
+        : big ? `${g.growthPct}% growth, but the target is an amount only` : g.raised ? 'only a small raise' : 'no big target stated' });
   }
   // M2 revenue already growing 20%+ (framework: "Revenue CAGR >20%" — customers first, revenue already showing)
   {

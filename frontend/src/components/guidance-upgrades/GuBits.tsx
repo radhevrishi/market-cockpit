@@ -2,17 +2,17 @@
 // zzz843 — small presentational pieces for Guidance Upgrades.
 import React from 'react';
 import type { GuNumber, GuidanceEvent } from '@/lib/guidance-upgrades-types';
-import { AWAITING_PRIMARY, BASIS_LABEL, CONSENSUS_ABSENT, DECISION_LABEL, DURABILITY_LEVEL_LABEL, GAP_LABEL, consensusGapText, consensusFormulaText, HEADLINE_ONLY_BANNER, LABEL_WORD, STAGE_LABEL, TOP_END_CUT, decisionChipText, guidanceMarkerWord, hasTopEndCut, isHeadlineOnly, isRealRaiseClass, rangeClassLabel, STAGE_ORDER, UNAVAILABLE, WHY_NOW_UNRESOLVED, fmtNumber, fmtRangeLine, showsDecision, stageIndex, stageNote } from '@/lib/guidance-upgrades-format';
+import { BASIS_LABEL, CONSENSUS_ABSENT, DECISION_LABEL, DURABILITY_LEVEL_LABEL, GAP_LABEL, consensusGapText, consensusFormulaText, HEADLINE_ONLY_BANNER, STAGE_LABEL, TOP_END_CUT, decisionChipText, guidanceMarkerWord, hasTopEndCut, isHeadlineOnly, isRealRaiseClass, rangeClassLabel, STAGE_ORDER, UNAVAILABLE, WHY_NOW_UNRESOLVED, fmtNumber, fmtRangeLine, showsDecision, stageIndex, stageNote } from '@/lib/guidance-upgrades-format';
 import { metricLabelOf } from '@/lib/guidance-upgrades-format';
-import { DECISION_COLOR, GAP_COLOR, RATING_COLOR, R, TONE_COLOR, tint } from './gu-tokens';
-import { INVARIANT_BANNER, HEADLINE_BASIS_WORD, aiCheckOf, basisText, displayStage, freshnessLines, lastVerifiedText, otherChangeLines, qualityStrip, recordBasis, validationLines, type BasisText, type FreshnessIn, type GuBadge } from './gu-ui';
-import { PRIMARY_SOURCE_STATE_LABEL } from '@/lib/guidance-upgrades-format';
+import { DECISION_COLOR, GAP_COLOR, RATING_COLOR, R, tint } from './gu-tokens';
+import { NOT_CONFIRMED, plainGuide, plainWhy } from '@/lib/gu-plain-text';
+import { INVARIANT_BANNER, HEADLINE_BASIS_WORD, aiCheckOf, basisText, displayStage, freshnessLines, otherChangeLines, qualityStrip, recordBasis, validationLines, type BasisText, type FreshnessIn, type GuBadge } from './gu-ui';
 export { Chip, Field, btn } from '@/components/special-situations/RadarBits';
 import { Chip } from '@/components/special-situations/RadarBits';
 
 export function DecisionChip({ e }: { e: GuidanceEvent }) {
-  if (!showsDecision(e) && isHeadlineOnly(e)) return <Chip color={R.grey} dashed title="The source says raised, but old and new numbers were not read, so no decision is given.">{decisionChipText(e)}</Chip>;
-  if (!showsDecision(e)) return <Chip color={R.grey} dashed title="No primary source, so no decision is given.">UNVERIFIED</Chip>;
+  if (!showsDecision(e) && isHeadlineOnly(e)) return <Chip color={R.grey} dashed title="Old and new numbers were not read, so no decision is given.">{decisionChipText(e)}</Chip>;
+  if (!showsDecision(e)) return <Chip color={R.grey} dashed title="Not confirmed yet, so no decision is given.">NOT CONFIRMED</Chip>;
   return <Chip color={DECISION_COLOR[e.decision]}>{DECISION_LABEL[e.decision]}</Chip>;
 }
 
@@ -42,39 +42,18 @@ export function TopEndCutNote({ e }: { e: GuidanceEvent }) {
 export function UnverifiedBanner() {
   return (
     <div role="note" style={{ border: `1px dashed ${R.amber}`, background: tint(R.amber, 10), color: R.text, borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700 }}>
-      UNVERIFIED. No company filing, release or transcript was found for this. It is a headline only, so no decision is given.
+      NOT CONFIRMED YET. This is a headline only, so no decision is given.
     </div>
   );
 }
 
-export function SourceChip({ e }: { e: GuidanceEvent }) {
-  const s = e.sources.find((x) => x.tier === 'PRIMARY') || e.sources[0];
-  if (!s) return <Chip color={R.grey} dashed>SOURCE: {UNAVAILABLE}</Chip>;
-  return (
-    <span style={{ fontSize: 11, color: R.dim, lineHeight: 1.5 }}>
-      <b>SOURCE</b> {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>{s.name}</a> : s.name}
-      {' · '}<b>SOURCE TYPE</b> {s.type}
-      {' · '}<b>SOURCE DATE</b> {s.date ? s.date.slice(0, 10) : UNAVAILABLE}
-      {e.primarySourceState
-        ? <>{' · '}<b>PRIMARY SOURCE</b> <span style={{ color: e.primarySourceState === 'read_numbers_found' ? R.green : R.amber, fontWeight: 800 }}>{PRIMARY_SOURCE_STATE_LABEL[e.primarySourceState].replace(/^Primary source:?\s*/i, '')}</span></>
-        : <>{' · '}<b>PRIMARY SOURCE AVAILABLE?</b> <span style={{ color: e.primaryAvailable ? R.green : R.red, fontWeight: 800 }}>{e.primaryAvailable ? 'YES' : 'NO'}</span></>}
-    </span>
-  );
-}
-
-/** A number with its label. MODEL ESTIMATE is dashed and always shows formula and assumptions. */
+/** zzz1448: only the figure. The owner asked for no source, method or origin words next to numbers. */
 export function NumRow({ label, n }: { label: string; n: GuNumber | null | undefined }) {
-  const model = n?.label === 'MODEL_ESTIMATE';
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px,160px) 1fr', gap: 8, padding: '5px 0', borderBottom: `1px solid ${R.border}`, fontSize: 12.5 }}>
       <div style={{ color: R.dim, fontWeight: 700 }}>{label}</div>
       <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-        <b style={{ color: n?.value == null ? R.faint : R.text }}>{fmtNumber(n)}</b>{' '}
-        <Chip color={model ? R.violet : n?.value == null ? R.grey : R.cyan} dashed={model || n?.value == null}>{LABEL_WORD[n?.label || 'UNAVAILABLE']}</Chip>
-        <div style={{ fontSize: 11, color: R.dim }}>
-          <b>SOURCE</b> {n?.source || UNAVAILABLE}
-          {model && <> · <b>ASSUMPTION</b> {n?.assumptions?.length ? n.assumptions.join('; ') : UNAVAILABLE} · <b>FORMULA</b> {n?.formula || UNAVAILABLE}</>}
-        </div>
+        <b style={{ color: n?.value == null ? R.faint : R.text }}>{fmtNumber(n)}</b>
       </div>
     </div>
   );
@@ -96,10 +75,11 @@ export const List = ({ items, empty = UNAVAILABLE }: { items: string[]; empty?: 
 /** CANDIDATE → PRIMARY SOURCE → … → DECISION. Current stage is filled; earlier stages are ticked; later ones are plain. */
 export function StageChip({ e, compact }: { e: GuidanceEvent; compact?: boolean }) {
   const cur = stageIndex(displayStage(e));
-  const note = stageNote(e);
+  const word = (st: (typeof STAGE_ORDER)[number]) => (st === 'PRIMARY_SOURCE_FOUND' ? 'DOCUMENT' : st === 'VERIFIED' ? 'CONFIRMED' : STAGE_LABEL[st]);
+  const note = stageNote(e) ? NOT_CONFIRMED : null;
   const list = compact ? [STAGE_ORDER[cur]] : STAGE_ORDER;
   return (
-    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }} aria-label={`Stage: ${STAGE_LABEL[STAGE_ORDER[cur]]}`}>
+    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }} aria-label={`Stage: ${word(STAGE_ORDER[cur])}`}>
       {list.map((st, i) => {
         const idx = compact ? cur : i;
         const on = idx === cur; const done = idx < cur;
@@ -107,7 +87,7 @@ export function StageChip({ e, compact }: { e: GuidanceEvent; compact?: boolean 
           <span key={st} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.3, padding: '2px 6px', borderRadius: 10,
               border: `1px ${on ? 'solid' : 'dashed'} ${on ? R.cyan : done ? R.green : R.border}`, background: on ? tint(R.cyan, 18) : 'transparent',
-              color: on ? R.cyan : done ? R.green : R.faint }}>{done ? '✓ ' : ''}{STAGE_LABEL[st]}</span>
+              color: on ? R.cyan : done ? R.green : R.faint }}>{done ? '✓ ' : ''}{word(st)}</span>
             {!compact && i < list.length - 1 && <span aria-hidden style={{ color: R.faint, fontSize: 10 }}>→</span>}
           </span>
         );
@@ -152,7 +132,7 @@ export function RangeBlock({ e }: { e: GuidanceEvent }) {
 
 export function MetricBasisChip({ e }: { e: GuidanceEvent }) {
   const b = e.v2?.metricBasis;
-  return b ? <Chip color={R.dim} dashed={b === 'UNSTATED'} title="Which version of the number the company gave">{BASIS_LABEL[b]}</Chip> : null;
+  return b && b !== 'UNSTATED' ? <Chip color={R.dim} title="Which version of the number the company gave">{BASIS_LABEL[b]}</Chip> : null;
 }
 
 export function WhyNow({ e }: { e: GuidanceEvent }) {
@@ -160,7 +140,7 @@ export function WhyNow({ e }: { e: GuidanceEvent }) {
   const resolved = v ? v.whyNowResolved : !!e.whyNow;
   return (
     <div style={{ fontSize: 12.5 }}>
-      <b>WHY NOW:</b> {resolved ? (e.whyNow || UNAVAILABLE) : <span style={{ color: R.amber, fontWeight: 700 }}>{WHY_NOW_UNRESOLVED}</span>}
+      <b>WHY NOW:</b> {resolved ? (plainWhy(e.whyNow) || UNAVAILABLE) : <span style={{ color: R.amber, fontWeight: 700 }}>{WHY_NOW_UNRESOLVED}</span>}
       {v?.operatingVariable && <> · <b>Operating variable:</b> {v.operatingVariable}</>}
     </div>
   );
@@ -169,7 +149,7 @@ export function WhyNow({ e }: { e: GuidanceEvent }) {
 export function DurabilityRow({ e }: { e: GuidanceEvent }) {
   const v = e.v2;
   if (!v) return null;
-  return <div style={{ fontSize: 12.5 }}><b>Durability:</b> {DURABILITY_LEVEL_LABEL[v.durabilityLevel]}{v.durabilityWhy ? <span style={{ color: R.dim }}> — {v.durabilityWhy}</span> : null}</div>;
+  return <div style={{ fontSize: 12.5 }}><b>Durability:</b> {DURABILITY_LEVEL_LABEL[v.durabilityLevel]}{v.durabilityWhy ? <span style={{ color: R.dim }}> — {plainWhy(v.durabilityWhy)}</span> : null}</div>;
 }
 
 export function Scorecard({ e }: { e: GuidanceEvent }) {
@@ -191,12 +171,6 @@ export function InflectionBadge({ e }: { e: GuidanceEvent }) {
   return e.v2?.smallMidCapInflection ? <Chip color={R.violet}>SMALL/MID-CAP INFLECTION</Chip> : null;
 }
 
-export function DetectedVia({ e }: { e: GuidanceEvent }) {
-  const d = e.v2?.detectedVia || [];
-  if (!d.length) return null;
-  return <div style={{ fontSize: 11.5, color: R.dim }}><b>Detected via:</b> {d.join(' · ')}</div>;
-}
-
 /** Consensus is a side note. Missing consensus is never negative and never needed to detect the upgrade. */
 export function ConsensusLine({ e }: { e: GuidanceEvent }) {
   const has = e.consensus?.value != null;
@@ -210,7 +184,7 @@ export function WhyDecision({ e }: { e: GuidanceEvent }) {
       <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.4, textTransform: 'uppercase', color: R.dim }}>Why this decision</div>
       {ok && e.decisionReason.length ? (
         <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.5 }}>{e.decisionReason.map((x, i) => <li key={i}>{x}</li>)}</ol>
-      ) : <div style={{ fontSize: 12.5, color: R.dim }}>{ok ? UNAVAILABLE : `No decision yet. ${AWAITING_PRIMARY}.`}</div>}
+      ) : <div style={{ fontSize: 12.5, color: R.dim }}>{ok ? UNAVAILABLE : `No decision: ${NOT_CONFIRMED}.`}</div>}
     </div>
   );
 }
@@ -235,31 +209,16 @@ export function CrossLinks({ e }: { e: GuidanceEvent }) {
 
 
 // ═══ zzz853 additions ═══════════════════════════════════════════════════════════════════════════════════════════════
-/** Verification badge: glyph + plain word, with a plain-English tooltip. The glyph is never the only signal (the word is printed too). */
-export function VerBadge({ b, compact }: { b: GuBadge; compact?: boolean }) {
-  return (
-    <span title={b.tip} aria-label={`${b.label}. ${b.tip}`} style={{ color: TONE_COLOR[b.tone], fontWeight: 800, fontSize: compact ? 13 : 12, whiteSpace: 'nowrap' }}>
-      <span aria-hidden style={{ fontWeight: 900 }}>{b.glyph}</span>{compact ? null : ` ${b.label}`}
-    </span>
-  );
+/** Growth on one line, without words about where the figure came from (zzz1448). */
+export function BasisLine({ t }: { t: BasisText | null | undefined }) {
+  const line = plainGuide(t?.line);
+  return line ? <div style={{ fontSize: 12, color: R.dim, overflowWrap: 'anywhere' }}>{line}</div> : null;
 }
-
-/** Growth basis on one line, e.g. '+94% vs FY26 actual (derived) · +20.8% vs prior guidance'. Calculation detail sits in the tooltip and a small second line. */
-export function BasisLine({ t, showDetail }: { t: BasisText | null | undefined; showDetail?: boolean }) {
-  if (!t || !t.line) return null;
-  return (
-    <div style={{ fontSize: 12, color: R.dim, overflowWrap: 'anywhere' }} title={t.detail ? `Worked out from: ${t.detail}` : undefined}>
-      {t.line}
-      {showDetail && t.detail && <div style={{ fontSize: 11.5 }}>Worked out from: {t.detail}</div>}
-    </div>
-  );
+/** Only when a claim is not confirmed: it must not look like a settled figure. Confirmed rows say nothing. */
+export function Unconfirmed({ b }: { b: GuBadge }) {
+  return b.tone === 'grey' || b.tone === 'red' ? <Chip color={R.amber} dashed>{NOT_CONFIRMED}</Chip> : null;
 }
 export { basisText, recordBasis };
-
-export function LastVerified({ r }: { r: Parameters<typeof lastVerifiedText>[0] }) {
-  const v = lastVerifiedText(r);
-  return <span style={{ fontSize: 11.5, color: v.stale ? R.amber : R.dim, fontWeight: v.stale ? 800 : 400 }} title={v.stale ? 'Not checked against the company document for a while. Still active until its period ends or it is replaced.' : undefined}>{v.stale ? '⚠ ' : ''}{v.text}</span>;
-}
 
 /** Three freshness lines: guidance data, event scan, source feed. Unknown stays Unknown. */
 export function FreshnessBlock(p: FreshnessIn) {
@@ -318,22 +277,15 @@ export function QualityStrip({ data }: { data: Parameters<typeof qualityStrip>[0
 
 
 // ═══ zzz854 additions ═══════════════════════════════════════════════════════════════════════════════════════════════
-/** '✓ AI-checked against filing' with the verbatim quote and a link to the document; awaiting / contradicted said plainly. */
+/** The company's own words, without a link or a label about the check. */
 export function AiCheckBadge({ x }: { x: object }) {
   const a = aiCheckOf(x);
-  if (!a) return null;
-  const c = a.tone === 'green' ? R.green : a.tone === 'red' ? R.red : R.amber;
-  return (
-    <div data-gu-ai-check style={{ display: 'grid', gap: 2, fontSize: 12 }}>
-      <span><Chip color={c} dashed={a.tone !== 'green'}>{a.label}</Chip>{a.url ? <> <a href={a.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }} onClick={(ev) => ev.stopPropagation()}>document</a></> : null}</span>
-      {a.quote && <blockquote style={{ margin: 0, padding: '2px 8px', borderLeft: `3px solid ${c}`, color: R.text, fontStyle: 'italic', overflowWrap: 'anywhere' }}>“{a.quote}”</blockquote>}
-      {a.detail && <span style={{ color: R.dim }}>{a.detail}</span>}
-    </div>
-  );
+  if (!a?.quote || a.tone !== 'green') return null;
+  return <blockquote data-gu-ai-check style={{ margin: 0, fontSize: 12, padding: '2px 8px', borderLeft: `3px solid ${R.green}`, color: R.text, fontStyle: 'italic', overflowWrap: 'anywhere' }}>“{a.quote}”</blockquote>;
 }
 /** Headline basis and the note when GAAP and adjusted differ. Shown right under the headline numbers. */
 export function BasisNote({ e }: { e: GuidanceEvent }) {
-  const hb = e.headlineBasis ? HEADLINE_BASIS_WORD[e.headlineBasis] : null;
+  const hb = e.headlineBasis && e.headlineBasis !== 'UNSTATED' ? HEADLINE_BASIS_WORD[e.headlineBasis] : null;
   if (!hb && !e.basisNote) return null;
   return <div data-gu-basis-note style={{ fontSize: 12, color: R.dim }}>{hb ? <b>{hb}.</b> : null}{e.basisNote ? ` ${e.basisNote}` : ''}</div>;
 }

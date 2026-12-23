@@ -60,7 +60,7 @@ describe('zzz865 guidance vs consensus wording', () => {
   });
   test('formula text shows guidance, consensus, formula and result', () => {
     const t = consensusFormulaText({ gapPct: 3, expectationGap: 'POSITIVE', consensus: { metric: 'REVENUE' as any, period: 'FY27', value: 100, unit: '$M', source: 'vendor' }, changes: [{ metric: 'REVENUE', after: { midpoint: 103, unit: '$M' } }] });
-    assert.ok(/103/.test(t) && /100/.test(t) && /− 1/.test(t) && /\+3\.0%/.test(t) && /vendor/.test(t));
+    assert.ok(/103/.test(t) && /100/.test(t) && /− 1/.test(t) && /\+3\.0%/.test(t)); assert.ok(!/vendor/.test(t), "zzz1448: no source name");
     assert.equal(consensusFormulaText({ gapPct: null, expectationGap: 'UNKNOWN' }), '');
   });
 });

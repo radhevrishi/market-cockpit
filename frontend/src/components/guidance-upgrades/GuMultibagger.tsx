@@ -35,7 +35,7 @@ export function MbCell({ m, open, onToggle, td }: { m: Multibagger | null; open:
       <button type="button" onClick={onToggle} aria-expanded={open} title="Open every part of the score" style={{ all: 'unset', cursor: 'pointer', display: 'grid', gap: 2 }}>
         <span style={{ fontWeight: 900, color, fontSize: 15 }}>{m.score ?? '—'} <span style={{ fontSize: 11.5, fontWeight: 700 }}>{m.label}</span></span>
         <span style={{ fontSize: 11.5, color: m.stage.sweet ? R.green : R.dim }}>
-          {m.stage.n != null ? `Stage ${m.stage.n} · ${m.stage.name}${m.stage.source === 'figures' ? ' (from figures)' : ''}` : 'Stage not known'}
+          {m.stage.n != null ? `Stage ${m.stage.n} · ${m.stage.name}` : 'Stage not known'}
         </span>
         <span style={{ fontSize: 11.5, color: R.dim }}>Evidence {m.evidence.total}/11 · {m.patterns.count} change{m.patterns.count === 1 ? '' : 's'} at once</span>
         <span style={{ fontSize: 11, color: R.cyan }}>{open ? '▲ hide' : '▼ why'}</span>
@@ -71,7 +71,6 @@ export function MbBreakdownRow({ m, cols }: { m: Multibagger; cols: number }) {
         </div>
         <div style={box}>
           <b>Story → Evidence ({m.evidence.total} of 11)</b>
-          <span style={{ fontSize: 11.5, color: R.dim }}>{m.evidence.source}</span>
           {m.evidence.items.map((x) => (
             <div key={x.n} title={x.why} style={{ display: 'grid', gridTemplateColumns: '18px 1fr', gap: 4 }}>
               <b style={{ color: RES_COLOR[x.state] }}>{RES_MARK[x.state]}</b>
@@ -85,7 +84,7 @@ export function MbBreakdownRow({ m, cols }: { m: Multibagger; cols: number }) {
           <span style={{ fontSize: 11.5, color: R.dim }}>{m.stage.text}</span>
           <b style={{ marginTop: 6 }}>Transformations at once ({m.patterns.count})</b>
           <span>{m.patterns.names.length ? m.patterns.names.join(' · ') : 'none repeated yet'}</span>
-          <span style={{ fontSize: 11.5, color: R.dim }}>{m.patterns.source} — the framework looks for 3–5 independent changes before earnings catch up</span>
+          <span style={{ fontSize: 11.5, color: R.dim }}>The framework looks for 3–5 independent changes before earnings catch up</span>
           <b style={{ marginTop: 6 }}>Validation</b>
           {m.validation.map((v) => <div key={v.key}><b style={{ color: RES_COLOR[v.result] }}>{RES_MARK[v.result]}</b> {v.label}: <span style={{ color: R.dim }}>{v.text}</span></div>)}
         </div>

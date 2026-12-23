@@ -11,8 +11,8 @@ const T2 = dynamic(() => import('../earnings-guidance/page'), { ssr: false, load
 const T3 = dynamic(() => import('../guidance-extractor/page'), { ssr: false, loading: () => <TabLoading label="Paste & read" /> });
 
 const TABS: WorkspaceTab[] = [
-  { id: 'upgrades', label: 'Guidance raises', hint: 'Companies that raised guidance, checked against the filing, with one decision per name.', C: T0, keep: true },
-  { id: 'growth', label: 'High growth guided', hint: 'Companies whose management guides unusually high growth, checked against a source.', C: T1, keep: true },
+  { id: 'upgrades', label: 'Guidance raises', hint: 'Companies that raised guidance, with one decision per name.', C: T0, keep: true },
+  { id: 'growth', label: 'High growth guided', hint: 'Companies whose management guides unusually high growth.', C: T1, keep: true },
   { id: 'signals', label: 'Result signals', hint: 'Last 45 days of results for your book + watchlist: revenue, margin, capex, operating leverage signals.', C: T2, keep: true },
   { id: 'extract', label: 'Paste & read', hint: 'Paste a concall transcript; the forward guidance is pulled out into a table.', C: T3, keep: true },
 ];

@@ -276,7 +276,7 @@ export function fairValue(f: FvFacts | null | undefined, g: FvGrowth | null | un
     const base = sg0!.base;
     if (sg0!.capped) checks.push(`guided growth ${r1(raw)}% capped at ${GROWTH_CAP_PCT}% for one year`);
     gs = { bear: r1(base * 0.5), base: r1(base), bull: r1(Math.min(base * 1.15, GROWTH_CAP_PCT)) };
-    inputs.push(`growth ${r1(base)}% (${stated.growthType === 'DERIVED' || stated.growthTrust === 'derived' ? 'worked out from company numbers' : 'stated by the company'}${stated.growthCohort === 'MULTI_YEAR_CAGR' ? ', a yearly pace from a multi-year plan' : ''}), applied to ${cls === 'revenue' ? 'sales' : 'profit'} for one year; bear half of it, bull +15%`);
+    inputs.push(`growth ${r1(base)}%${stated.growthCohort === 'MULTI_YEAR_CAGR' ? ' a year (multi-year plan)' : ''}, applied to ${cls === 'revenue' ? 'sales' : 'profit'} for one year; bear half of it, bull +15%`);
     if (salesFalling) checks.push('reported sales fell last year');
   } else {
     // no usable guided growth (a raise-only row, or growth of a measure that is not sales or profit): the engine's historical fallback
@@ -349,8 +349,8 @@ export function fairValue(f: FvFacts | null | undefined, g: FvGrowth | null | un
   const mk = (k: 'bear' | 'base' | 'bull'): FvCase => { const eq = blend(k); return { fair: r2(price * (eq / mcap)), upsidePct: r1((eq / mcap - 1) * 100) }; };
   const base = mk('base'), bear = mk('bear'), bull = mk('bull');
   if (!Number.isFinite(base.fair) || !Number.isFinite(base.upsidePct)) return none('the figures did not produce a usable number', currency, price, { sectorLabel: sec.label, inputs, basis });
-  if (base.upsidePct > UPSIDE_MAX_PCT) return none(`the model gives more than +${UPSIDE_MAX_PCT}% — almost certainly an input or sector-band error, so no number is shown`, currency, price, { sectorLabel: sec.label, inputs, basis, methods: rows });
-  if (base.upsidePct < UPSIDE_MIN_PCT) return none(`the model gives below ${UPSIDE_MIN_PCT}% — the market multiple is far above the sector band, so no number is shown`, currency, price, { sectorLabel: sec.label, inputs, basis, methods: rows });
+  if (base.upsidePct > UPSIDE_MAX_PCT) return none(`the result is more than +${UPSIDE_MAX_PCT}% — almost certainly an input or sector-band error, so no number is shown`, currency, price, { sectorLabel: sec.label, inputs, basis, methods: rows });
+  if (base.upsidePct < UPSIDE_MIN_PCT) return none(`the result is below ${UPSIDE_MIN_PCT}% — the market multiple is far above the sector band, so no number is shown`, currency, price, { sectorLabel: sec.label, inputs, basis, methods: rows });
 
   // ── "check" flags ───────────────────────────────────────────────────────────────────────────────────────────────────────
   if (base.upsidePct > UPSIDE_CHECK_PCT) checks.push(`upside above +${UPSIDE_CHECK_PCT}%`);
@@ -380,7 +380,7 @@ export function fvTooltip(r: FvResult): string {
     ...r.inputs,
   ];
   if (r.checks.length) lines.push(`Check: ${r.checks.join('; ')}`);
-  lines.push('Not advice. Estimate from public figures, no model call.');
+  lines.push('Not advice.');
   return lines.join('\n');
 }
 export const fmtPrice = (v: number | null | undefined, cur: '₹' | '$'): string => (typeof v === 'number' && Number.isFinite(v) ? `${cur}${v.toLocaleString(cur === '$' ? 'en-US' : 'en-IN', { maximumFractionDigits: v >= 100 ? 0 : 2 })}` : '—');
@@ -390,10 +390,10 @@ export const fmtUpside = (v: number): string => `${v >= 0 ? '+' : ''}${Math.roun
 export type FvStatus = 'below' | 'near' | 'above' | 'far-above';
 /** Where the price sits against the base-case fair value. Plain words, no trade advice. */
 export function fvStatus(upsidePct: number): { key: FvStatus; label: string } {
-  if (upsidePct >= 25) return { key: 'below', label: 'priced below model fair value' };
-  if (upsidePct > -15) return { key: 'near', label: 'near model fair value' };
-  if (upsidePct > -50) return { key: 'above', label: 'priced above model fair value' };
-  return { key: 'far-above', label: 'priced far above model fair value' };
+  if (upsidePct >= 25) return { key: 'below', label: 'priced below fair value' };
+  if (upsidePct > -15) return { key: 'near', label: 'near fair value' };
+  if (upsidePct > -50) return { key: 'above', label: 'priced above fair value' };
+  return { key: 'far-above', label: 'priced far above fair value' };
 }
 
 /** zzz934: the growth the fair value uses for a row. The row's own guided growth first; a raise of a growth RATE (revenue growth 1–3% → 3–4%)

@@ -5,8 +5,10 @@ import type { GgCompany } from '@/lib/growth-guidance-types';
 import { LIST_HEADERS, fmtGrowth, isAnalyst, isMuted, pointFor } from '@/lib/growth-guidance-format';
 import { R } from './gg-tokens';
 import { Chip, StatusDotView } from './GgBits';
+import { GuForensicChip, useGuForensic } from '@/components/guidance-upgrades/GuForensic';
 
 export function GgList({ items, onOpen }: { items: GgCompany[]; onOpen: (id: string) => void }) {
+  const forensic = useGuForensic(items);
   return (
     <div className="gg-scroll">
       <table className="gg-table">
@@ -24,7 +26,8 @@ export function GgList({ items, onOpen }: { items: GgCompany[]; onOpen: (id: str
                   {c.portfolio?.held && <> <Chip color={R.green}>IN PORTFOLIO</Chip></>}
                   {analyst && <> <Chip color={R.violet} dashed title="Analyst number. Not management guidance.">ANALYST</Chip></>}
                   {muted && <> <Chip color={R.grey} dashed>{c.validity}</Chip></>}
-                  {c.conflict && <> <Chip color={R.amber} dashed>SOURCE CONFLICT</Chip></>}
+                  {c.conflict && <> <Chip color={R.amber} dashed>FIGURES DIFFER</Chip></>}
+                  {c.ticker && <div style={{ marginTop: 3 }}><GuForensicChip f={forensic(c.market, c.ticker)} /></div>}
                 </td>
                 <td style={{ fontWeight: 700 }}>{fmtGrowth(pointFor(c, 'REVENUE'))}</td>
                 <td style={{ fontWeight: 700 }}>{fmtGrowth(pointFor(c, 'PAT'))}</td>

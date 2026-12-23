@@ -119,7 +119,7 @@ export function consensusFormulaText(e: { gapPct?: number | null; expectationGap
   const guided = ch?.after?.midpoint ?? (c.value * (1 + e.gapPct * 0.01));
   const u = c.unit || ch?.after?.unit || '';
   const f = (n: number) => `${u === '%' ? '' : u ? `${u} ` : ''}${Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2)}${u === '%' ? '%' : ''}`;
-  return `Guided midpoint ${f(guided)} ÷ consensus ${f(c.value)} − 1 = ${e.gapPct >= 0 ? '+' : ''}${e.gapPct.toFixed(1)}%. Consensus source: ${c.source}${c.period ? `, ${c.period}` : ''}.`;
+  return `Guided midpoint ${f(guided)} ÷ consensus ${f(c.value)} − 1 = ${e.gapPct >= 0 ? '+' : ''}${e.gapPct.toFixed(1)}%.${c.period ? ` Period: ${c.period}.` : ''}`;
 }
 export function gapNote(gap: GuGap, gapPct?: number | null): string {
   return `Guidance up · Guidance vs consensus: ${consensusGapText(gap, gapPct)}`;

@@ -1,11 +1,13 @@
 'use client';
 // zzz846 — the forensic detail drawer. Only sections that have real content are drawn, numbered in the order shown.
+import { plainGuide } from '@/lib/gu-plain-text';
 import React from 'react';
+import { GuForensicPanel } from '@/components/guidance-upgrades/GuForensic';
 import type { GgCompany, GgGuidancePoint } from '@/lib/growth-guidance-types';
 import {
-  ANALYST_MARKER, BASIS_LABEL, CAP_LABEL, CATALYST_LABEL, CHAIN_STATUS_LABEL, CHAIN_STEP_LABEL, EXPECTATIONS_LABEL, EXPECTATIONS_PLAIN, GROWTH_ORIGIN_LABEL, INFLECTION_LABEL, LEVERAGE_LABEL,
-  MAP2X2_LABEL, NOT_ESTABLISHED, ORGANIC_LABEL, OUTCOME_LABEL, PERIOD_KIND_LABEL, QUALITY_LABEL, REVISION_LABEL, RERATING_LABEL, SOURCE_RANK_NOTE, TREND_LABEL, UNAVAILABLE, absoluteTargetText,
-  fmtGrowth, fmtMult, fmtNum, fmtPct, fmtSignedPct, isAnalyst, isMuted, kindLabel, linksFor, pointFor, verificationText, visibleSections, type GgSectionKey,
+  ANALYST_MARKER, CAP_LABEL, CATALYST_LABEL, CHAIN_STATUS_LABEL, CHAIN_STEP_LABEL, EXPECTATIONS_LABEL, EXPECTATIONS_PLAIN, INFLECTION_LABEL, LEVERAGE_LABEL,
+  MAP2X2_LABEL, NOT_ESTABLISHED, ORGANIC_LABEL, OUTCOME_LABEL, PERIOD_KIND_LABEL, REVISION_LABEL, RERATING_LABEL, TREND_LABEL, UNAVAILABLE, absoluteTargetText,
+  fmtGrowth, fmtMult, fmtNum, fmtPct, fmtSignedPct, isAnalyst, isMuted, kindLabel, linksFor, visibleSections, type GgSectionKey,
 } from '@/lib/growth-guidance-format';
 import { R, box, tint } from './gg-tokens';
 import { Chip, ConflictBanner, HeldChip, KV, KindChip, NotVerifiedBanner, OrganicChip, SectionHead, StatusDotView, ValidityChip, btn } from './GgBits';
@@ -18,12 +20,11 @@ function PointBlock({ p, label }: { p: GgGuidancePoint; label: string }) {
   return (
     <div style={{ borderTop: `1px solid ${R.border}`, paddingTop: 6, marginTop: 6 }}>
       <div style={{ fontSize: 12, fontWeight: 800, color: R.dim }}>{label}</div>
-      <KV k="Growth" v={<>{fmtGrowth(p)} <span style={{ color: R.dim }}>({GROWTH_ORIGIN_LABEL[p.growthOrigin] ?? ''})</span></>} />
-      {abs && <KV k="Absolute target" v={abs} />}
+      <KV k="Growth" v={<>{plainGuide(fmtGrowth(p))}</>} />
+      {abs && <KV k="Absolute target" v={plainGuide(abs)} />}
       {p.base && <KV k="Base used" v={`${fmtNum(p.base.value)} (${p.base.period})`} />}
       <KV k="Period" v={`${p.period} · ${PERIOD_KIND_LABEL[p.periodKind] ?? ''}`} />
       <KV k="Kind" v={<>{kindLabel(p.kind)}{isAnalyst(p.kind) && <> <Chip color={R.violet} dashed>{ANALYST_MARKER}</Chip></>}</>} />
-      <KV k="Basis" v={<>{p.basis ? BASIS_LABEL[p.basis] : BASIS_LABEL.UNSTATED}{p.constantCurrency ? ' · constant currency' : ''}</>} />
       <KV k="Organic or acquired" v={ORGANIC_LABEL[p.organic] ?? NOT_ESTABLISHED} />
       {p.originalStatement && p.originalStatement.trim() && (
         <blockquote style={{ margin: '6px 0 0', padding: '6px 10px', borderLeft: `3px solid ${R.cyan}`, background: tint(R.cyan, 6), fontSize: 12.5, fontStyle: 'italic', overflowWrap: 'anywhere' }}>“{p.originalStatement}”</blockquote>
@@ -39,9 +40,9 @@ function Body({ k, c }: { k: GgSectionKey; c: GgCompany }) {
       return (
         <div>
           <KV k="Company" v={`${c.company} (${c.ticker || 'ticker not resolved'}) · ${CAP_LABEL[c.capBand] ?? ''}`} />
-          <KV k={`${p?.metric ? p.metric : 'Revenue'} growth guided`} v={<b>{fmtGrowth(p)} for {p?.period || '—'}</b>} />
+          <KV k={`${p?.metric ? p.metric : 'Revenue'} growth guided`} v={<b>{plainGuide(fmtGrowth(p))} for {p?.period || '—'}</b>} />
           {(c.others || []).map((o, i) => <KV key={i} k={`${o.metric} growth guided`} v={<>{fmtGrowth(o)} for {o.period}{isAnalyst(o.kind) && <> <Chip color={R.violet} dashed>ANALYST</Chip></>}</>} />)}
-          <KV k="Evidence" v={`${verificationText(c.verification)} · ${QUALITY_LABEL[c.quality] ?? ''}`} />
+          <GuForensicPanel market={c.market} ticker={c.ticker} />
           <KV k="Tracking" v={<StatusDotView c={c} />} />
           <KV k="Latest revision" v={REVISION_LABEL[c.revision] ?? NOT_ESTABLISHED} />
           <KV k="Organic note" v={mkd(c.organicNote)} />
@@ -71,17 +72,6 @@ function Body({ k, c }: { k: GgSectionKey; c: GgCompany }) {
       return (
         <div>
           <ConflictBanner c={c} />
-          {(c.sources || []).length > 0 && (
-            <div className="gg-scroll"><table className="gg-table">
-              <thead><tr><th>Source</th><th>Rank</th><th>Type</th><th>Date</th><th>Primary?</th></tr></thead>
-              <tbody>{c.sources.map((s, i) => (
-                <tr key={i}>
-                  <td>{s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>{s.name}</a> : s.name}</td>
-                  <td>{s.rank}</td><td>{s.type}</td><td>{s.date ? String(s.date).slice(0, 10) : UNAVAILABLE}</td><td>{s.primary ? 'Yes' : 'No'}</td>
-                </tr>))}</tbody>
-            </table></div>
-          )}
-          <div style={{ fontSize: 11, color: R.faint, marginTop: 4 }}>{SOURCE_RANK_NOTE}</div>
           {c.primary && <PointBlock p={c.primary} label={`${c.primary.metric} statement`} />}
           {(c.others || []).map((o, i) => <PointBlock key={i} p={o} label={`${o.metric} statement`} />)}
         </div>
@@ -93,7 +83,7 @@ function Body({ k, c }: { k: GgSectionKey; c: GgCompany }) {
           {c.trend === 'DETERIORATION' && <div role="note" style={{ border: `1px solid ${R.amber}`, background: tint(R.amber, 10), borderRadius: 6, padding: '6px 10px', fontSize: 12.5, fontWeight: 800, color: R.amber, marginBottom: 6 }}>⚠️ {TREND_LABEL.DETERIORATION}{c.trendText ? ` · ${c.trendText}` : ''}</div>}
           {(c.history || []).length > 0 && (
             <div className="gg-scroll"><table className="gg-table">
-              <thead><tr><th>Date</th><th>Guidance</th><th>Change</th><th>Source</th><th>Outcome</th></tr></thead>
+              <thead><tr><th>Date</th><th>Guidance</th><th>Change</th><th>Outcome</th></tr></thead>
               <tbody>{c.history.map((h, i) => {
                 const arrow = h.revision === 'RAISED' || h.revision === 'EXCEEDED' ? '↑' : h.revision === 'LOWERED' || h.revision === 'MISSED' || h.revision === 'WITHDRAWN' ? '↓' : '—';
                 const col = arrow === '↑' ? R.green : arrow === '↓' ? R.red : R.grey;
@@ -102,7 +92,6 @@ function Body({ k, c }: { k: GgSectionKey; c: GgCompany }) {
                     <td>{String(h.date).slice(0, 10)}</td>
                     <td>{h.old ? `${h.old} → ` : ''}{h.next} <span style={{ color: R.dim, fontSize: 11 }}>{h.period} · {h.metric}</span></td>
                     <td style={{ color: col, fontWeight: 800 }}>{arrow} <span style={{ fontWeight: 600 }}>{REVISION_LABEL[h.revision] ?? ''}</span></td>
-                    <td>{h.source}</td>
                     <td>{h.outcome ? OUTCOME_LABEL[h.outcome] : '—'}</td>
                   </tr>);
               })}</tbody>

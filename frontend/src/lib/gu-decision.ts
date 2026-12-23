@@ -119,7 +119,7 @@ export function guDecision(r: FocusRow, f: SkyFacts | null, sky: SkyScore | null
   reasons.push(deliveryText);
   if (skyS != null) reasons.push(`business check (Sky Gold) ${skyS}${sky?.band ? ' ' + sky.band : ''}`);
   if (pegText) reasons.push(pegText);
-  if (up != null) reasons.push(`model fair value ${up >= 0 ? '+' : ''}${Math.round(up)}% from the price`);
+  if (up != null) reasons.push(`fair value ${up >= 0 ? '+' : ''}${Math.round(up)}% from the price`);
   reasons.push(fresh.text);
   if (opts.track && tl !== 'NEW') reasons.push(opts.track.text);
   if (opts.rewarded) reasons.push('already rewarded — the price has run; a pullback entry is safer');

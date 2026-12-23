@@ -24,7 +24,7 @@ export const PRINT_CSS = `
 .gu-focus-table td.gu-co{min-width:230px}
 /* zzz1137 — Compact columns: table A hides Price (5) and EPS estimate (8); table B hides Source (4), Price (6) and EPS estimate (9).
    Expanded detail rows (one cell with colSpan) have no such child, so they are untouched. */
-.gu-cols-compact [data-c="price"],.gu-cols-compact [data-c="eps"],.gu-cols-compact [data-c="source"]{display:none}
+.gu-cols-compact [data-c="price"],.gu-cols-compact [data-c="eps"]{display:none}
 @media (max-width:760px){.gu-page{padding:12px}.gu-focus-table td.gu-co{min-width:160px}}
 @media print{
   .gu-noprint{display:none !important}

@@ -110,9 +110,9 @@ describe('source-level checks', () => {
     assert.ok(at('<GuTitle') < at('<GuUniverseSummary') && at('<GuUniverseSummary') < at('<GuUniverseBrowser') && at('<GuUniverseBrowser') < at('<GuTopBar') && at('<GuTopBar') < at('<GuCoverage'));
     assert.match(s, /unresolved=\{unresolvedCount\(data\?\.unresolved\)\}/);
   });
-  test('summary shows legend, quiet line, zero text and the real error with Retry', () => {
+  test('summary shows the quiet line, zero text and the real error with Retry', () => {
     const s = G('GuUniverseSummary.tsx');
-    for (const k of ['VERIFICATION_LEGEND', 'unlistedActiveLine', 'ZERO_RECORDS_TEXT', 'buildHighGrowth', 'GuHighGrowthList', '{error ||', 'Retry']) assert.ok(s.includes(k), k);
+    for (const k of ['unlistedActiveLine', 'ZERO_RECORDS_TEXT', 'buildHighGrowth', 'GuHighGrowthList', '{error ||', 'Retry']) assert.ok(s.includes(k), k);
     assert.ok(!/UNIVERSE_UNAVAILABLE\}\. Reading/.test(s));
   });
   test('no loading wording once the response arrived', () => {
@@ -127,14 +127,14 @@ describe('source-level checks', () => {
   });
   test('company detail has the six sections', () => {
     const d = G('GuCompanyDetail.tsx');
-    for (const k of ['CURRENT GUIDANCE', 'GUIDANCE HISTORY', 'WHY', 'NEXT PROOF', 'SOURCE', 'Not independently verified', 'Primary source available', 'Primary source read', 'Latest update', 'Issued', 'Base:']) assert.ok(d.includes(k), k);
+    for (const k of ['CURRENT GUIDANCE', 'GUIDANCE HISTORY', 'WHY', 'NEXT PROOF', 'FORENSIC SCORE', 'Latest update', 'Issued']) assert.ok(d.includes(k), k);
     assert.ok(G('GuUniverseList.tsx').includes('GuCompanyDetail'));
   });
   test('card shows the repeat label (REITERATION, zzz853) in a neutral colour; coverage shows unresolved and failed reasons', () => {
     // zzz853: the label now comes from safeEventLabel (REITERATION, grey tone) instead of the older fixed 'REITERATED' chip
     assert.match(G('GuCard.tsx'), /safeEventLabel\(e\)/); assert.match(G('GuCard.tsx'), /lab\.tone === 'grey' \? R\.grey/);
     assert.match(G('gu-ui.ts'), /label === 'REITERATION' \? 'grey'/);
-    const c = G('GuCoverage.tsx'); assert.ok(c.includes('unresolvedLine') && c.includes('sourceFailedText'));
+    const c = G('GuCoverage.tsx'); assert.ok(c.includes('unresolvedLine'));
   });
   test('rules: no scores, no BUY/SELL, no dark fills in the new files', () => {
     for (const f of ['GuCompanyDetail.tsx', 'GuHighGrowthList.tsx', 'GuUniverseSummary.tsx', 'GuUniverseList.tsx']) {

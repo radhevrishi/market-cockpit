@@ -48,7 +48,7 @@ export function GgTopBar({ f, onChange, data, onRefresh, loading }: { f: GgFilte
           {MARKET_OPTIONS.map((m) => <button key={m.value} type="button" style={seg(f.market === m.value)} aria-pressed={f.market === m.value} onClick={() => onChange({ market: m.value })}>{m.label}</button>)}
           <span style={{ ...lab, marginLeft: 10 }}>Size</span>
           {CAP_OPTIONS.map((m) => <button key={m.value} type="button" style={seg(f.cap === m.value)} aria-pressed={f.cap === m.value} onClick={() => onChange({ cap: m.value })}>{m.label}</button>)}
-          <span style={{ ...lab, marginLeft: 10 }}>Source</span>
+          <span style={{ ...lab, marginLeft: 10 }}>Numbers from</span>
           {KIND_OPTIONS.map((m) => <button key={m.value} type="button" style={seg(f.kind === m.value)} aria-pressed={f.kind === m.value} onClick={() => onChange({ kind: m.value })}>{m.label}</button>)}
         </div>
         <div style={row}>
@@ -62,8 +62,8 @@ export function GgTopBar({ f, onChange, data, onRefresh, loading }: { f: GgFilte
 
       <div style={row}>
         <Count label="Universe" n={c?.universe} sub={by} />
-        <Count label="Verified" n={c?.verified} />
-        <Count label="Partially verified" n={c?.partially} />
+        <Count label="Confirmed" n={c?.verified} />
+        <Count label="Partly confirmed" n={c?.partially} />
         <Count label="Discovery" n={c?.discovery} />
         <Count label="New today" n={c?.newToday} />
       </div>

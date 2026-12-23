@@ -273,11 +273,10 @@ describe('events: one primary-source state, taxonomy, validation, other changes,
       validationIssues: [{ code: 'PERIOD_UNSTATED', severity: 'REVIEW', metric: 'REVENUE', period: null, text: 'the period is not stated' }],
     }), onOpen: () => {}, now: new Date('2026-10-01T00:00:00Z') }));
     assert.match(t, /Headline uses adjusted figures\. GAAP EPS moved \+83\.7%/);
-    assert.match(t, /✓ AI-checked against filing/);
     assert.match(t, /“We now expect revenue of \$100 to \$110 million”/);
     assert.match(t, /Formal upgrade/);
     assert.match(t, /Check: the period is not stated/);
-    assert.equal((t.match(/Primary source read — old and new figures not found in it/g) || []).length, 1, 'said once, by the stage strip');
+    assert.doesNotMatch(t, /primary source/i);   // zzz1448
     assert.ok(!/PRIMARY SOURCE READ/.test(t), 'the older contradictory label is not printed when the one state exists');
     assert.ok(!/PRIMARY SOURCE AVAILABLE\? YES/.test(t));
   });
@@ -319,7 +318,7 @@ describe('events: header partition, review queue, verification lists, coverage',
     const t = strip(h);
     assert.match(t, /REVIEW QUEUE \(3\)/);
     assert.match(t, /NEEDS REVIEW · Fulgent \(FLGT\) 2026-09-30 — Needs review: implausible change/);
-    assert.match(t, /First guidance \(not a raise\) · Primary source found, not read yet/);
+    assert.match(t, /First guidance \(not a raise\)/);
     const l = guVerificationLists({ reviewQueue: items });
     assert.deepEqual([l.awaiting.length, l.audit.length], [1, 1]);
     assert.deepEqual(guVerificationLists({ reviewQueue: items, awaitingVerification: [], verificationAudit: [] }), { awaiting: [], audit: [] });
@@ -343,8 +342,7 @@ describe('events: header partition, review queue, verification lists, coverage',
       sources: [{ name: 'NSE announcements', tier: 'PRIMARY', queryStatus: 'FAILED', dataStatus: 'UNKNOWN', status: 'FAILED', recordsRead: 0, reason: 'query failed (HTTP 403)', daysAttempted: 5, daysSucceeded: 0, failureKind: 'BLOCKED', retryAfter: '2026-10-01T22:40:00Z' }],
       cache: [], fallbackNote: null, documentsAwaitingGrading: 0, documentsUnavailable: 0, candidatesDiscovered: 0, processed: 0, verified: 0, retryAfter: '2026-10-01T22:40:00Z' };
     const t = html(React.createElement(CoverageCardView, { c }));
-    assert.match(t, /NSE blocked \(HTTP 403\) — retrying after 22:40 UTC/);
-    assert.match(t, /Next try of the blocked exchange feed after 22:40 UTC/);
+    assert.match(t, /Next try after 22:40 UTC/);
   });
 });
 

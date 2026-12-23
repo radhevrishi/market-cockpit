@@ -60,8 +60,8 @@ describe('label maps cover every enum in the types file', () => {
 
 describe('title, thresholds, sort, query', () => {
   test('threshold title reflects the threshold', () => {
-    assert.equal(F.thresholdTitle(30, 'REVENUE', 'FY27'), 'FY27 30%+ growth guidance — verified management guidance / targets');
-    assert.equal(F.thresholdTitle(50, 'REVENUE', null), '50%+ growth guidance — verified management guidance / targets');
+    assert.equal(F.thresholdTitle(30, 'REVENUE', 'FY27'), 'FY27 30%+ growth guidance from management');
+    assert.equal(F.thresholdTitle(50, 'REVENUE', null), '50%+ growth guidance from management');
     assert.match(F.thresholdTitle(75, 'PAT', 'FY28'), /^FY28 PAT 75%\+ growth guidance/);
   });
   test('threshold chips are the requested seven, default 30', () => {

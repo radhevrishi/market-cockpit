@@ -28,6 +28,7 @@ import { PRINT_CSS, R, box } from '@/components/guidance-upgrades/gu-tokens';
 import { btn } from '@/components/guidance-upgrades/GuBits';
 import { splitAudit } from '@/components/guidance-upgrades/gu-ui';
 import { CappedList } from '@/components/guidance-upgrades/GuMore';
+import { useGuForensic } from '@/components/guidance-upgrades/GuForensic';
 import { GuPanel } from '@/components/guidance-upgrades/GuPanel';
 import { GuUpgradeAudit } from '@/components/guidance-upgrades/GuIntegrityAudit';
 import { GuNameCheck } from '@/components/guidance-upgrades/GuNameCheck';
@@ -163,7 +164,8 @@ export default function GuidanceUpgradesPage() {
   const openLoad = loader.state(openId0);
   const eventCounts = useMemo(() => ({ IN: events.filter((e) => e.market === 'IN').length, US: events.filter((e) => e.market === 'US').length }), [events]);
   // zzz855: a window can hold hundreds of events. Each list renders 30 cards, then "Show N more"; every count above comes from the full list.
-  const card = useCallback((e: (typeof events)[number]) => <GuCard key={e.guidance_event_id} e={e} onOpen={select} now={now} />, [select, now]);
+  const forensic = useGuForensic(events);   // zzz1448
+  const card = useCallback((e: (typeof events)[number]) => <GuCard key={e.guidance_event_id} e={e} onOpen={select} now={now} forensic={forensic} />, [select, now, forensic]);
 
   return (
     <div className="gu-page" style={{ color: R.text, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -216,7 +218,7 @@ export default function GuidanceUpgradesPage() {
         const m = data?.summary?.pipelineByMarket?.[scope === 'INDIA' ? 'IN' : 'US']; const nm = scope === 'INDIA' ? 'India' : 'USA';
         return (
           <div data-gu-market-funnel style={box({ padding: 12, fontSize: 12.5, color: R.dim })}>
-            <b style={{ color: R.text }}>{nm} in this window:</b> {m && typeof m.processed === 'number' ? `${m.processed} documents processed, ${m.verifiedUpgrades ?? 0} verified upgrades, ${m.awaitingNumbers ?? 0} still waiting for numbers, ${m.awaitingPrimary ?? 0} waiting for the company document.` : 'no documents have been processed yet.'}
+            <b style={{ color: R.text }}>{nm} in this window:</b> {m && typeof m.processed === 'number' ? `${m.processed} documents read, ${m.verifiedUpgrades ?? 0} confirmed raises, ${(m.awaitingNumbers ?? 0) + (m.awaitingPrimary ?? 0)} not confirmed yet.` : 'no documents have been processed yet.'}
             {' '}No {nm} card is shown because nothing {nm} has passed every check. What was found is in the review queue below, and the pipeline status above says how much of {nm} is still unread.
           </div>
         );

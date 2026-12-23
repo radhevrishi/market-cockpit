@@ -1,26 +1,21 @@
 'use client';
-// zzz849 — company details for one active guidance record. Sections: current guidance, guidance, history, why, next proof, source.
+// zzz849 — company details for one active guidance record. Sections: current guidance, guidance, history, why, next proof, forensic score.
 // Every line comes from the record. Nothing is invented; a missing value says so.
 import React, { useEffect, useState } from 'react';
 import type { GuUniverseRecord } from '@/lib/guidance-universe-types';
 import type { GgGuidancePoint } from '@/lib/growth-guidance-types';
 import { fmtGrowthDisplay, metricShort, recordPeriodUnclear, PERIOD_UNCLEAR_HINT, PERIOD_UNCLEAR_LABEL } from '@/lib/guidance-upgrades-format';
-import { kindLabel, verificationText } from '@/lib/growth-guidance-format';
+import { kindLabel } from '@/lib/growth-guidance-format';
 import { R, tint } from './gu-tokens';
-import { Chip, VerBadge, BasisLine, LastVerified, btn } from './GuBits';
-import { LIST_BUCKET_WORD, cohortLabel, reasonsPlain, recordBadge, recordBasis, recordReconcileLines, revisionShort, sourceDisplayName, sourceTierWord, UNKNOWN, type GuRecX } from './gu-ui';
+import { Chip, Unconfirmed, BasisLine, btn } from './GuBits';
+import { cohortLabel, reasonsPlain, recordBadge, recordBasis, recordReconcileLines, revisionShort, type GuRecX } from './gu-ui';
 import type { GgCompany } from '@/lib/growth-guidance-types';
+import { figureReasons, plainGuide } from '@/lib/gu-plain-text';
+import { GuForensicPanel } from './GuForensic';
 
 const H = ({ children }: { children: React.ReactNode }) => <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.dim, marginTop: 4 }}>{children}</div>;
 const day = (s: string | null | undefined) => (s ? String(s).slice(0, 10) : '—');
 const VALIDITY: Record<string, string> = { ACTIVE: 'Active', SUPERSEDED: 'Replaced by newer guidance', ACHIEVED: 'Achieved', MISSED: 'Missed', WITHDRAWN: 'Withdrawn', EXPIRED: 'Expired' };
-
-function backed(r: GuUniverseRecord, p: GgGuidancePoint): boolean {
-  if (r.record.primary === p) return r.record.verification === 'VERIFIED' && !r.mediaOnly;
-  const a = (r.alsoDisplay || []).find((x) => x.metric === p.metric);
-  return (a?.verification ?? r.record.verification) === 'VERIFIED' && !r.mediaOnly;
-}
-function money(a: NonNullable<GgGuidancePoint['absoluteTarget']>): string { return `${a.currency || ''}${a.value} ${a.unit}`.trim(); }
 
 // zzz886: list rows arrive lean (no history / sources / long text); opening one fetches the full row once and keeps it for the visit
 const fullRows = new Map<string, GuUniverseRecord>();
@@ -61,11 +56,6 @@ export function GuCompanyDetail({ r, onFull }: { r: GuUniverseRecord; onFull?: (
 function GuCompanyDetailBody({ r, onFull }: { r: GuUniverseRecord; onFull?: (c: GgCompany) => void }) {
   const c = r.record;
   const pts = [c.primary, ...(c.others || [])].filter((p): p is GgGuidancePoint => !!p);
-  const srcs = c.sources || [];
-  const primarySrc = srcs.find((s) => s.primary);
-  const link = primarySrc?.url || srcs.find((s) => s.url)?.url;
-  const available = srcs.some((s) => s.primary);
-  const read = typeof r.primarySourceRead === 'boolean' ? r.primarySourceRead : available && c.verification === 'VERIFIED' && !r.mediaOnly;
   const rl = c.reality;
   const hasNumbers = !!rl && [rl.fyActualRevenue, rl.latestQuarterGrowthPct, rl.latestAnnualGrowthPct, rl.ttmRevenue, rl.requiredGrowthFromRunRate].some((n) => typeof n === 'number');
   const hist = [...(c.history || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -73,56 +63,39 @@ function GuCompanyDetailBody({ r, onFull }: { r: GuUniverseRecord; onFull?: (c: 
   const x = r as GuRecX;
   const badge = recordBadge(x);
   const basis = recordBasis(x);
-  const reasons = reasonsPlain(x);
+  const reasons = figureReasons(reasonsPlain(x));
   const gvp = x.growthVsPriorYear; const rvp = x.revisionVsPriorGuidance;
-  const entries = Array.isArray(x.sources) ? x.sources : [];
-  const conflict = x.sourceConflict && (x.primaryValue || x.mediaClaim) ? { primary: x.primaryValue, media: x.mediaClaim } : null;
   const steps = Array.isArray(x.history) ? x.history : [];
   return (
     <div style={{ borderTop: `1px solid ${R.border}`, marginTop: 6, paddingTop: 6, display: 'grid', gap: 3, fontSize: 12.5, color: R.text }}>
       <H>CURRENT GUIDANCE</H>
       {pts.map((p, i) => (
         <div key={i}>
-          <b>{metricShort(p.metric)} {fmtGrowthDisplay(p)}</b> <span style={{ color: R.dim }}>{p.period || ''}</span>
-          {!backed(r, p) && <span style={{ color: R.amber, fontWeight: 700 }}> · Not independently verified</span>}
+          <b>{metricShort(p.metric)} {plainGuide(fmtGrowthDisplay(p))}</b> <span style={{ color: R.dim }}>{p.period || ''}</span>
           {(() => { const h = ((r as any).points || []).find((q: any) => q?.scopeHeldReason && q.metric === p.metric && (q.period === p.period || q.periodNormalized === p.period)); return h ? <div data-gu-scope-held style={{ color: R.amber, fontSize: 12 }}>⚠ Not used as company growth: {h.scopeHeldReason}.</div> : null; })()}
-          {p.growthOrigin === 'IMPLIED' && (
-            <div style={{ color: R.dim, fontSize: 12 }}>
-              Implied growth, worked out from an absolute target. Not a % the company stated.
-              {p.base ? ` Base: ${p.base.value} (${p.base.period}).` : ' Base not available.'}
-              {p.absoluteTarget ? ` Target: ${money(p.absoluteTarget)}.` : ''}
-            </div>
-          )}
         </div>
       ))}
-      <H>TRUST AND BASIS</H>
+      <H>COMPARED WITH BEFORE</H>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
-        <VerBadge b={badge} />
+        <Unconfirmed b={badge} />
         {x.cohort && <span><b>Group</b> {cohortLabel(x.cohort)}</span>}
         {x.periodNormalized && <span><b>Period</b> {x.periodNormalized}</span>}
-        <LastVerified r={x} />
       </div>
-      {gvp?.display && <div><b>Growth vs prior-year actual:</b> {gvp.display}{gvp.baseLabel ? <span style={{ color: R.dim }}> (base {gvp.baseLabel})</span> : null}</div>}
+      {gvp?.display && <div><b>Growth vs prior-year actual:</b> {plainGuide(gvp.display)}{gvp.baseLabel ? <span style={{ color: R.dim }}> (base {plainGuide(gvp.baseLabel)})</span> : null}</div>}
       {rvp?.display && <div><b>Revision vs prior guidance:</b> {revisionShort(rvp.display)}<span style={{ color: R.dim }}> — {rvp.display}</span></div>}
-      {!gvp?.display && !rvp?.display && basis?.line && <BasisLine t={basis} showDetail />}
+      {!gvp?.display && !rvp?.display && basis?.line && <BasisLine t={basis} />}
       {gvp?.display && rvp?.display && <div style={{ color: R.dim, fontSize: 12 }}>Two different comparisons. The first is growth against last year&apos;s actual. The second is the change against what the company guided before.</div>}
-      {conflict && (
-        <div role="note" style={{ color: R.red, fontSize: 12.5 }}>
-          <b>Sources disagree.</b> Company document: {conflict.primary?.value ?? UNKNOWN}{conflict.primary ? ` (${sourceDisplayName(conflict.primary.name)})` : ''}. Media: {conflict.media?.value ?? UNKNOWN}{conflict.media ? ` (${sourceDisplayName(conflict.media.name)})` : ''}. Both are kept. Nothing is averaged.
-        </div>
-      )}
-      {reasons.length > 0 && <div style={{ color: R.amber }}><b>Needs review:</b> {reasons.join(' ')}</div>}
-      {x.listBucket && <div><b>List</b> {LIST_BUCKET_WORD[x.listBucket] || x.listBucket}</div>}
+      {reasons.length > 0 && <div style={{ color: R.amber }}><b>To check:</b> {reasons.join(' ')}</div>}
       {recordReconcileLines(x).map((l, k) => <div key={k} style={{ color: l.tone === 'red' ? R.red : l.tone === 'amber' ? R.amber : R.dim }}>{l.text}</div>)}
-      {Array.isArray(x.caveats) && x.caveats.length > 0 && <div style={{ color: R.dim, fontSize: 12 }}>{x.caveats.join(' ')}</div>}
+      {Array.isArray(x.caveats) && x.caveats.length > 0 && <div style={{ color: R.dim, fontSize: 12 }}>{figureReasons(x.caveats as string[]).join(' ')}</div>}
       <H>GUIDANCE</H>
       <div>
         <b>Period</b> {c.primary?.period || '—'}{unclear && <> <span title={PERIOD_UNCLEAR_HINT}><Chip color={R.grey} dashed>{PERIOD_UNCLEAR_LABEL}</Chip></span></>}
         {' · '}<b>Type</b> {c.primary ? kindLabel(c.primary.kind) : '—'}
-        {' · '}<b>Status</b> {VALIDITY[c.validity] || c.validity || '—'} ({verificationText(c.verification)})
+        {' · '}<b>Status</b> {VALIDITY[c.validity] || c.validity || '—'}
       </div>
       {unclear && <div style={{ color: R.dim, fontSize: 12 }}>{PERIOD_UNCLEAR_HINT}</div>}
-      <div><b>Issued</b> {day(c.announcedAt)} · <b>Latest update</b> {day(c.lastEvidenceAt)} · {link ? <a href={link} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>Source link</a> : <span style={{ color: R.dim }}>no source link</span>}</div>
+      <div><b>Issued</b> {day(c.announcedAt)} · <b>Latest update</b> {day(c.lastEvidenceAt)}</div>
       {c.primary?.originalStatement && c.primary.originalStatement.trim() && (
         <blockquote style={{ margin: 0, padding: '4px 10px', borderLeft: `3px solid ${R.cyan}`, background: tint(R.cyan, 6), fontStyle: 'italic', overflowWrap: 'anywhere' }}>“{c.primary.originalStatement}”</blockquote>
       )}
@@ -137,19 +110,12 @@ function GuCompanyDetailBody({ r, onFull }: { r: GuUniverseRecord; onFull?: (c: 
         ))}
       </>)}
       <H>WHY</H>
-      <div>{c.driverText && c.driverText.trim() ? c.driverText : <span style={{ color: R.dim }}>No reason stated in the source.</span>}</div>
+      <div>{c.driverText && c.driverText.trim() ? c.driverText : <span style={{ color: R.dim }}>No reason given.</span>}</div>
       <H>NEXT PROOF</H>
       <div>{c.nextProof && c.nextProof.trim() ? c.nextProof : <span style={{ color: R.dim }}>Not set.</span>}</div>
       {hasNumbers && rl && rl.trackingWhy && <div style={{ color: R.dim }}>{rl.trackingWhy}</div>}
-      <H>SOURCE</H>
-      <div><b>Primary source available:</b> {available ? 'Yes' : 'No'} · <b>Primary source read:</b> {read ? 'Yes' : 'No'}</div>
-      {entries.length > 0 && entries.map((e, i) => (
-        <div key={`e${i}`}>{sourceDisplayName(e.name)} · {sourceTierWord(e.tierLabel)} · {e.role === 'PRIMARY' ? 'primary figure' : e.role === 'MEDIA_CLAIM' ? 'media claim' : 'other'}{e.value ? ` · ${e.value}` : ''} · {day(e.date)} {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>Open link</a> : <span style={{ color: R.dim }}>no link</span>}</div>
-      ))}
-      {entries.length === 0 && srcs.length === 0 && <div style={{ color: R.dim }}>No source listed.</div>}
-      {entries.length === 0 && srcs.map((s, i) => (
-        <div key={i}>{s.name} · {s.type}{s.primary ? ' (primary)' : ' (secondary)'} · {day(s.date)} {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ color: R.cyan }}>Open link</a> : <span style={{ color: R.dim }}>no link</span>}</div>
-      ))}
+      <H>FORENSIC SCORE</H>
+      <GuForensicPanel market={c.market} ticker={c.ticker} />
       {onFull && <div className="gu-noprint"><button type="button" style={btn()} onClick={() => onFull(c)}>Full growth guidance detail</button></div>}
     </div>
   );

@@ -34,7 +34,6 @@ export function BoardScoreDetail({ b }: { b: ScoreBundle }) {
         <div>
           <b style={{ fontSize: 13 }}>Overall {b.overall ? `${b.overall.score} · ${overallWord(b.overall.score)}` : 'not known'}</b>
           <div style={line}>{b.overall ? b.overall.parts.map((x) => `${x.label} ${x.v ?? 'unknown'} × ${Math.round(x.w * 100)}%`).join(' + ') + (b.overall.parts.some((x) => x.v == null) ? '. The unknown part is left out, so this figure is less sure.' : '') : 'Fewer than two of the three parts are known.'}</div>
-          {b.row.growthNote && <div style={{ ...line, color: R.dim }}>Growth used in the checks: {b.row.growthNote}.</div>}
         </div>
         <div>
           <b style={{ fontSize: 13 }}>Price against comparable companies</b>

@@ -12,6 +12,7 @@ import { orderByScore, scoreCells, SCORE_CSV, SCORE_SORTS, type ScoreKey, type S
 import { overallWord } from '@/lib/gu-overall';
 import { DecisionText, Num, PeerText } from './BoardScores';
 import { useBoard } from './use-board';
+import { GuForensicChip, useGuForensic } from './GuForensic';
 import type { GbKind, GbRow } from '@/lib/guidance-board/types';
 import { saveFile } from '@/components/rotation/bits';
 
@@ -50,7 +51,10 @@ export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /
   const fx = packs[0]?.fx ?? { eurUsd: null, usdInr: null };
   const heldSet = useMemo(() => new Set(held), [held]), now = packs.reduce((x, p) => (p.builtAt > x ? p.builtAt : x), '') || new Date(0).toISOString();
   const scored = f.kind === 'RAISE' && !f.q;
-  const rows = useMemo(() => { const x = filterRows(all, f, { now, held: heldSet, seenAt }); return scored ? orderByScore(x, scores, by, min) : x; }, [all, f, now, heldSet, seenAt, scored, scores, by, min]);
+  const forensic = useGuForensic(useMemo(() => all.map((r) => ({ market: r.m, ticker: r.t })), [all])), [safe, setSafe] = useState(false);
+  const danger = useCallback((r: GbRow) => forensic(r.m, r.t)?.band === 'DANGER', [forensic]);   // zzz1448 — a company without a score stays
+  const base = useMemo(() => { const x = filterRows(all, f, { now, held: heldSet, seenAt }); return scored ? orderByScore(x, scores, by, min) : x; }, [all, f, now, heldSet, seenAt, scored, scores, by, min]);
+  const nDanger = useMemo(() => base.filter(danger).length, [base, danger]), rows = useMemo(() => (safe ? base.filter((r) => !danger(r)) : base), [base, safe, danger]);
   useEffect(() => { onAllSizes(f.cap === 'ALL' || !!f.q); }, [f.cap, f.q, onAllSizes]);
   const sectors = useMemo(() => [...new Set(all.filter((r) => f.market === 'ALL' || r.m === f.market).map((r) => r.sec).filter((s): s is string => !!s))].sort(), [all, f.market]);
   const fresh = useMemo(() => (seenAt ? all.filter((r) => r.first && r.first > seenAt && r.k !== 'INITIATE').length : 0), [all, seenAt]);
@@ -86,6 +90,7 @@ export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /
         <span aria-hidden style={{ width: 8 }} />
         <Pick on={f.cap === 'SMALL'} title="India up to ₹30,000 Cr, USA up to $10B" onClick={() => set({ cap: f.cap === 'SMALL' ? 'ALL' : 'SMALL' })}>Small and mid only</Pick>
         <Pick on={f.mine} onClick={() => set({ mine: !f.mine, cap: f.mine ? 'SMALL' : 'ALL' })}>My shares</Pick>
+        <Pick on={safe} title="Leaves out companies with a forensic score of 40 or less. Companies without a score stay." onClick={() => { setSafe(!safe); setN(PAGE); setCur(-1); }}>🛡 Hide danger ({nDanger})</Pick>
       </div>
       <div className="gu-noprint" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <input type="search" aria-label="Search company" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Company or ticker" style={{ ...sel, minWidth: 170 }} />
@@ -122,12 +127,13 @@ export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /
                       <div><b>{r.t}</b> <span style={{ color: R.dim, fontSize: 12 }}>{r.m === 'IN' ? 'India' : 'USA'}{e ? ` · ${e}` : ''}</span>{heldSet.has(keyOf(r)) && <> <Chip color={R.cyan}>You own it</Chip></>}</div>
                       <div style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.n}</div>
                       <div style={{ fontSize: 12, color: R.dim }}>{r.sec ?? 'Sector not known'}</div>
+                      <div style={{ marginTop: 3 }}><GuForensicChip f={forensic(r.m, r.t)} /></div>
                     </td>
                     <td style={{ ...td, minWidth: 230 }}>
                       <div><Chip color={KIND_TONE[r.k]}>{KIND_WORD[r.k]}</Chip> <span style={{ fontSize: 12, color: R.dim }}>{day(r.d)}{r.newer ? ` · newer guidance ${day(r.newer)}` : ''}</span></div>
                       <div style={{ marginTop: 3 }}>{changeText(r)}</div>
                       {r.ch.length > 1 && <div style={{ fontSize: 12, color: R.dim }}>+{r.ch.length - 1} more {r.ch.length === 2 ? 'measure' : 'measures'}</div>}
-                      {(r.fl.includes('big') || r.fl.includes('one-off') || r.fl.includes('deal') || r.fl.includes('currency')) && <div style={{ fontSize: 12, color: R.amber }}>{r.fl.includes('big') ? 'Unusually large: check the source' : r.fl.includes('one-off') ? 'Text names a one-off item' : r.fl.includes('deal') ? 'Text names a deal' : 'Text names currency'}</div>}
+                      {(r.fl.includes('big') || r.fl.includes('one-off') || r.fl.includes('deal') || r.fl.includes('currency')) && <div style={{ fontSize: 12, color: R.amber }}>{r.fl.includes('big') ? 'Unusually large: check it' : r.fl.includes('one-off') ? 'Text names a one-off item' : r.fl.includes('deal') ? 'Text names a deal' : 'Text names currency'}</div>}
                     </td>
                     <td style={{ ...td, whiteSpace: 'nowrap' }}><b style={{ color: tone(c?.d) }}>{sgn(c?.d, c?.pct ? ' pts' : '%')}</b>{c?.pct && c.e != null && <div style={{ fontSize: 12, color: R.dim }}>{sgn(c.e)} effect</div>}</td>
                     <td style={{ ...td, whiteSpace: 'nowrap' }}><div><span style={{ color: R.dim, fontSize: 12 }}>2 days </span><b style={{ color: tone(r.px?.react) }}>{sgn(r.px?.react)}</b></div><div><span style={{ color: R.dim, fontSize: 12 }}>since </span><b style={{ color: tone(r.px?.sinceA) }}>{sgn(r.px?.sinceA)}</b></div></td>

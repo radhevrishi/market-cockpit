@@ -6,8 +6,8 @@ export const GU_WORKSPACES: ReadonlyArray<{ id: GuWorkspace; label: string; hint
   { id: 'board', label: 'Raise board', hint: 'Every raise, cut and repeat of 120 days, ranked with its reasons, and what the shares did afterwards.' },   // zzz1429
   { id: 'focus', label: 'Focus', hint: 'The companies to look at first: a guidance raise and/or 30%+ growth guided, with fair value and scores.' },
   { id: 'changes', label: 'Guidance changes', hint: 'Formal raises in the chosen time window, each with its full check.' },
-  { id: 'active', label: 'Active guidance', hint: 'Every guidance still in force (company and segment targets), ranked by trust and horizon, with a full search.' },
-  { id: 'review', label: 'Coverage & review', hint: 'Names not read yet, questionable points, the review queue and how much of the market was read.' },
+  { id: 'active', label: 'Active guidance', hint: 'Every guidance still in force (company and segment targets), with a full search.' },
+  { id: 'review', label: 'Coverage & review', hint: 'Companies not read yet, open points and how much of the market was read.' },
   { id: 'all', label: 'Everything', hint: 'All sections on one page.' },
 ];
 export const GU_WS_KEY = 'mc:gu-workspace:v2';

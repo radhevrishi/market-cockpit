@@ -205,7 +205,7 @@ export function buildFocusList(groups: GuHighGrowthGroups | null | undefined, ev
 /** zzz1122 — "Guides 134.1% growth" for a growth WE worked out read as a company target: a derived growth says "implied". */
 function growthWhy(r: FocusRow): string {
   return r.growthTrust === 'derived' || r.growthType === 'DERIVED'
-    ? `Implied ${r.growthPct}% growth — worked out from the company’s own numbers, not a stated target`
+    ? `${r.growthPct}% growth to the target`
     : `Guides ${r.growthPct}% growth`;
 }
 
@@ -232,8 +232,8 @@ export function derivedGrowthIssue(r: Pick<FocusRow, 'market' | 'growthPct' | 'g
   if (base == null || lo == null || hi == null) return null;
   const fmt = (v: number) => (r.market === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(2)}B` : `$${Math.round(v)}M`);
   const vsReported = ((lo + hi) / 2 / salesBase - 1) * 100;
-  if (base < 0.5 * salesBase) return `worked out from a base of ${fmt(base)} for ${d.basePeriod}, but the company reports yearly revenue of about ${fmt(salesBase)} — the base looks like a part of the year; against reported revenue the target is ${vsReported >= 0 ? '+' : ''}${Math.round(vsReported)}%`;
-  if ((r.growthPct ?? 0) >= 100 && vsReported < 0.5 * (r.growthPct ?? 0)) return `a ${r.growthPct}% jump worked out from company numbers, but the target is only ${vsReported >= 0 ? '+' : ''}${Math.round(vsReported)}% above the yearly revenue the company reports (${fmt(salesBase)})`;
+  if (base < 0.5 * salesBase) return `growth from a base of ${fmt(base)} for ${d.basePeriod}, but the company reports yearly revenue of about ${fmt(salesBase)} — the base looks like a part of the year; against reported revenue the target is ${vsReported >= 0 ? '+' : ''}${Math.round(vsReported)}%`;
+  if ((r.growthPct ?? 0) >= 100 && vsReported < 0.5 * (r.growthPct ?? 0)) return `a ${r.growthPct}% jump, but the target is only ${vsReported >= 0 ? '+' : ''}${Math.round(vsReported)}% above the yearly revenue the company reports (${fmt(salesBase)})`;
   return null;
 }
 /** Pure: rows with a growth that fails the check lose that growth (a row with a raise stays, on its raise only); the held rows are listed. */

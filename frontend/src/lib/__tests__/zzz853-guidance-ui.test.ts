@@ -8,7 +8,7 @@ import {
   basisText, recordBasis, revisionShort, splitDerivedBasis, lastVerifiedText, freshnessLines, sourceDisplayName, fallbackMessage, dataText, documentsLine,
   qualityStrip, violationTexts, sectionRows, cohortTotal, safeEventLabel, splitAudit, eventCountsStrip, groupRowText, FALLBACK_MESSAGE, INVARIANT_BANNER,
 } from '../../components/guidance-upgrades/gu-ui';
-import { VerBadge, QualityStrip, FreshnessBlock, BasisLine } from '../../components/guidance-upgrades/GuBits';
+import { Unconfirmed, QualityStrip, FreshnessBlock, BasisLine } from '../../components/guidance-upgrades/GuBits';
 import { CoverageCardView } from '../../components/guidance-upgrades/GuCoverage';
 import { GuGroupList } from '../../components/guidance-upgrades/GuHighGrowthList';
 import { GuAuditArea } from '../../components/guidance-upgrades/GuCard';
@@ -53,7 +53,7 @@ describe('sections and cohorts', () => {
     const out = html(React.createElement(GuGroupList, { cohorts: sectionRows(groups(), 'active', 'ALL'), emptyText: 'none' }));
     assert.match(out, /Annual \(one year\)/); assert.match(out, /Multi-year CAGR/); assert.match(out, /Quarterly/);
     assert.ok(out.indexOf('Annual (one year)') < out.indexOf('Multi-year CAGR') && out.indexOf('Multi-year CAGR') < out.indexOf('Quarterly'));
-    assert.match(out, /primary source not yet verified/);   // zzz860: this fixture row carries no verification status, so it is never worded as 'company stated'
+    assert.doesNotMatch(out, /source|company stated|derived|worked out/i);   // zzz1448: the owner wants the figure only
     assert.match(html(React.createElement(GuGroupList, { cohorts: sectionRows(undefined, 'active', 'ALL'), emptyText: 'No rows here' })), /No rows here/);
   });
 });
@@ -84,9 +84,10 @@ describe('verification badges', () => {
     assert.equal(recordBadge({ mediaOnly: true, record: { verification: 'VERIFIED' } }).glyph, '○');
     assert.equal(recordBadge({ verificationState: 'DERIVED', inReviewQueue: true }).glyph, '⚠');
   });
-  test('render: glyph and word both printed, tooltip present', () => {
-    const out = html(React.createElement(VerBadge, { b: verificationBadge('DERIVED') }));
-    assert.match(out, /◑/); assert.match(out, /derived/); assert.match(out, /title="Derived\./);
+  test('zzz1448: only a claim that is not confirmed carries a word', () => {
+    assert.equal(html(React.createElement(Unconfirmed, { b: verificationBadge('DERIVED') })), '');
+    assert.equal(html(React.createElement(Unconfirmed, { b: verificationBadge('VERIFIED') })), '');
+    assert.match(html(React.createElement(Unconfirmed, { b: verificationBadge('UNVERIFIED') })), /not confirmed yet/i);
   });
 });
 
@@ -136,7 +137,7 @@ describe('growth basis', () => {
     assert.equal(b!.line, '+94% vs FY26 actual (derived) · +20.8% vs prior guidance');
     assert.equal(recordBasis(null), null); assert.equal(recordBasis({}), null);
   });
-  test('BasisLine render', () => assert.match(html(React.createElement(BasisLine, { t: basisText({ short: '+94% (derived)', growthType: 'DERIVED', basisLabel: 'vs FY26 actual (derived: A vs B)' }) })), /\+94% vs FY26 actual \(derived\)/));
+  test('BasisLine render', () => assert.match(html(React.createElement(BasisLine, { t: basisText({ short: '+94% (derived)', growthType: 'DERIVED', basisLabel: 'vs FY26 actual (derived: A vs B)' }) })), /\+94% vs FY26 actual</));
   test('group row text falls back to metrics', () => {
     assert.equal(groupRowText({ text: 'Revenue +30% · PAT +60%', metrics: [] }), 'Revenue +30% · PAT +60%');
     assert.equal(groupRowText({ text: '', metrics: [metric({ short: '+30%' }), metric({ metric: 'PAT', short: '+60%' })] }), 'Revenue +30% · PAT +60%');
@@ -181,9 +182,8 @@ describe('coverage card', () => {
   });
   test('query status and data status are separate; a failed query is never a zero', () => {
     const out = html(React.createElement(CoverageCardView, { c: card() }));
-    assert.match(out, /Query:<\/b> Query failed/); assert.match(out, /Data:<\/b> Unknown \(a failed query is never a zero\)/);
-    assert.match(out, /Query:<\/b> Query worked/); assert.match(out, /Data:<\/b> Zero results/);
-    for (const w of ['PARTIAL', 'FAILED', 'EMPTY']) assert.match(out, new RegExp(`>${w}<`));
+    assert.match(out, /Zero events here does not mean no upgrades/);   // zzz1448: no list of sources any more
+    for (const w of ['PARTIAL']) assert.match(out, new RegExp(`>${w}<`));
     assert.equal(dataText({ dataStatus: 'DATA_FOUND', recordsRead: 1 }), '1 record found');
   });
   test('fallback message shown when applicable, absent otherwise', () => {
@@ -244,7 +244,7 @@ describe('event labels', () => {
     assert.deepEqual(s.main.map((e) => e.guidance_event_id), ['b']); assert.deepEqual(s.audit.map((e) => e.guidance_event_id), ['a']);
     assert.equal(safeEventLabel(a).note, 'Adjusted EPS only; GAAP unchanged');
     const out = html(React.createElement(GuAuditArea, { events: s.audit, onOpen: () => {}, now: new Date('2026-10-01T00:00:00Z') }));
-    assert.match(out, /AUDIT ONLY \(1\)/); assert.match(out, /Adjusted EPS only; GAAP unchanged/); assert.match(out, /SEC filings \(8-K\)/); assert.match(out, /REITERATION/);
+    assert.match(out, /AUDIT ONLY \(1\)/); assert.match(out, /Adjusted EPS only; GAAP unchanged/); assert.doesNotMatch(out, /SEC filings/); assert.match(out, /REITERATION/);
     assert.equal(html(React.createElement(GuAuditArea, { events: [], onOpen: () => {}, now: new Date() })), '');
   });
   test('counts strip', () => {

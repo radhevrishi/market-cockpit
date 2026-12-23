@@ -59,7 +59,7 @@ describe('structure', () => {
   });
   test('unverified cards render no decision', () => {
     const bits = read('components/guidance-upgrades/GuBits.tsx');
-    assert.match(bits, /if \(!showsDecision\(e\)\) return <Chip[^>]*>UNVERIFIED<\/Chip>/);
+    assert.match(bits, /if \(!showsDecision\(e\)\) return <Chip[^>]*>NOT CONFIRMED<\/Chip>/);
     assert.match(read('components/guidance-upgrades/GuCard.tsx'), /!verified && <UnverifiedBanner/);
     assert.equal(showsDecision(ev({ verification: 'UNVERIFIED' })), false);
     assert.equal(showsDecision(ev({ primaryAvailable: false })), false);

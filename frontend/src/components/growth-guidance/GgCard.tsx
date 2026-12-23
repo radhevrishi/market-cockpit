@@ -2,7 +2,7 @@
 // zzz846 — the company card: the short facts only. Detail lives in the drawer.
 import React from 'react';
 import type { GgCompany } from '@/lib/growth-guidance-types';
-import { CATALYST_LABEL, NOT_ESTABLISHED, QUALITY_LABEL, fmtGrowth, isAnalyst, isMuted, pointFor, verificationText } from '@/lib/growth-guidance-format';
+import { CATALYST_LABEL, NOT_ESTABLISHED, fmtGrowth, isAnalyst, isMuted, pointFor } from '@/lib/growth-guidance-format';
 import { R, box, tint } from './gg-tokens';
 import { Chip, ConflictBanner, Field, HeldChip, KindChip, MarketTag, NotVerifiedBanner, OrganicChip, StatusDotView, ValidityChip } from './GgBits';
 
@@ -29,7 +29,6 @@ export function GgCard({ c, onOpen, unverified }: { c: GgCompany; onOpen: (id: s
         <Field label={`${c.primary?.period || 'Period'} revenue growth`}>{fmtGrowth(pointFor(c, 'REVENUE'))}</Field>
         <Field label="PAT growth">{fmtGrowth(pointFor(c, 'PAT'))}</Field>
         <Field label="Driver">{driver}</Field>
-        <Field label="Evidence">{verificationText(c.verification)} · {QUALITY_LABEL[c.quality] ?? ''}</Field>
         <Field label="Duration">{c.guidanceDuration || NOT_ESTABLISHED}</Field>
         <Field label="Tracking"><StatusDotView c={c} /></Field>
         <Field label="Next proof">{c.nextProof || NOT_ESTABLISHED}</Field>

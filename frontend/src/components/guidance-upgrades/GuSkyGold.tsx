@@ -121,7 +121,7 @@ export function SkyBreakdownRow({ s, facts, cols }: { s: SkyScore; facts: SkyFac
           : <div style={{ fontSize: 12.5, color: R.dim }}>none found in the figures read (promoter pledge is not collected)</div>}
         </div>
         <div style={{ fontSize: 11.5, color: R.dim }}>
-          Figures: {facts ? `${facts.source}${facts.period ? `, latest quarter ${facts.period}` : ''}` : 'company figures not found — only the guidance checks could be read'}. Built on the “Identify Next SKY GOLD” framework: a big plan counts only when sales, margins, returns, cash and debt already back it.
+          {facts ? (facts.period ? `Latest quarter ${facts.period}.` : '') : 'Company figures not found: only the guidance checks could be read.'} Built on the “Identify Next SKY GOLD” framework: a big plan counts only when sales, margins, returns, cash and debt already back it.
         </div>
       </div>
     </td></tr>

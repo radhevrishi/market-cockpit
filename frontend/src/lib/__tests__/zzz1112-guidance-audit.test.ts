@@ -65,7 +65,7 @@ describe('G07 — loading, stale and failed states are told apart', () => {
   });
   test('budget block shown near the top, without raising the cap', () => {
     const t = verificationBlockLine({ available: false, unavailableReason: 'Monthly AI cap reached ($40.13 of $40) — raise AI_MONTHLY_CAP_USD in Railway to continue', queueSize: 738 }, NOW)!;
-    assert.match(t, /Verification paused: Monthly AI cap reached \(\$40\.13 of \$40\)\./); assert.match(t, /738 documents are waiting/); assert.match(t, /resets on 2026-11-01/);
+    assert.match(t, /Reading new guidance is paused: Monthly AI cap reached \(\$40\.13 of \$40\)\./); assert.match(t, /738 documents are waiting/); assert.match(t, /resets on 2026-11-01/);
     assert.doesNotMatch(t, /raise AI_MONTHLY_CAP_USD/);
     assert.equal(verificationBlockLine({ available: true }), null);
   });
@@ -200,13 +200,13 @@ describe('G09 + extras', () => {
     assert.equal(fmtRangeSide(10, 11, 12, ''), 'low 10 / mid 11 / high 12');
     assert.equal(cleanCoName('Cupid Ltd-$'), 'Cupid Ltd'); assert.equal(sourceDisplayName('Results press release (Cupid Ltd-$)'), 'Results press release (Cupid Ltd)');
   });
-  test('a worked-out growth says "Implied", a cut says so', () => {
+  test('zzz1448: a worked-out growth is never worded as "guides", a cut says so', () => {
     const g: any = { threshold: 30, cohorts: { ANNUAL: [
       { id: 'a', rank: 1, entityKey: 'S', company: 'Sahasra', ticker: 'SAHASRA', market: 'IN', cohort: 'ANNUAL', trust: 'derived', metrics: [], text: 'Revenue +134.1% (derived)', headline: { metric: 'REVENUE', compareValue: 134.1, growthType: 'DERIVED', period: 'FY27' }, sourceName: 's', sourceDate: '2026-09-19', sourceUrl: null },
       { id: 'b', rank: 2, entityKey: 'P', company: 'Piccadily', ticker: 'PICCADIL', market: 'IN', cohort: 'ANNUAL', trust: 'verified', metrics: [], text: 'Revenue +60%', headline: { metric: 'REVENUE', compareValue: 60, period: 'FY27', revisionVsPriorGuidance: '-5 pp vs prior guidance' }, sourceName: 's', sourceDate: '2026-08-17', sourceUrl: null },
     ], MULTI_YEAR_CAGR: [], QUARTERLY: [] }, trust: {}, counts: {} };
     const rows = buildFocusList(g, [], NOW, 10);
-    assert.match(rows.find((x) => x.ticker === 'SAHASRA')!.why, /^Implied 134\.1% growth — worked out from the company’s own numbers, not a stated target/);
+    assert.match(rows.find((x) => x.ticker === 'SAHASRA')!.why, /^134\.1% growth to the target/);
     assert.match(rows.find((x) => x.ticker === 'PICCADIL')!.why, /lower than its earlier guidance \(-5 pp\)/);
   });
 });

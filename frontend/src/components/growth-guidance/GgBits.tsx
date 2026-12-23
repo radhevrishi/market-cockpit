@@ -2,7 +2,7 @@
 // zzz846 — small presentational pieces for Growth Guidance.
 import React from 'react';
 import type { GgCompany } from '@/lib/growth-guidance-types';
-import { ANALYST_MARKER, CAP_LABEL, MARKET_LABEL, ORGANIC_LABEL, VALIDITY_LABEL, isAnalyst, kindLabel, statusOf, verificationText, STATUS_LEGEND } from '@/lib/growth-guidance-format';
+import { ANALYST_MARKER, CAP_LABEL, MARKET_LABEL, ORGANIC_LABEL, VALIDITY_LABEL, isAnalyst, kindLabel, statusOf, STATUS_LEGEND } from '@/lib/growth-guidance-format';
 import { R, STATUS_COLOR, VALIDITY_COLOR, tint } from './gg-tokens';
 export { Chip, Field, btn } from '@/components/special-situations/RadarBits';
 import { Chip } from '@/components/special-situations/RadarBits';
@@ -10,7 +10,7 @@ import { Chip } from '@/components/special-situations/RadarBits';
 export function StatusDotView({ c, compact }: { c: Pick<GgCompany, 'reality' | 'verification'>; compact?: boolean }) {
   const s = statusOf(c);
   return (
-    <span title={`Tracking: ${s.label}. Evidence: ${verificationText(c.verification)}.`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', fontSize: 12, fontWeight: 800, color: STATUS_COLOR[s.colorKey] }}>
+    <span title={`Tracking: ${s.label}.`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', fontSize: 12, fontWeight: 800, color: STATUS_COLOR[s.colorKey] }}>
       <span aria-hidden>{s.dot}</span>{!compact && s.label}{compact && <span className="gg-printonly">{s.label}</span>}
     </span>
   );
@@ -54,7 +54,7 @@ export function ConflictBanner({ c }: { c: GgCompany }) {
   if (!c.conflict) return null;
   return (
     <div role="note" style={{ border: `1px dashed ${R.amber}`, background: tint(R.amber, 10), color: R.text, borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700 }}>
-      SOURCE CONFLICT. {c.conflict.primary} vs {c.conflict.other}. {c.conflict.note}
+      FIGURES DIFFER. {c.conflict.primary} vs {c.conflict.other}. {c.conflict.note}
     </div>
   );
 }
@@ -62,7 +62,7 @@ export function ConflictBanner({ c }: { c: GgCompany }) {
 export function NotVerifiedBanner() {
   return (
     <div role="note" style={{ border: `1px dashed ${R.amber}`, background: tint(R.amber, 10), color: R.text, borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700 }}>
-      NOT VERIFIED. Only secondary sources mention this. No company filing, release or call confirms it yet.
+      NOT CONFIRMED YET.
     </div>
   );
 }

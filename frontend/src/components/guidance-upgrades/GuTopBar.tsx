@@ -44,7 +44,7 @@ export function GuTopBar(p: {
     ['In my book', p.bookLoaded ? p.inBookCount : null, 'Companies you hold', null],
   ] : [
     ['Detected', s?.detected ?? null, 'Guidance mentions found in the feeds', fmtMarketCounts(bm, 'detected')],
-    ['Verified', s?.verified ?? null, 'Backed by a company filing, release or transcript', fmtMarketCounts(bm, 'verified')],
+    ['Confirmed', s?.verified ?? null, 'Raises that passed every check', fmtMarketCounts(bm, 'verified')],
     ['Material', s?.material ?? null, 'Big enough to change earnings in a way that matters', fmtMarketCounts(bm, 'material')],
     ['Expectation positive', s?.expectationPositive ?? null, 'Guidance is above what the market expected', fmtMarketCounts(bm, 'expectationPositive')],
     ['In my book', p.bookLoaded ? p.inBookCount : null, 'Companies you hold', null],

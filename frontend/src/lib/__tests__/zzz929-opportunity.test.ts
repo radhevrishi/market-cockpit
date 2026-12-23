@@ -256,7 +256,7 @@ describe('facts and wiring', () => {
   test('the page has the Opportunity sort and both new columns in both tables, default order unchanged', () => {
     const s = read('components/guidance-upgrades/GuFocusList.tsx');
     assert.equal((s.match(/<OppHead /g) || []).length, 2);
-    assert.equal((s.match(/'EPS estimate \(fixed shares\)'/g) || []).length, 2);
+    assert.equal((s.match(/'EPS growth'/g) || []).length, 2);
     assert.equal((s.match(/\{oppCell\(r\)\}/g) || []).length, 1); assert.equal((s.match(/\{figuresCells\(r\)\}/g) || []).length, 2);   // zzz1047f: both tables go through figuresCells
     assert.match(s, /useState<SortBy>\('conv'\)/);   // zzz1330: the default order is now the decision order (top setups first)
     assert.match(s, /byOpp\(raisedAll, opps\)/); assert.match(s, /byOpp\(growthAll, opps\)/);

@@ -8,9 +8,9 @@ import {
   type UniverseMetric, type UniverseScope,
 } from '@/lib/guidance-upgrades-format';
 import type { GgCompany } from '@/lib/growth-guidance-types';
-import { R, box, tint } from './gu-tokens';
+import { R, box } from './gu-tokens';
 import { btn } from './GuBits';
-import { VIEW_HINT, VIEW_ORDER, expiryLine, excludedWhy, reasonCountsLine, sourceDisplayName, viewCountsLine, viewLabel, type GuView } from './gu-ui';
+import { VIEW_HINT, VIEW_ORDER, expiryLine, excludedWhy, reasonCountsLine, viewCountsLine, viewLabel, type GuView } from './gu-ui';
 import { GuUniverseList } from './GuUniverseList';
 import { ageText } from '@/lib/gu-client-cache';
 import { universeStatusLine, useGuUniverse } from './useGuUniverse';
@@ -106,7 +106,7 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 3 }}>
                   <CappedList inList color={R.dim} items={(data.inactive || []).filter((x) => scope === 'ALL' || scope === 'MY_BOOK' || (scope === 'INDIA' ? x.market === 'IN' : x.market === 'US'))} render={(x, i) => (
                     <li key={`${x.entityKey}-${i}`} className="gu-card" style={box({ padding: '5px 10px', fontSize: 13 })}>
-                      <b>{x.company}</b> — {x.display} <span style={{ color: R.dim }}>{x.period} · {x.expiryReason || x.status}{x.sourceName ? ` · ${sourceDisplayName(x.sourceName)}` : ''}</span>
+                      <b>{x.company}</b> — {x.display} <span style={{ color: R.dim }}>{x.period} · {x.expiryReason || x.status}</span>
                     </li>
                   )} />
                 </ul>
