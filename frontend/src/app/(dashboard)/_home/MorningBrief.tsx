@@ -114,10 +114,11 @@ const Empty = ({ children }: { children: ReactNode }) => <div style={{ fontSize:
 const Loading = ({ what }: { what: string }) => <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)', padding: '4px 0' }}>Reading {what}…</div>;
 function Line({ left, right, sub, color, href }: { left: ReactNode; right?: ReactNode; sub?: ReactNode; color?: string; href?: string }) {
   const body = (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 10px', padding: '6px 0', borderTop: '1px solid var(--mc-border-1)', alignItems: 'baseline' }}>
-      <div style={{ fontSize: 15, fontWeight: 800, color: color || 'var(--mc-text-1)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{left}</div>
-      <div style={{ fontSize: 14.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{right}</div>
-      {sub ? <div style={{ gridColumn: '1 / -1', fontSize: 14, color: 'var(--mc-text-3)', marginTop: 1, lineHeight: 1.35 }}>{sub}</div> : null}
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 10px', padding: '6px 0', borderTop: '1px solid var(--mc-border-1)', alignItems: 'baseline' }}>
+      {/* zzz1447 — on a phone the figures go under the name; before, the name was cut to "…" */}
+      <div style={{ flex: '1 1 190px', fontSize: 15, fontWeight: 800, color: color || 'var(--mc-text-1)', minWidth: 0, overflowWrap: 'anywhere' }}>{left}</div>
+      <div style={{ marginLeft: 'auto', maxWidth: '100%', fontSize: 14.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{right}</div>
+      {sub ? <div style={{ flex: '1 1 100%', fontSize: 14, color: 'var(--mc-text-3)', marginTop: 1, lineHeight: 1.35 }}>{sub}</div> : null}
     </div>
   );
   return href ? <NavLink href={href} style={{ textDecoration: 'none', display: 'block' }}>{body}</NavLink> : body;

@@ -328,7 +328,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
                   <div style={{ display: 'flex', gap: 7, alignItems: 'baseline', minWidth: 0 }}>
                     <span style={{ fontSize: 13.5 }}>{flag(r.region)}</span>
                     <NavLink href={`/command-center?symbol=${encodeURIComponent(r.ticker)}&market=${r.region === 'US' ? 'US' : 'IN'}`} style={{ fontWeight: 900, fontSize: 15.5, color: 'var(--mc-text-1)', textDecoration: 'none', flexShrink: 0 }}>{r.ticker}</NavLink>
-                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span>
+                    <span style={{ fontSize: 13.5, color: 'var(--mc-text-3)', minWidth: 0, overflowWrap: 'anywhere' }}>{r.company && r.company !== r.ticker ? r.company : ''}</span>
                     {mine ? <span style={{ ...chip(MINE_CHIP[mine][1], MINE_CHIP[mine][2]), flexShrink: 0 }}>{MINE_CHIP[mine][0]}</span> : null}
                     <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--mc-text-4)', whiteSpace: 'nowrap', flexShrink: 0 }}>{capTxt(r.region, r.mcap)}{Number.isFinite(at) ? ` · ${ago(Date.now() - at)}` : ''}</span>
                   </div>
