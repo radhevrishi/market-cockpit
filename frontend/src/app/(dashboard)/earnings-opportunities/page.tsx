@@ -13,6 +13,7 @@
 // getting correct data'.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import ResultsBoard from '@/components/results/ResultsBoard';
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
@@ -94,7 +95,12 @@ const TIER_META: Record<EarningsTier, { label: string; color: string; icon: stri
   AVOID:       { label: 'AVOID',       color: '#EF4444', icon: '🔴', tagline: 'Fundamental or technical hard-fails — not long-trade candidates' },
 };
 
+/** zzz1455 — the page opens on the ranked season list; the detailed cards (day view, all filters, tools) open from its button. */
 export default function EarningsOpportunitiesPage() {
+  return <ResultsBoard market="IN" mode="opportunities" page cards={() => <EarningsOpportunitiesCards />} />;
+}
+
+function EarningsOpportunitiesCards() {
   const [viewMode, setViewMode] = useState<ViewMode>('CALENDAR');
   // PATCH 1017 — ELITE-only / PEAD / MULTIBAGGER filters
   const [eliteOnly, setEliteOnly] = useState(false);

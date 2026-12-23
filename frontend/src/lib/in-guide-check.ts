@@ -129,7 +129,7 @@ const aiKeyOf = (r: any): string | null => {
 };
 
 /** The served India day with `guide_line` on every row and lowered-guidance top-tier rows moved to MIXED. Never throws. */
-export async function overlayInGuideLines(payload: any): Promise<any> {
+export async function overlayInGuideLines(payload: any, o: { /** a pass over the whole season must not refill the reader's to-do list (zzz1455) */ quiet?: boolean } = {}): Promise<any> {
   if (!payload?.by_tier) return payload;
   try {
     const rows = rowsOf(payload);
@@ -184,7 +184,7 @@ export async function overlayInGuideLines(payload: any): Promise<any> {
       return { extracts, ai: k ? _ai.get(k)?.v ?? null : null, standing, pending, announced };
     };
     const out = applyInGuideLines(payload, storedFor);
-    void notePriority(out).catch(() => null);
+    if (!o.quiet) void notePriority(out).catch(() => null);
     return out;
   } catch {
     // the stores could not be read: the line still comes from the card's own text

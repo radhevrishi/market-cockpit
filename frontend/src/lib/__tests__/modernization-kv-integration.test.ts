@@ -15,7 +15,8 @@ function runKv(body: string, configured = false) {
     writeFileSync(join(root, 'node_modules/@upstash/redis/package.json'), '{"type":"module","exports":"./index.js"}');
     writeFileSync(join(root, 'node_modules/@upstash/redis/index.js'), 'export class Redis { async set() { globalThis.remoteWrites++; if (globalThis.rejectWrite) throw new Error("transport failed"); return globalThis.noAck ? null : "OK"; } }');
     const source = readFileSync(fileURLToPath(new URL('../kv.ts', import.meta.url)), 'utf8');
-    writeFileSync(join(root, 'kv.ts'), source.replace("from './kv-memory'", "from './kv-memory.ts'").replace("from './kv-versioned'", "from './kv-versioned.ts'").replace("from './kv-read-cache'", "from './kv-read-cache.ts'").replace("from './kv-pg'", "from './kv-pg.ts'"));
+    writeFileSync(join(root, 'kv.ts'), source.replace("from './kv-memory'", "from './kv-memory.ts'").replace("from './kv-versioned'", "from './kv-versioned.ts'").replace("from './kv-read-cache'", "from './kv-read-cache.ts'").replace("from './kv-pg'", "from './kv-pg.ts'").replace("from './graded-dirty'", "from './graded-dirty.ts'"));
+    copyFileSync(fileURLToPath(new URL('../graded-dirty.ts', import.meta.url)), join(root, 'graded-dirty.ts'));   // zzz1455
     copyFileSync(fileURLToPath(new URL('../kv-pg.ts', import.meta.url)), join(root, 'kv-pg.ts'));   // zzz1230
     copyFileSync(fileURLToPath(new URL('../kv-read-cache.ts', import.meta.url)), join(root, 'kv-read-cache.ts'));
     copyFileSync(fileURLToPath(new URL('../kv-memory.ts', import.meta.url)), join(root, 'kv-memory.ts'));

@@ -859,6 +859,9 @@ function writeUsConviction(map: Record<string, UsConvictionEntry>) {
   }
 }
 
+/** zzz1455 — store a whole reconciled list (lib/bench-sync) and tell every page that reads it. */
+export function storeUsConvictionMap(map: Record<string, UsConvictionEntry>): void { writeUsConviction(map); emit(); }
+
 export function readUsConvictionBin(): UsConvictionEntry[] {
   if (typeof window === 'undefined') return [];
   try {

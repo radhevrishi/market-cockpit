@@ -33,6 +33,7 @@ import { regradeIndiaDayPayload, versionOfGradedKey } from '@/lib/india-regrade'
 import { gradeIndiaRow as gradeRow, gradeIndiaRowExplained, deriveQuarterLabel } from '@/lib/india-grade';
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 import { overlayInGuideLines, prewarmInGuideIndex } from '@/lib/in-guide-check';   // zzz975
+import { withReactionDay } from '@/lib/results-book-server';   // zzz1455
 import { shownEarlierIndex, moveShownEarlier } from '@/lib/india-shown-earlier';   // zzz1264
 import { COVER_ASK_KEY, endOfLabel, storedFigures } from '@/lib/india-coverage';   // zzz1450
 import { cachedRoute, defaultCacheable, forgetCachedRoute } from '@/lib/server-memo';   // zzz1053
@@ -1684,6 +1685,7 @@ async function gradedOverlayGET(req: Request): Promise<Response> {
     let out = await overlayInGuideLines(body);
     // zzz1264 — one card per company per quarter, also on days stored before the rule covered the whole season
     try { const d = new URL(req.url).searchParams.get('date') || ''; if (/^\d{4}-\d{2}-\d{2}$/.test(d)) out = moveShownEarlier(out, await shownEarlierIndex(d)); } catch { /* the day is served as stored */ }
+    out = await withReactionDay(out);   // zzz1455 — first-day move of the session that traded on the result
     const headers = new Headers(res.headers);
     headers.delete('content-length');
     return NextResponse.json(out, { status: res.status, headers });

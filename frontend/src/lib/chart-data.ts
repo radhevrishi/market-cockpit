@@ -315,6 +315,19 @@ export function seriesAgeMs(market: Market, ticker: string, range: DataRange, ex
   return hit?.data ? Math.max(0, Date.now() - hit.at) : 0;
 }
 
+/** zzz1455 — two years of daily bars for a one-off calculation over many companies (results book): uses a copy already in memory, else
+ *  asks the feed once and keeps nothing, so a pass over hundreds of names neither pushes the charts out of memory nor fills the database. */
+export async function dailySeriesOnce(market: Market, ticker: string): Promise<DailySeries | null> {
+  const now = Date.now(), hit = _cache.get(`${market}:${ticker}:2y:auto`);
+  let raw = hit?.data && now - hit.at < OK_TTL_MS ? hit.data : fromLonger(market, ticker, '2y', undefined, now);
+  const bse = !raw && market === 'IN' && isBseCode(ticker) ? await bseChartSymbol(ticker) : null;
+  for (const sym of raw ? [] : bse ? [bse] : market === 'IN' && isBseCode(ticker) ? [`${ticker}.BO`] : yahooSymbolsFor(market, ticker)) { raw = await fetchYahooDaily(sym, '2y'); if (raw) break; }
+  if (!raw?.bars?.length || market !== 'IN') return raw;
+  const { adjustIndiaGaps } = await import('./exit-rule');
+  const a = adjustIndiaGaps(raw.bars);
+  return a.adjusted.length ? { ...raw, bars: a.bars, adjustedFor: a.adjusted } : raw;
+}
+
 /** zzz1338 — every daily series the app serves (charts, screener pages, exit rule, results…): for India, prices adjusted for an
  *  unadjusted corporate action (an overnight jump of 30%+ — Indian stocks cannot move that much in a session; HEGAM 728 → 260 on
  *  7 Sep 2026 left every chart, average and stage wrong) and recent sessions Yahoo left out filled from NSE's own price files

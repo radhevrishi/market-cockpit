@@ -17,6 +17,7 @@
 // XBRL, rather than pretending they don't exist.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import ResultsBoard from '@/components/results/ResultsBoard';
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
@@ -215,7 +216,12 @@ function cacheable(p: UsPayload): boolean {
   return true;
 }
 
+/** zzz1455 — the page opens on the ranked season list; the detailed cards (day view, all filters, tools) open from its button. */
 export default function UsEarningsOpportunitiesPage() {
+  return <ResultsBoard market="US" mode="opportunities" page cards={() => <UsEarningsOpportunitiesCards />} />;
+}
+
+function UsEarningsOpportunitiesCards() {
   const today = etToday();
   const [date, setDate] = useState<string>(() => {
     // A remembered date that was "today" when saved reopens on TODAY — the page

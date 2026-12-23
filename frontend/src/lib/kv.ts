@@ -17,6 +17,7 @@
  */
 
 import { Redis } from '@upstash/redis';
+import { noteGradedWrite } from './graded-dirty';
 import { gzipSync, gunzipSync, gzip } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { MemoryKvStore } from './kv-memory';
@@ -574,6 +575,7 @@ function forgetExtractCopy(key: string): void {
 }
 export async function kvSet(key: string, value: any, ttlSeconds?: number): Promise<void> {
   forgetExtractCopy(key);
+  noteGradedWrite(key);   // zzz1455 — the results book re-reads this day
   const original = value;
   const serialized = typeof value === 'string' ? value : JSON.stringify(value);
 

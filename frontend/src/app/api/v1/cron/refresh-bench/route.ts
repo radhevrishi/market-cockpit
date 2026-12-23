@@ -16,6 +16,7 @@ import { kvGet, kvSet, kvMGet, kvExistsMany } from '@/lib/kv';
 import { scanGradedDays, mergePartial, boundEntries } from '@/lib/bench-scan';
 import { verifyCronSecret } from '@/lib/verifyAuth';
 import { gradedKeyCandidates, GRADED_CACHE_VERSION } from '@/lib/graded-cache-key';
+import { runBookPass } from '@/lib/results-book-server';
 import { withCurrentIndiaRules } from '@/lib/india-regrade';
 
 export const runtime = 'nodejs';
@@ -74,6 +75,13 @@ export async function GET(req: Request) {
       { error: auth.reason },
       { status: auth.reason.includes('not configured') ? 503 : 401 },
     );
+  }
+
+  // zzz1455 — the list is written by the results book (whole season, with the names that left taken off). The 60-day scan below stays as
+  // the fallback when the book could not be read (?scan=1 forces it).
+  if (new URL(req.url).searchParams.get('scan') !== '1') {
+    const r = await runBookPass('IN', { anchorMs: 20_000, anchorMax: 60 }).catch(() => null);
+    if (r && r.top >= 20 && !r.unread) return NextResponse.json({ ok: true, built_by: 'results-book', total: r.top, ...r });
   }
 
   // zzz919 — batched scan (see lib/bench-scan.ts): one EXISTS pipeline over all

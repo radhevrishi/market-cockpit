@@ -657,6 +657,13 @@ export function replaceConvictionFields(patches: Array<{ ticker: string; patch: 
   return count;
 }
 
+/** zzz1455 — store a whole reconciled list (lib/bench-sync) and tell every page that reads it. */
+export function storeConvictionMap(map: Record<string, ConvictionEntry>): void {
+  if (typeof window === 'undefined') return;
+  writeConvictionBeats(map);
+  window.dispatchEvent(new CustomEvent('conviction-beats:updated'));
+}
+
 /** Clear all entries (rarely used — admin reset) */
 export function clearConvictionBeats() {
   if (typeof window === 'undefined') return;

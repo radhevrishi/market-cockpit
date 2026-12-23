@@ -42,6 +42,7 @@ import { NextResponse } from 'next/server';
 import { kvGet, kvSet } from '@/lib/kv';
 import { verifyCronSecret } from '@/lib/verifyAuth';
 import { gunzipSync } from 'zlib';
+import { runBookPass } from '@/lib/results-book-server';
 import { US_ENGINE_VERSION } from '@/lib/us-engine-version';
 
 export const runtime = 'nodejs';
@@ -93,6 +94,12 @@ export async function GET(req: Request) {
   if (!auth.ok) {
     return NextResponse.json({ error: auth.reason },
       { status: auth.reason.includes('not configured') ? 503 : 401 });
+  }
+
+  // zzz1455 — written by the results book; the walk below is the fallback (?scan=1 forces it)
+  if (new URL(req.url).searchParams.get('scan') !== '1') {
+    const r = await runBookPass('US', { anchorMs: 20_000, anchorMax: 60 }).catch(() => null);
+    if (r && r.top >= 20 && !r.unread) return NextResponse.json({ ok: true, built_by: 'results-book', total: r.top, ...r });
   }
 
   const byTicker = new Map<string, any>();

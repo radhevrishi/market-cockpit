@@ -27,6 +27,7 @@ import StockPassport from '@/components/StockPassport'; // zzz524 — global one
 import { getConvictionTickers, getConvictionList, readConvictionBin, getBenchSince } from '@/lib/conviction-beats';
 import { mergeIndiaBench } from '@/lib/fundamentals/universe';
 import { scheduleBookSync } from '@/lib/book-sync-client';
+import { startBenchSync } from '@/lib/bench-sync';
 import { startVaultSync } from '@/lib/user-vault-client';   // zzz883 — personal data copied to the server
 import { startTechRefresh } from './multibagger/tech-refresh';   // zzz1308 — Technicals rows kept current on every page
 import VaultSyncNotice from '@/components/VaultSyncNotice';
@@ -298,6 +299,8 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   useEffect(() => { setSidebarOpen(false); }, [pathname]);
   // zzz883: decisions, theses, ledgers, saved valuations, book and notes are copied to Postgres and restored on a new browser
   useEffect(() => startVaultSync(), []);
+  // zzz1455: Conviction Beats (both markets) in this browser follows the server list by itself, on every page
+  useEffect(() => startBenchSync(), []);
   useEffect(() => startTechRefresh(), []);
 
   // zzz1438: pages with their own ?ticker= (Charts, Stock Sheet, Options Ideas …) show the company themselves; the quick card opens

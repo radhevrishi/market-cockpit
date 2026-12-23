@@ -1,5 +1,7 @@
 'use client';
 
+import ResultsBoard from '@/components/results/ResultsBoard';
+import { syncBench } from '@/lib/bench-sync';
 import { fetchBenchShared } from '@/lib/bench-client';
 import { resolveFyYear } from '@/lib/calendar-dates';   // zzz897 — two-digit FY → nearest century (was `yy < 50 ? 20yy : 19yy`, wrong from 2050)
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -250,49 +252,11 @@ export default function WatchlistsPage() {
       if (cancelled || entries.length === 0) return;
       try { syncFromEarningsOps(entries); } catch {}
     };
-    scanRef.current = scan;
-    scan();
-    const interval = setInterval(scan, 30 * 60 * 1000);   // zzz883: 30 min (was 10); only the last 2 days are re-read
-    return () => { cancelled = true; scanRef.current = null; clearInterval(interval); };
+    scanRef.current = scan;   // zzz1455: only the "Rebuild" button walks the days now; the list itself follows the server (lib/bench-sync)
+    void syncBench('IN', true);
+    return () => { cancelled = true; scanRef.current = null; };
   }, []);
 
-  // zzz422 — merge the SERVER-authoritative Conviction bench (/api/v1/bench).
-  // The client self-scan above only catches dates THIS browser happened to
-  // open while they were healthy; the server bench is cron-maintained over 60
-  // days (refresh-bench) and holds every BLOCKBUSTER/STRONG the pipeline graded.
-  // Reading it here makes the tab complete regardless of local scan history
-  // (this is why RUBICON etc. were missing). Detail fields backfill from the
-  // graded self-scan on the same filing_date.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const j: any = await fetchBenchShared();   // zzz1343 — one shared read
-        if (!j) return;
-        const ents: any[] = Array.isArray(j?.entries) ? j.entries : [];
-        if (cancelled || ents.length === 0) return;
-        const mapped = ents
-          .filter((e: any) => e && e.ticker && (e.tier === 'BLOCKBUSTER' || e.tier === 'STRONG'))
-          .map((e: any) => {
-            let qParsed: 'Q1'|'Q2'|'Q3'|'Q4'|undefined; let fyParsed: number|undefined;
-            if (typeof e.quarter === 'string') {
-              const qm = e.quarter.match(/Q([1-4])/i); if (qm) qParsed = ('Q'+qm[1]) as any;
-              const fm = e.quarter.match(/FY\s?(\d{2})/i); if (fm) { const yy = parseInt(fm[1],10); fyParsed = resolveFyYear(yy); }
-            }
-            return {
-              ticker: e.ticker, company: e.company || e.ticker, tier: e.tier,
-              composite_score: e.composite_score ?? 0,
-              sales_yoy_pct: null, net_profit_yoy_pct: null, eps_yoy_pct: null,
-              filing_date: e.filing_date, sector: e.sector ?? null,
-              market_cap_cr: e.market_cap_cr ?? null, move_pct: e.move_pct ?? null,
-              ...(qParsed ? { quarter: qParsed } : {}), ...(fyParsed ? { fiscal_year: fyParsed } : {}),
-            };
-          });
-        if (!cancelled && mapped.length) { try { syncFromEarningsOps(mapped as any); } catch {} }
-      } catch {}
-    })();
-    return () => { cancelled = true; };
-  }, []);
   // zzz1410 — one merged list for the tab, its analytics and the decay watch; the names before the start date are kept apart so the tab can say what it hides
   const cbMerged = useMemo(() => mergeCbEntries(convictionEntries, serverBench), [convictionEntries, serverBench]);
   const cbShown = useMemo(() => cbMerged.filter(sinceOk), [cbMerged, sinceOk]);
@@ -704,6 +668,7 @@ export default function WatchlistsPage() {
 
       {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
+        <ResultsBoard market="IN" mode="conviction" cards={() => (
         <ConvictionBeatsPanel
           olderEntries={cbOlder}
           entries={cbShown /* zzz426 merge server bench — zzz811: shared with Portfolio Catalysts */}
@@ -735,6 +700,7 @@ export default function WatchlistsPage() {
           }}
           onShowAll={() => { setBenchSince(null); scanRef.current?.(); }}
         />
+        )} />
         <DecayWatch entries={cbShown} since={benchSince} />{/* zzz514 — moved below the panel per request */}
         </>
       ) : (

@@ -749,6 +749,10 @@ export const LIGHT_JOBS: readonly LightJob[] = [
   { name: 'allocation-breadth', crons: ['*/5 * * * *'], heartbeatEveryMin: 60,
     does: 'in-process: TradingView session breadth for the US paper allocation alert',
     run: async () => (await import('./allocation-breadth-server')).checkAllocationBreadth() },
+  // zzz1455 — the season's results of both markets in one list, kept current without opening a page (lib/results-book-server)
+  { name: 'results-book', crons: ['3-59/10 * * * *'], heartbeatEveryMin: 60,
+    does: 'in-process: lib/results-book-server (graded days written since the last pass, prices around results, change log, both Conviction Beats server lists; no AI)',
+    run: async () => (await import('./results-book-server')).resultsBookJob() },
   // price alerts (lib/alerts/engine): every minute Mon–Fri UTC + Saturday 00:00–01:59 UTC (US Friday after-hours); the job
   // returns at once (a clock test, no I/O) when neither NSE nor the US extended session is open.
   { name: 'price-alerts', crons: ['* * * * 1-5', '* 0-1 * * 6'], heartbeatEveryMin: 15,

@@ -19,6 +19,7 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import ResultsBoard from '@/components/results/ResultsBoard';
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
 import { PhoneMore } from '@/components/PhoneMore';
@@ -107,7 +108,12 @@ function driftState(e: UsConvictionEntry): 'DRIFTING' | 'FADING' | 'HOLDING' | '
   return 'HOLDING';
 }
 
+/** zzz1455 — the page opens on the ranked season list; the detailed cards (day view, all filters, tools) open from its button. */
 export default function UsConvictionBeatsPage() {
+  return <ResultsBoard market="US" mode="conviction" page cards={() => <UsConvictionBeatsCards />} />;
+}
+
+function UsConvictionBeatsCards() {
   const [entriesRaw, setEntries] = useState<UsConvictionEntry[]>([]);
   // zzz1068 — debt ÷ equity from the stock-screener snapshot on every entry (card chip, D/E filter, table, CSV)
   const entriesDe = useDebtEquityEntries(entriesRaw, 'US');
