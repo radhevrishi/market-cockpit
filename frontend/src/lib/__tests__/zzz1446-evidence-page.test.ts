@@ -70,5 +70,8 @@ test('a change the Raise board cannot confirm is not stated as raised or lowered
 test('buying shares of its own subsidiary is not a fund raise', () => {
   const k = (t: string) => classifyNse('General Updates', t);
   assert.equal(k('approved an investment in the equity shares of its wholly-owned subsidiary, namely, M/s Star Private Limited, by way of rights issue').title, 'Money put into its own subsidiary');
+  assert.equal(k('approved the following: A. Investment in Sky Souk Jewellery Trading L.L.C., Wholly Owned Subsidiary B. Subscription to').kind, 'DEAL');
+  assert.equal(k('regarding the proposed investment by the Company in the equity shares of M/s Prithvi Private Limited (formerly known as Purvi (India) Private Limited) ( Prithvi ), wholly owned subsidiary of the Company, for an amoun').kind, 'DEAL');
+  assert.match(readFileSync('src/lib/command-center/filing-archive.ts', 'utf8'), /FUNDRAISE' && .\^Money put into its own subsidiary/);
   assert.equal(k('approved the rights issue of equity shares of the Company').kind, 'FUNDRAISE'); assert.equal(k('approved a QIP to fund investment in its wholly owned subsidiary').kind, 'FUNDRAISE');
 });

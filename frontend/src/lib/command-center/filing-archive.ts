@@ -93,7 +93,7 @@ export async function archivedFilings(symbol: string, from: string): Promise<Fee
       // zzz1408 — rows keep the kind they were stored with, so an old rule's mistakes stayed for a year (an exchange clarification request
       // shown as "Results filed"). NSE's category is not stored, so only the safe correction is applied on read, from the filing's own line.
       const c = classifyNse('', String(r0.text || ''));
-      if (r0.kind === 'RESULTS' && /^Exchange query/.test(c.title)) return { ...r0, kind: c.kind, importance: c.importance, tone: c.tone, title: c.title };
+      if ((r0.kind === 'RESULTS' && /^Exchange query/.test(c.title)) || (r0.kind === 'FUNDRAISE' && /^Money put into its own subsidiary/.test(c.title))) return { ...r0, kind: c.kind, importance: c.importance, tone: c.tone, title: c.title };
       return r0;
     }).filter((r) => r.importance >= 1).map((r) => ({ id: r.id, date: r.d, at: new Date(r.at).toISOString(), kind: r.kind, importance: r.importance, tone: r.tone || null, title: r.title, detail: r.text, url: r.url, source: 'NSE' as const }));
   } catch { return null; }
