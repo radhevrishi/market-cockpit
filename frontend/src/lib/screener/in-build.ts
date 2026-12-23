@@ -16,6 +16,7 @@ import { screenerSymbol } from '@/lib/earnings/screener-documents';
 import { isCurrentPeriod } from '@/lib/thesis/screener-financials';
 import { yieldToServer } from './yield';
 import { pagedStoreRows } from './store-paged';
+import { rowOf } from '../india-basis';
 import { inFiguresFromRaw, rawFromHtml, type InFigures, type InRaw } from './in-assemble';
 import { refreshExtra } from './in-extra';
 import { loadProfiles, type Prof } from './us-build';
@@ -203,7 +204,7 @@ export function quarterOverdue(q: string | null | undefined, now = new Date()): 
 export function sameCompanyNewer(group: InRaw, parent: InRaw): boolean {
   const g = group.T.q, p = parent.T.q; const gl = g?.headers[g.headers.length - 1], pl = p?.headers[p.headers.length - 1];
   if (!g || !p || (quarterIndex(pl) ?? 0) <= (quarterIndex(gl) ?? 0)) return false;
-  const at = (t: NonNullable<typeof g>, h: string) => { const i = t.headers.indexOf(h); return i < 0 ? null : (t.rows.sales || t.rows.revenue)?.[i] ?? null; };
+  const at = (t: NonNullable<typeof g>, h: string) => { const i = t.headers.indexOf(h); return i < 0 ? null : rowOf(t, 'sales', 'revenue')?.[i] ?? null; };
   const a = at(g, gl!), b = at(p, gl!);
   return a != null && b != null && a > 0 && b > 0 && Math.abs(a - b) <= Math.max(2, a * 0.1);
 }

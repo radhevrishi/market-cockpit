@@ -620,10 +620,10 @@ export const APP_JOBS: readonly AppJob[] = [
     return { ok: r.ok, status: 200 };
   } },
   // zzz1441 — cards graded on parent-only figures are graded again on the group's figures (stored pages only, no outside calls, no AI)
-  { name: 'india-basis-check', crons: ['35 13 * * *', '50 1 * * *'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/india-basis-server repairIndiaBasis (graded days of the last 80 days against the stored group accounts)', run: async () => {
+  { name: 'india-basis-check', crons: ['35 14 * * *', '5 16 * * *', '50 1 * * *'], timeoutMs: 10 * MIN, workflow: BRIDGE, does: 'in-process: lib/india-basis-server repairIndiaBasis (graded days of the last 80 days against the stored group accounts)', run: async () => {
     const r = await (await import('./india-basis-server')).repairIndiaBasis();
-    console.log('[india-basis-check]', r.sessions, 'sessions', r.changed.length, 'cards corrected', JSON.stringify(r.changed.slice(0, 40)), 'bench', JSON.stringify(r.bench));
-    return { ok: r.sessions > 0, status: 200 };
+    console.log('[india-basis-check]', r.sessions, 'sessions', r.changed.length, 'cards corrected', JSON.stringify(r.count), JSON.stringify(r.changed.slice(0, 40)), 'bench', JSON.stringify(r.bench));
+    return { ok: r.ok, status: r.ok ? 200 : 500 };   // zzz1454 — a run that could judge nothing is a failure, not a success
   } },
   // zzz1450 — no India result missing: cards on the wrong day are moved, companies with figures and no card are graded and added
   { name: 'india-coverage', crons: ['25 3,8,12,15,18,21 * * *'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/india-coverage-server runIndiaCoverage (graded days against the stock list, the results calendar and the filing archive; GET graded?cover=1 in eights)', run: async (ctx) => {

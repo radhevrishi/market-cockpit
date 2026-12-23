@@ -6,7 +6,9 @@ import { clearGradedSessionMemo, istSessionDaysBack } from '@/lib/graded-session
 import { regradeIndiaCard } from '@/lib/india-regrade';
 import { BENCH_KEY, BENCH_TTL_S } from '@/lib/server-bench-upsert';
 import { yieldToServer } from '@/lib/screener/yield';
-import { repairBench, repairDay, type BasisRef } from '@/lib/india-basis';
+import { forgetCachedRoute } from '@/lib/server-memo';
+import { swrForget } from '@/lib/swr-cache';
+import { countOk, newCount, repairBench, repairDay, type BasisChange, type BasisCount, type BasisRef } from '@/lib/india-basis';
 
 /** The quarterly tables of the stored group pages. A failed read is an empty map: nothing is judged. */
 export async function groupRefs(tickers: string[], query: typeof dbQuery = dbQuery): Promise<Map<string, BasisRef>> {
@@ -21,8 +23,14 @@ export async function groupRefs(tickers: string[], query: typeof dbQuery = dbQue
   return out;
 }
 
-export async function repairIndiaBasis(days = 80): Promise<{ sessions: number; changed: any[]; bench: { replaced: number; removed: number } }> {
-  const changed: any[] = []; const cards: any[] = []; let sessions = 0;
+/** zzz1454 — the last run: how many cards were compared, which were corrected, which could not be judged (earnings/coverage?summary=1 → basis). */
+export const BASIS_REPORT_KEY = 'india-basis:v1';
+export interface BasisReport { at: string; ok: boolean; sessions: number; count: BasisCount; changed: Array<BasisChange & { d: string }>; bench: { replaced: number; removed: number }; /** the last corrections, newest run first */ log?: Array<BasisChange & { d: string; at: string }> }
+export async function readBasisReport(): Promise<BasisReport | null> { return kvGet<BasisReport>(BASIS_REPORT_KEY).catch(() => null); }
+
+export async function repairIndiaBasis(days = 80): Promise<BasisReport> {
+  const count = newCount();
+  const changed: BasisReport['changed'] = []; const cards: any[] = []; let sessions = 0;
   for (const d of istSessionDaysBack(Math.ceil(days * 5 / 7)).slice(0, days)) {
     const key = gradedKey(d);
     const p: any = await kvGet<any>(key).catch(() => null);
@@ -30,9 +38,10 @@ export async function repairIndiaBasis(days = 80): Promise<{ sessions: number; c
     sessions++;
     const rows = Object.values(p.by_tier).flat() as any[];
     const refs = await groupRefs(rows.map((r) => r?.ticker));
-    const fixed = repairDay(p, refs, (c) => regradeIndiaCard(c, GRADED_CACHE_VERSION));
+    const fixed = repairDay(p, refs, (c) => regradeIndiaCard(c, GRADED_CACHE_VERSION), count);
     if (fixed) {
       await kvSet(key, fixed.payload, 365 * 24 * 3600);
+      await swrForget(`graded-swr:${key}`); forgetCachedRoute(`graded|${key}`);   // the page keeps its own copies of a day
       cards.push(...fixed.cards); for (const c of fixed.changed) changed.push({ d, ...c });
     }
     await yieldToServer();
@@ -47,5 +56,8 @@ export async function repairIndiaBasis(days = 80): Promise<{ sessions: number; c
       bench = { replaced: r.replaced, removed: r.removed };
     }
   }
-  return { sessions, changed, bench };
+  const at = new Date().toISOString(), old = await readBasisReport();
+  const report: BasisReport = { at, ok: sessions > 0 && countOk(count), sessions, count, changed, bench, log: [...changed.map((c) => ({ ...c, at })), ...(old?.log || [])].slice(0, 200) };
+  await kvSet(BASIS_REPORT_KEY, report, 120 * 86_400);
+  return report;
 }
