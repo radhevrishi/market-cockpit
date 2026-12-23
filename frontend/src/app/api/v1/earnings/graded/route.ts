@@ -34,6 +34,7 @@ import { gradeIndiaRow as gradeRow, gradeIndiaRowExplained, deriveQuarterLabel }
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 import { overlayInGuideLines, prewarmInGuideIndex } from '@/lib/in-guide-check';   // zzz975
 import { shownEarlierIndex, moveShownEarlier } from '@/lib/india-shown-earlier';   // zzz1264
+import { COVER_ASK_KEY, endOfLabel, storedFigures } from '@/lib/india-coverage';   // zzz1450
 import { cachedRoute, defaultCacheable, forgetCachedRoute } from '@/lib/server-memo';   // zzz1053
 import { serverTiming } from '@/lib/server-timing';
 // zzz1053 — the guidance documents index is read when this route is first loaded, not inside the first request (it waited up to 4 s)
@@ -227,6 +228,9 @@ function upgradeToConfirmedByLiveFiling(dayList: any[], sym: string, f: any): bo
 async function gradedLegacyGET(req: Request) {
   const { searchParams } = new URL(req.url);
   const date = searchParams.get('date') || '';
+  // zzz1450 — cover=1: grade only the companies the job `india-coverage` put on this day's ask list (KV), and store nothing. The list never
+  // comes from the address, so nobody can add a company from outside. The job puts the cards on the stored day (lib/india-coverage-server).
+  const cover = searchParams.get('cover') === '1';
   // PATCH 0160 — refreshMissing=1 means: load existing payload, find cards
   // with no financials (sales_curr_cr null AND pat_curr_cr null), re-enrich
   // ONLY those tickers with cache bypass, merge back. Leaves populated cards
@@ -235,11 +239,17 @@ async function gradedLegacyGET(req: Request) {
   // PATCH 0175 — force=1 BUSTS the KV cache and rebuilds from scratch (with
   // a fresh hub fetch). Used by the top "Refresh" button so the user can
   // pull in newly-discovered tickers that the previous cached pass missed.
-  const force = searchParams.get('force') === '1';
+  const force = searchParams.get('force') === '1' || cover;
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ error: 'date param required (YYYY-MM-DD)' }, { status: 400 });
   }
 
+  let coverRows: any[] = [];
+  if (cover) {
+    const ask = await kvGet<any>(COVER_ASK_KEY(date)).catch(() => null);
+    coverRows = (Array.isArray(ask?.rows) ? ask.rows : []).slice(0, 24).map((x: any) => ({ ticker: String(x.t), company: x.n || String(x.t), resultDate: date, quarter: x.quarter, quarter_explicit: true, filing_confirmed: 'coverage check', sector: null, marketCap: null, quality: 'Confirmed', __source: 'coverage' }));
+    if (!coverRows.length) return NextResponse.json({ filing_date: date, by_tier: { BLOCKBUSTER: [], STRONG: [], MIXED: [], AVOID: [] }, _dropped: [], cover: true }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const todayIso = new Date().toISOString().slice(0, 10);
   const isPast = date < todayIso;
   const cacheKey = gradedKey(date);  // zzz665 — ONE definition, shared with refresh-bench (lib/graded-cache-key.ts)  // zzz622 — CACHE-ONLY READ. Callers that are assembling a multi-day
@@ -397,7 +407,8 @@ async function gradedLegacyGET(req: Request) {
         // refreshMissing can't fix this (it only re-enriches EXISTING cards, never
         // ADDS missing tickers) — only a full rebuild does. This is the 1-of-89 bug.
         const cachedRaw = Number((cached as any)?.raw_items_total) || 0;
-        const isUndercounted = isPast && cachedRaw >= 8 && totalCards < 0.6 * cachedRaw;
+        // zzz1450 — a day the coverage check has sorted out is complete: its missing names are asked for one by one, not by a rebuild
+        const isUndercounted = isPast && !(cached as any)?.coverage_at && cachedRaw >= 8 && totalCards < 0.6 * cachedRaw;
         if (isPast && totalCards >= 3 && previewRatio >= 0.40 && !recentlyHealed && !isUndercounted) {
           autoPromoteToRefreshMissing = true;
           // Set the lockout immediately so other concurrent requests skip.
@@ -757,7 +768,7 @@ async function gradedLegacyGET(req: Request) {
     ? hubUrl.replace(/^https?:\/\/[^/]+/, `http://127.0.0.1:${_hubPort}`)
     : null;
   const _hubOnRailway = !!_hubLoop && !process.env.VERCEL;
-  if (_hubOnRailway) {
+  if (!cover && _hubOnRailway) {
     try {
       const rl = await _doHubFetch(_hubLoop!);
       if (rl.ok) hubRes = rl;
@@ -766,7 +777,7 @@ async function gradedLegacyGET(req: Request) {
       console.log(`[graded] hub loopback failed (${e?.message}), falling back to public URL`);
     }
   }
-  if (!hubRes) {
+  if (!cover && !hubRes) {
     try {
       hubRes = await _doHubFetch(hubUrl);
     } catch (e: any) {
@@ -799,6 +810,7 @@ async function gradedLegacyGET(req: Request) {
       hub = null;
     }
   }
+  if (cover) hub = { results: coverRows };
   if (!hub) {
     // Fallback chain — hub failed for some reason. Try not to hard-error.
     console.warn(`[graded] ${date}: hub fetch failed (${hubFailReason}), attempting fallback chain`);
@@ -859,7 +871,7 @@ async function gradedLegacyGET(req: Request) {
   // board-meeting forecasts but misses the actual filings.
   const dateAgeDays = Math.max(0, Math.floor((new Date(todayIso).getTime() - new Date(date).getTime()) / 86_400_000));
   const isHubSparse = dayList.length < 10;
-  const shouldLiveAugment = dateAgeDays <= 14;  // zzz425 — fire for ALL recent dates, not just sparse ones: the hub misses recent real filers (IPOs like RUBICON) even when the day is otherwise populated
+  const shouldLiveAugment = !cover && dateAgeDays <= 14;  // zzz425 — fire for ALL recent dates, not just sparse ones: the hub misses recent real filers (IPOs like RUBICON) even when the day is otherwise populated
   if (shouldLiveAugment) {
     try {
       const liveUrl = `${base.protocol}//${base.host}/api/v1/earnings/today-live?date=${date}${force ? '&force=1' : ''}`;
@@ -1053,7 +1065,7 @@ async function gradedLegacyGET(req: Request) {
   // zzz877b — the previous grade's cards that carried real numbers, by ticker. If this pass gets NO data at all for one of them (a flaky
   // Screener / relay read), the earlier card is kept instead of being dropped: a fetch failure is not evidence (MYSPAPE / PANCM, 29 Sep).
   const priorCardsBy = new Map<string, any>();
-  if (isRedisAvailable()) {
+  if (!cover && isRedisAvailable()) {
     try {
       const existingTickers = new Set<string>(dayList.map((r: any) => String(r.ticker || '').toUpperCase()));
       let addedFromPrior = 0;
@@ -1079,6 +1091,7 @@ async function gradedLegacyGET(req: Request) {
             marketCap: null,
             quality: 'Confirmed',
             source_url: c.filing_url || `https://www.nseindia.com/companies-listing/corporate-filings-financial-results?symbol=${encodeURIComponent(sym)}`,
+            ...(c.filing_time_iso ? { filing_iso: c.filing_time_iso } : {}),   // zzz1450 — the exchange's own time stays with the card
             __source: 'prior-grade',
           });
           existingTickers.add(sym);
@@ -1166,7 +1179,7 @@ async function gradedLegacyGET(req: Request) {
   // the enrichment cache would re-serve the same figures, so those tickers
   // (and only those — the day's others keep the cache) are fetched with the
   // cache bypassed, in the same chunk size and route limits as refreshMissing.
-  const refetchSet = new Set<string>();
+  const refetchSet = new Set<string>(cover ? symbols : []);
   const recheck = force && searchParams.get('refetch') === '1';
   // zzz1146 — a company whose results are FILED but whose figures were not out yet when the day was last built ("filed — figures being
   // read": Bajaj Finance, Hindustan Zinc, LTTS on 19 Oct, Screener still on the June quarter) is fetched again with the cache bypassed
@@ -1227,6 +1240,13 @@ async function gradedLegacyGET(req: Request) {
       const fixed = withGroupFigures(e, ref);
       if (fixed) enrich[t] = fixed;
       else if (basisVerdict(e, ref) === 'YEAR_AGO_DIFFERENT') enrich[t] = { ...e, basis_note: PARENT_ONLY_NOTE };
+    }
+    // zzz1450 — second source: the page the stock screener already stored has the quarter when the live read does not
+    if (cover) for (const m of dayList) {
+      const want = endOfLabel(m.quarter); const e = enrich[m.ticker] || {}; if (!want) continue;
+      const have = e.latest_quarter_end_iso ? String(e.latest_quarter_end_iso).slice(0, 10) : _isoFromQuarterLabel(e.latest_quarter_label);
+      if (have && have >= want && (e.sales_curr_cr != null || e.pat_curr_cr != null)) continue;
+      const f = storedFigures(e, refs.get(String(m.ticker).toUpperCase()), want); if (f) enrich[m.ticker] = f;
     }
   } catch { /* the figures stay as read */ }
 
@@ -1313,7 +1333,7 @@ async function gradedLegacyGET(req: Request) {
   // zzz1264 — every session of the last 100 days (was the previous 7: AEQUS, graded 27 Oct, was a new card again on 11 Nov),
   // read through the shared graded-session reader. Only an earlier card WITH figures keeps the quarter.
   const shownEarlier = new Map<string, string>();
-  if (isRedisAvailable()) {
+  if (!cover && isRedisAvailable()) {
     try { for (const [k, d] of (await shownEarlierIndex(date)).withFigures) shownEarlier.set(k, d); } catch { /* best effort */ }
   }
   // zzz800 — every candidate that does not become a card is recorded with the
@@ -1324,6 +1344,12 @@ async function gradedLegacyGET(req: Request) {
   const _rpAdd = (m: any, want: string | null) => { const f = String(m?.resultDate || '').slice(0, 10); if (want && /^\d{4}-\d{2}-\d{2}$/.test(f) && want < f) _rpQueue.push({ ticker: String(m.ticker || '').toUpperCase(), filed: f, want, label: m.quarter || null, url: m.source_url || null, added_at: new Date().toISOString() }); };
   for (const m of dayList) {
     const e = enrich[m.ticker] || {};
+    if (cover) {
+      const want = endOfLabel(m.quarter); const have = e.latest_quarter_end_iso ? String(e.latest_quarter_end_iso).slice(0, 10) : _isoFromQuarterLabel(e.latest_quarter_label);
+      if (!want || !have || (e.sales_curr_cr == null && e.pat_curr_cr == null)) { dropped.push({ ticker: m.ticker, reason: 'no figures from any source yet', source: m.__source }); continue; }
+      e.announce_date_iso = null;                                   // the day was settled by the coverage check
+      m.quarter = halfYearLabel(e.quarters_dates) || (have > want ? _labelOfQuarterEnd(have) : m.quarter);
+    }
     // zzz800 — a ticker re-seeded from a previous grade whose enrichment came
     // back EMPTY this pass (Screener rate-limit) has no evidence either way;
     // it was confirmed once, so keep it rather than let a transient miss
@@ -1331,7 +1357,14 @@ async function gradedLegacyGET(req: Request) {
     {
       const _noData = !e.latest_quarter_end_iso && !e.latest_quarter_label && e.sales_curr_cr == null && e.pat_curr_cr == null && e.sales_yoy_pct == null && e.pat_yoy_pct == null;
       const _prior = priorCardsBy.get(String(m.ticker || '').toUpperCase());
-      if (_noData && _prior) { graded.push({ ..._prior, _kept_from_prior: true } as any); console.log(`[graded] ${date}: kept the previous card for ${m.ticker} (no data this pass)`); continue; }
+      // zzz1450 — a card is never replaced by an OLDER quarter: a stale read (screener.in back on June) is not evidence that the September
+      // results are gone. This is how POWERGRID, KEC and NATIONALUM lost their cards.
+      const _pe = _prior?.grade_input?.latest_quarter_end_iso ? String(_prior.grade_input.latest_quarter_end_iso).slice(0, 10) : null;
+      const _ne = e.latest_quarter_end_iso ? String(e.latest_quarter_end_iso).slice(0, 10) : _isoFromQuarterLabel(e.latest_quarter_label);
+      const _staleRead = !!_pe && !!_ne && _ne < _pe && _pe < date && endOfLabel(_prior.quarter) === _pe;
+      // a company listed after the quarter ended may file it up to 240 days later: its card, put here by the coverage check, stays
+      const _lateListing = !!_prior?.covered_at && !!_pe && Date.parse(date) - Date.parse(_pe) > 100 * 86_400_000;
+      if ((_noData || _staleRead || _lateListing) && _prior) { graded.push({ ..._prior, _kept_from_prior: true } as any); console.log(`[graded] ${date}: kept the previous card for ${m.ticker} (no data this pass)`); continue; }
     }
     const _priorNoEvidence = m.__source === 'prior-grade' && !e.announce_date_iso && !e.latest_quarter_end_iso;
     if (!_priorNoEvidence && dropGhosts(m, e)) {
@@ -1380,7 +1413,7 @@ async function gradedLegacyGET(req: Request) {
       // days old. The hub now admits those (previous quarter, <=120 days);
       // this guard must not then throw them away.
       const _filedForThatQuarter = _quarterEndFromFyLabel(m.quarter) === String(e.latest_quarter_end_iso).slice(0, 10);
-      if (daysSince > 100 && !(_filedForThatQuarter && daysSince <= 125)) {
+      if (daysSince > 100 && !(cover && _filedForThatQuarter && daysSince <= 240) && !(_filedForThatQuarter && daysSince <= 125)) {
         console.log(`[graded] ${date}: dropping ${m.ticker} — screener quarter ${e.latest_quarter_end_iso} is ${Math.round(daysSince)}d stale (Q4 not filed yet)`);
         // zzz879 — more than ~5 months after Screener's quarter, the filing is almost always THAT quarter's results filed late (ANSALAPI on
         // 3 Oct 2026: a newspaper copy of its March results, board meeting 29 Sep), not a newer quarter Screener is missing. Said so, and
@@ -1405,7 +1438,7 @@ async function gradedLegacyGET(req: Request) {
       filing_date: m.resultDate,
       // zzz820 — a stored label for a quarter that had not ended by the filing
       // date (hub "Q1 FY28" on a Jul 2026 filing) is replaced from the date.
-      quarter: checkQuarterLabel(m.quarter || e.quarter, m.resultDate).label || deriveQuarterLabel(m.resultDate),
+      quarter: cover ? m.quarter : (checkQuarterLabel(m.quarter || e.quarter, m.resultDate).label || deriveQuarterLabel(m.resultDate)),
       sector: e.sector || m.sector,
       market_cap_bucket: e.market_cap_bucket ||
         (m.marketCap === 'L' ? 'LARGE' : m.marketCap === 'M' ? 'MID' : m.marketCap === 'S' ? 'SMALL' : m.marketCap === 'Micro' ? 'MICRO' : null),
@@ -1534,6 +1567,7 @@ async function gradedLegacyGET(req: Request) {
   // PATCH 0909 — Don't cache payloads built without the hub. Live-NSE is a
   // subset of what the hub knows, so caching this would lock out the
   // complete view once the hub recovers.
+  if (cover) return NextResponse.json({ ...payload, cover: true }, { headers: { 'Cache-Control': 'no-store' } });   // zzz1450 — nothing stored here
   if (isRedisAvailable() && !hubFailReason) {
     const ttl = isPast ? 365 * 24 * 3600 : 5 * 60;
     // PATCH 1002 — guard final cache write too. If the new payload graded
@@ -1681,6 +1715,7 @@ async function fillCompanyNames(byTier: Record<string, any[]>): Promise<void> {
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const date = sp.get('date') || '';
+  if (sp.get('cover') === '1') return gradedLegacyGET(req);   // zzz1450
   const plain = [...sp.keys()].every((k) => k === 'date');
   const ttl = plain ? gradedMemoTtl(date, new Date().toISOString().slice(0, 10)) : null;
   if (!ttl) {

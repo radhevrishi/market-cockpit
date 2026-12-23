@@ -42,7 +42,7 @@ describe('zzz1068 — a Saturday results filing is detected', () => {
     const src = read('src/app/api/v1/earnings/today-live/route.ts');
     assert.match(src, /isNseResultsAnnouncement\(e\)/);
     assert.doesNotMatch(src, /const subject = String\(e\.subject \|\| e\.desc/);
-    assert.match(src, /today-live:v2:/);
+    assert.match(src, /today-live:v3:/);
   });
   test('the filing time is IST, on Saturday 17 Oct, and names its quarter', () => {
     const iso = nseIstToIso(KROSS.an_dt)!;

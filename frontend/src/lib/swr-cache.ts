@@ -111,6 +111,9 @@ function isEnvelope(x: any): x is Envelope<unknown> {
   return !!x && typeof x === 'object' && x.v === 1 && typeof x.ts === 'number' && 'value' in x;
 }
 
+/** zzz1450 — drop the kept answer of a key (memory and store): the next reader builds it from the changed data. */
+export async function swrForget(key: string): Promise<void> { MEM.delete(key); try { await kvDel(kvKeyOf(key)); } catch { /* it expires */ } }
+
 /** Default emptiness test: null/undefined, empty array, or object with no keys = not usable. */
 export function defaultUsable(v: unknown): boolean {
   if (v === null || v === undefined) return false;

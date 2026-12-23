@@ -625,6 +625,12 @@ export const APP_JOBS: readonly AppJob[] = [
     console.log('[india-basis-check]', r.sessions, 'sessions', r.changed.length, 'cards corrected', JSON.stringify(r.changed.slice(0, 40)), 'bench', JSON.stringify(r.bench));
     return { ok: r.sessions > 0, status: 200 };
   } },
+  // zzz1450 — no India result missing: cards on the wrong day are moved, companies with figures and no card are graded and added
+  { name: 'india-coverage', crons: ['25 3,8,12,15,18,21 * * *'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/india-coverage-server runIndiaCoverage (graded days against the stock list, the results calendar and the filing archive; GET graded?cover=1 in eights)', run: async (ctx) => {
+    const r = await (await import('./india-coverage-server')).runIndiaCoverage(async (p) => { const a = await ctx.call(p, { method: 'GET', timeoutMs: 3 * MIN, retry: false }); return a.ok ? a.json : null; }, { budgetMs: 15 * MIN });
+    console.log('[india-coverage]', r.quarter, r.shown, 'of', r.expected, 'shown, moved', r.moved, 'added', r.added.length, 'waiting', r.waiting.length, 'small', r.small.length, r.notes.join(' | '));
+    return { ok: r.expected > 0, status: 200 };
+  } },
   // zzz1442 — US cards still on press-release figures (or under a note / preferred symbol) graded again from the 10-Q data (SEC only, no AI)
   { name: 'us-final-grades', crons: ['40 5 * * 2-6'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/us-final-grades-server refreshFinals (bench + last 60 graded-us sessions; GET graded-us?tickers= in fours)', run: async (ctx) => {
     const r = await (await import('./us-final-grades-server')).refreshFinals(async (p) => (await ctx.call(p, { method: 'GET', timeoutMs: 3 * MIN, retry: false })).json, { budgetMs: 15 * MIN });

@@ -28,7 +28,8 @@ export const dynamic = 'force-dynamic';
 // BSE 3-page pagination. Vercel Pro allows up to 60s on Node runtime.
 export const maxDuration = 40;
 
-const KEY = (date: string) => `today-live:v2:${date}`;   // zzz1068: v1 held empty NSE answers (the scanner never read attchmntText)
+const KEY = (date: string) => `today-live:v3:${date}`;   // zzz1450: v2 held filings of other days
+//   // zzz1068: v1 held empty NSE answers (the scanner never read attchmntText)
 const CACHE_TTL_SECONDS = 3 * 60;  // 3 minutes — page auto-polls every 4
 
 // PATCH 0403 — POSITIVE patterns: subjects that genuinely indicate the
@@ -171,14 +172,15 @@ async function fetchBseFilings(date: string, signal?: AbortSignal): Promise<Live
         symbol: sym,
         company: resolved.shortName || f.company_name || sym,
         subject: f.subject,
-        filing_iso: f.filing_datetime,
+        // zzz1450 — BSE gives India time without a zone, so the reader's date is already the India day and the real time is 5 h 30 earlier
+        filing_iso: new Date(Date.parse(f.filing_datetime) - 330 * 60_000).toISOString(),
         filing_date: f.filing_datetime.slice(0, 10),
         attachment_url: attach,
         period_end: periodEndFromText(f.subject),   // zzz1068
         quarter_label: fyQuarterLabelForEnd(periodEndFromText(f.subject)),
       });
     }
-    return out;
+    return onDay(out, date);
   } catch {
     return [];
   }
@@ -206,8 +208,12 @@ async function fetchNseAnnouncements(date: string, signal?: AbortSignal): Promis
     try { json = await nseApiFetch(path, 120_000); } catch { json = null; }
   }
   if (json == null) return 'BLOCKED';
-  return nseResultFilingsFromFeed(json, date);
+  return onDay(nseResultFilingsFromFeed(json, date), date);
 }
+
+/** zzz1450 — only filings made on that day. NSE ignores from_date / to_date since the autumn of 2026 and sends its latest ~2,500 filings, so
+ *  every company that filed in the days after was put on the day asked (1,750 cards on the wrong day in the September season). */
+function onDay(filings: LiveFiling[], date: string): LiveFiling[] { return filings.filter((f) => f.filing_date === date); }
 
 /** zzz1068 — NSE's feed → results filings. NSE has no `subject`: `desc` is the category and
  *  `attchmntText` says what was filed, so both are read (lib/india-results-filing). */

@@ -47,7 +47,10 @@ export const PARENT_ONLY_NOTE = 'Parent company figures only: the group accounts
 /** The grader's input with the group's quarter in place of the parent's. Null when nothing has to change. */
 export function withGroupFigures<T extends Record<string, any>>(row: T, ref: BasisRef | null | undefined): T | null {
   if (basisVerdict(row, ref) !== 'DIFFERENT') return null;
-  const g = groupQuarter(ref, row.latest_quarter_end_iso); if (!g) return null;
+  const g = groupQuarter(ref, row.latest_quarter_end_iso); return g ? withQuarter(row, g) : null;
+}
+/** The grader's figures of one stored quarter put into a row. */
+export function withQuarter<T extends Record<string, any>>(row: T, g: GroupQuarter): T {
   const opm = (o: number | null, s: number | null) => (fin(o) && fin(s) && s > 0 ? Math.round((o / s) * 1000) / 10 : null);
   return {
     ...row, sales_curr_cr: g.sales, sales_prev_cr: g.salesPrev, sales_yoy_pct: yoy(g.sales, g.salesPrev),

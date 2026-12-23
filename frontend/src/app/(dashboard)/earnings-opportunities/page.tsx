@@ -26,6 +26,7 @@ import api from '@/lib/api';
 // PATCH 0186 — Auto-sync BLOCKBUSTER/STRONG cards into Conviction Beats pipeline
 import { syncFromEarningsOps, type ConvictionTier } from '@/lib/conviction-beats';
 // zzz276 — Institutional-style typeahead search (Asian → Asian Paints / Asian Energy / …)
+import IndiaCoverageLine from './IndiaCoverageLine';   // zzz1450
 import EarningsSearch, { type EarningsSearchResult } from './EarningsSearch';
 import { hiddenNote } from '@/lib/earnings-search';
 // PATCH 0545 — AUDIT #95 debounced LS writes for the hot graded payload writer.
@@ -352,7 +353,8 @@ export default function EarningsOpportunitiesPage() {
   // staleTime, React Query never refetched even after the server backfilled
   // the real graded payload. Bumping the prefix invalidates every stale
   // snapshot in one shot. The scrub below removes orphan v8/v7 keys.
-  const LS_PREFIX = 'mc:graded:v19:';  // zzz800 — v18→v19: loss-base PAT/EPS no longer a growth %, reaction floor, turnaround tier.  // zzz507b derived PAT add quarters_pat; zzz505 — v15->v16 to surface OPM + QoQ trend on newly-listed cards  // zzz503 — v14→v15 to flush snapshots holding the old "prior-year missing" narrative; zzz417 — v13→v14; zzz189 — v12→v13
+  const LS_PREFIX = 'mc:graded:v20:';  // zzz1450 — v19→v20: 1,750 cards moved to their own day
+  //  // zzz800 — v18→v19: loss-base PAT/EPS no longer a growth %, reaction floor, turnaround tier.  // zzz507b derived PAT add quarters_pat; zzz505 — v15->v16 to surface OPM + QoQ trend on newly-listed cards  // zzz503 — v14→v15 to flush snapshots holding the old "prior-year missing" narrative; zzz417 — v13→v14; zzz189 — v12→v13
   if (typeof window !== 'undefined') {
     try {
       // zzz800 — the scrub flag is tied to the CURRENT prefix. The old flag
@@ -2174,6 +2176,7 @@ export default function EarningsOpportunitiesPage() {
       )}
 
       <TrackRecordPanel />
+      <IndiaCoverageLine />
       {/* ── controls (one bordered bar, as on the US page) ── */}
       <div style={{
         display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center',
