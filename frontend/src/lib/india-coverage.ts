@@ -8,7 +8,7 @@
 //     them on the day asked (Deepak Nitrite: filed 29 Oct, shown on 18 Oct, eleven days before the results existed).
 // This file decides: which card belongs on which day, which companies are still missing, and which day a missing one gets.
 
-import { INDIA_RESULT_DAYS, INDIA_RESULT_DAYS_QUARTERS } from '@/data/india-result-days';
+import { INDIA_CONFIRMED_DAYS, INDIA_CONFIRMED_END, INDIA_RESULT_DAYS, INDIA_RESULT_DAYS_QUARTERS } from '@/data/india-result-days';
 import { groupQuarter, withQuarter, type BasisRef } from './india-basis';
 import { istDateOf, fyQuarterLabelForEnd } from './india-results-filing';
 
@@ -63,12 +63,16 @@ export function hubDaysFor(rows: readonly HubRow[], end: string): Map<string, Hu
 }
 
 // ── 1. the right day of a card ──────────────────────────────────────────────
-export type DayBasis = 'filing time' | 'calendar' | 'board meeting' | 'looked up';
+export type DayBasis = 'filing time' | 'calendar' | 'board meeting' | 'looked up' | 'screener.in';
+/** screener.in shows a result up to eight days after it was filed, never before: its day is the latest day possible, not the day itself. */
+export const LATE_LIST_DAYS = 3;
 /** The day this card belongs on when it is not `session`; null = it stays. Never a day in the future or before the quarter ended. */
-export function rightDayOf(card: any, session: string, hub: HubDays | undefined, today: string): { day: string; basis: DayBasis } | null {
+export function rightDayOf(card: any, session: string, hub: HubDays | undefined, today: string, earnD?: string | null): { day: string; basis: DayBasis } | null {
   const end = endOfLabel(card?.quarter);
   const ok = (d: string | undefined | null): d is string => !!d && ISO.test(d) && d !== session && d <= today && (!end || d > end);
   const near = (d: string) => Math.abs(dayDiff(session, d)) < 3;
+  const sure = end === INDIA_CONFIRMED_END ? INDIA_CONFIRMED_DAYS.get(up(card?.ticker)) : undefined;
+  if (sure) return ok(sure) ? { day: sure, basis: 'looked up' } : null;
   const ft = card?.filing_time_iso ? istDateOf(String(card.filing_time_iso)) : null;
   if (ft === session) return null;
   if (ok(ft)) {
@@ -78,14 +82,22 @@ export function rightDayOf(card: any, session: string, hub: HubDays | undefined,
   }
   const looked = lookedUp(card?.ticker, card?.quarter);
   if (looked) return ok(looked) && !near(looked) ? { day: looked, basis: 'looked up' } : null;
+  // shown long after screener.in already had the figures (RPG Life: filed 29 Oct, a calendar row of 9 Dec): the later day is a copy or a revised file
+  const listed = earnD && ISO.test(earnD) && (!end || earnD > end) && earnD <= today ? earnD : null;
+  if (listed && dayDiff(listed, session) > LATE_LIST_DAYS) {
+    const before = [...(hub?.meeting || []), ...(hub?.filed || [])].filter((d) => d <= listed && dayDiff(d, listed) <= 8).sort()[0];
+    return { day: before || listed, basis: before ? 'calendar' : 'screener.in' };
+  }
+  const tooLate = (d: string) => !!listed && dayDiff(listed, d) > LATE_LIST_DAYS;
   if (hub?.filed.some(near)) return null;
   const cal = calendarDay(hub, end || '', today);
   // without the filing's own time a card is never moved back: an early calendar row can be the quarter before (Rentomojo: listed 5 Oct, filed 10 Nov)
-  if (cal) return ok(cal.day) && !near(cal.day) && cal.day > session ? cal : null;
+  if (cal && !tooLate(cal.day)) return ok(cal.day) && !near(cal.day) && cal.day > session ? cal : null;
+  if (cal) return null;
   const meets = hub?.meeting || [];
   if (meets.some(near) || meets.some((d) => d <= session)) return null;
   const m = meets.find((d) => d > session);                       // results cannot be out before the board has met
-  return ok(m) ? { day: m, basis: 'board meeting' } : null;
+  return ok(m) && !tooLate(m) ? { day: m, basis: 'board meeting' } : null;
 }
 const lookedUp = (t: unknown, q: unknown): string | undefined => (INDIA_RESULT_DAYS_QUARTERS.includes(String(q)) ? INDIA_RESULT_DAYS.get(up(t)) : undefined);
 /** The calendar notes a filing up to three days late (Coal India: filed 29 Oct 18:14, listed 30 Oct); a board meeting just before it is the day. */
@@ -181,7 +193,7 @@ export const LATE_LISTING_DAYS = 240;
 /** The day a missing result gets, best evidence first. */
 export function dayForMissing(t: string, quarter: string, end: string, today: string, hub: HubDays | undefined, archive: string | undefined, earnD: string | null): { day: string | null; basis: string } {
   const ok = (d: string | null | undefined): d is string => !!d && ISO.test(d) && d > end && d <= today;
-  const looked = lookedUp(t, quarter);
+  const looked = (end === INDIA_CONFIRMED_END ? INDIA_CONFIRMED_DAYS.get(up(t)) : undefined) || lookedUp(t, quarter);
   if (ok(looked)) return { day: looked, basis: 'looked up' };
   const cal = calendarDay(hub, end, today);
   if (cal) return ok(earnD) && earnD < cal.day && dayDiff(earnD, cal.day) <= 3 ? { day: earnD, basis: 'screener.in' } : cal;

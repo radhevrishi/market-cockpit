@@ -13,14 +13,16 @@ import { BENCH_KEY, BENCH_TTL_S, upsertServerBench } from './server-bench-upsert
 import { forgetCachedRoute } from './server-memo';
 import { swrForget } from './swr-cache';
 import { yieldToServer } from './screener/yield';
+import { pickScreenerByName } from './screener-slug-pick';
 import { fyQuarterLabelForEnd } from './india-results-filing';
 import {
-  COVER_ASK_KEY, LATE_LISTING_DAYS, TIERS, cardKey, cardOnDay, cardsOf, changeDay, dueAgain, endOfLabel, findMissing, fixOtherDayNotes, hasFigures, hubDaysFor, plusDays,
+  COVER_ASK_KEY, LATE_LISTING_DAYS, TIERS, cardKey, cardOnDay, cardsOf, changeDay, dueAgain, endOfHeader, endOfLabel, findMissing, fixOtherDayNotes, hasFigures, hubDaysFor, plusDays,
   reactionOf, rightDayOf, type Bar, type HubDays, type HubRow, type Missing, type SeenCard, type Tried,
 } from './india-coverage';
 
 export const REPORT_KEY = 'india-coverage:v1';
 const TRIED_KEY = 'india-coverage:tried:v1';
+const NAMES_KEY = 'india-coverage:names:v1';
 const BACKUP_KEY = (d: string) => `graded-backup:cov1:${d}`;
 const DAY_TTL = 365 * 86_400;
 const MOVE_DAYS = 100, GROUP = 8;
@@ -70,6 +72,31 @@ async function archiveDays(from: string): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [up(r.symbol), String(r.d).slice(0, 10)]));
 }
 
+/** zzz1451 — calendar companies whose ticker has no page (BSE only): their page is looked up by the exact full name, one at a time, and kept
+ *  where the results reader looks (screener-slug:v4). A company not found is asked again after a week. Returns the tickers found now. */
+async function pagesByName(list: Missing[], nowMs: number, budgetMs: number): Promise<{ found: Set<string>; silent: boolean }> {
+  const known: Record<string, { at: number; slug: string }> = (await kvGet<any>(NAMES_KEY).catch(() => null)) || {};
+  const found = new Set<string>(); const end = Date.now() + budgetMs; let failed = 0, asked = 0;
+  for (const m of list) {
+    if (!m.n || Date.now() > end || failed >= 4) continue;
+    const k = known[m.t]; if (k && (k.slug !== '-' || nowMs - k.at < 7 * 86_400_000)) continue;
+    try {
+      const q = m.n.replace(/\b(ltd|limited)\b\.?/gi, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+      const res = await fetch(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(q)}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+      const j: any = res.ok ? await res.json().catch(() => null) : null;
+      const hits = Array.isArray(j) ? j : Array.isArray(j?.companies) ? j.companies : null;
+      if (!hits) { failed++; await new Promise((r) => setTimeout(r, 3000)); continue; }
+      failed = 0; asked++;
+      const hit = pickScreenerByName(m.n, hits);
+      known[m.t] = { at: nowMs, slug: hit?.slug || '-' };
+      if (hit) { await kvSet(`screener-slug:v4:${m.t}`, hit.slug, 180 * 86_400); found.add(m.t); }
+    } catch { failed++; }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  if (asked) await kvSet(NAMES_KEY, known, 180 * 86_400);
+  return { found, silent: failed >= 4 };
+}
+
 export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; now?: number } = {}): Promise<CoverageReport> {
   const t0 = Date.now(), budget = opts.budgetMs ?? 15 * 60_000, left = () => budget - (Date.now() - t0);
   const nowMs = opts.now ?? t0; const today = new Date(nowMs + 330 * 60_000).toISOString().slice(0, 10);
@@ -85,13 +112,18 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   const hubMemo = new Map<string, Map<string, HubDays>>();
   const hubFor = (end: string) => { let h = hubMemo.get(end); if (!h) hubMemo.set(end, h = hubDaysFor(hubRows, end)); return h; };
 
+  const { getSnapshot } = await import('./screener/snapshot-cache');
+  const snap = await getSnapshot('IN'); if (!snap?.rows?.length) notes.push('stock list not read');
+  const listedOn = new Map<string, string>();   // ticker|quarter end → the day screener.in had its figures
+  for (const r of (snap?.rows || []) as any[]) { const e = endOfHeader(r?.q); if (e && typeof r.earnD === 'number') listedOn.set(`${up(r.t)}|${e}`, new Date(r.earnD * 86_400_000).toISOString().slice(0, 10)); }
+
   // 1. cards on the wrong day. Today is left alone: it is still being built.
   const moves: Array<{ from: string; day: string; basis: string; card: any }> = [];
   if (hubOk) for (let d = plusDays(today, -MOVE_DAYS); d < today; d = plusDays(d, 1)) {
     const p = await kvGet<any>(gradedKey(d)).catch(() => null);
     for (const c of cardsOf(p)) {
       const end = endOfLabel(c.quarter); if (!end) continue;
-      const r = rightDayOf(c, d, hubFor(end).get(up(c.ticker)), today);
+      const r = rightDayOf(c, d, hubFor(end).get(up(c.ticker)), today, listedOn.get(`${up(c.ticker)}|${end}`));
       if (r) moves.push({ from: d, day: r.day, basis: r.basis, card: c });
     }
     await yieldToServer();
@@ -99,8 +131,6 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   if (moves.length) { await moveCards(moves, today); clearGradedSessionMemo(); }
 
   // 2. who is missing. A day that could not be read means "do not know": nothing is added then.
-  const { getSnapshot } = await import('./screener/snapshot-cache');
-  const snap = await getSnapshot('IN'); if (!snap?.rows?.length) notes.push('stock list not read');
   const days: string[] = []; for (let i = 0; i <= LATE_LISTING_DAYS; i++) days.push(plusDays(today, -i));
   const s = await gradedSessions(days);
   if (s.unread.length) notes.push(`${s.unread.length} days not read, nothing added this time`);
@@ -113,6 +143,9 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   const key = (m: Missing) => `${m.t}|${m.end}`;
   const added: CoverageReport['added'] = [];
   if (!s.unread.length && hubOk) {
+    const byName = await pagesByName(f.missing.filter((m) => m.day && !m.known), nowMs, Math.min(4 * 60_000, left() / 3));
+    if (byName.silent) notes.push('company search did not answer');
+    for (const m of f.missing) if (byName.found.has(m.t)) delete tried[key(m)];   // a page now: read it today
     const due = f.missing.filter((m) => m.day && dueAgain(m, tried[key(m)], nowMs));
     const groups: Missing[][] = [];
     for (const known of [true, false]) {                         // figures known to be out come first

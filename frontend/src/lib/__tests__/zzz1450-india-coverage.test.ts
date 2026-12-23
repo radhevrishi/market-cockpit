@@ -109,3 +109,25 @@ test('today-live gives only filings of the day asked; the cover read stores noth
   const stop = g.indexOf('if (cover) return NextResponse.json({ ...payload'), write = g.indexOf('if (isRedisAvailable() && !hubFailReason) {');
   assert.ok(stop > 0 && stop < write); assert.match(g, /kvGet<any>\(COVER_ASK_KEY\(date\)\)/); assert.ok(!/searchParams\.get\('only'\)/.test(g));
 });
+
+test('zzz1451: a late copy of a filing does not pull a right card to a later day, and a card far too late goes back', () => {
+  const c = { ticker: 'LATECOPY', quarter: 'Q2 FY27', filing_date: '2026-10-29' };
+  const h = hubDaysFor([{ ticker: 'LATECOPY', resultDate: '2026-12-09', quality: 'Good', quarter: 'Q2 FY27' }, { ticker: 'LATECOPY', resultDate: '2026-10-29', quality: 'Upcoming', quarter: 'Q2 FY27' }], '2026-09-30').get('LATECOPY');
+  assert.equal(rightDayOf(c, '2026-10-29', h, '2026-12-23', '2026-10-31'), null);
+  assert.equal(rightDayOf(c, '2026-12-09', h, '2026-12-23', '2026-10-31')!.day, '2026-10-29');
+  assert.equal(rightDayOf(c, '2026-12-09', undefined, '2026-12-23', '2026-11-02')!.day, '2026-11-02');
+  // looked up one by one: before any other evidence, both ways, and only for that quarter
+  assert.equal(rightDayOf({ ticker: 'KITEX', quarter: 'Q2 FY27', filing_time_iso: '2026-12-09T06:00:00.000Z' }, '2026-12-09', undefined, '2026-12-23')!.day, '2026-11-02');
+  assert.equal(rightDayOf({ ticker: 'RPGLIFE', quarter: 'Q2 FY27' }, '2026-10-29', h, '2026-12-23'), null);
+  assert.equal(rightDayOf({ ticker: 'KITEX', quarter: 'Q3 FY27' }, '2027-02-01', undefined, '2027-02-20'), null);
+});
+
+test('zzz1451: a BSE-only company is found by its exact full name, never by a similar one', async () => {
+  const { pickScreenerByName } = await import('../screener-slug-pick');
+  const list = [{ url: '/company/517494/', name: 'Accel Ltd' }, { url: '/company/ACCELYA/consolidated/', name: 'Accelya Solutions India Ltd' }, { url: '/company/511122/', name: 'First Custodian Fund (India) Ltd' }];
+  assert.equal(pickScreenerByName('Accel Limited', list)?.slug, '517494');
+  assert.equal(pickScreenerByName('First Custodian Fund India Ltd', list)?.slug, '511122');
+  assert.equal(pickScreenerByName('Accelya Ltd', list), null);
+  assert.equal(pickScreenerByName('Accel Ltd', [...list, { url: '/company/ACC2/', name: 'ACCEL LIMITED' }]), null, 'two pages with the name: no answer');
+  assert.equal(pickScreenerByName('', list), null);
+});

@@ -33,3 +33,15 @@ export function pickScreenerHit(symbol: string, list: ReadonlyArray<ScreenerSear
   const codeOnly = list.filter((c) => /^\d{5,7}$/.test(slugOf(c)) && symbolShortensName(sym, nameOf(c)));
   return codeOnly.length === 1 ? { slug: slugOf(codeOnly[0]), name: nameOf(codeOnly[0]) } : null;
 }
+
+const plainName = (s: string): string => s.toUpperCase().replace(/&AMP;/g, '&').replace(/&/g, ' AND ').replace(/\b(LTD|LIMITED|THE)\b/g, ' ').replace(/[^A-Z0-9]/g, '');
+
+/** zzz1451 — the company with exactly this FULL name (only "Ltd", "The", spaces and signs may differ), and only when one page has it.
+ *  For BSE-only companies whose calendar ticker cannot be found in the search (1STCUS = First Custodian Fund). */
+export function pickScreenerByName(name: string, list: ReadonlyArray<ScreenerSearchHit>): { slug: string; name: string } | null {
+  const want = plainName(String(name || '')); if (want.length < 4 || !Array.isArray(list)) return null;
+  const hits = new Map<string, string>();
+  for (const c of list) if (slugOf(c) && plainName(nameOf(c)) === want) hits.set(slugOf(c), nameOf(c));
+  if (hits.size !== 1) return null;
+  const [slug, n] = [...hits][0]; return { slug, name: n };
+}
