@@ -12,7 +12,8 @@
 // ~2-5s total when cold, <1s when warm (KV-cached).
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { pickScreenerHit } from '@/lib/screener-slug-pick';
+import { pickScreenerHit, storedSlug } from '@/lib/screener-slug-pick';
+import { INDIA_BSE_CODES } from '@/data/india-bse-codes';
 import { RP_LATEST_KEY, RP_HAVE_KEY, overlayResultsPdf } from '@/lib/india-results-pdf';   // zzz879
 import { NextResponse } from 'next/server';
 import { isQuarterEndStale, yoyFromDatedSeries, sameFigure } from '@/lib/india-eo-card-data';  // zzz820
@@ -435,8 +436,9 @@ const slugWhy = new Map<string, string>();
 let slugQueue: Promise<void> = Promise.resolve();   // zzz876: why a slug lookup came back empty (shown in _screener_slug)
 async function resolveScreenerSlug(symbol: string): Promise<string | null> {
   const key = `screener-slug:v4:${symbol.toUpperCase()}`;   // zzz1271: v3 held first-result guesses (SHYAM → SHYAMMETL)
+  const code = INDIA_BSE_CODES.get(symbol.toUpperCase()); if (code) return code;   // zzz1460: BSE only, looked up once by full name
   if (isRedisAvailable()) {
-    try { const c = await kvGet<string>(key); if (c === '-') return null; if (c && typeof c === 'string') return c; } catch {}
+    try { const c = storedSlug(await kvGet<unknown>(key)); if (c === '-') return null; if (c) return c; } catch {}
   }
   // the same URL + headers as resolveCompanyNameFromScreenerSearch, which answers this server
   const url = `https://www.screener.in/api/company/search/?q=${encodeURIComponent(symbol)}`;

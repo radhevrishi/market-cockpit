@@ -14,7 +14,7 @@ import { forgetCachedRoute } from './server-memo';
 import { swrForget } from './swr-cache';
 import { yieldToServer } from './screener/yield';
 import { BSE_CODES_KEY, INDIA_BSE_CODES } from '@/data/india-bse-codes';
-import { pickScreenerByName } from './screener-slug-pick';
+import { pickScreenerByName, storedSlug } from './screener-slug-pick';
 import { fyQuarterLabelForEnd } from './india-results-filing';
 import {
   COVER_ASK_KEY, LATE_LISTING_DAYS, TIERS, cardKey, cardOnDay, cardsOf, changeDay, dueAgain, endOfHeader, endOfLabel, findMissing, fixOtherDayNotes, hasFigures, hubDaysFor, plusDays,
@@ -81,7 +81,7 @@ async function pagesByCode(list: Missing[]): Promise<Set<string>> {
   const fresh = new Set<string>();
   for (const m of list) {
     const code = INDIA_BSE_CODES.get(m.t) || fromCalendar[m.t]; if (!code || !/^\d{5,7}$/.test(code)) continue;
-    const key = `screener-slug:v4:${m.t}`; if (await kvGet<string>(key).catch(() => null) === code) continue;
+    const key = `screener-slug:v4:${m.t}`; if (storedSlug(await kvGet<unknown>(key).catch(() => null)) === code) continue;
     await kvSet(key, code, 180 * 86_400); fresh.add(m.t);
   }
   return fresh;

@@ -153,3 +153,13 @@ test('zzz1458: BSE codes are well formed and unique; a renamed company counts un
   const small = r.missing.filter((m) => !m.known).map((m) => m.t);
   assert.deepEqual(small, ['ACCEL']);
 });
+
+test('zzz1460: a BSE code read back from the store as a number is still the page name', async () => {
+  const { storedSlug } = await import('../screener-slug-pick');
+  assert.equal(storedSlug(JSON.parse('517494')), '517494');
+  assert.equal(storedSlug('517494'), '517494');
+  assert.equal(storedSlug('ACCELYA'), 'ACCELYA');
+  assert.equal(storedSlug('-'), '-');
+  for (const v of [null, undefined, '', 0, {}]) assert.equal(storedSlug(v), null);
+  for (const f of ['../../app/api/v1/earnings/enrich/route.ts', '../india-coverage-server.ts']) assert.doesNotMatch(readFileSync(new URL(f, `file://${__filename}`), 'utf8'), /kvGet<string>\(key\)/);
+});

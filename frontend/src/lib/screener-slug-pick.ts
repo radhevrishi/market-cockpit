@@ -45,3 +45,10 @@ export function pickScreenerByName(name: string, list: ReadonlyArray<ScreenerSea
   if (hits.size !== 1) return null;
   const [slug, n] = [...hits][0]; return { slug, name: n };
 }
+
+/** zzz1460 — the page name kept for a ticker, as read back from the store. A BSE code is all digits, and the store hands such a text
+ *  back as a NUMBER: readers that asked for text threw the code away and searched again (which then noted "no page"). '-' = looked up, none. */
+export function storedSlug(v: unknown): string | null {
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return String(v);
+  return typeof v === 'string' && v ? v : null;
+}
