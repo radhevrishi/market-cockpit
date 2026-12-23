@@ -13,6 +13,7 @@ import { BENCH_KEY, BENCH_TTL_S, upsertServerBench } from './server-bench-upsert
 import { forgetCachedRoute } from './server-memo';
 import { swrForget } from './swr-cache';
 import { yieldToServer } from './screener/yield';
+import { BSE_CODES_KEY, INDIA_BSE_CODES } from '@/data/india-bse-codes';
 import { pickScreenerByName } from './screener-slug-pick';
 import { fyQuarterLabelForEnd } from './india-results-filing';
 import {
@@ -74,9 +75,21 @@ async function archiveDays(from: string): Promise<Map<string, string>> {
 
 /** zzz1451 — calendar companies whose ticker has no page (BSE only): their page is looked up by the exact full name, one at a time, and kept
  *  where the results reader looks (screener-slug:v4). A company not found is asked again after a week. Returns the tickers found now. */
-async function pagesByName(list: Missing[], nowMs: number, budgetMs: number): Promise<{ found: Set<string>; silent: boolean }> {
+/** zzz1458 — a BSE-only company's page stands under its BSE code: note the code as the page of this ticker. Returns the ones that are new. */
+async function pagesByCode(list: Missing[]): Promise<Set<string>> {
+  const fromCalendar: Record<string, string> = (await kvGet<any>(BSE_CODES_KEY).catch(() => null)) || {};
+  const fresh = new Set<string>();
+  for (const m of list) {
+    const code = INDIA_BSE_CODES.get(m.t) || fromCalendar[m.t]; if (!code || !/^\d{5,7}$/.test(code)) continue;
+    const key = `screener-slug:v4:${m.t}`; if (await kvGet<string>(key).catch(() => null) === code) continue;
+    await kvSet(key, code, 180 * 86_400); fresh.add(m.t);
+  }
+  return fresh;
+}
+
+async function pagesByName(list: Missing[], nowMs: number, budgetMs: number): Promise<{ found: Set<string>; silent: string | null }> {
   const known: Record<string, { at: number; slug: string }> = (await kvGet<any>(NAMES_KEY).catch(() => null)) || {};
-  const found = new Set<string>(); const end = Date.now() + budgetMs; let failed = 0, asked = 0;
+  const found = new Set<string>(); const end = Date.now() + budgetMs; let failed = 0, asked = 0, answer = '';
   for (const m of list) {
     if (!m.n || Date.now() > end || failed >= 4) continue;
     const k = known[m.t]; if (k && (k.slug !== '-' || nowMs - k.at < 7 * 86_400_000)) continue;
@@ -85,16 +98,16 @@ async function pagesByName(list: Missing[], nowMs: number, budgetMs: number): Pr
       const res = await fetch(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(q)}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       const j: any = res.ok ? await res.json().catch(() => null) : null;
       const hits = Array.isArray(j) ? j : Array.isArray(j?.companies) ? j.companies : null;
-      if (!hits) { failed++; await new Promise((r) => setTimeout(r, 3000)); continue; }
+      if (!hits) { failed++; answer = `HTTP ${res.status}`; await new Promise((r) => setTimeout(r, 3000)); continue; }
       failed = 0; asked++;
       const hit = pickScreenerByName(m.n, hits);
       known[m.t] = { at: nowMs, slug: hit?.slug || '-' };
       if (hit) { await kvSet(`screener-slug:v4:${m.t}`, hit.slug, 180 * 86_400); found.add(m.t); }
-    } catch { failed++; }
+    } catch (e: any) { failed++; answer = e?.name === 'TimeoutError' ? 'no answer in 8 s' : 'network error'; }
     await new Promise((r) => setTimeout(r, 400));
   }
   if (asked) await kvSet(NAMES_KEY, known, 180 * 86_400);
-  return { found, silent: failed >= 4 };
+  return { found, silent: failed >= 4 ? answer : null };
 }
 
 export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; now?: number } = {}): Promise<CoverageReport> {
@@ -144,9 +157,12 @@ export async function runIndiaCoverage(read: Read, opts: { budgetMs?: number; no
   const added: CoverageReport['added'] = [];
   if (!s.unread.length && hubOk) {
     const own = new Set(((snap?.rows || []) as any[]).map((r) => up(r?.t)));   // these have a page under their ticker
-    const byName = await pagesByName(f.missing.filter((m) => m.day && !m.known && !own.has(m.t)), nowMs, Math.min(4 * 60_000, left() / 3));
-    if (byName.silent) notes.push('company search did not answer');
-    for (const m of f.missing) if (byName.found.has(m.t)) delete tried[key(m)];   // a page now: read it today
+    const noPage = f.missing.filter((m) => m.day && !m.known && !own.has(m.t));
+    const byCode = await pagesByCode(noPage);
+    const calendarCodes: Record<string, string> = (await kvGet<any>(BSE_CODES_KEY).catch(() => null)) || {};
+    const byName = await pagesByName(noPage.filter((m) => !INDIA_BSE_CODES.has(m.t) && !calendarCodes[m.t]), nowMs, Math.min(4 * 60_000, left() / 3));
+    if (byName.silent) notes.push(`company search did not answer (${byName.silent})`);
+    for (const m of f.missing) if (byName.found.has(m.t) || byCode.has(m.t)) delete tried[key(m)];   // a page now: read it today
     const due = f.missing.filter((m) => m.day && dueAgain(m, tried[key(m)], nowMs));
     const groups: Missing[][] = [];
     for (const known of [true, false]) {                         // figures known to be out come first

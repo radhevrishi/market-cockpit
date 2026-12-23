@@ -8,6 +8,7 @@
 //     them on the day asked (Deepak Nitrite: filed 29 Oct, shown on 18 Oct, eleven days before the results existed).
 // This file decides: which card belongs on which day, which companies are still missing, and which day a missing one gets.
 
+import { INDIA_RENAMED } from '@/data/india-bse-codes';
 import { INDIA_CONFIRMED_DAYS, INDIA_CONFIRMED_END, INDIA_RESULT_DAYS, INDIA_RESULT_DAYS_QUARTERS } from '@/data/india-result-days';
 import { groupQuarter, withQuarter, type BasisRef } from './india-basis';
 import { istDateOf, fyQuarterLabelForEnd } from './india-results-filing';
@@ -236,7 +237,8 @@ export function findMissing(rows: readonly SnapRow[], seen: readonly SeenCard[],
     const listed = new Set(now.map((r) => up(r.t))), names = new Set(now.map((r) => nameKey(r.n)).filter((k) => k.length >= 4));
     const q = fyQuarterLabelForEnd(newest)!;
     for (const [t, h] of hub(newest)) {
-      if (listed.has(t) || haveT.has(`${t}|${newest}`)) continue;
+      const nowT = INDIA_RENAMED.get(t) || t;
+      if (listed.has(nowT) || haveT.has(`${t}|${newest}`) || haveT.has(`${nowT}|${newest}`)) continue;
       const nk = nameKey(h.name); if (nk.length >= 4 && (names.has(nk) || haveN.has(`${nk}|${newest}`))) continue;   // the same company under another ticker
       const day = h.filed.find((d) => d <= today) || h.meeting.filter((d) => dayDiff(d, today) >= 2).pop();
       if (!day) continue;

@@ -17,9 +17,10 @@
 
 import { NextResponse } from 'next/server';
 import { secretFromRequest } from '@/lib/request-secret';   // zzz883: header first, ?secret= only for old callers
-import { kvSet, kvDel, kvMGet, isRedisAvailable } from '@/lib/kv';
+import { kvGet, kvSet, kvDel, kvMGet, isRedisAvailable } from '@/lib/kv';
 import { calendarWindow, parseIsoDay, daysBetween, planCalendarWrites, calendarKeyTtlSeconds } from '@/lib/calendar-dates';   // zzz897
 import { fetchUpcomingBoardMeetings } from '@/lib/earnings/upcoming-meetings';
+import { BSE_CODES_KEY } from '@/data/india-bse-codes';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -117,6 +118,12 @@ export async function GET(req: Request) {
       else { await kvDel(`earnings-cal:auto:${date}`); cleared++; }
     } catch {}
   }
+  // zzz1458 — BSE's list carries the company's code: kept, because a BSE-only company's result page stands under it (india-coverage)
+  try {
+    const codes: Record<string, string> = {};
+    for (const m of up.meetings) if (m.source === 'BSE' && /^\d{5,7}$/.test(m.bse_scrip || '')) codes[m.bm_symbol] = m.bse_scrip!;
+    if (Object.keys(codes).length) await kvSet(BSE_CODES_KEY, { ...((await kvGet<Record<string, string>>(BSE_CODES_KEY)) || {}), ...codes }, 365 * 86_400);
+  } catch {}
   // Also write a summary index
   try {
     await kvSet(

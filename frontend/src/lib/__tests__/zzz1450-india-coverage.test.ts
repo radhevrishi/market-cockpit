@@ -140,3 +140,16 @@ test('zzz1453: calendar names reach the look-up; a listed company on an older qu
   const f = findMissing(rows as any, seen, (e) => hubDaysFor([row('ABCINDQ', 'ABC India Ltd'), row('GICL', 'Globe International Carriers Ltd'), row('SAMEPH', 'Same Pharma Limited'), row('T1', 'Tee 1'), row('NONAME', 'NONAME')], e), new Map(), T);
   assert.deepEqual(f.missing.map((m) => [m.t, m.n, m.known]), [['ABCINDQ', 'ABC India Ltd', false], ['GICL', 'Globe International Carriers Ltd', false], ['NONAME', null, false]]);
 });
+
+test('zzz1458: BSE codes are well formed and unique; a renamed company counts under its new ticker', async () => {
+  const { INDIA_BSE_CODES } = await import('../../data/india-bse-codes');
+  assert.equal(INDIA_BSE_CODES.size, 169);
+  assert.equal(new Set(INDIA_BSE_CODES.values()).size, 169);
+  for (const [t, c] of INDIA_BSE_CODES) { assert.match(t, /^[A-Z0-9]+$/); assert.match(c, /^5\d{5}$/); }
+  assert.equal(INDIA_BSE_CODES.get('ACCEL'), '517494');
+  const rows = Array.from({ length: 30 }, (_, i) => ({ t: `C${i}`, n: `Company number ${i}`, q: 'Sep 2026', mc: 10 }));
+  const hub = () => new Map([['NOVARTIND', { filed: [], meeting: ['2026-11-03'], name: 'NOVARTIND' } as any], ['ACCEL', { filed: [], meeting: ['2026-11-13'], name: 'Accel Ltd' } as any]]);
+  const r = findMissing(rows as any, [{ t: 'EVONILE', c: 'Evonile Pharma', q: 'Q2 FY27', fig: true }] as any, hub as any, new Map(), '2026-12-23');
+  const small = r.missing.filter((m) => !m.known).map((m) => m.t);
+  assert.deepEqual(small, ['ACCEL']);
+});
