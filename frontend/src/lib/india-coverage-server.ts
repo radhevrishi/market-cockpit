@@ -17,7 +17,7 @@ import { BSE_CODES_KEY, INDIA_BSE_CODES } from '@/data/india-bse-codes';
 import { pickScreenerByName, storedSlug } from './screener-slug-pick';
 import { fyQuarterLabelForEnd } from './india-results-filing';
 import {
-  COVER_ASK_KEY, LATE_LISTING_DAYS, TIERS, cardKey, cardOnDay, cardsOf, changeDay, dueAgain, endOfHeader, endOfLabel, findMissing, fixOtherDayNotes, hasFigures, hubDaysFor, plusDays,
+  COVER_ASK_KEY, LATE_LISTING_DAYS, TIERS, cardKey, cardOnDay, cardsOf, changeDay, dueAgain, endOfHeader, endOfLabel, findMissing, fixOtherDayNotes, hasFigures, hubDaysFor, openWhy, plusDays,
   reactionOf, rightDayOf, type Bar, type HubDays, type HubRow, type Missing, type SeenCard, type Tried,
 } from './india-coverage';
 
@@ -254,4 +254,11 @@ async function moveCards(moves: Array<{ from: string; day: string; basis: string
   }
 }
 
-export async function readCoverage(): Promise<CoverageReport | null> { try { return await kvGet<CoverageReport>(REPORT_KEY); } catch { return null; } }
+export async function readCoverage(): Promise<CoverageReport | null> {
+  try {
+    const r = await kvGet<CoverageReport>(REPORT_KEY);
+    if (!r) return null;
+    const plain = <T extends { day: string | null; why: string }>(rows: T[] | undefined): T[] => (rows || []).map((x) => ({ ...x, why: openWhy(x.why, x.day) }));   // zzz1461: worded when read, so "just filed" turns into "late filer" by itself
+    return { ...r, waiting: plain(r.waiting), small: plain(r.small) };
+  } catch { return null; }
+}

@@ -27,7 +27,7 @@ export default function IndiaCoverageLine() {
       {open > 0 && <ul style={{ margin: '4px 0 8px', paddingLeft: 18, maxHeight: 260, overflowY: 'auto' }}>{list(data.waiting)}</ul>}
       {data.small.length > 0 && (
         <div style={{ color: 'var(--mc-text-3)' }}>
-          On the results calendar but without figures at any source yet: {data.small.length} small {data.small.length === 1 ? 'company' : 'companies'}. Asked again automatically.
+          Not in the count above: {data.small.length} small or late {data.small.length === 1 ? 'company' : 'companies'} on the results calendar without figures for this quarter. Asked again automatically.
           <ul style={{ margin: '4px 0 8px', paddingLeft: 18, maxHeight: 260, overflowY: 'auto' }}>{list(data.small)}</ul>
         </div>
       )}

@@ -163,3 +163,14 @@ test('zzz1460: a BSE code read back from the store as a number is still the page
   for (const v of [null, undefined, '', 0, {}]) assert.equal(storedSlug(v), null);
   for (const f of ['../../app/api/v1/earnings/enrich/route.ts', '../india-coverage-server.ts']) assert.doesNotMatch(readFileSync(new URL(f, `file://${__filename}`), 'utf8'), /kvGet<string>\(key\)/);
 });
+
+test('zzz1461: a late filer is not said to have its September figures "being read"', async () => {
+  const { openWhy } = await import('../india-coverage');
+  const { filedFiguresPendingReason } = await import('../india-results-filing');
+  const now = Date.parse('2026-12-23T22:00:00Z');
+  const raw = (day: string, have: string | null) => filedFiguresPendingReason('Q2 FY27', day, have, true);
+  assert.equal(openWhy(raw('2026-11-28', '2026-06-30'), '2026-11-28', now), 'late filer: no figures for this quarter found, the newest figures we have are for Q1 FY27');
+  assert.equal(openWhy(raw('2026-12-23', '2026-06-30'), '2026-12-23', now), 'results filed, not known yet for which quarter: the newest figures we have are for Q1 FY27');
+  assert.match(openWhy(raw('2026-11-28', null), '2026-11-28', now), /older quarter$/);
+  assert.equal(openWhy('no figures from any source yet', '2026-11-12', now), 'no figures from any source yet');
+});

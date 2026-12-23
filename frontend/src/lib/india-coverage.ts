@@ -257,3 +257,14 @@ export function dueAgain(m: Pick<Missing, 'known'>, tried: Tried | undefined, no
   const wait = m.known ? 20 * 3_600_000 : Math.min(14, 2 ** Math.max(0, tried.n - 1)) * DAY - 4 * 3_600_000;
   return now - Date.parse(tried.at) >= wait;
 }
+
+/** zzz1461 — why a company without figures is still open, in words that hold. The grader's own text says "figures being read" and "results filing
+ *  confirmed for Q2", but it only knows that SOME results were filed: most late filers had filed the quarter before. The results-PDF reader gives up
+ *  after about four days, so after five nothing is being read any more. Pure. */
+export function openWhy(why: string, day: string | null, now = Date.now()): string {
+  if (!/figures being read/.test(why)) return why;
+  const have = fyQuarterLabelForEnd(why.match(/newest quarter is (\d{4}-\d{2}-\d{2})/)?.[1]);
+  const newest = have ? `the newest figures we have are for ${have}` : 'the newest figures we have are for an older quarter';
+  const old = !!day && now - Date.parse(`${day}T12:00:00Z`) > 5 * 86_400_000;
+  return old ? `late filer: no figures for this quarter found, ${newest}` : `results filed, not known yet for which quarter: ${newest}`;
+}
