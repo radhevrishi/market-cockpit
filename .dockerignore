@@ -3,6 +3,7 @@
 **/.git
 **/.env
 **/.env.*
-**/coverage
+coverage
+frontend/coverage
 **/*.log
 **/validation-bin
