@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import NavLink from '@/components/NavLink';
 import { bookTotals } from '@/lib/home-state';
-import { stressBook, type AddRead, type ResizeRead, type RiskRead, type VarCheck } from '@/lib/home-risk';
-import { AddText, readAdd } from './IdeasList';
+import { stressBook, type ResizeRead, type RiskRead, type VarCheck } from '@/lib/home-risk';
+import BuyCheck from '@/components/portfolio/BuyCheck';
 import type { Decisions } from './useDecisions';
 import type { Change } from '@/lib/home-actions';
 
@@ -28,9 +28,9 @@ function Stat({ label, value, sub, color, why }: { label: string; value: ReactNo
 /** zzz1428 — what Home keeps of the risk read (offline page, ⌘K answers, briefing). */
 export interface HomeRisk { scope: 'BOTH' | 'IN' | 'US'; badDayEur: number; bets: number | null; top: Array<{ m: 'IN' | 'US'; sym: string; riskPct: number; weightPct: number }> }
 
-export default function BookRisk({ scope, onRisk, openRisk, positions, cashEur, usCashEur, unpriced, fx, pricesAt, stale, euro, usEuro }: {   // zzz1407
+export default function BookRisk({ scope, onRisk, openRisk, positions, whole, cashEur, usCashEur, unpriced, fx, pricesAt, stale, euro, usEuro }: {   // zzz1407
   scope: 'BOTH' | 'IN' | 'US'; onRisk?: (r: HomeRisk | null) => void; openRisk?: boolean;
-  positions: EurPos[] | null; cashEur: number; usCashEur: number; unpriced: string[];
+  positions: EurPos[] | null; /** both markets, whatever the switch shows: a buy is checked against all of it */ whole?: EurPos[] | null; cashEur: number; usCashEur: number; unpriced: string[];
   fx: { eurUsd: number; usdInr: number; live: boolean; asOf: string | null } | null; pricesAt: string; stale: boolean; euro?: Decisions['euro']; usEuro?: Decisions['euro'];
 }) {
   const [risk, setRisk] = useState<RiskRead | null | undefined>(undefined);
@@ -100,7 +100,7 @@ export default function BookRisk({ scope, onRisk, openRisk, positions, cashEur, 
         <span style={{ color: stale ? 'var(--mc-warn)' : undefined }}>{pricesAt}{stale ? ' — not refreshing, treat as old' : ''}</span>
         <span>€1 = ${fx.eurUsd.toFixed(3)} = ₹{(fx.eurUsd * fx.usdInr).toFixed(1)}{fx.live ? '' : ' (last known rate)'}</span>
         {unpriced.length ? <span style={{ color: 'var(--mc-warn)' }}>⚠ not in these totals: {unpriced.join(', ')}</span> : null}
-        {ok ? <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} style={{ marginLeft: 'auto', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-cyan)', borderRadius: 999, padding: '3px 12px', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>{open ? 'Hide risk detail' : 'What if? · resize a holding · test a buy · riskiest names'}</button> : null}
+        {ok ? <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} style={{ marginLeft: 'auto', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-cyan)', borderRadius: 999, padding: '3px 12px', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>{open ? 'Hide risk detail' : 'What if? · resize a holding · check a buy · riskiest names'}</button> : null}
       </div>
       {open && ok ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--mc-border-1)', fontSize: 14 }}>
@@ -110,7 +110,7 @@ export default function BookRisk({ scope, onRisk, openRisk, positions, cashEur, 
             <div style={{ fontSize: 13, color: 'var(--mc-text-4)', marginTop: 4 }}>Market shocks use each side&apos;s beta (India {ok.beta.IN?.toFixed(2) ?? '—'}, USA {ok.beta.US?.toFixed(2) ?? '—'}). In a real crash small caps usually fall more than their beta says.</div>
           </div>
           <Resize positions={positions} first={ok.contrib[0] ? `${ok.contrib[0].market}:${ok.contrib[0].key}` : ''} />
-          <TestBuy positions={positions} />
+          <div data-testid="home-test-buy"><b style={{ color: 'var(--mc-text-1)', display: 'block', marginBottom: 6 }}>Check before a buy</b><BuyCheck positions={whole?.length ? whole : positions} /></div>
           <div>
             <b style={{ color: 'var(--mc-text-1)' }}>Where the risk sits</b>
             {ok.contrib.slice(0, 6).map((c) => (
@@ -158,27 +158,6 @@ function Resize({ positions, first }: { positions: EurPos[]; first: string }) {
         <div style={{ color: 'var(--mc-text-2)' }}>Average bad day <b>{eur(-c.baseEur)}</b> → <b style={{ color: d < -0.5 ? 'var(--mc-bullish)' : d > 0.5 ? 'var(--mc-warn)' : undefined }}>{eur(-at.eur)}</b> {Math.abs(d) >= 0.5 ? `(${eur(Math.abs(d))} ${d < 0 ? 'less' : 'more'} lost)` : ''}</div>
         <div style={{ fontSize: 13, color: 'var(--mc-text-4)' }} title="The same past year replayed with this one holding at the new size (average of the worst 5% of days). Only this holding changes; tax and fees are not in it.">{size === 100 ? 'Drag to sell part of it or add to it.' : size < 100 ? `Sells ${eur(cash)}, kept as cash.` : `Buys ${eur(-cash)} with cash.`}</div></>}</div>
     </div>
-  );
-}
-
-/** zzz1416 — what would buying this add to a bad day of the whole book? */
-function TestBuy({ positions }: { positions: EurPos[] }) {
-  const [t, setT] = useState(''), [m, setM] = useState<'IN' | 'US'>('IN'), [amt, setAmt] = useState(1000);
-  const [r, setR] = useState<{ a: AddRead; amt: number } | string | null>(null); const run = useRef(0);
-  const ask = (amount: number) => { const s = t.trim().toUpperCase(); if (!s) { setR('Enter a ticker'); return; } const me = ++run.current; setR('Reading its prices…');
-    readAdd(positions, [`${m}:${s}`], amount).then((x) => { if (me === run.current) setR(x[0] ? { a: x[0], amt: amount } : 'Not a known ticker'); }).catch((e) => { if (me === run.current) setR(`Could not be read (${String(e?.message || e)})`); }); };
-  const f = { fontSize: 14, padding: '3px 8px', borderRadius: 8, border: '1px solid var(--mc-border-2)', background: 'var(--mc-bg-1)', color: 'var(--mc-text-1)' } as const;
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); ask(amt); }} data-testid="home-test-buy">
-      <b style={{ color: 'var(--mc-text-1)' }}>Test a buy</b>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '4px 0' }}>
-        <input aria-label="Ticker" placeholder="Ticker" value={t} onChange={(e) => setT(e.target.value)} style={{ ...f, width: 110 }} />
-        <select aria-label="Market" value={m} onChange={(e) => setM(e.target.value as 'IN' | 'US')} style={f}><option value="IN">India</option><option value="US">USA</option></select>
-        <button type="submit" style={{ ...f, color: 'var(--mc-cyan)', fontWeight: 700, cursor: 'pointer' }}>Check</button>
-      </div>
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="range" aria-label="Amount in euros" min={250} max={10000} step={250} value={amt} onChange={(e) => setAmt(Number(e.target.value))} onPointerUp={() => { if (r && typeof r !== 'string') ask(amt); }} onKeyUp={() => { if (r && typeof r !== 'string') ask(amt); }} style={{ flex: 1 }} /><b style={{ minWidth: 60, textAlign: 'right' }}>{eur(amt)}</b></label>
-      <div aria-live="polite" style={{ marginTop: 4, color: 'var(--mc-text-3)' }}>{typeof r === 'string' ? r : r ? <AddText a={r.a} amount={r.amt} /> : 'Shows what new money in one name adds to the average loss on the worst 1 day in 20.'}</div>
-    </form>
   );
 }
 

@@ -156,6 +156,9 @@ export function riskBasis(input: RiskInput, window = RISK_WINDOW): RiskBasis | n
   return { cal, rows, covered, fx, R: cal.map((_, t) => rows.reduce((a, x) => a + (x.valueEur / covered) * x.r[t], 0)) };
 }
 const cvarOf = (R: number[]) => { const q = percentile(R, 0.05), t = R.filter((x) => x <= q); return -mean(t); };
+/** zzz1463 — sums of two sessions: India and New York close at different hours. */
+export const twoDay = (r: readonly number[]) => { const o: number[] = []; for (let i = 1; i < r.length; i += 2) o.push(r[i] + r[i - 1]); return o; };
+export const corrOf = (a: number[], b: number[]) => corr(a, b);
 const corr = (a: number[], b: number[]) => { const x = cov(a, a), y = cov(b, b); return x > 0 && y > 0 ? cov(a, b) / Math.sqrt(x * y) : 0; };
 
 export interface AddRead {
@@ -223,7 +226,7 @@ export function twins(b: RiskBasis, min = 0.35): Array<{ a: string; b: string; c
 /** zzz1431 — how alike the holdings move: the value-weighted average correlation and the closest pairs, on 2-session sums (India and New York
  *  close at different hours, so single days understate the link between them). */
 export function pairsOf(b: RiskBasis, top = 6): { avg: number | null; pairs: Array<{ a: string; am: Mk; b: string; bm: Mk; corr: number; weightPct: number }> } {
-  const two = b.rows.map((x) => { const o: number[] = []; for (let i = 1; i < x.r.length; i += 2) o.push(x.r[i] + x.r[i - 1]); return o; }), all: Array<{ a: string; am: Mk; b: string; bm: Mk; corr: number; weightPct: number }> = []; let s = 0, w = 0;
+  const two = b.rows.map((x) => twoDay(x.r)), all: Array<{ a: string; am: Mk; b: string; bm: Mk; corr: number; weightPct: number }> = []; let s = 0, w = 0;
   for (let i = 0; i < two.length; i++) for (let j = i + 1; j < two.length; j++) {
     const c = corr(two[i], two[j]), k = b.rows[i].valueEur * b.rows[j].valueEur; s += c * k; w += k;
     all.push({ a: b.rows[i].key, am: b.rows[i].market, b: b.rows[j].key, bm: b.rows[j].market, corr: Math.round(c * 100) / 100, weightPct: ((b.rows[i].valueEur + b.rows[j].valueEur) / b.covered) * 100 });

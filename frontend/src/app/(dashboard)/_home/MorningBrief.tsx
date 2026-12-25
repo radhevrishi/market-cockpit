@@ -660,7 +660,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
       {/* ── book ── */}
       <Card id="home-book" title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
-        {fx !== undefined && px ? <BookRisk scope={mk} onRisk={setRisk} openRisk={wantShow === 'risk'} positions={eurPos ? eurPos.filter((x) => show(x.market)) : held?.length ? [{ sym: '', market: 'IN', valueLocal: 0, valueEur: 1, dayEur: null, costEur: null }] : null} fx={fx ?? null}
+        {fx !== undefined && px ? <BookRisk scope={mk} onRisk={setRisk} openRisk={wantShow === 'risk'} whole={eurPos} positions={eurPos ? eurPos.filter((x) => show(x.market)) : held?.length ? [{ sym: '', market: 'IN', valueLocal: 0, valueEur: 1, dayEur: null, costEur: null }] : null} fx={fx ?? null}
           cashEur={(show('IN') ? cashEur.IN : 0) + (show('US') ? cashEur.US : 0)} usCashEur={show('US') && fx && cash.US ? (cash.US.usd - (cash.US.eur ? cash.US.eur.eur * cash.US.eur.rate : 0)) / fx.eurUsd : 0}
           pricesAt={(['IN', 'US'] as Mk[]).filter((m) => show(m) && pxAt[m]).map((m) => `${m === 'IN' ? 'India' : 'USA'} prices read ${new Date(pxAt[m]!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}`).join(' · ')}
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}

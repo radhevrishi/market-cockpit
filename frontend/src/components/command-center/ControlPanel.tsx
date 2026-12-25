@@ -3,8 +3,10 @@
 // code (_home/book-read), risk with Home's own engine (lib/home-risk), so the figures are the same on both pages.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { eurPositions, readIndia, readQuotes, readUs, usDroppedNow, type EurHolding, type Held, type Px } from '@/app/(dashboard)/_home/book-read';
-import { AddText, readAdd } from '@/app/(dashboard)/_home/IdeasList';
-import { stressBook, type AddRead, type Mk, type RiskRead, type VarCheck } from '@/lib/home-risk';
+import { BuyResult } from '@/components/portfolio/BuyCheck';
+import type { BuyCheck } from '@/lib/buy-check';
+import { readChecks } from '@/lib/buy-check-client';
+import { stressBook, type Mk, type RiskRead, type VarCheck } from '@/lib/home-risk';
 import { ageDays, exposure, LIMITS, mbLabel, NO_SECTOR, sizeOf, style, topMultibaggers, type CardItem, type CardState, type MbLite, type SnapRow } from '@/lib/command-center/control';
 import { ModuleCard } from './ModuleCard';
 
@@ -129,13 +131,13 @@ async function readMultibagger(): Promise<CardState> {
 
 /** Shares for a chosen loss, and what the position does to a bad day of the whole book. */
 function Sizing({ pos, fx, total }: { pos: EurHolding[]; fx: Fx; total: number }) {
-  const [t, setT] = useState(''), [m, setM] = useState<Mk>('IN'), [entry, setEntry] = useState(''), [stop, setStop] = useState(''), [riskPct, setRiskPct] = useState('0.5'), [adv, setAdv] = useState<number | null>(null), [msg, setMsg] = useState(''), [add, setAdd] = useState<{ a: AddRead; amount: number } | null>(null);
+  const [t, setT] = useState(''), [m, setM] = useState<Mk>('IN'), [entry, setEntry] = useState(''), [stop, setStop] = useState(''), [riskPct, setRiskPct] = useState('0.5'), [adv, setAdv] = useState<number | null>(null), [msg, setMsg] = useState(''), [add, setAdd] = useState<BuyCheck | null>(null);
   const perEur = m === 'US' ? fx.eurUsd : fx.eurUsd * fx.usdInr, r = sizeOf({ entry: Number(entry), stop: Number(stop), bookEur: total, riskPct: Number(riskPct), perEur, adv, market: m }), ok = typeof r === 'string' ? null : r, cur = m === 'US' ? '$' : '₹';
   const read = async () => {
     const s = t.trim().toUpperCase(); if (!s) { setMsg('Enter a ticker.'); return; } setMsg('Reading the price…'); setAdd(null); setAdv(null);
     try { const j = await getJson(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(s)}`), row = j.rows?.[0]; if (!row?.px) { setMsg('Not in our list. Type the prices yourself.'); return; } setEntry(String(row.px)); setAdv(typeof row['adv$'] === 'number' ? row['adv$'] : null); setMsg(`${row.n || s}: last close ${cur}${row.px}. Now enter your stop.`); } catch (e) { const b = bad(e); setMsg(b.s === 'error' ? `Could not be read: ${b.error}` : ''); }
   };
-  const effect = async () => { if (!ok || !t.trim()) return; const amount = Math.max(100, Math.min(100_000, Math.round(ok.valueEur))); setMsg('Reading a year of prices…'); try { const a = (await readAdd(pos, [`${m}:${t.trim().toUpperCase()}`], amount))[0]; setAdd(a ? { a, amount } : null); setMsg(a ? '' : 'No price history for this name.'); } catch (e) { setMsg(String((e as Error).message)); } };
+  const effect = async () => { if (!ok || !t.trim()) return; const amount = Math.max(100, Math.min(100_000, Math.round(ok.valueEur))); setMsg('Reading a year of prices…'); try { const a = (await readChecks(pos, [`${m}:${t.trim().toUpperCase()}`], amount))[0]; setAdd(a ?? null); setMsg(a ? '' : 'This name is not in our data.'); } catch (e) { setMsg(String((e as Error).message)); } };
   const f = { fontSize: 14, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--mc-border-2)', background: 'var(--mc-bg-2)', color: 'var(--mc-text-1)', width: '100%', minWidth: 0, boxSizing: 'border-box' } as const, lab = { fontSize: 12, color: 'var(--mc-text-3)', display: 'grid', gap: 3, minWidth: 0 } as const, b = { ...f, width: 'auto', color: 'var(--mc-cyan)', fontWeight: 700, cursor: 'pointer' } as const;
   return (
     <section data-card="sizing" aria-label="Position size" style={{ border: '1px solid var(--mc-border-2)', borderRadius: 10, background: 'var(--mc-bg-1)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
@@ -154,7 +156,7 @@ function Sizing({ pos, fx, total }: { pos: EurHolding[]; fx: Fx; total: number }
         <div>{eur(ok.valueEur)}, {pc(ok.bookPct, 1)} of the book. Loss at the stop: {eur(ok.lossEur)}.</div>
         {ok.capped && <div style={{ color: 'var(--mc-warn)' }}>Held at {LIMITS.name}% of the book; your risk alone would allow more.</div>}
         {ok.days != null && <div style={{ color: ok.days > 5 ? 'var(--mc-warn)' : undefined }}>{ok.days < 1 ? 'Can be sold within one day' : `Needs about ${Math.ceil(ok.days)} days to sell`} at 10% of usual trading.</div>}
-        {add ? <AddText a={add.a} amount={add.amount} /> : t.trim() && <button type="button" onClick={() => void effect()} style={{ ...b, marginTop: 6 }}>What does it add to a bad day?</button>}
+        {add ? <BuyResult c={add} /> : t.trim() && <button type="button" onClick={() => void effect()} style={{ ...b, marginTop: 6 }}>Does it fit my book?</button>}
       </div> : (entry || stop) && <div style={{ fontSize: 13, color: 'var(--mc-warn)' }}>{String(r)}</div>}
       <div style={{ marginTop: 'auto', fontSize: 12, color: 'var(--mc-text-3)' }}>Shares = money at risk ÷ (entry − stop). A gap below the stop loses more. Tax and fees are not in it.</div>
     </section>

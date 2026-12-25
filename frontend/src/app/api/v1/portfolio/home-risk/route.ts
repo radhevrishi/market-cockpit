@@ -1,12 +1,15 @@
 // zzz1407 — POST /api/v1/portfolio/home-risk { holdings: [{ market, ticker, valueLocal }] } → the book's risk in EUR (lib/home-risk)
 // plus the latest graded result of each US holding (Home counted India results only). Free daily prices, no AI. Owner only
-// (the /api/v1/portfolio prefix is protected). Kept 30 minutes per set of holdings + rounded weights.
+// (the /api/v1/portfolio prefix is protected). Also: { add }, { resize }, { check: ["IN:TICKER"], amount } — see below. Kept 30 minutes per set of holdings + rounded weights.
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { cleanTicker, validTicker } from '@/lib/chart-math';
 import { getDailySeries } from '@/lib/chart-data';
 import { dailyHistory } from '@/lib/theme-cycle/server';
 import { addRisk, bookRisk, fxDates, lastSessions, pairsOf, resizeCurve, riskBasis, varCheck, RISK_WINDOW, VAR_TEST_DAYS, type AddRead, type Mk, type RiskBasis, type RiskPos, type RiskRead, type Series, type VarCheck } from '@/lib/home-risk';
+import { checkBuy, type BuyCheck } from '@/lib/buy-check';
+import { exitReadOf } from '@/lib/exit-rule-server';
+import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { MemoLru } from '@/lib/server-memo';
 import { yieldToServer } from '@/lib/screener/yield';
 
@@ -58,9 +61,31 @@ export async function POST(req: NextRequest) {
   }))).filter((x): x is AddRead => !!x) : [];
   const rz = String(body?.resize || '').toUpperCase(), rm: Mk = rz.startsWith('US:') ? 'US' : 'IN';   // zzz1428 — "IN:TICKER"
   const resize = rz && basis ? resizeCurve(basis, cleanTicker(rz.replace(/^(IN|US):/, '')), rm) : null;
-  return NextResponse.json({ ok: true, ...value, ...(body?.pairs === true && basis ? { together: pairsOf(basis) } : {}), ...(rz ? { resize } : {}), ...(adds.length ? { add, amount } : {}), builtAt: new Date(at).toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const checks = [...new Set((Array.isArray(body?.check) ? body.check : []).slice(0, 20).map((x: any) => String(x).toUpperCase()))] as string[];
+  const check = checks.length ? await buyChecks(checks, hs, read, amount) : [];
+  return NextResponse.json({ ok: true, ...value, ...(checks.length ? { buy: check, amount } : {}), ...(body?.pairs === true && basis ? { together: pairsOf(basis) } : {}), ...(rz ? { resize } : {}), ...(adds.length ? { add, amount } : {}), builtAt: new Date(at).toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+/** zzz1463 — body.check = ["IN:TICKER", …]: the check before a buy (lib/buy-check) of `amount` euros for each. Sector and trading from the
+ *  stock list, the sell line from the owner's exit rule. A ticker that is not a listed name we know is left out. */
+async function buyChecks(keys: string[], hs: Array<{ market: Mk; ticker: string; v: number }>, read: Read, amount: number): Promise<BuyCheck[]> {
+  const want = keys.map((k) => ({ m: (k.startsWith('US:') ? 'US' : 'IN') as Mk, t: cleanTicker(k.replace(/^(IN|US):/, '')) })).filter((x) => x.t && validTicker(x.m, x.t));
+  const need = new Set([...hs.map((h) => `${h.market}:${h.ticker}`), ...want.map((x) => `${x.m}:${x.t}`)]), rows = new Map<string, any>();
+  await Promise.all((['IN', 'US'] as Mk[]).filter((m) => [...need].some((k) => k.startsWith(m))).map(async (m) => { for (const r of (await getSnapshot(m).catch(() => null))?.rows || []) { const k = `${m}:${String(r.t).toUpperCase()}`; if (need.has(k)) rows.set(k, r); } }));
+  const sector = (m: Mk, t: string): string | null => { const r = rows.get(`${m}:${t}`); return r ? String(r.sec || r.ind || '') || null : null; };   // the same group as Command Center
+  const perEur = (m: Mk) => (m === 'US' ? read.fx.eurUsd : read.fx.eurInr), book = hs.map((h) => ({ key: h.ticker, market: h.market, valueEur: h.v / perEur(h.market), sector: sector(h.market, h.ticker) }));
+  const out: Array<BuyCheck | null> = want.map(() => null); let i = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    while (i < want.length) {
+      const at = i++, { m, t } = want[at], [hist, exit] = await Promise.all([historyOf(m, t), exitReadOf(m, t).catch(() => null)]), row = rows.get(`${m}:${t}`), adv = Number(row?.adv$);
+      if (!hist && !row) continue;
+      out[at] = checkBuy({ key: t, market: m, amount, book, basis: read.basis, hist, sector: sector(m, t), dayEur: adv > 0 ? (adv * (m === 'IN' ? 1e7 : 1e6)) / perEur(m) : null,
+        stop: exit && exit.refPct != null && exit.ref ? { pct: exit.refPct, line: exit.ref === 'EMA50' ? '50-day' : '200-day', exit: exit.status === 'EXIT' } : null });
+      await yieldToServer();
+    }
+  }));
+  return out.filter((x): x is BuyCheck => !!x);
+}
 async function historyOf(m: Mk, t: string): Promise<Series | null> {
   // zzz1416 — five years: the same stored series the sell rule reads (was a second download of two years)
   let s = await getDailySeries(m, t, '5y').catch(() => null);
