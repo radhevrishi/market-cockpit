@@ -240,6 +240,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 
 | Patch | Date | What | State |
 |---|---|---|---|
+| zzz1462 | 25 Dec | **Why I own it** (Journal): a reason and rules for every holding, checked against results, guidance, debt and forensic score; warnings on Home, Cockpit, phone, morning mail. | Live |
 | zzz1429 | 22 Dec | **Guidance Upgrades: Raise board**. Every raise, cut and repeat of 120 days, one explained score, test of what the shares did afterwards; misread figures (ratios, years, page numbers) thrown out at the source. | Live |
 | zzz1430 | 22 Dec | **Guidance scores rebuilt**. Sky Gold, Multibagger, Opportunity, price against peers, Decision and an overall score on the Raise board and in Focus from one calculation; missing USA figures filled; tested on 5 years and 118 raises. | Live |
 | zzz1433 | 22 Dec | Forensic score, US debt: "no debt line found" is no longer read as "no debt" (Ford), and debt filed only as convertible notes, bank loans or credit lines is counted. Points unchanged. | Live |

@@ -21,6 +21,9 @@ import { Scorecard, Mirror, Links } from './CheckYourself';
 import { useDecisions } from './useDecisions';
 import { waitingRisk } from '@/lib/screener/sell-history';
 import { independentSources, SOURCE_WORD } from '@/lib/evidence-sources';
+import { alertsOf, thesisKey, type ThesisAlert } from '@/lib/thesis-check';
+import type { ThesisBook } from '@/lib/thesis-check-server';
+import { readTheses } from '@/lib/thesis-store';
 import { breadthNote, costOfWaiting, diffSnap, gateProblems, isToday, orderActions, sellKind, type ActKind, type Change, type Gate, type Snap } from '@/lib/home-actions';
 import { marketDate } from '@/lib/exchange-calendar';
 import { pollWhenVisible } from '@/lib/client-fetch';
@@ -161,7 +164,7 @@ const toolsOfBase = (r: any, cx?: Map<string, string[]>): string[] => {
 };
 
 const SNAP_KEY = 'mc:home:last-visit:v1';
-const EXIT_WORDS: Record<ActKind, string> = { SELL_NEW: 'New sell signal', SELL_OPEN: 'Open sell signal', WARN: 'Sell-rule warning', DUE: 'Results due', RESULT: 'New result' };
+const EXIT_WORDS: Record<ActKind, string> = { SELL_NEW: 'New sell signal', SELL_OPEN: 'Open sell signal', WARN: 'Sell-rule warning', DUE: 'Results due', RESULT: 'New result', REASON: 'Why you own it' };
 
 export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = {}) {
   // zzz1407 — sources that could not be read: Home never says "nothing urgent" over a gap
@@ -171,6 +174,18 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [usDropped, setUsDropped] = useState<string[]>([]);
   const [fx, setFx] = useState<{ eurUsd: number; usdInr: number; live: boolean; asOf: string | null } | null | undefined>(undefined);
   const [usResults, setUsResults] = useState<any[] | null>(null);
+  // holdings whose reason has a newly broken rule. Judged here with the reasons of this browser, so "Seen, I keep it" counts at once.
+  const [reasons, setReasons] = useState<ThesisAlert[] | null>(null);
+  useEffect(() => {
+    let off = false;
+    void fetch('/api/v1/portfolio/thesis-check', { cache: 'no-store', signal: AbortSignal.timeout(40_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j: ThesisBook | null) => {
+      if (off) return;
+      const own = readTheses();
+      setReasons(j?.ok ? alertsOf(j.rows.map(({ h, auto }) => ({ h, e: own[thesisKey(h.m, h.t)] ?? auto }))) : []);
+      gate('Reasons', !!j?.ok && !j.failed.length, j?.ok ? `why you own it: ${j.failed.join(', ')} not read` : 'why you own each holding could not be checked');
+    });
+    return () => { off = true; };
+  }, [gate]);
   const [since0, setSince0] = useState<{ at: string; changes: Change[] } | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const [held, setHeld] = useState<Held[] | null>(null);
@@ -485,6 +500,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         color: r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)',
         sub: `${x.sub}${w && Math.abs(w.pct) >= 0.5 ? ` · holding on since the signal: ${w.amount < 0 ? 'cost' : 'gained'} ${money(h.market, Math.abs(w.amount))} (${pct(w.pct)})` : ''}`, href: `/command-center?symbol=${encodeURIComponent(h.sym)}&market=${h.market}` });
     }
+    for (const a of (reasons || []).filter((x) => show(x.m))) out.push({ act: 'REASON', eur: eurOf.get(`${a.m}:${a.t}`) ?? a.eur, key: `w-${a.m}:${a.t}`, kind: EXIT_WORDS.REASON, m: a.m, sym: a.t, head: a.n, right: a.state === 'broken' ? 'reason broken' : 'one rule broken',
+      color: a.state === 'broken' ? 'var(--mc-bearish)' : 'var(--mc-warn)', sub: `${a.lines.join(' · ')}${a.own ? '' : ' · automatic reason, not your words'}`, href: `/journal?view=thesis&open=${encodeURIComponent(thesisKey(a.m, a.t))}` });
     for (const g of gradesShown as any[]) {
       const m: Mk = g.m === 'US' ? 'US' : 'IN';
       const d = dayDiff(g.filing_date, m) ?? -9;
@@ -501,7 +518,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     }
     return orderActions(out);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exitAlerts, gradesShown, soonHeld, eurOf, px]);
+  }, [exitAlerts, gradesShown, soonHeld, eurOf, px, reasons, mk]);
   const actionItems = useMemo(() => allActions.filter(isToday), [allActions]);
   const openSells = useMemo(() => allActions.filter((x) => !isToday(x)), [allActions]);
   const gaps = useMemo(() => gateProblems(Object.values(gates)).filter((g) => mk === 'BOTH' || !/^(US|India)/.test(g.source) || g.source.startsWith(mk === 'IN' ? 'India' : 'US')), [gates, mk]);
@@ -511,7 +528,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [sellTab, setSellTab] = useState<'rule' | 'dead'>('rule');
   useEffect(() => { try { if (localStorage.getItem('mc:home:sell-tab:v1') === 'dead') setSellTab('dead'); } catch { /* ignore */ } }, []);
   const pickSellTab = (t: 'rule' | 'dead') => { setSellTab(t); try { localStorage.setItem('mc:home:sell-tab:v1', t); } catch { /* ignore */ } };
-  const actionsReady = held != null && exits != null && grades != null && soon != null && usResults != null;
+  const actionsReady = held != null && exits != null && grades != null && soon != null && usResults != null && reasons != null;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
   // zzz1428 — one small record of this page (offline page, past days, glance, ⌘K answers, briefing PDF). Written only once everything
@@ -583,7 +600,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         {actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
             <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
-              The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: new sell signals (last 3 sessions) and warnings, holdings that reported in the last 3 days, and holdings reporting within 2 days. Biggest money first inside each group.
+              The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: new sell signals (last 3 sessions) and warnings, holdings whose reason to own them broke, holdings that reported in the last 3 days, and holdings reporting within 2 days. Biggest money first inside each group.
             </div>
             {(actionsOpen ? actionItems : actionItems.slice(0, 3)).map((a, i) => (
               <Line key={a.key} href={a.href} color={a.color}

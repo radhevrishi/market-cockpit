@@ -136,7 +136,7 @@ function Evidence({ ticker, market, onAgain }: { ticker: string; market: Mkt; on
           {mark && <span>Your logbook: <b style={{ color: mark.color }}>{mark.word}</b>. </span>}{bookErr && <span style={{ color: TONE.warn }}>Your portfolio could not be read. </span>}
           {f.lists.length > 0 && <span style={{ color: C.t2 }}>On these lists: {f.lists.map((l, i) => <span key={l.name}>{i ? ', ' : ''}<span style={l.warn ? { color: TONE.bad } : undefined}>{l.name}</span> (since {evDay(l.since).replace(/ \d{4}$/, '')})</span>)}.</span>}</div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 18px', marginTop: 8, alignItems: 'center' }}>
-          {[[`/command-center?symbol=${t}&market=${market}`, 'Command Center'], [`/charts?ticker=${t}&market=${market}`, 'Full chart'], [`/company-lab?add=${market}:${t}`, 'Company Lab'], [`/news?search=${t}`, 'News']].map(([h, w]) => <Link key={w} href={h} style={{ ...link, padding: '8px 0' }}>{w} →</Link>)}{again}</div>
+          {[[`/command-center?symbol=${t}&market=${market}`, 'Command Center'], [`/charts?ticker=${t}&market=${market}`, 'Full chart'], [`/company-lab?add=${market}:${t}`, 'Company Lab'], [`/news?search=${t}`, 'News'], ...(held ? [[`/journal?view=thesis&open=${market === 'US' ? 'US%3A' : ''}${t}`, 'Why I own it']] : [])].map(([h, w]) => <Link key={w} href={h} style={{ ...link, padding: '8px 0' }}>{w} →</Link>)}{again}</div>
         {f.failed.length > 0 && <div role="status" style={{ color: TONE.warn, marginTop: 6 }}>Not read just now: {f.failed.join(', ')}. What you see below is complete without them.</div>}
       </section>
 

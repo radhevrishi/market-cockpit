@@ -28,6 +28,8 @@ export interface HoldingInput {
   ledger?: LedgerView | null;
   guidance?: GuidanceEventLike[];
   result?: ResultLike | null;
+  /** broken rules of the reason (lib/thesis-check), read by the same code as the page; replaces the check of `thesis.triggers` here */
+  checks?: Array<{ id: string; key: string; rule: string; text: string; own: boolean; main: boolean }>;
 }
 
 export interface HoldingState { status: string | null; period: string | null; breaches: string[]; events: string[]; filing: string | null }
@@ -68,6 +70,7 @@ export function evaluateTrigger(t: ThesisTriggerLike, f: any | null | undefined)
   return { status: 'unknown', reason: '' };
 }
 const legOfTrigger = (k: string): Leg => (k === 'margin' ? 'margin' : k === 'cash' ? 'cash' : 'growth');
+const LEG_OF_RULE: Record<string, Leg> = { sales: 'earnings', growth: 'growth', margin: 'margin', debt: 'structural evidence', danger: 'structural evidence', guidance: 'forward guidance', result: 'earnings' };
 const trigKey = (t: ThesisTriggerLike) => String(t.id || `${t.kind}:${t.label ?? ''}:${t.threshold ?? ''}`);
 
 const IMPAIRED_STATUS = new Set(['BROKEN']);
@@ -83,7 +86,13 @@ export function assessHolding(h: HoldingInput, prev: HoldingState | null | undef
   const triggers = Array.isArray(h.thesis?.triggers) ? h.thesis!.triggers! : [];
   const breaches: string[] = [];
   let priceSkipped = 0;
-  for (const t of triggers) {
+  for (const c of h.checks || []) {
+    const k = `${c.id}@${c.key}`; breaches.push(k);
+    if (prev?.breaches?.includes(k)) still.push(`rule “${c.rule}” still broken`);
+    else changes.push({ leg: LEG_OF_RULE[c.id.split('-')[0]] ?? 'earnings', kind: c.main ? 'impaired' : 'watch', what: `${c.own ? 'Your rule' : 'Automatic rule'} “${c.rule}” is broken: ${c.text}.` });
+  }
+  if (h.checks) priceSkipped = triggers.filter((t) => t.kind === 'price').length;
+  for (const t of h.checks ? [] : triggers) {
     const ev = evaluateTrigger(t, h.figures);
     if (ev.status === 'not-checked') priceSkipped++;
     if (ev.status !== 'breach') continue;
@@ -129,7 +138,7 @@ export function assessHolding(h: HoldingInput, prev: HoldingState | null | undef
   let verdict: Verdict = kinds.includes('impaired') ? 'IMPAIRED' : kinds.includes('watch') ? 'WATCH' : kinds.includes('strengthened') ? 'STRENGTHENED' : 'INTACT';
   // a thesis already broken / a trigger already breached stays flagged, even with nothing new
   if (verdict === 'INTACT' && still.length) verdict = 'IMPAIRED';
-  const ownTrigger = changes.some((c) => c.kind === 'impaired' && c.what.startsWith('Your invalidation trigger'));
+  const ownTrigger = changes.some((c) => c.kind === 'impaired' && /^Your (invalidation trigger|rule)/.test(c.what));
   const action = verdict === 'IMPAIRED' ? (ownTrigger ? 'exit-watch: your own invalidation trigger is breached — re-read why you own it' : changes.length ? 're-underwrite: check the evidence behind the change' : 'already flagged — re-underwrite if not done')
     : verdict === 'WATCH' ? 're-check at the next result'
       : verdict === 'STRENGTHENED' ? 'consider adding — only after re-reading the thesis'

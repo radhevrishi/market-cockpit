@@ -6,12 +6,12 @@ import dynamic from 'next/dynamic';
 import Workspace, { TabLoading, type WorkspaceTab } from '@/components/Workspace';
 
 const T0 = dynamic(() => import('../decisions/page'), { ssr: false, loading: () => <TabLoading label="Decisions" /> });
-const T1 = dynamic(() => import('../thesis/page'), { ssr: false, loading: () => <TabLoading label="Thesis & sell triggers" /> });
+const T1 = dynamic(() => import('../thesis/page'), { ssr: false, loading: () => <TabLoading label="Why I own it" /> });
 const T2 = dynamic(() => import('../activity-log/page'), { ssr: false, loading: () => <TabLoading label="Timeline" /> });
 
 const TABS: WorkspaceTab[] = [
   { id: 'decisions', label: 'Decisions', hint: 'BUY / WATCH / NEUTRAL / REJECTED with reasons, score then vs now, news since the decision.', C: T0, keep: true },
-  { id: 'thesis', label: 'Thesis & sell triggers', hint: 'Why you own each holding and the triggers that would end the thesis — flagged when breached.', C: T1, keep: true },
+  { id: 'thesis', label: 'Why I own it', hint: 'The reason for each holding and the rules that would end it, checked against results, guidance, debt and risk.', C: T1, keep: true },
   { id: 'timeline', label: 'Timeline', hint: 'Every decision, valuation, alert, note and upload in one dated list.', C: T2, keep: true },
 ];
 

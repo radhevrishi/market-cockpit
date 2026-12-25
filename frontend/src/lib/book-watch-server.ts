@@ -44,7 +44,10 @@ export async function bookWatchJob(ctx: JobCtx, m: Mk): Promise<JobOutcome> {
     if (m === 'IN') for (const g of Object.values<any>(j?.results || {})) { if (g?.filing_date) results.push({ sym: norm(g.ticker), date: String(g.filing_date).slice(0, 10), grade: g.tier, sales: g.revenue_yoy, profit: g.pat_yoy }); }
     else for (const [s, r] of Object.entries<any>(j?.results || {})) if (r?.d) results.push({ sym: norm(s), date: String(r.d).slice(0, 10), grade: r.g, sales: r.s, profit: r.p });
   }
-  const seen = new Set<string>(), facts = bookFacts({ m, today, exits, due, results }, mode).filter((f) => !seen.has(f.key) && !!seen.add(f.key));
+  // a source that failed only hides rules that need it; what was read is still sent, and the gap is reported
+  const why = await (await import('./thesis-check-server')).thesisAlerts().catch(() => null);
+  if (!why) gaps.push('reasons unread'); else if (why.failed.length) gaps.push(`reasons: ${why.failed.length} source(s) unread`);
+  const seen = new Set<string>(), facts = bookFacts({ m, today, exits, due, results, reasons: why?.alerts }, mode).filter((f) => !seen.has(f.key) && !!seen.add(f.key));
   const fresh: typeof facts = []; for (const f of facts) if (await kvSetNX(SENT + f.key, new Date().toISOString(), SENT_S).catch(() => false)) fresh.push(f);
   const p = bookPush(fresh); let failed: string | null = null;
   if (p) { const r = await sendPushToAll(p); if (r.state !== 'sent') { failed = r.error || 'not delivered'; for (const f of fresh) await kvDel(SENT + f.key).catch(() => undefined); } }

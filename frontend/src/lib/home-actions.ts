@@ -4,9 +4,9 @@
 //   • a sell signal is NEW for 3 sessions, then "open — not acted on", with what waiting has cost since the signal close;
 //   • order = kind first (new sell, results due, new result, open sell, warning), then euros at stake;
 //   • `allClear` is only true when every source was read (see `gate`).
-export type ActKind = 'SELL_NEW' | 'DUE' | 'RESULT' | 'SELL_OPEN' | 'WARN';
+export type ActKind = 'SELL_NEW' | 'DUE' | 'RESULT' | 'SELL_OPEN' | 'WARN' | /** the reason for owning it broke (lib/thesis-check) */ 'REASON';
 export const NEW_SELL_SESSIONS = 3;
-const RANK: Record<ActKind, number> = { SELL_NEW: 0, DUE: 1, RESULT: 2, WARN: 3, SELL_OPEN: 4 };
+const RANK: Record<ActKind, number> = { SELL_NEW: 0, REASON: 1, DUE: 2, RESULT: 3, WARN: 4, SELL_OPEN: 5 };
 
 export function sellKind(status: string, sessionsSince: number | null | undefined): ActKind | null {
   if (status === 'EXIT') return sessionsSince != null && sessionsSince > NEW_SELL_SESSIONS ? 'SELL_OPEN' : 'SELL_NEW';

@@ -45,7 +45,7 @@ function BookAlerts() {
   return (
     <fieldset data-testid="book-alerts" style={{ border: 0, padding: 0, margin: '12px 0 0' }}>
       <legend style={{ fontWeight: 800, fontSize: 14, padding: 0 }}>News of your holdings</legend>
-      {([['urgent', 'Urgent only: a new sell signal, or results due by the next session'], ['all', 'Also new results of your holdings'], ['off', 'Off']] as const).map(([v, t]) => (
+      {([['urgent', 'Urgent only: a new sell signal, results due by the next session, or a broken reason to own a holding'], ['all', 'Also new results of your holdings'], ['off', 'Off']] as const).map(([v, t]) => (
         <label key={v} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 14, padding: '3px 0', cursor: 'pointer' }}><input type="radio" name="book-alerts" checked={mode === v} disabled={!mode} onChange={() => void pick(v)} />{t}</label>
       ))}
       <p className="mcpn-detail">India is checked after its close (about 12:47 in Kassel in winter), the USA the morning after (about 07:10). Several things come as one notice, and each only once. <span role="status">{msg}</span></p>

@@ -29,7 +29,7 @@ import { getUsConvictionList, passesUsConvictionFilter, usPresetFilters } from '
 import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/lib/conviction-filter-india';   // zzz1356 — bench ideas follow the Quality Preset
 import { maEntry, MA_LABEL } from '@/lib/ma-entries';
 import { listAutoValuations } from '@/lib/auto-valuation-store';
-import { getThesisList } from '@/lib/thesis-store';
+import { thesisKey, type ThesisAlert } from '@/lib/thesis-check';
 
 const C = {
   bg: 'var(--mc-bg-0)', card: 'var(--mc-bg-1)', card2: 'var(--mc-bg-2)', panel: 'var(--mc-bg-3)',
@@ -106,7 +106,7 @@ export default function CockpitPage() {
   const [loading, setLoading] = useState(true);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
-  const [counts, setCounts] = useState({ held: 0, bench: 0, theses: 0 });
+  const [counts, setCounts] = useState({ held: 0, bench: 0 });
   const [notify, setNotify] = useState(false);
   const [builtAt, setBuiltAt] = useState<string>('');
   const [mkt, setMkt] = useState<'ALL' | 'IN' | 'US'>('ALL');   // zzz1300 — India / USA / both
@@ -162,12 +162,12 @@ export default function CockpitPage() {
     }
     const benchOk = (market: 'IN' | 'US', tk: string) => !presetOn || (market === 'US' ? presetUs.has(tk) : presetIn.has(tk));
 
-    let theses: any[] = [];
-    try { theses = getThesisList(); } catch { /* */ }
+    // the reasons for owning each holding, checked on the server (lib/thesis-check): same answer as the page "Why I own it"
+    const whyP = held.size || heldUs.size ? fetch('/api/v1/portfolio/thesis-check?alerts=1', { cache: 'no-store', signal: AbortSignal.timeout(40_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null);
     let vals: any[] = [];
     try { vals = listAutoValuations(); } catch { /* */ }
 
-    setCounts({ held: held.size, bench: presetOn ? presetIn.size + presetUs.size : benchSet.size + usBenchBy.size, theses: theses.length });
+    setCounts({ held: held.size, bench: presetOn ? presetIn.size + presetUs.size : benchSet.size + usBenchBy.size });
 
     // ── Parallel remote fetches (all optional) ───────────────────────────
     const slimRows = async (market: 'IN' | 'US', tickers: string[]): Promise<any[]> => {
@@ -190,7 +190,7 @@ export default function CockpitPage() {
         return r.ok ? await r.json() : null;
       } catch { return null; } finally { clearTimeout(tm); }
     })() : Promise.resolve(null);
-    const [quoteMap, grades, rotIN, rotUS, cal, slimIn, slimUs, calUs] = await Promise.all([
+    const [quoteMap, grades, rotIN, rotUS, cal, slimIn, slimUs, calUs, why] = await Promise.all([
       fetchQuoteMap(),
       universe.length
         ? fetch(`/api/v1/portfolio/earnings-grades?tickers=${encodeURIComponent(universe.join(','))}`, { cache: 'no-store' })
@@ -206,39 +206,15 @@ export default function CockpitPage() {
       slimRows('IN', Array.from(new Set([...inHeld, ...benchSet]))),
       slimRows('US', Array.from(new Set([...heldUs, ...usBenchBy.keys()]))),
       usCalP,
+      whyP,
     ]);
 
     // ── 1. Thesis breaches (sell-discipline) — highest priority ──────────
-    for (const t of theses) {
-      const tk = norm(t.ticker);
-      const e = benchByTicker.get(tk);
-      const reasons: string[] = [];
-      for (const trig of (t.triggers || [])) {
-        if (trig.kind === 'margin' && e && e.opm_pct != null && e.opm_prev_pct != null && e.opm_pct < e.opm_prev_pct
-            && (trig.threshold == null || e.opm_pct < trig.threshold)) {
-          reasons.push(`margin ${e.opm_pct.toFixed(1)}% (was ${e.opm_prev_pct.toFixed(1)}%)`);
-        }
-        if (trig.kind === 'growth' && e && e.net_profit_yoy_pct != null && e.net_profit_yoy_pct < (trig.threshold ?? 0)) {
-          reasons.push(`PAT YoY ${e.net_profit_yoy_pct.toFixed(0)}%`);
-        }
-        if (trig.kind === 'cash' && e) {
-          const r = (e.cfo_to_pat_ratio ?? (Array.isArray(e.annual_cfo_pat) && e.annual_cfo_pat.length ? e.annual_cfo_pat[e.annual_cfo_pat.length - 1] : null));
-          if (r != null && r < (trig.threshold ?? 0.6)) reasons.push(`CFO/PAT ${r.toFixed(2)}`);
-        }
-        if (trig.kind === 'price' && trig.threshold != null) {
-          const p = quoteMap[tk]?.price;
-          if (p != null && p < trig.threshold) reasons.push(`price ${p} < ${trig.threshold}`);
-        }
-      }
-      if (reasons.length) {
-        sig.push({
-          id: `thesis-${tk}`, sev: 'act', priority: 100, icon: '⚠', kind: 'THESIS',
-          ticker: t.ticker, title: `${t.company || t.ticker}: thesis review`,
-          detail: `Invalidation trigger hit — ${reasons.join(' · ')}. Decide: hold or trim.`,
-          href: '/thesis',
-        });
-      }
-    }
+    for (const a of (why?.alerts || []) as ThesisAlert[]) sig.push({
+      id: `thesis-${a.id}`, sev: 'act', priority: a.state === 'broken' ? 100 : 90, icon: '⚠', kind: 'THESIS', ticker: a.t,
+      title: `${a.n}: ${a.state === 'broken' ? 'the reason to own it broke' : 'one rule broke'}`, detail: `${a.lines.join(' · ')}. Decide: hold or trim.${a.own ? '' : ' (Automatic reason, not your words.)'}`,
+      href: `/journal?view=thesis&open=${encodeURIComponent(thesisKey(a.m, a.t))}`,
+    });
 
     // ── 2. Your holdings / bench that just reported ──────────────────────
     const gr = grades?.results || {};
@@ -656,7 +632,7 @@ export default function CockpitPage() {
             <div style={{ fontSize: 34 }}>🛩️</div>
             <div style={{ fontSize: 16, fontWeight: 700, color: C.text0, marginTop: 8 }}>Clear skies — nothing needs a decision</div>
             <div style={{ fontSize: 13, color: C.muted, maxWidth: '52ch', margin: '6px auto 0' }}>
-              No breached theses, no fresh results on your names, no theme turning against you. Add holdings in <NavLink href="/portfolio" style={{ color: C.accent }}>My Book</NavLink> and theses in <NavLink href="/thesis" style={{ color: C.accent }}>Thesis Tracker</NavLink> to feed the cockpit.
+              No broken reasons, no fresh results on your names, no theme turning against you. Add holdings in <NavLink href="/portfolio" style={{ color: C.accent }}>My Book</NavLink> and your reasons in <NavLink href="/thesis" style={{ color: C.accent }}>Why I own it</NavLink> to feed the cockpit.
             </div>
           </div>
         )}

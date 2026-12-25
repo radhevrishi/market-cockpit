@@ -2348,7 +2348,7 @@ function LegacyHome() {
             <NavLink href="/strategic-visibility"   style={navChip('#A78BFA')}>⭐ Strategic Vis</NavLink>
             <NavLink href="/playbook#stress"        style={navChip('#38bdf8')}>🧘 Stress</NavLink>
             <NavLink href="/tax-planner"            style={navChip('#F59E0B')}>🧾 Tax Planner</NavLink>
-            <NavLink href="/thesis"                 style={navChip('#A78BFA')}>📓 Thesis Tracker</NavLink>
+            <NavLink href="/thesis"                 style={navChip('#A78BFA')}>📓 Why I own it</NavLink>
             <NavLink href="/valuation-bands"        style={navChip('#22D3EE')}>📊 Valuation Bands</NavLink>
             {/* zzz239 — duplicate IBEF removed (also moved to Favourites row above) */}
             {/* zzz1277 — "Sync Screener.in" chip and the old sync button removed: the screens and watchlists are made from our own stock screener. */}

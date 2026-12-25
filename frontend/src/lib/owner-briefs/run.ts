@@ -19,6 +19,7 @@ import {
   cbEntriesFrom, enrichEntry, scoreRow, smallMidOnly, rankRows, deltaOf, attachCatalysts, nextState, composeConvictionBrief,
   aiFacts, aiWorthIt, aiCatalystRequest, parseAiCatalyst, AI_MAX_NAMES, AI_MAX_USD_PER_RUN, type CbResearch, type CbState, type Brief,
 } from './conviction-brief';
+import { assess } from '@/lib/thesis-check';
 import { assessHolding, composeThesisWatch, type HoldingInput, type WatchState, type HoldingResult, type LedgerView } from './thesis-watch';
 
 export const CB_STATE_KEY = 'owner-brief:conviction:state:v1';
@@ -229,6 +230,16 @@ export async function runThesisWatch(o: RunOpts = {}): Promise<RunOut> {
     within((async () => (await import('@/lib/thesis/evidence-store')).loadLedgers(tickers))(), 20_000, 'evidence ledgers').catch(() => { notes.push('evidence ledgers unavailable'); return {} as Record<string, any>; }),
     within(guidanceEvents(tickers, 120), 10_000, 'guidance archive').catch(() => { notes.push('guidance archive unavailable'); return [] as any[]; }),
   ]);
+  // the rules of each reason, read by the same code as the page (own reasons and automatic ones)
+  const why = await within((async () => (await import('@/lib/thesis-check-server')).thesisAlerts(now))(), 45_000, 'reasons').catch(() => { notes.push('the rules of your reasons were not checked'); return null; });
+  if (why?.failed.length) notes.push(`not read for the rules: ${why.failed.join(', ')}`);
+  const whyRows = new Map((why?.book.rows || []).filter((r) => r.h.m === 'IN').map((r) => [r.h.t, r.h]));
+  const checksOf = (t: string): HoldingInput['checks'] => {
+    const h = whyRows.get(t), e = why?.entries.get(t); if (!h || !e) return undefined;
+    const r = assess(e, h.f, 'IN');
+    // guidance cuts are reported by this brief itself; it never reads a price
+    return r.live.filter((x) => x.kind !== 'guidance' && x.kind !== 'price').map((x) => ({ id: x.kind, key: x.key, rule: x.rule, text: x.text, own: r.own, main: x.main }));
+  };
   const thesisMap: Record<string, any> = {};
   for (const [k, v] of Object.entries((theses?.value as any) || {})) thesisMap[bareTicker(k)] = v;
   const cbMap: Record<string, any> = {};
@@ -249,7 +260,7 @@ export async function runThesisWatch(o: RunOpts = {}): Promise<RunOut> {
     const result = graded?.filing_date ? { filingDate: String(graded.filing_date).slice(0, 10), salesYoy: num(graded.sales_yoy_pct), profitYoy: num(graded.net_profit_yoy_pct), url: graded.source_url || null } : null;
     const h: HoldingInput = {
       ticker: t, company: thesisMap[t]?.company || cbMap[t]?.company || graded?.company || scr?.company || t,
-      thesis: thesisMap[t] || null, figures: hasFig ? figures : null, ledger: ledgerViewOf(ledgers[t]), guidance: evs, result,
+      thesis: thesisMap[t] || null, figures: hasFig ? figures : null, ledger: ledgerViewOf(ledgers[t]), guidance: evs, result, checks: checksOf(norm(t)),
     };
     const { result: r, state } = assessHolding(h, prev?.holdings?.[t]);
     results.push(r); nextHoldings[t] = state;

@@ -6,12 +6,14 @@
 // name and the concrete conditions that would BREAK that thesis, then the
 // /thesis page surfaces every name whose auto-triggers have breached.
 //
-// Storage key `mc:thesis:v1` = Record<UPPERCASE ticker, ThesisEntry>.
+// Storage key `mc:thesis:v1` = Record<UPPERCASE ticker (US: "US:TICKER"), ThesisEntry>.
 // Every write is SSR-guarded and dispatches a window CustomEvent
 // 'thesis:updated' so open views can re-read live.
 // ═══════════════════════════════════════════════════════════════════════════
 
-export type TriggerKind = 'margin' | 'cash' | 'growth' | 'price' | 'custom';
+import type { ThesisFacts } from './thesis-check';
+
+export type TriggerKind = 'margin' | 'cash' | 'growth' | 'price' | 'custom' | 'sales' | 'debt' | 'danger' | 'guidance' | 'result';
 
 export interface ThesisTrigger {
   id: string;
@@ -19,11 +21,22 @@ export interface ThesisTrigger {
   label: string;
   threshold?: number;
   note?: string;
+  /** the rule the reason stands on: when it breaks, the reason is broken */
+  main?: boolean;
 }
 
 export interface ThesisEntry {
   ticker: string;
+  /** missing = India (entries from before the US book was covered). US entries are stored under "US:TICKER". */
+  market?: 'IN' | 'US';
   company?: string;
+  /** 'auto' = drafted from the figures, not the owner's words */
+  src?: 'own' | 'auto';
+  unclear?: boolean;
+  /** the figures on the day the reason was saved */
+  base?: ThesisFacts;
+  /** rule id → the fact the owner marked as "seen, I keep it" */
+  ack?: Record<string, string>;
   thesis: string;
   triggers: ThesisTrigger[];
   createdAt: string;
@@ -88,10 +101,11 @@ export function upsertThesis(e: ThesisEntry): void {
   if (typeof window === 'undefined') return;
   const ticker = (e.ticker || '').trim().toUpperCase();
   if (!ticker) return;
+  const key = e.market === 'US' ? `US:${ticker}` : ticker;
   const map = readTheses();
-  const existing = map[ticker];
+  const existing = map[key];
   const now = new Date().toISOString();
-  map[ticker] = {
+  map[key] = {
     ...e,
     ticker,
     triggers: Array.isArray(e.triggers) ? e.triggers : [],
@@ -101,7 +115,7 @@ export function upsertThesis(e: ThesisEntry): void {
   writeMap(map);
 }
 
-/** Delete a thesis by ticker (case-insensitive). */
+/** Delete a thesis by its key: the ticker, or "US:TICKER" (case-insensitive). */
 export function removeThesis(ticker: string): void {
   if (typeof window === 'undefined') return;
   const key = (ticker || '').trim().toUpperCase();
