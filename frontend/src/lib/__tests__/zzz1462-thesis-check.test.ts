@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ackAll, alertsOf, assess, behind, draftOf, entryOf, readRule, ruleText, salesFloor, thesisKey, type HoldingFacts, type ThesisFacts } from '../thesis-check';
-import { nextAuto, type AutoStore } from '../thesis-check-server';
+import { businessNews, nextAuto, type AutoStore } from '../thesis-check-server';
 import { bookFacts, bookPush } from '../book-watch';
 import { orderActions } from '../home-actions';
 import { assessHolding } from '../owner-briefs/thesis-watch';
@@ -24,6 +24,10 @@ describe('draft', () => {
   test('an old raise is not a reason; a fresh one is', () => {
     const slow = { rev: 5, eps: 5, opm: 8, opmFY: 8, roce: 9 }, g = (d: string) => F({ ...slow, guide: { d, k: 'RAISE', text: 'Sales FY27: 10% → 14%', url: null } });
     assert.equal(draftOf(g('2026-03-01'), 'IN').clear, false); assert.equal(draftOf(g('2026-11-12'), 'IN').triggers[0].kind, 'guidance');
+  });
+  test('a results headline is not a business change', () => {
+    for (const h of ['Q2 FY27 result filed 2026-10-31 — PAT +133.3% YoY', 'Acme Announces Third Quarter 2026 Financial Results With Record Backlog', 'Revenue $566.7M vs $337.9M a year ago · Net income $93.2M']) assert.equal(businessNews(h), null);
+    assert.equal(businessNews('Orders totalling Rs 362 crores received'), 'Orders totalling Rs 362 crores received'); assert.ok(businessNews('word '.repeat(60))!.length < 175);
   });
   test('a lender gets no debt rule', () => assert.ok(!draftOf(F({ lender: true, debt: 80 }), 'IN').triggers.some((r) => r.kind === 'debt')));
 });

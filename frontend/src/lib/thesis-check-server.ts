@@ -10,7 +10,7 @@ import { alertsOf, entryOf, thesisKey, type HoldingFacts, type Mk, type ThesisAl
 import type { ThesisEntry } from './thesis-store';
 
 const MK: Mk[] = ['IN', 'US'];
-export const AUTO_KEY = 'thesis:auto:v1';
+export const AUTO_KEY = 'thesis:auto:v2';   // v1 lived for one hour and named results as business changes
 /** a holding away this long and back again is a new decision: its automatic reason is drafted anew */
 const GONE_DAYS = 10;
 export interface AutoStore { v: 1; day: string; by: Record<string, ThesisEntry & { held: string }> }
@@ -53,7 +53,7 @@ export async function factsFor(m: Mk, tickers: readonly string[], now = new Date
     read('business changes', 15_000, async () => {
       const [{ loadReviewed }, { chanceOf }] = await Promise.all([import('./transformational/reviewed'), import('./transformational/core')]);
       const by = new Map<string, { s: number; e: NonNullable<ThesisFacts['event']> }>();
-      for (const x of await loadReviewed(60, m)) { const t = x.ticker.toUpperCase(); if (!want.has(t) || x.needsCheck) continue; const s = chanceOf(x).score; if (s >= 50 && (by.get(t)?.s ?? 0) < s) by.set(t, { s, e: { d: (x.eventDate || x.sessionDate).slice(0, 10), head: x.headline, url: x.sourceUrl ?? null } }); }
+      for (const x of await loadReviewed(60, m)) { const t = x.ticker.toUpperCase(); const head = want.has(t) && !x.needsCheck ? businessNews(x.headline) : null; if (!head) continue; const s = chanceOf(x).score; if (s >= 50 && (by.get(t)?.s ?? 0) < s) by.set(t, { s, e: { d: (x.eventDate || x.sessionDate).slice(0, 10), head, url: x.sourceUrl ?? null } }); }
       return by;
     }),
   ]);
@@ -73,6 +73,8 @@ export interface ThesisBook {
   ok: true; at: string; rows: Array<{ h: HoldingFacts; auto: ThesisEntry | null }>; extra: HoldingFacts[];
   /** holdings on other exchanges, not covered */ left: string[]; failed: string[]; dataAt: Record<Mk, string | null>;
 }
+/** A headline that only reports the quarter is no reason of its own: the growth figures already say it. */
+export const businessNews = (head: string): string | null => (/\b(results?|quarter|Q[1-4]|H[12]|net income|net profit|PAT|EPS|operating margin)\b/i.test(head) ? null : head.length > 170 ? `${head.slice(0, 170).replace(/\s+\S*$/, '')} …` : head);
 const daysBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 
 /** Pure: keeps the automatic reasons that exist, drafts the missing ones. Null = nothing to save. */
