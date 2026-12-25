@@ -14,6 +14,8 @@
 
 import { NextResponse } from 'next/server';
 import { readCoverage } from '@/lib/india-coverage-server';
+import { readFeedState } from '@/lib/nse-results-feed';
+import { kvGet } from '@/lib/kv';
 import { readBasisReport } from '@/lib/india-basis-server';
 import { railwaySelfFetch } from '@/lib/railway-self-fetch'; // PATCH 0985
 
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
   const rawTicker = (searchParams.get('ticker') || '').trim().toUpperCase();
   const date = (searchParams.get('date') || '').trim();
   // zzz1450 — ?summary=1: the last check of the whole India list (job india-coverage): how many have a card, and who is missing and why
-  if (searchParams.get('summary') === '1') return NextResponse.json({ ...((await readCoverage()) || { pending: true }), basis: await readBasisReport() }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+  if (searchParams.get('summary') === '1') return NextResponse.json({ ...((await readCoverage()) || { pending: true }), basis: await readBasisReport(), feed: await readFeedState({ get: (k) => kvGet(k) }) }, { headers: { 'Cache-Control': 'private, max-age=300' } });
   if (!rawTicker) return NextResponse.json({ error: 'ticker required' }, { status: 400 });
   if (!date) return NextResponse.json({ error: 'date required (YYYY-MM-DD)' }, { status: 400 });
 

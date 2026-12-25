@@ -22,6 +22,8 @@ import { fetchBSEAnnouncements } from '@/lib/nse-bse-feed';
 import { resolveTicker } from '@/lib/bse-nse-mapping';
 import { isNseResultsAnnouncement, nseAnnouncementText, nseIstToIso, istDateOf, periodEndFromText, fyQuarterLabelForEnd } from '@/lib/india-results-filing';   // zzz1068
 import { nseApiFetch } from '@/lib/nse';
+import { readNseResults } from '@/lib/nse-results-store';
+import { feedResultsOn } from '@/lib/nse-results-feed';   // zzz1470
 
 export const dynamic = 'force-dynamic';
 // PATCH 0500 — bumped 25→40s to accommodate parallel NSE + BSE fetches with
@@ -91,7 +93,8 @@ interface LiveFiling {
   symbol: string;
   company: string;
   subject: string;
-  filing_iso: string;
+  /** null = the day is known, the time is not (zzz1470) */
+  filing_iso: string | null;
   filing_date: string;
   attachment_url: string | null;
   /** zzz1068 — the quarter end the filing names ("…period ended September 30, 2026"), and its label. */
@@ -102,7 +105,7 @@ interface LiveFiling {
 interface LiveResponse {
   date: string;
   fetched_at: string;
-  source: 'NSE_DIRECT' | 'NSE_BLOCKED' | 'KV_CACHED' | 'BSE_FALLBACK' | 'NSE_BSE_MERGED';
+  source: 'NSE_DIRECT' | 'NSE_BLOCKED' | 'KV_CACHED' | 'BSE_FALLBACK' | 'NSE_BSE_MERGED' | 'NSE_RESULTS_FEED';
   cache_age_seconds?: number;
   count: number;
   filings: LiveFiling[];
@@ -110,6 +113,8 @@ interface LiveResponse {
   // PATCH 0500 — telemetry for the merged-source debugging
   nse_count?: number;
   bse_count?: number;
+  /** zzz1470 — companies only the backup feed had */
+  feed_added?: number;
 }
 
 // Convert YYYY-MM-DD → DD-MM-YYYY (NSE format)
@@ -215,6 +220,19 @@ async function fetchNseAnnouncements(date: string, signal?: AbortSignal): Promis
  *  every company that filed in the days after was put on the day asked (1,750 cards on the wrong day in the September season). */
 function onDay(filings: LiveFiling[], date: string): LiveFiling[] { return filings.filter((f) => f.filing_date === date); }
 
+/** zzz1470 — the backup: results stored from NSE's public results feed (job nse-results-feed), on the day the board approved them. */
+async function fetchFeedFilings(date: string): Promise<LiveFiling[]> {
+  try {
+    const { rows } = await readNseResults({ get: (k) => kvGet(k) }, date, date);
+    return feedResultsOn(rows, date).map((r) => ({
+      symbol: r.symbol, company: r.companyName,
+      subject: `Financial results for the period ended ${r.toDate} (NSE results feed)`,
+      filing_iso: nseIstToIso(/:/.test(r.broadCastDate) ? r.broadCastDate : null),
+      filing_date: date, attachment_url: r.xbrl, period_end: r.period_end, quarter_label: fyQuarterLabelForEnd(r.period_end),
+    }));
+  } catch { return []; }
+}
+
 /** zzz1068 — NSE's feed → results filings. NSE has no `subject`: `desc` is the category and
  *  `attchmntText` says what was filed, so both are read (lib/india-results-filing). */
 function nseResultFilingsFromFeed(json: any, date: string): LiveFiling[] {
@@ -295,9 +313,10 @@ async function _handleGET(req: NextRequest) {
   // file via BSE first (especially weekend filings — BSE accepts them while
   // NSE corporate-announcements rate-limits anonymous traffic). Merging both
   // sources gives the same coverage as EarningsPulse.
-  const [nseResult, bseResult] = await Promise.all([
+  const [nseResult, bseResult, feedFilings] = await Promise.all([
     fetchNseAnnouncements(date, AbortSignal.timeout(8000)).catch(() => 'BLOCKED' as const),
     fetchBseFilings(date, AbortSignal.timeout(10000)).catch(() => [] as LiveFiling[]),
+    fetchFeedFilings(date),
   ]);
 
   const nseFilings: LiveFiling[] = nseResult === 'BLOCKED' ? [] : nseResult;
@@ -319,10 +338,18 @@ async function _handleGET(req: NextRequest) {
     merged.push(f);
   }
 
+  // zzz1470 — then the companies only the results feed has
+  let feedAdded = 0;
+  for (const f of feedFilings) {
+    if (seen.has(f.symbol)) continue;
+    seen.add(f.symbol); merged.push(f); feedAdded++;
+  }
+
   let source: LiveResponse['source'];
   if (nseFilings.length > 0 && bseFilings.length > 0) source = 'NSE_BSE_MERGED';
   else if (nseFilings.length > 0) source = 'NSE_DIRECT';
   else if (bseFilings.length > 0) source = 'BSE_FALLBACK';
+  else if (feedAdded > 0) source = 'NSE_RESULTS_FEED';
   else source = nseResult === 'BLOCKED' ? 'NSE_BLOCKED' : 'NSE_DIRECT';
 
   const payload: LiveResponse = {
@@ -333,6 +360,7 @@ async function _handleGET(req: NextRequest) {
     filings: merged,
     nse_count: nseFilings.length,
     bse_count: bseFilings.length,
+    feed_added: feedAdded,
     ...(source === 'NSE_BLOCKED' && merged.length === 0
       ? { error: 'NSE blocked the request (rate-limit or session cookie). BSE fallback also returned no data for this date.' }
       : {}),

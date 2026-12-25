@@ -753,6 +753,16 @@ export const LIGHT_JOBS: readonly LightJob[] = [
   { name: 'results-book', crons: ['3-59/10 * * * *'], heartbeatEveryMin: 60,
     does: 'in-process: lib/results-book-server (graded days written since the last pass, prices around results, change log, both Conviction Beats server lists; no AI)',
     run: async () => (await import('./results-book-server')).resultsBookJob() },
+  // zzz1470 — backup for NSE's results list: its public RSS feed of results filings (08:00–00:50 India time, every 5 minutes, the feed holds only ~20 entries; one small file per new filing)
+  { name: 'nse-results-feed', crons: ['3-59/5 2-18 * * *', '18 19 * * *'], heartbeatEveryMin: 60,
+    does: 'in-process: lib/nse-results-feed collectResultsFeed (NSE RSS "Integrated Filing - Financials" → KV nse-results:v1:day:<day>; no AI)',
+    run: async () => {
+      const [{ collectResultsFeed }, kv] = await Promise.all([import('./nse-results-feed'), import('./kv')]);
+      // the durable read fails loudly: a stored day must never be overwritten because it could not be read
+      const r = await collectResultsFeed({ get: (k) => kv.kvGetDurable(k), set: async (k, v, ttl) => { await kv.kvSet(k, v, ttl); } });
+      if (r.stored || r.error) console.log('[nse-results-feed]', r.items, 'in the feed', r.stored, 'stored', r.waiting, 'waiting', r.error || '');
+      return { ok: !r.error, status: r.error ? 503 : 200, error: r.error };
+    } },
   // price alerts (lib/alerts/engine): every minute Mon–Fri UTC + Saturday 00:00–01:59 UTC (US Friday after-hours); the job
   // returns at once (a clock test, no I/O) when neither NSE nor the US extended session is open.
   { name: 'price-alerts', crons: ['* * * * 1-5', '* 0-1 * * 6'], heartbeatEveryMin: 15,
