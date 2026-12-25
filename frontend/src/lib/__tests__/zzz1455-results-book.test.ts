@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { anchorOf, convictionParts, diffBook, followThrough, listItem, newestPerCompany, pctRank, phaseOf, profitSurprise, reactionIndex, rowFromIndia, rowFromUs, rowsOfDay, sinceResult, stateOf, storyOf, sumPts, growthText, type BookRow, type DayBar, type Live } from '../results-book';
+import { anchorOf, convictionParts, diffBook, withoutRedating, followThrough, listItem, newestPerCompany, pctRank, phaseOf, profitSurprise, reactionIndex, rowFromIndia, rowFromUs, rowsOfDay, sinceResult, stateOf, storyOf, sumPts, growthText, type BookRow, type DayBar, type Live } from '../results-book';
 import { composeBook, composeItem, anchorKey, firstOfQuarter } from '../results-book-compose';
 import { handRemoved, reconcileBench } from '../bench-sync';
 import { noteGradedWrite, takeGradedWrites } from '../graded-dirty';
@@ -92,6 +92,23 @@ describe('zzz1455 change log', () => {
     const c = diffBook(st, [row({ t: 'A', tier: 'BLOCKBUSTER' }), row({ t: 'B' }), row({ t: 'C', tier: 'MIXED', why: 'cash is thin' }), row({ t: 'E' })], 'now');
     assert.deepEqual(c.map((x) => [x.t, x.k]), [['A', 'up'], ['B', 'down'], ['C', 'out'], ['E', 'added']]); assert.match(c[2].why, /cash is thin/);
     assert.match(diffBook(st, [row({ t: 'C', tier: 'AVOID', fd: '2027-02-01', q: 'Q3 FY27' })], 'now')[0].why, /new Q3 FY27 result graded AVOID/);
+  });
+});
+
+describe('zzz1471 the same result under another day is not news', () => {
+  test('no line when only the day was corrected; a new quarter still gives one', () => {
+    const st = stateOf([row({ t: 'A', fd: '2026-10-28' })]);
+    assert.deepEqual(diffBook(st, [row({ t: 'A', fd: '2026-10-18' })], 'n'), []);
+    assert.equal(diffBook(st, [row({ t: 'A', fd: '2027-01-30', q: 'Q3 FY27' })], 'n')[0].k, 'added');
+  });
+  test('lines of a mass re-dating leave the log, the real one of the same pass stays', () => {
+    const mass = Array.from({ length: 80 }, (_, i) => ({ at: 'x', t: `T${i}`, c: '', k: 'added' as const, from: 'STRONG' as const, to: 'STRONG' as const, why: '' }));
+    const real = { at: 'x', t: 'NEW', c: '', k: 'added' as const, from: null, to: 'STRONG' as const, why: '' }, few = { ...mass[0], at: 'y' };
+    assert.deepEqual(withoutRedating([...mass, real, few]).map((c) => c.t), ['NEW', 'T0']);
+  });
+  test('a day the coverage check emptied is not rebuilt, nor filled from an older engine', () => {
+    const s = readFileSync(join(__dirname, '..', '..', 'app', 'api', 'v1', 'earnings', 'graded', 'route.ts'), 'utf8');
+    assert.match(s, /bypassEmptyCache = [^\n]*!\(cached as any\)\?\.coverage_at/); assert.match(s, /if \(prior\?\.coverage_at && rows\.length === 0\) break;/);
   });
 });
 

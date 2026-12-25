@@ -312,11 +312,19 @@ export interface Change { at: string; t: string; c: string; k: ChangeKind; from:
 export type BookState = Record<string, [tier: BookTier, fd: string]>;
 export const stateOf = (rows: readonly BookRow[]): BookState => Object.fromEntries(rows.map((r) => [r.t, [r.tier, r.fd] as [BookTier, string]]));
 
+const farApart = (a: string | undefined, b: string) => !a || Math.abs(Date.parse(b) - Date.parse(a)) > 40 * 86_400_000;
+/** Lines a mass re-dating left in the log (dozens of "again" in one pass) are not news. */
+export function withoutRedating(log: readonly Change[]): Change[] {
+  const n = new Map<string, number>();
+  for (const c of log) if (c.k === 'added' && c.from === c.to) n.set(c.at, (n.get(c.at) || 0) + 1);
+  return log.filter((c) => !(c.k === 'added' && c.from === c.to && (n.get(c.at) || 0) > 60));
+}
 export function diffBook(prev: BookState, rows: readonly BookRow[], at: string): Change[] {
   const out: Change[] = [];
   for (const r of rows) {
     const p = prev[r.t], same = p && p[1] === r.fd, was = p?.[0] ?? null;
-    if (was === r.tier) { if (!same && isTop(r.tier)) out.push({ at, t: r.t, c: r.c, k: 'added', from: was, to: r.tier, why: `new ${r.q || 'quarter'} result, again ${r.tier}` }); continue; }
+    // zzz1471 — the same result put on its right day (or read under two days for a moment) is not a new result: quarters are over 40 days apart
+    if (was === r.tier) { if (!same && isTop(r.tier) && farApart(p?.[1], r.fd)) out.push({ at, t: r.t, c: r.c, k: 'added', from: was, to: r.tier, why: `new ${r.q || 'quarter'} result, again ${r.tier}` }); continue; }
     if (!isTop(was) && !isTop(r.tier)) continue;
     const kind: ChangeKind = !isTop(was) ? 'added' : !isTop(r.tier) ? 'out' : r.tier === 'BLOCKBUSTER' ? 'up' : 'down';
     const why = !same ? `new ${r.q || 'quarter'} result graded ${r.tier}` : `same result, now ${r.tier}${r.why ? `: ${r.why}` : r.tags.length && kind !== 'added' ? `: ${r.tags.slice(0, 2).join(', ')}` : ' after its figures were read again'}`;

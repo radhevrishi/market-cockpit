@@ -400,7 +400,7 @@ async function gradedLegacyGET(req: Request) {
         ));
         const isRecentPast = isPast && dateAgeDaysForCache <= 14;
         const isEmptyCache = totalCards === 0;
-        const bypassEmptyCache = isPast && isEmptyCache && !recentlyHealed;  // zzz419 — heal empty caches on ANY past date (calendar-fallback recovers hub-missing dates like Jul 24), not just <=14d
+        const bypassEmptyCache = isPast && isEmptyCache && !recentlyHealed && !(cached as any)?.coverage_at;  // zzz1471 — a day the coverage check emptied is sorted out, not unread  // zzz419 — heal empty caches on ANY past date (calendar-fallback recovers hub-missing dates like Jul 24), not just <=14d
         // zzz417 — UNDERCOUNT heal. A cache written before the day's filings
         // propagated holds far fewer graded cards than the day actually filed.
         // raw_items_total records how many filings existed at write time; when
@@ -1075,6 +1075,9 @@ async function gradedLegacyGET(req: Request) {
         const rows: any[] = prior?.by_tier
           ? (Object.values(prior.by_tier) as any[][]).flatMap((v) => (Array.isArray(v) ? v : []))
           : [];
+        // zzz1471 — a day the coverage check has sorted out is the last word: an older engine's copy still holds the cards that were moved to
+        // their own day (Sunday 18 Oct 2026 came back with 504 results of other days when it was opened)
+        if (prior?.coverage_at && rows.length === 0) break;
         if (rows.length === 0) continue;
         for (const c of rows) {
           const sym0 = String(c?.ticker || '').toUpperCase();

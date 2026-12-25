@@ -23,7 +23,7 @@ import { BENCH_KEY, BENCH_TTL_S, US_BENCH_KEY_UPSERT } from './server-bench-upse
 import { boundEntries } from './bench-scan';
 import { anchorKey, composeBook, firstOfQuarter, LARGE } from './results-book-compose';
 import {
-  anchorOf, BOOK_DAYS, dayCounts, diffBook, isTop, newestPerCompany, rowsOfDay, stateOf,
+  anchorOf, BOOK_DAYS, dayCounts, diffBook, isTop, newestPerCompany, rowsOfDay, stateOf, withoutRedating,
   type Anchor, type BookAnswer, type BookMarket, type BookRow, type BookState, type Change, type DayBar,
 } from './results-book';
 
@@ -211,7 +211,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   // the change log: only on a complete read (a day that could not be read must not look like companies leaving)
   const at = new Date().toISOString();
   const st = (await kvGet<{ state: BookState; log: Change[]; since: string }>(KEY(m, 'state')).catch(() => undefined));
-  let log = st?.log || [], since = st?.since || at, changes: Change[] = [];
+  let log = withoutRedating(st?.log || []), since = st?.since || at, changes: Change[] = [];
   if (st !== undefined && !mem.unread.length) {
     if (st?.state) changes = diffBook(st.state, newest, at);
     if (!st?.state || changes.length || Object.keys(st.state).length !== newest.length) {
