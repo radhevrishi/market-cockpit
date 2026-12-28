@@ -5,6 +5,7 @@ import { GradeKey } from '@/components/GradeKey';
 import { BaggerCell } from '@/components/ai-screeners/AiColumnParts';
 import { useAiColumns } from '@/lib/use-ai-columns';
 import ListRecord from '@/components/ListRecord';
+import MultibaggerProof from '@/components/MultibaggerProof';
 import { PhoneFold } from '@/components/PhoneFold';
 import { usePhone } from '@/lib/use-phone';
 import { PhoneMore } from '@/components/PhoneMore';
@@ -1264,6 +1265,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             </div>
           </div>
           <ListRecord market="IN" ids={['mb:top', 'mb:low']} />
+          <MultibaggerProof market="IN" />
           <GradeKey page="multibagger" />
           {/* Bucket + quick filters row */}
           <PhoneFold label="Filters" note="bucket, sector, quality, P/E">

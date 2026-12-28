@@ -5,6 +5,7 @@ import { GradeKey } from '@/components/GradeKey';
 import { BaggerCell } from '@/components/ai-screeners/AiColumnParts';
 import { useAiColumns } from '@/lib/use-ai-columns';
 import ListRecord from '@/components/ListRecord';
+import MultibaggerProof from '@/components/MultibaggerProof';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { getDecision, subscribeDecisions, type DecisionStatus } from '@/lib/decisions';
 import { PhoneFold } from '@/components/PhoneFold';
@@ -578,6 +579,7 @@ export function USACompare() {
             </div>
           )}
           <ListRecord market="US" ids={['mb:top', 'mb:low']} />
+          <MultibaggerProof market="US" />
           <GradeKey page="multibagger" />
           {/* Summary */}
           <div style={{display:'flex',gap:14,marginBottom:18,flexWrap:'wrap',alignItems:'stretch'}}>
