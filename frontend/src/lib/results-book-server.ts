@@ -8,6 +8,7 @@
 //   5. the server lists that Conviction Beats, Portfolio Catalysts and the header chip read (`bench:server:v1`, `bench:us:server:v1`) are written
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
+import { decodeEntities } from './india-eo-card-data';
 import { gunzipSync } from 'node:zlib';
 import { kvExistsMany, kvGet, kvSet } from './kv';
 import { gradedKeyCandidates } from './graded-cache-key';
@@ -228,7 +229,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   const top = newest.filter((r) => isTop(r.tier));
   const priced = newest.filter((r) => mem.anchors?.[anchorKey(r)]).length;
   const answer: BookAnswer = {
-    ok: true, market: m, v: '', builtAt: at, pricesAt: snap?.builtAt ?? null, season: seasonOf(newest), rows, days: dayCounts(newest), log: log.slice(0, 200), since,
+    ok: true, market: m, v: '', builtAt: at, pricesAt: snap?.builtAt ?? null, season: seasonOf(newest), rows, days: dayCounts(newest), log: log.slice(0, 200).map((x) => ({ ...x, c: decodeEntities(x.c) })), since,
     anchors: { have: priced, want: newest.length }, unread: mem.unread,
   };
   answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}`))}`;

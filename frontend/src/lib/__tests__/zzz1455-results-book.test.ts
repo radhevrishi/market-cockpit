@@ -15,6 +15,10 @@ const row = (o: Partial<BookRow> = {}): BookRow => ({ ...rowFromIndia(inCard(), 
 const live = (o: Partial<Live> = {}): Live => ({ px: 110, chg: 1, st: 2, en: 'ENTRY', enl: 'At 50-day', enn: '', rdy: true, s50: 105, s200: 90, rs: 80, de: 0.2, roce: 20, pl: null, fsc: 80, fcfm: 5, tv: 10, ...o });
 
 describe('zzz1455 rows', () => {
+  test('zzz1475: a company name never shows its web code', () => {
+    assert.equal(rowFromIndia(inCard({ company: 'GE Vernova T&amp;D India Ltd' }), 'STRONG', 'x')!.c, 'GE Vernova T&D India Ltd');
+    assert.equal(rowFromUs({ ticker: 'X', company: 'A &amp; B' }, 'STRONG', 'x')!.c, 'A & B');
+  });
   test('India card: margins, quarters, "not raised" is not a raise', () => {
     const r = row(); assert.equal(r.npm, 15); assert.equal(r.gd, null); assert.equal(r.sq.length, 9); assert.equal(r.turn, null);
     assert.equal(rowFromIndia(inCard({ guidance_status: 'raised' }), 'STRONG', 'x')!.gd, 'raised');

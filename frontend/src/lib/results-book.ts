@@ -7,6 +7,7 @@
 //
 // This file is PURE: row building, scores, status words, the change log. No fetch, no storage, no clock (callers pass the time).
 import type { EntryState } from './entry-status';
+import { decodeEntities } from './india-eo-card-data';   // zzz1475 — "T&amp;D" is stored that way and was shown that way
 import { atrAt, entryLabel, type EntryNow } from './entry-timing';
 
 export type BookMarket = 'IN' | 'US';
@@ -89,7 +90,7 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
   const pat = num(e.pat_curr_cr) ?? num(g.pat_curr_cr), patP = num(e.pat_prev_cr) ?? num(g.pat_prev_cr), sales = num(e.sales_curr_cr) ?? num(g.sales_curr_cr);
   const sq = lastQ(g.quarters_sales ?? e.quarters_sales), pq = lastQ(g.quarters_pat);
   return {
-    t, c: str(e.company) || t, d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
+    t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
     sg: n1(e.sales_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, patP),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq, pq,
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: !!e.fin_kind, fc: num(e.fund_composite),
@@ -113,7 +114,7 @@ export function rowFromUs(e: any, tier: BookTier, d: string): BookRow | null {
   const pat = num(e.net_income_curr_musd), sales = num(e.revenue_curr_musd);
   const gv = String(e.guidance_verdict || e.guidance || '').toUpperCase();
   return {
-    t, c: str(e.company) || t, d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.sector), mc: compactNum(e.market_cap_musd),
+    t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.sector), mc: compactNum(e.market_cap_musd),
     sg: n1(e.sales_yoy_pct ?? e.bank_revenue_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, num(e.net_income_prev_musd)),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq: lastQ(rev), pq: lastQ(ni),
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: e.is_financial === true, fc: num(e.fund_composite),
