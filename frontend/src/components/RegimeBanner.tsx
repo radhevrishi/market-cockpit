@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { whenIdle } from '@/lib/shell-fetch';
+import { REGIME_EVENT } from '@/lib/current-regime';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 const CACHE_KEY = 'mc:regime:v1';
@@ -129,6 +130,17 @@ export default function RegimeBanner() {
   }, []);
 
   // Close the dropdown on any outside click.
+  // zzz1478 — a page that has just read the market state passes it on, so header and page never disagree.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const j = (e as CustomEvent<RegimePayload>).detail;
+      if (!j?.india || !j?.usa) return;
+      writeCache(j); setData(j);
+    };
+    window.addEventListener(REGIME_EVENT, on);
+    return () => window.removeEventListener(REGIME_EVENT, on);
+  }, []);
+
   useEffect(() => {
     if (!openDetail) return;
     const onDoc = (e: MouseEvent) => {

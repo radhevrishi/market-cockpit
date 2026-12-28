@@ -7,6 +7,7 @@
 // Every block loads on its own (a slow source never holds the others) and links to the tab with the full list.
 // Sources are the same the tabs use: live quotes, /api/v1/exit-rule, earnings-grades, calendars, the Conviction
 // Beats lists + preset, and the stored Intelligence ranking (rebuilt 3× a weekday). No AI is called.
+import { currentRegime, REGIME_EVENT } from '@/lib/current-regime';
 import { exitHomeLine } from '@/lib/exit-home';
 import StrongCloses from './StrongCloses';   // zzz1409
 import BookRisk, { SinceLast, eur, type EurPos, type HomeRisk } from './BookRisk';   // zzz1407
@@ -222,7 +223,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     fetch('/api/v1/options-ideas?panel=1', { signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive && Array.isArray(j?.panel)) setPanel(Object.fromEntries(j.panel.map((p: any) => [p.market, p]))); });
     fetch('/api/market/regime', { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => { if (alive) setRegimeFallback(j); });
+      .then((j) => { if (alive) setRegimeFallback(j); if (j?.india && j?.usa) window.dispatchEvent(new CustomEvent(REGIME_EVENT, { detail: j })); });
     void fetch('/api/v1/fx', { signal: AbortSignal.timeout(12_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive) setFx(j && typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' && (j.live || j.asOf) ? { eurUsd: j.eurUsd, usdInr: j.usdInr, live: !!j.live, asOf: j.asOf ?? null } : null); });
     (async () => {
@@ -374,10 +375,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
   const regimes = intel?.regimes || null;
   const regimeOf = (m: Mk) => {
-    const r = regimes?.[m];
-    if (r) return r;
-    const f = regimeFallback?.[m === 'IN' ? 'india' : 'usa'];
-    return f ? { kind: f.kind, note: f.note, drawdownPct: f.drawdownPct, indexName: m === 'IN' ? 'Nifty 50' : 'S&P 500' } : null;
+    return currentRegime(regimeFallback?.[m === 'IN' ? 'india' : 'usa'], regimes?.[m], m === 'IN' ? 'Nifty 50' : 'S&P 500');
   };
 
   const heldSet = useMemo(() => new Set((held || []).map((h) => `${h.market}:${h.sym}`)), [held]);
