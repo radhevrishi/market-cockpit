@@ -1,9 +1,9 @@
 // zzz1472 — entry prices after a result or a raise.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchorOf, listItem, type Anchor } from '../results-book';
+import { anchorOf, listItem, phaseOf, type Anchor } from '../results-book';
 import { composeItem } from '../results-book-compose';
-import { atrAt, ENTRY_TEST, entryHeadline, entryLabel, entryNow, entryWords, levelsOf, pathOf, raiseGroup, resultGroup, sessionsSince, stepOf } from '../entry-timing';
+import { atrAt, ENTRY_TEST, entryHeadline, entryLabel, entryNow, entryWords, levelsOf, pathOf, raiseGroup, resultGroup, sessionsSince, stepOf, trendDown } from '../entry-timing';
 import { pickNews } from '../entry-timing-server';
 
 const day = (i: number) => new Date(Date.UTC(2026, 8, 1) + i * 86_400_000).toISOString().slice(0, 10);
@@ -53,6 +53,10 @@ describe('zzz1472 entry timing', () => {
       assert.match(entryWords('STRONG_UP', m).trust, /not a proven winner/); assert.match(entryWords('RAISE', m).trust, /One period/);
       for (const g of ['STRONG_UP', 'GOOD', 'OTHER', 'RAISE', 'RAISE_IN'] as const) for (const t of Object.values(entryWords(g, m))) assert.doesNotMatch(t, /—|\bbest\b/i);
     }
+  });
+  it('a downtrend outranks the entry plan, by the same rule as Fading in the list', () => {
+    for (const st of [1, 2, 3, 4, null]) for (const px of [98, 99.5, 120]) assert.equal(trendDown(st, px, 100), phaseOf({ st, px, s200: 100, en: 'NO' } as any, 5) === 'FADE', `${st} ${px}`);
+    assert.equal(trendDown(null, 50, null), false);
   });
   it('when the pullback and the new high came', () => {
     const b = bars(60, (i) => (i <= 30 ? flat(i) : i === 31 ? { h: 112, l: 104, c: 110 } : i === 34 ? { h: 109, l: 105.5, c: 108 } : i === 40 ? { h: 115, l: 111, c: 113 } : { h: 111, l: 108, c: 110 }));

@@ -150,3 +150,9 @@ export const ENTRY_TEST: Record<BookMarket, EntryTestRow[]> = {
     { what: 'Guidance raised', when: 'October to December 2026', n: 179, days: 20, first: 4.4, beat: 63, pull: 2.6, pullCame: 72, high: 2.2, highCame: 63, half: null },
   ],
 };
+
+/** A share in a downtrend gets the prices but no buy plan: weekly stage 3 or 4, or more than 1% under its 200-day average. Same rule as "Fading" in the
+ *  results list (phaseOf). It is a rule of the site, not a finding of the entry test, and the words say so. */
+export const trendDown = (st: number | null | undefined, px: number | null | undefined, s200: number | null | undefined): boolean => st === 3 || st === 4 || (px != null && s200 != null && s200 > 0 && px < s200 * 0.99);
+export const DOWN_HEAD = 'No entry yet: the trend is still down';
+export const DOWN_NOTE = 'The share is in a weekly downtrend or under its 200-day average, so the site waits whatever the news. This is our trend rule; the test of entries did not look at it separately.';

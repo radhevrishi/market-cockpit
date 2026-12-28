@@ -5,13 +5,13 @@ import { LARGE } from './results-book-compose';
 import { getSnapshot } from './screener/snapshot-cache';
 import { readBoard } from './guidance-board/server';
 import { anchorOf, type BookMarket } from './results-book';
-import { ENTRY_WINDOW, entryHeadline, entryWords, levelsOf, pathOf, raiseGroup, resultGroup, sessionsSince, stepOf, STEP, type EntryGroup, type EntryLevels, type EntryPath, type EntryStep, type EntryWords } from './entry-timing';
+import { ENTRY_WINDOW, entryHeadline, entryWords, levelsOf, pathOf, raiseGroup, resultGroup, sessionsSince, stepOf, STEP, type EntryGroup, type EntryLevels, type EntryPath, type EntryStep, type EntryWords, trendDown, DOWN_HEAD } from './entry-timing';
 
 export interface EntryPlan {
   t: string; c: string; market: BookMarket;
   /** what the plan is about */ on: 'result' | 'raise'; date: string; tier: string | null;
   group: EntryGroup; step: EntryStep; label: string; tone: string; note: string; head: string;
-  /** a buy on this news is still a question: good result or raise, inside the 20 sessions, jump not given back, not run away */ open: boolean;
+  /** a buy on this news is still a question: good result or raise, inside the 20 sessions, jump not given back, not run away, trend not down */ open: boolean; /** the site's trend rule says wait */ down: boolean;
   px: number; pxOn: string | null; sessions: number | null; left: number | null; x: number | null;
   levels: EntryLevels; path: EntryPath; words: EntryWords;
 }
@@ -48,9 +48,10 @@ export async function entryPlans(m: BookMarket, tickers: readonly string[]): Pro
     if (!l) return { t, plan: null, why: why.px };
     const last = bars[bars.length - 1], px = s?.px > 0 && Math.abs(s.px / last.c - 1) < 0.35 ? s.px : last.c;
     const n = sessionsSince(days.length ? days : bars.map((b) => b.d), l.d), group = news.group(a.x), step = stepOf(l, px, n);
+    const fits = group !== 'OTHER' && group !== 'RAISE_IN' && (step === 'PULL' || step === 'FIRST' || step === 'ABOVE'), down = trendDown(s?.twSt, px, s?.sma200);
     return { t, plan: {
-      t, c: news.c, market: m, on: news.on, date: news.date, tier: news.tier, group, step, label: STEP[step].label, tone: group === 'OTHER' && STEP[step].tone === 'good' ? 'dim' : STEP[step].tone, note: STEP[step].note, head: entryHeadline(group, m, step),
-      open: group !== 'OTHER' && group !== 'RAISE_IN' && (step === 'PULL' || step === 'FIRST' || step === 'ABOVE'),
+      t, c: news.c, market: m, on: news.on, date: news.date, tier: news.tier, group, step, label: STEP[step].label, tone: (group === 'OTHER' || (fits && down)) && STEP[step].tone === 'good' ? 'dim' : STEP[step].tone, note: STEP[step].note, head: fits && down ? DOWN_HEAD : entryHeadline(group, m, step),
+      open: fits && !down, down: fits && down,
       px: Math.round(px * 100) / 100, pxOn: px === last.c ? last.d : snap?.builtAt ?? null, sessions: n, left: n == null ? null : Math.max(0, ENTRY_WINDOW - n), x: a.x, levels: l, path: pathOf(bars, l), words: entryWords(group, m),
     } };
   };

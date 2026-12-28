@@ -4,7 +4,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createAlertApi } from '@/lib/alerts/client';
 import type { EntryAnswer, EntryPlan as Plan } from '@/lib/entry-timing-server';
-import { ENTRY_WINDOW } from '@/lib/entry-timing';
+import { ENTRY_WINDOW, DOWN_NOTE } from '@/lib/entry-timing';
 
 type Mk = 'IN' | 'US';
 const TONE: Record<string, string> = { good: 'var(--mc-bullish)', ok: 'var(--mc-text-0)', warn: 'var(--mc-warn)', bad: 'var(--mc-bearish)', dim: 'var(--mc-text-2)' };
@@ -35,6 +35,7 @@ export function EntryPlanView({ p }: { p: Plan }) {
     <Line name={`First-day price (${day(l.d)})`} price={money(l.first, m)}>{p.x != null && <>First day {p.x > 0 ? '+' : p.x < 0 ? '−' : ''}{Math.abs(p.x)}% against the index. </>}{away(p, l.first).replace(/^t/, 'T')}.</Line>
     <Line name="Pullback price" price={money(l.pull, m)}>{p.path.pullOn ? `Reached on ${day(p.path.pullOn)}` : gone ? 'Was not reached' : 'Not reached yet'}; {away(p, l.pull)}.</Line>
     <Line name="New high: a close above" price={money(l.high, m)}>{p.path.highOn ? `Happened on ${day(p.path.highOn)}` : gone ? 'Did not happen' : 'Not yet'}.</Line>
+    {p.down && <div style={{ fontSize: 13, lineHeight: 1.5, padding: '8px 0', color: 'var(--mc-text-2, inherit)' }}>{DOWN_NOTE}</div>}
     {p.open && /^Half now/.test(p.head) && p.path.ema21 != null && p.px != null && p.px - p.path.ema21 > 1.5 * l.atr && (
       <div style={{ fontSize: 13, lineHeight: 1.5, padding: '8px 0', color: 'var(--mc-text-2, inherit)' }}>The share is stretched above its 21-day average, as is usual after a strong first day. Waiting for the pullback price with the whole amount is the careful choice; about 3 in 10 never come back to it.</div>)}
     <Line name="No longer valid under" price={money(l.floor, m)}>The price before the {p.on === 'raise' ? 'raise' : 'result'} was {money(l.b, m)}{p.path.ema21 ? `. The 21-day average is at ${money(p.path.ema21, m)}` : ''}.</Line>
