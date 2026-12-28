@@ -7,13 +7,13 @@
 // debt, thin interest cover, weak cash and shrinking equity do.
 //
 // EVIDENCE (Dec 2026; docs/forensic-score-study.md):
-//   • USA: 26,087 company-years from SEC filings (revenue ≥ $10M, assets ≥ $20M). Weights chosen on filings to 2017, tested on
-//     2018–2024: DANGER held 71% of the companies that went bankrupt within 12 months and 12% of the rest. Bankrupt within two
-//     years: 9.5% of DANGER, 2.6% of WEAK, 1.0% of OK, 0.3% of STRONG. Better than Altman Z'' on the same companies.
+//   • USA, run again 28 Dec 2026 (zzz1481): 39,301 company-years from SEC filings (revenue ≥ $10M, assets ≥ $20M). Weights chosen on filings to 2017, tested on
+//     2018–2024: DANGER held 78% of the companies that went bankrupt within 12 months and 14% of the rest. Bankrupt within two
+//     years: 10.4% of DANGER, 2.3% of WEAK, 0.9% of OK, 0.3% of STRONG. Better than Altman Z'' on the same companies.
 //   • India: companies that went into insolvency or collapsed, last accounts before the event, against today's listed companies.
 //     The shared weights came from the USA; the receivable and "borrowing to cover a cash hole" checks were added on 2010–2018
-//     and tested on 2019–2024: of 17 companies failing for the first time (dates checked against
-//     sources) DANGER held 7 (41%), 60 or less held 15 (88%); of the others 9% and 20%. Details: docs/forensic-score-study.md.
+//     and tested on 2019–2024. First defaults with a sourced date, 2011–2024: of 57 companies DANGER held 22 (39%), 60 or less
+//     held 38 (67%); of the others 9% and 21%. One in three scored above 60 beforehand. Details: docs/forensic-score-study.md.
 //   • The market-value check was tested on a second, public US data set (it is the best single check there).
 // LIMITS: fraud with clean-looking accounts gets through (Manpasand, Geodesic, Core Education all scored as fine). Most
 // companies in DANGER do not go bankrupt. Banks, NBFCs, insurers and REITs are not scored.
@@ -216,7 +216,7 @@ export function readForensic(row: unknown, market: FrMarket): ForensicRead {
     warnings: (r.fscW || []).map(([id, points, v]) => ({ id, points, text: TEXT[id] ? TEXT[id](v, market) : id })),
     notes: (r.fscQ || []).flatMap(([id, v]) => (NOTE[id] && !(id === 'fcf3' && (r.fscW || []).some((w) => w[0] === 'borrow')) ? [NOTE[id](v, market)] : [])),
     unread: (r.fscM || []).map((id) => UNREAD[id] ?? id),
-    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like Indian companies in or near default: 4 in 10 first-time failures scored this low beforehand, against 1 in 10 of the others.') : band === 'WEAK' ? (market === 'US' ? 'Several warning signs. Check debt and cash before buying.' : 'Several warning signs. Check debt and cash before buying: 9 in 10 Indian first-time failures scored 60 or less beforehand, against 2 in 10 of the others.') : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy. It does not say the business is good.',
+    note: band === 'DANGER' ? (market === 'US' ? 'Looks like companies that later went bankrupt. About 1 in 10 US companies this low did within two years, against 1 in 300 of the strong ones.' : 'Looks like Indian companies in or near default: 4 in 10 first-time failures scored this low beforehand, against 1 in 10 of the others.') : band === 'WEAK' ? (market === 'US' ? 'Several warning signs. Check debt and cash before buying.' : 'Several warning signs. Check debt and cash before buying: 2 in 3 Indian first-time failures scored 60 or less beforehand, against 2 in 10 of the others.') : band === 'OK' ? 'Some warning signs, nothing alarming.' : 'Few or no warning signs of bankruptcy. It does not say the business is good.',
   };
 }
 export const unreadLine = (f: ForensicRead): string => (f.unread.length ? ` Not readable: ${f.unread.join(', ')}; with them the score could be lower.` : '');

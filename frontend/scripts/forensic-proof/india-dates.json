@@ -1,0 +1,326 @@
+[
+{
+"t": "JETAIRWAYS",
+"m": "2018-12",
+"k": "D",
+"src": "missed 31 Dec 2018, ICRA D 2 Jan 2019 (Business Standard)"
+},
+{
+"t": "RCOM",
+"m": "2017-03",
+"k": "D",
+"src": "debentures more than two months overdue on 27 May 2017 (Bloomberg Quint)"
+},
+{
+"t": "VIDEOIND",
+"m": "2017-03",
+"k": "D",
+"src": "bad loan at Dena Bank in the quarter to March 2017 (Business Today)"
+},
+{
+"t": "TATASTLBSL",
+"m": "2014-08",
+"k": "D",
+"src": "26 Aug 2014 (Axis Trustee default list)"
+},
+{
+"t": "AMTEKAUTO",
+"m": "2015-07",
+"k": "D",
+"src": "1 July 2015 (Axis Trustee default list)"
+},
+{
+"t": "ALOKINDS",
+"m": "2015-06",
+"k": "D",
+"src": "29 June 2015 (Axis Trustee default list)"
+},
+{
+"t": "JSWISPL",
+"m": "2015-12",
+"k": "R",
+"src": "lenders took control under strategic debt restructuring, 31 Dec 2015 (Business Standard)"
+},
+{
+"t": "LITL",
+"m": "2013-07",
+"k": "R",
+"src": "asked for debt restructuring in July 2013, CRISIL D by early 2014 (Business Standard, CRISIL)"
+},
+{
+"t": "JPINFRATEC",
+"m": "2015-06",
+"k": "D",
+"src": "June 2015 (Axis Trustee default list)"
+},
+{
+"t": "JPASSOCIAT",
+"m": "2015-06",
+"k": "D",
+"src": "June 2015, CARE D July 2015 (Axis Trustee, CARE)"
+},
+{
+"t": "ERAINFRA",
+"m": "2013-07",
+"k": "D",
+"src": "31 July 2013 (Axis Trustee default list)"
+},
+{
+"t": "JYOTISTRUC",
+"m": "2014-09",
+"k": "R",
+"src": "lenders' restructuring, ratings suspended Sept 2014 (annual report 2015)"
+},
+{
+"t": "ABGSHIP",
+"m": "2013-10",
+"k": "D",
+"src": "India Ratings D 3 Oct 2013"
+},
+{
+"t": "GITANJALI",
+"m": "2013-06",
+"k": "D",
+"src": "22 June 2013 (Axis Trustee default list)"
+},
+{
+"t": "KWALITY",
+"m": "2018-09",
+"k": "D",
+"src": "quarter to Sept 2018 (company results)"
+},
+{
+"t": "MANPASAND",
+"m": "2018-04",
+"k": "D",
+"src": "April 2018 (tribunal order)"
+},
+{
+"t": "IL&FSENGG",
+"m": "2018-10",
+"k": "D",
+"src": "CARE D 5 Oct 2018"
+},
+{
+"t": "IL&FSTRANS",
+"m": "2018-07",
+"k": "D",
+"src": "interest due 21 July 2018 missed (Bloomberg Quint)"
+},
+{
+"t": "RELINFRA",
+"m": "2018-07",
+"k": "D",
+"src": "27 July 2018 missed, CRISIL D 31 July 2018"
+},
+{
+"t": "PATANJALI",
+"m": "2016-12",
+"k": "D",
+"src": "CARE D 19 Dec 2016 (Ruchi Soya)"
+},
+{
+"t": "ORCHPHARMA",
+"m": "2012-12",
+"k": "D",
+"src": "CARE D Dec 2012"
+},
+{
+"t": "GTL",
+"m": "2011-07",
+"k": "R",
+"src": "debt restructuring, cut-off 1 July 2011 (annual report 2012)"
+},
+{
+"t": "GTLINFRA",
+"m": "2011-08",
+"k": "R",
+"src": "asked for debt restructuring 12 Aug 2011, debt in standstill (annual report 2011)"
+},
+{
+"t": "UTTAMSTL",
+"m": "2016-04",
+"k": "D",
+"src": "India Ratings default grade 22 April 2016"
+},
+{
+"t": "UVSL",
+"m": "2016-04",
+"k": "D",
+"src": "CARE D 26 April 2016 (Business Standard)"
+},
+{
+"t": "CASTEXTECH",
+"m": "2015-07",
+"k": "D",
+"src": "instalments overdue in the year to Sept 2015, group default 1 July 2015 (auditor's report)"
+},
+{
+"t": "METALFORGE",
+"m": "2015-07",
+"k": "D",
+"src": "interest unpaid in the year to Sept 2015, group default 1 July 2015 (annual report)"
+},
+{
+"t": "GAMMONIND",
+"m": "2014-10",
+"k": "D",
+"src": "1 Oct 2014 (Axis Trustee default list)"
+},
+{
+"t": "IVRCLINFRA",
+"m": "2014-01",
+"k": "R",
+"src": "asked for debt restructuring Jan 2014 (Business Standard)"
+},
+{
+"t": "PUNJLLOYD",
+"m": "2014-08",
+"k": "D",
+"src": "CARE D 13 Aug 2014"
+},
+{
+"t": "KSOILS",
+"m": "2011-02",
+"k": "D",
+"src": "LIC interest due 28 Feb 2011 unpaid (auditor's report 2011)"
+},
+{
+"t": "OPTOCIRCUI",
+"m": "2014-03",
+"k": "D",
+"src": "instalment due March 2014 unpaid, winding-up notice 6 March 2014 (notes to accounts)"
+},
+{
+"t": "GEODESIC",
+"m": "2013-01",
+"k": "D",
+"src": "convertible bond due Jan 2013 unpaid (auditor's report 2013)"
+},
+{
+"t": "MOSERBAER",
+"m": "2012-06",
+"k": "D",
+"src": "convertible bond due 21 June 2012 unpaid (annual report 2013)"
+},
+{
+"t": "SGJHL",
+"m": "2014-06",
+"k": "D",
+"src": "June 2014 (Axis Trustee default list)"
+},
+{
+"t": "ZYLOG",
+"m": "2012-10",
+"k": "R",
+"src": "lenders sold pledged shares Oct 2012; first missed payment not found"
+},
+{
+"t": "HANUNG",
+"m": "2014-05",
+"k": "R",
+"src": "debt restructuring approved 23 May 2014 (Business Standard)"
+},
+{
+"t": "EDUCOMP",
+"m": "2014-05",
+"k": "D",
+"src": "24 May 2014 (Axis Trustee default list)"
+},
+{
+"t": "COREEDUTEC",
+"m": "2013-12",
+"k": "D",
+"src": "30 Dec 2013 (Axis Trustee default list)"
+},
+{
+"t": "REIAGROLTD",
+"m": "2014-05",
+"k": "D",
+"src": "CARE D 19 May 2014"
+},
+{
+"t": "SHRENUJ",
+"m": "2015-07",
+"k": "D",
+"src": "loan payment due 15 July 2015 missed (auditor's report 2016)"
+},
+{
+"t": "ROLTA",
+"m": "2016-03",
+"k": "D",
+"src": "bank loan due 31 March 2016 missed (Business Standard)"
+},
+{
+"t": "LEEL",
+"m": "2018-10",
+"k": "D",
+"src": "CARE D 30 Oct 2018"
+},
+{
+"t": "SELMC",
+"m": "2014-03",
+"k": "R",
+"src": "sent its debts to restructuring in the year to March 2014 (annual report 2014)"
+},
+{
+"t": "PRATIBHA",
+"m": "2016-03",
+"k": "D",
+"src": "about 31 March 2016, worked out from 1,461 days overdue (auditor's report 2020)"
+},
+{
+"t": "SHILPI",
+"m": "2017-08",
+"k": "D",
+"src": "Brickwork D 7 Aug 2017 (Business Standard)"
+},
+{
+"t": "SURYAPHARM",
+"m": "2012-01",
+"k": "D",
+"src": "loans unpaid since Jan 2012, CRISIL D March 2012"
+},
+{
+"t": "TULIP",
+"m": "2012-07",
+"k": "D",
+"src": "31 July 2012 (Axis Trustee default list)"
+},
+{
+"t": "TECPRO",
+"m": "2013-03",
+"k": "D",
+"src": "bank dues overdue on 31 March 2013 (auditor's report 2013)"
+},
+{
+"t": "USHERAGRO",
+"m": "2015-12",
+"k": "D",
+"src": "18 Dec 2015 (auditor's report)"
+},
+{
+"t": "SHARONBIO",
+"m": "2015-03",
+"k": "R",
+"src": "lenders restructured the debt in 2014-15 (directors' report)"
+},
+{
+"t": "ORTEL",
+"m": "2017-07",
+"k": "D",
+"src": "CARE D 27 July 2017"
+},
+{
+"t": "ZICOM",
+"m": "2016-08",
+"k": "D",
+"src": "12 Aug 2016 (tribunal order)"
+},
+{
+"t": "GUJNRECOKE",
+"m": "2013-05",
+"k": "D",
+"src": "30 May 2013 (Axis Trustee default list)"
+}
+]
