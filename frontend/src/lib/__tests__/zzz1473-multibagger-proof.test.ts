@@ -24,7 +24,7 @@ test('the headline never praises the top grades without proof', () => {
   assert.match(headline(f), /not a proven warning/);
   f.us.h['3'].grades['B+'] = s({ lo: 2, hi: 9 });
   assert.match(headline(f), /B\+ did better than the middle company, A\+ \/ A and B did not prove it/);
-  assert.match(winners({ all: s({ x3: 6 }), A: s({ x3: 7 }) }), /does not find multibaggers/);
+  assert.match(winners({ all: s({ x3: 6 }), A: s({ x3: 7 }), D: s({ lo: -9, hi: -2 }) }), /helps to avoid losers\. It does not find multibaggers/);
   assert.match(winners({ all: s({ x3: 6 }), A: s({ x3: 12 }) }), /held more companies that tripled/);
 });
 
@@ -41,4 +41,23 @@ test('the stored result holds failed companies and is consistent', () => {
 
 test('India: disappeared companies make the middle result lower', () => {
   for (const h of ['1', '3', '5'] as const) { const d = file.in!.h[h]; assert.ok(d.all.n > d.listed.n && d.all.med < d.listed.med && d.all.half > d.listed.half); }
+});
+
+test('zzz1480: the India grades hold companies that disappeared and add up', () => {
+  const g = file.in!.g!;
+  assert.ok(g.left > 50 && g.left < g.companies && g.agree.n > 100 && g.agree.near >= g.agree.same);
+  for (const h of ['1', '3', '5'] as const) {
+    const b = g.h[h], all = b.grades.all!;
+    assert.equal(['A', 'B+', 'B', 'C', 'D'].reduce((n, k) => n + (b.grades[k]?.n ?? 0), 0), all.n);
+    assert.ok(all.half > b.listed.all!.half, 'more large losses once the lost companies count');
+  }
+  const f = structuredClone(file), none = s({ lo: -9, hi: 1 }), y = f.in!.g!.h['3'];
+  y.grades = { all: s({}), A: none, 'B+': none, B: none, C: none, D: none };
+  y.loss = { good: 5.1, d: 10.3, lo: -8, hi: -2.6 };
+  assert.match(headline(f, 'IN'), /no India grade proved better or worse results\. But B and better halved in value less often than D \(5% against 10%\)/);
+  y.loss.hi = 1;
+  assert.doesNotMatch(headline(f, 'IN'), /less often/);
+  y.grades.D = s({ lo: -9, hi: -2 });
+  assert.match(headline(f, 'IN'), /useful warning/);
+  assert.doesNotMatch(winners({ all: s({ x3: 6 }), A: s({ x3: 6 }), D: none }), /avoid losers/);
 });

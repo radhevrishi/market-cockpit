@@ -33,8 +33,8 @@ def outcome(p,i,j):
   if f=='back':
     q=[x for x in lives[p['k']] if x['life']==p['life']+1][0]
     if q['i'][0][1]!=p['i'][-1][1]: return 0,'came back with new shares'
-    if q['d'][0]>j: return g*.45,'suspended'
     r=q['c'][0]/p['c'][-1]; g*=r if r<3 else 1
+    if q['d'][0]>j: return g,'suspended'   # not traded here on that day, valued at the price when it came back
     m=max(0,bisect.bisect_right(q['d'],j)-1); return g*q['a'][m]/q['a'][0],'came back'
   return g*.45,'quiet'
 def at(d): return bisect.bisect_right(days,d)-1

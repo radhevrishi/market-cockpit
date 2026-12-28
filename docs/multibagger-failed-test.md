@@ -1,4 +1,4 @@
-# Multibagger grades tested with failed companies (Dec 2026, zzz1473)
+# Multibagger grades tested with failed companies (Dec 2026, zzz1473; India grades zzz1480)
 
 Question: today's lists only know companies that survived. Do the grades still look good when bankrupt, bought and vanished companies are counted?
 
@@ -43,18 +43,42 @@ From the exchange's own daily files (3,448 days), unadjusted prices joined over 
 
 | | Middle, with dead companies | Middle, only still listed | Lost half, with / without |
 |---|---|---|---|
-| 1 year | +5.0% | +7.7% | 7.5% / 4.7% |
-| 3 years | +33.9% | +47.6% | 15.4% / 9.3% |
-| 5 years | +51.3% | +81.6% | 19.3% / 10.3% |
+| 1 year | +5.1% | +7.7% | 7.4% / 4.7% |
+| 3 years | +34.6% | +47.6% | 15.2% / 9.3% |
+| 5 years | +52.1% | +81.6% | 19.1% / 10.3% |
 
-An India test over today's companies is therefore about 14 points too good after three years and 30 after five.
+An India test over today's companies is therefore about 13 points too good after three years and 30 after five.
+
+Corrected with zzz1480: a share that left this exchange for a while and came back (Goodyear, Kovai Medical) is valued at the price of its return, not 55% lower, and a later split no longer looks like new shares (Best Agrolife). The first version said +33.9% and +51.3%.
+
+## India: the grades (zzz1480)
+- Companies: a random sample of 1,495 of the 2,944 companies that traded on any 30 September from 2018 to 2025 (drawn before reading anything, only 8 of the 2,944 have no public page). Accounts from the company pages of screener.in, read once, one page every 3 seconds.
+- 1,103 of them were graded at least once (5,175 grades), 64 are no longer traded. Value ₹100 to ₹30,000 crore, lenders left out. Of the 143 vanished companies in the sample 55 were graded; the others were worth under ₹100 crore, were lenders or had no price on those days. Missing accounts removed only 2. (64 also counts shares that left this exchange and came back later.)
+- Purchase on 30 September with the accounts up to June of that year, prices, shareholding and market value of that day. Grade: the LIVE rules (`screenerInColumns` → `scoreExcelRow` → `applyForcedRanking`), ranked inside that year's sample.
+- Quarterly results of past years do not exist on the pages. The sales growth of the last full year stands in for the quarter. Checked on 30 September 2025, the one date with real quarters (789 companies): 73% the same grade, 89% the same or one step away, score link 0.75. This was chosen before looking at any later price.
+
+| After three years | Cases | Struck off | Lost half | Tripled | Against the middle | Range |
+|---|---|---|---|---|---|---|
+| A+ / A | 130 | 0% | 2% | 18.5% | +16.2 | −14.6 to +56.7, no proof |
+| B+ | 232 | 0.9% | 7% | 12.9% | +6.0 | −22.4 to +26.7, no proof |
+| B | 384 | 0.3% | 4% | 15.9% | +0.8 | −14.3 to +13.7, no proof |
+| C | 280 | 0% | 5% | 15.0% | −8.7 | −17.1 to +10.4, no proof |
+| D | 2,369 | 0.6% | 10% | 20.5% | −0.6 | −9.6 to +8.0, no proof |
+
+- **No India grade proved better or worse results.** The clear American warning of grade D (−17.3 points) is outside the likely Indian range, so it does not carry over.
+- What did hold: **B and better lost half or more about half as often as D**: 5.0% against 10.1% after three years (difference −7.6 to −2.5 points), 3.0% against 7.2% after one, 5.2% against 11.5% after five.
+- D held the most companies that tripled (20.5%, all companies 18.9%). The grade does not find multibaggers.
+- After five years B is worse than the middle company (−34.0, range −58.5 to −8.3; 197 cases). With the full last year as stand-in this is no longer proven (−14.4), so do not use it.
+- Forensic danger (40 or less): after one year −9.2 (−12.4 to −3.5, proven); after three −16.7 without proof, but 19% lost half against 5% of the companies with 80 and more.
+- Other stand-ins (no quarter at all, or sales and profit of the full year) and other values for shares that went silent (total loss, or 30% down) gave the same after three years: no proof for any grade, and the same gap in large losses.
+- Three-quarters of all cases are grade D, today as well: the India rules are strict, so D is no selection.
 
 ## Limits
 - USA prices are one figure a year, without insiders' shares, dividends and costs. Two years between cover figures = no value, left out.
 - Past analyst ratings, short price moves and the exact sector label were not known, so past grades are close to the live ones, not identical. The rules were written in 2026 and may already fit the past.
 - Bought companies end at exactly 0% when no later value exists, so the middle result of all companies is 0.0. Do not read it as the market's return; use the comparison between grades.
 - A handful of companies that kept filing after a takeover and failed later count as bankrupt (3 of 897 cases checked).
-- The India GRADE is not tested: accounts of Indian companies as they were known then, dead ones included, are not in our data.
+- India: eight purchase dates in a mostly rising market (2018 to 2025). Pledged shares, expense details, special announcements and past quarters are not known. The pages show figures as restated later, not as first printed. Prices without dividends and costs.
 
 ## Run again
-`fetch.py` (SEC, about 45 minutes in 4 parts), `replay.mts <folder> <part> <parts>`, `judge.py <folder> <out.json> <date> [silent factor] [bought factor]`; India: `prices_in.py`, `panel_in.py`, `outcome_in.py`. Run again after a change of the grade rules.
+`fetch.py` (SEC, about 45 minutes in 4 parts), `replay.mts <folder> <part> <parts>`, `judge.py <folder> <out.json> <date> [silent factor] [bought factor]`; India: `prices_in.py`, `panel_in.py`, `outcome_in.py`; India grades: `pages_in.py`, `at_in.py`, `replay_in.mts <folder> check`, then `replay_in.mts <folder> half`, `judge_in.py`. Run again after a change of the grade rules.

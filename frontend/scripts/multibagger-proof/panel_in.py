@@ -1,6 +1,6 @@
 # zzz1473 — one adjusted daily series per Indian company. NSE's "previous close" is not corrected for splits, so splits are read from the jump itself.
 # Usage: python3 -I panel_in.py <folder with nse/>
-daily NSE price files -> one adjusted daily series per issuer (ISIN issuer code), written as json lines
+# daily NSE price files -> one adjusted daily series per issuer (ISIN issuer code), written as json lines
 import glob,zipfile,csv,io,json,sys,os
 from array import array
 from multiprocessing import Pool
@@ -19,6 +19,8 @@ def rd(f):
     x=(k,isin[9:11],s.strip(),float(op),float(c),float(p or 0),float(v or 0),ser)
     if k not in o or o[k][6]<x[6]: o[k]=x
   return day,list(o.values())
+def since(v,d0):  # the name or ISIN in force on the first day, then every change
+  i=max([n for n,z in enumerate(v) if z[0]<=d0],default=0);return v[i:]
 LV=[(a,b) for b in range(2,21) for a in range(1,b)]
 lv=sorted({round(a/b,4) for a,b in [(1,2),(1,3),(2,3),(1,4),(1,5),(2,5),(1,10),(1,20),(3,5),(3,4),(4,5),(1,6),(1,15),(2,7),(3,7),(4,7),(5,7),(5,6),(1,8),(1,25),(1,50),(1,100),(3,8),(5,8),(2,9),(4,9),(5,9),(1,11),(2,11),(1,12),(3,10),(1,7),(1,30),(1,40)]})
 if __name__=='__main__':
@@ -40,7 +42,7 @@ if __name__=='__main__':
       for q in range(len(cut)-1):
         x,y=cut[q],cut[q+1]; d0,d1=days[a['d'][x]],days[a['d'][y-1]]
         nm=[z for z in a['s'] if z[0]<=d1]; ii=[z for z in a['i'] if z[0]<=d1]
-        T[(k,q,len(cut)-1)]={**{f:a[f][x:y] for f in 'dcopv'},'s':[z for z in nm if z[0]>=d0] or nm[-1:],'i':[z for z in ii if z[0]>=d0] or ii[-1:]}
+        T[(k,q,len(cut)-1)]={**{f:a[f][x:y] for f in 'dcopv'},'s':since(nm,d0),'i':since(ii,d0)}
     for (k,life,lives),a in T.items():
       n=len(a['d']);f=[1.0]*n;ev=[];chg={d for d,_ in a['i'][1:]}
       for j in range(1,n):
