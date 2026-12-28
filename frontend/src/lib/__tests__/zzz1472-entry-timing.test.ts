@@ -41,7 +41,7 @@ describe('zzz1472 entry timing', () => {
   it('counts sessions, not days, and labels only what is still a question', () => {
     const days = ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14'];
     assert.equal(sessionsSince(days, '2026-12-10'), 2); assert.equal(sessionsSince(days, '2026-12-14'), 0); assert.equal(sessionsSince(days, '2026-01-01'), null); assert.equal(sessionsSince([], 'x'), null);
-    assert.equal(entryLabel(entryNow(a, 106, days, 'STRONG_UP')), 'Pullback price');
+    assert.equal(entryLabel(entryNow(a, 106, days, 'STRONG_UP')), 'At pullback');
     assert.equal(entryLabel(entryNow(a, 106, days, 'OTHER')), null); assert.equal(entryNow(a, null, days, 'GOOD'), null);
   });
   it('the plan is only offered while the price fits it', () => {
@@ -69,7 +69,7 @@ describe('zzz1472 entry timing', () => {
   it('the list row carries the label', () => {
     const r: any = { t: 'X', c: 'X Ltd', d: '2026-12-09', fd: '2026-12-09', tier: 'STRONG', q: 'Q2', sec: null, mc: 900, sg: 30, pg: 60, eg: null, turn: null, om: 10, omp: 8, sq: [], pq: [], cash: null, pe: null, fin: false, fc: null, gmx: null, sue: null, npm: null, tags: [], why: null, gd: null, gl: null, url: null, tm: null };
     const x = composeItem(r, { market: 'IN', rows: [r], snap: new Map([['X', { t: 'X', px: 106 }]]), anchors: { 'X|2026-12-09': a }, card: () => null, index: { small: 1, big: 1 }, sessions: ['2026-12-10', '2026-12-11'] });
-    assert.deepEqual(x.et, { step: 'PULL', group: 'STRONG_UP', n: 1 }); assert.equal(listItem(x).el, 'Pullback price'); assert.equal(listItem(x).es, 'PULL');
+    assert.deepEqual(x.et, { step: 'PULL', group: 'STRONG_UP', n: 1 }); assert.equal(listItem(x).el, 'At pullback'); assert.equal(listItem(x).es, 'PULL');
   });
   it('the table under "Does it work?" shows the latest period too', () => {
     for (const m of ['IN', 'US'] as const) for (const w of new Set(ENTRY_TEST[m].map((r) => r.what))) if (w !== 'Guidance raised') assert.equal(ENTRY_TEST[m].filter((r) => r.what === w).length, 2);

@@ -19,9 +19,9 @@ export const ENTRY_WINDOW = 20;
 export type EntryGroup = 'STRONG_UP' | 'GOOD' | 'OTHER' | 'RAISE' | 'RAISE_IN';
 export type EntryStep = 'PULL' | 'FIRST' | 'ABOVE' | 'RAN' | 'GIVEN' | 'OVER';
 export const STEP: Record<EntryStep, { label: string; short: string; tone: 'good' | 'ok' | 'warn' | 'bad' | 'dim'; note: string }> = {
-  PULL: { label: 'At the pullback price', short: 'Pullback price', tone: 'good', note: 'At least one average daily range below the first-day close, and not under the old price.' },
-  FIRST: { label: 'Near the first-day price', short: 'First-day price', tone: 'good', note: 'Within half an average daily range of the first-day close.' },
-  ABOVE: { label: 'Above the first-day price', short: 'Above it', tone: 'ok', note: 'Up to one and a half average daily ranges above the first-day close.' },
+  PULL: { label: 'At the pullback price', short: 'At pullback', tone: 'good', note: 'At least one average daily range below the first-day close, and not under the old price.' },
+  FIRST: { label: 'Near the first-day price', short: 'Near 1st day', tone: 'good', note: 'Within half an average daily range of the first-day close.' },
+  ABOVE: { label: 'Above the first-day price', short: 'Above 1st day', tone: 'ok', note: 'Up to one and a half average daily ranges above the first-day close.' },
   RAN: { label: 'Already ran', short: 'Ran already', tone: 'warn', note: 'More than one and a half average daily ranges above the first-day close. Buying here is not what was tested.' },
   GIVEN: { label: 'Under the price before the news', short: 'Under the old price', tone: 'bad', note: 'More than 3% below the price before the news, and below the pullback price.' },
   OVER: { label: 'Entry time is over', short: 'Over', tone: 'dim', note: 'More than 20 sessions since the first day. The news is no longer a reason to time a buy.' },
