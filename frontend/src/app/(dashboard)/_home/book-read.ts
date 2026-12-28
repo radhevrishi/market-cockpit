@@ -66,25 +66,23 @@ export async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>
     } catch { /* stays unpriced */ }
     return out;
   }
-  // zzz1368 — each batch tried twice (a cold quote call after a deploy can take 20 s+ and left the whole book "0 priced")
+  // zzz1477 — the quote call can take 35 s when nobody asked for a while: after 8 s the last close from our own list is used (`close`),
+  // and the page reads again later. The first call goes on building on the server, so the next one is quick.
+  // zzz1368 — asked twice (a cold quote call after a deploy can take 20 s+ and left the whole book "0 priced")
   const batches: string[][] = [];
   for (let i = 0; i < syms.length; i += 80) batches.push(syms.slice(i, i + 80));
-  await Promise.all(batches.map(async (part) => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(attempt ? 30_000 : 20_000) }).then((r) => (r.ok ? r.json() : null));
-        let got = 0;
-        for (const s of j?.stocks || []) {
-          const p = Number(s?.price);
-          if (!s?.ticker || !(p > 0)) continue;
-          const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
-          out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
-          got++;
-        }
-        if (got) return;
-      } catch { /* try once more */ }
-    }
+  const live = (parts: string[][], ms: number) => Promise.all(parts.map(async (part) => {
+    try {
+      const j = await fetch(`/api/market/quotes?market=${m === 'IN' ? 'india' : 'us'}&fields=ticker,company,price,changePercent,previousClose&tickers=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(ms) }).then((r) => (r.ok ? r.json() : null));
+      for (const s of j?.stocks || []) {
+        const p = Number(s?.price);
+        if (!s?.ticker || !(p > 0)) continue;
+        const prev = Number(s.previousClose) > 0 ? Number(s.previousClose) : null;
+        out.set(norm(s.ticker), { price: p, chg: Number.isFinite(Number(s.changePercent)) ? Number(s.changePercent) : null, prev, name: s.company || undefined });
+      }
+    } catch { /* the last close is used, then asked once more */ }
   }));
+  await live(batches, 8_000);
   // anything still unpriced: the last close from our own stock-screener snapshot (after hours this IS the price)
   const left = syms.filter((x) => !out.has(norm(x)));
   if (left.length) {
@@ -98,6 +96,8 @@ export async function readQuotes(m: Mk, syms: string[]): Promise<Map<string, Px>
       }
     } catch { /* stays unpriced */ }
   }
+  // the second try only when most names still have no price at all (our own list did not answer either)
+  if (syms.filter((x) => !out.has(norm(x))).length > syms.length / 2) await live(batches, 30_000);
   // zzz1370c — BSE-only names (TANFACIND) are in neither list: the chart quote tries the NSE then the BSE listing
   const left2 = syms.filter((x) => !out.has(norm(x))).slice(0, 60);
   if (left2.length) {

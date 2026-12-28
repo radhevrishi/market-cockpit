@@ -90,6 +90,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    // zzz1477 — ?top=1: the best few of the list graded every night (Command Center). Not there yet = worked out in the background.
+    const q = new URL(req.url).searchParams;
+    if (q.get('top') === '1') {
+      const { buildMbGrades, mbGradesKey } = await import('@/lib/list-record-server'), { kvGet } = await import('@/lib/kv');
+      const m = normalizeMarket(q.get('market')) === 'USA' ? 'US' as const : 'IN' as const, g = await kvGet<import('@/lib/list-record-server').MbGrades>(mbGradesKey(m));
+      if (!g?.top) void buildMbGrades(m).catch(() => undefined);
+      return NextResponse.json({ ok: true, top: g?.top ? { ...g.top, at: g.at } : null }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+    }
     if (!dbAvailable()) {
       return NextResponse.json({ ok: false, error: 'database not configured' }, { status: 503 });
     }

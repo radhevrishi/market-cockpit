@@ -1,5 +1,6 @@
 // zzz1443 — server part of lib/list-record: which names are on each list today, and the prices afterwards. Runs in a nightly job.
 import { addDay, LR_HORIZONS, lrKey, moveFromNextOpen, type LrMarket, type LrRow, type LrStore } from './list-record';
+import { mbTopOf, type MbTop } from './command-center/control';
 import { TRACK_INDEX } from './transformational/track';
 import { ROUND_TRIP_COST } from './screener/strong-history';
 
@@ -8,10 +9,10 @@ const LARGE: Record<LrMarket, number> = { IN: 30_000, US: 10_000 };   // ₹ cro
 const nap = () => new Promise<void>((r) => setImmediate(r));
 
 /** zzz1446 — the grade of EVERY company on the Multibagger list, for the company page. Same calculation as the page and the list record. */
-export interface MbGrades { at: string; by: Record<string, [grade: string, score: number | null]> }
+export interface MbGrades { at: string; by: Record<string, [grade: string, score: number | null]>; /** zzz1477: small and mid caps, best first */ top?: MbTop }
 export const mbGradesKey = (m: LrMarket) => `mb-grades:v1:${m}`;
 async function keepGrades(m: LrMarket, ranked: ReadonlyArray<{ symbol: string; grade: string; score?: number }>): Promise<MbGrades> {
-  const g: MbGrades = { at: new Date().toISOString(), by: {} };
+  const g: MbGrades = { at: new Date().toISOString(), by: {}, top: mbTopOf(ranked, m) };
   for (const r of ranked) g.by[r.symbol.toUpperCase()] = [r.grade, typeof r.score === 'number' ? r.score : null];
   if (ranked.length) { const { kvSet } = await import('./kv'); await kvSet(mbGradesKey(m), g, 10 * 86_400).catch(() => undefined); }
   return g;

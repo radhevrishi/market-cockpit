@@ -7,7 +7,7 @@ import { fillIndiaFromBhav } from './india-bhav-fill';
 import { deadMoney, type DeadMoneyRead } from './dead-money';
 import type { Market } from './chart-math';
 
-export type ExitFull = ExitRead & { live: number | null; liveAt: string | null; src: string | null; adjusted: string[]; dead: DeadMoneyRead };
+export type ExitFull = ExitRead & { live: number | null; liveAt: string | null; src: string | null; adjusted: string[]; dead: DeadMoneyRead; /** zzz1477: move of the newest session (a running one: so far) */ move: { pct: number; d: string } | null };
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 /** Is today's session still running (or just closed)? The rule counts completed closes only. */
 export function sessionState(market: Market, now = new Date()): { today: string; unfinished: boolean } {
@@ -31,8 +31,10 @@ export async function exitReadOf(market: Market, t: string, { today, unfinished 
   if (unfinished && day(last.t) === today) { live = last.c; liveAt = today; bars = bars.slice(0, -1); }
   let adjusted: string[] = [];
   if (market === 'IN') { const a = adjustIndiaGaps(bars); bars = a.bars; adjusted = a.adjusted; }
+  const px = live ?? bars[bars.length - 1]?.c, was = live != null ? bars[bars.length - 1]?.c : bars[bars.length - 2]?.c;
+  const move = px > 0 && was != null && was > 0 ? { pct: (px / was - 1) * 100, d: liveAt ?? day(bars[bars.length - 1].t) } : null;
   const twoYearsAgo = Date.now() - 2 * 365.25 * 86_400_000;
   const read = exitRule(bars.filter((b) => b.t >= twoYearsAgo)), dead = deadMoney(bars);
   if (adjusted.length) read.note = `${read.note} (Old prices adjusted for a corporate action on ${adjusted.join(', ')}.)`;
-  return { ...read, live, liveAt, src: s.symbol || null, adjusted, dead };
+  return { ...read, live, liveAt, src: s.symbol || null, adjusted, dead, move };
 }

@@ -1,6 +1,7 @@
 // zzz1474 — server part of the daily action list (rules: lib/action-list). Reads what the other parts of the site have already worked out;
 // no AI, no new source. A source that does not answer is named in `failed`. Logs carry no tickers and no amounts.
 import { kvGet, kvSet } from './kv';
+import { readTwice } from './read-twice';
 import { getSnapshot } from './screener/snapshot-cache';
 import { getBook } from './results-book-server';
 import { picksFrom, bigEnough, type Pick } from './results-picks';
@@ -17,7 +18,7 @@ import { yieldToServer } from './screener/yield';
 import { ACTION_RULES, decide, orderRows, type ActionList, type ActionRow, type Subject } from './action-list';
 import type { BuyCheck } from './buy-check';
 
-const MK: Mk[] = ['IN', 'US'], KEY = 'action-list:last:v1', FRESH_MS = 10 * 60_000, SHOW_MS = 12 * 3_600_000, CANDIDATES = 14, WATCH = 8;
+const MK: Mk[] = ['IN', 'US'], KEY = 'action-list:last:v1', FRESH_MS = 10 * 60_000, PARTLY_MS = 90_000, SHOW_MS = 12 * 3_600_000, CANDIDATES = 14, WATCH = 8;
 const land = (m: Mk) => (m === 'IN' ? 'India' : 'USA'), norm = (s: unknown) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 const selfGet = async (path: string, ms: number): Promise<any | null> => { try { const r = await fetch(`http://127.0.0.1:${process.env.PORT || '3000'}${path}`, { signal: AbortSignal.timeout(ms) }); return r.ok ? await r.json() : null; } catch { return null; } };
 const pool = async <T>(xs: readonly T[], n: number, f: (x: T) => Promise<void>) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { await f(xs[i++]); await yieldToServer(); } })); };
@@ -62,7 +63,8 @@ export async function buildActionList(now = new Date()): Promise<ActionList> {
   const exits = new Map<string, ExitFull>(), plans = new Map<string, EntryPlan>(), fits = new Map<string, BuyCheck>(), facts = new Map<string, { n: string | null; f: ThesisFacts }>(), state = { IN: sessionState('IN', now), US: sessionState('US', now) };
   for (const r of why?.book.rows || []) if (r.h.f) facts.set(id(r.h.m, r.h.t), { n: r.h.n, f: r.h.f });
   await Promise.all([
-    pool(all, 6, async (x) => { const r = await exitReadOf(x.m, x.t, state[x.m]).catch(() => null); if (r) exits.set(id(x.m, x.t), r); }),
+    // zzz1477: six US names were left without a sell rule although the same read worked seconds later, so what is missing is read again
+    readTwice(all, async (xs) => { const miss: typeof all = []; await pool(xs, 6, async (x) => { const r = await exitReadOf(x.m, x.t, state[x.m]).catch(() => null); if (r) exits.set(id(x.m, x.t), r); else miss.push(x); }); return miss; }),
     ...per.map(async (p) => {
       const names = [...p.held.map((h) => h.t), ...p.cand];
       for (let i = 0; i < names.length; i += 40) try { for (const a of await entryPlans(p.m, names.slice(i, i + 40))) if (a.plan) plans.set(id(p.m, a.t), a.plan); } catch { failed.add(`entry prices (${land(p.m)})`); }
@@ -109,7 +111,8 @@ function refresh(): Promise<ActionList> {
 export async function getActionList(o: { fresh?: boolean } = {}): Promise<ActionList> {
   if (o.fresh) return refresh();
   if (!mem) { const v = await kvGet<ActionList>(KEY).catch(() => null); if (v?.ok && !mem) mem = { at: Date.parse(v.at), v }; }
-  if (mem && Date.now() - mem.at < FRESH_MS) return mem.v;
+  // a list with a hole in it is worked out again much sooner
+  if (mem && Date.now() - mem.at < (mem.v.checked < mem.v.holdings ? PARTLY_MS : FRESH_MS)) return mem.v;
   const next = refresh();
   if (mem && Date.now() - mem.at < SHOW_MS) { next.catch(() => undefined); return { ...mem.v, stale: true }; }
   return next;

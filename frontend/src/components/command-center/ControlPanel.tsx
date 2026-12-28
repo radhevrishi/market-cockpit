@@ -7,7 +7,7 @@ import { BuyResult } from '@/components/portfolio/BuyCheck';
 import type { BuyCheck } from '@/lib/buy-check';
 import { readChecks } from '@/lib/buy-check-client';
 import { stressBook, type Mk, type RiskRead, type VarCheck } from '@/lib/home-risk';
-import { ageDays, exposure, LIMITS, mbLabel, NO_SECTOR, sizeOf, style, topMultibaggers, type CardItem, type CardState, type MbLite, type SnapRow } from '@/lib/command-center/control';
+import { ageDays, exposure, LIMITS, mbLabel, NO_SECTOR, sizeOf, style, topMultibaggers, type CardItem, type CardState, type MbLite, type MbTop, type SnapRow } from '@/lib/command-center/control';
 import { ModuleCard } from './ModuleCard';
 
 type Fx = { eurUsd: number; usdInr: number; live: boolean; asOf: string | null };
@@ -29,8 +29,10 @@ export default function ControlPanel() {
     (async () => {
       const us = await readUs(), all = [...readIndia(), ...(us ?? [])]; if (!on) return; setUsFailed(us === null); setDropped(usDroppedNow()); setHeld(all);
       void getJson('/api/v1/fx', {}, 12_000).then((j) => on && setFx(typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' ? j : null)).catch(() => on && setFx(null));
+      // zzz1477 — a slow price call must not hold every card: the last closes are shown first, live prices follow once they are there
       const syms = (m: Mk) => all.filter((h) => h.market === m).map((h) => h.sym), map = new Map<string, Px>();
-      void Promise.all((['IN', 'US'] as const).map(async (m) => { if (syms(m).length) for (const [k, v] of await readQuotes(m, syms(m))) map.set(`${m}:${k}`, v); })).then(() => on && setPx({ m: map, at: new Date().toISOString() }));
+      const prices = (ms: readonly Mk[]) => Promise.all(ms.map(async (m) => { if (syms(m).length) for (const [k, v] of await readQuotes(m, syms(m))) map.set(`${m}:${k}`, v); })).then(() => on && setPx({ m: new Map(map), at: new Date().toISOString() }));
+      void prices(['IN', 'US']).then(() => { if (on && [...map].filter(([k, q]) => k.startsWith('IN:') && q.close).length > syms('IN').length / 2) setTimeout(() => { if (on) void prices(['IN']); }, 30_000); });
       void Promise.all((['IN', 'US'] as const).map(async (m) => (syms(m).length ? { m, j: await getJson(`/api/v1/stock-screener?market=${m}&tickers=${encodeURIComponent(syms(m).join(','))}`) } : null))).then((rs) => {
         if (!on) return; const by = new Map<string, SnapRow>(), at: Snap['at'] = { IN: null, US: null }; for (const r of rs) if (r) { at[r.m] = r.j.builtAt ?? null; for (const x of r.j.rows || []) by.set(`${r.m}:${String(x.t).toUpperCase()}`, x); } setSnap({ by, at });
       }).catch((e) => on && setSnap(String(e?.message || e)));
@@ -64,9 +66,9 @@ export default function ControlPanel() {
   const x = pos?.length ? exposure(pos, rowOf) : null, priced = pos?.length ?? 0, left = (held?.length ?? 0) - priced;
   const snapAt = rows ? ([rows.at.IN, rows.at.US].filter(Boolean) as string[]).sort()[0] ?? null : null;
   const gap = [left > 0 ? `${left} without a price are left out.` : '', usFailed ? 'The US book could not be read, so it is missing here.' : '', dropped.length ? `Not counted: ${dropped.join(', ')}.` : ''].filter(Boolean).join(' ') || undefined;
-  const day = pos?.reduce((a, p) => a + (p.dayEur ?? 0), 0) ?? 0, whole: 'High' | 'Medium' | 'Low' = usFailed ? 'Low' : left > 0 || !fx?.live ? 'Medium' : 'High';
+  const closes = held && px ? held.filter((h) => px.m.get(`${h.market}:${h.sym}`)?.close).length : 0, day = pos?.reduce((a, p) => a + (p.dayEur ?? 0), 0) ?? 0, whole: 'High' | 'Medium' | 'Low' = usFailed ? 'Low' : left > 0 || !fx?.live ? 'Medium' : 'High';
 
-  const book: CardState = none ?? { s: 'ok', data: { headline: eur(x!.total), sub: `${priced} holdings · last move ${eur(day, true)}`, asOf: px!.at, confidence: whole, why: 'Shares × last price, at today’s exchange rate. Cash is not in it.', note: gap,
+  const book: CardState = none ?? { s: 'ok', data: { headline: eur(x!.total), sub: `${priced} holdings · last move ${eur(day, true)}`, asOf: px!.at, confidence: whole, why: 'Shares × last price, at today’s exchange rate. Cash is not in it.', note: [closes ? `${closes} at the last close in our data.` : '', gap].filter(Boolean).join(' ') || undefined,
     top: x!.names.slice(0, 3).map((n) => { const [m, t] = n.label.split(':') as [Mk, string]; return { label: t, value: `${eur(n.eur)} · ${pc(n.pct, 1)}`, share: n.pct, tone: n.pct > LIMITS.name ? 'warn' : undefined, href: chart(m, t) }; }) } };
   const spread: CardState = none ?? (typeof snap === 'string' ? { s: 'error', error: snap } : !rows ? LOAD : (() => {
     const s = x!.sector.filter((i) => i.label !== NO_SECTOR), big = s[0], us = x!.market.find((m) => m.label === 'USA')?.pct ?? 0, small = x!.size.find((m) => m.label === 'Small and mid')?.pct ?? 0;
@@ -113,8 +115,18 @@ export default function ControlPanel() {
   );
 }
 
+/** zzz1477 — the list the site grades itself every night (small and mid caps). Null until it is there; then his uploaded lists are read. */
+async function readNightly(): Promise<CardState | null> {
+  const [IN, US] = (await Promise.all((['IN', 'USA'] as const).map((k) => getJson(`/api/v1/multibagger/snapshot?top=1&market=${k}`).catch(() => null)))).map((j) => (j?.top?.rows?.length ? j.top as MbTop & { at: string } : null));
+  if (!IN || !US) return null;
+  const at = [IN.at, US.at].sort()[0], old = ageDays(at) ?? 99; if (old > LIMITS.stale) return null;
+  const top = [IN.rows[0], US.rows[0], [IN.rows[1], US.rows[1]].filter(Boolean).sort((p, q) => q.score - p.score)[0]].filter(Boolean);
+  return { s: 'ok', data: { headline: [IN.rows[0], US.rows[0]].map(mbLabel).join(' and '), sub: `First of ${IN.n} in India and of ${US.n} in the USA (small and mid caps)`, asOf: at, confidence: 'Medium', why: 'Our own lists, graded every night with the rules of the Multibagger page. India and USA scores use different rules, so do not compare them. In our test the grade avoided losers; it did not find the big winners.',
+    top: top.map((r) => ({ label: `${mbLabel(r)} · ${r.market === 'IN' ? 'India' : 'USA'}${r.grade ? ` · ${r.grade}` : ''}`, value: String(Math.round(r.score)), href: chart(r.market, r.sym) })) } };
+}
 /** The two uploaded Multibagger lists, newest saved copy on the server (the same on phone and computer), scored again with the page's own rules. */
 async function readMultibagger(): Promise<CardState> {
+  const own = await readNightly(); if (own) return own;
   const got = await Promise.all((['IN', 'USA'] as const).map((k) => getJson(`/api/v1/multibagger/snapshot?latest=1&market=${k}`)));
   const [IN, US] = got.map((j) => { try { const r = JSON.parse(j.snapshot || '[]'); return Array.isArray(r) ? r : []; } catch { return []; } });
   if (!IN.length && !US.length) return { s: 'empty', text: 'No list saved yet. Load one on the Multibagger page and it appears here.' };

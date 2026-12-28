@@ -68,6 +68,9 @@ export function sizeOf(x: SizeIn): SizeOut | string {
 }
 
 export interface MbLite { sym: string; name: string; market: Mk; score: number; grade: string; mcap: number | null }
+/** The first few and how many there are. */
+export interface MbTop { n: number; rows: MbLite[] }
+export const mbTopOf = (ranked: readonly any[], market: Mk, keep = 5): MbTop => { const all = topMultibaggers(ranked, market); return { n: all.length, rows: all.slice(0, keep) }; };
 const GRADES = ['A+', 'A', 'B+', 'B', 'C', 'D'];
 /** zzz1447 — equal scores: the better grade first. */
 const gradeRank = (g: string) => { const i = GRADES.indexOf(g); return i < 0 ? GRADES.length : i; };

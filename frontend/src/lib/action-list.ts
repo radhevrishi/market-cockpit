@@ -21,12 +21,12 @@ import { DANGER_LINE, type Mk, type ThesisFacts } from './thesis-check';
 
 export type Act = 'SELL' | 'TRIM' | 'ADD' | 'BUY' | 'WAIT';
 export const ACT_ORDER: readonly Act[] = ['SELL', 'TRIM', 'ADD', 'BUY', 'WAIT'];
-export const ACTION_RULES = { nameMax: 10, lossTimes: 1.5, cutDays: 120, avoidDays: 100, dueDays: 2, freshDays: 3, nearPct: 3, minEur: 100, supportGradeDays: 100, supportPts: 70, topBuys: 5 } as const;
+export const ACTION_RULES = { nameMax: 10, lossTimes: 1.5, cutDays: 120, avoidDays: 100, dueDays: 2, freshDays: 3, nearPct: 3, fellPct: 9, minEur: 100, supportGradeDays: 100, supportPts: 70, topBuys: 5 } as const;
 
 export interface Subject {
   m: Mk; t: string; n: string;
   /** euros held; 0 = not held, null = held but without a price */ eur: number | null; /** share of the holdings, % */ pct: number | null;
-  exit: (Pick<ExitRead, 'status' | 'ref' | 'refValue' | 'refPct' | 'level' | 'levelPct' | 'count' | 'exit' | 'sessionsSinceExit' | 'touchedAt' | 'ema50' | 'ema200' | 'close' | 'at' | 'extThresholdPct' | 'extended' | 'young'> & { live?: number | null; liveAt?: string | null }) | null;
+  exit: (Pick<ExitRead, 'status' | 'ref' | 'refValue' | 'refPct' | 'level' | 'levelPct' | 'count' | 'exit' | 'sessionsSinceExit' | 'touchedAt' | 'ema50' | 'ema200' | 'close' | 'at' | 'extThresholdPct' | 'extended' | 'young'> & { live?: number | null; liveAt?: string | null; move?: { pct: number; d: string } | null }) | null;
   /** `lines` = rules newly broken, `known` = the line of a weak point that was there from the start */
   thesis: { state: 'broken' | 'warn' | 'known' | 'unclear' | 'blind' | 'ok'; own: boolean; lines: string[]; known: string | null; id: string } | null;
   f: Pick<ThesisFacts, 'res' | 'guide' | 'fsc' | 'fscAt' | 'lender' | 'rev' | 'eps' | 'q'> | null;
@@ -91,6 +91,8 @@ export function entryOfDay(x: Subject, today: string): Entry | null {
   return null;
 }
 
+/** Closes under the line so far; the rule needs three. */
+const countText = (x: Subject) => `${x.exit!.count} of 3 closes under its ${x.exit!.ref === 'EMA50' ? '50-day' : '200-day'} line ${cur(x.m, x.exit!.refValue)}. A close back above it ends the count`;
 const chart = (x: Subject) => `/command-center?symbol=${encodeURIComponent(x.t)}&market=${x.m}`;
 export function decide(x: Subject, mk: Market | null, today: string): ActionRow {
   const R = ACTION_RULES, held = x.eur == null || x.eur > 0, w = warningsOf(x, today), why: string[] = [], but: string[] = [], missing: string[] = [];
@@ -100,6 +102,9 @@ export function decide(x: Subject, mk: Market | null, today: string): ActionRow 
   const due = x.due ? daysTo(x.due.d, today) : null, soon = due != null && due >= 0 && due <= R.dueDays, dueText = soon ? `Results ${inWords(due!)}${x.due!.when ? ` ${x.due!.when}` : ''}` : null;
   const warnKey = w.map((y) => (y.k === 'price' ? `p${x.exit?.status}${x.exit?.level}` : y.k === 'guidance' ? `g${x.f?.guide?.d ?? ''}` : y.k === 'danger' ? `d${x.f?.fscAt ?? ''}` : `b${x.f?.res?.d ?? ''}${x.thesis?.id ?? ''}`)).join('|');
   const goodNews = x.f?.guide?.k === 'RAISE' && -daysTo(x.f.guide.d, today) <= R.cutDays ? `Guidance raised on ${evDay(x.f.guide.d)}` : null, goodResult = x.f?.res && ['STRONG', 'BLOCKBUSTER'].includes(gradeOf(x.f.res.g)) ? `${x.f.res.q || 'The last'} result graded ${gradeWord(x.f.res.g!)}` : null;
+
+  // zzz1477 — a hard fall in the newest session deserves a look, whatever the rules say
+  const mv = x.exit?.move, md = mv ? -daysTo(mv.d, today) : 99, fell = mv && md >= 0 && md <= 1 && mv.pct <= -R.fellPct ? `Fell ${Math.abs(mv.pct).toFixed(0)}% ${md === 0 ? 'today' : `on ${evDay(mv.d)}`}` : null;
 
   if (held) {
     // ── sell ──
@@ -128,6 +133,7 @@ export function decide(x: Subject, mk: Market | null, today: string): ActionRow 
     if (w.length) stops.push(...w.map((y) => y.text));
     else if (x.exit?.status === 'EXIT') stops.push('Your sell rule says out');
     if (x.exit?.status === 'COUNTING') stops.push(`${x.exit.count} of 3 closes under its sell line`);
+    if (fell) stops.push(`${fell}: find out why first`);
     if (!x.exit) stops.push('Its sell rule could not be read');
     if (!x.f) stops.push('We hold no figures for this company');
     if (x.f?.res && gradeOf(x.f.res.g) === 'MIXED' && !e.news) stops.push('The last result is only graded Mixed');
@@ -155,14 +161,16 @@ export function decide(x: Subject, mk: Market | null, today: string): ActionRow 
 
   // ── a holding that waits ──
   const fresh = x.f?.res && -daysTo(x.f.res.d, today) <= R.freshDays && daysTo(x.f.res.d, today) <= 0 ? x.f.res : null;
-  if (soon) return row('WAIT', `due${x.due!.d}`, { look: true, todo: 'Decide before the result whether to hold through it', why: [dueText!, ...w.map((y) => y.text), ...why] });
-  if (fresh) return row('WAIT', `res${fresh.d}`, { look: true, todo: 'Read the result, then keep it', why: [`${fresh.q ? `${fresh.q} result` : 'Result'} on ${evDay(fresh.d)}, ${fresh.g ? `graded ${gradeWord(fresh.g)}` : 'not graded yet'}${x.f!.rev != null ? `. Sales ${sg(x.f!.rev)}` : ''}${x.f!.eps != null ? `, profit per share ${sg(x.f!.eps)}` : ''}`, ...w.map((y) => y.text)] });
+  if (soon) return row('WAIT', `due${x.due!.d}`, { look: true, todo: 'Decide before the result whether to hold through it', why: [dueText!, ...(fell ? [fell] : []), ...w.map((y) => y.text), ...why] });
+  if (fresh) return row('WAIT', `res${fresh.d}`, { look: true, todo: 'Read the result, then keep it', why: [`${fresh.q ? `${fresh.q} result` : 'Result'} on ${evDay(fresh.d)}, ${fresh.g ? `graded ${gradeWord(fresh.g)}` : 'not graded yet'}${x.f!.rev != null ? `. Sales ${sg(x.f!.rev)}` : ''}${x.f!.eps != null ? `, profit per share ${sg(x.f!.eps)}` : ''}`, ...(fell ? [fell] : []), ...w.map((y) => y.text)] });
+  if (fell) return row('WAIT', `fell${mv!.d}`, { look: true, todo: 'Read why it fell before you add or sell', why: [fell, ...w.map((y) => y.text), ...(x.exit?.status === 'COUNTING' ? [countText(x)] : [])] });
   const ownWarn = x.thesis?.state === 'warn' || x.exit?.status === 'TOUCHED';
   if (ownWarn) return row('WAIT', `w${warnKey}`, { look: true, todo: x.exit?.status === 'TOUCHED' ? `Keep it. Sell only on a close under ${cur(x.m, x.exit.level)}` : 'Keep it, but check this point', why: [...new Set([...w.map((y) => y.text), ...(w.length ? [] : x.thesis!.lines)])] });
   if (x.exit?.status === 'ARMED' && x.exit.levelPct != null && x.exit.levelPct <= R.nearPct) return row('WAIT', `n${warnKey}`, { look: true, todo: `Keep it for now. It is ${Math.max(0, x.exit.levelPct).toFixed(1)}% above its sell level ${cur(x.m, x.exit.level)}`, why: w.map((y) => y.text) });
+  if (x.exit?.status === 'COUNTING' && x.exit.count >= 2) return row('WAIT', `c${x.exit.ref}${warnKey}`, { look: true, todo: 'Keep it, but watch the next close', why: [countText(x), ...w.map((y) => y.text)] });
   if (e) return row('WAIT', `e${warnKey}`, { todo: 'Keep it, do not add today' });
-  const line = x.exit?.ref && x.exit.refPct != null ? `The price is ${Math.abs(x.exit.refPct).toFixed(Math.abs(x.exit.refPct) < 2 ? 1 : 0)}% ${x.exit.refPct >= 0 ? 'above' : 'under'} its ${x.exit.ref === 'EMA50' ? '50-day' : '200-day'} sell line` : null;
-  return row('WAIT', `k${warnKey}`, { todo: w.length ? 'Keep it, do not add' : 'Keep it', why: [...w.map((y) => y.text), ...(!w.length && x.thesis?.known ? [x.thesis.known] : []), ...(goodNews ? [goodNews] : []), ...(line ? [line] : [])].slice(0, 3) });
+  const line = !x.exit ? 'Its sell rule could not be read just now' : x.exit.status === 'COUNTING' ? countText(x) : x.exit?.ref && x.exit.refPct != null ? `The price is ${Math.abs(x.exit.refPct).toFixed(Math.abs(x.exit.refPct) < 2 ? 1 : 0)}% ${x.exit.refPct >= 0 ? 'above' : 'under'} its ${x.exit.ref === 'EMA50' ? '50-day' : '200-day'} sell line` : null;
+  return row('WAIT', `k${warnKey}`, { todo: !x.exit ? 'Keep it for now, the sell rule is not checked' : w.length ? 'Keep it, do not add' : 'Keep it', why: [...w.map((y) => y.text), ...(!w.length && x.thesis?.known ? [x.thesis.known] : []), ...(goodNews ? [goodNews] : []), ...(line ? [line] : [])].slice(0, 3) });
 }
 
 /** Sells first (new before old, more money first), then trims, adds, buys by strength; waiting rows that need his eyes before the quiet ones. */
