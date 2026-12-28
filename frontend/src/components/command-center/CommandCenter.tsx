@@ -63,6 +63,7 @@ import { useSearchParams } from 'next/navigation';
 import { buyScore, BUY_COLOR, partsText, type BuyScore, type TradePlan } from '@/lib/command-center/buy-score';
 import { readForensic } from '@/lib/forensic-risk';   // zzz1419
 import { ForensicChip, ForensicPanel } from '@/components/ForensicBadge';
+import { cpCell, cpSort, CP_COLOR } from '@/lib/cash-conversion';   // zzz1476
 import { createAlertApi } from '@/lib/alerts/client';
 import { matchOtherPresets, otherPresets, OTHER_SCREENERS_ID, OTHER_SCREENERS_LABEL, REJECT_SCANNER_ID } from '@/lib/screener/other-presets';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
@@ -159,6 +160,27 @@ export default function CommandCenter() {
   // zzz1321 — the page fills the window below the menus exactly (the volume / RSI panes were cut off under the fold)
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fitH, setFitH] = useState<number | null>(null);
+  // zzz1476 — the company list over the whole screen. It fills the window at once and asks the browser for its own full screen too
+  // (the iPhone has none, so filling the window must be enough). Esc or the button leaves both.
+  const [listFull, setListFull] = useState(false);
+  const askedFull = useRef(false);   // only leave a browser full screen this button started
+  const openListFull = () => {
+    setListFull(true);
+    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.()?.then(() => { askedFull.current = true; }).catch(() => { /* refused: the window is filled anyway */ });
+  };
+  const closeListFull = () => {
+    setListFull(false);
+    if (askedFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => { /* already left */ });
+    askedFull.current = false;
+  };
+  useEffect(() => {
+    if (!listFull) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) closeListFull(); };
+    const change = () => { if (!document.fullscreenElement && askedFull.current) { askedFull.current = false; setListFull(false); } };
+    window.addEventListener('keydown', key); document.addEventListener('fullscreenchange', change);
+    return () => { window.removeEventListener('keydown', key); document.removeEventListener('fullscreenchange', change); };
+  }, [listFull]);
+  useEffect(() => () => { if (askedFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => { /* already left */ }); }, []);
   useEffect(() => {
     const fit = () => { const el = rootRef.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setFitH(window.innerWidth <= 1100 ? null : Math.max(560, window.innerHeight - top - 6)); };
     fit(); const t = setTimeout(fit, 400);
@@ -506,7 +528,7 @@ export default function CommandCenter() {
   // zzz1324 — click a column header to sort (again = flip); "#" goes back to the screen's own order
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const ibdCard = (ticker: string) => ibdRanks.get(ticker) ?? ibdComparison?.byTicker.get(ticker);
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'fsc' ? r.fsc ?? null : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const query = otherSetups ? otherSearch.trim().toLowerCase() : '';
     const base = result.filter(r =>
@@ -569,9 +591,9 @@ export default function CommandCenter() {
   const page = Math.min(otherPage, pageCount - 1);
   const firstRow = paged ? page * OTHER_PAGE_SIZE : 0;
   useEffect(() => { setOtherPage(0); }, [m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
-  const th = (k: string, label: string, num = true) => (
+  const th = (k: string, label: string, num = true, tip = 'Sort (click again to flip)') => (
     <th className={num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
-      title="Sort (click again to flip)" onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
+      title={tip} onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
       {label}{sort?.k === k ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
     </th>);
 
@@ -622,6 +644,11 @@ export default function CommandCenter() {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
 
+  // from the full-screen list to the chart of the chosen company
+  const showChart = () => {
+    closeListFull();
+    if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 60);
+  };
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
     const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
@@ -740,7 +767,7 @@ export default function CommandCenter() {
 
       <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
         {/* ── screener ── */}
-        <section className="mc-cc-pane" aria-label="Screener">
+        <section className={`mc-cc-pane${listFull ? ' full' : ''}`} aria-label="Screener">
           <div className="mc-cc-pick">
             <button type="button" className="mc-cc-btn mc-cc-now" aria-expanded={screensOpen} aria-controls="mc-cc-screens" onClick={() => setScreensOpen((v) => !v)}><b>{screenName}</b> <span className="dim">{screensOpen ? 'close ▴' : 'all screens ▾'}</span></button>
             <div className="mc-cc-chips quick" role="group" aria-label="Often used screens">
@@ -856,6 +883,8 @@ export default function CommandCenter() {
             <span style={{ flex: 1 }} />
             <button type="button" className="mc-cc-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>Filters{filtersOn ? ` (${filtersOn} on)` : ''} {filtersOpen ? '▴' : '▾'}</button>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
+            {listFull && sym && sym.m === m && <button type="button" className="mc-cc-btn" onClick={showChart} title="Leaves full screen and shows this company's chart. A double click on a row does the same.">Chart of {sym.t}</button>}
+            <button type="button" className="mc-cc-btn" aria-pressed={listFull} onClick={listFull ? closeListFull : openListFull} title={listFull ? 'Back to the list beside the charts (Esc)' : 'Show this list over the whole screen, with every column'}>{listFull ? '✕ Exit full screen' : '⛶ Full screen'}</button>
           </div>
           <div className="mc-cc-count" hidden={!filtersOpen}>
             <label className="mc-mchk" title="Restrict results to the existing Technicals list; rankings remain market-wide"><input type="checkbox" disabled={noMarketFilters} checked={!noMarketFilters && techOnly} onChange={e=>setTechOnly(e.target.checked)} /> Technicals list</label>
@@ -881,7 +910,7 @@ export default function CommandCenter() {
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{trendCoverage === 0 ? 'This snapshot has no complete inputs for the scan. The list refreshes when updated market data is available.' : trendScreen ? 'No stocks with complete inputs passed all of the current filters.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy Score')}{th('volumeQuality','Volume Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('fsc','Forensic')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}{trendColumns.map(key => <Fragment key={key}>{th(key, fieldOf(key)?.label ?? key)}</Fragment>)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}</tr></thead>
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}>#</th>{th('t', 'Symbol', false)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}{th('buy', 'Buy Score')}{th('volumeQuality','Volume Score')}{th('ctrS','VCP score')}{th('business','Business')}{th('fsc','Forensic')}{th('cpY','CFO/PAT',true,'Cash from operations ÷ net profit, latest full year. 1.00 = all of the profit arrived as cash. Click to sort, again to flip.')}{th('cp3','CFO/PAT 3Y',true,'The same over three years together: steadier than one year. Click to sort, again to flip.')}{th('px', 'Price')}{th('adv$', m === 'US' ? 'Avg $ volume' : 'Avg ₹ volume')}{th('chg', 'Today')}{th('perf1W', '1 week')}{th('perf1M', '1 month')}{th('perf3M', '3 months')}{showMetric && (ccScreen?.sortKey ? th(String(ccScreen.sortKey), metric(result[0]).label) : <th className="n">{metric(result[0]).label}</th>)}{th('rs', ibdLeaders ? 'Portal RS' : 'RS')}{th('group', 'Mom group')}{th('mc', 'Cap')}{trendColumns.map(key => <Fragment key={key}>{th(key, fieldOf(key)?.label ?? key)}</Fragment>)}{ibdLeaders && (ibdReference ? th('ibdRefRs', 'Ref RS') : th('ibdComposite', 'Composite'))}</tr></thead>
                 <tbody>
                   {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
                     const i = firstRow + offset;
@@ -893,7 +922,7 @@ export default function CommandCenter() {
                     const sourceDetail = reference ? [reference.industry, ibdRanks.has(key) ? 'In portal top 50' : model?.reason || 'Ticker unavailable'].join(' · ')
                       : ibdLeaders ? r.ind || r.sec : shortlist ? sourceDetails.get(key) : aiSetups && aiSources.includes(aiSource) ? aiByTicker.get(key)?.[0]?.detail : undefined;
                     return (
-                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); if (window.innerWidth <= 1100) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }}>
+                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); if (window.innerWidth <= 1100 && !listFull) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }} onDoubleClick={() => { if (listFull && selectable(r)) showChart(); }}>
                         <td className="dim">{reference?.rank ?? (ibdLeaders ? model?.rank : null) ?? i + 1}</td>
                         <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}<div className="nm">{r.n}{sourceDetail ? ' · ' + sourceDetail : ''}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{review.record(r.t).status?' · '+review.record(r.t).status:''}{review.record(r.t).note?' · NOTE':''}</div></td>
                         {newSetups && <td>{(recentByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).slice(0, 1).map(h => (
@@ -906,6 +935,7 @@ export default function CommandCenter() {
                         <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n"><ForensicChip f={readForensic(r, m)} words={false} /></td>
+                        {(['year', 'three'] as const).map((span) => { const c = cpCell(r, span); return <td key={span} className={`n${c.tone === 'none' ? ' dim' : ''}`} title={c.tip} style={{ color: CP_COLOR[c.tone] }}>{c.text}</td>; })}
                         <td className="n">{fmtPrice(r.px, m)}</td>
                         <td className="n" title="Average daily traded value over 20 sessions">{m === 'US' ? fmtDollarVolume(fin(r['adv$']) ? r['adv$'] * 1e6 : null) : fmtMoney(r['adv$'], m)}</td>
                         <td className={`n ${fin(r.chg) ? (r.chg >= 0 ? 'up' : 'dn') : ''}`}>{pct(r.chg)}</td>
@@ -1027,6 +1057,15 @@ const CC_CSS = `
 .mc-cc-top h1 { font-size: 18px; margin: 0; color: var(--mc-text-0); font-weight: 750; }
 .mc-cc-body { display: grid; min-height: 0; gap: 0; }
 .mc-cc-pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; border: 1px solid var(--mc-border-2); border-radius: 10px; padding: 8px; background: var(--mc-bg-0); overflow: hidden; }
+.mc-cc-pane.full { position: fixed; inset: 0; z-index: 9000; border: 0; border-radius: 0; padding: 10px 14px; overflow: hidden; }
+.mc-cc-pane.full .mc-cc-list { flex: 1 1 0; height: auto; overscroll-behavior: contain; }
+.mc-cc-pane.full .mc-cc-tbl { font-size: 13.5px; }
+.mc-cc-pane.full .mc-cc-tbl th { font-size: 12.5px; }
+.mc-cc-pane.full .mc-cc-tbl .nm { max-width: 260px; font-size: 12px; }
+.mc-cc-pane.full .mc-cc-tbl th:nth-child(2), .mc-cc-pane.full .mc-cc-tbl td:nth-child(2) { position: sticky; left: 0; background: var(--mc-bg-0); }   /* the name stays in view when scrolling sideways */
+.mc-cc-pane.full .mc-cc-tbl th:nth-child(2) { z-index: 2; }
+.mc-cc-pane.full .mc-cc-tbl tr.on td:nth-child(2) { background: color-mix(in srgb, var(--mc-accent) 16%, var(--mc-bg-0)); }
+@media (max-width: 700px) { .mc-cc-pane.full .mc-cc-tbl .nm { max-width: 120px; } .mc-cc-pane.full .mc-cc-plain, .mc-cc-pane.full .mc-cc-foot { display: none; } }
 .mc-cc-split { cursor: col-resize; touch-action: none; }
 .mc-cc-split:hover { background: color-mix(in srgb, var(--mc-accent) 25%, transparent); border-radius: 3px; }
 .mc-cc-chips { display: flex; flex-wrap: wrap; gap: 4px; }

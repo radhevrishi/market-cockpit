@@ -229,6 +229,10 @@ export interface ScreenRow {
   fscK?: string;             // checks known / total
   fscM?: string[]; fscQ?: Array<[string, number]>;  // checks not read · cash notes without points (zzz1426)
   fscN?: 'lender' | 'thin' | 'old';  // why there is no score
+  // ── zzz1476: cash from operations ÷ net profit (lib/cash-conversion.ts) ──
+  cpY?: number; cp3?: number;        // latest full year · three years together
+  cpAt?: string;             // year-end of the accounts used
+  cpN?: 'lender' | 'loss' | 'old' | 'thin';  // why the latest year has no figure
 }
 
 export interface ScreenSnapshot {

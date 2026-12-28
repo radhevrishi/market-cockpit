@@ -21,6 +21,7 @@ import { resultKey, type LatestResultIndex } from './latest-result';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
 import { jCurveSnapshotFields } from './j-curve';
 import { strongCloseRowFields } from './strong-close';
+import { cashConversionFields } from '../cash-conversion';
 import { accountsAgeDays, forensicLender, forensicRisk, forensicRowFields, FR_MAX_AGE_DAYS, type FrYear } from '../forensic-risk';
 import { betterForensic, capIn, type FrFacts } from './forensic-facts';
 import { loadForensicFacts, usdPerUnit, type FactsNeed } from './forensic-facts-server';
@@ -330,6 +331,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
       ...strongCloseRowFields(tf),   // zzz1409 — last completed session: DCR, change, value traded
       ...rowTvFields(tf, 'US'),   // zzz984 — the owner's TradingView script fields
       ...forensicRowFields('US', fr, { marketCap: capIn(mc, fr?.cur, usdPer), lender: forensicLender(r.sec, r.ind) }),   // zzz1419
+      ...cashConversionFields(fr, { lender: forensicLender(r.sec, r.ind) }),   // zzz1476 — CFO ÷ PAT
       ...(f?.fcfPsG != null ? { fcfPsG: f.fcfPsG, ...(f.fcfPsY ? { fcfPsY: f.fcfPsY } : {}) } : {}),
       ...(f?.fcfmFY != null ? { fcfmTTM: f.fcfmFY, r40: ruleOf40(f.revQYoY, f.fcfmFY), ...(f.fcfmAt ? { fcfmAt: f.fcfmAt } : {}) } : {}),
       // zzz1045e — the true trailing-12-month FCF margin and its Rule of 40 (new fields; fcfmTTM / r40 above keep their meaning)
