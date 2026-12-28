@@ -96,7 +96,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       const { buildMbGrades, mbGradesKey } = await import('@/lib/list-record-server'), { kvGet } = await import('@/lib/kv');
       const m = normalizeMarket(q.get('market')) === 'USA' ? 'US' as const : 'IN' as const, g = await kvGet<import('@/lib/list-record-server').MbGrades>(mbGradesKey(m));
       if (!g?.top) void buildMbGrades(m).catch(() => undefined);
-      return NextResponse.json({ ok: true, top: g?.top ? { ...g.top, at: g.at } : null }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+      return NextResponse.json({ ok: true, top: g?.top ? { ...g.top, at: g.at } : null }, { headers: { 'Cache-Control': g?.top ? 'private, max-age=300' : 'no-store' } });   // zzz1479: "not there yet" is never kept
     }
     if (!dbAvailable()) {
       return NextResponse.json({ ok: false, error: 'database not configured' }, { status: 503 });

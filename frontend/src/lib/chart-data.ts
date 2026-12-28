@@ -34,9 +34,14 @@ export interface DailySeries {
   splits?: Array<{ t: number; ratio: number }>;
 }
 
-const _cache = new Map<string, { at: number; data: DailySeries | null }>();
+type Kept = { at: number; data: DailySeries | null; /** the feed gave no answer, this many times in a row */ silent?: number };
+const _cache = new Map<string, Kept>();
 const OK_TTL_MS = 5 * 60_000;
 const FAIL_TTL_MS = 60_000;
+/** zzz1479 — a feed that did not answer is asked again soon, the first two times: kept for a full minute, a second try seconds later got
+ *  the same "nothing" without asking (six sell rules stayed unread after every restart). An unknown symbol keeps the full minute. */
+const SILENT_TTL_MS = 1_500;
+export const failTtlMs = (silent?: number): number => (silent && silent <= 2 ? SILENT_TTL_MS : FAIL_TTL_MS);
 // zzz1053: was 200 — a watchlist sweep of a few hundred symbols pushed earlier charts out and every revisit went back to Yahoo
 const MAX_ENTRIES = 600;
 
@@ -207,7 +212,7 @@ export async function firstFeedAnswer(tries: Array<(signal: AbortSignal) => Prom
   });
 }
 
-async function fetchYahooDaily(symbol: string, range: DataRange): Promise<DailySeries | null> {
+async function fetchYahooDaily(symbol: string, range: DataRange, said?: { unknown: boolean }): Promise<DailySeries | null> {
   // zzz967 (CH-01) — Yahoo answers range=max with MONTHLY bars even when interval=1d is asked for (NVDA: 334 bars since
   // 1999), which made "All" read monthly bars as days (ADR 17%, RVol 0.02×). period1=0 returns the real daily history.
   const span = range === 'max' ? `period1=0&period2=${Math.floor(Date.now() / 1000) + 86_400}` : `range=${range}`;
@@ -218,7 +223,7 @@ async function fetchYahooDaily(symbol: string, range: DataRange): Promise<DailyS
   if (relay && secret) urls.push(`${relay}/proxy?url=${encodeURIComponent(urls[0])}&secret=${encodeURIComponent(secret)}`);
   return firstFeedAnswer(urls.map((url) => async (signal): Promise<FeedTry> => {
     const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(range === 'max' ? 14_000 : FEED_TIMEOUT_MS)]) });
-    if (res.status === 404) return 'unknown-symbol';
+    if (res.status === 404) { if (said) said.unknown = true; return 'unknown-symbol'; }
     if (!res.ok) return 'failed';
     const parsed = parseYahooChart(await res.json());
     // never pass anything but daily bars on as daily
@@ -280,8 +285,8 @@ function fromLonger(market: Market, ticker: string, range: DataRange, exchange: 
   return null;
 }
 
-function lruTouch(key: string, e: { at: number; data: DailySeries | null }) { _cache.delete(key); _cache.set(key, e); }
-function lruSet(key: string, e: { at: number; data: DailySeries | null }) {
+function lruTouch(key: string, e: Kept) { _cache.delete(key); _cache.set(key, e); }
+function lruSet(key: string, e: Kept) {
   _cache.delete(key);
   _cache.set(key, e);
   while (_cache.size > MAX_ENTRIES) { const first = _cache.keys().next().value; if (first === undefined) break; _cache.delete(first); }
@@ -293,10 +298,11 @@ function fetchShared(market: Market, ticker: string, range: DataRange, exchange:
   if (flying) return flying;
   const p = (async () => {
     let data: DailySeries | null = null;
+    const said = { unknown: false };
     // zzz1421 — a bare BSE code has no address of its own in the price feed: its symbol is looked up by company name
     const bse = market === 'IN' && isBseCode(ticker) ? await bseChartSymbol(ticker) : null;
     for (const sym of bse ? [bse, ...(bse.endsWith('.NS') ? [bse.replace(/\.NS$/, '.BO')] : [])] : market === 'IN' && isBseCode(ticker) ? [`${ticker}.BO`] : yahooSymbolsFor(market, ticker, exchange)) {
-      data = await fetchYahooDaily(sym, range);
+      data = await fetchYahooDaily(sym, range, said);
       if (data) break;
     }
     if (!data && market === 'US' && commoditySpec(ticker)) {
@@ -307,7 +313,7 @@ function fetchShared(market: Market, ticker: string, range: DataRange, exchange:
     if (data && market === 'US' && !commoditySpec(ticker)) data = await fillMissingSessions(data).catch(() => data);
     const at = Date.now();
     const prev = _cache.get(key);
-    if (data || !prev?.data) lruSet(key, { at, data });
+    if (data || !prev?.data) lruSet(key, { at, data, ...(data || said.unknown ? {} : { silent: (prev?.silent ?? 0) + 1 }) });
     if (data && _store && PERSIST_RANGES.has(range) && at - (_persistedAt.get(key) ?? 0) > PERSIST_EVERY_MS) {
       _persistedAt.set(key, at);
       if (_persistedAt.size > 5000) _persistedAt.clear();
@@ -373,7 +379,7 @@ async function getDailySeriesRaw(market: Market, ticker: string, range: DataRang
   const key = `${market}:${ticker}:${range}:${exchange || 'auto'}`;
   const now = Date.now();
   const hit = _cache.get(key);
-  if (hit && now - hit.at < (hit.data ? OK_TTL_MS : FAIL_TTL_MS)) { lruTouch(key, hit); return hit.data; }
+  if (hit && now - hit.at < (hit.data ? OK_TTL_MS : failTtlMs(hit.silent))) { lruTouch(key, hit); return hit.data; }
   const cut = fromLonger(market, ticker, range, exchange, now);
   if (cut) return cut;
   const open = (d: Date) => _marketOpen(market, d);

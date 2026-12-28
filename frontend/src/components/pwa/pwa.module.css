@@ -507,7 +507,7 @@
 /* zzz1477 — beside the open left rail the row is short: first the subtitle gives way, then the detail of the CB chip, then the market
    hours. Before, search and the account menu were pushed out of the window and the bell lay on top of the PDF button. */
 @media (min-width: 769px) {
-  .brand { flex: 1 1 auto; }
+  .brand { flex: 1 1 auto; min-width: 138px; }   /* zzz1479: the name never runs under the market hours */
   .brandText { flex-shrink: 0; white-space: nowrap; }
   .brand > :global(.desktop-header-subtitle) { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .chips > * { flex-shrink: 0; }
