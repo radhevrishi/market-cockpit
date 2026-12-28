@@ -10,6 +10,7 @@ import {
   convictionParts, followThrough, isTop, newestPerCompany, phaseOf, sinceResult, sumPts,
   type Anchor, type BookItem, type BookMarket, type BookRow, type Live,
 } from './results-book';
+import { entryNow, resultGroup } from './entry-timing';
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -43,6 +44,7 @@ export interface ComposeInput {
   market: BookMarket; rows: readonly BookRow[]; snap: ReadonlyMap<string, any>; anchors: Readonly<Record<string, Anchor | null>>;
   /** full graded card of a top-grade row */ card: (r: BookRow) => any;
   /** latest close of the small-cap and the large-cap index */ index: { small: number | null; big: number | null };
+  /** session days of the index, oldest first (counts the sessions since a result) */ sessions?: readonly string[];
 }
 export const anchorKey = (r: Pick<BookRow, 't' | 'fd'>) => `${r.t}|${r.fd}`;
 export const LARGE: Record<BookMarket, number> = { IN: 30_000, US: 10_000 };
@@ -53,7 +55,7 @@ export function composeItem(r: BookRow, o: ComposeInput): BookItem {
   const row: BookRow = { ...r, mc, a }; row.fs = followThrough(row, o.market);
   const since = sinceResult(a, l?.px ?? null, (r.mc ?? 0) >= LARGE[o.market] ? o.index.big : o.index.small);
   const cp = convictionParts(row, l, o.market);
-  return { ...row, l, ...since, ph: phaseOf(l, since.sb), cp, pts: sumPts(cp), ...(isTop(r.tier) ? presetOf(o.card(r), s, o.market) : { ok: null, miss: [] }) };
+  return { ...row, l, ...since, ph: phaseOf(l, since.sb), et: entryNow(a, l?.px, o.sessions || [], resultGroup(row, a?.x)), cp, pts: sumPts(cp), ...(isTop(r.tier) ? presetOf(o.card(r), s, o.market) : { ok: null, miss: [] }) };
 }
 export const composeBook = (o: ComposeInput): BookItem[] => newestPerCompany(o.rows).map((r) => composeItem(r, o));
 

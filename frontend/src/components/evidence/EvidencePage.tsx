@@ -16,6 +16,7 @@ import { norm, readIndia, readUs, type Held } from '@/app/(dashboard)/_home/book
 import { countLine, evDay, gradeOf, gradeWord, KIND_STATE, kindsOf, settledLine, newerResult, nextResults, PROOF_WORD, scoresOf, type EvEvent, type EvFacts, type EvLive, type EvScore, type Mkt, type Tone } from '@/lib/evidence-page';
 import type { LibEntry } from '@/lib/company-library';
 import BuyCheck from '@/components/portfolio/BuyCheck';
+import EntryPlan from '@/components/results/EntryPlan';
 import { EvidenceChart, markTone } from './EvidenceChart';
 
 const C = { bg: 'var(--mc-bg-1)', bg2: 'var(--mc-bg-2)', line: 'var(--mc-border-1)', t0: 'var(--mc-text-0)', t1: 'var(--mc-text-1)', t2: 'var(--mc-text-2)', dim: 'var(--mc-text-3)', cyan: 'var(--mc-cyan)' };
@@ -149,6 +150,7 @@ function Evidence({ ticker, market, onAgain }: { ticker: string; market: Mkt; on
         <p style={{ margin: '8px 0 0', color: C.dim, fontSize: 13, lineHeight: 1.5 }}>One line for each kind of evidence. Several of the scores below read the same result or the same price, so ten good scores are not ten reasons. This is a summary, not advice to buy or sell.</p>
       </Card>
 
+      <Card id="entry" title="When to buy after the news" note="Prices around the newest result or raised guidance"><EntryPlan t={ticker} m={market} /></Card>
       <Card id="fit" title="Fit with your book" note="Before you add money: size and risk, in euros"><BuyCheck sym={ticker} market={market} /></Card>
 
       <Card id="scores" title="All scores" note={`${scores.length} scores from the other pages${phone ? '. Tap one for its meaning' : ''}`}>

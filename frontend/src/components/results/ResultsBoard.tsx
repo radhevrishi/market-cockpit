@@ -12,6 +12,8 @@ import {
 } from '@/lib/results-book';
 import { PICKS_MIN_CAP } from '@/lib/results-picks';
 import { RESULTS_CSS } from './results-css';
+import EntryPlan from './EntryPlan';
+import { ENTRY_TEST } from '@/lib/entry-timing';
 
 type Mode = 'opportunities' | 'conviction';
 type Tab = 'list' | 'soon' | 'log' | 'proof';
@@ -27,6 +29,7 @@ const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 
 const capText = (v: number | null | undefined, m: BookMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
 const dayText = (d: string, y = false) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 const priceText = (v: number | null | undefined, m: BookMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
+const pts = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
 const marginGain = (r: { om?: number | null; omp?: number | null }) => (r.om != null && r.omp != null ? Math.round((r.om - r.omp) * 10) / 10 : null);
 
 // ── data: one copy per market for the whole visit, refreshed while the page is in view ─────────────
@@ -123,6 +126,8 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
         {r.miss.length > 0 && <><h3>{r.ok === 'unknown' ? 'Your criteria: not all figures known' : 'Your criteria: not met'}</h3><ul>{r.miss.map((g) => <li key={g}>{g}</li>)}</ul></>}
       </div>
       <div>
+        <h3>When to buy</h3>
+        <div style={{ marginBottom: 16 }}><EntryPlan t={t} m={m} /></div>
         <h3>Quarterly net profit, {m === 'IN' ? '₹ crore' : '$ million'}</h3>
         {r.pq.length ? <div className="rb-q">{r.pq.slice(-8).map((v, i) => <div key={i}><span className="num">{v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}`}</span><i className={(v ?? 0) < 0 ? 'neg' : ''} style={{ height: `${Math.max(2, (Math.abs(v ?? 0) / max) * 66)}px` }} /></div>)}</div> : <p className="mut">Not known.</p>}
         <h3>Price</h3>
@@ -161,11 +166,12 @@ function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; 
       <span className={`num ${tone(r.x)}`}>{signed(r.x)}</span>
       <span className={`num ${tone(r.sn)}`}>{signed(r.sn)}</span>
       <span className="num">{r.fs ?? '–'}</span>
-      <span><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span></span>
+      <span><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span>{r.el && <span className="rb-el" data-s={r.es} title="Price against the first day after the result. Open the row for the entry prices.">{r.el}</span>}</span>
       <span className="rb-m">
         <span className="l1"><span className="rb-nm"><b>{name}</b><span>{sub}</span></span><span className="rb-pt num">{r.pts}</span></span>
         <span className="fig num"><span>Sales<br /><b className={tone(r.sg)}>{growthText(r.sg ?? null)}</b></span><span>Profit<br /><b className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{growthText(r.pg ?? null, r.turn ?? null)}</b></span><span>First day<br /><b className={tone(r.x)}>{signed(r.x)}</b></span><span>Since<br /><b className={tone(r.sn)}>{signed(r.sn)}</b></span></span>
         <span className="l3"><span className="rb-gr" data-g={r.tier}>{r.tier[0] + r.tier.slice(1).toLowerCase()}</span><Spark xs={r.pq} /><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span></span>
+        {r.el && <span className="rb-el" data-s={r.es}>Entry: {r.el.toLowerCase()}</span>}
       </span>
     </div>
     {open && <Detail t={r.t} m={m} item={r} onClose={onOpen} />}
@@ -237,6 +243,11 @@ function Proof({ m }: { m: BookMarket }) {
       <tbody>{e.rows.map((r) => <tr key={r.fifth}><td>{r.fifth}</td><td className="wd">{r.n20}</td><td className={tone(r.med20)}>{signed(r.med20)}</td><td>{r.beat20}%</td><td className={tone(r.med60)}>{signed(r.med60)}</td><td>{r.beat60}%</td></tr>)}</tbody></table></div>
     <p style={{ marginTop: 12 }}>The moves are the typical (middle) result against the index, bought at the close of the first session after the result, costs taken off. The best group beat the index {hi.beat60}% of the time after 60 sessions, the weakest {lo.beat60}%. So the score helps to leave weak ones out. It does not pick winners by itself.</p>
     <p className="mut">Points are result 25, follow-through 35, trend now 20, safety 20. These weights are our choice; only the follow-through part was tested. An unknown figure earns half its points. Limits: companies that have since left the exchange are missing{m === 'IN' ? ', India has only three seasons on record' : ''}, and part of the same history was used to choose the figures.</p>
+    <h3 style={{ marginTop: 22 }}>When was the right moment to buy?</h3>
+    <p>No moment won every time. We compared 11 ways to buy the same result. Buying on the first day was ahead after strong results{m === 'IN' ? ' in the first two seasons and behind in the latest one' : ' in 2022 to 2024 and not in 2025 to 2026'}. A pullback of one average daily range came in about 7 of 10 cases, mostly within three sessions, and was 3 to 5 points better when it came. The other 3 of 10 are the ones that ran.</p>
+    <div style={{ overflowX: 'auto' }}><table className="rb-ev"><thead><tr><th>Points against the index</th><th className="wd">Cases</th><th>First day</th><th>Pullback</th><th className="wd">It came</th><th>New high</th><th className="wd">It came</th><th>Half and half</th></tr></thead>
+      <tbody>{ENTRY_TEST[m].map((r) => <tr key={r.what + r.when}><td>{r.what}<div className="mut sm">{r.when}, after {r.days} sessions</div></td><td className="wd">{r.n.toLocaleString('en-US')}</td><td className={tone(r.first)}>{pts(r.first)}</td><td className={tone(r.pull)}>{pts(r.pull)}</td><td className="wd">{r.pullCame}%</td><td className={tone(r.high)}>{pts(r.high)}</td><td className="wd">{r.highCame}%</td><td className={r.half == null ? '' : tone(r.half)}>{r.half == null ? '–' : pts(r.half)}</td></tr>)}</tbody></table></div>
+    <p className="mut" style={{ marginTop: 12 }}>Averages after costs. Good result = sales up 15% or more and profit up 25% or more, or a loss turned into a profit. Strong first day = 3 points or more ahead of the index. Money that waits stays in the index, also when the entry never comes. Half and half = half on the first day, half at the pullback.{m === 'IN' ? ' Raised guidance in India: only 25 cases, too few to test.' : ''}</p>
   </div>;
 }
 

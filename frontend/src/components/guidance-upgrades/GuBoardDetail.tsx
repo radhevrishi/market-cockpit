@@ -6,6 +6,7 @@ import { btn } from './GuBits';
 import { GuForensicPanel } from './GuForensic';
 import { BEAT, day, sgn, tone } from './GuBoard';
 import { BoardScoreDetail } from './BoardScores';
+import EntryPlan from '@/components/results/EntryPlan';
 import type { ScoreBundle } from '@/lib/gu-score-bundle';
 import { addToWatchlist, alertBelow, saveNote } from './board-actions';
 import { changeText, eurM, eurText, KIND_WORD } from '@/lib/guidance-board/view';
@@ -71,6 +72,7 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
             <div style={{ ...line, marginTop: 6 }}>Two days: {sgn(r.px.react)}{r.px.reactA != null && <> ({sgn(r.px.reactA)} without the index{r.exp != null && <>; usual for this size {sgn(r.exp)}</>})</>}. Then against the index: {(['1', '5', '20', '60'] as const).map((h, i) => `${h} ${h === '1' ? 'session' : 'sessions'} ${sgn(r.px!.f[i])}`).join(', ')}.</div>
             {r.px.run != null && <div style={line}>In the month before: {sgn(r.px.run)} against the index{r.px.run >= 15 ? ': part of the news was expected' : ''}.</div>}</> : <div style={{ ...line, color: R.dim }}>No daily prices for this company.</div>}
         </div>
+        {r.k === 'RAISE' && !r.newer && <div style={card}><H>When to buy after the raise</H><EntryPlan t={r.t} m={r.m} /></div>}
         <div style={card}>
           {r.stop.length > 0 && <><H>What would prove the raise wrong</H><ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>{r.stop.map((s, i) => <li key={i} style={line}>{s}</li>)}</ul></>}
           <H>Context</H>

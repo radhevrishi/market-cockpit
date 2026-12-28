@@ -1,0 +1,278 @@
+US 22-24 T30 good & >=3%  n=952 | day1 2.1 med 0.6 beat 52% p10 -14
+      wait5       1.0 fill 100 wait 5.0 filled-better -1.1 day1-of-missed None/None split 1.5 p10 -13
+      pull1atr    0.9 fill 70 wait 2.0 filled-better 2.7 day1-of-missed 10.4/7.3 split 1.5 p10 -12
+      ema21       0.2 fill 66 wait 8.0 filled-better 2.0 day1-of-missed 9.4/5.5 split 1.1 p10 -12
+      brkD1       1.0 fill 74 wait 3.0 filled-better -3.7 day1-of-missed -6.4/-5.9 split 1.5 p10 -11
+      turn        0.7 fill 89 wait 6.0 filled-better -0.6 day1-of-missed 7.4/5.8 split 1.4 p10 -12
+US 22-24 T30 good & <3%   n=1408 | day1 0.1 med -0.6 beat 48% p10 -14
+      wait5      -0.1 fill 100 wait 5.0 filled-better -0.2 day1-of-missed None/None split -0.0 p10 -13
+      pull1atr    0.1 fill 69 wait 3.0 filled-better 3.1 day1-of-missed 7.2/5.1 split 0.1 p10 -12
+      ema21      -0.0 fill 39 wait 4.0 filled-better 1.0 day1-of-missed 0.8/-0.1 split 0.0 p10 -9
+      brkD1       0.1 fill 59 wait 5.0 filled-better -4.0 day1-of-missed -5.8/-5.4 split 0.1 p10 -9
+      turn       -0.2 fill 73 wait 7.0 filled-better 1.5 day1-of-missed 5.1/3.2 split -0.1 p10 -11
+US 22-24 T30 other        n=18549 | day1 -0.6 med -1.0 beat 45% p10 -14
+      wait5      -0.5 fill 100 wait 5.0 filled-better 0.0 day1-of-missed None/None split -0.6 p10 -12
+      pull1atr   -0.4 fill 71 wait 2.0 filled-better 2.9 day1-of-missed 6.3/3.9 split -0.5 p10 -12
+      ema21      -0.2 fill 42 wait 5.0 filled-better 1.9 day1-of-missed 0.7/-0.1 split -0.4 p10 -9
+      brkD1      -0.3 fill 63 wait 4.0 filled-better -3.3 day1-of-missed -6.3/-5.6 split -0.4 p10 -10
+      turn       -0.4 fill 81 wait 6.0 filled-better 1.1 day1-of-missed 3.6/2.0 split -0.5 p10 -11
+US 22-24 T30 all          n=20909 | day1 -0.4 med -0.9 beat 46% p10 -14
+      wait5      -0.4 fill 100 wait 5.0 filled-better -0.0 day1-of-missed None/None split -0.4 p10 -12
+      pull1atr   -0.3 fill 70 wait 2.0 filled-better 2.9 day1-of-missed 6.5/4.1 split -0.3 p10 -12
+      ema21      -0.1 fill 43 wait 5.0 filled-better 1.8 day1-of-missed 0.9/0.1 split -0.3 p10 -9
+      brkD1      -0.2 fill 64 wait 4.0 filled-better -3.4 day1-of-missed -6.3/-5.6 split -0.3 p10 -10
+      turn       -0.3 fill 81 wait 6.0 filled-better 1.0 day1-of-missed 3.8/2.1 split -0.4 p10 -11
+US 22-24 T60 good & >=3%  n=952 | day1 3.2 med 1.2 beat 53% p10 -19
+      wait5       2.1 fill 100 wait 5.0 filled-better -1.1 day1-of-missed None/None split 2.7 p10 -18
+      pull1atr    1.8 fill 70 wait 2.0 filled-better 2.7 day1-of-missed 11.3/7.2 split 2.5 p10 -16
+      ema21       1.0 fill 66 wait 8.0 filled-better 2.0 day1-of-missed 10.6/5.8 split 2.1 p10 -16
+      brkD1       1.7 fill 74 wait 3.0 filled-better -3.7 day1-of-missed -4.6/-5.7 split 2.4 p10 -16
+      turn        1.5 fill 89 wait 6.0 filled-better -0.5 day1-of-missed 10.7/3.8 split 2.4 p10 -18
+US 22-24 T60 good & <3%   n=1408 | day1 0.6 med -0.4 beat 49% p10 -19
+      wait5       0.5 fill 100 wait 5.0 filled-better -0.2 day1-of-missed None/None split 0.6 p10 -18
+      pull1atr    0.4 fill 69 wait 3.0 filled-better 3.1 day1-of-missed 7.7/6.0 split 0.5 p10 -17
+      ema21       0.5 fill 39 wait 4.0 filled-better 1.0 day1-of-missed 0.9/-0.1 split 0.6 p10 -13
+      brkD1       0.5 fill 59 wait 5.0 filled-better -4.0 day1-of-missed -5.6/-5.9 split 0.6 p10 -14
+      turn        0.4 fill 73 wait 7.0 filled-better 1.5 day1-of-missed 5.1/2.8 split 0.5 p10 -16
+US 22-24 T60 other        n=18549 | day1 -0.3 med -1.4 beat 46% p10 -19
+      wait5      -0.3 fill 100 wait 5.0 filled-better 0.0 day1-of-missed None/None split -0.3 p10 -19
+      pull1atr   -0.3 fill 71 wait 2.0 filled-better 2.9 day1-of-missed 6.7/4.0 split -0.3 p10 -17
+      ema21      -0.2 fill 42 wait 5.0 filled-better 1.8 day1-of-missed 1.1/-0.3 split -0.3 p10 -14
+      brkD1      -0.1 fill 63 wait 4.0 filled-better -3.3 day1-of-missed -6.2/-6.2 split -0.2 p10 -15
+      turn       -0.2 fill 81 wait 6.0 filled-better 1.1 day1-of-missed 3.9/2.4 split -0.3 p10 -17
+US 22-24 T60 all          n=20909 | day1 -0.1 med -1.3 beat 46% p10 -19
+      wait5      -0.2 fill 100 wait 5.0 filled-better -0.0 day1-of-missed None/None split -0.1 p10 -19
+      pull1atr   -0.1 fill 70 wait 2.0 filled-better 2.9 day1-of-missed 7.0/4.3 split -0.1 p10 -17
+      ema21      -0.1 fill 43 wait 5.0 filled-better 1.8 day1-of-missed 1.4/-0.1 split -0.1 p10 -14
+      brkD1      -0.0 fill 64 wait 4.0 filled-better -3.3 day1-of-missed -6.1/-6.1 split -0.1 p10 -15
+      turn       -0.1 fill 81 wait 6.0 filled-better 1.0 day1-of-missed 4.2/2.6 split -0.1 p10 -17
+US 25-26 T30 good & >=3%  n=879 | day1 1.7 med -0.0 beat 50% p10 -17
+      wait5       1.3 fill 100 wait 5.0 filled-better -0.5 day1-of-missed None/None split 1.5 p10 -15
+      pull1atr    1.1 fill 74 wait 2.0 filled-better 3.7 day1-of-missed 12.7/9.7 split 1.4 p10 -15
+      ema21       1.1 fill 70 wait 8.0 filled-better 3.1 day1-of-missed 9.5/6.8 split 1.4 p10 -13
+      brkD1       1.5 fill 67 wait 3.0 filled-better -4.7 day1-of-missed -8.7/-8.1 split 1.6 p10 -12
+      turn        1.1 fill 89 wait 5.0 filled-better 0.4 day1-of-missed 8.0/4.4 split 1.4 p10 -14
+US 25-26 T30 good & <3%   n=1221 | day1 0.9 med -0.5 beat 48% p10 -15
+      wait5       0.8 fill 100 wait 5.0 filled-better -0.1 day1-of-missed None/None split 0.8 p10 -14
+      pull1atr    0.8 fill 73 wait 2.0 filled-better 4.1 day1-of-missed 11.4/9.6 split 0.8 p10 -13
+      ema21       0.3 fill 32 wait 2.0 filled-better 1.6 day1-of-missed 1.6/0.1 split 0.6 p10 -9
+      brkD1       0.5 fill 54 wait 4.0 filled-better -5.7 day1-of-missed -5.9/-6.0 split 0.7 p10 -11
+      turn        0.6 fill 75 wait 7.0 filled-better 2.3 day1-of-missed 8.1/6.4 split 0.7 p10 -12
+US 25-26 T30 other        n=15352 | day1 0.0 med -1.3 beat 45% p10 -15
+      wait5      -0.1 fill 100 wait 5.0 filled-better -0.1 day1-of-missed None/None split -0.1 p10 -14
+      pull1atr    0.2 fill 71 wait 2.0 filled-better 3.5 day1-of-missed 7.9/4.6 split 0.1 p10 -13
+      ema21       0.1 fill 45 wait 5.0 filled-better 2.1 day1-of-missed 1.4/-0.1 split 0.1 p10 -10
+      brkD1      -0.3 fill 60 wait 4.0 filled-better -4.5 day1-of-missed -6.2/-6.0 split -0.1 p10 -11
+      turn       -0.0 fill 80 wait 6.0 filled-better 1.3 day1-of-missed 5.2/2.7 split -0.0 p10 -12
+US 25-26 T30 all          n=17452 | day1 0.1 med -1.2 beat 45% p10 -15
+      wait5       0.0 fill 100 wait 5.0 filled-better -0.1 day1-of-missed None/None split 0.1 p10 -14
+      pull1atr    0.3 fill 71 wait 2.0 filled-better 3.6 day1-of-missed 8.4/5.0 split 0.2 p10 -13
+      ema21       0.2 fill 45 wait 5.0 filled-better 2.1 day1-of-missed 1.7/0.0 split 0.2 p10 -10
+      brkD1      -0.1 fill 60 wait 4.0 filled-better -4.6 day1-of-missed -6.3/-6.1 split 0.0 p10 -11
+      turn        0.1 fill 80 wait 6.0 filled-better 1.3 day1-of-missed 5.6/3.0 split 0.1 p10 -12
+US 25-26 T60 good & >=3%  n=761 | day1 0.5 med -2.3 beat 45% p10 -27
+      wait5       0.3 fill 100 wait 5.0 filled-better -0.3 day1-of-missed None/None split 0.4 p10 -26
+      pull1atr    0.6 fill 73 wait 2.0 filled-better 3.8 day1-of-missed 9.7/6.2 split 0.6 p10 -24
+      ema21       0.9 fill 71 wait 8.0 filled-better 3.6 day1-of-missed 7.5/3.2 split 0.7 p10 -23
+      brkD1       1.0 fill 66 wait 3.0 filled-better -4.3 day1-of-missed -9.5/-11.5 split 0.7 p10 -21
+      turn        0.2 fill 88 wait 5.0 filled-better 0.5 day1-of-missed 6.2/3.9 split 0.4 p10 -25
+US 25-26 T60 good & <3%   n=1022 | day1 0.2 med -2.5 beat 45% p10 -24
+      wait5       0.5 fill 100 wait 5.0 filled-better 0.3 day1-of-missed None/None split 0.4 p10 -23
+      pull1atr    0.9 fill 73 wait 2.0 filled-better 4.1 day1-of-missed 8.6/4.1 split 0.6 p10 -21
+      ema21       0.2 fill 34 wait 2.0 filled-better 1.8 day1-of-missed 1.0/-1.7 split 0.2 p10 -16
+      brkD1       0.2 fill 54 wait 5.0 filled-better -5.1 day1-of-missed -6.0/-6.3 split 0.2 p10 -17
+      turn        0.8 fill 76 wait 7.0 filled-better 2.2 day1-of-missed 4.7/2.5 split 0.5 p10 -20
+US 25-26 T60 other        n=13610 | day1 -0.6 med -2.6 beat 43% p10 -22
+      wait5      -0.6 fill 100 wait 5.0 filled-better 0.0 day1-of-missed None/None split -0.6 p10 -21
+      pull1atr   -0.1 fill 71 wait 2.0 filled-better 3.6 day1-of-missed 7.1/2.9 split -0.4 p10 -20
+      ema21      -0.0 fill 45 wait 5.0 filled-better 2.4 day1-of-missed 0.9/-1.9 split -0.3 p10 -16
+      brkD1      -0.6 fill 60 wait 4.0 filled-better -4.3 day1-of-missed -6.5/-7.0 split -0.6 p10 -17
+      turn       -0.4 fill 79 wait 6.0 filled-better 1.4 day1-of-missed 4.8/1.1 split -0.5 p10 -20
+US 25-26 T60 all          n=15393 | day1 -0.5 med -2.6 beat 43% p10 -23
+      wait5      -0.5 fill 100 wait 5.0 filled-better 0.0 day1-of-missed None/None split -0.5 p10 -22
+      pull1atr   -0.0 fill 71 wait 2.0 filled-better 3.7 day1-of-missed 7.3/3.1 split -0.3 p10 -20
+      ema21       0.0 fill 45 wait 5.0 filled-better 2.4 day1-of-missed 1.1/-1.8 split -0.2 p10 -16
+      brkD1      -0.5 fill 60 wait 4.0 filled-better -4.4 day1-of-missed -6.6/-7.1 split -0.5 p10 -17
+      turn       -0.3 fill 80 wait 6.0 filled-better 1.4 day1-of-missed 4.8/1.2 split -0.4 p10 -20
+IN s1-2 T30 good & >=3%  n=226 | day1 5.2 med 2.3 beat 57% p10 -12
+      wait5       3.8 fill 100 wait 5.0 filled-better -1.4 day1-of-missed None/None split 4.5 p10 -10
+      pull1atr    1.7 fill 62 wait 2.0 filled-better 3.9 day1-of-missed 15.8/12.2 split 3.5 p10 -10
+      ema21       0.9 fill 60 wait 10.0 filled-better 4.0 day1-of-missed 16.8/12.6 split 3.1 p10 -8
+      brkD1       3.0 fill 71 wait 3.0 filled-better -5.6 day1-of-missed -6.1/-7.7 split 4.1 p10 -10
+      turn        1.8 fill 77 wait 7.0 filled-better -0.3 day1-of-missed 13.6/7.7 split 3.5 p10 -10
+IN s1-2 T30 good & <3%   n=424 | day1 2.2 med -0.5 beat 47% p10 -12
+      wait5       2.0 fill 100 wait 5.0 filled-better -0.2 day1-of-missed None/None split 2.1 p10 -11
+      pull1atr    1.9 fill 66 wait 3.0 filled-better 4.3 day1-of-missed 8.9/7.0 split 2.1 p10 -10
+      ema21       1.1 fill 53 wait 3.0 filled-better 1.6 day1-of-missed 4.1/0.7 split 1.6 p10 -9
+      brkD1       1.5 fill 54 wait 5.0 filled-better -5.6 day1-of-missed -5.2/-5.4 split 1.8 p10 -9
+      turn        1.3 fill 63 wait 9.0 filled-better 2.5 day1-of-missed 6.6/4.2 split 1.7 p10 -10
+IN s1-2 T30 other        n=1188 | day1 -1.2 med -3.2 beat 36% p10 -14
+      wait5      -0.3 fill 100 wait 5.0 filled-better 0.9 day1-of-missed None/None split -0.8 p10 -13
+      pull1atr   -0.3 fill 72 wait 4.0 filled-better 3.8 day1-of-missed 6.6/3.4 split -0.7 p10 -12
+      ema21      -0.2 fill 38 wait 3.0 filled-better 2.3 day1-of-missed -0.2/-2.8 split -0.7 p10 -9
+      brkD1       0.2 fill 52 wait 5.0 filled-better -4.2 day1-of-missed -7.4/-7.1 split -0.5 p10 -9
+      turn       -0.1 fill 67 wait 9.0 filled-better 2.4 day1-of-missed 1.5/-1.0 split -0.6 p10 -11
+IN s1-2 T30 all          n=1838 | day1 0.4 med -2.1 beat 41% p10 -13
+      wait5       0.7 fill 100 wait 5.0 filled-better 0.3 day1-of-missed None/None split 0.5 p10 -12
+      pull1atr    0.5 fill 70 wait 3.0 filled-better 3.9 day1-of-missed 8.6/5.0 split 0.4 p10 -11
+      ema21       0.2 fill 44 wait 4.0 filled-better 2.4 day1-of-missed 2.1/-1.3 split 0.3 p10 -9
+      brkD1       0.8 fill 55 wait 5.0 filled-better -4.7 day1-of-missed -6.7/-6.9 split 0.6 p10 -9
+      turn        0.5 fill 67 wait 9.0 filled-better 2.0 day1-of-missed 3.9/0.3 split 0.4 p10 -11
+IN s1-2 T60 good & >=3%  n=226 | day1 6.5 med 3.7 beat 57% p10 -16
+      wait5       5.1 fill 100 wait 5.0 filled-better -1.3 day1-of-missed None/None split 5.8 p10 -15
+      pull1atr    2.3 fill 62 wait 2.0 filled-better 3.9 day1-of-missed 17.7/13.9 split 4.4 p10 -14
+      ema21       1.5 fill 60 wait 10.0 filled-better 4.2 day1-of-missed 18.6/14.3 split 4.0 p10 -13
+      brkD1       3.9 fill 71 wait 3.0 filled-better -5.7 day1-of-missed -5.1/-6.9 split 5.2 p10 -11
+      turn        2.9 fill 77 wait 7.0 filled-better -0.3 day1-of-missed 14.3/9.8 split 4.7 p10 -13
+IN s1-2 T60 good & <3%   n=424 | day1 3.1 med -1.9 beat 46% p10 -17
+      wait5       2.9 fill 100 wait 5.0 filled-better -0.1 day1-of-missed None/None split 3.0 p10 -16
+      pull1atr    3.0 fill 66 wait 3.0 filled-better 4.3 day1-of-missed 8.6/5.5 split 3.0 p10 -15
+      ema21       1.4 fill 53 wait 3.0 filled-better 1.7 day1-of-missed 5.4/-0.3 split 2.2 p10 -13
+      brkD1       1.8 fill 54 wait 5.0 filled-better -5.6 day1-of-missed -4.0/-5.3 split 2.4 p10 -13
+      turn        2.2 fill 63 wait 9.0 filled-better 2.5 day1-of-missed 6.7/2.5 split 2.6 p10 -14
+IN s1-2 T60 other        n=1187 | day1 -3.4 med -5.7 beat 34% p10 -20
+      wait5      -2.5 fill 100 wait 5.0 filled-better 0.8 day1-of-missed None/None split -3.0 p10 -19
+      pull1atr   -2.1 fill 72 wait 4.0 filled-better 3.7 day1-of-missed 5.2/2.0 split -2.8 p10 -18
+      ema21      -0.8 fill 38 wait 3.0 filled-better 2.2 day1-of-missed -2.9/-5.8 split -2.1 p10 -14
+      brkD1      -1.0 fill 52 wait 5.0 filled-better -4.1 day1-of-missed -9.4/-10.6 split -2.2 p10 -14
+      turn       -1.7 fill 67 wait 9.0 filled-better 2.3 day1-of-missed -0.4/-3.2 split -2.5 p10 -17
+IN s1-2 T60 all          n=1837 | day1 -0.7 med -4.0 beat 39% p10 -19
+      wait5      -0.3 fill 100 wait 5.0 filled-better 0.3 day1-of-missed None/None split -0.5 p10 -18
+      pull1atr   -0.4 fill 70 wait 3.0 filled-better 3.9 day1-of-missed 8.0/3.9 split -0.5 p10 -16
+      ema21       0.0 fill 44 wait 4.0 filled-better 2.4 day1-of-missed 0.7/-3.2 split -0.3 p10 -14
+      brkD1       0.3 fill 55 wait 5.0 filled-better -4.7 day1-of-missed -7.8/-9.3 split -0.2 p10 -14
+      turn       -0.2 fill 67 wait 9.0 filled-better 2.0 day1-of-missed 2.8/-1.3 split -0.5 p10 -16
+IN s3 T30 good & >=3%  n=149 | day1 -3.5 med -5.3 beat 33% p10 -19
+      wait5      -1.8 fill 100 wait 5.0 filled-better 1.8 day1-of-missed None/None split -2.6 p10 -17
+      pull1atr   -0.9 fill 67 wait 2.0 filled-better 5.2 day1-of-missed 2.5/-0.7 split -2.2 p10 -17
+      ema21      -0.5 fill 73 wait 6.0 filled-better 5.0 day1-of-missed 2.4/-0.4 split -2.0 p10 -16
+      brkD1      -1.5 fill 71 wait 4.0 filled-better -2.2 day1-of-missed -12.5/-10.8 split -2.5 p10 -15
+      turn       -1.3 fill 84 wait 7.0 filled-better 2.6 day1-of-missed -0.3/-4.3 split -2.4 p10 -16
+IN s3 T30 good & <3%   n=342 | day1 -5.2 med -6.4 beat 27% p10 -18
+      wait5      -3.5 fill 100 wait 5.0 filled-better 1.7 day1-of-missed None/None split -4.4 p10 -17
+      pull1atr   -2.5 fill 66 wait 3.0 filled-better 5.4 day1-of-missed 2.4/-0.2 split -3.8 p10 -16
+      ema21      -0.7 fill 34 wait 2.0 filled-better 3.2 day1-of-missed -5.2/-6.3 split -3.0 p10 -12
+      brkD1      -1.5 fill 58 wait 5.0 filled-better -3.0 day1-of-missed -12.9/-12.4 split -3.4 p10 -14
+      turn       -1.8 fill 65 wait 7.0 filled-better 4.4 day1-of-missed -1.4/-3.7 split -3.5 p10 -15
+IN s3 T30 other        n=719 | day1 -3.3 med -5.0 beat 33% p10 -15
+      wait5      -2.4 fill 100 wait 5.0 filled-better 0.8 day1-of-missed None/None split -2.8 p10 -14
+      pull1atr   -0.9 fill 56 wait 3.0 filled-better 5.1 day1-of-missed 1.1/-0.8 split -2.1 p10 -12
+      ema21      -0.3 fill 29 wait 3.0 filled-better 2.5 day1-of-missed -3.2/-5.0 split -1.8 p10 -9
+      brkD1      -1.7 fill 68 wait 4.0 filled-better -2.4 day1-of-missed -10.1/-10.1 split -2.5 p10 -12
+      turn       -1.0 fill 62 wait 7.0 filled-better 2.7 day1-of-missed -1.5/-4.2 split -2.1 p10 -12
+IN s3 T30 all          n=1210 | day1 -3.8 med -5.3 beat 31% p10 -17
+      wait5      -2.7 fill 100 wait 5.0 filled-better 1.2 day1-of-missed None/None split -3.2 p10 -15
+      pull1atr   -1.3 fill 60 wait 3.0 filled-better 5.2 day1-of-missed 1.5/-0.6 split -2.6 p10 -14
+      ema21      -0.4 fill 36 wait 3.0 filled-better 3.3 day1-of-missed -3.5/-5.0 split -2.1 p10 -11
+      brkD1      -1.6 fill 66 wait 4.0 filled-better -2.5 day1-of-missed -11.3/-11.0 split -2.7 p10 -13
+      turn       -1.3 fill 66 wait 7.0 filled-better 3.2 day1-of-missed -1.4/-4.1 split -2.6 p10 -13
+
+## us guidance RAISE  n=179  horizon 20
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0    4.4    3.2 |    3.2    63   -7.9 |   0.00   nan    0/1 |    0.0    nan
+open2       100     1    4.5    3.7 |    3.7    64   -8.3 |   0.17   nan    1/1 |    0.2    nan
+wait5       100     5    3.3    2.4 |    2.4    62   -7.6 |  -1.05   nan    0/1 |   -1.1    nan
+wait10      100    10    3.4    2.6 |    2.6    66   -4.5 |  -1.02   nan    0/1 |   -1.0    nan
+wait20      100    20   -0.2   -0.2 |   -0.2     0    0.0 |  -4.57   nan    0/1 |   -4.6    nan
+pull1atr     72     2    2.6    0.0 |    2.3    60   -6.9 |  -1.73   nan    0/1 |    3.4   15.0
+pull2atr     47     6    1.4    0.0 |    1.6    60   -5.9 |  -3.01   nan    0/1 |    7.2   12.0
+ema21        49     8    1.6    0.0 |    2.5    66   -4.2 |  -2.76   nan    0/1 |    0.1    5.5
+half         40     2    2.0    0.0 |    3.0    72   -6.3 |  -2.40   nan    0/1 |    3.4    6.2
+brkD1        63     3    2.2    0.0 |    2.1    65   -6.8 |  -2.18   nan    0/1 |   -6.4   -4.8
+brkBase      37    12    0.5    0.0 |    0.6    55   -4.4 |  -3.85   nan    0/1 |  -12.2   -1.2
+turn         83     6    2.1    0.0 |    1.2    60   -6.9 |  -2.22   nan    0/1 |    0.1   13.6
+
+## us guidance RAISE  n=163  horizon 30
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0    7.9    6.9 |    6.9    70   -8.8 |   0.00   nan    0/1 |    0.0    nan
+open2       100     1    8.1    7.2 |    7.2    74   -8.7 |   0.17   nan    1/1 |    0.2    nan
+wait5       100     5    6.5    4.7 |    4.7    68   -9.2 |  -1.39   nan    0/1 |   -1.4    nan
+wait10      100    10    6.8    4.8 |    4.8    72   -6.1 |  -1.16   nan    0/1 |   -1.2    nan
+wait20      100    20    2.8    1.8 |    1.8    60   -6.3 |  -5.13   nan    0/1 |   -5.1    nan
+pull1atr     72     2    5.3    0.0 |    5.6    67   -9.2 |  -2.62   nan    0/1 |    3.6   18.5
+pull2atr     47     6    3.1    0.0 |    4.5    66   -7.8 |  -4.83   nan    0/1 |    7.5   15.6
+ema21        50     8    3.2    0.0 |    3.6    65   -6.1 |  -4.73   nan    0/1 |    0.2    9.7
+half         41     2    4.4    0.0 |    7.6    79   -7.5 |  -3.56   nan    0/1 |    3.7    8.7
+brkD1        63     3    4.6    0.0 |    6.0    73   -8.3 |  -3.33   nan    0/1 |   -6.7   -2.5
+brkBase      38    12    2.0    0.0 |    3.7    73   -7.4 |  -5.95   nan    0/1 |  -13.2    1.5
+turn         83     6    5.2    2.3 |    4.8    69   -8.4 |  -2.77   nan    0/1 |    0.0   16.7
+
+## us guidance REITERATION  n=133  horizon 20
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0   -3.5   -1.3 |   -1.3    47  -13.1 |   0.00   nan    0/1 |    0.0    nan
+open2       100     1   -3.6   -2.0 |   -2.0    44  -12.7 |  -0.04   nan    0/1 |   -0.0    nan
+wait5       100     5   -2.5   -0.1 |   -0.1    50  -10.2 |   1.06   nan    1/1 |    1.1    nan
+wait10      100    10    0.1    0.5 |    0.5    55   -6.7 |   3.60   nan    1/1 |    3.6    nan
+wait20      100    20   -0.2   -0.2 |   -0.2     0    0.0 |   3.34   nan    1/1 |    3.3    nan
+pull1atr     82     3   -1.9    0.0 |   -0.5    47   -9.7 |   1.68   nan    1/1 |    4.6   11.7
+pull2atr     63     7   -0.2    0.0 |   -0.6    48   -8.6 |   3.38   nan    1/1 |    9.2    6.6
+ema21        53     6   -1.3    0.0 |   -1.8    41   -7.0 |   2.26   nan    1/1 |    0.1   -4.7
+half         43     1   -1.8    0.0 |   -3.5    46   -9.6 |   1.70   nan    1/1 |    1.8   -1.6
+brkD1        55     3   -1.8    0.0 |   -1.3    47   -8.3 |   1.72   nan    1/1 |   -5.9  -10.9
+brkBase      21    10   -0.2    0.0 |    0.9    64   -8.5 |   3.32   nan    1/1 |   -9.9   -6.8
+turn         83     8   -1.1    0.0 |   -1.2    44   -8.2 |   2.41   nan    1/1 |    3.1    1.0
+
+## us guidance REITERATION  n=111  horizon 30
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0   -1.7   -2.3 |   -2.3    43  -13.2 |   0.00   nan    0/1 |    0.0    nan
+open2       100     1   -1.8   -2.3 |   -2.3    42  -14.4 |  -0.14   nan    0/1 |   -0.1    nan
+wait5       100     5   -1.9   -0.6 |   -0.6    46  -11.4 |  -0.20   nan    0/1 |   -0.2    nan
+wait10      100    10    1.0    0.8 |    0.8    53   -8.7 |   2.66   nan    1/1 |    2.7    nan
+wait20      100    20    0.4   -1.0 |   -1.0    48   -7.8 |   2.01   nan    1/1 |    2.0    nan
+pull1atr     80     3   -1.1    0.0 |   -2.9    38  -13.2 |   0.60   nan    1/1 |    4.0   13.2
+pull2atr     62     8    0.8    0.0 |   -0.4    46  -10.3 |   2.45   nan    1/1 |    8.7    7.7
+ema21        54     6    0.2    0.0 |   -2.4    40   -8.6 |   1.83   nan    1/1 |   -0.3   -4.3
+half         45     1   -1.1    0.0 |   -3.8    36  -11.1 |   0.54   nan    1/1 |    1.5    0.3
+brkD1        59     3   -1.3    0.0 |   -0.9    47  -12.6 |   0.34   nan    1/1 |   -5.9   -9.6
+brkBase      20    10    0.2    0.0 |    4.3    64   -7.5 |   1.88   nan    1/1 |  -11.3   -5.1
+turn         84     7   -0.4    0.0 |   -1.5    43  -12.1 |   1.24   nan    1/1 |    2.2    3.8
+
+## us guidance DOWNGRADE  n=35  horizon 20
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0   -1.3   -2.1 |   -2.1    43  -11.7 |   0.00   nan    0/1 |    0.0    nan
+open2       100     1   -1.5   -2.0 |   -2.0    49  -13.2 |  -0.24   nan    0/1 |   -0.2    nan
+wait5       100     5    0.5    0.0 |    0.0    51   -7.6 |   1.83   nan    1/1 |    1.8    nan
+wait10      100    10    2.6    2.5 |    2.5    60   -6.6 |   3.89   nan    1/1 |    3.9    nan
+wait20      100    20   -0.2   -0.2 |   -0.2     0    0.0 |   1.10   nan    1/1 |    1.1    nan
+pull1atr     77     2   -1.2    0.0 |   -2.2    44  -10.2 |   0.13   nan    1/1 |    3.9   12.7
+pull2atr     66     6    0.1    0.0 |    1.3    61   -6.6 |   1.44   nan    1/1 |    7.9   10.9
+ema21        23     5   -0.9    0.0 |   -2.2    38   -5.9 |   0.43   nan    1/1 |   -0.3   -0.7
+half         43     1   -0.6    0.0 |   -2.8    33  -11.0 |   0.68   nan    1/1 |    1.9    0.2
+brkD1        60     4   -0.1    0.0 |   -0.4    48   -8.4 |   1.16   nan    1/1 |   -6.2  -12.2
+brkBase      26     9    0.7    0.0 |    1.3    56   -3.6 |   1.97   nan    1/1 |  -12.0   -6.8
+turn         83     7    1.0    0.2 |    1.3    62   -3.3 |   2.33   nan    1/1 |    2.0   -3.8
+us guidance DOWNGRADE too few 39
+in guidance RAISE too few 25
+in guidance RAISE too few 25
+
+## in guidance REITERATION  n=97  horizon 20
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0   -1.9   -4.3 |   -4.3    36  -11.2 |   0.00   nan    0/2 |    0.0    nan
+open2       100     1   -1.6   -3.7 |   -3.7    38  -11.1 |   0.27   nan    2/2 |    0.3    nan
+wait5       100     5   -1.3   -4.1 |   -4.1    35   -8.9 |   0.61   nan    2/2 |    0.6    nan
+wait10      100    10   -1.3   -2.2 |   -2.2    38   -8.6 |   0.64   nan    1/2 |    0.6    nan
+wait20      100    20   -0.4   -0.4 |   -0.4     0    0.0 |   1.51   nan    2/2 |    1.5    nan
+pull1atr     80     3   -1.3   -0.2 |   -2.4    37   -9.3 |   0.56   nan    2/2 |    2.9    9.1
+pull2atr     67     8   -0.4    0.0 |   -1.1    42   -7.5 |   1.56   nan    2/2 |    5.7    6.9
+ema21        53     3   -0.8    0.0 |   -3.0    37   -9.4 |   1.09   nan    2/2 |    2.5    0.4
+half         49     1   -1.4    0.0 |   -4.2    27  -11.2 |   0.48   nan    2/2 |    1.4    0.4
+brkD1        56     4   -0.1    0.0 |   -1.2    43   -6.6 |   1.82   nan    2/2 |   -3.9   -9.0
+brkBase      36    10    0.2    0.0 |   -1.3    40   -3.9 |   2.13   nan    2/2 |   -7.2   -7.4
+turn         70     9   -0.7    0.0 |   -3.2    41   -8.5 |   1.22   nan    2/2 |    2.0    0.6
+
+## in guidance REITERATION  n=82  horizon 30
+rule      fill%  wait  mean   med  |filled: med beat% drawdn | vs day1 mean  t  periods+ | filled only  day1 of the missed
+day1        100     0   -1.7   -5.1 |   -5.1    35  -14.9 |   0.00   nan    0/2 |    0.0    nan
+open2       100     1   -1.4   -4.9 |   -4.9    37  -15.0 |   0.31   nan    2/2 |    0.3    nan
+wait5       100     5   -1.3   -3.9 |   -3.9    38  -12.0 |   0.43   nan    1/2 |    0.4    nan
+wait10      100    10   -0.8   -1.1 |   -1.1    43  -10.8 |   0.86   nan    1/2 |    0.9    nan
+wait20      100    20    0.1   -1.5 |   -1.5    41   -4.7 |   1.81   nan    2/2 |    1.8    nan
+pull1atr     85     3   -0.1   -0.6 |   -3.5    41  -12.1 |   1.64   nan    2/2 |    2.7    4.6
+pull2atr     72     7    0.7    0.0 |   -1.1    44   -9.7 |   2.39   nan    2/2 |    5.4    5.3
+ema21        55     3   -0.2    0.0 |   -3.6    38  -13.0 |   1.46   nan    2/2 |    2.6   -0.0
+half         49     1   -0.3    0.0 |   -4.7    30  -14.9 |   1.38   nan    2/2 |    1.4   -1.3
+brkD1        56     4   -1.2    0.0 |   -4.4    28  -11.5 |   0.48   nan    2/2 |   -3.9   -6.1
+brkBase      35     9   -0.8    0.0 |   -6.1    24   -7.1 |   0.93   nan    1/2 |   -7.2   -5.4
+turn         73     9   -0.2    0.0 |   -1.3    42  -10.8 |   1.49   nan    2/2 |    2.0   -0.1
+in guidance DOWNGRADE too few 28
+in guidance DOWNGRADE too few 28

@@ -7,6 +7,7 @@
 //
 // This file is PURE: row building, scores, status words, the change log. No fetch, no storage, no clock (callers pass the time).
 import type { EntryState } from './entry-status';
+import { atrAt, entryLabel, type EntryNow } from './entry-timing';
 
 export type BookMarket = 'IN' | 'US';
 export type BookTier = 'BLOCKBUSTER' | 'STRONG' | 'MIXED' | 'AVOID';
@@ -23,6 +24,7 @@ export interface Anchor {
   /** move on the reaction session against the index, % */ x: number | null;
   /** close as % below the 52-week high at that time (0 = at the high) */ h: number | null;
   /** index close on the reaction session (small-cap or large-cap index) */ i: number | null;
+  /** zzz1472, recent results only: high of the reaction session, average daily range the day before */ hi?: number | null; at?: number | null;
 }
 
 export interface ScorePart { id: string; label: string; text: string; pts: number | null }
@@ -229,7 +231,7 @@ export interface BookItem extends BookRow {
   /** % since the reaction-day close, and against the index */ sn: number | null; sx: number | null;
   /** % against the price before the result */ sb: number | null;
   /** Quality Preset: met / missed / not all figures known, and what is missed */ ok: 'pass' | 'fail' | 'unknown' | null; miss: string[];
-  /** the day this name joined the top grades (change log), when known */
+  /** zzz1472 — where the price stands against the entry prices of the result */ et?: EntryNow | null;
 }
 
 export function phaseOf(l: Live | null, sb: number | null): Phase {
@@ -275,7 +277,7 @@ export function sinceResult(a: Anchor | null | undefined, px: number | null, ixN
 }
 
 // ── what the market first saw ───────────────────────────────────────────────────────────────────────
-export interface DayBar { d: string; h: number; c: number }
+export interface DayBar { d: string; h: number; c: number; l?: number }
 /**
  * The session that first traded on the result. India: a result filed after the 15:30 close (10:00 UTC) moves the NEXT session; the
  * cards showed the filing day's own move, which for about half of all results is the day BEFORE the news. No filing time = next session.
@@ -300,7 +302,9 @@ export function anchorOf(bars: readonly DayBar[], index: ReadonlyMap<string, num
   if (!(b > 0) || !(c > 0)) return null;
   const from = Math.max(0, k.at - 251); let hi = 0;
   for (let j = from; j <= k.at; j++) hi = Math.max(hi, bars[j].h || bars[j].c);
+  const atr = bars[k.at].l != null ? atrAt(bars as Array<DayBar & { l: number }>, k.at - 1) : null, r2 = (v: number) => Math.round(v * 100) / 100;
   return {
+    ...(atr && bars[k.at].h > 0 ? { hi: r2(bars[k.at].h), at: r2(atr) } : {}),
     d: bars[k.at].d, b: Math.round(b * 100) / 100, c: Math.round(c * 100) / 100,
     x: i0 && i1 ? Math.round((c / b - i1 / i0) * 1000) / 10 : null, h: hi > 0 && k.at - from >= 120 ? r1((c / hi - 1) * 100) : null, i: i1 ?? null,
   };
@@ -404,12 +408,14 @@ export interface ListItem {
   pq?: Array<number | null>; gd?: BookRow['gd'];
   fs?: number; x?: number; rd?: string; sn?: number; sx?: number; sb?: number;
   ph: Phase; pts: number; px?: number; chg?: number; st?: number; en?: EntryState; enl?: string; rs?: number; ok?: BookItem['ok']; miss?: string[];
+  /** short entry label, only while it is a question */ el?: string; es?: EntryNow['step'];
 }
 export function listItem(x: BookItem): ListItem {
   const o: Record<string, unknown> = {
     t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, gd: x.gd,
     pq: isTop(x.tier) && x.pq.length > 2 ? x.pq.slice(-8) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
     ph: x.ph, pts: x.pts, px: x.l?.px, chg: x.l?.chg, st: x.l?.st, en: x.l?.en, enl: x.l?.enl, rs: x.l?.rs, ok: x.ok, miss: x.miss.length ? x.miss : null,
+    el: entryLabel(x.et), es: entryLabel(x.et) ? x.et!.step : null,
   };
   for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
   return o as unknown as ListItem;

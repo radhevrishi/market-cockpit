@@ -41,6 +41,7 @@ export const RESULTS_CSS = `
 .rb-gr{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;border:1px solid transparent;white-space:nowrap}
 .rb-gr[data-g="BLOCKBUSTER"]{background:var(--a);color:var(--mc-bg-0)} .rb-gr[data-g="STRONG"]{background:color-mix(in srgb,var(--a) 22%,var(--mc-bg-1));color:var(--mc-text-0)} .rb-gr[data-g="MIXED"]{border-color:var(--line);color:var(--mc-text-2)} .rb-gr[data-g="AVOID"]{border-color:color-mix(in srgb,var(--mc-bearish) 60%,transparent);color:var(--mc-bearish)}
 .rb-ph{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:var(--mc-text-1)} .rb-ph::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mc-text-3);flex:none}
+.rb-el{display:block;font-size:12.5px;color:var(--mc-text-3);margin-top:2px;padding-left:14px} .rb-el[data-s="PULL"],.rb-el[data-s="FIRST"]{color:var(--mc-bullish)} .rb-el[data-s="GIVEN"]{color:var(--mc-bearish)} .rb-m .rb-el{padding-left:0;margin-top:6px}
 .rb-ph[data-p="READY"]::before{background:var(--mc-bullish)} .rb-ph[data-p="HOLD"]::before{background:none;box-shadow:inset 0 0 0 2px var(--mc-bullish)} .rb-ph[data-p="EXT"]::before{background:var(--mc-warn)} .rb-ph[data-p="FADE"]::before{background:var(--mc-bearish)}
 .rb .rb-sec{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);background:var(--mc-bg-2);width:100%} .rb-sec b{color:var(--mc-text-0)}
 .rb-x{padding:18px 16px 20px;border-top:1px solid var(--line);background:var(--mc-bg-2)}

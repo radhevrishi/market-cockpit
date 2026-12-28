@@ -20,6 +20,7 @@ import { getSnapshot } from './screener/snapshot-cache';
 import { yieldToServer } from './screener/yield';
 import { putBackGradedWrites, takeGradedWrites } from './graded-dirty';
 import { BENCH_KEY, BENCH_TTL_S, US_BENCH_KEY_UPSERT } from './server-bench-upsert';
+import { resultGroup } from './entry-timing';
 import { boundEntries } from './bench-scan';
 import { anchorKey, composeBook, firstOfQuarter, LARGE } from './results-book-compose';
 import {
@@ -104,12 +105,13 @@ const allRows = (mem: Mem): BookRow[] => [...mem.days.values()].flatMap((x) => x
 
 // ── prices around the result ───────────────────────────────────────────────────────────────────────
 const isoDay = (t: number) => new Date(t < 1e11 ? t * 1000 : t).toISOString().slice(0, 10);
-async function dailyBars(m: BookMarket, t: string): Promise<DayBar[] | null> {
+export async function dailyBars(m: BookMarket, t: string): Promise<Array<DayBar & { l: number }> | null> {
   const { dailySeriesOnce } = await import('./chart-data');
   const s = await dailySeriesOnce(m, t).catch(() => null);
   if (!s?.bars?.length) return null;
-  return s.bars.filter((b) => b.c > 0).map((b) => ({ d: isoDay(b.t + (m === 'IN' && b.t < 1e11 ? 19_800 : 0)), h: b.h, c: b.c }));
+  return s.bars.filter((b) => b.c > 0).map((b) => ({ d: isoDay(b.t + (m === 'IN' && b.t < 1e11 ? 19_800 : 0)), h: b.h, l: b.l, c: b.c }));
 }
+export const bookIndex = (m: BookMarket) => indexCloses(m, MEM[m]);
 async function indexCloses(m: BookMarket, mem: Mem): Promise<Mem['index']> {
   if (mem.index && Date.now() - mem.index.at < 20 * 60_000) return mem.index;
   const [small, big] = await Promise.all([dailyBars(m, INDEX[m].small), dailyBars(m, INDEX[m].big)]);
@@ -124,8 +126,11 @@ async function fillAnchors(m: BookMarket, mem: Mem, rows: BookRow[], px: Readonl
   const store = mem.anchors, last = [...ix.big.keys()].pop() || '';
   // a split or bonus since then makes the kept prices wrong: a very large move is checked against a fresh series once a week
   const suspicious = (r: BookRow, a: Anchor) => { const p = px.get(r.t)?.px; return p > 0 && (p / a.c > 1.9 || p / a.c < 0.55); };
+  const recent = new Date(Date.now() - 35 * DAY).toISOString().slice(0, 10);
   const want = rows.filter((r) => {
     const k = anchorKey(r), a = store[k], tr = mem.tried.get(k);
+    // zzz1472 — good results of the last weeks also need the first-day high and the daily range (entry prices); asked twice at most
+    if (a && a.at == null && a.d >= recent && resultGroup(r, a.x) !== 'OTHER' && (!tr || (tr.n < 2 && Date.now() - tr.at > 6 * 3_600_000))) return true;
     if (a && !(suspicious(r, a) && (!tr || Date.now() - tr.at > 7 * DAY))) return false;
     if (r.fd > last) return false;                                             // no session since
     return !tr || Date.now() - tr.at > Math.min(24, 0.5 * 4 ** tr.n) * 3_600_000 || (!!a && Date.now() - tr.at > 7 * DAY);
@@ -205,7 +210,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   const ix = await indexCloses(m, mem);
   const lastOf = (x?: Map<string, number>) => (x && x.size ? [...x.values()].pop()! : null);
   await yieldToServer();
-  const rows = composeBook({ market: m, rows: newest, snap: px, anchors: mem.anchors || {}, card: (r) => mem.days.get(r.d)?.cards.get(r.t), index: { small: lastOf(ix?.small), big: lastOf(ix?.big) } });
+  const rows = composeBook({ market: m, rows: newest, snap: px, anchors: mem.anchors || {}, card: (r) => mem.days.get(r.d)?.cards.get(r.t), index: { small: lastOf(ix?.small), big: lastOf(ix?.big) }, sessions: ix ? [...ix.big.keys()] : [] });
   await yieldToServer();
 
   // the change log: only on a complete read (a day that could not be read must not look like companies leaving)
@@ -226,7 +231,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
     ok: true, market: m, v: '', builtAt: at, pricesAt: snap?.builtAt ?? null, season: seasonOf(newest), rows, days: dayCounts(newest), log: log.slice(0, 200), since,
     anchors: { have: priced, want: newest.length }, unread: mem.unread,
   };
-  answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}`))}`;
+  answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}`))}`;
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 
