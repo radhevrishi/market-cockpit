@@ -415,7 +415,7 @@ export function listItem(x: BookItem): ListItem {
     t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, gd: x.gd,
     pq: isTop(x.tier) && x.pq.length > 2 ? x.pq.slice(-8) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
     ph: x.ph, pts: x.pts, px: x.l?.px, chg: x.l?.chg, st: x.l?.st, en: x.l?.en, enl: x.l?.enl, rs: x.l?.rs, ok: x.ok, miss: x.miss.length ? x.miss : null,
-    el: entryLabel(x.et), es: entryLabel(x.et) ? x.et!.step : null,
+    ...(x.ph !== 'FADE' && entryLabel(x.et) ? { el: entryLabel(x.et), es: x.et!.step } : {}),
   };
   for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
   return o as unknown as ListItem;

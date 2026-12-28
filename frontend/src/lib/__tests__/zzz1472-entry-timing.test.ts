@@ -28,6 +28,10 @@ describe('zzz1472 entry timing', () => {
     assert.equal(stepOf(l, 106, 20), 'PULL'); assert.equal(stepOf(l, 106, 21), 'OVER'); assert.equal(stepOf(l, 90, 30), 'GIVEN');
     assert.equal(levelsOf({ ...a, at: null }), null); assert.equal(levelsOf(null), null);
   });
+  it('after a weak first day the tested pullback price stays usable', () => {
+    const l = levelsOf({ ...a, b: 156.14, c: 150.96, hi: 159.7, at: 9.71 })!;
+    assert.ok(l.floor < l.pull); assert.equal(stepOf(l, 141, 5), 'PULL'); assert.equal(stepOf(l, 136, 5), 'GIVEN');
+  });
   it('groups are the groups of the test', () => {
     const g = (sg: number | null, pg: number | null, x: number | null, turn: any = null) => resultGroup({ sg, pg, turn }, x);
     assert.equal(g(15, 25, 3), 'STRONG_UP'); assert.equal(g(15, 25, 2.9), 'GOOD'); assert.equal(g(14.9, 80, 9), 'OTHER'); assert.equal(g(20, null, 9), 'OTHER');
@@ -52,9 +56,9 @@ describe('zzz1472 entry timing', () => {
   });
   it('when the pullback and the new high came', () => {
     const b = bars(60, (i) => (i <= 30 ? flat(i) : i === 31 ? { h: 112, l: 104, c: 110 } : i === 34 ? { h: 109, l: 105.5, c: 108 } : i === 40 ? { h: 115, l: 111, c: 113 } : { h: 111, l: 108, c: 110 }));
-    const p = pathOf(b, { d: day(31), b: 100, first: 110, pull: 106, high: 112, atr: 4 });
+    const p = pathOf(b, { d: day(31), b: 100, first: 110, pull: 106, high: 112, atr: 4, floor: 97 });
     assert.equal(p.pullOn, day(34)); assert.equal(p.highOn, day(40)); assert.ok(p.ema21! > 100);
-    assert.deepEqual(pathOf(b, { d: '2030-01-01', b: 1, first: 1, pull: 1, high: 1, atr: 1 }).pullOn, null);
+    assert.deepEqual(pathOf(b, { d: '2030-01-01', b: 1, first: 1, pull: 1, high: 1, atr: 1, floor: 1 }).pullOn, null);
   });
   it('newest news decides; a raise with the result counts as a raise in the USA only', () => {
     const n = (on: 'result' | 'raise', date: string) => ({ t: 'X', c: 'X', on, date, tm: null, tier: null, mc: 1, group: () => 'GOOD' as const });

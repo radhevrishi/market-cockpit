@@ -19,19 +19,21 @@ export const ENTRY_WINDOW = 20;
 export type EntryGroup = 'STRONG_UP' | 'GOOD' | 'OTHER' | 'RAISE' | 'RAISE_IN';
 export type EntryStep = 'PULL' | 'FIRST' | 'ABOVE' | 'RAN' | 'GIVEN' | 'OVER';
 export const STEP: Record<EntryStep, { label: string; short: string; tone: 'good' | 'ok' | 'warn' | 'bad' | 'dim'; note: string }> = {
-  PULL: { label: 'At the pullback price', short: 'Pullback price', tone: 'good', note: 'At least one average daily range below the first-day close, and the jump is not given back.' },
+  PULL: { label: 'At the pullback price', short: 'Pullback price', tone: 'good', note: 'At least one average daily range below the first-day close, and not under the old price.' },
   FIRST: { label: 'Near the first-day price', short: 'First-day price', tone: 'good', note: 'Within half an average daily range of the first-day close.' },
   ABOVE: { label: 'Above the first-day price', short: 'Above it', tone: 'ok', note: 'Up to one and a half average daily ranges above the first-day close.' },
   RAN: { label: 'Already ran', short: 'Ran already', tone: 'warn', note: 'More than one and a half average daily ranges above the first-day close. Buying here is not what was tested.' },
-  GIVEN: { label: 'Jump given back', short: 'Given back', tone: 'bad', note: 'More than 3% below the price before the news.' },
+  GIVEN: { label: 'Under the price before the news', short: 'Under the old price', tone: 'bad', note: 'More than 3% below the price before the news, and below the pullback price.' },
   OVER: { label: 'Entry time is over', short: 'Over', tone: 'dim', note: 'More than 20 sessions since the first day. The news is no longer a reason to time a buy.' },
 };
 
-export interface EntryLevels { /** first session on the news */ d: string; /** close before */ b: number; /** first-day close */ first: number; /** pullback */ pull: number; /** first-day high */ high: number; /** average daily range */ atr: number }
+export interface EntryLevels { /** first session on the news */ d: string; /** close before */ b: number; /** first-day close */ first: number; /** pullback */ pull: number; /** first-day high */ high: number; /** average daily range */ atr: number; /** under this the news no longer holds the price */ floor: number }
 const r2 = (v: number) => Math.round(v * 100) / 100;
 export function levelsOf(a: Anchor | null | undefined): EntryLevels | null {
   if (!a || !(a.at! > 0) || !(a.hi! > 0) || !(a.c > 0)) return null;
-  return { d: a.d, b: a.b, first: a.c, pull: r2(Math.max(a.c - a.at!, a.c * 0.5)), high: a.hi!, atr: a.at! };
+  const pull = r2(Math.max(a.c - a.at!, a.c * 0.5));
+  // 3% under the old price; after a weak first day the tested pullback lies lower still, so the floor must stay under it
+  return { d: a.d, b: a.b, first: a.c, pull, high: a.hi!, atr: a.at!, floor: r2(Math.min(a.b * 0.97, pull - a.at! / 2)) };
 }
 
 /** The groups of the test. A good result: sales up 15% or more, and profit up 25% or more or a loss turned into a profit. */
@@ -43,7 +45,7 @@ export const raiseGroup = (m: BookMarket): EntryGroup => (m === 'US' ? 'RAISE' :
 
 /** Where the price stands. `n` = sessions since the first day. */
 export function stepOf(l: EntryLevels, px: number, n: number | null): EntryStep {
-  if (px < l.b * 0.97) return 'GIVEN';
+  if (px < l.floor) return 'GIVEN';
   if (n != null && n > ENTRY_WINDOW) return 'OVER';
   const k = (px - l.first) / l.atr;
   return k <= -1 ? 'PULL' : k <= 0.5 ? 'FIRST' : k <= 1.5 ? 'ABOVE' : 'RAN';
@@ -92,7 +94,7 @@ export function entryWords(g: EntryGroup, m: BookMarket): EntryWords {
 
 /** One sentence for today's price: the plan only while the price fits it. */
 export function entryHeadline(g: EntryGroup, m: BookMarket, step: EntryStep): string {
-  if (step === 'GIVEN') return 'No entry: the jump is given back';
+  if (step === 'GIVEN') return 'No entry: under the price before the news';
   if (step === 'OVER') return 'Too late to time a buy on this news';
   if (g === 'OTHER') return entryWords(g, m).head;
   if (step === 'RAN') return 'Do not chase: wait for the first-day price or lower';
