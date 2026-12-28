@@ -19,6 +19,8 @@ import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
 import CashEntry from './CashEntry';
 import { Scorecard, Mirror, Links } from './CheckYourself';
 import { useDecisions } from './useDecisions';
+import ActionList, { inScope, useActionList } from '@/components/action-list/ActionList';   // zzz1474
+import { ACT_WORD, sentence, splitRows } from '@/lib/action-list';
 import { waitingRisk } from '@/lib/screener/sell-history';
 import { independentSources, SOURCE_WORD } from '@/lib/evidence-sources';
 import { alertsOf, thesisKey, type ThesisAlert } from '@/lib/thesis-check';
@@ -519,8 +521,12 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     return orderActions(out);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exitAlerts, gradesShown, soonHeld, eurOf, px, reasons, mk]);
-  const actionItems = useMemo(() => allActions.filter(isToday), [allActions]);
-  const openSells = useMemo(() => allActions.filter((x) => !isToday(x)), [allActions]);
+  // zzz1474 — the daily action list decides; the event list above only stands in when the server could not work it out
+  const plan = useActionList();
+  const planRows = useMemo(() => (plan.list ? splitRows(inScope(plan.list.rows, mk), plan.decided) : null), [plan.list, plan.decided, mk]);
+  const asAction = (r: import('@/lib/action-list').ActionRow) => ({ act: (r.act === 'SELL' ? (r.old ? 'SELL_OPEN' : 'SELL_NEW') : 'WARN') as ActKind, eur: r.eur || null, key: r.id, kind: ACT_WORD[r.act], m: r.m as Mk, sym: r.t, head: r.todo, right: '', color: 'var(--mc-text-1)', sub: sentence(r.why), href: r.href });
+  const actionItems = useMemo(() => (planRows ? planRows.today.map(asAction) : allActions.filter(isToday)), [allActions, planRows]);
+  const openSells = useMemo(() => (planRows ? planRows.old.map(asAction) : allActions.filter((x) => !isToday(x))), [allActions, planRows]);
   const gaps = useMemo(() => gateProblems(Object.values(gates)).filter((g) => mk === 'BOTH' || !/^(US|India)/.test(g.source) || g.source.startsWith(mk === 'IN' ? 'India' : 'US')), [gates, mk]);
   const actionCount = actionItems.length;
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -528,7 +534,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [sellTab, setSellTab] = useState<'rule' | 'dead'>('rule');
   useEffect(() => { try { if (localStorage.getItem('mc:home:sell-tab:v1') === 'dead') setSellTab('dead'); } catch { /* ignore */ } }, []);
   const pickSellTab = (t: 'rule' | 'dead') => { setSellTab(t); try { localStorage.setItem('mc:home:sell-tab:v1', t); } catch { /* ignore */ } };
-  const actionsReady = held != null && exits != null && grades != null && soon != null && usResults != null && reasons != null;
+  const actionsReady = plan.state !== 'loading' && held != null && exits != null && grades != null && soon != null && usResults != null && reasons != null;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (actionsReady) setDockBadge(actionCount); }, [actionsReady, actionCount]);
   // zzz1428 — one small record of this page (offline page, past days, glance, ⌘K answers, briefing PDF). Written only once everything
@@ -597,7 +603,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         </div>
         {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => window.location.reload()} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
-        {actionCount ? (
+        {plan.list || plan.state === 'loading' ? <ActionList read={plan} scope={mk} open={actionsOpen} /> : actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
             <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
               The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: new sell signals (last 3 sessions) and warnings, holdings whose reason to own them broke, holdings that reported in the last 3 days, and holdings reporting within 2 days. Biggest money first inside each group.

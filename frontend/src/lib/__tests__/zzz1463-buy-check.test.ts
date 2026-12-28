@@ -43,5 +43,5 @@ test('a twin is named as a warning and never lowers the size line; the bad day i
 });
 test('wiring: one check on Home, Command Center and the Company page; the sell line comes from the one exit rule', () => {
   const f = (p: string) => readFileSync(p, 'utf8'); assert.match(f('src/app/(dashboard)/_home/BookRisk.tsx'), /<BuyCheck /); assert.match(f('src/components/command-center/ControlPanel.tsx'), /<BuyResult c=/); assert.match(f('src/components/evidence/EvidencePage.tsx'), /<BuyCheck sym=/);
-  assert.match(f('src/app/api/v1/portfolio/home-risk/route.ts'), /exitReadOf/); assert.match(f('src/app/api/v1/exit-rule/route.ts'), /exitReadOf/); assert.doesNotMatch(f('src/components/portfolio/BuyCheck.tsx'), /\b(BUY|SELL|ACCUMULATE)\b/);
+  assert.match(f('src/lib/home-risk-server.ts'), /exitReadOf/); assert.match(f('src/app/api/v1/exit-rule/route.ts'), /exitReadOf/); assert.doesNotMatch(f('src/components/portfolio/BuyCheck.tsx'), /\b(BUY|SELL|ACCUMULATE)\b/);
 });

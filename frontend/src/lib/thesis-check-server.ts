@@ -19,7 +19,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const norm = (s: unknown) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 interface Held { m: Mk; t: string; qty: number; n?: string }
 
-async function readHeld(m: Mk): Promise<{ held: Held[]; left: string[] }> {
+export async function readHeld(m: Mk): Promise<{ held: Held[]; left: string[] }> {
   const add = (xs: Held[]) => { const by = new Map<string, Held>(); for (const x of xs) { const p = by.get(x.t); if (p) p.qty += x.qty; else by.set(x.t, { ...x }); } return [...by.values()]; };
   if (m === 'US') {
     const { readUsBook, US_BOOK_OWNER } = await import('./us-book-store'), r = await readUsBook(US_BOOK_OWNER);

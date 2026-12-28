@@ -18,6 +18,7 @@ export const LR_LISTS: Record<string, { name: string; warn?: boolean }> = {
   'mb:top': { name: 'Multibagger grade A+ or A' }, 'mb:low': { name: 'Multibagger grade D', warn: true },
   'wr:good': { name: 'Warrants: Strong or Good' }, 'wr:risk': { name: 'Warrants: Red flag', warn: true },
   infl: { name: 'Companies in industries with a strong signal' },
+  'act:buy': { name: 'Daily action list: buy or add' }, 'act:sell': { name: 'Daily action list: sell or trim', warn: true },   // zzz1474
 };
 export const lrKey = (m: LrMarket) => `list-record:v1:${m}`;
 

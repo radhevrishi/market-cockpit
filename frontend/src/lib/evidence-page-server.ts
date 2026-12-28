@@ -51,7 +51,7 @@ export async function buildEvidence(m: Mkt, ticker: string, now = new Date()): P
     read('list record', 6_000, async () => {
       const [{ LR_LISTS, lrKey }, ] = [await import('./list-record')];
       const s = await kvGet<import('./list-record').LrStore>(lrKey(m));
-      return Object.entries(s?.lists || {}).flatMap(([id, l]) => { const def = LR_LISTS[id], hit = l.filter((r) => r.t.toUpperCase() === t).pop(); return def && hit ? [{ name: def.name, warn: !!def.warn, since: hit.d }] : []; });
+      return Object.entries(s?.lists || {}).flatMap(([id, l]) => { const def = id.startsWith('act:') ? undefined : LR_LISTS[id] /* the action list holds his own shares: never on a company page */, hit = l.filter((r) => r.t.toUpperCase() === t).pop(); return def && hit ? [{ name: def.name, warn: !!def.warn, since: hit.d }] : []; });
     }),
     read('Raise board', 8_000, async () => {
       const [{ readBoard }, { changeText, KIND_WORD }] = await Promise.all([import('./guidance-board/server'), import('./guidance-board/view')]);

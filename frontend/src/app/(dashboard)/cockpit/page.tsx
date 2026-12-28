@@ -30,6 +30,8 @@ import { passesConvictionFilter, FILTER_DEFAULT, indiaPresetFilters } from '@/li
 import { maEntry, MA_LABEL } from '@/lib/ma-entries';
 import { listAutoValuations } from '@/lib/auto-valuation-store';
 import { thesisKey, type ThesisAlert } from '@/lib/thesis-check';
+import { splitRows } from '@/lib/action-list';
+import ActionList, { inScope, useActionList } from '@/components/action-list/ActionList';   // zzz1474 — the same list as on Home
 
 const C = {
   bg: 'var(--mc-bg-0)', card: 'var(--mc-bg-1)', card2: 'var(--mc-bg-2)', panel: 'var(--mc-bg-3)',
@@ -102,6 +104,7 @@ async function fetchQuoteMap(): Promise<Record<string, { price?: number; chg?: n
 }
 
 export default function CockpitPage() {
+  const plan = useActionList();
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -558,10 +561,11 @@ export default function CockpitPage() {
   }, [visible]);
 
   const actN = grouped.act.length;
+  const planN = plan.list ? splitRows(inScope(plan.list.rows, mkt === 'ALL' ? 'BOTH' : mkt), plan.decided).today.length : null;   // the same number as on Home
   const kpi = useMemo(() => {
     const k = (f: (s: Signal) => boolean) => visible.filter(f).length;
     return [
-      { n: actN, l: 'need a decision', c: actN > 0 ? C.red : C.muted },
+      { n: actN, l: 'signals to decide', c: actN > 0 ? C.red : C.muted },
       { n: k((s) => s.kind === 'MOVE'), l: 'holdings moving hard', c: C.red },
       { n: k((s) => s.kind === 'REPORTED'), l: 'just reported', c: C.text0 },
       { n: k((s) => s.kind === 'UPCOMING'), l: 'report in 14 days', c: C.amber },
@@ -589,10 +593,10 @@ export default function CockpitPage() {
           <div>
             <div style={{ ...MONO, fontSize: 11, letterSpacing: '0.22em', color: C.dim, textTransform: 'uppercase', fontWeight: 600 }}>Daily Action Cockpit</div>
             <h1 style={{ fontSize: 24, fontWeight: 800, margin: '4px 0 0', color: C.text0, letterSpacing: '-0.01em' }}>
-              {loading ? 'Reading your book…' : actN > 0 ? `${actN} decision${actN > 1 ? 's' : ''} need you today` : 'Nothing urgent today'}
+              {planN == null ? (loading || plan.state === 'loading' ? 'Reading your book…' : actN > 0 ? `${actN} decision${actN > 1 ? 's' : ''} need you today` : 'Nothing urgent today') : planN > 0 ? `${planN} thing${planN > 1 ? 's' : ''} need${planN > 1 ? '' : 's'} you today` : 'Nothing to do today'}
             </h1>
             <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
-              Decisions first, then what is moving, then fresh ideas. Built from your holdings, bench, theses, results, themes and valuations.
+              First today’s action list, the same one as on Home. Under it the single signals: what is moving, results, entries and fresh ideas.
               {builtAt && <span style={{ ...MONO, color: C.dim }}> · built {builtAt}</span>}
             </div>
           </div>
@@ -613,6 +617,8 @@ export default function CockpitPage() {
           </div>
         </div>
 
+        {/* zzz1474 — the daily action list, the same one as on Home; the signals under it are the raw material */}
+        <div style={{ margin: '14px 0' }}><ActionList read={plan} scope={mkt === 'ALL' ? 'BOTH' : mkt} /></div>
         {/* KPI strip */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 1, background: C.border, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden', margin: '14px 0 16px' }}>
           {kpi.map((x, i) => (

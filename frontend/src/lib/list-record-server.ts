@@ -103,6 +103,13 @@ export async function listsNow(m: LrMarket, get: Get): Promise<{ lists: Record<s
     const w = buildWarrantRegister(j.filings);
     return { 'wr:good': w.filter((x) => x.verdict === 'STRONG' || x.verdict === 'GOOD').map((x) => x.symbol).filter(small), 'wr:risk': w.filter((x) => x.verdict === 'RISK').map((x) => x.symbol).filter(small) };
   });
+  await part('Action list', async () => {
+    const a = await (await import('./action-list-server')).getActionList({ fresh: true });
+    // an incomplete list is not a record of what the rules said
+    const gap = a.failed.filter((f) => !f.startsWith('sell rule of') || a.checked < a.holdings * 0.9); if (gap.length) throw new Error(`not read: ${gap.map((f) => f.replace(/\d+/g, 'some')).join(', ')}`);
+    const of = (x: readonly string[]) => [...a.rows, ...a.watch].filter((r) => r.m === m && !r.old && x.includes(r.act)).map((r) => r.t);
+    return { 'act:buy': of(['BUY', 'ADD']), 'act:sell': of(['SELL', 'TRIM']) };
+  });
   return { lists, failed };
 }
 
