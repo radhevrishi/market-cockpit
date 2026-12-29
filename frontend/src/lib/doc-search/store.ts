@@ -315,7 +315,10 @@ export async function runIndexJob(opts: { budgetMs?: number } = {}): Promise<Ind
     // 2. meaning vectors for passages that have none
     const m = await embedMode();
     res.mode = m.mode; res.why = m.why;
-    if (m.mode === 'pgvector') res.converted = await convertBytesToVector(deadline);
+    if (m.mode === 'pgvector') {
+      await ensureConversionIndex(deadline);
+      res.converted = await convertBytesToVector(deadline);
+    }
     if (m.mode !== 'off') {
       while (Date.now() < deadline - 20_000) {
         const batch = await dbQuery<{ id: string; body: string; company: string | null; ticker: string | null }>(
@@ -354,11 +357,47 @@ async function writeVectors(ids: number[], vectors: number[][], pgvector: boolea
   }
 }
 
+// The index conversion probe returned zero rows on 393 calls over 16 days, yet scanned search_chunk
+// for ~14 min in aggregate. Its index contains only legacy rows still awaiting conversion (usually empty).
+// Build it from the maintenance job, never from an interactive search. CONCURRENTLY preserves normal writes.
+// Budget and advisory lock prevent a deploy overlap or a busy table from blocking the hourly scheduler.
+const CONVERSION_LOCK_ID = LOCK_ID + 1;
+async function ensureConversionIndex(deadline: number): Promise<void> {
+  if (deadline - Date.now() < 120_000) return;
+  const pool = getPool();
+  if (!pool) return;
+  const c = await pool.connect().catch((e: any) => { console.warn('[doc-search] conversion index connection unavailable:', String(e?.message || e).slice(0, 160)); return null; });
+  if (!c) return;
+  let locked = false;
+  let discard = false;
+  try {
+    locked = !!(await c.query('SELECT pg_try_advisory_lock($1) AS locked', [CONVERSION_LOCK_ID])).rows[0]?.locked;
+    if (!locked) return;
+    const existing = (await c.query(`SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('public.search_chunk_unconverted_idx')`)).rows[0];
+    if (existing) {
+      if (!existing.indisvalid) console.warn('[doc-search] conversion index is invalid; manual repair needed; using existing scan');
+      return;
+    }
+    await c.query("SET statement_timeout = '90s'");
+    try {
+      await c.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS search_chunk_unconverted_idx ON search_chunk (id) WHERE emb IS NOT NULL AND emb_v IS NULL`);
+      console.log('[doc-search] conversion index ready');
+    } finally {
+      try { await c.query('RESET statement_timeout'); } catch { discard = true; }
+    }
+  } catch (e: any) {
+    console.warn('[doc-search] conversion index unavailable; using existing scan:', String(e?.message || e).slice(0, 160));
+  } finally {
+    if (locked) try { await c.query('SELECT pg_advisory_unlock($1)', [CONVERSION_LOCK_ID]); } catch { discard = true; }
+    c.release(discard ? new Error('search conversion index session cleanup failed') : undefined);
+  }
+}
+
 /** pgvector arrived after vectors were stored as bytes: move them over (free — no API call). */
 async function convertBytesToVector(deadline: number): Promise<number> {
   let n = 0;
   while (Date.now() < deadline - 60_000) {
-    const rows = await dbQuery<{ id: string; emb: Buffer }>(`SELECT id, emb FROM search_chunk WHERE emb IS NOT NULL AND emb_v IS NULL LIMIT 500`).catch(() => []);
+    const rows = await dbQuery<{ id: string; emb: Buffer }>(`SELECT id, emb FROM search_chunk WHERE emb IS NOT NULL AND emb_v IS NULL ORDER BY id LIMIT 500`).catch(() => []);
     if (!rows.length) break;
     const ok = rows.map((r) => ({ id: Number(r.id), v: decodeVector(r.emb) })).filter((x) => x.v && x.v.length === EMBED_DIMS);
     if (!ok.length) break;
