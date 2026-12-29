@@ -10,6 +10,8 @@ import { companyDocs, type Docs } from './bets-docs';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
 
 export const betsKey = (m: BetMarket) => `bets:v${BETS_V}:${m}`;
+/** A figure for "Q3 2026" stated after that quarter ended: the source gave the filing's quarter, not the period of the figure, so the period is left out. */
+const pastQuarter = (t: string, d: string | null): string => t.replace(/ Q([1-4]) (20\d\d)(?=:)/, (z, q, y) => (d && Date.parse(d) > Date.UTC(+y, +q * 3, 20) ? '' : z));
 export const rawKey = (m: BetMarket) => `bets-texts:v1:${m}`;
 const INDEX: Record<BetMarket, string> = { IN: 'NIFTYBEES', US: 'SPY' };
 const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
@@ -85,7 +87,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant>();
     for (const p of (await capexBoard(m)).projects) {
       const t = bare(p.ticker), done = /commission|running|operat|complete/i.test(STAGE_WORD[p.stage] ?? String(p.stage));
-      if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New capacity, product not named: '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
+      if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New capacity (product not stated): '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
         amt: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, src: 'capex tracker', url: p.events[0]?.url ?? null, own: true });
       if (by.has(t)) continue;
       by.set(t, { stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
@@ -115,7 +117,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     const care = /hospital|healthcare service|nursing|diagnos/i.test(ind ?? ''), wide = mk?.theme ?? tg?.theme.get(t) ?? T.themeOf([], ind, r.n).theme, spend = wide && SPENDING.has(wide) && !(care && wide.startsWith('Pharma')) ? wide : null;
     const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
     const ready: Cat[] = [...(plantCats.get(t) ?? [])];
-    if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${rs.change}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
+    if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${pastQuarter(rs.change, rs.d)}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
     return { book: book?.get(t) ?? null, raise: rs, plant: plant?.get(t) ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
       theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
   } };

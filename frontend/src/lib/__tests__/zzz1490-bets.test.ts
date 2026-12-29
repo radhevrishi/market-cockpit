@@ -124,3 +124,16 @@ test('zzz1494: several orders of a period are named as a total and never a full 
 test('zzz1494: a breakout that fell back just under the pivot and one that fell far are different states', () => {
   assert.equal(chanceKey('yes', 'FAILED', -2, false), 'yes|back'); assert.equal(chanceKey('yes', 'FAILED', -6, false), 'yes|fell'); assert.equal(chanceKey('yes', 'MISSED', 12, false), 'yes|gone');
 });
+test('zzz1494: an order over several years is compared with one year of sales', () => {
+  const d = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10), x = (text: string, sales: number) => catOf({ text, d, src: 'exchange filing', url: null, own: true }, 'IN', sales, 9000)!;
+  const h = x('Happy Forgings gets global OEM mandate for heavy forged components; OEM invests ₹31 Cr; ~₹500–550 Cr cumulative order (CY2028–2033).', 1765);
+  assert.equal(h.pct, 5.2); assert.equal(catFull(h, Date.now()), false);
+  const o = x('Olectra arm Evey gets BMTC LOA for 700 electric buses; ~₹800 Cr supply order, 20-month delivery.', 2580); assert.equal(o.pct, 19);
+});
+test('zzz1494: talk about an order book, collections or costs is no event; a finished takeover is', () => {
+  const x = (text: string, src = 'earnings call') => catOf({ text, d: '2026-11-01', src, url: null, own: true }, 'IN', 1000, 9000, Date.parse('2026-12-29'));
+  assert.equal(x('We have secured some ₹80 crores of business out of this ₹950 crores order books'), null);
+  assert.equal(x('The machinery costs increased by about 25% with the capacity'), null);
+  assert.equal(x('We added 116 new contracts and collections were the highest at ₹4,285 Cr')!.pct, null);
+  assert.equal(x('The acquisition of Owen Springs Limited, approved by the Board on 24 July 2026, was completed on 1 September 2026.', 'investor presentation')!.done, true);
+});
