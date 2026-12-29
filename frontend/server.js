@@ -10,6 +10,7 @@
 // Set COMPRESS=0 to switch our compression off (emergency kill-switch).
 
 const http = require('node:http');
+const { getHeapStatistics } = require('node:v8');
 const next = require('next');
 const { attachCompression } = require('./compress-policy');
 
@@ -46,6 +47,7 @@ app
 
     server.listen(port, () => {
       console.log(`  ▲ Next.js production server (compression ${compressOn ? 'br/gzip' : 'off'}) on port ${port}`);
+      console.log('[runtime-memory]', JSON.stringify({ role: process.env.MC_ROLE === 'job-worker' ? 'worker' : 'web', heapLimitMb: Math.round(getHeapStatistics().heap_size_limit / 1048576) }));
     });
 
     let shuttingDown = false;

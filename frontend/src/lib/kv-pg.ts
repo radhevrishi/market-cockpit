@@ -12,6 +12,7 @@
  * Own small connection pool (KV_PG_POOL, default 6) so key-value traffic never starves the rest of the database work.
  */
 import type { Pool, PoolClient } from 'pg';
+import { pgIdleTimeoutMillis, pgApplicationName } from './pg-pool-policy';
 
 export const KV_PG_DDL = [
   `CREATE TABLE IF NOT EXISTS kv_store (k text PRIMARY KEY, v text NOT NULL, exp timestamptz)`,
@@ -111,7 +112,8 @@ export class PgKv {
     const pool = new Pool({
       connectionString: url,
       max: Math.max(2, Number(process.env.KV_PG_POOL) || 6),
-      idleTimeoutMillis: 10 * 60_000,
+      idleTimeoutMillis: pgIdleTimeoutMillis(),
+      application_name: pgApplicationName('kv'),
       keepAlive: true,
       connectionTimeoutMillis: 8_000,
       statement_timeout: 20_000,

@@ -53,7 +53,9 @@ export function startMemSampler(): void {
         // GitHub / Cloudflare writes bypass this process and are NOT included.
         if (process.env.NODE_ENV === 'production') {
           const u = kvUsageSnapshot();
-          console.log('[cost-watch]', JSON.stringify({ at: sample.at, rssMb: sample.rss, heapMb: sample.heapUsed,
+          const dbPool = (await import('./db')).dbPoolStats();
+          const kvPool = await (await import('./kv-pg')).pgKv()?.poolStats();
+          console.log('[cost-watch]', JSON.stringify({ at: sample.at, rssMb: sample.rss, heapMb: sample.heapUsed, workerRssMb: sample.workerRss ?? 0, dbPool, kvPool: kvPool ?? null,
             kvCommandsSinceBoot: u.commands, kvPerDayAtRate: u.perDayAtThisRate,
             topKvSources48h: u.topSources48h.slice(0, 6), activeHeavyJobs: sample.jobs, kvPinnedMb:sample.kvPinnedMb,kvRetainedMb:sample.kvRetainedMb,kvExpiredPruned:sample.kvExpiredPruned, swr: (await import('./swr-cache')).swrMemoryStats(), heapAfterGcMb: sample.heapAfterGc ?? null, loop: sample.loop ?? null }));
         }
