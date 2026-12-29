@@ -4,6 +4,7 @@
 // keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
 // owner's database, so the same screen opens on another device.
 import ScreenProof from '@/components/ScreenProof';
+import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
@@ -666,7 +667,7 @@ export default function CommandCenter() {
     void navigator.clipboard.writeText(txt).then(()=>{ setCopied(true); setTimeout(()=>setCopied(false),1500); },()=>{window.prompt('Copy these symbols',txt);});
   };
   const [copied, setCopied] = useState(false);
-  const [desk,setDesk] = useState(false);
+  const [desk,setDesk] = useState<number|null>(null);
 
   const screenOptions = useMemo(() => {
     const mine = saved.filter((s) => s.market === m);
@@ -749,6 +750,17 @@ export default function CommandCenter() {
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
   // zzz1479: a list width chosen on a wide screen must leave room for the chart on a narrower one (it was squeezed to about 190 px)
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
+  const reviewRows = useMemo(()=>commoditiesMode ? [] : sorted.filter(selectable).map(r=>{
+              const risk=readForensic(r,m), vol=volumeOf(r);
+              return {t:r.t,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
+                buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
+                volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
+            }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commoditiesMode, sorted, m, ranks, buyOf, businessOf, tableVolume, volumeReports, volumeCut, ibdLeaders, ibdReference, marketRowsByTicker]);
+  const buckets = ['Risk','Aligned','Demand','Incomplete'];
+  const totals = [0,0,0,0];
+  for (const row of reviewRows) {const i=buckets.indexOf(focusOf(row));if(i>=0)totals[i]++}
   const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
@@ -894,14 +906,14 @@ export default function CommandCenter() {
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
             {convergence && evidence && <details style={{marginTop:4}}><summary style={{cursor:'pointer'}}>Screen analytics · {evidence.hits.size} unique matches → {ranked.length} Prime candidates</summary><div style={{maxHeight:240,overflow:'auto'}}><table className="mc-cc-tbl"><thead><tr><th>Screen</th><th>Family</th><th className="n">Matches</th><th className="n">Prime</th></tr></thead><tbody>{evidence.coverage.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.family??'Context'}</td><td className="n">{s.matched}</td><td className="n">{ranked.filter(c=>c.hits.some(h=>h.id===s.id)).length}</td></tr>)}</tbody></table><small>Snapshot counts, not unique votes. Empty screens excluded. Prime counts are before optional table filters; names can occur in multiple screens.</small></div></details>}
           </div>
-          {desk && <ReviewDesk market={m} stamp={priceAt} close={()=>setDesk(false)}
-            pick={t=>{setDesk(false);setSym({t,m});showChart()}}
-            rows={sorted.filter(selectable).map(r=>{
-              const risk=readForensic(r,m), vol=volumeOf(r);
-              return {t:r.t,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
-                buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
-                volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
-            })}/>}
+          {reviewRows.length>0 && <div className="cc-pulse" aria-label="Review filtered companies">
+            {buckets.map((name,i)=><button type="button" key={name} aria-haspopup="dialog" title={'Review '+name.toLowerCase()+' companies'} onClick={()=>setDesk(i+1)}>
+              <span>{name}</span> <b>{totals[i]}</b>
+              <i style={{width:100*totals[i]/reviewRows.length+'%',background:['#df684e','#14957e','#5084d8','#a69673'][i]}}/>
+            </button>)}
+          </div>}
+          {desk!==null && <ReviewDesk initial={desk} market={m} stamp={priceAt} close={()=>setDesk(null)}
+            pick={t=>{setDesk(null);setSym({t,m});showChart()}} rows={reviewRows}/>}
           <div className="mc-cc-count">
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
@@ -910,7 +922,7 @@ export default function CommandCenter() {
             {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
-            {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(true)} disabled={!sorted.length}>Review</button>}
+            {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(0)} disabled={!reviewRows.length}>Review</button>}
             <button type="button" className="mc-cc-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>Filters{filtersOn ? ` (${filtersOn} on)` : ''} {filtersOpen ? '▴' : '▾'}</button>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
             {listFull && sym && sym.m === m && <button type="button" className="mc-cc-btn" onClick={showChart} title="Leaves full screen and shows this company's chart. A double click on a row does the same.">Chart of {sym.t}</button>}
@@ -1114,6 +1126,10 @@ const CC_CSS = `
 .mc-cc-btn { border: 1px solid var(--mc-border-2); background: var(--mc-bg-0); color: var(--mc-text-0); border-radius: 6px; font-size: 12px; padding: 2px 9px; cursor: pointer; }
 .mc-cc-btn:disabled { opacity: .45; cursor: default; }
 .mc-cc-err { color: #c0392b; font-size: 12.5px; }
+.cc-pulse{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 6px;flex:none}
+.cc-pulse button{font:11px system-ui;cursor:pointer;background:var(--mc-bg-1);color:inherit;border:1px solid var(--mc-border-3);border-radius:6px;position:relative;padding:4px 1px 6px;overflow:hidden}
+.cc-pulse button:hover,.cc-pulse button:focus-visible{border-color:#14957e}
+.cc-pulse b{font-size:14px;font-variant-numeric:tabular-nums}.cc-pulse i{position:absolute;bottom:0;left:0;height:3px}
 .mc-cc-list { flex: 1; overflow: auto; min-height: 0; outline: none; border-top: 1px solid var(--mc-border-3); }
 .mc-cc-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .mc-cc-tbl th { position: sticky; top: 0; background: var(--mc-bg-1, var(--mc-bg-0)); text-align: left; font-weight: 650; color: var(--mc-text-3); font-size: 11.5px; padding: 5px 6px; border-bottom: 1px solid var(--mc-border-2); z-index: 1; }
