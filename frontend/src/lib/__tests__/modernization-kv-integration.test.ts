@@ -17,7 +17,8 @@ function runKv(body: string, configured = false) {
     const source = readFileSync(fileURLToPath(new URL('../kv.ts', import.meta.url)), 'utf8');
     writeFileSync(join(root, 'kv.ts'), source.replace("from './kv-memory'", "from './kv-memory.ts'").replace("from './kv-versioned'", "from './kv-versioned.ts'").replace("from './kv-read-cache'", "from './kv-read-cache.ts'").replace("from './kv-pg'", "from './kv-pg.ts'").replace("from './graded-dirty'", "from './graded-dirty.ts'"));
     copyFileSync(fileURLToPath(new URL('../graded-dirty.ts', import.meta.url)), join(root, 'graded-dirty.ts'));   // zzz1455
-    copyFileSync(fileURLToPath(new URL('../kv-pg.ts', import.meta.url)), join(root, 'kv-pg.ts'));   // zzz1230
+    writeFileSync(join(root, 'kv-pg.ts'), readFileSync(new URL('../kv-pg.ts', import.meta.url), 'utf8').replace("from './pg-pool-policy'", "from './pg-pool-policy.ts'"));
+    copyFileSync(fileURLToPath(new URL('../pg-pool-policy.ts', import.meta.url)), join(root, 'pg-pool-policy.ts'));
     copyFileSync(fileURLToPath(new URL('../kv-read-cache.ts', import.meta.url)), join(root, 'kv-read-cache.ts'));
     copyFileSync(fileURLToPath(new URL('../kv-memory.ts', import.meta.url)), join(root, 'kv-memory.ts'));
     copyFileSync(fileURLToPath(new URL('../kv-versioned.ts', import.meta.url)), join(root, 'kv-versioned.ts'));
