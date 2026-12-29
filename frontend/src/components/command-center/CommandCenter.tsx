@@ -4,6 +4,7 @@
 // keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
 // owner's database, so the same screen opens on another device.
 import ScreenProof from '@/components/ScreenProof';
+import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NavLink from '@/components/NavLink';
 import WhyMissing from '@/components/WhyMissing';   // zzz1415
@@ -661,10 +662,11 @@ export default function CommandCenter() {
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
     const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
-    navigator.clipboard?.writeText(txt).catch(() => { /* clipboard blocked */ });
-    setCopied(true); setTimeout(() => setCopied(false), 1500);
+    if (!navigator.clipboard?.writeText) { window.prompt('Copy these symbols',txt); return; }
+    void navigator.clipboard.writeText(txt).then(()=>{ setCopied(true); setTimeout(()=>setCopied(false),1500); },()=>{window.prompt('Copy these symbols',txt);});
   };
   const [copied, setCopied] = useState(false);
+  const [desk,setDesk] = useState(false);
 
   const screenOptions = useMemo(() => {
     const mine = saved.filter((s) => s.market === m);
@@ -892,6 +894,14 @@ export default function CommandCenter() {
             {ccScreen?.live && open && !liveNow && <> Reading live prices…</>}
             {convergence && evidence && <details style={{marginTop:4}}><summary style={{cursor:'pointer'}}>Screen analytics · {evidence.hits.size} unique matches → {ranked.length} Prime candidates</summary><div style={{maxHeight:240,overflow:'auto'}}><table className="mc-cc-tbl"><thead><tr><th>Screen</th><th>Family</th><th className="n">Matches</th><th className="n">Prime</th></tr></thead><tbody>{evidence.coverage.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.family??'Context'}</td><td className="n">{s.matched}</td><td className="n">{ranked.filter(c=>c.hits.some(h=>h.id===s.id)).length}</td></tr>)}</tbody></table><small>Snapshot counts, not unique votes. Empty screens excluded. Prime counts are before optional table filters; names can occur in multiple screens.</small></div></details>}
           </div>
+          {desk && <ReviewDesk market={m} stamp={priceAt} close={()=>setDesk(false)}
+            pick={t=>{setDesk(false);setSym({t,m});showChart()}}
+            rows={sorted.filter(selectable).map(r=>{
+              const risk=readForensic(r,m), vol=volumeOf(r);
+              return {t:r.t,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
+                buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
+                volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
+            })}/>}
           <div className="mc-cc-count">
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
@@ -900,6 +910,7 @@ export default function CommandCenter() {
             {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
+            {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(true)} disabled={!sorted.length}>Review</button>}
             <button type="button" className="mc-cc-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>Filters{filtersOn ? ` (${filtersOn} on)` : ''} {filtersOpen ? '▴' : '▾'}</button>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
             {listFull && sym && sym.m === m && <button type="button" className="mc-cc-btn" onClick={showChart} title="Leaves full screen and shows this company's chart. A double click on a row does the same.">Chart of {sym.t}</button>}
@@ -1228,3 +1239,4 @@ function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): 
     return { ...x, tip: `${x.tip?.replace(/ — not in our data for this company$/, '') || x.k} — ${why}` };
   });
 }
+
