@@ -1,10 +1,12 @@
 // zzz1490 — server part of "Multibagger Bets": collects what the other tabs already hold for every small and mid cap, asks the company questions
 // first and reads the chart only where they leave a chance (plus the strongest charts, for "leave alone"). Stored data and free daily prices, no AI.
-// Written by the jobs bets-in / bets-us after each session → KV bets:v2:<market>.
+// Written by the jobs bets-in / bets-us after each session → KV bets:v3:<market>.
 import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
 import { cleanFilingLine } from './filing-text';
-import { answer, BETS_V, MIN_CORE, namesEvent, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
+import { answer, BETS_V, MIN_CORE, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
+import { catOf, catsOf, type Cat, type Raw } from './bets-catalyst';
+import { companyDocs, type Docs } from './bets-docs';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
 
 export const betsKey = (m: BetMarket) => `bets:v${BETS_V}:${m}`;
@@ -26,12 +28,20 @@ export async function betBars(m: BetMarket, t: string): Promise<DayBar[] | null>
   return bars.filter((b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0).slice(-640).map((b) => ({ d: isoDay(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }));
 }
 
-type Parts = Pick<BetIn, 'book' | 'theme' | 'event' | 'raise' | 'guide' | 'ladder' | 'plant'>;
+type Parts = Pick<BetIn, 'book' | 'theme' | 'raise' | 'guide' | 'ladder' | 'plant'> & { raw: Raw[]; ready: Cat[] };
+/** Long-running spending themes for the Tailwind question. Narrower than the list of the gainers page, which also calls refineries and all chemicals structural. */
+const SPENDING = new Set(['AI / data-centre infrastructure', 'Power grid / transformers / T&D', 'Power generation & gas turbines', 'Renewables / solar / storage', 'Defence & aerospace', 'Railways & metro', 'Electronics / EMS / semiconductors', 'Pharma CDMO / API / healthcare']);
+const SPEND_NAME: Record<string, string> = { 'Pharma CDMO / API / healthcare': 'Medicines and their ingredients' };
+/** Where the exchange's industry word misleads: what the company really makes. */
+const MAKES: Record<string, { name: string; theme?: string }> = {
+  'IN:OLECTRA': { name: 'Electric buses' }, 'IN:BEPL': { name: 'Engineering plastics (ABS)' }, 'IN:VADILALIND': { name: 'Ice cream' }, 'IN:SHAILY': { name: 'Precision plastics, injection pens' }, 'IN:SOTL': { name: 'Transformer oils and lubricants' },
+  'IN:HALDYNGL': { name: 'Glass bottles' }, 'IN:MTARTECH': { name: 'Precision parts for nuclear, space and clean energy', theme: 'Power generation & gas turbines' }, 'IN:TANAA': { name: 'Aircraft parts and airfield', theme: 'Defence & aerospace' },
+};
 /** Everything the other tabs know, by ticker. A source that fails is named and leaves its answers open. */
 async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Parts; failed: string[] }> {
   const failed: string[] = [], now = Date.now(), young = (d: string | null | undefined, days: number) => !!d && now - Date.parse(d) < days * 86_400_000;
   const part = async <T,>(name: string, f: () => Promise<T | null>): Promise<T | null> => { try { const v = await f(); if (v == null) failed.push(name); await yieldToServer(); return v; } catch (e) { console.warn(`[bets] ${m} ${name}:`, (e as Error)?.message || e); failed.push(name); return null; } };
-  const T = await import('./transformational/core');
+  const T = await import('./transformational/core'), add = (by: Map<string, Raw[]>, t: string, x: Raw) => { const l = by.get(t); if (l) l.push(x); else by.set(t, [x]); };
 
   const book = await part('results', async () => { const b = await (await import('./results-book-server')).getBook(m); return b ? new Map(b.rows.map((r) => [bare(r.t), { tier: String(r.tier), q: r.q ?? null, fd: r.fd }])) : null; });
   const raise = await part('guidance changes', async () => {
@@ -47,21 +57,36 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     return { by: new Map(v.stocks.map((s) => [bare(s.t), quad(s.th) ?? quad(s.ind)])), ind: (name: string | null) => quad(name ? `ind:${name}` : null) };
   });
   const tg = await part('company events', async () => {
-    const by = new Map<string, { e: NonNullable<BetIn['event']>; rank: number }>(), theme = new Map<string, string>();
-    for (const x of await (await import('./transformational/reviewed')).loadReviewed(90, m)) {
+    const by = new Map<string, Raw[]>(), theme = new Map<string, string>();
+    for (const x of await (await import('./transformational/reviewed')).loadReviewed(200, m)) {
       const t = bare(x.ticker); if (x.theme && x.theme !== T.OTHER_THEME) theme.set(t, x.theme);
       if (x.kind === 'RESULTS' || x.kind === 'GUIDANCE' || x.kind === 'TURNAROUND') continue;
-      const d = (x.eventDate || x.sessionDate).slice(0, 10), pct = x.orderToRevenuePct ?? null, official = x.evidence === 'official', check = !!x.needsCheck, head = cleanFilingLine(T.bestHeadline(x));
-      if (pct == null && !namesEvent(head)) continue;
-      const rank = (check ? 0 : 1000) + (official ? 500 : 0) + (pct != null ? Math.min(pct, 200) : x.strength === 'TRANSFORMATIONAL' ? 40 : x.strength === 'INFLECTION' ? 15 : 0) + Math.max(0, 90 - (now - Date.parse(d)) / 86_400_000) / 10;
-      if (rank > (by.get(t)?.rank ?? -1)) by.set(t, { rank, e: { d, head: cut(head, 170), big: x.strength === 'TRANSFORMATIONAL', pct, official, check, url: x.sourceUrl } });
+      const own = x.evidence === 'official' && !x.needsCheck, pct = own ? x.orderToRevenuePct ?? null : null;
+      add(by, t, { text: T.bestHeadline(x), d: (x.eventDate || x.sessionDate).slice(0, 10), src: x.needsCheck ? 'news, not certain' : own ? 'exchange filing' : 'press', url: x.sourceUrl ?? null, own, pct, of: pct != null ? 'yearly sales' : null });
     }
     return { by, theme };
   });
+  // every text the other tabs keep: radar lines, filings, press releases (USA: 8-K), order and plant sightings
+  const text = await part('stored company texts', async () => {
+    const st = await (await import('./ai-screeners/text-store')).readTextStore(m); if (!st) return null;
+    const by = new Map<string, Raw[]>();
+    for (const [t, l] of Object.entries(st.by)) for (const e of l) if (e.family !== 'GUIDANCE' && e.family !== 'EARNINGS') add(by, bare(t), { text: e.line, d: e.date ? e.date.slice(0, 10) : null, src: m === 'US' ? 'SEC filing' : 'company papers', url: null, own: true });
+    return by;
+  });
+  const filings = m !== 'IN' ? null : await part('exchange filings', async () => {
+    const by = new Map<string, Raw[]>();
+    const q = await (await import('./db')).dbQuery<{ symbol: string; day: string; title: string; text: string | null; url: string | null }>("SELECT symbol, to_char(d,'YYYY-MM-DD') AS day, title, text, url FROM filing_archive WHERE market='IN' AND d > now() - interval '200 days' AND kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT') ORDER BY d DESC LIMIT 20000", []);
+    for (const f of q ?? []) add(by, bare(f.symbol), { text: f.text || f.title, d: f.day, src: 'exchange filing', url: f.url, own: true });
+    return by;
+  });
+  const plantCats = new Map<string, Cat[]>(), put = (by: Map<string, Cat[]>, t: string, x: Cat) => { const l = by.get(t); if (l) l.push(x); else by.set(t, [x]); };
   const plant = await part('new plants', async () => {
     const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant>();
     for (const p of (await capexBoard(m)).projects) {
-      const t = bare(p.ticker); if (by.has(t)) continue;
+      const t = bare(p.ticker), done = /commission|running|operat|complete/i.test(STAGE_WORD[p.stage] ?? String(p.stage));
+      if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New plant: '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
+        amt: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, src: 'capex tracker', url: p.events[0]?.url ?? null, own: true });
+      if (by.has(t)) continue;
       by.set(t, { stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
         product: p.product, use: p.utilisation, due: p.commissioning, delays: p.delays, funding: [...p.funding].map(String), date: p.lastDate, url: p.events[0]?.url ?? null });
     }
@@ -78,11 +103,27 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
   });
   const ladder = await part('transformation ladder', async () => (await import('./ai-screeners/server')).ladderFor(m, rows));
 
+  // how fast each industry sells more, against the middle industry of the market
+  const mid = (a: number[]) => { const q = [...a].sort((x, y) => x - y); return q.length ? q[q.length >> 1] : null; }, inds = new Map<string, number[]>();
+  for (const r of rows) if (typeof r.revTTMYoY === 'number' && r.ind) { const l = inds.get(r.ind); if (l) l.push(r.revTTMYoY); else inds.set(r.ind, [r.revTTMYoY]); }
+  const indG = new Map([...inds].filter(([, v]) => v.length >= 5).map(([k, v]) => [k, mid(v)!])), gAll = mid([...indG.values()]);
+
   return { failed, of: (r) => {
-    const t = bare(r.t), g = rot?.by.get(t) ?? rot?.ind(r.ind ?? null) ?? null, own = tg?.theme.get(t) ?? T.themeOf([], r.ind ?? r.sec ?? null, r.n).theme, name = own && own !== T.OTHER_THEME ? own : null;
-    return { book: book?.get(t) ?? null, raise: raise?.get(t) ?? null, event: tg?.by.get(t)?.e ?? null, plant: plant?.get(t) ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null,
-      theme: name || g ? { name: name ?? g!.name, structural: !!name && T.STRUCTURAL_THEMES.has(name), flow: g?.flow ?? null, x3: g?.x3 ?? null } : null };
+    const t = bare(r.t), ind: string | null = r.ind ?? r.sec ?? null, g = rot?.by.get(t) ?? rot?.ind(r.ind ?? null) ?? null, mk = MAKES[`${m}:${t}`];
+    // a hospital is not a medicine maker, whatever the wide theme says
+    const care = /hospital|healthcare service|nursing|diagnos/i.test(ind ?? ''), wide = mk?.theme ?? tg?.theme.get(t) ?? T.themeOf([], ind, r.n).theme, spend = wide && SPENDING.has(wide) && !(care && wide.startsWith('Pharma')) ? wide : null;
+    const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
+    const ready: Cat[] = [...(plantCats.get(t) ?? [])];
+    if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${rs.change}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
+    return { book: book?.get(t) ?? null, raise: rs, plant: plant?.get(t) ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
+      theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
   } };
+}
+const LOOKED: Record<BetMarket, string[]> = { IN: ['exchange filings', 'the newest earnings call and presentation', 'orders and events', 'the capex tracker', 'guidance changes'], US: ['SEC press releases', 'orders and events', 'the capex tracker', 'guidance changes'] };
+/** all texts of one company → its catalysts */
+function catalysts(m: BetMarket, r: any, raw: Raw[], ready: Cat[]): Cat[] {
+  const mc = typeof r.mc === 'number' ? r.mc : null, sales = mc != null && r.ps > 0 ? mc / r.ps : null;
+  return catsOf([...ready, ...raw.map((x) => catOf(x, m, sales, mc))]);
 }
 
 const running = new Map<BetMarket, Promise<BetsAnswer>>();
@@ -95,19 +136,37 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   const [{ getSnapshot }, { outOfUniverse, isLender, CYCLICAL_RE }] = await Promise.all([import('./screener/snapshot-cache'), import('./ai-screeners/core')]);
   const snap = await getSnapshot(m), rows: any[] = snap?.rows ?? [];
   if (!rows.length) throw new Error('the stock screener has no data yet');
-  const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [];
+  const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [], texts = new Map<string, { raw: Raw[]; ready: Cat[] }>();
   let k = 0;
   for (const r of rows) {
     if (++k % 200 === 0) await yieldToServer();
     const why = outOfUniverse(m, r) ?? (isLender(r.ind ?? r.sec ?? null) ? 'bank or lender' : null);
     if (why) { out[why] = (out[why] ?? 0) + 1; continue; }
-    const x: BetIn = { m, r: { ...r, t: bare(r.t) }, ...C.of(r), cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
-    list.push({ x, b: answer(x) });
+    const { raw, ready, ...known } = C.of(r), row = { ...r, t: bare(r.t) };
+    const x: BetIn = { m, r: row, ...known, cats: catalysts(m, row, raw, ready), looked: LOOKED[m], read: m === 'US' && raw.length > 0, cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
+    texts.set(row.t, { raw, ready }); list.push({ x, b: answer(x) });
   }
   const scored = list.length, clean = list.filter((z) => z.b.co !== 'fail'), open = clean.filter((z) => z.b.core >= MIN_CORE), up = (r: any) => r.px > r.ema50 && r.ema50 > r.ema200;
   // charts that look good on companies that fail: only the most traded, to say "leave alone"
   const tempting = list.filter((z) => z.b.co === 'fail' && up(z.x.r)).sort((a, b) => (b.b.adv ?? 0) - (a.b.adv ?? 0)).slice(0, 150), todo = [...open, ...tempting];
   const ix = await betBars(m, INDEX[m]); if (!ix) throw new Error('no index prices');
+  // the listed companies' own papers (India): pages and PDFs, a slice a run; catalysts are worked out again with them
+  const docs: Docs | null = m === 'IN' ? await companyDocs([...open].sort((a, b) => a.x.cats.length - b.x.cats.length || (b.b.core - a.b.core)).map((z) => z.x.r.t), Math.min(deadline - 4 * 60_000, Date.now() + 7 * 60_000)).catch((e) => { console.warn('[bets] papers:', (e as Error)?.message || e); C.failed.push("the companies' own papers"); return null; }) : null;
+  if (docs) for (const z of open) {
+    const t = z.x.r.t, own = texts.get(t)!; z.x.read = docs.read.has(t);
+    z.x.cats = catalysts(m, z.x.r, [...own.raw, ...(docs.by.get(t) ?? []).map((l) => ({ text: l.x, d: l.d, src: l.s, url: l.u, own: true }))], own.ready); z.b = answer(z.x);
+  }
+  if (docs) console.log(`[bets] ${m} papers: ${docs.read.size} of ${open.length} companies, ${docs.pdfs} PDFs read, ${docs.pdfFailed} not readable`);
+  if (m === 'US') {   // sentences of the newest SEC press releases, read one company at a time
+    const { companyTextEvidence } = await import('./transformational/next-pgel-server'); let i = 0; const until = Math.min(deadline - 4 * 60_000, Date.now() + 6 * 60_000);
+    await Promise.all([0, 1, 2].map(async () => {
+      while (i < open.length && Date.now() < until) {
+        const z = open[i++], t = z.x.r.t, own = texts.get(t)!, e = await companyTextEvidence('US', t).catch(() => null); if (!e) continue;
+        const more: Raw[] = [...e.filings.map((x) => ({ text: x, d: null, src: 'SEC press release', url: null, own: true })), ...e.docs.map((l) => ({ text: l.line, d: l.date, src: 'company document', url: null, own: true })), ...e.capex.map((l) => ({ text: l.line, d: l.date, src: 'capex tracker', url: null, own: true }))];
+        z.x.read = z.x.read || more.length > 0; z.x.cats = catalysts('US', z.x.r, [...own.raw, ...more], own.ready); z.b = answer(z.x); await yieldToServer();
+      }
+    }));
+  }
   const index = new Map(ix.map((b) => [b.d, b.c])), session = ix[ix.length - 1].d, bets: Bet[] = []; let i = 0, charts = 0, late = 0, old = 0;
   const work = async () => {
     while (i < todo.length) {
@@ -124,7 +183,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   bets.sort(order);
   const failed = [...C.failed, ...(late ? [`charts of ${late} companies`] : []), ...(old ? [`today's price of ${old} companies`] : [])];
   const n = (g: Bet['g']) => bets.filter((b) => b.g === g).length;
-  const a: BetsAnswer = { ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, out };
+  const a: BetsAnswer = { ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, docs: { read: open.filter((z) => z.x.read).length, of: open.length }, out };
   // half a run must not replace a good answer
   if (charts < open.length * 0.6) throw new Error(`only ${charts} of ${todo.length} charts read`);
   await kvSet(betsKey(m), a, 14 * 86_400);

@@ -2,23 +2,25 @@
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HAND, OWN_KEY, QUESTIONS, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { HAND, isClose, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
+import { CAT_WORD, sizeWord } from '@/lib/bets-catalyst';
+import { chanceStudy } from '@/lib/bets-chance';
 import { BetsProof, BetsRules } from './BetsProof';
 
 type View = 'list' | 'proof' | 'rules';
-type Show = 'all' | 'pass' | 'up' | 'near' | 'early';
+type Show = 'all' | 'cat' | 'pass' | 'up' | 'near' | 'early';
 const MARK: Record<St, string> = { yes: '✓', part: '~', no: '✕', '?': '?' }, WORD: Record<St, string> = { yes: 'yes', part: 'partly', no: 'no', '?': 'not known' };
-const GROUPS: Array<{ id: string; name: string; what: string; of: (b: Bet) => boolean }> = [
+const GROUPS: Array<{ id: string; name: string; what: string; of: (b: Bet, m: BetMarket) => boolean }> = [
   { id: 'buy', name: 'Every rule met', what: 'company, trend, base and entry', of: (b) => b.g === 'buy' },
-  { id: 'proof', name: 'Entry signal, company proof still open', what: 'read the open questions first', of: (b) => b.g === 'proof' },
-  { id: 'pass', name: 'Company passes, chart not ready', what: 'growth, accounts, cash and the 3x path are all yes', of: (b) => b.g === 'watch' && b.co === 'pass' },
-  { id: 'open', name: 'Company partly proven', what: 'no answer is no, at least two of the four main ones are yes', of: (b) => b.g === 'watch' && b.co === 'open' },
+  { id: 'close', name: 'Closest to a buy', what: 'entry signal today, or a high chance of one soon, and no answer about the company is no', of: (b, m) => b.g !== 'buy' && isClose(b, m) },
+  { id: 'pass', name: 'Company passes, chart not ready', what: 'growth, accounts, cash and the 3x path are all yes', of: (b, m) => b.co === 'pass' && b.g !== 'buy' && !isClose(b, m) },
+  { id: 'open', name: 'Company partly proven, chart not ready', what: 'no answer is no, at least two of the four main ones are yes', of: (b, m) => b.co === 'open' && !isClose(b, m) },
   { id: 'ignore', name: 'Leave alone', what: 'the chart gives a signal, the company fails', of: (b) => b.g === 'ignore' },
 ];
-const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['pass', 'Company passes'], ['up', 'In an uptrend'], ['near', 'Base within 10% of the pivot'], ['early', 'Stage 3 or 4']];
+const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['cat', 'With a catalyst'], ['pass', 'Company passes'], ['up', 'In an uptrend'], ['near', 'Base within 10% of the pivot'], ['early', 'Stage 3 or 4']];
 const sg = (v: number | null | undefined) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
 const cap = (v: number | null, m: BetMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
@@ -59,7 +61,7 @@ export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
 
 function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
   const [note, setNote] = useState(own?.note ?? ''), c = b.ch, p = b.plant;
-  const Qs = ({ side }: { side: 'company' | 'chart' }) => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
+  const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
     {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
     {!q.lines.length && <p>We have no data for this.</p>}
@@ -67,9 +69,9 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
   </div></div>; })}</>;
   return <div className="rb-x"><div className="rb-x3">
-    <div><h3>The company</h3><Qs side="company" /></div>
+    <div><h3>The company</h3>{qs('company')}</div>
     <div>
-      <h3>The chart</h3><Qs side="chart" />
+      <h3>The chart</h3>{qs('chart')}
       <h3>Entry plan</h3>
       {c?.entry && c.base ? <><dl className="rb-kv num">
         <dt>Price now</dt><dd>{px(c.c, m)}</dd>
@@ -85,7 +87,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
       <h3>Stage of the change</h3>
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
-      {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 60% is counted as 60%.</p></>}
+      {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
       {p && <><h3>New plant</h3><dl className="rb-kv"><dt>Stage</dt><dd>{p.stage}</dd>{p.product && <><dt>Product</dt><dd>{p.product}</dd></>}{p.amount && <><dt>Cost</dt><dd>{p.amount}</dd></>}{p.size && <><dt>Size</dt><dd>{p.size}</dd></>}{p.due && <><dt>Due</dt><dd>{p.due}</dd></>}{p.use != null && <><dt>Plants in use</dt><dd>{Math.round(p.use)}%</dd></>}{p.delays > 0 && <><dt>Delays</dt><dd className="dn">{p.delays}</dd></>}</dl>
         <p className="sm mut" style={{ margin: '0 0 12px' }}>Last word {day(p.date)}{p.url && /^https?:\/\//.test(p.url) ? <>, <a href={p.url} target="_blank" rel="noopener noreferrer">source</a></> : null}. Installed is not the same as approved by the buyer, producing and shipped.</p></>}
       <h3>Your note</h3>
@@ -99,15 +101,24 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
   </div></div>;
 }
 
+const mon = (d: string) => day(d).replace(/^0/, '');
+function CatCell({ b }: { b: Bet }) {
+  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No catalyst found' : 'Papers not read yet'}</b>{b.read ? 'We searched its filings, calls, orders, plants and guidance.' : 'Nothing in orders, plants or guidance.'}</span>;
+  const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
+  return <span className="bt-w"><b>{CAT_WORD[c.k]}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{c.d ? mon(c.d) : 'last 7 months'}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
+}
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
-  const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>;
-  const wait = <span className="bt-w"><b>{c?.base ? `${c.base.name}, ${c.toPivot! < 0 ? `${Math.abs(c.toPivot!)}% below the pivot` : `${c.toPivot}% above the pivot`}` : c ? 'No base now' : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
+  const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
+  const live = c?.base && !c.heavyBreak && c.trend !== 'no' && !['FAILED', 'REJECTED', 'MISSED', 'NONE'].includes(c.setup);
+  const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
+  const ten = <span className="bt-t"><Strip b={b} own={own} /><span className="sm mut">{b.yes} of 10 yes{miss.length ? `. Missing: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` +${miss.length - 4}` : ''}` : ''}</span></span>;
+  const ch = sig ? <span className="num bt-p"><b className="up">now</b></span> : <span className="num bt-p" title={b.chance ? `${b.chance.state}: ${b.chance.p20}% of ${b.chance.n.toLocaleString('en-US')} past cases gave an entry signal within 20 trading days${b.chance.p60 != null ? `, ${b.chance.p60}% within 60` : ''}.` : 'Too few past cases.'}><b>{b.chance ? `${b.chance.p20}%` : '–'}</b>{b.chance?.p60 != null && <span className="mut sm">{b.chance.p60}% in 60</span>}</span>;
   return <div>
     <div className="bt-g rb-r" data-ticker={b.t} data-market={m} role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
-      {name}<Strip b={b} own={own} />{wait}
-      <span className={`num ${tone(b.fig.sales)}`}>{sg(b.fig.sales)}</span><span className={`num c2 ${tone(b.fig.eps)}`}>{sg(b.fig.eps)}</span><span className="num c2">{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</span>
-      <span className="rb-m">{name}<Strip b={b} own={own} />{wait}
-        <span className="fig num" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}><span>Sales<br /><b className={tone(b.fig.sales)}>{sg(b.fig.sales)}</b></span><span>Profit a share<br /><b className={tone(b.fig.eps)}>{sg(b.fig.eps)}</b></span><span>Return on capital<br /><b>{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</b></span></span></span>
+      {name}{ch}{wait}<CatCell b={b} />{ten}
+      <span className={`num c2 ${tone(b.fig.sales)}`}>{sg(b.fig.sales)}</span><span className={`num c2 ${b.fig.low ? '' : tone(b.fig.eps)}`}>{b.fig.low ? <span className="sm mut" title={`${sg(b.fig.eps)} from a very small profit a year ago`}>from a low base</span> : sg(b.fig.eps)}</span>
+      <span className="rb-m">{name}<span className="bt-mc">{ch}{wait}</span><CatCell b={b} />{ten}
+        <span className="fig num" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}><span>Sales<br /><b className={tone(b.fig.sales)}>{sg(b.fig.sales)}</b></span><span>Profit a share<br /><b className={b.fig.low ? '' : tone(b.fig.eps)}>{b.fig.low ? 'low base' : sg(b.fig.eps)}</b></span><span>Return on capital<br /><b>{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</b></span></span></span>
     </div>
     {open && <Detail b={b} m={m} own={own} save={save} onClose={onOpen} />}
   </div>;
@@ -115,18 +126,19 @@ function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: bo
 
 function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
-  const s = q.trim().toLowerCase(), rows = useMemo(() => d.bets.filter((b) => (!s || b.t.toLowerCase().startsWith(s) || b.n.toLowerCase().includes(s) || (b.theme ?? '').toLowerCase().includes(s) || (b.ind ?? '').toLowerCase().includes(s))
-    && (show === 'all' || (show === 'pass' ? b.co === 'pass' : show === 'up' ? b.ch?.trend === 'yes' : show === 'early' ? b.stage === 3 || b.stage === 4 : b.ch?.setup === 'FORMING' && b.ch.toPivot! >= -10))), [d, s, show]);
+  const st = chanceStudy(m), s = q.trim().toLowerCase(), rows = useMemo(() => d.bets.filter((b) => (!s || b.t.toLowerCase().startsWith(s) || b.n.toLowerCase().includes(s) || (b.theme ?? '').toLowerCase().includes(s) || (b.ind ?? '').toLowerCase().includes(s) || b.cats.some((c) => c.t.toLowerCase().includes(s)))
+    && (show === 'all' || (show === 'cat' ? b.cats.length > 0 : show === 'pass' ? b.co === 'pass' : show === 'up' ? b.ch?.trend === 'yes' : show === 'early' ? b.stage === 3 || b.stage === 4 : b.ch?.setup === 'FORMING' && b.ch.toPivot! >= -10))), [d, s, show]);
   return <>
     <div className="rb-fil"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, theme or industry" aria-label="Find a company" />
       <select value={show} onChange={(e) => setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id, t]) => <option key={id} value={id}>{t}</option>)}</select>
       <span className="mut sm">{rows.length} of {d.bets.length}</span></div>
+    {st && <p className="sm bt-exp"><b>Chance</b> is how often a share in the same chart position gave an entry signal within 20 trading days, measured on {st.shares} companies since 2023 (usual: {st.all20}%). It is not the chance of a profit: {st.after['60'].up}% of those entries were higher after 60 days, against {st.after['60'].upAll}% of all shares. The chart gives a price and a stop, the company has to earn the gain.</p>}
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
     <div className="rb-tbl">
-      <div className="bt-g rb-hd"><span>Company</span><span>Company answers, chart answers</span><span>What it waits for</span><span>Sales</span><span className="c2">Profit a share</span><span className="c2">ROCE</span></div>
-      {GROUPS.map((g) => { const list = rows.filter(g.of), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && g.id !== 'buy') return null; return <section key={g.id} aria-label={g.name}>
+      <div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>
+      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && g.id !== 'buy') return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
-        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: the rules are strict. In our test on past prices all chart rules came together on 20 of 2,890 breakouts in four years. The names closest to it stand below.'}</div>}
+        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: the rules are strict. In our test on past prices all chart rules came together on 20 of 2,890 breakouts in four years. The closest names stand below.'}</div>}
         {list.slice(0, n).map((b) => { const k = own.of(b.t); return <Row key={b.t} b={withMarks(b, k)} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
@@ -138,14 +150,14 @@ export default function BetsBoard() {
   const [m, setM] = useState<BetMarket>('IN'), [view, setView] = useState<View>('list'), { data: d, err, load } = useBets(m);
   useEffect(() => { const t = setTimeout(() => { const p = new URLSearchParams(window.location.search); if (p.get('market') === 'US') setM('US'); const v = p.get('view'); if (v === 'proof' || v === 'rules') setView(v); }, 0); return () => clearTimeout(t); }, []);
   const go = (a: BetMarket, v: View) => { setM(a); setView(v); window.history.replaceState(null, '', `/bets?market=${a}${v === 'list' ? '' : `&view=${v}`}`); };
-  const n = (id: string) => (d ? d.bets.filter(GROUPS.find((g) => g.id === id)!.of).length : 0), near = d ? d.bets.filter((b) => b.co === 'pass' && b.g === 'watch' && b.ch?.trend === 'yes').length : 0;
+  const n = (id: string) => (d ? d.bets.filter((b) => GROUPS.find((g) => g.id === id)!.of(b, m)).length : 0), sigs = d ? d.bets.filter((b) => signalNow(b)).length : 0;
   return <div className="rb bt rb-page"><style>{RESULTS_CSS + BETS_CSS}</style>
     <div className="rb-top"><div><h1>Multibagger Bets</h1><p className="mut" style={{ margin: '4px 0 0', maxWidth: '78ch' }}>Your ten questions, asked of every small and mid cap: seven about the company, three about the chart.{d?.session ? ` Prices of ${day(d.session)}.` : ''}</p></div>
       <div className="rb-act">{(['IN', 'US'] as const).map((x) => <button key={x} className="rb-b" data-on={m === x ? '1' : '0'} aria-pressed={m === x} onClick={() => go(x, view)}>{x === 'IN' ? 'India' : 'USA'}</button>)}</div></div>
-    {d && <div className="rb-kpi"><div><b className="num">{n('buy')}</b><span>every rule met</span></div><div><b className="num">{n('proof')}</b><span>entry signal, proof open</span></div><div><b className="num">{n('pass')}</b><span>company passes{near ? `, ${near} in an uptrend` : ''}</span></div><div><b className="num">{d.scored.toLocaleString('en-US')}</b><span>companies checked</span></div></div>}
+    {d && <div className="rb-kpi"><div><b className="num">{n('buy')}</b><span>every rule met</span></div><div><b className="num">{n('close')}</b><span>closest to a buy{sigs ? `, ${sigs} with an entry signal` : ''}</span></div><div><b className="num">{d.bets.filter((b) => b.cats.length > 0).length}</b><span>of {d.bets.length} listed have a catalyst</span></div><div><b className="num">{d.scored.toLocaleString('en-US')}</b><span>companies checked</span></div></div>}
     <div className="rb-tabs" role="tablist">{([['list', 'The list'], ['proof', 'Did the rules work?'], ['rules', 'The rules']] as Array<[View, string]>).map(([id, t]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => go(m, id)}>{t}</button>)}</div>
     {view === 'proof' ? <BetsProof m={m} /> : view === 'rules' ? <BetsRules /> : d ? <><List key={m} d={d} m={m} />
-      <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''} Updated after each session.</p></>
+      <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''}{d.docs && d.docs.read < d.docs.of ? ` The own papers of ${d.docs.read} of ${d.docs.of} listed companies are read so far; the rest follows in the next runs.` : ''} Updated after each session.</p></>
       : <div className="rb-card"><p>{err ? err : 'Reading the list…'}</p>{err && <button className="rb-b" onClick={() => void load()}>Try again</button>}</div>}
   </div>;
 }

@@ -244,6 +244,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 | Patch | Date | What | State |
 |---|---|---|---|
 | zzz1490 | 29 Dec | **New tab Multibagger Bets** (`/bets`): his ten questions for every small and mid cap, with entry plan and an honest test of the chart rules. Details: bottom of CLAUDE.md. | Live |
+| zzz1492 | 29 Dec | **Multibagger Bets, second round**: catalyst in every row, measured chance of an entry signal, closest names first, five rules repaired. Details: bottom of CLAUDE.md. | Look at the first live lists |
 | zzz1474 | 28 Dec | **One daily action list** on Home and the Action Cockpit: buy, add, trim, sell or wait for every holding and a few new names, with reasons and amounts. Details: bottom of CLAUDE.md. | Live |
 | zzz1481 | 28 Dec | **Forensic (bankruptcy) score tested again**, points unchanged: USA 78% of bankruptcies caught a year ahead, India 39% (60 or less: 67%) of 57 first defaults with sourced dates. |
 | zzz1462 | 25 Dec | **Why I own it** (Journal): a reason and rules for every holding, checked against results, guidance, debt and forensic score; warnings on Home, Cockpit, phone, morning mail. | Live |

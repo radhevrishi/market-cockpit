@@ -15,15 +15,16 @@ export interface DayBar { d: string; o: number; h: number; l: number; c: number;
 
 export const CHART_RULES = {
   rising: 20, maxAbove: 0.03, volX: 1.5, volStrong: 2, topQuarter: 0.75, weakClose: 0.5, score: 70, stopCandles: 4, maxStop: 8, riskPct: 0.5, maxSize: 10,
-  dry: 0.85, flatDepth: 15, fresh: 5, remember: 40, marks: [0, 5, 10, 15, 20, 25, 30], minBars: 220, extended: 25,
+  dry: 0.85, flatDepth: 15, fresh: 5, remember: 40, missed: 0.1, marks: [0, 5, 10, 15, 20, 25, 30], minBars: 220, extended: 25,
 } as const;
 export type BaseId = 'cup_handle' | 'vcp' | 'flat_base' | 'cup';
 export const BASE_NAME: Record<BaseId, string> = { cup: 'Cup', cup_handle: 'Cup with handle', flat_base: 'Flat base', vcp: 'VCP' };
 export interface Base { id: BaseId; pivot: number; depth: number | null; weeks: number; conf: number; /** index of the bar on which the pivot was marked */ at: number }
 
 /** NONE no base · FORMING below the pivot · BREAKOUT within 5 sessions and 3% · RETEST back at the pivot · EMA50 back at the 50-day line near the
- *  pivot · NEAR held above the pivot, no signal today · LATE more than 3% above · FAILED back under the pivot · REJECTED heavy volume, weak close */
-export type Setup = 'NONE' | 'FORMING' | 'BREAKOUT' | 'RETEST' | 'EMA50' | 'NEAR' | 'LATE' | 'FAILED' | 'REJECTED';
+ *  pivot · NEAR held above the pivot, no signal today · LATE more than 3% above · MISSED more than 10% above,
+ *  that entry is gone · FAILED back under the pivot · REJECTED heavy volume, weak close */
+export type Setup = 'NONE' | 'FORMING' | 'BREAKOUT' | 'RETEST' | 'EMA50' | 'NEAR' | 'LATE' | 'MISSED' | 'FAILED' | 'REJECTED';
 export interface Signal { d: string; volX: number | null; close: number | null; score: number | null; ok: boolean; miss: string[] }
 export interface ChartRead {
   d: string; c: number; ema50: number; ema200: number; rise50: boolean; rise200: boolean; /** stock ÷ index over 20 sessions, % */ rel: number | null; ext: number;
@@ -76,8 +77,8 @@ export function signalOn(b: readonly DayBar[], i: number, m: BetMarket, breakout
 /** Lowest low of the four candles before bar i. */
 export const stopBefore = (b: readonly DayBar[], i: number) => Math.min(...b.slice(Math.max(0, i - CHART_RULES.stopCandles), i).map((x) => x.l));
 
-/** `index` = closes of the market index by day. null = too little history. */
-export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, number>, m: BetMarket): ChartRead | null {
+/** `index` = closes of the market index by day. null = too little history. `find` lets a replay over many days keep each day's base. */
+export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, number>, m: BetMarket, find: typeof baseAt = baseAt): ChartRead | null {
   const n = b.length, L = n - 1, R = CHART_RULES;
   if (n < R.minBars) return null;
   const c = b.map((x) => x.c), e50 = emaOf(c, 50), e200 = emaOf(c, 200), back = L - R.rising, px = c[L];
@@ -90,7 +91,7 @@ export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, numbe
   // pivots as they were marked on earlier days, and the first close above each
   let now: Base | null = null, hit: { base: Base; at: number } | null = null;
   for (const off of R.marks) {
-    const at = L - off, base = at >= 200 ? baseAt(b, at) : null; if (!base) continue;
+    const at = L - off, base = at >= 200 ? find(b, at) : null; if (!base) continue;
     let bo = -1; for (let i = at + 1; i <= L; i++) if (c[i] > base.pivot) { bo = i; break; }
     if (bo < 0) { if (off === 0) now = base; continue; }
     // the newest breakout counts, against the pivot marked last before it
@@ -116,22 +117,23 @@ export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, numbe
     const reject = sig.volX != null && sig.volX >= R.volX && sig.close != null && sig.close < R.weakClose * 100, near = px <= base.pivot * (1 + R.maxAbove);
     if (px <= base.pivot) setup = 'FAILED';
     else if (reject) setup = 'REJECTED';
-    else if (!near) setup = 'LATE';
+    else if (!near) setup = px > base.pivot * (1 + R.missed) ? 'MISSED' : 'LATE';
     else if (L > use.at + 1 && (b[L].l <= base.pivot * 1.01 || b[L].l <= e50[L] * 1.01)) {
       setup = b[L].l <= base.pivot * 1.01 ? 'RETEST' : 'EMA50'; sig = signalOn(b, L, m, false); trigger = b[L].h; stopAt = L + 1;
       if (trigger > base.pivot * (1 + R.maxAbove)) { sig.ok = false; sig.miss.push('the rebound high is more than 3% above the pivot'); }
     } else setup = L - use.at <= R.fresh ? 'BREAKOUT' : 'NEAR';
   }
   const stop = base && setup !== 'FAILED' ? stopBefore(b, stopAt) : null, from = trigger, risk = stop != null && from > 0 ? r1((1 - stop / from) * 100) : null;
-  const entry = base && stop != null && risk != null && risk > 0 ? { from: r2(from), to: r2(base.pivot * (1 + R.maxAbove)), trigger: r2(trigger), stop: r2(stop), risk, size: r1(Math.min(R.maxSize, (R.riskPct / risk) * 100)) } : null;
+  const entry = base && setup !== 'MISSED' && stop != null && risk != null && risk > 0 ? { from: r2(from), to: r2(base.pivot * (1 + R.maxAbove)), trigger: r2(trigger), stop: r2(stop), risk, size: r1(Math.min(R.maxSize, (R.riskPct / risk) * 100)) } : null;
 
-  const baseState: St = heavyBreak || setup === 'FAILED' || setup === 'REJECTED' || !base ? 'no' : dry != null && dry <= R.dry && (sell == null || sell <= 1) ? 'yes' : dry == null ? '?' : 'part';
+  const baseState: St = heavyBreak || setup === 'FAILED' || setup === 'REJECTED' || setup === 'MISSED' || !base ? 'no' : dry != null && dry <= R.dry && (sell == null || sell <= 1) ? 'yes' : dry == null ? '?' : 'part';
   let buy: St = 'no', buyWhy = '';
   if (setup === 'NONE') buyWhy = 'No cup, handle, flat base or VCP on the chart now.';
   else if (setup === 'FAILED') buyWhy = 'It broke out and fell back under the pivot.';
   else if (setup === 'REJECTED') buyWhy = 'It broke out on heavy volume and closed in the lower half of the day.';
   else if (heavyBreak) buyWhy = 'It broke its 20-day low on heavy volume.';
   else if (setup === 'FORMING') { buy = 'part'; buyWhy = `Wait for a close above ${r2(base!.pivot)}.`; }
+  else if (setup === 'MISSED') buyWhy = `It broke out and is now ${r1((px / base!.pivot - 1) * 100)}% above the pivot. This entry is gone: wait for a new base.`;
   else if (setup === 'LATE') { buy = 'part'; buyWhy = 'More than 3% above the pivot. Wait for the first return to it.'; }
   else if (setup === 'NEAR') { buy = 'part'; buyWhy = 'It holds above the pivot. Wait for a retest day with a green Volume Score.'; }
   else if (!sig!.ok) { buy = 'part'; buyWhy = `Not confirmed: ${sig!.miss.join(', ')}.`; }

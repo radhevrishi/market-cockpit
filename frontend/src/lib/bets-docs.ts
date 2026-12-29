@@ -1,0 +1,59 @@
+// zzz1492 — reads what listed companies filed themselves, for the Catalyst question of Multibagger Bets: screener.in's list of exchange
+// announcements (it shows the newest five, so they are kept here and the record grows) and the newest earnings call transcript and presentation.
+// Free text, no AI. A slice a run: pages once a day, each PDF once. KV bets-docs:v1:IN.
+import { kvGet, kvSet } from './kv';
+import { yieldToServer } from './screener/yield';
+
+export interface DocLine { x: string; d: string | null; u: string | null; s: string }
+interface Rec { at: string; /** page could be read */ ok: boolean; ann: DocLine[]; pdf: Record<string, { d: string; s: string; l: string[] }> }
+type Store = Record<string, Rec>;
+const KEY = 'bets-docs:v1:IN', DAY = 86_400_000, TTL = 200 * 86_400;
+const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+const linesOf = (r: Rec): DocLine[] => [...r.ann, ...Object.entries(r.pdf).flatMap(([u, p]) => p.l.map((x) => ({ x, d: p.d, u, s: p.s })))];
+const young = (d: string | null, days: number, now: number) => !d || now - Date.parse(d) < days * DAY;
+
+export interface Docs { by: Map<string, DocLine[]>; /** companies whose own papers were looked at */ read: Set<string>; pdfs: number; pdfFailed: number }
+/** Text of the listed companies; `tickers` in order of importance. */
+export async function companyDocs(tickers: string[], deadline: number): Promise<Docs> {
+  const old: Store = (await kvGet<Store>(KEY).catch(() => null)) ?? {}, now = Date.now();
+  const st: Store = Object.fromEntries(Object.entries(old).filter(([, r]) => young(r.at, 90, now)));
+  let pdfs = 0, pdfFailed = 0;
+  const [{ fetchScreenerHtml }, { parseAnnouncements }, { concallLinks }, { extractPdfText }, { changeLinesOf }] = await Promise.all([import('./earnings/screener-fetch'), import('./ai-gainers/screener-company'), import('./gu-ai-check-server'), import('./pdf-text-extractor'), import('./radar-transformation')]);
+  const want = new Map<string, Array<{ url: string; date: string; kind: string }>>();
+  let i = 0;
+  const pages = async () => {
+    while (i < tickers.length) {
+      const t = tickers[i++], r = st[t];
+      if ((r?.ok && now - Date.parse(r.at) < 20 * 3_600_000) || Date.now() > deadline - 90_000) continue;
+      let html: string | null = null;
+      for (const u of [`https://www.screener.in/company/${encodeURIComponent(t)}/consolidated/`, `https://www.screener.in/company/${encodeURIComponent(t)}/`]) { html = (await fetchScreenerHtml(u, 12_000).catch(() => null))?.html ?? null; if (html) break; }
+      if (!html) continue;
+      const seen = new Set<string>();
+      const ann = [...parseAnnouncements(html).map((a) => ({ x: a.summary || a.subject, d: a.dateIso?.slice(0, 10) ?? null, u: a.url, s: 'exchange filing' })), ...(r?.ann ?? [])].filter((a) => { if (!a.x || !young(a.d, 200, now) || seen.has(a.x)) return false; seen.add(a.x); return true; }).slice(0, 60);
+      const pdf = Object.fromEntries(Object.entries(r?.pdf ?? {}).filter(([, p]) => young(p.d, 220, now)));
+      st[t] = { at: new Date().toISOString(), ok: true, ann, pdf };
+      const links = concallLinks(html), pick = [links.find((l) => l.kind === 'TRANSCRIPT'), links.find((l) => l.kind === 'PRESENTATION')];
+      want.set(t, pick.filter((l): l is NonNullable<typeof l> => l != null && !pdf[l.url]));
+      await yieldToServer();
+    }
+  };
+  await Promise.all([pages(), pages(), pages()]);
+  const jobs = tickers.flatMap((t) => (want.get(t) ?? []).map((l) => ({ t, l })));
+  let j = 0;
+  const read = async () => {
+    while (j < jobs.length && Date.now() < deadline - 40_000) {
+      const { t, l } = jobs[j++], [mo, y] = l.date.split(/\s+/), d = MI[mo] ? `${y}-${MI[mo]}-01` : null;
+      if (!d || !young(d, 220, now)) continue;
+      const got = await extractPdfText(l.url, { maxBytes: 15_000_000, timeoutMs: 15_000, parseTimeoutMs: 20_000 }).catch(() => null);
+      if (!got?.text) { pdfFailed++; continue; }
+      pdfs++;
+      st[t].pdf[l.url] = { d, s: l.kind === 'TRANSCRIPT' ? 'earnings call' : 'investor presentation', l: changeLinesOf(got.text, 12) };
+      if (pdfs % 25 === 0) await kvSet(KEY, st, TTL).catch(() => null);
+      await yieldToServer();
+    }
+  };
+  await Promise.all([read(), read()]);
+  await kvSet(KEY, st, TTL).catch((e) => console.warn('[bets-docs]', (e as Error)?.message || e));
+  const mine = tickers.filter((t) => st[t]);
+  return { by: new Map(mine.map((t) => [t, linesOf(st[t])])), read: new Set(mine), pdfs, pdfFailed };
+}
