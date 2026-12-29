@@ -57,7 +57,7 @@ export async function GET(req: Request) {
     ? await notifyOwnerOnceEach(picks.map((p) => p.key), (fresh) => {
       const set = new Set(fresh);
       const list = picks.filter((p) => set.has(p.key));
-      return list.length ? { ...formatUsWatchMessage(list, ctx), topic: 'EARNINGS' as const } : null;
+      return list.length ? { ...formatUsWatchMessage(list, ctx), topic: 'EARNINGS' as const, kind: 'strong' } : null;
     })
     : null;
   const delivered = !!sent && (sent.result.telegram === 'sent' || sent.result.email === 'sent');

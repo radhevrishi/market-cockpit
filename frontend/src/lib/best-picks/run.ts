@@ -326,7 +326,7 @@ export async function runBestPicks(o: RunOpts): Promise<BestPicksOut> {
   if (o.dry) return { ok: true, dry: true, sent: null, alreadySent: false, partial, quiet: rendered.quiet, channels, counts, sources, rendered, scored: scoredOut };
 
   const key = `best-picks:${today}${o.force ? `:force:${now.getTime()}` : ''}`;
-  const res = await notifyOwnerOnce(key, { subject: rendered.subject, text: rendered.text, html: rendered.html, topic: 'BRIEF', idempotencyKey: key }, 10);
+  const res = await notifyOwnerOnce(key, { subject: rendered.subject, text: rendered.text, html: rendered.html, topic: 'BRIEF', idempotencyKey: key, ...(o.force ? {} : { kind: 'picks' }) }, 10);
   const alreadySent = res === null;
   const delivered = !!res && (res.email === 'sent' || res.telegram === 'sent');
   if (delivered) await kvSet(SENT_KEY, nextSent(sent, sel, today), 120 * 86400).catch(() => undefined);

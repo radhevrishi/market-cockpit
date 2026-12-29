@@ -1,5 +1,6 @@
 'use client';
 
+import WatchCleanup from '@/components/autopilot/WatchCleanup';
 import ResultsBoard from '@/components/results/ResultsBoard';
 import { syncBench } from '@/lib/bench-sync';
 import { fetchBenchShared } from '@/lib/bench-client';
@@ -666,6 +667,7 @@ export default function WatchlistsPage() {
         ))}
       </div>
 
+      {activeTab === 'main' && <WatchCleanup tickers={tickers} />}
       {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
         <ResultsBoard market="IN" mode="conviction" cards={() => (<>

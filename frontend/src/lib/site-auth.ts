@@ -65,6 +65,7 @@ export const PROTECTED_API_PREFIXES = [
   '/api/v1/price-alerts',        // zzz1054 — the owner's price alerts and what fired (personal data)
   '/api/v1/allocation-signals',  // the owner's portfolio allocation strategy
   '/api/v1/ai-screeners',        // zzz1408 — marks the owner's holdings; was open without login
+  '/api/v1/autopilot',           // zzz1483 — automatic alerts, trades noted from his book, message settings
   '/api/v1/push',                // zzz1063 — phone / browser push subscriptions and test pushes
 ] as const;
 

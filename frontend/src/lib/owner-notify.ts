@@ -17,6 +17,8 @@ export interface NotifyMessage {
   topic?: NotifyTopic;
   /** zzz1063 — provider idempotency key (Resend `Idempotency-Key`): a retry of the same send is not delivered twice */
   idempotencyKey?: string;
+  /** zzz1484 — message topic of lib/autopilot TOPICS: his choice (at once / daily message / never), night and weekend decide what happens */
+  kind?: string;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -128,8 +130,22 @@ export function notifyDiagnosis(topic?: NotifyTopic): { telegram: { ready: boole
   };
 }
 
+/** zzz1484 — null = send it now. 'sent' stands for "dealt with" here, so the callers keep their send-once keys. */
+async function byChoice(m: NotifyMessage): Promise<NotifyResult | null> {
+  if (!m.kind) return null;
+  try {
+    const [{ route }, { autoSettings }, { queueMessage }] = await Promise.all([import('./autopilot'), import('./autopilot-server'), import('./message-queue')]);
+    const how = route(await autoSettings(), m.kind, new Date());
+    if (how === 'never') return { telegram: 'skipped', email: 'sent', errors: [] };
+    if (how === 'digest' && await queueMessage({ at: new Date().toISOString(), topic: m.kind, subject: m.subject, text: m.text })) return { telegram: 'skipped', email: 'sent', errors: [] };
+  } catch { /* unreadable: rather one message too many */ }
+  return null;
+}
+
 /** Sends on every configured channel. Never throws. */
 export async function notifyOwner(m: NotifyMessage): Promise<NotifyResult> {
+  const done = await byChoice(m);
+  if (done) return done;
   const [[telegram, e1], [email, e2]] = await Promise.all([sendTelegram(m), sendEmail(m)]);
   return { telegram, email, errors: [e1, e2].filter((x): x is string => !!x) };
 }

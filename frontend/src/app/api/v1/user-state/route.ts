@@ -20,7 +20,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Backup service authentication required' }, { status: 401, headers: noStore });
     }
     try {
-      return NextResponse.json({ ok: true, ...(await exportUserState(true)) }, { headers: noStore });
+      const all = await exportUserState(true);
+      // zzz1484: when the nightly backup last fetched the data (shown on the job page)
+      await import('@/lib/kv').then((k) => k.kvSet('ops:last-backup-export:v1', new Date().toISOString(), 400 * 86_400)).catch(() => undefined);
+      return NextResponse.json({ ok: true, ...all }, { headers: noStore });
     } catch {
       return NextResponse.json({ ok: false, error: 'Tradebook backup export failed' }, { status: 500, headers: noStore });
     }

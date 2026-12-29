@@ -193,7 +193,8 @@ function mcPushNotice(raw) {
     options: {
       body: body,
       tag: tag,
-      renotify: true,          // a newer alert with the same tag still buzzes the phone
+      renotify: true,          // zzz1483: `silent` (night, weekend) keeps it quiet; a newer alert with the same tag still buzzes the phone
+      silent: d.silent === true,
       icon: '/icon-192.png',
       badge: '/icon-maskable-192.png',
       timestamp: Date.now(),

@@ -27,7 +27,10 @@
 // (lib/alerts/delivery.ts). Several due events are grouped into ONE push per device. A device whose push service answers
 // 404 / 410 (subscription gone) is disabled and no longer sent to; it is enabled again when the browser subscribes again.
 
-export interface PushPayload { title: string; body: string; url: string; tag: string; eventId: number | null; /** zzz1428: label of the one button (opens `url`) */ button?: string }
+export interface PushPayload { title: string; body: string; url: string; tag: string; eventId: number | null; /** zzz1428: label of the one button (opens `url`) */ button?: string
+  /** zzz1483 — no sound or vibration (night, weekend) */
+  silent?: boolean;
+}
 export interface PushDevice { id: number; label: string | null; endpointShort: string; createdAt: string; lastOkAt: string | null; lastError: string | null; disabled: boolean }
 export interface PushDeviceResult { id: number; label: string | null; endpointShort: string; ok: boolean; state: 'sent' | 'gone' | 'error'; status: number | null; error: string | null; disabled: boolean }
 

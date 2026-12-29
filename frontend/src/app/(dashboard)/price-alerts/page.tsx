@@ -12,6 +12,7 @@ import {
 } from '@/lib/alerts/client';
 import { condLabel, targetKindLabel, triggerLabel, type AlertEvent, type PriceAlert } from '@/lib/alerts/types';
 import { chartListOptions } from '@/lib/alerts/chart-lists';
+import { isAuto } from '@/lib/autopilot';
 import PhoneNotifications from '@/components/alerts/PhoneNotifications';
 
 const CreateAlertDialog = dynamic(() => import('@/components/alerts/CreateAlertDialog'), { ssr: false });
@@ -126,12 +127,14 @@ export default function PriceAlertsPage() {
   }, []);
 
   const alerts = useMemo(() => data?.alerts || [], [data]);
+  const mine = useMemo(() => alerts.filter((a) => !isAuto(a.id)), [alerts]), autos = alerts.length - mine.length;   // zzz1483: the portal's own alerts are shown apart
+  const [showAuto, setShowAuto] = useState(false), pool = showAuto ? alerts.filter((a) => isAuto(a.id)) : mine;
   const counts = useMemo(() => {
     const c = { active: 0, paused: 0, triggered: 0, expired: 0 } as Record<PriceAlert['status'], number>;
-    for (const a of alerts) c[a.status]++;
+    for (const a of pool) c[a.status]++;
     return c;
-  }, [alerts]);
-  const shown = statusFilter === 'all' ? alerts : alerts.filter((a) => a.status === statusFilter);
+  }, [pool]);
+  const shown = statusFilter === 'all' ? pool : pool.filter((a) => a.status === statusFilter);
   const shownEvents = showTests ? events : events.filter((e) => !isTestEvent(e));
   const hiddenTests = events.length - shownEvents.length;
   const chartLists = useMemo(() => chartListOptions(), [dialog]);   // re-read when the dialog opens
@@ -206,11 +209,13 @@ export default function PriceAlertsPage() {
 
       <div className="pa-card">
         <div className="pa-ctl">
-          <b style={{ fontSize: 15, marginRight: 4 }}>My alerts</b>
+          <b style={{ fontSize: 15, marginRight: 4 }}>{showAuto ? 'Automatic alerts' : 'My alerts'}</b>
+          {autos > 0 && <button type="button" className="pa-chip" aria-pressed={showAuto} onClick={() => setShowAuto(!showAuto)}>{showAuto ? 'Back to my alerts' : `Automatic ${autos}`}</button>}
+          <a className="pa-sub" href="/alerts-center?view=auto">What sets itself</a>
           <div className="pa-chips" role="group" aria-label="Filter alerts by status">
             {(['all', 'active', 'paused', 'triggered', 'expired'] as const).map((s) => (
               <button key={s} type="button" className="pa-chip" aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}>
-                {s === 'all' ? `All ${alerts.length}` : `${s === 'triggered' ? 'Done' : `${s[0].toUpperCase()}${s.slice(1)}`} ${counts[s]}`}
+                {s === 'all' ? `All ${pool.length}` : `${s === 'triggered' ? 'Done' : `${s[0].toUpperCase()}${s.slice(1)}`} ${counts[s]}`}
               </button>
             ))}
           </div>

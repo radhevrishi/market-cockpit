@@ -40,6 +40,6 @@ export async function regimeWatchJob(ctx: { log: (m: string) => void }, market: 
     p.health ? `Leaders: ${p.health.healthy}/${p.health.n} healthy, ${p.health.n - p.health.above200} below their 200-day line` : '',
     'Open: /market-leadership — a reading of conditions, not a buy or sell signal.',
   ].filter(Boolean);
-  await notifyOwnerOnce(`mlr-regime:${market}:${today}:${d.next.regime}`, { subject: `Market regime change — ${NAME[market]}: ${d.next.label}`, text: bits.join('\n'), topic: 'ALERTS' }).catch((e) => ctx.log(`regime watch ${market}: send failed ${String(e?.message || e).slice(0, 80)}`));
+  await notifyOwnerOnce(`mlr-regime:${market}:${today}:${d.next.regime}`, { subject: `Market regime change — ${NAME[market]}: ${d.next.label}`, text: bits.join('\n'), topic: 'ALERTS', kind: 'regime' }).catch((e) => ctx.log(`regime watch ${market}: send failed ${String(e?.message || e).slice(0, 80)}`));
   return { ok: true, status: 200 };
 }

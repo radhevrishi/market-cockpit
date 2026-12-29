@@ -81,10 +81,10 @@ export function researchFor(t: string, events: any[], universe: any[] | null): C
   };
 }
 
-async function send(key: string, b: Brief, force: boolean): Promise<{ sent: NotifyResult | null; alreadySent: boolean }> {
+async function send(kind: 'conviction' | 'thesis', key: string, b: Brief, force: boolean): Promise<{ sent: NotifyResult | null; alreadySent: boolean }> {
   const msg = { subject: b.subject, text: b.text, html: b.html, topic: 'PORTFOLIO' as const };
   if (force) return { sent: await notifyOwner(msg), alreadySent: false };
-  const r = await notifyOwnerOnce(key, msg);
+  const r = await notifyOwnerOnce(key, { ...msg, kind });
   return { sent: r, alreadySent: r === null };
 }
 const delivered = (r: NotifyResult | null) => !!r && (r.telegram === 'sent' || r.email === 'sent');
@@ -126,7 +126,7 @@ export async function runConvictionBrief(o: RunOpts = {}): Promise<RunOut> {
     const partial = book ? 'your conviction list on the server is empty.' : 'could not read your conviction list from the server (/api/v1/user-state). Open the app once so the browser copy syncs.';
     const b = composeConvictionBrief({ rows: [], delta: { added: [], dropped: [], moved: [], newFlags: [], firstRun: true }, largeLeftOut: 0, when: now, dateLabel, source: 'none', prevAt: null, partial });
     if (o.dry) return { ...base, ok: false, sent: null, alreadySent: false, oneLine: false, partial, counts: { names: 0 }, brief: b };
-    const s = await send(`conviction-catalyst-brief:${briefDayKey(now)}`, b, !!o.force);
+    const s = await send('conviction', `conviction-catalyst-brief:${briefDayKey(now)}`, b, !!o.force);
     return { ...base, ok: false, ...s, oneLine: false, partial, counts: { names: 0 } };
   }
 
@@ -161,7 +161,7 @@ export async function runConvictionBrief(o: RunOpts = {}): Promise<RunOut> {
   const b = composeConvictionBrief({ rows, delta, largeLeftOut, when: now, dateLabel, source, prevAt: prev?.at || null, aiNote: ai.note });
   const counts = { names: rows.length, sharp: rows.filter((r) => r.bucket === 'SHARP').length, gate: rows.filter((r) => r.bucket === 'GATE').length, catalyst: rows.filter((r) => r.bucket === 'CATALYST').length, added: delta.added.length, dropped: delta.dropped.length, largeLeftOut };
   if (o.dry) return { ...base, ok: true, sent: null, alreadySent: false, oneLine: b.oneLine, partial: null, counts, brief: b };
-  const s = await send(`conviction-catalyst-brief:${briefDayKey(now)}`, b, !!o.force);
+  const s = await send('conviction', `conviction-catalyst-brief:${briefDayKey(now)}`, b, !!o.force);
   // the state moves only when the brief went out, so a failed send re-reports the same news next time
   if (delivered(s.sent)) await kvSet(CB_STATE_KEY, nextState(rows, now), STATE_TTL_S).catch(() => undefined);
   return { ...base, ok: delivered(s.sent) || s.alreadySent, ...s, oneLine: b.oneLine, partial: null, counts, aiCalls: ai.calls, aiUsd: Math.round(ai.usd * 10000) / 10000 };
@@ -216,7 +216,7 @@ export async function runThesisWatch(o: RunOpts = {}): Promise<RunOut> {
     const partial = 'could not read your India holdings from the server. Open the Portfolio page once so the browser copy syncs.';
     const b = composeThesisWatch({ results: [], dateLabel, source: 'none', prevAt: null, firstRun: false, partial });
     if (o.dry) return { ...base, ok: false, sent: null, alreadySent: false, oneLine: false, partial, counts: { holdings: 0 }, brief: b };
-    const s = await send(`portfolio-thesis-watch:${briefDayKey(now)}`, b, !!o.force);
+    const s = await send('thesis', `portfolio-thesis-watch:${briefDayKey(now)}`, b, !!o.force);
     return { ...base, ok: false, ...s, oneLine: false, partial, counts: { holdings: 0 } };
   }
 
@@ -273,7 +273,7 @@ export async function runThesisWatch(o: RunOpts = {}): Promise<RunOut> {
     withNews: results.filter((r) => r.changes.length).length, usDropped: sym.usDropped,
   };
   if (o.dry) return { ...base, ok: true, sent: null, alreadySent: false, oneLine: b.oneLine, partial: null, counts, brief: b };
-  const s = await send(`portfolio-thesis-watch:${briefDayKey(now)}`, b, !!o.force);
+  const s = await send('thesis', `portfolio-thesis-watch:${briefDayKey(now)}`, b, !!o.force);
   if (delivered(s.sent)) await kvSet(TW_STATE_KEY, { at: now.toISOString(), holdings: nextHoldings } satisfies WatchState, STATE_TTL_S).catch(() => undefined);
   return { ...base, ok: delivered(s.sent) || s.alreadySent, ...s, oneLine: b.oneLine, partial: null, counts };
 }

@@ -11,7 +11,10 @@ const T2 = dynamic(() => import('../system-health/page'), { ssr: false, loading:
 const T3 = dynamic(() => import('../ai-runs/page'), { ssr: false, loading: () => <TabLoading label="AI runs" /> });
 const T4 = dynamic(() => import('../screener-sync/page'), { ssr: false, loading: () => <TabLoading label="Screens" /> });
 
+const Jobs = dynamic(() => import('@/components/autopilot/JobList'), { ssr: false, loading: () => <TabLoading label="Automatic jobs" /> });
+
 const TABS: WorkspaceTab[] = [
+  { id: 'jobs', label: "Automatic jobs", hint: "Everything that runs by itself, in plain words: last run, next run, run now, pause.", C: Jobs },
   { id: 'checks', label: "Status checks", hint: "Live probes of every page feed, with history.", C: T0 },
   { id: 'pipelines', label: "Pipelines", hint: "Every data pipeline: healthy, degraded, empty or down, and the Signals build stamp.", C: T1 },
   { id: 'health', label: "Health", hint: "Memory, store, schedules and spend in plain numbers.", C: T2 },

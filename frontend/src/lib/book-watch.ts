@@ -8,7 +8,7 @@ import type { PushPayload } from './push/contract';
 export type Mk = 'IN' | 'US';
 export type BookMode = 'urgent' | 'all' | 'off';
 export const isMode = (x: unknown): x is BookMode => x === 'urgent' || x === 'all' || x === 'off';
-export interface BookFact { key: string; kind: 'SELL' | 'DUE' | 'RESULT' | 'REASON'; m: Mk; sym: string; text: string; url: string }
+export interface BookFact { key: string; kind: 'SELL' | 'DUE' | 'RESULT' | 'REASON' | 'ACT'; /** zzz1483: act-out / act-in for ACT */ topic?: string; m: Mk; sym: string; text: string; url: string }
 
 const dm = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -32,11 +32,18 @@ export function bookFacts(x: { m: Mk; today: string; exits: Record<string, any>;
       text: ['reported', r.grade ? `grade ${r.grade}` : '', p(r.sales) ? `sales ${p(r.sales)}` : '', p(r.profit) ? `profit ${p(r.profit)}` : ''].filter(Boolean).join(', ') }); }
   return out;
 }
-const HEAD: Record<BookFact['kind'], string> = { SELL: 'Sell signal', DUE: 'Results due', RESULT: 'New result', REASON: 'Reason to own it' };
+/** zzz1483 — rows of the daily action list that ask for something. They already hold the sell signal and the broken reason, so those two
+ *  kinds are left out while the list was read. */
+export function actFacts(m: Mk, rows: ReadonlyArray<{ id: string; act: string; m: Mk; t: string; todo: string }>, decided: Readonly<Record<string, unknown>>): BookFact[] {
+  const W: Record<string, string> = { SELL: 'Sell', TRIM: 'Trim', ADD: 'Add', BUY: 'Buy' };
+  return rows.filter((r) => r.m === m && W[r.act] && !decided[r.id]).map((r) => ({ key: `ACT:${r.id}`, kind: 'ACT', topic: r.act === 'SELL' || r.act === 'TRIM' ? 'act-out' : 'act-in', m, sym: r.t, text: `${W[r.act].toLowerCase()}. ${r.todo}`, url: '/?show=actions' }));
+}
+export const topicOf = (f: BookFact): string => f.topic || (f.kind === 'DUE' ? 'due' : f.kind === 'RESULT' ? 'result' : 'act-out');
+const HEAD: Record<BookFact['kind'], string> = { SELL: 'Sell signal', DUE: 'Results due', RESULT: 'New result', REASON: 'Reason to own it', ACT: 'To do' };
 export function bookPush(fs: readonly BookFact[]): PushPayload | null {
   if (!fs.length) return null;
   const f = fs[0], tag = `mc-book-${f.m}`;
-  if (fs.length === 1) return { title: `${HEAD[f.kind]}: ${f.sym}`, body: f.text.charAt(0).toUpperCase() + f.text.slice(1), url: f.url, tag, eventId: null, button: f.kind === 'RESULT' ? 'Open the result' : f.kind === 'REASON' ? 'Open the reason' : 'Open the chart' };
+  if (fs.length === 1) return { title: `${HEAD[f.kind]}: ${f.sym}`, body: f.text.charAt(0).toUpperCase() + f.text.slice(1), url: f.url, tag, eventId: null, button: f.kind === 'ACT' ? 'Open the list' : f.kind === 'RESULT' ? 'Open the result' : f.kind === 'REASON' ? 'Open the reason' : 'Open the chart' };
   const lines = fs.slice(0, 5).map((x) => `${x.sym}: ${x.text}`);
   return { title: `${fs.length} things on your ${f.m === 'IN' ? 'India' : 'US'} book`, body: (lines.join('\n') + (fs.length > 5 ? `\n+${fs.length - 5} more` : '')).slice(0, 400), url: '/?show=actions', tag, eventId: null, button: 'Open the list' };
 }

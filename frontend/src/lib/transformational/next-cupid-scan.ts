@@ -73,7 +73,7 @@ export async function runNextCupidScan(m: TgMarket, log: (s: string) => void = (
         const list = fresh.map((k) => byKey.get(k)!).filter(Boolean);
         if (!list.length) return null;
         const lines = list.slice(0, 10).map((r) => `• ${r.t} (${r.n}) — Next Cupid ${r.score}${r.prev ? ` (was ${r.prev.s} after ${r.prev.q})` : ''} · ${r.engines} engines${r.converging ? ' converging' : ''} · ${r.proofWhy}`);
-        return { topic: 'ALERTS', subject: `Next Cupid scan (${m === 'IN' ? 'India' : 'USA'}): ${list.length} new strong read${list.length === 1 ? '' : 's'}`, text: `${lines.join('\n')}\n\nOpen: /transformational-gainers?cupid=1\nRules only — research before acting.` } as any;
+        return { topic: 'ALERTS', kind: 'cupid', subject: `Next Cupid scan (${m === 'IN' ? 'India' : 'USA'}): ${list.length} new strong read${list.length === 1 ? '' : 's'}`, text: `${lines.join('\n')}\n\nOpen: /transformational-gainers?cupid=1\nRules only — research before acting.` } as any;
       });
     }
   } catch (e: any) { notes.push(`alert not sent: ${String(e?.message || e).slice(0, 80)}`); }

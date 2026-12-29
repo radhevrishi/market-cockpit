@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 
   if (dry) return NextResponse.json({ ok: true, dry: true, date, channels: notifyChannels('EARNINGS'), cleared: hits.map((h) => h.alert_id), scanned, preview: m });
 
-  const sent = await notifyOwnerOnce(`${EOD_KEY_PREFIX}${date}`, { ...m, topic: 'EARNINGS' });
+  const sent = await notifyOwnerOnce(`${EOD_KEY_PREFIX}${date}`, { ...m, topic: 'EARNINGS', kind: 'day-end' });
   if (!sent) return NextResponse.json({ ok: true, date, note: 'already sent for this date' });
   const delivered = sent.telegram === 'sent' || sent.email === 'sent';
   const none = sent.telegram === 'skipped' && sent.email === 'skipped';

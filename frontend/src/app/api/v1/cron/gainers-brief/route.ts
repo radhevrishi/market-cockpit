@@ -66,7 +66,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const brief = composeBrief(research, { date, partial, history, appUrl, note });
   if (dry) return NextResponse.json({ ok: true, decision, dry: true, date, coverage, subject: brief.subject, text: brief.text, html: brief.html });
 
-  const res = await notifyOwnerOnce(`gainers-brief:IN:${date}`, { subject: brief.subject, text: brief.text, html: brief.html, topic: 'BRIEF' });
+  const res = await notifyOwnerOnce(`gainers-brief:IN:${date}`, { subject: brief.subject, text: brief.text, html: brief.html, topic: 'BRIEF', kind: 'gainers' });
   if (res === null) return NextResponse.json({ ok: true, decision, sent: false, already: true, date, coverage });
   const delivered = res.telegram === 'sent' || res.email === 'sent';
   // 503 = not delivered (no channel set up, or every channel refused) — the scheduler marks the heartbeat failed, and the

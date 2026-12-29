@@ -139,6 +139,7 @@ export async function POST(req: NextRequest) {
       case 'delete': {
         if (!id) return json({ ok: false, error: 'id required' }, 400);
         const gone = await deleteAlert(id);
+        if (gone) await (await import('@/lib/autopilot-server')).noteDeleted(id).catch(() => undefined);   // zzz1483: an automatic alert he deletes stays away
         return json({ ok: gone, saved: gone, error: gone ? undefined : 'not found' }, gone ? 200 : 404);
       }
       case 'test': {

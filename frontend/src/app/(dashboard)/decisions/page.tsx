@@ -13,6 +13,7 @@
 // No new API surface needed.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import TradeLog, { CheckChips, useAutoLog } from '@/components/autopilot/TradeLog';
 import { useEffect, useMemo, useState } from 'react';
 import { Trash2, Download, Filter, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -156,6 +157,7 @@ export default function DecisionsPage() {
   // Fetch /api/market/quotes once on mount, build a ticker→price map.
   // PATCH 0966 — Pattern C: add 18s AbortSignal timeout so a hung quotes
   // endpoint doesn't leave the request dangling; dev-only warn on failure.
+  const autoLog = useAutoLog();
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
   useEffect(() => {
     let cancelled = false;
@@ -330,6 +332,7 @@ export default function DecisionsPage() {
             <Download size={12} /> EXPORT CSV ({rows.length})
           </button>
         </div>
+        <TradeLog />
 
         {/* PATCH 0487 QA-#19 — Manual decision entry modal */}
         {showAdd && (
@@ -689,6 +692,9 @@ export default function DecisionsPage() {
                       </td>
                       <td style={{ ...td, color: DIM, fontStyle: 'italic', fontSize: 12, maxWidth: 360 }}>
                         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.reason || '—'}{d.chartNote&&<details style={{whiteSpace:'normal',marginTop:4,fontStyle:'normal'}}><summary>Chart research</summary><div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.chartNote}</div></details>}</div>
+                        <CheckChips checks={autoLog?.checks[`mark:${d.market === 'US' ? 'US' : 'IN'}:${String(d.symbol || '').toUpperCase()}:${d.status}:${String(d.date || '').slice(0, 10)}`]} />
+                        {/* zzz1483 — an open buy decision that has gone against him */}
+                        {(() => { const px = livePrices[(d.symbol || '').toUpperCase()]; if (d.status !== 'BUY' || !px || !d.priceAtDecision || d.priceAtDecision <= 0) return null; const ch = (px / d.priceAtDecision - 1) * 100; return ch <= -10 ? <a href={`/stock-sheet?ticker=${encodeURIComponent(d.symbol)}&market=${d.market === 'US' ? 'US' : 'IN'}`} style={{ display: 'inline-block', marginTop: 4, fontSize: 13, fontWeight: 800, fontStyle: 'normal', color: 'var(--mc-bearish)' }}>{ch.toFixed(0)}% since you marked it as a buy. Check the reason</a> : null; })()}
                         {/* PATCH 0852 — Buy-the-dip helper for REJECTED entries.
                             When live price has dropped >25% since rejection date,
                             surface a 'RE-EVALUATE?' chip with the price-drop %

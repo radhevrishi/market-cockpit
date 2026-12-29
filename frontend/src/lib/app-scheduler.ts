@@ -519,8 +519,13 @@ export const APP_JOBS: readonly AppJob[] = [
   { name: 'leadership-regime-in', crons: ['13 11 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (India regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'IN') },
   { name: 'leadership-regime-us', crons: ['43 21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/market-leadership/regime-watch (USA regime vs last on file → notifyOwnerOnce ALERTS)', run: async (ctx) => (await import('./market-leadership/regime-watch')).regimeWatchJob(ctx, 'US') },
   // zzz1428 — book alerts as push notices: India after its close; USA in the Kassel morning (the close is at 22:00 there).
-  { name: 'book-watch-in', crons: ['47 11 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'in-process: lib/book-watch-server (new sell signals and results due on India holdings → push, each once; no AI)', run: async (ctx) => (await import('./book-watch-server')).bookWatchJob(ctx, 'IN') },
-  { name: 'book-watch-us', crons: ['10 6 * * 2-6'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'in-process: lib/book-watch-server (new sell signals and results due on US holdings → push, each once; no AI)', run: async (ctx) => (await import('./book-watch-server')).bookWatchJob(ctx, 'US') },
+  { name: 'book-watch-in', crons: ['47 11 * * 1-5', '47 15 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'in-process: lib/book-watch-server (new sell signals and results due on India holdings → push, each once; no AI)', run: async (ctx) => (await import('./book-watch-server')).bookWatchJob(ctx, 'IN') },
+  { name: 'book-watch-us', crons: ['10 6 * * 2-6', '52 14 * * 1-5', '35 20 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'in-process: lib/book-watch-server (new sell signals and results due on US holdings → push, each once; no AI)', run: async (ctx) => (await import('./book-watch-server')).bookWatchJob(ctx, 'US') },
+  // zzz1483 — autopilot: automatic price alerts at the sell line / planned price, trades noted, old decisions checked (rules only, no AI).
+  // zzz1484 — two UTC hours each because of summer time; lib/daily-digest acts only at 07 and 22 o'clock Berlin
+  { name: 'daily-digest', crons: ['30 5,6 * * 1-5', '15 20,21 * * 1-5'], timeoutMs: 4 * MIN, workflow: BRIDGE, does: 'in-process: lib/daily-digest (morning message 07:30 and evening message 22:15 Berlin, from stored data; no AI)', run: async (ctx) => (await import('./daily-digest')).digestJob(ctx) },
+  { name: 'autopilot-in', crons: ['12 3 * * 1-5', '11 12 * * 1-5'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/autopilot-server (automatic price alerts for India holdings and awaited names, trades noted, old decisions checked; no AI)', run: async (ctx) => (await import('./autopilot-server')).autopilotJob(ctx, 'IN') },
+  { name: 'autopilot-us', crons: ['41 13 * * 1-5', '33 5 * * 2-6'], timeoutMs: 9 * MIN, workflow: BRIDGE, does: 'in-process: lib/autopilot-server (automatic price alerts for US holdings and awaited names, trades noted, old decisions checked; no AI)', run: async (ctx) => (await import('./autopilot-server')).autopilotJob(ctx, 'US') },
   // zzz1424 — Rotation & Leadership: after each close the theme board first, then the scores, daily feed, lists and track record built on it.
   { name: 'rotation-engine-in', crons: ['37 11 * * 1-5', '52 14 * * 1-5'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-rotation?region=india&refresh=1, then /api/market/rotation-engine?market=india&refresh=1 (no AI)', run: rotationJob('india') },
   { name: 'rotation-engine-us', crons: ['17 23 * * 1-5', '19 3 * * 2-6'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'GET /api/market/theme-rotation?region=us&refresh=1, then /api/market/rotation-engine?market=us&refresh=1 (no AI)', run: rotationJob('us') },
@@ -1021,10 +1026,11 @@ async function secondTries(now: Date, base: string, secret: string): Promise<voi
   const { kvMGet, kvGet, kvSet, kvSetNX } = await import('./kv');
   const { secondTry } = await import('./job-second-try');
   const rows = await kvMGet<any>(APP_JOBS.map((j) => `cron-heartbeat:row:${j.name}`));
+  const stop = await (await import('./job-control')).stoppedJobs();
   for (let i = 0; i < APP_JOBS.length; i++) {
     const job = APP_JOBS[i];
     const slot = prevSlot(job.crons, now);
-    if (!slot) continue;
+    if (!slot || stop.paused.includes(job.name) || stop.off.includes(job.name)) continue;
     const base0 = { name: job.name, slot, next: nextSlot(job.crons, slot), windowMs: slotWindowMs(job, slot), row: rows[i] || null, now };
     if (!secondTry({ ...base0, tries: 0 }).go) continue;
     const againKey = `${lockKeyFor(job.name, slot)}:again`;
@@ -1058,7 +1064,10 @@ async function tick(base: string, secret: string): Promise<void> {
   const { kvMGet, kvSetNX, kvGet, isRedisAvailable } = await import('./kv');
   if (!isRedisAvailable()) return;   // no lock store → never run (fail closed)
   // candidates: jobs with a slot inside its window that this process has not settled yet (no Redis call otherwise)
+  const { stoppedJobs } = await import('./job-control');
+  const stop = await stoppedJobs();   // zzz1484: paused by the owner, or its message is set to never
   const cands = APP_JOBS.filter((j) => {
+    if (stop.paused.includes(j.name) || stop.off.includes(j.name)) return false;
     if (running.has(j.name)) return false;
     const s = prevSlot(j.crons, now);
     if (!s || now.getTime() - s.getTime() >= slotWindowMs(j, s)) return false;
@@ -1132,6 +1141,18 @@ export function startAppScheduler(): void {
     if (busy) return; busy = true;
     try { await tick(base, secret); } catch (e) { console.warn('[app-scheduler] tick failed', e); } finally { busy = false; }
   };
+  // zzz1484 — "Run now" on the job page: the route is another bundle, so it finds this function on globalThis
+  (globalThis as any).__MC_JOB_NOW__ = (name: string): 'started' | 'running' | 'busy' | 'unknown' => {
+    const job = APP_JOBS.find((j) => j.name === name);
+    if (!job) return 'unknown';
+    if (running.has(name)) return 'running';
+    if ([...running].filter((n) => !LIGHT_JOBS.some((l) => l.name === n)).length >= MAX_CONCURRENT || shouldDeferHeavyJob(process.memoryUsage().heapUsed)) return 'busy';
+    const now = new Date();
+    running.add(name);
+    void runOne({ job, slot: now, windowEnds: new Date(now.getTime() + 5 * MIN), lockKey: `${LOCK_PREFIX}:${name}:hand` }, base, secret).catch((e) => console.warn('[app-scheduler] run by hand failed', e)).finally(() => running.delete(name));
+    return 'started';
+  };
+  (globalThis as any).__MC_JOBS_RUNNING__ = () => [...running];
   // first pass 90 s after start (let the server warm up), then every minute
   setTimeout(() => { void safeTick(); setInterval(() => { void safeTick(); }, MIN).unref?.(); }, 90_000).unref?.();
   console.log(`[app-scheduler] started: ${APP_JOBS.length} jobs + ${LIGHT_JOBS.length} light (every-minute) jobs`);

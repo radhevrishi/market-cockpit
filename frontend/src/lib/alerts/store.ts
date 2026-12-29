@@ -59,6 +59,15 @@ export async function createAlert(a: AlertInput): Promise<PriceAlert> {
   return rowToAlert(r);
 }
 
+/** zzz1483 — an alert the portal keeps itself, under a fixed id. false = it exists already or the list is full. */
+export async function createAutoAlert(id: string, a: AlertInput): Promise<boolean> {
+  const p = await pool();
+  return ((await p.query(
+    `INSERT INTO price_alert (id, name, spec, status, expires_at) SELECT $1, $2, $3::jsonb, 'active', $4 WHERE (SELECT count(*) FROM price_alert) < $5 ON CONFLICT (id) DO NOTHING`,
+    [id, a.name, specOf(a), a.expiresAt, MAX_ALERTS],
+  )).rowCount || 0) > 0;
+}
+
 /** zzz1063 (A05) — does this edit change WHAT fires (target, conditions, interval, trigger, session)? Name, message,
  *  notifications and expiry are cosmetic. Pure; exported for tests. */
 export function firingChanged(before: Pick<AlertInput, 'target' | 'conditions' | 'interval' | 'trigger' | 'session'>, after: Pick<AlertInput, 'target' | 'conditions' | 'interval' | 'trigger' | 'session'>): boolean {

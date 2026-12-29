@@ -177,6 +177,7 @@ export async function GET(req: Request) {
   const allRowNames = [...new Set([...names, ...aliasNames])];
   const rowVals = await kvMGet<HeartbeatRow>(allRowNames.map((n) => ROW_KEY(n))).catch(() => allRowNames.map(() => null));
   const rowByName = new Map<string, HeartbeatRow | null>(allRowNames.map((n, i) => [n, rowVals[i] ?? null]));
+  const stop = await (await import('@/lib/job-control')).stoppedJobs();
   const rows = await Promise.all(
     names.map(async (name) => {
       const r = rowByName.get(name) ?? null;
@@ -197,12 +198,13 @@ export async function GET(req: Request) {
       const slowCadence = fromSchedule ?? (SLOW_JOB_HOURS[name] != null || wkndH ? (SLOW_JOB_HOURS[name] ?? staleHours) + wkndH : undefined);
       const rowCutoff = slowCadence ? Math.min(cutoff, Date.now() - slowCadence * 3600 * 1000) : cutoff;
       const rawStale = !freshest || freshest < rowCutoff;
-      const stale = rawStale && !isTestName(name);
+      const stopped = stop.paused.includes(name) || stop.off.includes(name);   // zzz1484: paused on purpose is not a fault
+      const stale = rawStale && !isTestName(name) && !stopped;
       return {
         name,
         last_ok_at: r.last_ok_at,
         last_started_at: r.last_started_at,
-        last_ok: r.last_ok,
+        last_ok: stopped ? null : r.last_ok,
         exit_code: r.exit_code,
         error: r.error,
         run_url: r.run_url,

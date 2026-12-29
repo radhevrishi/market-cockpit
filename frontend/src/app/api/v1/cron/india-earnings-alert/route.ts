@@ -37,7 +37,7 @@ export async function GET(req: Request) {
     const fresh = hits.filter((h) => set.has(keyOf(h.alert_id)));
     if (!fresh.length) return null;
     const m = formatHourlyAlert(fresh);
-    return { ...m, topic: 'EARNINGS' };
+    return { ...m, topic: 'EARNINGS', kind: 'strong' };
   });
 
   const base = { ok: true, passing: hits.length, scanned };
