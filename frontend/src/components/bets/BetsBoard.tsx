@@ -120,8 +120,8 @@ function CatCell({ b }: { b: Bet }) {
 }
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
-  const live = c?.base && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
-  const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
+  const live = c?.base && c.toPivot != null && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
+  const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
   const ten = <span className="bt-t"><Strip b={b} own={own} /><span className="sm mut">{b.yes} of 10 yes{miss.length ? `. Missing: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` +${miss.length - 4}` : ''}` : ''}</span></span>;
   const ch = sig ? <span className="num bt-p"><b className="up">now</b></span> : <span className="num bt-p" title={b.chance ? `${b.chance.state}: ${pc(b.chance.p20)} of ${b.chance.n.toLocaleString('en-US')} past cases gave an entry signal within 20 trading days${b.chance.p60 != null ? `, ${b.chance.p60}% within 60` : ''}.` : 'Too few past cases.'}><b>{b.chance ? pc(b.chance.p20) : '–'}</b>{b.chance?.p60 != null && <span className="mut sm">{pc(b.chance.p60)} in 60</span>}</span>;
   return <div>
@@ -146,7 +146,12 @@ function Comparison({items,m,remove}:{items:Bet[];m:BetMarket;remove:(t:string)=
     ['P/E now',b=>num(b.fig.pe,'×')],['Exit P/E',b=>b.fig.pe&&b.fig.pe>0?num(Math.min(ceiling,b.fig.pe),'×'):'—'],
     ['Required EPS CAGR',b=>num(hurdle(b.fig.pe,target,years,Math.min(ceiling,b.fig.pe??0)),'%')],
     ['5Y EPS assumption',b=>num(b.fig.g5,'%')],['Stop distance',b=>num(b.ch?.entry?.risk,'%')],
-    ['Evidence to find',b=>missing(b).join(', ')||'—'],
+    ['Assumption source',b=>b.fig.g5Src==='guided'?'Guidance-based':b.fig.g5Src==='pace'?'Recent pace':'—'],
+    ['Plant stage',b=>b.plant?.stage||'—'],['Capex',b=>b.plant?.amount||'—'],
+    ['Capacity added / planned',b=>b.plant?.size||'—'],['Utilisation',b=>num(b.plant?.use,'%')],
+    ['Due',b=>b.plant?.due||'—'],['Reported delays',b=>b.plant?String(b.plant.delays):'—'],
+    ['Plant evidence date',b=>b.plant?.date||'—'],['Forensic score',b=>num(b.fig.fsc)],
+    ['Company papers',b=>b.read?'Read':'Pending'],['Evidence to find',b=>missing(b).join(', ')||'—'],
   ];
   return <section className="bx-compare"><div className="bx-line"><strong>Compare · {items.length}/3</strong>
     <label>Target <select value={target} onChange={e=>setTarget(+e.target.value)}>{[3,5,10].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>
@@ -177,6 +182,12 @@ const BX=`
 
 function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
+  const [lens,setLens]=useState('');
+  const lenses:[string,(b:Bet)=>boolean][]=[
+    ['New plant',b=>!!b.plant],['Utilisation reported',b=>b.plant?.use!=null],
+    ['Plant delays',b=>(b.plant?.delays??0)>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
+    ['5Y model ≥3× at stressed P/E',b=>(b.mult?.stress??-1)>=3],['Papers pending',b=>!b.read]
+  ];
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
   useEffect(()=>{const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},[]);
@@ -187,16 +198,18 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
       const v=map.get(key)??{count:0,pass:0,cat:0};v.count++;if(b.co==='pass')v.pass++;if(b.cats.length)v.cat++;map.set(key,v)}
     return [...map.entries()].sort((a,b)=>b[1].count-a[1].count||a[0].localeCompare(b[0]));
   },[d]);
-  const rows=useMemo(()=>{
-    const out=d.bets.filter(b=>linked?b.t.toUpperCase()===linked:
+  const baseRows=(()=>{
+    const out=d.bets.map(b=>withMarks(b,own.of(b.t))).filter(b=>linked?b.t.toUpperCase()===linked:
       (!theme||(b.theme||b.ind)===theme)&&(!s||[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase().includes(s))
       && (show==='all'||(show==='cat'?b.cats.length>0:show==='pass'?b.co==='pass':show==='up'?b.ch?.trend==='yes':show==='early'?b.stage===3||b.stage===4:nearPivot(b.ch?.setup,b.ch?.toPivot))));
     const value=(b:Bet)=>order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
     if(order!=='default')out.sort((a,b)=>{const x=value(a),y=value(b);return x==null?(y==null?0:1):y==null?-1:order==='risk'?x-y:y-x});
     return out;
-  },[d,linked,s,theme,show,order]);
-  const clear=()=>{setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
-  const chosen=picks.map(t=>d.bets.find(b=>b.t===t)).filter((b):b is Bet=>!!b);
+  })();
+  const activeLens=lenses.find(([k])=>k===lens);
+  const rows=activeLens?baseRows.filter(activeLens[1]):baseRows;
+  const clear=()=>{setLens('');setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
+  const chosen=picks.map(t=>d.bets.find(b=>b.t===t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX}</style>{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
@@ -205,10 +218,11 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
       <select aria-label="Theme or industry" value={theme} onChange={e=>setTheme(e.target.value)}><option value="">All themes and industries</option>{themes.map(([k,v])=><option key={k} value={k}>{k} ({v.count})</option>)}</select></div>
     <div className="bx-themes">{themes.slice(0,6).map(([k,v])=><button key={k} aria-pressed={theme===k} onClick={()=>setTheme(theme===k?'':k)}><strong>{k}</strong>
       <span><i style={{width:100*v.pass/v.count+'%',background:'#13877d'}}/></span><small>{v.pass}/{v.count} pass · {v.cat} with catalysts</small></button>)}</div>
-    <div className="bx-line"><input className="rb-b" type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Company, industry, catalyst" aria-label="Find a company"/>
+    <div className="bx-line"><input style={{minWidth:0,flex:"1 1 190px",padding:8,borderRadius:7,border:"1px solid #879cab66"}} type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Company, industry, catalyst" aria-label="Find a company"/>
       <select value={show} onChange={e=>setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id,t])=><option key={id} value={id}>{t}</option>)}</select>
       <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Original order'],['yes','Yes answers ↓'],['sales','Sales growth ↓'],['roce','ROCE ↓'],['cash','Cash conversion ↓'],['stress','5Y stressed multiple ↓'],['risk','Stop distance ↑']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
-      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} · sorted within groups</span></div></>}
+      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} · sorted within groups</span></div>
+    <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k,fn])=><button key={k} aria-pressed={lens===k} onClick={()=>setLens(lens===k?'':k)}>{k} · {baseRows.filter(fn).length}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
@@ -217,10 +231,10 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
     <div className="rb-tbl">
       <div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>
-      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && (g.id !== 'buy' || linked || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
+      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && (g.id !== 'buy' || linked || lens || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: the rules are strict. In our test on past prices all chart rules came together on 20 of 2,890 breakouts in four years. The closest names stand below.'}</div>}
-        {list.slice(0, n).map((b) => { const k = own.of(b.t); return <Row key={b.t} b={withMarks(b, k)} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
+        {list.slice(0, n).map((b) => { const k = own.of(b.t); return <Row key={b.t} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
     </div>
