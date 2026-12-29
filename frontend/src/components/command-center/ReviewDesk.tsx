@@ -4,18 +4,18 @@ import { focusOf, type ReviewRow } from '@/lib/review-tools';
 
 const modes = ['All','Risk','Aligned','Demand','Incomplete'] as const;
 const notes = [
-  'Current screen and filters, in table order. Choose a company to open its chart.',
+  'Each company appears once. Risk takes priority, then Aligned, Demand, Incomplete and Other. Choose a company to open its chart.',
   'The forensic screen flags danger. Review the underlying evidence first.',
   'Buy score ≥75 and business ≥80, with a known forensic score outside danger.',
   'RS ≥80 and volume ≥70 among remaining names. Check the volume date.',
   'One or more measures missing after the other groups are assigned.',
 ];
 const metrics = ['buy','business','rs','volume','forensic'] as const;
-export default function ReviewDesk({rows, market, stamp, pick, close}: {
-  rows: ReviewRow[]; market: string; stamp: string; pick:(t:string)=>void; close:()=>void;
+export default function ReviewDesk({initial, rows, market, stamp, pick, close}: {
+  initial: number; rows: ReviewRow[]; market: string; stamp: string; pick:(t:string)=>void; close:()=>void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [mode,setMode]=useState(0), [q,setQ]=useState(''), [limit,setLimit]=useState(40);
+  const [mode,setMode]=useState(initial), [q,setQ]=useState(''), [limit,setLimit]=useState(40);
   const [order,setOrder]=useState('');
   useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[]);
   const subset=rows.filter(r=>[r.t,r.name,r.industry].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
