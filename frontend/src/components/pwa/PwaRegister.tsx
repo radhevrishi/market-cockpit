@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { startInstallCapture, isStandalone } from './pwa-state';
 import s from './pwa.module.css';
 import { swUpdateDue, whenIdle } from '@/lib/shell-fetch';
+import { hasTyping } from '@/lib/page-flow';
 
 /** zzz1006 — the dashboard header's status area (its chips row), or null on pages without the header. */
 function headerSlot(): Element | null {
@@ -94,6 +95,17 @@ export default function PwaRegister({ version }: { version: string }) {
     return () => window.clearTimeout(t);
   }, [waiting]);
 
+  // zzz1485 — nobody is looking for a minute (tab in the background, or no touch for ten): the new version is loaded by itself
+  const applyRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!waiting) return;
+    let last = Date.now(); const act = () => { last = Date.now(); }, evs = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    let hid = document.hidden ? Date.now() : 0; const vis = () => { hid = document.hidden ? Date.now() : 0; act(); };
+    evs.forEach((e) => window.addEventListener(e, act, { passive: true })); document.addEventListener('visibilitychange', vis);
+    const t = window.setInterval(() => { if (((hid && Date.now() - hid > 60_000) || Date.now() - last > 600_000) && navigator.onLine && !hasTyping()) applyRef.current(); }, 20_000);
+    return () => { window.clearInterval(t); evs.forEach((e) => window.removeEventListener(e, act)); document.removeEventListener('visibilitychange', vis); };
+  }, [waiting]);
+
   if (!waiting) return null;
   const apply = () => {
     userAsked.current = true;
@@ -101,6 +113,7 @@ export default function PwaRegister({ version }: { version: string }) {
     // Fallback in case controllerchange never arrives.
     setTimeout(() => { if (!reloading.current) { reloading.current = true; window.location.reload(); } }, 3000);
   };
+  applyRef.current = apply;
   const slot = headerSlot();
   const chip = (
     <div className={slot ? s.updateChip : s.updateDock} role="status" aria-live="polite">

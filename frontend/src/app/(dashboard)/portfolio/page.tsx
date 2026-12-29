@@ -883,7 +883,7 @@ export default function PortfolioPage() {
                     ? (Date.now() - lastRefresh.getTime()) > 5 * 60_000
                     : false;
                   const row = (
-                    <tr key={r.symbol} style={{ borderBottom: idx < displayRows.length - 1 ? '1px solid var(--mc-bg-2)' : 'none', backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
+                    <tr key={r.symbol} data-ticker={r.symbol} data-market="IN" style={{ borderBottom: idx < displayRows.length - 1 ? '1px solid var(--mc-bg-2)' : 'none', backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
                       <td onClick={() => openPassport(r.symbol)} title="Open Stock Passport" style={{ padding: '10px 12px', color: 'var(--mc-info)', fontWeight: '700', cursor: 'pointer' }}>{r.symbol}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-0)', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.company}</td>
                       <td style={{ padding: '10px 12px', color: 'var(--mc-text-3)', fontSize: '11px', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.sector}</td>

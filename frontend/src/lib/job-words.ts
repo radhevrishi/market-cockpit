@@ -4,6 +4,7 @@ export interface JobWord { group: 'Messages to you' | 'Your book' | 'Results' | 
 const M = 'Messages to you', B = 'Your book', R = 'Results', P = 'Prices and screens', G = 'Guidance and filings', N = 'News and themes', C = 'Checks and records';
 const w = (group: JobWord['group'], does: string, o: { ai?: true; fixed?: true } = {}): JobWord => ({ group, does, ...o });
 export const JOB_WORDS: Readonly<Record<string, JobWord>> = {
+  'reviews': w(M, 'Sends your week review on Sunday at 17:00, the month review on the 1st and the year review on 31 December.'),
   'daily-digest': w(M, 'Sends your morning message at 07:30 and your evening message at 22:15.'),
   'movers-alert': w(M, 'Telegram message with the movers of the morning, India.'),
   'watchlist-alert': w(M, 'Telegram message about your watchlist in the morning, India.'),

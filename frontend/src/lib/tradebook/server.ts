@@ -15,7 +15,7 @@ import { fillMissingCloses, recoverProviderCloses, SMALLCAP_INDEX_SYMBOL, type C
 import { lastCompletedSession } from '../exchange-calendar';
 import { istDateIso } from '../calendar-dates';
 import {
-  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, dropDemergerSplits, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, tradebookValuationDate, windowReturn, fyOf,
+  buildLedger, companyKey, dailySeries, inferIsinSplits, splitsForInstrument, dropDemergerSplits, normalizeTrades, MERGERS, dayMs, dividendsByFy, isoDay, lotsTurningLongTerm, pnlByFy, pnlStats, closedByYear, tradebookValuationDate, windowReturn, fyOf,
   type Flow, type Ledger, type Split, type Trade, type TradebookGrowthPoint, type WindowReturn,
   stockScorecard, holdBuckets, afterSale, type StockScore, type HoldBucket, type AfterSale,
 } from './core';
@@ -289,6 +289,8 @@ export interface TradebookAnalytics {
   /** zzz1416 — lots still held (euro cost at the buy-date rate) and the behaviour mirror */
   openLots?: EuroLot[];
   behaviour?: Behaviour;
+  /** zzz1485 — closed positions per calendar year, for the year review */
+  closedYear?: ReturnType<typeof closedByYear>;
 }
 
 // zzz1243 — the last result is STORED (key-value store, kept 2 years) and served as it is on every visit. Prices and returns
@@ -498,7 +500,7 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
       incompleteSymbols: [...new Set([...trailing, ...byFy, ...byYear].flatMap(w => w.estimatedSymbols))].sort(),
       missingIndexDates: missingIndexDates.length,
     },
-    pnl: pnlAll, pnlByFy: pnlByFy(l.realized),
+    pnl: pnlAll, pnlByFy: pnlByFy(l.realized), closedYear: closedByYear(l.realized, showSym),
     bySymbol: Array.from(bySym.entries()).map(([symbol, v]) => ({ symbol, ...v })).sort((a, b) => b.realized - a.realized),
     dividends: { byFy: divs.byFy, items: divs.items.slice(0, 400) },
     turningLongTerm: lotsTurningLongTerm(l, asOf, 60),

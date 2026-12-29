@@ -408,7 +408,7 @@ export function TurnaroundAnalytics() {
               </thead>
               <tbody>
                 {actionBoard.map((r, i) => (
-                  <tr key={r.symbol} style={{ color: TEXT }}>
+                  <tr key={r.symbol} data-ticker={r.symbol} style={{ color: TEXT }}>
                     <td style={{ padding: '6px 8px', color: MUTED, fontFamily: 'ui-monospace,monospace' }}>{i + 1}</td>
                     <td style={{ padding: '6px 8px', fontWeight: 800, fontFamily: 'ui-monospace,monospace' }}>{r.symbol}</td>
                     <td style={{ padding: '6px 8px', fontSize: 11, color: MUTED, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.company}>{r.company}</td>
@@ -533,7 +533,7 @@ export function TurnaroundAnalytics() {
                 const d = getDecision(r.symbol);
                 const inCb = convictionSet.has(r.symbol.toUpperCase());
                 return (
-                  <tr key={r.symbol} style={{ color: TEXT }}>
+                  <tr key={r.symbol} data-ticker={r.symbol} style={{ color: TEXT }}>
                     <td style={{ padding: '6px 8px', color: MUTED, fontFamily: 'ui-monospace,monospace' }}>{i + 1}</td>
                     <td style={{ padding: '6px 8px', fontWeight: 700, fontFamily: 'ui-monospace,monospace' }}>{r.symbol}</td>
                     <td style={{ padding: '6px 8px', fontSize: 11, color: MUTED, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.company}>{r.company}</td>

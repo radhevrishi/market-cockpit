@@ -478,7 +478,7 @@ export function USAAnalytics() {
                 const d = getDecision(r.symbol, 'US');
                 const inCb = convictionSet.has(r.symbol.toUpperCase());
                 return (
-                  <tr key={r.symbol} style={{ color: TEXT }}>
+                  <tr key={r.symbol} data-ticker={r.symbol} data-market="US" style={{ color: TEXT }}>
                     <td style={{ padding: '6px 8px', color: MUTED, fontFamily: 'ui-monospace,monospace' }}>{i + 1}</td>
                     <td style={{ padding: '6px 8px', fontWeight: 700, fontFamily: 'ui-monospace,monospace' }}>{r.symbol}</td>
                     <td style={{ padding: '6px 8px', fontSize: 11, color: MUTED, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.sector || ''}</td>

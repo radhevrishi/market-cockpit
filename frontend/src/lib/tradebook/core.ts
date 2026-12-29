@@ -784,6 +784,13 @@ export function closedTrades(realized: Realized[]): Array<{ isin: string; symbol
   return Array.from(m.values()).map((x) => ({ isin: x.isin, symbol: x.symbol, date: x.date, kind: x.kind, pnl: x.pnl, cost: x.cost, days: x.q ? Math.round(x.qd / x.q) : 0 }));
 }
 
+/** zzz1485 — closed positions by calendar year (one row per company), for the year review. */
+export interface ClosedYear { n: number; won: number; pnl: number; best: Array<{ t: string; pnl: number; pct: number | null }>; worst: Array<{ t: string; pnl: number; pct: number | null }> }
+export function closedByYear(realized: Realized[], nameOf: (isin: string, sym: string) => string = (_i, s) => s): Record<string, ClosedYear> {
+  const by = new Map<string, Map<string, { t: string; pnl: number; cost: number }>>();
+  for (const r of realized) { if (r.kind === 'INTRADAY') continue; const y = r.sellDate.slice(0, 4), m = by.get(y) || by.set(y, new Map()).get(y)!, x = m.get(r.isin) || { t: nameOf(r.isin, r.symbol), pnl: 0, cost: 0 }; x.pnl += r.pnl; x.cost += r.demerged ? 0 : r.qty * r.buyPx; m.set(r.isin, x); }
+  return Object.fromEntries([...by].map(([y, m]) => { const xs = [...m.values()].map((x) => ({ t: x.t, pnl: x.pnl, pct: x.cost > 0 ? (x.pnl / x.cost) * 100 : null })).sort((a, b) => b.pnl - a.pnl); return [y, { n: xs.length, won: xs.filter((x) => x.pnl > 0).length, pnl: xs.reduce((s, x) => s + x.pnl, 0), best: xs.filter((x) => x.pnl > 0).slice(0, 5), worst: xs.filter((x) => x.pnl < 0).slice(-5).reverse() }]; }));
+}
 export function pnlStats(realized: Realized[]): PnlStats {
   const sum = (k: PnlKind) => realized.filter((r) => r.kind === k).reduce((s, r) => s + r.pnl, 0);
   const ct = closedTrades(realized);

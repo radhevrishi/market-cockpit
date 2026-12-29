@@ -804,7 +804,7 @@ export function USACompare() {
           <PhoneMore items={filtered} first={15}>{(part) => part.map((r,idx)=>{
             const isExp=expandAll||expRow===r.symbol;
             return (
-              <div key={r.symbol+idx} style={{borderBottom:`1px solid rgba(255,255,255,0.05)`, position:'relative'}}>
+              <div key={r.symbol+idx} data-ticker={r.symbol} data-market="US" style={{borderBottom:`1px solid rgba(255,255,255,0.05)`, position:'relative'}}>
                 <div onClick={(e)=>{ e.stopPropagation(); }} style={{position:'absolute', top:8, right:8, zIndex:2}}>
                   <NewSeenCheckbox isNew={usaNewSet.has(r.symbol)} isAcked={usaAckSet.has(r.symbol)} onToggle={()=>toggleUsaAck(r.symbol)} />
                 </div>

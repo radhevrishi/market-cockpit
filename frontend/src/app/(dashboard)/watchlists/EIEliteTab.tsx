@@ -296,7 +296,7 @@ export function EIEliteTab() {
                 {sorted.map((r) => {
                   const gColor = r.grade === 'EXCELLENT' ? '#10B981' : '#22D3EE';
                   return (
-                    <tr key={r.symbol} style={{ transition: 'background 0.1s' }}
+                    <tr key={r.symbol} data-ticker={r.symbol} data-market="IN" style={{ transition: 'background 0.1s' }}
                       onMouseEnter={(ev) => { (ev.currentTarget as HTMLElement).style.background = 'var(--mc-bg-2)'; }}
                       onMouseLeave={(ev) => { (ev.currentTarget as HTMLElement).style.background = 'transparent'; }}>
                       <td style={{ fontSize: 10, padding: '5px 8px', borderBottom: '1px solid var(--mc-bg-3)', color: gColor, fontWeight: 800 }}>{r.grade}</td>

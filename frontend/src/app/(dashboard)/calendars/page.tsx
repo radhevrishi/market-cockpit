@@ -1,5 +1,6 @@
 'use client';
 
+import { useKept } from '@/lib/use-kept';
 import { weekdayOfIso } from '@/lib/calendar-dates';   // zzz897
 import { useEffect, useMemo, useState } from 'react';
 import { getPortfolioMap } from '@/lib/portfolio-overlay';   // zzz1356 — mark your own names
@@ -96,11 +97,11 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [monthOffset, setMonthOffset] = useState(0);
-  const [qualityFilter, setQualityFilter] = useState<string>('All');
-  const [indexFilter, setIndexFilter] = useState<string>('All');
-  const [view, setView] = useState<'calendar' | 'list'>('calendar');
+  const [qualityFilter, setQualityFilter] = useKept<string>('mc:kept:calendars:qualityFilter', 'All');
+  const [indexFilter, setIndexFilter] = useKept<string>('mc:kept:calendars:indexFilter', 'All');
+  const [view, setView] = useKept<'calendar' | 'list'>('mc:kept:calendars:view', 'calendar');
   // zzz1356 — your holdings + bench, marked ★ and filterable
-  const [mineOnly, setMineOnly] = useState(false);
+  const [mineOnly, setMineOnly] = useKept('mc:kept:calendars:mineOnly', false);
   const mine = useMemo(() => {
     const out = new Map<string, 'held' | 'bench'>();
     try { for (const b of getConvictionList()) if (b?.ticker) out.set(String(b.ticker).toUpperCase(), 'bench'); } catch { /* */ }

@@ -2,6 +2,7 @@
 // zzz1310e — 💪 RS Scanner (India + USA): relative-strength rank, RS line new highs before price, rising RS, leading industry groups.
 // Data: /api/v1/rs-scanner (lib/rs-scanner — the stock-screener snapshot). Small / mid by default; a missing figure shows "—"
 // and never passes a preset.
+import { useKept } from '@/lib/use-kept';
 import { useEffect, useMemo, useState } from 'react';
 import { usePhone } from '@/lib/use-phone';
 import ScreenProof from '@/components/ScreenProof';
@@ -44,10 +45,10 @@ export default function RsScannerPage() {
   const [market, setMarket] = useState<'IN' | 'US'>('IN');
   const [preset, setPreset] = useState<RsPreset>('rsl-lead');
   const [includeLarge, setIncludeLarge] = useState(false);
-  const [liquidOnly, setLiquidOnly] = useState(true);
+  const [liquidOnly, setLiquidOnly] = useKept('mc:kept:rs-scanner:liquidOnly', true);
   const [data, setData] = useState<any>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [sortK, setSortK] = useState<SortK>('rs');
+  const [sortK, setSortK] = useKept<SortK>('mc:kept:rs-scanner:sortK', 'rs');
   const [desc, setDesc] = useState(true);
   const [q, setQ] = useState('');
 

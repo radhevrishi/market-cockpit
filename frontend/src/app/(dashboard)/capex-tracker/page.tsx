@@ -1,4 +1,5 @@
 'use client';
+import { useKept } from '@/lib/use-kept';
 import ConcallPro from './ConcallPro';
 import MultibaggerStrips from './MultibaggerStrips';
 // PATCH 1080 — Turnaround scoring view (per-company panel + top-level tab).
@@ -64,9 +65,9 @@ export default function CapexTrackerPage() {
   }, []);
   const [q, setQ] = useState('');
   const [band, setBand] = useState('ALL');
-  const [minScore, setMinScore] = useState(0);
-  const [sortKey, setSortKey] = useState('final');
-  const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [minScore, setMinScore] = useKept('mc:kept:capex-tracker:minScore', 0);
+  const [sortKey, setSortKey] = useKept('mc:kept:capex-tracker:sortKey', 'final');
+  const [sortDir, setSortDir] = useKept<1 | -1>('mc:kept:capex-tracker:sortDir', -1);
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);

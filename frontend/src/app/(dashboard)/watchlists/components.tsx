@@ -211,7 +211,7 @@ export function WatchlistTable({
             const price = item.price != null && item.price > 0 ? item.price : null;   // zzz1000 (CW-01)
             const qt = quoteTimeOf({ price, quoteTime: item.quoteTime, priceSource: item.priceSource, staleEOD: item.staleEOD }, fmtClock);
             return (
-              <tr key={item.ticker} data-watchlist-ticker={item.ticker} data-flag={item.flag ? FLAG_NAME[item.flag] || 'on' : undefined}
+              <tr key={item.ticker} data-ticker={item.ticker} data-watchlist-ticker={item.ticker} data-flag={item.flag ? FLAG_NAME[item.flag] || 'on' : undefined}
                 data-review={item.reviewPct != null ? (item.reviewPct >= 0 ? 'up' : 'down') : undefined}>
                 <td style={{ textAlign: 'center', width: 56 }}>
                   <button type="button" className={`wlp-flag${item.flagStatus === 'saving' ? ' saving' : ''}`} onClick={() => onToggleFlag?.(item.ticker)}

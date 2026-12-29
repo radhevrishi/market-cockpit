@@ -1,5 +1,6 @@
 'use client';
 
+import { useKept } from '@/lib/use-kept';
 import DealTable from '@/components/special-situations/DealTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -222,12 +223,12 @@ export default function SpecialSituationsPage() {
     }
     window.history.pushState(null, '', url);
   }
-  const [region, setRegion] = useState<'ALL' | 'IN' | 'US' | 'GLOBAL'>('ALL');
-  const [tierFilter, setTierFilter] = useState<'ALL' | 'TIER_1' | 'TIER_2' | 'WATCHLIST'>('ALL');
+  const [region, setRegion] = useKept<'ALL' | 'IN' | 'US' | 'GLOBAL'>('mc:kept:special-situations:region', 'ALL');
+  const [tierFilter, setTierFilter] = useKept<'ALL' | 'TIER_1' | 'TIER_2' | 'WATCHLIST'>('mc:kept:special-situations:tierFilter', 'ALL');
   // AUDIT_100 #32 — show-only-monitored toggle so users can review what they
   // previously flagged-for-monitor without restoring each one. Pure UI filter,
   // reads from the same REJECTED_LS_KEY localStorage map the card uses.
-  const [monitoredOnly, setMonitoredOnly] = useState<boolean>(false);
+  const [monitoredOnly, setMonitoredOnly] = useKept<boolean>('mc:kept:special-situations:monitoredOnly', false);
   const [monitoredMapTick, setMonitoredMapTick] = useState<number>(0);
   // Re-read rejections on tick so child-card "restore" propagates here too.
   const monitoredMap = useMemo<Record<string, { reason?: string; ts: number }>>(() => {

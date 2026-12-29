@@ -1882,7 +1882,7 @@ export function ExcelCompare({ rows, setRows }: { rows: ExcelResult[]; setRows:(
             // PATCH 1101d — null-safe redFlags access (Screener CSV gaps).
             const hasCrit=(r.redFlags ?? []).some(f=>f.severity==='CRITICAL');
             return (
-              <div key={r.symbol+idx} style={{borderBottom:`1px solid rgba(255,255,255,0.05)`, position:'relative'}}>
+              <div key={r.symbol+idx} data-ticker={r.symbol} data-market="IN" style={{borderBottom:`1px solid rgba(255,255,255,0.05)`, position:'relative'}}>
                 <div onClick={(e)=>{ e.stopPropagation(); }} style={{position:'absolute', top:8, right:8, zIndex:2}}>
                   <NewSeenCheckbox isNew={indNewSet.has(r.symbol)} isAcked={indAckSet.has(r.symbol)} onToggle={()=>toggleIndAck(r.symbol)} />
                 </div>

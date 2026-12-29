@@ -419,7 +419,7 @@ export default function TransformationalGainersPage() {
             <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F, days, watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
-                No events match these filters.{data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : ''}
+                No events match these filters.{data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={() => { setTheme(null); setStrength(null); setNoDanger(false); setMbMin(null); setStrongOnly(false); setOnlyNew(false); setChainMin(null); setTurnOnly(false); setPgelOnly(false); setCupidOnly(false); setEntryOnly(false); setWatchOnly(false); setQ(''); }}>Remove the filters</button>}
               </div>
             ) : (
               <div style={{ border: `1px solid ${R.border}`, borderRadius: 10, overflow: 'hidden', background: R.bg }}>

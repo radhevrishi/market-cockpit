@@ -172,7 +172,7 @@ export function ConvictionTable({ entries, onRemove, sort, setSort, renderMark, 
             const tierColor = e.tier === 'BLOCKBUSTER' ? '#F59E0B' : '#10B981';
             const tierLbl = e.tier === 'BLOCKBUSTER' ? '⭐' : '🟢';
             return (
-              <tr key={e.ticker + (e.filing_date || '')} style={{ transition: 'background 0.1s', ...(cbIsRemoved(e) ? { opacity: 0.45 } : {}), ...(dimOf?.(e) ? { opacity: 0.45, filter: 'grayscale(0.85)' } : {}) }}
+              <tr key={e.ticker + (e.filing_date || '')} data-ticker={e.ticker} data-market="IN" style={{ transition: 'background 0.1s', ...(cbIsRemoved(e) ? { opacity: 0.45 } : {}), ...(dimOf?.(e) ? { opacity: 0.45, filter: 'grayscale(0.85)' } : {}) }}
                 onMouseEnter={(ev) => { (ev.currentTarget as HTMLElement).style.background = 'var(--mc-bg-2)'; }}
                 onMouseLeave={(ev) => { (ev.currentTarget as HTMLElement).style.background = 'transparent'; }}>
                 <td style={{ ...td, color: tierColor, fontWeight: 800 }}>{tierLbl}</td>

@@ -1,8 +1,8 @@
 'use client';
 
 // ════════════════════════════════════════════════════════════════════════════
-// 🧘 Weekly Review — the Sunday ritual. A reading page: book snapshot, decay
-// changes, stale bench, conflicts, next week's setups, and the checklist.
+// 🧘 Review — zzz1485: week, month and year from the server (components/review/ReviewView), with a checklist that ticks itself.
+// Below it for the week: the bench parts of this browser (snapshot, decay, stale names, conflicts, setups).
 // ════════════════════════════════════════════════════════════════════════════
 
 import { useEffect, useState } from 'react';
@@ -11,6 +11,8 @@ import { computeVerdict } from '@/lib/verdict';
 import { getConvictionList, type ConvictionEntry } from '@/lib/conviction-beats';
 import { assessDecay, benchAge, isStale, type DecayAssessment, type DecaySeverity } from '@/lib/cb-decay';
 import { fmtMoney } from '@/lib/sizing';
+import ReviewView from '@/components/review/ReviewView';
+import type { Period } from '@/lib/review';
 
 // zzz1343 — readable: the app's own font and larger sizes (was 9–11 px monospace in a 900 px column)
 const MONO = 'inherit';
@@ -46,15 +48,11 @@ async function fetchQuotes(market: 'india' | 'us'): Promise<Array<{ ticker: stri
   } catch { return []; } finally { clearTimeout(timer); }
 }
 
-function weekOf(): string {
-  const d = new Date();
-  const monday = new Date(d);
-  monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return monday.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-}
+const EMPTY: State = { views: [], decays: [], stale: [], live: new Map() };
 
 export default function WeeklyReviewPage() {
-  const [st, setSt] = useState<State | null>(null);
+  const [st0, setSt] = useState<State | null>(null), [period, setPeriod] = useState<Period>('week');
+  const st = st0 ?? EMPTY;
 
   useEffect(() => {
     let alive = true;
@@ -83,14 +81,6 @@ export default function WeeklyReviewPage() {
     })();
     return () => { alive = false; };
   }, []);
-
-  if (!st) {
-    return (
-      <div style={{ padding: 16, maxWidth: 1240, margin: '0 auto' }}>
-        <div style={dim}>preparing the ritual…</div>
-      </div>
-    );
-  }
 
   // 1 · Book snapshot
   const holdings = st.views.filter((v) => v.holding);
@@ -147,13 +137,15 @@ export default function WeeklyReviewPage() {
   return (
     <div style={{ padding: 16, maxWidth: 1240, margin: '0 auto' }}>
       <div style={{ fontFamily: MONO, fontSize: 22, fontWeight: 800, letterSpacing: 0.2, color: 'var(--mc-text-1)', marginBottom: 2 }}>
-        🧘 Weekly Review
+        🧘 Review
       </div>
-      <div style={{ ...dim, marginBottom: 14 }}>week of {weekOf()} · the Sunday ritual</div>
+      <ReviewView onPeriod={setPeriod} />
+      {period === 'week' && !st0 && <div style={dim}>Reading your bench…</div>}
+      {period === 'week' && st0 && (<>
 
       {/* 1 · Book snapshot */}
       <div style={card}>
-        <div style={h2}>💼 BOOK SNAPSHOT</div>
+        <div style={h2}>💼 ALL HOLDINGS SINCE YOU BOUGHT THEM</div>
         {holdings.length === 0 ? <Clear /> : (
           <>
             <div style={{ ...row, marginBottom: 4 }}>
@@ -193,7 +185,7 @@ export default function WeeklyReviewPage() {
 
       {/* 2 · Decay changes */}
       <div style={card}>
-        <div style={h2}>⚠️ DECAY CHANGES</div>
+        <div style={h2}>⚠️ BENCH NAMES THAT ARE FADING</div>
         {st.decays.length === 0 ? <Clear /> : (
           (['high', 'med', 'low'] as DecaySeverity[]).map((sev) => bySev[sev].length === 0 ? null : (
             <div key={sev} style={row}>
@@ -211,7 +203,7 @@ export default function WeeklyReviewPage() {
 
       {/* 3 · Stale bench */}
       <div style={card}>
-        <div style={h2}>🕰 STALE BENCH</div>
+        <div style={h2}>🕰 OLD BENCH NAMES</div>
         {st.stale.length === 0 ? <Clear /> : (
           <>
             <div style={row}>
@@ -231,7 +223,7 @@ export default function WeeklyReviewPage() {
 
       {/* 4 · Conflicts to resolve */}
       <div style={card}>
-        <div style={h2}>⚔️ CONFLICTS TO RESOLVE</div>
+        <div style={h2}>⚔️ FIGURES THAT DISAGREE</div>
         {conflicts.length === 0 ? <Clear /> : conflicts.map(({ v, verdict }) => (
           <div key={v.symbol} style={row}>
             <Tick s={v.symbol} />
@@ -242,7 +234,7 @@ export default function WeeklyReviewPage() {
 
       {/* 5 · Setups for the week */}
       <div style={card}>
-        <div style={h2}>🎯 SETUPS FOR THE WEEK</div>
+        <div style={h2}>🎯 AT A SUPPORT LINE NOW</div>
         {setups.length === 0 ? <Clear /> : setups.map((v) => (
           <div key={v.symbol} style={row}>
             <Tick s={v.symbol} />
@@ -254,21 +246,7 @@ export default function WeeklyReviewPage() {
         ))}
       </div>
 
-      {/* 6 · The ritual */}
-      <div style={card}>
-        <div style={h2}>📋 THE RITUAL</div>
-        {[
-          'review each decay name',
-          'resolve one conflict',
-          'cut or buy one stale bench name',
-          'read one Learn section',
-          'check Signal Scoreboard hit rates',
-        ].map((item) => (
-          <div key={item} style={{ ...row, color: 'var(--mc-text-3)' }}>
-            <span style={{ color: 'var(--mc-text-4)' }}>☐</span> {item}
-          </div>
-        ))}
-      </div>
+      </>)}
     </div>
   );
 }

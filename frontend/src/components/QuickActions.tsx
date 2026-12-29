@@ -11,8 +11,8 @@ const btn: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadiu
 const field: CSSProperties = { flex: '1 1 150px', minWidth: 0, fontSize: 16, padding: '7px 10px', borderRadius: 9, border: '1px solid var(--mc-border-2)', background: 'var(--mc-bg-1)', color: 'var(--mc-text-1)' };
 const HINT = { alert: 'Price, or -5%, or 200d', note: 'Your note', size: 'Amount in euros, empty = usual', reject: 'Why (may stay empty)' };
 
-export default function QuickActions({ f, position = false }: { f: Omit<Found, 'held'>; position?: boolean }) {
-  const [ask, setAsk] = useState<Ask>(null), [text, setText] = useState(''), [said, setSaid] = useState<RunResult | null>(null), [busy, setBusy] = useState(false);
+export default function QuickActions({ f, position = false, start = null }: { f: Omit<Found, 'held'>; position?: boolean; start?: Ask }) {
+  const [ask, setAsk] = useState<Ask>(start), [text, setText] = useState(''), [said, setSaid] = useState<RunResult | null>(null), [busy, setBusy] = useState(false);
   const [watched, setWatched] = useState<boolean | null>(null), [mine, setMine] = useState(''), [mark, setMark] = useState<string | undefined>(), [live, setLive] = useState(f.last);
   const { t, m } = f;
   useEffect(() => {

@@ -29,8 +29,8 @@ export async function readTrades(): Promise<AutoTrade[]> { const v = await kvGet
 export async function readChecks(): Promise<Record<string, Check[]>> { return (await kvGet<Record<string, Check[]>>(CHECKS)) || {}; }
 export interface Mark { sym: string; m: Mk; status: string; d: string }
 export const markKey = (x: Mark) => `mark:${x.m}:${x.sym}:${x.status}:${x.d}`;
-async function state(key: 'mc:decisions:v1' | 'mc_watchlist_tickers'): Promise<unknown> { const [{ getUserState }, { vaultValue }] = await Promise.all([import('./user-state-store'), import('./owner-briefs/common')]); const r = await getUserState(key); return r ? vaultValue(r.value) : null; }
-async function marks(): Promise<Mark[]> {
+export async function state(key: 'mc:decisions:v1' | 'mc_watchlist_tickers' | 'mc_portfolio_cash_positions_v1'): Promise<unknown> { const [{ getUserState }, { vaultValue }] = await Promise.all([import('./user-state-store'), import('./owner-briefs/common')]); const r = await getUserState(key); return r ? vaultValue(r.value) : null; }
+export async function marks(): Promise<Mark[]> {
   const v = await state('mc:decisions:v1'), xs: any[] = Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : [];
   return xs.filter((x) => x?.symbol && x.status && x.date).map((x) => ({ sym: String(x.symbol).toUpperCase(), m: x.market === 'US' ? 'US' : 'IN', status: String(x.status), d: String(x.date).slice(0, 10) }));
 }

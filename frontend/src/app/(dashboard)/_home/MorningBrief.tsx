@@ -17,6 +17,7 @@ import PastDays from './PastDays';
 import { saveCopy } from '@/lib/home-copy';
 import { bookTotals, kasselDay, type HomeState } from '@/lib/home-state';
 import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
+import DayNote from './DayNote';
 import CashEntry from './CashEntry';
 import { Scorecard, Mirror, Links } from './CheckYourself';
 import { useDecisions } from './useDecisions';
@@ -466,6 +467,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const inOpen = now ? isIndianMarketOpen(now) : false;
   const usOpen = now ? isUSMarketOpen(now) : false;
+  const mkOrder: Mk[] = usOpen && !inOpen ? ['US', 'IN'] : ['IN', 'US'];   // zzz1485 — the market that trades now comes first
 
   const gradesShown = useMemo(() => [...(show('IN') ? (grades || []) : []), ...(show('US') ? usResults || [] : [])].sort((x: any, y: any) => String(y.filing_date).localeCompare(String(x.filing_date))), [grades, usResults, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
   const soonShown = useMemo(() => (soon || []).filter((s) => show(s.m)), [soon, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -601,6 +603,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </span>
         </div>
         {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => window.location.reload()} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        <DayNote now={now} />
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
         {plan.list || plan.state === 'loading' ? <ActionList read={plan} scope={mk} open={actionsOpen} /> : actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
@@ -625,7 +628,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         </nav>
         <HomeTools state={homeState} copyAt={copyAt} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
-          {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
+          {mkOrder.filter(show).map((m) => {
             const r0 = regimeOf(m);
             const lp = panel[m];
             const lf = regimeFallback?.[m === 'IN' ? 'india' : 'usa'];
@@ -672,7 +675,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} usEuro={decisions?.us?.euro ?? null} /> : null}
         {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-            {(['IN', 'US'] as Mk[]).filter(show).map((m) => {
+            {mkOrder.filter(show).map((m) => {
               const b = book?.[m];
               if (!b || b.n === 0) return null;
               const dayPct = b.prevValue > 0 ? (b.day / b.prevValue) * 100 : null;

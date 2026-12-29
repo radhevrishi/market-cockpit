@@ -1283,6 +1283,10 @@ html[data-theme="light"] {
 .mc-fold, .mc-fold-body { display: contents; }
 .mc-fold-btn { display: none; }
 
+/* zzz1485 — the company marked with j / k in a list */
+[data-list-cursor] { outline: 2px solid var(--mc-cyan) !important; outline-offset: -2px; border-radius: 6px; }
+#main-content { overscroll-behavior-y: contain; }
+
 /* zzz1065 — home: never scroll sideways (the phone rules are in the zzz796 phone section below) */
 .mc-home-root { overflow-x: clip; }
 

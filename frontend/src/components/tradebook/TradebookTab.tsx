@@ -2,6 +2,7 @@
 // zzz1231 — Portfolio (India) → 📒 Tradebook: upload Zerodha tradebook files (any number, any order; a file or trade seen
 // before is ignored), then returns (XIRR overall / this year / by fiscal year, against Nifty Smallcap 100), holdings
 // inferred holdings with optional portfolio reconciliation, estimated dividends, and trades / P&L.
+import { DROP_EVENT, takeDrop } from '@/lib/page-flow';
 import { MAX_TRADEBOOK_FILE_ROWS, TRADEBOOK_UPLOAD_CHUNK_SIZE } from '@/lib/tradebook/import-validation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCsv } from '@/lib/csv';
@@ -336,6 +337,8 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       setBusy(null);
     }
   }, [load]);
+  // zzz1485 — a tradebook dropped on any page is read here
+  useEffect(() => { const on = () => { const f = takeDrop('zerodha'); if (f) void onFiles(f); }; on(); window.addEventListener(DROP_EVENT, on); return () => window.removeEventListener(DROP_EVENT, on); }, [onFiles]);
 
   const undo = useCallback(async () => {
     if (!applied) return;

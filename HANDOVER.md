@@ -237,6 +237,7 @@ Navigation = **7 hubs** (top bar) → sub-tabs. A US twin is reached with the IN
 ---
 
 ## 7. What was done in the last sessions (newest first)
+- **29 Dec 2026, zzz1485:** week, month and year review that fills itself, open market first on Home, closed days and old data announced, list keys on every page, same spot after going back, kept filters, files dropped anywhere, pages that refresh and repair themselves. Details: bottom of CLAUDE.md.
 - **29 Dec 2026, zzz1483 / 1484:** price alerts that set themselves for every holding, trades noted by themselves, one morning and one evening message with a choice per topic, page for all automatic jobs (System → Automatic jobs). Details: bottom of CLAUDE.md.
 - **29 Dec 2026, zzz1482:** commands in the search box, quick card on every company link, second tries for jobs, fault messages by e-mail in plain words, NSE holidays 2027. Plan of 109 points for 29 to 31 Dec: Claude Doc “Portal automation plan, 29 to 31 December”. Details: bottom of CLAUDE.md.
 

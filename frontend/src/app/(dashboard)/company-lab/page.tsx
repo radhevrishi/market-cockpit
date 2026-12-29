@@ -499,7 +499,7 @@ function MultiFcf({ cards }: { cards: LabCard[] }) {
         {on.size > 0 && <button onClick={() => { setOn(new Set()); save(new Set(), span, sortGap); }} style={chip(false)}>Clear</button>}
         <span style={{ fontSize: 12.5, color: R.dim }}>{rows.kept.length} of {rows.all} companies</span>
       </div>
-      {rows.kept.length === 0 && <div style={{ fontSize: 13, color: R.dim, padding: 8 }}>No company meets all the chosen filters over {span} year{span > 1 ? 's' : ''}. Remove a filter or change the span.</div>}
+      {rows.kept.length === 0 && <div style={{ fontSize: 13, color: R.dim, padding: 8 }}>No company meets all the chosen filters over {span} year{span > 1 ? 's' : ''}. <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={() => { setOn(new Set()); save(new Set(), span, sortGap); }}>Remove the filters</button></div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 12 }}>
         {rows.kept.map(({ c, v }) => (
           !c.years.some((y) => y.fcfPs != null) ? <div key={`${c.market}:${c.ticker}`} style={{ border: `1px dashed ${R.border}`, borderRadius: 8, padding: 14, fontSize: 13, color: R.faint }}><b style={{ color: R.text }}>{c.ticker}</b>{c.name ? ` · ${c.name}` : ''}<br />No free-cash-flow per share figures in the filings — nothing to plot.</div> :

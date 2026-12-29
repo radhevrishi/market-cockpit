@@ -9,6 +9,7 @@
 // news + NSE/BSE filings feed. See lib/thewrap-feed.ts for the shared pipeline.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { useKept } from '@/lib/use-kept';
 import { useEffect, useMemo, useState } from 'react';
 import { detectStrategicHire } from '@/lib/thewrap-detectors';
 import {
@@ -36,8 +37,8 @@ export default function StrategicHiresPage() {
 
   const [search, setSearch] = useState('');
   const [facet, setFacet] = useState<string>('ALL');
-  const [sortDesc, setSortDesc] = useState(true);
-  const [tier1Only, setTier1Only] = useState(true);
+  const [sortDesc, setSortDesc] = useKept('mc:kept:strategic-hires:sortDesc', true);
+  const [tier1Only, setTier1Only] = useKept('mc:kept:strategic-hires:tier1Only', true);
   const [archive, setArchive] = useState<{ counts: any; archiveFrom: string | null; note?: string } | null>(null);
 
   async function load() {
@@ -155,7 +156,7 @@ export default function StrategicHiresPage() {
             thing={EMPTY_THING}
             warming={warming}
             filtered={matches.length > 0}
-            onClear={() => { setSearch(''); setFacet('ALL'); }}
+            onClear={() => { setTier1Only(false); setSearch(''); setFacet('ALL'); }}
           />
         ) : (
           <MatchTable rows={filtered} facetKey={FACET_KEY} />

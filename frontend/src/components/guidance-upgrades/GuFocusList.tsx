@@ -1,5 +1,6 @@
 'use client';
 // zzz880 — FOCUS LIST at the top of the guidance page: the companies to look at first, ranked, one plain line each.
+import { useKept } from '@/lib/use-kept';
 import React, { useEffect, useMemo, useState } from 'react';
 import { R, tint } from './gu-tokens';
 import { pillStyle } from './GuPanel';
@@ -235,9 +236,9 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   // zzz923: the Next Sky Gold score, for every name in the two focus tables (one batched fetch for those names only)
   const listed = useMemo(() => (allSizes ? everyone : all).filter((r) => r.raised || r.growth), [allSizes, everyone, all]);
   const forensic = useGuForensic(useMemo(() => [...(allSizes ? everyone : all).map((r) => ({ market: r.market, ticker: r.ticker })), ...(data?.records || []).map((r: any) => ({ market: (r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US', ticker: r.record?.ticker }))], [allSizes, everyone, all, data]));
-  const [sortA, setSortA] = useState<SortBy>('conv');
-  const [sortB, setSortB] = useState<SortBy>('conv');
-  const [decFilter, setDecFilter] = useState<Decision | null>(null);
+  const [sortA, setSortA] = useKept<SortBy>('mc:kept:guidance-upgrades-gufocuslist:sortA', 'conv');
+  const [sortB, setSortB] = useKept<SortBy>('mc:kept:guidance-upgrades-gufocuslist:sortB', 'conv');
+  const [decFilter, setDecFilter] = useKept<Decision | null>('mc:kept:guidance-upgrades-gufocuslist:decFilter', null, (x) => typeof x === 'string');
   const [openSky, setOpenSky] = useState<string | null>(null);
   // zzz1262 — "already rewarded" (owner, 11 Nov): a name up 40%+ in 3 months with a rising year stays on the list with a
   // chip, but in the focus order it goes after the names whose price has not moved yet. A chosen sort is left as chosen.
@@ -286,11 +287,11 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
     const out = new Map<string, ScoreBundle>(); for (const r of listed) { const b = bundles.get(r.key); if (b && r.ticker) out.set(`${r.market}:${r.ticker.toUpperCase()}`, b); }
     onScores(out, { reading: skyLoading, failed: skyFailed });
   }, [bundles, listed, skyLoading, skyFailed, onScores]);
-  const [mbMin, setMbMin] = useState(0);
+  const [mbMin, setMbMin] = useKept('mc:kept:guidance-upgrades-gufocuslist:mbMin', 0);
   const [openMb, setOpenMb] = useState<string | null>(null);
   const byMb = (rows: FocusRow[]) => rows.map((r, i) => ({ r, i })).sort((a, b) => (mbs.get(b.r.key)?.score ?? -1) - (mbs.get(a.r.key)?.score ?? -1) || a.i - b.i).map((x) => x.r);
   // zzz1387 — Sky Gold filter beside Multibagger; with both set, owner picks "both" (AND) or "either" (OR)
-  const [skyMin, setSkyMin] = useState(0);
+  const [skyMin, setSkyMin] = useKept('mc:kept:guidance-upgrades-gufocuslist:skyMin', 0);
   const [scoreJoin, setScoreJoin] = useState<'and' | 'or'>('and');
   const mbPass = (r: FocusRow) => (mbs.get(r.key)?.score ?? -1) >= mbMin;
   const skyPass = (r: FocusRow) => (scores.get(r.key)?.score ?? -1) >= skyMin;
@@ -521,7 +522,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
                   <thead><tr>{['#', 'Company', 'Guidance', 'Period', 'Reported'].map((h) => <th key={h} style={{ ...td, textAlign: 'left', fontSize: 11, color: R.dim, fontWeight: 800 }}>{h}</th>)}</tr></thead>
                   <tbody>
                     {shown.map(({ r, d }, i) => (
-                      <tr key={`${r.entityKey || r.record?.id}-${i}`}>
+                      <tr key={`${r.entityKey || r.record?.id}-${i}`} data-ticker={r.record?.ticker || undefined} data-market={r.record?.market === 'US' ? 'US' : 'IN'}>
                         <td style={{ ...td, color: R.dim }}>{i + 1}</td>
                         <td style={td}><b>{cleanCompany(r.record?.company)}</b><div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[(r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US']} {r.record?.ticker || ''}</div><GuForensicChip f={forensic(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker)} /></td>
                         <td style={td}><b style={{ color: guideHasGrowth(r.display) ? R.green : R.dim }}>{metricWord(r.metric)} {shortGuide(r.display)}</b>{(r.alsoDisplay || []).slice(0, 2).map((a: any, j: number) => <div key={j} style={{ fontSize: 11.5, color: R.dim }}>{metricWord(a.metric)} {shortGuide(a.display)}</div>)}</td>

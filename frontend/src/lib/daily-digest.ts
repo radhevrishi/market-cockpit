@@ -20,7 +20,11 @@ export async function collectDigest(kind: 'morning' | 'evening', now: Date, with
   const movers: DigestIn['movers'] = [];
   for (const e of exits) if (e && Date.parse(e.at) > since) for (const [t, x] of Object.entries(e.by)) if (x.move && Math.abs(x.move.pct) >= 4 && Date.parse(`${x.move.d}T23:59:00Z`) > since) movers.push({ t, pct: x.move.pct });
   movers.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  // zzz1485 — the evening names a closed day ahead; Monday morning names what is old in his own data (once a week is enough)
+  const days = kind === 'evening' ? await Promise.all([import('./review'), import('./nse-holidays-server').then((h) => h.warmNseHolidays()).catch(() => null)]).then(([r]) => r.holidayAhead(d)).catch(() => []) : [];
+  const remind = kind === 'morning' && berlin(now).dow === 1 ? await import('./review-server').then((r) => r.reminders(now)).then((xs) => xs.map((x) => x.text)).catch(() => []) : [];
   return {
+    days, remind,
     kind, d, site: SITE,
     acts: al ? splitRows(al.rows, dec as Record<string, string>).today.map((r) => ({ m: r.m, t: r.t, act: r.act, todo: r.todo })) : null,
     due: facts.filter((f) => f.kind === 'DUE' || f.kind === 'RESULT').map((f) => ({ t: f.sym, when: f.text.replace(new RegExp(`^${f.sym}[:\\s]+`), '') })),

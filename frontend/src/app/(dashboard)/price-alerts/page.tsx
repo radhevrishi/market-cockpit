@@ -4,6 +4,7 @@
 // working), the "📱 Phone notifications" switch for this device at the top, alerts as cards on a phone, log tickers open the
 // chart (NSE vs BSE kept), test fires hidden unless asked for, "Rearm" for a one-time alert that already fired, and ✓ / ✗ per
 // channel in the log when the server records delivery. Light page whatever the screen theme.
+import { useKept } from '@/lib/use-kept';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -87,8 +88,8 @@ export default function PriceAlertsPage() {
   const [data, setData] = useState<AlertsPayload | null>(null);
   const [events, setEvents] = useState<AlertEvent[]>([]);
   const [evErr, setEvErr] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | PriceAlert['status']>('all');
-  const [evMarket, setEvMarket] = useState<'' | 'IN' | 'US'>('');
+  const [statusFilter, setStatusFilter] = useKept<'all' | PriceAlert['status']>('mc:kept:price-alerts:statusFilter', 'all');
+  const [evMarket, setEvMarket] = useKept<'' | 'IN' | 'US'>('mc:kept:price-alerts:evMarket', '');
   const [evAlert, setEvAlert] = useState('');
   const [evTicker, setEvTicker] = useState('');
   const [evUnread, setEvUnread] = useState(false);
@@ -225,7 +226,7 @@ export default function PriceAlertsPage() {
             <thead><tr><th>Alert</th><th>On</th><th>Conditions</th><th>Trigger</th><th>Expires</th><th>Status</th><th>Fired</th><th /></tr></thead>
             <tbody>
               {!data ? <tr><td colSpan={8} className="pa-sub pa-main">Loading…</td></tr>
-                : shown.length === 0 ? <tr><td colSpan={8} className="pa-sub pa-main">No alerts{statusFilter !== 'all' ? ` with status ${statusFilter}` : ''}. Use “+ Create alert”, or the 🔔 button on a chart watchlist or on /watchlists.</td></tr>
+                : shown.length === 0 ? <tr><td colSpan={8} className="pa-sub pa-main">No alerts{statusFilter !== 'all' ? ` with status ${statusFilter}` : ''}. Use “+ Create alert”, or the 🔔 button on a chart watchlist or on /watchlists.{statusFilter !== 'all' && <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={() => setStatusFilter('all')}>Show all alerts</button>}</td></tr>
                 : shown.map((a) => (
                   <tr key={a.id}>
                     <td className="pa-main"><b>{a.name}</b><div className="pa-sub" title="Message template">{a.message}</div></td>
@@ -274,7 +275,7 @@ export default function PriceAlertsPage() {
           <table className="pa-cards">
             <thead><tr><th>Ticker · time</th><th>Message</th><th>Price</th><th>Change</th><th>Alert</th></tr></thead>
             <tbody>
-              {shownEvents.length === 0 ? <tr><td colSpan={5} className="pa-sub pa-main">Nothing fired{evMarket || evAlert || evTicker || evUnread ? ' for these filters' : ' yet'}.</td></tr>
+              {shownEvents.length === 0 ? <tr><td colSpan={5} className="pa-sub pa-main">Nothing fired{evMarket || evAlert || evTicker || evUnread ? ' for these filters' : ' yet'}.{(evMarket || evAlert || evTicker || evUnread) && <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={() => { setEvMarket(''); setEvAlert(''); setEvTicker(''); setEvUnread(false); }}>Remove the filters</button>}</td></tr>
                 : shownEvents.map((e) => {
                   const del = eventDelivery(e);
                   const breadth = e.mid.startsWith('BREADTH:');

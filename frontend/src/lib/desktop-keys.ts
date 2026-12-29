@@ -55,6 +55,9 @@ export function shortcutList(opts: { mac: boolean; standalone: boolean }): Array
     ...(opts.standalone ? [[`${c}[`, 'Back'], [`${c}]`, 'Forward'], [`${c}R`, 'Reload']] as Array<[string, string]> : []),
     ['N', 'Quick note on a company'],
     ['G', 'Glance window (euro total, top action)'],
+    ['J / K', 'Next / previous company in a list (and on the company page)'],
+    ['Enter', 'Open the marked company'],
+    ['C  W  R  A', 'Marked company: chart, watchlist, reject, price alert'],
     ['?', 'Show this list'],
   ];
 }

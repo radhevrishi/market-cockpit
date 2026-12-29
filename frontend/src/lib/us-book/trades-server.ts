@@ -4,7 +4,7 @@ import { kvDel, kvGet, kvSetDurable, kvSetNX } from '../kv';
 import { getDailySeries, type DailySeries } from '../chart-data';
 import { yieldToServer } from '../screener/yield';
 import { behaviour, BEHAVIOUR_VERSION, type Behaviour, type EuroLot } from '../tradebook/behaviour';
-import { buildLedger, isoDay, type Split, type Trade } from '../tradebook/core';
+import { buildLedger, closedByYear, isoDay, windowReturn, type ClosedYear, type Split, type Trade, type WindowReturn } from '../tradebook/core';
 import type { ExitBar } from '../exit-rule';
 import { US_BOOK_OWNER } from '../us-book-store';
 import { mergeUsTrades, parseUsTrades, tradesFitPrices } from './trades';
@@ -26,9 +26,8 @@ export async function saveUsTrades(text: string) {
 export async function clearUsTrades() { await kvDel(KEY); await kvDel(RESULT); }
 const warn = (e: any) => console.warn('[us-trades]', e?.message || e);
 
-async function work(s: Store) {
-  if (!(await kvSetNX(LOCK, s.updatedAt, 600).catch(() => false))) return;
-  try {
+/** Trades on file as a ledger with their price histories (companies whose prices do not fit are left out by name). */
+async function readLedger(s: Store) {
     const syms = [...new Set(s.trades.map((t) => t.symbol))], px = new Map<string, DailySeries>(); let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (i < syms.length) { const x = syms[i++], d = await getDailySeries('US', x, '5y').catch(() => null); if (d?.bars?.length) px.set(x, d); } }));
     if (px.size < syms.length / 2) throw new Error('most price histories could not be read');   // a source outage: try again on the next visit
@@ -38,7 +37,20 @@ async function work(s: Store) {
     const splits = new Map<string, Split[] | undefined>(), left: string[] = [];
     for (const x of syms) { const d = px.get(x); if (d && tradesFitPrices(s.trades.filter((t) => t.symbol === x), closes(d.bars), d.splits)) splits.set(x, d.splits); else left.push(x); }
     const trades = s.trades.filter((t) => splits.has(t.symbol));
-    const l = buildLedger(trades, (k) => splits.get(k), undefined, true), at = closes(bench.bars);
+    return { l: buildLedger(trades, (k) => splits.get(k), undefined, true), trades, px, left, at: closes(bench.bars), closes };
+}
+/** zzz1485 — one calendar year of the US trades: money-weighted return, the same money in the size index, closed positions. */
+export async function usYear(year: string): Promise<{ w: WindowReturn; closed: ClosedYear | null; from: string; last: string; left: string[] } | null> {
+  const s = await kvGet<Store>(KEY); if (!s?.trades?.length) return null;
+  const { l, px, at, left, closes } = await readLedger(s), DAY = 86_400_000, first = Date.parse(`${s.trades[0].date}T00:00:00Z`), from = Math.max(first, Date.parse(`${year}-01-01T00:00:00Z`)), to = Math.min(Date.now(), Date.parse(`${year}-12-31T00:00:00Z`));
+  const by = new Map([...px].map(([k, d]) => [k, closes(d.bars)])), back = (f: ((d: string) => number | null) | undefined, t: number) => { if (f) for (let i = 0; i < 8; i++) { const v = f(isoDay(t - i * DAY)); if (v) return v; } return null; };
+  return { w: windowReturn(l, year, from, to, (k, t) => back(by.get(k), t), (t) => back(at, t)), closed: closedByYear(l.realized)[year] ?? null, from: isoDay(from), last: s.trades[s.trades.length - 1].date, left };
+}
+
+async function work(s: Store) {
+  if (!(await kvSetNX(LOCK, s.updatedAt, 600).catch(() => false))) return;
+  try {
+    const { l, trades, px, at, left } = await readLedger(s);
     const b = await behaviour(l, trades, (k) => px.get(k)?.bars as ExitBar[] | undefined, (t) => at(isoDay(t)), (_k, sym) => sym, new Date().toISOString(), yieldToServer);
     const lots = l.positions.flatMap((p) => p.lots.filter((x) => x.qty > 0 && x.px > 0).map((x) => ({ symbol: p.symbol, date: x.date, qty: x.qty, px: x.px })));
     const now = await kvGet<Store>(KEY); if (!now) return;   // cleared meanwhile

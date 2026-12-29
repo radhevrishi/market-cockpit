@@ -1,6 +1,7 @@
 'use client';
 // zzz1429 — the Raise board: every guidance raise, cut and repeat of 120 days in one ranked table, each row with its reasons, and below it
 // the test of what happened afterwards. Reads /api/v1/guidance-board (one answer per market, stored by the hourly job).
+import { useKept } from '@/lib/use-kept';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { R, tint, box } from './gu-tokens';
 import { btn, Chip } from './GuBits';
@@ -41,7 +42,7 @@ export function ScoreCell({ r }: { r: GbRow }) {
 }
 
 export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /** zzz1430: the company scores, worked out once by the Focus list */ scores: ScoreMap; state: { reading: boolean; failed: boolean }; onAllSizes: (on: boolean) => void }) {
-  const { packs, rows: all, err, busy, read } = useBoard(), [by, setBy] = useState<ScoreKey>('overall'), [min, setMin] = useState(0);
+  const { packs, rows: all, err, busy, read } = useBoard(), [by, setBy] = useKept<ScoreKey>('mc:kept:guidance-upgrades-guboard:by', 'overall'), [min, setMin] = useKept('mc:kept:guidance-upgrades-guboard:min', 0);
   const [f, setF] = useState<GbFilter>(GB_DEFAULT), [open, setOpen] = useState<string | null>(null), [n, setN] = useState(PAGE), [cur, setCur] = useState(-1), [seenAt, setSeenAt] = useState<string | null>(null);
   const body = useRef<HTMLTableSectionElement>(null);
   const set = useCallback((x: Partial<GbFilter>) => { setF((o) => ({ ...o, ...x })); setN(PAGE); setCur(-1); }, []);
@@ -51,7 +52,7 @@ export function GuBoard({ held, scores, state, onAllSizes }: { held: string[]; /
   const fx = packs[0]?.fx ?? { eurUsd: null, usdInr: null };
   const heldSet = useMemo(() => new Set(held), [held]), now = packs.reduce((x, p) => (p.builtAt > x ? p.builtAt : x), '') || new Date(0).toISOString();
   const scored = f.kind === 'RAISE' && !f.q;
-  const forensic = useGuForensic(useMemo(() => all.map((r) => ({ market: r.m, ticker: r.t })), [all])), [safe, setSafe] = useState(false);
+  const forensic = useGuForensic(useMemo(() => all.map((r) => ({ market: r.m, ticker: r.t })), [all])), [safe, setSafe] = useKept('mc:kept:guidance-upgrades-guboard:safe', false);
   const danger = useCallback((r: GbRow) => forensic(r.m, r.t)?.band === 'DANGER', [forensic]);   // zzz1448 — a company without a score stays
   const base = useMemo(() => { const x = filterRows(all, f, { now, held: heldSet, seenAt }); return scored ? orderByScore(x, scores, by, min) : x; }, [all, f, now, heldSet, seenAt, scored, scores, by, min]);
   const nDanger = useMemo(() => base.filter(danger).length, [base, danger]), rows = useMemo(() => (safe ? base.filter((r) => !danger(r)) : base), [base, safe, danger]);

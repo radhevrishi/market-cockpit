@@ -13,6 +13,7 @@
 // No new API surface needed.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { useKept } from '@/lib/use-kept';
 import TradeLog, { CheckChips, useAutoLog } from '@/components/autopilot/TradeLog';
 import { useEffect, useMemo, useState } from 'react';
 import { Trash2, Download, Filter, Plus } from 'lucide-react';
@@ -69,11 +70,11 @@ const DIM = '#8A95A3';
 
 export default function DecisionsPage() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>(() => readDecisions());
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [marketFilter, setMarketFilter] = useState<MarketFilter>('ALL');
+  const [statusFilter, setStatusFilter] = useKept<StatusFilter>('mc:kept:decisions:statusFilter', 'ALL');
+  const [marketFilter, setMarketFilter] = useKept<MarketFilter>('mc:kept:decisions:marketFilter', 'ALL');
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<SortKey>('date');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [sortBy, setSortBy] = useKept<SortKey>('mc:kept:decisions:sortBy', 'date');
+  const [sortDir, setSortDir] = useKept<'asc' | 'desc'>('mc:kept:decisions:sortDir', 'desc');
   // PATCH 0487 QA-#19 — manual entry modal so user can add a decision
   // directly without having to open Multibagger and expand a row.
   const [showAdd, setShowAdd] = useState(false);
@@ -652,7 +653,7 @@ export default function DecisionsPage() {
                 {rows.map((d, i) => {
                   const meta = DECISION_META[d.status];
                   return (
-                    <tr key={`${d.market}:${d.symbol}`} style={{ borderBottom: i < rows.length - 1 ? `1px solid ${BORDER}` : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
+                    <tr key={`${d.market}:${d.symbol}`} data-ticker={d.symbol} data-market={d.market} style={{ borderBottom: i < rows.length - 1 ? `1px solid ${BORDER}` : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
                       <td style={td}>
                         <span style={{
                           display: 'inline-flex', alignItems: 'center', gap: 4,

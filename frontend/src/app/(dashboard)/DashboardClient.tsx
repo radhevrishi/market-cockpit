@@ -1,7 +1,10 @@
 'use client';
 
+import PageFlow from '@/components/flow/PageFlow';
+import CompanyBar from '@/components/flow/CompanyBar';
+import { RENEW_EVENT } from '@/lib/page-flow';
 import { tickerFromHref } from '@/lib/desktop-keys';
-import { ReactNode, type MouseEvent as ReactMouseEvent, useEffect, useState, useMemo } from 'react';
+import { Fragment, ReactNode, type MouseEvent as ReactMouseEvent, useEffect, useState, useMemo } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -330,6 +333,9 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   }, []);
 
   // PATCH 0455 TIER1-C — Cross-page right-click ticker drawer.
+  // zzz1485 — pull to refresh / back after half an hour: the page is mounted again, so it reads its figures again
+  const [renewed, setRenewed] = useState(0);
+  useEffect(() => { const on = () => setRenewed((n) => n + 1); window.addEventListener(RENEW_EVENT, on); return () => window.removeEventListener(RENEW_EVENT, on); }, []);
   // Any element with data-ticker="SYMBOL" attribute (or a nested descendant)
   // captures right-click and opens the existing TickerDrawer. Saves the
   // user a full page navigation when they want quick context on a ticker
@@ -340,7 +346,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
     const companyAt = (target: EventTarget | null): { symbol: string; exchange?: string } | null => {
       const node = target instanceof Element ? target : null; if (!node || node.closest('[role="dialog"], canvas, input, textarea, [contenteditable]')) return null;
       const el = node.closest('[data-ticker]'), sym = el?.getAttribute('data-ticker')?.trim().toUpperCase();
-      if (sym) return { symbol: sym, exchange: el!.getAttribute('data-exchange') || undefined };
+      if (sym) return { symbol: sym, exchange: el!.getAttribute('data-exchange') || ({ US: 'NASDAQ', IN: 'NSE' } as Record<string, string>)[el!.getAttribute('data-market') || ''] };
       const a = node.closest('a[href]') as HTMLAnchorElement | null; if (!a || a.origin !== window.location.origin) return null;
       const t = tickerFromHref(a.href), q = new URL(a.href).searchParams, m = q.get('market')?.toUpperCase();
       return t ? { symbol: t, exchange: q.get('exchange')?.toUpperCase() || (m === 'US' || m === 'USA' ? 'NASDAQ' : m === 'IN' || m === 'INDIA' ? 'NSE' : undefined) } : null;
@@ -680,7 +686,8 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         <OfflineBar />
         <VaultSyncNotice />
         <main id="main-content" tabIndex={-1} className={`mobile-main-content ${pwa.main}`} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--mc-bg-0)' }}>
-          {children}
+          {pathname === '/stock-sheet' && <CompanyBar search={searchParams?.toString() || ''} />}
+          <Fragment key={renewed}>{children}</Fragment>
         </main>
       </div>
 
@@ -699,6 +706,7 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
       />
       {pathname !== '/settings' && <InstallBanner />}
       <DesktopShortcuts />
+      <PageFlow />
       <QuickNote pathname={pathname || '/'} search={searchParams?.toString() || ''} />
       <Glance />
 

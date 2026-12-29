@@ -1,5 +1,6 @@
 'use client';
 
+import { useKept } from '@/lib/use-kept';
 import WatchCleanup from '@/components/autopilot/WatchCleanup';
 import ResultsBoard from '@/components/results/ResultsBoard';
 import { syncBench } from '@/lib/bench-sync';
@@ -84,8 +85,8 @@ export default function WatchlistsPage() {
   const [loading, setLoading] = useState(true);
   const [addIssue, setAddIssue] = useState('');
   const [findQuery, setFindQuery] = useState(''); // zzz972 — the search box also narrows the rows already in the list
-  const [sortField, setSortField] = useState<SortField>('ticker');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+  const [sortField, setSortField] = useKept<SortField>('mc:kept:watchlists:sortField', 'ticker');
+  const [sortOrder, setSortOrder] = useKept<SortOrder>('mc:kept:watchlists:sortOrder', 'asc');
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // zzz1044c (F09) — flags: next value worked out outside React's updater, the server's answer checked.

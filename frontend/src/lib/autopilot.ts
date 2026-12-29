@@ -25,6 +25,7 @@ export const TOPICS: readonly Topic[] = [
   { id: 'thesis', label: 'Portfolio thesis watch', note: 'Reasons to own that changed.', def: 'digest', can: ALL },
   { id: 'regime', label: 'The market state changes', note: 'India or USA moves to another state.', def: 'digest', can: ALL },
   { id: 'cupid', label: 'New names of the Next Cupid scan', note: 'Companies that newly reach the score.', def: 'digest', can: ALL },
+  { id: 'review', label: 'Week, month and year review', note: 'Sunday 17:00, the 1st of a month, 31 December.', def: 'now', can: ONOFF },
   { id: 'bot-movers', label: 'Telegram: movers in the morning', note: 'Older message. Its content is on Home.', def: 'now', can: ONOFF },
   { id: 'bot-watch', label: 'Telegram: watchlist in the morning', note: 'Older message. Its content is on Home.', def: 'now', can: ONOFF },
   { id: 'bot-top', label: 'Telegram: top results, twice a day', note: 'Older message, close to "Strong new results".', def: 'now', can: ONOFF },
@@ -142,6 +143,7 @@ export interface DigestIn {
   kind: 'morning' | 'evening'; d: string; site: string;
   acts: Array<{ m: Mk; t: string; act: string; todo: string }> | null;
   due: Array<{ t: string; when: string }> | null; fired: string[]; movers: Array<{ t: string; pct: number }>; trades: AutoTrade[]; queue: Queued[]; faults: string[];
+  /** zzz1485 — closed days ahead (evening) and what is old in his own data (Monday morning) */ days?: string[]; remind?: string[];
 }
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, s.lastIndexOf('\n', n) > n / 2 ? s.lastIndexOf('\n', n) : n)}\n(shortened)`);
 export function digestText(x: DigestIn): { subject: string; text: string } | null {
@@ -150,10 +152,12 @@ export function digestText(x: DigestIn): { subject: string; text: string } | nul
   add(`TO DO (${acts.length})  ${x.site}/?show=actions`, acts.slice(0, 15).map((a) => `- ${W[a.act]} ${a.t}: ${a.todo}`));
   if (!x.acts) out.push('TO DO\nThe action list could not be read just now. Open Home to see it.');
   add('RESULTS OF YOUR COMPANIES', (x.due || []).map((r) => `- ${r.t}: ${r.when}`));
+  add('THE EXCHANGES', (x.days || []).map((s) => `- ${s}`));
   add('ALERTS THAT FIRED', x.fired.slice(0, 15).map((s) => `- ${s}`));
   add('BIGGEST MOVES IN YOUR BOOK', x.movers.slice(0, 8).map((r) => `- ${r.t} ${r.pct > 0 ? '+' : ''}${r.pct.toFixed(1)}%`));
   add(`TRADES NOTED IN YOUR LOGBOOK  ${x.site}/journal`, x.trades.slice(0, 12).map((t) => `- ${TRADE_WORD[t.k]} ${t.t}: ${t.q} shares`));
   for (const q of x.queue) out.push(`${q.subject.toUpperCase()}\n${cut(q.text.trim(), 2_500)}`);
+  add('YOUR OWN DATA', (x.remind || []).map((s) => `- ${s}`));
   add('JOBS WITH A PROBLEM', x.faults.map((s) => `- ${s}`));
   if (!out.length) return null;
   const bits = [acts.length ? `${acts.length} to do` : 'nothing to do', x.due?.length ? `${x.due.length} result${x.due.length > 1 ? 's' : ''}` : '', x.queue.length ? `${x.queue.length} report${x.queue.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');

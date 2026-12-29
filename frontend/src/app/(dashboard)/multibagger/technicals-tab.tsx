@@ -2728,7 +2728,7 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
             </thead>
             <tbody>
               {qulla1MLeaders.map((r, i) => (
-                <tr key={r.symbol} onClick={() => setExpandedSymbol(r.symbol)} style={{ borderBottom: `1px solid ${LINE}`, cursor: 'pointer' }}>
+                <tr key={r.symbol} data-ticker={r.symbol} onClick={() => setExpandedSymbol(r.symbol)} style={{ borderBottom: `1px solid ${LINE}`, cursor: 'pointer' }}>
                   <td style={{ padding: '7px 10px', color: MUTED, fontWeight: 700 }}>{i + 1}</td>
                   <td style={{ padding: '7px 10px', fontWeight: 900, color: CYAN, fontFamily: 'ui-monospace, monospace' }}>{r.symbol}</td>
                   <td style={{ padding: '7px 10px', textAlign: 'right', color: TXT, fontFamily: 'ui-monospace, monospace' }}>{fmtPrice(r.price)}</td>
@@ -2879,7 +2879,7 @@ export function TechnicalsTab({ market = 'USA' }: { market?: 'USA' | 'IND' }) {
                 const c = entryColor(r.rightEntry);
                 const pctMA = typeof r.pctVsSma50 === 'number' ? r.pctVsSma50 : r.pctVsEma50;
                 return (
-                  <tr key={r.symbol} onClick={() => setExpandedSymbol(r.symbol)} style={{ borderBottom: `1px solid ${LINE}`, background: r.eligible ? 'transparent' : 'rgba(239,68,68,0.04)', cursor: 'pointer' }}>
+                  <tr key={r.symbol} data-ticker={r.symbol} onClick={() => setExpandedSymbol(r.symbol)} style={{ borderBottom: `1px solid ${LINE}`, background: r.eligible ? 'transparent' : 'rgba(239,68,68,0.04)', cursor: 'pointer' }}>
                     <td style={{ padding: '6px 8px', fontWeight: 900, color: CYAN, fontFamily: 'ui-monospace, monospace' }}>
                       <span style={{ color: r.eligible ? '#10B981' : '#EF4444', marginRight: 5 }} title={r.eligible ? 'Eligible' : r.eligibilityFailures.join(' · ')}>{r.eligible ? '✓' : '✗'}</span>
                       {r.symbol}

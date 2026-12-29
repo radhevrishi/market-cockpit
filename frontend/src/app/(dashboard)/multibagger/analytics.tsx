@@ -2284,7 +2284,7 @@ export function MultibaggerAnalytics({
                 const deltaColor = delta === null ? '#94A3B8' : delta > 0 ? '#10B981' : delta < 0 ? '#EF4444' : '#94A3B8';
                 const deltaSym = delta === null ? 'NEW' : delta > 0 ? `▲+${delta}` : delta < 0 ? `▼${delta}` : '•0';
                 return (
-                  <tr key={s.symbol + i} style={{ borderTop: '1px solid var(--mc-bg-4)' }}>
+                  <tr key={s.symbol + i} data-ticker={s.symbol} style={{ borderTop: '1px solid var(--mc-bg-4)' }}>
                     <td style={{ padding: '6px 10px', color: 'var(--mc-text-4)', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</td>
                     <td title={s.company || s.symbol} style={{ padding: '6px 10px', color: 'var(--mc-text-1)', fontSize: 12, fontWeight: 700, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       <a href={`/stock-sheet?ticker=${encodeURIComponent(s.symbol.replace(/\.(NS|BO)$/i, ''))}`} style={{ color: 'var(--mc-text-1)', textDecoration: 'none' }}>

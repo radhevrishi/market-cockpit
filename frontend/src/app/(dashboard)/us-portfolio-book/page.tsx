@@ -21,6 +21,7 @@
 
 'use client';
 
+import { DROP_EVENT, takeDrop } from '@/lib/page-flow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UsQuote } from '@/lib/us-book/valuation';
 import type { UsBook } from '@/lib/us-book/model';
@@ -68,7 +69,7 @@ export default function UsPortfolioBookPage() {
   const [tradesOn, setTradesOn] = useState<{ count: number; from: string; to: string } | null>(null);   // zzz1422
   const [fileNote, setFileNote] = useState<string | null>(null);
 
-  useEffect(() => { try { const t = localStorage.getItem(TAB_KEY); if (t && TABS.some(([k]) => k === t)) setTabState(t as Tab); } catch { /* per-viewer convenience only */ } }, []);
+  useEffect(() => { try { const t = new URLSearchParams(location.search).get('tab') || localStorage.getItem(TAB_KEY); if (t && TABS.some(([k]) => k === t)) setTabState(t as Tab); } catch { /* per-viewer convenience only */ } }, []);
   const setTab = (t: Tab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* ignore */ } };
 
   const load = useCallback(async () => {
@@ -144,6 +145,8 @@ export default function UsPortfolioBookPage() {
     try { const t = await f.text(); setText(t); setFileNote(`Loaded ${f.name} — ${t.split(/\r?\n/).filter((l) => l.trim()).length} lines. Click Import (or Preview first).`); setMsg(null); }
     catch (e: any) { setFileNote(`✗ could not read ${f.name}: ${String(e?.message || e)}`); }
   };
+  // zzz1485 — a statement dropped on any page lands here, already previewed; importing stays his click
+  useEffect(() => { const on = async () => { const f = takeDrop('ibkr')?.[0]; if (!f) return; setTab('manage'); await onFile(f); const j = await post({ action: 'preview', text: await f.text() }, 'preview'); if (j?.parsed) setPreview(j.parsed); }; void on(); const h = () => { void on(); }; window.addEventListener(DROP_EVENT, h); return () => window.removeEventListener(DROP_EVENT, h); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const onEdit = (r: UsBookRow) => { setForm({ ticker: r.ticker, exchange: r.exchange, currency: r.currency, quantity: String(r.quantity), avgPrice: r.avgPrice == null ? '' : String(r.avgPrice) }); setTab('manage'); };
   const onRemove = (r: UsBookRow) => { if (confirm(`Remove ${r.ticker} (${r.exchange || 'no venue'}) from the US book?`)) void post({ action: 'remove', ticker: r.ticker, exchange: r.exchange }, 'remove'); };
 

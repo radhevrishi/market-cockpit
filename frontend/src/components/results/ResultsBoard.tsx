@@ -2,6 +2,7 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import { useKept } from '@/lib/use-kept';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { CbMarkControl, useDecisionsMap } from '@/components/CbMarkControl';
@@ -209,7 +210,7 @@ function ComingUp({ m, rows, min, q }: { m: BookMarket; rows: ListItem[]; min: n
     <p className="mut" style={{ margin: '0 0 10px' }}>Four plain checks before a result: last grade was high, weekly uptrend, stronger than 70% of shares, not extended. It is a checklist, not a forecast. {m === 'IN' ? 'Indian companies often announce the date only one or two weeks ahead.' : 'Dates can still move.'}</p>
     <div className="rb-tbl">
       <div className="rb-up head rb-hd"><span>Company</span><span>Last grade</span><span>Last profit</span><span>First day then</span><span>{m === 'US' ? 'EPS expected (last year)' : 'Today'}</span><span>Checks</span></div>
-      {list.length === 0 && <div style={{ padding: 16 }}>No dated results for this size.</div>}
+      {list.length === 0 && <div style={{ padding: 16 }}>No dated results for this size. Choose a bigger size above.</div>}
       {list.slice(0, n).map((d, i) => <div key={d.t}>
         {(i === 0 || list[i - 1].d !== d.d) && <div className="rb-sec"><b>{new Date(`${d.d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</b><span className="mut sm">{((k) => `${k} ${k === 1 ? 'company' : 'companies'}`)(list.filter((x) => x.d === d.d).length)}</span></div>}
         <div className="rb-up"><span className="rb-nm"><b><a href={`/stock-sheet?ticker=${encodeURIComponent(d.t)}&market=${m}`} style={{ color: 'inherit', textDecoration: 'none' }}>{d.c}</a></b><span>{d.t}{d.mc ? ` · ${capText(d.mc, m)}` : ''}</span></span>
@@ -227,7 +228,7 @@ const KIND: Record<Change['k'], string> = { added: 'Joined', up: 'Up', down: 'Do
 function ChangeLog({ data, onOpen }: { data: ListAnswer; onOpen: (t: string) => void }) {
   return <div className="rb-tbl">
     <div className="rb-sec" style={{ borderTop: 0 }}><b>Every change of the top grades</b><span className="mut sm">{data.since ? `recorded since ${dayText(data.since.slice(0, 10), true)}` : ''}</span></div>
-    {data.log.length === 0 && <div style={{ padding: 16 }}>No company has joined, moved or left since the record began.</div>}
+    {data.log.length === 0 && <div style={{ padding: 16 }}>No company has joined, moved or left since the record began. The list checks itself every 10 minutes.</div>}
     {data.log.map((c) => <button key={`${c.at}${c.t}${c.k}`} className="rb-up" style={{ width: '100%', gridTemplateColumns: '64px minmax(0,1fr)' }} onClick={() => onOpen(c.t)}><b className={c.k === 'added' || c.k === 'up' ? 'up' : 'dn'}>{KIND[c.k]}</b><span className="rb-nm"><b>{c.c}</b><span style={{ whiteSpace: 'normal' }}>{dayText(c.at.slice(0, 10))} · {c.t} · {c.why}</span></span></button>)}
   </div>;
 }
@@ -255,7 +256,7 @@ function Proof({ m }: { m: BookMarket }) {
 export default function ResultsBoard({ market: m, mode, cards: cardView, page }: { market: BookMarket; mode: Mode; /** the detailed card view with its own filters and tools; built only when opened */ cards?: () => ReactNode; /** a page of its own (adds the side margins) */ page?: boolean }) {
   const { data, err, busy, load } = useResults(m), last = useLastVisit(m), marks = useDecisionsMap(), mark = useMemo(() => cbMarkReader(marks, m), [marks, m]);
   const key = `mc:results:prefs:${m}:${mode}`, base: Prefs = useMemo(() => ({ min: SIZES[m][1], max: 0, sec: '', sort: 'pts', asc: false, top: true, crit: mode === 'conviction', ext: false }), [m, mode]);
-  const [p, setP] = useState<Prefs>(base), [tab, setTab] = useState<Tab>('list'), [day, setDay] = useState<string | null>(null), [onlyNew, setOnlyNew] = useState(false), [near, setNear] = useState(false), [q, setQ] = useState('');
+  const [p, setP] = useState<Prefs>(base), [tab, setTab] = useState<Tab>('list'), [day, setDay] = useState<string | null>(null), [onlyNew, setOnlyNew] = useKept('mc:kept:results-resultsboard:onlyNew', false), [near, setNear] = useState(false), [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null), [n, setN] = useState(60), [filters, setFilters] = useState(false), [cards, setCards] = useState(false), [shut, setShut] = useState<Record<string, boolean>>({ EXT: true, FADE: true });
   const wanted = useRef<string | null>(null);
   useEffect(() => {

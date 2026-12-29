@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HAND, OWN_KEY, QUESTIONS, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
+import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
 import { BetsProof, BetsRules } from './BetsProof';
 
@@ -102,7 +103,7 @@ function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: bo
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>;
   const wait = <span className="bt-w"><b>{c?.base ? `${c.base.name}, ${c.toPivot! < 0 ? `${Math.abs(c.toPivot!)}% below the pivot` : `${c.toPivot}% above the pivot`}` : c ? 'No base now' : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
   return <div>
-    <div className="bt-g rb-r" role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+    <div className="bt-g rb-r" data-ticker={b.t} data-market={m} role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       {name}<Strip b={b} own={own} />{wait}
       <span className={`num ${tone(b.fig.sales)}`}>{sg(b.fig.sales)}</span><span className={`num c2 ${tone(b.fig.eps)}`}>{sg(b.fig.eps)}</span><span className="num c2">{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</span>
       <span className="rb-m">{name}<Strip b={b} own={own} />{wait}
@@ -113,7 +114,7 @@ function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: bo
 }
 
 function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
-  const [show, setShow] = useState<Show>('all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
+  const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
   const s = q.trim().toLowerCase(), rows = useMemo(() => d.bets.filter((b) => (!s || b.t.toLowerCase().startsWith(s) || b.n.toLowerCase().includes(s) || (b.theme ?? '').toLowerCase().includes(s) || (b.ind ?? '').toLowerCase().includes(s))
     && (show === 'all' || (show === 'pass' ? b.co === 'pass' : show === 'up' ? b.ch?.trend === 'yes' : show === 'early' ? b.stage === 3 || b.stage === 4 : b.ch?.setup === 'FORMING' && b.ch.toPivot! >= -10))), [d, s, show]);
   return <>

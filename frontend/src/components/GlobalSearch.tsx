@@ -15,6 +15,7 @@ import { readCopy } from '@/lib/home-copy';
 import { useTheme } from '@/contexts/ThemeContext';
 import { parseCommand } from '@/lib/quick-commands';   // zzz1482: “alert HAL 4500”, “watch HAL BEL”, “note HAL …”
 import { commandRows, readRecent, remember, undoLast, undoText, type QuickRow, type Recent, type RunResult } from '@/lib/quick-run';
+import { recentCompanies, type Co } from '@/lib/page-flow';
 import styles from './GlobalSearch.module.css';
 
 export interface CommandPaletteProps {
@@ -62,6 +63,7 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
   const [said, setSaid] = useState<RunResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [recent, setRecent] = useState<Recent[]>([]);
+  const [looked, setLooked] = useState<Co[]>([]);
   const enterWaits = useRef(false);   // Enter pressed before the command was looked up: carried out when it is clear what is meant
   const wanted = parseListSymbol(term);
   const indiaTerm = wanted.m !== 'US' && wanted.t.length >= 2 ? wanted.t : '';
@@ -69,7 +71,7 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
   const indiaKey = `${indiaExchange ?? ''}:${indiaTerm}`;
   const searchUs = wanted.m !== 'IN' && wanted.t.length >= 2;
 
-  useEffect(() => { setScored(readScoredStocks()); setRecent(readRecent()); }, []);
+  useEffect(() => { setScored(readScoredStocks()); setRecent(readRecent()); setLooked(recentCompanies().slice(0, 6)); }, []);
   const themeRef = useRef(setTheme); themeRef.current = setTheme;
   useEffect(() => {
     enterWaits.current = false; if (!command) return;
@@ -128,7 +130,10 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
   const useful = commands.some((c) => c.row!.run || c.href || c.row!.fill) || command?.kind === 'hint' || command?.kind === 'undo';
   // “chart patterns” and “company lab” are pages, also when LAB is a company
   const isPage = pages.some((p) => p.label.toLowerCase().replace(/^[^a-z0-9]+/, '').startsWith(term.toLowerCase()));
-  const past = term ? [] : recent.map((r): Result => ({ key: `recent:${r.label}`, label: r.label, detail: `Used before · ${r.detail}`, href: r.href, recent: r }));
+  const past = term ? [] : [   // zzz1485: the companies looked at last come first
+    ...looked.map((c): Result => ({ key: `looked:${c.m}:${c.t}`, label: c.t, detail: `Looked at before${c.m ? ` · ${c.m === 'US' ? 'USA' : 'India'}` : ''}`, href: `/stock-sheet?ticker=${encodeURIComponent(c.t)}${c.m ? `&market=${c.m}` : ''}` })),
+    ...recent.map((r): Result => ({ key: `recent:${r.label}`, label: r.label, detail: `Used before · ${r.detail}`, href: r.href, recent: r })),
+  ];
   const results = !command ? [...past, ...found] : useful && !isPage && !answers.length ? [...commands, ...found] : [...found, ...commands];
   const selectedIndex = Math.max(0, results.findIndex(item => item.key === selectedKey));
   const loading = Boolean((indiaTerm && !indiaMatches) || (searchUs && !us));
