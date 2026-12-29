@@ -4,6 +4,7 @@
 // cannot find 'pg', so the pool silently became null). 'pg' is listed in serverExternalPackages, so it is loaded from
 // node_modules at run time and never bundled; only server route handlers import this file.
 import { Pool } from 'pg';
+import { pgIdleTimeoutMillis, pgApplicationName } from './pg-pool-policy';
 type PgPool = Pool;
 
 export function dbAvailable(): boolean {
@@ -19,11 +20,11 @@ export function getPool(): PgPool | null {
   try {
     const pool: PgPool = new Pool({
       connectionString: url,
-      // zzz1053 — one long-lived server: keep connections open between page loads (they were closed after 30 s idle, so most
-      // visits paid a fresh connect + auth before the first query), TCP keep-alive so idle sockets are not dropped silently,
-      // and a little more room (the home page fires several database-backed requests at once; the screener builds use some).
+      // Preserve the ten-connection burst capacity and TCP keep-alive. Retain idle web connections for 3 min,
+      // not 10 min (30 s previously caused excessive reconnects); the worker uses 1 min.
       max: 10,
-      idleTimeoutMillis: 10 * 60_000,
+      idleTimeoutMillis: pgIdleTimeoutMillis(),
+      application_name: pgApplicationName('db'),
       keepAlive: true,
       keepAliveInitialDelayMillis: 30_000,
       connectionTimeoutMillis: 8_000,
@@ -47,4 +48,10 @@ export async function dbQuery<T = any>(text: string, params?: any[]): Promise<T[
   if (!pool) throw new Error('DB not configured');
   const res = await pool.query(text, params);
   return res.rows as T[];
+}
+
+/** Observability only: do not create a pool or open a connection. */
+export function dbPoolStats() {
+  const pool = (globalThis as any).__MC_PG_POOL__ as PgPool | undefined;
+  return pool ? { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, max: pool.options.max ?? 10, idleMs: pool.options.idleTimeoutMillis } : null;
 }
