@@ -1012,6 +1012,36 @@ async function runLight(job: LightJob, slotIso: string, base: string): Promise<v
 }
 
 /** One scheduler pass (timer only; never on a request path). */
+let lastSecondLook = 0;
+/** zzz1482: failed and missed jobs run again by themselves (rules: lib/job-second-try.ts). One at a time, looked at every 5 minutes. */
+async function secondTries(now: Date, base: string, secret: string): Promise<void> {
+  if (now.getTime() - lastSecondLook < 5 * MIN) return;
+  if ([...running].some((n) => !LIGHT_JOBS.some((l) => l.name === n)) || shouldDeferHeavyJob(process.memoryUsage().heapUsed)) return;
+  lastSecondLook = now.getTime();
+  const { kvMGet, kvGet, kvSet, kvSetNX } = await import('./kv');
+  const { secondTry } = await import('./job-second-try');
+  const rows = await kvMGet<any>(APP_JOBS.map((j) => `cron-heartbeat:row:${j.name}`));
+  for (let i = 0; i < APP_JOBS.length; i++) {
+    const job = APP_JOBS[i];
+    const slot = prevSlot(job.crons, now);
+    if (!slot) continue;
+    const base0 = { name: job.name, slot, next: nextSlot(job.crons, slot), windowMs: slotWindowMs(job, slot), row: rows[i] || null, now };
+    if (!secondTry({ ...base0, tries: 0 }).go) continue;
+    const againKey = `${lockKeyFor(job.name, slot)}:again`;
+    const tries = Number(await kvGet<number>(againKey).catch(() => 9)) || 0;
+    const v = secondTry({ ...base0, tries });
+    if (!v.go) continue;
+    const lockKey = `${againKey}:${v.n}`;
+    if (!(await kvSetNX(lockKey, { state: 'running', at: now.toISOString(), pid: process.pid }, lockTtlSec(job)))) continue;
+    await kvSet(againKey, v.n, 2 * 86_400).catch(() => {});
+    console.log(`[app-scheduler] ${job.name}: ${v.why} at ${slot.toISOString().slice(0, 16)}Z, try ${v.n + 1}`);
+    running.add(job.name);
+    void runOne({ job, slot, windowEnds: new Date(now.getTime() + 60 * MIN), lockKey }, base, secret)
+      .catch((e) => console.warn('[app-scheduler] second try failed', e)).finally(() => running.delete(job.name));
+    return;
+  }
+}
+
 async function tick(base: string, secret: string): Promise<void> {
   const now = new Date();
   // zzz1054 — light jobs first: no Redis at all (their own Postgres claim prevents double runs)
@@ -1034,7 +1064,7 @@ async function tick(base: string, secret: string): Promise<void> {
     if (!s || now.getTime() - s.getTime() >= slotWindowMs(j, s)) return false;
     return settled.get(j.name) !== s.toISOString().slice(0, 16);
   });
-  if (!cands.length) return;
+  if (!cands.length) { await secondTries(now, base, secret); return; }
   // Do not start another PDF / AI / full-feed task when the web process is close
   // to its V8 heap ceiling. Leave the slot unclaimed so it can run on a later tick.
   // Minute-level price alerts and delivery above still execute normally.

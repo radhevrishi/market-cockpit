@@ -17,7 +17,13 @@ export const NSE_HOLIDAYS = new Set<string>([
   '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24',
   '2026-12-25',
 ]);
-const FALLBACK_YEAR = '2026';
+// zzz1482: next year's list is in before the year starts (NSE circular 78111 of 22 Dec 2026, read on two independent pages).
+// The collected list still wins the moment it covers 2027.
+const NSE_HOLIDAYS_2027 = new Set<string>([
+  '2027-01-26', '2027-03-10', '2027-03-22', '2027-03-26', '2027-04-14',
+  '2027-04-15', '2027-04-19', '2027-05-17', '2027-06-16', '2027-10-29',
+]);
+const FALLBACKS: Record<string, ReadonlySet<string>> = { '2026': NSE_HOLIDAYS, '2027': NSE_HOLIDAYS_2027 };
 
 /** KV `nse-holidays:v1` — written by .github/scripts/scrape-nse-holidays.mjs. */
 export interface NseHolidayBlob {
@@ -42,7 +48,7 @@ export function sanitizeNseHolidayBlob(raw: unknown): NseHolidayBlob | null {
   return { updatedAt: String(r.updatedAt || ''), source: String(r.source || ''), years };
 }
 
-// In-memory state. Loaded data wins for every year it covers; the constant covers 2026 only.
+// In-memory state. Loaded data wins for every year it covers; the built-in lists cover 2026 and 2027.
 const NSE_HOLIDAY_TTL_MS = 12 * 3600_000;
 let loaded: { blob: NseHolidayBlob; sets: Map<string, Set<string>>; at: number } | null = null;
 let lastAttemptAt = 0;
@@ -90,11 +96,10 @@ export async function loadNseHolidays(opts: { force?: boolean; read?: () => Prom
   return inflight;
 }
 
-function holidaySetForYear(year: string): Set<string> | null {
+function holidaySetForYear(year: string): ReadonlySet<string> | null {
   const fromData = loaded?.sets.get(year);
   if (fromData) return fromData;
-  if (year === FALLBACK_YEAR) return NSE_HOLIDAYS;
-  return null;
+  return FALLBACKS[year] || null;
 }
 
 /** Sync accessor: true when `ymd` ('YYYY-MM-DD', IST date) is an NSE equity holiday. Uses loaded data when present. */
@@ -113,10 +118,10 @@ export function isNseHolidayDate(ymd: string): boolean {
   return set.has(ymd);
 }
 
-/** Every known holiday (loaded years + the 2026 fallback) as one Set, for code that takes a ReadonlySet. */
+/** Every known holiday (loaded years + the built-in years) as one Set, for code that takes a ReadonlySet. */
 export function nseHolidaySet(): ReadonlySet<string> {
   const out = new Set<string>();
-  const years = new Set<string>([FALLBACK_YEAR, ...(loaded ? loaded.sets.keys() : [])]);
+  const years = new Set<string>([...Object.keys(FALLBACKS), ...(loaded ? loaded.sets.keys() : [])]);
   for (const y of years) for (const d of holidaySetForYear(y) || []) out.add(d);
   return out;
 }
@@ -131,7 +136,7 @@ export function nseHolidayStatus(now?: Date): {
     loaded: !!loaded,
     source: loaded?.blob.source || (has(y) ? 'fallback-constant' : 'none'),
     updatedAt: loaded?.blob.updatedAt || null,
-    years: [...new Set<string>([FALLBACK_YEAR, ...(loaded ? loaded.sets.keys() : [])])].sort(),
+    years: [...new Set<string>([...Object.keys(FALLBACKS), ...(loaded ? loaded.sets.keys() : [])])].sort(),
     missingFor: has(y) ? null : y,
     nextYearMissing: !has(y + 1),
   };

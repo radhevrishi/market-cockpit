@@ -552,6 +552,18 @@ export async function anthropicMessages(feature: string, body: MessagesBody, opt
 }
 
 const STRONG_FALLBACK = 'gpt-5';
+// zzz1482: what a model refused once is remembered (until the next start), so the refused call is not repeated every time.
+const refusedByModel: { effort: Set<string>; gone: Set<string> } = ((globalThis as any).__MC_MODEL_REFUSED__ ??= { effort: new Set<string>(), gone: new Set<string>() });
+/** Cheap models that take over when the ordinary one is retired. Never dearer than the caps expect: both are priced. */
+const ROUTINE_FALLBACKS = ['gpt-5-mini', 'gpt-4.1-mini', 'gpt-4o-mini'] as const;
+/** Pure: the next cheap model not refused yet, or null. */
+export function routineFallback(gone: ReadonlySet<string>): string | null {
+  return ROUTINE_FALLBACKS.find((m) => !gone.has(m)) || null;
+}
+/** Pure: does this refusal say that the model itself is not there (any more)? */
+export function modelIsGone(status: number, message: string): boolean {
+  return [400, 403, 404].includes(status) && /model/i.test(message) && /(not exist|not found|does not have access|deprecated|retired|decommissioned|invalid model|unknown model|unsupported model)/i.test(message);
+}
 
 /** OpenAI behind the Anthropic shape. Same gate, same ledger, same failure accounting. */
 async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOpts = {}): Promise<Response> {
@@ -560,12 +572,13 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
     return new Response(JSON.stringify({ error: { type: 'no_key', message: 'AI_PROVIDER is openai but no OPENAI_API_KEY is configured' } }), { status: 401, headers: { 'content-type': 'application/json' } });
   }
   // zzz1050: a model override must be priced, or its cost could not be counted against the caps — refused, never sent unmetered
-  const model = opts.openaiModel || openaiModel();
+  let model = opts.openaiModel || openaiModel();
+  if (refusedByModel.gone.has(model)) model = (opts.openaiModel && !refusedByModel.gone.has(STRONG_FALLBACK) ? STRONG_FALLBACK : routineFallback(refusedByModel.gone)) || model;
   if (opts.openaiModel && !pricingFor(opts.openaiModel)) {
     return new Response(JSON.stringify({ error: { type: 'unpriced_model', message: `model ${opts.openaiModel} has no price in the meter, so it is not used` } }), { status: 400, headers: { 'content-type': 'application/json' } });
   }
   const startedAt = new Date();
-  const req = toOpenAIRequest(body, model, opts.reasoningEffort || process.env.OPENAI_REASONING_EFFORT || 'minimal');
+  const req = toOpenAIRequest(body, model, refusedByModel.effort.has(model) ? 'none' : opts.reasoningEffort || process.env.OPENAI_REASONING_EFFORT || 'minimal');
   const gate = await spendGate(estimateCallUsd(model, { ...body, max_tokens: Number(req.max_completion_tokens) || body.max_tokens }));
   if (!gate.allowed) {
     await record(feature, 0, null, true);
@@ -595,12 +608,19 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
     // zzz1182 — a stronger model the account cannot use (wrong name, not yet enabled) falls back once to gpt-5, so a model
     // switch never breaks the guidance escalation or the research panels
     // zzz1183 — a model that refuses the reasoning setting is asked once more without it
-    if (resp.status === 400 && /reasoning_effort/i.test(message) && opts.reasoningEffort !== 'none') {
+    if (resp.status === 400 && /reasoning_effort/i.test(message) && opts.reasoningEffort !== 'none' && !refusedByModel.effort.has(model)) {
+      refusedByModel.effort.add(model);
       return openaiMessages(feature, body, { ...opts, reasoningEffort: 'none' });
     }
     if (opts.openaiModel && opts.openaiModel !== STRONG_FALLBACK && [400, 403, 404].includes(resp.status)
         && /model/i.test(message) && /(not exist|not found|does not have access|invalid|unknown|unsupported)/i.test(message)) {
+      if (modelIsGone(resp.status, message)) refusedByModel.gone.add(opts.openaiModel);
       return openaiMessages(feature, body, { ...opts, openaiModel: STRONG_FALLBACK });
+    }
+    // zzz1482: the ordinary model is retired: a cheap one takes over, inside the same caps, and it stands in the AI run list
+    if (!opts.openaiModel && !refusedByModel.gone.has(model) && modelIsGone(resp.status, message)) {
+      refusedByModel.gone.add(model);
+      if (routineFallback(refusedByModel.gone)) return openaiMessages(feature, body, opts);
     }
     return resp;
   }

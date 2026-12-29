@@ -209,6 +209,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [mk, setMk] = useState<'BOTH' | 'IN' | 'US'>('BOTH');
   const [tool, setTool] = useState<string>('ALL');
   useEffect(() => { try { const v = localStorage.getItem(MK_KEY); if (v === 'IN' || v === 'US' || v === 'BOTH') setMk(v); } catch {} }, []);
+  useEffect(() => { const h = (e: Event) => { const v = (e as CustomEvent).detail; if (v === 'IN' || v === 'US' || v === 'BOTH') pickMk(v); }; window.addEventListener('mc:home:market', h); return () => window.removeEventListener('mc:home:market', h); }, []);   // zzz1482: “home india” typed in the search
   const pickMk = (v: 'BOTH' | 'IN' | 'US') => { setMk(v); setTool('ALL'); try { localStorage.setItem(MK_KEY, v); } catch {} };
   const show = (m: Mk) => mk === 'BOTH' || mk === m;
 

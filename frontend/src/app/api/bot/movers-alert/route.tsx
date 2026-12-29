@@ -74,18 +74,15 @@ interface Breadth {
 }
 
 // ── NSE Helpers ─────────────────────────────────────────────────────────
-async function getNseCookies(): Promise<string> {
-  try {
-    const r = await fetch(NSE_BASE, { headers: { 'User-Agent': NSE_HEADERS['User-Agent'] } });
-    const setCookie = r.headers.getSetCookie?.() || [];
-    return setCookie.map(c => c.split(';')[0]).join('; ');
-  } catch { return ''; }
+/** zzz1482: every call has an end. One silent website used to hold this job until the scheduler gave up on it. */
+function timedFetch(url: string, init: RequestInit = {}, ms = 20_000): Promise<Response> {
+  return fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(ms) });
 }
 
-async function fetchNseIndex(indexName: string, cookies: string): Promise<any[]> {
+async function fetchNseIndex(indexName: string): Promise<any[]> {
   try {
     const url = `${NSE_BASE}/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`;
-    const r = await fetch(url, { headers: { ...NSE_HEADERS, Cookie: cookies } });
+    const r = await timedFetch(url, { headers: NSE_HEADERS }, 8_000);
     if (r.ok) {
       const json = await r.json();
       return json?.data || [];
@@ -106,9 +103,8 @@ async function fetchIndexSnapshot(): Promise<IndexData[]> {
     'INDIA VIX': 'VIX',
   };
   try {
-    const cookies = await getNseCookies();
     const url = `${NSE_BASE}/api/allIndices`;
-    const r = await fetch(url, { headers: { ...NSE_HEADERS, Cookie: cookies } });
+    const r = await timedFetch(url, { headers: NSE_HEADERS }, 8_000);
     if (r.ok) {
       const json = await r.json();
       const data = json?.data || [];
@@ -168,7 +164,7 @@ async function fetchMovers(): Promise<{
   try {
     const url = `${API_BASE}/api/market/quotes?market=india`;
     console.log(`[BOT] Fetching ALL stocks: ${url}`);
-    const r = await fetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' } });
+    const r = await timedFetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' } });
     console.log(`[BOT] All stocks: HTTP ${r.status}`);
     if (r.ok) {
       const data = await r.json();
@@ -185,7 +181,7 @@ async function fetchMovers(): Promise<{
     for (const idx of ['midsmall50', 'midcap150', 'smallcap150', 'nifty500']) {
       try {
         const url = `${API_BASE}/api/market/quotes?market=india&index=${idx}`;
-        const r = await fetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' } });
+        const r = await timedFetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' } });
         if (r.ok) {
           const data = await r.json();
           for (const s of data.stocks || []) addStock(s);
@@ -198,15 +194,14 @@ async function fetchMovers(): Promise<{
 
   // Step 3: NSE direct fallback
   if (allStocks.length === 0) {
-    const cookies = await getNseCookies();
-    if (cookies) {
+    {
       const indices = [
         { name: 'NIFTY 500', label: '' },
         { name: 'NIFTY MIDCAP 150', label: 'Mid' },
         { name: 'NIFTY SMLCAP 250', label: 'Sml' },
       ];
       for (const { name, label } of indices) {
-        const data = await fetchNseIndex(name, cookies);
+        const data = await fetchNseIndex(name);
         for (const item of data) addStock(item, label);
       }
     }
@@ -258,7 +253,7 @@ async function fetchEarningsPulse(): Promise<Earning[]> {
   try {
     const now = new Date();
     const monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const r = await fetch(`${API_BASE}/api/market/earnings?month=${monthStr}`, {
+    const r = await timedFetch(`${API_BASE}/api/market/earnings?month=${monthStr}`, {
       headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' },
     });
     if (r.ok) {
@@ -968,7 +963,7 @@ async function sendTelegram(text: string, chatId?: string): Promise<{ ok: boolea
   const tgUrl = `https://api.telegram.org/bot${TG_TOKEN}/sendMessage`;
   console.log(`[BOT] Sending text to chat=${targetId}, length=${text.length}`);
   try {
-    const r = await fetch(tgUrl, {
+    const r = await timedFetch(tgUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1011,7 +1006,7 @@ async function sendTelegramPhoto(
       formData.append('parse_mode', 'HTML');
     }
 
-    const r = await fetch(tgUrl, { method: 'POST', body: formData });
+    const r = await timedFetch(tgUrl, { method: 'POST', body: formData });
     const result = await r.json();
     console.log(`[BOT] Photo send: ${result.ok ? 'OK' : 'FAILED'} - ${result.description || ''}`);
     return { ok: result.ok, error: result.description };
@@ -1215,7 +1210,7 @@ async function fetchMarketNews(): Promise<{title: string; source: string; timest
   try {
     const url = `${API_BASE}/api/market/intelligence?days=3`;
     console.log(`[BOT] Fetching market news from ${url}`);
-    const r = await fetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' }, signal: AbortSignal.timeout(15000) });
+    const r = await timedFetch(url, { headers: { 'User-Agent': 'MarketCockpit-Bot/1.0' }, signal: AbortSignal.timeout(15000) });
     if (r.ok) {
       const data = await r.json();
       const allSignals = data.signals || [];
@@ -1475,7 +1470,7 @@ No qualifying earnings filed on ${dates.join(' / ')}.
             continue;
           }
           try {
-            const r = await fetch(`https://api.telegram.org/bot${tok}/setMyCommands`, {
+            const r = await timedFetch(`https://api.telegram.org/bot${tok}/setMyCommands`, {
               method: 'POST',
               headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({commands: cmds}),

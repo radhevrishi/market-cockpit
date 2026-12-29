@@ -1537,6 +1537,8 @@ html[data-theme="light"] .desktop-sidebar .mc-rail-star.starred { color: #D97706
   }
 }
 
+/* zzz1482 — a long press opens our quick card, not the phone's link preview */
+@media (max-width: 767px) { a[href*="ticker="], a[href*="symbol="], [data-ticker] { -webkit-touch-callout: none; } }
 /* zzz796 — page-specific phone rules (Home, books, catalysts, earnings, …). */
 @media (max-width: 767px) {
   /* Home ⭐ Favourites: two-up grid of 44px tap targets. */

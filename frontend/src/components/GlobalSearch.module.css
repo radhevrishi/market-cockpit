@@ -96,3 +96,8 @@
 .status {
   padding: 12px 18px;
 }
+
+/* zzz1482 */
+.said { padding: 10px 18px; font-size: 14px; line-height: 1.45; font-weight: 650; color: var(--mc-bullish); border-bottom: 1px solid var(--mc-border-2); }
+.said[data-ok="false"] { color: var(--mc-warn); }
+.said button, .status button { margin-left: 8px; padding: 4px 10px; min-height: 32px; border: 1px solid var(--mc-border-2); border-radius: 999px; background: transparent; color: var(--mc-text-1); font-weight: 700; cursor: pointer; }

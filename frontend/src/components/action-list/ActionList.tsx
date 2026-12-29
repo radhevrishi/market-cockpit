@@ -3,6 +3,7 @@
 // Worked out on the server (lib/action-list, /api/v1/portfolio/action-list); this file only shows it and keeps the "Decided" marks.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import NavLink from '@/components/NavLink';
+import QuickActions from '@/components/QuickActions';
 import ListRecord from '@/components/ListRecord';
 import { ACT_ORDER, ACT_WORD, DECIDED_KEY, markDecided, sentence, splitRows, type Act, type ActionList as List, type ActionRow } from '@/lib/action-list';
 
@@ -36,6 +37,7 @@ const eur = (v: number) => `€${Math.round(v).toLocaleString('en-GB')}`;
 const btn: CSSProperties = { border: '1px solid var(--mc-border-2)', borderRadius: 999, background: 'transparent', color: 'var(--mc-text-2)', fontSize: 13.5, fontWeight: 700, padding: '5px 12px', minHeight: 32, cursor: 'pointer' };
 
 function Row({ r, done, decide }: { r: ActionRow; done?: boolean; decide?: (id: string, on: boolean) => void }) {
+  const [more, setMore] = useState(false);
   return (
     <div data-testid="action-row" data-act={r.act} style={{ borderTop: '1px solid var(--mc-border-1)', padding: '9px 0', minWidth: 0 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', alignItems: 'baseline' }}>
@@ -48,7 +50,11 @@ function Row({ r, done, decide }: { r: ActionRow; done?: boolean; decide?: (id: 
       {r.why.length ? <div style={{ fontSize: 14, color: 'var(--mc-text-2)', marginTop: 2, lineHeight: 1.45 }}><b>Why:</b> {sentence(r.why)}</div> : null}
       {r.but.length ? <div style={{ fontSize: 14, color: 'var(--mc-text-3)', marginTop: 2, lineHeight: 1.45 }}><b>Against:</b> {sentence(r.but)}</div> : null}
       {r.missing.length ? <div style={{ fontSize: 13.5, color: 'var(--mc-text-4)', marginTop: 2 }}>Not known: {r.missing.join(', ')}</div> : null}
-      {decide ? <button type="button" onClick={() => decide(r.id, !done)} title={done ? 'Put it back on the list' : 'Hides this row until one of its facts changes'} style={{ ...btn, marginTop: 6 }}>{done ? 'Put it back' : '✓ Decided'}</button> : null}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+        {decide ? <button type="button" onClick={() => decide(r.id, !done)} title={done ? 'Put it back on the list' : 'Hides this row until one of its facts changes'} style={btn}>{done ? 'Put it back' : '✓ Decided'}</button> : null}
+        <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} style={btn}>{more ? 'Close' : 'Alert, note, size…'}</button>
+      </div>
+      {more ? <QuickActions f={{ t: r.t, m: r.m, n: r.n ?? null, last: null, chg: null }} /> : null}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X, RefreshCw } from 'lucide-react';
 import NavLink from '@/components/NavLink';
+import QuickActions from '@/components/QuickActions';
 import { ForensicChip } from '@/components/ForensicBadge';
 import { readForensic } from '@/lib/forensic-risk';
 import { bareTicker, marketOf, quickFacts, type Mkt, type QuickRow } from '@/lib/quick-card';
@@ -71,6 +72,7 @@ export default function TickerDrawer({ symbol, exchange, onClose }: { symbol: st
                   <NavLink href={`/command-center?symbol=${encodeURIComponent(t)}&market=${cur.m}`} onClick={onClose} style={link}>Chart</NavLink>
                   <NavLink href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${cur.m}`} onClick={onClose} style={link}>Company page</NavLink>
                 </div>
+                <QuickActions key={`${cur.m}:${t}`} f={{ t, m: cur.m, n: cur.row?.n ?? cur.quote?.name ?? null, last, chg }} position />
                 {cur.row ? <>
                   <h2 style={h2}>Key figures</h2>
                   <dl style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '7px 12px', margin: 0, fontSize: 13 }}>

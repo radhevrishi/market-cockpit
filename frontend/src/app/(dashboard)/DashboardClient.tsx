@@ -1,5 +1,6 @@
 'use client';
 
+import { tickerFromHref } from '@/lib/desktop-keys';
 import { ReactNode, type MouseEvent as ReactMouseEvent, useEffect, useState, useMemo } from 'react';
 import NavLink from '@/components/NavLink';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import dynamic from 'next/dynamic';
@@ -335,21 +336,39 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
   // they see ANYWHERE in the dashboard (table cells, chips, watchlist
   // rows, news cards). Standard institutional UX.
   useEffect(() => {
-    const onContextMenu = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      const el = target.closest('[data-ticker]') as HTMLElement | null;
-      if (!el) return;
-      const sym = el.getAttribute('data-ticker')?.trim().toUpperCase();
-      if (!sym) return;
-      // Skip if user holds Shift / Ctrl (they may want browser context menu).
-      if (e.shiftKey || e.ctrlKey || e.metaKey) return;
-      e.preventDefault();
-      const exchange = el.getAttribute('data-exchange') || undefined;
-      setDrawerTicker({ symbol: sym, exchange });
+    // zzz1482 — also every link to a company, and a long press on a phone (iPhones send no contextmenu event)
+    const companyAt = (target: EventTarget | null): { symbol: string; exchange?: string } | null => {
+      const node = target instanceof Element ? target : null; if (!node || node.closest('[role="dialog"], canvas, input, textarea, [contenteditable]')) return null;
+      const el = node.closest('[data-ticker]'), sym = el?.getAttribute('data-ticker')?.trim().toUpperCase();
+      if (sym) return { symbol: sym, exchange: el!.getAttribute('data-exchange') || undefined };
+      const a = node.closest('a[href]') as HTMLAnchorElement | null; if (!a || a.origin !== window.location.origin) return null;
+      const t = tickerFromHref(a.href), q = new URL(a.href).searchParams, m = q.get('market')?.toUpperCase();
+      return t ? { symbol: t, exchange: q.get('exchange')?.toUpperCase() || (m === 'US' || m === 'USA' ? 'NASDAQ' : m === 'IN' || m === 'INDIA' ? 'NSE' : undefined) } : null;
     };
+    const onContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.shiftKey || e.ctrlKey || e.metaKey) return;   // a menu of the page itself, or the browser's own
+      const c = companyAt(e.target); if (!c) return;
+      e.preventDefault(); setDrawerTicker(c);
+    };
+    let press: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 }, opened = 0;
+    const stop = () => clearTimeout(press);
+    const onDown = (e: PointerEvent) => {
+      stop(); if (e.pointerType !== 'touch' || !e.isPrimary) return;
+      const c = companyAt(e.target); if (!c) return;
+      from = { x: e.clientX, y: e.clientY };
+      press = setTimeout(() => { opened = Date.now(); setDrawerTicker(c); }, 550);
+    };
+    const onMove = (e: PointerEvent) => { if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) stop(); };
+    const onClick = (e: MouseEvent) => { if (Date.now() - opened < 900) { e.preventDefault(); e.stopPropagation(); opened = 0; } };   // the finger lifted after the card opened
     document.addEventListener('contextmenu', onContextMenu);
-    return () => document.removeEventListener('contextmenu', onContextMenu);
+    document.addEventListener('pointerdown', onDown, { passive: true }); document.addEventListener('pointermove', onMove, { passive: true });
+    for (const n of ['pointerup', 'pointercancel', 'scroll'] as const) document.addEventListener(n, stop, { passive: true, capture: true });
+    document.addEventListener('click', onClick, true);
+    return () => {
+      stop(); document.removeEventListener('contextmenu', onContextMenu); document.removeEventListener('pointerdown', onDown); document.removeEventListener('pointermove', onMove);
+      for (const n of ['pointerup', 'pointercancel', 'scroll'] as const) document.removeEventListener(n, stop, true);
+      document.removeEventListener('click', onClick, true);
+    };
   }, []);
 
   // zzz855 — the live indices query that used to sit here fed the header ticker bar,

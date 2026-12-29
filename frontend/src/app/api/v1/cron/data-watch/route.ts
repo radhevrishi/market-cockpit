@@ -14,8 +14,8 @@
 //      archive when the calendar is thin, runs the day's gainers sweep when
 //      nobody has opened the tab, re-runs the calendar cron when its keys are
 //      empty. Then re-checks.
-//   2. TELLS a human only what a human must do, by Telegram, once per
-//      failure signature per six hours, with the action spelled out.
+//   2. TELLS a human only what a human must do, by e-mail and
+//      Telegram, once a fault lasted two looks, the same set at most every three days.
 //   3. RECORDS the full result (`data-watch:last`) for /system-status, so
 //      "is anything wrong?" is one row, not a tour of ten tabs.
 //
@@ -27,13 +27,14 @@
 
 import { NextResponse } from 'next/server';
 import { secretFromRequest } from '@/lib/request-secret';   // zzz883: header first, ?secret= only for old callers
-import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { kvGet, kvSet, kvSetNX, isRedisAvailable } from '@/lib/kv';
+import { notifyOwner, notifyOwnerVia } from '@/lib/owner-notify';
 import { internalBase } from '@/lib/internal-base';
-import { istToday, istNow, isNseHoliday } from '@/lib/market-hours';
+import { istToday, istNow, isNseHoliday, nseHolidayStatus } from '@/lib/market-hours';
 import { warmNseHolidays } from '@/lib/nse-holidays-server';
 import { readSpend, monthlyCapUsd, provider, openaiModel } from '@/lib/anthropic-meter';
 import { readBookState } from '@/lib/book-store';
-import { indiaResultsSeason, upcomingFloor, failureSignature, type WatchLevel, type WatchCheck, type WatchResult } from '@/lib/data-watch';
+import { indiaResultsSeason, upcomingFloor, failureSignature, lastingFaults, plainFaults, refusedBySource, type WatchLevel, type WatchCheck, type WatchResult } from '@/lib/data-watch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,7 +45,7 @@ type Check = WatchCheck;
 
 const LAST_KEY = 'data-watch:last';
 const ALERT_KEY = 'data-watch:last-alert';
-const ALERT_COOLDOWN_MS = 6 * 3600_000;
+const ALERT_COOLDOWN_MS = 72 * 3600_000;
 
 const monthOf = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 function nextMonthOf(d: Date): string { const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)); return monthOf(x); }
@@ -60,18 +61,12 @@ async function getJson(base: string, path: string, timeoutMs = 120_000): Promise
   }
 }
 
-async function telegram(text: string): Promise<{ sent: boolean; why?: string }> {
-  const token = process.env.TELEGRAM_BOT_TOKEN_ALERTS || process.env.TELEGRAM_BOT_TOKEN_EARNINGS || process.env.TELEGRAM_BOT_TOKEN || '';
-  const chat = process.env.TELEGRAM_CHAT_ID_ALERTS || process.env.TELEGRAM_CHAT_ID_EARNINGS || process.env.TELEGRAM_CHAT_ID || '';
-  if (!token || !chat) return { sent: false, why: 'no TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID configured' };
-  try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    return r.ok ? { sent: true } : { sent: false, why: `telegram HTTP ${r.status}` };
-  } catch (e: any) { return { sent: false, why: String(e?.message || e) }; }
+/** zzz1482: does Telegram still accept our key? Asked without sending anything. */
+async function telegramRefused(): Promise<boolean> {
+  const token = process.env.TELEGRAM_BOT_TOKEN_ALERTS || process.env.TELEGRAM_BOT_TOKEN || '';
+  if (!token) return false;
+  try { return (await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(8_000) })).status === 401; }
+  catch { return false; }
 }
 
 export async function GET(req: Request) {
@@ -279,15 +274,25 @@ export async function GET(req: Request) {
   {
     const t0 = t();
     const h = await getJson(base, `/api/v1/cron/heartbeat?action=health`);
-    const stale: any[] = (h.json?.rows || []).filter((r: any) => r?.stale);
-    const failedLast: any[] = (h.json?.rows || []).filter((r: any) => r && r.last_ok === false && !r.stale);
+    // zzz1482: a source that refuses us (NSE, BSE) is known and has a stand-in: named, but no fault
+    const refused: any[] = (h.json?.rows || []).filter((r: any) => (r?.stale || r?.last_ok === false) && refusedBySource(r));
+    const stale: any[] = (h.json?.rows || []).filter((r: any) => r?.stale && !refusedBySource(r));
+    const failedLast: any[] = (h.json?.rows || []).filter((r: any) => r && r.last_ok === false && !r.stale && !refusedBySource(r));
     const level: Level = stale.length ? 'fail' : failedLast.length ? 'warn' : 'ok';
     checks.push({
       id: 'heartbeats', name: 'Cron heartbeats', level,
-      detail: `${(h.json?.rows || []).length} crons · ${stale.length} silent${stale.length ? ` (${stale.map((r) => r.name).join(', ')})` : ''} · ${failedLast.length} failed last run${failedLast.length ? ` (${failedLast.map((r) => `${r.name}: ${String(r.error || r.exit_code).slice(0, 60)}`).join('; ')})` : ''}`,
+      detail: `${(h.json?.rows || []).length} crons · ${stale.length} silent${stale.length ? ` (${stale.map((r) => r.name).join(', ')})` : ''} · ${failedLast.length} failed last run${failedLast.length ? ` (${failedLast.map((r) => `${r.name}: ${String(r.error || r.exit_code).slice(0, 60)}`).join('; ')})` : ''}${refused.length ? ` · refused by the source, stand-in in use: ${refused.map((r) => r.name).join(', ')}` : ''}`,
       action: level === 'ok' ? undefined : 'Open GitHub → Actions for the named workflow; the heartbeat row carries the response body of the failed run.',
       ms: t() - t0,
     });
+  }
+
+  // ── 7. YEARLY LISTS (zzz1482): next year's holidays must be known from November on ──
+  {
+    const st = nseHolidayStatus();
+    const lateInYear = Number(istDate.slice(5, 7)) >= 11;
+    const missing = st.missingFor || (lateInYear && st.nextYearMissing ? Number(istDate.slice(0, 4)) + 1 : null);
+    checks.push({ id: 'holidays', name: 'Market holidays', level: !missing ? 'ok' : st.missingFor || istDate.slice(5) >= '12-15' ? 'fail' : 'warn', detail: missing ? `No India holiday list for ${missing}` : `Known: ${st.years.join(', ')}`, ms: 0 });
   }
 
   const fails = checks.filter((c) => c.level === 'fail').length;
@@ -295,20 +300,28 @@ export async function GET(req: Request) {
   const healedN = checks.filter((c) => c.healed).length;
   const result: WatchResult = { ran_at: new Date().toISOString(), ist_date: istDate, checks, fails, warns, healed: healedN, alerted: false };
 
-  // ── Alert: once per failure signature per 6 hours, actions spelled out ──
-  if (alert && (fails > 0 || warns > 0)) {
-    const sig = failureSignature(checks);
-    let last: { sig: string; at: number } | null = null;
-    try { last = await kvGet(ALERT_KEY); } catch { last = null; }
-    if (!last || last.sig !== sig || Date.now() - last.at > ALERT_COOLDOWN_MS) {
-      const lines = checks.filter((c) => c.level !== 'ok').map((c) => `${c.level === 'fail' ? '🔴' : '🟠'} <b>${c.name}</b>\n${c.detail}${c.healed ? `\n↻ ${c.healed}` : ''}${c.action ? `\n→ ${c.action}` : ''}`);
-      const text = `<b>Market Cockpit · data watch</b> ${istDate}\n${fails} failing · ${warns} warning · ${healedN} self-healed\n\n${lines.join('\n\n')}`.slice(0, 3900);
-      const tg = await telegram(text);
-      result.alerted = tg.sent;
-      result.alert_note = tg.sent ? undefined : tg.why;
-      if (tg.sent) { try { await kvSet(ALERT_KEY, { sig, at: Date.now() }, 7 * 24 * 3600); } catch { /* next run re-alerts; acceptable */ } }
-    } else {
-      result.alert_note = `same failure set already alerted ${Math.round((Date.now() - last.at) / 60000)} min ago`;
+  // ── zzz1482: a message only when a fault lasted two looks in a row, in plain words, by every channel that works
+  // (Telegram alone reached nobody: its key is refused), and the same set again only after three days.
+  if (alert) {
+    const before = await kvGet<WatchResult>(LAST_KEY).catch(() => null);
+    const faults = lastingFaults(checks, before?.checks);
+    if (faults.length) {
+      const sig = failureSignature(faults);
+      const last = await kvGet<{ sig: string; at: number }>(ALERT_KEY).catch(() => null);
+      if (!last || last.sig !== sig || Date.now() - last.at > ALERT_COOLDOWN_MS) {
+        const r = await notifyOwner({ ...plainFaults(faults), topic: 'ALERTS' });
+        result.alerted = r.telegram === 'sent' || r.email === 'sent';
+        result.alert_note = r.errors.length ? r.errors.join('; ').slice(0, 300) : undefined;
+        if (result.alerted) await kvSet(ALERT_KEY, { sig, at: Date.now() }, 7 * 24 * 3600).catch(() => {});
+      } else {
+        result.alert_note = `told ${Math.round((Date.now() - last.at) / 3600_000)} h ago`;
+      }
+    }
+    if (await telegramRefused()) {
+      const k = `telegram-key-refused:${istDate.slice(0, 7)}`;
+      if (await kvSetNX(`data-watch:${k}`, 1, 45 * 86_400).catch(() => false)) {
+        await notifyOwnerVia({ subject: 'Portal: Telegram refuses our key', text: 'Messages come by e-mail only until this is repaired.\nWhat to do: ask @BotFather in Telegram for a new token (/token) and put it in Railway as TELEGRAM_BOT_TOKEN.\nYou get this reminder at most once a month.' }, { telegram: false, email: true });
+      }
     }
   }
 

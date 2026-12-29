@@ -59,12 +59,13 @@ test('merge: empty fetch writes nothing; truncated year is kept; cold start work
 
 // ── accessor (pure, in-memory) ─────────────────────────────────────────────
 
-test('without loaded data: 2026 uses the constant, later years have no holidays and are reported missing', () => {
+test('without loaded data: 2026 and 2027 use the built-in lists, later years have no holidays and are reported missing', () => {
   assert.equal(isNseHolidayDate('2026-10-02'), true);
   assert.equal(isNseHolidayDate('2026-10-05'), false);
-  assert.equal(isNseHolidayDate('2027-01-26'), false);
-  const st = nseHolidayStatus(new Date('2027-03-01T06:00:00Z'));
-  assert.equal(st.missingFor, 2027);
+  assert.equal(isNseHolidayDate('2027-01-26'), true);
+  assert.equal(isNseHolidayDate('2028-01-26'), false);
+  const st = nseHolidayStatus(new Date('2028-03-01T06:00:00Z'));
+  assert.equal(st.missingFor, 2028);
   assert.equal(st.loaded, false);
   assert.equal(nseHolidayStatus(new Date('2026-10-06T06:00:00Z')).missingFor, null);
 });

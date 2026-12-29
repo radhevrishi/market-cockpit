@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Search, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { ModalDialog } from '@/components/ModalDialog';
@@ -12,13 +12,16 @@ import {
 import { loadUsStocks, searchIndianStocks } from '@/lib/stock-directory';
 import { searchAnswers, type HomeState } from '@/lib/home-state';   // zzz1428
 import { readCopy } from '@/lib/home-copy';
+import { useTheme } from '@/contexts/ThemeContext';
+import { parseCommand } from '@/lib/quick-commands';   // zzz1482: “alert HAL 4500”, “watch HAL BEL”, “note HAL …”
+import { commandRows, readRecent, remember, undoLast, undoText, type QuickRow, type Recent, type RunResult } from '@/lib/quick-run';
 import styles from './GlobalSearch.module.css';
 
 export interface CommandPaletteProps {
   extraItems?: CommandItem[];
 }
 
-type Result = { key: string; label: string; detail?: string; href?: string; action?: () => void };
+type Result = { key: string; label: string; detail?: string; href?: string; action?: () => void; row?: QuickRow; recent?: Recent };
 type Directory = { entries: StockSearchHit[]; failed?: boolean };
 
 function readScoredStocks(): { all: StockSearchHit[]; top: StockSearchHit[] } {
@@ -46,6 +49,7 @@ function readScoredStocks(): { all: StockSearchHit[]; top: StockSearchHit[] } {
 
 function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismiss: () => void }) {
   const router = useRouter();
+  const { setTheme } = useTheme();
   const id = useId();
   const [query, setQuery] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>();
@@ -53,13 +57,30 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
   const [india, setIndia] = useState<(Directory & { term: string }) | null>(null);
   const [us, setUs] = useState<Directory | null>(null);
   const term = query.trim();
+  const command = useMemo(() => parseCommand(term), [term]);
+  const [rows, setRows] = useState<{ term: string; rows: QuickRow[] } | null>(null);
+  const [said, setSaid] = useState<RunResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [recent, setRecent] = useState<Recent[]>([]);
+  const enterWaits = useRef(false);   // Enter pressed before the command was looked up: carried out when it is clear what is meant
   const wanted = parseListSymbol(term);
   const indiaTerm = wanted.m !== 'US' && wanted.t.length >= 2 ? wanted.t : '';
   const indiaExchange = wanted.m === 'IN' ? wanted.x : undefined;
   const indiaKey = `${indiaExchange ?? ''}:${indiaTerm}`;
   const searchUs = wanted.m !== 'IN' && wanted.t.length >= 2;
 
-  useEffect(() => { setScored(readScoredStocks()); }, []);
+  useEffect(() => { setScored(readScoredStocks()); setRecent(readRecent()); }, []);
+  const themeRef = useRef(setTheme); themeRef.current = setTheme;
+  useEffect(() => {
+    enterWaits.current = false; if (!command) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void commandRows(command, controller.signal, (t) => themeRef.current(t))
+        .catch((): QuickRow[] => [{ key: 'failed', label: 'This did not work just now', detail: 'Try again in a moment' }])
+        .then((r) => { if (!controller.signal.aborted) setRows({ term, rows: r }); });
+    }, 'tickers' in command ? 250 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [command, term]);
   const [home, setHome] = useState<HomeState | null>(null);
   useEffect(() => { let on = true; void readCopy(true).then((a) => { if (on) setHome(a[0] ?? null); }).catch(() => undefined); return () => { on = false; }; }, []);
 
@@ -97,27 +118,51 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
     : scored.top.length ? scored.top : COMMON_STOCKS.slice(0, 3).concat(COMMON_STOCKS.filter(stock => stock.market === 'us').slice(0, 3)));
   const stockResults = stocks.map((stock): Result => {
     const href = stockSheetHref(stock);
-    return { key: href, label: stock.ticker, detail: `${stock.name} · ${stock.exchange}`, href };
+    return { key: `stock:${href}`, label: stock.ticker, detail: `${stock.name} · ${stock.exchange}`, href };
   });
   const exactTicker = !!term && stocks[0]?.ticker === wanted.t;
   const answers = searchAnswers(home, term).map((a): Result => ({ key: `answer:${a.key}`, label: a.label, detail: a.detail, href: a.href }));   // “riskiest”, “next results”, “needs me”
-  const results = answers.length ? [...answers, ...pages, ...stockResults] : exactTicker ? [...stockResults, ...pages] : [...pages, ...stockResults];
+  const found = answers.length ? [...answers, ...pages, ...stockResults] : exactTicker ? [...stockResults, ...pages] : [...pages, ...stockResults];
+  const ready = command && rows?.term === term ? rows.rows : null;
+  const commands = (ready ?? []).map((row): Result => ({ key: `cmd:${row.key}`, label: row.label, detail: row.detail, href: row.href, row }));
+  const useful = commands.some((c) => c.row!.run || c.href || c.row!.fill) || command?.kind === 'hint' || command?.kind === 'undo';
+  // “chart patterns” and “company lab” are pages, also when LAB is a company
+  const isPage = pages.some((p) => p.label.toLowerCase().replace(/^[^a-z0-9]+/, '').startsWith(term.toLowerCase()));
+  const past = term ? [] : recent.map((r): Result => ({ key: `recent:${r.label}`, label: r.label, detail: `Used before · ${r.detail}`, href: r.href, recent: r }));
+  const results = !command ? [...past, ...found] : useful && !isPage && !answers.length ? [...commands, ...found] : [...found, ...commands];
   const selectedIndex = Math.max(0, results.findIndex(item => item.key === selectedKey));
   const loading = Boolean((indiaTerm && !indiaMatches) || (searchUs && !us));
   const unavailable = Boolean(indiaMatches?.failed || (searchUs && us?.failed));
 
+  async function carryOut(row: QuickRow) {
+    if (busy) return;
+    setBusy(true);
+    const typed = term, answer = await row.run!().catch((): RunResult => ({ ok: false, text: 'This did not work just now.' }));
+    setBusy(false); setSaid(answer);
+    if (!answer.ok) return;
+    if (command?.kind !== 'undo') { remember({ label: typed, detail: 'command', fill: typed }); setRecent(readRecent()); }
+    if (row.href) { onDismiss(); router.push(row.href); return; }
+    setQuery(''); setSelectedKey(undefined);
+  }
+
   function choose(result: Result) {
+    const fill = result.row?.fill ?? result.recent?.fill;
+    if (fill) { setQuery(fill); setSelectedKey(undefined); setSaid(null); return; }
+    if (result.row?.run) { void carryOut(result.row); return; }
+    if (result.row && !result.href) return;
+    if (result.key.startsWith('stock:')) remember({ label: result.label, detail: result.detail ?? '', href: result.href });
     onDismiss();
     if (result.action) result.action();
     else if (result.href) router.push(result.href);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || !results.length) return;
+    if (event.nativeEvent.isComposing || (!results.length && !command)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (command && !ready && !isPage && !answers.length && !selectedKey) { enterWaits.current = true; return; }
       choose(results[selectedIndex]);
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    } else if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
       const direction = event.key === 'ArrowDown' ? 1 : -1;
       const next = (selectedIndex + direction + results.length) % results.length;
@@ -125,6 +170,14 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
       document.getElementById(`${id}-option-${next}`)?.scrollIntoView({ block: 'nearest' });
     }
   }
+
+  useEffect(() => {
+    if (!enterWaits.current || !ready) return;
+    enterWaits.current = false;
+    const can = commands.filter((c) => c.row!.run || c.href);
+    if (useful && can.length === 1) choose(can[0]);   // two companies with one name: he picks
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   return (
     <ModalDialog className={styles.palette} aria-label="Search Market Cockpit" onDismiss={onDismiss}>
@@ -141,15 +194,17 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
           aria-autocomplete="list"
           autoComplete="off"
           value={query}
-          placeholder="Search pages and stocks…"
+          placeholder="Search, or type: alert HAL 4500"
           onChange={event => {
             setQuery(event.target.value);
-            setSelectedKey(undefined);
+            setSelectedKey(undefined); setSaid(null);
           }}
           onKeyDown={onKeyDown}
         />
         <button type="button" className={styles.close} aria-label="Close search" onClick={onDismiss}><X size={20} aria-hidden /></button>
       </div>
+      {said ? <div className={styles.said} data-ok={said.ok} role="status">{said.ok ? '✓' : '⚠'} {said.text}
+        {said.ok && undoText() ? <button type="button" onClick={() => void undoLast().then(setSaid)}>Undo</button> : null}</div> : null}
       <ul className={styles.results} id={`${id}-results`} role="listbox" aria-label="Search results" hidden={!results.length}>
         {results.map((result, index) => (
           <li
@@ -166,8 +221,10 @@ function SearchDialog({ extraItems, onDismiss }: CommandPaletteProps & { onDismi
           </li>
         ))}
       </ul>
-      <div className={styles.status} role="status" hidden={!loading && !unavailable && results.length > 0}>
-        {loading ? 'Searching stock directories…'
+      <div className={styles.status} role="status" hidden={!!term && !busy && !(command && !ready) && !loading && !unavailable && results.length > 0}>
+        {busy ? 'Working…' : command && !ready ? 'Looking it up…'
+          : !term ? <>It also does jobs: alert, watch, note, size, price, my, why. <button type="button" onClick={() => setQuery('help')}>Show all commands</button></>
+          : loading ? 'Searching stock directories…'
           : unavailable ? 'Some stock directories are unavailable. Try again shortly.'
           : `No pages or stocks match “${term}”.`}
       </div>
