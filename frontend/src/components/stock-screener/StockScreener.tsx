@@ -6,7 +6,7 @@
 import { PhoneFold } from '@/components/PhoneFold';
 import ListRecord from '@/components/ListRecord';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TREND_SCREENS, trendEvidenceKeys, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
+import { TREND_SCREENS, emptyTrendText, trendEvidenceKeys, trendInputs, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
 import NavLink from '@/components/NavLink';
 import CommodityList from '@/components/charts/CommodityList';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import type { ScreenRow, ScreenMarket } from '@/lib/screener/types';
@@ -712,7 +712,7 @@ export default function StockScreener({ startWith }: { startWith?: string } = {}
         {trendScreen && <NavLink className="mcss-btn sm" href={`/command-center?market=${market}&screen=ss:${screenId}`}>Open in Command Center ↗</NavLink>}
       </div>
       {trendScreen === 'j-curve' && <ListRecord market={market} ids={['jcurve']} />}
-      {trendScreen && !!rows.length && !(known.get(trendSortKey(trendScreen)) || 0) && <div className="mcss-note" role="status">No stocks with the required data in the current snapshot.</div>}
+      {trendScreen && trendInputs(rows, trendScreen)?.ok === false && <div className="mcss-warn" role="status">{emptyTrendText(rows, trendScreen)}</div>}
       {commoditiesOpen && <CommodityList />}
       {draftNote ? <div className="mcss-row" style={{ fontSize: 12.5, color: C.amber }}>✎ {draftNote} <button type="button" className="mcss-btn sm" onClick={() => save(false)}>Save</button> <button type="button" className="mcss-btn sm" onClick={discardDraft}>Discard draft</button></div> : null}
       {impact ? (
@@ -1084,7 +1084,8 @@ export default function StockScreener({ startWith }: { startWith?: string } = {}
           {empty === 'no-filter-match' ? (
             <div role="status" className="mcss-empty">
               <h3>No company passes every filter</h3>
-              <p>No company passes every filter. A filter marked “0 pass” is the tight one; hover any filter for how many companies pass it alone.{patternFilters.length ? ' A pattern rule only passes companies whose selected timeframe has been scanned.' : ''}</p>
+              {trendScreen && emptyTrendText(rows, trendScreen) ? <p>{emptyTrendText(rows, trendScreen)}</p> : null}
+              <p>A filter marked “0 pass” is the tight one; hover any filter for how many companies pass it alone.{patternFilters.length ? ' A pattern rule only passes companies whose selected timeframe has been scanned.' : ''}</p>
               {(() => { const tight = filters.map((f, i) => ({ f, i, n: counts[i] ?? 0 })).filter((x) => !x.f.off).sort((a, b) => a.n - b.n).slice(0, 3); return tight.length ? (
                 <div className="acts">
                   {tight.map((x) => <button key={x.i} type="button" className="mcss-btn sm" onClick={() => change(filters.map((y, k) => (k === x.i ? ({ ...y, off: true } as Filter) : y)))} title={`${x.n.toLocaleString('en-US')} companies pass this filter alone`}>Pause “{filterLabel(x.f, market)}”</button>)}

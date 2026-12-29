@@ -65,10 +65,15 @@ let lookupMemo: { at: number; usRef: unknown; v: SecurityLookups } | null = null
 async function specSitLookups(usLookup: Awaited<ReturnType<typeof safeSecLookup>>): Promise<SecurityLookups> {
   if (lookupMemo && Date.now() - lookupMemo.at < 6 * 3600_000 && lookupMemo.usRef === usLookup) return lookupMemo.v;
   const cat = await Promise.race([loadCatalog().catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 3_000))]);
-  const nseRows = cat?.entries ? Object.values(cat.entries).map((e) => ({ symbol: e.symbol, name: e.companyName })) : null;
-  const usRows = usLookup?.allNames ? usLookup.allNames().flatMap((x) => x.rows.map((r) => ({ ticker: r.ticker, name: r.name }))) : null;
+  // zzz1500 — both outside lists were missing on 29 Dec 2026, so Senco Gold, Fortis or Capital One counted as "no listed company" and left
+  // the Command Center list. Our own screener snapshot holds every listed company with its name: it always counts, the others add to it.
+  const { getSnapshot } = await import('@/lib/screener/snapshot-cache');
+  const own = (m: 'IN' | 'US') => Promise.race([getSnapshot(m).then((s) => s?.rows ?? []).catch(() => []), new Promise<[]>((res) => setTimeout(() => res([]), 8_000))]);
+  const [inOwn, usOwn] = await Promise.all([own('IN'), own('US')]);
+  const nseRows = [...inOwn.map((r) => ({ symbol: r.t, name: r.n })), ...(cat?.entries ? Object.values(cat.entries).map((e) => ({ symbol: e.symbol, name: e.companyName })) : [])];
+  const usRows = [...usOwn.map((r) => ({ ticker: r.t, name: r.n })), ...(usLookup?.allNames ? usLookup.allNames().flatMap((x) => x.rows.map((r) => ({ ticker: r.ticker, name: r.name }))) : [])];
   const v = buildSecurityLookups({ nseRows, usRows });
-  if (nseRows?.length || usRows?.length) lookupMemo = { at: Date.now(), usRef: usLookup, v };
+  if (nseRows.length > 1000 && usRows.length > 1000) lookupMemo = { at: Date.now(), usRef: usLookup, v };   // a missing list is tried again at the next build
   return v;
 }
 // Coverage bucket for an event type, from the institutional coverage definitions (one source of truth for both raw and shown).
@@ -1156,7 +1161,14 @@ export async function GET(req: Request) {
       const rows = uniqueShortlist(homeRowsFromFinal(confirmed, confirmed.length).flatMap(e => e.ticker ? [{
         ticker: e.ticker, name: e.name, detail: e.headline, date: evidenceDate(market, e.announced_at),
       }] : []));
-      return NextResponse.json({ ok: true, rows }, { headers: swrHeaders(r, privateCache(60, 300)) });
+      // zzz1500 — when the check of the events could not run, nothing counts as confirmed and the list looked empty: the last good list stands in
+      const ran = gated.final_counts != null && gated.verification?.provider !== 'unknown';
+      const LAST = `specsit:cc-list:v1:${market}`;
+      if (ran && rows.length) await kvSet(LAST, { at: new Date().toISOString(), rows }, 14 * 86_400).catch(() => null);
+      const last = ran ? null : await kvGet<{ at: string; rows: typeof rows }>(LAST).catch(() => null);
+      const inMarket = events.filter(e => (e.final?.issuer.market ?? null) === market);
+      const why = { events: inMarket.length, waiting: inMarket.filter(e => e.final?.evidence_state !== 'CONFIRMED').length, noTicker: inMarket.filter(e => e.final?.issuer.state !== 'RESOLVED').length };
+      return NextResponse.json({ ok: true, rows: last?.rows ?? rows, checked: ran, ...(last ? { at: last.at } : {}), why }, { headers: swrHeaders(r, privateCache(60, 300)) });
     }
     return NextResponse.json({
       ...gated,

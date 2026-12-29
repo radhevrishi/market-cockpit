@@ -2,6 +2,7 @@
 // no 7 Dec), so a daily rule ran one session behind and the averages had a hole. NSE's own daily price files (stored by the
 // India screener build: sec_frame_cache 'nse-bhav:<date>') fill those days. Server only. Last 12 weekdays, memo 10 minutes.
 import type { Bar } from './chart-math';
+import { isNseSession } from './nse-day-file';
 
 type NseDayArr = [number, number?, number?, number?, number?, number?, ...unknown[]];   // [close, ?, volume, open, high, low, …]
 type Memo = { at: number; days: { date: string; px: Record<string, NseDayArr> }[] };
@@ -14,8 +15,8 @@ async function recentBhav(): Promise<Memo> {
   inflight = (async () => {
     const keys: string[] = [];
     for (let k = 0; keys.length < 12 && k < 20; k++) {
-      const d = new Date(Date.now() - k * 86_400_000); const wd = d.getUTCDay();
-      if (wd !== 0 && wd !== 6) keys.push(`nse-bhav:${d.toISOString().slice(0, 10)}`);
+      const d = new Date(Date.now() - k * 86_400_000).toISOString().slice(0, 10);
+      if (isNseSession(d)) keys.push(`nse-bhav:${d}`);   // zzz1500: a holiday's file repeats the day before
     }
     let m: Memo;
     try {

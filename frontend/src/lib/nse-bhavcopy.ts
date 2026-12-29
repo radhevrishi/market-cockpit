@@ -13,6 +13,7 @@
 // is immutable). A "loaded" flag prevents re-fetching the full CSV.
 
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
+import { isFileOf, isNseSession } from '@/lib/nse-day-file';
 
 export interface BhavData {
   symbol: string;
@@ -164,6 +165,7 @@ async function fetchBhavcopyMapOnce(isoDate: string): Promise<Map<string, BhavDa
     // zzz241 — do not memo-cache empty on transient failure; retry gets a chance
     if (!res.ok) { return new Map(); }
     const csv = await res.text();
+    if (!isFileOf(csv, isoDate)) return new Map();   // zzz1500 — a closed day answers with the session before
     const parsed = parseBhavcopy(csv, isoDate);
     _memPut(isoDate, parsed);  // hold in memory, NO bulk KV write
     // Mark date loaded so cross-container we know it was attempted
@@ -181,6 +183,7 @@ async function fetchBhavcopyMapOnce(isoDate: string): Promise<Map<string, BhavDa
 
 /** Get single-symbol bhavcopy data — per-symbol KV cache, then full-map fetch. */
 export async function getBhavForSymbol(symbol: string, isoDate: string): Promise<BhavData | null> {
+  if (!isNseSession(isoDate)) return null;   // zzz1500 — also skips copies stored under a holiday
   const sym = symbol.toUpperCase();
   // zzz1203: the day's file already parsed in this process answers first (no Redis read; was ~1,600 reads an hour)
   const inMem = _memCache.get(isoDate);

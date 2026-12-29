@@ -361,7 +361,7 @@ export function barsFromYahoo(j: any): { bars: DailyBars; firstTrade: number | n
  *  30%+ is a corporate action: earlier prices are scaled by open ÷ previous close (volumes left as they are). Same rule as
  *  lib/exit-rule adjustIndiaGaps; returns the dates adjusted. Without it every moving average, cross, stage and high was wrong. */
 export const IN_CORP_GAP = 0.30;
-export const IN_ADJ_VERSION = 2;
+export const IN_ADJ_VERSION = 3;   // zzz1500: 3 = read again without the closed days NSE filled with the day before
 export function adjustIndiaGapsDaily(b: DailyBars): { bars: DailyBars; adjusted: string[] } {
   const out: DailyBars = { d: b.d.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice() };
   const adjusted: string[] = [];

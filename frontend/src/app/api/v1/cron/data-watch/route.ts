@@ -287,6 +287,21 @@ export async function GET(req: Request) {
     });
   }
 
+  // ── zzz1500: the price readings behind the J-Curve and Early Stage 2 lists (28 Dec 2026: 3 of 2,620 left, and nobody was told) ──
+  {
+    const t0 = t();
+    const { getSnapshot } = await import('@/lib/screener/snapshot-cache');
+    const { trendInputs, TREND_SCREENS } = await import('@/lib/screener/fresh-trends');
+    const parts: string[] = []; let bad = false, read = 0;
+    for (const m of ['IN', 'US'] as const) {
+      const rows = (await getSnapshot(m).catch(() => null))?.rows;
+      if (!rows?.length) { parts.push(`${m}: company list not read`); continue; }
+      read++;
+      for (const s of TREND_SCREENS) { const x = trendInputs(rows, s.id); if (!x) continue; parts.push(`${m} ${s.name}: ${x.have} of ${x.of}`); if (!x.ok) bad = true; }
+    }
+    checks.push({ id: 'screen-inputs', name: 'Price readings behind the screener lists', level: bad ? 'fail' : read < 2 ? 'warn' : 'ok', detail: parts.join(' · '), ms: t() - t0 });
+  }
+
   // ── 7. YEARLY LISTS (zzz1482): next year's holidays must be known from November on ──
   {
     const st = nseHolidayStatus();

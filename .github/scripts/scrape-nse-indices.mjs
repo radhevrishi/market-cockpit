@@ -191,8 +191,8 @@ async function fetchBhavCopy() {
         // (catches NSE serving wrong date silently). DATE1 format: DD-MMM-YYYY
         const sample = rows[0];
         const dateField = (sample[' DATE1'] ?? sample['DATE1'] ?? '').toString().trim();
-        const yearOk = dateField.includes(String(d.getUTCFullYear()));
-        if (!yearOk && dateField) {
+        const dayOk = dateField.toLowerCase() === `${String(d.getUTCDate()).padStart(2, '0')}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]}-${d.getUTCFullYear()}`.toLowerCase();   // zzz1500: was the year only
+        if (!dayOk && dateField) {
           console.log(`  ⚠ ${dateStr} URL returned data dated ${dateField} — rejecting`);
           continue;
         }

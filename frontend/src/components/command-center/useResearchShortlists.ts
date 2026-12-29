@@ -12,7 +12,7 @@ import type { ScreenMarket } from '@/lib/screener/types';
 import type { TgBestRow } from '@/lib/transformational/board-filters';
 
 type RemoteId = Exclude<ShortlistId, 'technicals-best'>;
-type Result = { hits: ShortlistHit[]; error?: boolean; at?: string };
+type Result = { hits: ShortlistHit[]; error?: boolean; at?: string; /** why it is empty */ why?: string };
 const sourceIds: RemoteId[] = ['conviction-beats', 'special-situations', 'transformation-radar', 'transformational-gainers'];
 
 async function json(url: string, signal: AbortSignal) {
@@ -43,8 +43,13 @@ async function load(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Pr
   const path = id === 'special-situations' ? '/api/v1/special-situations/feed?view=command-center&market=' + market
     : id === 'transformation-radar' ? '/api/v1/concall-intel/transformation-screener?view=command-center&days=90'
     : '/api/v1/home/tg-best?market=' + market;
-  const { rows } = await json(path, signal);
+  const { rows, checked, at, why } = await json(path, signal);
   if (!Array.isArray(rows)) throw Error('Shortlist temporarily unavailable');
+  // zzz1500 — an empty special-situations list says whether nothing qualifies or the check could not run
+  if (id === 'special-situations') {
+    if (checked === false && !rows.length) throw Error('Shortlist temporarily unavailable');
+    return { hits: rows, at, why: `No event qualifies now: ${why?.events ?? 0} events read, ${why?.waiting ?? 0} not confirmed yet, ${why?.noTicker ?? 0} without a listed company.` };
+  }
   if (id !== 'transformational-gainers') return { hits: rows };
   return { hits: (rows as TgBestRow[]).map(e => ({
     ticker: e.ticker, name: e.company, date: evidenceDate(market, e.latestSession), detail: e.theme,

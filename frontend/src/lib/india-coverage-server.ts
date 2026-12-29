@@ -4,6 +4,7 @@
 //   3. the missing ones are graded in small groups (GET earnings/graded?cover=1, which stores nothing) and put on their day;
 //   4. what is still missing is kept by name with the reason (KV REPORT_KEY → /api/v1/earnings/coverage?summary=1 and the Earnings page).
 // A day is copied once before it is changed (BACKUP_KEY, 60 days). Sources: stored data + the same reads as every grade. No AI, no messages.
+import { isNseSession } from './nse-day-file';
 import { dbQuery } from './db';
 import { kvGet, kvSet } from './kv';
 import { gradedKey, GRADED_CACHE_VERSION } from './graded-cache-key';
@@ -55,7 +56,7 @@ async function dayFiles(from: string, today: string, want: ReadonlySet<string>):
   const { nseDayRatios } = await import('./screener/in-build');
   const out: Array<{ d: string; px: Record<string, Bar> }> = [];
   for (let d = from; d <= today; d = plusDays(d, 1)) {
-    const wd = new Date(`${d}T00:00:00Z`).getUTCDay(); if (wd === 0 || wd === 6) continue;
+    if (!isNseSession(d)) continue;   // zzz1500
     const read = () => dbQuery<{ data: Record<string, Bar> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [`nse-bhav:${d}`]).catch(() => []);
     let rows = await read();
     if (!rows[0]) { await nseDayRatios(d).catch(() => null); rows = await read(); }

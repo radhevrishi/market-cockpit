@@ -203,6 +203,23 @@ const isoOf = (d) => d.toISOString().slice(0, 10);
  * every listed equity — without storing any of those symbols. One number per
  * session instead of two thousand series.
  */
+/** zzz1500 — NSE answers the address of a closed day with the file of the session before: DATE1 ("24-Dec-2026") must be the day asked for. */
+export function sameDay(date1, ddmmyyyy) {
+  const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(date1 || '').trim());
+  if (!m) return true;
+  const mon = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'].indexOf(m[2].toUpperCase()) + 1;
+  return `${m[1].padStart(2, '0')}${String(mon).padStart(2, '0')}${m[3]}` === ddmmyyyy;
+}
+/** zzz1500 — stored days that repeat the day before in practically every company (closed days saved as sessions). */
+export function repeatedDays(series, days) {
+  const out = [];
+  for (let i = 1; i < days.length; i++) {
+    let both = 0, same = 0;
+    for (const s of Object.values(series)) { const a = s[days[i - 1]], b = s[days[i]]; if (a > 0 && b > 0) { both++; if (a === b) same++; } }
+    if (both >= 50 && same / both > 0.95) out.push(days[i]);
+  }
+  return out;
+}
 async function fetchSession(ddmmyyyy, want) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -218,6 +235,8 @@ async function fetchSession(ddmmyyyy, want) {
     const iSym = head.indexOf('SYMBOL'), iSer = head.indexOf('SERIES'), iCls = head.indexOf('CLOSE_PRICE');
     const iPrv = head.indexOf('PREV_CLOSE');
     if (iSym < 0 || iCls < 0) return { holiday: false, closes: null };
+    const iDay = head.indexOf('DATE1');
+    if (iDay >= 0 && !sameDay(lines[1].split(',')[iDay], ddmmyyyy)) return { holiday: true, closes: null };
     const closes = {};
     const turnover = {};
     const iTov = head.indexOf('TURNOVER_LACS');
@@ -382,6 +401,18 @@ async function main() {
   } else if (!priorHist.marketBasis && Object.keys(marketDaily).length) {
     console.log(`stored history predates the basis stamp — refetching the window once.`);
     series = {}; marketDaily = {}; have = new Set(); knownEmpty = new Set();
+  }
+
+  {
+    const days = [...new Set(Object.values(series).flatMap((s) => Object.keys(s)))].sort();
+    const closed = repeatedDays(series, days);
+    for (const iso of closed) {
+      for (const s of Object.values(series)) delete s[iso];
+      delete marketDaily[iso];
+      const stamp = `${iso.slice(8, 10)}${iso.slice(5, 7)}${iso.slice(0, 4)}`;
+      have.delete(stamp); knownEmpty.add(stamp);
+    }
+    if (closed.length) console.log(`closed days removed from the history: ${closed.join(', ')}`);
   }
 
   const bench = await kvGet(BENCH_KEY);

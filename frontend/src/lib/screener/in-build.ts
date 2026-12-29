@@ -32,6 +32,7 @@ import { applyRsLine } from './rs-line';
 import { strongCloseRowFields } from './strong-close';
 import { rowPatternFields, rowScanFields, resolveInQuote, priceSourceNote, rowTvFields, applyRsRating, applyTraderSetups, ruleOf40 } from './pine';
 import type { NseDay } from './tech';
+import { isFileOf, isNseSession } from '../nse-day-file';
 import { deliveryFigures } from '../accumulation';
 import { tvSectorOf } from './tv-sectors';
 import { publishSnapshot } from './snapshot-publish';
@@ -137,7 +138,7 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
   const out: BhavDay[] = [];
   const today = new Date();
   const keys: string[] = [];
-  for (let k = 0; k < Math.ceil(n * 1.6) + 10; k++) { const d = new Date(today.getTime() - k * DAY); const wd = d.getUTCDay(); if (wd !== 0 && wd !== 6) keys.push(iso(d)); }
+  for (let k = 0; k < Math.ceil(n * 1.6) + 10; k++) { const d = new Date(today.getTime() - k * DAY); if (isNseSession(iso(d))) keys.push(iso(d)); }   // zzz1500: no holidays
   const have = new Map<string, any>();
   const rows = await dbQuery<{ key: string; data: any }>(`SELECT key, data FROM sec_frame_cache WHERE key = ANY($1)`, [keys.map((d) => `nse-bhav:${d}`)]).catch(() => []);
   for (const r of rows) have.set(r.key.slice(9), r.data);
@@ -152,7 +153,8 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
     const d = new Date(`${date}T00:00:00Z`);
     const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(d)}.csv`);
     if (wantDlv) dlvLeft--; else fetched++;
-    if (r.text) {
+    const otherDay = !!r.text && !isFileOf(r.text, date);   // zzz1500 — NSE sent the session before: this day has no file (yet)
+    if (r.text && !otherDay) {
       const px = parseBhav(r.text);
       if (Object.keys(px).length > 500) {
         out.push({ date, px });
@@ -160,7 +162,7 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
       } else if (hit && Object.keys(hit).length) out.push({ date, px: hit });
     } else if (hit && Object.keys(hit).length) {
       out.push({ date, px: hit });   // NSE no longer serves the old file: keep what we have
-    } else if (r.status === 404 && k >= 2) {
+    } else if ((r.status === 404 || otherDay) && k >= 2) {
       // a weekday with no file two or more days later is a market holiday — remember it so it is not asked again
       await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, '{}') ON CONFLICT (key) DO NOTHING`, [`nse-bhav:${date}`]).catch(() => null);
     }
@@ -173,11 +175,13 @@ export async function loadBhav(n: number, notes: string[], maxNew = 70, dlvRefet
 /** zzz1410 — one session's close ÷ previous close per company, from the stored NSE file (read from NSE through the relay when it is
  *  not stored yet). {} = the exchange was closed that day; null = the file could not be read (the caller must not treat it as closed). */
 export async function nseDayRatios(date: string): Promise<Record<string, number> | null> {
+  if (!isNseSession(date)) return {};   // zzz1500
   const rows = await dbQuery<{ data: Record<string, NseDay> }>(`SELECT data FROM sec_frame_cache WHERE key = $1`, [`nse-bhav:${date}`]).catch(() => null);
   let px: Record<string, NseDay> | null = rows?.[0]?.data ?? null;
   if (!px) {
     const r = await getText(`https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(new Date(`${date}T00:00:00Z`))}.csv`);
     if (!r.text) return r.status === 404 && Date.now() - Date.parse(date) > 3 * DAY ? {} : null;
+    if (!isFileOf(r.text, date)) return Date.now() - Date.parse(date) > 3 * DAY ? {} : null;   // zzz1500
     px = parseBhav(r.text);
     if (Object.keys(px).length <= 500) return null;
     await dbQuery(`INSERT INTO sec_frame_cache (key, data) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [`nse-bhav:${date}`, JSON.stringify(px)]).catch(() => null);

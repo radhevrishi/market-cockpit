@@ -65,7 +65,12 @@ export function completeStockWeeks(bars: DailyBars, market: ScreenMarket, now: D
   const session = lastCompletedSession(market, now);
   const completedWeek = lastCompletedWeekKey(session, market, now);
   if (!completedWeek) return null;
-  const weeks = weeklyBars(bars).filter(w => w.wk <= completedWeek);
+  // zzz1500 — only real sessions: one bar on a closed day (NSE repeats the day before; a Sunday Muhurat hour) made its whole week look
+  // broken, and with it every list that needs completed weeks (28 Dec 2026: 3 of 2,620 Indian companies left)
+  const at = bars.d.flatMap((d, i) => (isTradingDay(market, d) ? [i] : []));
+  const pick = <T,>(a: readonly T[]) => at.map(i => a[i]);
+  const open = at.length === bars.d.length ? bars : { d: pick(bars.d), o: pick(bars.o), h: pick(bars.h), l: pick(bars.l), c: pick(bars.c), v: pick(bars.v) };
+  const weeks = weeklyBars(open).filter(w => w.wk <= completedWeek);
   const latest = weeks.at(-1);
   if (latest?.wk !== completedWeek || latest.last !== new Date(weekCloseMs(completedWeek, market)).toISOString().slice(0, 10)) return null;
   // A missing full exchange week or its final session invalidates the trailing state after that gap.

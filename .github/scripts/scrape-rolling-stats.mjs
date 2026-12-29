@@ -87,7 +87,8 @@ async function fetchBhavOnDate(d) {
     if (rows.length < 500) return null;
     // Sanity check on DATE1 to ensure NSE didn't serve a different day silently
     const dateField = (rows[0]['DATE1'] ?? rows[0][' DATE1'] ?? '').toString().trim();
-    if (dateField && !dateField.includes(String(d.getUTCFullYear()))) return null;
+    // zzz1500: the whole date, not only the year (a closed day answers with the session before)
+    if (dateField && dateField.toLowerCase() !== `${String(d.getUTCDate()).padStart(2, '0')}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]}-${d.getUTCFullYear()}`.toLowerCase()) return null;
     return { dateISO: d.toISOString().slice(0, 10), rows };
   } catch { return null; }
 }

@@ -25,6 +25,25 @@ export const trendEvidenceKeys = (id: TrendScreen) => id === J_CURVE_ID
 export const ATH_RULES = { maxDays: 30, maxFromHigh: 5 } as const;
 export const EARLY_EMA_RULES = { revenue: 15, income: 20, roce: 12, debtEquity: 1.2, maxAboveEma: 5, relativeWeeks: 26 } as const;
 
+/** zzz1500 — how many companies that should have the price reading of a list really have it. An empty list is only an answer when they do.
+ *  J-Curve: companies with a dated result; Early Stage 2: companies with a 200-day average. All-Time High holds fresh highs only: no figure. */
+export function trendInputs(rows: readonly ScreenRow[], id: TrendScreen): { have: number; of: number; ok: boolean } | null {
+  if (id === ATH_ID) return null;
+  const [need, got] = id === J_CURVE_ID ? ['jcFiling', 'jcStop'] as const : ['sma200', 'etSession'] as const;
+  const has = (r: ScreenRow, k: keyof ScreenRow) => typeof r[k] === 'number' && Number.isFinite(r[k] as number);
+  const due = rows.filter(r => has(r, need));
+  const have = due.filter(r => has(r, got)).length;
+  return { have, of: due.length, ok: due.length > 0 && have >= due.length * 0.5 };
+}
+/** The sentence under an empty list: a fault in the data, or really no company. null = nothing to say. */
+export function emptyTrendText(rows: readonly ScreenRow[], id: TrendScreen): string | null {
+  const x = trendInputs(rows, id);
+  if (!x || !rows.length) return null;
+  const n = (v: number) => v.toLocaleString('en-US');
+  return x.ok ? `The prices behind this list are complete (${n(x.have)} of ${n(x.of)} companies). No company passes every rule today.`
+    : `This list is empty or short because price readings are missing (${n(x.have)} of ${n(x.of)} companies have them), not because of its rules. They are read again at the next rebuilds.`;
+}
+
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const dayMs = 86_400_000;
 
