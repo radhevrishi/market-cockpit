@@ -382,7 +382,8 @@ describe('source checks: what changed and what must not', () => {
     const s = read('lib/db.ts');
     assert.match(s, /g\.__MC_PG_POOL__/);
     assert.match(s, /keepAlive: true/);
-    assert.match(s, /idleTimeoutMillis: 10 \* 60_000/);
+    assert.match(s, /idleTimeoutMillis: pgIdleTimeoutMillis\(\)/);
+    assert.match(read('lib/pg-pool-policy.ts'), /180_000/);
     assert.match(read('instrumentation.ts'), /warmOnBoot\(\)/);
   });
 });
