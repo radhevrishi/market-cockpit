@@ -57,6 +57,10 @@ test('row fields: old readings and funds are left out, words are plain', () => {
   const fin = { sec: 'Finance', hasFigures: false, emp: null };
   assert.equal(fundLike({ ...fin, n: 'Gabelli Equity Trust Inc. (The)', ind: 'Investment Managers' }), true);
   assert.equal(fundLike({ ...fin, n: 'Blackrock Enhanced Equity Dividend Trust', ind: 'Finance Companies' }), true);
+  assert.equal(fundLike({ ...fin, n: 'Blackrock MuniYield Quality Fund Inc.', ind: 'Investment Bankers/Brokers/Service' }), true);
+  assert.equal(fundLike({ ...fin, n: 'Blackrock Limited Duration Income Trust', sec: 'Consumer Discretionary', ind: 'Other Consumer Services' }), true);
+  assert.equal(fundLike({ ...fin, n: 'BlackRock Technology and Private Equity Term Trust Common Shares of Beneficial Interest', sec: null, ind: null }), true);
+  assert.equal(fundLike({ ...fin, n: 'Universal Health Realty Income Trust', sec: 'Real Estate', ind: 'Real Estate Investment Trusts' }), false);
   assert.equal(fundLike({ ...fin, n: 'Hilltop Holdings Inc.', ind: 'Major Banks', emp: 3530 }), false);
   assert.equal(fundLike({ ...fin, n: 'Small Trust Bancorp', ind: 'Savings Institutions' }), false);
 });

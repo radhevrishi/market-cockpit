@@ -212,6 +212,10 @@ export const MYB_PROOF: Record<'US' | 'IN', string> = {
 };
 /** A closed-end fund in the exchange list: no company figures, no employees, and a fund's name or industry. Its "base" says nothing about a business. */
 export function fundLike(r: { n?: string | null; sec?: string | null; ind?: string | null; hasFigures: boolean; emp?: number | null }): boolean {
-  if (r.hasFigures || r.emp || r.sec !== 'Finance' || /bank|saving|insur/i.test(r.ind || '')) return false;
-  return /^(investment managers|trusts except)/i.test(r.ind || '') || /\b(funds?|trust|municipal|muni\w*|income|dividend|opportunit\w*|acquisition)\b/i.test(r.n || '');
+  if (r.hasFigures || r.emp || r.sec === 'Real Estate') return false;
+  const ind = r.ind || '', n = r.n || '';
+  // zzz1502: names only a fund has, whatever industry the exchange gives it ("Investment Bankers", "Other Consumer Services" or none)
+  if (/\b(municipal|muni[A-Z]\w*|buy-write|tax-managed|term trust|income trust)\b/i.test(n) || /shares of beneficial interest/i.test(n)) return true;
+  if (r.sec !== 'Finance' || /\bbanks?\b|saving|insur/i.test(ind)) return false;
+  return /^(investment managers|trusts except|finance companies)/i.test(ind) || /\b(funds?|trust|municipal|muni\w*|income|dividend|opportunit\w*|acquisition)\b/i.test(n);
 }
