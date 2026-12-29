@@ -6,11 +6,11 @@ import type { BetMarket, ChartRead } from './bets-chart';
 
 export interface Chance { /** % within 20 and 60 sessions */ p20: number; p60: number | null; n: number; co: number; state: string }
 const TREND: Record<string, string> = { yes: 'full uptrend', part: 'uptrend not complete', no: 'no uptrend', '?': 'uptrend not known' };
-const PLACE: Record<string, string> = { near: 'base within 3% of the pivot', mid: 'base 3 to 7% under the pivot', far: 'base more than 7% under the pivot', out: 'breakout or retest not confirmed yet', heavy: 'base broken on heavy volume', late: 'over the pivot, too late to buy', gone: 'breakout failed or missed', none: 'no base' };
+const PLACE: Record<string, string> = { at: 'base within 1% of the pivot', near: 'base 1 to 3% under the pivot', mid: 'base 3 to 5% under the pivot', far: 'base 5 to 7% under the pivot', low: 'base 7 to 10% under the pivot', deep: 'base more than 10% under the pivot', out: 'breakout or retest not confirmed yet', heavy: 'base broken on heavy volume', late: '3 to 7% over the pivot, too late to buy', over: 'more than 7% over the pivot, too late to buy', back: 'broke out, now back within 3% under the pivot', fell: 'broke out, now more than 3% under the pivot again', gone: 'breakout missed or rejected', none: 'no base' };
 /** one key per state; the study and the page use this same function */
 export function chanceKey(trend: string, setup: string, toPivot: number | null, heavy: boolean): string {
-  const s = heavy ? 'heavy' : setup === 'FORMING' || setup === 'NEAR' ? (toPivot == null ? 'far' : Math.abs(toPivot) <= 3 ? 'near' : Math.abs(toPivot) <= 7 ? 'mid' : 'far')
-    : setup === 'BREAKOUT' || setup === 'RETEST' || setup === 'EMA50' ? 'out' : setup === 'LATE' ? 'late' : setup === 'FAILED' || setup === 'REJECTED' || setup === 'MISSED' ? 'gone' : 'none';
+  const s = heavy ? 'heavy' : setup === 'FORMING' || setup === 'NEAR' ? (toPivot == null ? 'deep' : Math.abs(toPivot) <= 1 ? 'at' : Math.abs(toPivot) <= 3 ? 'near' : Math.abs(toPivot) <= 5 ? 'mid' : Math.abs(toPivot) <= 7 ? 'far' : Math.abs(toPivot) <= 10 ? 'low' : 'deep')
+    : setup === 'BREAKOUT' || setup === 'RETEST' || setup === 'EMA50' ? 'out' : setup === 'LATE' ? ((toPivot ?? 0) > 7 ? 'over' : 'late') : setup === 'FAILED' ? ((toPivot ?? -9) >= -3 ? 'back' : 'fell') : setup === 'REJECTED' || setup === 'MISSED' ? 'gone' : 'none';
   return `${trend}|${s}`;
 }
 export const CHANCE_MIN = 30;

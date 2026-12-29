@@ -2,11 +2,11 @@
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HAND, isClose, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { DEAD, HAND, isClose, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
-import { CAT_WORD, sizeWord } from '@/lib/bets-catalyst';
+import { catName, catWhen, sizeWord } from '@/lib/bets-catalyst';
 import { chanceStudy } from '@/lib/bets-chance';
 import { BetsProof, BetsRules } from './BetsProof';
 
@@ -15,9 +15,9 @@ type Show = 'all' | 'cat' | 'pass' | 'up' | 'near' | 'early';
 const MARK: Record<St, string> = { yes: '✓', part: '~', no: '✕', '?': '?' }, WORD: Record<St, string> = { yes: 'yes', part: 'partly', no: 'no', '?': 'not known' };
 const GROUPS: Array<{ id: string; name: string; what: string; of: (b: Bet, m: BetMarket) => boolean }> = [
   { id: 'buy', name: 'Every rule met', what: 'company, trend, base and entry', of: (b) => b.g === 'buy' },
-  { id: 'close', name: 'Closest to a buy', what: 'entry signal today, or a high chance of one soon, and no answer about the company is no', of: (b, m) => b.g !== 'buy' && isClose(b, m) },
+  { id: 'close', name: 'Closest to a buy', what: 'entry signal today, or a high chance of one soon, and no answer about the company is no (a weak tailwind alone shuts nobody out)', of: (b, m) => b.g !== 'buy' && isClose(b, m) },
   { id: 'pass', name: 'Company passes, chart not ready', what: 'growth, accounts, cash and the 3x path are all yes', of: (b, m) => b.co === 'pass' && b.g !== 'buy' && !isClose(b, m) },
-  { id: 'open', name: 'Company partly proven, chart not ready', what: 'no answer is no, at least two of the four main ones are yes', of: (b, m) => b.co === 'open' && !isClose(b, m) },
+  { id: 'open', name: 'Company partly proven, chart not ready', what: 'no answer is no (a weak tailwind alone shuts nobody out), at least two of the four main ones are yes', of: (b, m) => b.co === 'open' && !isClose(b, m) },
   { id: 'ignore', name: 'Leave alone', what: 'the chart gives a signal, the company fails', of: (b) => b.g === 'ignore' },
 ];
 const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['cat', 'With a catalyst'], ['pass', 'Company passes'], ['up', 'In an uptrend'], ['near', 'Base within 10% of the pivot'], ['early', 'Stage 3 or 4']];
@@ -101,18 +101,17 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
   </div></div>;
 }
 
-const mon = (d: string) => day(d).replace(/^0/, '');
 function CatCell({ b }: { b: Bet }) {
   const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No catalyst found' : 'Papers not read yet'}</b>{b.read ? 'We searched its filings, calls, orders, plants and guidance.' : 'Nothing in orders, plants or guidance.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
-  return <span className="bt-w"><b>{CAT_WORD[c.k]}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{c.d ? mon(c.d) : 'last 7 months'}{c.told ? ' (day not stated)' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
+  return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
-  const live = c?.base && !c.heavyBreak && c.trend !== 'no' && !['FAILED', 'REJECTED', 'MISSED', 'NONE'].includes(c.setup);
+  const live = c?.base && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
   const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
   const ten = <span className="bt-t"><Strip b={b} own={own} /><span className="sm mut">{b.yes} of 10 yes{miss.length ? `. Missing: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` +${miss.length - 4}` : ''}` : ''}</span></span>;
-  const ch = sig ? <span className="num bt-p"><b className="up">now</b></span> : <span className="num bt-p" title={b.chance ? `${b.chance.state}: ${b.chance.p20}% of ${b.chance.n.toLocaleString('en-US')} past cases gave an entry signal within 20 trading days${b.chance.p60 != null ? `, ${b.chance.p60}% within 60` : ''}.` : 'Too few past cases.'}><b>{b.chance ? `${b.chance.p20}%` : '–'}</b>{b.chance?.p60 != null && <span className="mut sm">{b.chance.p60}% in 60</span>}</span>;
+  const ch = sig ? <span className="num bt-p"><b className="up">now</b></span> : <span className="num bt-p" title={b.chance ? `${b.chance.state}: ${pc(b.chance.p20)} of ${b.chance.n.toLocaleString('en-US')} past cases gave an entry signal within 20 trading days${b.chance.p60 != null ? `, ${b.chance.p60}% within 60` : ''}.` : 'Too few past cases.'}><b>{b.chance ? pc(b.chance.p20) : '–'}</b>{b.chance?.p60 != null && <span className="mut sm">{pc(b.chance.p60)} in 60</span>}</span>;
   return <div>
     <div className="bt-g rb-r" data-ticker={b.t} data-market={m} role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       {name}{ch}{wait}<CatCell b={b} />{ten}

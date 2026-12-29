@@ -6,7 +6,7 @@
 //  · All ten yes = every rule met. Company right, chart not = watchlist. Chart right, company fails = left alone (his own three outcomes).
 //  · Limits come from his strategy text and playbook of 29 Dec 2026. They are proposals; only the price rules could be tested (bets-proof).
 import type { BetMarket, ChartRead, St } from './bets-chart';
-import { CAT_DAYS, CAT_WORD, catFull, sizeWord, type Cat } from './bets-catalyst';
+import { catFull, catName, catWhen, sizeWord, type Cat } from './bets-catalyst';
 import { chanceOf, type Chance } from './bets-chance';
 export type { BetMarket, ChartRead, St } from './bets-chart';
 
@@ -93,7 +93,7 @@ export function answer(x: BetIn): Bet {
 
   // 2 catalyst: large, dated, from the company itself
   const now = Date.now();
-  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${c.d ? dd(c.d) : `Last ${Math.round(CAT_DAYS / 30)} months`}, ${CAT_WORD[c.k].toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (told then, the day it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} Source: ${c.src}.`, url: c.url }))
+  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${catWhen(c)}, ${catName(c).toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (when it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} ${c.sum ? 'A total of several orders: such companies need new orders all the time, so it does not count as one large event. ' : ''}Source: ${c.src}.`, url: c.url }))
     : [{ s: '?', t: x.read ? `Nothing found. We looked in: ${x.looked.join(', ')}.` : `Nothing found yet. The company's own papers could not be read; we looked in: ${x.looked.join(', ')}.` }],
   'Is it a binding contract with dispatch dates? How hard is it for the customer to change supplier?', x.cats.some((c) => catFull(c, now)) ? 'yes' : x.cats.length ? 'part' : '?');
 
@@ -162,9 +162,10 @@ export function answer(x: BetIn): Bet {
 
 /** an entry signal stands today, in an uptrend that is at least building */
 export const signalNow = (b: Bet) => b.ch?.buy === 'yes' && b.ch.trend !== 'no' && b.co !== 'fail';
-/** "Closest to a buy": the signal is there, or the measured chance within 20 sessions is at least twice the usual one (see bets-chance), and the company has no "no". */
+/** "Closest to a buy": the signal is there, or the measured chance within 20 sessions is at least four times the usual one (see bets-chance), and the company has no "no". */
 export const CLOSE_P: Record<BetMarket, number> = { IN: 8, US: 4 };
-const DEAD = ['NONE', 'FAILED', 'REJECTED', 'MISSED'];
+/** no entry can come from this base. A breakout that fell back is not dead: with the uptrend intact it often tries again (measured). */
+export const DEAD = ['NONE', 'REJECTED', 'MISSED'];
 export const isClose = (b: Bet, m: BetMarket) => b.co !== 'fail' && (signalNow(b) || (!!b.ch?.base && !b.ch.heavyBreak && b.ch.trend !== 'no' && !DEAD.includes(b.ch.setup) && (b.chance?.p20 ?? 0) >= CLOSE_P[m]));
 /** which of the ten are not answered yes yet */
 export const missing = (b: Bet) => b.qs.filter((q) => q.s !== 'yes').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short);
@@ -179,7 +180,8 @@ export function waitFor(b: Bet): string {
   if (c.trend === 'no') return 'Wait for an uptrend.';
   if (c.heavyBreak) return `Fell through its 20-day low on heavy volume on ${dd(c.heavyBreak)}. Wait for a new base.`;
   if (c.setup === 'MISSED') return c.buyWhy;
-  if (!c.base || c.setup === 'FAILED' || c.setup === 'REJECTED') return `${c.setup === 'FAILED' ? 'The breakout failed. ' : ''}Wait for a new base.`;
+  if (!c.base || c.setup === 'REJECTED') return 'Wait for a new base.';
+  if (c.setup === 'FAILED') return 'It broke out and fell back under the pivot. It needs a new breakout or a new base.';
   if (c.buy === 'yes') return c.trend !== 'yes' ? 'Entry signal, but the uptrend is not complete.' : c.baseState !== 'yes' ? 'Entry signal, but volume did not dry up in the base.' : c.buyWhy;
   return c.buyWhy;
 }
@@ -197,4 +199,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 }
 
 export interface BetsAnswer { ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 5;
+export const BETS_V = 6;

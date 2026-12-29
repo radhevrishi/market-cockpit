@@ -10,6 +10,7 @@ import { companyDocs, type Docs } from './bets-docs';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
 
 export const betsKey = (m: BetMarket) => `bets:v${BETS_V}:${m}`;
+export const rawKey = (m: BetMarket) => `bets-texts:v1:${m}`;
 const INDEX: Record<BetMarket, string> = { IN: 'NIFTYBEES', US: 'SPY' };
 const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -136,7 +137,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   const [{ getSnapshot }, { outOfUniverse, isLender, CYCLICAL_RE }] = await Promise.all([import('./screener/snapshot-cache'), import('./ai-screeners/core')]);
   const snap = await getSnapshot(m), rows: any[] = snap?.rows ?? [];
   if (!rows.length) throw new Error('the stock screener has no data yet');
-  const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [], texts = new Map<string, { raw: Raw[]; ready: Cat[] }>();
+  const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [], texts = new Map<string, { raw: Raw[]; ready: Cat[]; more?: Raw[] }>();
   let k = 0;
   for (const r of rows) {
     if (++k % 200 === 0) await yieldToServer();
@@ -154,7 +155,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   const docs: Docs | null = m === 'IN' ? await companyDocs([...open].sort((a, b) => a.x.cats.length - b.x.cats.length || (b.b.core - a.b.core)).map((z) => z.x.r.t), Math.min(deadline - 4 * 60_000, Date.now() + 7 * 60_000)).catch((e) => { console.warn('[bets] papers:', (e as Error)?.message || e); C.failed.push("the companies' own papers"); return null; }) : null;
   if (docs) for (const z of open) {
     const t = z.x.r.t, own = texts.get(t)!; z.x.read = docs.read.has(t);
-    z.x.cats = catalysts(m, z.x.r, [...own.raw, ...(docs.by.get(t) ?? []).map((l) => ({ text: l.x, d: l.d, src: l.s, url: l.u, own: true }))], own.ready); z.b = answer(z.x);
+    own.more = (docs.by.get(t) ?? []).map((l) => ({ text: l.x, d: l.d, src: l.s, url: l.u, own: true })); z.x.cats = catalysts(m, z.x.r, [...own.raw, ...own.more], own.ready); z.b = answer(z.x);
   }
   if (docs) console.log(`[bets] ${m} papers: ${docs.read.size} of ${open.length} companies, ${docs.pdfs} PDFs read, ${docs.pdfFailed} not readable`);
   if (m === 'US') {   // sentences of the newest SEC press releases, read one company at a time
@@ -163,7 +164,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
       while (i < open.length && Date.now() < until) {
         const z = open[i++], t = z.x.r.t, own = texts.get(t)!, e = await companyTextEvidence('US', t).catch(() => null); if (!e) continue;
         const more: Raw[] = [...e.filings.map((x) => ({ text: x, d: null, src: 'SEC press release', url: null, own: true })), ...e.docs.map((l) => ({ text: l.line, d: l.date, src: 'company document', url: null, own: true })), ...e.capex.map((l) => ({ text: l.line, d: l.date, src: 'capex tracker', url: null, own: true }))];
-        z.x.read = z.x.read || more.length > 0; z.x.cats = catalysts('US', z.x.r, [...own.raw, ...more], own.ready); z.b = answer(z.x); await yieldToServer();
+        z.x.read = z.x.read || more.length > 0; own.more = more; z.x.cats = catalysts('US', z.x.r, [...own.raw, ...more], own.ready); z.b = answer(z.x); await yieldToServer();
       }
     }));
   }
@@ -187,6 +188,9 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   // half a run must not replace a good answer
   if (charts < open.length * 0.6) throw new Error(`only ${charts} of ${todo.length} charts read`);
   await kvSet(betsKey(m), a, 14 * 86_400);
+  // the texts the catalysts were chosen from (public filings and papers), kept to check the choice
+  const shown = new Set(bets.map((b) => b.t)), rawOf = Object.fromEntries(open.filter((z) => shown.has(z.x.r.t)).map((z) => { const t = z.x.r.t, own = texts.get(t)!; return [t, { mc: z.x.r.mc ?? null, ps: z.x.r.ps ?? null, ready: own.ready, raw: [...own.raw, ...(own.more ?? [])] }]; }));
+  await kvSet(rawKey(m), rawOf, 14 * 86_400).catch(() => null);
   return a;
 }
 

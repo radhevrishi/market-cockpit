@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { answer, growthFor, isClose, missing, order, stageOfLadder, sum, waitFor, withMarks, type BetIn } from '../bets';
-import { catOf, type Cat } from '../bets-catalyst';
+import { catFull, catName, catOf, catWhen, type Cat } from '../bets-catalyst';
 import { chanceKey, chanceOf, chanceStudy } from '../bets-chance';
 import { baseAt, emaOf, readChart, stopBefore, type ChartRead, type DayBar } from '../bets-chart';
 
@@ -108,4 +108,19 @@ test('zzz1493: talk, accounting and buybacks are no catalyst; orders told in a c
   assert.equal(r('Commencement of commercial production at the new unit in Pune')!.done, true);
   assert.equal(catsOf([o, { ...o, t: 'Another wording about reactors altogether' }], Date.parse('2026-12-29')).length, 1);
   assert.ok(paperLines('Slide words without any stop '.repeat(20) + 'The company has received Rs. 45 Cr of orders from SLB for data centre parts • next')[0].includes('₹45 Cr of orders'));
+});
+
+test('zzz1494: a stated size is a deal or an order, never a price per share, a duration or a turnover', () => {
+  const at = new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10), x = (text: string, src = 'exchange filing', own = false) => catOf({ text, d: at, src, url: null, own } as any, 'IN', null, 1000);
+  assert.match(x('Acquires 24.75 lakh SSWPL shares at ₹74.47, ₹18.43 Cr')!.amt ?? '', /18/);
+  assert.equal(x('Secured via long-term contracts/partnerships with airport operators 8.41 years Contract Remaining', 'investor presentation Nov 2026', true), null);
+  assert.equal(x('It is a good quality asset that we propose to acquire with topline of more than ₹25 crore', 'earnings call Nov 2026', true), null);
+  const v = x('H1 FY27 revenue ₹1,142.6 Cr (+35%), PAT ₹185.7 Cr (+85%), 350 Cr capacity expansion')!; assert.match(v.amt ?? '', /350/); assert.equal(v.done, false);
+});
+test('zzz1494: several orders of a period are named as a total and never a full yes', () => {
+  const c = catOf({ text: 'We secured record Q2 order inflows of ₹2,111 crores, up 70% year-on-year, taking H1 order inflows to ₹3,786 crores, up 18%', d: new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10), src: 'earnings call Nov 2026', url: null, own: true } as any, 'IN', null, 9000)!;
+  assert.equal(c.sum, true); assert.equal(catFull(c, Date.now()), false); assert.equal(catName(c), 'Orders in the period'); assert.match(catWhen(c), /earnings call/);
+});
+test('zzz1494: a breakout that fell back just under the pivot and one that fell far are different states', () => {
+  assert.equal(chanceKey('yes', 'FAILED', -2, false), 'yes|back'); assert.equal(chanceKey('yes', 'FAILED', -6, false), 'yes|fell'); assert.equal(chanceKey('yes', 'MISSED', 12, false), 'yes|gone');
 });
