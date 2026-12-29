@@ -1,9 +1,10 @@
 // zzz1490 — server part of "Multibagger Bets": collects what the other tabs already hold for every small and mid cap, asks the company questions
 // first and reads the chart only where they leave a chance (plus the strongest charts, for "leave alone"). Stored data and free daily prices, no AI.
-// Written by the jobs bets-in / bets-us after each session → KV bets:v1:<market>.
+// Written by the jobs bets-in / bets-us after each session → KV bets:v2:<market>.
 import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
-import { answer, BETS_V, MIN_CORE, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
+import { cleanFilingLine } from './filing-text';
+import { answer, BETS_V, MIN_CORE, namesEvent, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
 
 export const betsKey = (m: BetMarket) => `bets:v${BETS_V}:${m}`;
@@ -50,9 +51,10 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     for (const x of await (await import('./transformational/reviewed')).loadReviewed(90, m)) {
       const t = bare(x.ticker); if (x.theme && x.theme !== T.OTHER_THEME) theme.set(t, x.theme);
       if (x.kind === 'RESULTS' || x.kind === 'GUIDANCE' || x.kind === 'TURNAROUND') continue;
-      const d = (x.eventDate || x.sessionDate).slice(0, 10), pct = x.orderToRevenuePct ?? null, official = x.evidence === 'official', check = !!x.needsCheck;
+      const d = (x.eventDate || x.sessionDate).slice(0, 10), pct = x.orderToRevenuePct ?? null, official = x.evidence === 'official', check = !!x.needsCheck, head = cleanFilingLine(T.bestHeadline(x));
+      if (pct == null && !namesEvent(head)) continue;
       const rank = (check ? 0 : 1000) + (official ? 500 : 0) + (pct != null ? Math.min(pct, 200) : x.strength === 'TRANSFORMATIONAL' ? 40 : x.strength === 'INFLECTION' ? 15 : 0) + Math.max(0, 90 - (now - Date.parse(d)) / 86_400_000) / 10;
-      if (rank > (by.get(t)?.rank ?? -1)) by.set(t, { rank, e: { d, head: cut(T.bestHeadline(x), 170), big: x.strength === 'TRANSFORMATIONAL', pct, official, check, url: x.sourceUrl } });
+      if (rank > (by.get(t)?.rank ?? -1)) by.set(t, { rank, e: { d, head: cut(head, 170), big: x.strength === 'TRANSFORMATIONAL', pct, official, check, url: x.sourceUrl } });
     }
     return { by, theme };
   });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answer, growthFor, order, stageOfLadder, sum, waitFor, withMarks, type BetIn } from '../bets';
+import { answer, growthFor, namesEvent, order, stageOfLadder, sum, waitFor, withMarks, type BetIn } from '../bets';
 import { baseAt, emaOf, readChart, stopBefore, type ChartRead, type DayBar } from '../bets-chart';
 
 const good = { t: 'ABC', n: 'Abc', ind: 'Machinery', mc: 5000, px: 110, revQYoY: 32, revTTMYoY: 28, epsQYoY: 45, epsTTMYoY: 38, roceTTM: 24, roceFY: 21, roceP: 20, cp3: 0.95, de: 0.2, fsc: 88, pe: 30, opmTTM: 19, opmFY: 16, plg: 0, q: 'Q2 FY27' };
@@ -61,4 +61,8 @@ test('chart: too little history is no answer; the average starts from its first 
 test('the test figures on the page are the stored ones', () => {
   const p = JSON.parse(readFileSync(new URL('../../data/bets-proof.json', import.meta.url), 'utf8')), n = (id: string) => ['IN', 'US'].reduce((a, m) => a + p.markets[m].steps.find((x: any) => x.id === id).n, 0);
   const page = readFileSync(new URL('../../components/bets/BetsBoard.tsx', import.meta.url), 'utf8'); assert.ok(page.includes(`${n('all')} of ${n('any').toLocaleString('en-US')} breakouts`));
+});
+test('zzz1491: a results headline or a letterhead is not a catalyst', () => {
+  for (const t of ['Revenue $197.1M vs $143.4M a year ago (+37.5%) · Net income $63.32M', 'Arrow Electronics Reports Record Quarterly Revenue and EPS --Total Revenue', 'Cognex Reports Third Quarter 2026 Results', 'ISO 14001:2015 and 45001:2018 certified company) CIN:L85110KA1954PLC000759', 'Board approved Q2 FY27 results, appointed Rajdeep Tripathy as VP-HR, and noted 5 MW solar plant commissioning.', 'CORONA Remedies reports Q2FY27 unaudited results: Revenue ₹441.2 Cr']) assert.equal(namesEvent(t), false, t);
+  for (const t of ['Powell was awarded two mega (5) orders during the fiscal fourth quarter, one in the LNG end market amounting to approximately $250 million', 'Inauguration of NdFeB Permanent Magnet Manufacturing Facility', 'Clearance for Capacity Expansion', 'commenced commercial operations within committed timeline at Bhuj', 'During this quarter, the Company has successfully bagged new orders from reputed Companies']) assert.equal(namesEvent(t), true, t);
 });

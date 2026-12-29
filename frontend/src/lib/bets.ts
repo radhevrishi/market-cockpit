@@ -7,6 +7,11 @@
 import type { BetMarket, ChartRead, St } from './bets-chart';
 export type { BetMarket, ChartRead, St } from './bets-chart';
 
+/** zzz1491: does the text itself name an event of the business? A results headline or a letterhead is not a catalyst, whatever label the event carries. */
+const EVENT_WORD = /\b(orders?|contracts?|award(?:ed)?|bag(?:ged|s)|plants?|facilit(?:y|ies)|capacity|commission(?:ed|ing|s)?|commenc(?:ed|es|ement)|inaugurat\w*|expansion|acqui\w+|merger|demerger|agreements?|licen[cs]\w*|approv(?:al|als|ed)|clearance|launch\w*|supply|partnership|joint venture|backlog)\b/i;
+const RESULT_TEXT = /\bvs\.?\s+[$₹]|\ba year ago\b|\b(?:reports?|announces?|approved)\b.{0,60}\b(?:results?|quarter(?:ly)?|revenue|EPS)\b|\b(?:un)?audited (?:financial )?results\b/i;
+export const namesEvent = (head: string): boolean => EVENT_WORD.test(head) && !RESULT_TEXT.test(head);
+
 export const BET_RULES = { need: 24.6, roce: 18, cash: 0.8, debt: 0.75, forensic: 72, forensicNo: 60, event: 25, years: 5, stressPe: 25 } as const;
 export type QId = 'theme' | 'edge' | 'growth' | 'change' | 'trust' | 'cash' | 'triple' | 'trend' | 'base' | 'break';
 export const QUESTIONS: ReadonlyArray<{ id: QId; short: string; q: string; side: 'company' | 'chart' }> = [
@@ -180,4 +185,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 }
 
 export interface BetsAnswer { ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; out: Record<string, number> }
-export const BETS_V = 1;
+export const BETS_V = 2;
