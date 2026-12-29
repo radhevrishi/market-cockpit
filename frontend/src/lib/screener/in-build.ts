@@ -311,7 +311,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
   const currentSession = lastCompletedSession('IN', observedAt);
   const quarter = linkIndiaQuarter(f?.trendQuarter, result?.d, result?.periodEnd, marketDate('IN', observedAt));
   return {
-    ...trendSnapshotFields(tf, currentSession, 'IN'),
+    ...trendSnapshotFields(tf, currentSession, 'IN', close),
     ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
     ...jCurveSnapshotFields(quarter, tf?.jCurve, currentSession, 'IN'),
     t, n: name, sec: f?.sector ?? null, ind: f?.industry ?? null, px: close, chg, ...(rq.pxAlt != null ? { pxAlt: rq.pxAlt } : {}),

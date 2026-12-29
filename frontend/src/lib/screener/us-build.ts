@@ -19,6 +19,7 @@ import { filedResultsDate, latestFiledResults } from '../anchored-vwap-server';
 import { lastCompletedSession } from '../exchange-calendar';
 import { resultKey, type LatestResultIndex } from './latest-result';
 import { trendCap, trendSnapshotFields } from './fresh-trends';
+import { fundLike } from './multiyear-base';
 import { jCurveSnapshotFields } from './j-curve';
 import { strongCloseRowFields } from './strong-close';
 import { cashConversionFields } from '../cash-conversion';
@@ -322,7 +323,7 @@ export function assembleUsRows(universe: NasdaqRow[], ciks: Map<string, number>,
         ...(tf.cc ? { cc: tf.cc } : usSessionOpen() && tf.close != null ? { cc: { px: tf.close, chg: null } } : {}),
       } : {}),
       ipoD,
-      ...trendSnapshotFields(tf, currentSession, 'US'),
+      ...trendSnapshotFields(tf, currentSession, 'US', rq.px, fundLike({ n: r.n, sec: r.sec, ind: r.ind, hasFigures: !!f?.q, emp: p?.emp })),
       ...(f?.trendDebtEquity != null && f.trendDebtEquity >= 0 ? { etDebtEquity: f.trendDebtEquity } : {}),
       ...jCurveSnapshotFields(results[resultKey(r.t)]?.j, tf?.jCurve, currentSession),
       ...vwapRowFields(tf, rq.px),   // zzz1310d — IPO / Earnings VWAP and the % from them

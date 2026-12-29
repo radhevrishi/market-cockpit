@@ -169,7 +169,7 @@ export function periodCloses(d: readonly string[], c: readonly number[], by: 'W'
  *  "SMA 50 above SMA 200" turned false. Percentages keep 2 decimals. TECH_FIGURES_VERSION marks entries read with this rule; an
  *  older entry keeps being used until its company is read again (tech-fetch re-reads them after the due ones). */
 export const TECH_FIGURES_VERSION = 4;   // zzz1238: + lo52, hiAll, avgVol5/21/250, sma50P/sma200P · zzz1310d: + IPO / Earnings VWAP
-export const PRICE_LEVEL_KEYS: readonly string[] = ['sma21', 'sma50', 'sma100', 'sma150', 'sma200', 'ema10', 'ema21', 'ema50', 'ema200', 'hi52', 'close', 'px', 'prevClose', 'prev2Close', 'avwapIpo', 'avwapErn'];
+export const PRICE_LEVEL_KEYS: readonly string[] = ['sma20', 'sma21', 'sma50', 'sma100', 'sma150', 'sma200', 'ema10', 'ema21', 'ema50', 'ema200', 'hi52', 'close', 'px', 'prevClose', 'prev2Close', 'avwapIpo', 'avwapErn'];
 export const pxFull = (v: number) => Number(v.toPrecision(12));
 
 const pct = (a: number, b: number | null | undefined) => (fin(b) && b > 0 ? r2((a / b - 1) * 100) : null);

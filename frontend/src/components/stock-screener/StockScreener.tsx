@@ -6,7 +6,7 @@
 import { PhoneFold } from '@/components/PhoneFold';
 import ListRecord from '@/components/ListRecord';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TREND_SCREENS, emptyTrendText, trendEvidenceKeys, trendInputs, trendScreenFor, trendScreenId, trendSortKey } from '@/lib/screener/fresh-trends';
+import { TREND_SCREENS, emptyTrendText, trendEvidenceKeys, trendInputs, trendScreenFor, trendScreenId, trendSortDir, trendSortKey } from '@/lib/screener/fresh-trends';
 import NavLink from '@/components/NavLink';
 import CommodityList from '@/components/charts/CommodityList';   // zzz1052 — prefetch on hover / focus / press, not on scroll-into-view
 import type { ScreenRow, ScreenMarket } from '@/lib/screener/types';
@@ -97,7 +97,7 @@ function firstScreen(startWith?: string): Screen {
 
 const defaultSort = (screen: Screen): { key: string; dir: 1 | -1 } => {
   const trend = trendScreenFor(screen.id, screen.market);
-  return trend ? { key: trendSortKey(trend), dir: trend === 'j-curve' ? -1 : 1 } : { key: 'mc', dir: -1 };
+  return trend ? { key: trendSortKey(trend), dir: trendSortDir(trend) } : { key: 'mc', dir: -1 };
 };
 
 export default function StockScreener({ startWith }: { startWith?: string } = {}) {

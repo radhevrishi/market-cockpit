@@ -1,0 +1,626 @@
+{
+ "made": "2026-12-29",
+ "horizons": [
+  60,
+  120,
+  250
+ ],
+ "markets": {
+  "IN": {
+   "stocks": 282,
+   "from": "2010-01-04",
+   "to": "2026-09-29",
+   "cost": 0.4,
+   "groups": [
+    {
+     "id": "break",
+     "name": "Break-out from a multi-year base",
+     "h": [
+      {
+       "n": 103,
+       "med": 0.8,
+       "avg": 4.6,
+       "ahead": 53,
+       "lo": -0.6,
+       "hi": 4.9
+      },
+      {
+       "n": 101,
+       "med": -0.5,
+       "avg": 6.6,
+       "ahead": 50,
+       "lo": -7.4,
+       "hi": 4.3
+      },
+      {
+       "n": 100,
+       "med": 6.3,
+       "avg": 15.5,
+       "ahead": 57,
+       "lo": -0.2,
+       "hi": 17.7
+      }
+     ]
+    },
+    {
+     "id": "break3",
+     "name": "the same, all three timeframes agree",
+     "h": [
+      {
+       "n": 63,
+       "med": 1.5,
+       "avg": 5.6,
+       "ahead": 56,
+       "lo": -0.4,
+       "hi": 7.4
+      },
+      {
+       "n": 62,
+       "med": 3.3,
+       "avg": 9,
+       "ahead": 55,
+       "lo": -2.8,
+       "hi": 10.6
+      },
+      {
+       "n": 61,
+       "med": 15.6,
+       "avg": 16.8,
+       "ahead": 61,
+       "lo": 5.1,
+       "hi": 25.4
+      }
+     ]
+    },
+    {
+     "id": "break2",
+     "name": "the same, two of three agree",
+     "h": [
+      {
+       "n": 40,
+       "med": 0.2,
+       "avg": 3.1,
+       "ahead": 50,
+       "lo": -9.2,
+       "hi": 5.2
+      },
+      {
+       "n": 39,
+       "med": -7.8,
+       "avg": 2.8,
+       "ahead": 41,
+       "lo": -11.6,
+       "hi": 3.9
+      },
+      {
+       "n": 39,
+       "med": 0.5,
+       "avg": 13.5,
+       "ahead": 51,
+       "lo": -20.5,
+       "hi": 6.2
+      }
+     ]
+    },
+    {
+     "id": "vol",
+     "name": "the same, volume 1.5 times average or more on the day",
+     "h": [
+      {
+       "n": 85,
+       "med": 1.5,
+       "avg": 5.1,
+       "ahead": 54,
+       "lo": -0.7,
+       "hi": 6.2
+      },
+      {
+       "n": 83,
+       "med": -0.5,
+       "avg": 8.8,
+       "ahead": 49,
+       "lo": -7.4,
+       "hi": 4.3
+      },
+      {
+       "n": 83,
+       "med": 6.2,
+       "avg": 17.8,
+       "ahead": 57,
+       "lo": -1.6,
+       "hi": 20.4
+      }
+     ]
+    },
+    {
+     "id": "novol",
+     "name": "the same, less volume",
+     "h": [
+      {
+       "n": 18,
+       "med": 0.4,
+       "avg": 2.1,
+       "ahead": 50,
+       "lo": -4.5,
+       "hi": 3.6
+      },
+      {
+       "n": 18,
+       "med": -2.4,
+       "avg": -3.7,
+       "ahead": 50,
+       "lo": -15.3,
+       "hi": 10.4
+      },
+      {
+       "n": 17,
+       "med": 12.6,
+       "avg": 4.2,
+       "ahead": 59,
+       "lo": -13.1,
+       "hi": 21.9
+      }
+     ]
+    },
+    {
+     "id": "high",
+     "name": "score 80 or more",
+     "h": [
+      {
+       "n": 37,
+       "med": 0.8,
+       "avg": 3.7,
+       "ahead": 54,
+       "lo": -2.3,
+       "hi": 6.3
+      },
+      {
+       "n": 37,
+       "med": 0.9,
+       "avg": 4.6,
+       "ahead": 51,
+       "lo": -9.8,
+       "hi": 10.6
+      },
+      {
+       "n": 36,
+       "med": 9.8,
+       "avg": 4.4,
+       "ahead": 56,
+       "lo": -14.7,
+       "hi": 17.7
+      }
+     ]
+    },
+    {
+     "id": "low",
+     "name": "score under 80",
+     "h": [
+      {
+       "n": 66,
+       "med": 1,
+       "avg": 5.1,
+       "ahead": 53,
+       "lo": -4.3,
+       "hi": 5.2
+      },
+      {
+       "n": 64,
+       "med": -1.3,
+       "avg": 7.8,
+       "ahead": 48,
+       "lo": -7.8,
+       "hi": 5.8
+      },
+      {
+       "n": 64,
+       "med": 5.8,
+       "avg": 21.7,
+       "ahead": 58,
+       "lo": -1.2,
+       "hi": 23.2
+      }
+     ]
+    },
+    {
+     "id": "plain",
+     "name": "A new three-year high without such a base",
+     "h": [
+      {
+       "n": 1658,
+       "med": 1.5,
+       "avg": 6.7,
+       "ahead": 54,
+       "lo": 0.6,
+       "hi": 2.4
+      },
+      {
+       "n": 1630,
+       "med": 2.8,
+       "avg": 12,
+       "ahead": 53,
+       "lo": 1.4,
+       "hi": 4.2
+      },
+      {
+       "n": 1582,
+       "med": 4.8,
+       "avg": 24.9,
+       "ahead": 55,
+       "lo": 2,
+       "hi": 7.4
+      }
+     ]
+    },
+    {
+     "id": "near",
+     "name": "Close to the break-out (8% or less under)",
+     "h": [
+      {
+       "n": 379,
+       "med": -0.5,
+       "avg": 1.2,
+       "ahead": 49,
+       "lo": -2,
+       "hi": 0.9
+      },
+      {
+       "n": 370,
+       "med": -1,
+       "avg": 2.2,
+       "ahead": 46,
+       "lo": -3.6,
+       "hi": 0.2
+      },
+      {
+       "n": 368,
+       "med": -0.4,
+       "avg": 6,
+       "ahead": 49,
+       "lo": -2.9,
+       "hi": 4.8
+      }
+     ]
+    },
+    {
+     "id": "inside",
+     "name": "Inside the base",
+     "h": [
+      {
+       "n": 1211,
+       "med": -0.9,
+       "avg": 2.4,
+       "ahead": 47,
+       "lo": -1.7,
+       "hi": -0.1
+      },
+      {
+       "n": 1174,
+       "med": -0.9,
+       "avg": 3,
+       "ahead": 47,
+       "lo": -2.1,
+       "hi": -0.2
+      },
+      {
+       "n": 1104,
+       "med": -3.1,
+       "avg": 10.2,
+       "ahead": 46,
+       "lo": -5.7,
+       "hi": -0.8
+      }
+     ]
+    }
+   ]
+  },
+  "US": {
+   "stocks": 346,
+   "from": "2010-01-04",
+   "to": "2026-10-01",
+   "cost": 0.2,
+   "groups": [
+    {
+     "id": "break",
+     "name": "Break-out from a multi-year base",
+     "h": [
+      {
+       "n": 199,
+       "med": -0.4,
+       "avg": 0.6,
+       "ahead": 48,
+       "lo": -2.3,
+       "hi": 1.2
+      },
+      {
+       "n": 199,
+       "med": -1.2,
+       "avg": 2.4,
+       "ahead": 47,
+       "lo": -2.6,
+       "hi": 1.3
+      },
+      {
+       "n": 194,
+       "med": 0.5,
+       "avg": 5.3,
+       "ahead": 53,
+       "lo": -2.1,
+       "hi": 3
+      }
+     ]
+    },
+    {
+     "id": "break3",
+     "name": "the same, all three timeframes agree",
+     "h": [
+      {
+       "n": 146,
+       "med": -0.1,
+       "avg": 1.3,
+       "ahead": 49,
+       "lo": -2.2,
+       "hi": 1.2
+      },
+      {
+       "n": 146,
+       "med": 1.1,
+       "avg": 4,
+       "ahead": 52,
+       "lo": -2.4,
+       "hi": 3.9
+      },
+      {
+       "n": 143,
+       "med": 2.4,
+       "avg": 7.5,
+       "ahead": 55,
+       "lo": -2.1,
+       "hi": 5.1
+      }
+     ]
+    },
+    {
+     "id": "break2",
+     "name": "the same, two of three agree",
+     "h": [
+      {
+       "n": 53,
+       "med": -1.8,
+       "avg": -1.4,
+       "ahead": 45,
+       "lo": -6.5,
+       "hi": 1.7
+      },
+      {
+       "n": 53,
+       "med": -2.8,
+       "avg": -2,
+       "ahead": 32,
+       "lo": -7.6,
+       "hi": -1.2
+      },
+      {
+       "n": 51,
+       "med": -4,
+       "avg": -0.6,
+       "ahead": 47,
+       "lo": -11.2,
+       "hi": 0.9
+      }
+     ]
+    },
+    {
+     "id": "vol",
+     "name": "the same, volume 1.5 times average or more on the day",
+     "h": [
+      {
+       "n": 93,
+       "med": -0.8,
+       "avg": -1.1,
+       "ahead": 45,
+       "lo": -4.7,
+       "hi": 0.2
+      },
+      {
+       "n": 93,
+       "med": -1.5,
+       "avg": 0.3,
+       "ahead": 43,
+       "lo": -3.3,
+       "hi": 0.3
+      },
+      {
+       "n": 92,
+       "med": 2.5,
+       "avg": 6.8,
+       "ahead": 53,
+       "lo": -2.2,
+       "hi": 5.1
+      }
+     ]
+    },
+    {
+     "id": "novol",
+     "name": "the same, less volume",
+     "h": [
+      {
+       "n": 106,
+       "med": 0.6,
+       "avg": 2.1,
+       "ahead": 51,
+       "lo": -2.2,
+       "hi": 3.3
+      },
+      {
+       "n": 106,
+       "med": 0.4,
+       "avg": 4.2,
+       "ahead": 50,
+       "lo": -3.6,
+       "hi": 3.6
+      },
+      {
+       "n": 102,
+       "med": 0.2,
+       "avg": 4.1,
+       "ahead": 52,
+       "lo": -3.7,
+       "hi": 3
+      }
+     ]
+    },
+    {
+     "id": "high",
+     "name": "score 80 or more",
+     "h": [
+      {
+       "n": 108,
+       "med": 0.1,
+       "avg": -0.4,
+       "ahead": 50,
+       "lo": -2.5,
+       "hi": 1.2
+      },
+      {
+       "n": 108,
+       "med": 1.3,
+       "avg": 1.6,
+       "ahead": 54,
+       "lo": -1.7,
+       "hi": 4.4
+      },
+      {
+       "n": 105,
+       "med": 2,
+       "avg": 6.7,
+       "ahead": 54,
+       "lo": -1.6,
+       "hi": 4.5
+      }
+     ]
+    },
+    {
+     "id": "low",
+     "name": "score under 80",
+     "h": [
+      {
+       "n": 91,
+       "med": -1.5,
+       "avg": 1.9,
+       "ahead": 46,
+       "lo": -4.7,
+       "hi": 1.7
+      },
+      {
+       "n": 91,
+       "med": -2.8,
+       "avg": 3.4,
+       "ahead": 38,
+       "lo": -7.1,
+       "hi": -1.1
+      },
+      {
+       "n": 89,
+       "med": 0.1,
+       "avg": 3.8,
+       "ahead": 51,
+       "lo": -6.9,
+       "hi": 3.7
+      }
+     ]
+    },
+    {
+     "id": "plain",
+     "name": "A new three-year high without such a base",
+     "h": [
+      {
+       "n": 1882,
+       "med": 0,
+       "avg": 2,
+       "ahead": 50,
+       "lo": -0.6,
+       "hi": 0.7
+      },
+      {
+       "n": 1854,
+       "med": 0,
+       "avg": 4.7,
+       "ahead": 50,
+       "lo": -0.9,
+       "hi": 0.7
+      },
+      {
+       "n": 1746,
+       "med": 1.3,
+       "avg": 8.3,
+       "ahead": 51,
+       "lo": -0.9,
+       "hi": 2.2
+      }
+     ]
+    },
+    {
+     "id": "near",
+     "name": "Close to the break-out (8% or less under)",
+     "h": [
+      {
+       "n": 1604,
+       "med": -0.9,
+       "avg": -0.1,
+       "ahead": 45,
+       "lo": -1.4,
+       "hi": -0.4
+      },
+      {
+       "n": 1574,
+       "med": -1,
+       "avg": -0.1,
+       "ahead": 46,
+       "lo": -1.8,
+       "hi": -0.3
+      },
+      {
+       "n": 1504,
+       "med": -3.3,
+       "avg": -0.7,
+       "ahead": 42,
+       "lo": -4.4,
+       "hi": -2.1
+      }
+     ]
+    },
+    {
+     "id": "inside",
+     "name": "Inside the base",
+     "h": [
+      {
+       "n": 5298,
+       "med": -0.6,
+       "avg": -0.3,
+       "ahead": 46,
+       "lo": -0.9,
+       "hi": -0.3
+      },
+      {
+       "n": 5185,
+       "med": -1.2,
+       "avg": -0.8,
+       "ahead": 45,
+       "lo": -1.7,
+       "hi": -0.8
+      },
+      {
+       "n": 4949,
+       "med": -3.2,
+       "avg": -2,
+       "ahead": 42,
+       "lo": -3.7,
+       "hi": -2.5
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

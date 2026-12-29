@@ -40,13 +40,15 @@ export function cleanColumnView(v: unknown): ColumnView { return COLUMN_VIEWS.so
 export function readColumnView(): ColumnView { try { return cleanColumnView(localStorage.getItem(COLUMN_VIEW_KEY)); } catch { return 'screen'; } }
 export function writeColumnView(v: ColumnView): void { try { localStorage.setItem(COLUMN_VIEW_KEY, v); } catch { /* display preference only */ } }
 
-const SIGNED = /^(chg|chgOpen|chg1W|perf)/;
+const SIGNED = /^(chg|chgOpen|chg1W|perf|mybG|maG|yrP)/;
 const ACC_LETTER: Readonly<Record<number, string>> = { 5: 'A', 4: 'B', 3: 'C', 2: 'D', 1: 'E' };
 /** Table / panel text for a figure (display only — filters, CSV and tooltips keep the exact value): percentages and multiples with
  *  one decimal so a column lines up, a sign on daily change and performance figures; everything else as fmtValue. */
 export function cellText(v: number | null | undefined, unit: FieldUnit, market: ScreenMarket, key?: string): string {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   if (key === 'accR' && Number.isInteger(v)) { const g = ACC_LETTER[v]; if (g) return g; }   // zzz1069 — the grade as its letter (5 = A … 1 = E)
+  if (key === 'mybSt') return ['—', 'inside', 'close', 'broken out'][v] ?? '—';   // zzz1501
+  if (key === 'mybTf') return v > 0 ? `${v} of 3` : 'no base';
   if (unit === '%') return `${key && SIGNED.test(key) && v > 0 ? '+' : ''}${v.toFixed(Math.abs(v) >= 1000 ? 0 : 1)}%`;
   if (unit === 'x') return Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1);
   return fmtValue(v, unit, market);

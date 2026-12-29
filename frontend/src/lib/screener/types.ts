@@ -55,6 +55,14 @@ export interface ScreenRow {
   athPrice?: number; athDate?: number; athSession?: number; athDays?: number; athGap?: number;
   etDebtEquity?: number;
   etEma30?: number; etEma40?: number; etGap?: number; etRs26?: number; etSession?: number;
+  // ── zzz1501: multi-year base (lib/screener/multiyear-base.ts) and the moving-average screen (ma-screen.ts), completed sessions ──
+  mybS?: number; mybSt?: number; mybTf?: number;   // score 0–100 · stage 1 inside, 2 close, 3 broken out · timeframes that agree (0 = none)
+  mybTfs?: string; mybP?: number[];                // which timeframes ('DWM') · points by part
+  mybY?: number; mybC?: number; mybG?: number;     // length in years · ceiling · % from the ceiling to the last close
+  mybDp?: number; mybN?: number;                   // depth % · visits to the ceiling
+  mybBo?: number; mybBv?: number;                  // sessions since the break-out · its volume ÷ the 50 sessions before
+  sma20?: number; maG20?: number; maG200?: number; // 20-day average · % above it · % above the 200-day
+  yrP?: number; rvS?: number;                      // performance this year (January to June: 12 months) · relative volume, last full session
   sma10W?: number | null;    // average of the last ten completed US weekly closes
   sma21?: number | null; sma100?: number | null; sma150?: number | null;
   ema10?: number | null; ema21?: number | null; ema50?: number | null; ema200?: number | null;

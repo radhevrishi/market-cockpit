@@ -53,7 +53,7 @@ const PLAIN: Record<string, { what: string; todo: string }> = {
   'ai-gainers': { what: 'The daily gainers of India were not read.', todo: 'Nothing for you to do. It is tried again by itself.' },
   'portfolio-evidence': { what: 'The filings of your holdings could not be read.', todo: 'Open Portfolio Catalysts and press Read on one card to see the reason.' },
   heartbeats: { what: 'An automatic job has not run for longer than it should.', todo: 'It was already tried again. Tell Claude the name below.' },
-  'screen-inputs': { what: 'The J-Curve or Early Stage 2 list lacks its price readings and may look empty.', todo: 'Wait for the next rebuild. If this message comes again, tell Claude.' },
+  'screen-inputs': { what: 'One of the price lists (J-Curve, Early Stage 2, Multiyear Breakout, MA Screener) lacks its price readings and may look empty.', todo: 'Wait for the next rebuild. If this message comes again, tell Claude.' },
   holidays: { what: 'The list of market holidays for next year is missing.', todo: 'Tell Claude. Without it closed days count as trading days.' },
 };
 

@@ -1,4 +1,6 @@
 import { J_CURVE_ID, J_CURVE_NAME, J_CURVE_NOTE, J_CURVE_RULES } from './j-curve';
+import { MULTIYEAR_BASE_ID, MULTIYEAR_BASE_NAME, MYB_RULES } from './multiyear-base';
+import { MA_SCREEN_ID, MA_SCREEN_NAME, MA_SCREEN_RULES, YEAR_PERF_NOTE } from './ma-screen';
 import { ATH_ID, ATH_NAME, ATH_RULES, EARLY_EMA_ID, EARLY_EMA_NAME, EARLY_EMA_RULES, trendCap, trendScreenId } from './fresh-trends';
 // zzz938 — screener filters: the list of fields, how a filter is checked, and the owner's saved screens (copied from his
 // TradingView screens). Pure — used by the page and the tests. A company whose figure is not known FAILS a filter on that
@@ -16,7 +18,7 @@ import { PATTERN_META, PATTERN_IDS, PATTERN_NA_REASON, patternApplies, type Patt
 type NonNum = 't' | 'n' | 'sec' | 'ind' | 'q' | 'approx' | 'tvSec' | 'exch' | 'nq' | 'cc' | 'pat' | 'patAt' | 'ccBasis'
   | 'patW' | 'patM' | 'patWAt' | 'patMAt' | 'patV' | 'scan' | 'scanW' | 'scanM' | 'scanAt' | 'scanSrc' | 'scanBasis' | 'scanEx'
   | 'pxSrc' | 'pxAt' | 'pxConflict' | 'live' | 'fcfmAt' | 'fcfmTAt' | 'accG' | 'accP' | 'accM'
-  | 'avwapIpoSt' | 'avwapErnSrc' | 'avwapErnHow' | 'avwapErnSt';
+  | 'mybTfs' | 'mybP' | 'avwapIpoSt' | 'avwapErnSrc' | 'avwapErnHow' | 'avwapErnSt';
 export type NumKey = Exclude<keyof ScreenRow, NonNum>;
 export type FieldUnit = '%' | 'x' | 'money' | 'num' | 'price' | 'shares' | 'usd' | 'date';
 export type FieldGroup = 'Price & volume' | 'Moving averages' | 'Momentum' | 'Trader setups' | 'Volume & accumulation' | 'Growth' | 'Margins & returns' | 'Valuation' | 'Balance sheet' | 'Company';
@@ -59,6 +61,7 @@ function accField(key: NumKey, label: string, unit: FieldUnit, rule: string, spa
   const note = `${rule} — ${ACC_NOTE}`;
   return [{ key, label, unit, markets: BOTH, group: 'Volume & accumulation', approxNote: { US: note, IN: note }, ...(sparse ? { sparse: { US: sparse, IN: sparse } } : {}) }];
 }
+const MYB_SPARSE = { US: 'only companies in a base of three years or more', IN: 'only companies in a base of three years or more' };
 const DCR_NOTE = '(close − low) ÷ (high − low) × 100: 100 = closed on the day\'s high, 0 = on the low; a day locked at one price counts as 100 when up';
 export const FIELDS: readonly FieldDef[] = [
   { key: 'jcRevenue', label: 'Quarterly revenue growth YoY', unit: '%', markets: BOTH, group: 'Growth' },
@@ -83,6 +86,21 @@ export const FIELDS: readonly FieldDef[] = [
   { key: 'etGap', label: 'Above 30-week EMA', unit: '%', markets: BOTH, group: 'Moving averages' },
   { key: 'etRs26', label: '26-week return vs benchmark', unit: '%', markets: BOTH, group: 'Momentum' },
   { key: 'etSession', label: 'Early Stage 2 price session', unit: 'date', markets: BOTH, group: 'Company' },
+  // zzz1501 — multi-year base + moving-average screen
+  { key: 'mybS', label: 'Multi-year base score (0–100)', unit: 'num', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybSt', label: 'Multi-year base: stage (1–3)', unit: 'num', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybTf', label: 'Multi-year base: charts that agree, of 3', unit: 'num', markets: BOTH, group: 'Trader setups' },
+  { key: 'mybY', label: 'Multi-year base: years', unit: 'num', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybC', label: 'Multi-year base: ceiling (highest close)', unit: 'price', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybG', label: 'From the ceiling', unit: '%', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybDp', label: 'Multi-year base: depth', unit: '%', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybN', label: 'Multi-year base: tests of the ceiling', unit: 'num', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'mybBv', label: 'Volume on the breakout day', unit: 'x', markets: BOTH, group: 'Trader setups', sparse: MYB_SPARSE },
+  { key: 'sma20', label: 'SMA 20', unit: 'price', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },
+  { key: 'maG20', label: 'Above 20-day average', unit: '%', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },
+  { key: 'maG200', label: 'Above 200-day average', unit: '%', markets: BOTH, group: 'Moving averages', approxNote: { IN: PRICE_IN } },
+  { key: 'yrP', label: 'Performance this year (12 months until June)', unit: '%', markets: BOTH, group: 'Momentum', approxNote: { US: YEAR_PERF_NOTE, IN: YEAR_PERF_NOTE } },
+  { key: 'rvS', label: 'Relative volume, last full session', unit: 'x', markets: BOTH, group: 'Price & volume' },
   // price & volume
   { key: 'px', label: 'Price', unit: 'price', markets: BOTH, group: 'Price & volume' },
   { key: 'chg', label: 'Change today', unit: '%', markets: BOTH, group: 'Price & volume' },
@@ -742,6 +760,9 @@ const IN_SCREENS: Screen[] = [
   ] },
 ];
 
+const MYB_NOTE = (m: ScreenMarket, capText: string) => `Shares that stayed under the same ceiling for ${MYB_RULES.years} years or longer. The same rules are read on daily, weekly and monthly closes, and at least two must agree: price first came within ${MYB_RULES.zone}% of the ceiling ${MYB_RULES.years}+ years ago, closed within ${MYB_RULES.touch}% of it on two or more separate visits, came back in each half of the base, and never closed more than ${MYB_RULES.depth}% under it. The last close is between ${MYB_RULES.maxBelow}% under and ${MYB_RULES.maxAbove}% over the ceiling. Market cap ≥ ${capText}, ${m === 'IN' ? '₹1 Cr' : '$1M'} or more traded a day. "Broken out" = first daily close above the ceiling within the last ${MYB_RULES.freshSessions} sessions; "close" = ${MYB_RULES.near}% or less under it. Score: agreement of the three charts 35, length 15, tightness 15, tests of the ceiling 10, distance 15, quiet lately 10.`;
+const MA_NOTE = (m: ScreenMarket) => `Your TradingView "MA Screener": price 0–${MA_SCREEN_RULES.above20}% above the 20-day average and ${MA_SCREEN_RULES.above200}% or more above the 200-day, monthly RSI above ${MA_SCREEN_RULES.rsiM}, up more than ${MA_SCREEN_RULES.year}% this year, market cap ≥ ${m === 'IN' ? '₹10,000 Cr (about the largest fifth of the companies here, the same share as $10B in the USA)' : '$10B'}. Added: RS Rating ${MA_SCREEN_RULES.rs} or more, strongest first, and the relative volume of the last full session as a column (not a rule: volume is normally light when a strong share rests near its 20-day average). ${YEAR_PERF_NOTE} One more filter was cut off in your picture and is not included.`;
+
 function trendPresets(market: ScreenMarket): Screen[] {
   const cap = trendCap(market);
   const earlyCap = trendCap(market, true);
@@ -763,6 +784,14 @@ function trendPresets(market: ScreenMarket): Screen[] {
         btw('etGap', 0, EARLY_EMA_RULES.maxAboveEma), cmp('etEma30', 'ge', 'etEma40'),
         n('etRs26', 'ge', 0), n('mc', 'ge', earlyCap)],
       note: `Quarterly revenue +15%, profit +20% YoY, FY ROCE ≥12%, debt/equity ≤1.2 and market cap ≥ ${earlyCapText}. Completed close 0–5% above the 30-week EMA, 30-week EMA ≥40-week EMA and 26-week relative return ≥0 versus ${benchmark}.` },
+    // zzz1501
+    { id: trendScreenId(MULTIYEAR_BASE_ID, market), name: MULTIYEAR_BASE_NAME, market, builtIn: true,
+      filters: [n('mybTf', 'ge', 2), n('mc', 'ge', cap), n('adv$', 'ge', 1)],
+      note: MYB_NOTE(market, capText) },
+    { id: trendScreenId(MA_SCREEN_ID, market), name: MA_SCREEN_NAME, market, builtIn: true,
+      filters: [near('px', 'sma20', 0, MA_SCREEN_RULES.above20), n('maG200', 'ge', MA_SCREEN_RULES.above200), n('rsiM', 'gt', MA_SCREEN_RULES.rsiM),
+        n('yrP', 'gt', MA_SCREEN_RULES.year), n('rsR', 'ge', MA_SCREEN_RULES.rs), n('mc', 'ge', MA_SCREEN_RULES.cap[market])],
+      note: MA_NOTE(market) },
   ];
 }
 

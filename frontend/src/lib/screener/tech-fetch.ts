@@ -1,6 +1,8 @@
 import { jCurvePrices, type JCurvePrices } from './j-curve';
 import { coversListing, earlyEmaFields, latestRecord, recordIsFresh, TREND_SCREENS_VERSION, type RecordHigh } from './fresh-trends';
 import { lastCompletedSession } from '../exchange-calendar';
+import { MYB_RULES, multiyearBase, type MultiyearBase } from './multiyear-base';
+import { maFigures, type MaFigures } from './ma-screen';
 // zzz948 — daily bars for the screener's price figures (server only). One Yahoo chart call per company: 5 years of daily
 // open / high / low / close / volume (~50 KB). Measured from a data-centre address: 150 companies in ~2 s with 8 at a time.
 // zzz1003 (PS-07) — now ~10 years (HISTORY_DAYS), so the monthly pattern scan sees up to 120 monthly bars (a 60-month U base needs
@@ -42,6 +44,9 @@ export type TechStored = TechFigures & {
   jCurve?: JCurvePrices | null;
   ath?: RecordHigh;
   earlyEma?: ReturnType<typeof earlyEmaFields>;
+  /** zzz1501 — multi-year base (0 = read, none) and the figures of the moving-average screen */
+  myb?: MultiyearBase | 0;
+  ma?: MaFigures | null;
   trendsV?: number;
   sma10W?: number | null;
   ipoD: number | null; cc?: Record<string, number | null> | null; pat?: ScreenPatternTag[]; patAt?: string | null; patV?: number;
@@ -235,6 +240,10 @@ export async function refreshTech(opts: {
           }
           const jCurve = entry.scan?.asOf === session ? jCurvePrices(bars, opts.jCurveFiling?.(t), observedAt, opts.market) : null;
           const earlyEma = entry.scan?.asOf === session ? earlyEmaFields(bars, trendBench, opts.market, observedAt) : {};
+          // zzz1501 — from the same ten years of bars: no extra download, under 1 ms a company
+          const readable = entry.scan?.asOf === session && bars.d.length > MYB_RULES.years * 240;
+          const myb = readable ? multiyearBase(bars, session) ?? 0 : undefined;
+          const ma = maFigures(bars, session);
           // zzz1414 — two-year replay of Home's strong-close rule (completed sessions only; stamped only when the index was read)
           let sh: StrongHistory & SellHistory = {};
           if (benchDaily?.size) {
@@ -245,7 +254,7 @@ export async function refreshTech(opts: {
             // zzz1416 — the owner's sell rule replayed over the same bars
             try { sh = { ...sh, ...sellHistory(doneBars, opts.market, benchDaily) }; } catch { sh.sxV = SELL_HISTORY_VERSION; }
           }
-          store.set(t, { ...entry, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
+          store.set(t, { ...entry, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma, ...(myb !== undefined ? { myb } : {}), ma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;
