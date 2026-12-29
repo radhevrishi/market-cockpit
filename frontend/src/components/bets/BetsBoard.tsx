@@ -105,7 +105,7 @@ const mon = (d: string) => day(d).replace(/^0/, '');
 function CatCell({ b }: { b: Bet }) {
   const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No catalyst found' : 'Papers not read yet'}</b>{b.read ? 'We searched its filings, calls, orders, plants and guidance.' : 'Nothing in orders, plants or guidance.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
-  return <span className="bt-w"><b>{CAT_WORD[c.k]}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{c.d ? mon(c.d) : 'last 7 months'}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
+  return <span className="bt-w"><b>{CAT_WORD[c.k]}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{c.d ? mon(c.d) : 'last 7 months'}{c.told ? ' (day not stated)' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);

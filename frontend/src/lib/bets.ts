@@ -93,7 +93,7 @@ export function answer(x: BetIn): Bet {
 
   // 2 catalyst: large, dated, from the company itself
   const now = Date.now();
-  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${c.d ? dd(c.d) : `Last ${Math.round(CAT_DAYS / 30)} months`}, ${CAT_WORD[c.k].toLowerCase()}${c.done ? '' : ', still to come'}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} Source: ${c.src}.`, url: c.url }))
+  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${c.d ? dd(c.d) : `Last ${Math.round(CAT_DAYS / 30)} months`}, ${CAT_WORD[c.k].toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (told then, the day it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} Source: ${c.src}.`, url: c.url }))
     : [{ s: '?', t: x.read ? `Nothing found. We looked in: ${x.looked.join(', ')}.` : `Nothing found yet. The company's own papers could not be read; we looked in: ${x.looked.join(', ')}.` }],
   'Is it a binding contract with dispatch dates? How hard is it for the customer to change supplier?', x.cats.some((c) => catFull(c, now)) ? 'yes' : x.cats.length ? 'part' : '?');
 
@@ -197,4 +197,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 }
 
 export interface BetsAnswer { ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 3;
+export const BETS_V = 4;

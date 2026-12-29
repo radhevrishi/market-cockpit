@@ -95,3 +95,17 @@ test('zzz1492: the chance on the page is the measured one', () => {
   for (const m of ['IN', 'US'] as const) { const x = chanceStudy(m)!; assert.ok(x.shares > 300); assert.ok(x.after['60'].n > 100); }
   assert.equal(chanceKey('yes', 'FORMING', -2, false), 'yes|near'); assert.equal(chanceKey('yes', 'FORMING', -2, true), 'yes|heavy'); assert.equal(chanceOf('IN', null), null);
 });
+
+test('zzz1493: talk, accounting and buybacks are no catalyst; orders told in a call are', async () => {
+  const { catOf, paperLines, catsOf } = await import('../bets-catalyst');
+  const r = (text: string, m: 'IN' | 'US' = 'IN', src = 'earnings call') => catOf({ text, d: null, src, url: null, own: true }, m, 1000, 5000, Date.parse('2026-12-29'));
+  for (const t of ['We can double our capacity in the same shed to 20 MT', 'You -- we have received the first order, right?', 'The company commissioned a dedicated aerospace facility in January 2025', 'We may be doubling the capacity to 200 MT in FY28', 'In 2020 we acquired our first plant with 500 units']) assert.equal(r(t), null, t);
+  for (const t of ['The board approved a $150 million increase to its existing stock repurchase program to acquire shares', 'The facility increases the borrowing capacity from $600 million to $900 million', 'The increase was driven by costs related to the acquisition of Copra']) assert.equal(r(t, 'US', 'SEC press release'), null, t);
+  const o = r('Recently, the company has received single largest order inflow of Rs. 504 Cr for the kaiga 5 & 6 projects')!; assert.equal(o.k, 'ORDER'); assert.equal(o.done, true); assert.equal(o.pct, 50); assert.equal(o.amt, '₹504 Cr');
+  assert.equal(r('Received orders worth Rs. 600 crore to be executed over 3 years')!.pct, 20);
+  assert.equal(r('The Company has won new orders with a lifetime value of INR 1,000 crore from an EV maker')!.pct, null);
+  const p = r('At Dewas, annual forging capacity is planned to increase from 3,000 tonnes to 5,000 tonnes by Q1 FY28')!; assert.equal(p.done, false); assert.equal(p.pct, 67);
+  assert.equal(r('Commencement of commercial production at the new unit in Pune')!.done, true);
+  assert.equal(catsOf([o, { ...o, t: 'Another wording about reactors altogether' }], Date.parse('2026-12-29')).length, 1);
+  assert.ok(paperLines('Slide words without any stop '.repeat(20) + 'The company has received Rs. 45 Cr of orders from SLB for data centre parts • next')[0].includes('₹45 Cr of orders'));
+});
