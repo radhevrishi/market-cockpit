@@ -1,0 +1,621 @@
+{
+ "made": "2026-12-29",
+ "markets": {
+  "IN": {
+   "stocks": 314,
+   "from": "2023-01-16",
+   "to": "2026-12-24",
+   "cost": 0.4,
+   "steps": [
+    {
+     "id": "any",
+     "name": "Every close above a marked pivot",
+     "n": 1283,
+     "h": [
+      {
+       "n": 1259,
+       "avg": -0.5,
+       "med": -0.4,
+       "ahead": 48,
+       "lo": -1,
+       "hi": 0.3,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 1203,
+       "avg": -0.6,
+       "med": 0.3,
+       "ahead": 51,
+       "lo": -0.4,
+       "hi": 1.2,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 1082,
+       "avg": -2.2,
+       "med": 1.4,
+       "ahead": 52,
+       "lo": -0.6,
+       "hi": 3.6,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "trend",
+     "name": "In an uptrend (price, both averages, strength)",
+     "n": 767,
+     "h": [
+      {
+       "n": 753,
+       "avg": -0.4,
+       "med": -0.1,
+       "ahead": 49,
+       "lo": -0.9,
+       "hi": 0.8,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 727,
+       "avg": -0.7,
+       "med": 0.6,
+       "ahead": 51,
+       "lo": -0.5,
+       "hi": 1.5,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 651,
+       "avg": -3.4,
+       "med": 1.1,
+       "ahead": 51,
+       "lo": -1.7,
+       "hi": 3.6,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "volume",
+     "name": "Uptrend, volume 1.5 times average and a strong close",
+     "n": 379,
+     "h": [
+      {
+       "n": 376,
+       "avg": 0.3,
+       "med": 0.8,
+       "ahead": 53,
+       "lo": -0.2,
+       "hi": 2.7,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 365,
+       "avg": 0.5,
+       "med": 0.7,
+       "ahead": 51,
+       "lo": -0.8,
+       "hi": 3.4,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 325,
+       "avg": -2.7,
+       "med": 0.6,
+       "ahead": 50,
+       "lo": -3.2,
+       "hi": 5.2,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "novolume",
+     "name": "Uptrend, but volume or close not confirmed",
+     "n": 388,
+     "h": [
+      {
+       "n": 377,
+       "avg": -1.1,
+       "med": -1.1,
+       "ahead": 46,
+       "lo": -1.8,
+       "hi": 0.4,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 362,
+       "avg": -1.9,
+       "med": 0.6,
+       "ahead": 52,
+       "lo": -0.7,
+       "hi": 1.7,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 326,
+       "avg": -4.2,
+       "med": 1.4,
+       "ahead": 52,
+       "lo": -2,
+       "hi": 4.7,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "score",
+     "name": "Volume and close confirmed, and Volume Score 70 or more",
+     "n": 267,
+     "h": [
+      {
+       "n": 264,
+       "avg": -0.6,
+       "med": 0,
+       "ahead": 50,
+       "lo": -1.8,
+       "hi": 2,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 257,
+       "avg": -0.4,
+       "med": 0.6,
+       "ahead": 51,
+       "lo": -2.2,
+       "hi": 3.4,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 228,
+       "avg": -5.5,
+       "med": -2.1,
+       "ahead": 47,
+       "lo": -4.8,
+       "hi": 1.3,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "all",
+     "name": "All rules: also a quiet base, at most 3% above, stop within 8%",
+     "n": 15,
+     "h": [
+      {
+       "n": 15,
+       "avg": 3.9,
+       "med": 2.9,
+       "ahead": 60,
+       "lo": -2.7,
+       "hi": 9,
+       "st": "EARLY"
+      },
+      {
+       "n": 15,
+       "avg": 4.4,
+       "med": 3.9,
+       "ahead": 53,
+       "lo": -10.4,
+       "hi": 10.2,
+       "st": "EARLY"
+      },
+      {
+       "n": 14,
+       "avg": 2.8,
+       "med": 5.6,
+       "ahead": 57,
+       "lo": -7.4,
+       "hi": 12.9,
+       "st": "EARLY"
+      }
+     ]
+    }
+   ],
+   "exits": [
+    {
+     "id": "hold",
+     "n": 303,
+     "avg": 34.6,
+     "med": 27.1,
+     "worst": -34.7,
+     "big": 11.6,
+     "days": 250
+    },
+    {
+     "id": "site",
+     "n": 303,
+     "avg": 22.5,
+     "med": -0.1,
+     "worst": -24,
+     "big": 8.6,
+     "days": 153
+    },
+    {
+     "id": "pdf",
+     "n": 303,
+     "avg": 12.8,
+     "med": -2.1,
+     "worst": -17.7,
+     "big": 5.3,
+     "days": 86
+    },
+    {
+     "id": "week",
+     "n": 303,
+     "avg": 21.3,
+     "med": 4.9,
+     "worst": -22.4,
+     "big": 7.6,
+     "days": 130
+    },
+    {
+     "id": "hold+stop",
+     "n": 303,
+     "avg": 15,
+     "med": -7.1,
+     "worst": -14,
+     "big": 7.9,
+     "days": 98
+    },
+    {
+     "id": "site+stop",
+     "n": 303,
+     "avg": 13,
+     "med": -6.8,
+     "worst": -13.1,
+     "big": 6.9,
+     "days": 85
+    },
+    {
+     "id": "pdf+stop",
+     "n": 303,
+     "avg": 7.7,
+     "med": -6.2,
+     "worst": -12.3,
+     "big": 4.6,
+     "days": 53
+    },
+    {
+     "id": "week+stop",
+     "n": 303,
+     "avg": 10.9,
+     "med": -6.3,
+     "worst": -12.9,
+     "big": 5.6,
+     "days": 70
+    }
+   ],
+   "bases": [
+    {
+     "id": "cup",
+     "n": 176,
+     "med": 2.3
+    },
+    {
+     "id": "cup_handle",
+     "n": 59,
+     "med": 3.9
+    },
+    {
+     "id": "flat_base",
+     "n": 230,
+     "med": -2.2
+    },
+    {
+     "id": "vcp",
+     "n": 262,
+     "med": 1.8
+    }
+   ]
+  },
+  "US": {
+   "stocks": 339,
+   "from": "2023-01-12",
+   "to": "2026-12-22",
+   "cost": 0.2,
+   "steps": [
+    {
+     "id": "any",
+     "name": "Every close above a marked pivot",
+     "n": 1607,
+     "h": [
+      {
+       "n": 1587,
+       "avg": -0.4,
+       "med": 0,
+       "ahead": 50,
+       "lo": -0.5,
+       "hi": 0.5,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 1521,
+       "avg": -1.3,
+       "med": 0.3,
+       "ahead": 51,
+       "lo": -0.3,
+       "hi": 0.8,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 1454,
+       "avg": -3.3,
+       "med": 0,
+       "ahead": 50,
+       "lo": -0.5,
+       "hi": 1.1,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "trend",
+     "name": "In an uptrend (price, both averages, strength)",
+     "n": 920,
+     "h": [
+      {
+       "n": 906,
+       "avg": -0.8,
+       "med": 0,
+       "ahead": 50,
+       "lo": -0.6,
+       "hi": 0.8,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 867,
+       "avg": -2.2,
+       "med": 0,
+       "ahead": 50,
+       "lo": -0.8,
+       "hi": 0.8,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 820,
+       "avg": -3.5,
+       "med": 0.1,
+       "ahead": 50,
+       "lo": -0.4,
+       "hi": 1.2,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "volume",
+     "name": "Uptrend, volume 1.5 times average and a strong close",
+     "n": 252,
+     "h": [
+      {
+       "n": 250,
+       "avg": -1.5,
+       "med": -0.9,
+       "ahead": 46,
+       "lo": -1.3,
+       "hi": -0.1,
+       "st": "RETIRED"
+      },
+      {
+       "n": 242,
+       "avg": -3.5,
+       "med": -0.7,
+       "ahead": 48,
+       "lo": -1.6,
+       "hi": 1,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 226,
+       "avg": -5.5,
+       "med": -0.2,
+       "ahead": 49,
+       "lo": -1.8,
+       "hi": 2.1,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "novolume",
+     "name": "Uptrend, but volume or close not confirmed",
+     "n": 668,
+     "h": [
+      {
+       "n": 656,
+       "avg": -0.6,
+       "med": 0.2,
+       "ahead": 51,
+       "lo": -0.5,
+       "hi": 1,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 625,
+       "avg": -1.7,
+       "med": 0.2,
+       "ahead": 51,
+       "lo": -0.6,
+       "hi": 1.4,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 594,
+       "avg": -2.7,
+       "med": 0.4,
+       "ahead": 51,
+       "lo": -0.5,
+       "hi": 1.3,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "score",
+     "name": "Volume and close confirmed, and Volume Score 70 or more",
+     "n": 123,
+     "h": [
+      {
+       "n": 123,
+       "avg": -1.6,
+       "med": -0.9,
+       "ahead": 47,
+       "lo": -1.8,
+       "hi": 1.5,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 119,
+       "avg": -4.1,
+       "med": -1,
+       "ahead": 46,
+       "lo": -4.6,
+       "hi": 1.9,
+       "st": "NO_EDGE"
+      },
+      {
+       "n": 114,
+       "avg": -6.4,
+       "med": -1.9,
+       "ahead": 47,
+       "lo": -5.5,
+       "hi": 2.1,
+       "st": "NO_EDGE"
+      }
+     ]
+    },
+    {
+     "id": "all",
+     "name": "All rules: also a quiet base, at most 3% above, stop within 8%",
+     "n": 5,
+     "h": [
+      {
+       "n": 5,
+       "avg": -1.7,
+       "med": -2.1,
+       "ahead": 40,
+       "lo": -14.3,
+       "hi": 9.6,
+       "st": "EARLY"
+      },
+      {
+       "n": 5,
+       "avg": 2.8,
+       "med": 4,
+       "ahead": 60,
+       "lo": -1.1,
+       "hi": 23.6,
+       "st": "EARLY"
+      },
+      {
+       "n": 5,
+       "avg": 12.6,
+       "med": 9.6,
+       "ahead": 100,
+       "lo": 1.6,
+       "hi": 40.9,
+       "st": "EARLY"
+      }
+     ]
+    }
+   ],
+   "exits": [
+    {
+     "id": "hold",
+     "n": 430,
+     "avg": 9.8,
+     "med": 4.4,
+     "worst": -46.8,
+     "big": 3.3,
+     "days": 250
+    },
+    {
+     "id": "site",
+     "n": 430,
+     "avg": 5,
+     "med": -7.2,
+     "worst": -23.8,
+     "big": 2.6,
+     "days": 141
+    },
+    {
+     "id": "pdf",
+     "n": 430,
+     "avg": 1.6,
+     "med": -6.4,
+     "worst": -20,
+     "big": 1.2,
+     "days": 93
+    },
+    {
+     "id": "week",
+     "n": 430,
+     "avg": 3.4,
+     "med": -4.1,
+     "worst": -23.7,
+     "big": 0.9,
+     "days": 129
+    },
+    {
+     "id": "hold+stop",
+     "n": 430,
+     "avg": 2.7,
+     "med": -6,
+     "worst": -13.6,
+     "big": 1.9,
+     "days": 77
+    },
+    {
+     "id": "site+stop",
+     "n": 430,
+     "avg": 1.6,
+     "med": -5.6,
+     "worst": -13.6,
+     "big": 1.4,
+     "days": 69
+    },
+    {
+     "id": "pdf+stop",
+     "n": 430,
+     "avg": 0.1,
+     "med": -5,
+     "worst": -12.7,
+     "big": 0.7,
+     "days": 51
+    },
+    {
+     "id": "week+stop",
+     "n": 430,
+     "avg": 0.9,
+     "med": -5.3,
+     "worst": -13.6,
+     "big": 0.7,
+     "days": 61
+    }
+   ],
+   "bases": [
+    {
+     "id": "cup",
+     "n": 187,
+     "med": -0.2
+    },
+    {
+     "id": "cup_handle",
+     "n": 79,
+     "med": 0.3
+    },
+    {
+     "id": "flat_base",
+     "n": 410,
+     "med": 0.4
+    },
+    {
+     "id": "vcp",
+     "n": 191,
+     "med": -0.8
+    }
+   ]
+  }
+ }
+}

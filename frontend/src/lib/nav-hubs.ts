@@ -69,6 +69,7 @@ export const HUBS: Hub[] = [
     id: 'discover', label: 'Discover', icon: '🔍', home: '/screeners', blurb: 'Find new names: screens, the lab, radars, multibaggers.',
     tabs: [
       { href: '/business-change', label: 'Business Change', more: [{ href: '/business-change?view=industry', label: 'Industry news (Inflection Radar)' }, { href: '/business-change?view=companies', label: 'Companies (Transformational Gainers)' }, { href: '/business-change?view=proof', label: 'Proof (Transformation screen)' }] },   // zzz1445
+      { href: '/bets', label: 'Multibagger Bets', more: [{ href: '/bets?view=proof', label: 'Did the rules work?' }] },   // zzz1490
       { href: '/screeners', label: 'Screeners', more: [{ href: '/screeners?view=jcurve', label: 'J-Curve' }, { href: '/screeners?view=patterns', label: 'Chart patterns' }, { href: '/screeners?view=strength', label: 'RS Scanner' }, { href: '/screeners?view=ai', label: 'AI Screeners' }, { href: '/screeners?view=ai&ai=CV', label: 'Convergence' }, { href: '/screeners?view=ai&ai=SD', label: 'Hold / Sell check' }, { href: '/screeners?view=patterns&screen=mtf-aligned', label: 'Weekly + Monthly aligned' }, { href: '/screeners?view=patterns&screen=mtf-eo-strong', label: 'W+M + Strong result' }] },
       { href: '/company-lab', label: 'Company Lab', more: [{ href: '/stock-sheet', label: 'Company page' }] },
       { href: '/multibagger', label: 'Multibagger', more: [{ href: '/multibagger?tab=five', label: '5-Bagger Path' }, { href: '/multibagger?tab=hundred', label: '100-Bagger screen' }, { href: '/multibagger/screens', label: 'Auto Screens' }, { href: '/rerating', label: 'Re-rating' }, { href: '/hundred-baggers', label: 'Future 100-baggers' }] },
@@ -108,7 +109,7 @@ export const HUBS: Hub[] = [
   },
 ];
 
-/** zzz1445 — the 13 main tabs, in the order of the question they answer (owner chose "Merge to 13", 22 Dec 2026). Alerts opens from Home. */
+/** zzz1445 — the main tabs (13, 14 since zzz1490), in the order of the question they answer (owner chose "Merge to 13", 22 Dec 2026). Alerts opens from Home. */
 export const MAIN_TABS: Array<{ group: string; tabs: Array<{ href: string; label: string; what: string; us?: string }> }> = [
   { group: 'Today', tabs: [{ href: '/', label: 'Home', what: 'What needs you today' }] },
   { group: 'My money', tabs: [
@@ -121,6 +122,7 @@ export const MAIN_TABS: Array<{ group: string; tabs: Array<{ href: string; label
     { href: '/concall-intel?tab=library', label: 'Company Library', what: 'What a company said, in its own words' }] },
   { group: 'Ideas', tabs: [
     { href: '/business-change', label: 'Business Change', what: 'Industry news, companies, proof' },
+    { href: '/bets', label: 'Multibagger Bets', what: 'Your ten questions: company and chart in one list' },   // zzz1490, the owner asked for this one new tab
     { href: '/multibagger', label: 'Multibagger', what: 'Long-term ranking with 5- and 100-Bagger scores' },
     { href: '/special-situations', label: 'Special Situations', what: 'Takeovers, warrants and other events' },
     { href: '/ai-gainers', label: 'AI Daily Gainers', what: 'Why a share jumped today' }] },

@@ -1,0 +1,151 @@
+'use client';
+// zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
+// what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { HAND, OWN_KEY, QUESTIONS, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { RESULTS_CSS } from '@/components/results/results-css';
+import { BETS_CSS } from './bets-css';
+import { BetsProof, BetsRules } from './BetsProof';
+
+type View = 'list' | 'proof' | 'rules';
+type Show = 'all' | 'pass' | 'up' | 'near' | 'early';
+const MARK: Record<St, string> = { yes: '✓', part: '~', no: '✕', '?': '?' }, WORD: Record<St, string> = { yes: 'yes', part: 'partly', no: 'no', '?': 'not known' };
+const GROUPS: Array<{ id: string; name: string; what: string; of: (b: Bet) => boolean }> = [
+  { id: 'buy', name: 'Every rule met', what: 'company, trend, base and entry', of: (b) => b.g === 'buy' },
+  { id: 'proof', name: 'Entry signal, company proof still open', what: 'read the open questions first', of: (b) => b.g === 'proof' },
+  { id: 'pass', name: 'Company passes, chart not ready', what: 'growth, accounts, cash and the 3x path are all yes', of: (b) => b.g === 'watch' && b.co === 'pass' },
+  { id: 'open', name: 'Company partly proven', what: 'no answer is no, at least two of the four main ones are yes', of: (b) => b.g === 'watch' && b.co === 'open' },
+  { id: 'ignore', name: 'Leave alone', what: 'the chart gives a signal, the company fails', of: (b) => b.g === 'ignore' },
+];
+const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['pass', 'Company passes'], ['up', 'In an uptrend'], ['near', 'Base within 10% of the pivot'], ['early', 'Stage 3 or 4']];
+const sg = (v: number | null | undefined) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`);
+const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
+const cap = (v: number | null, m: BetMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
+const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
+const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+const kept: Partial<Record<BetMarket, BetsAnswer>> = {};
+function useBets(m: BetMarket) {
+  const [got, setGot] = useState<Partial<Record<BetMarket, BetsAnswer>>>(kept), [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/v1/bets?market=${m}`, { cache: 'no-cache', signal: AbortSignal.timeout(45_000) }), j = await r.json();
+      if (!r.ok || !j?.bets) throw new Error(j?.error || `The server answered ${r.status}`);
+      kept[m] = j; setGot({ ...kept }); setErr(null);
+    } catch (e: any) { setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); }
+  }, [m]);
+  useEffect(() => { const a = setTimeout(() => void load(), 0), t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, kept[m] ? 15 * 60_000 : 45_000); return () => { clearTimeout(a); clearInterval(t); }; }, [load, m]);
+  return { data: got[m] ?? null, err, load };
+}
+const readOwn = (): OwnMarks => { try { return JSON.parse(localStorage.getItem(OWN_KEY) || '{}') || {}; } catch { return {}; } };
+function useOwn(m: BetMarket) {
+  const [own, setOwn] = useState<OwnMarks>({});
+  useEffect(() => { const go = () => setOwn(readOwn()), t = setTimeout(go, 0); window.addEventListener('storage', go); return () => { clearTimeout(t); window.removeEventListener('storage', go); }; }, []);
+  const save = useCallback((t: string, f: (x: OwnMark) => OwnMark) => {
+    const all = readOwn(), k = `${m}:${t}`, x = f(all[k] ?? { ok: [], at: '' });
+    if (!x.ok.length && !x.note?.trim()) delete all[k]; else all[k] = { ...x, at: new Date().toISOString() };
+    try { localStorage.setItem(OWN_KEY, JSON.stringify(all)); } catch { /* storage full: the tick is lost on reload */ }
+    setOwn(all);
+  }, [m]);
+  return { of: (t: string) => own[`${m}:${t}`], save };
+}
+
+export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
+  return <span className="bt-s" role="img" aria-label={b.qs.map((q, i) => `${QUESTIONS[i].short}: ${WORD[q.s]}`).join(', ')}>
+    {b.qs.map((q, i) => <i key={q.id} data-s={q.s} title={`${QUESTIONS[i].q} ${WORD[q.s][0].toUpperCase()}${WORD[q.s].slice(1)}${own?.ok.includes(q.id) ? ', your tick' : ''}.`}>{MARK[q.s]}</i>)}
+  </span>;
+}
+
+function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
+  const [note, setNote] = useState(own?.note ?? ''), c = b.ch, p = b.plant;
+  const Qs = ({ side }: { side: 'company' | 'chart' }) => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
+    <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
+    {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
+    {!q.lines.length && <p>We have no data for this.</p>}
+    {q.hand && <p className="hand">By hand: {q.hand}</p>}
+    {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
+  </div></div>; })}</>;
+  return <div className="rb-x"><div className="rb-x3">
+    <div><h3>The company</h3><Qs side="company" /></div>
+    <div>
+      <h3>The chart</h3><Qs side="chart" />
+      <h3>Entry plan</h3>
+      {c?.entry && c.base ? <><dl className="rb-kv num">
+        <dt>Price now</dt><dd>{px(c.c, m)}</dd>
+        <dt>Pivot ({c.base.name.toLowerCase()})</dt><dd>{px(c.base.pivot, m)}</dd>
+        {(c.setup === 'RETEST' || c.setup === 'EMA50') && <><dt>Buy above the high of that day</dt><dd>{px(c.entry.trigger, m)}</dd></>}<dt>Buy only up to</dt><dd>{px(c.entry.to, m)}</dd>
+        <dt>Stop, low of the four days before</dt><dd className={c.entry.risk > 8 ? 'dn' : ''}>{px(c.entry.stop, m)} ({c.entry.risk}%)</dd>
+        <dt>Position at 0.5% risk</dt><dd>{c.entry.risk > 8 ? 'none, stop too far' : `${c.entry.size}% of your money`}</dd>
+        <dt>Volume Score</dt><dd>{c.sig?.score ?? '–'}</dd>
+      </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">No plan without a base.</p>}
+      {c && <><h3>If you own it</h3><p className="sm" style={{ margin: '0 0 12px' }}>Exit line now: {c.line.ema}-day average at {px(c.line.v, m)}, price {sg(c.line.pct)} from it.{c.ext >= 25 ? ' More than 25% above the 200-day average, so the faster line counts.' : ''} The Exits page watches it with your sell rule.</p></>}
+    </div>
+    <div>
+      <h3>Stage of the change</h3>
+      <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
+      <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
+      {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 60% is counted as 60%.</p></>}
+      {p && <><h3>New plant</h3><dl className="rb-kv"><dt>Stage</dt><dd>{p.stage}</dd>{p.product && <><dt>Product</dt><dd>{p.product}</dd></>}{p.amount && <><dt>Cost</dt><dd>{p.amount}</dd></>}{p.size && <><dt>Size</dt><dd>{p.size}</dd></>}{p.due && <><dt>Due</dt><dd>{p.due}</dd></>}{p.use != null && <><dt>Plants in use</dt><dd>{Math.round(p.use)}%</dd></>}{p.delays > 0 && <><dt>Delays</dt><dd className="dn">{p.delays}</dd></>}</dl>
+        <p className="sm mut" style={{ margin: '0 0 12px' }}>Last word {day(p.date)}{p.url && /^https?:\/\//.test(p.url) ? <>, <a href={p.url} target="_blank" rel="noopener noreferrer">source</a></> : null}. Installed is not the same as approved by the buyer, producing and shipped.</p></>}
+      <h3>Your note</h3>
+      <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
+      <div className="rb-lk" style={{ marginTop: 10 }}>
+        <a className="rb-b" href={`/stock-sheet?ticker=${encodeURIComponent(b.t)}&market=${m}`}>Company page</a>
+        <a className="rb-b" href={`/command-center?symbol=${encodeURIComponent(b.t)}&market=${m}`}>Chart</a>
+        <button className="rb-b" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  </div></div>;
+}
+
+function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
+  const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>;
+  const wait = <span className="bt-w"><b>{c?.base ? `${c.base.name}, ${c.toPivot! < 0 ? `${Math.abs(c.toPivot!)}% below the pivot` : `${c.toPivot}% above the pivot`}` : c ? 'No base now' : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
+  return <div>
+    <div className="bt-g rb-r" role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+      {name}<Strip b={b} own={own} />{wait}
+      <span className={`num ${tone(b.fig.sales)}`}>{sg(b.fig.sales)}</span><span className={`num c2 ${tone(b.fig.eps)}`}>{sg(b.fig.eps)}</span><span className="num c2">{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</span>
+      <span className="rb-m">{name}<Strip b={b} own={own} />{wait}
+        <span className="fig num" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}><span>Sales<br /><b className={tone(b.fig.sales)}>{sg(b.fig.sales)}</b></span><span>Profit a share<br /><b className={tone(b.fig.eps)}>{sg(b.fig.eps)}</b></span><span>Return on capital<br /><b>{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</b></span></span></span>
+    </div>
+    {open && <Detail b={b} m={m} own={own} save={save} onClose={onOpen} />}
+  </div>;
+}
+
+function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
+  const [show, setShow] = useState<Show>('all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
+  const s = q.trim().toLowerCase(), rows = useMemo(() => d.bets.filter((b) => (!s || b.t.toLowerCase().startsWith(s) || b.n.toLowerCase().includes(s) || (b.theme ?? '').toLowerCase().includes(s) || (b.ind ?? '').toLowerCase().includes(s))
+    && (show === 'all' || (show === 'pass' ? b.co === 'pass' : show === 'up' ? b.ch?.trend === 'yes' : show === 'early' ? b.stage === 3 || b.stage === 4 : b.ch?.setup === 'FORMING' && b.ch.toPivot! >= -10))), [d, s, show]);
+  return <>
+    <div className="rb-fil"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, theme or industry" aria-label="Find a company" />
+      <select value={show} onChange={(e) => setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id, t]) => <option key={id} value={id}>{t}</option>)}</select>
+      <span className="mut sm">{rows.length} of {d.bets.length}</span></div>
+    <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
+    <div className="rb-tbl">
+      <div className="bt-g rb-hd"><span>Company</span><span>Company answers, chart answers</span><span>What it waits for</span><span>Sales</span><span className="c2">Profit a share</span><span className="c2">ROCE</span></div>
+      {GROUPS.map((g) => { const list = rows.filter(g.of), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && g.id !== 'buy') return null; return <section key={g.id} aria-label={g.name}>
+        <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
+        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: the rules are strict. In our test on past prices all chart rules came together on 20 of 2,890 breakouts in four years. The names closest to it stand below.'}</div>}
+        {list.slice(0, n).map((b) => { const k = own.of(b.t); return <Row key={b.t} b={withMarks(b, k)} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
+        {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
+      </section>; })}
+    </div>
+  </>;
+}
+
+export default function BetsBoard() {
+  const [m, setM] = useState<BetMarket>('IN'), [view, setView] = useState<View>('list'), { data: d, err, load } = useBets(m);
+  useEffect(() => { const t = setTimeout(() => { const p = new URLSearchParams(window.location.search); if (p.get('market') === 'US') setM('US'); const v = p.get('view'); if (v === 'proof' || v === 'rules') setView(v); }, 0); return () => clearTimeout(t); }, []);
+  const go = (a: BetMarket, v: View) => { setM(a); setView(v); window.history.replaceState(null, '', `/bets?market=${a}${v === 'list' ? '' : `&view=${v}`}`); };
+  const n = (id: string) => (d ? d.bets.filter(GROUPS.find((g) => g.id === id)!.of).length : 0), near = d ? d.bets.filter((b) => b.co === 'pass' && b.g === 'watch' && b.ch?.trend === 'yes').length : 0;
+  return <div className="rb bt rb-page"><style>{RESULTS_CSS + BETS_CSS}</style>
+    <div className="rb-top"><div><h1>Multibagger Bets</h1><p className="mut" style={{ margin: '4px 0 0', maxWidth: '78ch' }}>Your ten questions, asked of every small and mid cap: seven about the company, three about the chart.{d?.session ? ` Prices of ${day(d.session)}.` : ''}</p></div>
+      <div className="rb-act">{(['IN', 'US'] as const).map((x) => <button key={x} className="rb-b" data-on={m === x ? '1' : '0'} aria-pressed={m === x} onClick={() => go(x, view)}>{x === 'IN' ? 'India' : 'USA'}</button>)}</div></div>
+    {d && <div className="rb-kpi"><div><b className="num">{n('buy')}</b><span>every rule met</span></div><div><b className="num">{n('proof')}</b><span>entry signal, proof open</span></div><div><b className="num">{n('pass')}</b><span>company passes{near ? `, ${near} in an uptrend` : ''}</span></div><div><b className="num">{d.scored.toLocaleString('en-US')}</b><span>companies checked</span></div></div>}
+    <div className="rb-tabs" role="tablist">{([['list', 'The list'], ['proof', 'Did the rules work?'], ['rules', 'The rules']] as Array<[View, string]>).map(([id, t]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => go(m, id)}>{t}</button>)}</div>
+    {view === 'proof' ? <BetsProof m={m} /> : view === 'rules' ? <BetsRules /> : d ? <><List key={m} d={d} m={m} />
+      <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''} Updated after each session.</p></>
+      : <div className="rb-card"><p>{err ? err : 'Reading the list…'}</p>{err && <button className="rb-b" onClick={() => void load()}>Try again</button>}</div>}
+  </div>;
+}
+export type { Group, QId };

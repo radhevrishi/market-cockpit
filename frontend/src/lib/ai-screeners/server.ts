@@ -100,6 +100,13 @@ export function getAiScreeners(m: Mkt, force = false): Promise<AsMarket> {
   return p;
 }
 
+/** zzz1490 — the transformation ladder of EVERY scored company: ticker → step 1–10 and the sentence behind it (Multibagger Bets). */
+export async function ladderFor(m: Mkt, rows: any[]): Promise<Map<string, { stage: number; why: string }>> {
+  const { out } = await scoreSnapshot(m, rows, await intelMap(m), await readTextStore(m)), by = new Map<string, { stage: number; why: string }>();
+  for (const r of out) { const c = r.res.TI.checks.find((x) => x.id === 'stage'), k = c?.why.match(/^stage (\d+) · (.+)$/); if (k) by.set(r.t, { stage: Number(k[1]), why: k[2] }); }
+  return by;
+}
+
 /** Hold / Sell check for named holdings — run on any company in the snapshot (large ones too: you own them). */
 export async function bookCheck(m: Mkt, tickers: string[]): Promise<Array<{ t: string; n: string; found: boolean; res: ScreenResult | null }>> {
   const snap = await getSnapshot(m);

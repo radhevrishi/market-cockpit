@@ -81,6 +81,7 @@ export const TAB_FEEDS: Record<string, { sources: string[]; note?: string }> = {
   '/journal': { sources: ['book'], note: 'The decision logbook (REJECTED marks).' },
   '/book-tools': { sources: ['book'] },
   // Discover
+  '/bets': { sources: ['snap', 'earnings', 'guidance', 'events'], note: 'Multibagger Bets asks ten questions of the same rows; it adds no source of its own.' },   // zzz1490
   '/screeners': { sources: ['screens', 'tech'] },
   '/company-lab': { sources: ['forensic'], note: 'Company Lab scores are worked out on demand for the companies you load, not for the whole market; quality here comes from the screener (Rule of 40, ROCE).' },
   '/multibagger': { sources: ['screens', 'capex'], note: 'Multibagger screens run on the same screener data as your stock-screener screens.' },

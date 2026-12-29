@@ -104,6 +104,12 @@ export async function listsNow(m: LrMarket, get: Get): Promise<{ lists: Record<s
     const w = buildWarrantRegister(j.filings);
     return { 'wr:good': w.filter((x) => x.verdict === 'STRONG' || x.verdict === 'GOOD').map((x) => x.symbol).filter(small), 'wr:risk': w.filter((x) => x.verdict === 'RISK').map((x) => x.symbol).filter(small) };
   });
+  await part('Multibagger Bets', async () => {
+    const b = await (await import('./bets-server')).readBets(m), { lastCompletedSession } = await import('./exchange-calendar');
+    if (!b || b.session !== lastCompletedSession(m, new Date())) throw new Error('not built for this session yet');
+    const list = b.bets, of = (f: (x: (typeof list)[number]) => boolean) => list.filter(f).map((x) => x.t);
+    return { 'bet:buy': of((x) => x.g === 'buy' || x.g === 'proof'), 'bet:watch': of((x) => x.co === 'pass'), 'bet:ignore': of((x) => x.g === 'ignore') };
+  });
   await part('Action list', async () => {
     const a = await (await import('./action-list-server')).getActionList({ fresh: true });
     // an incomplete list is not a record of what the rules said

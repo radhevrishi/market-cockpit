@@ -90,6 +90,8 @@ export const JOB_WORDS: Readonly<Record<string, JobWord>> = {
   'ai-verify': w(C, 'Checks AI statements against their source.', { ai: true }),
   'ai-eval': w(C, 'Weekly test of the AI reading quality.', { ai: true }),
   'score-ai-ledger': w(C, 'Scores old AI statements against what happened.', { ai: true }),
+  'bets-in': w(C, 'Asks the ten Multibagger Bets questions of every India company.'),
+  'bets-us': w(C, 'Asks the ten Multibagger Bets questions of every USA company.'),
   'list-record-in': w(C, 'Notes the names on every India list and how they did.'),
   'list-record-us': w(C, 'Notes the names on every USA list and how they did.'),
   'archive-to-postgres': w(C, 'Moves older data into the archive.'),

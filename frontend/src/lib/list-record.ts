@@ -19,6 +19,7 @@ export const LR_LISTS: Record<string, { name: string; warn?: boolean }> = {
   'wr:good': { name: 'Warrants: Strong or Good' }, 'wr:risk': { name: 'Warrants: Red flag', warn: true },
   infl: { name: 'Companies in industries with a strong signal' },
   'act:buy': { name: 'Daily action list: buy or add' }, 'act:sell': { name: 'Daily action list: sell or trim', warn: true },   // zzz1474
+  'bet:buy': { name: 'Multibagger Bets: every rule met, or entry signal with proof open' }, 'bet:watch': { name: 'Multibagger Bets: company passes' }, 'bet:ignore': { name: 'Multibagger Bets: leave alone', warn: true },   // zzz1490
 };
 export const lrKey = (m: LrMarket) => `list-record:v1:${m}`;
 

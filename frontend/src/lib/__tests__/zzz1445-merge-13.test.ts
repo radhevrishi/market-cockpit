@@ -15,9 +15,9 @@ test('old addresses open the same function', () => {
   assert.equal(mergedTarget('/ai-screeners', '?view=SD&market=US'), '/screeners?view=ai&market=US&ai=SD');
   assert.equal(mergedTarget('/ai-screeners', ''), '/screeners?view=ai');
 });
-test('thirteen main tabs in five groups', () => {
+test('fourteen main tabs in five groups (thirteen + Multibagger Bets, asked for on 29 Dec 2026)', () => {
   assert.equal(MAIN_TABS.length, 5);
-  assert.equal(MAIN_TABS.reduce((n, g) => n + g.tabs.length, 0), 13);
+  assert.equal(MAIN_TABS.reduce((n, g) => n + g.tabs.length, 0), 14);
 });
 test('a company that is not scored never passes the momentum filter and says why', () => {
   const c = (p: boolean): AiCols => { const x = { s: 70, p, h: 'line' }; return { eps: x, hb: x, em: x }; };

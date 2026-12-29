@@ -74,7 +74,7 @@ export function outOfUniverse(m: Mkt, r: Record<string, any>): string | null {
 }
 const LENDER_RE = /\b(bank|banks|nbfc|finance|financ|lending|lender|insurance|asset management|housing finance|microfinance|capital markets?|broker|reit|invit)\b/i;
 export const isLender = (ind: string | null) => !!ind && LENDER_RE.test(ind);
-const CYCLICAL_RE = /(steel|\biron|metal|mining|minerals|alumin|copper|zinc|cement|sugar|\boil\b|\bgas\b|refin|petro|coal|fertili[sz]|commodit|shipping|marine|paper|textile|real estate|construction|airline|ferro|manganese|chemicals? \(commodity\))/i;
+export const CYCLICAL_RE = /(steel|\biron|metal|mining|minerals|alumin|copper|zinc|cement|sugar|\boil\b|\bgas\b|refin|petro|coal|fertili[sz]|commodit|shipping|marine|paper|textile|real estate|construction|airline|ferro|manganese|chemicals? \(commodity\))/i;
 const MEGATREND_RE = /\b(defen[cs]e|aerospace|electronic|semiconductor|power|electric|renewable|solar|wind|data|software|cloud|cyber|pharma|cdmo|biotech|healthcare|capital goods|industrial machinery|ev\b|battery|railway|water|automation|robot|telecom|fintech|payment)\b/i;
 
 const text = (x: AsInput) => x.evidence.map((e) => e.line).join(' · ').toLowerCase();
