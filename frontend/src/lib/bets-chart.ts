@@ -14,7 +14,7 @@ export type St = 'yes' | 'part' | 'no' | '?';
 export interface DayBar { d: string; o: number; h: number; l: number; c: number; v: number }
 
 export const CHART_RULES = {
-  rising: 20, maxAbove: 0.03, volX: 1.5, volStrong: 2, topQuarter: 0.75, weakClose: 0.5, score: 70, stopCandles: 4, maxStop: 8, riskPct: 0.5, maxSize: 10,
+  rising: 20, maxAbove: 0.03, volX: 1.5, reboundX: 1, volStrong: 2, topQuarter: 0.75, weakClose: 0.5, score: 70, stopCandles: 4, maxStop: 8, riskPct: 0.5, maxSize: 10,
   dry: 0.85, flatDepth: 15, fresh: 5, remember: 40, missed: 0.1, marks: [0, 5, 10, 15, 20, 25, 30], minBars: 220, extended: 25,
 } as const;
 export type BaseId = 'cup_handle' | 'vcp' | 'flat_base' | 'cup';
@@ -66,11 +66,14 @@ export function scoreOn(b: readonly DayBar[], i: number, m: BetMarket): number |
   const s = b.slice(Math.max(0, i - 399), i + 1).filter((x) => x.v > 0 && isTradingDay(m, x.d)).map((x) => ({ date: x.d, open: x.o, high: x.h, low: x.l, close: x.c, volume: x.v }));
   try { return volumeQuality(s, m, b[i].d).score; } catch { return null; }
 }
-/** His breakout day: volume, close and Volume Score. A retest or a pullback asks for the Volume Score of the rebound day only. */
+/** His breakout day: volume, close and Volume Score. A retest or a pullback asks for the Volume Score of the rebound day, and (zzz1503c) for
+ *  buyers on that day: at least average volume and a close in the upper half. CORONA was "confirmed" on 0.4 times average, closed at 27% of the day. */
 export function signalOn(b: readonly DayBar[], i: number, m: BetMarket, breakout: boolean): Signal {
   const x = volX(b, i), cl = closeAt(b[i]), s = scoreOn(b, i, m), miss: string[] = [];
   if (breakout && (x == null || x < CHART_RULES.volX)) miss.push(x == null ? 'volume not known' : `volume ${r1(x)} times average, ${CHART_RULES.volX} wanted`);
   if (breakout && (cl == null || cl < CHART_RULES.topQuarter)) miss.push('close not in the top quarter of the day');
+  if (!breakout && (x == null || x < CHART_RULES.reboundX)) miss.push(x == null ? 'volume not known' : `volume only ${r1(x)} times average on the rebound day`);
+  if (!breakout && (cl == null || cl < CHART_RULES.weakClose)) miss.push('the rebound day closed in its lower half');
   if (s == null || s < CHART_RULES.score) miss.push(s == null ? 'Volume Score missing' : `Volume Score ${s}, ${CHART_RULES.score} wanted`);
   return { d: b[i].d, volX: x == null ? null : r1(x), close: cl == null ? null : Math.round(cl * 100), score: s, ok: !miss.length, miss };
 }
@@ -135,10 +138,10 @@ export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, numbe
   else if (setup === 'FORMING') { buy = 'part'; buyWhy = `Wait for a close above ${r2(base!.pivot)}.`; }
   else if (setup === 'MISSED') buyWhy = `It broke out and is now ${r1((px / base!.pivot - 1) * 100)}% above the pivot. This entry is gone: wait for a new base.`;
   else if (setup === 'LATE') { buy = 'part'; buyWhy = 'More than 3% above the pivot. Wait for the first return to it.'; }
-  else if (setup === 'NEAR') { buy = 'part'; buyWhy = 'It holds above the pivot. Wait for a retest day with a green Volume Score.'; }
+  else if (setup === 'NEAR') { buy = 'part'; buyWhy = 'It holds above the pivot. Wait for a retest day with buyers: average volume or more, a close in the upper half, a green Volume Score.'; }
   else if (!sig!.ok) { buy = 'part'; buyWhy = `Not confirmed: ${sig!.miss.join(', ')}.`; }
   else if (!entry || entry.risk > R.maxStop) { buy = 'part'; buyWhy = `The stop is ${entry ? `${entry.risk}%` : 'too far'} away, ${R.maxStop}% is the most.`; }
-  else { buy = 'yes'; buyWhy = setup === 'BREAKOUT' ? 'Breakout confirmed by volume and close.' : `Back at the ${setup === 'RETEST' ? 'pivot' : '50-day average'} and closed above it with a green Volume Score.`; }
+  else { buy = 'yes'; buyWhy = setup === 'BREAKOUT' ? 'Breakout confirmed by volume and close.' : `Back at the ${setup === 'RETEST' ? 'pivot' : '50-day average'} and closed above it with volume, a firm close and a green Volume Score.`; }
   const ema = ext >= R.extended ? 50 as const : 200 as const, lv = ema === 50 ? e50[L] : e200[L];
   return { d: b[L].d, c: r2(px), ema50: r2(e50[L]), ema200: r2(e200[L]), rise50, rise200, rel, ext, trend, trendMiss, dry, sell, supply, heavyBreak, tested200, setup, sig, entry, baseState, buy, buyWhy,
     base: base ? { id: base.id, name: BASE_NAME[base.id], pivot: r2(base.pivot), depth: base.depth, weeks: base.weeks, marked: b[base.at].d } : null, toPivot: base ? r1((px / base.pivot - 1) * 100) : null,

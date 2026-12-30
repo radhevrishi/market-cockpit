@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BETS_V, flowWords, type Bet } from '../bets';
+import { above200, BETS_V, flowWords, levelsOf, type Bet } from '../bets';
 import { catOf, type Raw } from '../bets-catalyst';
 import { fiveYears } from '../decision-review';
-import { bodyOf, checked, packs, packText, verifyOverall } from '../bets-overall';
+import { bodyOf, checked, mustSay, packs, packText, verifyOverall } from '../bets-overall';
 
 const own = (text: string): Raw => ({ text, d: '2026-11-10', src: 'earnings call', url: 'https://x.test/a', own: true }), now = Date.parse('2026-12-30');
 const cat = (t: string, m: 'IN' | 'US' = 'IN') => catOf(own(t), m, 1000, 5000, now);
 const QS = ['theme', 'edge', 'growth', 'change', 'trust', 'cash', 'triple', 'trend', 'base', 'break'];
-const bet = (t: string, core = 4, co = 'pass') => ({ t, n: `${t} Limited`, ind: 'Pumps', mc: 2094, px: 10, chg: 1, adv: 5, g: 'watch', co, core, yes: 7, stage: null, stageWhy: null, theme: null, read: true, chance: null, plant: null, next: null, ch: null, mult: { same: 4.3, stress: 2.5 },
+const bet = (t: string, core = 4, co = 'pass') => ({ t, n: `${t} Limited`, ind: 'Pumps', mc: 2094, px: 10, chg: 1, adv: 5, g: 'watch', co, core, yes: 7, stage: null, stageWhy: null, theme: null, read: true, chance: null, plant: null, next: null, ch: { c: 110, ema200: 100, setup: 'NONE', trend: 'yes', buy: 'no', buyWhy: '', base: null, entry: null, toPivot: null, heavyBreak: null }, mult: { same: 4.3, stress: 2.5 },
   cats: [], fig: { sales: 56.3, eps: 71.9, roce: 31, cash: 0.99, debt: 0.03, fsc: 100, pe: 42.7, low: false, g5: 34, g5Src: 'pace' }, qs: QS.map((id) => ({ id, s: 'yes', lines: [{ s: 'yes', t: `${id} line` }] })) }) as unknown as Bet;
 
 test('a group behind the index is never called ahead of it', () => {
@@ -36,12 +36,28 @@ test('a sentence with a figure that was not in the data is taken out', () => {
 });
 test('the answer is checked: unknown company, invented quote, double name, no risk', () => {
   const bets = [bet('ZED'), bet('ABC')], p = packs(bets, { ZED: { raw: [own('We commissioned the new pump plant with 40,000 units a year in October.')] } }, 'IN');
-  const row = (ticker: string, o = {}) => ({ ticker, why: 'The new plant runs and sales grew 56%.', risk: 'One customer may leave.', prove: 'Fill the plant.', source: 1, quote: 'commissioned the new pump plant', ...o });
-  const a = verifyOverall({ best: [row('NOPE'), row('zed'), row('ZED'), row('ABC', { source: 1 }), row('ABC', { risk: '' })], out: [{ ticker: 'ZED', why: 'x' }], overall: 'Many are strong.' }, p, bets);
+  const row = (ticker: string, o = {}) => ({ ticker, why: 'The new plant runs and sales grew 56%.', risk: 'One customer may leave.', prove: 'Fill the plant.', breaks: 'The plant stands still.', change: 'A plant for 40,000 units runs since October.', source: 1, quote: 'commissioned the new pump plant', ...o });
+  const a = verifyOverall({ best: [row('NOPE'), row('zed'), row('ZED'), row('ABC', { source: 1, change: 'A new pump plant runs.', breaks: '' }), row('ABC', { risk: '' })], out: [{ ticker: 'ZED', why: 'x' }], overall: 'Many are strong.' }, p, bets);
   assert.deepEqual(a.best.map((x) => x.t), ['ZED', 'ABC']);
   assert.equal(a.best[0].quote?.url, 'https://x.test/a'); assert.equal(a.best[1].quote, null, 'a quote of another company does not count');
-  assert.equal(a.out.length, 0); assert.ok(a.dropped >= 3);
+  assert.equal(a.out.length, 0); assert.equal(a.best[0].breaks, 'The plant stands still.'); assert.ok(a.dropped >= 3);
   assert.deepEqual(verifyOverall(null, p, bets).best, []);
+});
+test('only shares above the 200-day EMA are compared; without a chart it is not known', () => {
+  const low = { ...bet('LOW'), ch: { c: 99, ema200: 100 } } as unknown as Bet, none = { ...bet('NONE'), ch: null } as unknown as Bet;
+  assert.equal(above200(low), false); assert.equal(above200(none), false);
+  assert.deepEqual(packs([bet('ABC'), low, none], null, 'IN').map((x) => x.t), ['ABC']);
+});
+test('a good company the answer forgot is named, once', () => {
+  const bets = [bet('ZED'), bet('ABC')], p = packs(bets, null, 'IN'), must = mustSay(bets, p, 'IN'); assert.deepEqual(must, ['ZED', 'ABC']);
+  assert.match(String(bodyOf(p, (s) => s, must).messages[0].content), /MUST BE NAMED: ZED, ABC/);
+  const a = verifyOverall({ best: [], out: [{ ticker: 'ZED', why: 'Growth comes from one order.' }], overall: '' }, p, bets, must);
+  assert.deepEqual(a.out.map((x) => x.t), ['ZED', 'ABC']); assert.match(a.out[1].why, /^Not weighed by the AI/);
+});
+test('buy level and stop come from the chart rules, never without a base', () => {
+  assert.deepEqual([levelsOf(bet('A'), 'IN').buy, levelsOf(bet('A'), 'IN').stop], ['No buy level today. Wait for a new base.', null]);
+  const f = { ...bet('B'), ch: { ...bet('B').ch, setup: 'FORMING', base: { pivot: 2270.3, name: 'Flat base' }, entry: { from: 2270.3, to: 2338.41, trigger: 2270.3, stop: 2145.7, risk: 5.5, size: 9 } } } as unknown as Bet, l = levelsOf(f, 'IN');
+  assert.match(l.buy, /^Close above ₹2,270 .*not higher than ₹2,338$/); assert.equal(l.stop, '₹2,146, 5.5% under the buy level'); assert.match(l.line!, /10% above it/);
 });
 test('the overall route is for the owner only', async () => {
   const { readFileSync } = await import('node:fs'); assert.match(readFileSync('src/lib/site-auth.ts', 'utf8'), /'\/api\/v1\/bets\/overall'/); assert.ok(BETS_V >= 8);

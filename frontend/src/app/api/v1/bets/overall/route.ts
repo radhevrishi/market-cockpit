@@ -9,8 +9,8 @@ import { strongModel } from '@/lib/ai-guidance-router';
 import { kvGet, kvSet } from '@/lib/kv';
 import { rawKey, readBets } from '@/lib/bets-server';
 import type { Raw } from '@/lib/bets-catalyst';
-import type { BetMarket } from '@/lib/bets';
-import { bodyOf, overallKey, OVERALL_V, packs, TOOL, verifyOverall, type Overall } from '@/lib/bets-overall';
+import { above200, type BetMarket } from '@/lib/bets';
+import { bodyOf, mustSay, overallKey, OVERALL_V, packs, TOOL, verifyOverall, type Overall } from '@/lib/bets-overall';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,15 +20,15 @@ const jobKey = (m: BetMarket) => `${overallKey(m)}:run`;
 
 async function prepare(m: BetMarket) {
   const board = await readBets(m); if (!board) return null;
-  const raws = await kvGet<Record<string, { raw: Raw[] }>>(rawKey(m)).catch(() => null), p = packs(board.bets, raws, m), strong = strongModel(provider(), activeModel()), body = bodyOf(p, fenceDoc);
-  return { board, p, strong, body, usd: estimateCallUsd(strong ?? activeModel() ?? body.model, body) };
+  const raws = await kvGet<Record<string, { raw: Raw[] }>>(rawKey(m)).catch(() => null), p = packs(board.bets, raws, m), strong = strongModel(provider(), activeModel()), must = mustSay(board.bets, p, m), body = bodyOf(p, fenceDoc, must);
+  return { board, p, must, strong, body, usd: estimateCallUsd(strong ?? activeModel() ?? body.model, body) };
 }
 const costMemo: Partial<Record<BetMarket, { at: string; usd: number; companies: number }>> = {};
 
 export async function GET(req: Request) {
   const m = mk(new URL(req.url).searchParams.get('market')), [last, job, board] = await Promise.all([kvGet<Overall>(overallKey(m)).catch(() => null), jobState(jobKey(m)), readBets(m)]);
   if (board && costMemo[m]?.at !== board.at) { const x = await prepare(m); if (x) costMemo[m] = { at: x.board.at, usd: x.usd, companies: x.p.length }; }
-  return send({ ok: true, last, job, boardAt: board?.at ?? null, maxUsd: costMemo[m]?.usd ?? null, companies: costMemo[m]?.companies ?? null, ready: modelConfigured() });
+  return send({ ok: true, last: last?.v === OVERALL_V ? last : null, job, boardAt: board?.at ?? null, maxUsd: costMemo[m]?.usd ?? null, companies: costMemo[m]?.companies ?? null, ready: modelConfigured() });
 }
 
 export async function POST(req: Request) {
@@ -43,10 +43,10 @@ export async function POST(req: Request) {
     const r = await anthropicMessages('bets-overall', x.body, { signal: AbortSignal.timeout(240_000), ...(x.strong ? { openaiModel: x.strong } : {}), run: { promptVersion: OVERALL_V, docId: `${m}:${x.board.at}` } });
     const j: any = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, error: r.status === 402 ? 'Your monthly AI budget is used up.' : 'The AI provider refused the request. Check your usage limit.' };
-    const filed = j?.content?.find((c: any) => c?.type === 'tool_use' && c.name === TOOL)?.input, a = verifyOverall(filed, x.p, x.board.bets);
+    const filed = j?.content?.find((c: any) => c?.type === 'tool_use' && c.name === TOOL)?.input, a = verifyOverall(filed, x.p, x.board.bets, x.must);
     if (!a.best.length) return { ok: false, error: 'The answer did not pass our checks. Nothing was stored.' };
     const usd = j?.usage ? costOf(j.model ?? x.strong ?? x.body.model, j.usage) : null;
-    const out: Overall = { v: OVERALL_V, market: m, boardAt: x.board.at, session: x.board.session ?? null, at: new Date().toISOString(), listed: x.p.length, deep: x.p.filter((z) => z.docs.length).length, ...a, usd, model: j?.model ?? null, was: last ? { session: last.session, best: last.best.map((b) => b.t) } : null };
+    const out: Overall = { v: OVERALL_V, market: m, boardAt: x.board.at, session: x.board.session ?? null, at: new Date().toISOString(), listed: x.p.length, below: x.board.bets.filter((b) => !above200(b)).length, deep: x.p.filter((z) => z.docs.length).length, ...a, usd, model: j?.model ?? null, was: last ? { session: last.session, best: last.best.map((b) => b.t) } : null };
     await kvSet(overallKey(m), out, 90 * 86_400);
     return { ok: true };
   });

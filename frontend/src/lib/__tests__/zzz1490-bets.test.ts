@@ -92,7 +92,8 @@ test('zzz1492: a signal first, then the higher chance; a dead base is never "clo
   assert.match(waitFor(c({ heavyBreak: '2026-12-15' })), /15 Dec.*new base/); assert.ok(missing(near).includes('Entry') || missing(near).length > 0);
 });
 test('zzz1492: the chance on the page is the measured one', () => {
-  for (const m of ['IN', 'US'] as const) { const x = chanceStudy(m)!; assert.ok(x.shares > 300); assert.ok(x.after['60'].n > 100); }
+  for (const m of ['IN', 'US'] as const) { const x = chanceStudy(m)!; assert.ok(x.shares > 300); assert.ok(x.after['60'].n >= 90);   // zzz1503c: the signal asks for buyers on the test day, so there are fewer cases
+    }
   assert.equal(chanceKey('yes', 'FORMING', -2, false), 'yes|near'); assert.equal(chanceKey('yes', 'FORMING', -2, true), 'yes|heavy'); assert.equal(chanceOf('IN', null), null);
 });
 

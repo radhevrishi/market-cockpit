@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'fs';
 import { chanceKey } from '../../src/lib/bets-chance';
 const dir = process.argv[2], L = readdirSync(dir).filter((f) => /^chance-\d+\.jsonl$/.test(f)).flatMap((f) => readFileSync(`${dir}/${f}`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
 const med = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; }, r1 = (v: number) => Math.round(v * 10) / 10;
-const out: any = { made: '2026-12-29' };
+const out: any = { made: '2026-12-30' };
 for (const m of ['IN', 'US']) {
   const S = L.filter((x) => x.m === m), T: Record<string, { n: number; s: Set<string>; h20: number; n60: number; h60: number }> = {};
   const byDay = new Map<string, any[]>(); let lo = '9', hi = '0';

@@ -174,7 +174,7 @@ export function answer(x: BetIn): Bet {
 /** an entry signal stands today, in an uptrend that is at least building */
 export const signalNow = (b: Bet) => b.ch?.buy === 'yes' && !b.ch.heavyBreak && !DEAD.includes(b.ch.setup) && b.ch.trend !== 'no' && b.co !== 'fail';
 /** "Closest to a buy": the signal is there, or the measured chance within 20 sessions is at least four times the usual one (see bets-chance), and the company has no "no". */
-export const CLOSE_P: Record<BetMarket, number> = { IN: 8, US: 4 };
+export const CLOSE_P: Record<BetMarket, number> = { IN: 4, US: 3 };
 /** no entry can come from this base. A breakout that fell back is not dead: with the uptrend intact it often tries again (measured). */
 export const DEAD = ['NONE', 'REJECTED', 'MISSED', 'FAILED', 'LATE'];
 export const isClose = (b: Bet, m: BetMarket) => b.co !== 'fail' && (signalNow(b) || (!!b.ch?.base && b.ch.toPivot != null && !b.ch.heavyBreak && b.ch.trend !== 'no' && !DEAD.includes(b.ch.setup) && (b.chance?.p20 ?? 0) >= CLOSE_P[m]));
@@ -184,6 +184,18 @@ export const missing = (b: Bet) => b.qs.filter((q) => q.s !== 'yes').map((q) => 
 export function order(a: Bet, b: Bet): number {
   const g = (x: Bet) => (x.g === 'buy' ? 0 : x.co === 'fail' ? 3 : signalNow(x) ? 1 : 2);
   return g(a) - g(b) || (b.chance?.p20 ?? -1) - (a.chance?.p20 ?? -1) || b.yes - a.yes || Math.abs(a.ch?.toPivot ?? 99) - Math.abs(b.ch?.toPivot ?? 99) || a.t.localeCompare(b.t);
+}
+/** The owner's line (30 Dec 2026): the last close above the 200-day EMA, the exponential average. Without a chart it is not known, so it does not pass. */
+export const above200 = (b: Pick<Bet, 'ch'>) => b.ch != null && b.ch.ema200 > 0 && b.ch.c > b.ch.ema200;
+/** Buy level and stop by the site's chart rules, and the 200-day EMA. No base = no level, never an invented one. */
+export function levelsOf(b: Bet, m: BetMarket): { buy: string; stop: string | null; line: string | null } {
+  const c = b.ch, p = (v: number) => (m === 'IN' ? '₹' : '$') + v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { minimumFractionDigits: v < 1000 ? 2 : 0, maximumFractionDigits: v < 1000 ? 2 : 0 });
+  const line = c && c.ema200 > 0 ? `${p(c.ema200)}; the price ${p(c.c)} is ${Math.abs(Math.round((c.c / c.ema200 - 1) * 100))}% ${c.c >= c.ema200 ? 'above' : 'below'} it` : null;
+  if (!c?.base || !c.entry || c.heavyBreak || c.trend === 'no' || ['NONE', 'REJECTED', 'MISSED', 'FAILED', 'LATE'].includes(c.setup)) return { buy: `No buy level today. ${waitFor(b)}`, stop: null, line };
+  const e = c.entry, stop = `${p(e.stop)}, ${f1(e.risk)}% under the buy level`, piv = p(c.base.pivot);
+  const buy = c.setup === 'RETEST' || c.setup === 'EMA50' ? (c.buy === 'yes' ? `Above ${p(e.trigger)}, not higher than ${p(e.to)}` : `${p(e.trigger)}, the high of the last test day, but only after a day that confirms it. The last one did not: ${(c.sig?.miss ?? []).join(', ') || c.buyWhy}`)
+    : c.setup === 'FORMING' ? `Close above ${piv} on 1.5 times the usual volume, not higher than ${p(e.to)}` : c.buy === 'yes' ? `Now, not higher than ${p(e.to)}` : `Between ${piv} and ${p(e.to)}, not confirmed yet. ${c.buyWhy}`;
+  return { buy, stop, line };
 }
 /** What would move a watched company on: said in one line. */
 export function waitFor(b: Bet): string {
@@ -215,4 +227,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 8;
+export const BETS_V = 9;
