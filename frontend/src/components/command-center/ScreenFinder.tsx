@@ -2,6 +2,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 export type ScreenChoice={id:string;name:string;group:string;num?:string;hint?:string;live?:boolean;run:()=>void};
 const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+/** zzz1505: how many screens stand in the row under the title (starred first, then recent, then the usual ones) */
+const SHORTCUTS=7;
 const storage='mc:screen-finder:v1:';
 function load(key:string):string[]{
   try{const x=JSON.parse(localStorage.getItem(storage+key)||'[]');return Array.isArray(x)?x.filter(v=>typeof v==='string'):[]}catch{return []}
@@ -25,7 +27,7 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
   const options=useMemo(()=>Array.from(new Map([...choices].reverse().map(c=>[c.id,c] as const)).values()).reverse(),[choices]);
   const index=useMemo(()=>open?new Map(options.map(c=>[c.id,normalize([c.num,c.name,c.group,c.hint,c.live?'live':''].join(' '))])):null,[options,open]);
   const byId=(ids:string[])=>ids.map(id=>options.find(c=>c.id===id)).filter((v):v is ScreenChoice=>!!v);
-  const shortcuts=byId([...new Set([...stars,...recent,...quick])]).filter(c=>c.id!==current).slice(0,5);
+  const shortcuts=byId([...new Set([...stars,...recent,...quick])]).filter(c=>c.id!==current).slice(0,SHORTCUTS);
   function choose(c:ScreenChoice){
     const next=[c.id,...recent.filter(id=>id!==c.id)].slice(0,6);
     setRecent(next);save('-recent',next);show(false);query('');filter('All');c.run();
