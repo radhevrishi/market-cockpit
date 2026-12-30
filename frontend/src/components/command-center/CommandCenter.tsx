@@ -12,6 +12,7 @@ import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {useKept} from '@/lib/use-kept';
+import {quarterlySales,salesPass,salesText} from '@/lib/command-center/sales-growth';
 import {hiddenSort,views,type View,validView,tablePrice,change as pct,compareValues,quoteState} from '@/lib/command-center/result-table';
 import {VolumeCell,PatternCell,TableGuide,ReturnCell,resultStyle} from './ResultCells';
 import NavLink from '@/components/NavLink';
@@ -514,7 +515,10 @@ export default function CommandCenter() {
     }
     return { keep, under, stretched, waiting };
   }, [listed, lines, marketRowsByTicker, portfolio, shortScreen]);
-  const result = gated.keep;
+  const [salesOnly,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
+  const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
+  const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
+  const result=sales?.matches??gated.keep;
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
   // ── active symbol + charts ──
@@ -588,7 +592,7 @@ export default function CommandCenter() {
   const rowQuery=lookup.key===lookupKey&&!otherSetups?lookup.text:'';
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const ibdCard = (ticker: string) => ibdRanks.get(ticker) ?? ibdComparison?.byTicker.get(ticker);
-  const sortVal = (r: ScreenRow, k: string): number | string | null => (k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
+  const sortVal = (r: ScreenRow, k: string): number | string | null => (k==='salesYoY'?salesOf(r):k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
     const query=(otherSetups?otherSearch:rowQuery).trim().toLowerCase();
     const base = result.filter(r =>
@@ -612,18 +616,18 @@ export default function CommandCenter() {
 
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
+  }, [salesOf,rowQuery, vcpLive, result, sort, ranks, buyOf, minBuy, groups, topGroups, reviewFilter, reviewMap, review.decisions, m, bothStrong, noDanger, businessOf, convergenceOf, convergence, techOnly, techKeys, volumeReports, tableVolume, volumeCut, otherSetups, otherSearch, noMarketFilters, ibdRanks, ibdComparison, ibdReferenceByTicker, stageOf]);
   const selectable = (row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t));
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
     if (!sym && row) setSym({ t: row.t, m });
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker]);
-  const whyScope = useMemo(() => JSON.stringify([L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
-    [L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
+  const whyScope = useMemo(() => JSON.stringify([salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
+    [salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
   // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
   const whyCheck = (text: string): WhyAnswer => {
     // lists such as the portfolio also show companies the snapshot does not have
-    const f = findCompany([...(rows ?? []), ...sorted.filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t)))], text, r => ({ t: r.t, n: r.n }));
+    const f = findCompany([...(rows ?? []), ...gated.keep.filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t)))], text, r => ({ t: r.t, n: r.n }));
     if (f.kind === 'many') return chooseAnswer(text, f.rows.map(r => ({ t: r.t, n: r.n })));
     if (f.kind === 'none') return absentAnswer(text, `No company in our ${m === 'IN' ? 'India' : 'USA'} data matches this. Check the ticker or the market.`);
     const r0 = f.row, key = normalizeDecisionSymbol(r0.t);
@@ -636,6 +640,10 @@ export default function CommandCenter() {
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
     if (!portfolio) steps.push(...(ccScreen || shortScreen ? [] : [underStep(line)]), stretchStep(line));
+    if(salesOnly){
+      const value=salesOf(r0);
+      steps.push({label:'Quarterly sales YoY > 20%',ok:salesPass(value),detail:fin(value)?value+'%':'Quarterly sales growth unavailable'});
+    }
     if (ccScreen?.live) steps.push({ label: 'Price used', ok: null, detail: byLive && liveNow?.q[`${m}:${r0.t}`] ? 'live' : `last screener build${byLive ? '; the list itself uses live prices' : ''}` });
     const st = review.record(r0.t).status, flag = reviewMap[reviewId(m, r0.t)]?.flag;
     if (!reviewMatches(reviewFilter, st, flag)) steps.push({ label: 'Your review filter', ok: false, detail: st === 'REJECTED' ? 'you rejected this company' : 'another review status is chosen' });
@@ -654,7 +662,7 @@ export default function CommandCenter() {
   const pageCount = Math.max(1, Math.ceil(sorted.length / OTHER_PAGE_SIZE));
   const page = Math.min(otherPage, pageCount - 1);
   const firstRow = paged ? page * OTHER_PAGE_SIZE : 0;
-  useEffect(() => { setOtherPage(0); if(listRef.current) listRef.current.scrollTop=0; }, [rowQuery, m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
+  useEffect(() => { setOtherPage(0); if(listRef.current) listRef.current.scrollTop=0; }, [salesOnly,stageOf,rowQuery, m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
   const th = (k: string, label: string, num = true, tip = 'Sort (click again to flip)') => (
     <th className={k==='t'?'rt-name':num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title={tip} onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -959,6 +967,15 @@ export default function CommandCenter() {
           {desk!==null && <ReviewDesk initial={desk} market={m} stamp={priceAt} close={()=>setDesk(null)}
             pick={t=>{setDesk(null);setSym({t,m});showChart()}} rows={reviewRows}/>}
           <div className="mc-cc-count">
+            <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Latest reported quarter vs the same quarter last year. Exactly 20% and unknown growth are excluded. Applies across stock screens.">
+              <input type="checkbox" checked={salesOnly} onChange={e=>{
+                const enabled=e.target.checked;
+                setSalesOnly(enabled);
+                if(enabled&&sym&&!sorted.some(r=>r.t===sym.t&&salesPass(salesOf(r))))setSym(null);
+                if(!enabled&&sort?.k==='salesYoY')setSort(null);
+              }}/> Sales YoY &gt; 20% · quarterly
+            </label>
+            {sales&&rows&&<span className="dim" role="status">{sales.matches.length} of {gated.keep.length} pass sales · {sales.missing} unknown</span>}
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
             {rows && !portfolio && <span className="dim" title={`On every screen here, both markets: no company below its 200-day EMA, and none that is ${STRETCH_TEXT}. Far above only one of the two lines stays. A new listing without a 200-day line stays and is marked. Your portfolios show every holding, and the two short-selling screens show shares below the line.`}>· {shortScreen ? 'short-selling screen: shares below the 200-day EMA are shown' : 'only above the 200-day EMA, not stretched'}{leftOut ? ` (left out: ${leftOut})` : ''}</span>}
@@ -1007,10 +1024,10 @@ export default function CommandCenter() {
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if((e.target as HTMLElement).closest("button"))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}>{rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {salesOnly&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No sales matches {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear sales filter</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
-                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
+                <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}{salesOnly&&th('salesYoY','Sales YoY',true,'Latest quarter vs the same quarter last year')}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
                   {th('buy','Buy score')}{th('px','Price')}{th('chg','Today')}
                   {timing&&<>{th('volumeQuality','Volume',true,'Volume score out of 100')}{th('ctrS','VCP',true,'Contraction score out of 100')}</>}
                   {quality&&<>{th('business','Business')}{th('fsc','Forensic')}</>}
@@ -1044,6 +1061,7 @@ export default function CommandCenter() {
                             {review.record(r.t).note&&<small>NOTE</small>}
                           </div>
                         </td>
+                        {salesOnly&&<td className="n up" title="Quarterly sales growth year over year">{salesText(salesOf(r))}</td>}
                         {leadScreen && trendColumns.map(key => <td key={key} className="n" title={key === 'mybS' ? mybTip(r.mybP) : undefined} style={key === 'mybS' ? { fontWeight: 700 } : undefined}>{mybCell(r, key) ?? cellText(r[key], fieldOf(key)?.unit ?? 'num', m, key)}</td>)}
                         {newSetups && <td>{(recentByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).slice(0, 1).map(h => (
                           <div key={h.source} title={h.date + ' · ' + (h.basis === 'evidence' ? 'Dated evidence' : 'First observed')}>{h.date.slice(5)} · {sourceNames.get(h.source) ?? h.source}</div>

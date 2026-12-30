@@ -43,7 +43,8 @@ test('a company outside the screener data gets its lines from its chart; a live 
 test('the page applies the rule to every list except the two portfolios', () => {
   const s = readFileSync(join(__dirname, '../../components/command-center/CommandCenter.tsx'), 'utf8');
   assert.match(s, /if \(portfolio\) \{ keep\.push\(r\); continue; \}/);
-  assert.match(s, /const result = gated\.keep;/);
+  assert.match(s, /salesOnly\s*\?\s*quarterlySales\(gated\.keep,\s*salesOf\)\s*:\s*null/);
+  assert.match(s, /const result\s*=\s*sales\?\.matches\s*\?\?\s*gated\.keep;/);
 });
 test('the short-selling screens are the one exception, and every one of them is covered', () => {
   const shorts = BUILT_IN_SCREENS.filter((s) => /\bshorts?\b/i.test(s.name)).map((s) => `ss:${s.id}`);
