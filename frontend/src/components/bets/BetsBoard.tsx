@@ -1,9 +1,12 @@
 'use client';
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
+import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
+import {lane,lanes,projectStats,projectsOf,annualHurdleGap} from '@/lib/decision-review';
+import {useReviewPins} from '@/lib/use-review-pins';
 import { hurdle, nearPivot, refreshMs } from '@/lib/review-tools';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DEAD, HAND, isClose, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { DEAD, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
@@ -14,13 +17,7 @@ import { BetsProof, BetsRules } from './BetsProof';
 type View = 'list' | 'proof' | 'rules';
 type Show = 'all' | 'cat' | 'pass' | 'up' | 'near' | 'early';
 const MARK: Record<St, string> = { yes: '✓', part: '~', no: '✕', '?': '?' }, WORD: Record<St, string> = { yes: 'yes', part: 'partly', no: 'no', '?': 'not known' };
-const GROUPS: Array<{ id: string; name: string; what: string; of: (b: Bet, m: BetMarket) => boolean }> = [
-  { id: 'buy', name: 'Every rule met', what: 'company, trend, base and entry', of: (b) => b.g === 'buy' },
-  { id: 'close', name: 'Closest to a buy', what: 'entry signal today, or a high chance of one soon, and no answer about the company is no (a weak tailwind alone shuts nobody out)', of: (b, m) => b.g !== 'buy' && isClose(b, m) },
-  { id: 'pass', name: 'Company passes, chart not ready', what: 'growth, accounts, cash and the 3x path are all yes', of: (b, m) => b.co === 'pass' && b.g !== 'buy' && !isClose(b, m) },
-  { id: 'open', name: 'Company partly proven, chart not ready', what: 'no answer is no (a weak tailwind alone shuts nobody out), at least two of the four main ones are yes', of: (b, m) => b.co === 'open' && !isClose(b, m) },
-  { id: 'ignore', name: 'Leave alone', what: 'the chart gives a signal, the company fails', of: (b) => b.g === 'ignore' },
-];
+const GROUPS=lanes.map(([id,name,what])=>({id,name,what,of:(b:Bet,m:BetMarket)=>lane(b,m)===id}));
 const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['cat', 'With a catalyst'], ['pass', 'Company passes'], ['up', 'In an uptrend'], ['near', 'Base within 10% of the pivot'], ['early', 'Stage 3 or 4']];
 const sg = (v: number | null | undefined) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
@@ -72,7 +69,7 @@ export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
 }
 
 function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
-  const [note, setNote] = useState(own?.note ?? ''), c = b.ch, p = b.plant;
+  const [note, setNote] = useState(own?.note ?? ''), c = b.ch;
   const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
     {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
@@ -85,14 +82,14 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     <div>
       <h3>The chart</h3>{qs('chart')}
       <h3>Entry plan</h3>
-      {c?.entry && c.base ? <><dl className="rb-kv num">
+      {c?.entry && c.base && !['reset','avoid'].includes(lane(b,m)) && c.entry.trigger<=c.entry.to ? <><dl className="rb-kv num">
         <dt>Price now</dt><dd>{px(c.c, m)}</dd>
         <dt>Pivot ({c.base.name.toLowerCase()})</dt><dd>{px(c.base.pivot, m)}</dd>
         {(c.setup === 'RETEST' || c.setup === 'EMA50') && <><dt>Buy above the high of that day</dt><dd>{px(c.entry.trigger, m)}</dd></>}<dt>Buy only up to</dt><dd>{px(c.entry.to, m)}</dd>
         <dt>Stop, low of the four days before</dt><dd className={c.entry.risk > 8 ? 'dn' : ''}>{px(c.entry.stop, m)} ({c.entry.risk}%)</dd>
         <dt>Position at 0.5% risk</dt><dd>{c.entry.risk > 8 ? 'none, stop too far' : `${c.entry.size}% of your money`}</dd>
         <dt>Volume Score</dt><dd>{c.sig?.score ?? '–'}</dd>
-      </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">No plan without a base.</p>}
+      </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">No valid plan for this setup.</p>}
       {c && <><h3>If you own it</h3><p className="sm" style={{ margin: '0 0 12px' }}>Exit line now: {c.line.ema}-day average at {px(c.line.v, m)}, price {sg(c.line.pct)} from it.{c.ext >= 25 ? ' More than 25% above the 200-day average, so the faster line counts.' : ''} The Exits page watches it with your sell rule.</p></>}
     </div>
     <div>
@@ -100,8 +97,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
       {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
-      {p && <><h3>New plant</h3><dl className="rb-kv"><dt>Stage</dt><dd>{p.stage}</dd>{p.product && <><dt>Product</dt><dd>{p.product}</dd></>}{p.amount && <><dt>Cost</dt><dd>{p.amount}</dd></>}{p.size && <><dt>Size</dt><dd>{p.size}</dd></>}{p.due && <><dt>Due</dt><dd>{p.due}</dd></>}{p.use != null && <><dt>Plants in use</dt><dd>{Math.round(p.use)}%</dd></>}{p.delays > 0 && <><dt>Delays</dt><dd className="dn">{p.delays}</dd></>}</dl>
-        <p className="sm mut" style={{ margin: '0 0 12px' }}>Last word {day(p.date)}{p.url && /^https?:\/\//.test(p.url) ? <>, <a href={p.url} target="_blank" rel="noopener noreferrer">source</a></> : null}. Installed is not the same as approved by the buyer, producing and shipped.</p></>}
+      <ProjectList b={b}/>
       <h3>Your note</h3>
       <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
       <div className="rb-lk" style={{ marginTop: 10 }}>
@@ -147,10 +143,10 @@ function Comparison({items,m,remove}:{items:Bet[];m:BetMarket;remove:(t:string)=
     ['Required EPS CAGR',b=>num(hurdle(b.fig.pe,target,years,Math.min(ceiling,b.fig.pe??0)),'%')],
     ['5Y EPS assumption',b=>num(b.fig.g5,'%')],['Stop distance',b=>num(b.ch?.entry?.risk,'%')],
     ['Assumption source',b=>b.fig.g5Src==='guided'?'Guidance-based':b.fig.g5Src==='pace'?'Recent pace':'—'],
-    ['Plant stage',b=>b.plant?.stage||'—'],['Capex',b=>b.plant?.amount||'—'],
-    ['Capacity added / planned',b=>b.plant?.size||'—'],['Utilisation',b=>num(b.plant?.use,'%')],
-    ['Due',b=>b.plant?.due||'—'],['Reported delays',b=>b.plant?String(b.plant.delays):'—'],
-    ['Plant evidence date',b=>b.plant?.date||'—'],['Forensic score',b=>num(b.fig.fsc)],
+    ['Projects',b=>String(projectStats(b).count)],['First project stage',b=>b.plant?.stage||'—'],['First project capex',b=>b.plant?.amount||'—'],
+    ['First project size',b=>b.plant?.size||'—'],['Known utilisation',b=>projectStats(b).utilisation],
+    ['First due date',b=>b.plant?.due||'—'],['Projects with delays',b=>b.plant?String(projectStats(b).delayed):'—'],
+    ['First project date',b=>b.plant?.date||'—'],['Forensic score',b=>num(b.fig.fsc)],
     ['Company papers',b=>b.read?'Read':'Pending'],['Evidence to find',b=>missing(b).join(', ')||'—'],
   ];
   return <section className="bx-compare"><div className="bx-line"><strong>Compare · {items.length}/3</strong>
@@ -182,15 +178,21 @@ const BX=`
 
 function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
-  const [lens,setLens]=useState('');
+  const [lens,setLens]=useState(''),[section,setSection]=useState(''),[classic,setClassic]=useState(false);
+  const {pin,pins,error}=useReviewPins(m);
+  const [pinned,onlyPins]=useState(false);
+  const absent=pins.filter(t=>!d.bets.some(b=>b.t===t));
+  const plants=d.bets.flatMap(projectsOf);
+  const multi=d.bets.some(b=>b.projects!=null);
+
   const lenses:[string,(b:Bet)=>boolean][]=[
-    ['New plant',b=>!!b.plant],['Utilisation reported',b=>b.plant?.use!=null],
-    ['Plant delays',b=>(b.plant?.delays??0)>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
-    ['5Y model ≥3× at stressed P/E',b=>(b.mult?.stress??-1)>=3],['Papers pending',b=>!b.read]
+    ['Plant tracked',b=>projectsOf(b).length>0],['Utilisation known',b=>projectStats(b).known>0],['Utilisation missing',b=>projectStats(b).known<projectStats(b).count],
+    ['Delay recorded',b=>projectStats(b).delayed>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
+    ['3× hurdle covered',b=>(annualHurdleGap(b)??-Infinity)>=0],['Volume unconfirmed',b=>b.ch?.sig?.ok===false],['Papers pending',b=>!b.read]
   ];
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
-  useEffect(()=>{const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},[]);
+  useEffect(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},[]);
   const st=chanceStudy(m), s=q.trim().toLowerCase();
   const themes=useMemo(()=>{
     const map=new Map<string, {count:number;pass:number;cat:number}>();
@@ -200,41 +202,54 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   },[d]);
   const baseRows=(()=>{
     const out=d.bets.map(b=>withMarks(b,own.of(b.t))).filter(b=>linked?b.t.toUpperCase()===linked:
-      (!theme||(b.theme||b.ind)===theme)&&(!s||[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase().includes(s))
+      (!pinned||pins.includes(b.t))&&(!theme||(b.theme||b.ind)===theme)&&(!s||[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase().includes(s))
       && (show==='all'||(show==='cat'?b.cats.length>0:show==='pass'?b.co==='pass':show==='up'?b.ch?.trend==='yes':show==='early'?b.stage===3||b.stage===4:nearPivot(b.ch?.setup,b.ch?.toPivot))));
-    const value=(b:Bet)=>order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
+    const value=(b:Bet)=>order==='gap'?annualHurdleGap(b):order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
     if(order!=='default')out.sort((a,b)=>{const x=value(a),y=value(b);return x==null?(y==null?0:1):y==null?-1:order==='risk'?x-y:y-x});
     return out;
   })();
   const activeLens=lenses.find(([k])=>k===lens);
-  const rows=activeLens?baseRows.filter(activeLens[1]):baseRows;
-  const clear=()=>{setLens('');setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
+  const scoped=activeLens?baseRows.filter(activeLens[1]):baseRows;
+  const rows=section?scoped.filter(b=>lane(b,m)===section):scoped;
+  const clear=()=>{setSection('');onlyPins(false);setLens('');setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
   const chosen=picks.map(t=>d.bets.find(b=>b.t===t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
-    <style>{BX}</style>{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
+    <style>{BX+evidenceCSS}</style>
+    {error&&<p role="alert">Browser storage unavailable. Pins could not be saved.</p>}
+    {!linked&&<><div className="eb-lanes" role="group" aria-label="Review stage">
+      <button aria-pressed={!section} onClick={()=>setSection('')}>All results<b>{scoped.length}</b></button>
+      {GROUPS.map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{scoped.filter(b=>g.of(b,m)).length}</b></button>)}</div>
+    <div className="bx-line"><button aria-pressed={!classic} onClick={()=>setClassic(false)}>Evidence</button><button aria-pressed={classic} onClick={()=>setClassic(true)}>Original list</button>
+    <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {pins.length}</button>
+    <span className="mut sm">{multi?'Projects':'Prior snapshot · first project only'} · {plants.length} tracked · {plants.filter(p=>p.use!=null).length} with utilisation · {plants.filter(p=>p.delays>0).length} with delay records</span></div>
+    {pinned&&absent.length>0&&<div className="bx-line">Outside this session’s list {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
     {linked?<div className="bx-line"><strong>{linked} · {rows.length?'From Command Center':'Outside this session’s Bets list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
-    <div className="bx-line"><strong>Theme breadth</strong><span className="sm mut">Listed companies only · teal = company passes · grey = remaining</span>
+    <details><summary style={{cursor:"pointer"}}>Theme breadth · {theme||themes.length+" groups"}</summary><div className="bx-line"><strong>Theme breadth</strong><span className="sm mut">Listed companies only · teal = company passes · grey = remaining</span>
       <select aria-label="Theme or industry" value={theme} onChange={e=>setTheme(e.target.value)}><option value="">All themes and industries</option>{themes.map(([k,v])=><option key={k} value={k}>{k} ({v.count})</option>)}</select></div>
     <div className="bx-themes">{themes.slice(0,6).map(([k,v])=><button key={k} aria-pressed={theme===k} onClick={()=>setTheme(theme===k?'':k)}><strong>{k}</strong>
-      <span><i style={{width:100*v.pass/v.count+'%',background:'#13877d'}}/></span><small>{v.pass}/{v.count} pass · {v.cat} with catalysts</small></button>)}</div>
+      <span><i style={{width:100*v.pass/v.count+'%',background:'#13877d'}}/></span><small>{v.pass}/{v.count} pass · {v.cat} with catalysts</small></button>)}</div></details>
     <div className="bx-line"><input style={{minWidth:0,flex:"1 1 190px",padding:8,borderRadius:7,border:"1px solid #879cab66"}} type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Company, industry, catalyst" aria-label="Find a company"/>
       <select value={show} onChange={e=>setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id,t])=><option key={id} value={id}>{t}</option>)}</select>
-      <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Original order'],['yes','Yes answers ↓'],['sales','Sales growth ↓'],['roce','ROCE ↓'],['cash','Cash conversion ↓'],['stress','5Y stressed multiple ↓'],['risk','Stop distance ↑']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
+      <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Original order'],['gap','3× gap ↓'],['yes','Yes answers ↓'],['sales','Sales growth ↓'],['roce','ROCE ↓'],['cash','Cash conversion ↓'],['stress','5Y stressed multiple ↓'],['risk','Stop distance ↑']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
       <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} · sorted within groups</span></div>
     <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k,fn])=><button key={k} aria-pressed={lens===k} onClick={()=>setLens(lens===k?'':k)}>{k} · {baseRows.filter(fn).length}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
     {!rows.length&&!linked&&<p>No companies match these filters. Reset filters to see the full list.</p>}
-    {st && <p className="sm bt-exp"><b>Chance</b> is how often a share in the same chart position gave an entry signal within 20 trading days, measured on {st.shares} companies since 2023 (usual: {st.all20}%). It is not the chance of a profit: {st.after['60'].up}% of those entries were higher after 60 days, against {st.after['60'].upAll}% of all shares. The chart gives a price and a stop, the company has to earn the gain.</p>}
+    {!classic&&<p className="mut sm">Core = growth, trust, cash and the 3× test. Chart = trend, base and entry. The 5-year scenario caps exit P/E at the lower of 25 and current P/E. Gap uses the rounded EPS assumption. Missing figures show as —.</p>}
+    {classic && st && <p className="sm bt-exp"><b>Chance</b> is how often a share in the same chart position gave an entry signal within 20 trading days, measured on {st.shares} companies since 2023 (usual: {st.all20}%). It is not the chance of a profit: {st.after['60'].up}% of those entries were higher after 60 days, against {st.after['60'].upAll}% of all shares. The chart gives a price and a stop, the company has to earn the gain.</p>}
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
     <div className="rb-tbl">
-      <div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>
-      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'open' ? 25 : 40); if (!list.length && (g.id !== 'buy' || linked || lens || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
+      {classic&&<div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>}
+      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || lens || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
-        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: the rules are strict. In our test on past prices all chart rules came together on 20 of 2,890 breakouts in four years. The closest names stand below.'}</div>}
-        {list.slice(0, n).map((b) => { const k = own.of(b.t); return <Row key={b.t} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
+        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'No matches. Historical chart rules coincided on 20 of 2,890 breakouts in the reference study.'}</div>}
+        {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <div key={b.t}>
+          <EvidenceRow b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
+          {open===b.t&&<Detail b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div>}
+        return <Row key={b.t} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
     </div>
@@ -245,11 +260,10 @@ export default function BetsBoard() {
   const [m, setM] = useState<BetMarket>('IN'), [view, setView] = useState<View>('list'), { data: d, err, load } = useBets(m);
   useEffect(() => { const t = setTimeout(() => { const p = new URLSearchParams(window.location.search); if (p.get('market') === 'US') setM('US'); const v = p.get('view'); if (v === 'proof' || v === 'rules') setView(v); }, 0); return () => clearTimeout(t); }, []);
   const go = (a: BetMarket, v: View) => { setM(a); setView(v); window.history.replaceState(window.history.state, '', `/bets?market=${a}${v === 'list' ? '' : `&view=${v}`}`); };
-  const n = (id: string) => (d ? d.bets.filter((b) => GROUPS.find((g) => g.id === id)!.of(b, m)).length : 0), sigs = d ? d.bets.filter((b) => b.g !== 'buy' && isClose(b,m) && signalNow(b)).length : 0;
   return <div className="rb bt rb-page"><style>{RESULTS_CSS + BETS_CSS}</style>
     <div className="rb-top"><div><h1>Multibagger Bets</h1><p className="mut" style={{ margin: '4px 0 0', maxWidth: '78ch' }}>Your ten questions, asked of every small and mid cap: seven about the company, three about the chart.{d?.session ? ` Prices of ${day(d.session)}.` : ''}</p></div>
       <div className="rb-act">{(['IN', 'US'] as const).map((x) => <button key={x} className="rb-b" data-on={m === x ? '1' : '0'} aria-pressed={m === x} onClick={() => go(x, view)}>{x === 'IN' ? 'India' : 'USA'}</button>)}</div></div>
-    {d && <div className="rb-kpi"><div><b className="num">{n('buy')}</b><span>every rule met</span></div><div><b className="num">{n('close')}</b><span>closest to a buy{sigs ? `, ${sigs} with an entry signal` : ''}</span></div><div><b className="num">{d.bets.filter((b) => b.cats.length > 0).length}</b><span>of {d.bets.length} listed have a catalyst</span></div><div><b className="num">{d.scored.toLocaleString('en-US')}</b><span>companies checked</span></div></div>}
+    {d&&<div className="sm mut">{d.scored.toLocaleString('en-US')} checked · {d.bets.length} listed · {d.bets.filter(b=>b.cats.length).length} with catalysts · {d.bets.filter(b=>b.co==='pass').length} passed core checks · {d.session||'No price date'}</div>}
     <div className="rb-tabs" role="tablist">{([['list', 'The list'], ['proof', 'Did the rules work?'], ['rules', 'The rules']] as Array<[View, string]>).map(([id, t]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => go(m, id)}>{t}</button>)}</div>
     {view === 'proof' ? <BetsProof m={m} /> : view === 'rules' ? <BetsRules /> : d ? <>{err && <div role="alert">Refresh failed. Showing the last loaded session. <button className="rb-b" onClick={()=>load()}>Retry</button></div>}<List key={m} d={d} m={m} />
       <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''}{d.docs && d.docs.read < d.docs.of ? ` The own papers of ${d.docs.read} of ${d.docs.of} listed companies are read so far; the rest follows in the next runs.` : ''} Updated after each session.</p></>
@@ -257,4 +271,3 @@ export default function BetsBoard() {
   </div>;
 }
 export type { Group, QId };
-
