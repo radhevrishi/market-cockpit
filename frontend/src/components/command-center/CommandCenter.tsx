@@ -4,6 +4,7 @@
 // keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
 // owner's database, so the same screen opens on another device.
 import ScreenProof from '@/components/ScreenProof';
+import ScreenFinder from './ScreenFinder';
 import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -752,7 +753,7 @@ export default function CommandCenter() {
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const reviewRows = useMemo(()=>commoditiesMode ? [] : sorted.filter(selectable).map(r=>{
               const risk=readForensic(r,m), vol=volumeOf(r);
-              return {t:r.t,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
+              return {t:r.t,px:r.px,chg:r.chg,ema50:r.ema50,ema200:r.ema200,month:r.perf1M,cash:r.cp3,roce:r.roceTTM??r.roceFY,pe:r.pe,debt:r.de,sales:r.revQYoY,eps:r.epsQYoY,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
                 buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
                 volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
             }),
@@ -771,6 +772,7 @@ export default function CommandCenter() {
         <NavLink href="/charts" className="mc-mlink">Charts</NavLink>
         <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
+        <NavLink href={'/bets?market='+m} className="mc-mlink">Bets</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(trendScreen ? { screen: 'ss:' + trendScreenId(trendScreen, x) } : x === 'IN' && commoditiesMode ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
@@ -793,49 +795,28 @@ export default function CommandCenter() {
       <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
         {/* ── screener ── */}
         <section className={`mc-cc-pane${listFull ? ' full' : ''}`} aria-label="Screener">
-          <div className="mc-cc-pick">
-            <button type="button" className="mc-cc-btn mc-cc-now" aria-expanded={screensOpen} aria-controls="mc-cc-screens" onClick={() => setScreensOpen((v) => !v)}><b>{screenName}</b> <span className="dim">{screensOpen ? 'close ▴' : 'all screens ▾'}</span></button>
-            <div className="mc-cc-chips quick" role="group" aria-label="Often used screens">
-              {([[NEW_SETUPS_ID, 'New'], ['rs-stage2', 'Leaders'], ['strong-close', 'Strong closes'], [CONVERGENCE_ID, 'Prime'], [PORTFOLIO_ID, 'My book']] as const).filter(([id]) => id !== L.screen).slice(0, 4).map(([id, text]) => <button key={id} type="button" onClick={() => pickScreen(id)}>{text}</button>)}
-            </div>
-          </div>
-          <div id="mc-cc-screens" hidden={!screensOpen} className="mc-cc-chips" role="group" aria-label="Screens">
-            <button type="button" aria-pressed={newSetups} onClick={() => { save({ screen: NEW_SETUPS_ID }); setSort(null); setSym(null); }}>
-              New Stocks <small>· 7 days</small>
-            </button>
-            {CC_SCREENS.map((s) => (
-              <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => {save({ screen: s.id });setSort({k:'buy',d:-1})}}>
-                <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
-              </button>
-            ))}
-            <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>12</b> Prime Setups · All Screens</button>
-            <button type="button" aria-pressed={aiSetups} onClick={() => { save({ screen: AI_SETUPS_ID }); setSort(null); setSym(null); }}>
-              <b>13</b> AI Screeners
-            </button>
-            <button type="button" aria-pressed={otherSetups} onClick={() => { save({ screen: OTHER_SCREENERS_ID }); setSort(null); setSym(null); }}>
-              {OTHER_SCREENERS_LABEL}
-            </button>
-            <button type="button" aria-pressed={portfolio} title={m === 'IN' ? 'Your India portfolio holdings — updates when the portfolio changes' : 'Your US Portfolio Book holdings — updates when the book changes'} onClick={() => { save({ screen: PORTFOLIO_ID }); setSort(null); setSym(null); setReviewFilter('all'); }}>
-              <b>💼</b> {m === 'IN' ? 'My India Portfolio' : 'My US Portfolio'}
-            </button>
-            {SHORTLISTS.map(s => <button key={s.id} type="button" aria-pressed={shortlist?.id === s.id} onClick={() => { save({ screen: s.id }); setSort(null); setSym(null); }}>
-              <b>{s.num}</b> {s.id === 'technicals-best' ? (m === 'IN' ? 'India Technicals' : 'USA Technicals') : s.name}
-            </button>)}
-            {TREND_SCREENS.map(screen => <button key={screen.id} type="button" aria-pressed={trendScreen === screen.id}
-              onClick={() => { save({ screen: 'ss:' + trendScreenId(screen.id, m) }); setSort(null); setSym(null); }}>{screen.name}</button>)}
-            <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
-              <b>20</b> {IBD_LEADERS_NAME}
-            </button>
-            <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSort(null); }}>Commodities</button>
-          </div>
+          <ScreenFinder key={m} current={L.screen} title={screenName} market={m} open={screensOpen} show={setScreensOpen}
+            quick={[NEW_SETUPS_ID,'rs-stage2','strong-close',CONVERGENCE_ID,PORTFOLIO_ID]}
+            choices={[
+              {id:NEW_SETUPS_ID,name:'New Stocks · 7 days',group:'Discovery',run:()=>pickScreen(NEW_SETUPS_ID)},
+              {id:CONVERGENCE_ID,num:'12',name:'Prime Setups · All Screens',group:'Discovery',hint:'Cross-screen confirmation, entry risk and business quality',run:()=>pickScreen(CONVERGENCE_ID)},
+              ...CC_SCREENS.map(s=>({id:s.id,num:String(s.num),name:s.name,live:!!s.live,hint:s.plain,
+                group:[1,2,3,11].includes(Number(s.num))?'Leaders & momentum':[5,6,9].includes(Number(s.num))?'Stage & trend':'Breakouts & bases',
+                run:()=>pickScreen(s.id)})),
+              {id:IBD_LEADERS_ID,num:'20',name:IBD_LEADERS_NAME,group:'Leaders & momentum',run:()=>pickScreen(IBD_LEADERS_ID)},
+              {id:PORTFOLIO_ID,name:m==='IN'?'My India Portfolio':'My US Portfolio',group:'My research',run:()=>pickScreen(PORTFOLIO_ID)},
+              ...SHORTLISTS.map(s=>({id:s.id,num:String(s.num),name:s.id==='technicals-best'?(m==='IN'?'India Technicals':'USA Technicals'):s.name,group:'My research',run:()=>pickScreen(s.id)})),
+              ...TREND_SCREENS.map(screen=>({id:'ss:'+trendScreenId(screen.id,m),name:screen.name,group:'Trend studies',run:()=>pickScreen('ss:'+trendScreenId(screen.id,m))})),
+              {id:AI_SETUPS_ID,num:'13',name:'AI Screeners',group:'More tools',run:()=>pickScreen(AI_SETUPS_ID)},
+              {id:OTHER_SCREENERS_ID,name:OTHER_SCREENERS_LABEL,group:'More tools',run:()=>pickScreen(OTHER_SCREENERS_ID)},
+              {id:'commodities',name:'Commodities',hint:'Switches to the US workspace',group:'More tools',run:()=>{save({screen:'commodities',market:'US'});setSort(null);setSym(null)}},
+              ...RS_LENSES.map(s=>({id:s.id,name:s.label,group:'Relative strength',run:()=>pickScreen(s.id)})),
+              ...SUPPORT_LENSES.map(s=>({id:s.id,name:s.label,group:'Support entries',run:()=>pickScreen(s.id)})),
+              ...[...screenOptions.mine,...screenOptions.bi].map(s=>({id:'ss:'+s.id,name:s.name,group:screenOptions.mine.some(x=>x.id===s.id)?'My saved screens':'Stock screener',run:()=>{
+                save({screen:'ss:'+s.id});setSym(null);if(s.id===REJECT_SCANNER_ID)setReviewFilter('all');setSort({k:'buy',d:-1});
+              }}))
+            ]}/>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
-          <select className="mc-min" hidden={!screensOpen} value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders || portfolio || trendScreen ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
-            <option value="">More: any Stock Screener screen…</option>
-            {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
-            <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
-            <optgroup label="Support entries — shared Entry Desk engine">{SUPPORT_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
-            <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
-          </select>
           <div className="mc-cc-plain">
             {ibdLeaders ? <>
               {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">
@@ -1255,4 +1236,3 @@ function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): 
     return { ...x, tip: `${x.tip?.replace(/ — not in our data for this company$/, '') || x.k} — ${why}` };
   });
 }
-
