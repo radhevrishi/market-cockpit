@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
@@ -892,12 +893,15 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
     for (const e of entries) m.set(e, cbCriteriaCheck(e, filters));
     return m;
   }, [entries, filters]);
-  const notChecked = entries.filter((e) => cbCheckOf.get(e)?.state === 'unknown');
+  // Keep the full research feed available to alerts, healing, and portfolio reconciliation.
+  const gate = useTrendGate('IN');
+  const trendSymbols = useMemo(() => entries.map(e => e.ticker), [entries]);
+  const trendEntries = useMemo(() => entries.filter(e => gate.pass(e.ticker)), [entries, gate.pass]);
   // zzz827 — "Why N names are hidden": per criterion and per name, from the
   // same probes the filter uses. Built only when the panel is opened.
   const [showHidden, setShowHidden] = useState(false);
-  const hiddenReport = useMemo(() => (showHidden ? buildHiddenReport(entries, filters) : null), [showHidden, entries, filters]);
-  const hiddenCount = useMemo(() => entries.filter((e) => cbCheckOf.get(e)?.state === 'fail').length, [entries, cbCheckOf]);
+  const hiddenReport = useMemo(() => (showHidden ? buildHiddenReport(trendEntries, filters) : null), [showHidden, trendEntries, filters]);
+  const hiddenCount = useMemo(() => trendEntries.filter((e) => cbCheckOf.get(e)?.state === 'fail').length, [trendEntries, cbCheckOf]);
   const mktCapExcludedCount = useMemo(() => (filters.mktCapMin == null ? 0
     : entries.filter((e) => typeof (e as any).market_cap_cr === 'number' && (e as any).market_cap_cr < (filters.mktCapMin as number)).length), [entries, filters.mktCapMin]);
   // zzz827 — what this tab lists under its criteria, for Portfolio
@@ -924,7 +928,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
   }, [savedBook, entries]);
 
   // Apply filters + optional PEAD sort
-  let filteredEntries = entries.filter((e) => cbCheckOf.get(e)?.state !== 'fail');
+  let filteredEntries = trendEntries.filter((e) => cbCheckOf.get(e)?.state !== 'fail');
   if (filters.sortByPead) {
     filteredEntries = [...filteredEntries].sort((a, b) => peadScore(b).score - peadScore(a).score);
   }
@@ -963,6 +967,15 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
   const presetOnForMarks = isIndiaPresetActive(filters);
   const markRes = applyCbMarks(filteredEntries, { markOf: (e) => markReader(e.ticker).mark, presetOn: presetOnForMarks, showRejected, filter: markFilter });
   filteredEntries = markRes.visible;
+  const notChecked = filteredEntries.filter(e => cbCheckOf.get(e)?.state === 'unknown');
+  const resetResearch = () => {
+    setFilters(FILTER_DEFAULT);
+    setEmOnly(false);
+    setOnRadarOnly(false);
+    setCheapStrong(false);
+    setMarkFilter('all');
+    setShowRejected(false);
+  };
   const exportEntries = markRes.exportRows;
   const isDimmed = (e: ConvictionEntry) => markReader(e.ticker).mark === 'rejected';
   const markSlotFor = (e: ConvictionEntry, variant: 'card' | 'row' = 'card') => {
@@ -1023,6 +1036,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
         padding: '40px 24px', textAlign: 'center',
         backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-border-2)', borderRadius: 12,
       }}>
+        <TrendControl gate={gate} symbols={trendSymbols} />
         <div style={{ fontSize: 32, marginBottom: 10 }}>🏆</div>
         <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--mc-text-0)', margin: '0 0 6px' }}>
           Conviction Beats — empty
@@ -1126,6 +1140,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <TrendControl gate={gate} symbols={trendSymbols} />
       {/* ── ADDITIVE zzzUP3 — Regime strip. Thin market-breadth banner. Frames
           how aggressively to add given current breadth. Hidden on fetch fail. */}
       {regime && (() => {
@@ -1211,14 +1226,14 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                 hiding the data. */}
             {filteredEntries.length === 0 && entries.length > 0 && (
               <button
-                onClick={() => setFilters(FILTER_DEFAULT)}
-                title="Resets every filter (Sales/PAT/EPS/OP-Lev/PEAD/Guidance/Quarter/FY/date range)"
+                onClick={resetResearch}
+                title="Clear research and review filters. Use the separate EMA control to change trend eligibility."
                 style={{
                   padding: '3px 9px', fontSize: 10, fontWeight: 800,
                   background: 'color-mix(in srgb, var(--mc-warn) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--mc-warn) 50%, transparent)',
                   color: 'var(--mc-warn)', borderRadius: 4, cursor: 'pointer',
                 }}
-              >⚠ 0 match — Reset all filters</button>
+              >0 matches · Clear research filters</button>
             )}
           </div>
       <PhoneFold label="Sort, table view and tools">
@@ -1422,7 +1437,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
             )}
             {hiddenReport.notChecked.length > 0 && (
               <div style={{ marginTop: 6 }}>
-                <div style={{ fontWeight: 700, color: 'var(--mc-text-3)' }}>Shown but not checked ({hiddenReport.notChecked.length}) — a figure is missing, so the name stays on the list</div>
+                <div style={{ fontWeight: 700, color: 'var(--mc-text-3)' }}>Missing research inputs ({hiddenReport.notChecked.length}) — a figure is missing, so the name stays on the list</div>
                 {hiddenReport.notChecked.map((n) => (
                   <div key={n.ticker}><b style={{ fontFamily: 'ui-monospace, monospace' }}>{n.ticker}</b> <span style={{ color: 'var(--mc-text-3)' }}>{n.company}</span> — {notCheckedText(n.missing)}</div>
                 ))}
@@ -1431,12 +1446,13 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
           </div>
         )}
         {/* zzz1415 — any company: on the bench and hidden, filed before the start date, or graded below STRONG */}
-        <WhyMissing testId="cb-why" style={{ margin: '6px 0' }} scope={JSON.stringify([filters, emOnly, aiCols.state, onRadarOnly, cheapStrong, markFilter, showRejected, filteredEntries.map((e) => e.ticker).join()])} check={(q) => whyCbIndia(q, {
+        <WhyMissing testId="cb-why" style={{ margin: '6px 0' }} scope={JSON.stringify([filters, gate.enabled, trendSymbols.map(s => gate.state(s)), emOnly, aiCols.state, onRadarOnly, cheapStrong, markFilter, showRejected, filteredEntries.map((e) => e.ticker).join()])} check={(q) => whyCbIndia(q, {
           entries, older: olderDe, benchSince: benchSince ?? null, filters,
           shown: (e) => filteredEntries.includes(e),
           extra: (e) => {
             const mark = markReader(e.ticker).mark, pe = (e as any).trailing_pe ?? (e as any).pe;
             return [
+              ...(gate.enabled ? [{ label: 'Above 200 EMA', ok: gate.pass(e.ticker), detail: gate.state(e.ticker) === 'unknown' ? 'Price or EMA unavailable' : gate.pass(e.ticker) ? 'Above' : 'At or below' }] : []),
               ...(emOnly ? [{ label: 'Earnings momentum', ok: passesMomentum(aiCols.of(e.ticker)), detail: momentumDetail(aiCols, e.ticker) }] : []),
               ...(onRadarOnly ? [{ label: 'On Radar only', ok: radarMap.has(String(e.ticker || '').toUpperCase()) }] : []),
               ...(cheapStrong ? [{ label: 'Cheap + Strong (P/E above 0, at most 35)', ok: typeof pe === 'number' && pe > 0 && pe <= 35, detail: typeof pe === 'number' ? `P/E ${pe.toFixed(1)}` : 'P/E not known' }] : []),
@@ -1500,7 +1516,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                   <span style={{ fontSize: 10.5, color: 'var(--mc-text-3)', fontWeight: 700 }}>Stage 2:</span>
                   {STAGE2_PICKS.map((o) => {
                     const on = (filters.stage2 ?? 'any') === o.v;
-                    const n = entries.filter((e) => passesConvictionFilter(e, { ...filters, stage2: o.v === 'any' ? null : o.v })).length;
+                    const n = trendEntries.filter((e) => passesConvictionFilter(e, { ...filters, stage2: o.v === 'any' ? null : o.v })).length;
                     return (
                       <button key={o.v} title={o.title} onClick={() => {
                         writeStage2('IN', o.v);
@@ -1508,7 +1524,7 @@ export function ConvictionBeatsPanel({ entries: entriesIn, olderEntries, onRemov
                       }} style={on ? chipActive('#10B981') : chipBase}>{o.label} {n}</button>
                     );
                   })}
-                  {(() => { const unk = entries.filter((e) => stageOf(e).st == null).length; return unk ? <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>· stage unknown {unk}</span> : null; })()}
+                  {(() => { const unk = trendEntries.filter((e) => stageOf(e).st == null).length; return unk ? <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>· stage unknown {unk}</span> : null; })()}
                 </span>
               )}
               {filters.mktCapMin != null && (

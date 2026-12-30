@@ -17,6 +17,7 @@
 // XBRL, rather than pretending they don't exist.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import ResultsBoard from '@/components/results/ResultsBoard';
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { momentumDetail, passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
@@ -694,6 +695,9 @@ function UsEarningsOpportunitiesCards() {
   // zzz1077 — debt ÷ equity for every card (stock-screener snapshot: latest quarter's balance sheet, else the fiscal year)
   const deTickers = useMemo(() => allRows.map((r) => r.ticker), [allRows]);
   const deIdx = useDebtEquityIndex(deTickers, 'US');
+  const gate = useTrendGate('US');
+  const trendPass = gate.pass;
+  const eligibleRows = useMemo(() => allRows.filter(r => trendPass(r.ticker)), [allRows, trendPass]);
   // zzz1414b — "top grade + Stage 2 + not extended"
   const entry = useEntryStatus(deTickers, 'US');
   const [readyOnly, setReadyOnly] = useState(false);
@@ -701,6 +705,7 @@ function UsEarningsOpportunitiesCards() {
   const aiCols = useAiColumns('US', emOnly);
 
   const passes = (r: UsGradedRow) => {
+    if (!trendPass(r.ticker)) return false;
     if (readyOnly && !readyStage2(entry.of(r.ticker))) return false;
     if (emOnly && !passesMomentum(aiCols.of(r.ticker))) return false;
     if (minCap != null && (r.market_cap_musd == null || r.market_cap_musd < minCap)) return false;
@@ -745,7 +750,7 @@ function UsEarningsOpportunitiesCards() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, minCap, capBucket, quality, patternOnly, readyOnly, entry, emOnly, aiCols.state]);
+  }, [data, minCap, capBucket, quality, patternOnly, readyOnly, entry, emOnly, aiCols.state, trendPass]);
 
   // zzz818 — the tier chips' counts: each tier under every OTHER filter, so a
   // chip says exactly what clicking it shows. (They used to count the whole
@@ -792,6 +797,7 @@ function UsEarningsOpportunitiesCards() {
   // with the existing single-ticker grade as the one action.
   const findHiddenReasons = useCallback((r: any): string[] => {
     const out: string[] = [];
+    if (!trendPass(r.ticker)) out.push('200 EMA filter (below, equal or unavailable)');
     if (minCap != null && (r.market_cap_musd == null || r.market_cap_musd < minCap)) out.push(`min cap ${fmtUsd(minCap)}`);
     if (capBucket !== 'all') {
       const b = r.market_cap_bucket;
@@ -812,7 +818,7 @@ function UsEarningsOpportunitiesCards() {
     if (tierSel.length > 0 && !passesTier(r, tierSel)) out.push(`tier filter: ${tierSel.join(' + ')}`);
     if (!out.length && r.tier && !expanded[r.tier]) out.push(`tier ${r.tier} collapsed`);
     return out;
-  }, [minCap, capBucket, quality, patternOnly, expanded, tierSel, readyOnly, entry, emOnly, aiCols.state]);
+  }, [minCap, capBucket, quality, patternOnly, expanded, tierSel, readyOnly, entry, emOnly, aiCols.state, trendPass]);
 
   const [findOutcome, setFindOutcome] = useState<SearchOutcome<UsGradedRow, any> | null>(null);
   const [findBusy, setFindBusy] = useState(false);
@@ -912,7 +918,7 @@ function UsEarningsOpportunitiesCards() {
       turnaround: 0, compounder: 0,
       mega: 0, large: 0, mid: 0, small: 0, micro: 0,
     } as Record<string, number>;
-    for (const r of allRows) {
+    for (const r of eligibleRows) {
       c[r.tier]++;
       if (r.is_elite) c.elite++;
       if ((r.pead_score ?? 0) >= 70) c.pead70++;
@@ -925,7 +931,7 @@ function UsEarningsOpportunitiesCards() {
       if (r.market_cap_bucket) c[r.market_cap_bucket]++;
     }
     return c;
-  }, [allRows]);
+  }, [eligibleRows]);
 
   const download = (name: string, text: string, mime = 'text/csv') => {
     try {
@@ -1099,6 +1105,7 @@ function UsEarningsOpportunitiesCards() {
       </PhoneFold>
       </div>
 
+      {viewMode === 'GRADED' && <TrendControl gate={gate} symbols={deTickers} />}
       {/* ── tier + quality + cap chips ──
           zzz818 — the tier chips are FILTERS (they were labels): click one to
           show only that tier, click more to add, "All" clears; the combined
@@ -1124,7 +1131,7 @@ function UsEarningsOpportunitiesCards() {
           })()}
           {(() => {
             const on = readyOnly;
-            const top = [...(data.by_tier.BLOCKBUSTER || []), ...(data.by_tier.STRONG || [])];
+            const top = eligibleRows.filter(r => r.tier === 'BLOCKBUSTER' || r.tier === 'STRONG');
             return <ReadyChip on={on} top={isTopTiersSel(tierSel)} n={top.filter((r) => readyStage2(entry.of(r.ticker))).length} of={top.length} wait={top.some((r) => !entry.of(r.ticker))}
               onClick={() => { if (on) { setReadyOnly(false); setTierSel((sel) => (isTopTiersSel(sel) ? [] : sel)); } else { setReadyOnly(true); setTierSel((sel) => (isTopTiersSel(sel) ? sel : toggleTopTiers([]))); } }} />;
           })()}
@@ -1693,16 +1700,16 @@ function UsEarningsOpportunitiesCards() {
       )}
 
       {/* zzz818 — a tier chip that leaves nothing says so plainly. */}
-      {viewMode === 'GRADED' && data && shownTotal === 0 && (tierFilterOn || readyOnly || emOnly) && allRows.length > 0 && (
+      {viewMode === 'GRADED' && data && shownTotal === 0 && allRows.length > 0 && (
         <div className="eo-tier-empty" style={panel()}>
           <div style={{ fontWeight: 700, color: 'var(--mc-text-0)' }}>
-            {tierFilterOn ? tierEmptyMessage(tierSel, 'window') : 'No results in this window pass the current filters'}.{' '}
+            {!eligibleRows.length ? 'No company has verified prices above the 200 EMA in this window. Turn off the EMA filter to see every grade' : tierFilterOn ? tierEmptyMessage(tierSel, 'window') : 'No results in this window pass the current filters'}.{' '}
             {tierFilterOn && <button onClick={() => setTierSel([])} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer' }}>Show all tiers</button>}
             <ReadyOffNote on={readyOnly} onOff={() => setReadyOnly(false)} />{emOnly && <span> The filter “Earnings momentum” is on. <button type="button" onClick={() => setEmOnly(false)} style={{ background: 'none', border: 'none', color: 'var(--mc-cyan)', fontWeight: 800, cursor: 'pointer', fontSize: 13 }}>Turn it off</button></span>}
           </div>
         </div>
       )}
-      {viewMode === 'GRADED' && data && shownTotal === 0 && !isLoading && !((tierFilterOn || readyOnly || emOnly) && allRows.length > 0) && (
+      {viewMode === 'GRADED' && data && shownTotal === 0 && !isLoading && allRows.length === 0 && (
         <div style={panel()}>
           <div style={{ fontWeight: 700, color: 'var(--mc-text-0)', marginBottom: 6 }}>Nothing graded in this window</div>
           <div style={{ color: 'var(--mc-text-2)', fontSize: 'var(--mc-text-sm)' }}>
