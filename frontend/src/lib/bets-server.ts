@@ -1,6 +1,7 @@
 // zzz1490 — server part of "Multibagger Bets": collects what the other tabs already hold for every small and mid cap, asks the company questions
 // first and reads the chart only where they leave a chance (plus the strongest charts, for "leave alone"). Stored data and free daily prices, no AI.
 // Written by the jobs bets-in / bets-us after each session → KV bets:v3:<market>.
+import {disclosed,recover} from './bets-filings';
 import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
 import { cleanFilingLine } from './filing-text';
@@ -13,6 +14,7 @@ export const betsKey = (m: BetMarket) => `bets:v${BETS_V}:${m}`;
 /** A figure for "Q3 2026" stated after that quarter ended: the source gave the filing's quarter, not the period of the figure, so the period is left out. */
 const pastQuarter = (t: string, d: string | null): string => t.replace(/ Q([1-4]) (20\d\d)(?=:)/, (z, q, y) => (d && Date.parse(d) > Date.UTC(+y, +q * 3, 20) ? '' : z));
 export const rawKey = (m: BetMarket) => `bets-texts:v1:${m}`;
+const eventWords=/\b(?:commissioned|commenced|awarded|signed|secured|contracts?|orders?|capacity expansion|launched|FDA|USFDA|acquired)\b/i;
 const INDEX: Record<BetMarket, string> = { IN: 'NIFTYBEES', US: 'SPY' };
 const bare = (t: unknown) => String(t ?? '').toUpperCase().replace(/^(NSE|BSE|NASDAQ|NYSE|AMEX):/, '').replace(/\.(NS|BO)$/, '').trim();
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -22,16 +24,17 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).repla
 export async function betBars(m: BetMarket, t: string): Promise<DayBar[] | null> {
   const [{ getDailySeries }, { sessionState }, { fillIndiaFromBhav }, { adjustIndiaGaps }] = await Promise.all([import('./chart-data'), import('./exit-rule-server'), import('./india-bhav-fill'), import('./exit-rule')]);
   let s = await getDailySeries(m, t, '5y').catch(() => null);
-  if (m === 'IN' && (!s || s.bars.length < 220)) { const b = await getDailySeries(m, t, '5y', 'BSE').catch(() => null); if (b && b.bars.length > (s?.bars.length ?? 0)) s = b; }
-  if (!s || s.bars.length < 2) return null;
+  if (m === 'IN' && (!s || !Array.isArray(s.bars) || s.bars.length < 220)) { const b = await getDailySeries(m, t, '5y', 'BSE').catch(() => null); if (b && Array.isArray(b.bars) && b.bars.length > (s?.bars?.length ?? 0)) s = b; }
+  if (!s || !Array.isArray(s.bars) || s.bars.length < 2) return null;
   let bars = m === 'IN' ? (await fillIndiaFromBhav(s.bars, t)).bars : s.bars;
+  if (!Array.isArray(bars) || !bars.length || bars.some((b,i)=>!b || !Number.isFinite(b.t) || b.t<=0 || b.t>8.64e15 || (i>0 && bars[i-1].t>=b.t) || ![b.o,b.h,b.l,b.c].every(v=>Number.isFinite(v)&&v>0) || b.h<b.l || (b.v!=null&&(!Number.isFinite(b.v)||b.v<0)))) return null;
   const { today, unfinished } = sessionState(m);
   if (unfinished && isoDay(bars[bars.length - 1].t) === today) bars = bars.slice(0, -1);
   if (m === 'IN') bars = adjustIndiaGaps(bars).bars;
   return bars.filter((b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0).slice(-640).map((b) => ({ d: isoDay(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }));
 }
 
-type Parts = Pick<BetIn, 'book' | 'theme' | 'raise' | 'guide' | 'ladder' | 'plant'> & { raw: Raw[]; ready: Cat[] };
+type Parts = Pick<BetIn, 'book' | 'theme' | 'raise' | 'guide' | 'ladder' | 'plant' | 'projects'> & { raw: Raw[]; ready: Cat[] };
 /** Long-running spending themes for the Tailwind question. Narrower than the list of the gainers page, which also calls refineries and all chemicals structural. */
 const SPENDING = new Set(['AI / data-centre infrastructure', 'Power grid / transformers / T&D', 'Power generation & gas turbines', 'Renewables / solar / storage', 'Defence & aerospace', 'Railways & metro', 'Electronics / EMS / semiconductors', 'Pharma CDMO / API / healthcare']);
 const SPEND_NAME: Record<string, string> = { 'Pharma CDMO / API / healthcare': 'Medicines and their ingredients' };
@@ -63,7 +66,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     const by = new Map<string, Raw[]>(), theme = new Map<string, string>();
     for (const x of await (await import('./transformational/reviewed')).loadReviewed(200, m)) {
       const t = bare(x.ticker); if (x.theme && x.theme !== T.OTHER_THEME) theme.set(t, x.theme);
-      if (x.kind === 'RESULTS' || x.kind === 'GUIDANCE' || x.kind === 'TURNAROUND') continue;
+      if (['RESULTS','GUIDANCE','TURNAROUND'].includes(x.kind) && !eventWords.test(T.bestHeadline(x))) continue;
       const own = x.evidence === 'official' && !x.needsCheck, pct = own ? x.orderToRevenuePct ?? null : null;
       add(by, t, { text: T.bestHeadline(x), d: (x.eventDate || x.sessionDate).slice(0, 10), src: x.needsCheck ? 'news, not certain' : own ? 'exchange filing' : 'press', url: x.sourceUrl ?? null, own, pct, of: pct != null ? 'yearly sales' : null });
     }
@@ -73,25 +76,27 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
   const text = await part('stored company texts', async () => {
     const st = await (await import('./ai-screeners/text-store')).readTextStore(m); if (!st) return null;
     const by = new Map<string, Raw[]>();
-    for (const [t, l] of Object.entries(st.by)) for (const e of l) if (e.family !== 'GUIDANCE' && e.family !== 'EARNINGS') add(by, bare(t), { text: e.line, d: e.date ? e.date.slice(0, 10) : null, src: m === 'US' ? 'SEC filing' : 'company papers', url: null, own: true });
+    for (const [t, l] of Object.entries(st.by)) for (const e of l) if (typeof e.line==='string' && (e.family !== 'GUIDANCE' && e.family !== 'EARNINGS' || eventWords.test(e.line))) add(by, bare(t), { text: e.line, d: e.date ? e.date.slice(0, 10) : null, src: m === 'US' ? 'SEC filing' : 'company papers', url: null, own: true });
     return by;
   });
   const filings = m !== 'IN' ? null : await part('exchange filings', async () => {
     const by = new Map<string, Raw[]>();
-    const q = await (await import('./db')).dbQuery<{ symbol: string; day: string; title: string; text: string | null; url: string | null }>("SELECT symbol, to_char(d,'YYYY-MM-DD') AS day, title, text, url FROM filing_archive WHERE market='IN' AND d > now() - interval '200 days' AND kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT') ORDER BY d DESC LIMIT 20000", []);
-    for (const f of q ?? []) add(by, bare(f.symbol), { text: f.text || f.title, d: f.day, src: 'exchange filing', url: f.url, own: true });
+    const q = await (await import('./db')).dbQuery<{ symbol: string; day: string; title: string; text: string | null; url: string | null }>("SELECT symbol, to_char(d,'YYYY-MM-DD') AS day, title, text, url FROM filing_archive WHERE market='IN' AND d > now() - interval '200 days' AND symbol=ANY($1::text[]) AND (kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT') OR (kind IN ('OTHER','REPORT','GUIDANCE','RESULTS') AND concat_ws(' ',title,text) ~* 'approv|FDA|launch|commission|contract|award|capacity|selects|commercial production')) ORDER BY d DESC, id LIMIT 20000", [rows.map(r=>bare(r.t))]);
+    if (!q) throw Error('Exchange archive unavailable');
+    for (const f of q) for(const line of new Set([f.title,f.text])) if(line) add(by, bare(f.symbol), { text: line, d: f.day, src: 'exchange filing', url: f.url, own: true });
     return by;
   });
   const plantCats = new Map<string, Cat[]>(), put = (by: Map<string, Cat[]>, t: string, x: Cat) => { const l = by.get(t); if (l) l.push(x); else by.set(t, [x]); };
   const plant = await part('new plants', async () => {
-    const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant>();
+    const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant[]>();
     for (const p of (await capexBoard(m)).projects) {
-      const t = bare(p.ticker), done = /commission|running|operat|complete/i.test(STAGE_WORD[p.stage] ?? String(p.stage));
+      const t = bare(p.ticker), done = p.stage==='COMMISSIONED'||p.stage==='RAMPING';
       if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New capacity (product not stated): '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
         amt: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, src: 'capex tracker', url: p.events[0]?.url ?? null, own: true });
-      if (by.has(t)) continue;
-      by.set(t, { stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
+      const tracked=by.get(t)??[];
+      tracked.push({ stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
         product: p.product, use: p.utilisation, due: p.commissioning, delays: p.delays, funding: [...p.funding].map(String), date: p.lastDate, url: p.events[0]?.url ?? null });
+      by.set(t,tracked);
     }
     return by;
   });
@@ -116,9 +121,9 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     // a hospital is not a medicine maker, whatever the wide theme says
     const care = /hospital|healthcare service|nursing|diagnos/i.test(ind ?? ''), wide = mk?.theme ?? tg?.theme.get(t) ?? T.themeOf([], ind, r.n).theme, spend = wide && SPENDING.has(wide) && !(care && wide.startsWith('Pharma')) ? wide : null;
     const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
-    const ready: Cat[] = [...(plantCats.get(t) ?? [])];
+    const ready: Cat[] = [...(plantCats.get(t) ?? []),...(m==='IN'?disclosed(t,now):[])];
     if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${pastQuarter(rs.change, rs.d)}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
-    return { book: book?.get(t) ?? null, raise: rs, plant: plant?.get(t) ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
+    return { book: book?.get(t) ?? null, raise: rs, projects:plant?.get(t)??[], plant: plant?.get(t)?.[0] ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
       theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
   } };
 }
@@ -126,7 +131,12 @@ const LOOKED: Record<BetMarket, string[]> = { IN: ['exchange filings', 'the newe
 /** all texts of one company → its catalysts */
 function catalysts(m: BetMarket, r: any, raw: Raw[], ready: Cat[]): Cat[] {
   const mc = typeof r.mc === 'number' ? r.mc : null, sales = mc != null && r.ps > 0 ? mc / r.ps : null;
-  return catsOf([...ready, ...raw.map((x) => catOf(x, m, sales, mc))]);
+  return catsOf([...ready, ...raw.flatMap(x=>{
+    const first=catOf(x,m,sales,mc);
+    if(!x.own || x.pct!=null || !eventWords.test(x.text))return [first];
+    const parts=x.text.split(/(?<=[a-z0-9]\.)(?=\s+[A-Z])|\n+/).slice(0,12);
+    return parts.length<2?[first]:[first,...parts.filter(p=>eventWords.test(p)).map(text=>catOf({...x,text:text.trim()},m,sales,mc))];
+  })]);
 }
 
 const running = new Map<BetMarket, Promise<BetsAnswer>>();
@@ -137,7 +147,7 @@ export function buildBets(m: BetMarket, deadline = Date.now() + 12 * 60_000): Pr
 }
 async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   const [{ getSnapshot }, { outOfUniverse, isLender, CYCLICAL_RE }] = await Promise.all([import('./screener/snapshot-cache'), import('./ai-screeners/core')]);
-  const snap = await getSnapshot(m), rows: any[] = snap?.rows ?? [];
+  const snap = await getSnapshot(m), rows: any[] = Array.isArray(snap?.rows)?(snap?.rows??[]).filter(r=>typeof r?.t==='string'&&bare(r.t)):[];
   if (!rows.length) throw new Error('the stock screener has no data yet');
   const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [], texts = new Map<string, { raw: Raw[]; ready: Cat[]; more?: Raw[] }>();
   let k = 0;
@@ -146,13 +156,13 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
     const why = outOfUniverse(m, r) ?? (isLender(r.ind ?? r.sec ?? null) ? 'bank or lender' : null);
     if (why) { out[why] = (out[why] ?? 0) + 1; continue; }
     const { raw, ready, ...known } = C.of(r), row = { ...r, t: bare(r.t) };
-    const x: BetIn = { m, r: row, ...known, cats: catalysts(m, row, raw, ready), looked: LOOKED[m], read: m === 'US' && raw.length > 0, cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
+    const x: BetIn = { m, r: row, ...known, cats: catalysts(m, row, raw, ready), looked: LOOKED[m], read: m === 'US' && raw.some(x=>x.own && x.text?.trim()), cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
     texts.set(row.t, { raw, ready }); list.push({ x, b: answer(x) });
   }
   const scored = list.length, clean = list.filter((z) => z.b.co !== 'fail'), open = clean.filter((z) => z.b.core >= MIN_CORE), up = (r: any) => r.px > r.ema50 && r.ema50 > r.ema200;
   // charts that look good on companies that fail: only the most traded, to say "leave alone"
   const tempting = list.filter((z) => z.b.co === 'fail' && up(z.x.r)).sort((a, b) => (b.b.adv ?? 0) - (a.b.adv ?? 0)).slice(0, 150), todo = [...open, ...tempting];
-  const ix = await betBars(m, INDEX[m]); if (!ix) throw new Error('no index prices');
+  const ix = await betBars(m, INDEX[m]); if (!ix?.length) throw new Error('no index prices');
   // the listed companies' own papers (India): pages and PDFs, a slice a run; catalysts are worked out again with them
   const docs: Docs | null = m === 'IN' ? await companyDocs([...open].sort((a, b) => a.x.cats.length - b.x.cats.length || (b.b.core - a.b.core)).map((z) => z.x.r.t), Math.min(deadline - 4 * 60_000, Date.now() + 7 * 60_000)).catch((e) => { console.warn('[bets] papers:', (e as Error)?.message || e); C.failed.push("the companies' own papers"); return null; }) : null;
   if (docs) for (const z of open) {
@@ -186,7 +196,12 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   bets.sort(order);
   const failed = [...C.failed, ...(late ? [`charts of ${late} companies`] : []), ...(old ? [`today's price of ${old} companies`] : [])];
   const n = (g: Bet['g']) => bets.filter((b) => b.g === g).length;
-  const a: BetsAnswer = { ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, docs: { read: open.filter((z) => z.x.read).length, of: open.length }, out };
+  const included=new Set(bets.map(b=>b.t));
+  const checked:NonNullable<BetsAnswer['checked']>=list.map(({b})=>({
+    t:b.t,n:b.n,core:b.core,state:included.has(b.t)?'listed':b.co==='fail'?'fail':'thin',
+    gaps:b.qs.slice(0,7).filter(q=>b.co==='fail'?q.s==='no'&&q.id!=='theme':q.s!=='yes').map(q=>q.id)
+  }));
+  const a: BetsAnswer = { checked, ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, docs: { read: open.filter((z) => z.x.read).length, of: open.length }, out };
   // half a run must not replace a good answer
   if (charts < open.length * 0.6) throw new Error(`only ${charts} of ${todo.length} charts read`);
   await kvSet(betsKey(m), a, 14 * 86_400);
@@ -200,8 +215,11 @@ const mem = new Map<BetMarket, { at: number; v: BetsAnswer }>();
 export async function readBets(m: BetMarket): Promise<BetsAnswer | null> {
   const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.v;
   const v = await kvGet<BetsAnswer>(betsKey(m)).catch(() => null);
-  if (v?.bets) mem.set(m, { at: Date.now(), v });
-  return v?.bets ? v : h?.v ?? null;
+  if(!v || v.market!==m || !Array.isArray(v.bets))return h?.v??null;
+  const now=Date.now(),asOf=Math.min(now,Date.parse(v.at));
+  const result=m==='IN'?{...v,bets:v.bets.map(b=>recover(b,asOf))}:v;
+  mem.set(m,{at:now,v:result});
+  return result;
 }
 let tried: Partial<Record<BetMarket, number>> = {};
 /** First visit after a deploy, or a missed job: build in the background, at most once in 30 minutes. */

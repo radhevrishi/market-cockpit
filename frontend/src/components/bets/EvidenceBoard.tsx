@@ -1,0 +1,76 @@
+'use client';
+import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
+import {annualHurdleGap,catalystStatus,lane,projectStats,projectsOf} from '@/lib/decision-review';
+import {catName,catWhen,sizeWord} from '@/lib/bets-catalyst';
+
+const pct=(v:number|null|undefined)=>v==null?'—':(v>0?'+':'')+v+'%';
+export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
+  b:Bet;m:BetMarket;open:boolean;expand:()=>void;pinned:boolean;pin:()=>void;chosen:boolean;full:boolean;toggle:()=>void;
+}){
+  const c=b.ch,cat=b.cats[0],slot=lane(b,m),gap=annualHurdleGap(b),stats=projectStats(b);
+  const x=b.fig;
+  const chart=b.qs.filter(q=>['trend','base','break'].includes(q.id)&&q.s==='yes').length;
+  const next=CORE.filter(id=>!b.qs.some(q=>q.id===id&&q.s==='yes')).map(id=>QUESTIONS.find(q=>q.id===id)?.short);
+  const money=(v:number|undefined)=>v==null?'—':(m==='IN'?'₹':'$')+v.toLocaleString(m==='IN'?'en-IN':'en-US',{maximumFractionDigits:2});
+  const label=slot==='reset'||slot==='avoid'?waitFor(b):c?.buy==='yes'&&slot==='signal'&&c.baseState==='yes'&&c.trend==='yes'?'Chart confirmed. Company checks remain.':waitFor(b);
+  return <article className="eb-row" data-ticker={b.t} data-market={m}>
+    <div><button className="eb-name" aria-expanded={open} onClick={expand}>{b.t} {open?'−':'+'}</button>
+    <small>{b.n}</small><small>{b.theme||b.ind} · {b.mc==null?'—':m==='IN'?'₹'+Math.round(b.mc).toLocaleString('en-IN')+' Cr':'$'+Math.round(b.mc)+'M'}</small>
+    <div className="eb-actions"><button aria-label={'Pin '+b.t} aria-pressed={pinned} onClick={pin}>{pinned?'★':'☆'}</button>
+    <button disabled={full&&!chosen} aria-pressed={chosen} onClick={toggle}>{chosen?'− Compare':'+ Compare'}</button>
+    <a href={'/command-center?market='+m+'&symbol='+encodeURIComponent(b.t)}>Chart ↗</a></div></div>
+    <div><b>Core {b.core}/4 · Chart {chart}/3</b>
+      <div className="eb-bars">{b.qs.map(q=>{
+        const title=QUESTIONS.find(a=>a.id===q.id)?.short+' · '+q.s;
+        return <span key={q.id} data-s={q.s} aria-label={title} title={title}>{q.s==='yes'?'✓':q.s==='no'?'×':q.s==='part'?'~':'?'}</span>
+      })}</div>
+      <small>{next.length?'Check '+next.join(', '):'Core checks passed'} · {b.yes}/10 yes</small>
+      <small>Sales {pct(x.sales)} · EPS {x.low?'low base':pct(x.eps)}</small></div>
+    <div><b>{cat?catName(cat):catalystStatus(b)}</b>
+    {cat&&<><small>{catalystStatus(b)} · {catWhen(cat)}</small><span className="eb-clip" title={cat.t}>{cat.t}</span>
+    <small>{[cat.amt,sizeWord(cat)].filter(Boolean).join(' · ')} {cat.url&&/^https?:\/\//.test(cat.url)&&<a href={cat.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small></>}
+    {stats.count>0&&<small>{stats.count} project{stats.count===1?'':'s'} · Utilisation {stats.known?stats.utilisation:'unknown'}</small>}</div>
+    <div><b>{c?.base?.name||'No base'} {c?.base&&'· '+money(c.base.pivot)}</b>
+    <small>{c?.toPivot!=null?'vs pivot '+pct(c.toPivot)+' · ':''}Vol. score {c?.sig?.score??'—'}</small>
+    <span className={slot==='reset'||slot==='avoid'?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
+    {slot==='ready'&&c?.entry&&<small>Trigger {money(c.entry.trigger)} · Stop {money(c.entry.stop)} ({c.entry.risk}%)</small>}</div>
+    <div><b>{b.mult?b.mult.stress.toFixed(1)+'×':'—'} <small style={{display:'inline'}}>5Y stress</small></b>
+    <small>EPS assumption {x.g5==null?'—':x.g5+'%'}</small>
+    <small className={gap!=null&&gap<0?'eb-warn':''}>{gap==null?'3× gap unknown':Math.abs(gap).toFixed(1)+' pp '+(gap>=0?'above':'below')+' 3× hurdle'}</small>
+    <small>ROCE {x.roce==null?'—':x.roce+'%'} · Cash {x.cash==null?'—':x.cash.toFixed(2)+'×'}</small>
+    <button className="eb-more" onClick={expand} aria-expanded={open}>{open?'Close':'Evidence + AI'} {open?'↑':'↓'}</button></div>
+  </article>
+}
+export function ProjectList({b}:{b:Bet}){
+  return <>{projectsOf(b).map((p,i)=><div key={i} style={{borderLeft:'3px solid #28978b',paddingLeft:10,marginBottom:12}}>
+    <h3>Project {i+1} · {p.product||'Product unspecified'}</h3>
+    <p>{p.stage} · {p.date||'Undated'} {p.url&&/^https?:\/\//.test(p.url)&&<a href={p.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</p>
+    <dl className="rb-kv"><dt>Capex</dt><dd>{p.amount||'—'}</dd><dt>Relative size</dt><dd>{p.size||'—'}</dd>
+    <dt>Utilisation</dt><dd>{p.use==null?'Unknown':p.use+'%'}</dd><dt>Due</dt><dd>{p.due||'—'}</dd>
+    <dt>Delay records</dt><dd>{p.delays||'None recorded'}</dd><dt>Funding</dt><dd>{p.funding?.join(', ')||'—'}</dd></dl>
+  </div>)}</>
+}
+export const evidenceCSS=`
+.eb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.bt .eb-kpis button{cursor:pointer;text-align:left;background:var(--mc-bg-1);color:var(--mc-text-0);border-radius:11px;padding:13px;border:1px solid #90a9bb77;display:grid;gap:4px}
+.eb-kpis strong{font:650 26px system-ui;font-variant-numeric:tabular-nums}.eb-kpis small{font:600 13px system-ui}.eb-kpis span{font:12px system-ui}
+.bt .eb-kpis button:hover,.bt .eb-kpis button:focus-visible{border-color:#128078;box-shadow:inset 0 0 0 1px #128078}
+.bt .eb-kpis button[aria-pressed=true]{background:#114f58;color:white}
+@media(max-width:680px){.eb-kpis{grid-template-columns:1fr 1fr}.bt .eb-kpis button{padding:9px}}
+.bt .eb-row{display:grid;grid-template-columns:1.04fr 1.17fr 1.32fr 1.23fr 1fr;gap:18px;border-bottom:1px solid #93adbc45;padding:14px 12px;font:13px/1.45 system-ui;font-variant-numeric:tabular-nums;color:var(--mc-text-0)}
+.bt .eb-row:hover{background:#319c9509}.eb-row>div{min-width:0;overflow-wrap:anywhere}
+.eb-row small,.eb-clip{display:block;color:var(--mc-text-2);font-size:12px;margin:3px 0}
+.eb-clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.eb-row .eb-warn{color:#c14e2e}.eb-row button,.eb-row a{font:600 12px system-ui;cursor:pointer;background:transparent;color:var(--mc-accent,#087470);padding:3px 0;border:none}
+.eb-row .eb-name{font-size:15px}.eb-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.eb-actions button{border:1px solid #89a1aa66;padding:4px;border-radius:6px}
+.eb-actions button[aria-pressed=true]{background:#106660;color:white}.eb-actions button:disabled{opacity:.5}
+.eb-bars{display:flex;gap:2px;margin:7px 0}.eb-bars span{flex:1;max-width:22px;text-align:center;border-radius:4px;background:#a0aebb29;font-size:12px}
+.eb-bars span:nth-child(8){margin-left:5px}.eb-bars span[data-s=yes]{background:#d6f5eb;color:#096250}.eb-bars span[data-s=no]{background:#fde8e2;color:#952e19}.eb-bars span[data-s=part]{background:#f9edcb;color:#714f09}
+.eb-lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:6px;margin:10px 0}
+.eb-lanes button{cursor:pointer;background:var(--mc-bg-1);color:inherit;text-align:left;border:1px solid #8da7b866;border-radius:9px;padding:9px;font:12px system-ui}
+.eb-lanes b{font-size:21px;display:block;font-variant-numeric:tabular-nums}.eb-lanes button[aria-pressed=true]{background:#14465b;color:white}
+.eb-lanes button[data-lane=reset]{border-bottom:3px solid #d87554}.eb-lanes button[data-lane=ready]{border-bottom:3px solid #28a993}
+@media(max-width:1050px){.bt .eb-row{grid-template-columns:1fr 1fr 1fr;gap:10px}}
+@media(max-width:680px){.bt .eb-row{grid-template-columns:1fr 1fr;gap:12px;padding:12px 6px}.eb-row>div:first-child{grid-column:1/-1}.eb-lanes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+`;

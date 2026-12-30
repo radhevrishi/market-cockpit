@@ -56,6 +56,7 @@ for (const m of ['IN', 'US'] as BetMarket[]) {
       if (base && c[i] > base.pivot) {
         if (i - used >= 10) {
           const s = signalOn(b, i, m, true), k = i - R.rising, a = ix.get(b[i].d), z = ix.get(b[k].d), stop = stopBefore(b, i), en = b[i + 1].o, pv = base.pivot;
+          if (stop == null || !Number.isFinite(stop) || !Number.isFinite(en) || en<=0) continue;
           const up = c[i] > e50[i] && e50[i] > e200[i] && e50[i] > e50[k] && e200[i] > e200[k] && !!a && !!z && c[i] / c[k] > a / z;
           const near = b[i].v > 0 ? b.slice(Math.max(0, i - 10), i).reduce((x, y) => x + y.v, 0) / 10 / (b.slice(Math.max(0, i - 60), i - 10).reduce((x, y) => x + y.v, 0) / 50) : 9;
           const ends: Record<string, [number, number] | null> = {};
@@ -74,3 +75,4 @@ for (const m of ['IN', 'US'] as BetMarket[]) {
     appendFileSync(out, lines.join('\n') + '\n');
   }
 }
+

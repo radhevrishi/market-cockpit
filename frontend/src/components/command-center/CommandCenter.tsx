@@ -1,9 +1,13 @@
 'use client';
+import {reviewGet} from '@/lib/review-fetch';
+import ReviewBoundary from '@/components/ReviewBoundary';
+
 // zzz1320 — Command Center: screener (left) · synced charts (centre) · watchlist (right) on one screen, like the owner's TradingView
 // layout but on our own data. Click a screener or watchlist row (or ↑ / ↓ in the list) → every chart switches to that symbol, each
 // keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
 // owner's database, so the same screen opens on another device.
 import ScreenProof from '@/components/ScreenProof';
+import ScreenFinder from './ScreenFinder';
 import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -213,17 +217,16 @@ export default function CommandCenter() {
     setSnapshotLoading(true);
     const url=`/api/v1/stock-screener?market=${m}`;
     async function read(retry=false){
-      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
+      const r=await reviewGet(url,ctl.signal,retry?'reload':'default');
       if(!r.ok)throw Error(`HTTP ${r.status}`);
       if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
       let j:any;
       try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
-      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
+      if(!j?.ok||j.market!==m||!Array.isArray(j.rows)||!j.rows.every((r:{t?:string;px?:number})=>typeof r?.t==='string'&&r.t.trim()&&(r.px==null||Number.isFinite(r.px))))throw Error('Invalid screener snapshot.');
       if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
     }
-    void read(snapshotRetry > 0).catch(async()=>{
-      if(ctl.signal.aborted)return;
-      try{await read(true)}catch(e){if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')}
+    void read(snapshotRetry > 0).catch(e=>{
+      if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')
     }).finally(() => { if (!ctl.signal.aborted) setSnapshotLoading(false); });
     return () => ctl.abort();
   }, [m,snapshotRetry]);
@@ -438,15 +441,21 @@ export default function CommandCenter() {
   }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker]);
   useEffect(() => {
     if (!poolKey) return;
-    let stop = false;
-    const load = () => {
-      const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
-      fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
-      }).catch(() => { /* keep the last prices */ });
+    let stop = false, inFlight=false;
+    const controller=new AbortController();
+    const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
+    const load = async () => {
+      if(stop||inFlight)return;
+      inFlight=true;
+      try{
+        const r=await fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});
+        const j=r.ok?await r.json():null;
+        if(!stop && j?.quotes && typeof j.quotes==='object' && !Array.isArray(j.quotes) && Object.values(j.quotes as Record<string,LiveQuote>).every(q=>q&&fin(q.last)&&q.last>0&&(q.chgPct==null||fin(q.chgPct))))setLive({key:`${m}|${poolKey}`,q:j.quotes,at:j.asOf});
+      }catch{ /* retain the last quotes and timestamp */ }
+      finally{inFlight=false}
     };
     const off = pollWhenVisible(load, () => (marketOpen(m, new Date()) ? 60_000 : 600_000), { runImmediately: true });
-    return () => { stop = true; off(); };
+    return () => { stop = true; controller.abort(); off(); };
   }, [poolKey, m]);
   const liveNow = live && live.key === `${m}|${poolKey}` ? live : null;
   const freshQuotes=useMemo(()=>{
@@ -457,7 +466,7 @@ export default function CommandCenter() {
     }
     return fresh;
   },[ctx.now,open,liveNow]);
-  const ranked=useMemo(()=>convergence&&evidence&&rows?rankConvergence(rows,ctx,evidence,freshQuotes):[],[convergence,evidence,rows,ctx,freshQuotes]);
+  const ranked=useMemo(()=>convergence&&evidence&&rows&&Object.keys(freshQuotes).length?rankConvergence(rows,ctx,evidence,freshQuotes):candidates,[convergence,evidence,rows,ctx,freshQuotes,candidates]);
   const convergenceOf=useMemo(()=>new Map(ranked.map(c=>[c.row.t,c])),[ranked]);
 
   const result = useMemo(() => {
@@ -473,7 +482,7 @@ export default function CommandCenter() {
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
 
   // ── active symbol + charts ──
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));
@@ -528,6 +537,7 @@ export default function CommandCenter() {
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
   const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
+  const vcpPending=useMemo(()=>new Set(vcpNeed.slice(0,200)),[vcpNeed]);
   const vcpLive = useVcpLive(vcpNeed, m, 200);
   const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; Bo: number | null; live: boolean } | null => {
     const a = r as any;
@@ -662,7 +672,8 @@ export default function CommandCenter() {
   };
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
-    const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
+    const txt = sorted.filter(selectable).map((r) => `${pre}${r.t}`).join(',');
+    if(!txt)return;
     if (!navigator.clipboard?.writeText) { window.prompt('Copy these symbols',txt); return; }
     void navigator.clipboard.writeText(txt).then(()=>{ setCopied(true); setTimeout(()=>setCopied(false),1500); },()=>{window.prompt('Copy these symbols',txt);});
   };
@@ -752,16 +763,19 @@ export default function CommandCenter() {
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const reviewRows = useMemo(()=>commoditiesMode ? [] : sorted.filter(selectable).map(r=>{
               const risk=readForensic(r,m), vol=volumeOf(r);
-              return {t:r.t,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
+              return {t:r.t,px:r.px,chg:r.chg,ema50:r.ema50,ema200:r.ema200,month:r.perf1M,cash:r.cp3,roce:r.roceTTM??r.roceFY,pe:r.pe,debt:r.de,sales:r.revQYoY,eps:r.epsQYoY,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
                 buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
                 volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
             }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [commoditiesMode, sorted, m, ranks, buyOf, businessOf, tableVolume, volumeReports, volumeCut, ibdLeaders, ibdReference, marketRowsByTicker]);
   const buckets = ['Risk','Aligned','Demand','Incomplete'];
-  const totals = [0,0,0,0];
-  for (const row of reviewRows) {const i=buckets.indexOf(focusOf(row));if(i>=0)totals[i]++}
-  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  const totals=useMemo(()=>{
+    const counts=[0,0,0,0];
+    for(const row of reviewRows){const i=['Risk','Aligned','Demand','Incomplete'].indexOf(focusOf(row));if(i>=0)counts[i]++}
+    return counts;
+  },[reviewRows]);
+  const priceAt = liveNow ? `quotes as of ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
@@ -771,6 +785,7 @@ export default function CommandCenter() {
         <NavLink href="/charts" className="mc-mlink">Charts</NavLink>
         <NavLink href={'/market-leadership?market='+(m==='US'?'us':'india')} className="mc-mlink">Market risk</NavLink>
         <NavLink href={'/multibagger?tab=technicals-'+(m==='US'?'usa':'ind')} className="mc-mlink">Technicals</NavLink>
+        <NavLink href={'/bets?market='+m} className="mc-mlink">Bets</NavLink>
         <h1>🛰 Command Center</h1>
         <span className="mc-mseg" role="group" aria-label="Market">
           {(['US', 'IN'] as const).map((x) => <button key={x} type="button" aria-pressed={m === x} onClick={() => { save({ market: x, ...(trendScreen ? { screen: 'ss:' + trendScreenId(trendScreen, x) } : x === 'IN' && commoditiesMode ? { screen: 'rs-stage2' } : {}) }); setSym(null); }}>{x === 'US' ? 'USA' : 'India'}</button>)}
@@ -793,49 +808,28 @@ export default function CommandCenter() {
       <div className="mc-cc-body" style={{ gridTemplateColumns: cols }}>
         {/* ── screener ── */}
         <section className={`mc-cc-pane${listFull ? ' full' : ''}`} aria-label="Screener">
-          <div className="mc-cc-pick">
-            <button type="button" className="mc-cc-btn mc-cc-now" aria-expanded={screensOpen} aria-controls="mc-cc-screens" onClick={() => setScreensOpen((v) => !v)}><b>{screenName}</b> <span className="dim">{screensOpen ? 'close ▴' : 'all screens ▾'}</span></button>
-            <div className="mc-cc-chips quick" role="group" aria-label="Often used screens">
-              {([[NEW_SETUPS_ID, 'New'], ['rs-stage2', 'Leaders'], ['strong-close', 'Strong closes'], [CONVERGENCE_ID, 'Prime'], [PORTFOLIO_ID, 'My book']] as const).filter(([id]) => id !== L.screen).slice(0, 4).map(([id, text]) => <button key={id} type="button" onClick={() => pickScreen(id)}>{text}</button>)}
-            </div>
-          </div>
-          <div id="mc-cc-screens" hidden={!screensOpen} className="mc-cc-chips" role="group" aria-label="Screens">
-            <button type="button" aria-pressed={newSetups} onClick={() => { save({ screen: NEW_SETUPS_ID }); setSort(null); setSym(null); }}>
-              New Stocks <small>· 7 days</small>
-            </button>
-            {CC_SCREENS.map((s) => (
-              <button key={s.id} type="button" aria-pressed={L.screen === s.id} title={s.plain} onClick={() => {save({ screen: s.id });setSort({k:'buy',d:-1})}}>
-                <b>{s.num}</b> {s.name}{s.live ? ' ·live' : ''}
-              </button>
-            ))}
-            <button type="button" aria-pressed={convergence} title="All positive screen families, entry risk and business quality — not a raw screener hit count" onClick={()=>{save({screen:CONVERGENCE_ID});setSort({k:'convergence',d:-1});setSym(null)}}><b>12</b> Prime Setups · All Screens</button>
-            <button type="button" aria-pressed={aiSetups} onClick={() => { save({ screen: AI_SETUPS_ID }); setSort(null); setSym(null); }}>
-              <b>13</b> AI Screeners
-            </button>
-            <button type="button" aria-pressed={otherSetups} onClick={() => { save({ screen: OTHER_SCREENERS_ID }); setSort(null); setSym(null); }}>
-              {OTHER_SCREENERS_LABEL}
-            </button>
-            <button type="button" aria-pressed={portfolio} title={m === 'IN' ? 'Your India portfolio holdings — updates when the portfolio changes' : 'Your US Portfolio Book holdings — updates when the book changes'} onClick={() => { save({ screen: PORTFOLIO_ID }); setSort(null); setSym(null); setReviewFilter('all'); }}>
-              <b>💼</b> {m === 'IN' ? 'My India Portfolio' : 'My US Portfolio'}
-            </button>
-            {SHORTLISTS.map(s => <button key={s.id} type="button" aria-pressed={shortlist?.id === s.id} onClick={() => { save({ screen: s.id }); setSort(null); setSym(null); }}>
-              <b>{s.num}</b> {s.id === 'technicals-best' ? (m === 'IN' ? 'India Technicals' : 'USA Technicals') : s.name}
-            </button>)}
-            {TREND_SCREENS.map(screen => <button key={screen.id} type="button" aria-pressed={trendScreen === screen.id}
-              onClick={() => { save({ screen: 'ss:' + trendScreenId(screen.id, m) }); setSort(null); setSym(null); }}>{screen.name}</button>)}
-            <button type="button" aria-pressed={ibdLeaders} onClick={() => { save({ screen: IBD_LEADERS_ID }); setSort(null); setSym(null); }}>
-              <b>20</b> {IBD_LEADERS_NAME}
-            </button>
-            <button type="button" aria-pressed={commoditiesMode} onClick={() => { save({ screen: 'commodities', market: 'US' }); setSort(null); }}>Commodities</button>
-          </div>
+          <ScreenFinder key={m} current={L.screen} title={screenName} market={m} open={screensOpen} show={setScreensOpen}
+            quick={[NEW_SETUPS_ID,'rs-stage2','strong-close',CONVERGENCE_ID,PORTFOLIO_ID]}
+            choices={[
+              {id:NEW_SETUPS_ID,name:'New Stocks · 7 days',group:'Discovery',run:()=>pickScreen(NEW_SETUPS_ID)},
+              {id:CONVERGENCE_ID,num:'12',name:'Prime Setups · All Screens',group:'Discovery',hint:'Cross-screen confirmation, entry risk and business quality',run:()=>pickScreen(CONVERGENCE_ID)},
+              ...CC_SCREENS.map(s=>({id:s.id,num:String(s.num),name:s.name,live:!!s.live,hint:s.plain,
+                group:[1,2,3,11].includes(Number(s.num))?'Leaders & momentum':[5,6,9].includes(Number(s.num))?'Stage & trend':'Breakouts & bases',
+                run:()=>pickScreen(s.id)})),
+              {id:IBD_LEADERS_ID,num:'20',name:IBD_LEADERS_NAME,group:'Leaders & momentum',run:()=>pickScreen(IBD_LEADERS_ID)},
+              {id:PORTFOLIO_ID,name:m==='IN'?'My India Portfolio':'My US Portfolio',group:'My research',run:()=>pickScreen(PORTFOLIO_ID)},
+              ...SHORTLISTS.map(s=>({id:s.id,num:String(s.num),name:s.id==='technicals-best'?(m==='IN'?'India Technicals':'USA Technicals'):s.name,group:'My research',run:()=>pickScreen(s.id)})),
+              ...TREND_SCREENS.map(screen=>({id:'ss:'+trendScreenId(screen.id,m),name:screen.name,group:'Trend studies',run:()=>pickScreen('ss:'+trendScreenId(screen.id,m))})),
+              {id:AI_SETUPS_ID,num:'13',name:'AI Screeners',group:'More tools',run:()=>pickScreen(AI_SETUPS_ID)},
+              {id:OTHER_SCREENERS_ID,name:OTHER_SCREENERS_LABEL,group:'More tools',run:()=>pickScreen(OTHER_SCREENERS_ID)},
+              {id:'commodities',name:'Commodities',hint:'Switches to the US workspace',group:'More tools',run:()=>{save({screen:'commodities',market:'US'});setSort(null);setSym(null)}},
+              ...RS_LENSES.map(s=>({id:s.id,name:s.label,group:'Relative strength',run:()=>pickScreen(s.id)})),
+              ...SUPPORT_LENSES.map(s=>({id:s.id,name:s.label,group:'Support entries',run:()=>pickScreen(s.id)})),
+              ...[...screenOptions.mine,...screenOptions.bi].map(s=>({id:'ss:'+s.id,name:s.name,group:screenOptions.mine.some(x=>x.id===s.id)?'My saved screens':'Stock screener',run:()=>{
+                save({screen:'ss:'+s.id});setSym(null);if(s.id===REJECT_SCANNER_ID)setReviewFilter('all');setSort({k:'buy',d:-1});
+              }}))
+            ]}/>
           {commoditiesMode ? <CommodityList selected={future} onPick={pickFuture} /> : <>
-          <select className="mc-min" hidden={!screensOpen} value={ccScreen || convergence || newSetups || aiSetups || otherSetups || shortlist || ibdLeaders || portfolio || trendScreen ? '' : L.screen} onChange={(e) => {if(e.target.value){save({screen:e.target.value});if(e.target.value===`ss:${REJECT_SCANNER_ID}`){setReviewFilter('all');setSym(null)}setSort(isResearchLens(e.target.value)?null:{k:'buy',d:-1})}}} aria-label="Any Stock Screener screen">
-            <option value="">More: any Stock Screener screen…</option>
-            {screenOptions.mine.length > 0 && <optgroup label="My saved screens">{screenOptions.mine.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>}
-            <optgroup label="Relative Strength — shared RS Scanner engine">{RS_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
-            <optgroup label="Support entries — shared Entry Desk engine">{SUPPORT_LENSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
-            <optgroup label="Built-in">{screenOptions.bi.map((s) => <option key={s.id} value={`ss:${s.id}`}>{s.name}</option>)}</optgroup>
-          </select>
           <div className="mc-cc-plain">
             {ibdLeaders ? <>
               {m === 'US' && <div className="mc-mseg" role="group" aria-label="IBD-style view">
@@ -975,7 +969,7 @@ export default function CommandCenter() {
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}${partsText(b.parts)}${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}{'venue' in v && v.venue && <small> · {v.venue}</small>}</b>:<span className="dim" title={tableVolume[r.t]?.warnings[0] ?? (missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Reading completed daily chart bars' : 'No recent verified volume score. Select this stock to check its chart evidence.')}>{missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Loading…' : 'N/A'}</span>})()}</td>
-                        <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
+                        <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpPending.has(r.t);const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n"><ForensicChip f={readForensic(r, m)} words={false} /></td>
                         {(['year', 'three'] as const).map((span) => { const c = cpCell(r, span); return <td key={span} className={`n${c.tone === 'none' ? ' dim' : ''}`} title={c.tip} style={{ color: CP_COLOR[c.tone] }}>{c.text}</td>; })}
@@ -1038,7 +1032,7 @@ export default function CommandCenter() {
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && <CompanyBrief market={sym.m} ticker={sym.t} />}
+          {sym && !commodityChart && <ReviewBoundary label="Brief" key={sym.m+sym.t}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
@@ -1076,9 +1070,9 @@ export default function CommandCenter() {
           </div>}
           </>}
           </div>
-          {sym && !commodityChart && <ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} />}
+          {sym && !commodityChart && <ReviewBoundary label="Results" key={"results"+sym.m+sym.t}><ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} /></ReviewBoundary>}
           <div className="mc-mgrid" data-n={L.charts}>
-            {shownCells.map((c, i) => <ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
+            {shownCells.map((c, i) => <ReviewBoundary label="Chart" key={i+":"+c.t}><ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} /></ReviewBoundary>)}
           </div>
         </section>
 
@@ -1255,4 +1249,3 @@ function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): 
     return { ...x, tip: `${x.tip?.replace(/ — not in our data for this company$/, '') || x.k} — ${why}` };
   });
 }
-

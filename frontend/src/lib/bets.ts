@@ -36,7 +36,7 @@ export interface Bet {
   /** price multiple after five years at an unchanged P/E, and if the P/E falls to 25 */ mult: { same: number; stress: number } | null;
   /** what happened or is announced, best first */ cats: Cat[]; /** the company's own papers were read */ read: boolean;
   /** measured chance of an entry signal; null = signal is there, or too few cases */ chance: Chance | null;
-  plant: Plant | null; next: Line | null; ch: ChartRead | null;
+  projects?: Plant[]; plant: Plant | null; next: Line | null; ch: ChartRead | null;
 }
 
 /** What the server collects for one company. Every part may be missing. */
@@ -48,7 +48,7 @@ export interface BetIn {
   raise: { kind: string; d: string; change: string; cred: { label: string; p: number } | null; url: string | null } | null;
   guide: { metric: string; period: string; text: string; low: number; date: string | null; url: string | null } | null;
   ladder: { stage: number; why: string } | null;
-  plant: Plant | null; cyclical: boolean; chart: ChartRead | null;
+  projects?: Plant[]; plant: Plant | null; cyclical: boolean; chart: ChartRead | null;
 }
 
 /** The four questions the figures decide. All four yes = the company passes; fewer than two = too little is known to list it. */
@@ -71,8 +71,8 @@ export const stageOfLadder = (s: number): number | null => (s <= 0 ? null : s <=
 /** Yearly growth of profit per share to reckon with. The company's own guidance first; else the pace of the last 12 months, where profit may
  *  outrun sales only by half: margins cannot rise for five years. */
 export function growthFor(x: Pick<BetIn, 'guide'>, sales: number | null, eps: number | null): { v: number; src: 'guided' | 'pace' } | null {
-  if (x.guide) return { v: x.guide.low, src: 'guided' };
-  if (sales == null || eps == null) return null;
+  if (x.guide && Number.isFinite(x.guide.low)) return { v: x.guide.low, src: 'guided' };
+  if (sales == null || eps == null || !Number.isFinite(sales) || !Number.isFinite(eps)) return null;
   return { v: Math.min(eps, sales > 0 ? sales * 1.5 : sales), src: 'pace' };
 }
 
@@ -94,7 +94,7 @@ export function answer(x: BetIn): Bet {
   // 2 catalyst: large, dated, from the company itself
   const now = Date.now();
   put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${catWhen(c)}, ${catName(c).toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (when it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} ${c.sum ? 'A total of several orders: such companies need new orders all the time, so it does not count as one large event. ' : ''}Source: ${c.src}.`, url: c.url }))
-    : [{ s: '?', t: x.read ? `Nothing found. We looked in: ${x.looked.join(', ')}.` : `Nothing found yet. The company's own papers could not be read; we looked in: ${x.looked.join(', ')}.` }],
+    : [{ s: '?', t: x.read ? `No qualifying match in available material. Sources checked: ${x.looked.join(', ')}.` : `Incomplete document coverage. No match in available sources: ${x.looked.join(', ')}.` }],
   'Is it a binding contract with dispatch dates? How hard is it for the customer to change supplier?', x.cats.some((c) => catFull(c, now)) ? 'yes' : x.cats.length ? 'part' : '?');
 
   // 3 growth
@@ -156,17 +156,17 @@ export function answer(x: BetIn): Bet {
   const chart = of('trend') === 'yes' && of('base') === 'yes' && of('break') === 'yes';
   const g: Group = co === 'fail' ? 'ignore' : !chart ? 'watch' : co === 'pass' ? 'buy' : 'proof';
   return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, chance: chanceOf(x.m, c),
-    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null }, mult, plant: x.plant,
+    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null }, mult, projects:x.projects, plant: x.plant,
     next: x.guide ? { s: '?', t: `${x.guide.metric} ${x.guide.text} for ${x.guide.period}`, url: x.guide.url } : null, ch: c };
 }
 
 /** an entry signal stands today, in an uptrend that is at least building */
-export const signalNow = (b: Bet) => b.ch?.buy === 'yes' && b.ch.trend !== 'no' && b.co !== 'fail';
+export const signalNow = (b: Bet) => b.ch?.buy === 'yes' && !b.ch.heavyBreak && !DEAD.includes(b.ch.setup) && b.ch.trend !== 'no' && b.co !== 'fail';
 /** "Closest to a buy": the signal is there, or the measured chance within 20 sessions is at least four times the usual one (see bets-chance), and the company has no "no". */
 export const CLOSE_P: Record<BetMarket, number> = { IN: 8, US: 4 };
 /** no entry can come from this base. A breakout that fell back is not dead: with the uptrend intact it often tries again (measured). */
-export const DEAD = ['NONE', 'REJECTED', 'MISSED'];
-export const isClose = (b: Bet, m: BetMarket) => b.co !== 'fail' && (signalNow(b) || (!!b.ch?.base && !b.ch.heavyBreak && b.ch.trend !== 'no' && !DEAD.includes(b.ch.setup) && (b.chance?.p20 ?? 0) >= CLOSE_P[m]));
+export const DEAD = ['NONE', 'REJECTED', 'MISSED', 'FAILED', 'LATE'];
+export const isClose = (b: Bet, m: BetMarket) => b.co !== 'fail' && (signalNow(b) || (!!b.ch?.base && b.ch.toPivot != null && !b.ch.heavyBreak && b.ch.trend !== 'no' && !DEAD.includes(b.ch.setup) && (b.chance?.p20 ?? 0) >= CLOSE_P[m]));
 /** which of the ten are not answered yes yet */
 export const missing = (b: Bet) => b.qs.filter((q) => q.s !== 'yes').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short);
 /** Every rule met, then a signal today, then the chance of one, then yes answers, then the distance to the pivot. */
@@ -177,12 +177,15 @@ export function order(a: Bet, b: Bet): number {
 /** What would move a watched company on: said in one line. */
 export function waitFor(b: Bet): string {
   const c = b.ch; if (!c) return 'Too little price history.';
-  if (c.trend === 'no') return 'Wait for an uptrend.';
+  
   if (c.heavyBreak) return `Fell through its 20-day low on heavy volume on ${dd(c.heavyBreak)}. Wait for a new base.`;
+  if (c.setup === 'FAILED') return 'Failed breakout. Wait for a fresh breakout or a new base.';
+  if (c.setup === 'REJECTED' || c.setup === 'LATE') return c.buyWhy;
+  if (c.trend === 'no') return 'Wait for an uptrend.';
   if (c.setup === 'MISSED') return c.buyWhy;
-  if (!c.base || c.setup === 'REJECTED') return 'Wait for a new base.';
-  if (c.setup === 'FAILED') return 'It broke out and fell back under the pivot. It needs a new breakout or a new base.';
-  if (c.buy === 'yes') return c.trend !== 'yes' ? 'Entry signal, but the uptrend is not complete.' : c.baseState !== 'yes' ? 'Entry signal, but volume did not dry up in the base.' : c.buyWhy;
+  if (!c.base) return 'Wait for a new base.';
+
+  if (c.buy === 'yes') return c.trend !== 'yes' ? 'Entry signal, but the uptrend is not complete.' : c.baseState !== 'yes' ? (c.dry==null?'Signal only. Base volume history is missing.':c.dry>0.85?'Entry signal, but volume did not dry up in the base.':'Signal only. Falling days carry more volume than rising days.') : c.buyWhy;
   return c.buyWhy;
 }
 
@@ -198,5 +201,6 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
   return { ...b, qs, yes: qs.filter((q) => q.s === 'yes').length };
 }
 
-export interface BetsAnswer { ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
+export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
+export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
 export const BETS_V = 7;
