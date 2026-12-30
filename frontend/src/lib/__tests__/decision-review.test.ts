@@ -106,3 +106,22 @@ test('Archived evidence expires, cannot leak forward and never upgrades the quan
    for(const c of disclosed(t,now))assert.equal(catFull(c,now),false);
  }
 });
+
+import {batchFindings,evidenceFor,remaining,phaseOf,type Reviewed,type Batch} from '../bet-review';
+test('All-company review deduplicates companies and resumes only unprocessed or failed names',()=>{
+ const rows:Reviewed[]=(['checked','cached','missing','failed'] as const).map(state=>({ticker:state,state,date:'',findings:[]}));
+ assert.deepEqual(remaining(['new','checked','cached','missing','failed','new'],rows),['new','failed']);
+ const batch:Batch={id:'a',phase:'running',updated:1000,results:rows,total:8,note:''};
+ assert.equal(phaseOf(batch,2000),'running');
+ assert.equal(phaseOf(batch,160000),'paused');
+});
+test('Company evidence is isolated by ticker, official source and exact local quote',()=>{
+ const docs=evidenceFor([filing,filing,{...filing,own:false,text:'Rumoured launch this week'}]);
+ assert.equal(docs.length,1);
+ const item={ticker:'ABC',findings:[{topic:'Missed catalyst',source:1,quote:'two developmental contracts',analysis:'Check delivery.'}]};
+ assert.equal(batchFindings('ABC',[item],docs)?.length,1);
+ assert.equal(batchFindings('XYZ',[item],docs),null);
+ assert.equal(batchFindings('ABC',[item,item],docs),null);
+ assert.equal(batchFindings('ABC',[item],[{...filing,text:'No supporting evidence'}]),null);
+ assert.deepEqual(batchFindings('ABC',[{ticker:'ABC',findings:[]}],docs),[]);
+});

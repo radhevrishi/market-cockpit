@@ -97,7 +97,7 @@ export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
   </span>;
 }
 
-function Detail({ at,b, m, own, save, onClose }: { at:string;b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
+function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
   const [note, setNote] = useState(own?.note ?? ''), c = b.ch;
   const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
@@ -126,7 +126,6 @@ function Detail({ at,b, m, own, save, onClose }: { at:string;b: Bet; m: BetMarke
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
       {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
-      <ReviewBoundary label="AI review"><AIReview key={m+b.t+at} market={m} ticker={b.t} at={at}/></ReviewBoundary>
       <ProjectList b={b}/>
       <h3>Your note</h3>
       <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
@@ -144,7 +143,7 @@ function CatCell({ b }: { b: Bet }) {
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
   return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
-function Row({ at,b, m, open, onOpen, own, save }: { at:string;b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
+function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
   const live = c?.base && c.toPivot != null && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
   const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
@@ -157,7 +156,7 @@ function Row({ at,b, m, open, onOpen, own, save }: { at:string;b: Bet; m: BetMar
       <span className="rb-m">{name}<span className="bt-mc">{ch}{wait}</span><CatCell b={b} />{ten}
         <span className="fig num" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}><span>Sales<br /><b className={tone(b.fig.sales)}>{sg(b.fig.sales)}</b></span><span>Profit a share<br /><b className={b.fig.low ? '' : tone(b.fig.eps)}>{b.fig.low ? 'low base' : sg(b.fig.eps)}</b></span><span>Return on capital<br /><b>{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</b></span></span></span>
     </div>
-    {open && <Detail at={at} b={b} m={m} own={own} save={save} onClose={onOpen} />}
+    {open && <Detail b={b} m={m} own={own} save={save} onClose={onOpen} />}
   </div>;
 }
 
@@ -260,6 +259,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
+    <ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={d.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary>
     <div className="eb-kpis" role="group" aria-label="Screen totals">
       {cards.map(([id,label,value,caption])=><button type="button" key={id} aria-pressed={metric===id} onClick={()=>{clear();setMetric(metric===id?'':id)}}>
         <small>{label} ↗</small><strong>{value.toLocaleString('en-US')}</strong><span>{caption}</span>
@@ -302,8 +302,8 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'No matches. Historical chart rules coincided on 20 of 2,890 breakouts in the reference study.'}</div>}
         {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div>
           <EvidenceRow b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
-          {open===b.t&&<Detail at={d.at} b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}
-        return <ReviewBoundary key={b.t} label={b.t}><Row at={d.at} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></ReviewBoundary>; })}
+          {open===b.t&&<Detail b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}
+        return <ReviewBoundary key={b.t} label={b.t}><Row b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></ReviewBoundary>; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
     </div></>}
