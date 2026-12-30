@@ -12,7 +12,7 @@ import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {useKept} from '@/lib/use-kept';
-import {quarterlySales,salesPass,salesText} from '@/lib/command-center/sales-growth';
+import {aboveBothEMA,quarterlySales,salesPass,salesText} from '@/lib/command-center/sales-growth';
 import {hiddenSort,views,type View,validView,tablePrice,change as pct,compareValues,quoteState} from '@/lib/command-center/result-table';
 import {VolumeCell,PatternCell,TableGuide,ReturnCell,resultStyle} from './ResultCells';
 import NavLink from '@/components/NavLink';
@@ -515,10 +515,12 @@ export default function CommandCenter() {
     }
     return { keep, under, stretched, waiting };
   }, [listed, lines, marketRowsByTicker, portfolio, shortScreen]);
+  const [emaOnly,setEmaOnly]=useKept('mc:cc:both-ema:v1',false);
   const [salesOnly,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
-  const result=sales?.matches??gated.keep;
+  const salesRows=sales?.matches??gated.keep;
+  const result=useMemo(()=>emaOnly?salesRows.filter(aboveBothEMA):salesRows,[emaOnly,salesRows]);
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
   // ── active symbol + charts ──
@@ -622,8 +624,8 @@ export default function CommandCenter() {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
     if (!sym && row) setSym({ t: row.t, m });
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker]);
-  const whyScope = useMemo(() => JSON.stringify([salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
-    [salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
+  const whyScope = useMemo(() => JSON.stringify([emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
+    [emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
   // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
   const whyCheck = (text: string): WhyAnswer => {
     // lists such as the portfolio also show companies the snapshot does not have
@@ -640,6 +642,7 @@ export default function CommandCenter() {
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
     if (!portfolio) steps.push(...(ccScreen || shortScreen ? [] : [underStep(line)]), stretchStep(line));
+    if(emaOnly) steps.push({label:'Above both 50/200 EMA',ok:aboveBothEMA(line),detail:'Price must exceed both daily EMAs. Both values are required.'});
     if(salesOnly){
       const value=salesOf(r0);
       steps.push({label:'Quarterly sales YoY > 20%',ok:salesPass(value),detail:fin(value)?value+'%':'Quarterly sales growth unavailable'});
@@ -662,7 +665,7 @@ export default function CommandCenter() {
   const pageCount = Math.max(1, Math.ceil(sorted.length / OTHER_PAGE_SIZE));
   const page = Math.min(otherPage, pageCount - 1);
   const firstRow = paged ? page * OTHER_PAGE_SIZE : 0;
-  useEffect(() => { setOtherPage(0); if(listRef.current) listRef.current.scrollTop=0; }, [salesOnly,stageOf,rowQuery, m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
+  useEffect(() => { setOtherPage(0); if(listRef.current) listRef.current.scrollTop=0; }, [emaOnly,salesOnly,stageOf,rowQuery, m, L.screen, otherSource, otherSearch, reviewFilter, sort]);
   const th = (k: string, label: string, num = true, tip = 'Sort (click again to flip)') => (
     <th className={k==='t'?'rt-name':num ? 'n' : ''} aria-sort={sort?.k === k ? (sort.d === 1 ? 'ascending' : 'descending') : 'none'} style={{ cursor: 'pointer', userSelect: 'none' }}
       title={tip} onClick={() => setSort((p) => (p?.k === k ? { k, d: p.d === 1 ? -1 : 1 } : { k, d: k === 't' || k === 'group' ? 1 : -1 }))}>
@@ -975,13 +978,18 @@ export default function CommandCenter() {
                 if(!enabled&&sort?.k==='salesYoY')setSort(null);
               }}/> Sales YoY &gt; 20% · quarterly
             </label>
-            {sales&&rows&&<span className="dim" role="status">{sales.matches.length} of {gated.keep.length} pass sales · {sales.missing} unknown</span>}
-            <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
-            {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
-            {rows && !portfolio && <span className="dim" title={`On every screen here, both markets: no company below its 200-day EMA, and none that is ${STRETCH_TEXT}. Far above only one of the two lines stays. A new listing without a 200-day line stays and is marked. Your portfolios show every holding, and the two short-selling screens show shares below the line.`}>· {shortScreen ? 'short-selling screen: shares below the 200-day EMA are shown' : 'only above the 200-day EMA, not stretched'}{leftOut ? ` (left out: ${leftOut})` : ''}</span>}
+            <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
+              <input type="checkbox" checked={emaOnly} onChange={e=>{
+                const enabled=e.target.checked;
+                setEmaOnly(enabled);
+                if(enabled&&sym&&!sorted.some(r=>r.t===sym.t&&aboveBothEMA(r)))setSym(null);
+              }}/> Above both 50/200 EMA
+            </label>
+            <span role="status" style={{whiteSpace:'nowrap'}} title={rows ? [rows.length.toLocaleString()+' in market',!portfolio&&leftOut,trendCoverage!=null&&trendCoverage+' with complete inputs'].filter(Boolean).join(' · ') : undefined}>
+              <b>{rows ? sorted.length.toLocaleString() : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
+            </span>
             {gated.waiting > 0 && <span className="dim" role="status">· checking {gated.waiting} more</span>}
             {trendScreen && rows && sorted.length > 0 && trendInputs(rows, trendScreen)?.ok === false && <span role="status" style={{ color: '#D97706' }}>· {emptyTrendText(rows, trendScreen)}</span>}
-            {trendCoverage != null && <span className="dim">· {trendCoverage.toLocaleString()} with complete inputs</span>}
             {watchResearchSnapshot && <button type="button" className="mc-cc-btn" disabled={snapshotLoading}
               onClick={() => setSnapshotRetry(n => n + 1)}>{snapshotLoading ? 'Checking data…' : 'Refresh data'}</button>}
             <span style={{ flex: 1 }} />
@@ -1024,7 +1032,7 @@ export default function CommandCenter() {
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if((e.target as HTMLElement).closest("button"))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {salesOnly&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No sales matches {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear sales filter</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
                 <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}{salesOnly&&th('salesYoY','Sales YoY',true,'Latest quarter vs the same quarter last year')}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
