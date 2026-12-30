@@ -18,6 +18,13 @@ import { RESULTS_CSS } from './results-css';
 import EntryPlan from './EntryPlan';
 import { ENTRY_TEST } from '@/lib/entry-timing';
 
+const signals:Record<string,(r:ListItem)=>boolean>={
+  'Sales ≥15% · profit ≥20%': r => (r.sg??0)>=15 && (r.pg??0)>=20 && !r.turn,
+  'Margin +2 pp': r => !r.fin && (marginGain(r)??0)>=2,
+  'Guidance raised': r => r.gd==='raised',
+  'Back to profit': r => r.turn==='profit',
+  'Risk review': r => r.gd==='lowered'||r.ph==='FADE'||r.ok==='fail',
+};
 type Mode = 'opportunities' | 'conviction';
 type Tab = 'analytics' | 'list' | 'soon' | 'log' | 'proof';
 type Sort = 'pts' | 'fd' | 'sg' | 'pg' | 'om' | 'x' | 'sn' | 'fs' | 'mc';
@@ -48,7 +55,7 @@ function useResults(m: BookMarket) {
     try {
       const r = await reviewGet(`/api/v1/results-book?market=${m}`,ctrl.signal,'no-cache'), j = await r.json();
       if(ctrl.signal.aborted)return;
-      if (!r.ok || j?.market!==m || !Array.isArray(j?.rows) || !Array.isArray(j.log) || !j.rows.every((row:ListItem)=>typeof row?.t==='string' && row.t.trim() && typeof row.fd==='string' && Object.hasOwn(PHASE,row.ph))) throw new Error(j?.error || `The server answered ${r.status}`);
+      if (!r.ok || j?.market!==m || !Array.isArray(j?.rows) || !Array.isArray(j.log) || !j.rows.every((row:ListItem)=>typeof row?.t==='string' && row.t.trim() && typeof row.fd==='string' && Object.prototype.hasOwnProperty.call(PHASE,row.ph))) throw new Error(j?.error || `The server answered ${r.status}`);
       kept[m] = { etag: r.headers.get('etag'), data: j }; setData(j); setErr(null);
     } catch (e: any) { if(!ctrl.signal.aborted)setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); } finally { if(active.current===ctrl){active.current=null;setBusy(false)} }
   }, [m]);
@@ -303,16 +310,18 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     return { out, crit, rej };
   }, [sized, ql, topOnly, day, onlyNew, isNew, near, mark, p.crit, p.sort, p.asc]);
   const flat = mode === 'opportunities', calm = flat && p.top && !p.ext && !day && !ql && !onlyNew;
-  const list = useMemo(() => (calm ? hiddenRef.out.filter((r) => r.ph !== 'EXT' && r.ph !== 'FADE') : hiddenRef.out), [calm, hiddenRef]);
-  const late = hiddenRef.out.length - list.length;
+  const [signal,setSignal]=useState('');
+  const available = useMemo(() => (calm ? hiddenRef.out.filter((r) => r.ph !== 'EXT' && r.ph !== 'FADE') : hiddenRef.out), [calm, hiddenRef]);
+  const late = hiddenRef.out.length - available.length;
+  const list=useMemo(()=>signal?available.filter(signals[signal]):available,[signal,available]);
 
-  useEffect(() => { if (!data || !wanted.current) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data]);
+  useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
   const top = useMemo(() => sized.filter((r) => isTop(r.tier)), [sized]);
   const picked = useMemo(() => (p.crit ? top.filter((r) => r.ok !== 'fail') : top), [top, p.crit]);
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { wanted.current = null; setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); setDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { wanted.current = null; setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); setDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -322,7 +331,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   };
   const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <Row key={r.t} r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : null} />; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setDay(null); setOnlyNew(false); setNear(false); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setSignal('');setDay(null); setOnlyNew(false); setNear(false); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
@@ -330,14 +339,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
       {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
       <div className="rb-kpi">
-        {K('results in the list', count(sized.length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); })}
-        {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); save({ top: true, sort: 'pts', asc: false }); })}
-        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { setTab('list'); setNear(!near); save({ top: true }); })}
-        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { setTab('list'); setOnlyNew(!onlyNew); })}
+        {K(flat?'results in the list':'eligible beats', count(flat?sized.length:picked.length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); })}
+        {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); save({ top: true, crit:false, ext:true, sort: 'pts', asc: false }); })}
+        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); save({ top: true }); })}
+        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(!onlyNew); })}
         {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
       </div>
       {tab === 'list' && <SeasonMap others={flat} rows={flat ? sized : picked} day={day} onDay={(d) => { setDay(d); setN(60); if (d && flat && !(sized.some((r) => r.fd === d && isTop(r.tier)))) save({ top: false }); }} />}
-      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Analytics']]), ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
@@ -353,6 +362,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </>}
       </div>}
       {tab === 'list' && <>
+        <div role="group" aria-label="Signals in current results" style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+          {Object.entries(signals).map(([label,match])=><button type="button" className="rb-b" key={label} aria-pressed={signal===label} data-on={signal===label?'1':'0'} onClick={()=>{setSignal(signal===label?'':label);setN(60)}}>{label} · {available.filter(match).length}</button>)}
+          {signal&&<button className="rb-b" onClick={()=>setSignal('')}>Clear signal</button>}
+          {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
+        </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
         <div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
           {list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}

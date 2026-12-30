@@ -20,3 +20,17 @@ test('AI may cite only the unresolved text for the assigned symbol',()=>{
  const lead={t:'TEST',id:4,text:source.text};
  assert.deepEqual(checkedLeads([null,{...lead,id:25},{...lead,text:'A different invented statement.'},{...lead,t:'WRONG'},lead,lead],[{t:'TEST',cash:null,roce:null,url:null,facts:[],gap:source}]),[lead]);
 });
+test('a document cannot generate three independent drivers by repeating one claim',()=>{
+ const make=(patterns:number[])=>({...source,patterns,stage:null,checks:[]});
+ const r=rank({tier:'STRONG'},null,null,[make([4,5,7]),make([0]),make([8])]);
+ assert.equal(r.count,2);
+ assert.equal(r.ids.length,5);
+});
+test('review priority requires earnings, quality and no guardrail failures',()=>{
+ const facts=[4,5,7].map(i=>({...source,text:'Statement '+i,patterns:[i],stage:null,checks:[]}));
+ const row={tier:'STRONG',sg:15,pg:20,pe:30};
+ assert.equal(rank(row,.8,15,facts).priority,true);
+ assert.equal(rank({...row,gd:'lowered'},.8,15,facts).priority,false);
+ assert.equal(rank({...row,pe:51},.8,15,facts).priority,false);
+ assert.equal(rank(row,.79,15,facts).priority,false);
+});

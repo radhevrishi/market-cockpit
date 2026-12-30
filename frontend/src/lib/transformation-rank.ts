@@ -25,10 +25,22 @@ export function evidence(lines:Source[],at:number){
 const family=[0,1,2,3,4,5,6,6,0,7,7,4,8,9,10];
 export function breadth(facts:Fact[]){
  const ids=[...new Set(facts.flatMap(f=>f.patterns))];
- const groups=new Set(ids.map(i=>family[i]));
- return {ids,count:Math.min(groups.size,facts.filter(f=>f.patterns.length).length)};
+ // Match each driver family to its own statement, even when statements overlap.
+ const owner=new Map<number,Fact>();
+ function assign(f:Fact,seen:Set<number>):boolean{
+  for(const id of f.patterns){
+   const group=family[id];
+   if(seen.has(group))continue;
+   seen.add(group);
+   const other=owner.get(group);
+   if(!other||assign(other,seen)){owner.set(group,f);return true}
+  }
+  return false;
+ }
+ for(const f of facts)assign(f,new Set());
+ return {ids,count:owner.size};
 }
-type Numbers={sg?:number|null;pg?:number|null;om?:number|null;omp?:number|null;pe?:number|null;gd?:string|null;ok?:string;turn?:string|null;tier:string;fin?:boolean};
+type Numbers={sg?:number|null;pg?:number|null;om?:number|null;omp?:number|null;pe?:number|null;gd?:string|null;ok?:string|null;turn?:string|null;tier:string;fin?:boolean};
 export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  const {ids,count}=breadth(facts);
  const milestones=[...new Set(facts.flatMap(f=>f.stage?[f.stage]:[]))].sort((a,b)=>a-b);
