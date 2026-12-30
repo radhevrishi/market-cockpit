@@ -1,0 +1,17 @@
+// Screener snapshots use percentage points, not decimal ratios.
+export function salesPass(value:unknown):value is number {
+ return typeof value==='number' && Number.isFinite(value) && value>20;
+}
+export function quarterlySales<T>(rows:T[],read:(row:T)=>unknown){
+ let missing=0;
+ const matches=rows.filter(row=>{
+  const v=read(row);
+  if(!Number.isFinite(v))missing++;
+  return salesPass(v);
+ });
+ return {matches,missing};
+}
+export function salesText(v:unknown){
+ if(!salesPass(v))return '—';
+ return v<20.01?'>20%':'+'+Number(v.toFixed(2))+'%';
+}
