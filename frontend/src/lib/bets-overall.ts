@@ -7,13 +7,13 @@
 //  · Nothing is shown unchecked: the company must be on the list, the quote must stand in its own papers, and a sentence with a figure that is not
 //    in the data the model got is taken out.
 import { above200, CORE, falls, isClose, missing, QUESTIONS, waitFor, type Bet, type BetMarket } from './bets';
-import { catStand, catWhen, newestOf, sizeWord, type Raw } from './bets-catalyst';
+import { catStand, catWhen, newestOf, noHead, oldNews, sizeWord, type Raw } from './bets-catalyst';
 
-export const OVERALL_V = 'bets-overall-5', MAX_BEST = 8, MAX_OUT = 24, DEEP = 80, PER = 10, MIN_CORE = 3, TOOL = 'file_review';
+export const OVERALL_V = 'bets-overall-6', MAX_BEST = 8, MAX_OUT = 24, DEEP = 80, PER = 10, MIN_CORE = 3, TOOL = 'file_review';
 /** older reviews that read the same way on the page: shown until a new one is made */
 /** the review belongs to the list on the page: the same list, or a rebuild of the same trading day */
 export const sameList = (o: Pick<Overall, 'boardAt' | 'session'> | null, d: { at: string; session: string | null }) => !!o && (o.boardAt === d.at || (!!o.session && o.session === d.session));
-export const readable = (v: string | undefined) => v === OVERALL_V || v === 'bets-overall-4' || v === 'bets-overall-3';
+export const readable = (v: string | undefined) => v === OVERALL_V || v === 'bets-overall-5' || v === 'bets-overall-4' || v === 'bets-overall-3';
 export const overallKey = (m: BetMarket) => `bets-overall:v1:${m}`;
 export interface Doc { id: number; text: string; d: string | null; src: string; url: string | null }
 export interface Pack { t: string; facts: string; docs: Doc[]; /** serious notices of the last months, in the company's words */ notice?: string[]; /** answers too weak to be a choice */ weak?: boolean }
@@ -59,10 +59,10 @@ export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
   return L.join('\n');
 }
 /** the few sentences of its own papers that say most: events first, then warnings, newest first */
-export function docsOf(b: Bet, raw: readonly Raw[], n: number, from: number): Doc[] {
+export function docsOf(b: Bet, raw: readonly Raw[], n: number, from: number, today = new Date().toISOString().slice(0, 10)): Doc[] {
   const seen = new Set<string>(), all = [...b.cats.map((c) => ({ text: c.t, d: c.d, src: c.src, url: c.url, own: c.own })), ...raw]
-    .filter((x) => x?.own && typeof x.text === 'string' && x.text.trim().length >= 40 && !NOTICE.test(x.text))
-    .map((x) => ({ ...x, text: clip(x.text, 300) })).filter((x) => { const k = x.text.toLowerCase().replace(/\s+/g,' ').trim(); if (seen.has(k)) return false; seen.add(k); return true; });
+    .filter((x) => x?.own && typeof x.text === 'string' && x.text.trim().length >= 40 && !NOTICE.test(x.text) && !oldNews(x, Date.parse(today)))
+    .map((x) => ({ ...x, text: clip(noHead(x.text), 300) })).filter((x) => { const k = x.text.toLowerCase().replace(/\s+/g,' ').trim(); if (seen.has(k)) return false; seen.add(k); return true; });
   const late = (a: { d: string | null }, z: { d: string | null }) => String(z.d ?? '').localeCompare(String(a.d ?? '')), warn = all.filter((x) => RISK.test(x.text)).sort(late).slice(0, Math.floor(n / 3)), w = new Set(warn);
   const good = all.filter((x) => !w.has(x)).sort((a, z) => Number(EVENT.test(z.text)) - Number(EVENT.test(a.text)) || late(a, z)).slice(0, n - warn.length);
   return [...good, ...warn].map((x, i) => ({ id: from + i, text: x.text, d: x.d ?? null, src: x.src, url: x.url && /^https?:\/\//i.test(x.url) ? x.url : null }));
@@ -72,7 +72,7 @@ export function packs(bets: readonly Bet[], raws: Record<string, { raw: Raw[] }>
   const ok = bets.filter((b) => b.co !== 'fail' && above200(b)), cat = (b: Bet) => ({ yes: 2, part: 1, no: 0, '?': 0 })[b.qs.find((q) => q.id === 'edge')?.s ?? '?'];
   const deep = new Set([...ok].sort((a, b) => b.core - a.core || cat(b) - cat(a) || b.yes - a.yes || a.t.localeCompare(b.t)).slice(0, DEEP).map((b) => b.t));
   let id = 1;
-  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), raw=raws?.[b.t]?.raw, available=Array.isArray(raw)?raw.filter(x=>x&&(!x.d||(Number.isFinite(Date.parse(x.d))&&x.d<=today))):[], docs = docsOf(b,available,d?PER:2,id), notice = noticesOf(available,today), weak = b.core < MIN_CORE; id += docs.length; return { t: b.t, facts: `${factsOf(b, m, d)}${notice.length ? `\nSERIOUS NOTICE: ${notice.join(' | ')}` : ''}${weak ? '\nWEAKER ONLY: too few must-haves met.' : ''}`, docs, notice, weak }; });
+  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), raw=raws?.[b.t]?.raw, available=Array.isArray(raw)?raw.filter(x=>x&&(!x.d||(Number.isFinite(Date.parse(x.d))&&x.d<=today))):[], docs = docsOf(b,available,d?PER:2,id,today), notice = noticesOf(available,today), weak = b.core < MIN_CORE; id += docs.length; return { t: b.t, facts: `${factsOf(b, m, d)}${notice.length ? `\nSERIOUS NOTICE: ${notice.join(' | ')}` : ''}${weak ? '\nWEAKER ONLY: too few must-haves met.' : ''}`, docs, notice, weak }; });
 }
 /** good companies and near entries: each is chosen or named with a reason */
 export const mustSay = (bets: readonly Bet[], p: readonly Pack[], m: BetMarket): string[] => { const on = new Set(p.map((x) => x.t)); return bets.filter((b) => on.has(b.t) && (b.core === CORE.length || isClose(b, m))).map((b) => b.t).slice(0, MAX_OUT); };
@@ -81,7 +81,7 @@ export const packText = (p: readonly Pack[]) => p.map((x) => `### ${x.facts}${x.
 export const SYSTEM = `You compare a list of small and mid-sized listed companies for an investor who looks for businesses that can multiply over about five years. You get the same figures and rule answers for every company, and numbered sentences from its own papers. All shares are above their 200-day average already.
 Work in this order. First weigh the serious candidates against each other in "weighed". Then file "best": always exactly ${MAX_BEST} companies (all of them when the list is shorter), best first. Set "level" to "strong" only when the case really convinces; the others are "weaker" and "doubt" says in one sentence what is not good enough yet. Do not call a company strong to fill the list: several weaker ones are a normal answer. For a strong one "doubt" is empty.
 What counts, in this order: a real change in the business that its own papers show (new capacity that is running, a new product or customer, better margins); growth that comes from the business and not from a one-time gain or a tiny base; profit that becomes cash and a good return on capital; little debt and clean accounts; a price that leaves room even if the P/E falls. A company marked WEAKER ONLY is never "strong". A SERIOUS NOTICE of a chosen company must be named first in "risk", with its date. A company with one must-have only partly met can be on the list only when the reason is strong, and then the open point must be named in "risk". A good chart never makes a weak company good.
-"change" is the heart of a choice: the concrete event in the business, its size, and since when or by when, such as a plant that runs since August and adds 40% capacity. A company whose papers only repeat growth figures, or only announce plans without money, date or customer, is never "strong". An event without a date or a size is weak: say so. When a chosen company has a NEWEST SIZED EVENT, name it in "change" with its size and date, also when another event is larger.
+"change" is the heart of a choice: the concrete event in the business, its size, and since when or by when, such as a plant that runs since August and adds 40% capacity. A company whose papers only repeat growth figures, or only announce plans without money, date or customer, is never "strong". An event without a date or a size is weak: say so. When a chosen company has a NEWEST SIZED EVENT, name it in "change" with its size and date, also when another event is larger. An event of an older quarter than the newest results is old: prefer a newer one or say that it is old. Call a customer or partner "named" only when its name stands in the data.
 "short" says the same change in at most ten words, for an overview, such as "Pune plating plant runs since August, capacity doubled".
 "why" compares: what this company has that the next best did not, not a list of its sales, return and cash figures; those stand beside it on the page. At most one figure there.
 "prove" is one thing that can be checked, with the figure, the date or the quarter from the data: a plant due by a date, a guided sales figure, an order to be delivered. If the data has no date or figure, say which one the company still has to give. Never write only "show sustained sales".

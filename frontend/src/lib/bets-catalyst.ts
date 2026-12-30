@@ -88,6 +88,13 @@ const PAPER = /earnings call|investor presentation/i;
 const WHEN = /\b20\d\d\b|\bFY ?['’]?\d\d|\bQ[1-4]\b|\bH[12]\b|\b(?:Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[ '’-]+\d\d\b|\b(?:in|during|since) (?:July|August|September|October|November|December)\b|\b(?:recently|as we speak|just|yesterday)\b|\b(?:this|the|last) (?:quarter|month|half)\b/i;
 const LEAD = /^(?:HIGHLIGHTS & RECENT DEVELOPMENTS [A-Z]\w+ [A-Z]\w+ [A-Z]\w+: |EX-99.{0,60}?\.html?\s*(?:EX-99\S*\s*)?(?:Document\s*)?(?:Exhibit 99\S*\s*)?|Management: |[\s·–—:•➢▪❖✓“”"'()-]+)+/i;
 const LEAD2 = /^(?:[^.;]{0,120}\bpress release that (?=the board)|Press Release |(?:[A-Z]\w+ )?Transaction (?=On [A-Z])|Q[1-4] FY ?\d\d (?=In Q)|[^“]{0,90}\b(?:stated|said|commented|noted), [“"])?(?:[A-Z][\w.]+(?: [A-Z][\w.]+){1,3}: )?(?:(?:yes|so|and|also|now|okay|ok|well|see|basically|as of now|see you know|you know|secondly|further|additionally|in addition|moreover|furthermore|but|then|similarly|to add on top of that)[, ]+)*/i;
+/** A statement without a date that speaks of the books "as of June 30, 2026" half a year later is old news (Tutor Perini's second-quarter awards in December). */
+export const oldNews = (x: { text: string; d: string | null }, now = Date.now()): boolean => {
+  if (x.d) return false; const ds = [...String(x.text || '').matchAll(/\b(?:[Aa]s of|[Ee]nded) ((?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, 20\d\d)/g)].filter((q) => !/\b(?:from|compared|against|versus|vs)\b[^;•]{0,60}$/i.test(String(x.text).slice(0, q.index))).map((q) => Date.parse(`${q[1]} UTC`)).filter(Number.isFinite);
+  return ds.length > 0 && now - Math.max(...ds) > 150 * 864e5;
+};
+/** the file heading the SEC puts before a press release */
+export const noHead = (s: string): string => s.replace(/^EX-99.{0,60}?\.html?\s*(?:(?:EX-99\S*|Document|(?:PRESS RELEASE )?NEWS RELEASE|Exhibit 99\S*)\s*)*/i, '');
 /** One piece of text → a catalyst, or nothing. `sales`, `mc` in ₹ Cr or $ million. */
 /** page headings of a transcript and phrases that only look like an order or a plant */
 const tidy = (t: string) => t.replace(/(?:[A-Z][\w&.'()-]* ){1,7}(?:Limited|Ltd\.?) (?:[A-Z][a-z]+ \d{1,2}, 20\d\d )?Page \d+ of \d+/g, ' ').replace(/Page \d+ of \d+ (?:[A-Z][\w&.'()-]* ){1,7}(?:Limited|Ltd\.?)(?: [A-Z][a-z]+ \d{1,2}, 20\d\d)?/g, ' ').replace(/\bin order to\b/gi, 'to').replace(/([a-z]\)|\b[A-Z]{2,}\))(?=[a-z]{3})/g, '$1 ').replace(/\b(top|bottom)[- ]line\b/gi, '$1line').replace(/\bU\.\s?S\.?(?=[\s,)])/g, 'US').replace(/ \((?:the )?[“"][^)]{2,40}[”"]\)| \(\d{1,2}\)/g, '').replace(/\b(?:[A-Z][\w&-]* ){1,4}Limited [A-Z][a-z]+ \d{1,2}, 20\d\d \d{1,2} (?=[a-z])/g, '').replace(/\s+/g, ' ');
@@ -117,6 +124,7 @@ function backlogOf(x: Raw, m: BetMarket): Cat | null {
   return null;
 }
 export function catOf(x: Raw, m: BetMarket, sales: number | null, mc: number | null, now = Date.now()): Cat | null {
+  if (oldNews(x, now)) return null;
   const spoken = SPOKEN.test(x.src), slide = /presentation/i.test(x.src), glued = slide || /company papers/i.test(x.src), call = /earnings call/i.test(x.src);
   const book = backlogOf(x, m); if (book) return book;
   const t = cleanFilingLine(tidy(rupee(decodeName(String(x.text || '')))).trim()).replace(LEAD, '').replace(LEAD2, '');

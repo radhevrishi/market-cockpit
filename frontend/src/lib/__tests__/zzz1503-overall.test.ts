@@ -119,3 +119,11 @@ test('zzz1506: the same plant told twice is one project, two named ones stay two
   assert.equal(mergePlants([pl('Announced', '2026-11-02', { product: 'Pumps' }), pl('Announced', '2026-12-02', { product: 'Valves' })]).length, 2);
   assert.match(utilOf([own('We expect capacity utilization at the recently commissioned new plant to reach 30%-40% over the next two to three quarters.'), own('The effective tax rate is 25% after utilization of the credit.')])!.t, /30%-40%/);
 });
+import { noHead, oldNews } from '../bets-catalyst';
+test('zzz1506: undated news of an old quarter is no event, the file heading is no quote', () => {
+  const x = { ...own('The Company booked approximately $1.7 billion of new awards in the second quarter of 2026, which resulted in backlog of $19.9 billion as of June 30, 2026, up slightly compared to backlog as of March 31, 2026.'), d: null }, now = Date.parse('2026-12-30');
+  assert.equal(oldNews(x, now), true); assert.equal(catOf(x, 'US', 5000, 4000, now), null); assert.equal(oldNews(x, Date.parse('2026-08-10')), false);
+  assert.equal(oldNews({ ...x, text: 'Backlog was $2 billion as of September 30, 2026, against $1 billion as of September 30, 2025.' }, now), false);
+  assert.equal(oldNews({ ...x, text: 'Cash decreased to $295.1 million from $469.5 million as of September 30, 2025.' }, now), false);
+  assert.equal(noHead('EX-99.1 2 pay-ex99_1.htm EX-99.1 EX-99.1 Paymentus Reports Third Quarter 2026 Financial Results'), 'Paymentus Reports Third Quarter 2026 Financial Results');
+});
