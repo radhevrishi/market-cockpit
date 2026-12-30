@@ -1,4 +1,6 @@
 export type ReviewRow = {
+  px?:number|null;chg?:number|null;ema50?:number|null;ema200?:number|null;month?:number|null;
+  cash?:number|null;roce?:number|null;pe?:number|null;debt?:number|null;sales?:number|null;eps?:number|null;
   t: string; name: string; industry: string; rs: number | null; buy: number | null;
   business: number | null; volume: number | null; volumeDate: string; danger: boolean; forensic: number | null;
 };
