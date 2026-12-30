@@ -31,7 +31,7 @@ export function annualHurdleGap(b:Bet){
   return g-100*((3*pe/Math.min(25,pe))**0.2-1);
 }
 export function distance(px?:number|null,average?:number|null){
-  return px!=null && px>0 && average!=null && average>0 ? (px/average-1)*100:null;
+  return px!=null && px>0 && average!=null && average>0 ? (px-average)*100/average:null;
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];
@@ -40,4 +40,16 @@ export function catalystStatus(b:Bet){
   if(!c.done)return 'Planned';
   if(c.told)return 'Event date unclear';
   return c.own?'Company reported':'External report';
+}
+
+export function partition(rows:Bet[],m:BetMarket){
+  const groups:Record<string,Bet[]>={};
+  for(const [key] of lanes)groups[key]=[];
+  for(const b of rows)groups[lane(b,m)].push(b);
+  return groups;
+}
+export function summary(rows:Bet[],m:BetMarket){
+  const g=partition(rows,m);
+  const close=[...g.signal,...g.near];
+  return {ready:g.ready.length,close:close.length,signals:g.signal.length,cat:rows.filter(b=>b.cats.length>0).length};
 }
