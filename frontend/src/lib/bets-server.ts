@@ -187,7 +187,12 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   bets.sort(order);
   const failed = [...C.failed, ...(late ? [`charts of ${late} companies`] : []), ...(old ? [`today's price of ${old} companies`] : [])];
   const n = (g: Bet['g']) => bets.filter((b) => b.g === g).length;
-  const a: BetsAnswer = { ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, docs: { read: open.filter((z) => z.x.read).length, of: open.length }, out };
+  const included=new Set(bets.map(b=>b.t));
+  const checked:NonNullable<BetsAnswer['checked']>=list.map(({b})=>({
+    t:b.t,n:b.n,core:b.core,state:included.has(b.t)?'listed':b.co==='fail'?'fail':'thin',
+    gaps:b.qs.slice(0,7).filter(q=>b.co==='fail'?q.s==='no'&&q.id!=='theme':q.s!=='yes').map(q=>q.id)
+  }));
+  const a: BetsAnswer = { checked, ok: true, v: BETS_V, market: m, at: new Date().toISOString(), session, dataAt: snap?.builtAt ?? null, seen: rows.length, scored, thin: clean.length - open.length, charts, bets, counts: { buy: n('buy'), proof: n('proof'), watch: n('watch'), ignore: n('ignore'), pass: bets.filter((b) => b.co === 'pass').length }, failed, docs: { read: open.filter((z) => z.x.read).length, of: open.length }, out };
   // half a run must not replace a good answer
   if (charts < open.length * 0.6) throw new Error(`only ${charts} of ${todo.length} charts read`);
   await kvSet(betsKey(m), a, 14 * 86_400);
