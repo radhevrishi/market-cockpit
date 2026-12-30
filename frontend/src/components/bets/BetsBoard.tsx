@@ -1,5 +1,5 @@
 'use client';
-import type {Overall} from '@/lib/bets-overall';
+import {sameList,type Overall} from '@/lib/bets-overall';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
 
@@ -12,11 +12,11 @@ import {useReviewPins} from '@/lib/use-review-pins';
 import { hurdle, nearPivot, refreshMs } from '@/lib/review-tools';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {entryRange,riskBlock} from '@/lib/bets-risk';
-import { above200, DEAD, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
+import { above200, DEAD, falls, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
-import { catName, catWhen, sizeWord } from '@/lib/bets-catalyst';
+import { catName, catStand, catWhen, sizeWord } from '@/lib/bets-catalyst';
 import { chanceStudy } from '@/lib/bets-chance';
 import dynamic from 'next/dynamic';
 const OverallReview=dynamic(()=>import('./OverallReview'));
@@ -110,7 +110,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
   </div></div>; })}</>;
   return <div className="rb-x"><div className="rb-x3">
-    <div><h3>The company</h3>{qs('company')}</div>
+    <div><h3>The company</h3>{b.notice?.map((x) => <p key={x} className="dn">⚠ {x}</p>)}{qs('company')}</div>
     <div>
       <h3>The chart</h3>{qs('chart')}
       <h3>Entry plan</h3>
@@ -128,7 +128,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
       <h3>Stage of the change</h3>
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
-      {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
+      {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{falls(b.mult, b.fig.pe) && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
       <ProjectList b={b}/>
       <h3>Your note</h3>
       <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
@@ -142,9 +142,9 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
 }
 
 function CatCell({ b }: { b: Bet }) {
-  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No rule match' : 'Coverage incomplete'}</b>{b.read ? 'Open the row to see where we looked.' : 'Some papers could not be verified.'}</span>;
+  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No event found' : 'Not all papers read'}</b>{b.read ? 'Open the row to see where we looked.' : b.missed?.length ? `Its newest ${b.missed.join(' and ')} could not be opened yet.` : 'Its own papers are not read yet.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
-  return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
+  return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : `, ${catStand(c).toLowerCase()}`}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
@@ -230,13 +230,13 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const [review,report]=useState<Overall|null>(null);
   const leads=useMemo(()=>{
     const map=new Map<string,Overall['best'][number]>();
-    if(review?.boardAt===full.at&&review.market===m)for(const item of review.best){
+    if(review&&sameList(review,full)&&review.market===m)for(const item of review.best){
       if(item.quote?.text&&bySymbol.get(item.t)?.cats.length===0)map.set(item.t,item);
     }
     return map;
-  },[review,full.at,m,bySymbol]);
+  },[review,full,m,bySymbol]);
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
-    ['AI lead to verify',b=>leads.has(b.t)],['Risk blocked',b=>!!riskBlock(b.ch)],['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
+    ['AI lead to verify',b=>leads.has(b.t)],['Risk blocked',b=>!!riskBlock(b.ch)],['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No event found',b=>!b.cats.length&&b.read],['No event, papers missing',b=>!b.cats.length&&!b.read],
     ['New plant on file',b=>projectsOf(b).length>0],['Plant delayed',b=>projectStats(b).delayed>0],['Profit is cash, return 18%+',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3x even if the P/E falls to 25',b=>(b.mult?.stress??0)>=3],['One-time gain in the profit',b=>!!b.fig.once],['Papers not read yet',b=>!b.read]
   ],[leads]);

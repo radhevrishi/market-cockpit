@@ -5,10 +5,14 @@
 //  · The model orders and explains. It gives no probability, no score, no price and no order to buy; what the chart waits for comes from the site's rules.
 //  · Nothing is shown unchecked: the company must be on the list, the quote must stand in its own papers, and a sentence with a figure that is not
 //    in the data the model got is taken out.
-import { above200, CORE, isClose, missing, QUESTIONS, waitFor, type Bet, type BetMarket } from './bets';
-import { catWhen, sizeWord, type Raw } from './bets-catalyst';
+import { above200, CORE, falls, isClose, missing, QUESTIONS, waitFor, type Bet, type BetMarket } from './bets';
+import { catStand, catWhen, newestOf, sizeWord, type Raw } from './bets-catalyst';
 
-export const OVERALL_V = 'bets-overall-3', MAX_BEST = 6, MAX_OUT = 24, DEEP = 80, PER = 10, MIN_CORE = 3, TOOL = 'file_review';
+export const OVERALL_V = 'bets-overall-4', MAX_BEST = 6, MAX_OUT = 24, DEEP = 80, PER = 10, MIN_CORE = 3, TOOL = 'file_review';
+/** older reviews that read the same way on the page: shown until a new one is made */
+/** the review belongs to the list on the page: the same list, or a rebuild of the same trading day */
+export const sameList = (o: Pick<Overall, 'boardAt' | 'session'> | null, d: { at: string; session: string | null }) => !!o && (o.boardAt === d.at || (!!o.session && o.session === d.session));
+export const readable = (v: string | undefined) => v === OVERALL_V || v === 'bets-overall-3';
 export const overallKey = (m: BetMarket) => `bets-overall:v1:${m}`;
 export interface Doc { id: number; text: string; d: string | null; src: string; url: string | null }
 export interface Pack { t: string; facts: string; docs: Doc[]; /** serious notices of the last months, in the company's words */ notice?: string[]; /** answers too weak to be a choice */ weak?: boolean }
@@ -42,10 +46,11 @@ export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
     `${b.t}: ${b.n}. ${b.ind ?? 'industry not known'}. Market value ${b.mc == null ? 'not known' : m === 'IN' ? `₹${Math.round(b.mc)} Cr` : `$${Math.round(b.mc)}M`}.`,
     `Answers: ${b.qs.map((q) => `${QUESTIONS.find((z) => z.id === q.id)!.short} ${WORD[q.s]}`).join(', ')}. Must-haves met: ${b.core} of ${CORE.length}.`,
     `Latest quarter against a year ago: sales ${pc(f.sales)}, profit per share ${f.low ? 'from a very small base' : pc(f.eps)}. P/E ${f.pe == null ? 'not known' : Math.round(f.pe)}. Return on capital ${pc(f.roce).replace('+', '')}. Cash from operations to profit ${n1(f.cash)}. Debt to equity ${n1(f.debt)}. Accounts score ${n1(f.fsc)} of 100.${f.once ? ' WARNING: net profit is above operating profit, a one-time gain or tax credit helps it, so the P/E looks too low.' : ''}`,
-    b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E, ${b.mult.stress}x at an exit P/E capped at 25.` : 'Five-year arithmetic: not possible.',
+    b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E${falls(b.mult, f.pe) ? `, ${b.mult.stress}x if the P/E falls to 25` : ''}.` : 'Five-year arithmetic: not possible.',
     `Chart: ${waitFor(b)}${c?.toPivot != null && c.base ? ` ${c.base.name}, ${Math.abs(c.toPivot)}% ${c.toPivot < 0 ? 'below' : 'above'} the buy point.` : ''}`,
   ];
-  if (b.cats.length) L.push(`Events on file: ${b.cats.slice(0, deep ? 3 : 1).map((x) => `${clip(x.t, deep ? 260 : 130)} (${[catWhen(x), sizeWord(x), x.done ? null : 'still to come'].filter(Boolean).join(', ')})`).join(' | ')}`);
+  if (b.cats.length) L.push(`Events on file: ${b.cats.slice(0, deep ? 3 : 1).map((x) => `${clip(x.t, deep ? 260 : 130)} (${[catWhen(x), sizeWord(x), x.done ? null : catStand(x).toLowerCase()].filter(Boolean).join(', ')})`).join(' | ')}`);
+  const nw = newestOf(b.cats); if (nw && deep) L.push(`NEWEST SIZED EVENT: ${clip(nw.t, 260)} (${[catWhen(nw), nw.amt, sizeWord(nw)].filter(Boolean).join(', ')}).`);
   if (b.next) L.push(`Guided by the company: ${clip(b.next.t, 160)}.`);
   if (b.plant) L.push(`Project on file: ${[b.plant.product, b.plant.stage, b.plant.size, b.plant.amount, b.plant.due ? `due ${b.plant.due}` : null, b.plant.delays ? `${b.plant.delays} delays` : null].filter(Boolean).join(', ')}.`);
   if (deep && b.stageWhy) L.push(`Proof of change: ${clip(b.stageWhy, 200)}`);
@@ -75,7 +80,7 @@ export const packText = (p: readonly Pack[]) => p.map((x) => `### ${x.facts}${x.
 export const SYSTEM = `You compare a list of small and mid-sized listed companies for an investor who looks for businesses that can multiply over about five years. You get the same figures and rule answers for every company, and numbered sentences from its own papers. All shares are above their 200-day average already.
 Work in this order. First weigh the serious candidates against each other in "weighed". Then file "best": the 3 to ${MAX_BEST} strongest, best first. File fewer when fewer deserve it.
 What counts, in this order: a real change in the business that its own papers show (new capacity that is running, a new product or customer, better margins); growth that comes from the business and not from a one-time gain or a tiny base; profit that becomes cash and a good return on capital; little debt and clean accounts; a price that leaves room even if the P/E falls. A company marked NOT FOR BEST is never in "best". A SERIOUS NOTICE of a chosen company must be named first in "risk", with its date. A company with one must-have only partly met can be on the list only when the reason is strong, and then the open point must be named in "risk". A good chart never makes a weak company good.
-"change" is the heart of a choice: the concrete event in the business, its size, and since when or by when, such as a plant that runs since August and adds 40% capacity. A company whose papers only repeat growth figures, or only announce plans without money, date or customer, is no choice. An event without a date or a size is weak: say so.
+"change" is the heart of a choice: the concrete event in the business, its size, and since when or by when, such as a plant that runs since August and adds 40% capacity. A company whose papers only repeat growth figures, or only announce plans without money, date or customer, is no choice. An event without a date or a size is weak: say so. When a chosen company has a NEWEST SIZED EVENT, name it in "change" with its size and date, also when another event is larger.
 "why" compares: what this company has that the next best did not, not a list of its sales, return and cash figures; those stand beside it on the page. At most one figure there.
 "prove" is one thing that can be checked, with the figure, the date or the quarter from the data: a plant due by a date, a guided sales figure, an order to be delivered. If the data has no date or figure, say which one the company still has to give. Never write only "show sustained sales".
 "breaks" is the one business fact that would end the case, specific to this company. Use plain, simple English and short full sentences. No jargon, no abbreviations such as pp, bps or YoY.

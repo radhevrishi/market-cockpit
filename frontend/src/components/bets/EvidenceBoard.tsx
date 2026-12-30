@@ -3,7 +3,7 @@ import type {Best} from '@/lib/bets-overall';
 import {riskBlock} from '@/lib/bets-risk';
 import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
 import {catalystStatus,fiveYears,lane,projectStats,projectsOf} from '@/lib/decision-review';
-import {catName,catWhen,sizeWord} from '@/lib/bets-catalyst';
+import {catName,catWhen,filingsUrl,sizeWord} from '@/lib/bets-catalyst';
 
 const pct=(v:number|null|undefined)=>v==null?'—':(v>0?'+':'')+v+'%';
 export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}:{
@@ -33,7 +33,10 @@ export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}
       <span className="eb-clip" title={lead.change}>{lead.change}</span>
       {open&&<small>“{lead.quote.text}” · {lead.quote.src} {lead.quote.url&&/^https?:\/\//i.test(lead.quote.url)&&<a href={lead.quote.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small>}</>}
     {cat&&<><small>{catalystStatus(b)} · {catWhen(cat)}</small><span className="eb-clip" title={cat.t}>{cat.t}</span>
-    <small>{[cat.amt,sizeWord(cat)].filter(Boolean).join(' · ')} {cat.url&&/^https?:\/\//.test(cat.url)&&<a href={cat.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small></>}
+    <small>{[cat.amt,sizeWord(cat)].filter(Boolean).join(' · ')} {cat.url&&/^https?:\/\//.test(cat.url)?<a href={cat.url} target="_blank" rel="noopener noreferrer">Source ↗</a>:<a href={filingsUrl(b.t,m)} target="_blank" rel="noopener noreferrer" title="This sentence came without its own link">All its filings ↗</a>}</small></>}
+    {!cat&&b.goal&&<><p>Its own goal: “{b.goal.t}”</p><small>{b.goal.src}{b.goal.d?`, ${b.goal.d}`:''}. A goal, not an event. {b.goal.url&&/^https?:\/\//.test(b.goal.url)&&<a href={b.goal.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small></>}
+    {!cat&&<small>{b.next&&<>The company guides {b.next.t}. </>}{b.missed?.length?'Its newest '+b.missed.join(' and ')+' could not be opened yet. ':''}<a href={filingsUrl(b.t,m)} target="_blank" rel="noopener noreferrer">Its filings ↗</a></small>}
+    {b.notice?.map(x=><small key={x} className="eb-warn">⚠ {x}</small>)}
     {stats.count>0&&<small>{stats.count} plant project{stats.count===1?'':'s'}{stats.known?', '+stats.utilisation+' used':''}</small>}</div>
     <div><b>{c?.base?.name||'No base'} {c?.base&&'· '+money(c.base.pivot)}</b>
     <small>{c?.base&&c.toPivot!=null?Math.abs(c.toPivot)+'% '+(c.toPivot<0?'below':'above')+' the buy point':''}{c?.base&&c.toPivot!=null&&c.sig?.score!=null?' · ':''}{c?.sig?.score!=null?'Volume '+c.sig.score+' of 100':''}</small>

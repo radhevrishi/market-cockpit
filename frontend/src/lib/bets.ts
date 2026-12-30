@@ -7,7 +7,7 @@
 //  · Limits come from his strategy text and playbook of 29 Dec 2026. They are proposals; only the price rules could be tested (bets-proof).
 import {entryRange,riskBlock} from './bets-risk';
 import type { BetMarket, ChartRead, St } from './bets-chart';
-import { catFull, catName, catWhen, sizeWord, type Cat } from './bets-catalyst';
+import { catStand, catFull, catName, catWhen, sizeWord, type Cat } from './bets-catalyst';
 import { chanceOf, type Chance } from './bets-chance';
 export type { BetMarket, ChartRead, St } from './bets-chart';
 
@@ -35,7 +35,7 @@ export interface Bet {
   g: Group; qs: Q[]; yes: number; co: 'pass' | 'open' | 'fail'; /** yes answers among growth, trust, cash and triple */ core: number; /** 1–6, his transformation stages; null = no proof on file */ stage: number | null; stageWhy: string | null;
   theme: string | null; fig: { sales: number | null; eps: number | null; roce: number | null; cash: number | null; debt: number | null; fsc: number | null; pe: number | null; /** net profit above operating profit: a one-time gain or tax credit helps */ once?: boolean; /** profit growth comes from a tiny year before */ low: boolean; g5: number | null; g5Src: 'guided' | 'pace' | null };
   /** price multiple after five years at an unchanged P/E, and if the P/E falls to 25 */ mult: { same: number; stress: number } | null;
-  /** what happened or is announced, best first */ cats: Cat[]; /** the company's own papers were read */ read: boolean;
+  /** what happened or is announced, best first */ cats: Cat[]; /** the company's own papers were read */ read: boolean; missed?: string[]; notice?: string[]; goal?: { t: string; d: string | null; src: string; url: string | null };
   /** measured chance of an entry signal; null = signal is there, or too few cases */ chance: Chance | null;
   projects?: Plant[]; plant: Plant | null; next: Line | null; ch: ChartRead | null;
 }
@@ -45,7 +45,7 @@ export interface BetIn {
   m: BetMarket; r: Record<string, any>;
   book: { tier: string; q: string | null; fd: string } | null;
   theme: { name: string; structural: boolean; /** money flowing in (true), out (false) */ flow: boolean | null; x3: number | null; /** middle sales growth of the industry's companies, 12 months; the same for the middle industry of the market */ g: number | null; gAll: number | null; label: string | null } | null;
-  cats: Cat[]; /** where we looked for a catalyst */ looked: string[]; read: boolean;
+  cats: Cat[]; /** where we looked for a catalyst */ looked: string[]; read: boolean; /** newest papers that could not be opened */ missed?: string[]; /** its own goal, when it names no event */ goal?: { t: string; d: string | null; src: string; url: string | null }; /** death, resignation, lost customer, warning letter of the last months, in the company's words */ notice?: string[];
   raise: { kind: string; d: string; change: string; cred: { label: string; p: number } | null; url: string | null } | null;
   guide: { metric: string; period: string; text: string; low: number; date: string | null; url: string | null } | null;
   ladder: { stage: number; why: string } | null;
@@ -58,6 +58,16 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const sg = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`;
 const f1 = (v: number) => (Math.abs(v) >= 100 ? String(Math.round(v)) : v.toFixed(1).replace('-', '−'));
 const dd = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** the five-year figure with a lower P/E is only worth a second number when it says something else */
+export const falls = (x: { same: number; stress: number } | null, pe: number | null) => !!x && pe != null && pe > BET_RULES.stressPe && x.stress <= x.same * 0.9;
+/** The row's price, market value and price multiples at the close the chart was read at. The stock list can be a session older (30 Dec 2026: 112 of 127 Indian names were off). */
+export function atClose<R extends Record<string, any>>(r: R, close: number, before: number | null): R {
+  const px = num(r.px), k = px && close > 0 ? close / px : null;
+  // more than a few daily limits away is a split or another share, not a day's move
+  if (k == null || k < 0.6 || k > 1.6) return r;
+  const x = (v: unknown, d: number) => { const q = num(v); return q == null ? v : Math.round(q * k * d) / d; };
+  return { ...r, px: close, chg: before && before > 0 ? Math.round((close / before - 1) * 1e4) / 100 : r.chg, mc: x(r.mc, 10), pe: x(r.pe, 100), ps: x(r.ps, 1000) };
+}
 /** one "no" decides; otherwise all must be yes; a gap shows as developing when something else is known */
 export function sum(l: readonly Line[]): St {
   if (l.some((x) => x.s === 'no')) return 'no';
@@ -102,8 +112,8 @@ export function answer(x: BetIn): Bet {
 
   // 2 catalyst: large, dated, from the company itself
   const now = Date.now();
-  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${catWhen(c)}, ${catName(c).toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (when it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} ${c.sum ? 'A total of several orders: such companies need new orders all the time, so it does not count as one large event. ' : ''}Source: ${c.src}.`, url: c.url }))
-    : [{ s: '?', t: x.read ? `No qualifying match in available material. Sources checked: ${x.looked.join(', ')}.` : `Incomplete document coverage. No match in available sources: ${x.looked.join(', ')}.` }],
+  put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${catWhen(c)}, ${catName(c).toLowerCase()}${c.done ? '' : `, ${catStand(c).toLowerCase()}`}${c.told && c.done ? ' (when it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} ${c.sum ? 'A total of several orders: such companies need new orders all the time, so it does not count as one large event. ' : ''}Source: ${c.src}.`, url: c.url }))
+    : [{ s: '?', t: x.read ? `No qualifying match in available material. Sources checked: ${x.looked.join(', ')}.` : `${x.missed?.length ? `Its filings were read, but its newest ${x.missed.join(' and ')} could not be opened. It is tried again at every run` : 'Its own papers could not be read yet'}. No match in: ${x.looked.join(', ')}.` }],
   'Is it a binding contract with dispatch dates? How hard is it for the customer to change supplier?', x.cats.some((c) => catFull(c, now)) ? 'yes' : x.cats.length ? 'part' : '?');
 
   // 3 growth
@@ -145,7 +155,7 @@ export function answer(x: BetIn): Bet {
   // a one-time gain or tax credit lifts the net profit above the operating profit: the P/E looks too low and the growth too high
   const ps = num(r.ps), nm = pe != null && pe > 0 && ps != null ? (100 * ps) / pe : null, once = nm != null && om != null && nm - om >= 1 && nm >= om * 1.1;
   if (once) L7.push({ s: 'part', t: `Net profit is ${f1(nm!)}% of sales, more than the operating profit (${f1(om!)}%). A one-time gain, other income or a tax credit helps, so the real P/E is higher.` });
-  if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${pe > B.stressPe ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
+  if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${falls(mult, pe) ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
   else if (pe == null) L7.push({ s: '?', t: 'No P/E: no profit in the last 12 months, or not known.' });
   put('triple', L7, 'Check the growth against plant output, prices and new shares.');
 
@@ -167,7 +177,7 @@ export function answer(x: BetIn): Bet {
   const core = CORE.filter((id) => of(id) === 'yes').length, co = comp.some((v, i) => v === 'no' && QUESTIONS[i].id !== 'theme') ? 'fail' : core === CORE.length ? 'pass' : 'open';
   const chart = of('trend') === 'yes' && of('base') === 'yes' && of('break') === 'yes';
   const g: Group = co === 'fail' ? 'ignore' : !chart ? 'watch' : co === 'pass' ? 'buy' : 'proof';
-  return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, chance: chanceOf(x.m, c),
+  return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, ...(x.missed?.length ? { missed: x.missed } : {}), ...(x.goal && !x.cats.length ? { goal: x.goal } : {}), ...(x.notice?.length ? { notice: x.notice } : {}), chance: chanceOf(x.m, c),
     theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant,
     next: x.guide ? { s: '?', t: `${x.guide.metric} ${x.guide.text} for ${x.guide.period}`, url: x.guide.url } : null, ch: c };
 }
@@ -231,4 +241,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 9;
+export const BETS_V = 10;

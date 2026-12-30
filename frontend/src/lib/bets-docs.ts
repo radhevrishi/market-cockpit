@@ -12,7 +12,7 @@ const MI: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04',
 const linesOf = (r: Rec): DocLine[] => [...r.ann, ...Object.entries(r.pdf).flatMap(([u, p]) => p.l.map((x) => ({ x, d: p.d, u, s: p.s })))];
 const young = (d: string | null, days: number, now: number) => !d || now - Date.parse(d) < days * DAY;
 
-export interface Docs { by: Map<string, DocLine[]>; /** companies whose own papers were looked at */ read: Set<string>; pdfs: number; pdfFailed: number }
+export interface Docs { by: Map<string, DocLine[]>; /** companies whose own papers were looked at */ read: Set<string>; /** newest papers that could not be opened, by company */ missed: Map<string, string[]>; pdfs: number; pdfFailed: number }
 /** Text of the listed companies; `tickers` in order of importance. */
 export async function companyDocs(tickers: string[], deadline: number): Promise<Docs> {
   const now = Date.now(); let old = await kvGet<Store>(KEY).catch(() => null);
@@ -46,7 +46,7 @@ export async function companyDocs(tickers: string[], deadline: number): Promise<
     while (j < jobs.length && Date.now() < deadline - 40_000) {
       const { t, l } = jobs[j++], [mo, y] = l.date.split(/\s+/), d = MI[mo] ? `${y}-${MI[mo]}-01` : null;
       if (!d || !young(d, 220, now)) {want.set(t,(want.get(t)??[]).filter(x=>x.url!==l.url));continue;}
-      const got = await extractPdfText(l.url, { maxBytes: 15_000_000, timeoutMs: 15_000, parseTimeoutMs: 20_000 }).catch(() => null);
+      const got = await extractPdfText(l.url, { maxBytes: 25_000_000, timeoutMs: 30_000, parseTimeoutMs: 20_000 }).catch(() => null);
       if (!got?.text) { pdfFailed++; continue; }
       pdfs++;
       st[t].pdf[l.url] = { d, s: l.kind === 'TRANSCRIPT' ? 'earnings call' : 'investor presentation', l: paperLines(got.text) };
@@ -58,5 +58,5 @@ export async function companyDocs(tickers: string[], deadline: number): Promise<
   for(const [t,links] of want) st[t].pending=links.filter(l=>!st[t].pdf[l.url]);
   await kvSet(KEY, st, TTL).catch((e) => console.warn('[bets-docs]', (e as Error)?.message || e));
   const mine = tickers.filter((t) => st[t]);
-  return { by: new Map(mine.map((t) => [t, linesOf(st[t])])), read: new Set(mine.filter(t=>{const r=st[t];return r.ok && now-Date.parse(r.at)<2*DAY && !r.pending?.length && linesOf(r).some(l=>!!l.d && young(l.d,200,now))})), pdfs, pdfFailed };
+  return { by: new Map(mine.map((t) => [t, linesOf(st[t])])), missed: new Map(mine.flatMap((t) => { const l = [...new Set((st[t].pending ?? []).map((p) => (p.kind === 'TRANSCRIPT' ? 'earnings call' : 'presentation')))]; return st[t].ok && l.length ? [[t, l] as [string, string[]]] : []; })), read: new Set(mine.filter(t=>{const r=st[t];return r.ok && now-Date.parse(r.at)<2*DAY && !r.pending?.length && linesOf(r).some(l=>!!l.d && young(l.d,200,now))})), pdfs, pdfFailed };
 }

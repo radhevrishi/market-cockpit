@@ -15,12 +15,13 @@ export interface Cat {
   /** told in a call or presentation without saying when it happened; `d` is the day of the paper */ told?: boolean;
   /** several orders added up (a quarter's inflow): a contractor needs that all the time, so it is no single event */ sum?: boolean;
   /** an order that runs over several years: `pct` is what it adds a year */ yrs?: number;
+  /** still to come: a newer filing put it off · its own date has passed without a confirmation · nearly finished in its own words */ wait?: 'late' | 'past' | 'near';
   src: string; url: string | null; /** the company's own paper, not the press */ own: boolean;
 }
 
 // `[^.;]` in the rules below means "same statement"; `same` lets a decimal point through (19.56 lakh, ₹45.15 Cr)
 const same = (r: RegExp) => new RegExp(r.source.replace(/\[\^\.;\]/g, '(?:[^.;]|\\.(?=\\d))'), r.flags);
-const NOISE = /\b(audio|recording|visit|one-on-one|investor(?:s)? (?:meet|call|presentation|conference)|analyst|earnings call|transcript|newspaper|postal ballot|trading window|clarification|sought|ESOP|stock options?|split|bonus|dividend|record date|GST|tax|ITC|penalt|demand notice|arbitral|high court|\bHC\b|tribunal|litigation|guarantee|unsecured loan|lends?|loan|strike[- ]off|registered office|credit rating|export excellence|terminat|resign|appoint|form 483|procedural observations|warning letter|fire(?![- ](?:resist|proof|retard|fight|safety))|strike|shut ?down|monitoring agency|commercial paper|debentures?|AGM|EGM|auditor|safe harbo(?:u)?r|forward-looking|risk factors|no obligation|undertakes no|webcast|scheduled for|read with para|schedule III|bankruptcy|default|recall|class action|competitors?|the exchange regarding|CCPS|capital work in progress|capitali[sz]ed|market size|industry (?:size|growth)|tender offer price)\b/i;
+const NOISE = /\b(audio|recording|visit|one-on-one|investor(?:s)? (?:meet|call|presentation|conference)|analyst|earnings call|transcript|newspaper|postal ballot|trading window|clarification|sought|ESOP|stock options?|split|bonus|dividend|record date|GST|tax|ITC|penalt|demand notice|arbitral|high court|\bHC\b|tribunal|litigation|guarantee|unsecured loan|lends?|loan|strike[- ]off|registered office|credit rating|export excellence|terminat\w*|resign\w*|appoint\w*|form 483|procedural observations|warning letter|fire(?![- ](?:resist|proof|retard|fight|safety))|strike|shut ?down|monitoring agency|commercial paper|debentures?|AGM|EGM|auditor|safe harbo(?:u)?r|forward-looking|risk factors|no obligation|undertakes no|webcast|scheduled for|read with para|schedule III|bankruptcy|default|recall|class action|competitors?|the exchange regarding|CCPS|capital work in progress|capitali[sz]ed|market size|industry (?:size|growth)|tender offer price)\b/i;
 /** Borrowing, buybacks and accounting talk use the same words as a plant or a deal; hopes, history and conversation are no event either. */
 const TALK = /\b(?:amorti[sz]ation|costs? (?:related|associated)|contribution|adjusted EBITDA|net product sales|repurchas\w*|buy-?backs?|borrowing|debt capacity|revolving|credit facilit\w*|(?:financial|funding) capacity|store count|to fund (?:growth|the)|track record|historical\w*|demoneti[sz]e|can (?:double|triple|be|expand|add|increase|do|easily)|may be|might|could|probably|either we|or plan to|is necessary|if (?:we|you|the|there)|let me|let'?s say|you (?:are|have|can|see|will|said|mention\w*)|your|sir|for example|market share|peers?|growers|the industry|I (?:sell|think|told|said|mean|guess|believe)|trillion|Government aims|highest[- ]ever|looking at|would be|kind of|wanted to|what(?:ever|'s)? (?:we|you)|expecting to get|after the scheme|originally|post-acquisition|(?:my|the) question|we (?:are|were) hoping|win rate|medium term|awaits?|(?:are|be) able to (?:acquire|onboard)|by investing in|net cash|cash (?:decreased|increased|used)|utili[sz](?:e|ing|ation)|capacity in place|debt|incorporated in|we finished last year|confident|labou?r costs?|depreciation|arbitrage|discussing|general process|going to be planning|sometime|because of various|has risen from|gone beyond|go beyond|growth priority|core key|capital expenditures? (?:during|for|in|of)|continued to (?:expand|drive|invest)|already on a|activity levels|our increased capacity|costs? increased|we think|obviously|every new|to be filed|out of this|existing facility|supplemental measure|excludes?|footnotes?|purchase order and|solar (?:power )?(?:plants?|units?|project)|roof ?top)\b|\?|\bright[?,.]?\s*$/i;
 const RESULT = /\bvs\.?\s+[$₹]|\ba year ago\b|\byear[- ]over[- ]year\b|\b(?:revenue|sales|PAT|EBITDA|net income|profit)\b[^.;]{0,40}\b(?:up|rose|grew|grows|rises|falls|down|fell|increased|decreased|declined)\b[^.;]{0,20}\d|\b(?:reports?|announces?|released?|approved?)\b[^.;]{0,50}\b(?:results?|quarter(?:ly)?|EPS)\b(?![^;]*[;,] *(?:board|bhuj|plant))|\(un\)?audited/i;
@@ -34,7 +35,7 @@ const RULE: ReadonlyArray<[CatKind, RegExp]> = [
   ['BUYING', /\bpromoters?\b[^.;]{0,50}\b(?:acquire[sd]?|bought|buys?|purchased?|raise[sd]?|increase[sd]?)\b[^.;]{0,60}\b(?:shares?|stake)\b|\b(?:CEO|chairman|director)\b[^.;]{0,40}\bbought\b[^.;]{0,40}\bshares\b/i],
   ['APPROVAL', /\b(?:US ?FDA|FDA|EMA|MHRA|CDSCO|DCGI|ANVISA|EU[- ]GMP|WHO[- ]GMP|Health Canada|EIR|CE mark|RDSO|DGCA)\b[^.;]{0,70}\b(?:approv\w*(?! (?:block|plants?|facilit|units?|oral|therap|products?|drugs?|sites?))|clear\w*|nod|accept\w*|certif\w*|zero observations|closed)|\b(?:approv\w*|clearance|nod|certificat\w*)\b[^.;]{0,50}\b(?:US ?FDA|FDA|EMA|MHRA|CDSCO|DCGI|ANVISA|EU[- ]GMP|RDSO)\b|\b(?:adds?|gets?|receives?|granted)\b[^.;]{0,20}\b(?:marketing authori[sz]ations?|\d+ MAs?|CEP)\b/i],
   ['ORDER', new RegExp(String.raw`\b${WIN}\b[^.;]{0,70}\b(?:orders?|contracts?|LOAs?|letters? of (?:award|intent|acceptance)|mandates?|task orders?)\b|\b(?:LOA|letter of award) (?:for|worth|from)|\bnew orders? (?:worth|of|totall?ing|aggregating|valued)\b|\borders? (?:worth|aggregating|valued at) (?:[~₹$]|Rs|INR|USD|approx)|\bawarded (?:a|an|the)?[^.;]{0,40}\b(?:contract|order|project)\b`, 'i')],
-  ['PLANT', /\b(?:acqui\w+|purchase[ds]?|allot\w+)\b[^.;]{0,30}\b(?:acres?|land)\b[^.;]{0,60}\b(?:plants?|facilit(?:y|ies)|factor(?:y|ies)|unit)\b|\bconstruction of\b[^.;]{0,60}\b(?:plant|facility|factory|unit)\b[^.;]{0,30}\bcompleted\b|\bcapex\b[^.;]{0,90}\b(?:almost|nearly) (?:through|done|complete[d]?)\b|\b(?:commission(?:ed|s|ing)|inaugurat\w+|commenc\w+|start(?:ed|s)|beg[aiu]ns?|set(?:s|ting)? up|build(?:s|ing)?|break(?:s|ing)? ground|opened|opens)\b[^.;]{0,70}\b(?:plants?|facilit(?:y|ies)|factor(?:y|ies)|production|commercial operations|lines?|furnace|mill|unit|warehouse|manufacturing)\b|\b(?:plants?|facilit(?:y|ies)|line|unit)\b[^.;]{0,50}\b(?:commissioned|operational|commenced|inaugurated|started|began commercial)\b|\bcapacity (?:expansion|addition)\b|\bcapacity\b[^.;]{0,50}\bfrom \d[^.;]{0,30}\bto \d|\bnew\b[^.;]{0,20}\bplant\b[^.;]{0,80}\b(?:begin|start|open|commission)\w*|\bexpansion\b[^.;]{0,90}\bcompleted\b|\bcompleted\b[^.;]{0,40}\bexpansion\b|\b(?:greenfield|brownfield|new)\b[^.;]{0,30}\b(?:facility|plant|project|unit)\b[^.;]{0,120}\b(?:outlay|capex|invest\w*)\b|\bboard (?:has )?approve[sd]\b[^.;]{0,40}\bcapex\b|\b(?:doubl\w+|tripl\w+|expand\w*|increas\w+|rais\w+|add\w*)\b[^.;]{0,40}\bcapacity\b/i],
+  ['PLANT', /\b(?:acqui\w+|purchase[ds]?|allot\w+)\b[^.;]{0,30}\b(?:acres?|land)\b[^.;]{0,60}\b(?:plants?|facilit(?:y|ies)|factor(?:y|ies)|unit)\b|\bconstruction of\b[^.;]{0,60}\b(?:plant|facility|factory|unit)\b[^.;]{0,30}\bcompleted\b|\bcapex\b[^.;]{0,90}\b(?:almost|nearly) (?:through|done|complete[d]?)\b|\b(?:commission(?:ed|s|ing)|inaugurat\w+|commenc\w+|start(?:ed|s)|beg[aiu]ns?|set(?:s|ting)? up|build(?:s|ing)?|break(?:s|ing)? ground|opened|opens)\b[^.;]{0,70}\b(?:plants?|facilit(?:y|ies)|factor(?:y|ies)|production|commercial operations|lines?|furnace|mill|unit|warehouse|manufacturing)\b|\b(?:plants?|facilit(?:y|ies)|line|unit)\b[^.;]{0,50}\b(?:commissioned|operational|commenced|inaugurated|started|began commercial)\b|\b(?:phase|capacity)\b[^.;]{0,50}\b(?:has|have) (?:already |now )?(?:started|commenced|begun)\b|\bcapacity (?:expansion|addition)\b|\bcapacity\b[^.;]{0,50}\bfrom \d[^.;]{0,30}\bto \d|\bnew\b[^.;]{0,20}\bplant\b[^.;]{0,80}\b(?:begin|start|open|commission)\w*|\bexpansion\b[^.;]{0,90}\bcompleted\b|\bcompleted\b[^.;]{0,40}\bexpansion\b|\b(?:greenfield|brownfield|new)\b[^.;]{0,30}\b(?:facility|plant|project|unit)\b[^.;]{0,120}\b(?:outlay|capex|invest\w*)\b|\bboard (?:has )?approve[sd]\b[^.;]{0,40}\bcapex\b|\b(?:doubl\w+|tripl\w+|expand\w*|increas\w+|rais\w+|add\w*)\b[^.;]{0,40}\bcapacity\b/i],
   ['DEAL', /\b(?:complet\w+|agree[sd]? to|to|signs?|signed|board approves?|approves?|enter\w*)\b[^.;]{0,60}\b(?:acquisition|acquir\w+|merger|demerger|joint venture|JV|takeover)\b|\b(?:acquires|acquired)\b[^.;]{0,60}\b(?:stake|shares|business|company|assets|centres?|centers?|%)|\bacquisition of [A-Z][^.;]{0,90}\bcompleted\b|\bbecomes? (?:a )?wholly[- ]owned subsidiary|\bacquired\b[^.;]{0,50}\b(?:with effect from|vessels?|VLCCs?|newbuild\w*)|\bdemerger\b|\bjoint venture\b[^.;]{0,30}\b(?:with|formed)\b/i],
   ['CONTRACT', /\b(?:signed|signs|executed|executes) (?:a |an |two |the |new )*(?:developmental |development |commercial )?contracts? (?:with|for|to supply)\b|\b(?:selected|selects|adopted|chooses) [^.;]{2,45}\b(?:platform|software|solution|systems?)\b|\b(?:signs?|signed|enter(?:s|ed)|execut(?:es|ed)|gets?|secur(?:es|ed))\b[^.;]{0,60}\b(?:supply|framework|offtake|licen[cs]e|licensing|distribution|manufacturing|collaboration|long[- ]term|development|service|partnership)\b[^.;]{0,30}\b(?:agreements?|contracts?|pact|mandates?|deal|partnership)\b|\b(?:adds?|added|won|onboarded|signed)\b[^.;]{0,25}\bnew (?:customers?|clients?|OEMs?|logos|contracts)\b/i],
   ['PRODUCT', /\b(?:launch(?:es|ed)|introduc(?:es|ed)|unveil(?:s|ed))\b[^.;]{0,80}\b(?:products?|platform|range|brand|vehicle|bus|model|system|series|device|solution|therapy|tablets?|variant|line)\b/i],
@@ -153,10 +154,44 @@ function one(t: string, x: Raw, m: BetMarket, sales: number | null, mc: number |
     if (spoken && k === 'PLANT' && !done && !/\d/.test(part)) continue;
     const amt = cost == null || cost < 1 ? null : m === 'IN' ? '₹' + Math.round(cost).toLocaleString('en-IN') + ' Cr' : cost >= 1000 ? '$' + (cost / 1000).toFixed(1) + 'B' : '$' + Math.round(cost) + 'M';
     if (shown.split(' ').length < 4) continue;
-    return { k, t: shown[0].toUpperCase() + shown.slice(1), d: x.d, done, pct: pct == null ? null : pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct), of, amt, src: x.src, url: x.url, own: x.own, ...(told ? { told: true } : {}), ...(sum ? { sum: true } : {}), ...(long && pct != null ? { yrs: long } : {}) };
+    return { k, t: shown[0].toUpperCase() + shown.slice(1), d: x.d, done, pct: pct == null ? null : pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct), of, amt, src: x.src, url: x.url, own: x.own, ...(!done && NEAR.test(shown) ? { wait: 'near' as const } : !done && datePassed(part, x, m, now) ? { wait: 'past' as const } : {}), ...(told ? { told: true } : {}), ...(sum ? { sum: true } : {}), ...(long && pct != null ? { yrs: long } : {}) };
   }
   return null;
 }
+
+const NEAR = /\b(?:almost|nearly) (?:through|done|complete)/i;
+const M3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], MW = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
+/** A plan names a day, month or Indian quarter after its own filing, and that has passed. Only dates written out count; the latest one decides. */
+export function datePassed(t: string, x: Pick<Raw, 'd' | 'src'>, m: BetMarket, now: number): boolean {
+  if (!x.d) return false;
+  const ends: number[] = [], y0 = +x.d.slice(0, 4), end = (y: number, mo: number, d?: number) => ends.push(d ? Date.UTC(y, mo, d + 1) : Date.UTC(y, mo + 1, 1)), rest = t.toLowerCase();
+  for (const q of rest.matchAll(new RegExp(String.raw`\b${MW}\.? (\d{1,2})(?:st|nd|rd|th)?\b(?:,? (20\d\d))?(?!\d)`, 'g'))) if (+q[2] <= 31) end(q[3] ? +q[3] : y0, M3.indexOf(q[1]), +q[2]);
+  for (const q of rest.matchAll(new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)? ${MW}\.?,? (20\d\d)\b`, 'g'))) end(+q[3], M3.indexOf(q[2]), +q[1]);
+  for (const q of rest.matchAll(new RegExp(String.raw`\b${MW}\.?,?[ '’-]+(20\d\d)\b`, 'g'))) end(+q[2], M3.indexOf(q[1]));
+  if (m === 'IN') for (const q of rest.matchAll(/\bq([1-4]) ?-?fy ?['’]?(?:20)?(\d\d)\b/g)) end(2000 + +q[2] - (+q[1] < 4 ? 1 : 0), [5, 8, 11, 2][+q[1] - 1]);
+  // a later year or a fiscal year named beside it: the last step is still ahead, or we do not know
+  if (!ends.length || /\bfy ?['’]?(?:20)?\d\d\b/.test(rest.replace(/\bq[1-4] ?-?fy ?['’]?(?:20)?\d\d\b/g, '')) || [...rest.matchAll(/\b(20\d\d)\b/g)].some((q) => +q[1] > new Date(now).getUTCFullYear())) return false;
+  const last = Math.max(...ends), told = Date.parse(x.d.slice(0, 10)) + (PAPER.test(x.src) ? 31 : 1) * 86_400_000;
+  return last > told && last < now;
+}
+const PUT_OFF = /\b(?:deferred|postponed|put on hold|delayed|pushed (?:back|out))\b/i;
+/** A newer filing that puts the same plan off takes the place of the older one (Permanent Magnets, 19 Dec 2026). */
+export function putOff(list: ReadonlyArray<Cat | null>, raw: readonly Raw[]): Array<Cat | null> {
+  const off = raw.filter((r) => r.own && r.d && PUT_OFF.test(r.text) && !/\b(?:not|no|without) (?:been )?(?:any )?(?:deferred|postponed|delay)/i.test(r.text) && r.text.length < 400);
+  if (!off.length) return [...list];
+  return list.map((c) => {
+    if (!c || c.done || !c.d) return c;
+    const w = [...words(c.t)].filter((z) => !/^(?:20\d\d|from|with|rescheduled|facility|plant|expansion|project|capacity)$/.test(z));
+    const o = off.filter((r) => r.d! > c.d! && w.filter((z) => words(r.text).has(z)).length >= Math.max(2, 0.4 * w.length)).sort((a, b) => b.d!.localeCompare(a.d!))[0];
+    return o ? { ...c, t: ending(cleanFilingLine(o.text)), d: o.d, src: o.src, url: o.url, wait: 'late' as const } : c;
+  });
+}
+/** where a catalyst stands, in the words of the page */
+export const catStand = (c: Cat): string => (c.sum ? 'Total of a period' : c.done ? (c.told ? 'Told in a call, date not given' : c.own ? 'Reported by the company' : 'Reported by others') : c.wait === 'late' ? 'Put off by the company' : c.wait === 'past' ? 'Its date has passed, no confirmation found' : c.wait === 'near' ? 'Nearly finished' : 'Still to come');
+/** The newest event with a size that has happened: a review must not overlook it. */
+export const newestOf = (list: readonly Cat[]): Cat | null => list.filter((c) => c.d && c.done && !c.sum && !c.told && c.k !== 'GUIDE' && (c.amt || c.pct != null)).sort((a, b) => b.d!.localeCompare(a.d!))[0] ?? null;
+/** The company's own page of filings, when a sentence came without its own link. */
+export const filingsUrl = (t: string, m: BetMarket) => (m === 'IN' ? `https://www.screener.in/company/${encodeURIComponent(t)}/consolidated/#documents` : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(t)}&type=8-K&count=40`);
 
 const BIG: Record<NonNullable<Cat['of']>, number> = { 'yearly sales': 25, 'net fixed assets': 25, 'market value': 10, capacity: 50 };
 export const CAT_DAYS = 200;
@@ -171,7 +206,7 @@ const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}|\d{2,}/g) 
 export function catsOf(list: ReadonlyArray<Cat | null>, now = Date.now(), max = 4): Cat[] {
   const out: Cat[] = [];
   for (const c of list.filter((c): c is Cat => !!c && (c.d == null || (age(c, now) >= 0 && age(c, now) <= 370))).sort((a, b) => rank(b, now) - rank(a, now))) {
-    const w = words(c.t); if (out.some((o) => { const q = words(o.t); let n = 0; for (const x of w) if (q.has(x)) n++; return n >= (o.k === c.k ? 0.38 : 0.5) * Math.min(w.size, q.size) || (o.k === c.k && o.amt != null && o.amt === c.amt) || (o.k === c.k && o.d != null && c.d != null && Math.abs(Date.parse(o.d) - Date.parse(c.d)) < 4 * 86_400_000); })) continue;
+    const w = words(c.t); if (out.some((o) => { /* two orders of different size, weeks apart, are two orders however alike the words */ if (o.k === 'ORDER' && c.k === 'ORDER' && o.amt && c.amt && o.amt !== c.amt && !o.told && !c.told && !o.sum && !c.sum && o.d && c.d && Math.abs(Date.parse(o.d) - Date.parse(c.d)) > 20 * 86_400_000) return false; const q = words(o.t); let n = 0; for (const x of w) if (q.has(x)) n++; return n >= (o.k === c.k ? 0.38 : 0.5) * Math.min(w.size, q.size) || (o.k === c.k && o.amt != null && o.amt === c.amt) || (o.k === c.k && o.d != null && c.d != null && Math.abs(Date.parse(o.d) - Date.parse(c.d)) < 4 * 86_400_000); })) continue;
     out.push(c); if (out.length >= max) break;
   }
   return out;
@@ -198,3 +233,17 @@ export function paperLines(text: string, max = 24): string[] {
   return out.filter((x) => x.w > 0).sort((a, b) => b.w - a.w).slice(0, max).map((x) => x.s);
 }
 
+
+const GOAL = /\b(?:expects?|expected|targets?|targeting|guidance|guid(?:ed|ing)|aims?|aspir\w*|confident of|on track (?:to|for)|will (?:reach|achieve|cross|grow))\b/i, WHAT = /\b(?:revenues?|sales|turnover|topline|top line|EBITDA|margins?|volumes?|growth)\b/i;
+/** The company's own goal with a figure and a year, from its newest call or presentation: shown when it names no finished event. A goal, never a catalyst. */
+export function goalOf(raw: readonly Raw[], m: BetMarket): { t: string; d: string | null; src: string; url: string | null } | null {
+  const good = raw.filter((r) => r.own && r.d && PAPER.test(r.src)).flatMap((r) => rupee(r.text).split(/(?<=[a-z)%]\.)\s+(?=[A-Z])/).map((t) => ({ t: t.trim(), d: r.d, src: r.src, url: r.url }))).filter((x) => {
+    if (x.t.length < 40 || x.t.length > 420 || !GOAL.test(x.t) || !WHAT.test(x.t) || !/\bFY ?['’]?(?:20)?\d\d|\b20[23]\d\b|next (?:two|three|2|3|few) years/i.test(x.t) || messy(x.t) || /\?|\b(?:industry|market size|GDP|globally|sir|you)\b/i.test(x.t)) return false;
+    return sums(x.t, m).length > 0 || /\d ?%/.test(x.t);
+  });
+  good.sort((a, b) => b.d!.localeCompare(a.d!) || a.t.length - b.t.length);
+  const g = good[0]; if (!g) return null;
+  // a slide glues its headings in front of the sentence: start at the last capital word before the verb
+  const at = /presentation/i.test(g.src) ? g.t.search(GOAL) : 0, from = at > 50 ? Math.max(0, g.t.slice(0, at).search(/[A-Z][^A-Z]*$/)) : 0;
+  return { ...g, t: clip(g.t.slice(from), 240) };
+}

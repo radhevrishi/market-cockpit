@@ -5,8 +5,8 @@ import {disclosed,recover} from './bets-filings';
 import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
 import { cleanFilingLine } from './filing-text';
-import { answer, BETS_V, MIN_CORE, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
-import { catOf, catsOf, type Cat, type Raw } from './bets-catalyst';
+import { answer, atClose, BETS_V, MIN_CORE, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
+import { catOf, catsOf, goalOf, putOff, type Cat, type Raw } from './bets-catalyst';
 import { companyDocs, type Docs } from './bets-docs';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
 
@@ -131,12 +131,12 @@ const LOOKED: Record<BetMarket, string[]> = { IN: ['exchange filings', 'the newe
 /** all texts of one company → its catalysts */
 function catalysts(m: BetMarket, r: any, raw: Raw[], ready: Cat[]): Cat[] {
   const mc = typeof r.mc === 'number' ? r.mc : null, sales = mc != null && r.ps > 0 ? mc / r.ps : null;
-  return catsOf([...ready, ...raw.flatMap(x=>{
+  return catsOf(putOff([...ready, ...raw.flatMap(x=>{
     const first=catOf(x,m,sales,mc);
     if(!x.own || x.pct!=null || !eventWords.test(x.text))return [first];
     const parts=x.text.split(/(?<=[a-z0-9]\.)(?=\s+[A-Z])|\n+/).slice(0,12);
     return parts.length<2?[first]:[first,...parts.filter(p=>eventWords.test(p)).map(text=>catOf({...x,text:text.trim()},m,sales,mc))];
-  })]);
+  })], raw));
 }
 
 const running = new Map<BetMarket, Promise<BetsAnswer>>();
@@ -166,7 +166,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   // the listed companies' own papers (India): pages and PDFs, a slice a run; catalysts are worked out again with them
   const docs: Docs | null = m === 'IN' ? await companyDocs([...open].sort((a, b) => a.x.cats.length - b.x.cats.length || (b.b.core - a.b.core)).map((z) => z.x.r.t), Math.min(deadline - 4 * 60_000, Date.now() + 7 * 60_000)).catch((e) => { console.warn('[bets] papers:', (e as Error)?.message || e); C.failed.push("the companies' own papers"); return null; }) : null;
   if (docs) for (const z of open) {
-    const t = z.x.r.t, own = texts.get(t)!; z.x.read = docs.read.has(t);
+    const t = z.x.r.t, own = texts.get(t)!; z.x.read = docs.read.has(t); z.x.missed = docs.missed.get(t);
     own.more = (docs.by.get(t) ?? []).map((l) => ({ text: l.x, d: l.d, src: l.s, url: l.u, own: true })); z.x.cats = catalysts(m, z.x.r, [...own.raw, ...own.more], own.ready); z.b = answer(z.x);
   }
   if (docs) console.log(`[bets] ${m} papers: ${docs.read.size} of ${open.length} companies, ${docs.pdfs} PDFs read, ${docs.pdfFailed} not readable`);
@@ -180,15 +180,17 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
       }
     }));
   }
+  const { noticesOf } = await import('./bets-overall'), today = new Date().toISOString().slice(0, 10);
+  for (const z of open) { const own = texts.get(z.x.r.t)!, l = noticesOf([...own.raw, ...(own.more ?? [])], today), g = z.x.cats.length ? null : goalOf(own.raw, m); if (l.length || g) { z.x.notice = l; z.x.goal = g ?? undefined; z.b = answer(z.x); } }
   const index = new Map(ix.map((b) => [b.d, b.c])), session = ix[ix.length - 1].d, bets: Bet[] = []; let i = 0, charts = 0, late = 0, old = 0;
   const work = async () => {
     while (i < todo.length) {
-      const z = todo[i++]; let ch: ChartRead | null = null;
-      if (Date.now() < deadline) { const b = await betBars(m, z.x.r.t).catch(() => null); if (b) { ch = readChart(b, index, m); await yieldToServer(); } } else late++;
+      const z = todo[i++]; let ch: ChartRead | null = null, before: number | null = null;
+      if (Date.now() < deadline) { const b = await betBars(m, z.x.r.t).catch(() => null); if (b) { ch = readChart(b, index, m); before = b[b.length - 2]?.c ?? null; await yieldToServer(); } } else late++;
       // prices that stopped earlier than the index say nothing about today
       if (ch && ch.d < session) { ch = null; old++; }
       if (ch) charts++;
-      const b = ch ? answer({ ...z.x, chart: ch }) : z.b;
+      const b = ch ? answer({ ...z.x, r: atClose(z.x.r, ch.c, before), chart: ch }) : z.b;
       if (b.co !== 'fail' || (b.ch?.trend === 'yes' && b.ch.baseState === 'yes' && b.ch.buy === 'yes')) bets.push(b);
     }
   };

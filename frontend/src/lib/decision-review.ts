@@ -1,5 +1,6 @@
 import type { Bet, BetMarket } from './bets';
-import { isClose, signalNow } from './bets';
+import { falls, isClose, signalNow } from './bets';
+import { catStand } from './bets-catalyst';
 
 export const lanes = [
   ['ready','Buy signal','The four must-haves and all three chart checks are met'],
@@ -33,18 +34,14 @@ export function annualHurdleGap(b:Bet){
 /** the five-year arithmetic in one plain line; it says the same as the 3x answer */
 export function fiveYears(b:Bet){
   const x=b.mult,pe=b.fig.pe; if(!x||pe==null)return null;
-  return pe>25?{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}, ${x.stress}x if it falls to 25`}:{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}`};
+  return falls(x,pe)?{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}, ${x.stress}x if it falls to 25`}:{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}`};
 }
 export function distance(px?:number|null,average?:number|null){
   return px!=null && px>0 && average!=null && average>0 && Number.isFinite(px*100/average) && Number.isFinite(average) ? (px-average)*100/average:null;
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];
-  if(!c)return b.read?'No rule match':'Coverage incomplete';
-  if(c.sum)return 'Total of a period';
-  if(!c.done)return 'Still to come';
-  if(c.told)return 'Told in a call, date not given';
-  return c.own?'Reported by the company':'Reported by others';
+  return c?catStand(c):b.read?'No event found':b.missed?.length?'No event in its filings':'Papers not read yet';
 }
 
 export function partition(rows:Bet[],m:BetMarket){

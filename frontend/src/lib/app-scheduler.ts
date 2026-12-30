@@ -279,6 +279,10 @@ const betsJob = (m: 'IN' | 'US') => async (ctx: JobCtx): Promise<JobOutcome> => 
   ctx.log(`${m} ${a.session}: ${a.scored} companies, ${a.charts} charts, ${a.counts.buy} buy, ${a.counts.pass} pass${a.failed.length ? `, not read: ${a.failed.join(', ')}` : ''}`);
   return { ok: true, status: 200 };
 };
+const betsReviewJob = (m: 'IN' | 'US') => async (ctx: JobCtx): Promise<JobOutcome> => {
+  const a = await (await import('./bets-overall-server')).autoReview(m); ctx.log(`${m} ${a.note}`);
+  return a.ok ? { ok: true, status: 200 } : { ok: false, status: 500, error: a.note };
+};
 const listRecordJob = (m: 'IN' | 'US') => async (ctx: JobCtx): Promise<JobOutcome> => {
   const get = async (path: string) => { const r = await ctx.call(path, { timeoutMs: 90_000 }); return r.ok ? r.json : null; };
   const x = await (await import('./list-record-server')).runListRecord(m, get, ctx.deadline - 10_000);
@@ -716,6 +720,8 @@ export const APP_JOBS: readonly AppJob[] = [
   // zzz1490 — Multibagger Bets: after the session's snapshot and before the list record that stores its names
   { name: 'bets-in', crons: ['8 14 * * 1-5'], timeoutMs: 14 * MIN, workflow: BRIDGE, does: 'in-process: lib/bets-server (stored data + daily prices, no AI) → KV bets:v2:IN', run: betsJob('IN') },
   { name: 'bets-us', crons: ['8 4 * * 2-6'], timeoutMs: 14 * MIN, workflow: BRIDGE, does: 'in-process: lib/bets-server → KV bets:v2:US', run: betsJob('US') },
+  { name: 'bets-review-in', crons: ['26,56 14 * * 1-5'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'in-process: lib/bets-overall-server, one AI review of the new list per session (≤ $0.25, monthly cap)', run: betsReviewJob('IN') },
+  { name: 'bets-review-us', crons: ['26,56 4 * * 2-6'], timeoutMs: 6 * MIN, workflow: BRIDGE, does: 'in-process: lib/bets-overall-server, one AI review of the new list per session (≤ $0.25, monthly cap)', run: betsReviewJob('US') },
   { name: 'ai-screen-text', crons: ['24 1 * * 2-6', '49 13 * * 1-5'], timeoutMs: 20 * MIN, workflow: BRIDGE, does: 'in-process: lib/ai-screeners/text-store (stored text only, no AI) → KV ai-screen-text:v1:<market>', run: async (ctx) => (await import('./ai-screeners/text-store')).textStoreJob(ctx) },
   { name: 'intelligence', crons: ['47 2 * * 2-6', '53 11 * * 1-5', '21 16 * * 1-5'], timeoutMs: 5 * MIN, workflow: BRIDGE, does: 'POST /api/v1/intelligence?refresh=1 (lib/intelligence/run: stored data only, no AI → KV intelligence-tab:v1:latest)', run: async (ctx) => {
     const r = await ctx.call('/api/v1/intelligence?refresh=1', { method: 'POST', timeoutMs: 230_000, retry: false });
