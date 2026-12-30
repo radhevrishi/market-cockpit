@@ -35,7 +35,7 @@ export function distance(px?:number|null,average?:number|null){
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];
-  if(!c)return b.read?'None identified':'Evidence pending';
+  if(!c)return b.read?'No rule match':'Evidence pending';
   if(c.sum)return 'Period total';
   if(!c.done)return 'Planned';
   if(c.told)return 'Event date unclear';

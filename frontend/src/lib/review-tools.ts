@@ -16,5 +16,6 @@ export const nearPivot = (setup: string | undefined, distance?: number | null) =
   setup === 'FORMING' && distance != null && Number.isFinite(distance) && Math.abs(distance) <= 10;
 export function hurdle(pe: number | null, target: number, years: number, exit: number) {
   if (pe == null || ![pe,target,years,exit].every(x=>Number.isFinite(x) && x>0)) return null;
-  return 100 * (Math.pow(target * pe / exit, 1 / years) - 1);
+  const ratio=target*pe/exit, value=100*(Math.pow(ratio,1/years)-1);
+  return ratio>0 && Number.isFinite(value) ? value : null;
 }

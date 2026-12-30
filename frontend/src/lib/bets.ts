@@ -94,7 +94,7 @@ export function answer(x: BetIn): Bet {
   // 2 catalyst: large, dated, from the company itself
   const now = Date.now();
   put('edge', x.cats.length ? x.cats.map((c) => ({ s: catFull(c, now) ? 'yes' as const : 'part' as const, t: `${catWhen(c)}, ${catName(c).toLowerCase()}${c.done ? '' : ', still to come'}${c.told ? ' (when it happened is not stated)' : ''}: ${c.t}. ${sizeWord(c) ? `Size: ${c.amt ? `${c.amt}, ` : ''}${sizeWord(c)}.` : c.amt ? `Size: ${c.amt}.` : 'The size is not stated.'} ${c.sum ? 'A total of several orders: such companies need new orders all the time, so it does not count as one large event. ' : ''}Source: ${c.src}.`, url: c.url }))
-    : [{ s: '?', t: x.read ? `Nothing found. We looked in: ${x.looked.join(', ')}.` : `Nothing found yet. The company's own papers could not be read; we looked in: ${x.looked.join(', ')}.` }],
+    : [{ s: '?', t: x.read ? `No qualifying match in available material. Sources checked: ${x.looked.join(', ')}.` : `Incomplete document coverage. No match in available sources: ${x.looked.join(', ')}.` }],
   'Is it a binding contract with dispatch dates? How hard is it for the customer to change supplier?', x.cats.some((c) => catFull(c, now)) ? 'yes' : x.cats.length ? 'part' : '?');
 
   // 3 growth
@@ -183,7 +183,7 @@ export function waitFor(b: Bet): string {
   if (c.setup === 'REJECTED' || c.setup === 'LATE') return c.buyWhy;
   if (c.trend === 'no') return 'Wait for an uptrend.';
   if (c.setup === 'MISSED') return c.buyWhy;
-  if (!c.base || c.setup === 'REJECTED') return 'Wait for a new base.';
+  if (!c.base) return 'Wait for a new base.';
 
   if (c.buy === 'yes') return c.trend !== 'yes' ? 'Entry signal, but the uptrend is not complete.' : c.baseState !== 'yes' ? (c.dry==null?'Signal only. Base volume history is missing.':c.dry>0.85?'Entry signal, but volume did not dry up in the base.':'Signal only. Falling days carry more volume than rising days.') : c.buyWhy;
   return c.buyWhy;

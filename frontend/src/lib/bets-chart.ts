@@ -75,7 +75,7 @@ export function signalOn(b: readonly DayBar[], i: number, m: BetMarket, breakout
   return { d: b[i].d, volX: x == null ? null : r1(x), close: cl == null ? null : Math.round(cl * 100), score: s, ok: !miss.length, miss };
 }
 /** Lowest low of the four candles before bar i. */
-export const stopBefore = (b: readonly DayBar[], i: number) => Math.min(...b.slice(Math.max(0, i - CHART_RULES.stopCandles), i).map((x) => x.l));
+export const stopBefore = (b: readonly DayBar[], i: number) => !Number.isInteger(i) || i<=0 || i>b.length ? null : Math.min(...b.slice(Math.max(0, i - CHART_RULES.stopCandles), i).map((x) => x.l));
 
 /** `index` = closes of the market index by day. null = too little history. `find` lets a replay over many days keep each day's base. */
 export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, number>, m: BetMarket, find: typeof baseAt = baseAt): ChartRead | null {
@@ -144,3 +144,4 @@ export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, numbe
     base: base ? { id: base.id, name: BASE_NAME[base.id], pivot: r2(base.pivot), depth: base.depth, weeks: base.weeks, marked: b[base.at].d } : null, toPivot: base ? r1((px / base.pivot - 1) * 100) : null,
     line: { ema, v: r2(lv), pct: r1((px / lv - 1) * 100) } };
 }
+
