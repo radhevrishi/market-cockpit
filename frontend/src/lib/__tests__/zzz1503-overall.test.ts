@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { above200, BETS_V, flowWords, levelsOf, type Bet } from '../bets';
 import { catOf, type Raw } from '../bets-catalyst';
 import { fiveYears } from '../decision-review';
-import { bodyOf, checked, mustSay, packs, packText, verifyOverall } from '../bets-overall';
+import { bodyOf, checked, mustSay, packs, noticesOf, packText, verifyOverall } from '../bets-overall';
 
 const own = (text: string): Raw => ({ text, d: '2026-11-10', src: 'earnings call', url: 'https://x.test/a', own: true }), now = Date.parse('2026-12-30');
 const cat = (t: string, m: 'IN' | 'US' = 'IN') => catOf(own(t), m, 1000, 5000, now);
@@ -61,4 +61,14 @@ test('buy level and stop come from the chart rules, never without a base', () =>
 });
 test('the overall route is for the owner only', async () => {
   const { readFileSync } = await import('node:fs'); assert.match(readFileSync('src/lib/site-auth.ts', 'utf8'), /'\/api\/v1\/bets\/overall'/); assert.ok(BETS_V >= 8);
+});
+
+test('a serious notice stays on the card whatever the answer says, and a weak company is never a choice', () => {
+  const raw = [{ ...own('Executive Chairman A. Person passed away on 21.11.2026 after an illness.'), d: '2026-11-21' }, { ...own('Executive Chairman A. Person passed away on 21 Nov 2026.'), d: '2026-11-21' }, { ...own('The CFO resigned from the company last year for personal reasons.'), d: '2025-11-21' }];
+  const bets = [bet('ZED'), bet('ABC', 2, 'open')], p = packs(bets, { ZED: { raw } }, 'IN', '2026-12-30');
+  assert.deepEqual(noticesOf(raw, '2026-12-30'), ['Executive Chairman A. Person passed away on 21.11.2026 after an illness. (filed 2026-11-21)']);
+  assert.deepEqual(noticesOf([{ ...own('Concurrent with his appointment as CFO, he will step down from his Board position.'), d: '2026-12-09' }], '2026-12-30'), []);
+  const say = (ticker: string) => ({ ticker, change: 'A new plant runs.', why: 'It has a running plant.', risk: 'Orders may slow.', prove: 'Check the plant.', breaks: 'No orders.', source: 0, quote: '' });
+  const v = verifyOverall({ best: [say('ABC'), say('ZED')], out: [], overall: '' }, p, bets);
+  assert.deepEqual(v.best.map((x) => x.t), ['ZED']); assert.equal(v.best[0].notice?.length, 1); assert.match(p[0].facts, /NOT FOR BEST/);
 });

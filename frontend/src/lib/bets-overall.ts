@@ -8,17 +8,29 @@
 import { above200, CORE, isClose, missing, QUESTIONS, waitFor, type Bet, type BetMarket } from './bets';
 import { catWhen, sizeWord, type Raw } from './bets-catalyst';
 
-export const OVERALL_V = 'bets-overall-2', MAX_BEST = 6, MAX_OUT = 24, DEEP = 80, PER = 10, TOOL = 'file_review';
+export const OVERALL_V = 'bets-overall-3', MAX_BEST = 6, MAX_OUT = 24, DEEP = 80, PER = 10, MIN_CORE = 3, TOOL = 'file_review';
 export const overallKey = (m: BetMarket) => `bets-overall:v1:${m}`;
 export interface Doc { id: number; text: string; d: string | null; src: string; url: string | null }
-export interface Pack { t: string; facts: string; docs: Doc[] }
-export interface Best { t: string; n: string; /** what changes in the business, how large, since or by when */ change: string; why: string; risk: string; prove: string; /** what would end the case */ breaks: string; quote: { text: string; d: string | null; src: string; url: string | null } | null }
+export interface Pack { t: string; facts: string; docs: Doc[]; /** serious notices of the last months, in the company's words */ notice?: string[]; /** answers too weak to be a choice */ weak?: boolean }
+export interface Best { t: string; n: string; /** what changes in the business, how large, since or by when */ change: string; why: string; risk: string; prove: string; /** what would end the case */ breaks: string; quote: { text: string; d: string | null; src: string; url: string | null } | null; /** death, resignation, lost customer: always shown, whatever the AI wrote */ notice?: string[] }
 export interface Overall { v: string; market: BetMarket; /** the list it read */ boardAt: string; session: string | null; at: string; listed: number; /** companies on the page below the 200-day EMA, left out */ below: number; deep: number; overall: string; best: Best[]; out: Array<{ t: string; n: string; why: string }>; dropped: number; usd: number | null; model: string | null; /** names of the review before */ was: { session: string | null; best: string[] } | null }
 
 const EVENT = /\b(order|contract|commission|capacity|commercial production|approval|approved|acquir|plant|facility|new product|launch|customer|margin|guidance|expect|utili[sz]ation)\w*/i;
 const RISK = /\b(auditor|resign|delay|postpone|slow|decline|decrease|lower|headwind|pressure|tariff|litigation|warrant|preferential|dilut|pledge|default|loss|concentrat|shortage|impair|fell|drop|passed away|deceased|terminat|recall|warning letter)\w*|\b(?:move|switch|leav)\w*[^.]{0,60}\banother provider/i;
 /** meetings, ballots and other office notices say nothing about the business */
 const NOTICE = /trading window|newspaper|intimation|closure pursuant|postal ballot|investor meet|analyst\/investor|group meet|earnings call (?:on|scheduled)|conference (?:in|on|at)\b[^.]*\b20\d\d|\bAGM\b|\bEGM\b|sought clarification|\bvia Kaptify|restricted cash|forward-looking/i;
+const SERIOUS = /\bpassed away|\bdeceased\b|\bsad demise\b|\bauditors?\b[^.]{0,60}\bresign|\bresign\w*[^.]{0,60}\bauditors?\b|\b(?:CEO|CFO|chief (?:executive|financial) officer|managing director|chairman)\b[^.]{0,60}\b(?:resign|step(?:s|ped)? down)|\bresign\w*[^.]{0,40}\b(?:CEO|CFO|chief (?:executive|financial) officer|managing director|chairman)\b|\b(?:move|switch|leav)\w*[^.]{0,60}\banother provider|\bwarning letter\b|\bgoing concern\b/i, SERIOUS_DAYS = 120;
+/** Serious notices of its own papers in the last months (a paper without a date is a newest press release). One line per event. */
+export function noticesOf(raw: readonly Raw[], today: string): string[] {
+  const from = new Date(Date.parse(today) - SERIOUS_DAYS * 864e5).toISOString().slice(0, 10), kinds = new Set<string>(), out: string[] = [];
+  for (const x of raw) {
+    if (!x?.own || typeof x.text !== 'string' || (x.d && x.d < from)) continue;
+    const part = x.text.replace(/\s+/g, ' ').split(/(?<=[a-z\d]{2}[.;!?])\s+(?=[A-Z“"])/).find((p) => SERIOUS.test(p) && !/\bstep(?:s|ped)? down from (?:his|her|the|their) board\b/i.test(p)); if (!part) continue;
+    const kind = (part.match(SERIOUS)![0].match(/passed away|deceased|demise|auditor|resign|step|another provider|warning letter|going concern/i)?.[0] ?? '').toLowerCase().replace(/deceased|demise/, 'passed away').replace('step', 'resign');
+    if (kinds.has(kind)) continue; kinds.add(kind); out.push(`${clip(part.replace(/^[“"]/, ''), 240)}${x.d ? ` (filed ${x.d})` : ''}`);
+  }
+  return out.slice(0, 2);
+}
 const pc = (v: number | null | undefined) => (v == null ? 'not known' : `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10}%`);
 const n1 = (v: number | null | undefined) => (v == null ? 'not known' : String(Math.round(v * 100) / 100));
 const WORD = { yes: 'yes', part: 'partly', no: 'NO', '?': 'not known' } as const;
@@ -50,11 +62,11 @@ export function docsOf(b: Bet, raw: readonly Raw[], n: number, from: number): Do
   return [...good, ...warn].map((x, i) => ({ id: from + i, text: x.text, d: x.d ?? null, src: x.src, url: x.url && /^https?:\/\//i.test(x.url) ? x.url : null }));
 }
 /** Every company above its 200-day EMA without a failed answer, with its own sentences. In alphabetical order, so that a place on the page is no hint. */
-export function packs(bets: readonly Bet[], raws: Record<string, { raw: Raw[] }> | null, m: BetMarket): Pack[] {
+export function packs(bets: readonly Bet[], raws: Record<string, { raw: Raw[] }> | null, m: BetMarket, today = new Date().toISOString().slice(0, 10)): Pack[] {
   const ok = bets.filter((b) => b.co !== 'fail' && above200(b)), cat = (b: Bet) => ({ yes: 2, part: 1, no: 0, '?': 0 })[b.qs.find((q) => q.id === 'edge')?.s ?? '?'];
   const deep = new Set([...ok].sort((a, b) => b.core - a.core || cat(b) - cat(a) || b.yes - a.yes || a.t.localeCompare(b.t)).slice(0, DEEP).map((b) => b.t));
   let id = 1;
-  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), docs = d ? docsOf(b, raws?.[b.t]?.raw ?? [], PER, id) : []; id += docs.length; return { t: b.t, facts: factsOf(b, m, d), docs }; });
+  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), docs = d ? docsOf(b, raws?.[b.t]?.raw ?? [], PER, id) : [], notice = noticesOf(raws?.[b.t]?.raw ?? [], today), weak = b.core < MIN_CORE; id += docs.length; return { t: b.t, facts: `${factsOf(b, m, d)}${notice.length ? `\nSERIOUS NOTICE: ${notice.join(' | ')}` : ''}${weak ? '\nNOT FOR BEST: too few must-haves met.' : ''}`, docs, notice, weak }; });
 }
 /** good companies and near entries: each is chosen or named with a reason */
 export const mustSay = (bets: readonly Bet[], p: readonly Pack[], m: BetMarket): string[] => { const on = new Set(p.map((x) => x.t)); return bets.filter((b) => on.has(b.t) && (b.core === CORE.length || isClose(b, m))).map((b) => b.t).slice(0, MAX_OUT); };
@@ -62,7 +74,7 @@ export const packText = (p: readonly Pack[]) => p.map((x) => `### ${x.facts}${x.
 
 export const SYSTEM = `You compare a list of small and mid-sized listed companies for an investor who looks for businesses that can multiply over about five years. You get the same figures and rule answers for every company, and numbered sentences from its own papers. All shares are above their 200-day average already.
 Work in this order. First weigh the serious candidates against each other in "weighed". Then file "best": the 3 to ${MAX_BEST} strongest, best first. File fewer when fewer deserve it.
-What counts, in this order: a real change in the business that its own papers show (new capacity that is running, a new product or customer, better margins); growth that comes from the business and not from a one-time gain or a tiny base; profit that becomes cash and a good return on capital; little debt and clean accounts; a price that leaves room even if the P/E falls. A company with an unanswered must-have can be on the list only when the reason is strong, and then the open point must be named in "risk". A good chart never makes a weak company good.
+What counts, in this order: a real change in the business that its own papers show (new capacity that is running, a new product or customer, better margins); growth that comes from the business and not from a one-time gain or a tiny base; profit that becomes cash and a good return on capital; little debt and clean accounts; a price that leaves room even if the P/E falls. A company marked NOT FOR BEST is never in "best". A SERIOUS NOTICE of a chosen company must be named first in "risk", with its date. A company with one must-have only partly met can be on the list only when the reason is strong, and then the open point must be named in "risk". A good chart never makes a weak company good.
 "change" is the heart of a choice: the concrete event in the business, its size, and since when or by when, such as a plant that runs since August and adds 40% capacity. A company whose papers only repeat growth figures, or only announce plans without money, date or customer, is no choice. An event without a date or a size is weak: say so.
 "why" compares: what this company has that the next best did not, not a list of its sales, return and cash figures; those stand beside it on the page. At most one figure there.
 "prove" is one thing that can be checked, with the figure, the date or the quarter from the data: a plant due by a date, a guided sales figure, an order to be delivered. If the data has no date or figure, say which one the company still has to give. Never write only "show sustained sales".
@@ -93,13 +105,13 @@ export function verifyOverall(input: any, p: readonly Pack[], bets: readonly Bet
   const pack = new Map(p.map((x) => [x.t, x])), bet = new Map(bets.map((b) => [b.t, b])), T = (v: unknown) => String(v ?? '').trim().toUpperCase(), used = new Set<string>(), best: Best[] = [], out: Overall['out'] = [];
   const textOf = (x: Pack) => `${x.facts}\n${x.docs.map((d) => `${d.d ?? ''} ${d.text}`).join('\n')}`; let dropped = 0;
   for (const r of Array.isArray(input?.best) ? input.best : []) {
-    const t = T(r?.ticker), x = pack.get(t), b = bet.get(t); if (!x || !b || used.has(t) || best.length >= MAX_BEST) { dropped++; continue; }
+    const t = T(r?.ticker), x = pack.get(t), b = bet.get(t); if (!x || !b || x.weak || used.has(t) || best.length >= MAX_BEST) { dropped++; continue; }
     const src = textOf(x), said = checked(r.change, src, 340), change = said.t || !b.cats[0] ? said : { t: clip(b.cats[0].t, 260), cut: said.cut }, why = checked(r.why, src, 300), risk = checked(r.risk, src, 260), prove = checked(r.prove, src, 240), breaks = checked(r.breaks, src, 220); dropped += change.cut + breaks.cut + why.cut + risk.cut + prove.cut;
     // a choice without a reason or without a risk is not a choice
     if (!change.t || !why.t || !risk.t) { dropped++; continue; }
     const d = x.docs.find((z) => z.id === r.source), q = typeof r.quote === 'string' ? r.quote.trim() : '', ok = !!d && q.length >= 20 && q.length <= 300 && flat(d.text).includes(flat(q));
     if (q && !ok) dropped++;
-    used.add(t); best.push({ t, n: b.n, change: change.t, why: why.t, risk: risk.t, prove: prove.t, breaks: breaks.t, quote: ok ? { text: q, d: d!.d, src: d!.src, url: d!.url } : null });
+    used.add(t); best.push({ t, n: b.n, change: change.t, why: why.t, risk: risk.t, prove: prove.t, breaks: breaks.t, quote: ok ? { text: q, d: d!.d, src: d!.src, url: d!.url } : null, ...(x.notice?.length ? { notice: x.notice } : {}) });
   }
   for (const r of Array.isArray(input?.out) ? input.out : []) {
     const t = T(r?.ticker), x = pack.get(t), b = bet.get(t); if (!x || !b || used.has(t) || out.length >= MAX_OUT) continue;
