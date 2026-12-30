@@ -2,7 +2,8 @@
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
-import {lane,lanes,projectStats,projectsOf,annualHurdleGap} from '@/lib/decision-review';
+import CheckedCompanies from './CheckedCompanies';
+import {partition,summary,lane,lanes,projectStats,projectsOf,annualHurdleGap} from '@/lib/decision-review';
 import {useReviewPins} from '@/lib/use-review-pins';
 import { hurdle, nearPivot, refreshMs } from '@/lib/review-tools';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -25,6 +26,7 @@ const cap = (v: number | null, m: BetMarket) => (v == null ? '' : m === 'IN' ? `
 const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
 const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
+const checkedAt:Partial<Record<BetMarket,number>>={};
 const kept: Partial<Record<BetMarket, BetsAnswer>> = {};
 function useBets(m: BetMarket) {
   const [got,setGot]=useState({...kept}), [err,setErr]=useState<string|null>(null);
@@ -33,18 +35,29 @@ function useBets(m: BetMarket) {
     let cancelled=false, timer: ReturnType<typeof setTimeout>;
     const controller=new AbortController();
     setErr(null);
+    let pending=false;
     const run=async()=>{
+      if(pending||cancelled)return;
+      pending=true;
       try {
-        if(document.visibilityState==='hidden' && kept[m]) return;
+        if(document.visibilityState==='hidden') return;
         const r=await fetch(`/api/v1/bets?market=${m}`,{cache:'no-cache',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45_000)])});
         const j=await r.json();
         if(!r.ok||!Array.isArray(j?.bets)||j.market!==m) throw new Error(j?.error||'Invalid market response');
-        if(!cancelled){kept[m]=j;setGot({...kept});setErr(null)}
+        if(!cancelled){checkedAt[m]=Date.now();if(kept[m]?.at!==j.at||!kept[m]){kept[m]=j;setGot({...kept});}setErr(null)}
       }catch(e:any){if(!cancelled)setErr(e?.name==='TimeoutError'?'The server took too long.':String(e?.message||e))}
-      finally{if(!cancelled)timer=setTimeout(run,refreshMs(!!kept[m]))}
+      finally{pending=false;if(!cancelled&&document.visibilityState!=='hidden')timer=setTimeout(run,refreshMs(!!kept[m]))}
     };
-    timer=setTimeout(run,0);
-    return ()=>{cancelled=true;clearTimeout(timer);controller.abort()};
+    const schedule=()=>{
+      clearTimeout(timer);
+      if(!pending&&document.visibilityState!=='hidden'){
+        const remaining=(checkedAt[m]??0)+refreshMs(true)-Date.now();
+        timer=setTimeout(run,retry===0&&kept[m]?Math.max(0,remaining):0);
+      }
+    };
+    document.addEventListener('visibilitychange',schedule);
+    schedule();
+    return ()=>{document.removeEventListener('visibilitychange',schedule);cancelled=true;clearTimeout(timer);controller.abort()};
   },[m,retry]);
   return {data:got[m]??null,err,load:()=>load(x=>x+1)};
 }
@@ -59,7 +72,7 @@ function useOwn(m: BetMarket) {
     try { localStorage.setItem(OWN_KEY, JSON.stringify(all)); setFailed(false); } catch { setFailed(true); }
     setOwn(all);
   }, [m]);
-  return { failed, of: (t: string) => own[`${m}:${t}`], save };
+  return { failed, own, of: (t: string) => own[`${m}:${t}`], save };
 }
 
 export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
@@ -178,18 +191,27 @@ const BX=`
 
 function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const [show, setShow] = useKept<Show>('mc:kept:bets:show', 'all'), [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [more, setMore] = useState<Record<string, number>>({}), own = useOwn(m);
-  const [lens,setLens]=useState(''),[section,setSection]=useState(''),[classic,setClassic]=useState(false);
+  const [lens,setLens]=useState<string[]>([]),[metric,setMetric]=useState(''),[section,setSection]=useState(''),[classic,setClassic]=useState(false);
   const {pin,pins,error}=useReviewPins(m);
   const [pinned,onlyPins]=useState(false);
-  const absent=pins.filter(t=>!d.bets.some(b=>b.t===t));
-  const plants=d.bets.flatMap(projectsOf);
+  const totals=useMemo(()=>summary(d.bets,m),[d,m]);
+  const cards:[string,string,number,string][]=[
+    ['ready','Core + chart',totals.ready,'4 core + 3 chart checks'],
+    ['close','Closest setups',totals.close,totals.signals+' with an entry signal'],
+    ['cat','With a catalyst',totals.cat,'of '+d.bets.length+' listed'],
+    ['checked','Companies checked',d.scored,'See included and excluded']
+  ];
+  const bySymbol=useMemo(()=>new Map(d.bets.map(b=>[b.t,b])),[d]);
+  const lookup=useMemo(()=>new Map(d.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[d]);
+  const absent=pins.filter(t=>!bySymbol.has(t));
+  const plants=useMemo(()=>d.bets.flatMap(projectsOf),[d]);
   const multi=d.bets.some(b=>b.projects!=null);
 
-  const lenses:[string,(b:Bet)=>boolean][]=[
+  const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
     ['Plant tracked',b=>projectsOf(b).length>0],['Utilisation known',b=>projectStats(b).known>0],['Utilisation missing',b=>projectStats(b).known<projectStats(b).count],
     ['Delay recorded',b=>projectStats(b).delayed>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3× hurdle covered',b=>(annualHurdleGap(b)??-Infinity)>=0],['Volume unconfirmed',b=>b.ch?.sig?.ok===false],['Papers pending',b=>!b.read]
-  ];
+  ],[]);
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
   useEffect(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},[]);
@@ -200,31 +222,45 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
       const v=map.get(key)??{count:0,pass:0,cat:0};v.count++;if(b.co==='pass')v.pass++;if(b.cats.length)v.cat++;map.set(key,v)}
     return [...map.entries()].sort((a,b)=>b[1].count-a[1].count||a[0].localeCompare(b[0]));
   },[d]);
-  const baseRows=(()=>{
-    const out=d.bets.map(b=>withMarks(b,own.of(b.t))).filter(b=>linked?b.t.toUpperCase()===linked:
-      (!pinned||pins.includes(b.t))&&(!theme||(b.theme||b.ind)===theme)&&(!s||[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase().includes(s))
+  const baseRows=useMemo(()=>{
+    const out=d.bets.map(b=>withMarks(b,own.own[m+":"+b.t])).filter(b=>linked?b.t.toUpperCase()===linked:
+      (!metric||(metric==='cat'?b.cats.length>0:metric==='close'?['signal','near'].includes(lane(b,m)):metric==='ready'?lane(b,m)==='ready':true))&&(!pinned||pins.includes(b.t))&&(!theme||(b.theme||b.ind)===theme)&&(!s||lookup.get(b.t)?.includes(s))
       && (show==='all'||(show==='cat'?b.cats.length>0:show==='pass'?b.co==='pass':show==='up'?b.ch?.trend==='yes':show==='early'?b.stage===3||b.stage===4:nearPivot(b.ch?.setup,b.ch?.toPivot))));
     const value=(b:Bet)=>order==='gap'?annualHurdleGap(b):order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
     if(order!=='default')out.sort((a,b)=>{const x=value(a),y=value(b);return x==null?(y==null?0:1):y==null?-1:order==='risk'?x-y:y-x});
     return out;
-  })();
-  const activeLens=lenses.find(([k])=>k===lens);
-  const scoped=activeLens?baseRows.filter(activeLens[1]):baseRows;
-  const rows=section?scoped.filter(b=>lane(b,m)===section):scoped;
-  const clear=()=>{setSection('');onlyPins(false);setLens('');setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
-  const chosen=picks.map(t=>d.bets.find(b=>b.t===t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
+  },[d,m,own.own,linked,metric,pinned,pins,theme,s,lookup,show,order]);
+  const {scoped,counts,groups}=useMemo(()=>{
+    const active=lenses.filter(([k])=>lens.includes(k));
+    const scoped=active.length?baseRows.filter(b=>active.every(([,fn])=>fn(b))):baseRows;
+    const counts=lenses.map(([,fn])=>scoped.filter(fn).length);
+    return {scoped,counts,groups:partition(scoped,m)};
+  },[baseRows,lens,lenses,m]);
+  const rows=section?groups[section]:scoped;
+  const clear=()=>{setMetric('');setSection('');onlyPins(false);setLens([]);setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
+  const chosen=picks.map(t=>bySymbol.get(t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
+    <div className="eb-kpis" role="group" aria-label="Screen totals">
+      {cards.map(([id,label,value,caption])=><button type="button" key={id} aria-pressed={metric===id} onClick={()=>{clear();setMetric(metric===id?'':id)}}>
+        <small>{label} ↗</small><strong>{value.toLocaleString('en-US')}</strong><span>{caption}</span>
+      </button>)}
+    </div>
+    {metric&&<div className="bx-line" role="status"><strong>{cards.find(c=>c[0]===metric)?.[1]}</strong>
+      {metric==='ready'&&!totals.ready?'No company cleared all four core checks plus trend, base and entry.':metric==='close'?'Signals and developing setups shown separately. Failed breakouts excluded.':metric==='cat'?'Includes partial and planned catalysts. Check timing and source.':metric==='checked'?'Search the screening results below.':'All seven gates passed.'}
+      <button onClick={clear}>Show all listed</button></div>}
+    {metric==='checked'?<CheckedCompanies d={d} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false)}}/>:<>
+
     {error&&<p role="alert">Browser storage unavailable. Pins could not be saved.</p>}
     {!linked&&<><div className="eb-lanes" role="group" aria-label="Review stage">
       <button aria-pressed={!section} onClick={()=>setSection('')}>All results<b>{scoped.length}</b></button>
-      {GROUPS.map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{scoped.filter(b=>g.of(b,m)).length}</b></button>)}</div>
+      {GROUPS.map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{groups[g.id].length}</b></button>)}</div>
     <div className="bx-line"><button aria-pressed={!classic} onClick={()=>setClassic(false)}>Evidence</button><button aria-pressed={classic} onClick={()=>setClassic(true)}>Original list</button>
     <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {pins.length}</button>
     <span className="mut sm">{multi?'Projects':'Prior snapshot · first project only'} · {plants.length} tracked · {plants.filter(p=>p.use!=null).length} with utilisation · {plants.filter(p=>p.delays>0).length} with delay records</span></div>
     {pinned&&absent.length>0&&<div className="bx-line">Outside this session’s list {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
-    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'From Command Center':'Outside this session’s Bets list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
+    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Outside this session’s Bets list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
     <details><summary style={{cursor:"pointer"}}>Theme breadth · {theme||themes.length+" groups"}</summary><div className="bx-line"><strong>Theme breadth</strong><span className="sm mut">Listed companies only · teal = company passes · grey = remaining</span>
       <select aria-label="Theme or industry" value={theme} onChange={e=>setTheme(e.target.value)}><option value="">All themes and industries</option>{themes.map(([k,v])=><option key={k} value={k}>{k} ({v.count})</option>)}</select></div>
     <div className="bx-themes">{themes.slice(0,6).map(([k,v])=><button key={k} aria-pressed={theme===k} onClick={()=>setTheme(theme===k?'':k)}><strong>{k}</strong>
@@ -233,7 +269,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
       <select value={show} onChange={e=>setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id,t])=><option key={id} value={id}>{t}</option>)}</select>
       <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Original order'],['gap','3× gap ↓'],['yes','Yes answers ↓'],['sales','Sales growth ↓'],['roce','ROCE ↓'],['cash','Cash conversion ↓'],['stress','5Y stressed multiple ↓'],['risk','Stop distance ↑']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
       <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} · sorted within groups</span></div>
-    <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k,fn])=><button key={k} aria-pressed={lens===k} onClick={()=>setLens(lens===k?'':k)}>{k} · {baseRows.filter(fn).length}</button>)}</div></>}
+    <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k],i)=><button key={k} aria-pressed={lens.includes(k)} onClick={()=>{setSection('');setLens(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k])}}>{k} · {counts[i]}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
@@ -243,7 +279,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
     <div className="rb-tbl">
       {classic&&<div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>}
-      {GROUPS.map((g) => { const list = rows.filter((b) => g.of(b, m)), n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || lens || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
+      {GROUPS.map((g) => { if(section&&section!==g.id)return null;const list = groups[g.id], n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || lens.length || metric || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'No matches. Historical chart rules coincided on 20 of 2,890 breakouts in the reference study.'}</div>}
         {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <div key={b.t}>
@@ -252,7 +288,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
         return <Row key={b.t} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
-    </div>
+    </div></>}
   </>;
 }
 
@@ -263,7 +299,6 @@ export default function BetsBoard() {
   return <div className="rb bt rb-page"><style>{RESULTS_CSS + BETS_CSS}</style>
     <div className="rb-top"><div><h1>Multibagger Bets</h1><p className="mut" style={{ margin: '4px 0 0', maxWidth: '78ch' }}>Your ten questions, asked of every small and mid cap: seven about the company, three about the chart.{d?.session ? ` Prices of ${day(d.session)}.` : ''}</p></div>
       <div className="rb-act">{(['IN', 'US'] as const).map((x) => <button key={x} className="rb-b" data-on={m === x ? '1' : '0'} aria-pressed={m === x} onClick={() => go(x, view)}>{x === 'IN' ? 'India' : 'USA'}</button>)}</div></div>
-    {d&&<div className="sm mut">{d.scored.toLocaleString('en-US')} checked · {d.bets.length} listed · {d.bets.filter(b=>b.cats.length).length} with catalysts · {d.bets.filter(b=>b.co==='pass').length} passed core checks · {d.session||'No price date'}</div>}
     <div className="rb-tabs" role="tablist">{([['list', 'The list'], ['proof', 'Did the rules work?'], ['rules', 'The rules']] as Array<[View, string]>).map(([id, t]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => go(m, id)}>{t}</button>)}</div>
     {view === 'proof' ? <BetsProof m={m} /> : view === 'rules' ? <BetsRules /> : d ? <>{err && <div role="alert">Refresh failed. Showing the last loaded session. <button className="rb-b" onClick={()=>load()}>Retry</button></div>}<List key={m} d={d} m={m} />
       <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''}{d.docs && d.docs.read < d.docs.of ? ` The own papers of ${d.docs.read} of ${d.docs.of} listed companies are read so far; the rest follows in the next runs.` : ''} Updated after each session.</p></>
