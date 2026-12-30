@@ -7,7 +7,7 @@ export function candidate(r:ListItem,x:Research,gap:number|undefined,fresh:boole
  const signals=measured(r,x.accel);
  const top=r.tier==='STRONG'||r.tier==='BLOCKBUSTER';
  const latest=x.facts.reduce((d,f)=>d>f.date?d:f.date,'');
- const text=[r.t,r.c,r.sec,...result.ids.map(i=>patterns[i]),...signals].join(' ').toLowerCase();
+ const text=[r.t,r.c,r.sec,...(x.notices??[]).map(n=>patterns[n.id]),...(x.projects??[]).map(p=>p.product),...result.ids.map(i=>patterns[i]),...signals].join(' ').toLowerCase();
  return {r,x,top,signals,gap,fresh,latest,text,lead,...result};
 }
 export type Item=ReturnType<typeof candidate>;
@@ -62,7 +62,7 @@ export function fits(a:Item,q:Query,now:number){
  if(q.signal&&!a.signals.includes(q.signal))return false;
  if(q.coverage==='missing'&&x.dated||q.coverage==='checked'&&(!x.dated||a.count)||q.coverage==='undated'&&!x.undated)return false;
  if(q.stage&&!a.milestones.includes(Number(q.stage)))return false;
- if(q.ids.length&&!(q.join?q.ids.every(i=>a.ids.includes(i)):q.ids.some(i=>a.ids.includes(i))))return false;
+ if(q.ids.length){const ids=journey(a).topics;if(!(q.join?q.ids.every(i=>ids.includes(i)):q.ids.some(i=>ids.includes(i))))return false}
  for(const k of ranges){
   const s=q.numbers[k];if(!s?.trim())continue;
   const n=Number(s),v=value(a,k);
@@ -80,4 +80,47 @@ export function csv(rows:Item[],market:string){
  return [['Market','Company','Sector','Grade','Phase',...keys.map(k=>fields[k]),'Patterns','Milestones','Measured signals','Flags','Result URL'],
   ...rows.map(a=>[market,a.r.c,a.r.sec,a.r.tier,a.r.ph,...keys.map(k=>value(a,k)),a.ids.map(i=>patterns[i]).join(' | '),a.milestones.map(i=>stages[i-1]).join(' | '),a.signals.join(' | '),a.risks.join(' | '),a.x.url])]
  .map(row=>row.map(escape).join(',')).join('\r\n');
+}
+
+const nextStep=[
+ 'Check whether higher margins persist for two quarters and convert to cash.',
+ 'Check validation batches, commercial supply and the CDMO revenue share.',
+ 'Reconcile net debt, interest savings and new borrowing with cash flows.',
+ 'Look for paid deployments and the share of sales from the new platform.',
+ 'Verify added capacity, project cost, funding and the start of commercial production.',
+ 'Check order value against annual sales, delivery dates and repeat orders.',
+ 'Verify ownership transfer and specific capital or technology commitments.',
+ 'Separate acquired growth from organic growth and check post-deal leverage.',
+ 'Check premium product share and gross margin against the prior year.',
+ 'Look for first sales, repeat orders and customer acquisition costs in the new market.',
+ 'Check export volumes, currency effects and customer concentration.',
+ 'Check volume growth, utilisation and operating margin at the same plant.',
+ 'Check contract duration, renewal rates and cash collection.',
+ 'Compare volume growth against the industry and verify market share.',
+ 'Verify a second profitable quarter with positive operating cash flow.',
+];
+export function journey(a:Item){
+ const {r,x}=a,projects=x.projects??[],notices=x.notices??[];
+ const topics=[...new Set([...a.ids,...notices.map(n=>n.id),...(projects.length?[4]:[])])];
+ const project=projects[0],notice=notices[0];
+ const facts=x.facts.filter(f=>f.patterns.length||f.stage).sort((a,b)=>b.date.localeCompare(a.date));
+ const event=[project?.date,notice?.date,facts[0]?.date].filter(Boolean).sort().pop()||'';
+ const after=!!event&&event>r.fd;
+ const id=project?.date===event?4:notice?.date===event?notice.id:facts[0]?.patterns[0];
+ const strength=a.signals.includes('Sales accelerated')&&a.signals.includes('Margin expanded')&&a.signals.includes('Sales + profit growth');
+ const cash=finite(x.cash)&&x.cash>=.8&&!r.fin;
+ const quality=cash&&finite(x.roce)&&x.roce>=15;
+ const active=!!event||strength;
+ const level=project?'Tracked project':a.count?'Disclosure match':notice?'Notice only':event?'Milestone':strength?'Financial signal':'Coverage review';
+ const title=topics.length?topics.map(i=>patterns[i]).join(' · '):facts[0]?.stage?stages[facts[0].stage-1]:strength?'Accelerating sales and margin gains':'No business change established';
+ const blocked=!!project?.delays||r.gd==='lowered'||r.turn==='loss'||r.turn==='toloss'||r.tier==='AVOID';
+ const follow=project?.delays?'Check the revised commissioning date and remaining cost.':
+  project&&/ramp|commissioned|operating/i.test(project.stage)?'Verify shipments, utilisation and incremental operating cash flow.':
+  id!=null?nextStep[id]:'Identify the source of growth. Separate pricing, volumes and acquisitions.';
+ const caveat=after?'Disclosure follows this result. Check the next reporting period.':event?'Company results do not isolate this initiative.':'The business cause remains unverified.';
+ const pe=r.pe;
+ const hurdle=finite(pe)&&pe>0?100*(Math.pow(3*pe/Math.min(30,pe),.2)-1):null;
+ const priority=!!event&&quality&&strength&&!blocked;
+ const bucket=blocked?'Recheck risk':priority?'Research first':after?'Await results':event?'Verify execution':'Find the cause';
+ return {event,after,topics,project,notice,facts,strength,cash,quality,active,level,title,blocked,follow,caveat,hurdle,bucket,priority};
 }

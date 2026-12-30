@@ -3,7 +3,7 @@ import {getBook} from '@/lib/results-book-server';
 import {isTop,type BookMarket} from '@/lib/results-book';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {yieldToServer} from '@/lib/screener/yield';
-import {salesAcceleration,evidence,checkedLeads,symbolKey,type Research,type Suggestion,type Source} from '@/lib/transformation-rank';
+import {noticesOf,type Project,salesAcceleration,evidence,checkedLeads,symbolKey,type Research,type Suggestion,type Source} from '@/lib/transformation-rank';
 import {patterns} from '@/lib/patterns';
 import {kvGet,kvSet,kvSetNX} from '@/lib/kv';
 import {checkRateLimit} from '@/lib/rateLimit';
@@ -21,6 +21,25 @@ async function build(m:BookMarket){
  const by=new Map(Object.entries(store?.by??{}).map(([k,x])=>[symbolKey(k),x]));
  const warnings:string[]=[],extraSources=new Map<string,Source[]>();
  if(!store)warnings.push('Company text archive unavailable');
+ const projects=new Map<string,Project[]>();
+ const companySet=new Set(book.rows.map(r=>symbolKey(r.t)));
+ const plants=async()=>{
+  try{
+   const [{loadEvents},{groupProjects},{STAGE_WORD}]=await Promise.all([import('@/lib/capex/store'),import('@/lib/capex/core'),import('@/lib/capex/extract')]);
+   const events=await loadEvents(m,365);
+   const relevant=events.filter(e=>companySet.has(symbolKey(e.ticker))&&['NSE','BSE','CONCALL'].includes(e.source)&&Date.parse(e.date)<=at);
+   for(const p of groupProjects(relevant)){
+    const t=symbolKey(p.ticker),list=projects.get(t)??[];
+    const url=p.events.find(e=>e.url&&/^https?:/.test(e.url))?.url;
+    const scale=p.capFrom!=null&&p.capTo!=null?p.capFrom+' → '+p.capTo:p.capAdd!=null?'+'+p.capAdd:'';
+    list.push({first:p.firstDate,date:p.lastDate,stage:STAGE_WORD[p.stage],product:[p.product,p.location].filter(Boolean).join(' · ')||'Capacity project',
+     amount:p.amount==null||!p.amountUnit?'':p.amountUnit==='USD_M'?'$'+p.amount+'M':'₹'+p.amount+' Cr',
+     scale:scale?scale+' '+(p.capUnit??''):'',use:p.utilisation,due:p.commissioning,delays:p.delays,source:p.sources.join(' / '),url:url??undefined});
+    projects.set(t,list);
+   }
+  }catch{warnings.push('Project tracker unavailable')}
+ };
+ const plantRead=plants();
  const add=(ticker:string,line:Source)=>{
   const t=symbolKey(ticker),items=extraSources.get(t)??[];
   if(items.length<10&&line.text){items.push(line);extraSources.set(t,items)}
@@ -31,7 +50,7 @@ async function build(m:BookMarket){
    const files=await dbQuery<{symbol:string;day:string;content:string;url:string|null}>(`
      SELECT symbol,to_char(d,'YYYY-MM-DD') AS day,left(concat_ws(' ',title,text),650) AS content,url
      FROM filing_archive WHERE market='IN' AND d BETWEEN current_date-365 AND current_date
-     AND symbol=ANY($1::text[]) AND kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT','GUIDANCE')
+     AND symbol=ANY($1::text[]) AND (kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT','GUIDANCE') OR title ~* 'capacity addition|capacity expansion|commissioning|receipt of order|acquisition of')
      ORDER BY d DESC,id LIMIT 12000`,[book.rows.map(r=>symbolKey(r.t))]);
    if(!files)throw Error();
    for(const f of files)add(f.symbol,{date:f.day,source:'Exchange filing',text:f.content,url:f.url&&/^https?:\/\//i.test(f.url)?f.url:undefined});
@@ -41,6 +60,7 @@ async function build(m:BookMarket){
     add(e.ticker,{text:bestHeadline(e),date:(e.eventDate||e.sessionDate).slice(0,10),source:'Official event'});
   }
  }catch{warnings.push('Supplementary filings unavailable')}
+ await plantRead;
  for(const r of [...book.rows].sort((a,b)=>b.pts-a.pts)){
   const t=symbolKey(r.t);
   if(!t||used.has(t))continue;
@@ -52,8 +72,10 @@ async function build(m:BookMarket){
    if(typeof x?.line==='string')lines.push({text:x.line,date:typeof x.date==='string'?x.date.slice(0,10):'',source:x.tool||x.family||'Company text'});
   }
   const {facts,gaps,dated,undated,expired}=evidence(lines,at);
-  const gap=isTop(r.tier)&&!facts.some(f=>f.patterns.length)?gaps[0]:undefined;
-  rows.push({t,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
+  const notices=noticesOf(lines,at);
+  const plans=(projects.get(t)??[]).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
+  const gap=!notices.length&&!plans.length&&isTop(r.tier)&&!facts.some(f=>f.patterns.length)?gaps[0]:undefined;
+  rows.push({t,notices:notices.slice(0,10),projects:plans,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
   if(rows.length%40===0)await yieldToServer();
  }
  const eligible=rows.filter(r=>r.gap);
