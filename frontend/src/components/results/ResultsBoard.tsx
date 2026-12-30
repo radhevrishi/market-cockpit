@@ -301,7 +301,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const rawRows=useMemo(()=>data?.rows||[],[data]);
   const all = useMemo(() => rawRows.filter(r=>pass(r.t)), [rawRows,pass]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
   const joined = useMemo(() => new Set((data?.log || []).filter((c) => (c.k === 'added' || c.k === 'up') && last && c.at > last).map((c) => c.t)), [data, last]);
-  const isNew = useCallback((r: ListItem) => isTop(r.tier) && (joined.has(r.t) || (!!lastDay && r.fd >= lastDay)), [joined, lastDay]);
+  const isNew = useCallback((r: ListItem) => isTop(r.tier) && (joined.has(r.t) || (!!lastDay && r.fd > lastDay)), [joined, lastDay]);
   const sized = useMemo(() => all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec]);
   const topOnly = mode === 'conviction' || p.top;
   const hiddenRef = useMemo(() => {
@@ -380,14 +380,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
         </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
-        {researchCards&&list.length?<Transformations key={'research'+m} version={data.v} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
+        {researchCards&&list.length?<Transformations key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
           {list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
           {flat ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
             : ORDER.map((ph) => { const xs = list.filter((r) => r.ph === ph); if (!xs.length) return null; const off = !!shut[ph] && !ql && !day; const lim = shut[`${ph}+`] ? xs.length : 25;
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div>}</>}
-      {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
+      {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
       {tab === 'soon' && <ComingUp pass={gate.pass} m={m} rows={all} min={p.min} q={ql} />}
       {tab === 'log' && <ChangeLog data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}
       {tab === 'proof' && <Proof m={m} />}

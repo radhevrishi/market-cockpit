@@ -71,24 +71,28 @@ const checklist = [
 // Work at clause level to retain completed events alongside separate forward guidance.
 // Conservative by design. A missed candidate can be reviewed. A plan must not become an order.
 const uncertain = /\b(?:no|not|never|cannot|without|neither|failed|denied|awaiting|pending|delayed|postponed|cancellation|cancelled|canceled|termination|terminated|rumou?red|speculative|proposed|potential|plans?|planning|planned|intent|outlook|unlikely|hopes?|exploring|possible|potentially|awaits?|likely|will|would|may|might|could|should|expected|expects?|targets?|aims?|projected|forecast|anticipates?|intends?|if|yet to|to be|due to be|is to|set to|under discussion|subject to|seeking|seeks|non binding|notified of cancellation|reversed|risk of|delays?|stalled|rumors?|speculation|hypothetical|not yet|under review|unconfirmed)\b|n['’]t\b|\?/;
+export function disputedOrder(text:string){
+  return /\b(?:orders?|award|contract)\b/i.test(text)&&/\b(?:gst|cgst|sgst|igst|tax|tribunal|court|adjudication|litigation|penalt\w*|sebi|commissioner|show cause|regulatory action|cancel\w*|terminat\w*|withdrawn|rescinded|revoked|annulled)\b/i.test(text);
+}
 function clauses(text: string) {
   if (typeof text !== 'string') return [];
-  return text.toLowerCase().replace(/[-–—]/g, ' ').replace(/\b(announced|unveiled|outlined) (?:a |the )?(?:new )?expansion plans?\b/g, '$1 expansion strategy').split(/[\n;!|•]+|\.(?=\s|$)|,\s+(?=[a-z])|\b(?:but|whereas|however|while)\b/)
+  return text.split(/[\n;!|•]+|\.(?=\s|$)/).filter(sentence=>!disputedOrder(sentence)).join(';').toLowerCase().replace(/[-–—]/g, ' ').replace(/\b(announced|unveiled|outlined) (?:a |the )?(?:new )?expansion plans?\b/g, '$1 expansion strategy').split(/[\n;!|•]+|\.(?=\s|$)|,\s+(?=[a-z])|\b(?:but|whereas|however|while)\b/)
     .map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x && !uncertain.test(x));
 }
 
-export function classify(text:string): {patterns:number[];stage:number|null} {
+export function classify(text:string,observed?:Set<number>): {patterns:number[];stage:number|null} {
   const found = new Set<number>();
   let stage:number|null = null;
+  const mark=(n:number)=>{observed?.add(n);return Math.max(stage??0,n)};
   for (const x of clauses(text)) {
     patternsByText.forEach((rule,i)=>{ if(rule.test(x))found.add(i); });
     if(margin.test(x))found.add(0);
     if(ready.test(x)||repeatCapacity.test(x)||/\b(?:commencement of commercial production|commercial production (?:has )?commenced|commenced commercial production) (?:at|from|in) (?:\w+ ){0,5}(?:plant|unit|facility|factory)\b/.test(x))found.add(4);
     if(approved.test(x)&&/\bcapacity expansion\b/.test(x))found.add(4);
     if(order.test(x)||extraCustomer.test(x))found.add(5);
-    if(commercial.test(x)&&/\b(?:plant|unit|facility|factory)\b/.test(x))stage=Math.max(stage??0,3);
+    if(commercial.test(x)&&/\b(?:plant|unit|facility|factory)\b/.test(x))stage=mark(3);
     milestones.forEach((rule,i)=>{
-      if(rule.test(x) && (i!==4 || order.test(x))) stage=Math.max(stage??0,i+1);
+      if(rule.test(x) && (i!==4 || order.test(x))) stage=mark(i+1);
     });
   }
   return {patterns:[...found].sort((a,b)=>a-b),stage};
