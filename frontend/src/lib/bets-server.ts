@@ -31,7 +31,7 @@ export async function betBars(m: BetMarket, t: string): Promise<DayBar[] | null>
   return bars.filter((b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0).slice(-640).map((b) => ({ d: isoDay(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }));
 }
 
-type Parts = Pick<BetIn, 'book' | 'theme' | 'raise' | 'guide' | 'ladder' | 'plant'> & { raw: Raw[]; ready: Cat[] };
+type Parts = Pick<BetIn, 'book' | 'theme' | 'raise' | 'guide' | 'ladder' | 'plant' | 'projects'> & { raw: Raw[]; ready: Cat[] };
 /** Long-running spending themes for the Tailwind question. Narrower than the list of the gainers page, which also calls refineries and all chemicals structural. */
 const SPENDING = new Set(['AI / data-centre infrastructure', 'Power grid / transformers / T&D', 'Power generation & gas turbines', 'Renewables / solar / storage', 'Defence & aerospace', 'Railways & metro', 'Electronics / EMS / semiconductors', 'Pharma CDMO / API / healthcare']);
 const SPEND_NAME: Record<string, string> = { 'Pharma CDMO / API / healthcare': 'Medicines and their ingredients' };
@@ -84,14 +84,15 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
   });
   const plantCats = new Map<string, Cat[]>(), put = (by: Map<string, Cat[]>, t: string, x: Cat) => { const l = by.get(t); if (l) l.push(x); else by.set(t, [x]); };
   const plant = await part('new plants', async () => {
-    const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant>();
+    const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant[]>();
     for (const p of (await capexBoard(m)).projects) {
       const t = bare(p.ticker), done = /commission|running|operat|complete/i.test(STAGE_WORD[p.stage] ?? String(p.stage));
       if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New capacity (product not stated): '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
         amt: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, src: 'capex tracker', url: p.events[0]?.url ?? null, own: true });
-      if (by.has(t)) continue;
-      by.set(t, { stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
+      const tracked=by.get(t)??[];
+      tracked.push({ stage: STAGE_WORD[p.stage] ?? String(p.stage), amount: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, size: p.sizePct != null && p.sizeBase ? `${Math.round(p.sizePct)}% of ${p.sizeBase}` : null,
         product: p.product, use: p.utilisation, due: p.commissioning, delays: p.delays, funding: [...p.funding].map(String), date: p.lastDate, url: p.events[0]?.url ?? null });
+      by.set(t,tracked);
     }
     return by;
   });
@@ -118,7 +119,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
     const ready: Cat[] = [...(plantCats.get(t) ?? [])];
     if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${pastQuarter(rs.change, rs.d)}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
-    return { book: book?.get(t) ?? null, raise: rs, plant: plant?.get(t) ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
+    return { book: book?.get(t) ?? null, raise: rs, projects:plant?.get(t)??[], plant: plant?.get(t)?.[0] ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
       theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
   } };
 }
