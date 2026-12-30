@@ -78,7 +78,7 @@ import { MA_SCREEN_ID } from '@/lib/screener/ma-screen';
 import { cellText } from '@/lib/screener/column-views';
 import { BUILT_IN_SCREENS, SCREENS_KEY, cleanScreens, runScreen, fieldOf, filterKeys, fmtValue, fmtPrice, fmtMoney, type Screen } from '@/lib/screener/filters';
 import {
-  CC_KEY, CC_SCREENS, STRETCH_TEXT, firstPassing, gapTo, has200, trendGate, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
+  CC_KEY, CC_SCREENS, SHORT_SCREENS, STRETCH_TEXT, firstPassing, gapTo, has200, trendGate, LIQ_TEXT, liquid, CAP_BAND, cleanLayout, inCapBand, marketOpen, poolForLive, runCc, sessionDone, withLive, rvolBar,
   type CcCtx, type CcLayout, type CcMarket, type CcScreen, type CcTf, type LiveQuote,
 } from '@/lib/command-center/screens';
 
@@ -497,6 +497,7 @@ export default function CommandCenter() {
   // the 200-day EMA. Judged on the price shown. A company outside the screener data gets its lines from its own daily chart.
   const lineNeed = useMemo(() => listed.filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
   const lines = useLines(lineNeed, m);
+  const shortScreen = SHORT_SCREENS.has(L.screen);
   const gated = useMemo(() => {
     const keep: ScreenRow[] = [];
     let under = 0, stretched = 0, waiting = 0;
@@ -506,10 +507,10 @@ export default function CommandCenter() {
       if (portfolio) { keep.push(r); continue; }
       if (absent && !lines.has(r0.t)) { waiting++; continue; }
       const why = trendGate(r);
-      if (why === 'under') under++; else if (why === 'stretched') stretched++; else keep.push(r);
+      if (why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
     }
     return { keep, under, stretched, waiting };
-  }, [listed, lines, marketRowsByTicker, portfolio]);
+  }, [listed, lines, marketRowsByTicker, portfolio, shortScreen]);
   const result = gated.keep;
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
@@ -623,7 +624,7 @@ export default function CommandCenter() {
     const steps: WhyStep[] = ccScreen ? ccSteps(r, ccScreen, ctx)
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
-    if (!portfolio) steps.push(...(ccScreen ? [] : [underStep(line)]), stretchStep(line));
+    if (!portfolio) steps.push(...(ccScreen || shortScreen ? [] : [underStep(line)]), stretchStep(line));
     if (ccScreen?.live) steps.push({ label: 'Price used', ok: null, detail: byLive && liveNow?.q[`${m}:${r0.t}`] ? 'live' : `last screener build${byLive ? '; the list itself uses live prices' : ''}` });
     const st = review.record(r0.t).status, flag = reviewMap[reviewId(m, r0.t)]?.flag;
     if (!reviewMatches(reviewFilter, st, flag)) steps.push({ label: 'Your review filter', ok: false, detail: st === 'REJECTED' ? 'you rejected this company' : 'another review status is chosen' });
@@ -942,7 +943,7 @@ export default function CommandCenter() {
           <div className="mc-cc-count">
             <b>{rows ? sorted.length : '…'}</b> {sorted.length === 1 ? 'company' : 'companies'}
             {rows && <span className="dim"> of {rows.length.toLocaleString()}{!noMarketFilters && L.smallMid ? ' · small + mid' : ''}{!noMarketFilters && L.liquidOnly ? ' · liquid' : ''}</span>}
-            {rows && !portfolio && <span className="dim" title={`On every screen here, both markets: no company below its 200-day EMA, and none that is ${STRETCH_TEXT}. Far above only one of the two lines stays. A new listing without a 200-day line stays and is marked. Your portfolios show every holding.`}>· only above the 200-day EMA, not stretched{leftOut ? ` (left out: ${leftOut})` : ''}</span>}
+            {rows && !portfolio && <span className="dim" title={`On every screen here, both markets: no company below its 200-day EMA, and none that is ${STRETCH_TEXT}. Far above only one of the two lines stays. A new listing without a 200-day line stays and is marked. Your portfolios show every holding, and the two short-selling screens show shares below the line.`}>· {shortScreen ? 'short-selling screen: shares below the 200-day EMA are shown' : 'only above the 200-day EMA, not stretched'}{leftOut ? ` (left out: ${leftOut})` : ''}</span>}
             {gated.waiting > 0 && <span className="dim" role="status">· checking {gated.waiting} more</span>}
             {trendScreen && rows && sorted.length > 0 && trendInputs(rows, trendScreen)?.ok === false && <span role="status" style={{ color: '#D97706' }}>· {emptyTrendText(rows, trendScreen)}</span>}
             {trendCoverage != null && <span className="dim">· {trendCoverage.toLocaleString()} with complete inputs</span>}
@@ -993,7 +994,7 @@ export default function CommandCenter() {
                     return (
                       <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); if (window.innerWidth <= 1100 && !listFull) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }} onDoubleClick={() => { if (listFull && selectable(r)) showChart(); }}>
                         <td className="dim">{reference?.rank ?? (ibdLeaders ? model?.rank : null) ?? i + 1}</td>
-                        <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}{trendMark(r)}<div className="nm">{r.n}{sourceDetail ? ' · ' + sourceDetail : ''}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{review.record(r.t).status?' · '+review.record(r.t).status:''}{review.record(r.t).note?' · NOTE':''}</div></td>
+                        <td>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{a._live ? <span className="mc-cc-live" title="live price">●</span> : null}{shortScreen ? null : trendMark(r)}<div className="nm">{r.n}{sourceDetail ? ' · ' + sourceDetail : ''}{review.isHeld(r.t)?' · HELD':''}{review.isBench(r.t)?' · CB':''}{watchKeys.has(itemKey({m,t:r.t}))?' · WL':''}{review.record(r.t).status?' · '+review.record(r.t).status:''}{review.record(r.t).note?' · NOTE':''}</div></td>
                         {leadScreen && trendColumns.map(key => <td key={key} className="n" title={key === 'mybS' ? mybTip(r.mybP) : undefined} style={key === 'mybS' ? { fontWeight: 700 } : undefined}>{mybCell(r, key) ?? cellText(r[key], fieldOf(key)?.unit ?? 'num', m, key)}</td>)}
                         {newSetups && <td>{(recentByTicker.get(normalizeDecisionSymbol(r.t)) ?? []).slice(0, 1).map(h => (
                           <div key={h.source} title={h.date + ' · ' + (h.basis === 'evidence' ? 'Dated evidence' : 'First observed')}>{h.date.slice(5)} · {sourceNames.get(h.source) ?? h.source}</div>

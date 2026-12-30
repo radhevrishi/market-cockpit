@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { firstPassing, gapTo, STRETCH, trendGate } from '../command-center/screens';
+import { BUILT_IN_SCREENS } from '../screener/filters';
+import { SHORT_SCREENS, firstPassing, gapTo, STRETCH, trendGate } from '../command-center/screens';
 import { stretchStep, underStep } from '../command-center/why-cc';
 import { linesOf, withLines } from '../command-center/lines-live';
 
@@ -43,4 +44,8 @@ test('the page applies the rule to every list except the two portfolios', () => 
   const s = readFileSync(join(__dirname, '../../components/command-center/CommandCenter.tsx'), 'utf8');
   assert.match(s, /if \(portfolio\) \{ keep\.push\(r\); continue; \}/);
   assert.match(s, /const result = gated\.keep;/);
+});
+test('the short-selling screens are the one exception, and every one of them is covered', () => {
+  const shorts = BUILT_IN_SCREENS.filter((s) => /\bshorts?\b/i.test(s.name)).map((s) => `ss:${s.id}`);
+  assert.deepEqual([...SHORT_SCREENS].sort(), shorts.sort());
 });

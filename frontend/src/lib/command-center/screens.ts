@@ -111,6 +111,8 @@ export function gapTo(r: ScreenRow, n: 50 | 200): number | null {
   const l = lineOf(r, n);
   return l != null && fin(r.px) && r.px > 0 ? (r.px / l - 1) * 100 : null;
 }
+/** zzz1508 — his exception: the two short-selling screens look for weak shares, so rule 1 does not apply there */
+export const SHORT_SCREENS = new Set(['ss:us-stage-short', 'ss:us-stage-ipo-shorts']);
 export const has200 = (r: ScreenRow) => lineOf(r, 200) != null;
 /** why the page leaves a company out, or null */
 export function trendGate(r: ScreenRow): 'under' | 'stretched' | null {
