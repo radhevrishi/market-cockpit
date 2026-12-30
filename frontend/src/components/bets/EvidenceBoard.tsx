@@ -51,6 +51,12 @@ export function ProjectList({b}:{b:Bet}){
   </div>)}</>
 }
 export const evidenceCSS=`
+.eb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.bt .eb-kpis button{cursor:pointer;text-align:left;background:var(--mc-bg-1);color:var(--mc-text-0);border-radius:11px;padding:13px;border:1px solid #90a9bb77;display:grid;gap:4px}
+.eb-kpis strong{font:650 26px system-ui;font-variant-numeric:tabular-nums}.eb-kpis small{font:600 13px system-ui}.eb-kpis span{font:12px system-ui}
+.bt .eb-kpis button:hover,.bt .eb-kpis button:focus-visible{border-color:#128078;box-shadow:inset 0 0 0 1px #128078}
+.bt .eb-kpis button[aria-pressed=true]{background:#114f58;color:white}
+@media(max-width:680px){.eb-kpis{grid-template-columns:1fr 1fr}.bt .eb-kpis button{padding:9px}}
 .bt .eb-row{display:grid;grid-template-columns:1.04fr 1.17fr 1.32fr 1.23fr 1fr;gap:18px;border-bottom:1px solid #93adbc45;padding:14px 12px;font:13px/1.45 system-ui;font-variant-numeric:tabular-nums;color:var(--mc-text-0)}
 .bt .eb-row:hover{background:#319c9509}.eb-row>div{min-width:0;overflow-wrap:anywhere}
 .eb-row small,.eb-clip{display:block;color:var(--mc-text-2);font-size:12px;margin:3px 0}
