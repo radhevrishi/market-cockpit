@@ -183,7 +183,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
     }));
   }
   const { noticesOf } = await import('./bets-overall'), today = new Date().toISOString().slice(0, 10);
-  for (const z of open) { const own = texts.get(z.x.r.t)!, l = noticesOf([...own.raw, ...(own.more ?? [])], today), g = z.x.cats.length ? null : goalOf(own.raw, m), u = utilOf([...own.raw, ...(own.more ?? [])]); if (l.length || g || u) { z.x.notice = l; z.x.goal = g ?? undefined; z.x.util = u ?? undefined; z.b = answer(z.x); } }
+  for (const z of open) { const own = texts.get(z.x.r.t)!, all = [...own.raw, ...(own.more ?? [])], l = noticesOf(all, today), g = z.x.cats.length ? null : goalOf(all, m), u = utilOf(all); if (l.length || g || u) { z.x.notice = l; z.x.goal = g ?? undefined; z.x.util = u ?? undefined; z.b = answer(z.x); } }
   const index = new Map(ix.map((b) => [b.d, b.c])), session = ix[ix.length - 1].d, bets: Bet[] = []; let i = 0, charts = 0, late = 0, old = 0;
   const work = async () => {
     while (i < todo.length) {
