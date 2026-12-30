@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 export type ScreenChoice={id:string;name:string;group:string;num?:string;hint?:string;live?:boolean;run:()=>void};
 const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const storage='mc:screen-finder:v1:';
@@ -22,7 +22,8 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
   function save(key:string,ids:string[]){
     try{localStorage.setItem(storage+market+key,JSON.stringify(ids))}catch{warn(true)}
   }
-  const options=Array.from(new Map([...choices].reverse().map(c=>[c.id,c])).values()).reverse();
+  const options=useMemo(()=>Array.from(new Map([...choices].reverse().map(c=>[c.id,c] as const)).values()).reverse(),[choices]);
+  const index=useMemo(()=>open?new Map(options.map(c=>[c.id,normalize([c.num,c.name,c.group,c.hint,c.live?'live':''].join(' '))])):null,[options,open]);
   const byId=(ids:string[])=>ids.map(id=>options.find(c=>c.id===id)).filter((v):v is ScreenChoice=>!!v);
   const shortcuts=byId([...new Set([...stars,...recent,...quick])]).filter(c=>c.id!==current).slice(0,5);
   function choose(c:ScreenChoice){
@@ -33,9 +34,12 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
     const next=stars.includes(id)?stars.filter(x=>x!==id):[id,...stars];
     setStars(next);save('-stars',next);
   }
-  const names=[...new Set(options.map(c=>c.group))];
-  const matches=(c:ScreenChoice)=>normalize(q).split(' ').every(w=>normalize([c.num,c.name,c.group,c.hint,c.live?'live':''].join(' ')).includes(w));
-  const groups=[...['Favourites','Recent',...names].map(name=>({name,items:(name==='Favourites'?byId(stars):name==='Recent'?byId(recent):options.filter(c=>c.group===name)).filter(matches)}))];
+  const names=open?[...new Set(options.map(c=>c.group))]:[];
+  const tokens=normalize(q).split(' ');
+  const number=/^\d{1,2}$/.test(q.trim())?Number(q.trim()):null;
+  const exact=number!=null?options.find(c=>c.num&&Number(c.num)===number):null;
+  const matches=(c:ScreenChoice)=>exact?c.id===exact.id:tokens.every(w=>index?.get(c.id)?.includes(w));
+  const groups=!open?[]:[...['Favourites','Recent',...names].map(name=>({name,items:(name==='Favourites'?byId(stars):name==='Recent'?byId(recent):options.filter(c=>c.group===name)).filter(matches)}))];
   const visible=groups.filter(g=>g.items.length&&(group==='All'?names.includes(g.name):g.name===group));
   const found=visible.flatMap(g=>g.items);
   return <div className="sf-shell">
@@ -73,14 +77,20 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
     {open&&<>
       <div className="sf-head"><button onClick={()=>show(false)}>Close ×</button><strong>Find a screen · {market}</strong>
       <div>Current · {title}</div>
-      <input ref={input} type="search" aria-label="Find screen by name or number" placeholder="Search 06, Stage 2, VCP, portfolio…" value={q} onChange={e=>{query(e.target.value);filter('All')}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&found.length===1)choose(found[0])}}/>
+      <input ref={input} type="search" aria-label="Find screen by name or number" placeholder="Search 06, Stage 2, VCP, portfolio…" value={q} onChange={e=>{query(e.target.value);filter('All')}} onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'&&found.length===1)choose(found[0]);if(e.key==='ArrowDown'){e.preventDefault();ref.current?.querySelector<HTMLButtonElement>('.sf-item button')?.focus()}}}/>
       {error&&<div role="alert">Preferences could not be saved on this browser.</div>}</div>
       <div className="sf-grid"><nav className="sf-nav" aria-label="Screen categories">
       {[{name:'All',items:options.filter(matches)},...groups].map(g=><button key={g.name} aria-pressed={group===g.name} onClick={()=>filter(g.name)}>{g.name}<span>{g.items.length}</span></button>)}</nav>
       <div className="sf-results" key={group+q}>
         {!found.length&&<p role="status">{group==='Favourites'?'Use the star beside a screen to add it here.':group==='Recent'?'Choose a screen to start your history.':'No matching screens.'} <button onClick={()=>{query('');filter('All')}}>Show all</button></p>}
         {visible.map(g=><section key={g.name}><h3>{g.name}</h3>{g.items.map(c=><div key={c.id} className="sf-item" data-active={current===c.id}>
-        <button aria-pressed={current===c.id} onClick={()=>choose(c)}><em>{c.num} {c.live?'LIVE':''} {current===c.id?'✓':''}</em><b>{c.name}</b>{c.hint&&<small>{c.hint}</small>}</button>
+        <button onKeyDown={e=>{
+          if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+          e.preventDefault();
+          const buttons=Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('.sf-item button:first-child')??[]);
+          const i=buttons.indexOf(e.currentTarget)+(e.key==='ArrowDown'?1:-1);
+          if(i<0)input.current?.focus();else buttons[i]?.focus();
+        }} aria-pressed={current===c.id} onClick={()=>choose(c)}><em>{c.num} {c.live?'LIVE':''} {current===c.id?'✓':''}</em><b>{c.name}</b>{c.hint&&<small>{c.hint}</small>}</button>
         <button aria-label={'Favourite '+c.name} aria-pressed={stars.includes(c.id)} onClick={()=>star(c.id)}>{stars.includes(c.id)?'★':'☆'}</button>
         </div>)}</section>)}
       </div></div></>}
