@@ -13,7 +13,7 @@ const history:Record<string,Array<[string,Cat['k'],string,string,string?]>>={
  ]
 };
 export function disclosed(t:string,now:number):Cat[]{
- if(!Object.hasOwn(history,t))return [];
+ if(!Object.prototype.hasOwnProperty.call(history,t))return [];
  return history[t].filter(([d])=>Date.parse(d)<=now&&now-Date.parse(d)<CAT_DAYS*86400000).map(([d,k,t,path,amt])=>({
   d,k,t,src:'Company disclosure · reviewed',url:'https://assets.stockscans.in/docs/'+path,amt:amt??null,own:true,done:true,pct:null,of:null
  }));

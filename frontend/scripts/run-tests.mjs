@@ -18,15 +18,6 @@ for (const name of Object.keys(testEnv)) {
 }
 const run = (list) => spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-concurrency=4', '--test-reporter=tap', ...list], { cwd: root, env: testEnv, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 const r = run(files);
-if(process.env.GITHUB_ACTIONS==='true' && process.env.GITHUB_HEAD_REF==='codex/evidence-review-dec30'){
- const lint=spawnSync(process.execPath,['node_modules/eslint/bin/eslint.js','src/components/bets/BetsBoard.tsx','src/components/bets/EvidenceBoard.tsx','src/components/command-center/CommandCenter.tsx','src/components/command-center/ResultsTable.tsx','src/components/command-center/CompanyBrief.tsx','src/components/command-center/ScreenFinder.tsx','src/lib/bets-server.ts','src/lib/bets-filings.ts','src/lib/__tests__/decision-review.test.ts','src/app/api/v1/bets/route.ts','--format','json'],{cwd:root,env:testEnv,encoding:'utf8',maxBuffer:256*1024*1024});
- console.log('lint-total status',lint.status,lint.stderr?.slice(-500));
- if(lint.stdout){
- const report=JSON.parse(lint.stdout);
- console.log('lint-total',report.length,report.reduce((s,x)=>s+x.errorCount,0),report.reduce((s,x)=>s+x.warningCount,0));
- for(const r of report)if(/(BetsBoard|AIReview|EvidenceBoard|ReviewDesk|ScreenFinder|CommandCenter|CheckedCompanies|ResultsTable|CompanyBrief|ReviewBoundary|review-fetch|review-pins|review-tools|decision-review|bet-review|bets\/review\/route|bets[-.])/.test(r.filePath))for(const m of r.messages)console.log('lint-detail',r.filePath.split('src/').pop(),m.line,m.ruleId,m.message.slice(0,55));
- }
-}
 const tap = String(r.stdout || '');
 const pass = /^# pass (\d+)/m.exec(tap)?.[1], fail = Number(/^# fail (\d+)/m.exec(tap)?.[1] || 0);
 console.log(`tests: ${pass} passed, ${fail} failed`);
