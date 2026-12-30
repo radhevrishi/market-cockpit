@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // EARNINGS OPPORTUNITIES PRO — page (patch 0132)
@@ -1822,6 +1823,7 @@ function EarningsOpportunitiesCards() {
   const { idx: deIdxRaw, answered: deAnswered } = useDebtEquityState(deTickers, 'IN');
   // zzz1414b — "top grade + Stage 2 + not extended"
   const entry = useEntryStatus(deTickers, 'IN');
+  const gate = useTrendGate('IN');
   const [readyOnly, setReadyOnly] = useState(false);
   const isReady = (s: any) => readyStage2(entry.of(s?.ticker));
   // zzz1445 — the Earnings Momentum screen as a filter here (it was a tab of AI Screeners only)
@@ -1854,7 +1856,7 @@ function EarningsOpportunitiesCards() {
   // mutually exclusive), then market cap, then the A/B/F/G pattern — the same
   // order as before, so a single date renders exactly as it did.
   const applyRowFilters = <T extends ParsedEarning>(input: T[]): T[] => {
-    let stocks = input;
+    let stocks = input.filter(s => gate.pass(s.ticker));
     if (eliteOnly) stocks = stocks.filter((s: any) => s.is_elite);
     else if (peadOnly) stocks = stocks.filter((s: any) => (s.pead_score ?? 0) >= 70);
     else if (multibaggerOnly) stocks = stocks.filter((s: any) => s.multibagger_setup);
@@ -1895,11 +1897,11 @@ function EarningsOpportunitiesCards() {
   // filter vanished even when an older result in the window passed.)
   const windowFiltered: WindowRow<ParsedEarning>[] = useMemo(() => {
     if (!windowOn) return [];
-    if (!anyRowFilter && !smallMidOnly) return win.rows;   // zzz898: the size toggle filters the window too
+    if (!gate.enabled && !anyRowFilter && !smallMidOnly) return win.rows;   // zzz898: the size toggle filters the window too
     const passSet = new Set<any>(applyRowFilters(win.entries as unknown as ParsedEarning[]));
     return dedupeWindowEntries(win.entries, (e) => passSet.has(e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
+  }, [gate.enabled, gate.pass, windowOn, win.entries, win.rows, anyRowFilter, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
   /** zzz817 — the tier chips' counts, with every OTHER filter applied, so a
    *  chip always says how many cards clicking it shows. */
   const tierChipCounts: Record<EarningsTier, number> = windowOn
@@ -1936,6 +1938,7 @@ function EarningsOpportunitiesCards() {
     if (!passesSmallMid(s.market_cap_cr, smallMidOnly)) out.push('Small & mid only (market cap ≥ ₹30,000 Cr)');   // zzz898
     if (patternOnly && classifyGradedRow(s)?.pattern !== patternOnly) out.push(`pattern ${patternOnly}`);
     if (emOnly && !passesMomentum(aiCols.of(s.ticker))) out.push(`Earnings momentum (${momentumDetail(aiCols, s.ticker)})`);
+    if (!gate.pass(s.ticker)) out.push(gate.state(s.ticker) === 'unknown' ? '200 EMA or price unavailable' : 'At or below the 200 EMA');
     if (readyOnly && !isReady(s)) out.push(`Stage 2, not extended (${entry.of(s.ticker)?.label || 'loading'})`);
     // zzz817 — the tier chips filter too.
     if (tierSel.length > 0 && !passesTier(s, tierSel)) out.push(`tier filter: ${tierSel.join(' + ')}`);
@@ -1943,7 +1946,7 @@ function EarningsOpportunitiesCards() {
     if (!anyFilter && s.tier && !expanded[s.tier as EarningsTier]) out.push(`tier ${s.tier} collapsed`);
     if (viewMode !== 'GRADED') out.push('Calendar view open');
     return out;
-  }, [eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
+  }, [gate.pass, gate.state, eliteOnly, peadOnly, multibaggerOnly, turnaroundOnly, radarOnly, beatCheapOnly, capFilter, patternOnly, radarMap, expanded, viewMode, tierSel, smallMidOnly, readyOnly, entry, emOnly, aiCols.state]);
   const [searchPin, setSearchPin] = useState<{ ticker: string; nonce: number } | null>(null);
   const pinTicker = useCallback((ticker: string) => {
     setViewMode('GRADED');
@@ -2459,7 +2462,7 @@ function EarningsOpportunitiesCards() {
               fields the payload never carried (company_name, score, sales_yoy)
               and wrote blank Company / Score / YoY cells. */}
           {resolvedDateForGrading && activeView.by_tier && (
-            TIER_ORDER.reduce((n, t) => n + (activeView.by_tier[t]?.length || 0), 0) > 0
+            TIER_ORDER.some(t => passesTier({ tier: t }, tierSel) && tierChipCounts[t] > 0)
           ) && (
             <span className="mc-no-print" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               <button
@@ -2696,6 +2699,7 @@ Source label: ${coverageStats.source}`}
       </div>
       </PhoneFold>
 
+      {viewMode === 'GRADED' && <TrendControl gate={gate} symbols={deTickers} />}
       {/* ── tier + quality + cap chips (the US chip row) ── */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
           {/* zzz817 — the tier chips ARE filters: click one to show only that
@@ -2727,7 +2731,7 @@ Source label: ${coverageStats.source}`}
             })()}
             {(() => {
               const on = readyOnly;
-              const top = (['BLOCKBUSTER', 'STRONG'] as EarningsTier[]).flatMap((t) => (activeView.by_tier[t] || []) as any[]);
+              const top = (['BLOCKBUSTER', 'STRONG'] as EarningsTier[]).flatMap((t) => (activeView.by_tier[t] || []) as any[]).filter(s => gate.pass(s.ticker));
               const wait = top.some((s) => !entry.of(s.ticker));
               return <ReadyChip on={on} top={isTopTiersSel(tierSel)} n={top.filter(isReady).length} of={top.length} wait={wait}
                 onClick={() => { if (on) { setReadyOnly(false); setTierSel((sel) => (isTopTiersSel(sel) ? [] : sel)); } else { setReadyOnly(true); setTierSel((sel) => (isTopTiersSel(sel) ? sel : toggleTopTiers([]))); } }} />;
@@ -2749,7 +2753,7 @@ Source label: ${coverageStats.source}`}
           <GradeRecordLine market="IN" />
           {/* PATCH 1017 — ELITE / PEAD / MULTIBAGGER filter chips (clickable toggles) */}
           {(() => {
-            const allC = TIER_ORDER.flatMap((t) => (activeView.by_tier[t] || []) as any[]);
+            const allC = TIER_ORDER.flatMap((t) => (activeView.by_tier[t] || []) as any[]).filter(s => gate.pass(s.ticker));
             const eliteN = allC.filter((s) => s.is_elite).length;
             const peadN = allC.filter((s) => (s.pead_score ?? 0) >= 70).length;
             const mbN = allC.filter((s) => s.multibagger_setup).length;
@@ -3236,7 +3240,7 @@ Source label: ${coverageStats.source}`}
           );
         })()}
         {/* zzz818 — a tier chip that leaves nothing on this date says so. */}
-        {viewMode === 'GRADED' && !windowOn && (tierFilterOn || readyOnly || emOnly) && view.candidates_total > 0
+        {viewMode === 'GRADED' && !windowOn && (gate.enabled || tierFilterOn || anyRowFilter || smallMidOnly) && view.candidates_total > 0
           && TIER_ORDER.every((t) => !passesTier({ tier: t }, tierSel) || applyRowFilters(view.by_tier[t] || []).length === 0) && (
           <div className="eo-tier-empty" style={{ color: 'var(--mc-text-2)', fontSize: 13, padding: '24px', textAlign: 'center', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', borderRadius: 'var(--mc-radius)' }}>
             {tierFilterOn ? tierEmptyMessage(tierSel, 'date') : 'No results on this date pass the current filters'}.{' '}
@@ -3308,6 +3312,7 @@ Source label: ${coverageStats.source}`}
           // zzz817 — filters ran on every result, then one row per company
           // (windowFiltered); the tier chips pick from that.
           let rows = windowFiltered.filter((r) => passesTier(r, tierSel)) as WRow[];
+          const matchCount = rows.length;
           const pinnedRow = searchPin ? win.rows.find((r) => r.ticker.toUpperCase() === searchPin.ticker) : undefined;
           const pinnedReasons = pinnedRow ? searchHiddenReasons(pinnedRow).filter((r) => !/collapsed|Calendar view/.test(r)) : [];
           if (pinnedRow && !rows.some((r) => r.ticker === pinnedRow.ticker)) rows = [pinnedRow, ...rows];
@@ -3420,8 +3425,8 @@ Source label: ${coverageStats.source}`}
                     the companies listed. */}
                 <div className="eo-window-totals" style={{ fontSize: 12.5, color: 'var(--mc-text-1)', fontWeight: 700 }}>
                   {totals.line}
-                  {(tierFilterOn || anyRowFilter) && (
-                    <span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}> · {rows.length.toLocaleString('en-IN')} match your filters</span>
+                  {(gate.enabled || tierFilterOn || anyRowFilter || smallMidOnly) && (
+                    <span style={{ color: 'var(--mc-text-3)', fontWeight: 600 }}> · {matchCount.toLocaleString('en-IN')} match your filters</span>
                   )}
                 </div>
                 {/* zzz1073 — while days are loading, the progress stays here; every other note is in "Notes" at the end of the page. */}

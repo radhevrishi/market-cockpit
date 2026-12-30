@@ -2,6 +2,8 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import {useTrendGate,TrendControl,Transformations} from '@/components/conviction/Transformations';
+import {reviewGet} from '@/lib/review-fetch';
 import { useKept } from '@/lib/use-kept';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
@@ -16,8 +18,15 @@ import { RESULTS_CSS } from './results-css';
 import EntryPlan from './EntryPlan';
 import { ENTRY_TEST } from '@/lib/entry-timing';
 
+const signals:Record<string,(r:ListItem)=>boolean>={
+  'Sales ≥15% · profit ≥20%': r => (r.sg??0)>=15 && (r.pg??0)>=20 && !r.turn,
+  'Margin +2 pp': r => !r.fin && (marginGain(r)??0)>=2,
+  'Guidance raised': r => r.gd==='raised',
+  'Back to profit': r => r.turn==='profit',
+  'Risk review': r => r.gd==='lowered'||r.ph==='FADE'||r.ok==='fail',
+};
 type Mode = 'opportunities' | 'conviction';
-type Tab = 'list' | 'soon' | 'log' | 'proof';
+type Tab = 'analytics' | 'list' | 'soon' | 'log' | 'proof';
 type Sort = 'pts' | 'fd' | 'sg' | 'pg' | 'om' | 'x' | 'sn' | 'fs' | 'mc';
 interface Prefs { min: number; max: number; sec: string; sort: Sort; asc: boolean; top: boolean; crit: boolean; ext: boolean }
 
@@ -37,22 +46,27 @@ const marginGain = (r: { om?: number | null; omp?: number | null }) => (r.om != 
 const kept: Partial<Record<BookMarket, { etag: string | null; data: ListAnswer }>> = {};
 function useResults(m: BookMarket) {
   const [data, setData] = useState<ListAnswer | null>(kept[m]?.data ?? null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const active=useRef<AbortController|null>(null);
   const load = useCallback(async () => {
+    if(active.current)return;
+    const ctrl=new AbortController();
+    active.current=ctrl;
     setBusy(true);
     try {
-      const r = await fetch(`/api/v1/results-book?market=${m}`, { cache: 'no-cache', signal: AbortSignal.timeout(60_000) }), j = await r.json();
-      if (!r.ok || !j?.rows) throw new Error(j?.error || `The server answered ${r.status}`);
+      const r = await reviewGet(`/api/v1/results-book?market=${m}`,ctrl.signal,'no-cache'), j = await r.json();
+      if(ctrl.signal.aborted)return;
+      if (!r.ok || j?.market!==m || !Array.isArray(j?.rows) || !Array.isArray(j.log) || !j.rows.every((row:ListItem)=>typeof row?.t==='string' && row.t.trim() && typeof row.fd==='string' && Object.prototype.hasOwnProperty.call(PHASE,row.ph))) throw new Error(j?.error || `The server answered ${r.status}`);
       kept[m] = { etag: r.headers.get('etag'), data: j }; setData(j); setErr(null);
-    } catch (e: any) { setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); } finally { setBusy(false); }
+    } catch (e: any) { if(!ctrl.signal.aborted)setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); } finally { if(active.current===ctrl){active.current=null;setBusy(false)} }
   }, [m]);
   useEffect(() => {
     let at = Date.now();
     const first = setTimeout(() => void load(), 0);
     const go = () => { if (document.visibilityState === 'visible' && Date.now() - at > 4 * 60_000) { at = Date.now(); void load(); } };
     const t = setInterval(go, 60_000); document.addEventListener('visibilitychange', go);
-    return () => { clearTimeout(first); clearInterval(t); document.removeEventListener('visibilitychange', go); };
+    return () => { active.current?.abort();active.current=null;clearTimeout(first); clearInterval(t); document.removeEventListener('visibilitychange', go); };
   }, [load]);
-  return { data, err, busy, load };
+  return { data:data?.market===m?data:null, err, busy, load };
 }
 
 /** When this page was last looked at before today's visit (a visit ends after 30 quiet minutes). */
@@ -186,7 +200,7 @@ function Head({ sort, asc, onSort }: { sort: Sort; asc: boolean; onSort: (s: Sor
 
 // ── coming up ────────────────────────────────────────────────────────────────────────────────────────
 interface Due { t: string; c: string; d: string; mc: number | null; est: number | null; ly: number | null }
-function ComingUp({ m, rows, min, q }: { m: BookMarket; rows: ListItem[]; min: number; q: string }) {
+function ComingUp({ m, rows, min, q, pass }: { pass:(t:string)=>boolean; m: BookMarket; rows: ListItem[]; min: number; q: string }) {
   const [due, setDue] = useState<Due[] | null>(null), [err, setErr] = useState(false), [n, setN] = useState(80);
   useEffect(() => {
     let on = true; const today = new Date().toISOString().slice(0, 10), to = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
@@ -203,7 +217,7 @@ function ComingUp({ m, rows, min, q }: { m: BookMarket; rows: ListItem[]; min: n
   const list = useMemo(() => (due || []).map((d) => {
     const b = by.get(d.t) || null, live = b ? ({ st: b.st ?? null, rs: b.rs ?? null, en: b.en ?? 'UNKNOWN' } as Live) : null, ck = setupChecks(b as any, live);
     return { ...d, c: b?.c || d.c, mc: b?.mc ?? d.mc, b, ck, ok: ck.filter((c) => c[1]).length };
-  }).filter((d) => (min ? (d.mc ?? 0) >= min : true) && (!q || `${d.t} ${d.c}`.toLowerCase().includes(q))).sort((a, b) => (a.d === b.d ? b.ok - a.ok : a.d < b.d ? -1 : 1)), [due, by, min, q]);
+  }).filter((d) => pass(d.t) && (min ? (d.mc ?? 0) >= min : true) && (!q || `${d.t} ${d.c}`.toLowerCase().includes(q))).sort((a, b) => (a.d === b.d ? b.ok - a.ok : a.d < b.d ? -1 : 1)), [due, by, min, q, pass]);
   if (err) return <div className="rb-card">The list of result dates could not be read. Try again in a few minutes.</div>;
   if (!due) return <div className="rb-card">Reading the result dates…</div>;
   return <>
@@ -265,13 +279,16 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
       if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); setP((v) => ({ ...v, top: false, min: 0 })); }
       if (s) { wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
+      if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
       if (u.get('view') === 'cards') setCards(true);
     }, 0);
     return () => clearTimeout(t);
-  }, [key, base]);
+  }, [key, base, mode]);
   const save = (x: Partial<Prefs>) => setP((v) => { const w = { ...v, ...x }; try { localStorage.setItem(key, JSON.stringify(w)); } catch { /* not kept */ } return w; });
 
-  const all = useMemo(() => data?.rows || [], [data]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
+  const gate=useTrendGate(m),pass=gate.pass;
+  const rawRows=useMemo(()=>data?.rows||[],[data]);
+  const all = useMemo(() => rawRows.filter(r=>pass(r.t)), [rawRows,pass]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
   const joined = useMemo(() => new Set((data?.log || []).filter((c) => (c.k === 'added' || c.k === 'up') && last && c.at > last).map((c) => c.t)), [data, last]);
   const isNew = useCallback((r: ListItem) => isTop(r.tier) && (joined.has(r.t) || (!!lastDay && r.fd >= lastDay)), [joined, lastDay]);
   const sized = useMemo(() => all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec]);
@@ -293,16 +310,18 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     return { out, crit, rej };
   }, [sized, ql, topOnly, day, onlyNew, isNew, near, mark, p.crit, p.sort, p.asc]);
   const flat = mode === 'opportunities', calm = flat && p.top && !p.ext && !day && !ql && !onlyNew;
-  const list = useMemo(() => (calm ? hiddenRef.out.filter((r) => r.ph !== 'EXT' && r.ph !== 'FADE') : hiddenRef.out), [calm, hiddenRef]);
-  const late = hiddenRef.out.length - list.length;
+  const [signal,setSignal]=useState('');
+  const available = useMemo(() => (calm ? hiddenRef.out.filter((r) => r.ph !== 'EXT' && r.ph !== 'FADE') : hiddenRef.out), [calm, hiddenRef]);
+  const late = hiddenRef.out.length - available.length;
+  const list=useMemo(()=>signal?available.filter(signals[signal]):available,[signal,available]);
 
-  useEffect(() => { if (!data || !wanted.current) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data]);
+  useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
   const top = useMemo(() => sized.filter((r) => isTop(r.tier)), [sized]);
   const picked = useMemo(() => (p.crit ? top.filter((r) => r.ok !== 'fail') : top), [top, p.crit]);
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { wanted.current = null; setTab('list'); setQ(t); save({ top: false, min: 0, max: 0, sec: '', crit: false }); setDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { wanted.current = null; setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); setDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -312,21 +331,22 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   };
   const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <Row key={r.t} r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : null} />; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setDay(null); setOnlyNew(false); setNear(false); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setSignal('');setDay(null); setOnlyNew(false); setNear(false); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
-      <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length}>Download</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Detailed cards'}</button>}</div></div>
+      <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Detailed cards'}</button>}</div></div>
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
+      {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
       <div className="rb-kpi">
-        {K('results in the list', count(sized.length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); })}
-        {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); save({ top: true, sort: 'pts', asc: false }); })}
-        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { setTab('list'); setNear(!near); save({ top: true }); })}
-        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { setTab('list'); setOnlyNew(!onlyNew); })}
-        {K('beat the index since', `${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
+        {K(flat?'results in the list':'eligible beats', count(flat?sized.length:picked.length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); })}
+        {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); save({ top: true, crit:false, ext:true, sort: 'pts', asc: false }); })}
+        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); save({ top: true }); })}
+        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(!onlyNew); })}
+        {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
       </div>
       {tab === 'list' && <SeasonMap others={flat} rows={flat ? sized : picked} day={day} onDay={(d) => { setDay(d); setN(60); if (d && flat && !(sized.some((r) => r.fd === d && isTop(r.tier)))) save({ top: false }); }} />}
-      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
@@ -342,16 +362,22 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </>}
       </div>}
       {tab === 'list' && <>
+        <div role="group" aria-label="Signals in current results" style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+          {Object.entries(signals).map(([label,match])=><button type="button" className="rb-b" key={label} aria-pressed={signal===label} data-on={signal===label?'1':'0'} onClick={()=>{setSignal(signal===label?'':label);setN(60)}}>{label} · {available.filter(match).length}</button>)}
+          {signal&&<button className="rb-b" onClick={()=>setSignal('')}>Clear signal</button>}
+          {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
+        </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
         <div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
-          {list.length === 0 && <div style={{ padding: 16 }}>{all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
+          {list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
           {flat ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
             : ORDER.map((ph) => { const xs = list.filter((r) => r.ph === ph); if (!xs.length) return null; const off = !!shut[ph] && !ql && !day; const lim = shut[`${ph}+`] ? xs.length : 25;
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div></>}
-      {tab === 'soon' && <ComingUp m={m} rows={all} min={p.min} q={ql} />}
-      {tab === 'log' && <ChangeLog data={data} onOpen={show} />}
+      {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} rows={all} market={m} gate={gate} isNew={isNew} review={show}/>}
+      {tab === 'soon' && <ComingUp pass={gate.pass} m={m} rows={all} min={p.min} q={ql} />}
+      {tab === 'log' && <ChangeLog data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}
       {tab === 'proof' && <Proof m={m} />}
     </>}
   </div>;

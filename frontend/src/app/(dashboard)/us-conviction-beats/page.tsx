@@ -19,6 +19,7 @@
 // two markets silently overwriting each other. See lib/conviction-beats-us.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import ResultsBoard from '@/components/results/ResultsBoard';
 import { MomentumChip } from '@/components/ai-screeners/AiColumnParts';
 import { passesMomentum, useAiColumns } from '@/lib/use-ai-columns';
@@ -119,7 +120,14 @@ function UsConvictionBeatsCards() {
   const entriesDe = useDebtEquityEntries(entriesRaw, 'US');
   // zzz1231 — founder-led + moat (AI read) for the names the Quality Preset keeps
   const presetKept = useMemo(() => entriesDe.filter((e) => passesUsConvictionFilter(e, usPresetFilters())), [entriesDe]);
-  const entries = useCbFounderMoat(entriesDe, presetKept, 'US');
+  const fullBench = useCbFounderMoat(entriesDe, presetKept, 'US');
+  // Keep the entire filing history for ingestion and search. Gate only display,
+  // analytics, filter counts and exports, folding archived quarters into a ticker.
+  const gate = useTrendGate('US');
+  const trendPass = gate.pass;
+  const benchSymbols = useMemo(() => [...new Set(entriesRaw.map(e => e.ticker.split('@')[0].toUpperCase()))], [entriesRaw]);
+  const entries = useMemo(() => fullBench.filter(e => trendPass(e.ticker.split('@')[0])), [fullBench, trendPass]);
+  const lookupVersion = useRef(0);
   // zzz1077 — the same figures for the card's DEBT / EQUITY tile (the shared US card reads them from this context)
   const deIdx = useMemo<DeIndex>(() => {
     const o: DeIndex = {};
@@ -175,14 +183,21 @@ function UsConvictionBeatsCards() {
   // STRONG. "Not found" and "found, and here is why it did not qualify" are
   // completely different answers.
   const [lookup, setLookup] = useState<{ state: 'idle' | 'busy' | 'done' | 'error'; row?: any; msg?: string }>({ state: 'idle' });
+  const searchTicker = filters.q.trim().toUpperCase();
+  const match = searchTicker && entriesRaw.find(e => e.ticker.split('@')[0].toUpperCase() === searchTicker || e.company?.toUpperCase() === searchTicker);
+  const onBench = match ? match.ticker.split('@')[0].toUpperCase() : '';
   const lookupTicker = useCallback(async (t: string) => {
     const tk = t.trim().toUpperCase();
     if (!tk) return;
+    const request = ++lookupVersion.current;
     setLookup({ state: 'busy' });
     try {
       // zzz828: every read ends — a lookup that hangs says "not available".
       const res = await fetch(`/api/v1/earnings/graded-us?tickers=${encodeURIComponent(tk)}`, { cache: 'no-store', signal: AbortSignal.timeout(90_000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const j = await res.json();
+      if (request !== lookupVersion.current) return;
+      if (!j?.by_tier) throw new Error('No graded response yet. Retry shortly.');
       const rows: any[] = [];
       for (const tier of ['BLOCKBUSTER', 'STRONG', 'MIXED', 'AVOID']) rows.push(...(j?.by_tier?.[tier] || []));
       if (rows.length) { setLookup({ state: 'done', row: rows[0] }); return; }
@@ -194,6 +209,7 @@ function UsConvictionBeatsCards() {
           : `No recent earnings filing was found on EDGAR for ${tk}.`,
       });
     } catch (e: any) {
+      if (request !== lookupVersion.current) return;
       const timedOut = /timeout|abort/i.test(String(e?.name || '') + String(e?.message || ''));
       setLookup({ state: 'error', msg: timedOut ? `${tk}: not available — EDGAR did not answer within 90 seconds. Try again later.` : `Could not grade ${tk} (${String(e?.message || e)}).` });
     }
@@ -678,7 +694,7 @@ function UsConvictionBeatsCards() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const newWindow = useMemo(() => computeUsNewWindow(entries), [entries]);
+  const newWindow = useMemo(() => computeUsNewWindow(fullBench), [fullBench]);
 
   const sectors = useMemo(() => {
     const m = new Map<string, number>();
@@ -1104,11 +1120,11 @@ function UsConvictionBeatsCards() {
     // vanished (or, if TradingView still holds an older paste, to have
     // appeared from nowhere). Stating the count against the whole bench makes
     // the two impossible to confuse.
-    const held = entries.length - exportRows.length;
+    const held = fullBench.length - exportRows.length;
     const rej = filtered.length - exportRows.length + markRes.rejectedHidden.length;
     const scope = held > 0
-      ? ` · ${exportRows.length} of ${entries.length} on the bench — ${held} excluded by the current filters${rej > 0 ? ` (incl. ${rej} you marked Rejected)` : ''}`
-      : ` · the whole bench (${entries.length})`;
+      ? ` · ${exportRows.length} of ${fullBench.length} on the bench — ${held} excluded by the current filters${rej > 0 ? ` (incl. ${rej} you marked Rejected)` : ''}`
+      : ` · the whole bench (${fullBench.length})`;
 
     if (mode === 'download') {
       download(`us-conviction-beats-${etToday()}-tradingview.txt`, out.text, 'text/plain');
@@ -1126,7 +1142,7 @@ function UsConvictionBeatsCards() {
       download(`us-conviction-beats-${etToday()}-tradingview.txt`, out.text, 'text/plain');
       toast.error('Clipboard blocked — downloaded the list as a file instead');
     }
-  }, [exportRows, filtered.length, markRes.rejectedHidden.length, newWindow, entries.length]);
+  }, [exportRows, filtered.length, markRes.rejectedHidden.length, newWindow, fullBench.length]);
 
   return (
     <DebtEquityContext.Provider value={deIdx}>
@@ -1138,7 +1154,8 @@ function UsConvictionBeatsCards() {
           deleted — it is one click away, and it remembers whether you wanted
           it open. What takes its place is the state of the book, which is what
           a desk actually opens with. */}
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+      <TrendControl gate={gate} symbols={benchSymbols} />
+      <div role="tablist" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
         {([[false, '🏅 Bench'], [true, '📊 Conviction Analytics']] as const).map(([v, l]) => (
           <button key={l} type="button" role="tab" aria-selected={analyticsOn === v} onClick={() => setAnalyticsOn(v)}
             style={{ cursor: 'pointer', fontSize: 13, fontWeight: 800, padding: '6px 14px', borderRadius: 8, border: `1px solid ${analyticsOn === v ? 'var(--mc-accent, #2453c4)' : 'var(--mc-border-1, #dde2e8)'}`, background: analyticsOn === v ? 'rgba(36,83,196,0.08)' : 'transparent', color: analyticsOn === v ? 'var(--mc-accent, #2453c4)' : 'var(--mc-text-2)' }}>{l}</button>
@@ -1150,7 +1167,7 @@ function UsConvictionBeatsCards() {
         tagline="NYSE · NASDAQ"
         storageKey="us-conviction"
         stats={[
-          { value: entries.length, label: 'on the bench', hint: 'Every US name that has graded BLOCKBUSTER or STRONG and has not since been demoted.' },
+          { value: entries.length, label: gate.enabled ? 'after EMA filter' : 'on the bench', hint: 'Bench filings before the other criteria. Archived quarters count separately.' },
           { value: confCounts.aligned || 0, label: 'aligned', color: (confCounts.aligned || 0) > 0 ? '#22C55E' : undefined,
             onClick: () => setConfFilter(confFilter === 'aligned' ? null : 'aligned'),
             hint: 'A qualifying quarter inside a theme the rotation board rates BUY or EARLY BUY — the filing and the tape pointing the same way. Click to filter.' },
@@ -1336,7 +1353,7 @@ function UsConvictionBeatsCards() {
                 next.verdicts = null;
                 try { localStorage.setItem(OPT_OUT_KEY, '1'); } catch { /* ignore */ }
                 return next;
-              })} style={chip(false)}>Turn every gate off</button>
+              })} style={chip(false)}>Clear preset criteria</button>
               <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>
                 Quality-read gate: {US_PRESET.verdicts.map((v) => usVerdictWord(v)).join(' / ')}{filters.verdicts ? '' : ' — currently off'}. No promoter-pledge gate — that concept does not exist in US markets.
               </span>
@@ -1617,8 +1634,8 @@ function UsConvictionBeatsCards() {
       <PhoneFold label="Search, size, sort and export">
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: 12, borderRadius: 'var(--mc-radius)', backgroundColor: 'var(--mc-bg-1)', border: '1px solid var(--mc-bg-4)', marginBottom: 14 }}>
         <input value={filters.q}
-          onChange={(e) => { setFilters((p) => ({ ...p, q: e.target.value })); setLookup({ state: 'idle' }); }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && filters.q.trim()) void lookupTicker(filters.q); }}
+          onChange={(e) => { lookupVersion.current++; setFilters((p) => ({ ...p, q: e.target.value })); setLookup({ state: 'idle' }); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && filters.q.trim() && !onBench && lookup.state !== 'busy') void lookupTicker(filters.q); }}
           placeholder="Search ticker or company… (Enter to grade one that isn't here)"
           style={{ fontSize: 'var(--mc-text-xs)', padding: '6px 10px', borderRadius: 999, minWidth: 200, border: '1px solid var(--mc-bg-4)', backgroundColor: 'var(--mc-bg-2)', color: 'var(--mc-text-0)' }} />
         <span style={rowLabel}>Cap</span>
@@ -1692,7 +1709,7 @@ function UsConvictionBeatsCards() {
 
       {/* ── status strip ── */}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: '10px 14px', borderRadius: 'var(--mc-radius)', backgroundColor: 'var(--mc-bg-2)', border: '1px solid var(--mc-bg-4)', fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-2)' }}>
-        <span><b style={{ color: 'var(--mc-text-0)' }}>{entries.length}</b> on the bench</span>
+        <span><b style={{ color: 'var(--mc-text-0)' }}>{entries.length}</b> {gate.enabled ? 'filings after EMA filter' : 'on the bench'}</span>
         <span><b style={{ color: '#F59E0B' }}>{tierCounts.BLOCKBUSTER}</b> blockbuster</span>
         <span><b style={{ color: '#10B981' }}>{tierCounts.STRONG}</b> strong</span>
         <span><b style={{ color: 'var(--mc-text-0)' }}>{filtered.length}</b> passing filters</span>
@@ -1710,10 +1727,16 @@ function UsConvictionBeatsCards() {
         <CbMarkFilterRow value={markFilter} onChange={setMarkFilter} counts={markRes.counts} presetOn={presetForMarks} />
       </div>
       {/* ── THE ANSWER WHEN A SEARCH FINDS NOTHING ───────────────────── */}
-      {filters.q.trim() && filtered.length === 0 && lookup.state === 'idle' && (
+      {onBench && filtered.length === 0 && (
+        <div role="status" style={panel()}>
+          <b>{onBench}</b> is on the bench. {!trendPass(onBench)
+            ? (gate.state(onBench) === 'below' ? 'Price is at or below the 200 EMA.' : 'The 200 EMA cannot be verified yet.')
+            : 'Other filters or review marks hide its filings.'}
+        </div>
+      )}
+      {!onBench && filters.q.trim() && filtered.length === 0 && lookup.state === 'idle' && (
         <div style={{ fontSize: 'var(--mc-text-xs)', color: 'var(--mc-text-2)', marginBottom: 12, padding: '9px 12px', borderRadius: 'var(--mc-radius)', border: '1px solid var(--mc-bg-4)', backgroundColor: 'var(--mc-bg-1)', lineHeight: 1.6 }}>
-          <b style={{ color: 'var(--mc-text-0)' }}>{filters.q.trim().toUpperCase()}</b> is not on this bench. That may be because it graded
-          MIXED or AVOID — the bench only keeps BLOCKBUSTER and STRONG — or because it reported outside the window above.{' '}
+          <b style={{ color: 'var(--mc-text-0)' }}>{filters.q.trim().toUpperCase()}</b> has no visible matches. Check the filters, or look up an exact ticker to see its most recent filing.{' '}
           <button onClick={() => void lookupTicker(filters.q)}
             style={{ fontSize: 11, fontWeight: 800, padding: '5px 11px', borderRadius: 7, marginLeft: 2, cursor: 'pointer', border: '1px solid var(--mc-cyan)', background: 'transparent', color: 'var(--mc-cyan)' }}>
             grade it from its latest filing
@@ -1832,7 +1855,10 @@ function UsConvictionBeatsCards() {
         </div>
       )}
 
-      {entries.length === 0 && (
+      {fullBench.length > 0 && !entries.length && (
+        <div role="status" style={panel()}>No filings currently clear the 200 EMA filter. Turn it off above to inspect all {fullBench.length} filings.</div>
+      )}
+      {fullBench.length === 0 && (
         <div style={panel()}>
           <div style={{ fontWeight: 700, color: 'var(--mc-text-0)', marginBottom: 6 }}>The bench is empty</div>
           <div style={{ color: 'var(--mc-text-2)', fontSize: 'var(--mc-text-sm)' }}>
@@ -1870,7 +1896,7 @@ function UsConvictionBeatsCards() {
       )}
 
       {view === 'cards' ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }}>
           <PhoneMore items={filtered} first={5}>{(part) => part.map((e) => {
             const k = cardKey(e);
             return (
