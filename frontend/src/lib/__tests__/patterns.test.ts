@@ -52,3 +52,10 @@ test('the 11-item checklist counts each type once regardless of mentions',()=>{
   assert.deepEqual(evidenceOf(x+'. '+x),proof.map((_,i)=>i));
   assert.deepEqual(evidenceOf('EBITDA margins improved.'),[8]);
 });
+test('filing language separates approvals, launches and orders from cancelled transactions',()=>{
+ assert.deepEqual(classify('Board approved capacity expansion.'),{patterns:[4],stage:2});
+ assert.deepEqual(classify('Commenced commercial production at the new plant.'),{patterns:[4],stage:3});
+ assert.deepEqual(classify('Receipt of order worth Rs 200 crore.').patterns,[5]);
+ assert.deepEqual(classify('Cancellation of purchase order received.').patterns,[]);
+ assert.deepEqual(classify('Board meeting to consider proposed capacity expansion.').patterns,[]);
+});

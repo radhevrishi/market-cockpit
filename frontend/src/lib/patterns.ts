@@ -27,7 +27,7 @@ const ready = /\b(?:commissioned|inaugurated|operationalised|operationalized) (?
 const repeatCapacity = /\b(?:capacity (?:was |has been )?(?:expanded|increased) again|(?:commissioned|opened) (?:\w+ ){0,2}(?:second|third|another|additional|2nd|3rd) (?:\w+ ){0,3}(?:plant|unit|facility|production line|factory))\b/;
 const approved = /\b(?:approved|sanctioned|cleared) (?:\w+ ){0,4}(?:capex|capital expenditure|capacity expansion)|\b(?:capex|capital expenditure|capacity expansion) (?:of .{1,26}? )?(?:was |has been )?approved\b|\b(?:signed|formed|entered into) (?:\w+ ){0,3}(?:joint venture|jv|strategic partnership)\b|\b(?:strategic partnership|joint venture|jv) (?:was )?signed\b/;
 const qualified = /\b(?:customer|oem|client|vendor|product) (?:qualification|approval) (?:was |has been )?(?:received|completed|obtained|secured|granted)\b|\b(?:received|obtained|secured|completed|passed) (?:\w+ ){0,3}(?:customer|oem|client|product|vendor) (?:qualification|approval)\b|\b(?:qualified|approved) (?:as (?:a |an )?(?:supplier|vendor)|by (?:\w+ ){0,2}(?:customer|client|oem))\b/;
-const order = /\b(?:received|secured|won|landed|bagged|signed|awarded|booked) (?:\w+ ){0,5}(?:(?:purchase|commercial|supply|firm|export|repeat|first|maiden|binding|initial|work) orders?|(?:offtake|off take|supply|commercial|customer|export) (?:contract|agreement)s?)\b|\b(?:commercial|purchase|supply|first|maiden|repeat|export) orders? (?:was |were )?(?:won|secured|received|booked)\b/;
+const order = /\b(?:received|secured|won|landed|bagged|signed|awarded|booked) (?:\w+ ){0,5}(?:(?:purchase|commercial|supply|firm|export|repeat|first|maiden|binding|initial|work) orders?|(?:offtake|off take|supply|commercial|customer|export) (?:contract|agreement)s?)\b|\b(?:commercial|purchase|supply|first|maiden|repeat|export) orders? (?:was |were )?(?:won|secured|received|booked)\b|\b(?:receipt of|received|secured|bagged|won|wins|secures|awarded) (?:\w+ ){0,3}orders? (?:from|for|worth|valued at|aggregating|amounting to)\b|\b(?:receipt of|received|secured) (?:a |the )?letter of award\b/;
 const extraCustomer = /\b(?:added|onboarded|won|signed|secured|acquired) (?:\w+ ){0,2}(?:second|third|2nd|3rd|another|additional|multiple|two new|three new) (?:\w+ ){0,2}(?:customers?|clients?|oems?)\b/;
 const newMarket = /\b(?:entered|entered into|penetrated|expanded into|launched in) (?:\w+ ){0,3}(?:new|additional|adjacent) (?:\w+ ){0,2}(?:markets?|categories|category|geographies|countries|segments?|verticals?)\b|\b(?:addressable market|tam) (?:grew|expanded|increased|doubled)\b/;
 const commercial = /\b(?:started|commenced|began|ramped up) (?:\w+ ){0,3}commercial (?:production|supply|dispatches|shipments|operations)\b|\bcommercial (?:production|supply|dispatches|shipments|operations) (?:has |have )?(?:commenced|began|started|ramped up)\b/;
@@ -70,7 +70,7 @@ const checklist = [
 
 // Work at clause level to retain completed events alongside separate forward guidance.
 // Conservative by design. A missed candidate can be reviewed. A plan must not become an order.
-const uncertain = /\b(?:no|not|never|cannot|without|neither|failed|denied|awaiting|pending|delayed|postponed|cancelled|canceled|terminated|rumou?red|speculative|proposed|potential|plans?|planning|planned|intent|outlook|unlikely|hopes?|exploring|possible|potentially|awaits?|likely|will|would|may|might|could|should|expected|expects?|targets?|aims?|projected|forecast|anticipates?|intends?|if|yet to|to be|due to be|is to|set to|under discussion|subject to|seeking|seeks|non binding|notified of cancellation|reversed|risk of|delays?|stalled|rumors?|speculation|hypothetical|not yet|under review|unconfirmed)\b|n['’]t\b|\?/;
+const uncertain = /\b(?:no|not|never|cannot|without|neither|failed|denied|awaiting|pending|delayed|postponed|cancellation|cancelled|canceled|termination|terminated|rumou?red|speculative|proposed|potential|plans?|planning|planned|intent|outlook|unlikely|hopes?|exploring|possible|potentially|awaits?|likely|will|would|may|might|could|should|expected|expects?|targets?|aims?|projected|forecast|anticipates?|intends?|if|yet to|to be|due to be|is to|set to|under discussion|subject to|seeking|seeks|non binding|notified of cancellation|reversed|risk of|delays?|stalled|rumors?|speculation|hypothetical|not yet|under review|unconfirmed)\b|n['’]t\b|\?/;
 function clauses(text: string) {
   if (typeof text !== 'string') return [];
   return text.toLowerCase().replace(/[-–—]/g, ' ').replace(/\b(announced|unveiled|outlined) (?:a |the )?(?:new )?expansion plans?\b/g, '$1 expansion strategy').split(/[\n;!|•]+|\.(?=\s|$)|,\s+(?=[a-z])|\b(?:but|whereas|however|while)\b/)
@@ -83,8 +83,10 @@ export function classify(text:string): {patterns:number[];stage:number|null} {
   for (const x of clauses(text)) {
     patternsByText.forEach((rule,i)=>{ if(rule.test(x))found.add(i); });
     if(margin.test(x))found.add(0);
-    if(ready.test(x)||repeatCapacity.test(x))found.add(4);
+    if(ready.test(x)||repeatCapacity.test(x)||/\b(?:commencement of commercial production|commercial production (?:has )?commenced|commenced commercial production) (?:at|from|in) (?:\w+ ){0,5}(?:plant|unit|facility|factory)\b/.test(x))found.add(4);
+    if(approved.test(x)&&/\bcapacity expansion\b/.test(x))found.add(4);
     if(order.test(x)||extraCustomer.test(x))found.add(5);
+    if(commercial.test(x)&&/\b(?:plant|unit|facility|factory)\b/.test(x))stage=Math.max(stage??0,3);
     milestones.forEach((rule,i)=>{
       if(rule.test(x) && (i!==4 || order.test(x))) stage=Math.max(stage??0,i+1);
     });
