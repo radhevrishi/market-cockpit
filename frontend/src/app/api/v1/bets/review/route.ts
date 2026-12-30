@@ -91,7 +91,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  try{
    if(!req.headers.get('content-type')?.startsWith('application/json')||req.headers.get('sec-fetch-site')!=='same-origin'||!(await hasSiteSession(req)))return fail('Owner sign-in required.',403);
-   const {market,action,at,id}=await req.json().catch(()=>null)??{};
+   const {market,action,at,id,count}=await req.json().catch(()=>null)??{};
    if((market!=='IN'&&market!=='US')||typeof at!=='string'||at.length>40||!['start','resume','pause'].includes(action))return fail('Select a scan.',400);
    if(!checkRateLimit('bets-all',12,60000).allowed)return fail('Wait one minute.',429);
    const key=keyFor(market,at);
@@ -105,6 +105,7 @@ export async function POST(req:Request){
    const board=await readBets(market);
    if(!board||board.at!==at||!board.bets.length)return fail('Refresh the scan first.',409);
    const byTicker=new Map(board.bets.map(b=>[b.t,b]));
+   if(count!==byTicker.size)return fail('Company count changed. Reload before starting.',409);
    const results=prev?.results.filter(x=>x.state!=='failed')??[];
    const todo=remaining([...byTicker.keys()],results).map(t=>byTicker.get(t)!);
    if(!todo.length)return Response.json({ok:true});

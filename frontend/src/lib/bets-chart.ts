@@ -4,6 +4,7 @@
 // close above the pivot, at most 3% above it, volume 1.5 times the 50-session average, close in the top quarter of the day, Volume Score 70+.
 // Where his two texts differ (1.5 times volume in the text, Volume Score in the PDF) both are asked for: the stricter reading.
 // The limits are his proposals. What a test on past prices says about them stands in data/bets-proof.json and on the page.
+import {MAX_STOP,entryRange} from './bets-risk';
 import { analyzePatterns, type PBar } from './chart-patterns';
 import { volumeQuality } from './command-center/volume-quality';
 import { isTradingDay } from './exchange-calendar';
@@ -14,7 +15,7 @@ export type St = 'yes' | 'part' | 'no' | '?';
 export interface DayBar { d: string; o: number; h: number; l: number; c: number; v: number }
 
 export const CHART_RULES = {
-  rising: 20, maxAbove: 0.03, volX: 1.5, reboundX: 1, volStrong: 2, topQuarter: 0.75, weakClose: 0.5, score: 70, stopCandles: 4, maxStop: 8, riskPct: 0.5, maxSize: 10,
+  rising: 20, maxAbove: 0.03, volX: 1.5, reboundX: 1, volStrong: 2, topQuarter: 0.75, weakClose: 0.5, score: 70, stopCandles: 4, maxStop: MAX_STOP, riskPct: 0.5, maxSize: 10,
   dry: 0.85, flatDepth: 15, fresh: 5, remember: 40, missed: 0.1, marks: [0, 5, 10, 15, 20, 25, 30], minBars: 220, extended: 25,
 } as const;
 export type BaseId = 'cup_handle' | 'vcp' | 'flat_base' | 'cup';
@@ -140,11 +141,11 @@ export function readChart(b: readonly DayBar[], index: ReadonlyMap<string, numbe
   else if (setup === 'LATE') { buy = 'part'; buyWhy = 'More than 3% above the pivot. Wait for the first return to it.'; }
   else if (setup === 'NEAR') { buy = 'part'; buyWhy = 'It holds above the pivot. Wait for a retest day with buyers: average volume or more, a close in the upper half, a green Volume Score.'; }
   else if (!sig!.ok) { buy = 'part'; buyWhy = `Not confirmed: ${sig!.miss.join(', ')}.`; }
-  else if (!entry || entry.risk > R.maxStop) { buy = 'part'; buyWhy = `The stop is ${entry ? `${entry.risk}%` : 'too far'} away, ${R.maxStop}% is the most.`; }
+  else if (!entry || !entryRange(entry)) { buy = 'part'; buyWhy = `The stop is ${entry ? `${entry.risk}%` : 'too far'} away, ${R.maxStop}% is the most.`; }
+  else if(px>entryRange(entry)!.to){buy='part';buyWhy='The close exceeds the allowed entry range.';}
   else { buy = 'yes'; buyWhy = setup === 'BREAKOUT' ? 'Breakout confirmed by volume and close.' : `Back at the ${setup === 'RETEST' ? 'pivot' : '50-day average'} and closed above it with volume, a firm close and a green Volume Score.`; }
   const ema = ext >= R.extended ? 50 as const : 200 as const, lv = ema === 50 ? e50[L] : e200[L];
   return { d: b[L].d, c: r2(px), ema50: r2(e50[L]), ema200: r2(e200[L]), rise50, rise200, rel, ext, trend, trendMiss, dry, sell, supply, heavyBreak, tested200, setup, sig, entry, baseState, buy, buyWhy,
     base: base ? { id: base.id, name: BASE_NAME[base.id], pivot: r2(base.pivot), depth: base.depth, weeks: base.weeks, marked: b[base.at].d } : null, toPivot: base ? r1((px / base.pivot - 1) * 100) : null,
     line: { ema, v: r2(lv), pct: r1((px / lv - 1) * 100) } };
 }
-

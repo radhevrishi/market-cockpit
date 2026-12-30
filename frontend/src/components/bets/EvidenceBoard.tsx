@@ -1,11 +1,13 @@
 'use client';
+import type {Best} from '@/lib/bets-overall';
+import {riskBlock} from '@/lib/bets-risk';
 import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
 import {catalystStatus,fiveYears,lane,projectStats,projectsOf} from '@/lib/decision-review';
 import {catName,catWhen,sizeWord} from '@/lib/bets-catalyst';
 
 const pct=(v:number|null|undefined)=>v==null?'—':(v>0?'+':'')+v+'%';
-export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
-  b:Bet;m:BetMarket;open:boolean;expand:()=>void;pinned:boolean;pin:()=>void;chosen:boolean;full:boolean;toggle:()=>void;
+export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}:{
+  lead?:Best;b:Bet;m:BetMarket;open:boolean;expand:()=>void;pinned:boolean;pin:()=>void;chosen:boolean;full:boolean;toggle:()=>void;
 }){
   const c=b.ch,cat=b.cats[0],slot=lane(b,m),five=fiveYears(b),stats=projectStats(b);
   const x=b.fig;
@@ -27,12 +29,15 @@ export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
       <small>{next.length?'Not proven: '+next.join(', '):'All four must-haves met'} · {b.yes} of 10 yes</small>
       <small>Quarter: sales {pct(x.sales)}, profit a share {x.low?'from a low base':pct(x.eps)}</small></div>
     <div><b>{cat?catName(cat):catalystStatus(b)}</b>
+    {lead?.quote&&<><small>AI lead to verify · score unchanged</small>
+      <span className="eb-clip" title={lead.change}>{lead.change}</span>
+      {open&&<small>“{lead.quote.text}” · {lead.quote.src} {lead.quote.url&&/^https?:\/\//i.test(lead.quote.url)&&<a href={lead.quote.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small>}</>}
     {cat&&<><small>{catalystStatus(b)} · {catWhen(cat)}</small><span className="eb-clip" title={cat.t}>{cat.t}</span>
     <small>{[cat.amt,sizeWord(cat)].filter(Boolean).join(' · ')} {cat.url&&/^https?:\/\//.test(cat.url)&&<a href={cat.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small></>}
     {stats.count>0&&<small>{stats.count} plant project{stats.count===1?'':'s'}{stats.known?', '+stats.utilisation+' used':''}</small>}</div>
     <div><b>{c?.base?.name||'No base'} {c?.base&&'· '+money(c.base.pivot)}</b>
     <small>{c?.base&&c.toPivot!=null?Math.abs(c.toPivot)+'% '+(c.toPivot<0?'below':'above')+' the buy point':''}{c?.base&&c.toPivot!=null&&c.sig?.score!=null?' · ':''}{c?.sig?.score!=null?'Volume '+c.sig.score+' of 100':''}</small>
-    <span className={slot==='reset'||slot==='avoid'?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
+    <span className={slot==='reset'||slot==='avoid'||riskBlock(c)?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
     {slot==='ready'&&c?.entry&&<small>Trigger {money(c.entry.trigger)} · Stop {money(c.entry.stop)} ({c.entry.risk}%)</small>}</div>
     <div><b>{five?five.big:'Five years: not known'}</b>
     {five&&<small>{five.small}</small>}

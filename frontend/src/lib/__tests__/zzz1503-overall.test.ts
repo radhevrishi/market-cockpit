@@ -57,7 +57,7 @@ test('a good company the answer forgot is named, once', () => {
 test('buy level and stop come from the chart rules, never without a base', () => {
   assert.deepEqual([levelsOf(bet('A'), 'IN').buy, levelsOf(bet('A'), 'IN').stop], ['No buy level today. Wait for a new base.', null]);
   const f = { ...bet('B'), ch: { ...bet('B').ch, setup: 'FORMING', base: { pivot: 2270.3, name: 'Flat base' }, entry: { from: 2270.3, to: 2338.41, trigger: 2270.3, stop: 2145.7, risk: 5.5, size: 9 } } } as unknown as Bet, l = levelsOf(f, 'IN');
-  assert.match(l.buy, /^Close above ₹2,270 .*not higher than ₹2,338$/); assert.equal(l.stop, '₹2,146, 5.5% under the buy level'); assert.match(l.line!, /10% above it/);
+  assert.match(l.buy, /^Close above ₹2,270[.]3 .*not higher than ₹2,332[.]28$/); assert.equal(l.stop, '₹2,145.7, 5.5% under the buy level'); assert.match(l.line!, /10% above it/);
 });
 test('the overall route is for the owner only', async () => {
   const { readFileSync } = await import('node:fs'); assert.match(readFileSync('src/lib/site-auth.ts', 'utf8'), /'\/api\/v1\/bets\/overall'/); assert.ok(BETS_V >= 8);
@@ -71,4 +71,27 @@ test('a serious notice stays on the card whatever the answer says, and a weak co
   const say = (ticker: string) => ({ ticker, change: 'A new plant runs.', why: 'It has a running plant.', risk: 'Orders may slow.', prove: 'Check the plant.', breaks: 'No orders.', source: 0, quote: '' });
   const v = verifyOverall({ best: [say('ABC'), say('ZED')], out: [], overall: '' }, p, bets);
   assert.deepEqual(v.best.map((x) => x.t), ['ZED']); assert.equal(v.best[0].notice?.length, 1); assert.match(p[0].facts, /NOT FOR BEST/);
+});
+
+import {entryRange,riskBlock} from '../bets-risk';
+import {signalNow,isClose} from '../bets';
+test('The review cannot promote a setup beyond the stop budget, even in a saved scan',()=>{
+ for(const [trigger,stop] of [[8447,7713],[3602,2926],[100,91.99]]){
+  const b=bet('WATCH');
+  b.ch={...b.ch,base:{pivot:trigger},setup:'FORMING',buy:'yes',entry:{trigger,stop,to:trigger*1.03,risk:8}} as unknown as Bet['ch'];
+  assert.match(riskBlock(b.ch)??'',/exceeds/);
+  assert.equal(signalNow(b),false);assert.equal(isClose(b,'IN'),false);
+  assert.match(levelsOf(b,'IN').buy,/No buy level today/);
+  assert.equal(levelsOf(b,'IN').stop,null);
+ }
+ const e={trigger:100,from:100,stop:93,to:103,risk:7,size:7};
+ assert.equal(entryRange(e)?.to,101.08);
+ assert.equal(entryRange({...e,stop:92})?.to,100);
+ assert.equal(entryRange({...e,stop:Infinity}),null);
+});
+test('Similar filings keep distinct events and exclude future notices',()=>{
+ const raw=['Pune','Chennai'].map(t=>own('We have announced commercial production at the new factory in '+t));
+ raw.push({...own('The CEO resigned from his position following a board resolution.'),d:'2027-01-10'});
+ const [p]=packs([bet('ABC')],{ABC:{raw}},'IN','2026-12-30');
+ assert.equal(p.docs.length,2);assert.deepEqual(p.notice,[]);
 });

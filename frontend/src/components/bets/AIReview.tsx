@@ -32,7 +32,7 @@ export default function AIReview({market,at,count,open}:{market:string;at:string
    if(controller.current)return;
    const ctrl=new AbortController();controller.current=ctrl;setBusy(action);setError('');
    try{
-     const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,at,action,id:job?.id}),signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)])});
+     const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,at,action,count,id:job?.id}),signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)])});
      if(!r.ok)throw Error((await r.json())?.error||'Check progress before retrying.');
      if(action==='pause')stop(true);
    }catch(e){if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Check saved progress.')}
@@ -45,8 +45,8 @@ export default function AIReview({market,at,count,open}:{market:string;at:string
  return <section style={{padding:'10px 2px',overflowWrap:'anywhere'}}>
    <div className="bx-line"><strong>Company by company</strong>
    <button className="rb-b" disabled={!count||!!busy||done||stopping} onClick={()=>act(running?'pause':job?'resume':'start')}>
-   {busy?'Saving…':stopping?'Pausing…':running?'Pause':done?'All read':job?'Continue with the other '+(count-rows.length+failed):'Read all '+count+' companies'}</button>
-   <small>Lists hidden points, risks and the next thing to check for each company. It does not compare them; the review above does. Up to {Math.ceil(count/3)} AI requests from your budget, only when you click.</small></div>
+   {busy?'Saving…':stopping?'Pausing…':running?'Pause':done?'Review complete':job?'Continue with the other '+(count-rows.length+failed):'Read all '+count+' companies'}</button>
+   <small>Includes companies below the 200-day EMA. Lists hidden points, risks and the next thing to check for each company. It does not compare them; the review above does. Up to {Math.ceil(count/3)} AI requests from your budget, only when you click.</small></div>
    {error&&<div role="alert">{error} <button disabled={!!busy} onClick={()=>{setError('');reload(x=>x+1)}}>Try again</button></div>}
    {job&&<>
      <progress value={rows.length} max={job.total} style={{width:'100%'}}/>
