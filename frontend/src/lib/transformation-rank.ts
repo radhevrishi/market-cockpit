@@ -69,7 +69,7 @@ export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  return {score,points,risks,checks,margin,ids,count,milestones,priority:count>=3&&growth&&profit&&!risks.length&&
   (x.tier==='BLOCKBUSTER'||x.tier==='STRONG')&&points.Quality===15&&points.Valuation>0};
 }
-export type Research={t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source;dated?:number;undated?:number;expired?:number;accel?:number|null};
+export type Research={projects?:Project[];notices?:Notice[];t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source;dated?:number;undated?:number;expired?:number;accel?:number|null};
 export type Suggestion={t:string;id:number;text:string};
 export type ResearchAnswer={v:string;at:string|null;rows:Research[];eligible:number;ai:Suggestion[]|null;configured:boolean;warnings:string[];reviewed:number;waiting:number;batchId:string};
 export function checkedLeads(raw:unknown,rows:Research[]){
@@ -99,4 +99,28 @@ export function measured(x:Numbers,accel?:number|null){
  if(x.turn==='profit')out.push('Back to profit');
  if(finite(x.sg)&&x.sg>=15&&finite(x.pg)&&x.pg>=20&&!x.turn)out.push('Sales + profit growth');
  return out;
+}
+
+export type Project={date:string;first:string;stage:string;amount:string;scale:string;use:number|null;due:string|null;delays:number;product:string;source:string;url?:string};
+export type Notice=Source&{id:number};
+const topics:[number,RegExp][]=[
+ [4,/\b(?:capacity (?:addition|expansion|augmentation)|expansion of (?:production |manufacturing )?capacity|capital expenditure|greenfield project|brownfield expansion)\b/i],
+ [5,/\b(?:receipt of (?:an? )?order|award of (?:an? )?(?:contract|order)|purchase order|letter of award|order win)\b/i],
+ [7,/\b(?:acquisition of|business acquisition|merger with|scheme of amalgamation)\b/i],
+ [10,/\bexport (?:order|contract)\b/i],
+ [1,/\b(?:cdmo|crams) (?:agreement|contract|partnership)\b/i],
+ [11,/\bcapacity utili[sz]ation\b/i],
+ [9,/\b(?:market entry|entry into (?:a )?new market)\b/i],
+];
+export function noticesOf(lines:Source[],at:number){
+ const seen=new Set<string>(),out:Notice[]=[];
+ for(const line of lines){
+  const age=at-Date.parse(line.date);
+  if(!finite(age)||age<0||age>365*86400000||!line.text||/\b(?:cancel\w*|terminated|denied|withdrawn|rumou?r|no|not|clarification|tax order|penalty)\b/i.test(line.text))continue;
+  for(const [id,re] of topics)if(re.test(line.text)){
+   const k=line.date+':'+id;
+   if(!seen.has(k)){seen.add(k);out.push({...line,id,text:line.text.slice(0,480)})}
+  }
+ }
+ return out.sort((a,b)=>b.date.localeCompare(a.date));
 }
