@@ -49,7 +49,7 @@ export const rvolBar = (sessionDone: number) => Math.max(0.35, 0.8 * Math.min(1,
 const weeklyStage2 = (r: ScreenRow) => (r as any).twSt === 2;
 export const CC_SCREENS: readonly CcScreen[] = [
   { id: 'ipo-leaders', num: '01', name: 'IPO Leaders', sortKey: 'perf1M',
-    plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month.',
+    plain: 'Listed in the last 12 months, above its 50-day average, up 20%+ in a month. A listing too young for a 200-day line stays, marked.',
     test: (r, c) => fin(r.ipoD) && (c.now.getTime() / DAY - r.ipoD) >= 0 && (c.now.getTime() / DAY - r.ipoD) <= 365 && above(r.px, r.sma50) && fin(r.perf1M) && r.perf1M >= 20 },
   { id: 'daily-gainers', num: '02', name: 'Daily Gainers (liquid)', sortKey: 'chg', live: true,
     plain: 'Up 5%+ today, liquid, price above its 50-day average. No relative-volume rule (it is low mid-session).',
@@ -96,6 +96,35 @@ export function above200(r: ScreenRow): boolean {
 }
 export const NO_200_RULE = new Set(['ipo-leaders']);
 
+/** zzz1507 — the owner's two rules for EVERY list of the Command Center (his portfolios excepted, commodities have no such line):
+ *  1. nothing below the 200-day EMA (SMA 200 when the EMA is missing). A new listing has no line yet: it is not below, it stays, marked.
+ *  2. nothing far above BOTH the 50-day and the 200-day EMA. Far above only one of them stays.
+ *  The two limits are round numbers, % above each line; they were not tested on later prices. Change them here only. */
+export const STRETCH = { over50: 15, over200: 25 } as const;
+export const STRETCH_TEXT = `more than ${STRETCH.over50}% above the 50-day and more than ${STRETCH.over200}% above the 200-day EMA`;
+const lineOf = (r: ScreenRow, n: 50 | 200): number | null => {
+  const a = r as any, e = a[`ema${n}`], s = a[`sma${n}`];
+  return fin(e) && e > 0 ? e : fin(s) && s > 0 ? s : null;
+};
+/** % above (+) or below (−) the 50 / 200-day line; null = no line or no price */
+export function gapTo(r: ScreenRow, n: 50 | 200): number | null {
+  const l = lineOf(r, n);
+  return l != null && fin(r.px) && r.px > 0 ? (r.px / l - 1) * 100 : null;
+}
+export const has200 = (r: ScreenRow) => lineOf(r, 200) != null;
+/** why the page leaves a company out, or null */
+export function trendGate(r: ScreenRow): 'under' | 'stretched' | null {
+  const g200 = gapTo(r, 200), g50 = gapTo(r, 50);
+  if (g200 == null) return null;
+  if (g200 <= 0) return 'under';
+  return g50 != null && g50 > STRETCH.over50 && g200 > STRETCH.over200 ? 'stretched' : null;
+}
+/** the first `limit` companies that pass both rules; the ones left out stay in the answer so the page can count them */
+export function firstPassing<T>(list: readonly T[], limit: number, rowOf: (x: T) => ScreenRow | undefined): T[] {
+  let n = 0;
+  return list.filter((x) => { const r = rowOf(x); return (r && trendGate(r)) ? true : n++ < limit; });
+}
+
 /** the common gates every screen shares: small + mid cap (when on) and a real price */
 export function baseOk(r: ScreenRow, c: CcCtx): boolean {
   if (!r || !fin(r.px) || r.px <= 0) return false;
@@ -107,7 +136,7 @@ export function baseOk(r: ScreenRow, c: CcCtx): boolean {
 export function poolForLive(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   if (!s.live) return [];
   const loose = { ...c, sessionDone: 0 };   // lowest rvol bar
-  return rows.filter((r) => baseOk(r, c) && (NO_200_RULE.has(s.id) || above200(r)) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
+  return rows.filter((r) => baseOk(r, c) && (NO_200_RULE.has(s.id) ? trendGate(r) !== 'under' : above200(r)) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
 }
 
 export interface LiveQuote { last: number | null; chgPct: number | null }
@@ -122,7 +151,7 @@ export function withLive(rows: readonly ScreenRow[], q: Record<string, LiveQuote
 export function runCc(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   const k = s.sortKey;
   const need200 = !NO_200_RULE.has(s.id);
-  return rows.filter((r) => baseOk(r, c) && (!need200 || above200(r)) && s.test(r, c))
+  return rows.filter((r) => baseOk(r, c) && (need200 ? above200(r) : trendGate(r) !== 'under') && s.test(r, c))
     .sort((a, b) => (fin(b[k]) ? (b[k] as number) : -Infinity) - (fin(a[k]) ? (a[k] as number) : -Infinity));
 }
 

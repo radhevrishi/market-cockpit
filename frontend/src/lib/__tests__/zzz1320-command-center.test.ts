@@ -69,11 +69,12 @@ test('zzz1321 key numbers: distance from high / averages, RS, stage, money in ma
   assert.equal(keyStats({ t: 'X', n: 'X', px: 10, mc: 1200 } as any, 'IN', null, now).find((x) => x.k === 'Mkt cap')!.v, '₹1,200 Cr');
 });
 
-test('zzz1322 every screen except IPO Leaders needs the price above the 200-day EMA', () => {
+test('zzz1322 every screen needs the price above the 200-day EMA', () => {
   const under = row({ perf6M: 45, ema200: 55, chg: 6, ipoD: day - 100, perf1M: 30 });   // px 50 < EMA 200 55
   assert.equal(runCc([under], scr('rs-stage2'), ctx()).length, 0);
   assert.equal(runCc([under], scr('daily-gainers'), ctx()).length, 0);
-  assert.equal(runCc([under], scr('ipo-leaders'), ctx()).length, 1);
+  assert.equal(runCc([under], scr('ipo-leaders'), ctx()).length, 0);   // zzz1507 — no longer an exception once the line exists
+  assert.equal(runCc([{ ...under, ema200: null, sma200: null }], scr('ipo-leaders'), ctx()).length, 1);   // too young for a line
   assert.equal(runCc([row({ perf6M: 45, ema200: null })], scr('rs-stage2'), ctx()).length, 1);   // SMA 200 used when no EMA
 });
 

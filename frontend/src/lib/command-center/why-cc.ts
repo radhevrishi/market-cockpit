@@ -3,7 +3,7 @@
 // exactly what the screen's own test says, so the two can never drift apart unnoticed.
 import type { ScreenRow } from '../screener/types';
 import { showMoney, showNum, showPct, showPrice, strongCloseSteps, NOT_KNOWN, type WhyStep } from '../why-missing';
-import { above200, CAP_BAND, inCapBand, LIQ_TEXT, liquid, NO_200_RULE, rvolBar, type CcCtx, type CcScreen } from './screens';
+import { above200, gapTo, STRETCH, trendGate, CAP_BAND, inCapBand, LIQ_TEXT, liquid, NO_200_RULE, rvolBar, type CcCtx, type CcScreen } from './screens';
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const DAY = 86_400_000;
@@ -52,12 +52,16 @@ export function switchSteps(r: ScreenRow, c: CcCtx): WhyStep[] {
   if (c.liquidOnly !== false) { const l = liq(r, c); out.push({ ...l, label: `${l.label} (switch on this page)` }); }
   return out;
 }
+/** zzz1507 — the page's two trend rules, for every list (see STRETCH in screens.ts) */
+const gapText = (r: ScreenRow, n: 50 | 200) => { const g = gapTo(r, n); return g == null ? `no ${n}-day line yet` : `${Math.abs(g).toFixed(1)}% ${g > 0 ? 'above' : 'below'} the ${n}-day`; };
+export const underStep = (r: ScreenRow): WhyStep => ({ label: 'Not below the 200-day line (this page)', ok: trendGate(r) !== 'under', detail: gapText(r, 200) });
+export const stretchStep = (r: ScreenRow): WhyStep => ({ label: `Not both more than ${STRETCH.over50}% above the 50-day and more than ${STRETCH.over200}% above the 200-day line (this page)`, ok: trendGate(r) !== 'stretched', detail: `${gapText(r, 50)}, ${gapText(r, 200)}` });
 export function ccSteps(r: ScreenRow, s: CcScreen, c: CcCtx): WhyStep[] {
   const out: WhyStep[] = [{ label: 'Has a price', ok: fin(r.px) && r.px > 0, detail: showPrice(r.px, c.market) }, ...switchSteps(r, c)];
   if (!NO_200_RULE.has(s.id)) {
     const e = (r as R).ema200, line = fin(e) ? e : r.sma200;
     out.push({ label: 'Price above the 200-day line', ok: above200(r), detail: fin(line) ? `${showPrice(r.px, c.market)} against ${showPrice(line, c.market)}` : 'fewer than 200 sessions of prices' });
-  }
+  } else out.push(underStep(r));
   const own = RULES[s.id]?.(r, c) ?? [{ label: s.plain, ok: s.test(r, c) }];
   // the page switch already said the same about liquidity
   return [...out, ...own.filter((x) => !(c.liquidOnly !== false && x.label === `Liquid: ${LIQ_TEXT[c.market]}`))];
