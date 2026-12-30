@@ -37,7 +37,7 @@ export interface Bet {
   /** price multiple after five years at an unchanged P/E, and if the P/E falls to 25 */ mult: { same: number; stress: number } | null;
   /** what happened or is announced, best first */ cats: Cat[]; /** the company's own papers were read */ read: boolean; missed?: string[]; notice?: string[]; goal?: { t: string; d: string | null; src: string; url: string | null };
   /** measured chance of an entry signal; null = signal is there, or too few cases */ chance: Chance | null;
-  projects?: Plant[]; plant: Plant | null; next: Line | null; ch: ChartRead | null;
+  /** how full its plants are, in its own words */ util?: { t: string; d: string | null; src: string; url: string | null }; projects?: Plant[]; plant: Plant | null; next: Line | null; ch: ChartRead | null;
 }
 
 /** What the server collects for one company. Every part may be missing. */
@@ -49,7 +49,7 @@ export interface BetIn {
   raise: { kind: string; d: string; change: string; cred: { label: string; p: number } | null; url: string | null } | null;
   guide: { metric: string; period: string; text: string; low: number; date: string | null; url: string | null } | null;
   ladder: { stage: number; why: string } | null;
-  projects?: Plant[]; plant: Plant | null; cyclical: boolean; chart: ChartRead | null;
+  util?: Bet['util']; projects?: Plant[]; plant: Plant | null; cyclical: boolean; chart: ChartRead | null;
 }
 
 /** The four questions the figures decide. All four yes = the company passes; fewer than two = too little is known to list it. */
@@ -178,7 +178,7 @@ export function answer(x: BetIn): Bet {
   const chart = of('trend') === 'yes' && of('base') === 'yes' && of('break') === 'yes';
   const g: Group = co === 'fail' ? 'ignore' : !chart ? 'watch' : co === 'pass' ? 'buy' : 'proof';
   return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, ...(x.missed?.length ? { missed: x.missed } : {}), ...(x.goal && !x.cats.length ? { goal: x.goal } : {}), ...(x.notice?.length ? { notice: x.notice } : {}), chance: chanceOf(x.m, c),
-    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant,
+    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant, ...(x.util ? { util: x.util } : {}),
     next: x.guide ? { s: '?', t: `${x.guide.metric} ${x.guide.text} for ${x.guide.period}`, url: x.guide.url } : null, ch: c };
 }
 
@@ -200,7 +200,7 @@ export function order(a: Bet, b: Bet): number {
 export const above200 = (b: Pick<Bet, 'ch'>) => b.ch != null && Number.isFinite(b.ch.c) && Number.isFinite(b.ch.ema200) && b.ch.ema200 > 0 && b.ch.c > b.ch.ema200;
 /** Buy level and stop by the site's chart rules, and the 200-day EMA. No base = no level, never an invented one. */
 export function levelsOf(b: Bet, m: BetMarket): { buy: string; stop: string | null; line: string | null } {
-  const c = b.ch, p = (v: number) => (m === 'IN' ? '₹' : '$') + v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { minimumFractionDigits: v < 1000 ? 2 : 0, maximumFractionDigits: 2 });
+  const c = b.ch, p = (v: number) => (m === 'IN' ? '₹' : '$') + v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { minimumFractionDigits: v < 100 ? 2 : 0, maximumFractionDigits: v < 100 ? 2 : v < 1000 ? 1 : 0 });
   const line = c && c.ema200 > 0 ? `${p(c.ema200)}; the price ${p(c.c)} is ${Math.abs(Math.round((c.c / c.ema200 - 1) * 100))}% ${c.c >= c.ema200 ? 'above' : 'below'} it` : null;
   if (!c?.base || !c.entry || c.heavyBreak || c.trend === 'no' || ['NONE', 'REJECTED', 'MISSED', 'FAILED', 'LATE'].includes(c.setup)) return { buy: `No buy level today. ${waitFor(b)}`, stop: null, line };
   const block=riskBlock(c),range=entryRange(c.entry);
@@ -209,6 +209,14 @@ export function levelsOf(b: Bet, m: BetMarket): { buy: string; stop: string | nu
   const buy = c.setup === 'RETEST' || c.setup === 'EMA50' ? (c.buy === 'yes' ? `Above ${p(e.trigger)}, not higher than ${p(e.to)}` : `${p(e.trigger)}, the high of the last test day, but only after a day that confirms it. The last one did not: ${(c.sig?.miss ?? []).join(', ') || c.buyWhy}`)
     : c.setup === 'FORMING' ? `Close above ${piv} on 1.5 times the usual volume, not higher than ${p(e.to)}` : c.buy === 'yes' ? `Now, not higher than ${p(e.to)}` : `Between ${piv} and ${p(e.to)}, not confirmed yet. ${c.buyWhy}`;
   return { buy, stop, line };
+}
+export interface Glance { state: 'signal' | 'level' | 'test' | 'wide' | 'wait'; word: string; buy: string | null; stop: string | null; risk: number | null; /** price above the 200-day EMA, % */ ema: number | null }
+/** The chart of one company in a few words, for an overview. The same rules as levelsOf. */
+export function glanceOf(b: Bet, m: BetMarket): Glance {
+  const c = b.ch, l = levelsOf(b, m), ema = c && c.ema200 > 0 ? Math.round((c.c / c.ema200 - 1) * 100) : null;
+  if (!l.stop || !c?.entry) return { state: c?.entry && riskBlock(c) ? 'wide' : 'wait', word: c?.entry && riskBlock(c) ? (/^Stop/.test(riskBlock(c)!) ? 'Stop too far away' : 'Price has run too far') : 'Wait for a setup', buy: null, stop: null, risk: null, ema };
+  const [stop] = l.stop.split(', '), risk = Math.round(entryRange(c.entry)!.risk * 10) / 10, buy = l.buy.match(/[₹$][\d,.]*\d/)?.[0] ?? null, now = signalNow(b);
+  return now ? { state: 'signal', word: 'Entry signal', buy, stop, risk, ema } : c.setup === 'FORMING' ? { state: 'level', word: 'Buy level set', buy, stop, risk, ema } : { state: 'test', word: 'Not confirmed yet', buy, stop, risk, ema };
 }
 /** What would move a watched company on: said in one line. */
 export function waitFor(b: Bet): string {
@@ -241,4 +249,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 10;
+export const BETS_V = 11;

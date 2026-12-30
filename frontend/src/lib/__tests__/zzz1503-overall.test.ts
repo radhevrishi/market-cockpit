@@ -57,20 +57,20 @@ test('a good company the answer forgot is named, once', () => {
 test('buy level and stop come from the chart rules, never without a base', () => {
   assert.deepEqual([levelsOf(bet('A'), 'IN').buy, levelsOf(bet('A'), 'IN').stop], ['No buy level today. Wait for a new base.', null]);
   const f = { ...bet('B'), ch: { ...bet('B').ch, setup: 'FORMING', base: { pivot: 2270.3, name: 'Flat base' }, entry: { from: 2270.3, to: 2338.41, trigger: 2270.3, stop: 2145.7, risk: 5.5, size: 9 } } } as unknown as Bet, l = levelsOf(f, 'IN');
-  assert.match(l.buy, /^Close above ₹2,270[.]3 .*not higher than ₹2,332[.]28$/); assert.equal(l.stop, '₹2,145.7, 5.5% under the buy level'); assert.match(l.line!, /10% above it/);
+  assert.match(l.buy, /^Close above ₹2,270 .*not higher than ₹2,332$/); assert.equal(l.stop, '₹2,146, 5.5% under the buy level'); assert.match(l.line!, /10% above it/);
 });
 test('the overall route is for the owner only', async () => {
   const { readFileSync } = await import('node:fs'); assert.match(readFileSync('src/lib/site-auth.ts', 'utf8'), /'\/api\/v1\/bets\/overall'/); assert.ok(BETS_V >= 8);
 });
 
-test('a serious notice stays on the card whatever the answer says, and a weak company is never a choice', () => {
+test('a serious notice stays on the card whatever the answer says, and a company with too few must-haves is only a weaker one', () => {
   const raw = [{ ...own('Executive Chairman A. Person passed away on 21.11.2026 after an illness.'), d: '2026-11-21' }, { ...own('Executive Chairman A. Person passed away on 21 Nov 2026.'), d: '2026-11-21' }, { ...own('The CFO resigned from the company last year for personal reasons.'), d: '2025-11-21' }];
   const bets = [bet('ZED'), bet('ABC', 2, 'open')], p = packs(bets, { ZED: { raw } }, 'IN', '2026-12-30');
   assert.deepEqual(noticesOf(raw, '2026-12-30'), ['Executive Chairman A. Person passed away on 21.11.2026 after an illness. (filed 2026-11-21)']);
   assert.deepEqual(noticesOf([{ ...own('Concurrent with his appointment as CFO, he will step down from his Board position.'), d: '2026-12-09' }], '2026-12-30'), []);
   const say = (ticker: string) => ({ ticker, change: 'A new plant runs.', why: 'It has a running plant.', risk: 'Orders may slow.', prove: 'Check the plant.', breaks: 'No orders.', source: 0, quote: '' });
   const v = verifyOverall({ best: [say('ABC'), say('ZED')], out: [], overall: '' }, p, bets);
-  assert.deepEqual(v.best.map((x) => x.t), ['ZED']); assert.equal(v.best[0].notice?.length, 1); assert.match(p[0].facts, /NOT FOR BEST/);
+  assert.deepEqual(v.best.map((x) => [x.t, !!x.doubt]), [['ZED', false], ['ABC', true]]); assert.equal(v.best[0].notice?.length, 1); assert.match(p[0].facts, /WEAKER ONLY/);
 });
 
 import {entryRange,riskBlock} from '../bets-risk';
@@ -94,4 +94,28 @@ test('Similar filings keep distinct events and exclude future notices',()=>{
  raw.push({...own('The CEO resigned from his position following a board resolution.'),d:'2027-01-10'});
  const [p]=packs([bet('ABC')],{ABC:{raw}},'IN','2026-12-30');
  assert.equal(p.docs.length,2);assert.deepEqual(p.notice,[]);
+});
+
+import { glanceOf } from '../bets';
+import { mergePlants, utilOf } from '../bets-plants';
+test('zzz1506: always eight, the strong ones first, every weaker one with its reason', () => {
+  const bets = [...'ABCDEFGHIJ'].map((t, i) => bet(`T${t}`, i < 4 ? 4 : 2, i < 4 ? 'pass' : 'open')), p = packs(bets, null, 'IN');
+  const say = (ticker: string, o = {}) => ({ ticker, level: 'strong', short: 'Sales +56%, new plant.', change: 'A new plant runs.', why: 'It has a running plant.', risk: 'Orders may slow.', prove: 'Check the plant.', breaks: 'No orders.', source: 0, quote: '', ...o });
+  const v = verifyOverall({ best: [say('TE'), say('TB', { level: 'weaker', doubt: 'Orders are not signed.' }), say('TA')], out: [{ ticker: 'TC', why: 'Growth comes from one order.' }], overall: '' }, p, bets);
+  assert.equal(v.best.length, 8); assert.equal(v.best[0].t, 'TA'); assert.equal(v.best[0].doubt, undefined); assert.equal(v.best[0].short, 'Sales +56%, new plant');
+  assert.ok(v.best.slice(1).every((x) => x.doubt)); assert.equal(v.best.find((x) => x.t === 'TB')!.doubt, 'Orders are not signed.'); assert.equal(v.best.find((x) => x.t === 'TC')!.doubt, 'Growth comes from one order.');
+  assert.ok(v.best.filter((x) => x.filled).length === 5 && !v.out.some((x) => x.t === 'TC'));
+});
+test('zzz1506: the chart in one word', () => {
+  assert.deepEqual(glanceOf(bet('A'), 'IN'), { state: 'wait', word: 'Wait for a setup', buy: null, stop: null, risk: null, ema: 10 });
+  const f = { ...bet('B'), ch: { ...bet('B').ch, setup: 'FORMING', base: { pivot: 2270.3, name: 'Flat base' }, entry: { from: 2270.3, to: 2338.41, trigger: 2270.3, stop: 2145.7, risk: 5.5, size: 9 } } } as unknown as Bet, g = glanceOf(f, 'IN');
+  assert.deepEqual([g.state, g.buy, g.stop, g.risk], ['level', '₹2,270', '₹2,146', 5.5]);
+});
+test('zzz1506: the same plant told twice is one project, two named ones stay two', () => {
+  const pl = (stage: string, date: string, o = {}) => ({ stage, date, amount: null, size: null, product: null, use: null, due: null, delays: 0, funding: [], url: null, ...o });
+  const n = mergePlants([pl('Commissioned', '2026-11-11'), pl('Commissioned', '2026-09-24')]); assert.deepEqual(n.map((x) => x.date), ['2026-09-24']);
+  assert.equal(mergePlants([pl('Commissioned', '2026-09-05'), pl('Announced', '2026-11-03')]).length, 2, 'a plan after a finished plant is a new one');
+  assert.equal(mergePlants([pl('Announced', '2026-11-02'), pl('Board approved', '2026-12-23', { amount: '₹59 Cr' })])[0].amount, '₹59 Cr');
+  assert.equal(mergePlants([pl('Announced', '2026-11-02', { product: 'Pumps' }), pl('Announced', '2026-12-02', { product: 'Valves' })]).length, 2);
+  assert.match(utilOf([own('We expect capacity utilization at the recently commissioned new plant to reach 30%-40% over the next two to three quarters.'), own('The effective tax rate is 25% after utilization of the credit.')])!.t, /30%-40%/);
 });

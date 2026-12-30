@@ -6,6 +6,7 @@ import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
 import { cleanFilingLine } from './filing-text';
 import { answer, atClose, BETS_V, MIN_CORE, order, type Bet, type BetIn, type BetMarket, type BetsAnswer, type Plant } from './bets';
+import { mergePlants, utilOf } from './bets-plants';
 import { catOf, catsOf, goalOf, putOff, type Cat, type Raw } from './bets-catalyst';
 import { companyDocs, type Docs } from './bets-docs';
 import { readChart, type ChartRead, type DayBar } from './bets-chart';
@@ -123,7 +124,8 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
     const ready: Cat[] = [...(plantCats.get(t) ?? []),...(m==='IN'?disclosed(t,now):[])];
     if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${pastQuarter(rs.change, rs.d)}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
-    return { book: book?.get(t) ?? null, raise: rs, projects:plant?.get(t)??[], plant: plant?.get(t)?.[0] ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
+    const plants = mergePlants(plant?.get(t) ?? []);
+    return { book: book?.get(t) ?? null, raise: rs, projects: plants, plant: plants[0] ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
       theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
   } };
 }
@@ -181,7 +183,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
     }));
   }
   const { noticesOf } = await import('./bets-overall'), today = new Date().toISOString().slice(0, 10);
-  for (const z of open) { const own = texts.get(z.x.r.t)!, l = noticesOf([...own.raw, ...(own.more ?? [])], today), g = z.x.cats.length ? null : goalOf(own.raw, m); if (l.length || g) { z.x.notice = l; z.x.goal = g ?? undefined; z.b = answer(z.x); } }
+  for (const z of open) { const own = texts.get(z.x.r.t)!, l = noticesOf([...own.raw, ...(own.more ?? [])], today), g = z.x.cats.length ? null : goalOf(own.raw, m), u = utilOf([...own.raw, ...(own.more ?? [])]); if (l.length || g || u) { z.x.notice = l; z.x.goal = g ?? undefined; z.x.util = u ?? undefined; z.b = answer(z.x); } }
   const index = new Map(ix.map((b) => [b.d, b.c])), session = ix[ix.length - 1].d, bets: Bet[] = []; let i = 0, charts = 0, late = 0, old = 0;
   const work = async () => {
     while (i < todo.length) {

@@ -1,4 +1,5 @@
 'use client';
+import {Fragment} from 'react';
 import type {Best} from '@/lib/bets-overall';
 import {riskBlock} from '@/lib/bets-risk';
 import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
@@ -29,7 +30,7 @@ export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}
       <small>{next.length?'Not proven: '+next.join(', '):'All four must-haves met'} · {b.yes} of 10 yes</small>
       <small>Quarter: sales {pct(x.sales)}, profit a share {x.low?'from a low base':pct(x.eps)}</small></div>
     <div><b>{cat?catName(cat):catalystStatus(b)}</b>
-    {lead?.quote&&<><small>AI lead to verify · score unchanged</small>
+    {lead?.quote&&<><small>Found by the AI, not by our rules</small>
       <span className="eb-clip" title={lead.change}>{lead.change}</span>
       {open&&<small>“{lead.quote.text}” · {lead.quote.src} {lead.quote.url&&/^https?:\/\//i.test(lead.quote.url)&&<a href={lead.quote.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small>}</>}
     {cat&&<><small>{catalystStatus(b)} · {catWhen(cat)}</small><span className="eb-clip" title={cat.t}>{cat.t}</span>
@@ -51,13 +52,16 @@ export function EvidenceRow({lead,b,m,open,expand,pinned,pin,chosen,full,toggle}
   </article>
 }
 export function ProjectList({b}:{b:Bet}){
-  return <>{projectsOf(b).map((p,i)=><div key={i} style={{borderLeft:'3px solid #28978b',paddingLeft:10,marginBottom:12}}>
-    <h3>Project {i+1} · {p.product||'Product unspecified'}</h3>
-    <p>{p.stage} · {p.date||'Undated'} {p.url&&/^https?:\/\//.test(p.url)&&<a href={p.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</p>
-    <dl className="rb-kv"><dt>Capex</dt><dd>{p.amount||'—'}</dd><dt>Relative size</dt><dd>{p.size||'—'}</dd>
-    <dt>Utilisation</dt><dd>{p.use==null?'Unknown':p.use+'%'}</dd><dt>Due</dt><dd>{p.due||'—'}</dd>
-    <dt>Delay records</dt><dd>{p.delays||'None recorded'}</dd><dt>Funding</dt><dd>{p.funding?.join(', ')||'—'}</dd></dl>
-  </div>)}</>
+  const list=projectsOf(b);if(!list.length&&!b.util)return null;
+  // only what the papers state; an empty field is not printed (zzz1506)
+  const facts=(p:(typeof list)[number])=>([['Cost',p.amount],['Size',p.size],['Used',p.use==null?null:p.use+'%'],['Due',p.due],['Delays',p.delays?String(p.delays):null],['Paid by',p.funding?.length?p.funding.join(', ').toLowerCase():null]] as const).filter(x=>x[1]);
+  const told=b.cats.find(c=>c.k==='PLANT'&&c.src!=='capex tracker');
+  return <><h3>{list.length>1?'New plants':'New plant'}</h3>{list.map((p,i)=>{const f=facts(p);return <div key={i} style={{borderLeft:'3px solid #28978b',paddingLeft:10,marginBottom:12}}>
+    <p style={{margin:0}}><b>{p.product||(list.length>1?`Plant ${i+1}`:'Capacity project')}</b>: {p.stage.toLowerCase()}{p.date?`, ${new Date(p.date.slice(0,10)+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`:''} {p.url&&/^https?:\/\//.test(p.url)&&<a href={p.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</p>
+    {f.length>0?<dl className="rb-kv" style={{marginTop:6}}>{f.map(([k,v])=><Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>:!(told&&list.length===1)&&<p className="sm mut" style={{margin:'4px 0 0'}}>The filing gives no cost, size or date.</p>}
+    {told&&list.length===1&&<p className="sm" style={{margin:'6px 0 0'}}>“{told.t}” {told.src}</p>}
+  </div>})}
+  {b.util&&<p className="sm" style={{margin:'0 0 12px'}}><b>How full its plants are:</b> “{b.util.t}” {b.util.src}{b.util.d?`, ${new Date(b.util.d+'T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'})}`:''} {b.util.url&&/^https?:\/\//.test(b.util.url)&&<a href={b.util.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</p>}</>
 }
 export const evidenceCSS=`
 .eb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}

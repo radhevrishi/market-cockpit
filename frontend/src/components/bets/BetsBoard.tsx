@@ -32,7 +32,7 @@ const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['cat', 'With a 
 const sg = (v: number | null | undefined) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
 const cap = (v: number | null, m: BetMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
-const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: 2 })}`);
+const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2 })}`);
 const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 const checkedAt:Partial<Record<BetMarket,number>>={};
@@ -122,7 +122,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
         <dt>Position at trigger · 0.5% risk</dt><dd>{c.entry.risk > 8 ? 'none, stop too far' : `${c.entry.size}% of your money`}</dd>
         <dt>Volume Score</dt><dd>{c.sig?.score ?? '–'}</dd>
       </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">{riskBlock(c) || 'No valid plan for this setup.'}</p>}
-      {c && <><h3>If you own it</h3><p className="sm" style={{ margin: '0 0 12px' }}>Exit line now: {c.line.ema}-day average at {px(c.line.v, m)}, price {sg(c.line.pct)} from it.{c.ext >= 25 ? ' More than 25% above the 200-day average, so the faster line counts.' : ''} The Exits page watches it with your sell rule.</p></>}
+      {c && <><h3>If you own it</h3><p className="sm" style={{ margin: '0 0 12px' }}>Exit line now: {c.line.ema}-day EMA at {px(c.line.v, m)}, price {sg(c.line.pct)} from it.{c.ext >= 25 ? ' More than 25% above the 200-day EMA, so the faster line counts.' : ''} The Exits page watches it with your sell rule.</p></>}
     </div>
     <div>
       <h3>Stage of the change</h3>
@@ -204,7 +204,7 @@ const BX=`
 .bt .bx-themes span{height:5px;display:flex;background:#8597a633;border-radius:5px;overflow:hidden}
 .bt .bx-themes small{color:var(--mc-text-2)}
 .bt .bt-g:focus-visible{outline:2px solid #148378;outline-offset:-3px}
-.bt .bx-line button:disabled{opacity:.55}
+.bt .bx-line button:disabled{opacity:.55}.bt .bx-line .bx-back{background:#115f64;color:#fff;font-weight:600;padding:8px 14px}
 @media(max-width:600px){.bt .bx-themes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;
 
@@ -236,7 +236,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     return map;
   },[review,full,m,bySymbol]);
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
-    ['AI lead to verify',b=>leads.has(b.t)],['Risk blocked',b=>!!riskBlock(b.ch)],['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No event found',b=>!b.cats.length&&b.read],['No event, papers missing',b=>!b.cats.length&&!b.read],
+    ['Found by the AI only',b=>leads.has(b.t)],['Stop too far away',b=>!!riskBlock(b.ch)],['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No event found',b=>!b.cats.length&&b.read],['No event, papers missing',b=>!b.cats.length&&!b.read],
     ['New plant on file',b=>projectsOf(b).length>0],['Plant delayed',b=>projectStats(b).delayed>0],['Profit is cash, return 18%+',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3x even if the P/E falls to 25',b=>(b.mult?.stress??0)>=3],['One-time gain in the profit',b=>!!b.fig.once],['Papers not read yet',b=>!b.read]
   ],[leads]);
@@ -292,7 +292,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {pins.length}</button>
     </div>
     {pinned&&absent.length>0&&<div className="bx-line">Not on today’s list: {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
-    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Not on today’s list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
+    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Not on today’s list'}</strong><button className="bx-back" onClick={clear}>← Back to all {d.bets.length} companies</button></div>:<>
     <details><summary style={{cursor:"pointer"}}>Themes · {theme||themes.length+" groups"}</summary><div className="bx-line"><span className="sm mut">The bar shows how many of the listed companies meet all must-haves.</span>
       <select aria-label="Theme or industry" value={theme} onChange={e=>setTheme(e.target.value)}><option value="">All themes and industries</option>{themes.map(([k,v])=><option key={k} value={k}>{k} ({v.count})</option>)}</select></div>
     <div className="bx-themes">{themes.slice(0,6).map(([k,v])=><button key={k} aria-pressed={theme===k} onClick={()=>setTheme(theme===k?'':k)}><strong>{k}</strong>
