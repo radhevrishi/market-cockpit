@@ -46,3 +46,13 @@ test('Cumulative orders, future capacity and unknown valuation are distinct',()=
   assert.equal(distance(100,0),null);
   assert.equal(distance(98,100)?.toFixed(1),'-2.0');
 });
+import {summary,partition} from '../decision-review';
+test('Summary totals match selectable lanes, including an empty ready group',()=>{
+  const rows=[sample({setup:'FAILED'}),sample({setup:'BREAKOUT',buy:'yes',baseState:'part'}),sample({})];
+  rows.forEach((b,i)=>{b.cats=i===1?[{done:true}] as Bet['cats']:[]});
+  assert.deepEqual(summary(rows,'IN'),{ready:0,close:2,signals:1,cat:1});
+  assert.equal(Object.values(partition(rows,'IN')).flat().length,3);
+  assert.equal(partition(rows,'IN').reset.length,1);
+  assert.equal(distance(98,100),-2);
+  assert.equal(distance(102,100),2);
+});
