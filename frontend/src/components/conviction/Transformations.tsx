@@ -1,9 +1,9 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
-import {trend,symbolKey,finite,rank,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
+import {trend,symbolKey,finite,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
 import {patterns,stages,evidenceLabels} from '@/lib/patterns';
-import {isTop,PHASE,type ListItem,type BookMarket} from '@/lib/results-book';
+import {PHASE,type ListItem,type BookMarket} from '@/lib/results-book';
 
 type Snapshot={at:string;by:Map<string,number>};
 const cached=new Map<BookMarket,Snapshot>();
@@ -55,27 +55,102 @@ export function TrendControl({gate,symbols}:{gate:Gate;symbols:readonly string[]
  </div>;
 }
 
-const style=`
-.tx-board{font-size:13px;line-height:1.55;min-width:0}
-.tx-board .tx-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.tx-board .tx-line>*{min-width:0;max-width:100%}
-.tx-board :is(input,select,button){font:inherit;color:inherit;padding:6px 10px;border:1px solid var(--mc-border-2);background:var(--mc-bg-0);border-radius:8px}
-.tx-board button{cursor:pointer}.tx-board button:disabled{opacity:.6;cursor:default}
-.tx-board button[aria-pressed=true]{background:#12655b;color:white}
-.tx-board .tx-row{padding:12px;border:1px solid var(--mc-border-2);margin:8px 0;border-radius:12px;overflow-wrap:anywhere}
-.tx-board .tx-rank{min-width:58px;text-align:center;padding:6px;color:#0b665a;background:#dcf4ea;font-size:19px;font-weight:750;border-radius:9px}
-.tx-board .tx-pill{background:var(--mc-bg-1);padding:3px 7px;border-radius:5px;font-size:12px}
-.tx-board summary{cursor:pointer;font-weight:650;margin-top:8px}.tx-board p{margin:5px 0}
-.tx-board .tx-source{border-left:3px solid #599995;margin:10px 0;padding-left:9px}
-.tx-board .tx-risk{color:#943b12;background:#fff0d9;border-radius:5px;padding:3px 7px}
-.tx-board .tx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:5px;margin:9px 0}
-.tx-board .tx-grid button{text-align:left}
+import {candidate,compare,fields,initial,ranges,restored,value,bounds,fits,csv,type Item,type Field,type Query} from '@/lib/transformation-view';
+import {type ReactNode} from 'react';
+const css=`
+.tx{font-size:13px;font-variant-numeric:tabular-nums;line-height:1.5;min-width:0;color:var(--mc-text-1)}
+.tx :is(input,select,button){border:1px solid var(--mc-border-2);background:var(--mc-bg-0);color:inherit;border-radius:7px;font:inherit;padding:6px 9px;min-width:0;max-width:100%}
+.tx button:hover,.tx summary:hover{color:var(--mc-info)}.tx button[aria-pressed=true]{background:#12645b;color:white;border-color:#12645b}
+.tx button:disabled{opacity:.55;cursor:default}.tx summary{cursor:pointer;font-weight:650;padding:7px 0}
+.tx small,.tx .muted{color:var(--mc-text-3);font-size:12px}
+.tx .line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+.tx .box{padding:12px;background:var(--mc-bg-0);border:1px solid var(--mc-border-2);border-radius:11px;margin:9px 0;min-width:0}
+.tx .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.tx .grid label{display:grid;gap:3px;font-size:12px}
+.tx .grid label>*{width:100%;font-size:13px}
+.tx .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:12px;align-items:start}
+.tx .metric{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:10px 0;gap:10px 6px;border-block:1px solid var(--mc-border-2);margin:12px 0}
+.tx .metric b{font-size:15px;display:block;overflow-wrap:anywhere}
+.tx .badge{border-radius:6px;padding:3px 7px;background:var(--mc-bg-1);font-size:12px}
+.tx .good{background:#dbf4eb;color:#08604f}.tx .bad{background:#fff0d9;color:#88420f}
+.tx .number{font-size:21px;font-weight:700;letter-spacing:-.03em}
+.tx .bar{display:flex;gap:2px;height:7px;border-radius:4px;overflow:hidden;background:var(--mc-bg-1)}
+.tx .bar i{display:block;background:#147d72}
+.tx .scroll{overflow:auto;max-height:68vh;border:1px solid var(--mc-border-2);border-radius:10px}
+.tx table{border-collapse:separate;border-spacing:0;width:100%;font:inherit;text-align:right;white-space:nowrap}
+.tx th,.tx td{padding:9px;border-bottom:1px solid var(--mc-border-2);background:var(--mc-bg-0)}
+.tx th{position:sticky;top:0;background:var(--mc-bg-1);z-index:2;font-weight:650}
+.tx th:first-child,.tx td:first-child{position:sticky;left:0;z-index:1;text-align:left;box-shadow:1px 0 var(--mc-border-2)}
+.tx th:first-child{z-index:3}.tx th button,.tx td button{border:0;background:transparent;padding:2px 3px;font-weight:650}
+.tx th[aria-sort]:not([aria-sort=none]){box-shadow:inset 0 -3px #14958c}
+.tx .ticket{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.tx .source{padding:5px 10px;margin:9px 0;border-left:3px solid #358e86;overflow-wrap:anywhere}
+.tx .tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.tx .stats button{flex:1 0 110px;display:grid;gap:2px;text-align:left;padding:9px}
+.tx .stats b{font-size:18px}.tx .stats button[aria-pressed=true] small{color:white}
+@media(max-width:600px){.tx .metric{grid-template-columns:repeat(3,minmax(0,1fr))}.tx .ticket{max-width:112px}.tx .stats button{flex:1 0 90px}.tx .box{padding:9px}.tx .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;
-const pct=(x:unknown)=>finite(x)?x.toFixed(1)+'%':'—';
-export function Transformations({market,rows,gate,isNew,version,review}:{market:BookMarket;rows:ListItem[];gate:Gate;isNew:(r:ListItem)=>boolean;version:string;review:(s:string)=>void}){
+const columns=Object.keys(fields) as Field[];
+const display=(a:Item,k:Field)=>{
+ const v=value(a,k);
+ if(typeof v==='string')return v||'—';
+ if(!finite(v))return '—';
+ if(k==='mc')return v.toLocaleString('en-US',{maximumFractionDigits:0});
+ return String(+v.toFixed(2))+(fields[k].endsWith('%')?'%':'');
+};
+const metrics:Field[]=['sg','pg','margin','accel','cash','roce','pe','gap','rs','sx','pts','mc'];
+function coverage(a:Item){
+ return !a.x.dated?(a.x.undated?'Undated text only':'No recent dated text'):a.count?'Pattern found':'Read · no pattern matched';
+}
+function Card({a,market,pick,checked,full}:{a:Item;market:BookMarket;pick:()=>void;checked:boolean;full:(r:ListItem,close:()=>void)=>ReactNode}){
+ const {r,x,score,signals,risks,lead}=a;
+ const [expanded,expand]=useState(false);
+ const facts=[...x.facts].sort((a,b)=>b.date.localeCompare(a.date));
+ const milestone=facts.find(f=>f.stage);
+ const pending=metrics.filter(k=>!finite(value(a,k)));
+ return <article className="box" style={{margin:0}}>
+  <div className="line"><strong style={{fontSize:17}}>{r.t}</strong><span className="badge">{r.tier}</span>{a.fresh&&<span className="badge good">New beat</span>}
+   <button style={{marginLeft:'auto'}} aria-pressed={checked} onClick={pick}>{checked?'Selected':'Compare'}</button></div>
+  <b>{r.c}</b><div className="muted">{[r.sec,r.q,r.fd].filter(Boolean).join(' · ')}</div>
+  <div className="line"><span className="number">{score}</span><small>/100 research</small><b>{a.count} driver{a.count===1?'':'s'}</b><span className="badge">{PHASE[r.ph].label}</span>{a.priority&&<b>Priority review</b>}</div>
+  <div className="bar"><i style={{width:score+'%'}}/></div>
+  <div className="metric">{metrics.map(k=><div key={k}><small>{k==='mc'?(market==='IN'?'Cap ₹ Cr':'Cap $M'):fields[k]}</small><b>{display(a,k)}</b></div>)}</div>
+  <b>Reported changes</b>
+  <div className="line">{signals.length?signals.map(s=><span className="badge good" key={s}>{s}</span>):<small>No positive change met the selected thresholds.</small>}</div>
+  <b>Business drivers</b>
+  <div className="line">{a.ids.length?a.ids.map(i=><span className="badge" key={i}>{patterns[i]}</span>):<small>{coverage(a)} · {x.dated??0} dated excerpts</small>}</div>
+  {milestone?.stage&&<p>{milestone.date} · {stages[milestone.stage-1]}</p>}
+  {lead&&<p>AI suggestion to verify · {patterns[lead.id]} · {x.gap?.date} · “{lead.text}”</p>}
+  <b>Review next</b>
+  <div className="line">{risks.map(w=><span key={w} className="badge bad">{w}</span>)}{!risks.length&&<small>{PHASE[r.ph].note}</small>}</div>
+  {!!r.miss?.length&&<div>{r.ok==='unknown'?'Unverified':'Preset checks'} · {r.miss.join(' · ')}</div>}
+  {!!pending.length&&<small>Unavailable · {pending.map(k=>fields[k]).join(', ')}</small>}
+  <details><summary>Evidence and score · {a.checks.length}/11 text checks</summary>
+   <div className="line">{Object.entries(a.points).map(([k,v])=><span className="badge" key={k}>{k} {v}</span>)}</div>
+   <div>{x.dated??0} dated excerpts · {x.undated??0} undated · {x.expired??0} outside one year</div>
+   <div className="line">{evidenceLabels.map((s,i)=><span className={'badge '+(a.checks.includes(i)?'good':'')} key={i}>{a.checks.includes(i)?'✓ ':'— '}{s}</span>)}</div>
+   {facts.map((f,i)=><div className="source" key={i}><b>{f.date} · {f.source}</b>{f.stage&&<> · {f.stage}/10 {stages[f.stage-1]}</>}<div>{f.patterns.map(id=>patterns[id]).join(' · ')}</div>{f.text} {f.url&&<a href={f.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</div>)}
+   {x.gap&&<p>Unclassified excerpt · {x.gap.date} · {x.gap.text}</p>}
+  </details>
+  <div className="line"><button onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'Close result':'Open result & entry plan'}</button>
+   {x.url&&<a href={x.url} target="_blank" rel="noopener noreferrer">Result filing ↗</a>}</div>
+  {expanded&&full(r,()=>expand(false))}
+ </article>
+}
+const groups:Record<string,(a:Item)=>boolean>={
+ All:()=>true,'Priority':a=>a.priority,'3+ drivers':a=>a.count>=3,'Pattern found':a=>a.count>0,
+ 'Growth + margin':a=>a.signals.includes('Sales + profit growth')&&a.signals.includes('Margin expanded'),
+ 'New beats':a=>a.fresh,'No dated text':a=>!a.x.dated,'AI leads':a=>!!a.lead,
+};
+export function Transformations({market,rows,gate,isNew,version,full,cardsOnly=false}:{market:BookMarket;rows:ListItem[];gate:Gate;isNew:(r:ListItem)=>boolean;version:string;full:(r:ListItem,close:()=>void)=>ReactNode;cardsOnly?:boolean}){
+ const [q,setQ]=useState(initial),[group,setGroup]=useState('All'),[limit,more]=useState(40);
+ const [mode,setMode]=useState(cardsOnly?'Detailed cards':'Table'),[selected,select]=useState<string[]>([]),[focus,open]=useState('');
+ const [busy,setBusy]=useState(false),[notice,say]=useState('');
+ const saveKey='mc:research:filters:v2:'+market;
+ const update=(patch:Partial<Query>)=>{setQ(old=>({...old,...patch}));more(40);open('');say('')};
+ const reset=()=>{update(initial);setGroup('All')};
+ const toggle=(i:number)=>update({ids:q.ids.includes(i)?q.ids.filter(id=>id!==i):[...q.ids,i]});
  const [data,setData]=useState<ResearchAnswer|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
- const [query,search]=useState(''),[pattern,choose]=useState(-1),[stage,setStage]=useState(0),[filter,setFilter]=useState('All'),[limit,more]=useState(40);
- const [sort,setSort]=useState('Score'),[busy,setBusy]=useState(false);
  const url='/api/v1/results-transformations';
  useEffect(()=>{
   const ctrl=new AbortController();
@@ -89,65 +164,121 @@ export function Transformations({market,rows,gate,isNew,version,review}:{market:
   if(!data||busy)return;
   setBusy(true);setError('');
   try{
-   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,v:data.v,at:data.at,count:data.eligible}),signal:AbortSignal.timeout(95000)});
+   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,v:data.v,at:data.at,count:data.eligible,batchId:data.batchId}),signal:AbortSignal.timeout(95000)});
    const j=await r.json();
    if(!r.ok||!Array.isArray(j?.ai))throw Error(j?.error||'Invalid AI response.');
-   setData(old=>old===data?{...old,ai:j.ai}:old);
+   setData(old=>old===data?{...old,eligible:0}:old);retry(i=>i+1);
   }catch(e){setError(e instanceof Error?e.message:'Review interrupted.')}finally{setBusy(false)}
  }
  const all=useMemo(()=>{
   const by=new Map(data?.rows.map(r=>[r.t,r])),ai=new Map<string,Suggestion>(data?.ai?.map(a=>[a.t,a]));
-  return rows.flatMap(r=>{
-   const t=symbolKey(r.t),x=by.get(t);
-   if(!x)return [];
-   return [{r,x,lead:ai.get(t),...rank(r,x.cash,x.roce,x.facts)}];
+  return rows.map(r=>{
+   const t=symbolKey(r.t),x=by.get(t)??{t,cash:null,roce:null,url:null,facts:[]};
+   return candidate(r,x,gate.data?.by.get(t),isNew(r),ai.get(t));
   });
- },[rows,data]);
- const filters:Record<string,(a:typeof all[number])=>boolean>={
-  All:()=>true,'Priority':a=>a.priority,'3+ drivers':a=>a.count>=3,'Conviction grades':a=>isTop(a.r.tier),
-  'New beats':a=>isNew(a.r),'Near support':a=>a.r.ph==='READY','Evidence gaps':a=>!a.count,'AI leads':a=>!!a.lead,
+ },[rows,data,gate.data,isNew]);
+ const pool=useMemo(()=>{
+  if(cardsOnly)return all;
+  const now=Date.now();
+  return all.filter(a=>fits(a,q,now)).sort((a,b)=>compare(a,b,q.sort,q.asc));
+ },[q,all,cardsOnly]);
+ const matched=cardsOnly?pool:pool.filter(groups[group]);
+ const chosen=selected.map(t=>all.find(a=>a.r.t===t)).filter((a):a is Item=>!!a);
+ const pick=(t:string)=>{
+  if(selected.includes(t))select(selected.filter(s=>s!==t));
+  else if(chosen.length<4)select([...chosen.map(a=>a.r.t),t]);
+  else say('Select up to four companies. Remove one to add another.');
  };
- const matched=all.filter(a=>(filters[filter]?.(a)??true)&&(pattern<0||a.ids.includes(pattern))&&(!stage||a.milestones.includes(stage))&&
-  [a.r.t,a.r.c,a.r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  .sort((a,b)=> (sort==='Drivers'?b.count-a.count:sort==='Newest'?b.r.fd.localeCompare(a.r.fd):sort==='Sales'?(b.r.sg??-Infinity)-(a.r.sg??-Infinity):0)||(sort==='Score'?Number(b.priority)-Number(a.priority):0)||b.score-a.score||b.r.pts-a.r.pts);
- return <section className="tx-board"><style>{style}</style>
-  <h2>Transformation analytics</h2>
-  <p>One result per company. Conviction grades come from the earnings list. The EMA switch applies here. Other list filters stay on the list.</p>
-  {error&&<p role="alert">{error} <button onClick={()=>retry(i=>i+1)}>Retry data</button></p>}
-  {!data?!error&&<p>Matching results with company disclosures…</p>:<>
-   <p>{data.at?'Company text updated '+data.at.slice(0,10):'Company text unavailable. Showing earnings evidence only.'} · {all.filter(a=>a.count>0).length} of {all.length} with a pattern {version!==data.v?<button onClick={()=>retry(i=>i+1)}>Evidence refresh pending · retry</button>:null}</p>
-   <div className="tx-line">{Object.entries(filters).map(([k,test])=><button key={k} aria-pressed={filter===k} onClick={()=>{setFilter(k);more(40)}}>{k} · {all.filter(test).length}</button>)}</div>
-   <details><summary>Explore all 15 transformations {pattern>=0?' · '+patterns[pattern]:''}</summary>
-    <div className="tx-grid">{patterns.map((p,i)=><button key={p} aria-pressed={i===pattern} onClick={()=>choose(pattern===i?-1:i)}>{p} · {all.filter(a=>a.ids.includes(i)).length}</button>)}</div>
-   </details>
-   <div className="tx-line" style={{marginTop:10}}>
-    <input type="search" value={query} aria-label="Company or sector" placeholder="Company or sector" onChange={e=>search(e.target.value)}/>
-    <select aria-label="Milestone" value={stage} onChange={e=>setStage(Number(e.target.value))}><option value={0}>All milestones</option>{stages.map((s,i)=><option key={s} value={i+1}>{i+1} · {s}</option>)}</select>
-    <select aria-label="Rank by" value={sort} onChange={e=>setSort(e.target.value)}>{['Score','Drivers','Sales','Newest'].map(s=><option key={s}>{s}</option>)}</select>
-    <button onClick={()=>{choose(-1);setStage(0);setFilter('All');search('');more(40)}}>Reset</button>
+ const detail=matched.find(a=>a.r.t===focus);
+ const card=(a:Item)=><Card key={a.r.t} a={a} market={market} pick={()=>pick(a.r.t)} checked={selected.includes(a.r.t)} full={full}/>;
+ const sortBy=(k:Field)=>update({sort:k,asc:q.sort===k?!q.asc:k==='t'||k==='pe'});
+ const download=()=>{
+  const link=document.createElement('a'),url=URL.createObjectURL(new Blob(['\ufeff',csv(matched,market)],{type:'text/csv;charset=utf-8'}));
+  link.href=url;link.download=market+'-transformation-research.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ };
+ const save=()=>{try{localStorage.setItem(saveKey,JSON.stringify({q,group,mode}));say('Screen saved on this device.')}catch{say('Device storage unavailable.')}};
+ const restore=()=>{try{
+  const prefs=JSON.parse(localStorage.getItem(saveKey)||'null');
+  if(!prefs)return say('No screen saved for this market.');
+  update(restored(prefs.q));setGroup(Object.prototype.hasOwnProperty.call(groups,prefs.group)?prefs.group:'All');setMode(prefs.mode==='Detailed cards'?prefs.mode:'Table');
+ }catch{say('Could not load saved filters.')}};
+ const sectors=useMemo(()=>[...new Set(all.map(a=>a.r.sec).filter((s):s is string=>!!s))].sort(),[all]);
+ return <section className="tx"><style>{css}</style>
+ {error&&<p role="alert">{error} <button onClick={()=>retry(i=>i+1)}>Retry data</button></p>}
+ {!data&&!error&&<p role="status">Matching company disclosures and results…</p>}
+ {data?.warnings?.map(w=><p key={w} className="bad">{w}</p>)}
+ {!cardsOnly&&<>
+  <div className="line"><strong className="number">Transformation analytics</strong>
+    <div className="tools"><button onClick={save}>Save screen</button><button onClick={restore}>Load saved</button><button onClick={reset}>Reset filters</button></div></div>
+  <div className="muted">{all.length} earnings results after EMA · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated).length+' with dated text':'Checking text'} · {data?.at?.slice(0,10)}. This screen uses its own filters.</div>
+  <div className="line stats">{Object.entries(groups).map(([k,test])=><button key={k} aria-pressed={group===k} onClick={()=>{setGroup(k);more(40);open('')}}><b>{pool.filter(test).length}</b>{k}</button>)}</div>
+  <div className="box">
+   <div className="line"><input type="search" style={{flex:'1 1 220px'}} aria-label="Search companies" placeholder="Ticker, sector, pattern or comma-separated list" value={q.q} onChange={e=>update({q:e.target.value})}/>
+    <select aria-label="Grade" value={q.tier} onChange={e=>update({tier:e.target.value})}><option value="">All grades</option><option value="Top">Conviction grades</option>{['BLOCKBUSTER','STRONG','MIXED','AVOID'].map(k=><option key={k}>{k}</option>)}</select>
+    <select aria-label="Sector" value={q.sector} onChange={e=>update({sector:e.target.value})}><option value="">All sectors</option>{sectors.map(k=><option key={k}>{k}</option>)}</select>
+    <select aria-label="Phase" value={q.phase} onChange={e=>update({phase:e.target.value})}><option value="">All phases</option>{Object.entries(PHASE).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select>
+    <select aria-label="Risk" value={q.risk} onChange={e=>update({risk:e.target.value})}><option value="">All risks</option><option value="clear">No listed flags</option><option value="flagged">Has risk flags</option><option value="pass">Preset passed</option></select>
    </div>
-   <details><summary>How ranking and priority work</summary><p>Priority reviews appear first when sorting by score. Research score out of 100. Up to 25 for distinct drivers, 20 for execution, 20 for growth and margin, 15 for cash conversion and ROCE, 10 for raised guidance and 10 for trailing P/E. Missing checks earn no points. Related patterns share credit. Grade, technical phase and AI suggestions add no points.</p>
-   <p>Priority requires a top grade, 3 drivers, sales growth ≥15%, profit growth ≥20%, CFO/PAT ≥0.8, ROCE ≥15%, positive P/E ≤50 and no listed flags. Financial companies need separate analysis. Milestones refer to individual statements from the past year. Scores are untested research heuristics.</p></details>
-   <p>{data.ai?'AI review saved · '+data.ai.length+' tentative leads across the market':data.eligible?<><button disabled={busy||!data.configured||version!==data.v} onClick={enrich}>{busy?'Reviewing…':'AI · check '+data.eligible+' evidence gaps'}</button> {data.configured?'One metered call for up to 12 top-grade names across the market, including hidden names. Only unmatched excerpts are sent.':'AI unavailable.'}</>:'No unmatched excerpts eligible for AI.'}</p>
-   <b>{matched.length} matches</b>
-   {!matched.length&&<p>No results. Reset the filters or check the EMA exclusions.</p>}
-   {matched.slice(0,limit).map(({r,x,lead,score,priority,risks,points,ids,count,margin,checks})=><article className="tx-row" key={r.t}>
-    <div className="tx-line"><span className="tx-rank">{score}</span><div style={{flex:1}}><b>{r.t} · {r.c}</b><br/>{r.fd} · {r.tier} · {PHASE[r.ph].label} {r.gd?'· Guidance '+r.gd:''} {isNew(r)?'· New beat':''}</div>
-    {priority&&<b>Priority review</b>}<b>{count} drivers</b>
-    {isTop(r.tier)?<button onClick={()=>review(r.t)}>Open result</button>:<a href={(market==='US'?'/us-':'/')+'earnings-opportunities?ticker='+encodeURIComponent(r.t)}>Earnings</a>}</div>
-    <p>Sales {pct(r.sg)} · Profit {pct(r.pg)} · Margin Δ {margin??'—'} pp · CFO/PAT {x.cash??'—'} · ROCE {pct(x.roce)} · P/E {r.pe??'—'} · vs 200 EMA {pct(gate.data?.by.get(x.t))}</p>
-    <div className="tx-line">{ids.map(id=><button key={id} aria-pressed={pattern===id} onClick={()=>choose(pattern===id?-1:id)}>{patterns[id]}</button>)}{!ids.length&&<span>No matched pattern in dated evidence</span>}
-    {risks.map(w=><span className="tx-risk" key={w}>{w}</span>)}</div>
-    {x.facts.some(f=>f.stage)&&<p>Latest dated milestone · {(()=>{const f=x.facts.filter(f=>f.stage).sort((a,b)=>b.date.localeCompare(a.date))[0];return f?.stage?f.date+' · '+stages[f.stage-1]:''})()}</p>}
-    {lead&&<p>AI lead to verify · {patterns[lead.id]} · {x.gap?.date} · “{lead.text}”</p>}
-    <details><summary>Evidence · {checks.length}/11 checks · score breakdown</summary>
-     <p>{Object.entries(points).map(([k,v])=>k+' '+v).join(' · ')}</p>
-     {x.url&&<a href={x.url} target="_blank" rel="noopener noreferrer">Open result filing ↗</a>}
-     <div className="tx-line">{evidenceLabels.map((s,i)=><span className="tx-pill" key={s}>{checks.includes(i)?'✓':'—'} {s}</span>)}</div>
-     {[...x.facts].sort((a,b)=>b.date.localeCompare(a.date)).map((f,i)=><div key={i} className="tx-source"><b>{f.date} · {f.source}</b> {f.stage&&<> · {f.stage}/10 {stages[f.stage-1]}</>}<p>{f.patterns.map(id=>patterns[id]).join(' · ')}</p>{f.text}</div>)}
-    </details>
-   </article>)}
-   {matched.length>limit&&<button onClick={()=>more(n=>n+40)}>Show 40 more</button>}
-  </>}
+   <details><summary>Advanced filters · {ranges.filter(k=>q.numbers[k]).length} numeric limits</summary>
+    <div className="grid">
+     <label>Result age<select value={q.days} onChange={e=>update({days:e.target.value})}><option value="">Full season</option>{[7,14,30,60,90].map(d=><option key={d} value={d}>{d} days</option>)}</select></label>
+     <label>Reported change<select value={q.signal} onChange={e=>update({signal:e.target.value})}><option value="">Any change</option>{['Margin expanded','Sales accelerated','Guidance raised','Back to profit','Sales + profit growth'].map(k=><option key={k}>{k}</option>)}</select></label>
+     <label>Text coverage<select value={q.coverage} onChange={e=>update({coverage:e.target.value})}><option value="">Any coverage</option><option value="missing">No dated text</option><option value="checked">Read without match</option><option value="undated">Has undated excerpts</option></select></label>
+     <label>Stage<select value={q.stage} onChange={e=>update({stage:e.target.value})}><option value="">All milestones</option>{stages.map((s,i)=><option key={s} value={i+1}>{i+1} · {s}</option>)}</select></label>
+     {ranges.map(k=><label key={k}>{bounds[k]}{k==='mc'?(market==='IN'?' ₹ Cr':' $M'):''}<input type="number" step="any" placeholder="Any" value={q.numbers[k]??''} onChange={e=>update({numbers:{...q.numbers,[k]:e.target.value}})}/></label>)}
+    </div><small>Active numeric limits exclude unknown values. Sales Δ compares the latest two YoY growth rates in percentage points.</small>
+   </details>
+   <details><summary>Explore all 15 transformations · {q.ids.length} selected</summary>
+    <div className="line"><button aria-pressed={!q.join} onClick={()=>update({join:false})}>Match any</button><button aria-pressed={q.join} onClick={()=>update({join:true})}>Match all</button></div>
+    <div className="grid">{patterns.map((p,i)=><button key={p} aria-pressed={q.ids.includes(i)} onClick={()=>toggle(i)}>{p} · {all.filter(a=>a.ids.includes(i)).length}</button>)}</div>
+    <small>Pattern totals use the full EMA-filtered universe.</small>
+   </details>
+   <div className="line">
+    {q.ids.map(i=><button key={i} onClick={()=>toggle(i)}>{patterns[i]} ×</button>)}
+    {ranges.filter(k=>q.numbers[k]).map(k=><button key={k} onClick={()=>update({numbers:{...q.numbers,[k]:''}})}>{bounds[k]} {q.numbers[k]} ×</button>)}
+    {(['stage','days','coverage','signal'] as const).map(k=>q[k]&&<button key={k} onClick={()=>update({[k]:''})}>{k} · {q[k]} ×</button>)}
+   </div>
+  </div>
+  <details><summary>Evidence, ranking and priority rules</summary>
+   <p>Research score out of 100. Driver breadth 25, execution 20, earnings 20, cash conversion and ROCE 15, raised guidance 10, valuation 10. Unknown inputs earn no points. Only dated disclosures count toward drivers. Related labels share credit. The score is a research heuristic.</p>
+   <p>Priority requires a top grade, three independent drivers, sales growth ≥15%, profit growth ≥20%, CFO/PAT ≥0.8, ROCE ≥15%, P/E above zero and ≤50, and no listed flags. The result can be empty. Financial companies require separate analysis.</p>
+  </details>
+  {data&&<div className="line"><b>AI evidence review</b> {data.reviewed} checked · {data.ai?.length??0} suggestions · {data.waiting} pending
+    {data.eligible>0&&<button onClick={enrich} disabled={busy||!data.configured||data.v!==version}>{busy?'Reviewing…':'Check next '+data.eligible+' with AI'}</button>}
+    {data.v!==version&&<button onClick={()=>retry(i=>i+1)}>Refresh evidence</button>}
+    <small>{!data.configured?'AI unavailable. ':''}One metered call per click. Covers unmatched dated excerpts from top grades across this market, including hidden companies. Suggestions never change scores.</small>
+  </div>}
+ </>}
+ <div className="line"><b aria-live="polite">{matched.length} matches</b>
+ {!cardsOnly&&<>
+  <select value={q.sort} aria-label="Sort results" onChange={e=>sortBy(e.target.value as Field)}>{columns.map(k=><option key={k} value={k}>{fields[k]}</option>)}</select>
+  <button onClick={()=>sortBy(q.sort)}>{q.asc?'Ascending ↑':'Descending ↓'}</button>
+  {['Table','Detailed cards'].map(k=><button key={k} aria-pressed={mode===k} onClick={()=>{setMode(k);open('')}}>{k}</button>)}
+ </>}
+ <div className="tools"><button disabled={!matched.length} onClick={download}>Export filtered CSV</button></div></div>
+ {notice&&<p role="status">{notice}</p>}
+ {chosen.length>0&&<div className="box">
+  <div className="line"><b>Compare · {chosen.length}/4</b>{chosen.map(a=><button key={a.r.t} onClick={()=>pick(a.r.t)}>{a.r.t} ×</button>)}<button onClick={()=>select([])}>Clear comparison</button></div>
+  {chosen.length>1&&<div className="scroll"><table><thead><tr><th>Measure</th>{chosen.map(a=><th key={a.r.t}>{a.r.t}</th>)}</tr></thead><tbody>
+   {columns.filter(k=>k!=='t').map(k=><tr key={k}><td>{fields[k]}</td>{chosen.map(a=><td key={a.r.t}>{display(a,k)}</td>)}</tr>)}
+   {['Drivers','Flags','Changes'].map((l,i)=><tr key={l}><td>{l}</td>{chosen.map(a=><td key={a.r.t} style={{whiteSpace:'normal',minWidth:140}}>{[a.ids.map(id=>patterns[id]),a.risks,a.signals][i].join(' · ')||'—'}</td>)}</tr>)}
+  </tbody></table></div>}
+ </div>}
+ {!matched.length&&<p>No results in this selection. {cardsOnly?'Check the list filters above.':<button onClick={reset}>Clear filters</button>}</p>}
+ {mode==='Detailed cards'?<div className="cards">{matched.slice(0,limit).map(card)}</div>:<>
+ {detail&&<div className="box tx-open"><button onClick={()=>open('')}>Close {detail.r.t}</button>{card(detail)}</div>}
+ <small>Choose a ticker for evidence. Select up to four to compare. Market cap in {market==='IN'?'₹ crore':'$ million'}.</small>
+ <div className="scroll"><table aria-label="Transformation rankings">
+ <thead><tr>{(['t',...columns.filter(k=>k!=='t')] as Field[]).map(k=><th key={k} aria-sort={q.sort===k?q.asc?'ascending':'descending':'none'}><button onClick={()=>sortBy(k)}>{fields[k]} {q.sort===k?q.asc?'↑':'↓':''}</button></th>)}<th>Driver evidence</th></tr></thead>
+ <tbody>{matched.slice(0,limit).map(a=><tr key={a.r.t}>
+  <td><input type="checkbox" aria-label={'Compare '+a.r.t} checked={selected.includes(a.r.t)} onChange={()=>pick(a.r.t)}/> <button onClick={()=>{open(focus===a.r.t?'':a.r.t);requestAnimationFrame(()=>document.querySelector('.tx .tx-open')?.scrollIntoView({block:'nearest'}))}}>{a.r.t}</button>
+  <small className="ticket" title={a.r.c}>{a.r.c}</small></td>
+  {columns.filter(k=>k!=='t').map(k=><td key={k}><span className={k==='score'?'badge good':''}>{display(a,k)}</span>
+   {k==='score'&&<small style={{display:'block'}}>{a.r.tier}</small>}
+   {k==='count'&&<small style={{display:'block'}}>{a.priority?'Priority':PHASE[a.r.ph].label}</small>}
+   {k==='checks'&&<small style={{display:'block'}}>{a.x.dated??0} dated</small>}</td>)}
+  <td>{a.ids.map(i=>patterns[i]).join(' · ')||coverage(a)}</td>
+ </tr>)}</tbody></table></div></>}
+ {matched.length>limit&&<button onClick={()=>more(limit+40)}>Show {Math.min(40,matched.length-limit)} more</button>}
  </section>
 }

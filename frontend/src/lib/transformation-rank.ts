@@ -5,21 +5,24 @@ export function trend(px:unknown,ema:unknown){
   if(!finite(px)||!finite(ema)||px<=0||ema<=0)return 'unknown';
   return px>ema?'above':'below';
 }
-export type Source={text:string;date:string;source:string};
+export type Source={text:string;date:string;source:string;url?:string};
 export type Fact=Source&{patterns:number[];stage:number|null;checks:number[]};
 export function evidence(lines:Source[],at:number){
  const seen=new Set<string>(),facts:Fact[]=[],gaps:Source[]=[];
- for(const line of lines){
+ let dated=0,undated=0,expired=0;
+ for(const line of [...lines].sort((a,b)=>String(b?.date).localeCompare(String(a?.date)))){
+  if(!line||typeof line.text!=='string'||!line.text.trim())continue;
   const age=at-Date.parse(line.date);
-  if(!finite(age)||age<0||age>365*86400000||typeof line.text!=='string')continue;
+  if(!finite(age)){undated++;continue}
+  if(age<0||age>365*86400000){expired++;continue}
   const text=line.text.trim().slice(0,500),key=text.toLowerCase().replace(/\s+/g,' ');
   if(!key||seen.has(key))continue;
-  seen.add(key);
+  seen.add(key);dated++;
   const c=classify(text),checks=evidenceOf(text);
   if(c.patterns.length||c.stage||checks.length)facts.push({...line,text,...c,checks});
   if(!c.patterns.length&&text.length>=45&&gaps.length<2)gaps.push({...line,text});
  }
- return {facts,gaps};
+ return {facts,gaps,dated,undated,expired};
 }
 // Related changes and multiple labels from one statement cannot each earn points.
 const family=[0,1,2,3,4,5,6,6,0,7,7,4,8,9,10];
@@ -48,7 +51,7 @@ export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  const checks=[...new Set(facts.flatMap(f=>f.checks))];
  const growth=finite(x.sg)&&x.sg>=15,profit=finite(x.pg)&&x.pg>=20&&x.turn!=='loss'&&x.turn!=='toloss';
  const risks=[
-  x.gd==='lowered'?'Guidance cut':'',x.ok==='fail'?'Criteria failed':'',
+  x.gd==='lowered'?'Guidance cut':'',x.ok==='fail'?'Preset missed':'',finite(x.pe)&&x.pe<=0?'Non-positive P/E':'',
   x.tier==='AVOID'?'Avoid grade':'',x.turn==='loss'||x.turn==='toloss'?'Loss':'',
   !x.fin&&finite(cash)&&cash<0.8?'Cash conversion below 0.8':'',
   finite(margin)&&margin<0?'Margin contraction':'',
@@ -66,9 +69,9 @@ export function rank(x:Numbers,cash:number|null,roce:number|null,facts:Fact[]){
  return {score,points,risks,checks,margin,ids,count,milestones,priority:count>=3&&growth&&profit&&!risks.length&&
   (x.tier==='BLOCKBUSTER'||x.tier==='STRONG')&&points.Quality===15&&points.Valuation>0};
 }
-export type Research={t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source};
+export type Research={t:string;facts:Fact[];cash:number|null;roce:number|null;url:string|null;gap?:Source;dated?:number;undated?:number;expired?:number;accel?:number|null};
 export type Suggestion={t:string;id:number;text:string};
-export type ResearchAnswer={v:string;at:string|null;rows:Research[];eligible:number;ai:Suggestion[]|null;configured:boolean};
+export type ResearchAnswer={v:string;at:string|null;rows:Research[];eligible:number;ai:Suggestion[]|null;configured:boolean;warnings:string[];reviewed:number;waiting:number;batchId:string};
 export function checkedLeads(raw:unknown,rows:Research[]){
  const seen=new Set<string>(),out:Suggestion[]=[];
  if(Array.isArray(raw))for(const item of raw){
@@ -77,5 +80,23 @@ export function checkedLeads(raw:unknown,rows:Research[]){
     typeof item.text!=='string'||item.text.trim().length<20||!row.gap.text.includes(item.text))continue;
   seen.add(row.t);out.push({t:row.t,id:item.id,text:item.text});
  }
+ return out;
+}
+
+// Compare like quarters YoY. A single quarter of margin gains does not prove a mix change.
+export function salesAcceleration(q:unknown){
+ if(!Array.isArray(q)||q.length<6)return null;
+ const n=q.length,[now,prev,base,prior]=[q[n-1],q[n-2],q[n-5],q[n-6]];
+ if(![now,prev,base,prior].every(x=>finite(x)&&x>0))return null;
+ const change=(now/base-prev/prior)*100;
+ return finite(change)?Math.round(change*10)/10:null;
+}
+export function measured(x:Numbers,accel?:number|null){
+ const out:string[]=[];
+ if(!x.fin&&finite(x.om)&&finite(x.omp)&&x.om>x.omp)out.push('Margin expanded');
+ if(finite(accel)&&accel>0&&finite(x.sg)&&x.sg>0)out.push('Sales accelerated');
+ if(x.gd==='raised')out.push('Guidance raised');
+ if(x.turn==='profit')out.push('Back to profit');
+ if(finite(x.sg)&&x.sg>=15&&finite(x.pg)&&x.pg>=20&&!x.turn)out.push('Sales + profit growth');
  return out;
 }
