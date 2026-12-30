@@ -30,18 +30,21 @@ export default function ResultsTable({ symbol }: { symbol: Sym }) {
   const [retry,again]=useState(0);
   const [err, setErr] = useState('');
   const key = `${symbol.m}:${symbol.t}`;
-  useEffect(() => { setPref(readPref()); }, []);
+  useEffect(() => { const timer=setTimeout(()=>setPref(readPref()),0);return ()=>clearTimeout(timer) }, []);
   const save = (p: Partial<Pref>) => setPref((cur) => { const n = { ...cur, ...p }; try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* none */ } return n; });
 
   useEffect(() => {
     if (!pref.open) return;
+    const ctl = new AbortController();
+    queueMicrotask(()=>{
+    if(ctl.signal.aborted)return;
     const hit = cache.get(key);
     if (hit && Date.now()-hit.at<300000) { setData(hit.value); setErr(''); return; }
     setData(null); setErr('');
-    const ctl = new AbortController();
     reviewGet(`/api/v1/command-center/results?market=${symbol.m}&t=${encodeURIComponent(symbol.t)}`, ctl.signal)
       .then((r) => {if(!r.ok)throw Error("Results unavailable");return r.json()}).then((j: ResultsPayload) => { if(ctl.signal.aborted)return; if (j?.ok) { if(cache.size>=100)cache.delete(cache.keys().next().value!);cache.set(key,{at:Date.now(),value:j}); setData(j); } else setErr(j.error || 'No results'); })
       .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
+    });
     return () => ctl.abort();
   }, [key, symbol.m, symbol.t, pref.open,retry]);
 
@@ -99,7 +102,7 @@ export default function ResultsTable({ symbol }: { symbol: Sym }) {
             </tbody>
           </table>
         </div>
-        <div className="mc-rt-note dim">Growth is blank when the earlier figure is zero or a loss. Valuations use the price at each period end and today's share count. {data.notes.join(' ')}</div>
+        <div className="mc-rt-note dim">Growth is blank when the earlier figure is zero or a loss. Valuations use the price at each period end and today’s share count. {data.notes.join(' ')}</div>
       </>)}
       <style>{RT_CSS}</style>
     </div>

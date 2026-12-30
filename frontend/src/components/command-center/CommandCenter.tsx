@@ -482,7 +482,7 @@ export default function CommandCenter() {
       return liveNow ? withLive(snapResult, liveNow.q, m) : snapResult;
     }
     return [];
-  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
+  }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
 
   // ── active symbol + charts ──
   const [cells, setCells] = useState<GridCell[]>(() => [0, 1, 2, 3].map((i) => ({ t: 'SPY', m: 'US' as const, tf: L.tfs[i] as GridCell['tf'], vwap: true })));

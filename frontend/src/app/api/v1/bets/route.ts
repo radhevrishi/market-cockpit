@@ -20,5 +20,5 @@ export async function GET(req: Request) {
   if (!a) return NextResponse.json({ ok: false, building: betsRunning(m), error: 'The list is being built. It takes a few minutes.' }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } });
   const v = a.at;
   if (text[m]?.v !== v) text[m] = { v, body: JSON.stringify(a) };
-  return sendText(req, { text: text[m].body, contentType: 'application/json', etag: etagFor('bets', m, v), cacheControl: 'private, no-cache', compressKey: `bets|${m}|${v}` });
+  return sendText(req, { text: text[m].body, contentType: 'application/json', etag: etagFor('bets-evidence-v1', m, v), cacheControl: 'private, no-cache', compressKey: `bets-evidence-v1|${m}|${v}` });
 }

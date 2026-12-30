@@ -66,7 +66,7 @@ const cat = (x: Partial<Cat> = {}): Cat => ({ k: 'ORDER', t: 'Order for transfor
 test('catalyst: large, done and from the company itself = yes; anything else found = partly; nothing found says where we looked', () => {
   const e = (c: Cat[]) => s(answer(mk({}, { cats: c })), 'edge');
   assert.equal(e([cat()]), 'yes'); assert.equal(e([cat({ pct: 24 })]), 'part'); assert.equal(e([cat({ own: false })]), 'part'); assert.equal(e([cat({ done: false })]), 'part'); assert.equal(e([]), '?');
-  assert.match(answer(mk({}, { cats: [], read: true, looked: ['exchange filings', 'guidance changes'] })).qs[1].lines[0].t, /Nothing found.*exchange filings, guidance changes/);
+  assert.match(answer(mk({}, { cats: [], read: true, looked: ['exchange filings', 'guidance changes'] })).qs[1].lines[0].t, /No qualifying match.*exchange filings, guidance changes/);
 });
 test('zzz1491: a results headline or a letterhead is not a catalyst', () => {
   const c = (t: string) => catOf({ text: t, d: '2026-12-01', src: 'exchange filing', url: null, own: true }, 'IN', 1000, 5000);

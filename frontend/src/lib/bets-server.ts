@@ -1,6 +1,7 @@
 // zzz1490 — server part of "Multibagger Bets": collects what the other tabs already hold for every small and mid cap, asks the company questions
 // first and reads the chart only where they leave a chance (plus the strongest charts, for "leave alone"). Stored data and free daily prices, no AI.
 // Written by the jobs bets-in / bets-us after each session → KV bets:v3:<market>.
+import {disclosed,recover} from './bets-filings';
 import { kvGet, kvSet } from './kv';
 import { yieldToServer } from './screener/yield';
 import { cleanFilingLine } from './filing-text';
@@ -80,7 +81,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
   });
   const filings = m !== 'IN' ? null : await part('exchange filings', async () => {
     const by = new Map<string, Raw[]>();
-    const q = await (await import('./db')).dbQuery<{ symbol: string; day: string; title: string; text: string | null; url: string | null }>("SELECT symbol, to_char(d,'YYYY-MM-DD') AS day, title, text, url FROM filing_archive WHERE market='IN' AND d > now() - interval '200 days' AND kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT') ORDER BY d DESC LIMIT 20000", []);
+    const q = await (await import('./db')).dbQuery<{ symbol: string; day: string; title: string; text: string | null; url: string | null }>("SELECT symbol, to_char(d,'YYYY-MM-DD') AS day, title, text, url FROM filing_archive WHERE market='IN' AND d > now() - interval '200 days' AND symbol=ANY($1::text[]) AND (kind IN ('ORDER','CAPACITY','DEAL','APPROVAL','PRODUCT') OR (kind IN ('OTHER','REPORT','GUIDANCE','RESULTS') AND concat_ws(' ',title,text) ~* 'approv|FDA|launch|commission|contract|award|capacity|selects|commercial production')) ORDER BY d DESC, id LIMIT 20000", [rows.map(r=>bare(r.t))]);
     if (!q) throw Error('Exchange archive unavailable');
     for (const f of q) for(const line of new Set([f.title,f.text])) if(line) add(by, bare(f.symbol), { text: line, d: f.day, src: 'exchange filing', url: f.url, own: true });
     return by;
@@ -89,7 +90,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
   const plant = await part('new plants', async () => {
     const [{ capexBoard }, { STAGE_WORD }] = await Promise.all([import('./capex/server'), import('./capex/core')]), by = new Map<string, Plant[]>();
     for (const p of (await capexBoard(m)).projects) {
-      const t = bare(p.ticker), done = /commission|running|operat|complete/i.test(STAGE_WORD[p.stage] ?? String(p.stage));
+      const t = bare(p.ticker), done = p.stage==='COMMISSIONED'||p.stage==='RAMPING';
       if (p.sizePct != null || p.amount != null || p.product) put(plantCats, t, { k: 'PLANT', t: cut(`${p.product ? `${p.product}: ` : 'New capacity (product not stated): '}${(STAGE_WORD[p.stage] ?? String(p.stage)).toLowerCase()}${p.commissioning ? `, due ${p.commissioning}` : ''}`, 150), d: p.lastDate?.slice(0, 10) ?? null, done, pct: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? Math.round(p.sizePct) : null, of: p.sizePct != null && p.sizeBase === 'net fixed assets' && p.sizePct <= 500 ? 'net fixed assets' : null,
         amt: p.amount == null ? null : p.amountUnit === 'USD_M' ? `$${Math.round(p.amount)}M` : `₹${Math.round(p.amount).toLocaleString('en-IN')} Cr`, src: 'capex tracker', url: p.events[0]?.url ?? null, own: true });
       const tracked=by.get(t)??[];
@@ -120,7 +121,7 @@ async function collect(m: BetMarket, rows: any[]): Promise<{ of: (r: any) => Par
     // a hospital is not a medicine maker, whatever the wide theme says
     const care = /hospital|healthcare service|nursing|diagnos/i.test(ind ?? ''), wide = mk?.theme ?? tg?.theme.get(t) ?? T.themeOf([], ind, r.n).theme, spend = wide && SPENDING.has(wide) && !(care && wide.startsWith('Pharma')) ? wide : null;
     const name = mk?.name ?? (spend ? SPEND_NAME[spend] ?? spend : ind ?? g?.name ?? null), rs = raise?.get(t) ?? null;
-    const ready: Cat[] = [...(plantCats.get(t) ?? [])];
+    const ready: Cat[] = [...(plantCats.get(t) ?? []),...(m==='IN'?disclosed(t,now):[])];
     if (rs?.kind === 'RAISE') ready.push({ k: 'GUIDE', t: `Guidance raised: ${pastQuarter(rs.change, rs.d)}`, d: rs.d, done: true, pct: null, of: null, amt: null, src: 'company guidance', url: rs.url, own: true });
     return { book: book?.get(t) ?? null, raise: rs, projects:plant?.get(t)??[], plant: plant?.get(t)?.[0] ?? null, guide: guide?.get(t) ?? null, ladder: ladder?.get(t) ?? null, ready, raw: [...(tg?.by.get(t) ?? []), ...(filings?.get(t) ?? []), ...(text?.get(t) ?? [])],
       theme: name ? { name, structural: !!spend, flow: g?.flow ?? null, x3: g?.x3 ?? null, g: r.ind ? indG.get(r.ind) ?? null : null, gAll, label: ind } : null };
@@ -146,7 +147,7 @@ export function buildBets(m: BetMarket, deadline = Date.now() + 12 * 60_000): Pr
 }
 async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
   const [{ getSnapshot }, { outOfUniverse, isLender, CYCLICAL_RE }] = await Promise.all([import('./screener/snapshot-cache'), import('./ai-screeners/core')]);
-  const snap = await getSnapshot(m), rows: any[] = snap?.rows ?? [];
+  const snap = await getSnapshot(m), rows: any[] = Array.isArray(snap?.rows)?(snap?.rows??[]).filter(r=>typeof r?.t==='string'&&bare(r.t)):[];
   if (!rows.length) throw new Error('the stock screener has no data yet');
   const C = await collect(m, rows), out: Record<string, number> = {}, list: Array<{ x: BetIn; b: Bet }> = [], texts = new Map<string, { raw: Raw[]; ready: Cat[]; more?: Raw[] }>();
   let k = 0;
@@ -155,7 +156,7 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
     const why = outOfUniverse(m, r) ?? (isLender(r.ind ?? r.sec ?? null) ? 'bank or lender' : null);
     if (why) { out[why] = (out[why] ?? 0) + 1; continue; }
     const { raw, ready, ...known } = C.of(r), row = { ...r, t: bare(r.t) };
-    const x: BetIn = { m, r: row, ...known, cats: catalysts(m, row, raw, ready), looked: LOOKED[m], read: m === 'US' && raw.length > 0, cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
+    const x: BetIn = { m, r: row, ...known, cats: catalysts(m, row, raw, ready), looked: LOOKED[m], read: m === 'US' && raw.some(x=>x.own && x.text?.trim()), cyclical: CYCLICAL_RE.test(String(r.ind ?? '')), chart: null };
     texts.set(row.t, { raw, ready }); list.push({ x, b: answer(x) });
   }
   const scored = list.length, clean = list.filter((z) => z.b.co !== 'fail'), open = clean.filter((z) => z.b.core >= MIN_CORE), up = (r: any) => r.px > r.ema50 && r.ema50 > r.ema200;
@@ -214,8 +215,11 @@ const mem = new Map<BetMarket, { at: number; v: BetsAnswer }>();
 export async function readBets(m: BetMarket): Promise<BetsAnswer | null> {
   const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.v;
   const v = await kvGet<BetsAnswer>(betsKey(m)).catch(() => null);
-  if (v?.bets) mem.set(m, { at: Date.now(), v });
-  return v?.bets ? v : h?.v ?? null;
+  if(!v || v.market!==m || !Array.isArray(v.bets))return h?.v??null;
+  const now=Date.now(),asOf=Math.min(now,Date.parse(v.at));
+  const result=m==='IN'?{...v,bets:v.bets.map(b=>recover(b,asOf))}:v;
+  mem.set(m,{at:now,v:result});
+  return result;
 }
 let tried: Partial<Record<BetMarket, number>> = {};
 /** First visit after a deploy, or a missed job: build in the background, at most once in 30 minutes. */

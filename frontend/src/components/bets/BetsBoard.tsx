@@ -50,7 +50,7 @@ function useBets(m: BetMarket) {
   useEffect(()=>{
     let cancelled=false, timer: ReturnType<typeof setTimeout>;
     const controller=new AbortController();
-    setErr(null);
+    queueMicrotask(()=>{if(!cancelled)setErr(null)});
     let pending=false;
     const run=async()=>{
       if(pending||cancelled)return;
@@ -183,7 +183,7 @@ function Comparison({items,m,remove}:{items:Bet[];m:BetMarket;remove:(t:string)=
     <label>Target <select value={target} onChange={e=>setTarget(+e.target.value)}>{[3,5,10].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>
     <label>Years <select value={years} onChange={e=>setYears(+e.target.value)}>{[3,5,7,10].map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Exit P/E ceiling <select value={ceiling} onChange={e=>setCeiling(+e.target.value)}>{[15,20,25,30,40,60].map(v=><option key={v}>{v}</option>)}</select></label></div>
-    <p className="mut sm">Exit P/E is capped at today's multiple. Required growth excludes dividends. The five-year assumption stays fixed.</p>
+    <p className="mut sm">Exit P/E is capped at today’s multiple. Required growth excludes dividends. The five-year assumption stays fixed.</p>
     <div style={{overflowX:'auto'}}><table><thead><tr><th>Measure</th>{items.map(b=><th key={b.t}><a href={`/command-center?market=${m}&symbol=${encodeURIComponent(b.t)}`}>{b.t} ↗</a> <button aria-label={'Remove '+b.t} onClick={()=>remove(b.t)}>×</button></th>)}</tr></thead>
     <tbody>{measures.map(([label,fn])=><tr key={label}><th>{label}</th>{items.map(b=><td key={b.t}>{fn(b)}</td>)}</tr>)}</tbody></table></div></section>
 }
@@ -232,7 +232,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   ],[]);
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
-  useEffect(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},[]);
+  useEffect(()=>{const timer=setTimeout(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},0);return ()=>clearTimeout(timer)},[setShow]);
   const st=chanceStudy(m), s=q.trim().toLowerCase();
   const themes=useMemo(()=>{
     const map=new Map<string, {count:number;pass:number;cat:number}>();

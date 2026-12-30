@@ -14,12 +14,14 @@ export function CompanyBrief({ market, ticker }: { market: 'IN' | 'US'; ticker: 
   const [on, setOn] = useState(false);
   const [retry,again]=useState(0);
   const [lines, setLines] = useState<Line[] | null | undefined>(() => memo.get(k)?.lines);
-  useEffect(() => { try { if (localStorage.getItem(KEY) === 'on') setOn(true); } catch { /* */ } }, []);
+  useEffect(() => {const timer=setTimeout(()=>{try{setOn(localStorage.getItem(KEY)==='on')}catch{}},0);return ()=>clearTimeout(timer)},[]);
   useEffect(() => {
     if (!on) return;
-    const hit=memo.get(k);if(hit&&Date.now()-hit.at<300000){setLines(hit.lines); return; }
-    setLines(undefined);
     const ctl = new AbortController();
+    const hit=memo.get(k);
+    const valid=hit&&Date.now()-hit.at<300000;
+    queueMicrotask(()=>{if(!ctl.signal.aborted)setLines(valid?hit.lines:undefined)});
+    if(valid)return ()=>ctl.abort();
     const t = setTimeout(() => {
       void reviewGet(`/api/v1/command-center/brief?market=${market}&ticker=${encodeURIComponent(ticker)}`, ctl.signal)
         .then((r) => r.ok ? r.json() : null).then((j) => { if(ctl.signal.aborted)return;const v = j?.ok && Array.isArray(j.lines)&&j.lines.length&&j.lines.every((x:Line)=>typeof x?.text==="string") ? j.lines as Line[] : null; if(v){if(memo.size>=100)memo.delete(memo.keys().next().value!);memo.set(k,{at:Date.now(),lines:v});} if (!ctl.signal.aborted) setLines(v); })

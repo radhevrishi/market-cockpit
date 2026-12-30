@@ -92,3 +92,17 @@ test('Cancelled reads never start and long rate limits never retry early',async(
    assert.equal(calls,1);
  }finally{globalThis.fetch=original}
 });
+import {disclosed,recover} from '../bets-filings';
+test('Archived evidence expires, cannot leak forward and never upgrades the quantitative score',()=>{
+ const now=Date.parse('2026-12-29');
+ const b={t:'DIFFNKG',qs:[{}, {id:'edge',s:'?'}],yes:2,cats:[]} as unknown as Bet;
+ const result=recover(b,now);
+ assert.equal(result.qs[1].s,'part');assert.equal(result.yes,2);assert.equal(result.cats.length,2);
+ assert.equal(recover(result,now),result);
+ assert.equal(disclosed('DIFFNKG',Date.parse('2026-06-21')).length,0);
+ assert.equal(disclosed('SCPL',Date.parse('2027-03-01')).length,0);
+ for(const t of ['KRISHNADEF','DIFFNKG','SCPL','RATEGAIN','ANTELOPUS']){
+   assert.ok(disclosed(t,now).length);
+   for(const c of disclosed(t,now))assert.equal(catFull(c,now),false);
+ }
+});

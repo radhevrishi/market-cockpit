@@ -12,7 +12,7 @@ export default function ScreenFinder({choices,current,market,title,open,show,qui
   const [stars,setStars]=useState<string[]>([]),[recent,setRecent]=useState<string[]>([]);
   const [q,query]=useState(''),[group,filter]=useState('All'),[error,warn]=useState(false);
   const ref=useRef<HTMLDialogElement>(null),input=useRef<HTMLInputElement>(null);
-  useEffect(()=>{setStars(load(market+'-stars'));setRecent(load(market+'-recent'))},[market]);
+  useEffect(()=>{const timer=setTimeout(()=>{setStars(load(market+'-stars'));setRecent(load(market+'-recent'))},0);return ()=>clearTimeout(timer)},[market]);
   useEffect(()=>{
     const el=ref.current;
     if(!el||!open)return;
