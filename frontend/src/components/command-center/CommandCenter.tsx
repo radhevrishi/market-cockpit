@@ -439,15 +439,21 @@ export default function CommandCenter() {
   }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker]);
   useEffect(() => {
     if (!poolKey) return;
-    let stop = false;
-    const load = () => {
-      const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
-      fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
-        if (!stop && j?.quotes) setLive({ key: `${m}|${poolKey}`, q: j.quotes, at: j.asOf });
-      }).catch(() => { /* keep the last prices */ });
+    let stop = false, inFlight=false;
+    const controller=new AbortController();
+    const s = poolKey.split(',').map((t) => `${m}:${t}`).join(',');
+    const load = async () => {
+      if(stop||inFlight)return;
+      inFlight=true;
+      try{
+        const r=await fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});
+        const j=r.ok?await r.json():null;
+        if(!stop && j?.quotes)setLive({key:`${m}|${poolKey}`,q:j.quotes,at:j.asOf});
+      }catch{ /* retain the last quotes and timestamp */ }
+      finally{inFlight=false}
     };
     const off = pollWhenVisible(load, () => (marketOpen(m, new Date()) ? 60_000 : 600_000), { runImmediately: true });
-    return () => { stop = true; off(); };
+    return () => { stop = true; controller.abort(); off(); };
   }, [poolKey, m]);
   const liveNow = live && live.key === `${m}|${poolKey}` ? live : null;
   const freshQuotes=useMemo(()=>{
@@ -458,7 +464,7 @@ export default function CommandCenter() {
     }
     return fresh;
   },[ctx.now,open,liveNow]);
-  const ranked=useMemo(()=>convergence&&evidence&&rows?rankConvergence(rows,ctx,evidence,freshQuotes):[],[convergence,evidence,rows,ctx,freshQuotes]);
+  const ranked=useMemo(()=>convergence&&evidence&&rows&&Object.keys(freshQuotes).length?rankConvergence(rows,ctx,evidence,freshQuotes):candidates,[convergence,evidence,rows,ctx,freshQuotes,candidates]);
   const convergenceOf=useMemo(()=>new Map(ranked.map(c=>[c.row.t,c])),[ranked]);
 
   const result = useMemo(() => {
@@ -529,6 +535,7 @@ export default function CommandCenter() {
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
   const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
+  const vcpPending=useMemo(()=>new Set(vcpNeed.slice(0,200)),[vcpNeed]);
   const vcpLive = useVcpLive(vcpNeed, m, 200);
   const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; Bo: number | null; live: boolean } | null => {
     const a = r as any;
@@ -663,7 +670,8 @@ export default function CommandCenter() {
   };
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
-    const txt = sorted.map((r) => `${pre}${r.t}`).join(',');
+    const txt = sorted.filter(selectable).map((r) => `${pre}${r.t}`).join(',');
+    if(!txt)return;
     if (!navigator.clipboard?.writeText) { window.prompt('Copy these symbols',txt); return; }
     void navigator.clipboard.writeText(txt).then(()=>{ setCopied(true); setTimeout(()=>setCopied(false),1500); },()=>{window.prompt('Copy these symbols',txt);});
   };
@@ -760,9 +768,12 @@ export default function CommandCenter() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [commoditiesMode, sorted, m, ranks, buyOf, businessOf, tableVolume, volumeReports, volumeCut, ibdLeaders, ibdReference, marketRowsByTicker]);
   const buckets = ['Risk','Aligned','Demand','Incomplete'];
-  const totals = [0,0,0,0];
-  for (const row of reviewRows) {const i=buckets.indexOf(focusOf(row));if(i>=0)totals[i]++}
-  const priceAt = liveNow ? `live prices ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  const totals=useMemo(()=>{
+    const counts=[0,0,0,0];
+    for(const row of reviewRows){const i=['Risk','Aligned','Demand','Incomplete'].indexOf(focusOf(row));if(i>=0)counts[i]++}
+    return counts;
+  },[reviewRows]);
+  const priceAt = liveNow ? `quotes as of ${new Date(liveNow.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : snap?.builtAt ? `screener built ${new Date(snap.builtAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 
   return (
     <div ref={rootRef} className={`mc-mchart mc-cc ${workspaceThemeClass(light, true)}`} style={fitH ? { height: fitH } : undefined}>
@@ -956,7 +967,7 @@ export default function CommandCenter() {
                         {researchLens&&(()=>{const rs=research.byTicker.get(tickerKey(r.t)),s=supportEvidence(r);return rsLens?<><td className="n">{rs?.rs1w??'—'}</td><td className="n" title={rs?rsWhy(rs).join('; '):''}>{rs?.rs4w??'—'}</td><td className="n" title="Median relative strength rank of the industry, from RS Scanner">{rs?.grpRank??'—'}</td></>:<><td className="n">{s?.stopMa??'—'} {pct(s?.pivotD)}</td><td className="n">{s?.riskPct?.toFixed(1)??'—'}</td></>})()}
                         <td className="n">{(() => { const b = buyOf.get(r.t); return b ? <span className="mc-cc-buy" style={{ background: BUY_COLOR[b.grade] }} title={`${b.verdict}\n${b.pattern ? b.pattern + '\n' : ''}${partsText(b.parts)}${b.cap ? '\n' + b.cap : ''}\n+ ${b.plus.join('; ') || '—'}\n− ${b.minus.join('; ') || '—'}`}>{b.score}</span> : '—'; })()}</td>
                         <td className="n">{(()=>{const v=volumeOf(r);return v?<b title={v.source+' · through '+v.asOf+(v.delayed?' · delayed':'')} style={{color:v.score>=70?'#15803d':v.score<45?'#dc2626':'#b45309'}}>{v.score}/100{v.delayed?'*':''}{'venue' in v && v.venue && <small> · {v.venue}</small>}</b>:<span className="dim" title={tableVolume[r.t]?.warnings[0] ?? (missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Reading completed daily chart bars' : 'No recent verified volume score. Select this stock to check its chart evidence.')}>{missingVolume.includes(r.t) && !(r.t in tableVolume) ? 'Loading…' : 'N/A'}</span>})()}</td>
-                        <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpNeed.indexOf(r.t)<200;const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
+                        <td className="n">{(()=>{const c=ctrOf(r);if(!c){const lv=vcpLive.get(r.t);const pending=!vcpLive.has(r.t)&&vcpPending.has(r.t);const why=lv?.verdict||'No base to read (a new high in the last 3 weeks, or too little history)';return <span className="dim" title={pending?'Working out from the daily chart…':why}>{pending?'…':/no base in the last 3 months|new high/i.test(why)?'running, no base':'no base'}</span>;}const fp=fin(c.T)&&c.T>=2&&fin(c.W)?`${c.W}-week base · ${c.T} contractions · deepest ${Math.round(c.D1??0)}% → last ${Math.round(c.DL??0)}%`:'no shrinking pullbacks';const tip=`Contraction (VCP) Score ${c.s}/100 · ${fp}${fin(c.Tp)?` · ${c.Tp>0?c.Tp+'% above':Math.abs(c.Tp)+'% below'} the pivot ${c.Pv}`:''}${fin(c.Vd)?` · volume ${c.Vd}× the pre-base level`:''}${fin(c.Bo)?` · at new highs: broke out of this base ${c.Bo===0?'today':c.Bo+' sessions ago'}`:''}${c.live?' · worked out now from the chart':''} · A 80+ (3+ contractions) · B 65+ · C 50+ · under 50 = not a VCP`;if(c.s<50)return <span className="dim" title={tip}>no VCP <small>{c.s}</small>{fin(c.Bo)?<small> · out</small>:null}</span>;return <b title={tip} style={{color:c.s>=80?'#15803d':c.s>=65?'#16a34a':'#b45309'}}>{c.s}{fin(c.T)&&c.T>=2?<small style={{fontWeight:500}}> · {c.T} contr.</small>:null}{fin(c.Bo)?<small style={{fontWeight:500}}> · out</small>:null}</b>})()}</td>
                         <td className="n" title={(businessOf.get(r.t)?.checks??[]).map(c=>c.name+': '+(c.pass===null?'unknown':c.pass?'pass':'fail')).join('\n')}>{businessOf.get(r.t)?.score??'—'}</td>
                         <td className="n"><ForensicChip f={readForensic(r, m)} words={false} /></td>
                         {(['year', 'three'] as const).map((span) => { const c = cpCell(r, span); return <td key={span} className={`n${c.tone === 'none' ? ' dim' : ''}`} title={c.tip} style={{ color: CP_COLOR[c.tone] }}>{c.text}</td>; })}
