@@ -10,6 +10,7 @@ import {partition,summary,lane,lanes,projectStats,projectsOf} from '@/lib/decisi
 import {useReviewPins} from '@/lib/use-review-pins';
 import { hurdle, nearPivot, refreshMs } from '@/lib/review-tools';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {entryRange,riskBlock} from '@/lib/bets-risk';
 import { above200, DEAD, HAND, missing, OWN_KEY, QUESTIONS, signalNow, STAGES, waitFor, withMarks, type Bet, type BetMarket, type BetsAnswer, type Group, type OwnMark, type OwnMarks, type QId, type St } from '@/lib/bets';
 import { RESULTS_CSS } from '@/components/results/results-css';
 import { useKept } from '@/lib/use-kept';
@@ -30,7 +31,7 @@ const SHOWS: Array<[Show, string]> = [['all', 'All companies'], ['cat', 'With a 
 const sg = (v: number | null | undefined) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : Math.abs(v).toFixed(1)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
 const cap = (v: number | null, m: BetMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
-const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
+const px = (v: number | null | undefined, m: BetMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: 2 })}`);
 const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 const checkedAt:Partial<Record<BetMarket,number>>={};
@@ -112,14 +113,14 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     <div>
       <h3>The chart</h3>{qs('chart')}
       <h3>Entry plan</h3>
-      {c?.entry && c.base && !['reset','avoid'].includes(lane(b,m)) && c.entry.trigger<=c.entry.to ? <><dl className="rb-kv num">
+      {c?.entry && c.base && !['reset','avoid'].includes(lane(b,m)) && !riskBlock(c) && entryRange(c.entry) ? <><dl className="rb-kv num">
         <dt>Price now</dt><dd>{px(c.c, m)}</dd>
         <dt>Pivot ({c.base.name.toLowerCase()})</dt><dd>{px(c.base.pivot, m)}</dd>
-        {(c.setup === 'RETEST' || c.setup === 'EMA50') && <><dt>Buy above the high of that day</dt><dd>{px(c.entry.trigger, m)}</dd></>}<dt>Buy only up to</dt><dd>{px(c.entry.to, m)}</dd>
+        {(c.setup === 'RETEST' || c.setup === 'EMA50') && <><dt>Buy above the high of that day</dt><dd>{px(c.entry.trigger, m)}</dd></>}<dt>Buy only up to</dt><dd>{px(entryRange(c.entry)!.to, m)}</dd>
         <dt>Stop, low of the four days before</dt><dd className={c.entry.risk > 8 ? 'dn' : ''}>{px(c.entry.stop, m)} ({c.entry.risk}%)</dd>
-        <dt>Position at 0.5% risk</dt><dd>{c.entry.risk > 8 ? 'none, stop too far' : `${c.entry.size}% of your money`}</dd>
+        <dt>Position at trigger · 0.5% risk</dt><dd>{c.entry.risk > 8 ? 'none, stop too far' : `${c.entry.size}% of your money`}</dd>
         <dt>Volume Score</dt><dd>{c.sig?.score ?? '–'}</dd>
-      </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">No valid plan for this setup.</p>}
+      </dl><p className="sm mut" style={{ margin: '0 0 12px' }}>{c.setup === 'FORMING' ? 'The stop will move with the days before the breakout. ' : ''}Without a signal this is a plan, not an order.</p></> : <p className="sm">{riskBlock(c) || 'No valid plan for this setup.'}</p>}
       {c && <><h3>If you own it</h3><p className="sm" style={{ margin: '0 0 12px' }}>Exit line now: {c.line.ema}-day average at {px(c.line.v, m)}, price {sg(c.line.pct)} from it.{c.ext >= 25 ? ' More than 25% above the 200-day average, so the faster line counts.' : ''} The Exits page watches it with your sell rule.</p></>}
     </div>
     <div>
@@ -140,14 +141,14 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
 }
 
 function CatCell({ b }: { b: Bet }) {
-  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No dated event found' : 'None found yet'}</b>{b.read ? 'Open the row to see where we looked.' : 'Its own papers are not read yet.'}</span>;
+  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No rule match' : 'Coverage incomplete'}</b>{b.read ? 'Open the row to see where we looked.' : 'Some papers could not be verified.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
   return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
 function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
   const live = c?.base && c.toPivot != null && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
-  const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
+  const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(entryRange(c!.entry)?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
   const ten = <span className="bt-t"><Strip b={b} own={own} /><span className="sm mut">{b.yes} of 10 yes{miss.length ? `. Missing: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` +${miss.length - 4}` : ''}` : ''}</span></span>;
   const ch = sig ? <span className="num bt-p"><b className="up">now</b></span> : <span className="num bt-p" title={b.chance ? `${b.chance.state}: ${pc(b.chance.p20)} of ${b.chance.n.toLocaleString('en-US')} past cases gave an entry signal within 20 trading days${b.chance.p60 != null ? `, ${b.chance.p60}% within 60` : ''}.` : 'Too few past cases.'}><b>{b.chance ? pc(b.chance.p20) : '–'}</b>{b.chance?.p60 != null && <span className="mut sm">{pc(b.chance.p60)} in 60</span>}</span>;
   return <div>
@@ -222,11 +223,11 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     ['checked','Companies checked',d.scored,'see who is in and who is out']
   ];
   const bySymbol=useMemo(()=>new Map(full.bets.map(b=>[b.t,b])),[full]);
-  const lookup=useMemo(()=>new Map(d.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[d]);
+  const lookup=useMemo(()=>new Map(full.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[full]);
   const absent=pins.filter(t=>!bySymbol.has(t));
 
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
-    ['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No catalyst found',b=>!b.cats.length],
+    ['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
     ['New plant on file',b=>projectsOf(b).length>0],['Plant delayed',b=>projectStats(b).delayed>0],['Profit is cash, return 18%+',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3x even if the P/E falls to 25',b=>(b.mult?.stress??0)>=3],['One-time gain in the profit',b=>!!b.fig.once],['Papers not read yet',b=>!b.read]
   ],[]);
@@ -261,7 +262,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   return <>
     <style>{BX+evidenceCSS}</style>
     <ReviewBoundary label="AI review of the list"><OverallReview key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
-    <details className="bx-each"><summary>Read the papers of every company one by one with AI</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={d.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
+    <details className="bx-each"><summary>Detailed AI review · all {full.bets.length} listed companies</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
     <div className="bx-line" role="group" aria-label="200-day EMA"><button aria-pressed={line==='above'} onClick={()=>setLine('above')}>Above the 200-day EMA · {over.length}</button><button aria-pressed={line==='all'} onClick={()=>setLine('all')}>All listed · {full.bets.length}</button>
       <span className="sm mut">{line==='above'?`${full.bets.length-over.length} companies closed below the line, or have too little price history, and are hidden.`:'Companies below their 200-day EMA are shown too.'}</span></div>
     <div className="eb-kpis" role="group" aria-label="Screen totals">

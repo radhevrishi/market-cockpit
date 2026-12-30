@@ -24,7 +24,7 @@ const SERIOUS = /\bpassed away|\bdeceased\b|\bsad demise\b|\bauditors?\b[^.]{0,6
 export function noticesOf(raw: readonly Raw[], today: string): string[] {
   const from = new Date(Date.parse(today) - SERIOUS_DAYS * 864e5).toISOString().slice(0, 10), kinds = new Set<string>(), out: string[] = [];
   for (const x of raw) {
-    if (!x?.own || typeof x.text !== 'string' || (x.d && x.d < from)) continue;
+    if (!x?.own || typeof x.text !== 'string' || (x.d && (x.d < from || x.d > today || !Number.isFinite(Date.parse(x.d))))) continue;
     const part = x.text.replace(/\s+/g, ' ').split(/(?<=[a-z\d]{2}[.;!?])\s+(?=[A-Z“"])/).find((p) => SERIOUS.test(p) && !/\bstep(?:s|ped)? down from (?:his|her|the|their) board\b/i.test(p)); if (!part) continue;
     const kind = (part.match(SERIOUS)![0].match(/passed away|deceased|demise|auditor|resign|step|another provider|warning letter|going concern/i)?.[0] ?? '').toLowerCase().replace(/deceased|demise/, 'passed away').replace('step', 'resign');
     if (kinds.has(kind)) continue; kinds.add(kind); out.push(`${clip(part.replace(/^[“"]/, ''), 240)}${x.d ? ` (filed ${x.d})` : ''}`);
@@ -42,7 +42,7 @@ export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
     `${b.t}: ${b.n}. ${b.ind ?? 'industry not known'}. Market value ${b.mc == null ? 'not known' : m === 'IN' ? `₹${Math.round(b.mc)} Cr` : `$${Math.round(b.mc)}M`}.`,
     `Answers: ${b.qs.map((q) => `${QUESTIONS.find((z) => z.id === q.id)!.short} ${WORD[q.s]}`).join(', ')}. Must-haves met: ${b.core} of ${CORE.length}.`,
     `Latest quarter against a year ago: sales ${pc(f.sales)}, profit per share ${f.low ? 'from a very small base' : pc(f.eps)}. P/E ${f.pe == null ? 'not known' : Math.round(f.pe)}. Return on capital ${pc(f.roce).replace('+', '')}. Cash from operations to profit ${n1(f.cash)}. Debt to equity ${n1(f.debt)}. Accounts score ${n1(f.fsc)} of 100.${f.once ? ' WARNING: net profit is above operating profit, a one-time gain or tax credit helps it, so the P/E looks too low.' : ''}`,
-    b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E, ${b.mult.stress}x if the P/E falls to 25.` : 'Five-year arithmetic: not possible.',
+    b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E, ${b.mult.stress}x at an exit P/E capped at 25.` : 'Five-year arithmetic: not possible.',
     `Chart: ${waitFor(b)}${c?.toPivot != null && c.base ? ` ${c.base.name}, ${Math.abs(c.toPivot)}% ${c.toPivot < 0 ? 'below' : 'above'} the buy point.` : ''}`,
   ];
   if (b.cats.length) L.push(`Events on file: ${b.cats.slice(0, deep ? 3 : 1).map((x) => `${clip(x.t, deep ? 260 : 130)} (${[catWhen(x), sizeWord(x), x.done ? null : 'still to come'].filter(Boolean).join(', ')})`).join(' | ')}`);
@@ -56,7 +56,7 @@ export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
 export function docsOf(b: Bet, raw: readonly Raw[], n: number, from: number): Doc[] {
   const seen = new Set<string>(), all = [...b.cats.map((c) => ({ text: c.t, d: c.d, src: c.src, url: c.url, own: c.own })), ...raw]
     .filter((x) => x?.own && typeof x.text === 'string' && x.text.trim().length >= 40 && !NOTICE.test(x.text))
-    .map((x) => ({ ...x, text: clip(x.text, 300) })).filter((x) => { const k = x.text.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 34); if (seen.has(k)) return false; seen.add(k); return true; });
+    .map((x) => ({ ...x, text: clip(x.text, 300) })).filter((x) => { const k = x.text.toLowerCase().replace(/\s+/g,' ').trim(); if (seen.has(k)) return false; seen.add(k); return true; });
   const late = (a: { d: string | null }, z: { d: string | null }) => String(z.d ?? '').localeCompare(String(a.d ?? '')), warn = all.filter((x) => RISK.test(x.text)).sort(late).slice(0, Math.floor(n / 3)), w = new Set(warn);
   const good = all.filter((x) => !w.has(x)).sort((a, z) => Number(EVENT.test(z.text)) - Number(EVENT.test(a.text)) || late(a, z)).slice(0, n - warn.length);
   return [...good, ...warn].map((x, i) => ({ id: from + i, text: x.text, d: x.d ?? null, src: x.src, url: x.url && /^https?:\/\//i.test(x.url) ? x.url : null }));
@@ -66,7 +66,7 @@ export function packs(bets: readonly Bet[], raws: Record<string, { raw: Raw[] }>
   const ok = bets.filter((b) => b.co !== 'fail' && above200(b)), cat = (b: Bet) => ({ yes: 2, part: 1, no: 0, '?': 0 })[b.qs.find((q) => q.id === 'edge')?.s ?? '?'];
   const deep = new Set([...ok].sort((a, b) => b.core - a.core || cat(b) - cat(a) || b.yes - a.yes || a.t.localeCompare(b.t)).slice(0, DEEP).map((b) => b.t));
   let id = 1;
-  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), docs = d ? docsOf(b, raws?.[b.t]?.raw ?? [], PER, id) : [], notice = noticesOf(raws?.[b.t]?.raw ?? [], today), weak = b.core < MIN_CORE; id += docs.length; return { t: b.t, facts: `${factsOf(b, m, d)}${notice.length ? `\nSERIOUS NOTICE: ${notice.join(' | ')}` : ''}${weak ? '\nNOT FOR BEST: too few must-haves met.' : ''}`, docs, notice, weak }; });
+  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), raw=raws?.[b.t]?.raw, available=Array.isArray(raw)?raw.filter(x=>x&&(!x.d||(Number.isFinite(Date.parse(x.d))&&x.d<=today))):[], docs = docsOf(b,available,d?PER:2,id), notice = noticesOf(available,today), weak = b.core < MIN_CORE; id += docs.length; return { t: b.t, facts: `${factsOf(b, m, d)}${notice.length ? `\nSERIOUS NOTICE: ${notice.join(' | ')}` : ''}${weak ? '\nNOT FOR BEST: too few must-haves met.' : ''}`, docs, notice, weak }; });
 }
 /** good companies and near entries: each is chosen or named with a reason */
 export const mustSay = (bets: readonly Bet[], p: readonly Pack[], m: BetMarket): string[] => { const on = new Set(p.map((x) => x.t)); return bets.filter((b) => on.has(b.t) && (b.core === CORE.length || isClose(b, m))).map((b) => b.t).slice(0, MAX_OUT); };

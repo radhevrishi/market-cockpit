@@ -1,4 +1,5 @@
 'use client';
+import {riskBlock} from '@/lib/bets-risk';
 import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
 import {catalystStatus,fiveYears,lane,projectStats,projectsOf} from '@/lib/decision-review';
 import {catName,catWhen,sizeWord} from '@/lib/bets-catalyst';
@@ -32,7 +33,7 @@ export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
     {stats.count>0&&<small>{stats.count} plant project{stats.count===1?'':'s'}{stats.known?', '+stats.utilisation+' used':''}</small>}</div>
     <div><b>{c?.base?.name||'No base'} {c?.base&&'· '+money(c.base.pivot)}</b>
     <small>{c?.base&&c.toPivot!=null?Math.abs(c.toPivot)+'% '+(c.toPivot<0?'below':'above')+' the buy point':''}{c?.base&&c.toPivot!=null&&c.sig?.score!=null?' · ':''}{c?.sig?.score!=null?'Volume '+c.sig.score+' of 100':''}</small>
-    <span className={slot==='reset'||slot==='avoid'?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
+    <span className={slot==='reset'||slot==='avoid'||riskBlock(c)?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
     {slot==='ready'&&c?.entry&&<small>Trigger {money(c.entry.trigger)} · Stop {money(c.entry.stop)} ({c.entry.risk}%)</small>}</div>
     <div><b>{five?five.big:'Five years: not known'}</b>
     {five&&<small>{five.small}</small>}

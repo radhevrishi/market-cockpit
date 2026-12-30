@@ -40,7 +40,7 @@ export function distance(px?:number|null,average?:number|null){
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];
-  if(!c)return b.read?'No dated event found':'Papers not read yet';
+  if(!c)return b.read?'No rule match':'Coverage incomplete';
   if(c.sum)return 'Total of a period';
   if(!c.done)return 'Still to come';
   if(c.told)return 'Told in a call, date not given';
