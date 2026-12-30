@@ -75,7 +75,7 @@ async function build(m:BookMarket){
   const notices=noticesOf(lines,at);
   const plans=(projects.get(t)??[]).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
   const gap=!notices.length&&!plans.length&&isTop(r.tier)&&!facts.some(f=>f.patterns.length)?gaps[0]:undefined;
-  rows.push({t,notices:notices.slice(0,10),projects:plans,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
+  rows.push({t,pledge:m==='IN'?r.l?.pl??null:null,forensic:r.l?.fsc??null,de:r.l?.de??null,notices:notices.slice(0,10),projects:plans,facts,dated,undated,expired,accel:salesAcceleration(r.sq),cash:r.cash,roce:r.l?.roce??null,url:r.url&&/^https?:\/\//i.test(r.url)?r.url:null,gap});
   if(rows.length%40===0)await yieldToServer();
  }
  const eligible=rows.filter(r=>r.gap);
