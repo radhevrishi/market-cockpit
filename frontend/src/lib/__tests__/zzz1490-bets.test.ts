@@ -79,7 +79,7 @@ test('zzz1492: profit from a tiny year before is not evidence, sales decide', ()
 });
 test('zzz1492: tailwind is measured, two of three; a weak industry never fails a company', () => {
   const th = (x: object) => ({ name: 'Machinery', structural: false, flow: false, x3: -4, g: 14, gAll: 14, label: 'Machinery', ...x }), a = (x: object) => answer(mk({}, { theme: th(x) }));
-  assert.equal(s(a({}), 'theme'), 'part'); assert.equal(s(a({ g: 20, flow: true }), 'theme'), 'yes'); assert.equal(s(a({ structural: true, flow: true }), 'theme'), 'yes');
+  assert.equal(s(a({}), 'theme'), 'part'); assert.equal(s(a({ g: 20, flow: true, x3: 5 }), 'theme'), 'yes'); assert.equal(s(a({ structural: true, flow: true, x3: 5 }), 'theme'), 'yes'); assert.equal(s(a({ g: 20, flow: true }), 'theme'), 'part', 'a group behind the index does not count');
   const w = a({ g: 2 }); assert.equal(s(w, 'theme'), 'no'); assert.equal(w.co, 'pass');
 });
 test('zzz1492: change is read from the figures', () => {

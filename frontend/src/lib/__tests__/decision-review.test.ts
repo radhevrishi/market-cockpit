@@ -36,9 +36,9 @@ test('Project coverage retains a reported zero and later project delays',()=>{
 test('Cumulative orders, future capacity and unknown valuation are distinct',()=>{
   const b=sample({});
   b.cats=[{sum:true,done:true}] as Bet['cats'];
-  assert.equal(catalystStatus(b),'Period total');
+  assert.equal(catalystStatus(b),'Total of a period');
   b.cats=[{done:false}] as Bet['cats'];
-  assert.equal(catalystStatus(b),'Planned');
+  assert.equal(catalystStatus(b),'Still to come');
   b.fig={pe:null,g5:25} as Bet['fig'];
   assert.equal(annualHurdleGap(b),null);
   b.fig.pe=50;

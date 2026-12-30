@@ -2,13 +2,13 @@ import type { Bet, BetMarket } from './bets';
 import { isClose, signalNow } from './bets';
 
 export const lanes = [
-  ['ready','Core + chart','Four company gates and three chart gates passed'],
-  ['signal','Signal only','Check the base, trend and company gaps first'],
-  ['near','Setting up','Historical signal frequency clears the screen threshold'],
-  ['quality','Core passed','Wait for the chart to confirm'],
-  ['study','Research','More company evidence needed'],
-  ['reset','Reset','Failed, rejected, extended or heavy selling'],
-  ['avoid','Company failed','A chart signal cannot override a company failure'],
+  ['ready','Buy signal','The four must-haves and all three chart checks are met'],
+  ['signal','Signal, with gaps','The chart gives an entry, but a company check, the trend or the base is still open'],
+  ['near','Close to an entry','Charts like this gave an entry signal far more often than usual'],
+  ['quality','Good company, no entry yet','The four must-haves are met. Wait for the chart'],
+  ['study','Proof missing','At least one of the four must-haves is not proven yet'],
+  ['reset','Chart broken or too late','The breakout failed, the price ran too far or it fell on heavy volume. Wait for a new base'],
+  ['avoid','Company fails','A good chart does not help when a company check says no'],
 ] as const;
 export type Lane = typeof lanes[number][0];
 export function lane(b:Bet,m:BetMarket): Lane {
@@ -30,16 +30,21 @@ export function annualHurdleGap(b:Bet){
   if(pe==null||pe<=0||g==null||!Number.isFinite(pe*3)||!Number.isFinite(g))return null;
   return g-100*((3*pe/Math.min(25,pe))**0.2-1);
 }
+/** the five-year arithmetic in one plain line; it says the same as the 3x answer */
+export function fiveYears(b:Bet){
+  const x=b.mult,pe=b.fig.pe; if(!x||pe==null)return null;
+  return pe>25?{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}, ${x.stress}x if it falls to 25`}:{big:x.same+'x',small:`in 5 years at today’s P/E of ${Math.round(pe)}`};
+}
 export function distance(px?:number|null,average?:number|null){
   return px!=null && px>0 && average!=null && average>0 && Number.isFinite(px*100/average) && Number.isFinite(average) ? (px-average)*100/average:null;
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];
-  if(!c)return b.read?'No rule match':'Evidence pending';
-  if(c.sum)return 'Period total';
-  if(!c.done)return 'Planned';
-  if(c.told)return 'Event date unclear';
-  return c.own?'Company reported':'External report';
+  if(!c)return b.read?'None found':'Papers not read yet';
+  if(c.sum)return 'Total of a period';
+  if(!c.done)return 'Still to come';
+  if(c.told)return 'Told in a call, date not given';
+  return c.own?'Reported by the company':'Reported by others';
 }
 
 export function partition(rows:Bet[],m:BetMarket){

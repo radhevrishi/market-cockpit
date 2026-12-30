@@ -1,43 +1,44 @@
 'use client';
 import {CORE,QUESTIONS,waitFor,type Bet,type BetMarket} from '@/lib/bets';
-import {annualHurdleGap,catalystStatus,lane,projectStats,projectsOf} from '@/lib/decision-review';
+import {catalystStatus,fiveYears,lane,projectStats,projectsOf} from '@/lib/decision-review';
 import {catName,catWhen,sizeWord} from '@/lib/bets-catalyst';
 
 const pct=(v:number|null|undefined)=>v==null?'—':(v>0?'+':'')+v+'%';
 export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
   b:Bet;m:BetMarket;open:boolean;expand:()=>void;pinned:boolean;pin:()=>void;chosen:boolean;full:boolean;toggle:()=>void;
 }){
-  const c=b.ch,cat=b.cats[0],slot=lane(b,m),gap=annualHurdleGap(b),stats=projectStats(b);
+  const c=b.ch,cat=b.cats[0],slot=lane(b,m),five=fiveYears(b),stats=projectStats(b);
   const x=b.fig;
   const chart=b.qs.filter(q=>['trend','base','break'].includes(q.id)&&q.s==='yes').length;
   const next=CORE.filter(id=>!b.qs.some(q=>q.id===id&&q.s==='yes')).map(id=>QUESTIONS.find(q=>q.id===id)?.short);
   const money=(v:number|undefined)=>v==null?'—':(m==='IN'?'₹':'$')+v.toLocaleString(m==='IN'?'en-IN':'en-US',{maximumFractionDigits:2});
-  const label=slot==='reset'||slot==='avoid'?waitFor(b):c?.buy==='yes'&&slot==='signal'&&c.baseState==='yes'&&c.trend==='yes'?'Chart confirmed. Company checks remain.':waitFor(b);
+  const label=slot==='reset'||slot==='avoid'?waitFor(b):c?.buy==='yes'&&slot==='signal'&&c.baseState==='yes'&&c.trend==='yes'?'Chart is ready. A company check is still open.':waitFor(b);
   return <article className="eb-row" data-ticker={b.t} data-market={m}>
     <div><button className="eb-name" aria-expanded={open} onClick={expand}>{b.t} {open?'−':'+'}</button>
-    <small>{b.n}</small><small>{b.theme||b.ind} · {b.mc==null?'—':m==='IN'?'₹'+Math.round(b.mc).toLocaleString('en-IN')+' Cr':'$'+Math.round(b.mc)+'M'}</small>
+    <small>{b.n}</small><small>{b.theme||b.ind} · {b.mc==null?'—':m==='IN'?'₹'+Math.round(b.mc).toLocaleString('en-IN')+' Cr':'$'+Math.round(b.mc).toLocaleString('en-US')+'M'}</small>
     <div className="eb-actions"><button aria-label={'Pin '+b.t} aria-pressed={pinned} onClick={pin}>{pinned?'★':'☆'}</button>
     <button disabled={full&&!chosen} aria-pressed={chosen} onClick={toggle}>{chosen?'− Compare':'+ Compare'}</button>
     <a href={'/command-center?market='+m+'&symbol='+encodeURIComponent(b.t)}>Chart ↗</a></div></div>
-    <div><b>Core {b.core}/4 · Chart {chart}/3</b>
+    <div><b>Must-haves {b.core} of 4 · Chart {chart} of 3</b>
       <div className="eb-bars">{b.qs.map(q=>{
         const title=QUESTIONS.find(a=>a.id===q.id)?.short+' · '+q.s;
         return <span key={q.id} data-s={q.s} aria-label={title} title={title}>{q.s==='yes'?'✓':q.s==='no'?'×':q.s==='part'?'~':'?'}</span>
       })}</div>
-      <small>{next.length?'Check '+next.join(', '):'Core checks passed'} · {b.yes}/10 yes</small>
-      <small>Sales {pct(x.sales)} · EPS {x.low?'low base':pct(x.eps)}</small></div>
+      <small>{next.length?'Not proven: '+next.join(', '):'All four must-haves met'} · {b.yes} of 10 yes</small>
+      <small>Quarter: sales {pct(x.sales)}, profit a share {x.low?'from a low base':pct(x.eps)}</small></div>
     <div><b>{cat?catName(cat):catalystStatus(b)}</b>
     {cat&&<><small>{catalystStatus(b)} · {catWhen(cat)}</small><span className="eb-clip" title={cat.t}>{cat.t}</span>
     <small>{[cat.amt,sizeWord(cat)].filter(Boolean).join(' · ')} {cat.url&&/^https?:\/\//.test(cat.url)&&<a href={cat.url} target="_blank" rel="noopener noreferrer">Source ↗</a>}</small></>}
-    {stats.count>0&&<small>{stats.count} project{stats.count===1?'':'s'} · Utilisation {stats.known?stats.utilisation:'unknown'}</small>}</div>
+    {stats.count>0&&<small>{stats.count} plant project{stats.count===1?'':'s'}{stats.known?', '+stats.utilisation+' used':''}</small>}</div>
     <div><b>{c?.base?.name||'No base'} {c?.base&&'· '+money(c.base.pivot)}</b>
-    <small>{c?.toPivot!=null?'vs pivot '+pct(c.toPivot)+' · ':''}Vol. score {c?.sig?.score??'—'}</small>
+    <small>{c?.base&&c.toPivot!=null?Math.abs(c.toPivot)+'% '+(c.toPivot<0?'below':'above')+' the buy point':''}{c?.base&&c.toPivot!=null&&c.sig?.score!=null?' · ':''}{c?.sig?.score!=null?'Volume '+c.sig.score+' of 100':''}</small>
     <span className={slot==='reset'||slot==='avoid'?'eb-warn':''}>{slot==='avoid'?'Company failed a required check.':label}</span>
     {slot==='ready'&&c?.entry&&<small>Trigger {money(c.entry.trigger)} · Stop {money(c.entry.stop)} ({c.entry.risk}%)</small>}</div>
-    <div><b>{b.mult?b.mult.stress.toFixed(1)+'×':'—'} <small style={{display:'inline'}}>5Y stress</small></b>
-    <small>EPS assumption {x.g5==null?'—':x.g5+'%'}</small>
-    <small className={gap!=null&&gap<0?'eb-warn':''}>{gap==null?'3× gap unknown':Math.abs(gap).toFixed(1)+' pp '+(gap>=0?'above':'below')+' 3× hurdle'}</small>
-    <small>ROCE {x.roce==null?'—':x.roce+'%'} · Cash {x.cash==null?'—':x.cash.toFixed(2)+'×'}</small>
+    <div><b>{five?five.big:'Five years: not known'}</b>
+    {five&&<small>{five.small}</small>}
+    {x.g5!=null&&<small>if profit a share grows {x.g5}% a year ({x.g5Src==='guided'?'guidance':'recent pace'})</small>}
+    {x.once&&<small className="eb-warn">A one-time gain lifts the profit, so the P/E looks too low</small>}
+    <small>Return on capital {x.roce==null?'—':Math.round(x.roce)+'%'} {x.cash==null?'':' · cash '+x.cash.toFixed(1)+' per 1 of profit'}</small>
     <button className="eb-more" onClick={expand} aria-expanded={open}>{open?'Close':'Evidence'} {open?'↑':'↓'}</button></div>
   </article>
 }

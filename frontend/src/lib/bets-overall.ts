@@ -1,0 +1,100 @@
+// zzz1503 — ONE AI REVIEW OF THE WHOLE LIST (owner, 30 Dec 2026: "have ai for overall and not for single companies"). Pure part: what the model gets,
+// what it must file, and the check of its answer. Rules:
+//  · Every listed company goes in with the same figures and answers; the strongest also with their own filing sentences.
+//  · The model orders and explains. It gives no probability, no score, no price and no order to buy; what the chart waits for comes from the site's rules.
+//  · Nothing is shown unchecked: the company must be on the list, the quote must stand in its own papers, and a sentence with a figure that is not
+//    in the data the model got is taken out.
+import { CORE, QUESTIONS, waitFor, type Bet, type BetMarket } from './bets';
+import { catWhen, sizeWord, type Raw } from './bets-catalyst';
+
+export const OVERALL_V = 'bets-overall-1', MAX_BEST = 8, MAX_OUT = 8, DEEP = 32, TOOL = 'file_review';
+export const overallKey = (m: BetMarket) => `bets-overall:v1:${m}`;
+export interface Doc { id: number; text: string; d: string | null; src: string; url: string | null }
+export interface Pack { t: string; facts: string; docs: Doc[] }
+export interface Best { t: string; n: string; why: string; risk: string; prove: string; quote: { text: string; d: string | null; src: string; url: string | null } | null }
+export interface Overall { v: string; market: BetMarket; /** the list it read */ boardAt: string; session: string | null; at: string; listed: number; deep: number; overall: string; best: Best[]; out: Array<{ t: string; n: string; why: string }>; dropped: number; usd: number | null; model: string | null; /** names of the review before */ was: { session: string | null; best: string[] } | null }
+
+const EVENT = /\b(order|contract|commission|capacity|commercial production|approval|approved|acquir|plant|facility|new product|launch|customer|margin|guidance|expect|utili[sz]ation)\w*/i;
+const RISK = /\b(auditor|resign|delay|postpone|slow|decline|decrease|lower|headwind|pressure|tariff|litigation|warrant|preferential|dilut|pledge|default|loss|concentrat|shortage|impair)\w*/i;
+const pc = (v: number | null | undefined) => (v == null ? 'not known' : `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10}%`);
+const n1 = (v: number | null | undefined) => (v == null ? 'not known' : String(Math.round(v * 100) / 100));
+const WORD = { yes: 'yes', part: 'partly', no: 'NO', '?': 'not known' } as const;
+const clip = (s: string, n: number) => { const x = s.replace(/\s+/g, ' ').trim(); if (x.length <= n) return x; const c = x.slice(0, n); return c.slice(0, Math.max(c.lastIndexOf(' '), n - 30)); };
+
+/** the figures and answers of one company, the same for all */
+export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
+  const f = b.fig, c = b.ch, L: string[] = [
+    `${b.t}: ${b.n}. ${b.ind ?? 'industry not known'}. Market value ${b.mc == null ? 'not known' : m === 'IN' ? `₹${Math.round(b.mc)} Cr` : `$${Math.round(b.mc)}M`}.`,
+    `Answers: ${b.qs.map((q) => `${QUESTIONS.find((z) => z.id === q.id)!.short} ${WORD[q.s]}`).join(', ')}. Must-haves met: ${b.core} of ${CORE.length}.`,
+    `Latest quarter against a year ago: sales ${pc(f.sales)}, profit per share ${f.low ? 'from a very small base' : pc(f.eps)}. P/E ${n1(f.pe)}. Return on capital ${pc(f.roce)}. Cash from operations to profit ${n1(f.cash)}. Debt to equity ${n1(f.debt)}. Accounts score ${n1(f.fsc)} of 100.${f.once ? ' WARNING: net profit is above operating profit, a one-time gain or tax credit helps it, so the P/E looks too low.' : ''}`,
+    b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E, ${b.mult.stress}x if the P/E falls to 25.` : 'Five-year arithmetic: not possible.',
+    `Chart: ${waitFor(b)}${c?.toPivot != null && c.base ? ` ${c.base.name}, ${Math.abs(c.toPivot)}% ${c.toPivot < 0 ? 'below' : 'above'} the buy point.` : ''}`,
+  ];
+  if (b.cats.length) L.push(`Events on file: ${b.cats.slice(0, deep ? 3 : 1).map((x) => `${clip(x.t, deep ? 220 : 130)} (${[catWhen(x), sizeWord(x), x.done ? null : 'still to come'].filter(Boolean).join(', ')})`).join(' | ')}`);
+  if (deep) for (const q of b.qs.slice(0, 7)) { const l = q.lines.filter((x) => x.s !== 'yes' || q.id === 'growth' || q.id === 'cash').slice(0, 3).map((x) => clip(x.t, 170)); if (l.length) L.push(`${QUESTIONS.find((z) => z.id === q.id)!.short}: ${l.join(' | ')}`); }
+  return L.join('\n');
+}
+/** the few sentences of its own papers that say most: events first, then warnings, newest first */
+export function docsOf(b: Bet, raw: readonly Raw[], n: number, from: number): Doc[] {
+  const seen = new Set<string>(), all = [...b.cats.map((c) => ({ text: c.t, d: c.d, src: c.src, url: c.url, own: c.own })), ...raw]
+    .filter((x) => x?.own && typeof x.text === 'string' && x.text.trim().length >= 40 && !/trading window|newspaper|intimation|closure pursuant/i.test(x.text))
+    .map((x) => ({ ...x, text: clip(x.text, 300) })).filter((x) => { const k = x.text.slice(0, 60).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const late = (a: { d: string | null }, z: { d: string | null }) => String(z.d ?? '').localeCompare(String(a.d ?? '')), warn = all.filter((x) => RISK.test(x.text)).sort(late).slice(0, Math.floor(n / 3)), w = new Set(warn);
+  const good = all.filter((x) => !w.has(x)).sort((a, z) => Number(EVENT.test(z.text)) - Number(EVENT.test(a.text)) || late(a, z)).slice(0, n - warn.length);
+  return [...good, ...warn].map((x, i) => ({ id: from + i, text: x.text, d: x.d ?? null, src: x.src, url: x.url && /^https?:\/\//i.test(x.url) ? x.url : null }));
+}
+/** Every company without a failed answer. The strongest by the site's answers also with their own sentences. In alphabetical order, so that a place on the page is no hint. */
+export function packs(bets: readonly Bet[], raws: Record<string, { raw: Raw[] }> | null, m: BetMarket): Pack[] {
+  const ok = bets.filter((b) => b.co !== 'fail'), cat = (b: Bet) => ({ yes: 2, part: 1, no: 0, '?': 0 })[b.qs.find((q) => q.id === 'edge')?.s ?? '?'];
+  const deep = new Set([...ok].sort((a, b) => b.core - a.core || cat(b) - cat(a) || b.yes - a.yes || a.t.localeCompare(b.t)).slice(0, DEEP).map((b) => b.t));
+  let id = 1;
+  return [...ok].sort((a, b) => a.t.localeCompare(b.t)).map((b) => { const d = deep.has(b.t), docs = d ? docsOf(b, raws?.[b.t]?.raw ?? [], 6, id) : []; id += docs.length; return { t: b.t, facts: factsOf(b, m, d), docs }; });
+}
+export const packText = (p: readonly Pack[]) => p.map((x) => `### ${x.facts}${x.docs.length ? `\nOwn papers:\n${x.docs.map((d) => `[${d.id}] ${d.d ?? 'undated'} ${d.src}: ${d.text}`).join('\n')}` : ''}`).join('\n\n');
+
+export const SYSTEM = `You compare a list of small and mid-sized listed companies for an investor who looks for businesses that can multiply over about five years. You get the same figures and rule answers for every company, and sentences from the company's own papers for the strongest.
+Work in this order. First weigh the serious candidates against each other in "weighed". Then file "best": the 5 to ${MAX_BEST} strongest, best first. File fewer when fewer deserve it.
+What counts, in this order: a real change in the business that its own papers show (new capacity that is running, a new product or customer, better margins); growth that comes from the business and not from a one-time gain or a tiny base; profit that becomes cash and a good return on capital; little debt and clean accounts; a price that leaves room even if the P/E falls. A company with an unanswered must-have can be on the list only when the reason is strong, and then the open point must be named in "risk". A good chart never makes a weak company good.
+Compare: "why" must say what this company has that the others do not. Use plain, simple English and short full sentences. No jargon, no abbreviations such as pp, bps or YoY.
+Use only figures from the data, exactly as given; never work out new ones. Say when something is a plan. Give no probability, no score, no price target, no advice to buy or sell, and do not describe the chart.
+"quote" is copied word for word from the numbered paper named in "source" of the same company and supports "why". When no paper supports it, use source 0 and an empty quote.
+"out" names up to ${MAX_OUT} companies that look good at first sight but did not make it, each with the one deciding reason.`;
+const str = { type: 'string' }, obj = (p: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(p), properties: p });
+export const SCHEMA = obj({
+  weighed: { type: 'array', items: obj({ ticker: str, for: str, against: str }), description: 'The 12 to 16 serious candidates, a few words for and against each' },
+  best: { type: 'array', items: obj({ ticker: str, why: { ...str, description: 'At most 320 characters' }, risk: { ...str, description: 'The main risk, at most 220 characters' }, prove: { ...str, description: 'What the company must show next, at most 160 characters' }, source: { type: 'integer' }, quote: { ...str, description: '20 to 240 characters, copied exactly' } }) },
+  out: { type: 'array', items: obj({ ticker: str, why: { ...str, description: 'At most 180 characters' } }) },
+  overall: { ...str, description: 'Two or three sentences on the list as a whole: what the best share and where the list is weak' },
+});
+export const bodyOf = (p: readonly Pack[], fence: (s: string) => string) => ({ model: 'claude-haiku-4-5-20251001', max_tokens: 6000, system: SYSTEM, messages: [{ role: 'user' as const, content: `${p.length} companies.\n${fence(packText(p))}` }], tools: [{ name: TOOL, description: 'File the comparison of the whole list', input_schema: SCHEMA }], tool_choice: { type: 'tool', name: TOOL } });
+
+const NUM = /\d[\d,]*(?:\.\d+)?/g, val = (s: string) => Number(s.replace(/,/g, ''));
+/** Keeps only sentences whose figures stand in the source (rounding allowed; whole numbers up to 10 are ordinary words). */
+export function checked(text: unknown, source: string, max: number): { t: string; cut: number } {
+  if (typeof text !== 'string') return { t: '', cut: 0 };
+  const has = (source.match(NUM) ?? []).map(val), parts = text.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z₹$“"])/), keep = parts.filter((p) => (p.match(NUM) ?? []).every((x) => { const v = val(x), k = 10 ** (x.split('.')[1]?.length ?? 0); return (Number.isInteger(v) && v <= 10 && k === 1) || has.some((h) => h === v || Math.round(h * k) === Math.round(v * k)); }));
+  const out: string[] = []; for (const p of keep) { if (out.join(' ').length + p.length > max && out.length) break; out.push(p); }
+  return { t: clip(out.join(' '), max + 60), cut: parts.length - keep.length };
+}
+const flat = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+/** The model's answer against the list and the papers it was given. */
+export function verifyOverall(input: any, p: readonly Pack[], bets: readonly Bet[]): Pick<Overall, 'best' | 'out' | 'overall' | 'dropped'> {
+  const pack = new Map(p.map((x) => [x.t, x])), bet = new Map(bets.map((b) => [b.t, b])), T = (v: unknown) => String(v ?? '').trim().toUpperCase(), used = new Set<string>(), best: Best[] = [], out: Overall['out'] = [];
+  const textOf = (x: Pack) => `${x.facts}\n${x.docs.map((d) => `${d.d ?? ''} ${d.text}`).join('\n')}`; let dropped = 0;
+  for (const r of Array.isArray(input?.best) ? input.best : []) {
+    const t = T(r?.ticker), x = pack.get(t), b = bet.get(t); if (!x || !b || used.has(t) || best.length >= MAX_BEST) { dropped++; continue; }
+    const src = textOf(x), why = checked(r.why, src, 360), risk = checked(r.risk, src, 260), prove = checked(r.prove, src, 200); dropped += why.cut + risk.cut + prove.cut;
+    // a choice without a reason or without a risk is not a choice
+    if (!why.t || !risk.t) { dropped++; continue; }
+    const d = x.docs.find((z) => z.id === r.source), q = typeof r.quote === 'string' ? r.quote.trim() : '', ok = !!d && q.length >= 20 && q.length <= 300 && flat(d.text).includes(flat(q));
+    if (q && !ok) dropped++;
+    used.add(t); best.push({ t, n: b.n, why: why.t, risk: risk.t, prove: prove.t, quote: ok ? { text: q, d: d!.d, src: d!.src, url: d!.url } : null });
+  }
+  for (const r of Array.isArray(input?.out) ? input.out : []) {
+    const t = T(r?.ticker), x = pack.get(t), b = bet.get(t); if (!x || !b || used.has(t) || out.length >= MAX_OUT) continue;
+    const why = checked(r.why, textOf(x), 220); dropped += why.cut; if (why.t) { used.add(t); out.push({ t, n: b.n, why: why.t }); }
+  }
+  // figures about the list as a whole were not given, so a sentence with one is not kept, except a figure of a named company
+  const o = checked(input?.overall, p.map(textOf).join('\n'), 480); dropped += o.cut;
+  return { best, out, overall: o.t, dropped };
+}

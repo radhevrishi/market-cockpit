@@ -6,7 +6,7 @@ import ReviewBoundary from '@/components/ReviewBoundary';
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
 import CheckedCompanies from './CheckedCompanies';
-import {partition,summary,lane,lanes,projectStats,projectsOf,annualHurdleGap} from '@/lib/decision-review';
+import {partition,summary,lane,lanes,projectStats,projectsOf} from '@/lib/decision-review';
 import {useReviewPins} from '@/lib/use-review-pins';
 import { hurdle, nearPivot, refreshMs } from '@/lib/review-tools';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -17,6 +17,7 @@ import { BETS_CSS } from './bets-css';
 import { catName, catWhen, sizeWord } from '@/lib/bets-catalyst';
 import { chanceStudy } from '@/lib/bets-chance';
 import dynamic from 'next/dynamic';
+const OverallReview=dynamic(()=>import('./OverallReview'));
 const AIReview=dynamic(()=>import('./AIReview'));
 const BetsProof=dynamic(()=>import('./BetsProof').then(x=>x.BetsProof),{loading:()=> <div role="status">Loading study…</div>});
 const BetsRules=dynamic(()=>import('./BetsProof').then(x=>x.BetsRules));
@@ -139,7 +140,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
 }
 
 function CatCell({ b }: { b: Bet }) {
-  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No rule match' : 'Coverage incomplete'}</b>{b.read ? 'Check available sources in Evidence.' : 'Some papers may be missing.'}</span>;
+  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'None found' : 'None found yet'}</b>{b.read ? 'Open the row to see where we looked.' : 'Its own papers are not read yet.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
   return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
@@ -166,11 +167,11 @@ function Comparison({items,m,remove}:{items:Bet[];m:BetMarket;remove:(t:string)=
   const measures:[string,(b:Bet)=>string][]=[
     ['Company',b=>b.co],['Catalyst',b=>b.cats[0]?catName(b.cats[0]):'—'],
     ['Stage',b=>b.stage?STAGES[b.stage]:'—'],['Sales growth',b=>sg(b.fig.sales)],
-    ['EPS growth',b=>b.fig.low?'Low base':sg(b.fig.eps)],['ROCE',b=>num(b.fig.roce,'%')],
-    ['CFO / PAT',b=>b.fig.cash?.toFixed(2)??'—'],['Debt / equity',b=>b.fig.debt?.toFixed(2)??'—'],
+    ['Profit a share',b=>b.fig.low?'Low base':sg(b.fig.eps)],['Return on capital',b=>num(b.fig.roce,'%')],
+    ['Cash per 1 of profit',b=>b.fig.cash?.toFixed(2)??'—'],['Debt / equity',b=>b.fig.debt?.toFixed(2)??'—'],
     ['P/E now',b=>num(b.fig.pe,'×')],['Exit P/E',b=>b.fig.pe&&b.fig.pe>0?num(Math.min(ceiling,b.fig.pe),'×'):'—'],
-    ['Required EPS CAGR',b=>num(hurdle(b.fig.pe,target,years,Math.min(ceiling,b.fig.pe??0)),'%')],
-    ['5Y EPS assumption',b=>num(b.fig.g5,'%')],['Stop distance',b=>num(b.ch?.entry?.risk,'%')],
+    ['Growth a year needed',b=>num(hurdle(b.fig.pe,target,years,Math.min(ceiling,b.fig.pe??0)),'%')],
+    ['Growth used for five years',b=>num(b.fig.g5,'%')],['Stop distance',b=>num(b.ch?.entry?.risk,'%')],
     ['Assumption source',b=>b.fig.g5Src==='guided'?'Guidance-based':b.fig.g5Src==='pace'?'Recent pace':'—'],
     ['Projects',b=>String(projectStats(b).count)],['First project stage',b=>b.plant?.stage||'—'],['First project capex',b=>b.plant?.amount||'—'],
     ['First project size',b=>b.plant?.size||'—'],['Known utilisation',b=>projectStats(b).utilisation],
@@ -212,22 +213,19 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const [pinned,onlyPins]=useState(false);
   const totals=useMemo(()=>summary(d.bets,m),[d,m]);
   const cards:[string,string,number,string][]=[
-    ['ready','Core + chart',totals.ready,'4 core + 3 chart checks'],
-    ['close','Closest setups',totals.close,totals.signals+' with an entry signal'],
+    ['ready','Buy signal',totals.ready,'must-haves and chart met'],
+    ['close','Closest to an entry',totals.close,totals.signals+' with a signal today'],
     ['cat','With a catalyst',totals.cat,'of '+d.bets.length+' listed'],
-    ['checked','Companies checked',d.scored,'See included and excluded']
+    ['checked','Companies checked',d.scored,'see who is in and who is out']
   ];
   const bySymbol=useMemo(()=>new Map(d.bets.map(b=>[b.t,b])),[d]);
   const lookup=useMemo(()=>new Map(d.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[d]);
   const absent=pins.filter(t=>!bySymbol.has(t));
-  const plants=useMemo(()=>d.bets.flatMap(projectsOf),[d]);
-  const multi=d.bets.some(b=>b.projects!=null);
 
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
-    ['Catalyst passed',b=>b.qs[1].s==='yes'],['Partial evidence',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
-    ['Plant tracked',b=>projectsOf(b).length>0],['Utilisation known',b=>projectStats(b).known>0],['Utilisation missing',b=>projectStats(b).known<projectStats(b).count],
-    ['Delay recorded',b=>projectStats(b).delayed>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
-    ['3× hurdle covered',b=>(annualHurdleGap(b)??-Infinity)>=0],['Volume unconfirmed',b=>b.ch?.sig?.ok===false],['Papers pending',b=>!b.read]
+    ['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No catalyst found',b=>!b.cats.length],
+    ['New plant on file',b=>projectsOf(b).length>0],['Plant delayed',b=>projectStats(b).delayed>0],['Profit is cash, return 18%+',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
+    ['3x even if the P/E falls to 25',b=>(b.mult?.stress??0)>=3],['One-time gain in the profit',b=>!!b.fig.once],['Papers not read yet',b=>!b.read]
   ],[]);
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
@@ -243,7 +241,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
     const out=d.bets.map(b=>withMarks(b,own.own[m+":"+b.t])).filter(b=>linked?b.t.toUpperCase()===linked:
       (!metric||(metric==='cat'?b.cats.length>0:metric==='close'?['signal','near'].includes(lane(b,m)):metric==='ready'?lane(b,m)==='ready':true))&&(!pinned||pins.includes(b.t))&&(!theme||(b.theme||b.ind)===theme)&&(!s||lookup.get(b.t)?.includes(s))
       && (show==='all'||(show==='cat'?b.cats.length>0:show==='pass'?b.co==='pass':show==='up'?b.ch?.trend==='yes':show==='early'?b.stage===3||b.stage===4:nearPivot(b.ch?.setup,b.ch?.toPivot))));
-    const value=(b:Bet)=>order==='gap'?annualHurdleGap(b):order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
+    const value=(b:Bet)=>order==='sales'?b.fig.sales:order==='roce'?b.fig.roce:order==='cash'?b.fig.cash:order==='stress'?b.mult?.stress:order==='risk'?b.ch?.entry?.risk:order==='yes'?b.yes:null;
     if(order!=='default')out.sort((a,b)=>{const x=value(a),y=value(b);return x==null?(y==null?0:1):y==null?-1:order==='risk'?x-y:y-x});
     return out;
   },[d,m,own.own,linked,metric,pinned,pins,theme,s,lookup,show,order]);
@@ -259,47 +257,48 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
-    <ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={d.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary>
+    <ReviewBoundary label="AI review of the list"><OverallReview key={m+d.at} d={d} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
+    <details className="bx-each"><summary>Read the papers of every company one by one with AI</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={d.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
     <div className="eb-kpis" role="group" aria-label="Screen totals">
       {cards.map(([id,label,value,caption])=><button type="button" key={id} aria-pressed={metric===id} onClick={()=>{clear();setMetric(metric===id?'':id)}}>
         <small>{label} ↗</small><strong>{value.toLocaleString('en-US')}</strong><span>{caption}</span>
       </button>)}
     </div>
     {metric&&<div className="bx-line" role="status"><strong>{cards.find(c=>c[0]===metric)?.[1]}</strong>
-      {metric==='ready'&&!totals.ready?'No company cleared all four core checks plus trend, base and entry.':metric==='close'?'Signals and developing setups shown separately. Failed breakouts excluded.':metric==='cat'?'Includes partial and planned catalysts. Check timing and source.':metric==='checked'?'Search the screening results below.':'All seven gates passed.'}
+      {metric==='ready'&&!totals.ready?'No company meets the four must-haves and all three chart checks today.':metric==='close'?'Failed breakouts are left out.':metric==='cat'?'Small and planned events are included. Look at the date and the source.':metric==='checked'?'Search the companies below.':'All seven checks are met.'}
       <button onClick={clear}>Show all listed</button></div>}
     {metric==='checked'?<CheckedCompanies d={d} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false)}}/>:<>
 
     {error&&<p role="alert">Browser storage unavailable. Pins could not be saved.</p>}
     {!linked&&<><div className="eb-lanes" role="group" aria-label="Review stage">
       <button aria-pressed={!section} onClick={()=>setSection('')}>All results<b>{scoped.length}</b></button>
-      {GROUPS.map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{groups[g.id].length}</b></button>)}</div>
-    <div className="bx-line"><button aria-pressed={!classic} onClick={()=>setClassic(false)}>Evidence</button><button aria-pressed={classic} onClick={()=>setClassic(true)}>Original list</button>
+      {GROUPS.filter(g=>section===g.id||groups[g.id].length>0).map(g=><button key={g.id} data-lane={g.id} title={g.what} aria-pressed={section===g.id} onClick={()=>setSection(section===g.id?'':g.id)}>{g.name}<b>{groups[g.id].length}</b></button>)}</div>
+    <div className="bx-line"><button aria-pressed={!classic} onClick={()=>setClassic(false)}>Evidence</button><button aria-pressed={classic} onClick={()=>setClassic(true)}>With chances</button>
     <button aria-pressed={pinned} onClick={()=>{onlyPins(!pinned);setSection('')}}>★ Pinned · {pins.length}</button>
-    <span className="mut sm">{multi?'Projects':'Prior snapshot · first project only'} · {plants.length} tracked · {plants.filter(p=>p.use!=null).length} with utilisation · {plants.filter(p=>p.delays>0).length} with delay records</span></div>
-    {pinned&&absent.length>0&&<div className="bx-line">Outside this session’s list {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
-    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Outside this session’s Bets list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
-    <details><summary style={{cursor:"pointer"}}>Theme breadth · {theme||themes.length+" groups"}</summary><div className="bx-line"><strong>Theme breadth</strong><span className="sm mut">Listed companies only · teal = company passes · grey = remaining</span>
+    </div>
+    {pinned&&absent.length>0&&<div className="bx-line">Not on today’s list: {absent.map(t=><a key={t} href={'/command-center?market='+m+'&symbol='+encodeURIComponent(t)}>{t} ↗</a>)}</div>}</>}{own.failed&&<p role="alert">Browser storage unavailable. Copy your latest edits before continuing.</p>}
+    {linked?<div className="bx-line"><strong>{linked} · {rows.length?'Company evidence':'Not on today’s list'}</strong><button onClick={clear}>Show all companies</button></div>:<>
+    <details><summary style={{cursor:"pointer"}}>Themes · {theme||themes.length+" groups"}</summary><div className="bx-line"><span className="sm mut">The bar shows how many of the listed companies meet all must-haves.</span>
       <select aria-label="Theme or industry" value={theme} onChange={e=>setTheme(e.target.value)}><option value="">All themes and industries</option>{themes.map(([k,v])=><option key={k} value={k}>{k} ({v.count})</option>)}</select></div>
     <div className="bx-themes">{themes.slice(0,6).map(([k,v])=><button key={k} aria-pressed={theme===k} onClick={()=>setTheme(theme===k?'':k)}><strong>{k}</strong>
-      <span><i style={{width:100*v.pass/v.count+'%',background:'#13877d'}}/></span><small>{v.pass}/{v.count} pass · {v.cat} with catalysts</small></button>)}</div></details>
+      <span><i style={{width:100*v.pass/v.count+'%',background:'#13877d'}}/></span><small>{v.pass} of {v.count} meet the must-haves, {v.cat} with a catalyst</small></button>)}</div></details>
     <div className="bx-line"><input style={{minWidth:0,flex:"1 1 190px",padding:8,borderRadius:7,border:"1px solid #879cab66"}} type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Company, industry, catalyst" aria-label="Find a company"/>
       <select value={show} onChange={e=>setShow(e.target.value as Show)} aria-label="Which companies">{SHOWS.map(([id,t])=><option key={id} value={id}>{t}</option>)}</select>
-      <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Original order'],['gap','3× gap ↓'],['yes','Yes answers ↓'],['sales','Sales growth ↓'],['roce','ROCE ↓'],['cash','Cash conversion ↓'],['stress','5Y stressed multiple ↓'],['risk','Stop distance ↑']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
-      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} · sorted within groups</span></div>
-    <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k],i)=><button key={k} aria-pressed={lens.includes(k)} onClick={()=>{setSection('');setLens(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k])}}>{k} · {counts[i]}</button>)}</div></>}
+      <select aria-label="Sort within each group" value={order} onChange={e=>setOrder(e.target.value)}>{[['default','Site order'],['yes','Most yes answers'],['sales','Sales growth'],['roce','Return on capital'],['cash','Profit that becomes cash'],['stress','Five years, P/E falls to 25'],['risk','Nearest stop']].map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
+      <button onClick={clear}>Reset filters</button><span role="status">{rows.length} of {d.bets.length} shown</span></div>
+    <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k],i)=>(counts[i]>0||lens.includes(k))&&<button key={k} aria-pressed={lens.includes(k)} onClick={()=>{setSection('');setLens(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k])}}>{k} · {counts[i]}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
     {!rows.length&&!linked&&<p>No companies match these filters. Reset filters to see the full list.</p>}
-    {!classic&&<p className="mut sm">Core = growth, trust, cash and the 3× test. Chart = trend, base and entry. The 5-year scenario caps exit P/E at the lower of 25 and current P/E. Gap uses the rounded EPS assumption. Missing figures show as —.</p>}
+    {!classic&&<p className="mut sm">The four must-haves are growth, trust, cash and the 3x test. The five-year figure is arithmetic, not a forecast. A dash means that we do not have the figure.</p>}
     {classic && st && <p className="sm bt-exp"><b>Chance</b> is how often a share in the same chart position gave an entry signal within 20 trading days, measured on {st.shares} companies since 2023 (usual: {st.all20}%). It is not the chance of a profit: {st.after['60'].up}% of those entries were higher after 60 days, against {st.after['60'].upAll}% of all shares. The chart gives a price and a stop, the company has to earn the gain.</p>}
     <div className="bt-leg"><span>Ten answers per company: {QUESTIONS.slice(0, 7).map((x) => x.short).join(', ')} | {QUESTIONS.slice(7).map((x) => x.short).join(', ')}.</span><span className="bt-s"><i data-s="yes">✓</i>yes <i data-s="part">~</i>partly <i data-s="no">✕</i>no <i data-s="?">?</i>not known</span></div>
     <div className="rb-tbl">
       {classic&&<div className="bt-g rb-hd"><span>Company</span><span>Chance, 20 days</span><span>Chart now</span><span>Catalyst</span><span>Company answers, chart answers</span><span className="c2">Sales</span><span className="c2">Profit a share</span></div>}
       {GROUPS.map((g) => { if(section&&section!==g.id)return null;const list = groups[g.id], n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || lens.length || metric || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
-        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'No matches. Historical chart rules coincided on 20 of 2,890 breakouts in the reference study.'}</div>}
+        {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: in the test all rules met on only 20 of 2,890 breakouts.'}</div>}
         {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div>
           <EvidenceRow b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
           {open===b.t&&<Detail b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}

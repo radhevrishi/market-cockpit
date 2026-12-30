@@ -32,7 +32,7 @@ export interface Plant { stage: string; amount: string | null; size: string | nu
 export interface Bet {
   t: string; n: string; ind: string | null; mc: number | null; px: number | null; chg: number | null; adv: number | null;
   g: Group; qs: Q[]; yes: number; co: 'pass' | 'open' | 'fail'; /** yes answers among growth, trust, cash and triple */ core: number; /** 1–6, his transformation stages; null = no proof on file */ stage: number | null; stageWhy: string | null;
-  theme: string | null; fig: { sales: number | null; eps: number | null; roce: number | null; cash: number | null; debt: number | null; fsc: number | null; pe: number | null; /** profit growth comes from a tiny year before */ low: boolean; g5: number | null; g5Src: 'guided' | 'pace' | null };
+  theme: string | null; fig: { sales: number | null; eps: number | null; roce: number | null; cash: number | null; debt: number | null; fsc: number | null; pe: number | null; /** net profit above operating profit: a one-time gain or tax credit helps */ once?: boolean; /** profit growth comes from a tiny year before */ low: boolean; g5: number | null; g5Src: 'guided' | 'pace' | null };
   /** price multiple after five years at an unchanged P/E, and if the P/E falls to 25 */ mult: { same: number; stress: number } | null;
   /** what happened or is announced, best first */ cats: Cat[]; /** the company's own papers were read */ read: boolean;
   /** measured chance of an entry signal; null = signal is there, or too few cases */ chance: Chance | null;
@@ -76,6 +76,14 @@ export function growthFor(x: Pick<BetIn, 'guide'>, sales: number | null, eps: nu
   return { v: Math.min(eps, sales > 0 ? sales * 1.5 : sales), src: 'pace' };
 }
 
+/** The group's place in the rotation (now) and its 3 months can differ: both are said, so the line never contradicts itself. */
+export function flowWords(flow: boolean | null | undefined, x3: number | null | undefined): string {
+  if (flow == null) return 'Money flow into the group is not known.';
+  const v = x3 == null ? '' : ` (${sg(x3)} against the index in 3 months)`;
+  if (flow) return x3 != null && x3 < 0 ? `The group has started to turn up, but is still behind the market${v}.` : `The group beats the market${v}.`;
+  return x3 != null && x3 > 0 ? `The group is still ahead of the market${v}, but is losing strength.` : `The group is behind the market${v}.`;
+}
+
 export function answer(x: BetIn): Bet {
   const r = x.r, B = BET_RULES, qs: Q[] = [];
   const sq = num(r.revQYoY), eq = num(r.epsQYoY), st = num(r.revTTMYoY) ?? num(r.revAYoY), et = num(r.epsTTMYoY), roce = num(r.roceTTM ?? r.roceFY), roce0 = num(x.m === 'IN' ? r.roceP : r.roceTTM != null ? r.roceFY : r.roceP),
@@ -87,7 +95,7 @@ export function answer(x: BetIn): Bet {
   const L1: Line[] = T ? [
     { s: T.structural ? 'yes' : 'part', t: `${T.name}: ${T.structural ? 'a long-running spending theme' : 'not one of the long-running spending themes'}.` },
     { s: up == null ? '?' : up >= B.indUp ? 'yes' : 'part', t: up == null ? 'Growth of the industry is not known (too few companies).' : `Its industry${T.label && T.label !== T.name ? ` (${T.label})` : ''}: sales ${sg(T.g!)} in 12 months; the middle industry ${sg(T.gAll!)}.` },
-    { s: T.flow == null ? '?' : T.flow ? 'yes' : 'part', t: T.flow == null ? 'Money flow into the group is not known.' : `${T.flow ? 'The group beats the market' : 'The group is behind the market'}${T.x3 != null ? ` (${sg(T.x3)} against the index in 3 months)` : ''}.` }] : [];
+    { s: T.flow == null ? '?' : T.flow && (T.x3 ?? 0) >= 0 ? 'yes' : 'part', t: flowWords(T.flow, T.x3) }] : [];
   const y1 = L1.filter((l) => l.s === 'yes').length;
   put('theme', L1, 'Who is spending? Look for a customer tender, purchase plan or volumes, and a second source.', !T ? '?' : y1 >= 2 ? 'yes' : y1 === 0 && up != null && up <= -B.indDown && T.flow === false ? 'no' : 'part');
 
@@ -133,6 +141,9 @@ export function answer(x: BetIn): Bet {
   const G = growthFor(x, st, et), g5 = G ? Math.min(G.v, B.maxGrowth) : null, mult = g5 != null && pe != null && pe > 0 ? { same: Math.round((1 + g5 / 100) ** B.years * 10) / 10, stress: Math.round((1 + g5 / 100) ** B.years * Math.min(1, B.stressPe / pe) * 10) / 10 } : null;
   const L7: Line[] = [{ s: grade(g5, (v) => v >= B.need, (v) => v < 12), t: G == null ? 'No growth figure to work with.' : `${G.src === 'guided' ? `The company guides ${x.guide!.text} for ${x.guide!.period}` : `At the pace of the last 12 months: about ${Math.round(g5!)}% a year${G.v > B.maxGrowth ? ` (now ${Math.round(G.v)}%, but we count ${B.maxGrowth}% at most)` : ''}`}; ${B.need}% a year for five years is needed.`, url: G?.src === 'guided' ? x.guide!.url : undefined }];
   if (x.cyclical && G && g5! >= B.need) L7.push({ s: 'part', t: 'Cyclical business: growth at the peak does not last five years.' });
+  // a one-time gain or tax credit lifts the net profit above the operating profit: the P/E looks too low and the growth too high
+  const ps = num(r.ps), nm = pe != null && pe > 0 && ps != null ? (100 * ps) / pe : null, once = nm != null && om != null && nm - om >= 1 && nm >= om * 1.1;
+  if (once) L7.push({ s: 'part', t: `Net profit is ${f1(nm!)}% of sales, more than the operating profit (${f1(om!)}%). A one-time gain, other income or a tax credit helps, so the real P/E is higher.` });
   if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${pe > B.stressPe ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
   else if (pe == null) L7.push({ s: '?', t: 'No P/E: no profit in the last 12 months, or not known.' });
   put('triple', L7, 'Check the growth against plant output, prices and new shares.');
@@ -148,7 +159,7 @@ export function answer(x: BetIn): Bet {
       ...(c.base && c.sell != null ? [{ s: c.sell <= 1 ? 'yes' as const : 'part' as const, t: c.sell <= 1 ? 'Falling days trade less than rising days.' : 'Falling days trade more than rising days.' }] : []),
       ...(c.heavyBreak ? [{ s: 'no' as const, t: `Broke its 20-day low on heavy volume on ${dd(c.heavyBreak)}.` }] : []),
       ...(c.supply != null ? [{ s: 'part' as const, t: `Older buyers wait just above: high of the year ${c.supply}.` }] : [])], undefined, c.baseState);
-    put('break', [{ s: c.buy, t: c.buyWhy }, ...(c.sig ? [{ s: c.sig.ok ? 'yes' as const : 'part' as const, t: `${dd(c.sig.d)}: volume ${c.sig.volX ?? 'not known'}${c.sig.volX != null ? ' times average' : ''}, closed at ${c.sig.close ?? '–'}% of the day's range, Volume Score ${c.sig.score ?? 'missing'}.` }] : [])], undefined, c.buy);
+    put('break', [{ s: c.buy, t: c.buyWhy }, ...(c.sig ? [{ s: c.sig.ok ? 'yes' as const : 'part' as const, t: `${dd(c.sig.d)}: volume ${c.sig.volX ?? 'not known'}${c.sig.volX != null ? ' times average' : ''}, closed at ${c.sig.close ?? '–'}% of the day's range, Volume Score ${c.sig.score ?? 'missing'}.${c.setup !== 'RETEST' && c.setup !== 'EMA50' ? '' : `${(c.sig.volX ?? 1) < 1 ? ' Low volume is normal when a price comes back.' : ''}${(c.sig.close ?? 50) < 40 ? ' It closed in the lower part of the day: a weak sign, so wait for the price to pass the high of that day.' : ''}`}` }] : [])], undefined, c.buy);
   }
 
   const of = (id: QId) => qs.find((q) => q.id === id)!.s, comp = QUESTIONS.filter((q) => q.side === 'company').map((q) => of(q.id));
@@ -156,7 +167,7 @@ export function answer(x: BetIn): Bet {
   const chart = of('trend') === 'yes' && of('base') === 'yes' && of('break') === 'yes';
   const g: Group = co === 'fail' ? 'ignore' : !chart ? 'watch' : co === 'pass' ? 'buy' : 'proof';
   return { t: String(r.t), n: String(r.n || r.t), ind: r.ind ?? r.sec ?? null, mc: num(r.mc), px: num(r.px), chg: num(r.chg), adv: num(r['adv$']), g, qs, yes: qs.filter((q) => q.s === 'yes').length, co, core, stage, stageWhy: x.ladder?.why ?? null, cats: x.cats, read: x.read, chance: chanceOf(x.m, c),
-    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null }, mult, projects:x.projects, plant: x.plant,
+    theme: T?.name ?? null, fig: { sales: sq, eps: eq, roce, cash, debt, fsc, pe, low, g5: g5 == null ? null : Math.round(g5), g5Src: G?.src ?? null, ...(once ? { once } : {}) }, mult, projects:x.projects, plant: x.plant,
     next: x.guide ? { s: '?', t: `${x.guide.metric} ${x.guide.text} for ${x.guide.period}`, url: x.guide.url } : null, ch: c };
 }
 
@@ -185,6 +196,7 @@ export function waitFor(b: Bet): string {
   if (c.setup === 'MISSED') return c.buyWhy;
   if (!c.base) return 'Wait for a new base.';
 
+  if (c.buy === 'yes' && c.trend === 'yes' && c.baseState === 'yes' && (c.setup === 'RETEST' || c.setup === 'EMA50') && c.entry) return `${c.setup === 'RETEST' ? 'Came back to the pivot and held it' : 'Came back to the 50-day average and held it'}. Buy only if it trades above ${c.entry.trigger}, the high of that day.`;
   if (c.buy === 'yes') return c.trend !== 'yes' ? 'Entry signal, but the uptrend is not complete.' : c.baseState !== 'yes' ? (c.dry==null?'Signal only. Base volume history is missing.':c.dry>0.85?'Entry signal, but volume did not dry up in the base.':'Signal only. Falling days carry more volume than rising days.') : c.buyWhy;
   return c.buyWhy;
 }
@@ -203,4 +215,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 7;
+export const BETS_V = 8;

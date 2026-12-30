@@ -214,7 +214,8 @@ async function run(m: BetMarket, deadline: number): Promise<BetsAnswer> {
 const mem = new Map<BetMarket, { at: number; v: BetsAnswer }>();
 export async function readBets(m: BetMarket): Promise<BetsAnswer | null> {
   const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.v;
-  const v = await kvGet<BetsAnswer>(betsKey(m)).catch(() => null);
+  // after a change of the rules the list of the version before stays until the new one is built (zzz1503)
+  const v = (await kvGet<BetsAnswer>(betsKey(m)).catch(() => null)) ?? await kvGet<BetsAnswer>(`bets:v${BETS_V - 1}:${m}`).catch(() => null);
   if(!v || v.market!==m || !Array.isArray(v.bets))return h?.v??null;
   const now=Date.now(),asOf=Math.min(now,Date.parse(v.at));
   const result=m==='IN'?{...v,bets:v.bets.map(b=>recover(b,asOf))}:v;

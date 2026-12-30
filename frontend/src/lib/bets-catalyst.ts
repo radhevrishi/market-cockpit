@@ -5,8 +5,9 @@ import type { BetMarket } from './bets-chart';
 import { orderValue } from './transformational/core';
 import { cleanFilingLine } from './filing-text';
 
-export type CatKind = 'ORDER' | 'PLANT' | 'APPROVAL' | 'DEAL' | 'CONTRACT' | 'PRODUCT' | 'BUYING' | 'GUIDE';
-export const CAT_WORD: Record<CatKind, string> = { ORDER: 'Order', PLANT: 'New capacity', APPROVAL: 'Approval', DEAL: 'Deal', CONTRACT: 'New contract', PRODUCT: 'New product', BUYING: 'Promoters buy', GUIDE: 'Guidance raised' };
+const decodeName = (v: string) => v.replace(/&(?:amp|#0?38);/gi, '&').replace(/&(?:apos|rsquo|#0?39|#8217);/gi, "'").replace(/&quot;/gi, '"').replace(/&nbsp;|&#160;/gi, ' ');
+export type CatKind = 'ORDER' | 'PLANT' | 'APPROVAL' | 'DEAL' | 'CONTRACT' | 'PRODUCT' | 'BUYING' | 'GUIDE' | 'BACKLOG';
+export const CAT_WORD: Record<CatKind, string> = { ORDER: 'Order', PLANT: 'New capacity', APPROVAL: 'Approval', DEAL: 'Deal', CONTRACT: 'New contract', PRODUCT: 'New product', BUYING: 'Promoters buy', GUIDE: 'Guidance raised', BACKLOG: 'Order book' };
 export interface Cat {
   k: CatKind; t: string; /** day it became public */ d: string | null; /** happened, or still to come */ done: boolean;
   /** size against a year of sales (orders), the company's plant (capacity) or its market value (deals), in % */ pct: number | null; of: 'yearly sales' | 'net fixed assets' | 'market value' | 'capacity' | null;
@@ -23,6 +24,8 @@ const NOISE = /\b(audio|recording|visit|one-on-one|investor(?:s)? (?:meet|call|p
 /** Borrowing, buybacks and accounting talk use the same words as a plant or a deal; hopes, history and conversation are no event either. */
 const TALK = /\b(?:amorti[sz]ation|costs? (?:related|associated)|contribution|adjusted EBITDA|net product sales|repurchas\w*|buy-?backs?|borrowing|debt capacity|revolving|credit facilit\w*|(?:financial|funding) capacity|store count|to fund (?:growth|the)|track record|historical\w*|demoneti[sz]e|can (?:double|triple|be|expand|add|increase|do|easily)|may be|might|could|probably|either we|or plan to|is necessary|if (?:we|you|the|there)|let me|let'?s say|you (?:are|have|can|see|will|said|mention\w*)|your|sir|for example|market share|peers?|growers|the industry|I (?:sell|think|told|said|mean|guess|believe)|trillion|Government aims|highest[- ]ever|looking at|would be|kind of|wanted to|what(?:ever|'s)? (?:we|you)|expecting to get|after the scheme|originally|post-acquisition|(?:my|the) question|we (?:are|were) hoping|win rate|medium term|awaits?|(?:are|be) able to (?:acquire|onboard)|by investing in|net cash|cash (?:decreased|increased|used)|utili[sz](?:e|ing|ation)|capacity in place|debt|incorporated in|we finished last year|confident|labou?r costs?|depreciation|arbitrage|discussing|general process|going to be planning|sometime|because of various|has risen from|gone beyond|go beyond|growth priority|core key|capital expenditures? (?:during|for|in|of)|continued to (?:expand|drive|invest)|already on a|activity levels|our increased capacity|costs? increased|we think|obviously|every new|to be filed|out of this|existing facility|supplemental measure|excludes?|footnotes?|purchase order and|solar (?:power )?(?:plants?|units?|project)|roof ?top)\b|\?|\bright[?,.]?\s*$/i;
 const RESULT = /\bvs\.?\s+[$₹]|\ba year ago\b|\byear[- ]over[- ]year\b|\b(?:revenue|sales|PAT|EBITDA|net income|profit)\b[^.;]{0,40}\b(?:up|rose|grew|grows|rises|falls|down|fell|increased|decreased|declined)\b[^.;]{0,20}\d|\b(?:reports?|announces?|released?|approved?)\b[^.;]{0,50}\b(?:results?|quarter(?:ly)?|EPS)\b(?![^;]*[;,] *(?:board|bhuj|plant))|\(un\)?audited/i;
+/** a sample for testing brings no sales yet */
+const TRIAL = /\b(?:prototypes?|samples?|trial|pilot|proto) (?:orders?|contracts?|quantit\w+)\b|\bverbal(?:ly)? (?:win|award|order)/i;
 const NEG = /\b(?:not|never|denied|rejected|terminated|revoked|no (?:new )?(?:orders?|contracts?|approval)|no longer|yet to|delay(?:ed|s)?|deferred|cancel\w*|lost|withdr[ae]w\w*|shifted to|revised (?:to|completion)|postponed|unable|fail(?:ed|s)?)\b/i;
 const SOON = /\b(?:will|would|should be|taken steps to|steps to|adverse observation|to (?:set up|build|begin|start|commence|be|expand|inaugurate|acquire|invest|add|reach|launch)|plans?|planned|planning|expect\w*|propos\w*|intends?|approves?|approved|by (?:Q[1-4]|H[12]|FY|March|June|September|December|20\d\d|end)|under construction|on track|targets?|aims?|upcoming|subject to)\b/i;
 const HAPPENED = /^(?:increased|expanded)\b|\b(?:commencement of|completion of|booked|totall?ed|crossed|began|begins|begun|started|starts|commenced|commences|selected|adopted|commissioned|commissions|completed?|completes|inaugurated|won|wins|secured|secures|bagged|bags|received|receives|gets|got|awarded|signed|signs|launched|launches|acquired|acquires|granted|obtained|doubled|added|adds|operational|raises?d?|becomes?)\b/i;
@@ -99,9 +102,23 @@ const TOTAL = /\border inflows?\b|\byear[- ]to[- ]date\b|\bYTD\b|\bsince the (?:
 const GOT = /\b(?:receiv\w+|gets?|got|granted|secured|obtained|clear(?:ed|s)|approvals? (?:for|from)|adds?|zero observations)\b/i;
 const rupee = (t: string) => t.replace(/\b(?:Rs\.?|INR)\s?(?=\d)/g, '₹');
 const REGULATOR = /\b(?:FDA|EMA|MHRA|CDSCO|DCGI|ANVISA|RDSO|DGCA|CEP)\b/;
+/** "Backlog … $406 million … increased 166% from … a year ago", "backlog growth, up 86% year over year to $5.48 billion": the orders on hand grew. It is a total, so never a full yes by itself. */
+function backlogOf(x: Raw, m: BetMarket): Cat | null {
+  if (!SPOKEN.test(x.src) && !/SEC/i.test(x.src)) return null;
+  // from the word itself to the next bullet or the next mention, so a figure of another line never counts
+  for (const [s] of decodeName(String(x.text || '')).matchAll(/\bbacklog\b(?:(?!\bbacklog\b|[•;]).){10,230}/gi)) {
+    if (!/year[- ](?:over|on)[- ]year|\b(?:prior|previous)[- ]year|\byear ago\b|corresponding period/i.test(s) || /\b(?:decreas|declin|lower|fell|cash|income|revenue|profit|orderbook|fleet)\w*/i.test(s)) continue;
+    const g = [...s.matchAll(/\b(?:up|grew|growth of|increased?(?: of| by)?|rose)\s+(?:by |more than |approximately |about )*(\d{1,3}(?:\.\d+)?)\s?%/gi)].map((q) => +q[1]), top = sums(s, m)[0];
+    if (!g.length || !top || Math.max(...g) < 20) continue;
+    const up = Math.round(Math.max(...g)), amt = m === 'IN' ? '₹' + Math.round(top).toLocaleString('en-IN') + ' Cr' : top >= 1000 ? '$' + (top / 1000).toFixed(1) + 'B' : '$' + Math.round(top) + 'M';
+    return { k: 'BACKLOG', t: `Order backlog up ${up}% on the year before to ${amt}`, d: x.d, done: true, pct: null, of: null, amt, src: x.src, url: x.url, own: x.own, sum: true };
+  }
+  return null;
+}
 export function catOf(x: Raw, m: BetMarket, sales: number | null, mc: number | null, now = Date.now()): Cat | null {
   const spoken = SPOKEN.test(x.src), slide = /presentation/i.test(x.src), glued = slide || /company papers/i.test(x.src), call = /earnings call/i.test(x.src);
-  const t = cleanFilingLine(tidy(rupee(String(x.text || ''))).trim()).replace(LEAD, '').replace(LEAD2, '');
+  const book = backlogOf(x, m); if (book) return book;
+  const t = cleanFilingLine(tidy(rupee(decodeName(String(x.text || '')))).trim()).replace(LEAD, '').replace(LEAD2, '');
   if (t.length < 18 || SPACED.test(t) || (call && / -- |\.\.\./.test(t)) || (!glued && messy(t))) return null;
   for (const p of glued ? pieces(t) : [t]) {
     if ((glued && (messy(p) || (slide && ((p.match(/\d[\d,.]*/g) ?? []).length > 7 || /\bEPS\b|EBITDA|\bCAGR\b|^(?:commissioned|approved|commenced|received|signed) (?:by|with|,)/i.test(p))))) || (spoken && !SPECIFIC.test(p) && !REGULATOR.test(p) && !/\bcompleted (?:the|our|its) [^.;]{0,40}\bacquisition/i.test(p))) continue;
@@ -110,13 +127,13 @@ export function catOf(x: Raw, m: BetMarket, sales: number | null, mc: number | n
   return null;
 }
 /** the shown words end where the statement ends, not in the middle of the next one */
-const ending = (s: string) => clip(s.replace(/\s+·.*$/, '').replace(/\.\s+(?=[a-z]).*$/, '').replace(/,? (?:and (?:I (?:was|am)|there is|we are (?:additionally|confident))|because|so the order|and again|with which confidence|for which customer)\b.*$/i, '').replace(/\b(Acquisition of (?:[A-Z][\w&.-]* ?){1,4}) Acquisition\b.*$/, '$1').replace(/(?:[\s,]+(?:for|of|in|and|to|the|with|which|as|through|we|are|on|at|by|a|providing|including))+…?$/i, '').replace(/[\s.;,:–-]+$/, ''), 210);
+const ending = (s: string) => clip(s.replace(/\s+\S*[A-Za-z]{25,}.*$/, '').replace(/[,-]?\s*(?:a )?(?:Joint Venture|subsidiary) of the Company['’.\s]*$/i, '').replace(/\s+of the Company['’][.\s]*$/i, '').replace(/^([A-Z][^,.]{3,50}), we(?:['’]ve| have) (?:got|received) (?:a |an )?/, '$1: ').replace(/\s+·.*$/, '').replace(/\.\s+(?=[a-z]).*$/, '').replace(/,? (?:and (?:I (?:was|am)|there is|we are (?:additionally|confident))|because|so the order|and again|with which confidence|for which customer)\b.*$/i, '').replace(/\b(Acquisition of (?:[A-Z][\w&.-]* ?){1,4}) Acquisition\b.*$/, '$1').replace(/(?:[\s,]+(?:for|of|in|and|to|the|with|which|as|through|we|are|on|at|by|a|providing|including))+…?$/i, '').replace(/[\s.;,:–-]+$/, ''), 210);
 function one(t: string, x: Raw, m: BetMarket, sales: number | null, mc: number | null, now: number, spoken: boolean, slide: boolean): Cat | null {
   // the first statement that carries an event; the rest of a line ("; board approved results") does not spoil it
   const parts = t.split(/;\s+|(?<=[a-z)%\d]{2}\.)\s+(?=[A-Z])/).flatMap((p) => (NOISE.test(p) || RESULT.test(p) || /\bPAT ₹|\brevenue ₹/i.test(p) ? p.split(/,\s+(?:and\s+)?/) : [p]));
   for (const part of parts) {
     // a fragment after a comma is only shown when it says something by itself
-    if (part.length < 14 || (part.split(' ').length < 5 && !/^[₹$]?[\d,.]+ ?(?:Cr|crores?|million) \w+ expansion/i.test(part)) || (OPEN_MARKET.test(part) && !/promoter/i.test(part)) || NOISE.test(part) || NEG.test(part) || RESULT.test(part) || TALK.test(part) || pastYear(part, now, slide)) continue;
+    if (part.length < 14 || (part.split(' ').length < 5 && !/^[₹$]?[\d,.]+ ?(?:Cr|crores?|million) \w+ expansion/i.test(part)) || (OPEN_MARKET.test(part) && !/promoter/i.test(part)) || NOISE.test(part) || NEG.test(part) || TRIAL.test(part) || RESULT.test(part) || TALK.test(part) || pastYear(part, now, slide)) continue;
     if (spoken && (LEANS.test(part) || HISTORY.test(part))) continue;
     const r = RULES.find(([k, re]) => re.test(part) && !(k === 'APPROVAL' && spoken && !GOT.test(part))); if (!r) continue;
     if (slide && part.slice(0, 110).search(r[1]) < 0) continue;
@@ -147,7 +164,7 @@ export const catBig = (c: Cat) => c.pct != null && c.of != null && c.pct >= BIG[
 const age = (c: Cat, now: number) => (c.d ? (now - Date.parse(c.d.slice(0, 10))) / 86_400_000 : 999);
 /** large, dated and from the company's own paper: the question's "yes" */
 export const catFull = (c: Cat, now: number) => catBig(c) && c.own && c.done && !c.told && !c.sum && age(c, now) >= 0 && age(c, now) <= CAT_DAYS;
-const W: Record<CatKind, number> = { ORDER: 30, PLANT: 28, APPROVAL: 24, DEAL: 18, CONTRACT: 22, PRODUCT: 10, BUYING: 14, GUIDE: 16 };
+const W: Record<CatKind, number> = { ORDER: 30, PLANT: 28, APPROVAL: 24, DEAL: 18, CONTRACT: 22, PRODUCT: 10, BUYING: 14, GUIDE: 16, BACKLOG: 26 };
 const rank = (c: Cat, now: number) => W[c.k] + (catFull(c, now) ? 100 : 0) + (catBig(c) ? (c.sum ? 12 : 30) : 0) + (c.pct != null ? Math.min(c.pct, 100) / 5 : 0) + (c.own ? 8 : 0) + (c.done ? 6 : 0) - Math.min(age(c, now), 400) / 12;
 const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}|\d{2,}/g) ?? []);
 /** Best first; the same story told twice counts once; nothing older than a year. */
@@ -159,7 +176,7 @@ export function catsOf(list: ReadonlyArray<Cat | null>, now = Date.now(), max = 
   }
   return out;
 }
-export const catName = (c: Cat): string => (c.sum ? 'Orders in the period' : CAT_WORD[c.k]);
+export const catName = (c: Cat): string => (c.sum && c.k !== 'BACKLOG' ? 'Orders in the period' : CAT_WORD[c.k]);
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A call or presentation is known by its month only, so no day is shown for it. */
 export const catWhen = (c: Cat): string => (!c.d ? 'Last 7 months' : PAPER.test(c.src) ? `${MON[+c.d.slice(5, 7) - 1]} ${/call/i.test(c.src) ? 'earnings call' : 'presentation'}` : `${+c.d.slice(8, 10)} ${MON[+c.d.slice(5, 7) - 1]}`);

@@ -42,27 +42,27 @@ export default function AIReview({market,at,count,open}:{market:string;at:string
  const n=(state:string)=>rows.filter(r=>r.state===state).length;
  const failed=n('failed'),done=job?.phase==='complete'&&!failed;
  const matches=rows.filter(x=>x.ticker.includes(query.trim().toUpperCase())&&(topic==='All'||topic===x.state||x.findings.some(y=>y.topic===topic)));
- return <section style={{border:'1px solid #97b5df',borderRadius:12,padding:14,marginBlock:12,background:'#f4f8ff',color:'#17375b',overflowWrap:'anywhere'}}>
-   <div className="bx-line"><strong>AI diligence · {market==='IN'?'India':'USA'}</strong>
+ return <section style={{padding:'10px 2px',overflowWrap:'anywhere'}}>
+   <div className="bx-line"><strong>Company by company</strong>
    <button className="rb-b" disabled={!count||!!busy||done||stopping} onClick={()=>act(running?'pause':job?'resume':'start')}>
-   {busy?'Saving…':stopping?'Pausing…':running?'Pause after group':done?'Review complete':job?'Resume · '+(count-rows.length+failed)+' remaining':'AI review all '+count+' companies'}</button>
-   <small>Full listed board, including filtered rows. Uses your AI budget only on request. Up to {Math.ceil(count/3)} model calls in groups of three.</small></div>
-   {error&&<div role="alert">{error} <button disabled={!!busy} onClick={()=>{setError('');reload(x=>x+1)}}>Refresh status</button></div>}
+   {busy?'Saving…':stopping?'Pausing…':running?'Pause':done?'All read':job?'Continue with the other '+(count-rows.length+failed):'Read all '+count+' companies'}</button>
+   <small>Lists hidden points, risks and the next thing to check for each company. It does not compare them; the review above does. Up to {Math.ceil(count/3)} AI requests from your budget, only when you click.</small></div>
+   {error&&<div role="alert">{error} <button disabled={!!busy} onClick={()=>{setError('');reload(x=>x+1)}}>Try again</button></div>}
    {job&&<>
      <progress value={rows.length} max={job.total} style={{width:'100%'}}/>
-     <div role="status">{job.phase} · {rows.length}/{job.total} processed · {n('checked')} reviewed · {n('cached')} reused · {n('missing')} missing documents · {failed} unverified. {job.note}</div>
-     <small>Public excerpts only. Review inferences against the linked sources. Scores are unchanged.</small>
+     <div role="status">{running?'Reading':job.phase==='paused'?'Paused':'Finished'}: {rows.length} of {job.total}. {n('missing')?n('missing')+' without papers. ':''}{failed?failed+' answers did not match the papers. ':''}{job.note}</div>
+     <small>AI reading of the company’s own papers. Check it against the linked source. It changes no answer in the list.</small>
      <div className="bx-line"><input placeholder="Find ticker" aria-label="Find reviewed ticker" value={query} onChange={e=>search(e.target.value)}/>
-       <select aria-label="AI evidence" value={topic} onChange={e=>filter(e.target.value)}>{['All',...topics,'missing','failed','cached','checked'].map(v=><option key={v}>{v}</option>)}</select>
+       <select aria-label="AI evidence" value={topic} onChange={e=>filter(e.target.value)}>{['All',...topics,'missing','failed','cached','checked'].map(v=><option key={v} value={v}>{({missing:'No papers on file',failed:'Did not match',cached:'Read before',checked:'Read now'} as Record<string,string>)[v]??v}</option>)}</select>
        <b>{matches.length} matches</b></div>
-     {matches.slice(0,limit).map(x=><details key={x.ticker} style={{paddingBlock:7,borderTop:'1px solid #d6e0ed'}}>
-       <summary style={{cursor:'pointer'}}><strong>{x.ticker}</strong> · {x.state==='missing'?'No company excerpts':x.state==='failed'?'Unverified response':x.findings.length?x.findings.map(y=>y.topic).join(' · '):'No supported findings'} {x.state==='cached'?' · reused':''}</summary>
-       {x.date&&<small>Reviewed {new Date(x.date).toLocaleString()} </small>}
-       <button className="rb-b" onClick={()=>open(x.ticker)}>Open evidence ↗</button>
+     {matches.slice(0,limit).map(x=><details key={x.ticker} style={{paddingBlock:7,borderTop:'1px solid var(--mc-border, rgba(128,140,160,.35))'}}>
+       <summary style={{cursor:'pointer'}}><strong>{x.ticker}</strong> · {x.state==='missing'?'No papers on file':x.state==='failed'?'Answer did not match the papers':x.findings.length?x.findings.map(y=>y.topic).join(' · '):'Nothing proven found'} </summary>
+       {x.date&&<small>Read {new Date(x.date).toLocaleString()} </small>}
+       <button className="rb-b" onClick={()=>open(x.ticker)}>Open the company</button>
        {x.findings.map(y=><div key={y.topic} style={{marginBlock:9}}><b>{y.topic}</b><div>{y.analysis}</div>
-       {y.citation&&<small>“{y.citation.quote}” · {y.citation.date||'Undated'} · {y.citation.url?<a href={y.citation.url} target="_blank" rel="noopener noreferrer">{y.citation.src} ↗</a>:y.citation.src}</small>}</div>)}
+       {y.citation&&<small>“{y.citation.quote}” · {y.citation.date||'no date'} · {y.citation.url?<a href={y.citation.url} target="_blank" rel="noopener noreferrer">{y.citation.src} ↗</a>:y.citation.src}</small>}</div>)}
      </details>)}
-     {matches.length>limit&&<button onClick={()=>more(v=>v+30)}>Show more reviews</button>}
+     {matches.length>limit&&<button onClick={()=>more(v=>v+30)}>Show more</button>}
    </>}
  </section>
 }
