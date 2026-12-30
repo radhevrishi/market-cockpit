@@ -56,3 +56,39 @@ test('Summary totals match selectable lanes, including an empty ready group',()=
   assert.equal(distance(98,100),-2);
   assert.equal(distance(102,100),2);
 });
+
+import {verifyReview} from '../bet-review';
+import {catFull,catOf,catsOf} from '../bets-catalyst';
+import {hurdle} from '../review-tools';
+import {growthFor} from '../bets';
+import {stopBefore} from '../bets-chart';
+import {reviewGet} from '../review-fetch';
+const filing={text:'We signed two developmental contracts with the Indian Navy',src:'exchange filing',own:true,url:'javascript:bad',d:'2026-10-30'};
+test('Signed developmental contracts are leads, not automatic large wins',()=>{
+ const now=Date.parse('2026-12-29');
+ const v=catOf(filing,'IN',100,null,now);
+ assert.ok(v);assert.equal(v.k,'CONTRACT');assert.equal(catFull(v,now),false);
+ assert.equal(catOf({...filing,text:'We have not signed two developmental contracts with the Indian Navy'},'IN',100,null,now),null);
+ assert.deepEqual(catsOf([{...v,d:'2027-01-01'}],now),[]);
+});
+test('AI findings require the cited source and a matching excerpt',()=>{
+ const f={topic:'Missed catalyst',source:1,quote:'two developmental contracts',analysis:'Check delivery.'};
+ assert.equal(verifyReview([f],[filing])[0].citation?.url,null);
+ assert.equal(verifyReview([f],[filing])[0].citation?.quote,f.quote);
+ for(const bad of [{...f,source:2},{...f,quote:'confirmed 100 crore order'},null])assert.equal(verifyReview([bad],[filing])[0].citation,null);
+ assert.throws(()=>verifyReview(null,[]));
+});
+test('Undefined stops and non-finite scenarios stay unknown',()=>{
+ assert.equal(stopBefore([],0),null);
+ assert.equal(hurdle(Number.MAX_VALUE,3,5,25),null);
+ assert.equal(growthFor({guide:null},Infinity,12),null);
+});
+test('Cancelled reads never start and long rate limits never retry early',async()=>{
+ const original=globalThis.fetch;let calls=0;
+ try{
+   globalThis.fetch=async()=>{calls++;return new Response(null,{status:429,headers:{'Retry-After':'60'}})};
+   await assert.rejects(reviewGet('/read',AbortSignal.abort()));
+   assert.equal((await reviewGet('/read',new AbortController().signal)).status,429);
+   assert.equal(calls,1);
+ }finally{globalThis.fetch=original}
+});

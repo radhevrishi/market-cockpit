@@ -38,7 +38,7 @@ export function EvidenceRow({b,m,open,expand,pinned,pin,chosen,full,toggle}:{
     <small>EPS assumption {x.g5==null?'—':x.g5+'%'}</small>
     <small className={gap!=null&&gap<0?'eb-warn':''}>{gap==null?'3× gap unknown':Math.abs(gap).toFixed(1)+' pp '+(gap>=0?'above':'below')+' 3× hurdle'}</small>
     <small>ROCE {x.roce==null?'—':x.roce+'%'} · Cash {x.cash==null?'—':x.cash.toFixed(2)+'×'}</small>
-    <button className="eb-more" onClick={expand} aria-expanded={open}>{open?'Close':'Evidence'} {open?'↑':'↓'}</button></div>
+    <button className="eb-more" onClick={expand} aria-expanded={open}>{open?'Close':'Evidence + AI'} {open?'↑':'↓'}</button></div>
   </article>
 }
 export function ProjectList({b}:{b:Bet}){

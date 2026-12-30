@@ -1,4 +1,6 @@
 'use client';
+import {reviewGet} from '@/lib/review-fetch';
+
 // zzz1335 — Command Center results table: quarterly or yearly, the owner picks how many periods (kept per browser + synced).
 // zzz1335c — closed on every visit, opens only when clicked; up to 32 quarters / 15 years (as many as the source has).
 import { useEffect, useMemo, useState } from 'react';
@@ -20,11 +22,12 @@ const num = (v: number | null, d = 1) => (fin(v) ? v.toLocaleString('en-IN', { m
 const pct = (v: number | null) => (fin(v) ? `${v > 0 ? '+' : ''}${Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-IN') : v.toFixed(0)}%` : '—');
 const tone = (v: number | null) => (!fin(v) ? 'na' : v > 0 ? 'up' : v < 0 ? 'dn' : '');
 
-const cache = new Map<string, ResultsPayload>();
+const cache = new Map<string, {at:number;value:ResultsPayload}>();
 
 export default function ResultsTable({ symbol }: { symbol: Sym }) {
   const [pref, setPref] = useState<Pref>({ kind: 'Q', q: 8, y: 5, open: false });
   const [data, setData] = useState<ResultsPayload | null>(null);
+  const [retry,again]=useState(0);
   const [err, setErr] = useState('');
   const key = `${symbol.m}:${symbol.t}`;
   useEffect(() => { setPref(readPref()); }, []);
@@ -33,14 +36,14 @@ export default function ResultsTable({ symbol }: { symbol: Sym }) {
   useEffect(() => {
     if (!pref.open) return;
     const hit = cache.get(key);
-    if (hit) { setData(hit); setErr(''); return; }
+    if (hit && Date.now()-hit.at<300000) { setData(hit.value); setErr(''); return; }
     setData(null); setErr('');
     const ctl = new AbortController();
-    fetch(`/api/v1/command-center/results?market=${symbol.m}&t=${encodeURIComponent(symbol.t)}`, { signal: ctl.signal })
-      .then((r) => r.json()).then((j: ResultsPayload) => { if (j.ok) { cache.set(key, j); setData(j); } else setErr(j.error || 'No results'); })
+    reviewGet(`/api/v1/command-center/results?market=${symbol.m}&t=${encodeURIComponent(symbol.t)}`, ctl.signal)
+      .then((r) => {if(!r.ok)throw Error("Results unavailable");return r.json()}).then((j: ResultsPayload) => { if(ctl.signal.aborted)return; if (j?.ok) { if(cache.size>=100)cache.delete(cache.keys().next().value!);cache.set(key,{at:Date.now(),value:j}); setData(j); } else setErr(j.error || 'No results'); })
       .catch((e) => { if (!ctl.signal.aborted) setErr(String(e?.message || e)); });
     return () => ctl.abort();
-  }, [key, symbol.m, symbol.t, pref.open]);
+  }, [key, symbol.m, symbol.t, pref.open,retry]);
 
   const rows: ResultRow[] = useMemo(() => {
     if (!data) return [];
@@ -70,7 +73,7 @@ export default function ResultsTable({ symbol }: { symbol: Sym }) {
           {data && <span className="dim">{data.unit} · {data.source}</span>}
         </>}
       </div>
-      {pref.open && (err ? <div className="mc-cc-err">{err}</div> : !data ? <div className="dim" role="status">Reading results…</div> : <>
+      {pref.open && (err ? <div className="mc-cc-err">{err} <button onClick={()=>again(n=>n+1)}>Retry</button></div> : !data ? <div className="dim" role="status">Reading results…</div> : <>
         <div className="mc-rt-head">
           <b>{data.name || symbol.t}</b>
           <span>{[data.sector, data.industry].filter(Boolean).join(' | ') || '—'} | mcap {mcapTxt}{h && fin(h.freeFloat) ? ` | ff ${h.freeFloat.toFixed(1)}%` : ''}</span>

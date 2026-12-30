@@ -27,11 +27,11 @@ export function projectStats(b:Bet){
 }
 export function annualHurdleGap(b:Bet){
   const pe=b.fig.pe, g=b.fig.g5;
-  if(pe==null||pe<=0||g==null)return null;
+  if(pe==null||pe<=0||g==null||!Number.isFinite(pe*3)||!Number.isFinite(g))return null;
   return g-100*((3*pe/Math.min(25,pe))**0.2-1);
 }
 export function distance(px?:number|null,average?:number|null){
-  return px!=null && px>0 && average!=null && average>0 ? (px-average)*100/average:null;
+  return px!=null && px>0 && average!=null && average>0 && Number.isFinite(px*100/average) && Number.isFinite(average) ? (px-average)*100/average:null;
 }
 export function catalystStatus(b:Bet){
   const c=b.cats[0];

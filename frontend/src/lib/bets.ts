@@ -71,8 +71,8 @@ export const stageOfLadder = (s: number): number | null => (s <= 0 ? null : s <=
 /** Yearly growth of profit per share to reckon with. The company's own guidance first; else the pace of the last 12 months, where profit may
  *  outrun sales only by half: margins cannot rise for five years. */
 export function growthFor(x: Pick<BetIn, 'guide'>, sales: number | null, eps: number | null): { v: number; src: 'guided' | 'pace' } | null {
-  if (x.guide) return { v: x.guide.low, src: 'guided' };
-  if (sales == null || eps == null) return null;
+  if (x.guide && Number.isFinite(x.guide.low)) return { v: x.guide.low, src: 'guided' };
+  if (sales == null || eps == null || !Number.isFinite(sales) || !Number.isFinite(eps)) return null;
   return { v: Math.min(eps, sales > 0 ? sales * 1.5 : sales), src: 'pace' };
 }
 

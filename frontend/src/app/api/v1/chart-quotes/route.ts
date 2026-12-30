@@ -27,28 +27,30 @@ async function quotesFor(keys: string[]): Promise<{ out: Record<string, Q>; now:
     (k.startsWith('IN:') ? needIn : needUs).push(k);
   }
   const put = (k: string, v: { lastPrice: number | null; pChange: number | null; companyName: string | null; extPct?: number | null; marketTime?: number | null } | undefined) => {
-    if (!v || v.lastPrice == null) return false;
+    if (!v || v.lastPrice == null || !Number.isFinite(v.lastPrice) || v.lastPrice<=0) return false;
     const q: Q = { at: now, marketTime: v.marketTime ?? null, last: v.lastPrice, chgPct: v.pChange != null && Number.isFinite(v.pChange) ? v.pChange : null, name: v.companyName, ext: k.startsWith('US:') && v.extPct != null && Number.isFinite(v.extPct) ? v.extPct : null };
     out[k] = q; _cache.set(k, { at: now, q });
     return true;
   };
   // zzz943: one spark batch for every first-choice Yahoo symbol (index names and renamed tickers mapped), then .BO for India misses
-  const first = new Map<string, string>();   // Yahoo symbol → our key
-  for (const k of needIn) first.set(yahooCandidates('IN', k.split(':').at(-1)!, k.startsWith('IN:BSE:') ? 'BSE' : undefined)[0], k);
-  for (const k of needUs) first.set(yahooCandidates('US', k.slice(3))[0], k);
+  const add=(map:Map<string,string[]>,symbol:string,key:string)=>map.set(symbol,[...(map.get(symbol)??[]),key]);
+  const first = new Map<string,string[]>();   // Yahoo symbol → our key
+  for (const k of needIn) add(first,yahooCandidates('IN', k.split(':').at(-1)!, k.startsWith('IN:BSE:') ? 'BSE' : undefined)[0], k);
+  for (const k of needUs) add(first,yahooCandidates('US', k.slice(3))[0], k);
   const got = first.size ? await fetchYahooSparkBatch(Array.from(first.keys()), true) : new Map();
   const miss: string[] = [];
-  for (const [ysym, k] of first) {
+  for (const [ysym, aliases] of first) for(const k of aliases){
     // The exchange-specific map is authoritative: a missing .BO must never borrow a .NS quote.
     if (!put(k, got.get(ysym))) miss.push(k);
   }
-  const second = new Map<string, string>();
-  for (const k of miss) { const c = yahooCandidates(k.slice(0, 2) as 'IN' | 'US', k.split(':').at(-1)!, k.startsWith('IN:BSE:') ? 'BSE' : undefined)[1]; if (c) second.set(c, k); else _cache.set(k, { at: now, q: null }); }
+  const second = new Map<string,string[]>();
+  for (const k of miss) { const c = yahooCandidates(k.slice(0, 2) as 'IN' | 'US', k.split(':').at(-1)!, k.startsWith('IN:BSE:') ? 'BSE' : undefined)[1]; if (c) add(second,c,k); else _cache.set(k, { at: now, q: null }); }
   if (second.size) {
     const bo = await fetchYahooSparkBatch(Array.from(second.keys()), true);
-    for (const [ysym, k] of second) if (!put(k, bo.get(ysym))) _cache.set(k, { at: now, q: null });
+    for (const [ysym, aliases] of second) for(const k of aliases) if (!put(k, bo.get(ysym))) _cache.set(k, { at: now, q: null });
   }
   if (_cache.size > 3000) { for (const [k, v] of _cache) if (now - v.at > TTL_MS) _cache.delete(k); }
+  while(_cache.size>3000)_cache.delete(_cache.keys().next().value!);
   return { out, now };
 }
 
@@ -70,6 +72,6 @@ export async function GET(req: NextRequest) {
     if (keys.length >= MAX) break;
   }
   // zzz1053 — the same list asked twice at once (the watchlist panel + a refresh, two tabs) shares one Yahoo round
-  const { out, now } = await singleFlight(_flight, keys.join(','), () => quotesFor(keys));
+  const { out, now } = await singleFlight(_flight, [...keys].sort().join(','), () => quotesFor(keys));
   return NextResponse.json({ ok: true, quotes: out, asOf: new Date(now).toISOString() }, { headers: { 'Cache-Control': 'private, max-age=30' } });
 }

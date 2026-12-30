@@ -1,4 +1,7 @@
 'use client';
+import {reviewGet} from '@/lib/review-fetch';
+import ReviewBoundary from '@/components/ReviewBoundary';
+
 // zzz1320 — Command Center: screener (left) · synced charts (centre) · watchlist (right) on one screen, like the owner's TradingView
 // layout but on our own data. Click a screener or watchlist row (or ↑ / ↓ in the list) → every chart switches to that symbol, each
 // keeping its own timeframe (daily + weekly, or daily + intraday …). The layout is saved in 'mc:command-center:v1' and synced to the
@@ -214,17 +217,16 @@ export default function CommandCenter() {
     setSnapshotLoading(true);
     const url=`/api/v1/stock-screener?market=${m}`;
     async function read(retry=false){
-      const r=await fetch(url,{signal:ctl.signal,cache:retry?'reload':'default',headers:{Accept:'application/json'}});
+      const r=await reviewGet(url,ctl.signal,retry?'reload':'default');
       if(!r.ok)throw Error(`HTTP ${r.status}`);
       if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('Unexpected response type.');
       let j:any;
       try{j=await r.json()}catch{throw Error('Screener response could not be decoded.')}
-      if(!j?.ok||j.market!==m||!Array.isArray(j.rows))throw Error('Invalid screener snapshot.');
+      if(!j?.ok||j.market!==m||!Array.isArray(j.rows)||!j.rows.every((r:{t?:string;px?:number})=>typeof r?.t==='string'&&r.t.trim()&&(r.px==null||Number.isFinite(r.px))))throw Error('Invalid screener snapshot.');
       if(!ctl.signal.aborted)setSnap({m,rows:j.rows,builtAt:j.builtAt??null});
     }
-    void read(snapshotRetry > 0).catch(async()=>{
-      if(ctl.signal.aborted)return;
-      try{await read(true)}catch(e){if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')}
+    void read(snapshotRetry > 0).catch(e=>{
+      if(!ctl.signal.aborted)setErr(e instanceof Error?e.message:'Screener unavailable.')
     }).finally(() => { if (!ctl.signal.aborted) setSnapshotLoading(false); });
     return () => ctl.abort();
   }, [m,snapshotRetry]);
@@ -448,7 +450,7 @@ export default function CommandCenter() {
       try{
         const r=await fetch(`/api/v1/chart-quotes?s=${encodeURIComponent(s)}`,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});
         const j=r.ok?await r.json():null;
-        if(!stop && j?.quotes)setLive({key:`${m}|${poolKey}`,q:j.quotes,at:j.asOf});
+        if(!stop && j?.quotes && typeof j.quotes==='object' && !Array.isArray(j.quotes) && Object.values(j.quotes as Record<string,LiveQuote>).every(q=>q&&fin(q.last)&&q.last>0&&(q.chgPct==null||fin(q.chgPct))))setLive({key:`${m}|${poolKey}`,q:j.quotes,at:j.asOf});
       }catch{ /* retain the last quotes and timestamp */ }
       finally{inFlight=false}
     };
@@ -1030,7 +1032,7 @@ export default function CommandCenter() {
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && <CompanyBrief market={sym.m} ticker={sym.t} />}
+          {sym && !commodityChart && <ReviewBoundary label="Brief" key={sym.m+sym.t}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
@@ -1068,9 +1070,9 @@ export default function CommandCenter() {
           </div>}
           </>}
           </div>
-          {sym && !commodityChart && <ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} />}
+          {sym && !commodityChart && <ReviewBoundary label="Results" key={"results"+sym.m+sym.t}><ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} /></ReviewBoundary>}
           <div className="mc-mgrid" data-n={L.charts}>
-            {shownCells.map((c, i) => <ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} />)}
+            {shownCells.map((c, i) => <ReviewBoundary label="Chart" key={i+":"+c.t}><ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} /></ReviewBoundary>)}
           </div>
         </section>
 

@@ -1,4 +1,7 @@
 'use client';
+import {reviewGet} from '@/lib/review-fetch';
+import ReviewBoundary from '@/components/ReviewBoundary';
+
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
@@ -13,7 +16,10 @@ import { useKept } from '@/lib/use-kept';
 import { BETS_CSS } from './bets-css';
 import { catName, catWhen, sizeWord } from '@/lib/bets-catalyst';
 import { chanceStudy } from '@/lib/bets-chance';
-import { BetsProof, BetsRules } from './BetsProof';
+import dynamic from 'next/dynamic';
+const AIReview=dynamic(()=>import('./AIReview'));
+const BetsProof=dynamic(()=>import('./BetsProof').then(x=>x.BetsProof),{loading:()=> <div role="status">Loading study…</div>});
+const BetsRules=dynamic(()=>import('./BetsProof').then(x=>x.BetsRules));
 
 type View = 'list' | 'proof' | 'rules';
 type Show = 'all' | 'cat' | 'pass' | 'up' | 'near' | 'early';
@@ -28,6 +34,16 @@ const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateS
 
 const checkedAt:Partial<Record<BetMarket,number>>={};
 const kept: Partial<Record<BetMarket, BetsAnswer>> = {};
+function validBoard(j:BetsAnswer,m:BetMarket){
+ const state=(v:string)=>['yes','no','part','?'].includes(v);
+ return j?.ok&&j.market===m&&Number.isFinite(Date.parse(j.at))&&Number.isInteger(j.seen)&&Array.isArray(j.failed)&&
+  (!j.checked||(Array.isArray(j.checked)&&j.checked.every(c=>typeof c?.t==='string'&&typeof c.n==='string'&&Array.isArray(c.gaps))))&&
+  Array.isArray(j.bets)&&j.bets.every(b=>typeof b?.t==='string'&&b.t.trim()&&typeof b.n==='string'&&b.fig&&
+  [b.px,b.mc,b.chg,b.fig.sales,b.fig.eps,b.fig.pe,b.fig.cash,b.fig.roce,b.ch?.toPivot,b.ch?.base?.pivot].every(x=>x==null||Number.isFinite(x))&&
+  Array.isArray(b.cats)&&b.cats.every(c=>typeof c?.t==='string'&&typeof c.src==='string')&&
+  (!b.projects||Array.isArray(b.projects)&&b.projects.every(p=>p&&Array.isArray(p.funding)))&&
+  Array.isArray(b.qs)&&b.qs.length===QUESTIONS.length&&b.qs.every((q,i)=>q?.id===QUESTIONS[i].id&&state(q.s)&&Array.isArray(q.lines)&&q.lines.every(l=>typeof l?.t==='string')));
+}
 function useBets(m: BetMarket) {
   const [got,setGot]=useState({...kept}), [err,setErr]=useState<string|null>(null);
   const [retry,load]=useState(0);
@@ -41,9 +57,9 @@ function useBets(m: BetMarket) {
       pending=true;
       try {
         if(document.visibilityState==='hidden') return;
-        const r=await fetch(`/api/v1/bets?market=${m}`,{cache:'no-cache',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45_000)])});
+        const r=await reviewGet(`/api/v1/bets?market=${m}`,controller.signal,'no-cache');
         const j=await r.json();
-        if(!r.ok||!Array.isArray(j?.bets)||j.market!==m) throw new Error(j?.error||'Invalid market response');
+        if(!r.ok||!validBoard(j,m)) throw new Error(j?.error||'Invalid market response');
         if(!cancelled){checkedAt[m]=Date.now();if(kept[m]?.at!==j.at||!kept[m]){kept[m]=j;setGot({...kept});}setErr(null)}
       }catch(e:any){if(!cancelled)setErr(e?.name==='TimeoutError'?'The server took too long.':String(e?.message||e))}
       finally{pending=false;if(!cancelled&&document.visibilityState!=='hidden')timer=setTimeout(run,refreshMs(!!kept[m]))}
@@ -81,7 +97,7 @@ export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
   </span>;
 }
 
-function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
+function Detail({ at,b, m, own, save, onClose }: { at:string;b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
   const [note, setNote] = useState(own?.note ?? ''), c = b.ch;
   const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
@@ -110,6 +126,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
       {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{b.fig.pe! > 25 && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
+      <ReviewBoundary label="AI review"><AIReview key={m+b.t+at} market={m} ticker={b.t} at={at}/></ReviewBoundary>
       <ProjectList b={b}/>
       <h3>Your note</h3>
       <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
@@ -123,11 +140,11 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
 }
 
 function CatCell({ b }: { b: Bet }) {
-  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No catalyst found' : 'Papers not read yet'}</b>{b.read ? 'We searched its filings, calls, orders, plants and guidance.' : 'Nothing in orders, plants or guidance.'}</span>;
+  const c = b.cats[0]; if (!c) return <span className="bt-w mut"><b className="mut">{b.read ? 'No rule match' : 'Coverage incomplete'}</b>{b.read ? 'Check available sources in Evidence.' : 'Some papers may be missing.'}</span>;
   const size = [c.amt, sizeWord(c)].filter(Boolean).join(', ');
   return <span className="bt-w"><b>{catName(c)}{size ? `, ${size}` : ''}</b><span className="bt-c">{c.t}</span><span className="mut sm">{catWhen(c)}{c.sum ? ', total of several orders' : ''}{c.done ? '' : ', still to come'}{b.cats.length > 1 ? `, ${b.cats.length - 1} more` : ''}</span></span>;
 }
-function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
+function Row({ at,b, m, open, onOpen, own, save }: { at:string;b: Bet; m: BetMarket; open: boolean; onOpen: () => void; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void }) {
   const c = b.ch, sub = `${b.t} · ${cap(b.mc, m)}${b.theme ? ` · ${b.theme}` : b.ind ? ` · ${b.ind}` : ''}`, name = <span className="rb-nm"><b>{b.n}</b><span>{sub}</span></span>, sig = signalNow(b), miss = missing(b);
   const live = c?.base && c.toPivot != null && !c.heavyBreak && c.trend !== 'no' && !DEAD.includes(c.setup), pc = (v: number) => (v < 1 ? 'under 1%' : `${v}%`);
   const wait = <span className="bt-w"><b className={sig ? 'up' : ''}>{sig ? `Entry signal, up to ${px(c!.entry?.to, m)}` : live ? `${c!.base!.name}, ${Math.abs(c!.toPivot!)}% ${c!.toPivot! < 0 ? 'below' : 'above'} ${px(c!.base!.pivot, m)}` : c?.base && c.toPivot == null ? 'Pivot distance unavailable' : c ? (c.trend === 'no' ? 'No uptrend' : 'No base to buy from') : 'No chart read'}</b>{b.g === 'ignore' ? b.qs.filter((q) => q.s === 'no').map((q) => QUESTIONS.find((z) => z.id === q.id)!.short).join(', ') + ': no.' : waitFor(b)}</span>;
@@ -140,7 +157,7 @@ function Row({ b, m, open, onOpen, own, save }: { b: Bet; m: BetMarket; open: bo
       <span className="rb-m">{name}<span className="bt-mc">{ch}{wait}</span><CatCell b={b} />{ten}
         <span className="fig num" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}><span>Sales<br /><b className={tone(b.fig.sales)}>{sg(b.fig.sales)}</b></span><span>Profit a share<br /><b className={b.fig.low ? '' : tone(b.fig.eps)}>{b.fig.low ? 'low base' : sg(b.fig.eps)}</b></span><span>Return on capital<br /><b>{b.fig.roce == null ? '–' : `${Math.round(b.fig.roce)}%`}</b></span></span></span>
     </div>
-    {open && <Detail b={b} m={m} own={own} save={save} onClose={onOpen} />}
+    {open && <Detail at={at} b={b} m={m} own={own} save={save} onClose={onOpen} />}
   </div>;
 }
 
@@ -208,6 +225,7 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
   const multi=d.bets.some(b=>b.projects!=null);
 
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
+    ['Catalyst passed',b=>b.qs[1].s==='yes'],['Partial evidence',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
     ['Plant tracked',b=>projectsOf(b).length>0],['Utilisation known',b=>projectStats(b).known>0],['Utilisation missing',b=>projectStats(b).known<projectStats(b).count],
     ['Delay recorded',b=>projectStats(b).delayed>0],['Cash ≥0.8× & ROCE ≥18%',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3× hurdle covered',b=>(annualHurdleGap(b)??-Infinity)>=0],['Volume unconfirmed',b=>b.ch?.sig?.ok===false],['Papers pending',b=>!b.read]
@@ -282,10 +300,10 @@ function List({ d, m }: { d: BetsAnswer; m: BetMarket }) {
       {GROUPS.map((g) => { if(section&&section!==g.id)return null;const list = groups[g.id], n = more[g.id] ?? (g.id === 'study' ? 25 : 40); if (!list.length && (g.id !== 'ready' || section || pinned || linked || lens.length || metric || theme || s || show !== 'all')) return null; return <section key={g.id} aria-label={g.name}>
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'No matches. Historical chart rules coincided on 20 of 2,890 breakouts in the reference study.'}</div>}
-        {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <div key={b.t}>
+        {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div>
           <EvidenceRow b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
-          {open===b.t&&<Detail b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div>}
-        return <Row key={b.t} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} />; })}
+          {open===b.t&&<Detail at={d.at} b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}
+        return <ReviewBoundary key={b.t} label={b.t}><Row at={d.at} b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></ReviewBoundary>; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}
       </section>; })}
     </div></>}
@@ -300,7 +318,7 @@ export default function BetsBoard() {
     <div className="rb-top"><div><h1>Multibagger Bets</h1><p className="mut" style={{ margin: '4px 0 0', maxWidth: '78ch' }}>Your ten questions, asked of every small and mid cap: seven about the company, three about the chart.{d?.session ? ` Prices of ${day(d.session)}.` : ''}</p></div>
       <div className="rb-act">{(['IN', 'US'] as const).map((x) => <button key={x} className="rb-b" data-on={m === x ? '1' : '0'} aria-pressed={m === x} onClick={() => go(x, view)}>{x === 'IN' ? 'India' : 'USA'}</button>)}</div></div>
     <div className="rb-tabs" role="tablist">{([['list', 'The list'], ['proof', 'Did the rules work?'], ['rules', 'The rules']] as Array<[View, string]>).map(([id, t]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => go(m, id)}>{t}</button>)}</div>
-    {view === 'proof' ? <BetsProof m={m} /> : view === 'rules' ? <BetsRules /> : d ? <>{err && <div role="alert">Refresh failed. Showing the last loaded session. <button className="rb-b" onClick={()=>load()}>Retry</button></div>}<List key={m} d={d} m={m} />
+    {view === 'proof' ? <ReviewBoundary label="Study"><BetsProof m={m} /></ReviewBoundary> : view === 'rules' ? <BetsRules /> : d ? <>{err && <div role="alert">Refresh failed. Showing the last loaded session. <button className="rb-b" onClick={()=>load()}>Retry</button></div>}<List key={m} d={d} m={m} />
       <p className="sm mut" style={{ margin: '12px 0 0', maxWidth: '90ch' }}>{d.thin.toLocaleString('en-US')} more companies have no answer that is no, but too little is known to list them. Banks and lenders are left out: these figures do not fit them.{d.failed.length ? ` Not read this time: ${d.failed.join(', ')}.` : ''}{d.docs && d.docs.read < d.docs.of ? ` The own papers of ${d.docs.read} of ${d.docs.of} listed companies are read so far; the rest follows in the next runs.` : ''} Updated after each session.</p></>
       : <div className="rb-card"><p>{err ? err : 'Reading the list…'}</p>{err && <button className="rb-b" onClick={() => void load()}>Try again</button>}</div>}
   </div>;

@@ -53,7 +53,7 @@ test('chart: a breakout counts only against a pivot marked earlier, and a weak d
   const flat = new Map(quiet.map((x) => [x.d, 100])), r0 = readChart(quiet, flat, 'US')!; assert.equal(r0.setup, 'FORMING'); assert.equal(r0.buy, 'part');
   const c = b0.pivot * 1.015, up = bars([{ o: b0.pivot * 0.99, l: b0.pivot * 0.985, h: c * 1.001, c, v: 700 }]), r1 = readChart(up, new Map(up.map((x) => [x.d, 100])), 'US')!;
   assert.equal(r1.setup, 'BREAKOUT'); assert.ok(r1.base!.marked < r1.d); assert.equal(r1.buy, 'part'); assert.match(r1.buyWhy, /volume/);
-  assert.equal(r1.entry!.stop, Math.round(stopBefore(up, up.length - 1) * 100) / 100);
+  assert.equal(r1.entry!.stop, Math.round(stopBefore(up, up.length - 1)! * 100) / 100);
 });
 test('chart: too little history is no answer; the average starts from its first full window', () => {
   assert.equal(readChart(bars().slice(-200), new Map(), 'US'), null); const e = emaOf([1, 2, 3, 4], 3); assert.ok(Number.isNaN(e[1])); assert.equal(e[2], 2); assert.equal(e[3], 3);
@@ -137,3 +137,4 @@ test('zzz1494: talk about an order book, collections or costs is no event; a fin
   assert.equal(x('We added 116 new contracts and collections were the highest at ₹4,285 Cr')!.pct, null);
   assert.equal(x('The acquisition of Owen Springs Limited, approved by the Board on 24 July 2026, was completed on 1 September 2026.', 'investor presentation')!.done, true);
 });
+

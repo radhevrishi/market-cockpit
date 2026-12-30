@@ -23,7 +23,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).repla
 export async function betBars(m: BetMarket, t: string): Promise<DayBar[] | null> {
   const [{ getDailySeries }, { sessionState }, { fillIndiaFromBhav }, { adjustIndiaGaps }] = await Promise.all([import('./chart-data'), import('./exit-rule-server'), import('./india-bhav-fill'), import('./exit-rule')]);
   let s = await getDailySeries(m, t, '5y').catch(() => null);
-  if (m === 'IN' && (!s || !Array.isArray(s.bars) || s.bars.length < 220)) { const b = await getDailySeries(m, t, '5y', 'BSE').catch(() => null); if (Array.isArray(b?.bars) && b.bars.length > (s?.bars.length ?? 0)) s = b; }
+  if (m === 'IN' && (!s || !Array.isArray(s.bars) || s.bars.length < 220)) { const b = await getDailySeries(m, t, '5y', 'BSE').catch(() => null); if (b && Array.isArray(b.bars) && b.bars.length > (s?.bars?.length ?? 0)) s = b; }
   if (!s || !Array.isArray(s.bars) || s.bars.length < 2) return null;
   let bars = m === 'IN' ? (await fillIndiaFromBhav(s.bars, t)).bars : s.bars;
   if (!Array.isArray(bars) || !bars.length || bars.some((b,i)=>!b || !Number.isFinite(b.t) || b.t<=0 || b.t>8.64e15 || (i>0 && bars[i-1].t>=b.t) || ![b.o,b.h,b.l,b.c].every(v=>Number.isFinite(v)&&v>0) || b.h<b.l || (b.v!=null&&(!Number.isFinite(b.v)||b.v<0)))) return null;
