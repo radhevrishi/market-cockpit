@@ -19,6 +19,10 @@ const CSS = `
 .ov-new{font:600 11px system-ui;background:#d6f5eb;color:#096250;border-radius:5px;padding:2px 6px;margin-left:6px}
 .ov details{margin-top:12px}.ov summary{cursor:pointer}.ov details li{margin:5px 0}`;
 
+/** "return on capital was +24%" is a level, not a rise. */
+const level = (t: string) => t.replace(/(return on capital (?:was|of) )\+/gi, '$1');
+/** "FormFactor Inc. FormFactor Inc." */
+const once = (n: string) => n.replace(/^(.{4,}?) \1$/, '$1');
 export default function OverallReview({ d, m, select }: { d: BetsAnswer; m: BetMarket; select: (t: string) => void }) {
   const [x, setX] = useState<Got | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), live = useRef(true), url = `/api/v1/bets/overall?market=${m}`;
   const load = useCallback(async () => {
@@ -42,11 +46,11 @@ export default function OverallReview({ d, m, select }: { d: BetsAnswer; m: BetM
     {a && <>{a.overall && <p style={{ margin: '10px 0 0', maxWidth: '95ch' }}>{a.overall}</p>}
       <ol>{a.best.map((c, i) => { const b = by.get(c.t); return <li className="ov-c" key={c.t} data-ticker={c.t} data-market={m}>
         <h3>{i + 1}. <button onClick={() => select(c.t)}>{c.n}</button> <span className="mut sm">{c.t}</span>{a.was && !was.has(c.t) && <span className="ov-new">new</span>}</h3>
-        <p><b>Why:</b> {c.why}</p><p><b>Main risk:</b> {c.risk}</p>{c.prove && <p><b>Must show next:</b> {c.prove}</p>}
+        <p><b>Why:</b> {level(c.why)}</p><p><b>Main risk:</b> {level(c.risk)}</p>{c.prove && <p><b>Must show next:</b> {c.prove}</p>}
         <p><b>Chart:</b> {b ? <span className={signalNow(b) ? 'up' : ''}>{waitFor(b)}{b.core < 4 ? ` ${b.core} of 4 must-haves are proven.` : ''}</span> : 'No longer on today’s list.'}</p>
         {c.quote ? <blockquote>“{c.quote.text}” {c.quote.src}{c.quote.d ? `, ${day(c.quote.d)}` : ''}{c.quote.url && <> <a href={c.quote.url} target="_blank" rel="noopener noreferrer">Source</a></>}</blockquote> : <blockquote>Based on the figures. No sentence of its own papers was given for this.</blockquote>}
       </li>; })}</ol>
-      {a.out.length > 0 && <details><summary>Looked good, but not chosen ({a.out.length})</summary><ul>{a.out.map((c) => <li key={c.t}><b>{c.n}</b> ({c.t}): {c.why}</li>)}</ul></details>}
+      {a.out.length > 0 && <details><summary>Looked good, but not chosen ({a.out.length})</summary><ul>{a.out.map((c) => <li key={c.t}><b>{once(c.n)}</b> ({c.t}): {c.why}</li>)}</ul></details>}
       <p className="mut sm" style={{ margin: '10px 0 0' }}>The order is a judgement of the AI, not tested on past prices and not advice to buy. Figures and quotes are checked against the data it was given{a.dropped ? `; ${a.dropped} ${a.dropped === 1 ? 'part' : 'parts'} did not pass and ${a.dropped === 1 ? 'was' : 'were'} taken out` : ''}. The chart line comes from the site’s own rules.</p></>}
   </section>;
 }

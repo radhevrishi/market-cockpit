@@ -26,7 +26,7 @@ export function factsOf(b: Bet, m: BetMarket, deep: boolean): string {
   const f = b.fig, c = b.ch, L: string[] = [
     `${b.t}: ${b.n}. ${b.ind ?? 'industry not known'}. Market value ${b.mc == null ? 'not known' : m === 'IN' ? `₹${Math.round(b.mc)} Cr` : `$${Math.round(b.mc)}M`}.`,
     `Answers: ${b.qs.map((q) => `${QUESTIONS.find((z) => z.id === q.id)!.short} ${WORD[q.s]}`).join(', ')}. Must-haves met: ${b.core} of ${CORE.length}.`,
-    `Latest quarter against a year ago: sales ${pc(f.sales)}, profit per share ${f.low ? 'from a very small base' : pc(f.eps)}. P/E ${n1(f.pe)}. Return on capital ${pc(f.roce)}. Cash from operations to profit ${n1(f.cash)}. Debt to equity ${n1(f.debt)}. Accounts score ${n1(f.fsc)} of 100.${f.once ? ' WARNING: net profit is above operating profit, a one-time gain or tax credit helps it, so the P/E looks too low.' : ''}`,
+    `Latest quarter against a year ago: sales ${pc(f.sales)}, profit per share ${f.low ? 'from a very small base' : pc(f.eps)}. P/E ${n1(f.pe)}. Return on capital ${pc(f.roce).replace('+', '')}. Cash from operations to profit ${n1(f.cash)}. Debt to equity ${n1(f.debt)}. Accounts score ${n1(f.fsc)} of 100.${f.once ? ' WARNING: net profit is above operating profit, a one-time gain or tax credit helps it, so the P/E looks too low.' : ''}`,
     b.mult ? `Five-year arithmetic at ${f.g5}% growth a year (${f.g5Src === 'guided' ? 'low end of guidance' : 'recent pace, not a promise'}): ${b.mult.same}x at today's P/E, ${b.mult.stress}x if the P/E falls to 25.` : 'Five-year arithmetic: not possible.',
     `Chart: ${waitFor(b)}${c?.toPivot != null && c.base ? ` ${c.base.name}, ${Math.abs(c.toPivot)}% ${c.toPivot < 0 ? 'below' : 'above'} the buy point.` : ''}`,
   ];
