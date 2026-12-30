@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import {useReviewPins} from '@/lib/use-review-pins';
+import {distance} from '@/lib/decision-review';
 import { focusOf, type ReviewRow } from '@/lib/review-tools';
 
 const modes = ['All','Risk','Aligned','Demand','Incomplete'] as const;
@@ -14,14 +16,22 @@ const metrics = ['buy','business','rs','volume','forensic'] as const;
 export default function ReviewDesk({initial, rows, market, stamp, pick, close}: {
   initial: number; rows: ReviewRow[]; market: string; stamp: string; pick:(t:string)=>void; close:()=>void;
 }) {
+  const {pin,pins,error}=useReviewPins(market);
+  const [book,onlyPins]=useState(false),[view,setView]=useState('Scores'),[gate,setGate]=useState('');
   const ref = useRef<HTMLDialogElement>(null);
   const [mode,setMode]=useState(initial), [q,setQ]=useState(''), [limit,setLimit]=useState(40);
   const [order,setOrder]=useState('');
   useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[]);
-  const subset=rows.filter(r=>[r.t,r.name,r.industry].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
+  const subset=rows.filter(r=>(!book||pins.includes(r.t))&&
+    (!gate||(gate==='cash'?(r.cash??-1)>=0.8&&(r.roce??-1)>=18:Math.abs(distance(r.px,gate==='50'?r.ema50:r.ema200)??Infinity)<=2))&&[r.t,r.name,r.industry].join(' ').toLowerCase().includes(q.trim().toLowerCase()));
   const visible=subset.filter(r=>!mode||focusOf(r)===modes[mode]);
-  const key=metrics.find(k=>k===order);
-  if(key) visible.sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity));
+  const columns:[string,(r:ReviewRow)=>number|null|undefined,string][]=
+    view==='Trend'?[['Price',r=>r.px,''],['Day',r=>r.chg,'%'],['1 month',r=>r.month,'%'],['vs EMA50',r=>distance(r.px,r.ema50),'%'],['vs EMA200',r=>distance(r.px,r.ema200),'%'],['RS',r=>r.rs,'']]:
+    view==='Business'?[['Sales YoY',r=>r.sales,'%'],['EPS YoY',r=>r.eps,'%'],['CFO/PAT 3Y',r=>r.cash,'×'],['ROCE',r=>r.roce,'%'],['D/E',r=>r.debt,'×'],['P/E',r=>r.pe,'×']]:
+    metrics.map((k,i)=>[['Buy score','Business','RS','Volume','Forensic'][i],r=>r[k],'']);
+  const sort=columns.find(c=>c[0]===order);
+  if(sort)visible.sort((a,b)=>(sort[1](b)??-Infinity)-(sort[1](a)??-Infinity));
+  const present=(v:number|null|undefined,unit:string)=>v==null||!Number.isFinite(v)?'—':v.toLocaleString(market==='IN'?'en-IN':'en-US',{maximumFractionDigits:2})+unit;
   return <dialog ref={ref} aria-label="Screen review" className="rd-panel" onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>e.stopPropagation()}>
     <style>{`
     dialog.rd-panel{margin:auto;position:fixed;inset:0;width:min(940px,96vw);max-height:88dvh;border:0;border-radius:16px;background:white;color:#162f43;padding:20px;box-shadow:0 24px 80px #102e4755;font:14px/1.45 system-ui;text-align:left;overflow:auto}
@@ -39,14 +49,20 @@ export default function ReviewDesk({initial, rows, market, stamp, pick, close}: 
     `}</style>
     <div className="rd-line"><strong style={{fontSize:21,flex:1}}>Screen review · {market}</strong><button onClick={close}>Close ×</button></div>
     <div>{stamp || 'Price time unavailable'}</div>
+    <div className="rd-line" style={{marginTop:10}}>
+      {['Scores','Trend','Business'].map(x=><button key={x} aria-pressed={x===view} onClick={()=>{setView(x);setOrder('')}}>{x}</button>)}
+      <select aria-label="Additional check" value={gate} onChange={e=>setGate(e.target.value)}><option value="">All checks</option><option value="50">Within 2% of EMA50</option><option value="200">Within 2% of EMA200</option><option value="cash">Cash ≥0.8× &amp; ROCE ≥18%</option></select>
+      <button aria-pressed={book} onClick={()=>onlyPins(!book)}>★ Pinned in screen · {rows.filter(r=>pins.includes(r.t)).length}</button>
+      <a href={'/bets?market='+market+'&pinned=1'}>Pinned in Bets ↗</a></div>
+    {error&&<p role="alert">Pins could not be saved in this browser.</p>}
     <div className="rd-tabs">{modes.map((label,i)=><button key={label} aria-pressed={i===mode} onClick={()=>{setMode(i);setLimit(40)}}>{label}<b>{i?subset.filter(r=>focusOf(r)===label).length:subset.length}</b></button>)}</div>
     <div className="rd-line"><input autoFocus aria-label="Search current screen" placeholder="Ticker, company or industry" value={q} onChange={e=>{setQ(e.target.value);setLimit(40)}}/>
-    <select aria-label="Order by" value={order} onChange={e=>setOrder(e.target.value)}><option value="">Table order</option>{metrics.map((k,i)=><option key={k} value={k}>{['Buy score','Business','RS','Volume','Forensic'][i]} ↓</option>)}</select></div>
+    <select aria-label="Order by" value={order} onChange={e=>setOrder(e.target.value)}><option value="">Table order</option>{columns.map(([k])=><option key={k} value={k}>{k} ↓</option>)}</select></div>
     <p style={{marginTop:10}}>{notes[mode]}</p>
-    <div className="rd-body"><table><thead><tr>{['Company','Review','Buy score','Business','RS','Volume','Forensic','Research'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-    <tbody>{visible.slice(0,limit).map(r=><tr key={r.t}><td><button onClick={()=>pick(r.t)}>{r.t}</button><small>{r.name} · {r.industry}</small></td>
+    <div className="rd-body"><table><thead><tr>{['Company','Review',...columns.map(c=>c[0]),'Research'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    <tbody>{visible.slice(0,limit).map(r=><tr key={r.t}><td><button aria-label={'Pin '+r.t} aria-pressed={pins.includes(r.t)} onClick={()=>pin(r.t)}>{pins.includes(r.t)?'★':'☆'}</button> <button onClick={()=>pick(r.t)}>{r.t}</button><small>{r.name} · {r.industry}</small></td>
       <td style={{color:r.danger?'#ad351e':focusOf(r)==='Aligned'?'#047455':'#475969'}}>{focusOf(r)}</td>
-      {metrics.map(k=><td key={k}>{r[k]??'—'}{k==='volume'&&r.volumeDate&&<small>{r.volumeDate}</small>}</td>)}
+      {columns.map(([k,get,unit])=><td key={k}>{present(get(r),unit)}{k==='Volume'&&r.volumeDate&&<small>{r.volumeDate}</small>}</td>)}
       <td><a href={`/bets?market=${market}&symbol=${encodeURIComponent(r.t)}`}>Bets ↗</a></td></tr>)}</tbody></table>
       {!visible.length&&<p role="status">No matches in this screen. Change the search or review group.</p>}</div>
     {visible.length>limit&&<button onClick={()=>setLimit(n=>n+40)}>Show more · {visible.length-limit} remaining</button>}
