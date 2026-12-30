@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
-import {trend,symbolKey,finite,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
+import {trend,symbolKey,finite,type Research,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
 import {patterns,stages,evidenceLabels} from '@/lib/patterns';
 import {PHASE,type ListItem,type BookMarket} from '@/lib/results-book';
 
