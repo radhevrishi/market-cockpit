@@ -1,4 +1,5 @@
 'use client';
+import type {Overall} from '@/lib/bets-overall';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
 
@@ -226,11 +227,19 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const lookup=useMemo(()=>new Map(full.bets.map(b=>[b.t,[b.t,b.n,b.theme,b.ind,...b.cats.map(c=>c.t)].join(' ').toLowerCase()])),[full]);
   const absent=pins.filter(t=>!bySymbol.has(t));
 
+  const [review,report]=useState<Overall|null>(null);
+  const leads=useMemo(()=>{
+    const map=new Map<string,Overall['best'][number]>();
+    if(review?.boardAt===full.at&&review.market===m)for(const item of review.best){
+      if(item.quote?.text&&bySymbol.get(item.t)?.cats.length===0)map.set(item.t,item);
+    }
+    return map;
+  },[review,full.at,m,bySymbol]);
   const lenses=useMemo<[string,(b:Bet)=>boolean][]>(()=>[
-    ['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
+    ['AI lead to verify',b=>leads.has(b.t)],['Risk blocked',b=>!!riskBlock(b.ch)],['Large catalyst',b=>b.qs[1].s==='yes'],['Catalyst open or small',b=>b.qs[1].s==='part'],['No rule match',b=>!b.cats.length&&b.read],['Coverage gap',b=>!b.cats.length&&!b.read],
     ['New plant on file',b=>projectsOf(b).length>0],['Plant delayed',b=>projectStats(b).delayed>0],['Profit is cash, return 18%+',b=>(b.fig.cash??-1)>=0.8&&(b.fig.roce??-1)>=18],
     ['3x even if the P/E falls to 25',b=>(b.mult?.stress??0)>=3],['One-time gain in the profit',b=>!!b.fig.once],['Papers not read yet',b=>!b.read]
-  ],[]);
+  ],[leads]);
   const [theme,setTheme]=useState(''),[order,setOrder]=useState('default'),[picks,setPicks]=useState<string[]>([]);
   const [linked,setLinked]=useState('');
   useEffect(()=>{const timer=setTimeout(()=>{if(new URLSearchParams(location.search).get('pinned')==='1'){onlyPins(true);setShow('all')}const t=new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();if(t){setLinked(t);setOpen(t)}},0);return ()=>clearTimeout(timer)},[setShow]);
@@ -261,7 +270,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
-    <ReviewBoundary label="AI review of the list"><OverallReview key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
+    <ReviewBoundary label="AI review of the list"><OverallReview report={report} key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
     <details className="bx-each"><summary>Detailed AI review · all {full.bets.length} listed companies</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
     <div className="bx-line" role="group" aria-label="200-day EMA"><button aria-pressed={line==='above'} onClick={()=>setLine('above')}>Above the 200-day EMA · {over.length}</button><button aria-pressed={line==='all'} onClick={()=>setLine('all')}>All listed · {full.bets.length}</button>
       <span className="sm mut">{line==='above'?`${full.bets.length-over.length} companies closed below the line, or have too little price history, and are hidden.`:'Companies below their 200-day EMA are shown too.'}</span></div>
@@ -306,7 +315,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
         <div className="rb-sec"><b>{g.name}</b><span className="num">{list.length}</span><span className="mut sm">{g.what}</span></div>
         {!list.length && <div className="bt-empty">{s || show !== 'all' ? 'None with this filter.' : 'None today. That is normal: in the test all rules met on only 20 of 2,890 breakouts.'}</div>}
         {list.slice(0, n).map((b) => { const k = own.of(b.t); if(!classic){const expand=()=>setOpen(open===b.t?null:b.t);return <ReviewBoundary key={b.t} label={b.t}><div>
-          <EvidenceRow b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
+          <EvidenceRow lead={leads.get(b.t)} b={b} m={m} open={open===b.t} expand={expand} pinned={pins.includes(b.t)} pin={()=>pin(b.t)} chosen={picks.includes(b.t)} full={chosen.length>=3} toggle={()=>toggle(b.t)}/>
           {open===b.t&&<Detail b={b} m={m} own={k} save={f=>own.save(b.t,f)} onClose={expand}/>}</div></ReviewBoundary>}
         return <ReviewBoundary key={b.t} label={b.t}><Row b={b} m={m} own={k} save={(f) => own.save(b.t, f)} open={open === b.t} onOpen={() => setOpen(open === b.t ? null : b.t)} /></ReviewBoundary>; })}
         {list.length > n && <button className="rb-more" onClick={() => setMore({ ...more, [g.id]: n + 50 })}>Show {Math.min(50, list.length - n)} more</button>}

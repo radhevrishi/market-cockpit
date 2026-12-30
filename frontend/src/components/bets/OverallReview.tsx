@@ -24,17 +24,17 @@ const CSS = `
 const level = (t: string) => t.replace(/(return on capital (?:was|of) )\+/gi, '$1');
 /** "FormFactor Inc. FormFactor Inc." */
 const once = (n: string) => n.replace(/^(.{4,}?) \1$/, '$1');
-export default function OverallReview({ d, m, select }: { d: BetsAnswer; m: BetMarket; select: (t: string) => void }) {
+export default function OverallReview({ d, m, select, report }: { report:(value:Overall|null)=>void; d: BetsAnswer; m: BetMarket; select: (t: string) => void }) {
   const [x, setX] = useState<Got | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), live = useRef(true), url = `/api/v1/bets/overall?market=${m}`;
   const pending=useRef<AbortController|null>(null);
   const load = useCallback(async (replace=false) => {
     if(pending.current&&!replace)return;
     pending.current?.abort();
     const ctrl=new AbortController();pending.current=ctrl;
-    try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([ctrl.signal,AbortSignal.timeout(30_000)]) }); if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Sign in to see the AI review.' : 'The AI review could not be loaded.'); const j = await r.json(); if (live.current&&!ctrl.signal.aborted) { setX(j); setErr(null); } }
+    try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([ctrl.signal,AbortSignal.timeout(30_000)]) }); if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Sign in to see the AI review.' : 'The AI review could not be loaded.'); const j = await r.json(); if (live.current&&!ctrl.signal.aborted) { setX(j);report(j.last??null); setErr(null); } }
     catch (e) { if (live.current&&!ctrl.signal.aborted) setErr(e instanceof Error && /Sign in|could not/.test(e.message) ? e.message : 'The AI review could not be loaded.'); }
     finally{if(pending.current===ctrl)pending.current=null}
-  }, [url]);
+  }, [url,report]);
   useEffect(() => { live.current = true; const t = setTimeout(() => void load(), 0); return () => { live.current = false; pending.current?.abort(); clearTimeout(t); }; }, [load]);
   const running = x?.job.state === 'running';
   useEffect(() => { if (!running) return; const t = setInterval(() => void load(), 5000); return () => clearInterval(t); }, [running, load]);
@@ -57,6 +57,7 @@ export default function OverallReview({ d, m, select }: { d: BetsAnswer; m: BetM
     {a && <>{a.overall && <p style={{ margin: '10px 0 0', maxWidth: '95ch' }}>{a.overall}</p>}
       <div className="ov-l">{a.best.map((c, i) => { const b = by.get(c.t), l = b && fresh ? levelsOf(b, m) : null; return <div className="ov-c" key={c.t} data-ticker={c.t} data-market={m}>
         <h3>{i + 1}. <button onClick={() => select(c.t)}>{c.n}</button> <span className="mut sm">{c.t}</span>{a.was && !was.has(c.t) && <span className="ov-new">new</span>}</h3>
+        {fresh&&b&&!b.cats.length&&c.quote&&<p><b>AI lead to verify</b> · No catalyst rule matched. Check the excerpt below.</p>}
         <p><b>What changes:</b> {level(c.change)}</p><p><b>Why this one:</b> {level(c.why)}</p><p><b>Main risk:</b> {level(c.risk)}</p>{c.notice?.map((x) => <p key={x}><b>⚠ Known notice:</b> {x}</p>)}{c.prove && <p><b>Check next:</b> {level(c.prove)}</p>}
         <div className="ov-b">{b && l ? <><p><b>{riskBlock(b.ch)?'Risk blocked':signalNow(b)?'Chart signal':'Watch only'}</b> ·  <span className={signalNow(b) ? 'up' : ''}>{l.buy.replace(/\.$/, '')}.</span></p>{l.stop && <p><b>Stop:</b> {l.stop}.</p>}<p><b>Thesis review:</b> {c.breaks && level(c.breaks)} Recheck on a close below the 200-day EMA{l.line ? ` (${l.line})` : ''}.</p>{b.core < 4 && <p className="mut sm">{b.core} of 4 must-haves are proven.</p>}</> : <p>{fresh?'No longer on today’s list.':'Historical review only.'}</p>}</div>
         {c.quote ? <blockquote>“{c.quote.text}” {c.quote.src}{c.quote.d ? `, ${day(c.quote.d)}` : ''}{c.quote.url && /^https?:\/\//i.test(c.quote.url) && <> <a href={c.quote.url} target="_blank" rel="noopener noreferrer">Source</a></>}</blockquote> : <blockquote>Based on the figures. No sentence of its own papers was given for this.</blockquote>}
