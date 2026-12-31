@@ -23,6 +23,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { extractDocxText } from '@/lib/docx-text';
 import { readConvictionBeats } from '@/lib/conviction-beats';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -323,24 +324,6 @@ async function extractPdfText(file: File): Promise<string> {
   }
   return chunks.join('\n');
 }
-async function loadMammoth(): Promise<any> {
-  const w = window as any;
-  if (w.mammoth) return w.mammoth;
-  await new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
-    s.onload = () => resolve(); s.onerror = () => reject(new Error('Failed to load mammoth'));
-    document.head.appendChild(s);
-  });
-  return (window as any).mammoth;
-}
-async function extractDocxText(file: File): Promise<string> {
-  const mammoth = await loadMammoth();
-  const arrayBuf = await file.arrayBuffer();
-  const result = await mammoth.extractRawText({ arrayBuffer: arrayBuf });
-  return result.value || '';
-}
-
 const MINISTRY_MATCHERS: { label: string; pattern: RegExp; isSubsidy?: boolean }[] = [
   { label: 'Pension', pattern: /\bPension\b/ },
   { label: 'Defence', pattern: /\bDefence\b/ },
