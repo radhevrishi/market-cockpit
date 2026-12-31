@@ -24,7 +24,7 @@ export interface TranscriptParse {
 }
 
 const LABEL_RE = /(^|[.?!"”’)\]]\s|\s)((?:(?:Mr|Ms|Mrs|Dr|Shri)\.?\s)?(?:[A-Z]\.\s?)?[A-Z][A-Za-z'’-]{1,24}(?:\s(?:[A-Z]\.\s?)?[A-Z][A-Za-z'’-]{0,24}){0,3})(?:\s\([^)]{1,60}\))?(?:\s\[\d{1,2}:\d{2}(?::\d{2})?\])?\s?:\s/g;
-const NOT_A_SPEAKER = new Set(['subject', 'symbol', 'date', 'note', 'notes', 'source', 'management', 'moderator team', 'participants', 'page', 'scrip code',
+const NOT_A_SPEAKER = new Set(['subject', 'symbol', 'date', 'note', 'notes', 'source', 'management', 'moderator team', 'participants', 'page', 'scrip code', 'corporate office', 'registered office', 'classification',
   'sub', 'ref', 'website', 'email', 'e-mail', 'tel', 'phone', 'fax', 'cin', 'address', 'time', 'venue', 'agenda', 'disclaimer', 'q', 'a', 'answer', 'question',
   'for', 'to', 'yes', 'no', 'and', 'the', 'thank you', 'okay', 'ok', 'so', 'sir', 'madam', 'revenue', 'ebitda', 'pat', 'total', 'india', 'outlook', 'guidance']);
 const MOD_RE = /^(?:moderator|operator|coordinator|host)$/i;

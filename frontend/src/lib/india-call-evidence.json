@@ -1903,7 +1903,7 @@
      "ids": [],
      "stages": [],
      "topic": "Cash & debt",
-     "speaker": "Corporate Office",
+     "speaker": "Jayashree Satagopan",
      "kind": "Reported"
     },
     {
@@ -1919,7 +1919,7 @@
      "ids": [],
      "stages": [],
      "topic": "Profitability",
-     "speaker": "Corporate Office",
+     "speaker": "Jayashree Satagopan",
      "kind": "Reported"
     },
     {
@@ -1927,7 +1927,7 @@
      "ids": [],
      "stages": [],
      "topic": "Sales",
-     "speaker": "Corporate Office",
+     "speaker": "Kirti Ganorkar",
      "kind": "Reported"
     },
     {
@@ -1943,7 +1943,7 @@
      "ids": [],
      "stages": [],
      "topic": "Business update",
-     "speaker": "Corporate Office",
+     "speaker": "Richard Ascroft",
      "kind": "Risk"
     },
     {
@@ -1987,7 +1987,7 @@
      "kind": "Outlook"
     }
    ],
-   "lines": 280,
+   "lines": 278,
    "limited": true
   },
   "voice": {
@@ -7237,7 +7237,7 @@
      "ids": [],
      "stages": [],
      "topic": "Profitability",
-     "speaker": "Classification",
+     "speaker": "Asheesh Pandey",
      "kind": "Reported"
     },
     {
@@ -7245,7 +7245,7 @@
      "ids": [],
      "stages": [],
      "topic": "Execution",
-     "speaker": "Classification",
+     "speaker": "Asheesh Pandey",
      "kind": "Risk"
     },
     {
@@ -7261,7 +7261,7 @@
      "ids": [],
      "stages": [],
      "topic": "Business update",
-     "speaker": "Classification",
+     "speaker": "Asheesh Pandey",
      "kind": "Risk"
     },
     {
@@ -7269,7 +7269,7 @@
      "ids": [],
      "stages": [],
      "topic": "Business update",
-     "speaker": "Classification",
+     "speaker": "Asheesh Pandey",
      "kind": "Outlook"
     },
     {
@@ -7277,7 +7277,7 @@
      "ids": [],
      "stages": [],
      "topic": "Business update",
-     "speaker": "Classification",
+     "speaker": "Asheesh Pandey",
      "kind": "Outlook"
     },
     {
@@ -7289,7 +7289,7 @@
      "kind": "Outlook"
     }
    ],
-   "lines": 373,
+   "lines": 363,
    "limited": true
   },
   "voice": {

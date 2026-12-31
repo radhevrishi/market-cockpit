@@ -13,6 +13,7 @@ test('each recovered call is bound to the exact issuer, date and source, includi
   const {ticker,day,url}=item,doc=verifiedEvidence(ticker,day,url);
   assert.ok(doc&&doc.scan.version===CALL_SCAN_VERSION,ticker);
   assert.ok(!isCallNotice(url));
+  assert.ok(doc.scan.entries.every(x=>!/^(?:Corporate Office|Registered Office|Classification)$/i.test(x.speaker)),ticker);
   assert.ok(doc.scan.entries.some(x=>/\d/.test(x.text)),ticker);
   assert.ok(doc.scan.entries.every(x=>x.ids.every(i=>i>=0&&i<15)));
   assert.equal(verifiedEvidence(ticker,'2020-01-01',url),undefined);
