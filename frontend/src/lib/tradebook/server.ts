@@ -10,6 +10,7 @@ import { ensureSchema } from '../db-migrate';
 import {assertCompatibleExecutions} from './identity-conflicts';
 import { TRADEBOOK_UPLOAD_CHUNK_SIZE, type validateTradebookUpload } from './import-validation';
 import { getDailySeries, unpackSeries, type DailySeries } from '../chart-data';
+import { annualIndexPrices } from './annual-returns';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
 import { earlierEvents, fillMissingCloses, valuationBoundaries, recoverProviderCloses, SMALLCAP_INDEX_SYMBOL, type CloseMark } from './price-recovery';
@@ -391,6 +392,10 @@ export function lostCoverage(previous: Coverage, next: Coverage) {
     (after.incompleteSymbols.length > 0 || after.missingIndexDates > 0);
 }
 
+function withAnnualPrices(rows: WindowReturn[], index: readonly CloseMark[]) {
+  return rows.map(row => ({...row, indexPrices: row.indexPrices ?? annualIndexPrices(row.from, row.to, index)}));
+}
+
 export async function tradebookAnalytics(force = false): Promise<TradebookAnalytics & { stale?: boolean; outdated?: boolean }> {
   const started = generation;
   const trades = await loadTrades();
@@ -401,6 +406,12 @@ export async function tradebookAnalytics(force = false): Promise<TradebookAnalyt
     const hit = _cache ?? (await kvGet<Stored>(STORE_KEY).catch(() => null));
     if (hit?.data?.ok && (trades.length || hit.sig === sig)) {
       _cache = hit;
+      // Upgrade existing snapshots from the stored NSE series without repricing
+      // any holdings or waiting for the external price feeds.
+      if (hit.version === ANALYTICS_VERSION && [...hit.data.byFy, ...hit.data.byYear].some(row => row.indexPrices === undefined)) {
+        const index = await indexCloses(BENCH_NAME).catch(() => []);
+        if (index.length) hit.data = {...hit.data, byFy: withAnnualPrices(hit.data.byFy, index), byYear: withAnnualPrices(hit.data.byYear, index)};
+      }
       const files = await tradebookFiles().catch(() => hit.data.files);
       if (started !== generation) return tradebookAnalytics(force);
       return { ...hit.data, files, stale: hit.sig !== sig, outdated: hit.version !== ANALYTICS_VERSION };
@@ -597,7 +608,7 @@ async function build(storedTrades: Trade[], marketDate: string): Promise<Tradebo
       xirrAll: sinceStart.xirr, xirrAllAnnualised: sinceStart.annualised, xirrYtd: ytd.xirr, xirrFytd: fytd.xirr, benchXirrAll: benchAll,
       totalGain: sinceStart.gain, netInvested,
     },
-    trailing, byFy, byYear, growth, holdings,
+    trailing, byFy: withAnnualPrices(byFy, index), byYear: withAnnualPrices(byYear, index), growth, holdings,
     priceCoverage: {
       incompleteSymbols: [...new Set([...trailing, ...byFy, ...byYear].flatMap(w => w.estimatedSymbols))].sort(),
       missingIndexDates: missingIndexDates.length, repairedSymbols: symbolsOf(repaired), cachedSymbols: symbolsOf(cached),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {annualResult} from '../tradebook/annual-returns';
+import {annualResult,annualIndexPrices} from '../tradebook/annual-returns';
 import type {WindowReturn} from '../tradebook/core';
 
 const base:WindowReturn={label:'FY24',from:'2023-04-01',to:'2024-03-31',startValue:100,endValue:165,invested:100,withdrawn:50,dividends:5,gain:20,simple:.16,xirr:.162,bench:{xirr:.08,gain:10,endValue:160},top:[],estimated:0,estimatedSymbols:[],annualised:true};
@@ -30,4 +30,33 @@ test('missing marks or no capital cannot silently create zero annual returns',()
  }
  assert.equal(annualResult({...base,bench:null},true).simple,.10);
  assert.equal(annualResult({...base,bench:null},true).difference,null);
+});
+const mark=(date:string,c:number)=>({t:Date.parse(date),c});
+test('index uses the last available close before the year and on or before its end, independent of trades',()=>{
+ const history=[mark('2023-12-29',100),mark('2024-01-01',120),mark('2024-12-31',125),mark('2025-01-01',190)];
+ const indexPrices=annualIndexPrices('2024-01-01','2024-12-31',history);
+ assert.deepEqual(indexPrices,{from:'2023-12-29',to:'2024-12-31',opening:100,closing:125});
+ const r=annualResult({...base,indexPrices,from:'2024-01-01',to:'2024-12-31'},false);
+ assert.equal(r.indexReturn,.25);
+ assert.equal(r.benchmark,.05);
+ assert.equal(r.difference,.05);
+ assert.equal(annualResult({...base,indexPrices,bench:null,estimated:1},true).indexReturn,.25);
+ assert.equal(annualResult({...base,indexPrices,bench:null},true).difference,null);
+});
+test('fiscal close is shared with the following partial fiscal year, without using future levels',()=>{
+ const marks=[mark('2024-03-28',100),mark('2025-03-28',200),mark('2025-04-15',150),mark('2025-04-16',999)];
+ const prior=annualIndexPrices('2024-04-01','2025-03-31',marks);
+ const indexPrices=annualIndexPrices('2025-04-01','2025-04-15',marks);
+ assert.equal(prior?.closing,indexPrices?.opening);
+ assert.equal(annualResult({...base,indexPrices},true).indexReturn,-.25);
+});
+test('stale or invalid levels leave the price return empty without hiding cash-flow matching',()=>{
+ const hasOpen=mark('2024-12-31',100),hasEnd=mark('2025-12-31',105);
+ for(const history of [[],[hasOpen],[hasEnd],[mark('2024-12-20',100),hasEnd],[hasOpen,mark('2025-12-18',120)],[hasOpen,mark('2025-12-31',0)],[mark('2024-12-31',NaN),hasEnd]]){
+  const indexPrices=annualIndexPrices('2025-01-01','2025-12-31',history);
+  assert.equal(indexPrices,null);
+  assert.equal(annualResult({...base,indexPrices},false).indexReturn,null);
+  assert.equal(annualResult({...base,indexPrices},false).benchmark,.05);
+ }
+ assert.equal(annualIndexPrices('2025-01-01','2025-01-02',[hasOpen]),null);
 });
