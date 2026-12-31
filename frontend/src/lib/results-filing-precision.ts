@@ -9,6 +9,11 @@ export function quarterGrowth(current:number,prior:number){
 // Manual source record. Page 7, consolidated unaudited statement, three
 // months ended September 30, columns 1 and 3. Amounts in INR lakh.
 // Do not use the six-month columns or infer adjusted EBITDA from this table.
+export const previousQuarter={
+ source:'https://nsearchives.nseindia.in/corporate/MENONBE_16072026124946_Filing_Outcome.pdf#page=5',
+ sales:quarterGrowth(9178.88,6721.11)!,
+};
+export const presentation='https://nsearchives.nseindia.in/corporate/MENONBE_30102026103318_FILINGINVESTORPRESENTATION_SIGNED.pdf';
 const quarter={
  market:'IN',ticker:'MENONBE',filed:'2026-10-29',page:7,
  source:'https://nsearchives.nseindia.in/corporate/MENONBE_29102026124653_Filing_outcome_signed.pdf',

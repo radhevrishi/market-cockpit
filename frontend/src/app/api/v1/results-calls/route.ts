@@ -3,8 +3,8 @@ import {scanCall,type IssuerBrief} from '@/lib/call-brief';
 import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
 import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,ledgerCalls,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
-import {usefulScan,retainedText,retainedScans,type Recovered} from '@/lib/call-retained';
-import {verifiedCallSources,verifiedEvidence,isCallNotice} from '@/lib/verified-call-sources';
+import {documentQuality,usefulScan,retainedText,retainedScans,type Recovered} from '@/lib/call-retained';
+import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes} from '@/lib/verified-call-sources';
 import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
@@ -177,7 +177,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
   if(doc&&transcript&&!full){
    const raw=retainedText(doc,doc.text??'');
    const local=raw?scanCall(raw):undefined;
-   full=usefulScan(local)?local:(await retainedScans(m,[doc],warning)).get(id);
+   full=usefulScan(local)?local:(await retainedScans(m,[doc],warning)).get(id)?.scan;
   }
   const text=[doc?.text,...excerpts,...(d.excerpts||[]),...(pdf?.lines||[]),
     ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
@@ -185,7 +185,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const scan=full??scanCall(text,transcript);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
   const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,url:d.url,kind:d.kind,scan,periodMismatch,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
+  return {day,url:d.url,kind:d.kind,scan,periodMismatch,notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
  const priority=(d:typeof candidates[number])=>Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
  const documents=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
@@ -249,7 +249,7 @@ async function build(book:BookAnswer){
    const raw=retainedText(d,text);
    const scan=usefulScan(d.callScan)?d.callScan:raw?scanCall(raw):undefined;
    if(usefulScan(scan))freshScans.add(id);
-   else if(pending.length<48)pending.push({...d,text:undefined,textGz:undefined});
+   else pending.push({...d,text:undefined,textGz:undefined});
    doc.voice=d.callVoice??(raw?readVoice(raw):undefined);
    doc.lines=[...transcriptLines(text),...((scan??d.callScan)?.entries??[]).map(x=>x.text),...(doc.lines??[])];
   }catch{warning.add('Some transcript passages could not be read.')}
@@ -276,11 +276,16 @@ async function build(book:BookAnswer){
    const evidence=publicEvidence(market,identity.get(id)!);
    if(evidence)applyPdf(id,evidence);
   }
-  const missing=pending.filter(d=>!keys.get(d.docId)?.recovered);
-  for(let i=0;i<missing.length;i+=8){
-   const retained=await retainedScans(market,missing.slice(i,i+8),warning);
-   for(const [id,scan] of retained){
+  // A bounded batch is a memory limit, not a cap on eligible firms.
+  // Avoid re-reading duplicate exchange copies covered by a verified PDF.
+  const dayKey=(id:string)=>callIssuer(market,identity.get(id)?.ticker)+'|'+keys.get(id)!.day;
+  const covered=new Set(calls.filter(id=>keys.get(id)?.recovered&&!excluded.has(keys.get(id)!)).map(dayKey));
+  const missing=pending.filter(d=>!covered.has(dayKey(d.docId)));
+  for(let i=0;i<missing.length;i+=16){
+   const retained=await retainedScans(market,missing.slice(i,i+16),warning);
+   for(const [id,{scan,voice}] of retained){
     const doc=keys.get(id)!;
+    doc.voice??=voice;
     doc.lines=[...scan.entries.map(e=>e.text),...(doc.lines??[])];
     freshScans.add(id);
    }
@@ -298,7 +303,7 @@ async function build(book:BookAnswer){
  });
  await Promise.all([guides,texts,transcripts(),estimates]);
  const quality=new Map<Document,number>();
- for(const [id,d] of keys)quality.set(d,Number(freshScans.has(id)||d.recovered)*8+Number(!!d.rows.length)*4+Number(!!d.voice)*2+Number(!!d.lines?.length));
+ for(const [id,d] of keys)quality.set(d,documentQuality(d,freshScans.has(id)));
  const rows=book.rows.map(r=>{
   const t=issuer(market,r.t),docs:Document[]=[];
   for(const d of (selected.get(t)??[]).sort((a,b)=>quality.get(b)!-quality.get(a)!)){

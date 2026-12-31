@@ -101,6 +101,7 @@ export function parseTranscript(text: string): TranscriptParse {
     if (roles[tu.speaker]) { tu.role = roles[tu.speaker]; continue; }
     const s = qShare.get(k) || { q: 0, n: 1 };
     const role: SpeakerRole = MOD_RE.test(tu.speaker) || (hostKeys.has(k) && s.n <= 3) ? 'MODERATOR'
+      : /^analyst$/i.test(tu.speaker) ? 'ANALYST'
       : mg.has(k) ? 'MANAGEMENT'
       : an.has(k) ? 'ANALYST'
       : s.q / s.n >= 0.5 ? 'ANALYST'

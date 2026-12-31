@@ -35,8 +35,10 @@ test('MENONBE whole-call scan keeps mixed export evidence and no false forecast 
  for(const n of ['103.8%','123%','117%','25.69','58.60%'])assert.ok(latest.lines!.some(x=>x.includes(n)),n);
  const row=withFilingPrecision({t:'MENONBE',q:'Q2 FY27',fd:'2026-10-29',sg:55.6,pg:114.3,sq:[100,100,100,100,137.3,155.6]} as BookRow,'IN');
  const a=reviewCall(row,'IN',docs);
- assert.equal(a.delta,20);
- assert.ok(a.parts[0].notes.some(x=>x.includes('18.3 → 20 pp')));
+ assert.equal(a.prev,36.6);
+ assert.equal(a.delta,20.7);
+ assert.equal(a.parts[0].points,20);
+ assert.ok(a.parts[0].notes.some(x=>x.includes('18.3 → 20.7 pp')));
  assert.equal(a.prior,2);
  assert.equal(a.parts[4].available,0);
  assert.ok(!a.targetsOnFile.some(x=>/we had predicted|if you check our competitors/i.test(x.text)));
@@ -58,5 +60,49 @@ test('annual targets, operating data and questions do not masquerade as quarterl
  assert.equal(promiseSummary(due).category,'Compared');
  for(const change of [{period:'FY27'},{quote:'Earlier target withdrawn.'},{quote:'Can you reconfirm the guidance?'}]){
   assert.equal(reviewCall(row,'IN',[],[],[{day,text,url,...change}]).parts[4].available,0);
+ }
+});
+
+import {reviewedNotes} from '../verified-call-sources';
+import reviews from '../reviewed-call-notes.json';
+import index from '../india-call-index.json';
+
+test('page notes never cross issuers, filing dates, revisions or source URLs',()=>{
+ assert.ok(reviews.length>=30);
+ const seen=new Set<string>();
+ for(const review of reviews){
+  const {ticker,day,pdfSha256,points,watch}=review;
+  const item=index.sources.find(d=>d.ticker===ticker&&d.day===day&&d.pdfSha256===pdfSha256);
+  assert.ok(item,ticker);
+  assert.ok(!seen.has(pdfSha256));seen.add(pdfSha256);
+  const {url}=item;
+  assert.ok(points.length>=3&&watch.length>=20);
+  assert.equal(new Set(points.map(p=>p.title)).size,points.length);
+  for(const p of points){
+   assert.ok(p.title&&p.body&&p.anchor.trim()&&Number.isInteger(p.page)&&p.page>0);
+  }
+  assert.deepEqual(reviewedNotes(ticker,day,url),{points:points.map(({title,body,page})=>({title,body,page})),watch});
+  assert.equal(reviewedNotes(ticker,day,url+'?changed'),undefined);
+  assert.equal(reviewedNotes(ticker,'2020-01-01',url),undefined);
+  assert.equal(reviewedNotes('OTHER',day,url),undefined);
+ }
+});
+
+test('automated summaries alone can never establish speaker tone, promises or delivered targets',()=>{
+ const secondary=verifiedCallSources.filter(x=>isSecondary(x.url));
+ assert.ok(secondary.some(x=>x.ticker==='APOLLOHOSP'));
+ for(const item of secondary){
+  const {ticker,day,url}=item;
+  const data=verifiedEvidence(ticker,day,url)!;
+  const row=reviewCall({t:ticker,fd:day,q:'Q2 FY27'} as BookRow,'IN',[
+   {day,url,kind:'TRANSCRIPT',voice:data.voice,rows:[],lines:data.scan.entries.map(x=>x.text)}
+  ]);
+  assert.equal(row.call,day);
+  assert.equal(row.hasVoice,false);
+  assert.deepEqual(row.targetsOnFile,[]);
+  assert.equal(row.parts[4].available,0);
+  assert.equal(row.parts[3].available,0);
+  assert.equal(row.parts[2].available,0);
+  assert.ok(row.excerpts.length,ticker);
  }
 });
