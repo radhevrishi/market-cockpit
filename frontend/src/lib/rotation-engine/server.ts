@@ -79,7 +79,7 @@ export async function scoreAll(rows: readonly ScreenRow[], m: Mkt, bench: BenchR
     if (circuitLocked(r, m)) fl.push('circuit');
     if (isNum(r.fsc) && r.fsc <= 40) fl.push('danger');
     const s: StockRow = {
-      t: r.t, n: r.n || r.t, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind),
+      t: r.t, n: r.n || r.t, priceDate: isNum(r.sesD) ? isoDay(r.sesD) : undefined, ex: r.exch?.[0] ?? (m === 'IN' ? 'NSE' : null), th: themeOf(r, m), ind: industryId(r.ind),
       mc: Math.round(r.mc!), adv: r1(r['adv$'])!, px: r.px!, chg: isNum(r.sesChg) ? Math.round(r.sesChg * 100) / 100 : null,
       s: sc.score, cov: sc.cov, p: Object.fromEntries(PARTS.map((k) => [k, [sc.parts[k].pts, sc.parts[k].max]])) as StockRow['p'], cap: sc.cap?.why ?? null,
       rs: now[i], rs1: wk1[i], rs4: wk4[i], x1: over(r, 'm1'), x3: over(r, 'm3'), x6: over(r, 'm6'), x12: over(r, 'y1'),
@@ -175,7 +175,7 @@ export async function buildRotation(m: Mkt): Promise<RotationPayload> {
       ...(oldState ? [kvSet(TRACK_KEY(m), track, 800 * 86_400)] : []),
     ]).catch(() => { notes.push('Today could not be stored for tomorrow’s comparison.'); });
   }
-  return { v: ENGINE_VERSION, market: m, session: pick.session, builtAt: new Date().toISOString(), snapshotAt: snap.builtAt, boardAt: board?.asOf ?? null, benchName, bench, bar, stocks, groups, feed, lists, track: trackOf(track), left, notes };
+  return { v: ENGINE_VERSION, market: m, session: pick.session, builtAt: new Date().toISOString(), snapshotAt: snap.builtAt, boardAt: board?.asOf ?? null, benchName, indexClose: bars?.d.at(-1), bench, bar, stocks, groups, feed, lists, track: trackOf(track), left, notes };
 }
 
 export function getRotation(m: Mkt, force = false): Promise<SwrResult<RotationPayload>> {

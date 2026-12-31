@@ -412,14 +412,14 @@ export function setupChecks(b: Pick<BookItem, 'tier' | 'l'> | null, l: Live | nu
 /** What a page's list needs of a row; everything else is asked for when a row is opened (?ticker=). Empty figures are left out. */
 export interface ListItem {
   t: string; c: string; fd: string; tier: BookTier; q?: string; sec?: string; mc?: number; sg?: number; pg?: number; turn?: BookRow['turn']; om?: number; omp?: number; pe?: number; fin?: boolean;
-  pq?: Array<number | null>; gd?: BookRow['gd'];
+  cash?:number; pq?: Array<number | null>; gd?: BookRow['gd'];
   fs?: number; x?: number; rd?: string; sn?: number; sx?: number; sb?: number;
   ph: Phase; pts: number; px?: number; chg?: number; st?: number; en?: EntryState; enl?: string; rs?: number; ok?: BookItem['ok']; miss?: string[];
   /** short entry label, only while it is a question */ el?: string; es?: EntryNow['step'];
 }
 export function listItem(x: BookItem): ListItem {
   const o: Record<string, unknown> = {
-    t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, gd: x.gd,
+    t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, cash:x.fin?null:x.cash, gd: x.gd,
     pq: isTop(x.tier) && x.pq.length > 2 ? x.pq.slice(-8) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
     ph: x.ph, pts: x.pts, px: x.l?.px, chg: x.l?.chg, st: x.l?.st, en: x.l?.en, enl: x.l?.enl, rs: x.l?.rs, ok: x.ok, miss: x.miss.length ? x.miss : null,
     ...(x.ph !== 'FADE' && entryLabel(x.et) ? { el: entryLabel(x.et), es: x.et!.step } : {}),

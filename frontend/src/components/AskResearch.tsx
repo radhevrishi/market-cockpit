@@ -1,4 +1,5 @@
 'use client';
+import { selectionAnswer, screenAnswer } from '@/lib/ask-selection';
 import { baskets } from '@/lib/ask-themes';
 import { loadCustomThemes } from '@/lib/critical-themes';
 
@@ -164,9 +165,7 @@ export default function AskResearch({
   const [scope, setScope] = useState(
     context.theme
       ? 'Market'
-      : path === '/command-center'
-        ? 'All screens'
-        : context.symbols
+      : context.symbols
           ? 'Screen'
           : context.selected
             ? 'Company'
@@ -245,7 +244,9 @@ export default function AskResearch({
       ? null
       : [...new Set(input.filter(Boolean))];
   const [last, setLast] = useState<string[] | null>(null);
+  const [instant,setInstant]=useState('');
   function reset() {
+    setInstant('');
     setArchived(undefined);
     setTrail([]);
     setCompare([]);
@@ -268,10 +269,30 @@ export default function AskResearch({
       );
       return;
     }
-    if (list && (!list.length || !list.every(validTicker))) {
+    if (list && !list.every(validTicker)) {
       setError('Select a populated list or check your ticker symbols.');
       return;
     }
+    const current=scope==='Screen' && market===context.market && theme==='auto' && !offset;
+    let quick='';
+    if(current && list && context.facts){
+      let held:string[]|null=null;
+      if(/do i own|are held/i.test(q)){
+        const read=new AbortController();
+        controller.current=read;
+        setBusy(true);
+        const res=await readBook(market).catch(()=>null);
+        controller.current=null;
+        setBusy(false);
+        if(read.signal.aborted)return;
+        if(res?.ok)held=res.items.map(i=>i.t);
+      }
+      quick=screenAnswer(q,list,context.facts,previous?undefined:context.reasons,held);
+    }
+    if(!quick&&list&&!offset&&theme==='auto')quick=selectionAnswer(q,list,current&&!previous?context.reasons:undefined);
+    setInstant(quick);
+    if(quick){setError('');return}
+    if(list&&!list.length){setError('The selection is empty. Check the current filters.');return}
     const ctl = new AbortController();
     controller.current = ctl;
     document.getElementById('mc-research-drawer')?.scrollTo(0, 0);
@@ -300,6 +321,7 @@ export default function AskResearch({
         signal: ctl.signal,
       });
       const data = await res.json();
+      if (ctl.signal.aborted)return;
       if (!res.ok) throw Error(data.error || 'Research unavailable.');
       if (result) setTrail((t) => [...t.slice(-9), { result, last }]);
       setCompare([]);
@@ -465,6 +487,8 @@ export default function AskResearch({
               : 'All snapshot rows screened · ranked shortlist'}{' '}
           · Up to 32 per AI request
         </small>
+        <small>{market} · {path} · {scope==='Screen'?context.label:scope} {scope==='Screen'&&context.asOf?' · '+context.asOf:''}</small>
+        {instant&&<p role="status">{instant} · Selection only · No AI call</p>}
         <form
           onSubmit={(e) => {
             e.preventDefault();

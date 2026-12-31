@@ -1,5 +1,6 @@
 'use client';
 // zzz1490 — what the rules of Multibagger Bets did on past prices (scripts/bets-proof → data/bets-proof.json) and the rules in words.
+import { SavedProof } from './SavedProof';
 import proof from '@/data/bets-proof.json';
 import { chanceStudy } from '@/lib/bets-chance';
 import { QUESTIONS, STAGES, type BetMarket } from '@/lib/bets';
@@ -15,10 +16,11 @@ export function BetsProof({ m }: { m: BetMarket }) {
   const x = (proof as unknown as { made: string; markets: Record<BetMarket, P> }).markets[m], best = [...x.exits].filter((e) => e.id !== 'hold').sort((a, b) => b.avg - a.avg)[0], full = x.steps.find((s) => s.id === 'all')!, sc = x.steps.find((s) => s.id === 'score')!;
   const c = chanceStudy(m), a = c?.after;
   return <>
-    <div className="rb-card"><h3>Short answer</h3>
+    <SavedProof key={m} m={m}/>
+    <div className="rb-card"><h3>Historical chart study · built {proof.made}</h3>
       <p>The chart rules alone did not pick better shares in {m === 'IN' ? 'India' : 'the USA'}. After an uptrend breakout with strong volume, a strong close and a Volume Score of 70 or more, the middle result after 60 sessions was {pt(sc.h[1].med)} points against the middle small or mid cap bought on the same day. The likely range is {pt(sc.h[1].lo)} to {pt(sc.h[1].hi)}, so it includes zero.</p>
       <p>All chart rules together came up {full.n} times in {x.stocks} companies. That is far too few to judge. So the chart is here to give a clear price, stop and size, and the choice of company has to do the work.</p>
-      <p>The company questions could not be tested for the same days: past forecasts, orders and plants were not stored. From today the site stores each day’s names and measures them later.</p></div>
+      <p>Past forecasts, orders and plants were unavailable on those dates. This study covers only companies that survived to the sampling date. The original decisions above are tracked separately.</p></div>
     {c && a && <div className="rb-card"><h3>What the chance on the list means</h3>
       <p>For {c.shares} companies we looked at every fifth trading day between {my(c.from)} and {my(c.to)}, wrote down where the price stood, and counted how often an entry signal inside a full uptrend followed. On an ordinary day that happened in {c.all20}% of cases within 20 trading days.</p>
       <p>What came after the {c.signals} signals is a separate question, and the answer is sober:</p>
@@ -26,12 +28,13 @@ export function BetsProof({ m }: { m: BetMarket }) {
       <p>Doubled within 250 sessions: {c.doubled.p}% after a signal, {c.doubled.all}% of all shares. And three years after a purchase, {m === 'IN' ? 'about 19 of 100 Indian' : 'about 6 of 100 US'} companies had tripled, with every grade about the same. So no honest chance of a multibagger can be given for one company.</p></div>}
     <div className="rb-card"><h3>Entry rules, one after the other</h3>
       <p className="sm mut">Points against the middle small or mid cap of the same day, bought at the next open, after {x.cost}% costs. {my(x.from)} to {my(x.to)}, {x.stocks} companies drawn at random.</p>
-      <table className="rb-ev"><thead><tr><th>Rule</th><th>Cases</th><th className="wd">20 sessions</th><th>60 sessions</th><th className="wd">Likely range</th><th className="wd">120 sessions</th><th>Verdict, 60 sessions</th></tr></thead>
-        <tbody>{x.steps.map((s) => <tr key={s.id}><td>{s.name}</td><td>{s.n.toLocaleString('en-US')}</td><td className="wd">{pt(s.h[0].med)}</td><td>{pt(s.h[1].med)}</td><td className="wd">{pt(s.h[1].lo)} to {pt(s.h[1].hi)}</td><td className="wd">{pt(s.h[2].med)}</td><td>{ST[s.h[1].st]}</td></tr>)}</tbody></table>
+      <p className="sm mut">Each horizon shows median excess and cases measured. Missing prices or a comparison group below 50 reduce coverage. The historical file contains no drawdown series.</p>
+      <table className="rb-ev"><thead><tr><th>Rule</th><th>Signals</th><th className="wd">20 sessions</th><th>60 sessions</th><th className="wd">Likely range</th><th className="wd">120 sessions</th><th>Verdict, 60 sessions</th></tr></thead>
+        <tbody>{x.steps.map((s) => <tr key={s.id}><td>{s.name}</td><td>{s.n.toLocaleString('en-US')}</td><td className="wd">{pt(s.h[0].med)} · n={s.h[0].n}</td><td>{pt(s.h[1].med)} · n={s.h[1].n}</td><td className="wd">{pt(s.h[1].lo)} to {pt(s.h[1].hi)}</td><td className="wd">{pt(s.h[2].med)} · n={s.h[2].n}</td><td>{ST[s.h[1].st]}</td></tr>)}</tbody></table>
       <p className="sm mut" style={{ marginTop: 10 }}>By base in an uptrend, 60 sessions: {x.bases.map((b) => `${BASE[b.id]} ${pt(b.med)} (${b.n})`).join(', ')}. The differences are small and not proven.</p></div>
     <div className="rb-card"><h3>Which exit kept most of the gain</h3>
-      <p>The same {x.exits[0].n} purchases, each followed for 250 sessions. The best exit rule was “{EXIT[best.id].toLowerCase()}”. The playbook’s fast exit (three daily closes under the line) gave up the most: {pt(x.exits.find((e) => e.id === 'pdf')!.avg)}% on average against {pt(x.exits.find((e) => e.id === 'site')!.avg)}% with your present sell rule. So the page keeps your present rule.</p>
-      <table className="rb-ev"><thead><tr><th>Exit</th><th>Average</th><th>Middle</th><th className="wd">Worst one in 20</th><th>Doubled</th><th className="wd">Days held</th></tr></thead>
+      <p>The same {x.exits[0].n} purchases, each followed for 250 sessions. Among exits, the highest average came from “{EXIT[best.id].toLowerCase()}”. The playbook’s fast exit (three daily closes under the line) gave up the most: {pt(x.exits.find((e) => e.id === 'pdf')!.avg)}% on average against {pt(x.exits.find((e) => e.id === 'site')!.avg)}% with your present sell rule. So the page keeps your present rule.</p>
+      <table className="rb-ev"><thead><tr><th>Exit</th><th>Average</th><th>Middle</th><th className="wd">5th percentile</th><th>Doubled</th><th className="wd">Days held</th></tr></thead>
         <tbody>{x.exits.map((e) => <tr key={e.id}><td>{EXIT[e.id]}</td><td>{pt(e.avg)}%</td><td>{pt(e.med)}%</td><td className="wd">{pt(e.worst)}%</td><td>{e.big}%</td><td className="wd">{e.days}</td></tr>)}</tbody></table>
       <p className="sm mut" style={{ marginTop: 10 }}>Money stays in cash after an exit. The first stop cuts the worst losses to about a half, and also ends most positions early.</p></div>
     <div className="rb-card"><h3>What this test cannot tell</h3><ul><li>The companies are today’s small and mid caps. Those that failed are missing, so all results look too good, holding most of all.</li><li>Pivots were marked every fifth session by our own pattern reader, not by eye.</li><li>Two purchases in one company, or in one month, are not independent. The ranges allow for the month.</li></ul></div>

@@ -2,6 +2,7 @@
 // zzz1445 — 🧬 Business Change (owner chose "Merge to 13"): Inflection Radar, Transformational Gainers and the Transformation screen
 // answered one question ("which companies are really changing?") on three pages. Now one page, read from left to right.
 import { Suspense } from 'react';
+import { BusinessSelection } from '@/components/BusinessSelection';
 import dynamic from 'next/dynamic';
 import Workspace, { TabLoading, type WorkspaceTab } from '@/components/Workspace';
 
@@ -19,7 +20,7 @@ const TABS: WorkspaceTab[] = [
 export default function Page() {
   return (
     <Suspense fallback={<TabLoading label="page" />}>
-      <Workspace title="🧬 Business Change" blurb="Which companies are really changing? Industry news first, then companies, then proof." tabs={TABS} />
+      <BusinessSelection><Workspace carrySelection title="🧬 Business Change" blurb="Which companies are really changing? Industry news first, then companies, then proof." tabs={TABS} /></BusinessSelection>
     </Suspense>
   );
 }

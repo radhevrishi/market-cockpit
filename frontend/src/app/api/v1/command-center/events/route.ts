@@ -64,14 +64,16 @@ async function feedGET(req:NextRequest){
   market==='IN'?import('@/lib/graded-session-index').then(g=>g.lookupGraded([ticker])).catch(()=>null):Promise.resolve(null),
  ]);
  sources[market==='IN'?'NSE announcements':'SEC filings']=off.error||`${off.events.length} filings`;
- const ev:any[]=[...off.events,...arch.events];
+ const ev:any[]=[...off.events,...arch.events].filter(e=>e.date>=since && e.date<=now).map(e=>({...e}));
  // results grade from the graded sessions (every tier, ~6 months), laid on the results filing of that day
  const gradeByDate=new Map<string,string>();
- for(const g of grades?.entries??[]){const d=archiveDate(g.fd);if(d)gradeByDate.set(d,`${g.tier}${g.q?' · '+g.q:''}`);}
- for(const g of arch.events)if(g.kind==='RESULTS'&&g.grade)gradeByDate.set(g.date,g.grade);
- for(const e of ev)if(e.kind==='RESULTS'&&!e.grade){const near=[e.date,addDays(e.date,-1),addDays(e.date,1)].map(d=>gradeByDate.get(d)).find(Boolean);if(near)e.grade=near;}
+ for(const g of grades?.entries??[]){const d=archiveDate(g.fd);if(d && d>=since && d<=now)gradeByDate.set(d,`${g.tier}${g.q?' · '+g.q:''}`);}
+ for(const g of arch.events)if(g.kind==='RESULTS'&&g.grade&&g.date<=now)gradeByDate.set(g.date,g.grade);
+ // The grade belongs to the published result. Never transfer it across dates or onto an amendment.
+ const {markerLabel}=await import('@/lib/command-center/event-feed');
+ for(const e of ev)if(e.kind==='RESULTS'&&!e.grade&&markerLabel(e)!=='Rev')e.grade=gradeByDate.get(e.date);
  // a graded results day with no official filing in the feed (NSE answered thin) still shows
- for(const [d,g] of gradeByDate)if(d>=since&&!ev.some(e=>e.kind==='RESULTS'&&Math.abs(Date.parse(e.date)-Date.parse(d))<=86_400_000))ev.push({id:'grade:'+d,date:d,kind:'RESULTS',title:'Results graded',grade:g,importance:3,source:'graded',url:null});
+ for(const [d,g] of gradeByDate)if(d>=since&&!ev.some(e=>e.kind==='RESULTS'&&e.date===d&&e.grade))ev.push({id:'grade:'+d,date:d,kind:'RESULTS',title:'Results graded',grade:g,importance:3,source:'graded',url:null});
  sources['app archives']=arch.unavailable.length?arch.unavailable.join('; '):`${arch.events.length} records`;
  if(market==='IN')sources['results grades']=grades?`${gradeByDate.size} graded quarters`:'not readable';
  // zzz1368 — another company's filing line is never this company's event (the 1 Dec L&T leak); entities decoded for display

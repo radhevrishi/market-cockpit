@@ -59,6 +59,8 @@ function Inner({ market, setMarket, tab, setTab, group, setGroup, list, setList,
           <Chip onClick={refresh} title="Rebuild from the newest stored prices">↻ Refresh</Chip></div>
       </div>
       <nav className="mlr-nav" aria-label="Sections">{TABS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
+      {tab !== 'command' && <p className="rot-note">Check historical membership before comparing periods. Current constituents can differ from earlier ones.</p>}
+      {group && p && !known && <p role="alert">Group unavailable in this market. Showing market-wide leaders.</p>}
       {tab === 'command' ? <RotationCommand {...{ market, p, err, loading, list }} group={known} onGroup={setGroup} onList={setList} />
         : tab === 'evidence' ? <ThemeRotationTab market={market} onMarket={setMarket} />
         : <MarketLeadership market={market} onMarket={setMarket} tab={tab as OldTab} onTab={setTab} reload={reload} />}

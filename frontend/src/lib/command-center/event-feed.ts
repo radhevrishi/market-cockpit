@@ -1,3 +1,4 @@
+import { addDays, dayWindows, isTradingDay, prevTradingDay, type Market } from '../exchange-calendar';
 // zzz1329 — Command Center EVENTS, rebuilt (pure). Before, the chart showed only archived STRONG / BLOCKBUSTER results and a few
 // archive rows for the last 180 days ("1 archived events"). Now every company has its OFFICIAL event history for up to 3 years:
 //   • India — the company's own NSE announcements (results, orders, ratings, deals, fund raises, insider / promoter filings,
@@ -161,6 +162,10 @@ export function reactionOf(e: Pick<FeedEvent, 'date' | 'at'>, bars: readonly RxB
     if (vx(i + 1) > vx(i) * 1.3) i++;
   }
   if (i >= bars.length) return empty;
+  return measureSession(i, bars, ds, date);
+}
+
+function measureSession(i:number, bars:readonly RxBar[], ds:readonly string[], date:string):Reaction {
   const prev = i > 0 ? bars[i - 1].c : null;
   const at = (k: number) => (k < bars.length && prev ? pct(bars[k].c, prev) : null);
   const av = avgVol(bars, i);
@@ -171,6 +176,59 @@ export function reactionOf(e: Pick<FeedEvent, 'date' | 'at'>, bars: readonly RxB
     sinceNow: prev ? pct(bars[bars.length - 1].c, prev) : null,
   };
 }
+/** Pick from publication metadata alone. The older volume heuristic in reactionOf
+ * remains available for legacy studies, never for a chart or its VWAP. */
+export function filingSession(e: Pick<FeedEvent,'date'|'at'>, m:Market) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !Number.isFinite(Date.parse(e.date)) || addDays(e.date,0)!==e.date) return null;
+  const stamp = e.at && /T\d{2}:\d{2}.*(?:Z|[+-]\d\d:\d\d)$/.test(e.at) ? localParts(e.at,m) : null;
+  // Some archived NSE records have midnight filled in for a date without a time.
+  const timed = stamp && stamp.min!==0 ? stamp : null;
+  const published = timed?.date ?? e.date;
+  const hours = dayWindows(m,published);
+  const timing = !timed ? 'date only' : !hours ? 'closed' : timed.min>=hours.regular[1] ? 'after close' :
+    timed.min<hours.regular[0] ? 'before open' : 'in session';
+  let session = published;
+  if (!timed || !hours || timed.min>=hours.regular[1]) {
+    session=addDays(published,1);
+    for(let i=0;i<20 && !isTradingDay(m,session);i++) session=addDays(session,1);
+    if(!isTradingDay(m,session)) return null;
+  }
+  return {published,session,timing};
+}
+
+export type ChartReaction = Reaction & { timing:string; expected:string|null; published:string };
+export function reactionForChart(e:Pick<FeedEvent,'date'|'at'>, bars:readonly RxBar[], m:Market, dates?:readonly string[]):ChartReaction {
+  const basis = filingSession(e,m);
+  const ds = dates ?? bars.map(b=>barDate(b.t,m));
+  const i = basis ? ds.indexOf(basis.session) : -1;
+  const meta = {timing:basis?.timing??'invalid date', expected:basis?.session??null, published:basis?.published??e.date};
+  if (!basis || i<0 || !bars[i]) return {...meta,s:null,sessionDate:null,gap:null,day:null,d5:null,d20:null,volX:null,sinceNow:null,sameDay:false};
+  const r = measureSession(i,bars,ds,basis.published);
+  if (!i || ds[i-1]!==prevTradingDay(m,basis.session)) {
+    r.gap=r.day=r.d5=r.d20=r.sinceNow=null;
+  } else {
+    if (basis.timing==='in session') r.gap=null;
+    for(let k=i+1;k<=i+19 && k<ds.length;k++){
+      if (ds[k-1]!==prevTradingDay(m,ds[k])) {
+        if (k<=i+4) r.d5=null;
+        r.d20=null;
+        break;
+      }
+    }
+  }
+  return {...r,...meta};
+}
+
+/** Filing descriptions are cues for inspection, never inferred delivery or booking. */
+export function markerLabel(e:FeedEvent):string {
+  const text = e.title+' '+(e.detail??'');
+  if (/\b(?:revised|revision|restatements?|restated|corrigendum|amended|withdrawn)\b/i.test(text) || /^(?:8-K|10-[QK])\/A\b/.test(e.detail??'')) return 'Rev';
+  if (e.kind==='CAPACITY' && /\b(?:commissioned|commenced commercial production|commercial production (?:has )?commenced)\b/i.test(text) &&
+      !/\b(?:no|not|never|yet|proposed|expects?|expected|to be|plans?|targets?|scheduled|will|may|could|would|delayed|pending|if|by)\b/i.test(text)) return 'Exec';
+  if (e.kind==='RESULTS' && e.grade) return /BLOCKBUSTER/.test(e.grade)?'BB':/STRONG/.test(e.grade)?'E+':/AVOID/.test(e.grade)?'E-':'E';
+  return KIND_META[e.kind].label;
+}
+
 function avgVol(bars: readonly RxBar[], i: number): number {
   let s = 0, n = 0;
   for (let k = Math.max(0, i - 50); k < i; k++) { if (bars[k].v > 0) { s += bars[k].v; n++; } }
@@ -245,9 +303,17 @@ export function nseTimeToIso(s: string): string | null {
 export function dedupeFeed(events: readonly FeedEvent[]): FeedEvent[] {
   const seen = new Map<string, FeedEvent>();
   for (const e of events) {
-    const k = `${e.date}|${e.kind}|${e.kind === 'OTHER' ? e.title : e.kind === 'INSIDER' ? `${e.tone || ''}` : ''}`;
+    const label=markerLabel(e);
+    const variant=label==='Rev'||label==='Exec' ? e.id : e.kind==='OTHER' ? e.title : e.kind==='INSIDER' ? e.tone || '' : '';
+    const k = [e.date,e.kind,variant].join('|');
     const old = seen.get(k);
-    if (!old || e.importance > old.importance || (e.grade && !old.grade)) seen.set(k, old ? { ...e, grade: e.grade ?? old.grade, tone: e.tone ?? old.tone, url: e.url ?? old.url } : e);
+    if (!old) {seen.set(k,e);continue;}
+    const preferOfficial = e.kind==='RESULTS' && (e.source==='NSE' || e.source==='SEC');
+    const keep = e.kind==='RESULTS' && (old.source==='NSE'||old.source==='SEC') ? old :
+      preferOfficial || e.importance>old.importance || (e.grade && !old.grade) ? e : old;
+    const other=keep===e?old:e;
+    seen.set(k,{...keep,grade:keep.grade??other.grade,tone:keep.tone??other.tone,url:keep.url??other.url});
+
   }
   return [...seen.values()].sort((a, b) => a.date.localeCompare(b.date) || b.importance - a.importance);
 }

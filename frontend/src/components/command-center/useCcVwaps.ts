@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Bar } from '@/lib/chart-math';
 import { useVwapAnchors } from '@/components/charts/vwap-anchors';
-import { reactionOf, barDate, type FeedEvent } from '@/lib/command-center/event-feed';
+import { reactionForChart, filingSession, barDate, type FeedEvent } from '@/lib/command-center/event-feed';
 import { ipoAnchor } from '@/lib/anchored-vwap';
 import { CC_VWAP_META, CC_VWAP_KEYS, pickCatalyst, barAtOrBefore, high52Index, vwapFrom, carryOnto, pctVs, type CcVwapKey } from '@/lib/cc-anchored-vwaps';
 
@@ -42,7 +42,7 @@ export function useCcVwaps(o: { on: Record<CcVwapKey, boolean>; enabled: boolean
     if (!catOk || feed?.key === key) return;
     let off = false;
     getJson(`/api/v1/command-center/events?feed=1&market=${market}&ticker=${encodeURIComponent(ticker)}&days=730`)
-      .then((j) => { if (!off) setFeed({ key, events: Array.isArray(j?.events) ? j.events : null }); });
+      .then((j) => { if (!off) setFeed({ key, events: j?.ok && j.market===market && j.ticker===ticker && Array.isArray(j.events) ? j.events : null }); });
     return () => { off = true; };
   }, [catOk, key, market, ticker, feed?.key]);
 
@@ -98,9 +98,12 @@ export function useCcVwaps(o: { on: Record<CcVwapKey, boolean>; enabled: boolean
         const e = pickCatalyst(feed.events, today);
         if (!e) { out.missing.push({ key: k, why: 'no order / deal / capacity / rating / guidance / fund-raise catalyst filed in the last 12 months' }); continue; }
         let i: number;
-        if (tf === 'D') { const r = reactionOf(e, bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })), market); i = r.s ?? -1; }
-        else i = barOfDay(e.date);
-        if (i < 0) { out.missing.push({ key: k, why: `${e.title} (${short(e.date)}) has not traded yet` }); continue; }
+        if (tf === 'D') { const r = reactionForChart(e, bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })), market); i = r.s ?? -1; }
+        else {
+          const session=filingSession(e,market)?.session;
+          i=session && session<=today ? barOfDay(session) : -1;
+        }
+        if (i < 0) { out.missing.push({ key: k, why: `${e.title} (${short(e.date)}) has no matching session in the chart` }); continue; }
         add(k, vwapFrom(vb, i), iso(bars[i].t), `${e.title}, filed ${short(e.date)}`);
       } else if (k === 'hi') {
         const i = high52Index(bars);

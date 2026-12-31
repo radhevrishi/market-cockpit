@@ -1,8 +1,13 @@
 'use client';
+import { contrast } from '@/lib/ai-screeners/scoped-proof';
+import { openChartList } from '@/lib/command-center/chart-list';
+import { useAskScope } from '@/components/useAskScope';
 // zzz1396 — 🤖 AI Screeners (India + USA): screens built from the owner's documents (10-stage ladder, Story → Evidence,
 // 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
 // sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
 // No model call. A missing figure is "not known" and never passes.
+import { Coverage, useBusinessSelection } from '@/components/BusinessSelection';
+import { selectCompanies } from '@/lib/change-investigation';
 import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -70,7 +75,8 @@ export const SCREEN_HOME: Partial<Record<ScreenId, { href: string; label: string
 
 /** `only` = one or two screens shown inside another tab (Business Change, Multibagger); without it, the full page. */
 export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
-  const [market, setMarket] = useState<Mkt>('IN');
+  const scope = useBusinessSelection();
+  const [market, setMarket] = useState<Mkt>(scope?.market ?? 'IN');
   const [tab, setTab] = useState<Tab>(only ? only[0] : 'overview');
   const [data, setData] = useState<Record<Mkt, any>>({ IN: null, US: null });
   const [err, setErr] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     const u = new URLSearchParams(location.search);
     const view = only ? only[0] : u.get('ai') || saved.tab || 'overview';
     if (['overview', 'how', 'CV', 'PUTS', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
-    const selected = u.get('market') || (u.get('ai') === 'PROOF' ? 'IN' : saved.market);
+    const selected = scope?.market || u.get('market') || (u.get('ai') === 'PROOF' ? 'IN' : saved.market);
     setMarket(selected === 'US' ? 'US' : 'IN');
     setDec(readDecisions());
     setReady(true);
@@ -106,10 +112,13 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
   useEffect(() => {
     if (!ready || standalone || data[market]) return;
     setErr(null);
-    fetch(`/api/v1/ai-screeners?market=${market}`, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
-      .then((r) => r.json()).then((j) => { if (!j?.ok) throw new Error(j?.error || 'failed'); setData((d) => ({ ...d, [market]: j })); })
-      .catch((e) => setErr(String(e?.message || e)));
-  }, [market, data, ready, standalone]);
+    let current=true;
+    const url=scope ? '/api/v1/command-center/selection?view=proof&id='+encodeURIComponent(scope.id) : `/api/v1/ai-screeners?market=${market}`;
+    fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
+      .then((r) => r.json()).then((j) => { if (!current) return; if (!j?.ok || j.market!==market) throw new Error(j?.error || 'Market unavailable'); setData((d) => ({ ...d, [market]: j })); })
+      .catch((e) => {if(current)setErr(String(e?.message || e));});
+    return ()=>{current=false;};
+  }, [market, data, ready, standalone,scope?.id]);
 
   // the book: India from this browser's portfolio, USA from the US book
   useEffect(() => {
@@ -133,11 +142,24 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
 
   const d = data[market];
   const rejected = (r: AsRow) => decisionLookup(dec, r.t, r.m)?.status === 'REJECTED';
-  const rows: AsRow[] = useMemo(() => {
+  const candidates: AsRow[] = useMemo(() => {
     if (!d) return [];
     const list: AsRow[] = tab === 'CV' ? d.convergence : (BUY_SCREENS.some((s) => s.id === tab) ? d.lists[tab as ScreenId] : []) || [];
-    return list.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
-  }, [d, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (!scope) return list;
+    return selectCompanies(list.map(r=>({ticker:r.t, market:r.m, r})),scope).map(x=>x.r);
+  }, [scope,d,tab]);
+  const rows = useMemo(() => {
+    return candidates.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
+  }, [candidates, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useAskScope(market,rows,undefined,tab==='TI' && d ? {
+    label:'Proof · '+(scope?.label ?? 'Transformation')+(onlyPass?' · passes only':''),
+    asOf:d.intelAt || d.snapshotAt,
+  }:null);
+  const comparison = scope && tab==='TI' ? contrast(candidates.filter(r=>!rejected(r))) : null;
+  const inspect = (row:AsRow) => {
+    setOnlyPass(false);setOpen(row.key);
+    requestAnimationFrame(()=>document.getElementById('proof-'+row.t)?.scrollIntoView({block:'center'}));
+  };
   const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
 
   const tabBtn = (id: Tab, label: string, n?: number) => (
@@ -156,7 +178,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
           : 'Nine screens · Execution Proof covers India only · small & mid companies · every check shows its figure'}</span>
         <span style={{ flex: 1 }} />
         {(['IN', 'US'] as Mkt[]).map((m) => (
-          <button key={m} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
+          <button key={m} disabled={!!scope} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
         ))}
       </div>
       {only && only.length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 10px' }}>
@@ -187,7 +209,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
       {ready && !standalone && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
       {!standalone && d && (
         <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
-          {d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
+          {scope && "Selected coverage · "}{d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
         </div>
       )}
 
@@ -235,14 +257,28 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
-          <ListRecord market={market} ids={[`ai:${tab}`]} />
-          <WhyMissing key={market} testId="ai-why" scope={`${tab}:${onlyPass}:${rows.map((r) => r.t).join()}`} style={{ marginBottom: 10 }} check={async (q) => {
+          {scope ? <Coverage available={candidates.map(r=>r.t)} visible={rows.map(r=>r.t)}
+            missing="outside screen coverage" hidden="rejected or below pass threshold" />
+            : <ListRecord market={market} ids={[`ai:${tab}`]} />}
+          {scope && <div style={{fontSize:13,lineHeight:1.55,marginBottom:10}}>
+            {Object.entries(d.excluded || {}).map(([why,names])=><details key={why}>
+              <summary>{why} · {(names as string[]).length}</summary>{(names as string[]).join(', ')}
+            </details>)}
+            <div>All eligible selected names checked before ranking. Untick passes only to inspect weaker evidence.
+              {!!d.withheld && ` ${d.withheld} dated call excerpts excluded because the current document index could not confirm them. This can change the stage.`}
+              {!d.textAt && ' Company text store unavailable.'} {!d.intelAt && ' Intelligence feed unavailable.'}</div>
+            {comparison && <div>Cash check among stage 3+ names, including non-passes ·
+              <button type="button" onClick={()=>inspect(comparison.lead)}>{comparison.lead.t} · {comparison.positive}</button> vs
+              <button type="button" onClick={()=>inspect(comparison.counter)}>{comparison.counter.t} · {comparison.negative}</button>
+            </div>}
+          </div>}
+          {!scope && <WhyMissing key={market} testId="ai-why" scope={`${tab}:${onlyPass}:${rows.map((r) => r.t).join()}`} style={{ marginBottom: 10 }} check={async (q) => {
             const a = await askWhy(`/api/v1/ai-screeners?market=${market}&screen=${tab}${onlyPass ? '' : '&all=1'}&why=${encodeURIComponent(q)}`);
             // your own rejects live in this browser, the server does not know them
             const mark = a.verdict === 'listed' ? decisionLookup(dec, a.t, market) : null;
             return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }
               : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
-          }} />
+          }} />}
           <table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
             <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}>
               <th style={{ padding: 6 }}>#</th><th>Company</th><th>{tab === 'CV' ? 'Screens passed' : 'Verdict'}</th><th>Score</th><th>Why</th><th>Also passes</th><th>Size</th><th>RS</th><th></th>
@@ -254,7 +290,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                 const isOpen = open === r.key;
                 const dm = decisionLookup(dec, r.t, r.m);
                 return [
-                  <tr key={r.key} className="mc-as-row" onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
+                  <tr key={r.key} id={tab==='TI'?'proof-'+r.t:undefined} className="mc-as-row" onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
                     <td style={{ padding: 6, color: C.dim }}>{i + 1}</td>
                     <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
@@ -269,7 +305,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                     <tr key={`${r.key}-x`}><td colSpan={9} style={{ padding: '10px 14px', background: C.bg2, borderBottom: `1px solid ${C.border}` }}>
                       {(() => {
                         const f = full(r.key) || r;
-                        const show: ScreenId[] = tab === 'CV' ? f.passes : [tab as ScreenId, ...f.passes.filter((p) => p !== tab)];
+                        const show: ScreenId[] = scope ? ['TI'] : tab === 'CV' ? f.passes : [tab as ScreenId, ...f.passes.filter((p) => p !== tab)];
                         return (
                           <div style={{ display: 'grid', gap: 12 }}>
                             {show.map((p) => (
@@ -277,10 +313,12 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                             ))}
                             {f.evidence.length > 0 && (
                               <div><div style={{ fontWeight: 700, marginBottom: 4 }}>Evidence on file</div>
-                                {f.evidence.map((e, k) => <div key={k} style={{ fontSize: 13, color: C.text2 }}><span style={{ color: C.dim }}>{e.date || ''} · {e.tool}</span> — {e.line}</div>)}</div>
+                                {[...f.evidence].sort((a,b)=>(a.date || '9999').localeCompare(b.date || '9999')).map((e, k) => <div key={k} style={{ fontSize: 13, color: C.text2 }}><span style={{ color: C.dim }}>{e.date || 'Date unavailable'} · {e.tool}</span> — {e.line}
+                                  {'url' in e && typeof e.url==='string' && /^https?:\/\//i.test(e.url) && <a href={e.url} style={{color:C.cyan}} target="_blank" rel="noopener noreferrer"> Original filing ↗</a>}</div>)}</div>
                             )}
                             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                              <Link href={`/command-center?market=${r.m}`} style={{ color: C.cyan }}>🛰 Command Center</Link>
+                              <button type="button" onClick={()=>openChartList(r.m,rows.map(o=>o.t),r.t,scr?.name ?? 'AI Screeners')}>Command Center</button>
+                              {tab==='TI' && <Link href={`/concall-intel?tab=library&market=${r.m}&ticker=${encodeURIComponent(r.t)}`} style={{color:C.cyan}}>Review filings in Library</Link>}
                               <Link href={`/company-lab?add=${r.m}:${r.t}`} style={{ color: C.cyan }}>🔬 Company Lab</Link>
                               <Link href={`/charts?t=${r.t}&m=${r.m}`} style={{ color: C.cyan }}>📈 Chart</Link>
                               <button onClick={(e) => { e.stopPropagation(); setDecision({ symbol: r.t, market: r.m, status: 'WATCH', company: r.n, reason: `AI Screeners: ${show.map((p) => SCREENS.find((s) => s.id === p)?.name).join(', ')}` }); }} style={{ background: 'none', border: `1px solid ${C.border}`, color: C.text2, borderRadius: 4, cursor: 'pointer' }}>👁 Watch</button>

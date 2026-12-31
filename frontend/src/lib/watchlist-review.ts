@@ -53,7 +53,7 @@ export function formatTradedValue(v: number | null | undefined, market?: 'IN' | 
 // ── changes since last review ─────────────────────────────────────────────────
 export const REVIEW_KEY = 'mc:watchlist-review:v1';
 export const DEFAULT_REVIEW_THRESHOLD = 5;
-export interface ReviewSnapshot { at: number; prices: Record<string, number> }
+export interface ReviewSnapshot { at: number; prices: Record<string, number>; history?:Record<string,PriceRead[]> }
 
 export function parseReview(raw: unknown): ReviewSnapshot | null {
   let j: any = raw;
@@ -61,6 +61,13 @@ export function parseReview(raw: unknown): ReviewSnapshot | null {
   if (!j || typeof j !== 'object' || !Number.isFinite(j.at) || !j.prices || typeof j.prices !== 'object') return null;
   const prices: Record<string, number> = {};
   for (const [k, v] of Object.entries(j.prices)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) prices[k] = v;
+  if (j.history && typeof j.history==='object') {
+    const history:Record<string,PriceRead[]> = {};
+    for (const [k,v] of Object.entries(j.history)) {
+      if (Array.isArray(v) && validRead(v[0]) && v[0].price===prices[k]) history[k]=v.filter(validRead).slice(0,5);
+    }
+    return {at:j.at,prices,history};
+  }
   return { at: j.at, prices };
 }
 
@@ -95,4 +102,49 @@ export function loadReview(): ReviewSnapshot | null {
 }
 export function saveReview(s: ReviewSnapshot): boolean {
   try { if (typeof window === 'undefined') return false; window.localStorage.setItem(REVIEW_KEY, JSON.stringify(s)); return true; } catch { return false; }
+}
+
+// A bare ticker can switch feeds after a failed quote. Compare only matching instruments.
+import { parseListSymbol } from './instrument-id';
+type ReviewQuote = QuoteProvenance & {ticker:string; market?:'US'|'IN'; exchange?:string; marketAmbiguous?:boolean};
+interface PriceRead { at:number; price:number; key:string; source:string; time:number|null; close:boolean }
+function validRead(r:PriceRead):boolean {
+  return !!r && Number.isFinite(r.at) && Number.isFinite(r.price) && r.price>0 &&
+    typeof r.key==='string' && /^(IN|US):/.test(r.key) && typeof r.source==='string' &&
+    (r.time===null || Number.isFinite(r.time)) && typeof r.close==='boolean';
+}
+function priceRead(q:ReviewQuote,at:number):PriceRead|null {
+  const i=parseListSymbol(q.ticker);
+  if (!q.market || q.marketAmbiguous || (i.m && q.market!==i.m) || q.price==null || !Number.isFinite(q.price) || q.price<=0) return null;
+  const exchange=q.exchange || i.x || (q.market==='IN'?'NSE':'US');
+  const time=Date.parse(q.quoteTime || '');
+  return {at,price:q.price,key:[q.market,exchange,i.t].join(':'),source:q.priceSource || 'source unavailable',
+    time:Number.isFinite(time)?time:null,close:!!q.staleEOD || q.priceSource==='nse-bhavcopy'};
+}
+function older(read:PriceRead,old:PriceRead) {
+  return old.time!=null && (read.time==null || read.time<old.time);
+}
+export function acknowledgePrices(rows:ReviewQuote[],previous:ReviewSnapshot|null,at:number):ReviewSnapshot|null {
+  const prices={...previous?.prices},history={...previous?.history};
+  let written=false;
+  for (const q of rows) {
+    const read=priceRead(q,at);
+    if (!read) continue;
+    const past=history[q.ticker] ?? [], old=past[0];
+    if (old && old.key===read.key && (older(read,old) ||
+      (read.time===old.time && read.price===old.price && read.source===old.source && read.close===old.close))) continue;
+    history[q.ticker]=[read,...past].slice(0,5);
+    prices[q.ticker]=read.price;
+    written=true;
+  }
+  return written ? {at,prices,history} : null;
+}
+export function reviewedMoves(rows:ReviewQuote[],snapshot:ReviewSnapshot|null,pct:number):ReviewDiff {
+  const prices:Record<string,number>={};
+  if (!snapshot) return changesSinceReview(rows,null,pct);
+  for (const q of rows) {
+    const current=priceRead(q,0), old=snapshot.history?.[q.ticker]?.[0];
+    if (current && old && old.key===current.key && !older(current,old)) prices[q.ticker]=old.price;
+  }
+  return changesSinceReview(rows,{at:snapshot.at,prices},pct);
 }

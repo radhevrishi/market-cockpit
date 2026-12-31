@@ -47,7 +47,7 @@ import { postWatchlistList, postWatchlistFlag, describeListOp } from './watchlis
 // zzz1045d — list source + compare with chart lists, quote time vs last refreshed, no-quote names, changes since review
 import { standaloneSource } from '@/lib/watchlist-compare';
 import { indexAverages, pctFrom, screenerKey, type AvgRow } from '@/lib/watchlist-averages';
-import { quoteTimeOf, quoteTimeSummary, unresolvedSymbols, tradedValue, buildReview, changesSinceReview, loadReview, saveReview, DEFAULT_REVIEW_THRESHOLD, type ReviewSnapshot } from '@/lib/watchlist-review';
+import { quoteTimeOf, quoteTimeSummary, unresolvedSymbols, tradedValue, acknowledgePrices, reviewedMoves, REVIEW_KEY, loadReview, saveReview, DEFAULT_REVIEW_THRESHOLD, type ReviewSnapshot } from '@/lib/watchlist-review';
 import { ComparePanel } from './ComparePanel';
 import { checkListSymbol, parseListSymbol, resolveListQuote } from '@/lib/instrument-id';
 import { alreadyOnList, resolveManualWatchlistAdd, watchlistSymbol } from './manual-add';
@@ -74,11 +74,14 @@ export default function WatchlistsPage() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);   // zzz1054
   const [review, setReview] = useState<ReviewSnapshot | null>(null);
+  const [historyOpen,setHistoryOpen] = useState(false);
   const [reviewOnly, setReviewOnly] = useState(false);
   const [reviewPct, setReviewPct] = useState<number>(DEFAULT_REVIEW_THRESHOLD);
   useEffect(() => {   // browser storage is read after mount (no SSR mismatch)
     const t = setTimeout(() => { const r = loadReview(); if (r) setReview(r); }, 0);
-    return () => clearTimeout(t);
+    const reconcile = (e:StorageEvent) => {if (e.key===REVIEW_KEY || e.key===null) setReview(loadReview());};
+    window.addEventListener('storage',reconcile);
+    return () => {clearTimeout(t); window.removeEventListener('storage',reconcile);};
   }, []);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
   const quoteRequest = useRef(0);
@@ -422,6 +425,7 @@ export default function WatchlistsPage() {
       return {
         ticker,
         marketAmbiguous: res.ambiguous,
+        exchange: quote?.exchange,
         company: quote?.company || (quote as any)?.name || ticker, // PATCH 0691
         sector: quote?.sector || '—', // PATCH 0691
         // zzz1000 (CW-01) — unknown numbers stay null ('—' on screen, blank in the export); a real 0% change stays 0
@@ -455,19 +459,24 @@ export default function WatchlistsPage() {
   }, [tickers, quotes, flagState, avgs]);
 
   // zzz1045d — "changes since last review": rows that moved by at least reviewPct % since "Mark reviewed"
-  const reviewDiff = useMemo(() => changesSinceReview(watchlistItems, review, reviewPct), [watchlistItems, review, reviewPct]);
+  const quotedByTicker = useMemo(()=>new Map(watchlistItems.map(q=>[q.ticker,q])),[watchlistItems]);
+  const reviewDiff = useMemo(() => reviewedMoves(watchlistItems, review, reviewPct), [watchlistItems, review, reviewPct]);
   const reviewedItems = useMemo(() => watchlistItems.map((it): WatchlistItem => {
     const c = reviewDiff.changed[it.ticker];
     return c ? { ...it, reviewPct: c.pct } : it;
   }), [watchlistItems, reviewDiff]);
   const reviewCount = Object.keys(reviewDiff.changed).length;
-  const markReviewed = useCallback(() => {
-    const snap = buildReview(watchlistItems, Date.now());
+  const markReviewed = (ticker?:string) => {
+    const latest=loadReview();
+    const previous=latest && latest.at> (review?.at ?? 0) ? latest : review;
+    const snap=acknowledgePrices(ticker ? watchlistItems.filter(i=>i.ticker===ticker) : watchlistItems,previous,Date.now());
+    if (!snap) {toast.error('No new comparable prices. Check the market and quote times.');return;}
     setReview(snap);
-    setReviewOnly(false);
-    if (saveReview(snap)) toast.success(`Marked ${Object.keys(snap.prices).length} prices as reviewed`);
+    if (!ticker) setReviewOnly(false);
+    const count=Object.values(snap.history??{}).filter(v=>v[0].at===snap.at).length;
+    if (saveReview(snap)) toast.success('Reviewed '+count+' price'+(count===1?'':'s'));
     else toast.error('Reviewed for this visit only — this browser did not let the page save it');
-  }, [watchlistItems]);
+  };
   const unresolved = useMemo(() => (quotes.length ? unresolvedSymbols(watchlistItems) : []), [quotes.length, watchlistItems]);
   const quoteSummary = useMemo(() => quoteTimeSummary(watchlistItems.map((i) => quoteTimeOf({ price: i.price, quoteTime: i.quoteTime, priceSource: i.priceSource, staleEOD: i.staleEOD }, fmtClock)), fmtClock), [watchlistItems]);
   // zzz1076 (B01) — the market a name was priced in; undefined when it is not known or quoted in both markets (never guessed)
@@ -776,8 +785,8 @@ export default function WatchlistsPage() {
           </div>
           {/* zzz1045d — changes since last review */}
           <div className="wlp-review" role="group" aria-label="Changes since last review">
-            <button type="button" className="wlp-btn" onClick={markReviewed} title="Save today's price of every row; later you can see which ones moved since">Mark reviewed</button>
-            {review ? <span>Reviewed {fmtClock(review.at)}</span> : <span>Not reviewed yet</span>}
+            <button type="button" className="wlp-btn" onClick={()=>markReviewed()} title="Review all available unambiguous prices, including filtered rows">Mark all reviewed</button>
+            {review ? <span>Latest review {fmtClock(review.at)}</span> : <span>Not reviewed yet</span>}
             <label>
               <input type="checkbox" checked={reviewOnly} disabled={!review} onChange={(e) => setReviewOnly(e.target.checked)} />
               Only rows that moved ≥
@@ -785,21 +794,46 @@ export default function WatchlistsPage() {
             <input type="number" min={0.5} max={100} step={0.5} value={reviewPct} aria-label="Move in percent since the review"
               onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) setReviewPct(v); }} />
             <span>% since review{review ? ` (${reviewCount})` : ''}</span>
-            {review && reviewDiff.notReviewed.length > 0 && <span title={reviewDiff.notReviewed.join(', ')}>· {reviewDiff.notReviewed.length} added since the review</span>}
+            {review && reviewDiff.notReviewed.length > 0 && <span title={reviewDiff.notReviewed.join(', ')}>· {reviewDiff.notReviewed.length} without a comparable baseline</span>}
           </div>
+          <details onToggle={e=>setHistoryOpen(e.currentTarget.open)} style={{marginBottom:12,fontSize:13,color:'var(--mc-text-2)'}}>
+            <summary style={{cursor:'pointer'}}>Review individual prices and history · {visibleItems.length} shown</summary>
+            <p>Prices as supplied. Check splits before interpreting moves. The latest five reviews per symbol stay in this browser. Ambiguous markets, missing quotes and older readings cannot trigger a change. Older saved prices without a market need a fresh review.</p>
+            <div style={{maxHeight:320,overflowY:'auto'}}>
+              {historyOpen && visibleItems.map(item=>{
+                const q=quotedByTicker.get(item.ticker)!;
+                const change=reviewDiff.changed[item.ticker], history=review?.history?.[item.ticker]??[];
+                const unit=q.market==='IN'?'₹':q.market==='US'?'$':'';
+                const time=quoteTimeOf(q,fmtClock);
+                const valid=!!q.market && !q.marketAmbiguous && time.kind!=='none';
+                const chart=watchlistReviewItems([q])[0];
+                return <div key={q.ticker} style={{padding:'6px 0',borderTop:'1px solid var(--mc-border-2)',overflowWrap:'anywhere'}}>
+                  <b>{q.ticker}</b> · {q.marketAmbiguous?'Specify market':q.market || 'Unknown market'} · {q.exchange}
+                  {change && <strong> · {unit}{change.from} → {unit}{change.to} ({change.pct.toFixed(2)}%)</strong>}
+                  {!change && <> · {q.price==null?'—':unit+q.price}</>}
+                  {' · '}{q.priceSource || 'Source unavailable'} · {time.label}{q.staleEOD?' · closing quote':''}
+                  <button type="button" className="wlp-btn" disabled={!valid} onClick={()=>markReviewed(q.ticker)}>Acknowledge {q.ticker}</button>
+                  {valid && chart && <a href={chartReviewUrl(q.exchange==='BSE'?{...chart,exchange:'BSE'}:chart).split('&review=')[0]}>Chart</a>}
+                  {history.length>0 && <details><summary>Reviewed {fmtClock(history[0].at)} · {history.length} saved prices</summary>
+                    {history.map((h,i)=><div key={i}>{h.key} · {h.price} · {h.source} · quote {h.time==null?h.close?'last close':'time unavailable':fmtClock(h.time)} · reviewed {fmtClock(h.at)}</div>)}
+                  </details>}
+                </div>;
+              })}
+            </div>
+          </details>
           {/* zzz1045d — names with no quote: listed for a manual check (old or demerged symbol?); never remapped */}
           {unresolved.length > 0 && (
             <p className="wlp-unres" role="note" data-testid="watchlist-unresolved">
               No quote for {unresolved.length} symbol{unresolved.length === 1 ? '' : 's'}: <b>{unresolved.join(', ')}</b>. Check each one by hand (an old or demerged symbol?). They are kept as typed and never swapped for another symbol.
             </p>
           )}
-          {findActive && visibleItems.length === 0 && (
+          {findActive && !reviewOnly && visibleItems.length === 0 && (
             <p style={{ fontSize: '13px', color: 'var(--mc-text-3)', margin: '0 0 12px' }}>
               Not in this list. Pick it from “Add to list” to add it.
             </p>
           )}
           {reviewOnly && visibleItems.length === 0 && (
-            <p style={{ fontSize: '13px', color: 'var(--mc-text-3)', margin: '0 0 12px' }}>No row moved {reviewPct}% or more since the review.</p>
+            <p style={{ fontSize: '13px', color: 'var(--mc-text-3)', margin: '0 0 12px' }}>No comparable visible row moved {reviewPct}% or more since review.</p>
           )}
           {(visibleItems.length > 0 || !(findActive || reviewOnly)) && <WatchlistTable
             items={visibleItems}

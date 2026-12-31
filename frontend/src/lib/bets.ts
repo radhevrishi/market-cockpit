@@ -27,7 +27,7 @@ export const QUESTIONS: ReadonlyArray<{ id: QId; short: string; q: string; side:
 ];
 export const STAGES = ['', 'Existing business', 'Investing in something new', 'Customers and orders', 'New sales speeding up', 'Margin and returns rising', 'Scaling, widely known'];
 export interface Line { s: St; t: string; url?: string | null }
-export interface Q { id: QId; s: St; lines: Line[]; /** what he can only settle by reading */ hand?: string }
+export interface Q { id: QId; unchecked?:string[]; s: St; lines: Line[]; /** what he can only settle by reading */ hand?: string }
 export type Group = 'buy' | 'proof' | 'watch' | 'ignore';
 export interface Plant { stage: string; amount: string | null; size: string | null; product: string | null; use: number | null; due: string | null; delays: number; funding: string[]; date: string; url: string | null }
 export interface Bet {
@@ -142,6 +142,13 @@ export function answer(x: BetIn): Bet {
   if (x.raise?.cred && x.raise.cred.label !== 'Thin record') L5.push({ s: x.raise.cred.label === 'Reliable' ? 'yes' : x.raise.cred.label === 'Unreliable' ? 'no' : 'part', t: `Guidance record: ${x.raise.cred.label.toLowerCase()}.` });
   put('trust', L5, `Compare the last two targets with what was delivered. Read the auditor's notes${sh == null ? ', and check for new shares' : ''}.`);
 
+  // The owner's score uses observed checks only. Disclose the evidence gaps separately.
+  qs[qs.length-1].unchecked=[
+    ...(x.m==='IN' && plg==null?['promoter pledges']:[]),
+    ...(sh==null?['share count']:[]),
+    ...(!x.raise?.cred||x.raise.cred.label==='Thin record'?['guidance record']:[]),
+  ];
+
   // 6 cash, returns, debt
   put('cash', [
     { s: grade(cash, (v) => v >= B.cash, (v) => v < 0.5), t: cash == null ? 'Three-year cash conversion is not known.' : `${Math.abs(cash) > 10 ? 'More than 10' : f1(cash)} of cash for every 1 of profit in three years; ${B.cash} is wanted.` },
@@ -156,7 +163,7 @@ export function answer(x: BetIn): Bet {
   const ps = num(r.ps), nm = pe != null && pe > 0 && ps != null ? (100 * ps) / pe : null, once = nm != null && om != null && nm - om >= 1 && nm >= om * 1.1;
   if (once) L7.push({ s: 'part', t: `Net profit is ${f1(nm!)}% of sales, more than the operating profit (${f1(om!)}%). A one-time gain, other income or a tax credit helps, so the real P/E is higher.` });
   if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${falls(mult, pe) ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
-  else if (pe == null) L7.push({ s: '?', t: 'No P/E: no profit in the last 12 months, or not known.' });
+  else L7.push({ s: '?', t: 'The five-year case needs positive earnings and a positive P/E. One or both are missing or nonpositive.' });
   put('triple', L7, 'Check the growth against plant output, prices and new shares.');
 
   // 8–10 chart
@@ -236,7 +243,7 @@ export function waitFor(b: Bet): string {
 }
 
 /** His own ticks for what no data source can settle, kept per company. */
-export interface OwnMark { ok: QId[]; note?: string; at: string }
+export interface OwnMark { snapshot?: import('./bets-saved-proof').SavedAnswers; ok: QId[]; note?: string; at: string }
 export type OwnMarks = Record<string, OwnMark>;
 export const OWN_KEY = 'mc:bets:own:v1';
 export const HAND: readonly QId[] = ['theme', 'edge', 'change'];
@@ -249,4 +256,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 12;
+export const BETS_V = 13;

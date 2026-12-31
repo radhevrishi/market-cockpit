@@ -19,7 +19,7 @@ import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 // zzz1326 — the Command Center chart (`pro`) carries the /charts analysis overlays: auto trendlines + support / resistance levels,
 // trader setups and volume / accumulation marks (same hooks and rules as /charts)
-import type { Bar } from '@/lib/chart-math';
+import { cleanTicker, type Bar } from '@/lib/chart-math';
 import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
@@ -147,7 +147,7 @@ async function chartLib() {
 /** zzz1098 (retest R5) — every loaded answer carries the request it answers (`url` = instrument + listing + timeframe). The header,
  *  VWAP and candles are shown ONLY when that equals the current selection; while a new selection loads, nothing from the old one
  *  is shown under the new name. */
-interface Loaded { url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string; firstTradeT: number | null; dollarVolume?: { latest: number | null; average20: number | null } }
+interface Loaded { priceBasis?:string; syntheticLast?:boolean; url: string; label: string; bars: KLineData[]; name: string | null; last: number | null; chg: number | null; asOf: string; firstTradeT: number | null; dollarVolume?: { latest: number | null; average20: number | null } }
 
 /** zzz1321/1323 — `pro`: the Command Center chart = the owner's TradingView setup: EMA 50 + EMA 200 on price, volume pane with its
  *  20-session average, wide candles. Without it the cell keeps the multi-chart page's EMA 21 / 50 + volume. */
@@ -187,7 +187,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
   const eventKey=cell.m+':'+cell.t+':'+(cell.x??'auto');
   const eventAllowed=pro&&cell.tf==='D'&&cell.x!=='BSE';
   const eventFeed=useEventFeed(eventOn&&eventAllowed,cell.m,cell.t);
-  const eventView=useEventRows(eventOn&&eventAllowed?eventFeed:null,current?.bars,cell.m);
+  const eventView=useEventRows(eventOn&&eventAllowed?eventFeed:null,current?.bars,cell.m,current?.syntheticLast);
   const [evKinds,setEvKinds]=useState<Set<EvKind>|null>(null);
   const [evRoutine,setEvRoutine]=useState(false);
   useEffect(()=>{setEvKinds(null);},[eventKey]);
@@ -336,6 +336,10 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       if (signal?.aborted) return;
       if (!r.ok || !j?.ok || !j.bars) throw Object.assign(new Error(r.ok || isTransientStatus(r.status) ? 'The chart could not be loaded just now.' : j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`), { final: !r.ok && !isTransientStatus(r.status) });
       if (commoditySpec(c.t) && (j.ticker !== c.t || j.symbol !== c.t)) throw new Error(`The price feed returned a different contract for ${c.t}.`);
+      if (pro && !isIntraday(c.tf) && (j.market!==c.m || j.ticker!==cleanTicker(c.t) ||
+        (j.requestedExchange??null)!==(c.m==='IN'?c.x??null:null))) {
+        throw Object.assign(new Error('The chart response belongs to a different listing.'),{final:true});
+      }
       const b = j.bars;
       const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null, ...(b.s ? { s: b.s[i] } : {}) }));
       const n = bars.length;
@@ -379,7 +383,8 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
           shownUrlRef.current = forUrl;
         }
       }
-      setData({ url: forUrl, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString(), firstTradeT: typeof j.firstTradeT === 'number' ? j.firstTradeT : null, dollarVolume: j.dollarVolume });
+      setData({ url: forUrl, priceBasis: typeof j.provenance?.priceBasis==='string' ? j.provenance.priceBasis : undefined,
+        syntheticLast:j.provenance?.lastBarFromQuote===true, label: cellLabel(c), bars, name: j.name || null, last, chg: last != null && prev ? ((last - prev) / prev) * 100 : null, asOf: j.asOf || new Date().toISOString(), firstTradeT: typeof j.firstTradeT === 'number' ? j.firstTradeT : null, dollarVolume: j.dollarVolume });
       setError(null);
     } catch (e: any) {
       if (signal?.aborted || wantUrlRef.current !== forUrl) return;
@@ -494,7 +499,7 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       <div className="mc-mcell-chart">
         <div ref={elRef} style={{ position: 'absolute', inset: 0 }} />
         {draw.selected && <DrawingEditBar key={draw.selected} chart={chartRef.current} id={draw.selected} onChange={() => { draw.styled(); setEditTick((n) => n + 1); }} onDelete={draw.removeSelected} />}
-        {eventAllowed&&eventOn&&<EventsPanel feed={eventFeed} view={eventView} ticker={cell.t} kinds={evKinds} setKinds={setEvKinds} showRoutine={evRoutine} setShowRoutine={setEvRoutine} onPick={(t)=>{try{chartRef.current?.scrollToTimestamp(t,200)}catch{}}}/>}
+        {eventAllowed&&eventOn&&<EventsPanel priceBasis={current?.priceBasis} feed={eventFeed} view={eventView} ticker={cell.t} kinds={evKinds} setKinds={setEvKinds} showRoutine={evRoutine} setShowRoutine={setEvRoutine} onPick={(t)=>{try{chartRef.current?.scrollToTimestamp(t,200)}catch{}}}/>}
         {anaOn ? <OverlaySummary setups={setupsInd} alines={alines} acc={accInd} cur={cell.m === 'IN' ? '₹' : '$'} tf={atf} light={light} display={display} onDisplay={setDisplay} onLineAlert={current && cell.tf==='D' ? condition=>setLineAlert({url,condition}) : undefined}
           onTurnOff={(id: string) => { if (id === 'alines' && ov.lines) toggleOv('lines'); else if (id === 'setups' && ov.setups) toggleOv('setups'); else if (id === 'acc' && ov.acc) toggleOv('acc'); }} /> : null}
         {lineAlert?.url===url&&<CreateAlertDialog key={url} currentTicker={{m:cell.m,t:cell.t,x:cell.x}} initialConditions={[lineAlert.condition]} onClose={()=>setLineAlert(null)} onSaved={()=>setLineAlert(null)} />}

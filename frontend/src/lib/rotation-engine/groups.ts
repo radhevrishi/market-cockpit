@@ -44,7 +44,8 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 export function estimate(x1: number | null, x3: number | null): GroupRow['est'] {
   if (x1 == null || x3 == null) return null;
   const x = r1(100 + clip(x3 / 2, 15)), y = r1(100 + clip(x1 - x3 / 3, 15));
-  return { x, y, quad: quadOf(x, y) };
+  // Classify before rounding so a small benchmark deficit cannot look like leadership.
+  return { x, y, quad: quadOf(100 + x3 / 2, 100 + x1 - x3 / 3) };
 }
 
 export interface Member { row: ScreenRow; s: StockRow }

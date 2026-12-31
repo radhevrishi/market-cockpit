@@ -6,23 +6,33 @@ export type Context = {
   selected?: string;
   theme?: string;
   label?: string;
+  reasons?:Record<string,number>;
+  asOf?:string;
+  facts?:import('@/lib/ask-selection').ScreenFacts;
 };
 export function useAskScope(
   market: Context['market'],
   rows: { t: string }[],
   selected?: string,
+  details?:Pick<Context,'label'|'reasons'|'asOf'|'facts'>|null,
 ) {
   useEffect(() => {
+    if(details===null)return;
     const send = (ev: Event) => {
       (ev as CustomEvent<(v: Context) => void>).detail({
         market,
         symbols: rows.map((r) => r.t),
         selected,
+        ...details,
       });
     };
     window.addEventListener('mc:ask-scope', send);
-    return () => window.removeEventListener('mc:ask-scope', send);
-  }, [market, rows, selected]);
+    window.dispatchEvent(new Event('mc:ask-changed'));
+    return () => {
+      window.removeEventListener('mc:ask-scope', send);
+      queueMicrotask(()=>window.dispatchEvent(new Event('mc:ask-changed')));
+    };
+  }, [market, rows, selected, details]);
 }
 
 export function useRotationScope(
@@ -43,6 +53,10 @@ export function useRotationScope(
       });
     };
     window.addEventListener('mc:ask-scope', send);
-    return () => window.removeEventListener('mc:ask-scope', send);
+    window.dispatchEvent(new Event('mc:ask-changed'));
+    return () => {
+      window.removeEventListener('mc:ask-scope', send);
+      queueMicrotask(()=>window.dispatchEvent(new Event('mc:ask-changed')));
+    };
   }, [region, read]);
 }

@@ -13,7 +13,8 @@ export function reviewMatches(filter: ReviewFilter, status?: string | null, flag
  if (filter === 'unflagged') return flag == null;
  return String(flag) === filter;
 }
-export interface Review {flag?:FlagNumber;note?:string;rejected?:boolean}
+export type Checkpoint = {at:string; next:string; score:number; risk:string};
+export interface Review {check?:Checkpoint;flag?:FlagNumber;note?:string;rejected?:boolean}
 export type ReviewMap=Record<string,Review>;
 export const reviewId=(m:'US'|'IN',t:string,x?:string)=>m+':'+(m==='IN'&&x==='BSE'?'BSE:':'')+t.trim().toUpperCase();
 export function cleanReviews(raw:unknown):ReviewMap {
@@ -26,6 +27,11 @@ export function cleanReviews(raw:unknown):ReviewMap {
   if(typeof r.flag==='number'&&Number.isInteger(r.flag)&&r.flag>=1&&r.flag<=5)n.flag=r.flag;
   if(typeof r.note==='string'&&r.note)n.note=r.note.slice(0,4000);
   if(r.rejected===true)n.rejected=true;
+  const c=r.check;
+  if (c && typeof c.at==='string' && Number.isFinite(Date.parse(c.at)) &&
+      typeof c.next==='string' && /^\d{4}-\d{2}-\d{2}$/.test(c.next) && Number.isFinite(Date.parse(c.next)) &&
+      Number.isFinite(c.score) && c.score>=0 && c.score<=100 && typeof c.risk==='string')
+    n.check={at:c.at,next:c.next,score:c.score,risk:c.risk.slice(0,240)};
   if(Object.keys(n).length)out[k]=n;
  }
  return out;

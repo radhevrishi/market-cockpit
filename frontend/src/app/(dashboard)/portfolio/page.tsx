@@ -1,5 +1,6 @@
 'use client';
 
+import { useAskScope } from '@/components/useAskScope';
 import BrokerSnapshotPanel from './BrokerSnapshotPanel';
 import {appendPortfolioRecovery} from '@/lib/portfolio-recovery';
 import {dropSeriesTwins} from '@/lib/holding-twins';
@@ -375,7 +376,7 @@ export default function PortfolioPage() {
       }
       return { symbol: h.symbol, company: quote?.company || h.symbol, sector: quote?.sector || '—',
         entryPrice: h.entryPrice, quantity: h.quantity, cmp, change, changePercent,
-        investedValue, currentValue, pnl, pnlPercent, dayPnl, notes: h.notes, weight: 0,
+        investedValue, currentValue, pnl, pnlPercent, dayPnl, dayKnown: !!quote && ((Number.isFinite(quote.change) && cmp > quote.change && quote.change !== 0) || (Number.isFinite(quote.changePercent) && quote.changePercent > -100)), notes: h.notes, weight: 0,
         score: signal?.weightedScore ?? fallbackScore,
         decision: signal?.action ?? fallbackDecision,
         cap: quote?.indexGroup || capMap[upperSym] || capMap[upperNorm] || '', marketCap: quote?.marketCap || 0 }; // PATCH 1100/1101
@@ -418,6 +419,9 @@ export default function PortfolioPage() {
     }
     return out;
   }, [sortedRows, capFilter, tierFilter, tickerToTier, health]);
+
+  useAskScope('IN',displayRows.map(r=>({t:holdingKey(r.symbol)})),undefined,
+    !loading && viewTab==='holdings' ? {label:['Portfolio Book',capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
 
   // The bulk quote already carries classification for most holdings.
   useEffect(() => {

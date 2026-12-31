@@ -47,7 +47,7 @@ export function needs(rows: readonly HealthRow[], reads: ReadonlyMap<string, Hol
     if (!(r.cmp > 0) && x?.status !== 'EXIT') { if (loaded) out.push({ symbol: r.symbol, why: 'No price found, so it is missing from the totals', value: r.currentValue, rank: 1 }); continue; }
     const push = (rank: number, why: string) => out.push({ symbol: r.symbol, why, value: r.currentValue, rank });
     if (x?.status === 'EXIT') push(0, `Your sell rule gave a signal${x.exitDate ? ` on ${x.exitDate}` : ''}${h?.stage === 4 ? '; also in Stage 4' : ''}`);
-    else if (h?.stage === 4) push(2, 'In Stage 4 (long decline), no sell signal from your rule');
+    else if (h?.stage === 4) push(2, x ? 'In Stage 4 (long decline), no sell signal from your rule' : 'In Stage 4 (long decline), sell rule unavailable');
     else if (x && fin(x.vsLinePct) && x.vsLinePct < 0) push(2, `Closed ${Math.abs(x.vsLinePct).toFixed(1)}% under its ${x.ref === 'EMA50' ? '50' : '200'}-day line${x.count ? ` (${x.count} of 3 closes)` : ''}`);
     else if (h?.stage === 2 && h.health === 0) push(3, 'Stage 2 is weakening');
     else if (r.weight >= bigPct) push(4, `${r.weight.toFixed(0)}% of the book in one name`);
@@ -66,4 +66,25 @@ export function openRisk(rows: readonly HealthRow[], reads: ReadonlyMap<string, 
     known++; value += r.currentValue; amount += r.currentValue * Math.max(0, 1 - line / r.cmp);
   }
   return known && value > 0 ? { amount, pct: (amount / value) * 100, known, unknown } : null;
+}
+
+export type DriverRow = HealthRow & {
+  sector?:string; dayPnl?:number|null; dayKnown?:boolean; quantity?:number; stale?:boolean;
+};
+const priced = (r: DriverRow) => fin(r.cmp) && r.cmp > 0 && fin(r.currentValue);
+export function bookDrivers(rows: readonly DriverRow[]) {
+  const values = rows.filter(priced);
+  const drivers = values.filter((r):r is DriverRow & {dayPnl:number} => fin(r.dayPnl) && r.dayKnown !== false)
+    .sort((a,b)=>Math.abs(b.dayPnl)-Math.abs(a.dayPnl));
+  return {drivers, priced:values.length, net:drivers.length ? drivers.reduce((sum,r)=>sum+r.dayPnl,0) : null};
+}
+
+/** Apply the shock once per position, even for an overlapping sector and symbol. */
+export function priceScenario(rows: readonly DriverRow[], pct: number, sectors:readonly string[], symbols:readonly string[]) {
+  if (!fin(pct) || pct < -100 || pct > 100) return null;
+  const affected = rows.filter(r=>priced(r) && !isCashFund(r.symbol) &&
+    ((!sectors.length && !symbols.length) || symbols.includes(r.symbol) || (r.sector && sectors.includes(r.sector))));
+  if (!affected.length) return null;
+  const base = affected.reduce((sum,r)=>sum+r.currentValue,0);
+  return {base,delta:base*pct/100,names:affected.map(r=>r.symbol)};
 }

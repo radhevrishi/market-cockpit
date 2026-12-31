@@ -8,6 +8,7 @@
 
 'use client';
 
+import { useAskScope } from '@/components/useAskScope';
 import { useMemo, useState } from 'react';
 import type { UsBookView, UsBookRow, UsBookAnalytics, UsCashRow, SectorStat, BucketStat } from '@/lib/us-book/analytics';
 import { ageInWords, fmtUsdShort, STALE_PRICE_DAYS, BROKER_BASE_CURRENCY, MOVERS_TOP_N, nonUsTag } from '@/lib/us-book/analytics';
@@ -35,6 +36,11 @@ export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookVi
   const [q, setQ] = useState('');
   const shown = useMemo(() => view.rows.filter((r) => (listing === 'all' || r.listing === listing)
     && (!q.trim() || `${r.ticker} ${r.name || ''} ${r.sector}`.toLowerCase().includes(q.trim().toLowerCase()))), [view.rows, listing, q]);
+  const localRows = shown.filter(r=>r.listing==='US');
+  useAskScope('US',localRows.map(r=>({t:r.ticker})),undefined,{
+    label:'US Portfolio Book · US listings only' + (q.trim()?' · search results':''),
+    asOf:localRows.map(r=>r.priceTime).filter((t):t is string=>!!t).sort().at(-1),
+  });
   const filtered = listing !== 'all' || !!q.trim();
   const phone = usePhone(), read = (r: UsBookRow) => (r.listing === 'US' ? health.reads.get(r.ticker.toUpperCase()) : undefined);
   const chart = (t: string) => { window.location.href = `/charts?ticker=${encodeURIComponent(t)}&market=US`; };
@@ -105,7 +111,7 @@ export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookVi
   );
   return (
     <>
-    <NeedsALook rows={view.rows.filter((r) => r.listing === 'US').map((r) => ({ symbol: r.ticker, cmp: r.mvUsd == null ? 0 : r.price ?? 0, currentValue: r.mvUsd ?? 0, weight: r.weightPct ?? 0 }))} health={health} money={(n) => money(n, 'USD', 0)} onOpen={chart} />
+    <NeedsALook rows={view.rows.filter((r) => r.listing === 'US').map((r) => ({ symbol: r.ticker, cmp: r.mvUsd == null ? 0 : r.price ?? 0, currentValue: r.mvUsd ?? 0, weight: r.weightPct ?? 0, sector: r.sector, quantity: r.quantity, dayPnl: r.dayChangeUsd, stale: r.priceStatus === 'stale' }))} market="US" health={health} money={(n) => money(n, 'USD', 0)} onOpen={chart} />
     <div style={card}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
         {([['all', `All ${view.rows.length}`], ['US', `US-listed ${view.rows.filter((r) => r.listing === 'US').length}`], ['NON_US', `Non-US ${view.rows.filter((r) => r.listing !== 'US').length}`]] as const).map(([k, l]) => (

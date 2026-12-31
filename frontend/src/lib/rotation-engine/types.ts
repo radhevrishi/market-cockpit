@@ -4,7 +4,7 @@ import type { Mkt, PartKey } from './config';
 
 export type Quad = 'Leading' | 'Improving' | 'Weakening' | 'Lagging';
 export interface StockRow {
-  t: string; n: string; ex: string | null;
+  t: string; n: string; priceDate?: string; ex: string | null;
   /** curated theme id, and industry group id ("ind:<industry>") */
   th: string | null; ind: string | null;
   /** further themes this company is a main name of (Cybersecurity inside Software); only for themes the classifier leaves empty */
@@ -61,7 +61,7 @@ export interface TrackBand { band: string; n: number; excess: number | null; bea
 export interface Track { days: number; from: string | null; to: string | null; bands: TrackBand[] }
 export interface FeedDay { d: string; sig: Signal[]; more: Partial<Record<Signal['kind'], number>> }
 export interface RotationPayload {
-  v: number; market: Mkt; session: string; builtAt: string; snapshotAt: string; boardAt: string | null; benchName: string; bench: BenchRet;
+  v: number; market: Mkt; session: string; builtAt: string; snapshotAt: string; boardAt: string | null; benchName: string; indexClose?: string; bench: BenchRet;
   bar: MarketBar; stocks: StockRow[]; groups: GroupRow[]; feed: FeedDay[]; lists: SmartList[]; track: Track;
   left: { illiquid: number; stale: number; conflict: number; noScore: number; circuit: number };
   notes: string[];
