@@ -46,3 +46,19 @@ test('rejected names stay out of the shortlist', () => {
   const sl = shortlist(analyseBench(rows, '2026-10-27').themes);
   assert.ok(!sl.flatMap((x) => x.picks).some((c) => c.ticker === 'A'));
 });
+
+test('absent classifications cannot earn theme breadth, allocation, or a concentration warning', () => {
+  const unknown = Array.from({length:8},(_,i) => row({ticker:'UNMAPPED'+i, themeId:null, themeName:'Unclassified',
+    industry:[null,'', ' Unknown ', 'N/A', '—', 'Unclassified', 'na', '   '][i], tracked:false, tape:null, tier:'BLOCKBUSTER'}));
+  const result = analyseBench(unknown,'2026-10-27');
+  assert.equal(result.summary.names,8);
+  assert.equal(result.summary.themes,0);
+  assert.equal(result.summary.topThemeShare,0);
+  assert.equal(shortlist(result.themes).length,0);
+  assert.ok(!result.summary.risks.some(line=>line.includes('one theme')));
+  const mixed = analyseBench([...unknown,row({ticker:'HAL'}),row({ticker:'BEL'})],'2026-10-27');
+  assert.equal(mixed.summary.names,10);
+  assert.equal(mixed.summary.topThemeShare,.2);
+  assert.equal(mixed.summary.trackedShare,.2);
+  assert.deepEqual(mixed.themes.map(t=>[t.name,t.n]),[['Defence',2]]);
+});

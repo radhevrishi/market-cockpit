@@ -10,7 +10,7 @@ import { ensureSchema } from '../db-migrate';
 import {assertCompatibleExecutions} from './identity-conflicts';
 import { TRADEBOOK_UPLOAD_CHUNK_SIZE, type validateTradebookUpload } from './import-validation';
 import { getDailySeries, unpackSeries, type DailySeries } from '../chart-data';
-import { annualIndexPrices } from './annual-returns';
+import { annualIndexPrices, restoreBenchmarkFunding } from './annual-returns';
 import { ensureIndexHistory, indexCloses } from '../index-history';
 import { nseEquityIsins } from '../screener/in-build';
 import { earlierEvents, fillMissingCloses, valuationBoundaries, recoverProviderCloses, SMALLCAP_INDEX_SYMBOL, type CloseMark } from './price-recovery';
@@ -411,6 +411,11 @@ export async function tradebookAnalytics(force = false): Promise<TradebookAnalyt
       if (hit.version === ANALYTICS_VERSION && [...hit.data.byFy, ...hit.data.byYear].some(row => row.indexPrices === undefined)) {
         const index = await indexCloses(BENCH_NAME).catch(() => []);
         if (index.length) hit.data = {...hit.data, byFy: withAnnualPrices(hit.data.byFy, index), byYear: withAnnualPrices(hit.data.byYear, index)};
+      }
+      if (hit.version === ANALYTICS_VERSION && [...hit.data.byFy, ...hit.data.byYear, ...hit.data.trailing].some(r => r.bench && r.bench.borrowed === undefined)) {
+        const { growth, byFy, byYear, trailing } = hit.data;
+        const restore = (row: WindowReturn) => restoreBenchmarkFunding(row, growth);
+        hit.data = { ...hit.data, byFy: byFy.map(restore), byYear: byYear.map(restore), trailing: trailing.map(restore) };
       }
       const files = await tradebookFiles().catch(() => hit.data.files);
       if (started !== generation) return tradebookAnalytics(force);

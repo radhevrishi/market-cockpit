@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {annualResult,annualIndexPrices} from '../tradebook/annual-returns';
-import type {WindowReturn} from '../tradebook/core';
+import {annualResult,annualIndexPrices,restoreBenchmarkFunding} from '../tradebook/annual-returns';
+import {buildLedger,dailySeries,dayMs,windowReturn,type Trade,type WindowReturn} from '../tradebook/core';
 
 const base:WindowReturn={label:'FY24',from:'2023-04-01',to:'2024-03-31',startValue:100,endValue:165,invested:100,withdrawn:50,dividends:5,gain:20,simple:.16,xirr:.162,bench:{xirr:.08,gain:10,endValue:160},top:[],estimated:0,estimatedSymbols:[],annualised:true};
-test('annual gain on gross purchases is distinct from Dietz and XIRR, with a matching benchmark basis',()=>{
+test('annual gain on opening value plus daily net buys is distinct from Dietz and XIRR, with a matching benchmark basis',()=>{
  const r=annualResult(base,true);
  assert.equal(r.label,'FY24');
  assert.equal(r.full,true);
@@ -59,4 +59,45 @@ test('stale or invalid levels leave the price return empty without hiding cash-f
   assert.equal(annualResult({...base,indexPrices},false).benchmark,.05);
  }
  assert.equal(annualIndexPrices('2025-01-01','2025-01-02',[hasOpen]),null);
+});
+
+function turnover(reinvest?:string) {
+ const trade=(key:string,date:string,side:Trade['side'],price:number):Trade=>({
+  key,date,side,price,qty:1,isin:'ABC',symbol:'ABC',exchange:'NSE',segment:'EQ',time:null,tradeId:key,orderId:key,
+ });
+ const trades=[trade('1','2025-01-02','buy',100),trade('2','2025-06-02','sell',150)];
+ if(reinvest)trades.push(trade('3',reinvest,'buy',150));
+ const l=buildLedger(trades);
+ const days=['2025-01-02','2025-06-02','2025-06-03','2025-12-31'].map(dayMs);
+ const index=(t:number)=>t>=days[3]?200:100;
+ const row=windowReturn(l,'2025',days[0],days[3],()=>150,index);
+ const history=dailySeries(l,days,()=>150,index);
+ assert(row.bench);
+ const cached={...row,bench:{...row.bench,borrowed:undefined}};
+ return {row,cached,history};
+}
+test('a sell-out above index value requires a short position even if later buys restore positive units',()=>{
+ const {row,cached}=turnover();
+ assert.equal(row.bench?.borrowed,true);
+ assert.equal(row.bench?.gain,-50);
+ assert.equal(row.gain,50);
+ assert.equal(restoreBenchmarkFunding(cached,[]).bench?.borrowed,true);
+ const later=turnover('2025-06-03');
+ assert.equal(later.row.bench?.endValue,200);
+ assert.equal(later.row.bench?.borrowed,true);
+ const shifted=later.history.map(p=>({...p,indexUnits:p.indexUnits+33}));
+ assert.deepEqual(restoreBenchmarkFunding(later.cached,shifted),later.row);
+ assert.equal(later.cached.bench.borrowed,undefined);
+ assert.equal(later.row.invested,250);
+ assert.equal(annualResult(later.row,false).simple,.2);
+});
+test('same-day reinvestment offsets sales before funding and return calculations',()=>{
+ const {row,cached,history}=turnover('2025-06-02');
+ assert.equal(row.bench?.borrowed,false);
+ assert.equal(row.invested,100);
+ assert.equal(row.withdrawn,0);
+ assert.equal(annualResult(row,false).simple,.5);
+ assert.deepEqual(restoreBenchmarkFunding(cached,history),row);
+ assert.equal(restoreBenchmarkFunding({...cached,bench:null},history).bench,null);
+ assert.equal(restoreBenchmarkFunding(cached,[]),cached);
 });

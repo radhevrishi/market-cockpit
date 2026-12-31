@@ -211,31 +211,37 @@
     "pdfSha256": "ba162c5724a89f7ef7a6912f5cad4e044664370d8441e879dde4d5b73f6a3b34",
     "points": [
       {
-        "title": "Revenue expanded by a fifth",
-        "body": "Q2 FY27 consolidated revenue rose 20.5% year on year to ₹932 crore.",
+        "title": "Total revenue rose by a fifth",
+        "body": "Q2 FY27 consolidated total revenue rose 20.5% year on year to ₹932 crore.",
         "page": 3,
-        "anchor": "the second quarter of FY27, the total revenue grew by 20.5% on a"
+        "anchor": "the total revenue grew by 20.5% on a year-on-year basis to INR932 crores"
       },
       {
-        "title": "Equipment sales reached 2,812 units",
-        "body": "Combined crane, material handling and construction equipment volumes rose 20% year on year in Q2. ACE also gained share in newer pick-and-carry cranes.",
+        "title": "Group EBITDA margin reached 19.31%",
+        "body": "Normalised EBITDA rose 30.2% year on year to ₹180 crore. The consolidated margin widened by 1.43 percentage points to 19.31%.",
         "page": 4,
-        "anchor": "company recorded sales of 2,812 units of cranes, material handling, and"
+        "anchor": "margin of 19.31%. The EBITDA during the quarter expanded by 143 basis points and increased to INR180 crores"
       },
       {
-        "title": "Operating earnings outpaced sales",
-        "body": "Q2 EBITDA grew 30.2% year on year to ₹180 crore. The margin rose 1.43 percentage points.",
+        "title": "One-off gain lifted net profit",
+        "body": "Q2 net profit of ₹164.3 crore included the effect of a ₹50 crore exceptional gain on the business sale to ACE KATO. Pre-tax profit before that gain rose 35% to ₹167 crore.",
         "page": 4,
-        "anchor": "points and increased to INR180 crores in comparison to INR138.3 crores on"
+        "anchor": "an exceptional gain of INR50 crores from slump sale to ACE KATO Private Limited"
       },
       {
-        "title": "Management expects continued double-digit growth",
-        "body": "ACE expects FY27 revenue to grow 18% to 20%. That remains a full-year forecast.",
+        "title": "Equipment segment margin reached 18.65%",
+        "body": "ACE sold 2,812 cranes and other material handling and construction machines in Q2, up 20% year on year. The segment margin rose 0.50 percentage points to 18.65%.",
+        "page": 4,
+        "anchor": "The margins expanded by 50 basis points to 18.65%"
+      },
+      {
+        "title": "Management forecasts 18–20% FY27 revenue growth",
+        "body": "Management expects full-year revenue growth of 18–20% and aims to maintain EBITDA margins. Rising steel costs may require price increases in Q3 and early Q4.",
         "page": 5,
-        "anchor": "anticipate achieving 18%-20% revenue growth in FY27, supported by"
+        "anchor": "We anticipate achieving 18%-20% revenue growth in FY27"
       }
     ],
-    "watch": "Check whether equipment revenue keeps pace with unit growth and whether the EBITDA margin stays near 19%."
+    "watch": "Check whether price increases cover higher steel costs and whether ACE KATO starts delivering upgraded cranes in early FY28."
   },
   {
     "ticker": "ACMESOLAR",

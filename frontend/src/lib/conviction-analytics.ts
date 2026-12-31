@@ -10,6 +10,8 @@
 //  · Quality filters the noise: profit backed by cash, returns on capital, debt that cannot sink the company.
 //  · Concentrate in a few leading themes, two or three names each, and cap any one theme — themes turn together.
 
+export const industryLabel = (v: unknown) => typeof v === 'string' && !/^(?:unknown|unclassified|n\/?a|[-—])$/i.test(v.trim()) ? v.trim() : '';
+
 export type CaMarket = 'IN' | 'US';
 export type CaTier = 'BLOCKBUSTER' | 'STRONG' | string;
 export type CaMark = 'BUY' | 'WATCH' | 'NEUTRAL' | 'REJECTED' | null;
@@ -118,7 +120,11 @@ export function analyseBench(rows: CaRow[], today: string): { themes: CaTheme[];
   const companies = rows.map(scoreCompany).sort((a, b) => b.score - a.score);
   const groups = new Map<string, CaCompany[]>();
   for (const c of companies) {
-    const k = c.themeId ? `t:${c.themeId}` : `i:${(c.industry || 'Unclassified').toLowerCase()}`;
+    // Missing classifications are unrelated names, not an industry. Retain
+    // them in the company ranking, risk checks and concentration denominator.
+    const industry = industryLabel(c.industry);
+    if (!c.themeId && !industry) continue;
+    const k = c.themeId ? `t:${c.themeId}` : `i:${industry.toLowerCase()}`;
     (groups.get(k) || groups.set(k, []).get(k)!).push(c);
   }
   const total = companies.length || 1;

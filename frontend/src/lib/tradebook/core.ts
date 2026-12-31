@@ -706,7 +706,7 @@ export interface WindowReturn {
   simple: number | null;       // Modified Dietz, for the window (not annualised)
   // Actual index closes for annual comparisons, independent of investor cash flows.
   indexPrices?: { from: string; to: string; opening: number; closing: number } | null;
-  bench: { xirr: number | null; endValue: number; gain: number } | null;
+  bench: { xirr: number | null; endValue: number; gain: number; borrowed?: boolean } | null;
   estimated: number;
   estimatedSymbols: string[];   // zzz1240 — held then, but valued at their last trade price (no price history)
   annualised: boolean;          // zzz1240 — false for a window under a year: xirr / bench.xirr are then the rate FOR the window
@@ -741,16 +741,20 @@ export function windowReturn(l: Ledger, label: string, from: number, to: number,
     const i1 = usableClose(benchAt(to));
     if (i0 !== null && i1 !== null) {
       let units = start.value / i0;
+      // Preserve the PME series, but flag withdrawals a long-only tracker
+      // could not fund. Ledger flows already offset same-session trades.
+      let borrowed = false;
       for (const f of inside) {
         if (f.amt === 0) continue;
         const ix = usableClose(benchmarkFlowClose?.(f.t));
         if (ix === null) { units = NaN; break; }
         units -= f.amt / ix;
+        if (units * ix < -0.005) borrowed = true;
       }
       const bEnd = units * i1;
       if (Number.isFinite(bEnd)) {
         const bFlows: Flow[] = [...(start.value > 0 ? [{ t: from, amt: -start.value }] : []), ...inside, { t: to, amt: bEnd }];
-        bench = { xirr: shortWindow ? null : perWindow(xirr(bFlows)), endValue: bEnd, gain: bEnd + withdrawn - start.value - invested };
+        bench = { borrowed, xirr: shortWindow ? null : perWindow(xirr(bFlows)), endValue: bEnd, gain: bEnd + withdrawn - start.value - invested };
       }
     }
   }

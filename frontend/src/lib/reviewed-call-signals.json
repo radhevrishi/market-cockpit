@@ -245,37 +245,72 @@
       {
         "id": 0,
         "state": "reported",
-        "why": "Q2 EBITDA grew 30.2% year on year to ₹180 crore. The margin rose 1.43 percentage points.",
+        "why": "Normalised group EBITDA margin rose 143 basis points to 19.31%. The equipment segment margin rose 50 basis points to 18.65%.",
         "page": 4,
-        "anchor": "points and increased to INR180 crores in comparison to INR138.3 crores on"
+        "anchor": "margin of 19.31%. The EBITDA during the quarter expanded by 143 basis points"
+      },
+      {
+        "id": 0,
+        "state": "risk",
+        "why": "Steel prices reached multi-year highs in October. Management expects to adjust prices to protect margins, especially in early Q4.",
+        "page": 5,
+        "anchor": "prices reaching multi-year highs in October"
       },
       {
         "id": 13,
         "state": "reported",
-        "why": "Combined crane, material handling and construction equipment volumes rose 20% year on year in Q2. ACE also gained share in newer pick-and-carry cranes.",
+        "why": "ACE reported a market share gain in newer pick-and-carry cranes. It did not quantify the gain.",
         "page": 4,
-        "anchor": "company recorded sales of 2,812 units of cranes, material handling, and"
+        "anchor": "we have strengthened our market share in the new generation pick-and- carry segment"
       },
       {
         "id": 3,
         "state": "plan",
-        "why": "ACE earmarked ₹30–40 crore for robotics, automation and process improvements.",
+        "why": "ACE plans to spend ₹30–40 crore on robotics, automation and process improvements.",
         "page": 14,
-        "anchor": "crores-INR40 crores will go into robotics and automation and continuous improvement"
+        "anchor": "INR30 crores-INR40 crores will go into robotics and automation"
       },
       {
         "id": 9,
         "state": "reported",
-        "why": "ACE is opening export markets for cranes and backhoe loaders, with some expansion in tractors.",
+        "why": "ACE is opening export markets for cranes and backhoe loaders, and to a lesser extent for tractors.",
         "page": 21,
-        "anchor": "exports, we continue to open new markets for different type of machines, especially"
+        "anchor": "we continue to open new markets for different type of machines, especially cranes or backhoe loaders"
       },
       {
         "id": 4,
         "state": "plan",
-        "why": "Management expects to spend ₹40–50 crore on facilities for defence machines and new products.",
+        "why": "ACE expects the ₹40–50 crore plant for defence machines and new products to start operating in January or February, later than initially planned.",
         "page": 13,
-        "anchor": "That will absorb around INR40 crores-INR50 crores."
+        "anchor": "We were trying for December, but I feel January, February. That will absorb around INR40 crores-INR50 crores."
+      },
+      {
+        "id": 5,
+        "state": "reported",
+        "why": "ACE secured a large backhoe loader order from the Border Roads Organisation. Delivery is scheduled for FY27.",
+        "page": 5,
+        "anchor": "secured a large order for backhoe loaders from the Border Roads Organisation"
+      },
+      {
+        "id": 8,
+        "state": "plan",
+        "why": "Management targets at least ₹150 crore of large-crane sales in FY28, compared with about ₹50–60 crore previously, as upgraded ACE KATO models arrive.",
+        "page": 12,
+        "anchor": "We expect that the next year, FY 2028, we should be doing at least INR150 crores"
+      },
+      {
+        "id": 10,
+        "state": "plan",
+        "why": "Management expects export-specific ACE KATO models in FY29. Export revenue could begin in FY29 or FY30 and would be shared with the joint venture partner.",
+        "page": 16,
+        "anchor": "In FY 2029, export-specific models will be evolved."
+      },
+      {
+        "id": 11,
+        "state": "reported",
+        "why": "Management estimated capacity utilisation at 70–75% by the November call, up from about 55% at the end of Q2. Capacity varies by product.",
+        "page": 17,
+        "anchor": "But if you look at current levels, we are, I think, already at close to about 70%-75%."
       }
     ]
   },
