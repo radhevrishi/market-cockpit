@@ -1,3 +1,4 @@
+import {printEvidence} from './call-evidence';
 // zzz1455 — THE RESULTS BOOK: every graded result of the season in one list per market, kept up to date by the server.
 //
 // Before: Conviction Beats was collected by the BROWSER, one filing date at a time (45 requests per visit, and only dates that
@@ -33,6 +34,8 @@ export interface FollowScore { score: number | null; parts: ScorePart[] }
 
 /** One graded result. Money: ₹ crore (India) or $ million (USA). */
 export interface BookRow {
+  callPrint?:import('./call-evidence').PrintEvidence;
+  reportedSales?:number;
   t: string; c: string; d: string; fd: string; tier: BookTier; q: string | null; sec: string | null; mc: number | null;
   sg: number | null; pg: number | null; eg: number | null;
   /** profit turned from loss to profit / is still a loss / fell into a loss */
@@ -91,6 +94,7 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
   const sq = lastQ(g.quarters_sales ?? e.quarters_sales), pq = lastQ(g.quarters_pat);
   return {
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
+    ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
     sg: n1(e.sales_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, patP),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq, pq,
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: !!e.fin_kind, fc: num(e.fund_composite),
@@ -115,6 +119,7 @@ export function rowFromUs(e: any, tier: BookTier, d: string): BookRow | null {
   const gv = String(e.guidance_verdict || e.guidance || '').toUpperCase();
   return {
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.sector), mc: compactNum(e.market_cap_musd),
+    ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
     sg: n1(e.sales_yoy_pct ?? e.bank_revenue_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, num(e.net_income_prev_musd)),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq: lastQ(rev), pq: lastQ(ni),
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: e.is_financial === true, fc: num(e.fund_composite),
@@ -130,6 +135,7 @@ export function rowsOfDay(market: BookMarket, payload: any, d: string): BookRow[
   const out: BookRow[] = [];
   for (const tier of BOOK_TIERS) for (const e of (Array.isArray(payload?.by_tier?.[tier]) ? payload.by_tier[tier] : [])) {
     const r = market === 'IN' ? rowFromIndia(e, tier, d) : rowFromUs(e, tier, d);
+    if(r&&market==='US'){const print=printEvidence(e);if(print)r.callPrint=print}
     // a card without a single figure is a filing that has not been read yet: not a result
     if (r && (r.sg != null || r.pg != null || r.eg != null || r.om != null || r.sq.length > 0 || r.turn)) out.push(r);
   }

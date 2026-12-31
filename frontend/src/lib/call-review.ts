@@ -1,0 +1,105 @@
+import type {BookMarket,BookRow} from './results-book';
+import type {ExtractedGuidance as Guide} from './guidance-docs-types';
+import type {Voice,Annual} from './call-evidence';
+export type Document={day:string;kind:string;url:string;rows:Guide[];voice?:Voice};
+export const labels=['Acceleration','Beat & guide','Analysts','Management','Delivery'] as const;
+export const weights=[30,25,20,15,10] as const;
+const num=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
+const fmt=(x:number)=>String(Math.round(x*10)/10);
+const pct=(x:number)=>fmt(x)+'%';
+const days=(a:string,b:string)=>(Date.parse(a)-Date.parse(b))/86400000;
+function mid(lo:unknown,hi:unknown){
+ if(num(lo)&&num(hi))return hi>=lo?(hi+lo)/2:null;
+ return num(lo)?lo:num(hi)?hi:null;
+}
+export function quarter(s:string|null){
+ if(typeof s!=='string')return null;
+ const m=/^F?Q([1-4])\s*(FY|CY)?\s*(?:20)?(\d{2})$/i.exec(s?.trim()||'');
+ return m?{index:Number(m[3])*4+Number(m[1]),basis:m[2]?.toUpperCase()||'FY'}:null;
+}
+function target(g:Guide,market:BookMarket,base:number|null){
+ if(g.status==='WITHDRAWN'||g.status==='UNCLEAR'||g.basis==='ADJUSTED'||g.periodKind!=='QUARTER')return null;
+ const n=mid(g.low,g.high);
+ if(g.metric==='REVENUE_GROWTH'&&g.unit==='%'&&/\b(?:yoy|year.on.year|year.over.year)\b/i.test(g.quote))return n;
+ if(g.metric!=='REVENUE'||!num(n)||n<=0||!num(base)||base<=0)return null;
+ const factor=market==='IN'&&g.currency==='INR'&&g.unit==='crore'?1:market==='US'&&g.currency==='USD'?(g.unit==='million'?1:g.unit==='billion'?1000:0):0;
+ return factor?100*(n*factor/base-1):null;
+}
+export function revision(series:Annual[],date:string){
+ const past=series.filter(p=>days(date,p.day)>0&&days(date,p.day)<=30&&days(p.end,date)>0).sort((a,b)=>b.day.localeCompare(a.day))[0];
+ if(!past)return;
+ const now=series.filter(p=>p.end===past.end&&days(p.day,date)>=1&&days(p.day,date)<=21).sort((a,b)=>b.day.localeCompare(a.day))[0];
+ if(!now)return;
+ const change=(x:unknown,y:unknown,min:number)=>num(x)&&num(y)&&x>=min?(y/x-1)*100:null;
+ return {eps:change(past.eps,now.eps,.1),sales:change(past.revenue,now.revenue,1),from:past.day,to:now.day,end:past.end};
+}
+type Part={points:number;available:number;notes:string[]};
+export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:Annual[]=[]){
+ const parts:Part[]=labels.map(()=>({points:0,available:0,notes:[]}));
+ function add(i:number,max:number,points:number,note:string){
+  if(!num(points))return;
+  parts[i].points+=Math.round(Math.max(0,Math.min(max,points)));
+  parts[i].available+=max;parts[i].notes.push(note);
+ }
+ const series=r.sq??[],n=series.length;
+ const yoy=(i:number)=>{const a=series[i],b=series[i-4];return num(a)&&num(b)&&a>0&&b>0?Math.round(1000*(a/b-1))/10:null};
+ const prev=yoy(n-2),now=num(r.sg)?r.sg:yoy(n-1);
+ const delta=num(now)&&num(prev)?Math.round((now-prev)*10)/10:null;
+ const byDate=[...docs].sort((a,b)=>b.day.localeCompare(a.day));
+ const current=byDate.filter(d=>days(d.day,r.fd)>=0&&days(d.day,r.fd)<=30);
+ const call=current.find(d=>d.kind==='TRANSCRIPT');
+ const voice=call?.voice;
+ const q=quarter(r.q);
+ // The US series may be absolute dollars while a result card is in millions.
+ const baseAt=(i:number)=>{
+  const raw=series[i],last=series[n-1],reported=r.reportedSales;
+  if(!num(raw)||!num(last)||!num(reported)||reported<=0)return null;
+  const divisor=[1,...(market==='US'?[1e6]:[1e7])].find(f=>Math.abs(last/f/reported-1)<.01);
+  return divisor?raw/divisor:null;
+ };
+ const guide=(d:Document,offset:number,base:number|null)=>{
+  for(const g of d.rows){
+   const dest=quarter(g.period);
+   if(!q||!dest||dest.basis!==q.basis||dest.index!==q.index+offset)continue;
+   const val=target(g,market,base);
+   if(num(val))return {val,quote:g.quote,period:g.period};
+  }
+ };
+ const next=current.map(d=>guide(d,1,baseAt(n-4))).find(Boolean);
+ if(num(delta)&&num(prev)&&num(now))add(0,20,10+delta,'Sales YoY '+pct(prev)+' → '+pct(now)+' ('+fmt(delta)+' pp)');
+ if(next&&num(now))add(0,10,5+(next.val-now)/2,next.period+' guided YoY '+pct(next.val)+' · '+next.quote);
+ const e=r.callPrint;
+ if(num(e?.sales))add(1,5,2.5+.5*e.sales,'Revenue vs consensus '+pct(e.sales));
+ if(num(e?.eps))add(1,7,3.5+.35*e.eps,'EPS vs consensus '+pct(e.eps));
+ const raised=current.flatMap(d=>d.rows).filter(g=>['REVENUE','EPS','ADJ_EPS','PAT'].includes(g.metric)&&['RAISED','LOWERED'].includes(g.status));
+ const change=num(e?.change)?e.change:null;
+ const direction=r.gd==='lowered'||raised.some(g=>g.status==='LOWERED')?-1:r.gd==='raised'||raised.length?1:0;
+ if(direction||num(change)){
+  const score=direction<0?0:num(change)?6+change:9;
+  add(1,13,score,'Guide '+(direction<0?'cut or mixed':num(change)?pct(change):'raised')+(raised.length?' · '+[...new Set(raised.map(g=>g.period))].join(', '):e?.horizon?' · '+e.horizon:''));
+ }
+ const rev=revision(e?.annual?[...history,e.annual]:history,r.fd);
+ if(rev)for(const [what,x] of [['sales',rev.sales],['EPS',rev.eps]] as const)if(num(x))add(2,7,3.5+x,'FY ending '+rev.end+' '+what+' consensus '+pct(x)+' · '+rev.from+' → '+rev.to);
+ const a=voice?.analysts,m=voice?.management;
+ if(a)add(2,6,3+1.5*(a.praise-a.concern),a.praise+' praise · '+a.concern+' concerns · “'+a.quote+'”');
+ if(m){
+  add(3,10,Math.min(5,m.facts)*2,m.facts+' quantified outcome statements · “'+m.quote+'”');
+  if(m.confidence||m.risks)add(3,5,2.5+m.confidence-m.risks,m.confidence+' confidence · '+m.risks+' risk phrases');
+ }
+ const prior:Document[]=[];
+ for(const d of byDate)if(d.kind==='TRANSCRIPT'&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=220&&prior.every(p=>days(p.day,d.day)>40)&&prior.length<2)prior.push(d);
+ const targets=prior.flatMap(d=>{const g=guide(d,0,baseAt(n-5));return g&&num(now)?[{...g,day:d.day,diff:Math.round((now-g.val)*10)/10,url:d.url}]:[]});
+ if(targets.length){
+  const hits=targets.filter(t=>t.diff>=0).length;
+  add(4,10,10*hits/targets.length,hits+'/'+targets.length+' prior call revenue midpoints met');
+  for(const t of targets)parts[4].notes.push(t.day+' · '+t.period+' guide '+pct(t.val)+' vs actual '+pct(now!)+' · '+t.quote);
+ }else if(num(e?.guide))add(4,10,5+e.guide,'Reported vs prior guidance '+pct(e.guide)+' · graded filing');
+ const earned=parts.reduce((s,p)=>s+p.points,0),coverage=parts.reduce((s,p)=>s+p.available,0);
+ const promises=[...(call?[call]:[]),...prior].flatMap(d=>d.voice?.milestone?[{day:d.day,text:d.voice.milestone}]:[]);
+ const priorYoy=yoy(n-3);
+ const priorDelta=num(prev)&&num(priorYoy)?Math.round((prev-priorYoy)*10)/10:null;
+ const risks=[direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
+ const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
+ return {t:r.t,fd:r.fd,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:r.gl,filing:r.url,prior:prior.length};
+}
+export type CallRow=ReturnType<typeof reviewCall>;

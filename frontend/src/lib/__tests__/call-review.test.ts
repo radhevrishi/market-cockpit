@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {reviewCall,revision,quarter,type Document} from '../call-review';
+import {printEvidence,readVoice} from '../call-evidence';
+import type {BookRow} from '../results-book';
+import type {ExtractedGuidance} from '../guidance-docs-types';
+const row={t:'TEST',q:'Q2 FY27',fd:'2026-10-25',sq:[100,100,100,110,110,130],sg:30,reportedSales:130} as BookRow;
+const guide=(period:string,n:number)=>({metric:'REVENUE',low:n,period,periodKind:'QUARTER',unit:'crore',currency:'INR',status:'NEW',basis:'REPORTED',quote:'sales target'} as ExtractedGuidance);
+const doc=(day:string,g:ExtractedGuidance):Document=>({kind:'TRANSCRIPT',rows:[g],day,url:'https://example.org'});
+test('earned and available are distinct and never extrapolate from missing call data',()=>{
+ const a=reviewCall(row,'IN',[]);
+ assert.equal(a.coverage,20);assert.equal(a.delta,20);assert.equal(a.earned,20);assert.equal(a.call,null);
+ assert.equal(reviewCall({...row,sq:[0,0,0,0,0,0]},'IN',[]).coverage,0);
+ assert.equal(reviewCall({...row,sq:[]},'US',[]).coverage,0);
+});
+test('match two pre-result promises and next guidance without cross-year, currency or adjusted comparisons',()=>{
+ const a=reviewCall(row,'IN',[doc('2026-04-30',guide('Q2 FY27',120)),doc('2026-07-29',guide('Q2 FY27',150)),doc('2026-10-30',guide('Q3 FY27',145))]);
+ assert.equal(a.parts[4].points,5);assert.ok(a.risks.includes('Below guide'));assert.equal(Math.round(a.next!),45);
+ for(const g of [guide('Q2 FY26',10),guide('Q2 CY27',20),{...guide('Q2 FY27',20),currency:'USD'}, {...guide('Q2 FY27',20),basis:'ADJUSTED' as const}]){
+  assert.equal(reviewCall(row,'IN',[doc('2026-07-23',g)]).parts[4].available,0);
+ }
+ assert.equal(quarter('FY27'),null);
+});
+test('US dollar series convert to millions only when reconciled to reported sales',()=>{
+ const us={...row,sq:row.sq.map(x=>x!*1e6)};
+ const d=doc('2026-10-29',{...guide('Q3 FY27',140),currency:'USD',unit:'million'});
+ assert.equal(Math.round(reviewCall(us,'US',[d]).next!),40);
+ assert.equal(reviewCall({...us,reportedSales:13},'US',[d]).next,null);
+});
+test('ignore incompatible or low-base EPS and unsupported text',()=>{
+ for(const n of [0,.08,-2,NaN,Infinity])assert.equal(printEvidence({eps_estimate:n,eps_surprise_pct:20}),undefined);
+ assert.equal(printEvidence({eps_estimate:2,eps_surprise_pct:20,eps_basis_note:'mixed'}),undefined);
+ assert.equal(readVoice('Management expects great growth.'),undefined);
+});
+test('analyst estimate revision pairs same fiscal end around filing only',()=>{
+ const x={end:'2027-12-31',day:'2026-10-20',eps:2,revenue:100},y={...x,day:'2026-10-27',eps:3,revenue:125};
+ assert.equal(revision([x,y],row.fd)?.eps,50);assert.equal(revision([x,y],row.fd)?.sales,25);
+ assert.equal(revision([x,{...y,end:'2028-12-31'}],row.fd),undefined);
+ assert.equal(revision([x,{...y,day:row.fd}],row.fd),undefined);
+});
+test('a release cannot stand in for transcript speakers or promises',()=>{
+ const d={...doc('2026-10-27',guide('Q3 FY27',142)),kind:'RESULTS_RELEASE',voice:{analysts:{praise:7,concern:0,quote:'Impressive'}}};
+ const a=reviewCall(row,'IN',[d]);
+ assert.equal(a.parts[2].available,0);assert.equal(a.call,null);
+});
+test('speaker separation, target follow-up, and management factual claims',()=>{
+ const body='John Smith: Revenue grew 20%. We expect the phase 3 trial to finish in 2027. '+ 'We are growing our customer network across the region. '.repeat(38)+' Mark Jones: Are you concerned about margin pressure? John Smith: We are confident. Mark Jones: Can you explain demand weakness?';
+ const v=readVoice(body);
+ assert.ok(v?.management?.facts);assert.ok(v?.analysts?.concern);assert.match(v?.milestone??'',/trial/);
+});

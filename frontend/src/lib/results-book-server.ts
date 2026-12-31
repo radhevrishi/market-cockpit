@@ -95,6 +95,7 @@ async function readBook(m: BookMarket, mem: Mem, force: boolean): Promise<{ chan
     if (!p) { if (full && d !== all[0]) mem.days.delete(d); return; }   // today's copy can lapse between two gradings: keep what was read
     const rows = rowsOfDay(m, p, d), cards = new Map<string, any>();
     for (const tier of ['BLOCKBUSTER', 'STRONG']) for (const c of p.by_tier[tier] || []) if (c?.ticker) cards.set(String(c.ticker).toUpperCase(), slimCard({ ...c, tier: c.tier || tier }, d));
+
     mem.days.set(d, { rows, cards });
   });
   for (const d of [...mem.days.keys()]) if (!inWindow.has(d)) mem.days.delete(d);
@@ -232,7 +233,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
     ok: true, market: m, v: '', builtAt: at, pricesAt: snap?.builtAt ?? null, season: seasonOf(newest), rows, days: dayCounts(newest), log: log.slice(0, 200).map((x) => ({ ...x, c: decodeEntities(x.c) })), since,
     anchors: { have: priced, want: newest.length }, unread: mem.unread,
   };
-  answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}`))}`;
+  answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}${r.callPrint?JSON.stringify(r.callPrint):''}${r.reportedSales??''}`))}`;
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 

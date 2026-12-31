@@ -66,6 +66,7 @@ const TTL_S = 180 * 24 * 3600;
 const MATCH_DAYS = 20;
 
 export interface EstimateSnapshot {
+  annualTrail?:import('./call-evidence').Annual[];
   ticker: string;
   period_end: string;        // the fiscal period this consensus covers
   eps: number | null;
@@ -105,6 +106,15 @@ export async function snapshotEstimates(tickers: string[]): Promise<number> {
       const fwd = await yahooForwardEstimates(t);
       // ONE read and ONE write per ticker, whatever the vendor returns.
       const idx: SnapshotIndex = (await kvGet<SnapshotIndex>(key(t)).catch(() => null)) || {};
+      // Preserve same-year observations on the newest quarterly record. No extra vendor or KV requests.
+      const last=idx[Object.keys(idx).sort().pop()||''];
+      const annual=fwd.find(f=>f.period==='+1y'&&f.end_date&&/^\d{4}-\d{2}-\d{2}$/.test(f.end_date));
+      const day=new Date().toISOString().slice(0,10);
+      const trail=Array.isArray(last?.annualTrail)?last.annualTrail.slice(-39):[];
+      if(annual?.end_date&&(Number.isFinite(annual.eps)||Number.isFinite(annual.revenue))){
+        if(trail.at(-1)?.day===day)trail.pop();
+        trail.push({day,end:annual.end_date,eps:annual.eps,revenue:annual.revenue});
+      }
       let changed = false;
       for (const f of fwd) {
         // Only the two QUARTERLY entries: a fiscal-year estimate is not a
@@ -126,6 +136,10 @@ export async function snapshotEstimates(tickers: string[]): Promise<number> {
         const ends = Object.keys(idx).sort().slice(-MAX_PERIODS);
         const trimmed: SnapshotIndex = {};
         for (const e of ends) trimmed[e] = idx[e];
+        if(trail.length&&ends.length){
+          for(const k of ends)delete trimmed[k].annualTrail;
+          trimmed[ends[ends.length-1]].annualTrail=trail;
+        }
         await kvSet(key(t), trimmed, TTL_S);
       }
     } catch { /* no snapshot for this name this time */ }
