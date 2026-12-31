@@ -8,7 +8,7 @@ import {exchangePdf} from '@/lib/call-evidence';
 import {symbolKey} from '@/lib/transformation-rank';
 
 type Payload={market:BookMarket;version:string;at:string;rows:CallRow[];warnings:string[]};
-const colors=['#2871ce','#b85b18','#078274','#8051b0','#a87808'];
+const colors=['#386cd3','#dc773c','#40aa94','#dea139','#8760be'];
 const signed=(x:number|null)=>x==null?'—':(x>0?'+':'')+x.toFixed(1);
 const css=`
 .callview{font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--mc-text-1);min-width:0}
@@ -35,17 +35,27 @@ const css=`
 
 .callview .cv-board{background:var(--mc-bg-0);border:1px solid var(--mc-border-2);border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .callview .cv-board .cv-line{margin:0;gap:12px}
-.callview .cv-kpi{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:12px 0 0}
-.callview .cv-kpi button{text-align:left;padding:7px 10px;border-color:transparent;background:var(--mc-bg-1);line-height:1.35}
-.callview .cv-kpi strong{display:block;font-size:19px}
-.callview .cv-kpi button[aria-pressed=true]{background:#2059ae}
+.callview .cv-pills{display:flex;align-items:center;gap:6px;overflow:auto;padding:3px 0;margin:6px 0}
+.callview .cv-pills>*{flex-shrink:0}
+.callview .cv-pills button{border-radius:24px;padding:5px 11px;font-size:12px}
+.callview .cv-pills button[aria-pressed=true]{background:#3167cf;border-color:#3167cf}
+.callview .cv-scale{display:flex;gap:2px;min-width:540px}
+.callview .cv-scale button{border:0;border-top:6px solid;border-radius:0;text-align:left;background:transparent;padding:4px 0;font-size:12px}
+.callview .cv-scale b{display:block;font-size:16px}
+.callview .cv-board{margin:12px 0}
+.callview .cv-ticker em{background:#202939}
+.callview .cv-wrap tr[data-leading=true] td:not([colspan]){background:color-mix(in srgb,#386cd3 8%,var(--mc-bg-0))}
+.callview .cv-wrap td.cv-note{white-space:normal;text-align:left;min-width:210px;max-width:380px}
+.callview .cv-wrap .cv-factor{padding:7px 4px}
+.callview .cv-wrap td.cv-num{padding:4px 2px}
+.callview .cv-pills input{margin-left:auto;border-radius:24px;padding:5px 11px;width:200px}
 .callview .cv-tools>*{flex-shrink:0}
 .callview .cv-tools input{flex:1;min-width:145px}
 .callview .cv-tools button,.callview .cv-tools select{border-radius:20px}
 .callview .cv-tools button[aria-pressed=true]{background:#2059ae}
 .callview .cv-wrap td:not([colspan]){cursor:pointer;padding:6px 8px}
 .callview .cv-wrap tr:is(:hover,[data-open=true]) td:not([colspan]){background:color-mix(in srgb,#2871ce 9%,var(--mc-bg-0))}
-.callview .cv-bar{height:13px;width:clamp(115px,14vw,250px);gap:2px;background:transparent}
+.callview .cv-bar{height:18px;width:clamp(116px,19vw,300px);gap:2px;background:transparent}
 .callview .cv-bar span{min-width:0;background:var(--mc-border-2);border-radius:2px;overflow:hidden}
 .callview .cv-ticker{display:flex;align-items:center;gap:6px;text-align:left}
 .callview .cv-ticker em{font-style:normal;font-size:10px;color:white;background:#235e58;border-radius:4px;padding:1px 5px}
@@ -153,43 +163,56 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   void load();const timer=setInterval(load,900000);document.addEventListener('visibilitychange',load);
   return ()=>{ctrl.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load)};
  },[market,version,run]);
- const [filters,toggleFilters]=useState(false),[expanded,expand]=useState(true),[includeAll,include]=useState(false);
+ const [factor,view]=useState(-1),[filters,toggleFilters]=useState(false),[expanded,expand]=useState(true),[includeAll,include]=useState(false);
  const current=data?.version===version?data:null;
  const pool=useMemo(()=>{
   const by=new Map(current?.rows.map(a=>[a.t,a]));
   return rows.flatMap(r=>{
    const a=by.get(r.t),mine=held?.has(symbolKey(r.t).replace(/-/g,'.'));
-   if(!a||(!includeAll&&!query.trim()&&!rankable(a))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||(owns!=='All'&&(!held||mine!==(owns==='Held')))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
+   if(!a||(!includeAll&&!query.trim()&&!rankable(a))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
    return [{r,a,mine,flags:[true,(a.delta??0)>0,(a.delta??0)<0,r.gd==='raised',!!a.risks.length,!!a.call,!!a.parts[4].available,isNew(r),a.promises.length>0]}];
   });
- },[current,rows,held,min,top,owns,query,isNew,includeAll]);
+ },[current,rows,held,min,top,query,isNew,includeAll]);
+ const filtered=useMemo(()=>pool.filter(x=>x.flags[group]&&(factor<0||x.a.parts[factor].available>0)),[pool,group,factor]);
+ const owned=filtered.filter(x=>x.mine).length;
  const list=useMemo(()=>{
   const val=({r,a}:typeof pool[number])=>sort===0?a.parts.slice(1).some(p=>p.available)||a.next!=null?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
-  const sorted=pool.filter(x=>x.flags[group]).sort((x,y)=>{
+  const sorted=filtered.filter(x=>owns==='All'||(held&&x.mine===(owns==='Held'))).sort((x,y)=>{
    const a=val(x),b=val(y);
    return (a==null?b==null?0:1:b==null?-1:(asc?1:-1)*(a-b))||y.a.coverage-x.a.coverage||y.r.pts-x.r.pts||x.r.t.localeCompare(y.r.t);
   });
   return twenty?sorted.slice(0,20):sorted;
- },[pool,sort,asc,group,twenty]);
+ },[filtered,sort,asc,owns,held,twenty]);
  const select=(i:number)=>{order(i);flip(i===sort?!asc:false);more(40)};
- const clear=()=>{include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
+ const clear=()=>{view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
  const counts=sections.map((_,i)=>pool.filter(x=>x.flags[i]).length);
- const advanced=[min>0,includeAll,top,![0,1,2,4,5].includes(group)].filter(Boolean).length;
+ const advanced=[min>0,includeAll,top,group!==0].filter(Boolean).length;
+ const leaders=factor<0&&!asc&&sort===0?list.filter(({a})=>a.hasVoice&&a.coverage>=35).slice(0,3).map(x=>x.r.t):[];
+ const names=['Acceleration','Beat & guide','Analyst surprise','Management','Promises'];
+ const switchView=(i:number)=>{view(i);open('');order(i<0?0:5+i);flip(false);more(40)};
  return <section className="callview"><style>{css}</style>
+  <div style={{fontWeight:760,fontSize:21,letterSpacing:'-.4px'}}>{leaders.length>1?leaders.join(' · ')+' lead on assessed call points':factor>=0?names[factor]+' evidence':'Earnings call review'}</div>
+  <small>{market} · {leaders.length>1?'Leaders have speaker evidence and at least 35% coverage. ':''}Call points and Conviction grades are independent. Select a row for sources.</small>
   <div className="cv-board">
-   <div className="cv-line"><strong style={{fontSize:18}}>Earnings call review</strong><small>{market} · {current?'Checked '+new Date(current.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Matching results…'}</small><button style={{marginLeft:'auto'}} disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
-   {current&&<div className="cv-kpi">{[0,1,2,4,5].map(i=><button key={i} onClick={()=>{choose(i===group?0:i);more(40)}} aria-pressed={group===i}><strong>{counts[i]}</strong>{sections[i]}</button>)}</div>}
+   <div className="cv-line"><div><strong>{current?'Last check '+new Date(current.at).toLocaleString():'Matching results…'}</strong>
+   {current&&<small>{pool.length} in scope · {counts[5]} transcripts · {counts[1]} accelerating · {counts[2]} slowing · {counts[4]} with risks</small>}</div>
+   <button style={{marginLeft:'auto',background:'#3167cf',borderRadius:24,color:'white'}} disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
   </div>
   {error&&<p role="alert">{error} {current?'Showing last successful review.':''} <button onClick={()=>retry(i=>i+1)}>Retry</button></p>}
   {current?.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
   {current&&<>
-   <div className="cv-line cv-tools">
-    <input type="search" placeholder="Find ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
-    <select aria-label="Holdings" value={owns} onChange={e=>own(e.target.value)}><option value="All">All holdings statuses</option><option disabled={!held}>Held</option><option disabled={!held}>Not held</option></select>
+   <div className="cv-pills" aria-label="Call views">{['Ranking',...names].map((name,i)=><button key={name} aria-pressed={factor===i-1} onClick={()=>switchView(i-1)}>{name}</button>)}</div>
+   <div style={{overflowX:'auto'}}><div className="cv-scale">{weights.map((w,i)=><button key={i} style={{flex:w,borderColor:colors[i]}} onClick={()=>switchView(i)}><b>{w}%</b>{names[i]}</button>)}</div></div>
+   <div className="cv-pills"><small>Sort by</small>{['Call points','Conviction',...names].map((l,i)=>{
+    const id=i===0?0:i===1?2:i+3;
+    return <button key={l} aria-pressed={sort===id} onClick={()=>select(id)}>{l}{sort===id?asc?' ↑':' ↓':''}</button>
+   })}</div>
+   <div className="cv-pills" style={{flexWrap:"wrap"}}><small>Show</small>{['All','Held','Not held'].map((l,i)=><button key={l} disabled={i>0&&!held} aria-pressed={owns===l} onClick={()=>own(l)}>{l} {i===0?filtered.length:held?i===1?owned:filtered.length-owned:'—'}</button>)}
+    <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
     <button aria-pressed={twenty} onClick={()=>shortlist(!twenty)}>First 20</button>
     <button aria-expanded={filters} onClick={()=>toggleFilters(!filters)}>Filters {advanced||''} {filters?'▴':'▾'}</button>
-    <button aria-pressed={!expanded} onClick={()=>expand(!expanded)}>{expanded?'Compact view':'Show score columns'}</button>
+    {factor<0&&<button aria-pressed={!expanded} onClick={()=>expand(!expanded)}>{expanded?'Compact view':'Show score columns'}</button>}
     <button onClick={clear}>Reset</button>
    </div>
    {filters&&<div className="cv-line">
@@ -201,28 +224,30 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <select aria-label="Order reviews" value={sort} onChange={e=>select(+e.target.value)}>{sorts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
     <button onClick={()=>flip(!asc)}>{asc?'Ascending ↑':'Descending ↓'}</button>
    </div>}
+   {factor>=0&&<small>{['Reported sales growth and next-quarter guidance','Consensus comparisons and guidance revisions','Forward estimates and analyst questions','Quantified statements and management tone','Actual results against prior quarterly targets'][factor]} · Only companies with assessed evidence shown.</small>}
    <div className="cv-foot"><small aria-live="polite">{list.length} {list.length===1?'company':'companies'} · {list.filter(x=>x.a.hasVoice).length} with speakers · {held?list.filter(x=>x.mine).length+' held':'Holdings unavailable'} · * Partial score · — Unassessed</small>
   <details><summary>How scoring works</summary>
   <div className="cv-line">{labels.map((l,i)=><button key={l} aria-pressed={sort===5+i} style={{borderTop:'4px solid '+colors[i]}} onClick={()=>select(5+i)}>{l} · {weights[i]}</button>)}</div>
 
-   <p>Each column shows earned points. An asterisk marks partial assessment. A total appears only with evidence beyond reported sales. A dash means unassessed. Bar segments fill against their fixed maximum. Missing inputs never earn points and are never rescaled. Filter by coverage to compare similar records. Conviction points remain separate.</p>
+   <p>Each column shows earned points. An asterisk marks partial assessment. A total appears only with evidence beyond reported sales. A dash means unassessed. Each colored segment represents points earned on the same 100-point scale. Missing inputs never earn points and are never rescaled. Filter by coverage to compare similar records. Conviction points remain separate.</p>
    <p>Sales growth acceleration 20 and next quarter guidance 10. Consensus EPS 7, sales 5 and guide change 13. Next fiscal year EPS and revenue revisions 7 each plus analyst language 6. Quantified management statements 10 and confidence vs concerns 5. Delivery 10 for meeting prior sales midpoints, or the existing graded guidance comparison.</p>
    <p>Transcripts are matched by ticker and filing window (0–30 days). Earlier calls are checked only for matching quarterly targets. Speaker labels and phrase counts are heuristics. Releases may contribute guidance but cannot establish analyst tone. No unreported milestones are assumed. Cached for up to 15 minutes.</p>
   </details>
    </div>
-   {!list.length?<p>No matches. Check the EMA setting or <button onClick={clear}>Clear review filters</button></p>:<div className="cv-wrap"><table aria-label="Earnings evidence ranking">
-    <thead><tr><th>Company</th><th className="cv-visual" style={{textAlign:'left'}}>Points by factor</th>{head(0,'Call pts')}{head(2,'CB')}{expanded&&labels.map((l,i)=><th key={l} className="cv-factor" style={{borderTopColor:colors[i]}} aria-sort={sort===i+5?asc?'ascending':'descending':'none'}><button onClick={()=>select(i+5)}>{l}{sort===i+5?asc?' ↑':' ↓':''}<small>{weights[i]}%</small></button></th>)}{head(4,'Sales Δ pp')}<th>Review</th></tr></thead>
+   {!list.length?<p>{factor>=0&&!filtered.length?'No assessed '+names[factor].toLowerCase()+' evidence in this selection. Missing inputs are left unscored.':'No matches. Check the EMA and ownership filters.'} <button onClick={clear}>Clear review filters</button></p>:<div className="cv-wrap"><table aria-label="Earnings evidence ranking">
+    <thead><tr><th>Company</th><th className={factor>=0?"":"cv-visual"} style={{textAlign:'left'}}>{factor<0?'Points by factor':names[factor]}</th>{head(0,'Call pts')}{head(2,'Conviction')}{expanded&&factor<0&&names.map((l,i)=><th key={l} className="cv-factor" style={{borderTopColor:colors[i]}} aria-sort={sort===i+5?asc?'ascending':'descending':'none'}><button onClick={()=>select(i+5)}>{l}{sort===i+5?asc?' ↑':' ↓':''}<small>{weights[i]}%</small></button></th>)}{factor>=0&&<th>Evidence</th>}{(!expanded||factor>=0)&&<>{head(4,'Sales Δ pp')}<th>Review</th></>}</tr></thead>
     <tbody>{list.slice(0,limit).map(({a,r,mine},k)=>{
      const scored=a.parts.slice(1).some(p=>p.available)||a.next!=null;
      const signal=a.risks[0]??(r.gd==='raised'?'Guide raised':a.promises.length?'Milestone':a.hasVoice?'Speakers':a.excerpts.length?'Excerpts':a.call?'Read PDF':'Results');
-     return <Fragment key={r.t}><tr data-open={focus===r.t} onClick={()=>open(focus===r.t?'':r.t)}>
+     return <Fragment key={r.t}><tr data-leading={k<3&&sort===0&&!asc&&scored} data-open={focus===r.t} onClick={()=>open(focus===r.t?'':r.t)}>
      <td><button className="cv-ticker" aria-expanded={focus===r.t}><span style={{opacity:.6,fontWeight:400}}>{k+1}</span>{r.t}{mine&&<em>HELD</em>}{isNew(r)&&<em>NEW</em>}</button><small className="cv-sub" title={r.c}>{r.c}</small></td>
-     <td className="cv-visual"><div className="cv-bar" aria-label={evidenceLabel(a)}>{a.parts.map((p,i)=><span key={i} style={{flex:weights[i]}} title={labels[i]+(p.available?' · '+p.points+' earned of '+p.available+' assessed':' · Unassessed')}><i style={{width:p.points*100/weights[i]+'%',background:colors[i]}}/></span>)}</div></td>
+     <td className={factor>=0?"":"cv-visual"}>{factor>=0?<b>{a.parts[factor].points} / {a.parts[factor].available} assessed</b>:<div className="cv-bar" aria-label={evidenceLabel(a)}>{a.parts.map((p,i)=><span key={i} style={{flex:p.points||0,display:p.points?undefined:"none"}} title={labels[i]+(p.available?' · '+p.points+' earned of '+p.available+' assessed':' · Unassessed')}><i style={{width:'100%',background:colors[i]}}/></span>)}<span style={{flex:100-a.earned,background:'transparent'}}/></div>}</td>
      <td title={evidenceLabel(a)}><b className="cv-total">{scored?a.earned+(a.coverage<100?'*':''):'—'}</b><small>{scored?a.coverage+'% covered':a.coverage?'Sales only':'Unscored'}</small></td>
-     <td title={r.tier}><b>{r.pts}</b></td>
-     {expanded&&a.parts.map((p,i)=><td key={i}><span title={p.available?p.points+' earned of '+p.available+' assessed':'Unassessed'} className="cv-cell" style={{background:p.available?colors[i]+Math.round(15+66*p.points/weights[i]).toString(16).padStart(2,'0'):'transparent'}}>{p.available?p.points+(p.available<weights[i]?'*':''):'—'}</span></td>)}
-     <td>{signed(a.delta)}</td><td><span style={{color:a.risks.length?'var(--mc-danger, #c55632)':'inherit'}}>{signal}</span></td>
-    </tr>{focus===r.t&&<tr><td colSpan={expanded?11:6}><Proof refresh={()=>retry(n=>n+1)} a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>})}</tbody>
+     <td title={r.tier}><b>{r.pts}</b><small style={{fontSize:10}}>{r.tier}</small></td>
+     {expanded&&factor<0&&a.parts.map((p,i)=><td className="cv-num" key={i}><span title={p.available?p.points+' earned of '+p.available+' assessed':'Unassessed'} className="cv-cell" style={{background:p.available?'rgba(45,99,198,'+(.08+.88*p.points/weights[i])+')':'transparent',color:p.points/weights[i]>.54?'white':'inherit'}}>{p.available?p.points+(p.available<weights[i]?'*':''):'—'}</span></td>)}
+     {factor>=0&&<td className="cv-note">{a.parts[factor].notes.join(' · ')}</td>}
+     {(!expanded||factor>=0)&&<><td>{signed(a.delta)}</td><td><span style={{color:a.risks.length?'var(--mc-danger, #c55632)':'inherit'}}>{signal}</span></td></>}
+    </tr>{focus===r.t&&<tr><td colSpan={factor>=0?7:expanded?9:6}><Proof refresh={()=>retry(n=>n+1)} a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>})}</tbody>
    </table></div>}
    {list.length>limit&&<button onClick={()=>more(limit+40)}>Show more companies</button>}
   </>}
