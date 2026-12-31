@@ -436,8 +436,16 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   }:null);
   useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
-  const top = useMemo(() => sized.filter((r) => isTop(r.tier)), [sized]);
-  const picked = useMemo(() => top.filter(r=>(!p.crit||r.ok!=='fail')&&mark(r.t).mark!=='rejected'), [top,p.crit,mark]);
+
+  // Preview exactly the query a quick filter will open. The calendar retains
+  // all eligible grades, including rejected names, for the broad denominator.
+  const quick=useMemo(()=>{
+    const filters={top:true,crit:false,rejected:(t:string)=>mark(t).mark==='rejected',fresh:()=>true};
+    const grades=selectResults(sized,filters).out;
+    return {grades,all:flat?selectResults(sized,{...filters,top:false,crit:p.crit}).out.length:0,
+      picked:p.crit?grades.filter(r=>r.ok!=='fail'):grades};
+  },[sized,mark,p.crit,flat]);
+  const picked=quick.picked;
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
   const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
@@ -463,8 +471,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
       {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
       {tab!=='analytics'&&tab!=='calls'&&<details open={flat||tab!=='list'} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat||tab!=='list'?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
-        {K(flat?'results in the list':'beats with flags', count(flat?sized.length:top.filter(r=>conflicts(r).length&&mark(r.t).mark!=='rejected').length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');setP(v=>({...v,crit:false}));} })}
-        {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); setP(v=>({...v,top:true,crit:false,ext:true,sort:'pts',asc:false})); })}
+        {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); else {temporary.current=true;setSignal('Risk review');setP(v=>({...v,crit:false}));} })}
+        {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); temporary.current=true;setP(v=>({...v,top:true,crit:false,ext:true,sort:'pts',asc:false})); })}
         {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); save({ top: true }); })}
         {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(!onlyNew); })}
         {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}

@@ -52,6 +52,10 @@ async function run(){
        assert.equal(await p.locator('.rb-bars').count(),0);
        await p.getByRole('button',{name:'Results by day',exact:true}).click();
      }
+     // Global action counts exclude deliberate rejections. The calendar still
+     // reports the full population before the user's list filters apply.
+     await p.waitForFunction(()=>document.querySelectorAll('.rb-kpi button b')[1]?.textContent==='13');
+     if(mode==='opportunities')await p.waitForFunction(()=>document.querySelector('.rb-kpi button b')?.textContent==='58');
      const bars=p.locator('.rb-bars button');
      await bars.first().waitFor();
      const started=Date.now();
