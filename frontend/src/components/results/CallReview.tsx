@@ -240,6 +240,20 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
  const reader=useRef<HTMLElement>(null),ranking=useRef<HTMLDivElement>(null);
  const position=list.findIndex(x=>x.r.t===focus);
  const active=list[position];
+ // The linked reader mounts after the first company response. Bring it
+ // into view once, without re-focusing during refreshes or filter edits.
+ const linkedReader=useRef('');
+ const linked=scope&&active?.r.t===scope?market+':'+scope:'';
+ useEffect(()=>{
+  if(!linked||linkedReader.current===linked)return;
+  const frame=requestAnimationFrame(()=>{
+   if(!reader.current)return;
+   linkedReader.current=linked;
+   reader.current.focus({preventScroll:true});
+   reader.current.scrollIntoView({block:'start'});
+  });
+  return ()=>cancelAnimationFrame(frame);
+ },[linked]);
  function readCompany(ticker:string){
   open(ticker);
   requestAnimationFrame(()=>{reader.current?.focus({preventScroll:true});reader.current?.scrollIntoView({block:'start'})});

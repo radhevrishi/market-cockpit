@@ -10,10 +10,10 @@ const {reviewCall}=load('../../src/lib/call-review.ts',__filename);
 const {rowFromIndia,listItem}=load('../../src/lib/results-book.ts',__filename);
 const {patterns}=load('../../src/lib/patterns.ts',__filename);
 
-function fixture(){
+function fixture(ace=false){
  const ranking={market:'IN',version:'reader',at:'2026-11-17T10:00:00Z',rows:[],warnings:[]};
  const briefs={};
- for(const [ticker,company,filing_date] of [
+ for(const [ticker,company,filing_date] of ace?[['ACE','Action Construction Equipment','2026-11-12']]:[
   ['MENONBE','Menon Bearings','2026-10-29'],
   ['KMEW','Knowledge Marine & Engineering Works','2026-11-06']
  ]){
@@ -162,6 +162,28 @@ async function run(){
   assert.deepEqual(await direct.evaluate(()=>window.rankingScopes),[t,null]);
   console.log('Direct company ranking, missed target, Promises and clearing to full market passed');
   await direct.close();
+  const ace=await browser.newPage({offline:true,viewport:{width:390,height:900}});
+  ace.setDefaultTimeout(7500);
+  await ace.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<style>*{box-sizing:border-box}</style><main></main>'}));
+  await ace.goto('https://reader.invalid/watchlists?tab=conviction&view=calls&ticker=ACE');
+  const example=fixture(true);
+  await ace.evaluate(x=>{window.data=x},example);
+  await ace.addScriptTag({content:bundle.outputFiles[0].text});
+  await ace.locator('.cv-reader:focus').waitFor();
+  const panel=ace.locator('.call-read');
+  await panel.getByRole('region',{name:'ACE reporting basis'}).waitFor();
+  const body=await panel.innerText();
+  for(const s of ['₹50 crore','19.31%','18.65%','₹150 crore in FY28','Sorab Agarwal','9 of 15 transformation patterns with evidence','5 reported · 4 planned'])assert(body.includes(s),s);
+  const links=await panel.locator('a').evaluateAll(nodes=>nodes.map(a=>a.href));
+  for(const page of [3,4,5,6,12,14])assert(links.includes(example.briefs.ACE.documents[0].url+'#page='+page));
+  const jumps=panel.getByRole('navigation',{name:'Read this disclosure'}).getByRole('button');
+  for(const [index,target] of ['overview','voices','patterns','sources'].entries()){
+   await jumps.nth(index).click();
+   await panel.locator('[data-reading="'+target+'"]:focus').waitFor();
+   assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await ace.close();
+  console.log('ACE mobile direct reader, nine patterns, distinct margins, exceptional profit, section jumps and evidence passed');
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
