@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  questions,
+  patterns,
+  category,
+  validTicker,
+  terms,
+  shortlist,
+} from '../portal-ask';
+import type { ScreenRow } from '../screener/types';
+test('question catalogue and route suggestions', () => {
+  const all = Object.values(questions).flat();
+  assert.equal(new Set(all).size, all.length);
+  assert.ok(all.length >= 40);
+  assert.equal(patterns.length, 15);
+  assert.equal(category('/portfolio'), 'Portfolio');
+  assert.equal(category('/news'), 'News & filings');
+  assert.equal(category('/results'), 'Earnings');
+  assert.match(terms(questions.Themes[0]), /nuclear/);
+});
+test('screen rows stay scoped and indexed evidence ranks first', () => {
+  const rows = [
+    { t: 'A', n: 'Power' },
+    { t: 'B', n: 'Engineering' },
+  ] as ScreenRow[];
+  assert.deepEqual(
+    shortlist(rows, 'nuclear', new Map(), new Set(['B', 'C'])).map((x) => x.t),
+    ['B', 'A'],
+  );
+  assert.equal(rows[0].t, 'A');
+  assert.equal(
+    shortlist(
+      rows,
+      questions.Charts[1],
+      new Map([
+        ['A', 80],
+        ['B', 81],
+      ]),
+      new Set(),
+    )[0].t,
+    'B',
+  );
+  assert.equal(
+    shortlist(rows, questions.Charts[1], new Map(), new Set()).length,
+    0,
+  );
+});
+test('accept valid Indian and US tickers only', () => {
+  for (const t of ['M&M', 'BRK.B', 'BAJAJ-AUTO', '3MINDIA'])
+    assert.ok(validTicker(t));
+  for (const t of ['', null, 'http://a', 'A B', '../x', 'A'.repeat(26)])
+    assert.ok(!validTicker(t));
+});
+
+import ts from 'typescript';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+test('route rejects cross-site calls, never widens scope, and caches identical research', async () => {
+  const source = readFileSync('src/app/api/v1/portal-ask/route.ts', 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }).outputText;
+  const local = createRequire(join(process.cwd(), 'package.json'));
+  const cache = new Map<string, unknown>();
+  const prompts: string[] = [];
+  const fake: Record<string, unknown> = {
+    '@/lib/site-session': { hasSiteSession: async () => true },
+    '@/lib/rateLimit': { checkRateLimit: () => ({ allowed: true }) },
+    '@/lib/kv': {
+      kvGet: async (k: string) => cache.get(k),
+      kvSet: async (k: string, v: unknown) => cache.set(k, v),
+    },
+    '@/lib/anthropic-meter': {
+      activeModel: () => 'mock',
+      modelConfigured: () => true,
+      webResearch: async (_: string, _system: string, p: string) => {
+        prompts.push(p);
+        return { ok: true, text: '[ISGEC] supplier', urls: [] };
+      },
+    },
+    '@/lib/doc-search/store': {
+      searchDocs: async () => ({
+        ok: true,
+        results: [{ market: 'IN', ticker: 'OTHER', text: 'unrelated company' }],
+      }),
+    },
+    '@/lib/screener/snapshot-cache': {
+      getSnapshot: async () => ({
+        builtAt: '2026-02-01',
+        rows: [
+          { t: 'ISGEC', n: 'Engineering' },
+          { t: 'OTHER', n: 'unrelated company' },
+        ],
+      }),
+    },
+  };
+  const api = {} as { POST: (request: Request) => Promise<Response> };
+  new Function('require', 'exports', js)(
+    (id: string) => fake[id] ?? local(id.replace('@/', './src/')),
+    api,
+  );
+  const call = (symbols: string[], site = 'same-origin') =>
+    api.POST(
+      new Request('https://example.test/api/v1/portal-ask', {
+        method: 'POST',
+        headers: { 'sec-fetch-site': site, 'content-type': 'application/json' },
+        body: JSON.stringify({ market: 'IN', q: 'nuclear', symbols }),
+      }),
+    );
+  assert.equal((await call(['ISGEC'], 'cross-site')).status, 403);
+  assert.equal((await call([])).status, 400);
+  assert.equal((await call(['MISSING'])).status, 400);
+  assert.equal(prompts.length, 0);
+  const first = await (await call(['ISGEC'])).json();
+  assert.equal(first.matched, 1);
+  assert.equal(first.sources.length, 0);
+  assert.ok(!prompts[0].includes('unrelated company'));
+  assert.equal((await (await call(['ISGEC'])).json()).cached, true);
+  assert.equal(prompts.length, 1);
+});

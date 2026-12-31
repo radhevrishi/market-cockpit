@@ -1,0 +1,776 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { questions, category, validTicker } from '@/lib/portal-ask';
+import { readBook } from './charts/useBookWatchlistSync';
+import { AddToWatchlist, useWatchlistStore } from './charts/WatchlistPanel';
+import type { Context } from './useAskScope';
+import styles from './AskPortal.module.css';
+
+type Result = {
+  q: string;
+  market: Context['market'];
+  scope: string;
+  answer: string;
+  at: string;
+  time: string;
+  total: number;
+  offset: number;
+  matched: number;
+  requested: number;
+  cached?: boolean;
+  index: boolean;
+  urls: string[];
+  previous: string;
+  facts: Array<{ t: string; n: string; [key: string]: unknown }>;
+  sources: Array<{
+    id: string;
+    ticker: string;
+    date: string;
+    title: string;
+    url: string;
+    excerpt: string;
+    page?: number;
+  }>;
+};
+const link = (url: string) =>
+  /^https?:\/\//i.test(url || '') ? url : undefined;
+const labels: Record<string, string> = {
+  sec: 'Sector',
+  ind: 'Industry',
+  mc: 'Market cap',
+  px: 'Price',
+  pe: 'P/E',
+  revQYoY: 'Quarter sales YoY %',
+  epsQYoY: 'Quarter EPS YoY %',
+  epsTTMYoY: 'TTM EPS YoY %',
+  revTTMYoY: 'TTM sales YoY %',
+  opmTTM: 'TTM operating margin %',
+  opmFY: 'FY operating margin %',
+  roceFY: 'FY ROCE %',
+  roceP: 'Prior ROCE %',
+  de: 'Debt / equity',
+  prom: 'Promoter %',
+  plg: 'Pledged %',
+  cpY: 'CFO / PAT',
+  cp3: '3Y CFO / PAT',
+  cpAt: 'Cash data',
+  fsc: 'Forensic health / 100',
+  fscAt: 'Forensic data',
+  netDebt: 'Net debt',
+  fcfmT: 'TTM free cash margin %',
+  sma50: '50-day SMA',
+  sma200: '200-day SMA',
+  hi52: '52-week high',
+  VCPscore: 'VCP / 100',
+  pivotDistancePct: 'Pivot distance %',
+  contractionVolumeRatio: 'Contraction volume ratio',
+  patAt: 'Pattern date',
+};
+const pinKey = 'mc:ask-pins:v1';
+function pins(): string[] {
+  try {
+    const a = JSON.parse(localStorage.getItem(pinKey) || '[]');
+    return Array.isArray(a)
+      ? a.filter((q) => typeof q === 'string').slice(0, 30)
+      : [];
+  } catch {
+    return [];
+  }
+}
+function sameReport(a: Result, b: Result) {
+  return (
+    a.time === b.time &&
+    a.market === b.market &&
+    a.q === b.q &&
+    a.facts.map((x) => x.t).join(',') === b.facts.map((x) => x.t).join(',')
+  );
+}
+const savedKey = 'mc:ask-research:local-v1';
+function saved(): Result[] {
+  try {
+    const data = JSON.parse(localStorage.getItem(savedKey) || '[]');
+    return Array.isArray(data)
+      ? data
+          .filter(
+            (v) =>
+              v &&
+              Array.isArray(v.facts) &&
+              typeof v.time === 'string' &&
+              typeof v.answer === 'string',
+          )
+          .slice(0, 25)
+      : [];
+  } catch {
+    return [];
+  }
+}
+export default function AskResearch({
+  context,
+  path,
+  close,
+}: {
+  context: Context;
+  path: string;
+  close: () => void;
+}) {
+  const [wl, update, wlError] = useWatchlistStore();
+  const [market, setMarket] = useState(context.market);
+  const [scope, setScope] = useState(
+    context.symbols
+      ? 'Screen'
+      : context.selected
+        ? 'Company'
+        : /portfolio|holding/.test(path)
+          ? 'Portfolio'
+          : /watchlist/.test(path)
+            ? 'Watchlist'
+            : 'Market',
+  );
+  const [group, setGroup] = useState(category(path)),
+    [query, setQuery] = useState(''),
+    [custom, setCustom] = useState('');
+  const [result, setResult] = useState<Result>(),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const [pinned, setPinned] = useState(pins);
+  const [search, setSearch] = useState('');
+  const [compare, setCompare] = useState<string[]>([]);
+  const [trail, setTrail] = useState<
+    { result: Result; last: string[] | null }[]
+  >([]);
+  function pin(q: string) {
+    const next = pinned.includes(q)
+      ? pinned.filter((x) => x !== q)
+      : [q, ...pinned].slice(0, 30);
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(next));
+      setPinned(next);
+    } catch {
+      setError('Unable to pin on this device.');
+    }
+  }
+  const [history, setHistory] = useState(saved);
+  const controller = useRef<AbortController | null>(null);
+  const [library, setLibrary] = useState(true);
+  const [book, setBook] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    setBook([]);
+    if (scope === 'Portfolio')
+      void readBook(market)
+        .then((x) => {
+          if (alive && x.ok) setBook(x.items.map((i) => i.t));
+        })
+        .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [scope, market]);
+  useEffect(() => () => controller.current?.abort(), []);
+  const watch =
+    wl?.lists
+      .filter((l) => scope === 'Watchlist' || l.id === scope)
+      .flatMap((l) =>
+        l.sections
+          .filter((s) => !s.book)
+          .flatMap((s) =>
+            s.items.filter((x) => x.m === market).map((x) => x.t),
+          ),
+      ) || [];
+  const input =
+    scope === 'Screen'
+      ? context.symbols || []
+      : scope === 'Company'
+        ? [context.selected || '']
+        : scope === 'Portfolio'
+          ? book
+          : scope === 'Paste'
+            ? custom
+                .toUpperCase()
+                .split(/[\s,;]+/)
+                .map((x) => x.split(':').pop() || '')
+            : watch;
+  const symbols =
+    scope === 'Market' ? null : [...new Set(input.filter(Boolean))];
+  const [last, setLast] = useState<string[] | null>(null);
+  function reset() {
+    setArchived(undefined);
+    setTrail([]);
+    setCompare([]);
+    setResult(undefined);
+    setError('');
+    setLibrary(true);
+    setQuery('');
+  }
+  async function ask(
+    question: string,
+    previous = '',
+    offset = 0,
+    list = symbols,
+  ) {
+    const q = question.trim();
+    if (!q || controller.current) return;
+    if (market === 'US' && q === questions.Themes[4]) {
+      setError(
+        'Select India to research Indian suppliers to the US power market.',
+      );
+      return;
+    }
+    if (list && (!list.length || !list.every(validTicker))) {
+      setError('Select a populated list or check your ticker symbols.');
+      return;
+    }
+    const ctl = new AbortController();
+    controller.current = ctl;
+    document.getElementById('mc-research-drawer')?.scrollTo(0, 0);
+    setBusy(true);
+    setError('');
+    setLibrary(false);
+    setQuery('');
+    try {
+      const res = await fetch('/api/v1/portal-ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ market, q, previous, offset, symbols: list }),
+        signal: ctl.signal,
+      });
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || 'Research unavailable.');
+      if (result) setTrail((t) => [...t.slice(-9), { result, last }]);
+      setCompare([]);
+      setResult({ ...data, q, market, scope, previous });
+      setLast(list);
+      setQuery('');
+    } catch (e) {
+      if (!ctl.signal.aborted) setQuery(q);
+      if (!ctl.signal.aborted)
+        setError(
+          e instanceof SyntaxError
+            ? 'The portal did not return research. Check your session and try again.'
+            : e instanceof Error
+              ? e.message
+              : 'Could not connect.',
+        );
+    } finally {
+      controller.current = null;
+      setBusy(false);
+    }
+  }
+  function persist(next: Result[]) {
+    try {
+      localStorage.setItem(savedKey, JSON.stringify(next));
+      setHistory(next);
+    } catch {
+      setError('Unable to save on this device.');
+    }
+  }
+  const selected = result?.facts.map((r) => r.t) || [];
+  const [archived, setArchived] = useState<Result>();
+  const r = archived || result;
+  const follow = (q: string) =>
+    ask(q, (result?.q || '') + '\n' + (result?.answer || ''), 0, selected);
+  function promptRow(q: string) {
+    return (
+      <div className={styles.prompt} key={q}>
+        <button
+          className={styles.question}
+          onClick={() => {
+            setArchived(undefined);
+            void ask(q);
+          }}
+        >
+          {q}
+        </button>
+        <button
+          aria-label={(pinned.includes(q) ? 'Unpin ' : 'Pin ') + q}
+          aria-pressed={pinned.includes(q)}
+          onClick={() => pin(q)}
+        >
+          {pinned.includes(q) ? '★' : '☆'}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.body}>
+      <fieldset disabled={busy}>
+        <div className={styles.row}>
+          <select
+            aria-label="Market"
+            value={market}
+            onChange={(e) => {
+              setMarket(e.target.value as Context['market']);
+              setScope('Market');
+              reset();
+            }}
+          >
+            <option value="IN">India</option>
+            <option value="US">US</option>
+          </select>
+          <select
+            aria-label="Research scope"
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value);
+              reset();
+            }}
+          >
+            {market === context.market && context.symbols && (
+              <option value="Screen">Current screener</option>
+            )}
+            {market === context.market && context.selected && (
+              <option value="Company">{context.selected}</option>
+            )}
+            <option value="Market">Market snapshot</option>
+            <option value="Portfolio">My portfolio</option>
+            <option value="Watchlist">All watchlists</option>
+            {wl?.lists.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+            <option value="Paste">Paste symbols</option>
+          </select>
+          <button
+            onClick={() => {
+              setArchived(undefined);
+              setLibrary(!library);
+            }}
+          >
+            Questions
+          </button>
+        </div>
+        {scope === 'Paste' && (
+          <input
+            aria-label="Ticker symbols"
+            value={custom}
+            placeholder="NSE:ISGEC, UNIMECH"
+            onChange={(e) => {
+              setCustom(e.target.value);
+              reset();
+            }}
+          />
+        )}
+        <small>
+          {symbols
+            ? symbols.length +
+              ' symbols · ' +
+              symbols.slice(0, 5).join(', ') +
+              (symbols.length > 5 ? '…' : '')
+            : 'All snapshot rows screened · ranked shortlist'}{' '}
+          · Up to 32 per AI request
+        </small>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setArchived(undefined);
+            if (result && !archived) void follow(query);
+            else void ask(query);
+          }}
+        >
+          <textarea
+            aria-label="Research question"
+            maxLength={800}
+            rows={2}
+            placeholder={
+              result && !archived
+                ? 'Follow up on the reviewed companies…'
+                : 'Ask anything about this selection…'
+            }
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div className={styles.row}>
+            <button className={styles.primary} disabled={!query.trim()}>
+              {result && !archived ? 'Follow up' : 'Ask AI'} ↗
+            </button>
+            {query.trim() && (
+              <button type="button" onClick={() => pin(query.trim())}>
+                {pinned.includes(query.trim()) ? 'Unpin' : 'Pin question'}
+              </button>
+            )}
+            {r && (
+              <button
+                type="button"
+                onClick={() => {
+                  setArchived(undefined);
+                  reset();
+                }}
+              >
+                New research
+              </button>
+            )}
+          </div>
+        </form>
+        <small>
+          Each question runs immediately using the metered portal AI and web
+          search. Tickers and snapshot facts go to the provider. No position
+          sizes.
+        </small>
+        {trail.length > 0 && !archived && (
+          <button
+            onClick={() => {
+              const h = trail[trail.length - 1];
+              setLast(h.last);
+              setResult(h.result);
+              setCompare([]);
+              setTrail(trail.slice(0, -1));
+              setLibrary(false);
+              setError('');
+            }}
+          >
+            ← Previous answer
+          </button>
+        )}
+        {library && (
+          <>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search questions"
+              placeholder="Search questions or pin your own…"
+            />
+            {pinned.length > 0 && !search && (
+              <>
+                <h4>Pinned on this device</h4>
+                {pinned.map(promptRow)}
+              </>
+            )}
+            <div className={styles.row}>
+              {Object.keys(questions).map((g) => (
+                <button
+                  key={g}
+                  aria-pressed={g === group}
+                  onClick={() => {
+                    setGroup(g);
+                    setSearch('');
+                  }}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+            {(search
+              ? Object.values(questions)
+                  .flat()
+                  .filter((q) => q.toLowerCase().includes(search.toLowerCase()))
+              : questions[group]
+            ).map(promptRow)}
+            {!!history.length && (
+              <details>
+                <summary>Saved on this device ({history.length})</summary>
+                {history.map((h, i) => (
+                  <div key={i}>
+                    <button
+                      onClick={() => {
+                        setArchived(h);
+                        setLibrary(false);
+                        document
+                          .getElementById('mc-research-drawer')
+                          ?.scrollTo(0, 0);
+                      }}
+                    >
+                      {h.market} · {h.q}
+                    </button>{' '}
+                    <button
+                      onClick={() => persist(history.filter((x) => x !== h))}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </details>
+            )}
+          </>
+        )}
+      </fieldset>
+      {busy && (
+        <p role="status">
+          Reviewing snapshots and sources…{' '}
+          <button onClick={() => controller.current?.abort()}>Stop</button>
+        </p>
+      )}
+      {(error || wlError) && <p role="alert">{error || wlError}</p>}
+      {r && !busy && (
+        <article>
+          <small>
+            {archived ? 'Saved · ' : r.cached ? 'Cached · ' : ''}
+            {r.market} · {r.time.slice(0, 16)} UTC
+          </small>
+          <h3>{r.q}</h3>
+          <small>
+            Snapshot {r.at.slice(0, 10)} · {r.matched}/{r.requested} symbols
+            found · AI reviewed {r.offset + 1}–{r.offset + r.facts.length} of{' '}
+            {r.total} candidates. {r.index ? '' : 'Filing index unavailable.'}
+          </small>
+          <p className={styles.answer}>
+            {r.answer.split(/(\[[A-Z0-9.&_-]+\])/g).map((part, i) =>
+              i % 2 && r.facts.some((x) => x.t === part.slice(1, -1)) ? (
+                <a
+                  key={i}
+                  href={
+                    '/command-center?market=' +
+                    r.market +
+                    '&symbol=' +
+                    encodeURIComponent(part.slice(1, -1))
+                  }
+                  onClick={close}
+                >
+                  {part}
+                </a>
+              ) : (
+                part
+              ),
+            )}
+          </p>
+          <div className={styles.row}>
+            {!archived && r.offset + r.facts.length < r.total && (
+              <button
+                onClick={() =>
+                  ask(r.q, r.previous, r.offset + r.facts.length, last)
+                }
+              >
+                Next candidates →
+              </button>
+            )}
+            {!archived && (
+              <button
+                onClick={() =>
+                  persist(
+                    [r, ...history.filter((h) => !sameReport(h, r))].slice(
+                      0,
+                      25,
+                    ),
+                  )
+                }
+              >
+                {history.some((h) => sameReport(h, r))
+                  ? 'Saved ✓'
+                  : 'Save locally'}
+              </button>
+            )}
+            <button
+              onClick={() => {
+                const text =
+                  r.q +
+                  '\n' +
+                  r.market +
+                  ': ' +
+                  r.facts.map((f) => f.t).join(', ');
+                if (navigator.clipboard)
+                  void navigator.clipboard
+                    .writeText(text)
+                    .catch(() => window.prompt('Copy for chat', text));
+                else window.prompt('Copy for chat', text);
+              }}
+            >
+              Copy for ChatGPT
+            </button>
+            <button
+              onClick={() => {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(
+                  new Blob([JSON.stringify(r, null, 2)], {
+                    type: 'application/json',
+                  }),
+                );
+                a.download = 'research-' + r.market + '.json';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              }}
+            >
+              Export
+            </button>
+          </div>
+          {!archived && (
+            <div className={styles.row}>
+              {[
+                'Challenge the top thesis with contrary evidence.',
+                'Compare the top three on valuation and cash conversion.',
+                'What should I check next quarter?',
+              ].map((q) => (
+                <button key={q} onClick={() => follow(q)}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+          {!archived && (
+            <>
+              <h4>Compare companies</h4>
+              <small>Pick 2–5 tickers for a focused comparison.</small>
+              <div className={styles.row}>
+                {r.facts.map((f) => (
+                  <button
+                    key={f.t}
+                    aria-pressed={compare.includes(f.t)}
+                    disabled={compare.length >= 5 && !compare.includes(f.t)}
+                    onClick={() =>
+                      setCompare(
+                        compare.includes(f.t)
+                          ? compare.filter((t) => t !== f.t)
+                          : [...compare, f.t],
+                      )
+                    }
+                  >
+                    {f.t}
+                  </button>
+                ))}
+              </div>
+              {compare.length > 1 && (
+                <>
+                  <div className={styles.grid}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Metric</th>
+                          {compare.map((t) => (
+                            <th key={t}>{t}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[
+                          'pe',
+                          'revQYoY',
+                          'epsQYoY',
+                          'roceFY',
+                          'cp3',
+                          'de',
+                          'RS',
+                          'VCPscore',
+                        ].map((k) => (
+                          <tr key={k}>
+                            <td>{labels[k] || k}</td>
+                            {compare.map((t) => (
+                              <td key={t}>
+                                {String(
+                                  r.facts.find((f) => f.t === t)?.[k] ?? '—',
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <button
+                    className={styles.primary}
+                    onClick={() =>
+                      ask(
+                        'Compare and rank these companies on the original theme, independent catalysts, management delivery, financial quality, valuation and downside. Cite evidence.',
+                        r.q,
+                        0,
+                        compare,
+                      )
+                    }
+                  >
+                    Compare with AI ↗
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          <h4>
+            Sources · {r.sources.length} excerpts · {r.urls.length} web links
+          </h4>
+          {!r.sources.length && !r.urls.length && (
+            <p>
+              No independent links returned. Verify claims before relying on
+              them.
+            </p>
+          )}
+          {r.urls.filter(link).map((url) => (
+            <a
+              className={styles.source}
+              key={url}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {url}
+            </a>
+          ))}
+          {r.sources.map((d) => (
+            <details key={d.id}>
+              <summary>
+                {d.id} · {d.ticker} · {d.date?.slice(0, 10)} {d.title}
+              </summary>
+              {d.excerpt}{' '}
+              <a href={link(d.url)} target="_blank" rel="noopener noreferrer">
+                Source {d.page ? 'p.' + d.page : ''}
+              </a>
+            </details>
+          ))}
+          <h4>
+            Reviewed companies · {r.market === 'IN' ? '₹ crore' : '$ million'}{' '}
+            market cap
+          </h4>
+          {r.facts.map((f) => (
+            <details key={f.t}>
+              <summary>
+                {f.t} · {f.n}
+              </summary>
+              <div className={styles.row}>
+                <a
+                  onClick={close}
+                  href={
+                    '/command-center?market=' +
+                    r.market +
+                    '&symbol=' +
+                    encodeURIComponent(f.t)
+                  }
+                >
+                  Open chart ↗
+                </a>
+                <AddToWatchlist
+                  store={wl}
+                  update={update}
+                  market={r.market}
+                  ticker={f.t}
+                />
+                {!archived && (
+                  <button
+                    onClick={() =>
+                      ask(
+                        'Deep dive on ' +
+                          f.t +
+                          ': describe business, direct and indirect exposure, contracts, management execution, all 15 transformations, financials, risks, valuation and technical setup. Cite dated sources.',
+                        r.q,
+                        0,
+                        [f.t],
+                      )
+                    }
+                  >
+                    Deep dive
+                  </button>
+                )}
+              </div>
+              <dl className={styles.metrics}>
+                {Object.entries(f)
+                  .filter(([k, v]) => v != null && !['t', 'n'].includes(k))
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{labels[k] || k}</dt>
+                      <dd>{String(v)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </details>
+          ))}
+        </article>
+      )}
+    </div>
+  );
+}
