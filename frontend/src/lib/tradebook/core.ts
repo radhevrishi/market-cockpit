@@ -704,6 +704,8 @@ export interface WindowReturn {
   top: Array<{ symbol: string; qty: number; price: number | null; value: number; estimated: boolean }>;   // zzz1242 — largest holdings at the end
   xirr: number | null;         // annual for a year or longer, period rate for a shorter window
   simple: number | null;       // Modified Dietz, for the window (not annualised)
+  // Actual index closes for annual comparisons, independent of investor cash flows.
+  indexPrices?: { from: string; to: string; opening: number; closing: number } | null;
   bench: { xirr: number | null; endValue: number; gain: number } | null;
   estimated: number;
   estimatedSymbols: string[];   // zzz1240 — held then, but valued at their last trade price (no price history)

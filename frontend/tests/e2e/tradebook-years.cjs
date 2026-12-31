@@ -4,7 +4,7 @@ const {chromium}=require('playwright-core'),esbuild=require('esbuild'),assert=re
 const code=`import {createRoot} from 'react-dom/client';
 import Tab from './src/components/tradebook/TradebookTab';
 window.mutations=0;window.req=[];window.files=[];
-const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:109,dividends:1,gain:20,simple:.23,xirr:.24,bench:{gain:12},annualised:true});
+const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:109,dividends:1,gain:20,simple:.23,xirr:.24,indexPrices:{from:'2025-03-31',to:'2026-03-31',opening:20000,closing:17500},bench:{gain:12},annualised:true});
 window.fetch=async(url,o)=>{
  window.req.push(url);
  const json=x=>Response.json({ok:true,...x});
@@ -40,7 +40,11 @@ for(const width of [390,1366]){
  assert.equal(await section.locator('summary').count(),2);
  for(const label of ['FY26','2025']){
  const d=section.locator('details').filter({hasText:label}).filter({has:p.locator('summary').filter({hasText:label})});
- await d.locator('summary').click();
+ const row=d.locator('summary');
+ assert.equal(await row.getByTestId('index-price-return').innerText(),'-12.5%');
+ assert.equal(await row.getByTestId('index-matched-return').innerText(),'+12.0%');
+ assert.equal(await row.getByTestId('index-gap').innerText(),'+8.0 pp');
+ await row.click();
  const txt=await d.innerText();
  for(const x of ['+20.0%','+23.0%','+24.0%','₹20 ÷ ₹100 = +20.00%','+8.0 pp'])assert(txt.includes(x),x+txt);
  }
