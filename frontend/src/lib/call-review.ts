@@ -64,6 +64,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
    const val=target(g,market,base);
    if(num(val))return {val,quote:g.quote,period:g.period};
   }
+  return undefined;
  };
  const next=current.map(d=>guide(d,1,baseAt(n-4))).find(Boolean);
  if(num(delta)&&num(prev)&&num(now))add(0,20,10+delta,'Sales YoY '+pct(prev)+' → '+pct(now)+' ('+fmt(delta)+' pp)');

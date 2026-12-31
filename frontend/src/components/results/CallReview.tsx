@@ -35,6 +35,25 @@ const css=`
 `;
 const sections=['Ranking','Accelerating','Slowing','Guidance raised','Review risks','Transcripts','Prior targets','New results','Milestones'];
 const sorts=['Evidence points','Coverage','Conviction points','Latest filing','Sales Δ',...labels];
+type PromiseLine={date:string|null;status:string;line:string;url:string|null};
+function History({market,ticker}:{market:BookMarket;ticker:string}){
+ const [items,set]=useState<PromiseLine[]|null>(null),[failed,fail]=useState(false),[attempt,retry]=useState(0);
+ useEffect(()=>{
+  const ctrl=new AbortController();
+  fail(false);
+  void reviewGet('/api/v1/results-calls?history=1&market='+market+'&ticker='+encodeURIComponent(ticker),ctrl.signal).then(async r=>{
+   const j=await r.json();
+   if(!r.ok||!Array.isArray(j.history))throw Error();
+   if(!ctrl.signal.aborted)set(j.history);
+  }).catch(()=>{if(!ctrl.signal.aborted)fail(true)});
+  return ()=>ctrl.abort();
+ },[market,ticker,attempt]);
+ return failed?<button onClick={()=>retry(i=>i+1)}>Retry target history</button>:!items?<small>Checking prior guidance…</small>:items.length?<details>
+  <summary>Original targets, revisions and outcomes · {items.length}</summary>
+  <small>Latest 15 entries from the company evidence history. Shown separately from the score.</small>
+  {items.map((x,i)=><p key={i}><b>{x.date} · {x.status.replace(/_/g,' ')}</b> {x.line} {x.url&&/^https?:\/\//i.test(x.url)&&<a target="_blank" rel="noopener noreferrer" href={x.url}>Source ↗</a>}</p>)}
+ </details>:<small>No comparable target history available.</small>
+}
 function Proof({a,r,market,onOpen}:{a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
@@ -49,13 +68,14 @@ function Proof({a,r,market,onOpen}:{a:CallRow;r:ListItem;market:BookMarket;onOpe
    {p.notes.map((note,j)=><p key={j}>{note}</p>)}
    {p.available<weights[i]&&<small>{weights[i]-p.available} points unassessed · {['Comparable quarterly sales or guidance missing','Consensus or guidance comparison incomplete','Matched FY estimates or attributed Q&A missing','Limited attributable remarks','No matched target for this quarter'][i]}</small>}
   </section>)}</div>
+  <History market={market} ticker={a.t}/>
   <p><b>Check next</b> · {a.risks.length?a.risks.join(' · '):a.next!=null?'Compare next quarter with the stated sales target.':!a.call?'Check the company release for the call transcript.':'Verify management milestones against the next filing.'}</p>
-  <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{x.kind.replaceAll('_',' ')} · {x.day}</a>)}</div>
+  <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{x.kind.replace(/_/g,' ')} · {x.day}</a>)}</div>
  </div>
 }
 export default function CallReview({market,rows,version,show,isNew}:{market:BookMarket;rows:ListItem[];version:string;show:(t:string)=>void;isNew:(r:ListItem)=>boolean}){
  const [data,set]=useState<Payload|null>(null),[error,fail]=useState(''),[run,retry]=useState(0),[busy,wait]=useState(false);
- const [held,setHeld]=useState<Set<string>|null>(null),[owns,own]=useState('All'),[query,search]=useState(''),[focus,open]=useState(''),[group,choose]=useState(0),[sort,order]=useState(0),[asc,flip]=useState(false),[limit,more]=useState(40),[min,coverage]=useState(0),[top,grade]=useState(false);
+ const [held,setHeld]=useState<Set<string>|null>(null),[owns,own]=useState('All'),[query,search]=useState(''),[focus,open]=useState(''),[group,choose]=useState(0),[sort,order]=useState(0),[asc,flip]=useState(false),[limit,more]=useState(40),[min,coverage]=useState(0),[top,grade]=useState(false),[twenty,shortlist]=useState(false);
  useEffect(()=>{
   let alive=true,seq=0;
   const refresh=async()=>{const id=++seq;const b=await readBook(market).catch(()=>null);if(alive&&id===seq)setHeld(b?.ok?new Set(b.items.map(x=>symbolKey(x.t).replace(/-/g,'.'))):null)};
@@ -91,13 +111,14 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
  },[current,rows,held,min,top,owns,query,isNew]);
  const list=useMemo(()=>{
   const val=({r,a}:typeof pool[number])=>sort===0?a.coverage?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
-  return pool.filter(x=>x.flags[group]).sort((x,y)=>{
+  const sorted=pool.filter(x=>x.flags[group]).sort((x,y)=>{
    const a=val(x),b=val(y);
    return (a==null?b==null?0:1:b==null?-1:(asc?1:-1)*(a-b))||y.a.coverage-x.a.coverage||y.r.pts-x.r.pts||x.r.t.localeCompare(y.r.t);
   });
- },[pool,sort,asc,group]);
+  return twenty?sorted.slice(0,20):sorted;
+ },[pool,sort,asc,group,twenty]);
  const select=(i:number)=>{order(i);flip(i===sort?!asc:false);more(40)};
- const clear=()=>{own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
+ const clear=()=>{shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
  return <section className="callview"><style>{css}</style>
   <div className="cv-line"><strong style={{fontSize:18}}>Earnings call review</strong><span>{market} · {current?new Date(current.at).toLocaleString():'Matching results…'}</span><button disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
@@ -115,6 +136,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
     <select aria-label="Holdings" value={owns} onChange={e=>own(e.target.value)}><option>All</option><option disabled={!held}>Held</option><option disabled={!held}>Not held</option></select>
     <select aria-label="Minimum coverage" value={min} onChange={e=>coverage(+e.target.value)}>{[0,20,40,60,80,100].map(n=><option key={n} value={n}>{n?'Coverage ≥ '+n:'Any coverage'}</option>)}</select>
+    <button aria-pressed={twenty} onClick={()=>shortlist(!twenty)}>First 20</button>
     <label><input type="checkbox" checked={top} onChange={e=>grade(e.target.checked)}/> Top grades</label>
     <select aria-label="Order reviews" value={sort} onChange={e=>select(+e.target.value)}>{sorts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
     <button onClick={()=>flip(!asc)}>{asc?'Ascending ↑':'Descending ↓'}</button><button onClick={clear}>Reset</button>

@@ -63,6 +63,15 @@ export async function GET(req:Request){
  try{
   const book=await getBook(m);
   if(!book)throw Error();
+  const params=new URL(req.url).searchParams;
+  if(params.get('history')==='1'){
+   const ticker=params.get('ticker')||'';
+   if(!book.rows.some(r=>r.t===ticker))return Response.json({error:'No matching result'},{status:404});
+   const [{loadLedger},{deriveGuidanceLedger}]=await Promise.all([import('@/lib/thesis/evidence-store'),import('@/lib/thesis/guidance-ledger')]);
+   const ledger=await loadLedger(ticker);
+   const history=ledger?.market===m&&symbolKey(ledger.ticker)===symbolKey(ticker)?deriveGuidanceLedger(ledger).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15).map(x=>({date:x.date,status:x.status,line:x.line,url:x.source?.source_url||null})):[];
+   return Response.json({history},{headers:{'Cache-Control':'private, no-store'}});
+  }
   let hit=cache.get(m);
   if(!hit||hit.v!==book.v||hit.expiry<Date.now()){
    const task=build(book);

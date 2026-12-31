@@ -56,7 +56,7 @@ export function printEvidence(e:any):PrintEvidence|undefined{
  const average=(xs:unknown,read:(v:any)=>unknown)=>{
   if(!Array.isArray(xs))return;
   const valid=xs.filter(x=>/^(?:revenue|sales|eps|adj_eps)$/i.test(String(x?.metric))).map(read).filter((n):n is number=>typeof n==='number'&&Number.isFinite(n));
-  if(valid.length)return valid.reduce((a,b)=>a+b,0)/valid.length;
+  return valid.length?valid.reduce((a,b)=>a+b,0)/valid.length:undefined;
  };
  const g=average(e?.vs_guide?.for_quarter,x=>x.guide_mid>0?x.compare?.delta_pct:null);
  const c=average(e?.guide_change,x=>x.direction==='raised'?Math.abs(x.delta_pct??NaN):x.direction==='lowered'?-Math.abs(x.delta_pct??NaN):null);
