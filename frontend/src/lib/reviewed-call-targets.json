@@ -753,6 +753,32 @@
         "anchor": "the TAO Digital acquisition closed during the quarter. Our results include one month of TAO Digital’s P&L for September 2026."
       },
       "note": "Management confirmed the acquisition closed during Q2 and included one month of TAO earnings for September."
+    },
+    {
+      "ticker": "MMP",
+      "fd": "2026-11-02",
+      "period": "Q2 FY27",
+      "metric": "Obtain Power Grid transmission approval during Q2",
+      "unit": "milestone",
+      "op": ">=",
+      "target": 1,
+      "upper": null,
+      "actual": 0,
+      "before": {
+        "day": "2026-05-30",
+        "url": "https://nsearchives.nseindia.in/corporate/MMP_30052026125911_MMPEarningcallTranscript.pdf",
+        "pdfSha256": "e624aee72b25fa82e2f9e91c7a56cb9933b6cdec5585c77d9e17bd127312a0e2",
+        "page": 5,
+        "anchor": "approvals from major EPC contractors, state utilities and Power Grid Corporation of India Limited for the transmission sectors are progressing and expected during Q2 FY27."
+      },
+      "after": {
+        "day": "2026-11-11",
+        "url": "https://nsearchives.nseindia.in/corporate/MMP_11112026150020_MMPEarningsCallTranscript30092026.pdf",
+        "pdfSha256": "fcc777f3b0a9a38c5934199503afc6a200c76416e7cf6e7f54313264d663f122",
+        "page": 11,
+        "anchor": "Mayank Bhandari: So right now, the Power Grid approval is awaited. All the audit formalities for Power Grid and a few other electricity boards have been completed, and we are awaiting approval."
+      },
+      "note": "The audit was complete, but Power Grid had yet to grant approval at the November call. The missed timing depended on an external decision."
     }
   ],
   "open": [
@@ -2508,6 +2534,72 @@
       "asOf": "Q2 FY27",
       "status": "future",
       "reason": "Check the full year on the same basis."
+    },
+    {
+      "ticker": "NGLFINE",
+      "fd": "2026-11-06",
+      "text": "Management scheduled Tarapur phase II commissioning for early Q2.",
+      "period": "Early Q2 FY27",
+      "day": "2026-05-30",
+      "url": "https://nsearchives.nseindia.in/corporate/NGL2022_30052026225536_Reg_30_Trascript_of_the_Earning_Call_Signed.pdf",
+      "pdfSha256": "9b7b39bd5d96fe1e4f042a278e4b02ef2ead68dffd4a2c98519633659ddd6542",
+      "page": 5,
+      "anchor": "commissioning of Phase II, which was earlier expected in Q1 FY27, is now scheduled for early Q2 FY27.",
+      "update": {
+        "day": "2026-11-18",
+        "url": "https://nsearchives.nseindia.in/corporate/NGL2022_18112026230116_Outcome_Investors_Transcript_Signed.pdf",
+        "pdfSha256": "c5430d77e3894d3fd869155358baf27470e740f35be4bebe7d08209c974f1892",
+        "page": 4,
+        "anchor": "We also commenced production in Phase II of our Tarapur greenfield facility on 24 September 2026, completing the commissioning of the project."
+      },
+      "progress": "Commissioning finished on 24 September, late in Q2. Management gave no exact cut-off for “early”, so the date is shown without a score.",
+      "asOf": "Q2 FY27",
+      "status": "unresolved",
+      "reason": "Confirm the same measure and deadline."
+    },
+    {
+      "ticker": "BETA",
+      "fd": "2026-10-22",
+      "text": "Management expected the EU audit in the first week of September.",
+      "period": "September 2026",
+      "day": "2026-05-22",
+      "url": "https://nsearchives.nseindia.in/corporate/BETA_22052026202630_transcript.pdf",
+      "pdfSha256": "29a9653259f8205dc642338ff46733651d806bfe7c861591ec7450c0dbc92102",
+      "page": 3,
+      "anchor": "Beta has already submitted three dossiers in EU for EU audit which is scheduled in September first week of this year.",
+      "update": {
+        "day": "2026-10-28",
+        "url": "https://nsearchives.nseindia.in/corporate/BETA_28102026165704_transcript.pdf",
+        "pdfSha256": "f9b47b9306a4b78c1c00e039b8564aa99fcc6098d013a8962f35808e15bd7ce2",
+        "page": 3,
+        "anchor": "We have also filed four dossiers in EU and expected to receive an audit in this financial year only."
+      },
+      "progress": "The Q2 call still described an audit as upcoming. Filing dossiers is separate from the regulator’s inspection.",
+      "asOf": "Q2 FY27",
+      "status": "unresolved",
+      "reason": "Confirm the same measure and deadline."
+    },
+    {
+      "ticker": "XPROINDIA",
+      "fd": "2026-11-03",
+      "text": "Management expected trials of the UAE line by August or September, subject to external conditions.",
+      "period": "August–September 2026",
+      "day": "2026-05-27",
+      "url": "https://nsearchives.nseindia.in/corporate/XPROINDIASKD_27052026164630_Concall_transcript_signed.pdf",
+      "pdfSha256": "7307ef87c69095f4f34b0abacf401ed7fd11eec342a638a7104d37c98c450443",
+      "page": 11,
+      "anchor": "we expect definitely to have -- to be well into trial production by August-September this year, under current reckoning unless there are any -- I'm talking about the UAE plant - unless there are some shocks that come along.",
+      "update": {
+        "day": "2026-11-09",
+        "url": "https://nsearchives.nseindia.in/corporate/XPROINDIA_09112026165209_earning_call_transcript_19112026.pdf",
+        "pdfSha256": "1b93b4a0515dd31290c026bc121d1a36bffeefc1113ea351ed3035335fd540d9",
+        "page": 12,
+        "anchor": "The main equipment is fully installed. We are waiting for the Germans to come back, meaning it's a different team. The team that did the installation has finished their work and gone, and now there's a team which does the checkup. The electricals are done, then the software is done, then there's a checkup team which is due anytime soon. And after they do that will we start dry run."
+      },
+      "progress": "The main equipment was installed. Dry runs still awaited checks, and the initial forecast had an explicit external-conditions caveat.",
+      "asOf": "Q2 FY27",
+      "status": "unresolved",
+      "reason": "Confirm the same measure and deadline."
     }
   ]
 }

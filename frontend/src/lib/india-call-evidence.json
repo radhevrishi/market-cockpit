@@ -66695,5 +66695,2549 @@
     "quote": "Sir, first of all, congratulations for introducing a new product line recently on the Kargil Vijay"
    }
   }
+ },
+ "96616bf42fec118493ccaa36a0c5e2325b472eb5d144c2b4c8cd07e79b6ff8d8": {
+  "scanTextSha256": "66a115d22ae622b00d16eea3b399aefafabad81c311acdf21a8ce303749751ed",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "I think you were asking about the garment capacity utilization has improved.",
+     "ids": [
+      11
+     ],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our working capital cycle improved dramatically from 80 days to 55 days in a single year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "We are maintaining a net debt to equity ratio of about 1.1x, ensuring a prudent and stable capital structure.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "We more than doubled our PAT to INR83 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "To put that in perspective, in Q4 alone we delivered INR880 crores in revenue, an EBITDA of INR98 crores, and a PAT of INR33 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "About 10%, 15% comes from the export side.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "See, about 50% of our revenue comes from the yarn business.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "And you normally operate on a on an order book of 60 to 75 days at any point in time.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "See, the capex on the renewal that we've already announced is roughly around INR150 crores, INR160 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Anurag Soni",
+     "kind": "Reported"
+    },
+    {
+     "text": "Probably I think in a year's time, let's say June next year is when we expect that about 70% plus of our power will be renewable.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Anurag Soni",
+     "kind": "Outlook"
+    },
+    {
+     "text": "I think 10% or 15% of our exports might have been delayed in March on the shipment side and some costs, the freights have also increased.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Anurag Soni",
+     "kind": "Risk"
+    },
+    {
+     "text": "So there was probably some delays in shipments.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Anurag Soni",
+     "kind": "Risk"
+    },
+    {
+     "text": "Now if there are some one-time gains or losses that come due to these crude prices being elevated, difficult to comment now.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Anurag Soni",
+     "kind": "Risk"
+    },
+    {
+     "text": "This will be 70% plus in five quarters from now.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Anurag Soni",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So both on the on the backward integration side, there will be things on the -- so today we are about 50% of our polyester comes from in-house production.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Anurag Soni",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 357,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 1,
+    "confidence": 2,
+    "risks": 14,
+    "quote": "To put that in perspective, in Q4 alone we delivered INR880 crores in revenue, an EBITDA of"
+   },
+   "analysts": {
+    "praise": 3,
+    "concern": 0,
+    "quote": "Hi Anurag ji, Congrats on this good execution for the quarter under review as well as the entire"
+   }
+  }
+ },
+ "290bfce7fd502eff7db46c0609a1a9f19403a65e1ce14edb3c00e15c752ca12a": {
+  "scanTextSha256": "0b6315b8bfee52ae46cea60ba1a13b148fa2ed084ced176985317c8c1f4a433b",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "For the year standalone, revenue is up about 2%, gross margins at 38%, up about 250 bps.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "Return on capital employed is approximately on the operational EBITDA at approximately 12%, and return on capital employed is approximately 23%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "We actually, you know, our business operates on a -- 80% to 85% of our sales is on a distribution system.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "These are the geographies that we currently operate in, with India comprising approximately 80% plus of our sales, and Middle East markets and select other markets like the US and stuff like that, becoming a lot more relevant for us as we go forward.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "There are some lines that currently operate at 90%-95% for which we need to undertake capex, some new technologies we need to invest for as well, but yes, pretty much along that.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our capex is generally in the region of approximately INR30 crores-INR35 crores for the coming year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Aditya Malkani",
+     "kind": "Reported"
+    },
+    {
+     "text": "As far as the Uran project, it is at about 96%-97% level because of this gas issue and this and that there are a few things that have led to a little bit of a delay to get closed up in terms of final commissioning.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Aditya Malkani",
+     "kind": "Risk"
+    },
+    {
+     "text": "The first part is everything pertaining to the accounting losses and what we foresee as forecasted losses and blah blah blah and all of that is all done.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Aditya Malkani",
+     "kind": "Risk"
+    },
+    {
+     "text": "As of now, we remain -- if you take IIP numbers, GDP numbers, 6%, 7%, 8% in that region and you hope that those numbers consistently perform.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Aditya Malkani",
+     "kind": "Outlook"
+    },
+    {
+     "text": "We have most of the approvals in place for I would say approximately 75% to 80% of it.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Aditya Malkani",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Look, that would indicate somewhere in the region of approximately an 18% to 20% growth rate year-on-year for two years.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Aditya Malkani",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 328,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 6,
+    "confidence": 0,
+    "risks": 5,
+    "quote": "June, it was INR28 crores if I am not mistaken, and now in March quarter we have taken a INR3"
+   },
+   "analysts": {
+    "praise": 2,
+    "concern": 1,
+    "quote": "Any downside or upside case in the margins of the welding business?"
+   }
+  }
+ },
+ "fdb670aba2244f8b4890dd34c44207d19b6ebf12aa41c0720eea50c04b480de8": {
+  "scanTextSha256": "4f06ec85ba8b326847bbf851374ef49a5f02e7f8e2f37df4146c05350ce77185",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Compared to the previous year revenue of 520 crores and profit of 18 crores, especially our revenue grow by approximately 38% year-on-year, while profit increasing by the 50%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Manoj Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "So anywhere between 7 to 10% is very it's quite sustainable EBITDA margin in our kind of industry",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Yash Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "Yeah, but it is not applicable as of now, but 100%, see, the basic custom duty is 2.5 plus 10% of educational sales, which is non-refundable, that is, that comes to 2.75 percentage.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Yash Shah",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "Our current utilization is 60%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Yash Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "We are heading into FY27 with an order of Minimum 200 crores with us.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Yash Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "If you are running 7, 7.5% in it, then 8.5% to 9% close to 10 percentage also, it is quite achievable in aluminum wire rods.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    },
+    {
+     "text": "The government is also pushing, significantly EPI norms are, will be mandatory from FY28- 5% and, in FY29, it will be 10%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So our current target is somewhere around 80% utilization, 75 to 80% of utilization of 38,000 tons in FY27.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 246,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 4,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "of production has increased by 15%."
+   },
+   "analysts": {
+    "praise": 2,
+    "concern": 1,
+    "quote": "And can I know the reason why there is so much delay in the wire rod?"
+   }
+  }
+ },
+ "f5d7ba229415fe2583d0bfcc775ea9073da15f3007286552a10b9441066edc18": {
+  "scanTextSha256": "b179844b5c5a9f89eb42a5d976f3b583c3199fd818953570ee24be23903e3eae",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "The EBITDA for FY '26 stood at INR104 crores, registering a year-on-year growth of 41.7%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "PAT margin for FY '26 stood at 2.59%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "This is all at around an interest cost of 8%, 8.5%, 9%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Ketan Patel",
+     "kind": "Reported"
+    },
+    {
+     "text": "So the receivables has gone up from INR237.7 crores to INR565.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "The quarterly EBITDA stood at INR29.39 crores, registering a year-on- year growth of 52.15%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA margin for the quarter stood at 3.97%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "So revenue growth for us, our internal thing is that we want to grow by at least in a year by 25%, 30% for sure.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ketan Patel",
+     "kind": "Reported"
+    },
+    {
+     "text": "That is coming 13.4% last year of turnover to 21% current year of turnover.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ajit Thakur",
+     "kind": "Reported"
+    },
+    {
+     "text": "So when the material is in shortage, you keep buying whatever material is available and also you pass it with you for, say, a period of 30 to 40 days so that your commitment with various customers can be met what you have done that.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Ketan Patel",
+     "kind": "Reported"
+    },
+    {
+     "text": "So for example, if we are operating at, say, 12% to 13% EBIT now, once we cross the INR1,000 crores mark, we should operate at is 18%, 19% EBIT.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Ketan Patel",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So if you talk about our vision, by 2030 we want to be a 50% market entry and a 50% brand business company, whatever is the turnover side.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ketan Patel",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So like your manpower cost will not be about 2%, 2.5%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Ketan Patel",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 443,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 16,
+    "confidence": 2,
+    "risks": 0,
+    "quote": "increased by INR14 crores against the increase of turnover of INR50"
+   },
+   "analysts": {
+    "praise": 5,
+    "concern": 2,
+    "quote": "towards the Middle East concerns and also we anticipate some kind of"
+   }
+  }
+ },
+ "29a9653259f8205dc642338ff46733651d806bfe7c861591ec7450c0dbc92102": {
+  "scanTextSha256": "006af94a9a290c2dfb6ec31ca6ef1c8abae8ed434b8e9c5651b99bf28bdc8404",
+  "scan": {
+   "hints": [
+    {
+     "text": "The EBITDA grew from INR76.97 crores to INR86.85 crores and EBITDA margins from 21.1% to 22.57%.",
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "kind": "Reported"
+    },
+    {
+     "text": "Although the CDMO business has increased by only 1%, but it has majorly impacted by the Platin sales.",
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "ids": [
+      1
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
+   "version": 4,
+   "entries": [
+    {
+     "text": "The export as per our forecast for next three-four year will contribute 30% of the total revenue by FY30.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So we are absolutely on track as far as the numbers which we have previously given, INR200 crores by FY28, because as of now we are supplying to around 30 countries wherein the supplies are consistent and we are also opening up around 14 new countries which will give us that kind of revenue growth.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ashutosh Shukla",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So we completely understand that there was a correction in the sales, but the problem was that we in FY25 what we did was we got our export sales jump where we supplied around 1.5, 1.8 million of export goods to those countries where we were awarded the tenders.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "The gross margin grew from 52.71% to 55.52%.",
+     "ids": [
+      0
+     ],
+     "stages": [
+      8
+     ],
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "The CDMO sales grew from INR148 crores to INR149 crores, that is by 1%.",
+     "ids": [
+      1
+     ],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "Beta has acquired 66.1% stake with a total consideration of INR69.4 crores at a valuation of INR105 crores.",
+     "ids": [
+      7
+     ],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "The EBITDA grew from INR76.97 crores to INR86.85 crores and EBITDA margins from 21.1% to 22.57%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "The branded sales grew from INR103 crores to INR123 crores, that is by 20%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "Injectable liquid we have a -- again we have an idle capacity for around 35%, 40%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "So capacity utilization stands at the oral still we have a leverage of 55%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rahul Batra",
+     "kind": "Reported"
+    },
+    {
+     "text": "The tenders got delayed by almost four months.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rahul Batra",
+     "kind": "Risk"
+    },
+    {
+     "text": "The net profit although has been declined from 11.71% to 10.78%, but if we don't account the extraordinary expenses which has impacted the overall margin, the net profit margin would have been above 12.5%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "kind": "Risk"
+    },
+    {
+     "text": "The export sales have declined by 11%, that is from INR79 crores to INR71 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Batra",
+     "kind": "Risk"
+    },
+    {
+     "text": "See, if you have seen the gross margin has increased from 52% to 55% and EBITDA margin also has increased from 21.1% to 22.5%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "kind": "Outlook"
+    },
+    {
+     "text": "But we expect the EBITDA margins to grow up to 23%, 24%, 25% when we enter the regulated markets.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Batra",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Beta will continue to grow its own branded business by 20% to 25% in the coming three to four years.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rahul Batra",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 371,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 15,
+    "confidence": 4,
+    "risks": 11,
+    "quote": "So, we were doing around 20%, 21% EBITDA margin"
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 13,
+    "quote": "been the reason for delay?"
+   }
+  }
+ },
+ "5bbe86fa8da284ccafb30c7c1ad43d245415a7a5025b4907ca5a5d0894699ed7": {
+  "scanTextSha256": "22b2c523de0d7a6c98b6f47b4e8886bdaaa95cdcc35ccdf2244f667f23bc9128",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "In our build-to-specification business, FY26 was a particularly strong year with revenue growth of approximately 37% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the whole year, FY26, consolidated revenue stood at INR 953 crores, up by 29% year-on- year and EBITDA for the period stood at INR 135 crores, reflecting a strong growth of 37% year-on-year, translating to a margin of 14.22%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "And our balance sheet also remained healthy with total debt to equity maintained at a comfortable 0.28x and adjusted net working capital days improving to 142 days in FY26 from the previous year's 159 days, driven by better working capital management and the adjusted ROCE also improved significantly to 21.16% from 12.40%, reflecting stronger profitability and improved capital efficiency.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA for the quarter stood at INR 46 crores, which is higher by 5% year- on-year with an EBITDA margin of 13.22%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year, our standalone business delivered revenue growth of approximately 25% year- on-year, while profitability also improved meaningfully, reflecting a stronger execution, better program mix and operating discipline.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "We closed the year with a standalone order book of approximately INR 1,645 crores, representing a growth of around 23% year-on-year and providing strong visibility for the coming years.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "This is about INR 30-odd crores order and it's essentially for one system.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Reported"
+    },
+    {
+     "text": "No, we don't see any short -- we had certain short-term impacts at the end of Q4 because of some logistics delays as a result of the war.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Risk"
+    },
+    {
+     "text": "The net losses incurred by the overseas subsidiaries, that's in Canada and Europe have been reported under discontinued operations.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Risk"
+    },
+    {
+     "text": "Yes, it was -- first of all, I think just in terms of our broad guidance, we're targeting to be in the range of 13% to 15% at a combined level and we are slightly below that for the full year, basically because of the product mix in the EMS business.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And similarly, as I mentioned, 13% to 15% EBITDA is what we're working towards, and we maintain that target.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And while as far as the order book closures, if you will see consistently, we've been growing in terms of order book that we carry to the next fiscal, it grew by over 2.3x in the last 3 years with a CAGR of 32% in BTS and at the entity level, about 1.7x with a CAGR of 20% on a 3-year basis, and that trajectory will continue, especially with the increased focus on the BTS segment.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Nikhil Mallavarapu",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 247,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 12,
+    "confidence": 4,
+    "risks": 2,
+    "quote": "No, I think 25%, 30% was never at the consolidated level."
+   },
+   "analysts": {
+    "praise": 4,
+    "concern": 6,
+    "quote": "acceleration because of revenue slowdown."
+   }
+  }
+ },
+ "8f48afdde4c238f43036b2d06db016a88148477540a909dcb6cf71cb1fefedb2": {
+  "scanTextSha256": "2ff86fd5308aa4fde18786b5fc057edd9bd5acd14ed52e0ea13be44e0b34de00",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Adjusting for these factors, our underlying operational profit margin improved from 17.2% to 18.9% respectively, reflecting an improvement of approximately 170 basis points, which you see in the green boxes at the top of the chart.",
+     "ids": [
+      0
+     ],
+     "stages": [
+      8
+     ],
+     "topic": "Profitability",
+     "speaker": "Harish Shekar",
+     "kind": "Reported"
+    },
+    {
+     "text": "As regards profitability, our profit from operations as a percentage of revenue improved from 19.1% in H1FY25 to 20.7% in H1FY26, an improvement of 160 basis points.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Harish Shekar",
+     "kind": "Reported"
+    },
+    {
+     "text": "Meanwhile, revenue grew from ₹18.5 billion to ₹24 billion, representing 30%, approximately 30% growth year on year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Harish Shekar",
+     "kind": "Reported"
+    },
+    {
+     "text": "Moving to revenue, which is in the middle of this graph, we recorded ₹43 billion in H1FY26 compared to ₹34 billion, which translates to approximately 27% growth year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Harish Shekar",
+     "kind": "Reported"
+    },
+    {
+     "text": "You have seen that we have grown our order backlog by 22%, first half 2026 against first half 2025.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Guilherme Mendonca",
+     "kind": "Reported"
+    },
+    {
+     "text": "The power order backlog, transmission backlog increased from ₹98 billion to ₹125 billion, reflecting a strong growth of 27.5% year on year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Harish Shekar",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, Amit, just to add, you would have seen that in the 43 billion which we reported for H1 this year, 27% is coming out of service which translates to about 12 billion of revenues.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Harish Shekar",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And when this is put on the investments, how to achieve this, NITI Aayog has indicated an amount of investment between $9 to $14 trillion until 2070, depending on the scenarios for the current policies or the net zero scenario.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Guilherme Mendonca",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And out of this plan, we see that there is already an increase for the generation capacity from 1,000 gigawatts to more or less 1,200 gigawatts, more than 200 gigawatts of new power that will come until 2035-36.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Guilherme Mendonca",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 450,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 9,
+    "confidence": 2,
+    "risks": 0,
+    "quote": "currently, if you look at H1, we were at 17.7% versus 21.3% in this year."
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 2,
+    "quote": "So, maybe from a 2-3 year horizon, are we seeing any weakening in the market or is it just maybe delays"
+   }
+  }
+ },
+ "a7ade2088c315b71d65c00c7138953b3f7f4891868b5e5db27b95a7d8ee5b6d0": {
+  "scanTextSha256": "d3101540a0ac2605c00263e7b24ffbe41dbdabce2445baee93ff300ce1e5fbf9",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Our revenue from operations grew significantly by nearly 84% year-on-year to INR189 crores in FY26 compared to INR102 in",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Mahek Modi",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our EBITDA has increased by 35% year-on-year to INR38.46 crores comparedto INR28.47 crotes in FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Mahek Modi",
+     "kind": "Reported"
+    },
+    {
+     "text": "Additionally we also successfully completed merger of our private limited entity info the listed entity marking a significant structuring of companies wherein cverything falls under the listed cntity.",
+     "ids": [
+      7
+     ],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Mahek Modi",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our total project portfolio consists of 7.5 lakh square feet, out of which 4.92 is booked and 2.40 lakh available inventory.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Mahek Modi",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our profit after tax rose by 26% to INR29.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Mahek Modi",
+     "kind": "Reported"
+    },
+    {
+     "text": "So the demand trend we are not sceing any slowdown in the demand trend.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Mahek Modi",
+     "kind": "Risk"
+    },
+    {
+     "text": "India's real estate market is expected to grow approximately 300 billion currently to 5 trillion to 10 trillion by 2047.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Mahek Modi",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Tl have to see the numbers, but it will be upwards around INR80, INR90 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Mahek Modi",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 115,
+   "limited": false
+  },
+  "voice": {
+   "management": {
+    "facts": 3,
+    "confidence": 2,
+    "risks": 1,
+    "quote": "and Rashmi Signature has approximately reached 50% booking."
+   }
+  }
+ },
+ "f00df5877f05cd542ccd434c4b9e978495052e769378758164daa1cea45cdc05": {
+  "scanTextSha256": "cfcbe33f4c2c2b430b985861514a96d9d27fd6881e566a9445a8433c12605af1",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "In Q4 FY2026, revenue grew by 19% on year-on-year basis to Rs.2,290 Crores on the back of growth in radiopharma and allergy immunotherapy, CDMO sterile injectable and generics.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "Overall, for the full year FY2026, revenue grew by 14% to Rs.8,280 Crores on the back of growth across all business units, particularly CDMO Sterile Injectables.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "So the answer is yes, we expect to generate approximately $60 million to $80 million in revenue from Line 3 as we move into FY2027, predominantly coming from the tech transfers of the products that I mentioned.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Chris Preti",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Yes so net debt is Rs. 1,952 crore and like I said in the earlier answer also, we see this net debt going down from FY2028 onwards when we have Line 3 and Line 4 growing in revenue and EBITDA there.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, if you look at our generics business, the revenue grew by 13% this year and margin grew by 250%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Tushar Gupta",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA increased 2% on year-on- year basis to Rs.363 Crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "FY2026, we have done a capex of Rs.1,668 Crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "The key projects include Spokane Line 4, where we have done almost $200 million capex and $34 million is remaining there.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "That is going to give us uplift in Q3 and Q4 where we are going to be at our regular run rate, but in the first half, because we do not have those SPECT sales, we will see a reduction in revenue in our highest margin products, which creates the margin pressure that you are talking about.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Harsher Singh",
+     "kind": "Risk"
+    },
+    {
+     "text": "So 2028, you should see a meaningful reduction in losses.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Harsher Singh",
+     "kind": "Risk"
+    },
+    {
+     "text": "Look, we expect that the business will grow in the sort of low double digits and we expect margins to remain in the 38% to 40% range.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Harsher Singh",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Yes, see, I am not supposed to say the exact margins, but as you are asking it again and again, so I can see, H2 margins would be in the range of 17% to 18%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Arun Kumar Sharma",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And so we continue to have a lot of faith that that business will continue to grow in the range that it has been growing, the 30% plus range.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Harsher Singh",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 182,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 10,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "Montreal, last year, including exceptional items, it was about Rs.200 Crores"
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 1,
+    "quote": "So MIBG again, there seems to be some delay in terms of"
+   }
+  }
+ },
+ "7307ef87c69095f4f34b0abacf401ed7fd11eec342a638a7104d37c98c450443": {
+  "scanTextSha256": "52e0ae132b7866b194e8cd706c0c9a3c3ec08a038f438b217812be98ef377ab7",
+  "scan": {
+   "hints": [
+    {
+     "text": "Total exports were higher at INR22.5 crores against INR14.20 crores.",
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
+   "version": 4,
+   "entries": [
+    {
+     "text": "Considering Q4 performance, revenue from operations during the quarter was INR134.37 crores against INR158.2 crores in Q4 '25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "With the new line now operational, the company has entered 26-27 with materially expanded capacity and a stronger platform for volume and export growth.",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "While during the financial year, the net debt to equity stood negligible actually and delivered a healthy return on equity on the expanded capital of close to 5% and with a return on capital employed of over 5.3%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "PBT for the quarter was INR16 crores against INR11.5 crores in the corresponding previous quarter.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "This translated in all to a PBT of INR41 crores against INR58 crores in the previous year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "Biax division reported sales revenue of INR39 crores, very close to the INR39 - very, very close to the INR39.3 crores in the corresponding previous quarter.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "kind": "Reported"
+    },
+    {
+     "text": "Aggregate production volume declined 5% to 31,335 metric tons from 33,014 metric tons.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "kind": "Risk"
+    },
+    {
+     "text": "Following an exceptional Q4 last year, volumes during the year moderated, reflecting a temporary slowdown in refrigerator production, partly attributed to early monsoon conditions.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "C. Bhaskar",
+     "kind": "Risk"
+    },
+    {
+     "text": "Revenues were affected by both volume decline and softer raw material prices.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "kind": "Risk"
+    },
+    {
+     "text": "We have started production there and we would certainly target at least 50% utilization during the year, if not more.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "C. Bhaskar",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So I was just saying don't say 50% ramp-up, ramp-up could be more.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "C. Bhaskar",
+     "kind": "Outlook"
+    },
+    {
+     "text": "All the capital raised through the preferential infuse and the QIP is being deployed for stated purposes with INR74.63 crores held in banks pending utilization.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "C. Bhaskar",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 318,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 13,
+    "confidence": 0,
+    "risks": 9,
+    "quote": "time when 70% of India's consumption was coming from abroad on a comparative pricing kind"
+   },
+   "analysts": {
+    "praise": 1,
+    "concern": 2,
+    "quote": "And in terms of Ras Al Khaimah, how much delay?"
+   }
+  }
+ },
+ "605cb247857c3a69e389489484edcf81bddfa9064233995624ad20d91e67e40b": {
+  "scanTextSha256": "448e0ff1747749226673d1371b06a7198cacab4038076e8886af7a463a1544e3",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "About the Packaging division, Ornapac, here also, we witnessed encouraging progress during FY26, with revenue growth growing by over 35% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Reported"
+    },
+    {
+     "text": "While for the full year FY26, the EBITDA was INR116.9 crores, representing a growth of 32.2% Y-o-Y.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "And for the full year FY26, PAT stood at INR76.6 crores with a margin of 15.1%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "And for the full year FY26, the revenue was INR2,207.8 crores, and it grew by almost 30.3%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "Rising premiumization, increasing localisation opportunities, strengthening manufacturing ecosystem and healthy consumer demand are supporting growth across multiple segments.",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA margin for Q4FY26 was ever highest at 25.1%, and for the full year, EBITDA is 23.1%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA margins for Q4FY26 at a consolidated level was 16.3% and for the full year, almost at a similar level of 16.4%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "Revenue grew by more than 35% year-on-year to around INR200 crores, supported by strong momentum across export markets and increasing customer confidence.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Reported"
+    },
+    {
+     "text": "Capacity utilization on the capacity that was existing was about 75% to 80% this year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Reported"
+    },
+    {
+     "text": "During the year, the company invested approximately INR34 crores for the capex in the various divisions.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Sanjeev Masown",
+     "kind": "Reported"
+    },
+    {
+     "text": "Even though Swiss watches continue to face headwinds in several markets, we expect H1 FY27, that is this year, to remain relatively stable for the export-oriented business, with growth being more visible during the second half of the year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Risk"
+    },
+    {
+     "text": "And yes, if the environment in the global markets for expensive watches for our export the brand that we exposed to, if that improves, then we expect that the growth can go higher than 11% or 12%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Outlook"
+    },
+    {
+     "text": "But yes, 7%- 8% will happen now dependeven if the Swiss Franc doesn't move anymore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Pranav Saboo",
+     "kind": "Outlook"
+    },
+    {
+     "text": "In Switzerland, I'm not sure if you're aware, but in Switzerland, the annual increment that a person gets usually is between 0.5% to 2%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yashovardhan Saboo",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 420,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 17,
+    "confidence": 4,
+    "risks": 10,
+    "quote": "utilization on the capacity that was existing was about 75% to 80% this year."
+   },
+   "analysts": {
+    "praise": 3,
+    "concern": 2,
+    "quote": "including that headwinds or if those headwinds go away, where can this growth can go?"
+   }
+  }
+ },
+ "28836e46727e44f2f46e36fc41ac04f4b21bf8e1e2cb4337185b1099ac3fc424": {
+  "scanTextSha256": "0f54f4ccaa4f70b295917ac618284263da308ad6b9022e4692f3465e1c03e00e",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": " During FY’26, company has earned revenue from operations of Rs. 11,615 Crore as against Rs. 10,380 Crore in the corresponding previous period, which is about 12% higher.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sanjay Kumar Singh",
+     "kind": "Reported"
+    },
+    {
+     "text": " During FY’26, company has earned PAT of Rs. 3,766 Crore as against Rs. 3,007 Crore of corresponding period, which is 25% higher.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sanjay Kumar Singh",
+     "kind": "Reported"
+    },
+    {
+     "text": " For FY’26, Company has earned Revenue from Operation of Rs. 11,615 Crore as against Rs. 10,380 Crore in the corresponding previous period which is about 12% higher or by Rs. 1,235 Crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "During Q4 FY’26, company has earned Revenue from Operation of Rs. 2,816 Crore as against Rs. 2,347 Crore in the corresponding previous period which is about 20% higher or by Rs. 469 Crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": " During FY’26, we have earned Profit After Tax of Rs. 3,766 Crore as against Rs. 3,007 Crore of corresponding previous period which is up by Rs. 759 Crore or 25% approx.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "During Q4 FY’26, we have earned Profit After Tax of Rs. 1,460 Crore as against Rs. 854 Crore of corresponding previous period, which is up by Rs. 606 Crore or 71% approx.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": " Trade receivables as on 31st March’26 stands at Rs. 2,630 Crore as against Rs. 2,573 Crore as on 31st March’25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "Reported Trade Receivables is Rs. 2,630 Crore, less unbilled debtors of Rs. 1,887 Crore, Billed Receivables is Rs. 743 Crore less Debtors dues converted into installments under Electricity (Late Payment Surcharge Rules) and other orders is Rs. 39 Crore, net amount due is Rs. 704 Crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "We are booking at the rate of 80% of the revenue and 75% is just for the billing part.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": " Other income for FY’26 is of the order of Rs. 1,071 Crore in comparison to Rs. 1,235 Crore during the corresponding previous period, which is about 13% lower or by Rs. 164 Crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "Other income for Q4 FY’26 is of the order of Rs. 305 Crore in comparison to Rs. 211 Crore during the corresponding previous period, which is about 45% higher or Rs. 94 Crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Reported"
+    },
+    {
+     "text": "Therefore, whatever deferred tax liability we had created at higher rate, that needs to be restricted at 25%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Saroj Kumar Roy",
+     "kind": "Risk"
+    },
+    {
+     "text": "If any cut is there in the top line and expenditure are coming 100%, then only you will look at some losses and everything.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Saroj Kumar Roy",
+     "kind": "Risk"
+    },
+    {
+     "text": " During FY’26, the Depreciation, Amortization and Impairment Expenses have gone up from Rs. 1,193 Crore to Rs. 1,976 Crore i.e.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Risk"
+    },
+    {
+     "text": "So, if you want to reach at the Adjusted PAT, as D(F) sir has shared with you that there was one-off tax adjustment in DTL, because we all know that we have opted for the lower tax regime of 25% under Sec.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Saroj Kumar Roy",
+     "kind": "Outlook"
+    },
+    {
+     "text": "We have been booking our revenue based on the 80% of the total expected AFC in Subansiri Lower and Parbati-II, both.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Saroj Kumar Roy",
+     "kind": "Outlook"
+    },
+    {
+     "text": "this order is there and our expectation is not less than 80%, in case there is a higher interim order, in that case we will book the difference and along with interest, the total billing will be done at that point of time after the order is issued.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Mahesh Kumar Sharma",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 294,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 15,
+    "confidence": 1,
+    "risks": 6,
+    "quote": "Reported Trade Receivables is Rs. 2,630 Crore, less unbilled debtors of"
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 3,
+    "quote": "And are you expecting any slowdown in generation given this is a El Nino"
+   }
+  }
+ },
+ "f4796270502b56e8b8d770951387eb109d1ae49ae6079db19bd44348ca53bda5": {
+  "scanTextSha256": "b056aecfa0b7d243d7dbccfaca65a82d5f6afdc78d9639abf7152b403afae561",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "On a full-year basis, FY2026 revenue came in at Rs.1798 Crores versus Rs.1771 Crores in FY2025.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year FY2026, we achieved the annual EBITDA of Rs.406 Crores versus Rs.428 Crores a year back.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "The profit after tax for Q4 FY2026 was Rs.62 Crores as compared to Rs.89 Crores a year back.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "And for the full year FY2026, the profit after tax stood at Rs.176 Crores versus Rs.257 Crores in FY2025.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Page 2 of 19 Aarti Pharmalabs Limited May 26, 2026 The Xanthine derivative segment recorded the highest ever quarterly revenue and contributed to 43% of our turnover in Q4 FY2026.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year FY2026, the CDMO, CMO segment has shown a robust revenue growth of 32% Y-o-Y.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For immediate FY2027, we expect the CDMO/CMO business to lead the growth with a projected sales growth of 40% to 50% per annum.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And in terms of overall revenue we feel that with this current new capacity expansion, it can be well beyond Rs.1000 Crores from the Xanthine newly added capacity and already whatever that we are doing.",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "We have operationalized additional almost 440 KL capacity at Atali plus another 250 KL at our leased site.",
+     "ids": [
+      4
+     ],
+     "stages": [
+      3
+     ],
+     "topic": "Execution",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "The Rs.17 Crores, as I mentioned earlier also, it comprises of my gain on the operations that is my receivable on exports less payable on the imports and then there is the loss on the contracts, the foreign currency contracts that we enter into and then there is a third portion, which is the increase on my foreign currency loans, which a part of it under foreign currency loans.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Based on current project visibility and the operational ramp-up, we are targeting 15% to 18% growth in both revenue and EBITDA for next three, four years.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "The EBITDA was Rs.134 Crores as compared to Rs.141 Crores in the corresponding period of the previous year for the Q4.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "The volume split was 74% beverages customers and 26% other.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "In terms of geographical split, the export sales was 63% and rest 37% was local sales.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "We operate in steroid space where we have recently de-bottlenecked our capacity by almost 30%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "As of FY2026 end, we are working with 21 customers and the number of active projects is 54 out of which 35 projects are in the commercial stage and 19 are under different stages of development both at customer ends.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rashesh Gogri",
+     "kind": "Reported"
+    },
+    {
+     "text": "However, it is important to recognize that persistent competitive pressure and market headwinds affecting our product portfolio.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rashesh Gogri",
+     "kind": "Risk"
+    },
+    {
+     "text": "No, I think in year 2025, we had overall slowdown because of the global uncertainties and the tariffs, how and where the manufacturing should happen.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rashesh Gogri",
+     "kind": "Risk"
+    },
+    {
+     "text": "We are giving a general guidance of 15% to 18% because the projects keep on shifting by a quarter and that can really hamper our numbers.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rashesh Gogri",
+     "kind": "Outlook"
+    },
+    {
+     "text": "With current capacity being 6,000 metric ton per annum and the incremental capacity will be available for production at the end of the current quarter and the ramp up to 9,000 metric ton per annum in next few quarters gradually will happen.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rashesh Gogri",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 242,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 10,
+    "confidence": 1,
+    "risks": 3,
+    "quote": "I think Chinese rebate was close to 11% or 13% and that is what I think overall the price has increased"
+   },
+   "analysts": {
+    "praise": 0,
+    "concern": 2,
+    "quote": "I think you missed the first part of the question, that does our unique balance sheet help us shortlisted"
+   }
+  }
+ },
+ "9b7b39bd5d96fe1e4f042a278e4b02ef2ead68dffd4a2c98519633659ddd6542": {
+  "scanTextSha256": "03f553527eaec7ef6157a672e5249955dbcb6508a4f11f4885740af01b6e61d0",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Revenue from operations for the quarter stood at ₹149.23 crores, compared to ₹94.97 crores in Q4 FY25, registering a growth of 57% year on year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "On a sequential basis, revenue grew by 17% over Q3 FY26.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA for the quarter came in at ₹21.41 crores, as against ₹6.32 crores in Q4 FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "Profit after tax for the quarter was ₹13.49 crores, compared to ₹0.54 crores in Q4 FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "Revenue from operations stood at ₹500.95 crores, compared to ₹368.26 crores in FY25, reflecting a growth of 36%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA margin for FY26 stood at 14.51%, an improvement of 531 basis points over FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "Profit after tax for the year stood at ₹48.13 crores, compared to ₹21.12 crores in FY25, a growth of 128%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "This growth was primarily driven by higher volumes across our product portfolio and geographies, supported by improved capacity utilization.",
+     "ids": [
+      11
+     ],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "The higher volumes during the quarter were comfortably absorbed within this expanded capacity, which reflects our readiness for further growth.",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, as we have maintained 15% to 18% is a level which we want to get to of EBITDA.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "And secondly, as I said, our intention is to get to EBITDA margin level of between 15% and 18%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our customer and product concentration remains well diversified, with the top 10 customers accounting for 29% of sales and the top 10 products contributing 66% of sales.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "And now CAPEX, which we encourage, is in the range of about Rs. 15 crores to Rs. 20 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Rahul Nachane",
+     "kind": "Reported"
+    },
+    {
+     "text": "With respect to Phase II of the Greenfield expansion at Tarapur, we did face certain delays during the quarter due to shortages of gas and labour, which affected the pace of construction.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rahul Nachane",
+     "kind": "Risk"
+    },
+    {
+     "text": "And as I said, going forward, we expect to reach EBITDA level of between 15% and 18%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Outlook"
+    },
+    {
+     "text": "When it looks at, there is probably a 3% to 5% higher margin profile that we can expect.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Rahul Nachane",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Q1 might really not be all that great because we might see probably 1%, 2% variation here or there because price increases have started going through mainly from the current month.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Rahul Nachane",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 248,
+   "limited": true
+  },
+  "voice": {
+   "milestone": "As a result, commissioning of Phase II, which was earlier expected in Q1 FY27, is now scheduled",
+   "management": {
+    "facts": 6,
+    "confidence": 5,
+    "risks": 1,
+    "quote": "EBITDA for the year was ₹72.69 crores, against ₹33.87 crores in the"
+   },
+   "analysts": {
+    "praise": 9,
+    "concern": 0,
+    "quote": "Congratulations for a very good set of numbers."
+   }
+  }
+ },
+ "84709e75da08894ad7d09d17bce580065f69452ccfa222499401dc55929655c1": {
+  "scanTextSha256": "9720466553029b6be28a66e857c4f6659175cd26ec4454d3130aae8563070e78",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Revenue for Q4 FY26 stood at INR238 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "In Q4 FY26, PAT was INR33 crores, including a INR12 crores contribution from our associate company, VKT Pharma.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Excluding this share of profit, PAT stood at INR21 crores compared to INR20 crores in Q4 FY26.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For FY26 PAT rose 47% to INR102 crores supported by margin",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Extending our share of VKT Pharma's profit, PAT grew 28% to INR88 crores compared to INR67 crores in FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Taking these factors into account, we are guiding for 15% revenue growth while aiming to further improve upon our FY26 EBITDA margin of 20%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Outlook"
+    },
+    {
+     "text": "These efforts enabled us to deliver 13% revenue growth, expand the EBITDA margins to 20% and continue investing in future growth platforms.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For FY26, gross profit increased 14% to INR303 crores, while gross margins remained healthy at 34%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year, revenue increased by 13% to INR887 crores, supported by strong growth across our anti-inflammatory and ARV segment.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "Now we are increasing our capacity to 800 metric tons because we are almost 80% already utilizing our existing capacity.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, the reason for decline in gross profit margin for quarter-on-quarter -- so, it's a 2% decrease on quarter-on-quarter gross margin from compared.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Risk"
+    },
+    {
+     "text": "Yes, it will be around that range, growth of maybe 4%, 5%, yes.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Outlook"
+    },
+    {
+     "text": "I think it will be around 70%, 75%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vamsi Krishna Potluri",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 160,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 10,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "highest was 22% in the company's history."
+   }
+  }
+ },
+ "e624aee72b25fa82e2f9e91c7a56cb9933b6cdec5585c77d9e17bd127312a0e2": {
+  "scanTextSha256": "5286c93a7053d22139763b14b03006fefaca7fb384cfe0cb5e881e23d03b8753",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "For Q4 FY26, the company reported consolidated revenue of INR249.6 crores as compared to INR223.1 crores in Q4 FY25, registering a growth of around 12% on year-on-year and 23% quarter-on-quarter.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year FY26, consolidated revenue stood at INR825.3 crores as compared to INR692.9 crores in FY25, reflecting a growth of around 19% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For Q4 FY26, EBITDA stood at INR21.5 crores as compared to INR18.4 crores in Q4 FY25, registering a growth of around 17% year-on-year while EBITDA margin improved to 8.6% as against 8.3% in the corresponding quarter last year.",
+     "ids": [
+      0
+     ],
+     "stages": [
+      8
+     ],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year FY26, EBITDA stood at INR66.3 crores as compared to INR64.9 crores in FY25 with EBITDA margin at 8%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year, EBITDA performance was impacted by the temporary operational disruption during Q1 FY26, elevated input cost pressures and EBITDA losses of around INR4 crores from newly incorporated subsidiaries during their initial ramp up phase.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Risk"
+    },
+    {
+     "text": "For Q4 FY26, profit after tax stood at INR18 crores as compared to INR10.9 crores in Q4 FY25, registering a growth of around 66% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For the full year FY26, profit after tax stood at INR31 crores as compared to INR38.9 crores in FY25.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Excluding the impact of incident, the net positive contribution to PAT would have been around INR11 crores to INR12 crores and overall FY26 profitability would have been materially stronger.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Moving to segmental performance, starting with the aluminium powder business, revenue for FY26 stood at INR504 crores as compared to INR438 crores in FY25, registering a growth of around 15% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Moving to the aluminium foil business, revenue for FY26 stood at INR215 crores as compared to INR154 crores in FY25, registering a strong growth of around 39% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Coming to the conductor and cable business, revenue for FY26 stood at INR100 crores as compared to INR97 crores in FY25, registering a growth of around 3% year-on-year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Revenue from the segment stood at around INR2.3 crores during FY26, while both Phase I and Phase II capacities are now fully operational, with only limited balancing capex spending.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "powder segment, we expect revenue growth of around 13% to 15% during FY27, supported by improving demand conditions, diversified customer presence, healthy export opportunities and continued focus on operational efficiencies and value-added product mix.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And so we are estimating that FY26-27, we are estimating around INR18 crores to INR20 crores revenue.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "We are estimating around INR18 crores to INR20 crores revenue from polymer insulator division in FY26-27 and around INR45 crores to INR50 crores in the 27-28 financial year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Q4 FY26 profitability included a net exceptional credit of around INR5.45 crores post- tax, primarily related to insurance claim receivables, salvage realization and provision adjustments under the new wage code, which were largely non-recurring in nature.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Approximately INR2 to INR2.5 crores is the inventory gain in this quarter.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "For powder we are operating at around 80% capacity utilization and for foil we have to separate it into segments like the rolling mill and the conversion section.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Reported"
+    },
+    {
+     "text": "The company has invested around INR35 crores to INR40 crores in this business over the last 2 years and both phase one and phase two capacities are now fully operational with only a limited balancing capex spending in the next few months.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Arun Bhandari",
+     "kind": "Reported"
+    },
+    {
+     "text": "The improvement in EBITDA during the quarter was supported by better operational efficiency, improving contribution from the foil businesses and strong product mix across the powder and foil segments, despite initial EBITDA losses of around INR1.8 crores from newly incorporated subsidiaries during their ramp up phase.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Risk"
+    },
+    {
+     "text": "For the full year, profitability was impacted by the temporary operational disruption during Q1 FY26, along with a net exceptional loss of around INR7 crores post-tax on same account and losses of around INR3.5 crores from newly incorporated only-owned subsidiaries during their initial ramp up phase.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Risk"
+    },
+    {
+     "text": "So, all put together, going forward, we are assured that in the next year, the ROCE will be around in the range of 13%- 14% and in FY27-28, it will be around, it will be more than 15%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Outlook"
+    },
+    {
+     "text": "See, for low tension cable, we are estimating that around it will be 14% to 15% EBITDA margin business.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Sharad Khandelwal",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 318,
+   "limited": true
+  },
+  "voice": {
+   "milestone": "launch expected during June 2026.",
+   "management": {
+    "facts": 9,
+    "confidence": 4,
+    "risks": 2,
+    "quote": "Revenue from the segment stood at around INR2.3 crores during FY26, while both Phase I and"
+   },
+   "analysts": {
+    "praise": 2,
+    "concern": 3,
+    "quote": "So how are you looking to increase the growth in the segment If there is a slowdown in"
+   }
+  }
+ },
+ "0849a127256c9fb4ef8536970f2c8aa7db43a028723bb830c52af525a02d3c8b": {
+  "scanTextSha256": "fc3ab43f65cdd27286bcd87a4e8546064d9bf51bab978b55345ff90269426198",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "On a PAT level, if we look at, we have been growing at 27% CAGR over the last five years, right from FY22 to FY26.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vijay Oswal",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So, in Q4, we have done a turnover of about Rs. 105 crores of revenue and giving a PAT margin of about 10.81%, which is generally higher in Q4, and EBITDA of about 18%, which is definitely high.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "And as far as PAT is concerned, we have given a PAT of about Rs. 26.23 crores, which is approximately 15% more over the last year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "Now, current revenue contribution from highway maintenance, as of March 26, the maintenance contributed to the approximately 65% and the specialized construction contributed to the 35%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "As far as revenue is concerned, we are growing at 17% CAGR.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "As of 31st March, we had an unexecuted order book of 600 crores plus and we operate PAN India.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "As I said, as of now, we have close to Rs. 600 crore of an unexecuted order book with Rs. 2000 crore of active pipeline.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Vijay Oswal",
+     "kind": "Reported"
+    },
+    {
+     "text": "And as far as your last question is, a decline in other expenses, generally you have to see, other expenses and the material",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vijay Oswal",
+     "kind": "Risk"
+    },
+    {
+     "text": "In case if somebody has missed on to any questions, we will be really happy to answer any of the query or questions that you have.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vijay Oswal",
+     "kind": "Risk"
+    },
+    {
+     "text": "If we compare ourselves with the global scenario, on an average, our maintenance as of now is tune of 15% of the road cost.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vijay Oswal",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Wherein If we compare this to the global scenario, which is 40% of the cost and this is where we are also heading with the all private institutions, funds, already owning the assets.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Vijay Oswal",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 286,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 2,
+    "confidence": 0,
+    "risks": 21,
+    "quote": "our aim when we started was also the same to increase our bottom line by 1% from where we"
+   }
+  }
+ },
+ "1ef3dd7eca371dee5f0982f2d2af3c553d0f7c320c0f8f2e535dbbd852ac16a4": {
+  "scanTextSha256": "0ea9abbc079651bfc2def8b6430d253d61fa84f720e308e023ac40c259095bd2",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "First, on revenue and profitability on a consolidated basis, we delivered revenue from operations of 118.5 crores for FY26 representing a growth of approximately 70% on YoY basis.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ankit Jain",
+     "kind": "Reported"
+    },
+    {
+     "text": "In fans, also our capacity utilization has increased.",
+     "ids": [
+      11
+     ],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Ankit Jain",
+     "kind": "Reported"
+    },
+    {
+     "text": "Yeah, so our fundraise was majorly for working capital, and close to 8-8.5 crores was supposed to be used for the building of plant and machinery.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Ankit Jain",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our PAT for the year stood at 12.2 crores, up nearly 68% from 7.2 crores last year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Ankit Jain",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, you know, last year from 30% we are moving towards, you know, 50% of capacity utilization, and we will be adding some more capacities in this financial year with our new manufacturing, so you know it will keep on growing on YoY, and we are targeting to cross 75% capacity utilization by FY28, 75% of our current capacity, but the newly added capacity will add on, that's the future part.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Ankit Jain",
+     "kind": "Outlook"
+    },
+    {
+     "text": "So we will be, you know, targeting Gujarat, Rajasthan, Punjab, parts of Jharkhand, which we are missed right now, Bihar also, and some parts of, you know, Maharashtra we are present partially.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Ankit Jain",
+     "kind": "Risk"
+    },
+    {
+     "text": "New additions, you know, last year to this year because you know dealer onboarding is a never- ending process, so you know it is very difficult to, you know, take check on the numbers or take down the numbers, it takes some time, 70% of the contribution was from the older dealers and distributors, and 30% from new dealers and distributors, which we have appointed this year, because, you know, as I earlier said, we dealers and distributors start the business, and they start slowly, they, tend to have a, feel of the brand and all the product, the after-sale service, and all the support from the company, and then they start going all in for promoting our products, so it takes time for them also to mature and generate a full potential revenue what we are expecting.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Ankit Jain",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Percentage wise It will be on a similar level, but we are, you know, increasing our capacity utilization, so absolute in terms of absolute number figures it will increase, but it will be on a similar percentage, and also, you know, on a longer run percentage will reduce, because whatever the capacity you know, what we have, there is a basic requirement of a set of a labor to run a plant, even if we are operating on a 10% capacity, so that fixed number of labor requirement always stays, but the variable number of labors we do not have to increase on a, you know, the similar proportion to what it is for the fixed labor requirement, so you know in coming time it will reduce in terms of pricing.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Ankit Jain",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 167,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 3,
+    "confidence": 1,
+    "risks": 1,
+    "quote": "Yeah, so our fundraise was majorly for working capital, and close to 8-8.5 crores was supposed"
+   },
+   "analysts": {
+    "praise": 5,
+    "concern": 1,
+    "quote": "that margin pressure is likely to continue, or do you see kind of it offsetting by operating"
+   }
+  }
+ },
+ "9c18a24b1df613d5fee2ac19634b097e5ca6ba5e0710a79bdafd3b7910487e7a": {
+  "scanTextSha256": "bfc5b90eaf00db83cc1fbe120f1ae9fe54ad256b93c8ea5499cff6cbb1cb494b",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "From a liquidity point of view, we are sitting on a cash equivalent of INR662 crores, and our net debt-to-equity ratio is 0.1.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Reported"
+    },
+    {
+     "text": "Three years back, our EBITDA margin was about 5.4%, which has now increased to 18.6%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Reported"
+    },
+    {
+     "text": "And over the last three years, the management has been focused in driving profitability, and as you saw, we have worked on that and improved our EBITDA from 5% to 19%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Reported"
+    },
+    {
+     "text": "Our emerging market business, which today is 28% of our turnover, is growing handsomely at 35%, aided by strategic partnerships that we have been able to arrive at over the last 12 to 18 months in Brazil, Thailand, Algeria, and Malaysia.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Reported"
+    },
+    {
+     "text": "China is a very complex market, and our clinical trial did have Chinese patients, but it was not large enough because if we had completed the Chinese recruitment, our whole approval would have been delayed by 12 to 15 months.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Habil Khorakiwala",
+     "kind": "Risk"
+    },
+    {
+     "text": "Literally, we were focusing on surviving because of strong liquidity pressure, and we did various things in terms of raising money at the QIP, deleveraging the organization, debt restructuring, squeezing our working capital, and all that put together helped in creating a liquidity and we were able to get out of that.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Risk"
+    },
+    {
+     "text": "It wasn't profitable, it was having losses.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Murtaza Khorakiwala",
+     "kind": "Risk"
+    },
+    {
+     "text": "So, roughly we will have 75%, 80% discount to US pricing.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Habil Khorakiwala",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Long term we will get significant market share, about 20%, 25% of resistant cases everywhere.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Habil Khorakiwala",
+     "kind": "Outlook"
+    },
+    {
+     "text": "It is very difficult at this point in time to say country by country what will happen, but the fact is normally the US represents roughly 40% of our global revenue for any area in our industry.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Habil Khorakiwala",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 692,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 4,
+    "confidence": 1,
+    "risks": 9,
+    "quote": "So, when we took this decision about 3 to 4 years back, the US business was about 5% of our"
+   },
+   "analysts": {
+    "praise": 8,
+    "concern": 0,
+    "quote": "Just congratulations to Dr."
+   }
+  }
+ },
+ "18fd0d52bfe78db8dcda6f62b470eb19a8a160c35b71369c5903366f9e0eb8ca": {
+  "scanTextSha256": "9f9ef82ad1956a0f670b194654c1b0c4ba32f313fc75ae242ecfb91e3034fa56",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "You also saw 16% sales and 30% profit growth delivered for the past year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "Our recent strong performance, including 16% sales growth and 30% growth in PAT last year, reflects robust brand fundamentals and strategic retail execution.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "For the 12-month fiscal year ended March 31, 2026, we reported sales of close to ₹1400 crore, that is up 16% versus the comparable 12-month period last year.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "An individual investor has asked, \"What Steps Is Our Company Taking To Outgrow The Market Over The Next 5 Years And Achieve A 15% Sales Growth For That Period, Using A Combination Of Domestic Sales And Exports.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "It contains 0.075% Capsaicin – a clinically proven ingredient that penetrates the skin & targets the root of the nerve pain.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "",
+     "kind": "Outlook"
+    },
+    {
+     "text": "National Pharmaceutical Pricing Authority (NPPA) norms generally allow a maximum 10% price increase for non-scheduled drugs in any rolling 12-month period.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 412,
+   "limited": true
+  }
  }
 }

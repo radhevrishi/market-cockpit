@@ -3778,6 +3778,146 @@
       "url": "https://nsearchives.nseindia.in/corporate/ZENTEC_31072026231004_Transcripts_Signed.pdf",
       "pdfSha256": "e0e29f80467e60ef2e654553b347c87288981e5e4c4e5f228856b26dfa1ebc42",
       "id": "106720387"
+    },
+    {
+      "ticker": "SANGAMIND",
+      "day": "2026-04-27",
+      "url": "https://nsearchives.nseindia.in/corporate/SANGAMIND_27042026155647_Covering_cum_transcript.pdf",
+      "pdfSha256": "96616bf42fec118493ccaa36a0c5e2325b472eb5d144c2b4c8cd07e79b6ff8d8",
+      "id": ""
+    },
+    {
+      "ticker": "ADOR",
+      "day": "2026-05-04",
+      "url": "https://nsearchives.nseindia.in/corporate/ADORWELD_04052026144236_Transcript.pdf",
+      "pdfSha256": "290bfce7fd502eff7db46c0609a1a9f19403a65e1ce14edb3c00e15c752ca12a",
+      "id": ""
+    },
+    {
+      "ticker": "BAHETI",
+      "day": "2026-05-08",
+      "url": "https://nsearchives.nseindia.in/corporate/BAHETI_08052026133630_Intimation_of_Transcript_March_26.pdf",
+      "pdfSha256": "fdb670aba2244f8b4890dd34c44207d19b6ebf12aa41c0720eea50c04b480de8",
+      "id": ""
+    },
+    {
+      "ticker": "CNL",
+      "day": "2026-05-18",
+      "url": "https://nsearchives.nseindia.in/corporate/CREATIVE_18052026114926_Analyst_Call_Transcript_15052026.pdf",
+      "pdfSha256": "f5d7ba229415fe2583d0bfcc775ea9073da15f3007286552a10b9441066edc18",
+      "id": ""
+    },
+    {
+      "ticker": "BETA",
+      "day": "2026-05-22",
+      "url": "https://nsearchives.nseindia.in/corporate/BETA_22052026202630_transcript.pdf",
+      "pdfSha256": "29a9653259f8205dc642338ff46733651d806bfe7c861591ec7450c0dbc92102",
+      "id": ""
+    },
+    {
+      "ticker": "CENTUM",
+      "day": "2026-05-21",
+      "url": "https://nsearchives.nseindia.in/corporate/CENTUME_21052026191044_IntimationTranscript.pdf",
+      "pdfSha256": "5bbe86fa8da284ccafb30c7c1ad43d245415a7a5025b4907ca5a5d0894699ed7",
+      "id": ""
+    },
+    {
+      "ticker": "ENRIN",
+      "day": "2026-05-21",
+      "url": "https://nsearchives.nseindia.in/corporate/ENRIN_21052026162721_EarningsCallTranscript15052026.pdf",
+      "pdfSha256": "8f48afdde4c238f43036b2d06db016a88148477540a909dcb6cf71cb1fefedb2",
+      "id": ""
+    },
+    {
+      "ticker": "MODIS",
+      "day": "2026-05-21",
+      "url": "https://nsearchives.nseindia.in/corporate/MODIS_21052026115356_Transcript_Q4FY26sd.pdf",
+      "pdfSha256": "a7ade2088c315b71d65c00c7138953b3f7f4891868b5e5db27b95a7d8ee5b6d0",
+      "id": ""
+    },
+    {
+      "ticker": "JUBLPHARMA",
+      "day": "2026-05-27",
+      "url": "https://nsearchives.nseindia.in/corporate/JUBLPHARMA_27052026202531_Transcript__Final.pdf",
+      "pdfSha256": "f00df5877f05cd542ccd434c4b9e978495052e769378758164daa1cea45cdc05",
+      "id": ""
+    },
+    {
+      "ticker": "XPROINDIA",
+      "day": "2026-05-27",
+      "url": "https://nsearchives.nseindia.in/corporate/XPROINDIASKD_27052026164630_Concall_transcript_signed.pdf",
+      "pdfSha256": "7307ef87c69095f4f34b0abacf401ed7fd11eec342a638a7104d37c98c450443",
+      "id": ""
+    },
+    {
+      "ticker": "KDDL",
+      "day": "2026-05-26",
+      "url": "https://nsearchives.nseindia.in/corporate/KDDL_26052026223031_CL_-_Copy.pdf",
+      "pdfSha256": "605cb247857c3a69e389489484edcf81bddfa9064233995624ad20d91e67e40b",
+      "id": ""
+    },
+    {
+      "ticker": "NHPC",
+      "day": "2026-05-25",
+      "url": "https://nsearchives.nseindia.in/corporate/NHPC_25052026173906_STX_Letter_Transcript_signed.pdf",
+      "pdfSha256": "28836e46727e44f2f46e36fc41ac04f4b21bf8e1e2cb4337185b1099ac3fc424",
+      "id": ""
+    },
+    {
+      "ticker": "AARTIPHARM",
+      "day": "2026-06-01",
+      "url": "https://nsearchives.nseindia.in/corporate/AARTIPHARMA_01062026171401_AARTIPHARMsigned.pdf",
+      "pdfSha256": "f4796270502b56e8b8d770951387eb109d1ae49ae6079db19bd44348ca53bda5",
+      "id": ""
+    },
+    {
+      "ticker": "NGLFINE",
+      "day": "2026-05-30",
+      "url": "https://nsearchives.nseindia.in/corporate/NGL2022_30052026225536_Reg_30_Trascript_of_the_Earning_Call_Signed.pdf",
+      "pdfSha256": "9b7b39bd5d96fe1e4f042a278e4b02ef2ead68dffd4a2c98519633659ddd6542",
+      "id": ""
+    },
+    {
+      "ticker": "SMSPHARMA",
+      "day": "2026-05-30",
+      "url": "https://nsearchives.nseindia.in/corporate/SMSPHARMA_30052026130222_SMSPharma-Earnings-May27-2026.pdf",
+      "pdfSha256": "84709e75da08894ad7d09d17bce580065f69452ccfa222499401dc55929655c1",
+      "id": ""
+    },
+    {
+      "ticker": "MMP",
+      "day": "2026-05-30",
+      "url": "https://nsearchives.nseindia.in/corporate/MMP_30052026125911_MMPEarningcallTranscript.pdf",
+      "pdfSha256": "e624aee72b25fa82e2f9e91c7a56cb9933b6cdec5585c77d9e17bd127312a0e2",
+      "id": ""
+    },
+    {
+      "ticker": "MARKOLINES",
+      "day": "2026-06-02",
+      "url": "https://nsearchives.nseindia.in/corporate/MPTL2002_02062026183002_MPTLearningscalltranscript020626.pdf",
+      "pdfSha256": "0849a127256c9fb4ef8536970f2c8aa7db43a028723bb830c52af525a02d3c8b",
+      "id": ""
+    },
+    {
+      "ticker": "ARHAM",
+      "day": "2026-06-02",
+      "url": "https://nsearchives.nseindia.in/corporate/ARHAM_02062026152946_Transcipt_of_Earning_Con_Call_Signed.pdf",
+      "pdfSha256": "1ef3dd7eca371dee5f0982f2d2af3c553d0f7c320c0f8f2e535dbbd852ac16a4",
+      "id": ""
+    },
+    {
+      "ticker": "WOCKPHARMA",
+      "day": "2026-06-11",
+      "url": "https://nsearchives.nseindia.in/corporate/WOCKPHARMA_11062026123303_WockhardtInvestorMeetTranscriptsigned.pdf",
+      "pdfSha256": "9c18a24b1df613d5fee2ac19634b097e5ca6ba5e0710a79bdafd3b7910487e7a",
+      "id": ""
+    },
+    {
+      "ticker": "PGHL",
+      "day": "2026-06-18",
+      "url": "https://nsearchives.nseindia.in/corporate/PGHL_18062026233521_PGHL-_Analyst_meet_2026-_Transcript_and_Recording.pdf",
+      "pdfSha256": "18fd0d52bfe78db8dcda6f62b470eb19a8a160c35b71369c5903366f9e0eb8ca",
+      "id": ""
     }
   ],
   "notices": [
