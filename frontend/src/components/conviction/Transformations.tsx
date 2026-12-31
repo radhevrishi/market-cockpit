@@ -1,4 +1,5 @@
 'use client';
+import {useAskScope} from '../useAskScope';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {trend,symbolKey,finite,type Research,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
@@ -20,7 +21,7 @@ function snapshot(m:BookMarket){
   const by=new Map<string,number>();
   for(const a of j.rows){
    if(!Array.isArray(a)||typeof a[0]!=='string'||trend(a[1],a[2])==='unknown')continue;
-   const gap=(a[1]/a[2]-1)*100;
+   const gap=Number(((a[1]/a[2]-1)*100).toFixed(9));
    if(finite(gap))by.set(symbolKey(a[0]),gap);
   }
   if(!by.size)throw Error();
@@ -176,7 +177,7 @@ function Brief({a,choose}:{a:Item;choose?:(i:number)=>void}){
    <small>{p.source} · {p.first} → {p.date}</small> {p.url&&<a href={p.url} target="_blank" rel="noopener noreferrer">Project source ↗</a>}</div>)}
   <div className="steps">
    <div><small>Operations · {r.fd}</small><b>Sales {display(a,'sg')} · profit {display(a,'pg')}</b>Sales acceleration {display(a,'accel')} pp · margin Δ {display(a,'margin')} pp</div>
-   <div><small>Cash and capital</small><b>CFO/PAT {display(a,'cash')} · ROCE {display(a,'roce')}</b>{j.quality?'Both quality thresholds met':r.fin?'Separate financial-sector review':'Cash or return threshold missed or unknown'}</div>
+   <div><small>Cash and capital</small><b>CFO/PAT {display(a,'cash')} · ROCE {display(a,'roce')}</b>{j.quality?'Both quality thresholds met':r.fin?'Separate financial-sector review':[!finite(x.cash)?'Cash unknown':x.cash>=.8?'Cash passes':'Cash below 0.8×',!finite(x.roce)?'ROCE unknown':x.roce>=15?'ROCE passes':'ROCE below 15%'].join(' · ')}</div>
    <div><small>Valuation hurdle</small><b>P/E {display(a,'pe')} · {j.hurdle==null?'EPS hurdle unknown':j.hurdle.toFixed(1)+'% EPS CAGR'}</b>For 3× in five years at {j.hurdle!=null?Math.min(30,r.pe!)+'×':'unknown'} exit P/E</div>
   </div>
   <div className="line">{a.risks.map(w=><span className="badge bad" key={w}>{w}</span>)}{j.after&&<span className="badge bad">After results</span>}</div>
@@ -307,6 +308,13 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
    return Number(l.blocked)-Number(r.blocked)||Number(r.priority)-Number(l.priority)||Number(r.early)-Number(l.early)||b.filed-a.filed||b.count-a.count||Number(!!r.event)-Number(!!l.event)||Number(r.quality)-Number(l.quality)||b.score-a.score||r.event.localeCompare(l.event);
   });
  },[pool,group,mode,order,cardsOnly]);
+ useAskScope(market,matched.map(a=>a.r),matched.some(a=>a.r.t===focus)?focus:undefined,cardsOnly?null:{
+  label:'Transformation analytics · '+group,asOf:aligned?.at??undefined,
+  facts:{qualified:matched.filter(a=>a.top).length,graded:matched.length,incomplete:!aligned||!!error||!!aligned.warnings.length,
+    cuts:matched.filter(a=>a.r.gd==='lowered').map(a=>a.r.t),
+    values:matched.map(({r,x})=>({t:r.t,pts:r.pts,pg:r.turn?undefined:r.pg,sg:r.sg,sx:r.sx,om:r.fin?undefined:r.om,cash:r.fin?undefined:x.cash??undefined})),
+    research:matched.map(a=>({t:a.r.t,patterns:a.ids.map(id=>patterns[id]),ready:a.priority,summary:a.score+'/100 research · '+a.filed+' drivers by filing · '+journey(a).bucket+' · '+journey(a).reasons.join(', '),next:journey(a).follow}))}
+ });
  const chosen=selected.map(t=>all.find(a=>a.r.t===t)).filter((a):a is Item=>!!a);
  const pick=(t:string)=>{
   if(selected.includes(t))select(selected.filter(s=>s!==t));
@@ -336,7 +344,18 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
   <div className="line"><strong className="number">Transformation analytics</strong>
     <div className="tools"><button onClick={save}>Save screen</button><button onClick={restore}>Load saved</button><button onClick={reset}>Reset filters</button></div></div>
   <div className="muted">{all.length} earnings results {gate.enabled?'above EMA 200':'with EMA filter off'} · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated).length+' with dated text':'Checking text'} · {data?.at?.slice(0,10)}. {lastDay?'New disclosures are dated after '+lastDay+'.':''}</div>
-  <p>Research first requires three independent drivers by the filing date and all priority checks. Early evidence highlights one or two drivers with a top earnings grade, accelerating growth, margin gains and quality checks. Later disclosures stay separate.</p>
+  {aligned&&<div className="box">
+   <strong>What clears your screen?</strong> · {matched.length} matches · {matched.filter(a=>a.top).length} top grades · {matched.filter(a=>a.filed>=3).length} with three drivers by filing
+   <div className="line">{['Research first','Early evidence','Verify execution','Await results','Find the cause','Recheck risk'].map(bucket=>{
+    const names=matched.filter(a=>journey(a).bucket===bucket);
+    return <details key={bucket}><summary><b>{names.length} {bucket}</b></summary>
+     <div style={{maxHeight:190,overflowY:'auto'}}>{names.map(a=><div key={a.r.t}>
+      <button onClick={()=>{setMode('Theses');open(a.r.t);more(matched.length);requestAnimationFrame(()=>document.getElementById('thesis-'+a.r.t)?.scrollIntoView({block:'start'}))}}>{a.r.t} · {a.score}/100</button> {journey(a).reasons[0]||journey(a).follow}
+     </div>)}</div></details>;
+   })}</div>
+   <small>Each match appears once above. The filters below can overlap. A shortlist match is a lead, not necessarily a priority.</small>
+  </div>}
+  <details><summary>How priority is decided</summary><p>Research first requires three independent drivers by the filing date and all priority checks. Early evidence highlights one or two drivers with a top earnings grade, accelerating growth, margin gains and quality checks. Later disclosures stay separate.</p></details>
   {aligned&&<PeerMap rows={all} choose={id=>{update({...initial,ids:[id]});setGroup('All');setMode('Theses')}} inspect={t=>{update({...initial,q:t});setGroup('All');setMode('Theses');open(t);requestAnimationFrame(()=>document.getElementById('thesis-'+t)?.scrollIntoView({block:'start'}))}}/>}
   <div className="line stats">{Object.entries(groups).filter(([k,test])=>k===group||k==='All'||pool.some(test)).map(([k,test])=><button key={k} aria-pressed={group===k} onClick={()=>{setGroup(k);more(40);open('')}}><b>{pool.filter(test).length}</b>{k}</button>)}</div>
   <div className="box">
@@ -395,8 +414,14 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  {!matched.length&&<p>No results in this selection. {cardsOnly?'Check the list filters above.':<button onClick={reset}>Clear filters</button>}</p>}
  {mode==='Theses'?matched.slice(0,limit).map(a=><article className="box" id={'thesis-'+a.r.t} key={a.r.t}>
   <div className="line"><strong style={{fontSize:18}}>{a.r.t}</strong>{a.r.c}<small>{a.r.sec}</small>
+   <span className="badge">{a.score}/100 research · {a.r.pts} conviction pts · {a.r.tier}</span>
    <span className={'badge '+(journey(a).blocked?'bad':a.priority?'good':'')}>{journey(a).bucket}</span><span className="badge">{PHASE[a.r.ph].label}</span>
    <div className="tools"><button aria-pressed={selected.includes(a.r.t)} onClick={()=>pick(a.r.t)}>Compare</button><button onClick={()=>open(focus===a.r.t?'':a.r.t)}>{focus===a.r.t?'Close':'Full evidence'}</button></div></div>
+  <div className="line">
+   <a href={(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(a.r.t)}>Call evidence ↗</a>
+   <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(a.r.t)}>Bets questions ↗</a>
+   <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(a.r.t)}>Commitments ↗</a>
+  </div>
   {focus===a.r.t?card(a):<Brief a={a} choose={i=>{update({q:'',ids:[i]});setGroup('All');document.querySelector('.tx')?.scrollIntoView()}}/>}
  </article>):mode==='Detailed cards'?<div className="cards">{matched.slice(0,limit).map(card)}</div>:<>
  {detail&&<div className="box tx-open"><button onClick={()=>open('')}>Close {detail.r.t}</button>{card(detail)}</div>}

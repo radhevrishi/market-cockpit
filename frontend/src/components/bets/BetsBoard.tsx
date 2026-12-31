@@ -9,6 +9,8 @@ import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
 import { QuestionMatrix, DilutionCase } from './QuestionMatrix';
 import { originalAnswers, readMarks } from '@/lib/bets-saved-proof';
+import { ReviewDirectory, OutsideListReviews, CatalystSources } from '@/components/company-library/PassageReview';
+import { libraryLink } from '@/lib/bets-passage-review';
 import { evidenceRule } from '@/lib/bets-evidence';
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
 import CheckedCompanies from './CheckedCompanies';
@@ -115,7 +117,9 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     {!!q.unchecked?.length&&<p className="sm">Missing evidence · {q.unchecked.join(', ')}</p>}
     {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
     {!q.lines.length && <p>We have no data for this.</p>}
+    {Q.side==='company' && <a className="sm" href={libraryLink(m,b.t,Q.id)}>Check {Q.short} in the Library</a>}
     {Q.id==='edge' && <button className="rb-b" type="button" onClick={()=>openChartList(m,[b.t],b.t,'Bets · catalyst','/business-change?view=companies')}>Check Business Change</button>}
+    {Q.id==='edge' && <CatalystSources market={m} ticker={b.t} cats={b.cats}/>}
     {q.hand && <p className="hand">By hand: {q.hand}</p>}
     {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
   </div></div>; })}</>;
@@ -288,6 +292,8 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
   return <>
     <style>{BX+evidenceCSS}</style>
+    <ReviewDirectory market={m}/>
+    {linked&&!rows.length&&<OutsideListReviews key={m+linked} market={m} ticker={linked}/>}
     <ReviewBoundary label="AI review of the list"><OverallReview report={report} key={m+d.at} d={full} m={m} select={t=>{clear();setLinked(t);setOpen(t);setClassic(false);setTimeout(()=>document.querySelector('.rb-tbl')?.scrollIntoView({block:'start',behavior:'smooth'}),60)}}/></ReviewBoundary>
     <details className="bx-each"><summary>Detailed AI review · all {full.bets.length} listed companies</summary><ReviewBoundary label="AI review" key={m+d.at}><AIReview market={m} at={d.at} count={full.bets.length} open={t=>{clear();setLinked(t);setOpen(t);requestAnimationFrame(()=>document.querySelector(".rb-tbl")?.scrollIntoView())}}/></ReviewBoundary></details>
     <div className="bx-line" role="group" aria-label="200-day EMA"><button aria-pressed={line==='above'} onClick={()=>setLine('above')}>Above the 200-day EMA · {over.length}</button><button aria-pressed={line==='all'} onClick={()=>setLine('all')}>All listed · {full.bets.length}</button>

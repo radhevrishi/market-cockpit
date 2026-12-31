@@ -9,6 +9,8 @@ import { useAskScope } from '@/components/useAskScope';
 // ═══════════════════════════════════════════════════════════════════════════
 import { useBusinessSelection, Coverage } from '@/components/BusinessSelection';
 import { eventHistory, evidenceLabel, selectCompanies } from '@/lib/change-investigation';
+import Materiality from '@/components/transformational/Materiality';
+import { developments, verifiedReport } from '@/lib/transformational/investigation';
 import { openChartList } from '@/lib/command-center/chart-list';
 import { PhoneFold } from '@/components/PhoneFold';   // zzz1438
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -64,7 +66,8 @@ export default function TransformationalGainersPage() {
       return matches.length ? [{...t,companies:tickers.length,events:matches.length,tickers,firstSeen:dates[0],lastSeen:dates[dates.length-1]}] : [];
     });
     return {...raw, items, themes, needsCheck:selectCompanies(raw.needsCheck || [],scope),
-      rejected:selectCompanies(raw.rejected || [],scope),track:null};
+      rejected:selectCompanies(raw.rejected || [],scope),track:null,
+      verifiedCount:items.filter(verifiedReport).length};
   }, [scope,raw]);
   const [verBusy, setVerBusy] = useState<string | null>(null);   // zzz1233
   const [showRej, setShowRej] = useState(false);
@@ -138,6 +141,18 @@ export default function TransformationalGainersPage() {
     return { isNew: (k) => newSet.has(k), isTurnaround: (id) => taById.has(id), pgel: (k) => sc(data?.pgel?.[k] as any), cupid: (k) => sc(data?.cupid?.[k] as any) };
   }, [data, newSet, taById]);
   const filtered = useMemo(() => (data?.items || []).filter((x) => tgKeeps(x, F, aux)), [data, F, aux]);
+
+  // Keep later adverse updates visible even if a strength or theme filter hid the update.
+  const histories=useMemo(()=>{
+    const raw=new Map<string,TgItem[]>();
+    for(const x of data?.items ?? []) {
+      const k=x.market+':'+x.ticker;
+      const group=raw.get(k) ?? [];
+      group.push(x);
+      raw.set(k,group);
+    }
+    return new Map([...raw].map(([key,items])=>[key,developments(items)]));
+  },[data]);
 
   const groups0 = useMemo(() => {
     const m = new Map<string, Group>();
@@ -341,6 +356,10 @@ export default function TransformationalGainersPage() {
       {/* zzz1171 — India / USA tabs at the top (also in the side panel), with company counts */}
       {data && scope && state==='ok' && <Coverage available={data.items.map(x=>x.ticker)} visible={groups.map(g=>g.ticker)}
         missing="without accepted events in this window" hidden="hidden by filters or marks" />}
+      {data && scope && state==='ok' && <div style={{fontSize:13,lineHeight:1.6}}>
+        {data.from} to {data.to} · {data.items.filter(verifiedReport).length} reports with a filing check · {data.needsCheck.length} pending · {data.rejected?.length ?? 0} rejected or unverifiable.
+        {data.items.length>0 && <button type="button" style={chip(false)} onClick={clearFilters}>Show all accepted events</button>}
+      </div>}
       {data && !scope && (
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           {(['ALL', 'IN', 'US'] as Mkt[]).map((m) => {
@@ -493,6 +512,8 @@ export default function TransformationalGainersPage() {
                       {groups.map((g) => {
                         const x = g.best; const f = x.facts; const open = openKey === g.key;
                         const rj = rejOf(g);
+                        const history=histories.get(g.key) ?? [];
+                        const firstIssue=history.find(e=>e.issue);
                         const dm = marginDeltaOf(f);   // zzz1276 — null on a tiny / loss-making base
                         return (
                           <Fragment key={g.key}>
@@ -501,6 +522,7 @@ export default function TransformationalGainersPage() {
                                 <div style={{ fontWeight: 900, fontSize: 14 }}>{g.ticker} {newSet.has(g.key) && <span style={{ fontSize: 10, fontWeight: 800, color: R.violet, border: `1px solid ${R.violet}`, borderRadius: 999, padding: '0 5px', marginLeft: 4 }}>NEW</span>}</div>
                                 <div style={{ fontSize: 12, color: R.dim }}>{g.market === 'IN' ? '🇮🇳' : '🇺🇸'} {g.company}</div>
                                 <div style={{ fontSize: 11, color: R.faint }}>{fmtCap(x)}</div>
+                                {firstIssue && <strong style={{fontSize:12,color:R.amber}}>Review {firstIssue.issue?.toLowerCase()} · {firstIssue.report.eventDate ?? 'undated'}</strong>}
                                 <div data-testid="tg-forensic" style={{ fontSize: 11, color: R.dim, marginTop: 3 }}>{((f) => (f ? <ForensicChip f={f} label="🛡 Forensic" /> : '🛡 …'))(frOf(g))}</div>
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
                                   {rj.state === 'hidden' && <span style={{ fontSize: 10, fontWeight: 800, color: R.red }}>✕ Rejected {rj.date}</span>}
@@ -572,23 +594,24 @@ export default function TransformationalGainersPage() {
                                 <CupidPanel c={data.cupid?.[g.key]} hist={data.patternHist?.[g.key]?.c} />
                                 <PgelPanel p={data.pgel?.[g.key]} />
                                 <nav style={{display:'flex',gap:15,flexWrap:'wrap',margin:'8px 0'}}>
-                                  <button type="button" style={chip(false)} onClick={()=>openChartList(g.market,[g.ticker],g.ticker,g.ticker+' · '+days+'d events','/business-change?view=proof&eventDays='+days)}>Check Proof for {g.ticker} →</button>
+                                  <button type="button" style={chip(false)} onClick={()=>openChartList(g.market,scope?.symbols ?? [g.ticker],g.ticker,scope?.label ?? g.ticker+' · '+days+'d events','/business-change?view=proof&eventDays='+days,scope?.exchanges)}>Check Proof for {g.ticker}{scope && scope.symbols.length>1 ? " with selection" : ""} →</button>
                                   <NavLink href={`/concall-intel?tab=library&market=${g.market}&ticker=${encodeURIComponent(g.ticker)}`} style={{color:R.cyan}}>Company Library →</NavLink>
                                   <NavLink href={`/bets?market=${g.market}&symbol=${encodeURIComponent(g.ticker)}`} style={{color:R.cyan}}>Review Bets →</NavLink>
                                 </nav>
                                 <b>Evidence timeline · earliest first</b>
-                                <div style={{fontSize:12,color:R.dim}}>Matching dated reports grouped. Check later filings for delays or cancellations outside this gainers feed. The session move alone cannot establish cause.</div>
-                                {eventHistory(g.items).map(({items,key}) => {
-                                  const it = items.find(report=>report.evidence==='official') ?? items[0];
+                                <div style={{fontSize:12,color:R.dim}}>All accepted reports for this issuer in the window, including updates hidden by filters. Matching dated reports grouped. Separate projects can overlap. The session move alone cannot establish cause.</div>
+                                {history.map(({items,key,report:it,previous,issue,review}) => {
                                   return (
                                   <div key={key} style={{ padding: '8px 0', borderTop: `1px dashed ${R.border}` }}>
                                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12, color: R.faint }}>
                                       <b style={{ color: R.text }}>{tgKindWord(it.kind)}</b>
-                                      <b>{evidenceLabel(it)}</b>
+                                      <b>{issue ? 'Check '+issue.toLowerCase() : evidenceLabel(it)}</b>
+                                      {verifiedReport(it) && <span>Filing checked · event supported</span>}
+                                      {previous && <b>Same reference as {previous} · {issue ? 'check amended terms' : 'compare terms before counting another award'}</b>}
                                       {!it.eventDate && <span>Publication date unavailable</span>}
                                       <span>session {it.sessionDate}{it.eventDate ? ` · report ${it.eventDate}` : ''}</span>
                                       <span style={{ color: it.evidence === 'official' ? R.green : R.amber }}>{it.evidence === 'official' ? '✓ company filing' : '⚠ press only — verify'}</span>
-                                      {it.durationYears && <span style={{ color: R.green }}>multi-year · sales timing unresolved</span>}
+                                      {it.durationYears && it.kind!=='ORDERS' && <span>multi-year · sales timing unresolved</span>}
                                       {it.materiality && <span>materiality {String(it.materiality).toLowerCase()}</span>}
                                       {items.length>1 && <span>{items.length-1} repeat report(s) · no additional confirmation assumed</span>}
                                       {items.filter(x=>x!==it).map(x=><span key={x.id}>{x.sessionDate} {x.evidence} {x.sourceUrl && /^https?:\/\//.test(x.sourceUrl) && <a href={x.sourceUrl} target="_blank" rel="noopener noreferrer">source ↗</a>}</span>)}
@@ -601,6 +624,7 @@ export default function TransformationalGainersPage() {
                                       {it.signals.map((sg) => <span key={sg} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: tint(R.green, 8), border: `1px solid ${R.border}` }}>{sg}</span>)}
                                     </div>}
                                     {it.quote && <div style={{ fontSize: 12, color: R.faint, marginTop: 5, fontStyle: 'italic', lineHeight: 1.45 }}>“{it.quote}”</div>}
+                                    <Materiality item={it} review={review}/>
                                     <EventReaction key={it.id+it.sourceUrl} item={it}/>
                                     <div style={{ marginTop: 6 }}><MbChip mb={it.mb} ai={it.ai} /></div>
                                     {(it.research || []).length > 0 && (

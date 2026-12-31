@@ -1,9 +1,22 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { companyQuestion, libraryLink } from '@/lib/bets-passage-review';
+import { LinkedReviews, usePassageReviews } from '@/components/company-library/PassageReview';
 import { QUESTIONS, type Bet, type BetMarket, type OwnMark, type QId } from '@/lib/bets';
 import { dilutionCase, firstBlocker } from '@/lib/bets-evidence';
 
 export function QuestionMatrix({b,m,own,snapshot}:{b:Bet;m:BetMarket;own?:OwnMark;snapshot:()=>void}){
+  const reviews=usePassageReviews({market:m,ticker:b.t});
+  const [linked,setLinked]=useState<QId>();
+  useEffect(()=>{
+    const params=new URLSearchParams(location.search);
+    if(params.get('market')===m&&params.get('symbol')===b.t) setLinked(companyQuestion(params.get('question'))?.id);
+  },[m,b.t]);
+  useEffect(()=>{
+    if(!linked||!reviews.ready)return;
+    const target=document.getElementById('question-review')??document.getElementById('evidence-'+linked);
+    target?.scrollIntoView({block:'center'});
+  },[linked,reviews.ready]);
   const blocker=firstBlocker(b);
   const previous=own?.snapshot;
   const jump=(id:QId)=>{
@@ -21,15 +34,17 @@ export function QuestionMatrix({b,m,own,snapshot}:{b:Bet;m:BetMarket;own?:OwnMar
       {QUESTIONS.map((q,i)=><button type="button" className="rb-b" key={q.id} onClick={()=>jump(q.id)}
         style={{display:'grid',textAlign:'left',whiteSpace:'normal',borderColor:blocker?.id===q.id?'var(--mc-warn)':undefined}}>
         <b>{q.short}</b>
+        {reviews.active.has(q.id)&&<small>Filing linked</small>}
         {!!b.qs[i].unchecked?.length&&<small>Partial coverage</small>}
         <span>{previous?.states[q.id] && <>{previous.states[q.id]} → </>}{b.qs[i].s}{own?.ok.includes(q.id)&&b.qs[i].s==='yes'?' · tick':''}</span>
       </button>)}
     </div>
     <div className="rb-lk">
-      <a className="rb-b" href={'/concall-intel?tab=library&market='+m+'&ticker='+encodeURIComponent(b.t)}>Compare commitments</a>
+      <a className="rb-b" href={libraryLink(m,b.t,linked??(blocker?.side==='company'?blocker.id:undefined))}>Compare commitments</a>
       {previous?<span className="sm mut">Original answers from {previous.at.slice(0,10)} → now · ? means unknown</span>:
         <button type="button" className="rb-b" onClick={snapshot}>Save original answers for comparison</button>}
     </div>
+    <LinkedReviews market={m} ticker={b.t} question={linked} reviews={reviews}/>
   </section>;
 }
 export function DilutionCase({b,m}:{b:Bet;m:BetMarket}){

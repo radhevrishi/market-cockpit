@@ -1,4 +1,5 @@
 'use client';
+import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
 import {reviewGet} from '@/lib/review-fetch';
@@ -857,7 +858,14 @@ function Workspace({source}:{source?:ChartList}) {
   const commodityChart = commoditiesMode || !!commoditySpec(sym?.t ?? '');
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
   const checkpoint = reviewMap[selectedReview]?.check;
-  const today = new Date().toLocaleDateString('sv-SE');
+  const today = bookDay(sym?.m??m);
+  const [bookMessage,setBookMessage]=useState('');
+  const [pendingBook]=useState(()=>{
+    try{return source?readHandoff(sessionStorage,source):null}catch{return null}
+  });
+  const heldReview = pendingBook && selection && sym && sym.x!=='BSE' && sym.m===selection.market && sym.t===selection.selected
+    ? pendingBook : null;
+  const bookLink = sym?.m==='US'?'/us-portfolio-book':'/portfolio';
   const shownCells = cells.slice(0, L.charts).map((stored, i): GridCell => {
     const c = commoditiesMode && (L.sync || i === 0) ? { ...stored, t: future, m: 'US' as const, x: undefined }
       : sym && (L.sync || i===0) ? {...stored,t:sym.t,m:sym.m,x:sym.x} : stored;
@@ -1221,6 +1229,7 @@ function Workspace({source}:{source?:ChartList}) {
             {sym.m!==m && <span role="status">Switch market to update this decision.</span>}
             {sym.x==='BSE' ? <span role="status">BSE chart · NSE records and decisions excluded</span> : <a className="mc-mlink" href={'/concall-intel?tab=library&market='+sym.m+'&ticker='+encodeURIComponent(sym.t)}>Library</a>}
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
+            {heldReview&&<span><b>{heldReview.category}</b> · <a href={bookLink} className="mc-mlink">Back to Portfolio Book</a></span>}
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}
               {checkpoint && <> · {checkpoint.next<=today?'Check due':'Check'} {checkpoint.next}{symBuy && checkpoint.score!==symBuy.score && <> · Score {checkpoint.score} → {symBuy.score}</>}</>}
               {symBuy?.minus[0] && <> · Risk: {symBuy.minus[0]}</>}
@@ -1230,7 +1239,7 @@ function Workspace({source}:{source?:ChartList}) {
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t}/>}
+          {sym && !commodityChart && sym.x!=='BSE' && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t} defaultOpen={detailsOpen}/>}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
@@ -1239,14 +1248,24 @@ function Workspace({source}:{source?:ChartList}) {
             {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
             <button type="button" className="mc-cc-btn" onClick={()=>review.save(selectedReview,{flag:undefined})}>Clear flag</button>
             <label className="mc-mchk">Journal <select aria-label="Investment decision" disabled={!selectedRecord} value={selectedRecord?.status??''} onChange={e=>{if(e.target.value)review.saveRecord(sym.t,sym.x,{status:e.target.value as DecisionStatus})}}><option value="" disabled>Unmarked</option>{(['BUY','WATCH','NEUTRAL','REJECTED'] as const).map(s=><option key={s}>{s}</option>)}</select></label>
-            {symBuy && <form key={selectedReview} style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}} onSubmit={e=>{
+            {heldReview&&<span><a className="mc-mlink" href={bookLink}>Portfolio Book</a> · {heldReview.why}</span>}
+            {(symBuy||heldReview) && <form key={selectedReview} style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}} onSubmit={e=>{
               e.preventDefault();
               const next=String(new FormData(e.currentTarget).get('next'));
-              if(next>=today) review.save(selectedReview,{check:{at:new Date().toISOString(),next,score:symBuy.score,risk:symBuy.minus[0]??''}});
+              if(heldReview){
+                let saved=false;
+                try{
+                  if(Date.now()-heldReview.at<=1800000)saved=saveHoldingReview(localStorage,heldReview,heldReview.prior,next);
+                }catch{/* Blocked storage */}
+                setBookMessage(saved?'Holding reviewed · next check '+next:'Holding review not saved. Reopen the current item from Portfolio Book.');
+                if(!saved)return;
+              }
+              if(symBuy&&next>=today) review.save(selectedReview,{check:{at:new Date().toISOString(),next,score:symBuy.score,risk:symBuy.minus[0]??''}});
             }}>
-              <label>Next check <input type="date" name="next" min={today} defaultValue={checkpoint?.next??''} required/></label>
+              <label>Next check <input type="date" name="next" min={heldReview?nextDay(today):today} defaultValue={heldReview?nextDay(today):checkpoint?.next??''} required/></label>
               <button type="submit" className="mc-cc-btn">Mark reviewed</button>
-              {checkpoint && <span role="status">Reviewed {new Date(checkpoint.at).toLocaleDateString()} · Buy score {checkpoint.score} → {symBuy.score} · Previous risk {checkpoint.risk||'unavailable'}</span>}
+              {heldReview&&bookMessage&&<span role="status">{bookMessage}</span>}
+              {checkpoint && symBuy && <span role="status">Reviewed {new Date(checkpoint.at).toLocaleDateString()} · Buy score {checkpoint.score} → {symBuy.score} · Previous risk {checkpoint.risk||'unavailable'}</span>}
             </form>}
             {selectedRecord?.legacyOnly&&<span className="dim">Legacy browser record</span>}
             <NavLink href="/journal?tab=decisions" className="mc-mlink">Decision Logbook</NavLink>

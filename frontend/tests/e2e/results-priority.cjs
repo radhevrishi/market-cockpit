@@ -48,6 +48,14 @@ async function run(){
        localStorage.setItem(key,'{"crit":true,"top":true}');
        window.mount(market,mode);
      },[market,mode,key]);
+     if(mode==='conviction'){
+       assert.equal(await p.locator('.rb-bars').count(),0);
+       await p.getByRole('button',{name:'Results by day',exact:true}).click();
+     }
+     // Global action counts exclude deliberate rejections. The calendar still
+     // reports the full population before the user's list filters apply.
+     await p.waitForFunction(()=>document.querySelectorAll('.rb-kpi button b')[1]?.textContent==='13');
+     if(mode==='opportunities')await p.waitForFunction(()=>document.querySelector('.rb-kpi button b')?.textContent==='58');
      const bars=p.locator('.rb-bars button');
      await bars.first().waitFor();
      const started=Date.now();
@@ -72,6 +80,14 @@ async function run(){
      assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),'{"crit":true,"top":true}');
      assert.equal(p.url(),'http://localhost/fixture?original=1#keep');
      assert.equal(await p.evaluate(m=>!!localStorage.getItem('mc:result-review:v1:'+m+':X3'),market),true);
+     if(mode==='opportunities'){
+       await p.locator('.rb-kpi button').first().click();
+       await p.getByText('Restore saved filters',{exact:true}).waitFor();
+       assert.equal(await p.locator('.rb-r').count(),58);
+       assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),'{"crit":true,"top":true}');
+       await p.getByText('Restore saved filters',{exact:true}).click();
+       assert.equal(await p.locator('.rb-r').count(),12);
+     }
      if(process.env.MC_SCREENSHOTS){
        for(const width of [390,768,1366,1920]){
          await p.setViewportSize({width,height:1000});

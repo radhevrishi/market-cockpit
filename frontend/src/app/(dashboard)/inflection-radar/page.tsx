@@ -7,7 +7,7 @@ import { useAskScope } from '@/components/useAskScope';
 // signal-type chips, score parts as small bars, one card per story (×N sources), quiet industries folded away, and
 // the EPS sensitivity prefilled from a chosen company's sales and shares.
 import { Coverage, useBusinessSelection } from '@/components/BusinessSelection';
-import { openChartList } from '@/lib/command-center/chart-list';
+import { chartVenues, openChartList } from '@/lib/command-center/chart-list';
 import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { industryScore, scoreBand, SIGNAL_WORD, epsSensitivity, type SignalClass } from '@/lib/inflection/core';
@@ -89,8 +89,10 @@ function Sens({ companies, us }: { companies: RadarIndustry['companies']; us: bo
 
 function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; open: boolean; onToggle: () => void; smallOnly: boolean; us: boolean }) {
   // zzz1259 — names whose price already ran (3M ≥ 40% with a rising year) go to the end, dimmed, with the reason
-  const companies = x.companies.filter((c) => !smallOnly || !c.large).map((c, i) => ({ c, i })).sort((a, b) => Number(!!a.c.rewarded) - Number(!!b.c.rewarded) || a.i - b.i).map((o) => o.c);
+  const companies = x.companies.filter((c) => !smallOnly || !c.large);
   const scope = useBusinessSelection();
+  if (!scope) companies.sort((a,b)=>Number(!!a.rewarded)-Number(!!b.rewarded));
+  const venues=chartVenues(scope ?? undefined);
   const rewardedCount = companies.filter((c) => c.rewarded).length;
   const col = bandCol(x.top);
   const classes = Array.from(new Set(x.signals.flatMap((s) => s.read.classes as SignalClass[])));
@@ -116,7 +118,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
         {top && (
           <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 9, background: tint(col, 7), border: `1px solid ${tint(col, 22)}`, fontSize: 12.5, color: C.txt }}>
             <b style={{ color: bandCol(top.score) }}>{top.score}</b> · {top.headline}
-            <span style={{ fontSize: 11, color: C.dim }}> — {top.source ? `${top.source}, ` : ''}{ago(top.at)}{(top.sources ?? 1) > 1 ? ` · ×${top.sources} sources` : ''}</span>
+            <span style={{ fontSize: 11, color: C.dim }}> — {top.source ? `${top.source}, ` : ''}{ago(top.at)}{(top.sources ?? 1) > 1 ? ` · ×${top.sources} reports of one story` : ''}</span>
           </div>
         )}
         <div style={{ fontSize: 11.5, color: col, marginTop: 8, fontWeight: 700 }}>{x.band.action} <span style={{ color: C.dim, fontWeight: 600 }}>{open ? '▴ close' : '▾ signals, companies, EPS'}</span></div>
@@ -124,7 +126,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
       {open && companies.length > 0 && (
         <div style={{marginTop:10,fontSize:13}}>
           <button type="button" style={{padding:'6px 10px',cursor:'pointer',borderRadius:7,color:C.txt,border:'1px solid '+C.line,background:C.panel}}
-            onClick={()=>openChartList(us?'US':'IN',companies.map(c=>c.ticker),companies[0].ticker,x.name,'/business-change?view=companies&eventDays='+(scope?.days ?? 60))}>
+            onClick={()=>openChartList(us?'US':'IN',companies.map(c=>c.ticker),companies[0].ticker,(scope && scope.label!==x.name ? x.name+' · '+scope.label : x.name).slice(0,200),'/business-change?view=companies&eventDays='+(scope?.days ?? 60),scope?.exchanges ? companies.map(c=>venues.get(c.ticker.toUpperCase())) : undefined)}>
             Investigate {companies.length} mapped suppliers →
           </button> Inferred exposure · check each contract and customer. Repeat reports can share one source.
         </div>
@@ -183,7 +185,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
                   </tr>
                 ))}</tbody>
               </table>
-              {rewardedCount > 0 && <div style={{ fontSize: 11.5, color: C.amber, padding: '6px 4px 0' }}>{rewardedCount === companies.length ? 'Every mapped name has already run (up 40%+ in 3 months): the move is probably paid for — look for the next link in the chain.' : `${rewardedCount} name${rewardedCount === 1 ? '' : 's'} already rewarded (up 40%+ in 3 months, year also up) — shown last, dimmed. A rebound after a falling year is not counted.`}</div>}
+              {rewardedCount > 0 && <div style={{ fontSize: 11.5, color: C.amber, padding: '6px 4px 0' }}>{rewardedCount === companies.length ? 'Every mapped name has already run (up 40%+ in 3 months): the move is probably paid for — look for the next link in the chain.' : `${rewardedCount} name${rewardedCount === 1 ? '' : 's'} already rewarded (up 40%+ in 3 months, year also up) — dimmed. A rebound after a falling year is not counted.`}</div>}
               {companies.length === 0 && <div style={{ fontSize: 12, color: C.dim, padding: 6 }}>Only large companies are mapped here — untick "Small and mid caps only" to see them.</div>}
             </div>
             <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
@@ -210,12 +212,13 @@ export default function InflectionRadarPage() {
   const d = useMemo(() => {
     if (!raw || raw.market !== market) return null;
     if (!scope) return raw;
-    const names = new Set(scope.symbols);
+    const names = new Map(scope.symbols.map((t,i)=>[t,i]));
     const industries = raw.industries.map(x=>{
-      const signals = x.signals.filter(s=>s.ageDays <= scope.days);
+      const signals = x.signals.filter(s=>s.ageDays >= 0 && s.ageDays <= scope.days);
       const {top, confirmations} = industryScore(signals);
       return {...x, signals, top, confirmations, band:scoreBand(top),
-        companies:x.companies.filter(c=>names.has(c.ticker.toUpperCase()))};
+        companies:x.companies.filter(c=>names.has(c.ticker.toUpperCase()))
+          .sort((a,b)=>names.get(a.ticker.toUpperCase())!-names.get(b.ticker.toUpperCase())!)};
     }).filter(x=>x.companies.length).sort((a,b)=>b.top-a.top);
     return {...raw,industries};
   }, [scope,raw,market]);

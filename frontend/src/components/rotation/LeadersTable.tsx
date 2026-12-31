@@ -1,4 +1,6 @@
 'use client';
+import { BusinessSupport } from './BusinessSupport';
+import { readDecisions, subscribeDecisions, decisionLookup } from '@/lib/decisions';
 import { alignedReturns, leadershipRead } from '@/lib/change-investigation';
 import { openChartList } from '@/lib/command-center/chart-list';
 import { useRotationScope } from '@/components/useAskScope';
@@ -31,6 +33,15 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const rows = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m).map(row=>alignedReturns(row,p.session,p.indexClose)), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
 
   const read = useMemo(() => leadershipRead(rows), [rows]);
+  const [days,setDays]=useState(60);
+  const [marks,setMarks]=useState<ReturnType<typeof readDecisions>>({});
+  useEffect(()=>{
+    const refresh=()=>setMarks(readDecisions());
+    refresh();
+    return subscribeDecisions(refresh);
+  },[]);
+  const watched=useMemo(()=>new Set(rows.filter(r=>decisionLookup(marks,r.t,m)?.status==='WATCH').map(r=>r.t)),[rows,marks,m]);
+  const leader=rows.find(r=>r.t===read.top);
   const selectedGroup = p.groups.find(g=>g.id === group);
   useRotationScope(market, () => ({
     label: ['Rotation Command', nameOf(group), chosen?.name].filter(Boolean).join(' · '),
@@ -78,16 +89,22 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
       {rows.length > 0 && <>
         <div className="rot-tools">
           <Chip onClick={() => openSelection()}>Chart {rows.length} in order</Chip>
-          <Chip onClick={() => openSelection('/business-change?view=industry')}>Check Business Change →</Chip>
+          <label>Events <select value={days} onChange={e=>setDays(Number(e.target.value))}>
+            {[7,14,30,60].map(n=><option key={n} value={n}>{n}d</option>)}
+          </select></label>
+          <Chip onClick={() => openSelection('/business-change?view=industry&eventDays='+days)}>Check Business Change →</Chip>
         </div>
         <div className="rot-note" aria-live="polite">
           <b>{read.count ? `${read.ahead}/${read.count} beat ${p.benchName}` : 'Relative returns unavailable'}</b> · 1M equal weight {n1(read.average)} pp
           {read.top && <> · without {read.top} {n1(read.without)} pp</>}
+          {leader?.x1!=null && read.count>1 && <> · {leader.t} contributes {n1(leader.x1/read.count)} pp</>}
+          {read.average!=null && read.average>0 && read.without!=null && read.without<=0 && <strong> · Only ahead with the top name</strong>}
           {read.count < rows.length && <> · {rows.length-read.count} missing or unmatched</>}
           {read.count < 5 && ' · thin coverage'}
           <br/>Index close {p.indexClose ?? 'unverified'} · Only matching closes enter the 1M comparison. Scores can include older prices.
-          <br/>EPS up YoY {read.epsKnown ? `${read.epsUp}/${read.epsKnown}` : 'unknown'} · {rows.filter(r=>held.has(r.t.toUpperCase())).length} held among visible names · {p.session}
-          {selectedGroup && <div>Full group median RS (4 weeks → 1 week → now) {selectedGroup.rs4 ?? '—'} → {selectedGroup.rs1 ?? '—'} → {selectedGroup.rs ?? '—'} · current membership. Verify demand separately.</div>}
+          <br/>EPS up YoY {read.epsKnown ? `${read.epsUp}/${read.epsKnown}` : 'unknown'} · {rows.filter(r=>held.has(r.t.toUpperCase())).length} held · {watched.size} on watchlist among visible names · {p.session}
+          {selectedGroup && <div>Full group median RS (4 weeks → 1 week → now) {selectedGroup.rs4 ?? '—'} → {selectedGroup.rs1 ?? '—'} → {selectedGroup.rs ?? '—'} · current membership. Mappings may overlap. Verify demand separately.</div>}
+          {selectedGroup && <BusinessSupport key={m+days+p.session} market={m} days={days} symbols={rows.map(r=>r.t)}/>}
         </div>
       </>}
       {chosen ? <p className="rot-note">{chosen.rule} Not a buy or sell signal.</p> : null}
@@ -105,7 +122,7 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
           <H k="chg" title={`Session of ${p.session}`}>Session</H>
         </div>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
-          {rows.slice(from, to).map((s, i) => <Row key={s.t} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
+          {rows.slice(from, to).map((s, i) => <Row key={s.t} session={p.session} s={s} top={(from + i) * ROW} on={open === s.t} watched={watched.has(s.t)} held={held.has(s.t.toUpperCase())} sub={nameOf(group && s.th !== group ? s.ind : s.th ?? s.ind)} onOpen={setOpen} />)}
         </div>
         {!rows.length ? <p className="rot-empty">No stock passes these filters. {smallMid ? 'Try switching “Small + mid only” off.' : ''}</p> : null}
       </div>
@@ -114,11 +131,11 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   );
 });
 
-const Row = React.memo(function Row({ s, session, top, on, held, sub, onOpen }: { s: StockRow; session:string; top: number; on: boolean; held: boolean; sub: string; onOpen: (t: string | null) => void }) {
+const Row = React.memo(function Row({ s, session, top, on, held, watched, sub, onOpen }: { s: StockRow; session:string; top: number; on: boolean; held: boolean; watched:boolean; sub: string; onOpen: (t: string | null) => void }) {
   const d4 = s.rs != null && s.rs4 != null ? s.rs - s.rs4 : null;
   return (
     <div role="row" tabIndex={0} aria-expanded={on} className={`rot-lr rot-abs${on ? ' on' : ''}`} style={{ top, height: ROW }} onClick={() => onOpen(on ? null : s.t)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(on ? null : s.t); } }}>
-      <span className="rot-co"><b>{s.t}</b><HeldDot on={held} />{s.fl.includes('circuit') ? <em title="Closed locked at a circuit limit: not a free market price">locked</em> : null}{s.fl.includes('danger') ? <em title="Forensic score 40 or less">accounts</em> : null}<small title={s.n}>{s.n}{sub ? ` · ${sub}` : ''}</small></span>
+      <span className="rot-co"><b>{s.t}</b><HeldDot on={held} />{watched && <em>Watch</em>}{s.fl.includes('circuit') ? <em title="Closed locked at a circuit limit: not a free market price">locked</em> : null}{s.fl.includes('danger') ? <em title="Forensic score 40 or less">accounts</em> : null}<small title={s.n}>{s.n}{sub ? ` · ${sub}` : ''}</small></span>
       <span className="rot-score" title={s.s == null ? `Only ${s.cov} of 100 points could be judged` : s.cap ? `Held down: ${s.cap}` : undefined}><b style={{ color: scoreTone(s.s) }}>{s.s ?? '—'}{s.cap ? '*' : ''}</b><i><u style={{ width: `${s.s ?? 0}%`, background: scoreTone(s.s) }} /></i></span>
       <span>{s.rs ?? '—'}<small style={{ color: toneOf(d4) }}>{d4 == null ? '' : n1(d4, 0)}</small></span>
       <span style={{ color: toneOf(s.x3) }}>{n1(s.x3, 0)}<small style={{ color: toneOf(s.x1) }}>{s.x1 == null ? '' : `1M ${n1(s.x1, 0)}`}</small></span>

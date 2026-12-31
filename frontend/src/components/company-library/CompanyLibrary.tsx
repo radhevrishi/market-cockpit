@@ -61,7 +61,7 @@ function Detail({ e, m, symbols }: { e: LibEntry; m: LibMarket; symbols: string[
     return sp.get('ticker')?.toUpperCase() === e.t && (sp.get('market') || m).toUpperCase() === m ? sp : new URLSearchParams();
   }, [m,e.t]);
   useEffect(() => {
-    if (d && query.has('doc')) document.getElementById('commitments')?.scrollIntoView();
+    if (d && (query.has('doc') || query.has('question'))) document.getElementById('commitments')?.scrollIntoView();
   }, [d, query]);
 
   useEffect(() => {
