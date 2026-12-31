@@ -347,6 +347,9 @@ export function deriveGuidanceLedger(ledger: CompanyLedger | null | undefined, a
     // shown is the latest statement's.
     const g = groups.find((gr) => gr.key === x.f.metric_name && (() => {
       const last = gr.items[gr.items.length - 1];
+      // Aggregate revenue growth and export mix can both be tagged as revenue percentages.
+      const exportsOnly = (v: unknown) => /\bexports?\b/i.test(String(v));
+      if (exportsOnly(last.f.value) !== exportsOnly(x.f.value)) return false;
       const c = comparability(
         { key: gr.key, value: String(last.f.value), unit: last.f.unit, quote: last.f.source_quote, period: null, fact_type: 'MANAGEMENT_GUIDANCE' },
         { key: gr.key, value: String(x.f.value), unit: x.f.unit, quote: x.f.source_quote, period: null, fact_type: 'MANAGEMENT_GUIDANCE' });

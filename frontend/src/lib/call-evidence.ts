@@ -23,7 +23,7 @@ export function readVoice(text:unknown):Voice|undefined{
  const seen=new Set<string>();
  for(const t of p.turns){
   if(t.role!=='MANAGEMENT'&&t.role!=='ANALYST')continue;
-  const lines=s.slice(t.start,t.end).split(/(?<=[.!?])\s+|\n+/);
+  const lines=s.slice(t.start,t.end).split(/(?<!\bRs\.)(?<=[.!?])\s+|\n+/);
   for(const raw of lines){
    const line=raw.trim().replace(/\s+/g,' ');
    if(!line||seen.has(line))continue;
@@ -72,7 +72,7 @@ export function printEvidence(e:any):PrintEvidence|undefined{
 // Keep unassigned transcript facts separate from attributed speaker evidence.
 export function transcriptLines(raw:unknown){
  if(typeof raw!=='string')return [];
- const lines=raw.slice(0,160000).replace(/\s+/g,' ').split(/(?<=[.!?])\s+/);
+ const lines=raw.slice(0,160000).replace(/\s+/g,' ').split(/(?<!\bRs\.)(?<=[.!?])\s+/);
  const hits:string[]=[];
  for(const re of [/\b(?:order book|backlog|orders? received)\b/i,/\b(?:capacity|utilisation|utilization|capex|commissioned)\b/i,/\b(?:margins?|ebitda|cash flow)\b/i,/\b(?:target|expect|guidance|outlook)\b/i,/\b(?:revenue|sales|profit)\b/i]){
   const line=lines.find(s=>s.length>=30&&s.length<=450&&!s.includes('?')&&!hits.includes(s)&&re.test(s)&&quantified.test(s));
@@ -85,4 +85,15 @@ export function exchangePdf(s:string){
   const u=new URL(s);
   return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&['www.bseindia.com','nsearchives.nseindia.com','archives.nseindia.com','www.nseindia.com','www.sec.gov'].includes(u.hostname)&&/\.pdf$/i.test(u.pathname);
  }catch{return false}
+}
+
+// Resolve BSE's viewer only for its documented UUID filenames.
+export function filingPdf(raw:string){
+ if(exchangePdf(raw))return raw;
+ try{
+  const u=new URL(raw),name=u.searchParams.get('Pname');
+  if(u.origin==='https://www.bseindia.com'&&!u.username&&!u.password&&/^\/stockinfo\/AnnPdfOpen\.aspx$/i.test(u.pathname)&&name&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.pdf$/i.test(name))
+   return u.origin+'/xml-data/corpfiling/AttachHis/'+name;
+ }catch{}
+ return null;
 }
