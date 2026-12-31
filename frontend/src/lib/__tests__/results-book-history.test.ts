@@ -132,3 +132,16 @@ test('BAHETI disclosed six months. Keep the FY28 outlook separate from quarterly
  assert.equal(a.parts[1].points,9);
  assert.match(a.guide!,/FY28/);
 });
+
+test('exchange suffixes use the exact company page and still require an agreeing filing and basis',()=>{
+ for(const t of ['OTHER-BE','OTHER-SM','OTHER.NS','OTHER.BO']){
+  const r={...other,t};
+  assert.equal(datedPreviousGrowth(r,table)?.prevSalesYoy,55.7);
+  assert.equal(datedPreviousGrowth(r,table)?.prevSalesSource,'https://www.screener.in/company/OTHER/#quarters');
+  assert.equal(datedPreviousGrowth({...r,reportedSales:99},table),undefined);
+  assert.equal(datedPreviousGrowth(r,{...table,basis:'consolidated'}),undefined);
+ }
+ for(const t of ['OTHER2-BE','OTHER-ABC','OTHER.NY','COMPANY']){
+  assert.equal(datedPreviousGrowth({...other,t},table),undefined);
+ }
+});

@@ -1,4 +1,4 @@
-import {rankingVersion,requestedSymbols,selectRanking} from '@/lib/call-ranking-cache';
+import {RankingCache,rankingVersion,requestedSymbols,selectRanking} from '@/lib/call-ranking-cache';
 import {isSecondary} from '@/lib/call-secondary';
 import {matchesSource} from '@/lib/call-source';
 import {scanCall,type IssuerBrief} from '@/lib/call-brief';
@@ -34,10 +34,14 @@ async function ledgers(book:CallBook,today:string,warning:Set<string>,records?:M
  const have=candidates.length>1&&kvBackend()==='pg'?await kvExistsMany(candidates.map(ledgerKey)).catch(()=>null):null;
  const ids=candidates.filter((_,i)=>!have||have[i]);
  const loaded=new Set<string>();
- // Project each batch immediately. Never keep thousands of full ledgers in memory.
+ // Overlap one PG read with projecting the previous batch. Consume in
+ // original order so that aliases retain deterministic precedence.
+ const read=(i:number)=>kvMGet<CompanyLedger>(ids.slice(i,i+32).map(ledgerKey)).catch(()=>{warning.add('Company filing history unavailable.');return []});
+ let next=ids.length?read(0):undefined;
  for(let i=0;i<ids.length;i+=32){
   const batch=ids.slice(i,i+32);
-  const values=await kvMGet<CompanyLedger>(batch.map(ledgerKey)).catch(()=>{warning.add('Company filing history unavailable.');return []});
+  const values=await (next??read(i));
+  next=i+32<ids.length&&kvBackend()==='pg'?read(i+32):undefined;
   values.forEach((ledger,j)=>{
    const key=issuer(market,batch[j]);
    if(!ledger||ledger.market!==market||issuer(market,ledger.ticker)!==key||loaded.has(key))return;
@@ -125,12 +129,17 @@ async function exchangeCalls(book:CallBook,today:string,warning:Set<string>){
  return [...entries,...await feed].filter(d=>wanted.has(callIssuer('IN',d.ticker)));
 }
 
-async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Commitment[]>){
+async function measured<T>(name:string,task:Promise<T>,timing?:string[]){
+ const start=performance.now();
+ try{return await task}finally{timing?.push(name+';dur='+Math.round(performance.now()-start))}
+}
+async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Commitment[]>,timing?:string[]){
  const market=book.market,today=new Date().toISOString().slice(0,10);
  const wanted=new Set(book.rows.map(r=>issuer(market,r.t)));
  const [index,history,files]=await Promise.all([
-  kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),
-  ledgers(book,today,warning,records),exchangeCalls(book,today,warning)
+  measured('index',kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),timing),
+  measured('ledgers',ledgers(book,today,warning,records),timing),
+  measured('filings',exchangeCalls(book,today,warning),timing)
  ]);
  if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
  const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&
@@ -216,6 +225,17 @@ async function issuerBrief(m:BookMarket,ticker:string){
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
 }
 
+async function indexedCalls(market:BookMarket,docs:StoredDoc[]){
+ try{
+  const {dbQuery}=await import('@/lib/db');
+  const found=await dbQuery<{id:string}>(`
+   SELECT doc_id AS id FROM search_doc
+   WHERE market=$1 AND doc_id=ANY($2::text[]) AND kind='TRANSCRIPT' AND source_level='full'`,
+   [market,docs.map(d=>d.docId)]);
+  const ids=new Set(found.map(r=>r.id));
+  return docs.filter(d=>ids.has(d.docId));
+ }catch{return docs}
+}
 async function build(book:BookAnswer,timing:string[]){
  let stage=performance.now();
  function mark(name:string){
@@ -225,7 +245,7 @@ async function build(book:BookAnswer,timing:string[]){
  }
  const market=book.market,warning=new Set<string>();
  const records=new Map<string,Commitment[]>();
- const entries=await sources(book,warning,records);
+ const entries=await sources(book,warning,records,timing);
  mark('discovery');
  const results=new Map(book.rows.map(r=>[issuer(market,r.t),r]));
  const identity=new Map<string,CallSource>();
@@ -259,10 +279,13 @@ async function build(book:BookAnswer,timing:string[]){
     (day<fd&&list.filter(x=>x.day<fd).length>=6))continue;
   identity.set(d.docId,d);list.push(doc);keys.set(d.docId,doc);selected.set(t,list);
  }
- async function batch<T>(ids:string[],key:(id:string)=>string,apply:(id:string,v:T)=>void){
-  for(let i=0;i<ids.length;i+=75){
-   const chunk=ids.slice(i,i+75);
-   const values=await kvMGet<T>(chunk.map(key)).catch(()=>{warning.add('Some evidence could not be loaded.');return []});
+ async function batch<T>(ids:string[],key:(id:string)=>string,apply:(id:string,v:T)=>void,limit=75){
+  const read=(i:number)=>kvMGet<T>(ids.slice(i,i+limit).map(key)).catch(()=>{warning.add('Some evidence could not be loaded.');return []});
+  let next=ids.length?read(0):undefined;
+  for(let i=0;i<ids.length;i+=limit){
+   const chunk=ids.slice(i,i+limit);
+   const values=await (next??read(i));
+   next=i+limit<ids.length&&kvBackend()==='pg'?read(i+limit):undefined;
    let start=performance.now();
    for(let j=0;j<values.length;j++){
     const value=values[j];
@@ -275,9 +298,15 @@ async function build(book:BookAnswer,timing:string[]){
   }
  }
  const ids=[...keys.keys()].filter(id=>!id.startsWith("archive:"));
- const guides=batch<GuidanceExtractResult>(ids,id=>'guidance-extract:v1:'+id,(id,x)=>{
-  if(matchesSource(market,identity.get(id)!,x)&&x.status==='ok'&&Array.isArray(x.rows))keys.get(id)!.rows=x.rows.filter(g=>g&&typeof g.quote==='string'&&g.quote.trim()&&typeof g.period==='string');
- });
+ // Most discovery pointers have no extract. An index-only existence
+ // lookup skips those misses without relying on the extraction queue's state.
+ const guides=(async()=>{
+  const key=(id:string)=>'guidance-extract:v1:'+id;
+  const mask=ids.length>75&&kvBackend()==='pg'?await kvExistsMany(ids.map(key)).catch(()=>null):null;
+  await batch<GuidanceExtractResult>(mask?ids.filter((_,i)=>mask[i]):ids,key,(id,x)=>{
+   if(matchesSource(market,identity.get(id)!,x)&&x.status==='ok'&&Array.isArray(x.rows))keys.get(id)!.rows=x.rows.filter(g=>g&&typeof g.quote==='string'&&g.quote.trim()&&typeof g.period==='string');
+  },kvBackend()==='pg'?150:75);
+ })();
  const pending:StoredDoc[]=[];
  const excluded=new Set<Document>();
  const verified=new Set<string>(),freshScans=new Set<string>();
@@ -342,8 +371,13 @@ async function build(book:BookAnswer,timing:string[]){
   const covered=new Set(calls.filter(id=>keys.get(id)?.recovered&&!excluded.has(keys.get(id)!)).map(dayKey));
   const missing=pending.filter(d=>!covered.has(dayKey(d.docId)));
   mark('documents');
-  for(let i=0;i<missing.length;i+=16){
-   const retained=await retainedScans(market,missing.slice(i,i+16),warning);
+  timing.push('candidates;desc="'+missing.length+'"');
+  // Avoid repeated full-text table joins for documents without an index.
+  // Keep the original validated chunk read authoritative for every hit.
+  const available=missing.length>32?await indexedCalls(market,missing):missing;
+  timing.push('indexed;desc="'+available.length+'"');
+  for(let i=0;i<available.length;i+=16){
+   const retained=await retainedScans(market,available.slice(i,i+16),warning);
    for(const [id,{scan,voice}] of retained){
     const doc=keys.get(id)!;
     doc.voice??=voice;
@@ -362,7 +396,8 @@ async function build(book:BookAnswer,timing:string[]){
   const trail=idx[Object.keys(idx).sort().pop()||'']?.annualTrail;
   if(Array.isArray(trail))annual.set(t,trail.filter(x=>typeof x?.day==='string'&&typeof x.end==='string'));
  });
- await Promise.all([guides,texts,transcripts(),estimates]);
+ await Promise.all([measured('guides',guides,timing),measured('texts',texts,timing),
+  measured('transcripts',transcripts(),timing),estimates]);
  mark('archive');
  const quality=new Map<Document,number>();
  for(const [id,d] of keys)quality.set(d,(isSecondary(d.url)?1:documentQuality(d,freshScans.has(id)))+(isReviewed(identity.get(id)!)?16:0));
@@ -387,7 +422,15 @@ async function build(book:BookAnswer,timing:string[]){
  mark('scoring');
  return {market,at:new Date().toISOString(),version:book.v,rows,warnings:[...warning]};
 }
-const cache=new Map<BookMarket,{v:string;expiry:number;ready:boolean;task:ReturnType<typeof build>}>();
+type Ranking=Awaited<ReturnType<typeof build>>;
+const cache={IN:new RankingCache<Ranking>(),US:new RankingCache<Ranking>()};
+// Include the same issuer aliases the market pass uses to discover records,
+// then project back to precisely the symbols requested by the client.
+function scopeBook(book:BookAnswer,wanted:Set<string>|null){
+ if(!wanted)return book;
+ const included=new Set(selectRanking(book.rows,wanted).map(r=>issuer(book.market,r.t)));
+ return {...book,rows:book.rows.filter(r=>included.has(issuer(book.market,r.t)))};
+}
 export async function GET(req:Request){
  if(!await hasSiteSession(req))return Response.json({error:'Sign in again.'},{status:403});
  const m=new URL(req.url).searchParams.get('market');
@@ -418,7 +461,7 @@ export async function GET(req:Request){
   // A direct company link should never wait for every ledger and document
   // in the market. Scope all source reads, retaining the exact grade version.
   // Never publish the single-company response in the market cache.
-  function respond(data:Awaited<ReturnType<typeof build>>,state:'hit'|'miss'|'pending'|'ticker'){
+  function respond(data:Awaited<ReturnType<typeof build>>,state:'hit'|'miss'|'pending'|'ticker'|'refreshing'|'retry'){
    const scored=performance.now();
    const res=Response.json(data,{headers:{'Cache-Control':'private, no-store','X-Call-Cache':state}});
    const sent=performance.now();
@@ -426,28 +469,21 @@ export async function GET(req:Request){
    return res;
   }
   const ticker=params.get('ticker')?.trim();
-  if(ticker){
-   const rows=book.rows.filter(r=>symbolKey(r.t)===symbolKey(ticker));
-   const body:Awaited<ReturnType<typeof build>>=rows.length?await build({...book,rows},timing):
-     {market:m,version:book.v,at:new Date().toISOString(),rows:[],warnings:[]};
-   return respond(body,'ticker');
-  }
   let wanted:Set<string>|null;
-  try{wanted=requestedSymbols(params.get('tickers'))}
+  try{wanted=ticker?new Set([symbolKey(ticker)]):requestedSymbols(params.get('tickers'))}
   catch{return Response.json({error:'Request up to 1000 tickers.'},{status:400})}
-  const version=rankingVersion(book);
-  let hit=cache.get(m);
-  const state=!hit||hit.v!==version||hit.expiry<Date.now()?'miss':hit.ready?'hit':'pending';
-  if(!hit||state==='miss'){
-   const task=build(book,timing);
-   const entry={v:version,expiry:Date.now()+900000,ready:false,task};
-   cache.set(m,entry);
-   hit=entry;
-   task.then(()=>{entry.ready=true},()=>{if(cache.get(m)===entry)cache.delete(m)});
+  const scoped=scopeBook(book,wanted);
+  if(!scoped.rows.length)return respond({market:m,version:book.v,at:new Date().toISOString(),rows:[],warnings:[]},ticker?'ticker':'miss');
+  if(ticker){
+   const body=await build(scoped,timing);
+   return respond({...body,rows:selectRanking(body.rows,wanted)},'ticker');
   }
+  const scope=wanted?JSON.stringify(scoped.rows.map(r=>r.t)):'';
+  const hit=cache[m].read(rankingVersion(book),scope,full=>build(full?book:scoped,timing));
   const result=await hit.task;
-  if(result.warnings.length)hit.expiry=Math.min(hit.expiry,Date.now()+30000);
-  return respond({...result,version:book.v,rows:selectRanking(result.rows,wanted)},state);
+  const warnings=hit.state==='refreshing'?['Showing the last completed review while new evidence loads.']:
+    hit.state==='retry'?['The latest check was incomplete. Showing the previous review.']:result.warnings;
+  return respond({...result,warnings,version:book.v,rows:selectRanking(result.rows,wanted)},hit.state);
  }catch{return Response.json({error:'Call evidence is unavailable. Retry shortly.'},{status:503})}
 }
 
@@ -455,7 +491,7 @@ const inFlight=new Map<string,Promise<Recovered>>();
 export async function POST(req:Request){
  if(req.headers.get('sec-fetch-site')!=='same-origin'||!req.headers.get('content-type')?.startsWith('application/json')||!await hasSiteSession(req))return Response.json({error:'Sign in again.'},{status:403});
  const q=await req.json().catch(()=>null);
- const m=q?.market;
+ const m:unknown=q?.market;
  if((m!=='IN'&&m!=='US')||typeof q?.ticker!=='string')return Response.json({error:'Invalid company.'},{status:400});
  try{
   if(!/^[A-Z0-9][A-Z0-9&._-]{0,29}$/.test(q.ticker))return Response.json({error:'Invalid issuer'},{status:400});
@@ -487,7 +523,7 @@ export async function POST(req:Request){
    }
    result=await task;
   }
-  cache.delete(m);
+  cache[m].clear();
   return Response.json({ok:true,speakers:!!(result.voice?.management||result.voice?.analysts),lines:result.lines.length});
  }catch{return Response.json({error:'Could not read the PDF. Retry or open the source directly.'},{status:503})}
 }

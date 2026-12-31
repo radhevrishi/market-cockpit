@@ -2,7 +2,7 @@ import type {BookMarket} from './results-book';
 import type {CallRow} from './call-review';
 import {reviewGet} from './review-fetch';
 
-export type Ranking={market:BookMarket;version:string;at:string;rows:CallRow[];warnings:string[]};
+export type Ranking={refreshing?:boolean;market:BookMarket;version:string;at:string;rows:CallRow[];warnings:string[]};
 export function rankingURL(market:BookMarket,scope:string,rows:readonly {t:string}[]){
  const base='/api/v1/results-calls?market='+market;
  if(scope)return base+'&ticker='+encodeURIComponent(scope);
@@ -43,6 +43,7 @@ export function loadRank(market:BookMarket,version:string,url:string){
   if(data?.market!==market||!Array.isArray(data.rows)||!Array.isArray(data.warnings)||
     !data.rows.every(r=>typeof r?.t==='string'&&Array.isArray(r.parts)&&r.parts.length===5&&r.parts.every(p=>Number.isFinite(p?.points)&&Number.isFinite(p.available)&&p.points>=0&&p.points<=p.available&&Array.isArray(p.notes))&&Array.isArray(r.risks)&&Array.isArray(r.links)))throw Error('Invalid ranking');
   if(data.version!==version)throw new ResultChanged();
+  if(res.headers?.get('X-Call-Cache')==='refreshing')return {...data,refreshing:true};
   if(epoch===generation[market]&&!data.warnings.length){
    cache.delete(key);
    cache.set(key,{data,expires:Date.now()+180000});
