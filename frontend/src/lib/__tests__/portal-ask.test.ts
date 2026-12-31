@@ -188,7 +188,7 @@ test('all basic Command Center screens execute, preserve multiple matches and de
 
 import { themeFor, validPicks } from '../ask-themes';
 test('Live basket membership is market specific and discovery is explicit', () => {
-  assert.deepEqual(themeFor('nuclear suppliers', 'US')?.members, [
+  assert.deepEqual(themeFor('nuclear suppliers', 'US', 'NUCLEAR')?.members, [
     'CCJ',
     'UEC',
     'NNE',
@@ -212,4 +212,51 @@ test('Live basket membership is market specific and discovery is explicit', () =
     false,
   );
   assert.equal(validPicks('1. [CCJ] supplier [D1]', new Set(['CCJ'])), true);
+});
+
+import { rotationBaskets, rotationSymbols } from '../ask-themes';
+import {
+  themesForRegion,
+  drillSymbolsFor,
+  subThemesFor,
+} from '../theme-universe';
+test('every Rotation theme and subtheme follows the declared drill list in each market', () => {
+  for (const m of ['IN', 'US'] as const) {
+    const choices = rotationBaskets(m);
+    assert.equal(new Set(choices.map((t) => t.id)).size, choices.length);
+    for (const t of themesForRegion(m === 'IN' ? 'india' : 'us')) {
+      const bare = (x: string) => x.replace(/\.(NS|BO)$/, '');
+      assert.deepEqual(
+        themeFor('rank', m, 'rotation:' + t.id)?.members,
+        drillSymbolsFor(t).map(bare),
+      );
+      for (const sub of subThemesFor(t.id) || [])
+        assert.deepEqual(
+          themeFor('rank', m, 'rotation:' + t.id + ':' + sub.name)?.members,
+          sub.members.map(bare),
+        );
+    }
+    assert.equal(
+      themeFor('Where is cash generation lagging reported profits?', m),
+      null,
+    );
+  }
+  assert.deepEqual(rotationSymbols('IN', ['us-nuclear']), []);
+  assert.deepEqual(
+    rotationSymbols('IN', ['in-defence', 'in-defence']),
+    rotationSymbols('IN', ['in-defence']),
+  );
+});
+test('Auto uses Rotation first, with narrower subthemes and no library fallback', () => {
+  assert.deepEqual(themeFor('nuclear power generation', 'IN')?.members, []);
+  assert.equal(themeFor('nuclear stocks', 'US')?.members.length, 9);
+  assert.deepEqual(themeFor('nuclear services', 'US')?.members, ['BWXT']);
+  assert.equal(themeFor('nuclear energy', 'IN')?.members.length, 0);
+  assert.equal(themeFor('AI data centres', 'IN')?.id, 'rotation:in-datacenter');
+  assert.equal(themeFor('defense suppliers', 'IN')?.id, 'rotation:in-defence');
+  assert.equal(
+    themeFor('Which companies supply semiconductor manufacturing?', 'IN')
+      ?.members.length,
+    0,
+  );
 });
