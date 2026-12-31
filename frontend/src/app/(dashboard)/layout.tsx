@@ -1,3 +1,4 @@
+import AskPortal from '@/components/AskPortal';
 import { Suspense } from 'react';
 import DashboardClient from './DashboardClient';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -24,6 +25,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <ErrorBoundary context="Page">
             {children}
           </ErrorBoundary>
+          <ErrorBoundary context="Research"><AskPortal /></ErrorBoundary>
         </DashboardClient>
       </ErrorBoundary>
     </Suspense>

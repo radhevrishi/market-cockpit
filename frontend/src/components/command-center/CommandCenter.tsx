@@ -1,4 +1,5 @@
 'use client';
+import { useAskScope } from '@/components/useAskScope';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
 
@@ -731,6 +732,7 @@ export default function CommandCenter() {
     closeListFull();
     if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 60);
   };
+  useAskScope(m, sorted.filter(selectable), sym?.m === m ? sym.t : undefined);
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
     const txt = sorted.filter(selectable).map((r) => `${pre}${r.t}`).join(',');
@@ -995,6 +997,7 @@ export default function CommandCenter() {
             <span style={{ flex: 1 }} />
             {!commoditiesMode && <button type="button" className="mc-cc-btn" style={{background:'#125963',color:'white',borderColor:'#125963'}} aria-haspopup="dialog" onClick={()=>setDesk(0)} disabled={!reviewRows.length}>Review</button>}
             <button type="button" className="mc-cc-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>Filters{filtersOn ? ` (${filtersOn} on)` : ''} {filtersOpen ? '▴' : '▾'}</button>
+            <button type="button" className="mc-cc-btn" onClick={() => window.dispatchEvent(new Event('mc:ask-open'))}>✦ Ask AI</button>
             {result.length > 0 && <button type="button" className="mc-cc-btn" onClick={copyList} title={m === 'IN' ? 'Copies NSE:A,NSE:B… (TradingView format)' : 'Copies A,B,… (TradingView format)'}>{copied ? '✓ Copied' : 'Copy list'}</button>}
             {listFull && sym && sym.m === m && <button type="button" className="mc-cc-btn" onClick={showChart} title="Leaves full screen and shows this company's chart. A double click on a row does the same.">Chart of {sym.t}</button>}
             <button type="button" className="mc-cc-btn" aria-pressed={listFull} onClick={listFull ? closeListFull : openListFull} title={listFull ? 'Back to the list beside the charts (Esc)' : 'Show this list over the whole screen, with every column'}>{listFull ? '✕ Exit full screen' : '⛶ Full screen'}</button>

@@ -3,6 +3,7 @@
 // browser, so every change is instant. Filters are chips like TradingView's: click to change, × to remove, + to add.
 // zzz948 — all of the owner's own TradingView screens are built in (grouped USA / India, under their TradingView names), with
 // "≥ another field", "within 0–10% above", exchange and date filters, and a note on a filter whose data is still being filled.
+import { useAskScope } from '@/components/useAskScope';
 import { PhoneFold } from '@/components/PhoneFold';
 import ListRecord from '@/components/ListRecord';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -326,6 +327,7 @@ export default function StockScreener({ startWith }: { startWith?: string } = {}
   const narrowed = useMemo(() => findInResults(ordered.rows, findText).filter((r) => reviewFilter === 'all' || (reviewStates[reviewKey(market, r.t)] || 'unreviewed') === reviewFilter), [ordered.rows, findText, reviewFilter, reviewStates, market]);
   const pageCount = Math.max(1, Math.ceil(narrowed.length / RESULTS_PER_PAGE));
   const page = Math.min(resultsPage, pageCount);
+  useAskScope(market, narrowed);
   const shown = useMemo(() => narrowed.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE), [narrowed, page]);
   // zzz994 (MC-04 / MC-06) — action scope + the counts kept apart (shown / search matches / filter matches)
   const searching = !!findText.trim() || reviewFilter !== 'all';
