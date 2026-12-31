@@ -27,6 +27,7 @@ export type GuidanceDocKind =
   | 'OTHER_COMPANY_DOC';  // other company-authored disclosure
 
 export interface GuidanceDoc {
+  callVoice?:import('./call-evidence').Voice;
   docId: string;                 // stable: sha1(url) hex, first 20 chars
   market: 'IN' | 'US';
   ticker: string | null;         // NSE symbol / US ticker when known

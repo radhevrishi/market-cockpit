@@ -12,6 +12,7 @@ import { focusOf } from '@/lib/review-tools';
 import ReviewDesk from './ReviewDesk';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {useKept} from '@/lib/use-kept';
+import CallLink from '../results/CallLink';
 import {aboveBothEMA,quarterlySales,salesPass,salesText} from '@/lib/command-center/sales-growth';
 import {hiddenSort,views,type View,validView,tablePrice,change as pct,compareValues,quoteState} from '@/lib/command-center/result-table';
 import {VolumeCell,PatternCell,TableGuide,ReturnCell,resultStyle} from './ResultCells';
@@ -1147,6 +1148,7 @@ export default function CommandCenter() {
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
+          {sym && !commodityChart && <CallLink key={sym.m+sym.t} market={sym.m} ticker={sym.t}/>}
           {sym && !commodityChart && <ReviewBoundary label="Brief" key={sym.m+sym.t}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>

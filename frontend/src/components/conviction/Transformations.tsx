@@ -1,4 +1,5 @@
 'use client';
+import CallLink from '../results/CallLink';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {trend,symbolKey,finite,type Research,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
@@ -203,6 +204,7 @@ function Card({a,market,pick,checked,full}:{a:Item;market:BookMarket;pick:()=>vo
   <b>Reported changes</b>
   <div className="line">{signals.length?signals.map(s=><span className="badge good" key={s}>{s}</span>):<small>No positive change met the selected thresholds.</small>}</div>
   {journey(a).active&&<Brief a={a}/>}
+  <CallLink market={market} ticker={r.t}/>
   <b>Scored disclosures</b>
   <div className="line">{a.ids.length?a.ids.map(i=><span className="badge" key={i}>{patterns[i]}</span>):<small>{coverage(a)} · {x.dated??0} dated excerpts</small>}</div>
   {milestone?.stage&&<p>Latest milestone · {milestone.date} · {stages[milestone.stage-1]}</p>}
@@ -245,6 +247,10 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  const [q,setQ]=useState(initial),[group,setGroup]=useState('Shortlist'),[limit,more]=useState(40);
  const [mode,setMode]=useState(cardsOnly?'Detailed cards':'Theses'),[selected,select]=useState<string[]>([]),[focus,open]=useState('');
  const [order,orderBy]=useState('Research order');
+ useEffect(()=>{
+  const u=new URLSearchParams(location.search),t=u.get('ticker');
+  if(!cardsOnly&&t&&u.get('view')==='analytics'){setQ({...initial,q:t});setGroup('All');open(t)}
+ },[cardsOnly]);
  const [busy,setBusy]=useState(false),[notice,say]=useState('');
  const saveKey='mc:research:filters:v2:'+market;
  const update=(patch:Partial<Query>)=>{setQ(old=>({...old,...patch}));more(40);open('');say('')};

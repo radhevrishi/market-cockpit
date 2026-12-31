@@ -2,6 +2,8 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import dynamic from 'next/dynamic';
+import CallLink from './CallLink';
 import {useTrendGate,TrendControl,Transformations} from '@/components/conviction/Transformations';
 import {reviewGet} from '@/lib/review-fetch';
 import { useKept } from '@/lib/use-kept';
@@ -26,7 +28,8 @@ const signals:Record<string,(r:ListItem)=>boolean>={
   'Risk review': r => r.gd==='lowered'||r.ph==='FADE'||r.ok==='fail',
 };
 type Mode = 'opportunities' | 'conviction';
-type Tab = 'analytics' | 'list' | 'soon' | 'log' | 'proof';
+const CallReview=dynamic(()=>import('./CallReview'),{loading:()=><p role="status">Opening call review…</p>});
+type Tab = 'calls' | 'analytics' | 'list' | 'soon' | 'log' | 'proof';
 type Sort = 'pts' | 'fd' | 'sg' | 'pg' | 'om' | 'x' | 'sn' | 'fs' | 'mc';
 interface Prefs { min: number; max: number; sec: string; sort: Sort; asc: boolean; top: boolean; crit: boolean; ext: boolean }
 
@@ -166,6 +169,7 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
       </div>
     </div>
     {x.log.map((c) => <p className="sm mut" key={c.at + c.k} style={{ margin: '6px 0 0' }}>{dayText(c.at.slice(0, 10))}: {c.why}</p>)}
+    <CallLink market={m} ticker={t}/>
     <div className="rb-lk">
       <a className="rb-b" href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${m}`}>Company page</a>
       <a className="rb-b" href={`/charts?t=${encodeURIComponent(t)}&m=${m}&tf=D`}>Chart</a>
@@ -289,6 +293,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
       if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); setP((v) => ({ ...v, top: false, min: 0 })); }
       if (s) { wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
+      if (u.get('view')==='calls'){setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
       if (u.get('view')==='research')setResearchCards(true);
       if (u.get('view') === 'cards') setCards(true);
@@ -350,7 +355,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{setResearchCards(!researchCards||cards||tab!=='list');setCards(false);setTab('list')}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
       {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
-      {tab!=='analytics'&&<div className="rb-kpi">
+      {tab!=='analytics'&&tab!=='calls'&&<div className="rb-kpi">
         {K(flat?'results in the list':'beats with flags', count(flat?sized.length:top.filter(r=>r.ok==='fail'||r.ph==='FADE'||r.gd==='lowered').length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');setP(v=>({...v,crit:false}));} })}
         {K('blockbuster or strong', count(top.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); setP(v=>({...v,top:true,crit:false,ext:true,sort:'pts',asc:false})); })}
         {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); save({ top: true }); })}
@@ -358,7 +363,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
       </div>}
       {tab === 'list' && <SeasonMap others={flat} rows={flat ? sized : picked} day={day} onDay={(d) => { setDay(d); setN(60); if (d && flat && !(sized.some((r) => r.fd === d && isTop(r.tier)))) save({ top: false }); }} />}
-      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['calls','Call review'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
@@ -387,6 +392,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div>}</>}
+      {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew}/>}
       {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
       {tab === 'soon' && <ComingUp pass={gate.pass} m={m} rows={all} min={p.min} q={ql} />}
       {tab === 'log' && <ChangeLog data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}

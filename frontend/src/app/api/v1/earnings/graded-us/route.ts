@@ -1672,6 +1672,12 @@ export async function GET(req: Request) {
         (row as any).guidance_absent_doc_url = g.absent_doc_url;
         (row as any).guidance_absent_doc_label = g.absent_doc_label;
       }
+      {
+        const annual=(forwards[pi] || []).find(x=>x.period==='+1y');
+        const est=streetRevenueFor(forwards[pi] || [], p.fundamentals.q_end) ?? snapshots[pi]?.revenue, actual=p.fundamentals.revenue;
+        if(annual?.end_date)(row as any).callAnnual={day:new Date().toISOString().slice(0,10),end:annual.end_date,eps:annual.eps,revenue:annual.revenue};
+        if(est!=null&&est>0&&actual!=null)(row as any).callRevenueBeat=(actual/est-1)*100;
+      }
       (row as any).guidance_figures = withEstimates(g.figures, forwards[pi] || [], {
         period_end: p.fundamentals.q_end,
         fiscal_q: g.fiscal_q ?? fq.q ?? null,
@@ -2203,6 +2209,12 @@ export async function GET(req: Request) {
           (row as any).release_url = relUrl;
         }
         dbgRow++;
+      {
+        const annual=fwdP.find(x=>x.period==='+1y');
+        const est=revEstP, actual=pr?.revenue;
+        if(annual?.end_date)(row as any).callAnnual={day:new Date().toISOString().slice(0,10),end:annual.end_date,eps:annual.eps,revenue:annual.revenue};
+        if(est!=null&&est>0&&actual!=null)(row as any).callRevenueBeat=(actual/est-1)*100;
+      }
         // PRELIM never outranks a full GAAP grade.
         if (row.tier === 'BLOCKBUSTER') row.tier = 'STRONG';
         {
