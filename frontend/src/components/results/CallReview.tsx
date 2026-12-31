@@ -179,22 +179,28 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
 }
 export default function CallReview({market,rows,version,show,isNew}:{market:BookMarket;rows:ListItem[];version:string;show:(t:string)=>void;isNew:(r:ListItem)=>boolean}){
  const [data,set]=useState<Payload|null>(null),[error,fail]=useState(''),[run,retry]=useState(0),[busy,wait]=useState(false);
+ const [direct,setDirect]=useState<{market:BookMarket;ticker:string}>();
  const [held,setHeld]=useState<Set<string>|null>(null),[owns,own]=useState('All'),[query,search]=useState(''),[focus,open]=useState(''),[group,choose]=useState(0),[sort,order]=useState(0),[asc,flip]=useState(false),[limit,more]=useState(40),[min,coverage]=useState(0),[top,grade]=useState(false),[twenty,shortlist]=useState(false);
  useEffect(()=>{
   let alive=true,seq=0;
   const refresh=async()=>{const id=++seq;const b=await readBook(market).catch(()=>null);if(alive&&id===seq)setHeld(b?.ok?new Set(b.items.map(x=>symbolKey(x.t).replace(/-/g,'.'))):null)};
   void refresh();window.addEventListener('mc:portfolio:updated',refresh);window.addEventListener('mc:vault:restored',refresh);
-  const t=new URLSearchParams(location.search).get('ticker');
-  if(t){search(t);open(t)}
+  const t=new URLSearchParams(location.search).get('ticker')?.trim().toUpperCase()||'';
+  setDirect({market,ticker:t});
+  search(t);open(t);
   return ()=>{alive=false;window.removeEventListener('mc:portfolio:updated',refresh);window.removeEventListener('mc:vault:restored',refresh)};
  },[market]);
+ // Only the original deep link is scoped. Editing or clearing the search
+ // re-enables ticker, company and sector search across the complete list.
+ const scope=direct?.market===market?direct.ticker:null;
  useEffect(()=>{
+  if(scope===null)return;
   const ctrl=new AbortController();let pending=false,at=0;
   const load=async()=>{
    if(pending||document.hidden||Date.now()-at<900000)return;
    pending=true;wait(true);
    try{
-    const res=await reviewGet('/api/v1/results-calls?market='+market,ctrl.signal,'no-cache');
+    const res=await reviewGet('/api/v1/results-calls?market='+market+(scope?'&ticker='+encodeURIComponent(scope):''),ctrl.signal,'no-cache');
     const x=await res.json();
     if(!res.ok||x?.market!==market||x.version!==version||!Array.isArray(x.rows)||!Array.isArray(x.warnings)||!x.rows.every((r:CallRow)=>typeof r?.t==='string'&&Array.isArray(r.parts)&&r.parts.length===5&&r.parts.every(p=>Number.isFinite(p?.points)&&Number.isFinite(p.available)&&p.points>=0&&p.points<=p.available&&Array.isArray(p.notes))&&Array.isArray(r.risks)&&Array.isArray(r.links)))throw Error();
     if(!ctrl.signal.aborted){set(x);fail('');at=Date.now()}
@@ -203,7 +209,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   };
   void load();const timer=setInterval(load,900000);document.addEventListener('visibilitychange',load);
   return ()=>{ctrl.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load)};
- },[market,version,run]);
+ },[market,version,run,scope]);
  const [comparable,compare]=useState(false),[factor,view]=useState(-1),[filters,toggleFilters]=useState(false),[expanded,expand]=useState(true),[includeAll,include]=useState(false);
  const current=data?.version===version&&data.market===market?data:null;
  const [bucket,setBucket]=useState('All evidence');
@@ -244,7 +250,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   requestAnimationFrame(()=>ranking.current?.querySelectorAll<HTMLButtonElement>('.cv-ticker')[position]?.focus());
  }
  const select=(i:number)=>{if(i===9&&factor!==4){switchView(4);return}order(i);flip(i===sort?!asc:false);more(40)};
- const clear=()=>{setBucket('All evidence');compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
+ const clear=()=>{setBucket('All evidence');compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');setDirect({market,ticker:''});search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
  const counts=sections.map((_,i)=>pool.filter(x=>x.flags[i]).length);
  const advanced=[min>0,includeAll,top,group!==0].filter(Boolean).length;
@@ -260,6 +266,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
    <button style={{marginLeft:'auto',background:'#3167cf',borderRadius:24,color:'white'}} disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
   </div>
   {current&&focus&&query.trim().toUpperCase()===focus&&!rows.some(r=>r.t===focus)&&<div><b>{focus} is outside this filtered results list.</b><CallLink market={market} ticker={focus} inline onRecovered={()=>retry(n=>n+1)}/></div>}
+  {busy&&current&&!scope&&<p role="status">Updating company rankings…</p>}
   {error&&<p role="alert">{error} {current?'Showing last successful review.':''} <button onClick={()=>retry(i=>i+1)}>Retry</button></p>}
   {current?.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
   {current&&<>
@@ -277,7 +284,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     return <button key={l} aria-pressed={sort===id} onClick={()=>select(id)}>{l}{sort===id?asc?' ↑':' ↓':''}</button>
    })}</div>
    <div className="cv-pills" style={{flexWrap:"wrap"}}><small>Show</small>{['All','Held','Not held'].map((l,i)=><button key={l} disabled={i>0&&!held} aria-pressed={owns===l} onClick={()=>own(l)}>{l} {i===0?filtered.length:held?i===1?owned:filtered.length-owned:'—'}</button>)}
-    <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
+    <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>{setDirect({market,ticker:''});search(e.target.value)}}/>
     {market==='IN'&&<button aria-pressed={comparable} title="Same 41 available points for sales acceleration, analyst language and management" onClick={()=>compare(!comparable)}>Compare like for like</button>}
     <button aria-pressed={twenty} onClick={()=>shortlist(!twenty)}>First 20</button>
     <button aria-pressed={group===9} onClick={()=>{choose(group===9?0:9);switchView(-1)}}>Missing calls · {counts[9]}</button>

@@ -366,6 +366,16 @@ export async function GET(req:Request){
    }))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15):[];
    return Response.json({history},{headers:{'Cache-Control':'private, no-store'}});
   }
+  // A direct company link should never wait for every ledger and document
+  // in the market. Scope all source reads, retaining the exact grade version.
+  // Never publish the single-company response in the market cache.
+  const ticker=params.get('ticker')?.trim();
+  if(ticker){
+   const rows=book.rows.filter(r=>symbolKey(r.t)===symbolKey(ticker));
+   const body=rows.length?await build({...book,rows}):
+     {market:m,version:book.v,at:new Date().toISOString(),rows:[],warnings:[]};
+   return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
+  }
   let hit=cache.get(m);
   if(!hit||hit.v!==book.v||hit.expiry<Date.now()){
    const task=build(book);
@@ -375,9 +385,7 @@ export async function GET(req:Request){
   }
   const result=await hit.task;
   if(result.warnings.length)hit.expiry=Math.min(hit.expiry,Date.now()+30000);
-  const ticker=new URL(req.url).searchParams.get('ticker');
-  const body=ticker?{...result,rows:result.rows.filter(r=>symbolKey(r.t)===symbolKey(ticker))}:result;
-  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
+  return Response.json(result,{headers:{'Cache-Control':'private, no-store'}});
  }catch{return Response.json({error:'Call evidence is unavailable. Retry shortly.'},{status:503})}
 }
 

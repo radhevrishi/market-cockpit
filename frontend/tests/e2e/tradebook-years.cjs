@@ -1,0 +1,56 @@
+// From frontend with playwright-core and esbuild. Synthetic trades, no live writes.
+const {chromium}=require('playwright-core'),esbuild=require('esbuild'),assert=require('node:assert/strict');
+(async()=>{
+const code=`import {createRoot} from 'react-dom/client';
+import Tab from './src/components/tradebook/TradebookTab';
+window.mutations=0;window.req=[];window.files=[];
+const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:109,dividends:1,gain:20,simple:.23,xirr:.24,bench:{gain:12},annualised:true});
+window.fetch=async(url,o)=>{
+ window.req.push(url);
+ const json=x=>Response.json({ok:true,...x});
+ if(url==='/api/v1/tradebook')return json({files:[]});
+ if(url.endsWith('/upload')){
+ const b=JSON.parse(o.body),duplicateFile=window.files.includes(b.file.hash);
+ if(!b.last||b.trades.length!==1||b.offset!==0||!b.uploadId)throw Error('wrong upload');
+ window.files.push(b.file.hash);
+ return json({added:duplicateFile?0:1,duplicateFile,received:1});
+ }
+ if(url.includes('analytics=1')){
+ const stale=!url.includes('force=1');
+ return json({stale,summary:{},files:[],holdings:[],tradedSymbols:[{symbol:'TEST',isin:'SYM:TEST'}],unmatchedIsins:[],ledgerPositions:[],tradeCount:1,priceDate:stale?'2024-01-01':'2026-07-01',growth:[],trailing:[],builtAt:Date.now(),byFy:[row('2025-04-01','2026-03-31'),row('2026-04-01','2026-07-01')],byYear:[row('2025-01-01','2025-12-31'),row('2026-01-01','2026-07-01')]});
+ }
+ throw Error('unexpected URL')
+};
+createRoot(document.querySelector('main')).render(<Tab holdings={[{symbol:'TEST',quantity:1,entryPrice:20}]} portfolioVersion={1} onApply={async()=>++window.mutations}/>);`;
+const js=await esbuild.build({stdin:{contents:code,resolveDir:process.cwd(),loader:'tsx'},jsx:'automatic',bundle:true,write:false});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
+try{
+for(const width of [390,1366]){
+ const p=await browser.newPage({viewport:{width,height:900}});
+ p.setDefaultTimeout(2800);const errors=[];p.on('pageerror',e=>{errors.push(String(e));console.log(e.message)});
+ await p.route('**/*',r=>r.request().url()==='https://synthetic.test/'?r.fulfill({contentType:'text/html',body:'<style>body{font:14px Arial}</style><main></main>'}):r.abort());
+ await p.goto('https://synthetic.test/');
+ await p.addScriptTag({content:js.outputFiles[0].text});
+ const upload=()=>p.locator('input[type=file]').first().setInputFiles({name:'controlled.csv',mimeType:'text/csv',buffer:Buffer.from('Symbol,ISIN,Trade Date,Exchange,Segment,Trade Type,Quantity,Price,Trade ID,Order ID\nTEST,,2025-01-01,NSE,EQ,buy,1,100,11,101')});
+ await upload();
+ const section=p.getByTestId('annual-returns');
+ try{await section.waitFor()}catch(e){console.log(await p.locator('body').innerText());throw e}
+ assert.equal(await section.locator('summary').count(),4);
+ await p.getByLabel('Full years only').check();
+ assert.equal(await section.locator('summary').count(),2);
+ for(const label of ['FY26','2025']){
+ const d=section.locator('details').filter({hasText:label}).filter({has:p.locator('summary').filter({hasText:label})});
+ await d.locator('summary').click();
+ const txt=await d.innerText();
+ for(const x of ['+20.0%','+23.0%','+24.0%','₹20 ÷ ₹100 = +20.00%','+8.0 pp'])assert(txt.includes(x),x+txt);
+ }
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.tb-year-row')].every(e=>e.scrollWidth<=e.clientWidth+1)));
+ await upload();await p.getByText(/Already uploaded/).waitFor();
+ await p.waitForFunction(()=>window.req.length===6);
+ await p.getByText(/Valuation through 2026-07-01/).waitFor();
+ const state=await p.evaluate(()=>[window.mutations,window.req.map(x=>x.split('tradebook')[1]),new Set(window.files).size]);
+ assert.deepEqual(state,[0,['','/upload','?analytics=1&force=1','/upload','?analytics=1','?analytics=1&force=1'],1]);
+ assert.deepEqual(errors,[]);console.log(width,'passed');await p.close();
+}
+}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
