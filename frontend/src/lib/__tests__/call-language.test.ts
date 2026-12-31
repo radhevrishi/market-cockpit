@@ -73,14 +73,14 @@ test('numeric context excludes analyst restatements, preserves units and include
  const docs=[make(valid,'2026-04-04'),make(question,'2026-04-04'),make(restatement,'2026-04-04'),make(long,'2026-04-05')];
  assert.deepEqual(numericGuidance(docs).map(x=>x.text),[long,valid]);
 });
-test('two comparable targets give one combined outcome and both original figures',()=>{
- const r={fd:'2026-11-01',q:'Q2 FY27',sg:20,sq:[100,100,100,100,100,120],t:'ABC'} as BookRow;
+test('two forecasts of the same result preserve both statements and score the latest once',()=>{
+ const r={fd:'2026-11-01',q:'Q2 FY27',url:'https://example.test/filing.pdf',salesBasis:'consolidated',sg:20,sq:[100,100,100,100,100,120],t:'ABC'} as BookRow;
  const previous=(day:string,value:number)=>({kind:'TRANSCRIPT',day,url:'https://example.test/'+day,rows:[{metric:'REVENUE_GROWTH',metricLabel:'Revenue growth',period:'Q2 FY27',periodKind:'QUARTER',unit:'%',currency:'INR',basis:'REPORTED',status:'NEW',low:value,high:null,quote:'Q2 FY27 consolidated revenue growth of '+value+'% YoY'}]} as Document);
  const row=reviewCall(r,'IN',[previous('2026-07-20',30),previous('2026-05-01',10)]);
  const numbers=callNumbers(row,4);
- assert.equal(numbers.score,'5 / 10');
- assert.match(numbers.detail,/1\/2/);
- assert.match(numbers.text??'',/30% target.*10% target.*20% actual/);
+ assert.equal(numbers.score,'0 / 10');
+ assert.equal(row.comparisons.length,1);assert.equal(row.targetsOnFile.length,2);
+ assert.match(numbers.text??'',/30% target.*20% actual/);
 });
 test('MENONBE management export share and previous projection stay together with no driver credit',()=>{
  const actual='But how we are seeing in reality, export has remained at 34%, 35%.';

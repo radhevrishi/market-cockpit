@@ -33,7 +33,7 @@ test('equivalent BSE viewer and canonical attachment are one document',()=>{
   assert.equal(matchesSource('IN',filing,{...extract,docUrl}),true);
 });
 
-const issuer={t:'ABC',q:'Q2 FY27',fd:'2026-10-25',sq:[100,100,100,110,110,130],sg:30,reportedSales:130} as BookRow;
+const issuer={t:'ABC',url:'https://example.test/filing.pdf',salesBasis:'consolidated',q:'Q2 FY27',fd:'2026-10-25',sq:[100,100,100,110,110,130],sg:30,reportedSales:130} as BookRow;
 const statement='Q2 FY27 consolidated revenue growth of 25% YoY';
 const guide:ExtractedGuidance={metric:'REVENUE_GROWTH',metricLabel:'Revenue growth',low:25,high:null,period:'Q2 FY27',
   periodKind:'QUARTER',unit:'%',currency:'INR',status:'NEW',basis:'REPORTED',quote:statement,confidence:1};

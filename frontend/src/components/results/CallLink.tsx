@@ -254,6 +254,11 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       <details key={'numbers:'+d.url}><summary>Read the figures in context</summary>{figures.map(passage)}</details>
      </div>}
      {!inline&&latest&&data.ledger&&<DeliveryReview {...data.ledger}/>}
+     {!inline&&!preferred&&outsideWindow&&!d.periodMismatch&&d===currentCall&&!!data.ledger?.pending.length&&
+      <section aria-label="Earlier commitments outside the scoring window">
+       <p>These earlier targets remain open. This later call is outside the scoring window.</p>
+       <DeliveryReview pending={data.ledger.pending}/>
+      </section>}
      {voices&&<section tabIndex={-1} data-reading="voices" aria-label="Management commentary">
       <div className="cr-heading"><strong>{equipment||machines?'Risks and outlook':d.kind==='TRANSCRIPT'?'From the call':'From the disclosure'}</strong>
        <span className="cr-caption">{equipment||machines?'Summarized from the transcript':'Selected passages'} · Outlook carries no delivery points</span>

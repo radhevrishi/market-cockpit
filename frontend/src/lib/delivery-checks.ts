@@ -1,9 +1,12 @@
 import {isSecondary} from './call-secondary';
-type Citation={day:string;url:string;page:number;anchor:string;pdfSha256:string};
+export type Citation={day:string;url:string;page:number;anchor:string;pdfSha256:string};
 export type CheckInput={ticker:string;fd:string;period:string;metric:string;unit:string;op:string;target:number;upper:number|null;actual:number;before:Citation;after:Citation;note:string};
 export type DeliveryCheck=NonNullable<ReturnType<typeof compareTarget>>;
-export type PendingTarget=Citation & {text:string;period:string;update?:Citation;progress?:string};
-export type Ledger={checks:DeliveryCheck[];pending:PendingTarget[]};
+export type PendingTarget=Citation & {text:string;period:string;update?:Citation;progress?:string;reason?:string;status?:string;rule?:Rule;automatic?:boolean};
+export type Rule={metric:string;unit:string;basis:string;op:string;target:number;upper:number|null};
+export type AutoCheck={metric:string;goal:string;reported:string;period:string;met:boolean;diff:number;unit:string;
+ day:string;quote:string;url:string;outcome:string;actualDay:string;actualUrl:string|null};
+export type Ledger={comparisons?:AutoCheck[];checks:DeliveryCheck[];pending:PendingTarget[]};
 
 const between=(a:string,b:string)=> (Date.parse(a)-Date.parse(b))/86400000;
 function valid(c:Citation){
@@ -18,10 +21,18 @@ export function compareTarget(row:CheckInput,ticker:string,fd:string,q:string){
   !valid(before)||!valid(after)||before.url===after.url||!(age>=35&&age<=220&&delay>=0&&delay<=30)||
   ![actual,target].every(Number.isFinite)||!row.metric||!unit)return;
  if(op==='range'?(upper==null||!Number.isFinite(upper)||upper<target):upper!==null||!['>','>=','<','<='].includes(op))return;
- const met=op==='range'?actual>=target&&actual<=upper!:op==='>'?actual>target:op==='>='?actual>=target:op==='<'?actual<target:actual<=target;
+ const met=meets({target,upper,op},actual);
+ if(unit==='milestone'){
+  if(target!==1||op!=='>='||![0,1].includes(actual))return;
+  return {...row,goal:'Complete by deadline',reported:met?'On time':'Deadline missed',met,verdict:met?'Met':'Missed'};
+ }
  const verdict=met?'Met':actual<target||actual===target&&op==='>'?'Below target':'Above target';
  const show=(v:number)=>v.toLocaleString('en-IN',{maximumFractionDigits:4});
  const suffix=(unit==='%'?'':' ')+unit;
  const goal=(upper!=null?show(target)+'–'+show(upper):op.replace('>=','≥').replace('<=','≤')+show(target))+suffix;
  return {...row,goal,reported:show(actual)+suffix,met,verdict};
+}
+
+export function meets({target,upper,op}:Pick<Rule,'target'|'upper'|'op'>,actual:number){
+ return op==='range'?upper!=null&&actual>=target&&actual<=upper:op==='>'?actual>target:op==='>='?actual>=target:op==='<'?actual<target:op==='<='&&actual<=target;
 }

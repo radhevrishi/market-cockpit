@@ -1,3 +1,5 @@
+import {automaticPromises} from './automatic-promises';
+import type {CallScan} from './call-brief';
 import type {Ledger} from './delivery-checks';
 import {isSecondary} from './call-secondary';
 import {previousQuarter} from './results-filing-precision';
@@ -7,8 +9,8 @@ import {numericGuidance} from './call-numbers';
 import type {BookMarket,BookRow} from './results-book';
 import type {ExtractedGuidance as Guide} from './guidance-docs-types';
 import type {Voice,Annual} from './call-evidence';
-export type Commitment={status?:string;quote?:string;period?:string;day:string;text:string;url:string};
-export type Document={guidanceUrl?:string;day:string;kind:string;url:string;rows:Guide[];voice?:Voice;lines?:string[];recovered?:boolean};
+export type Commitment={reason?:string;status?:string;quote?:string;period?:string;day:string;text:string;url:string};
+export type Document={statements?:CallScan['entries'];guidanceUrl?:string;day:string;kind:string;url:string;rows:Guide[];voice?:Voice;lines?:string[];recovered?:boolean};
 export const labels=['Acceleration','Beat & guide','Analysts','Management','Delivery'] as const;
 export const weights=[30,25,20,15,10] as const;
 const num=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
@@ -128,43 +130,20 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   if(m.confidence||m.risks)add(3,5,2.5+m.confidence-m.risks,m.confidence+' confidence · '+m.risks+' risk phrases');
  }
  const prior:Document[]=[];
- for(const d of byDate)if(d.kind==='TRANSCRIPT'&&!isSecondary(d.url)&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=220&&prior.every(p=>days(p.day,d.day)>40)&&prior.length<2)prior.push(d);
- const targets=prior.flatMap(d=>{const g=guide(d,0,baseAt(n-5));return g&&num(now)?[{...g,day:d.day,diff:Math.round((now-g.val)*10)/10,url:d.guidanceUrl||d.url}]:[]});
- // Strict fallback for a sourced, single company-wide quarterly YoY promise.
- if(!targets.length&&num(now)&&q){
-  for(const item of [...records].sort((a,b)=>b.day.localeCompare(a.day))){
-   if(!comparableWording(item.text,r.q)||item.quote&&!comparableWording(item.quote,r.q)||isSecondary(item.url)||item.status==='WITHDRAWN'||item.quote&&(isCallQuestion(item.quote)||/withdraw|cancel|defer|suspend|retract|no longer|standalone|segment|export|adjusted/i.test(item.quote)))continue;
-   if(!(days(r.fd,item.day)>=35&&days(r.fd,item.day)<=220)||!/^https?:\/\//i.test(item.url))continue;
-   const hit=/\bQ([1-4])\s*(FY|CY)\s*(?:20)?(\d{2})\b/i.exec(item.text);
-   const dest=quarter(hit?.[0]??null);
-   if((item.text.match(/\bQ[1-4]\b/gi)||[]).length!==1||/\b(?:cancel\w*|defer\w*|suspend\w*|revok\w*|no longer|retract\w*|delayed|discontinued)\b/i.test(item.text))continue;
-   if(!hit||dest?.index!==q.index||dest.basis!==q.basis)continue;
-   const pctHit=/\b(?:consolidated|company.wide|overall) (?:sales|revenue) growth (?:of |target |guidance )?(\d+(?:\.\d+)?)\s*%\s*(?:yoy|year.on.year)\b/i.exec(item.text);
-   if(item.period&&(!quarter(item.period)||quarter(item.period)?.index!==q.index||quarter(item.period)?.basis!==q.basis))continue;
-   if(!pctHit||item.text.split('%').length!==2||/segment|export|standalone|withdraw|adjusted|\bto\b|\?|at least/i.test(item.text))continue;
-   const val=Number(pctHit[1]);
-   if(!num(val))continue;
-   targets.push({val,day:item.day,diff:Math.round((now-val)*10)/10,quote:item.text,period:hit[0],url:item.url});
-   break;
-  }
- }
+ for(const d of byDate)if(d.kind==='TRANSCRIPT'&&!isSecondary(d.url)&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=400&&prior.every(p=>p.day!==d.day||p.url!==d.url))prior.push(d);
  const checks=ledger?.checks??[];
- const pending=ledger?.pending??[];
- if(checks.length){
-  const count=checks.length+targets.length;
-  const met=checks.filter(c=>c.met).length+targets.filter(c=>c.diff>=0).length;
-  add(4,10,10*met/count,met+'/'+count+' quarterly targets met');
-  for(const c of checks)parts[4].notes.push(c.period+' '+c.metric+' · '+c.goal+' vs '+c.reported+' · '+c.verdict);
- }else if(targets.length){
-  const hits=targets.filter(t=>t.diff>=0).length;
-  add(4,10,10*hits/targets.length,hits+'/'+targets.length+' prior revenue targets met');
-  for(const t of targets)parts[4].notes.push(t.day+' · '+t.period+' guide '+pct(t.val)+' vs actual '+pct(now!)+' · '+t.quote);
+ const {comparisons:targets,pending}=automaticPromises(r,market,prior,current,records,num(r.sg)?r.sg:null,ledger);
+ const all=[...checks,...targets];
+ if(all.length){
+  const met=all.filter(c=>c.met).length;
+  add(4,10,10*met/all.length,met+'/'+all.length+' targets met');
+  for(const c of all)parts[4].notes.push(c.period+' '+c.metric+' · '+c.goal+' vs '+c.reported+' · '+(c.met?'Met':'Missed'));
  }else if(!half&&num(e?.guide))add(4,10,5+e.guide,'Reported vs prior guidance '+pct(e.guide)+' · graded filing');
  const earned=parts.reduce((s,p)=>s+p.points,0),coverage=parts.reduce((s,p)=>s+p.available,0);
  const promises=[...(call?[call]:[]),...prior].flatMap(d=>d.voice?.milestone&&!isPastOrQuestion(d.voice.milestone)?[{day:d.day,text:d.voice.milestone}]:[]);
  const priorYoy=yoy(n-3);
  const priorDelta=num(prev)&&num(priorYoy)?Math.round((prev-priorYoy)*10)/10:null;
- const risks=[conflict?'Conflicting guidance':null,checks.some(c=>!c.met)?'Operating target missed':null,direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
+ const risks=[conflict?'Conflicting guidance':null,checks.some(c=>!c.met)?'Operating target missed':null,direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>!t.met&&t.diff>0)?'Above guidance range':targets.some(t=>!t.met)||!all.length&&num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
  const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
  const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].filter(s=>!isCallQuestion(s)).slice(0,5);
 

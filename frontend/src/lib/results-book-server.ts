@@ -311,6 +311,10 @@ export async function resultsBookJob(): Promise<{ ok: boolean; status: number; e
   for (const m of ['IN', 'US'] as const) out.push(await runBookPass(m));
   const ready=MEM.IN.answer;
   if(ready&&out[0].results>0){
+    // Independent of the page and its EMA filter. Bound network work separately
+    // so one slow exchange cannot hold the next results refresh open.
+    void import('./call-backfill').then(m=>m.refreshCallEvidence(ready))
+      .catch(()=>console.warn('[call-evidence] background pass unavailable'));
     void import('./call-ledger-reader').then(m=>m.warmLedgerSummaries(ready)).catch(()=>{});
   }
   if (out.some((r) => r.changes || r.benchWritten || r.unread)) console.log('[results-book]', JSON.stringify(out));
