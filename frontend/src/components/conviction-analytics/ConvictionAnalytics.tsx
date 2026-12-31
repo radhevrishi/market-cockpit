@@ -5,15 +5,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendControl, useTrendGate } from '@/components/conviction/Transformations';
 import { symbolKey } from '@/lib/transformation-rank';
+import { INDIA_THEMES, US_THEMES } from '@/lib/theme-universe';
 import { classifyTheme } from '@/lib/theme-classify';
 import { useThemeVerdicts } from '@/lib/theme-confluence';
 import { useDecisionsMap } from '@/components/CbMarkControl';
 import { cbMarkReader } from '@/lib/cb-decisions';
 import {
-  analyseBench, shortlist, themeQuadrant, STANCE_META, SMALL_MID_CAP,
+  analyseBench, industryLabel, shortlist, themeQuadrant, STANCE_META, SMALL_MID_CAP,
   type CaCompany, type CaMarket, type CaRow, type CaTheme, type CaStance,
 } from '@/lib/conviction-analytics';
 
+const definitions = new Map([...INDIA_THEMES, ...US_THEMES].map(theme => [theme.id, theme]));
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const pct = (v: number | null | undefined, d = 0) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`);
 const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -25,13 +27,19 @@ const h2: React.CSSProperties = { fontSize: 13, fontWeight: 900, letterSpacing: 
 function toRow(e: any, market: CaMarket, ind: Record<string, { ind?: string; sec?: string }>): Omit<CaRow, 'themeName' | 'themeEmoji' | 'tracked' | 'tape' | 'mark'> {
   const t = tickerOf(e.ticker);
   const x = ind[t] || {};
-  const sector = e.sector || x.sec || null;
-  const industry = e.industry || x.ind || null;
+  const sector = industryLabel(e.sector) || industryLabel(x.sec) || null;
+  const industry = industryLabel(e.industry) || industryLabel(x.ind) || null;
+  const region = market === 'US' ? 'us' : 'india';
+  const theme = classifyTheme(sector, industry, region, t, e.company);
+  // A symbol can exist on two exchanges. Do not apply a ticker override from
+  // the other market when the local sector or industry points elsewhere.
+  const themeId = theme && !theme.startsWith(market === 'US' ? 'us-' : 'in-')
+    ? classifyTheme(sector, industry, region, null, e.company) : theme;
   const roce = market === 'US' ? num(e.roce?.pct) ?? num(e.roce) : num(e.roce);
   const cfo = market === 'US' ? num(e.cfo_to_pat_ratio) : (Array.isArray(e.annual_cfo_pat) ? num(e.annual_cfo_pat[e.annual_cfo_pat.length - 1]) : null);
   return {
     ticker: t, company: String(e.company || t), market,
-    themeId: classifyTheme(sector, industry, market === 'US' ? 'us' : 'india', t, e.company) ?? null,
+    themeId,
     industry: industry || sector || null,
     tier: e.tier, engineScore: num(e.composite_score),
     salesYoY: num(e.sales_yoy_pct), profitYoY: num(e.net_profit_yoy_pct), epsYoY: num(e.eps_yoy_pct),
@@ -58,6 +66,9 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
   const decisions = useDecisionsMap();
   const markOf = useMemo(() => cbMarkReader(decisions, market), [decisions, market]);
   const [ind, setInd] = useState<Record<string, { ind?: string; sec?: string }>>({});
+  const [feed, setFeed] = useState<'loading'|'partial'|'ready'>('loading');
+  const [attempt, retry] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   const [smallMid, setSmallMid] = useState(true);
   const [days, setDays] = useState<number | null>(null);
   const [hideRejected, setHideRejected] = useState(true);
@@ -81,34 +92,37 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
   useEffect(() => {
     if (!tickersKey) return;
     const controller = new AbortController();
+    setFeed('loading');
     const list = tickersKey.split(',');
     // The screener accepts at most 400 symbols. Fetch every batch so changing
     // the EMA filter does not move names into or out of an unclassified tail.
     const batches = Array.from({length: Math.ceil(list.length / 300)}, (_,i) => list.slice(i * 300, (i+1) * 300));
     void Promise.all(batches.map(async batch => {
       try {
-        const res = await fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(batch.join(','))}`, {signal: controller.signal});
+        const res = await fetch(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(batch.join(','))}`, {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)])});
         const data = res.ok ? await res.json() : null;
-        return Array.isArray(data?.rows) ? data.rows : [];
-      } catch { return []; }
+        return Array.isArray(data?.rows) && (!data.market || data.market === market) ? data.rows : null;
+      } catch { return null; }
     })).then(parts => {
       if (controller.signal.aborted) return;
       const fields: Record<string, { ind?: string; sec?: string }> = {};
       for (const r of parts.flat()) if (r?.t) fields[tickerOf(r.t)] = { ind:r.ind, sec:r.sec };
       setInd(fields);
+      setFeed(parts.includes(null) ? 'partial' : 'ready');
     });
     return () => controller.abort();
-  }, [tickersKey, market]);
+  }, [tickersKey, market, attempt]);
 
   const today = istToday();
   const rows: CaRow[] = useMemo(() => latest.filter(e => gate.pass(tickerOf(e.ticker))).map((e) => {
     const r = toRow(e, market, ind);
     const tv = r.themeId ? byId.get(r.themeId) : undefined;
+    const definition = r.themeId ? definitions.get(r.themeId) : undefined;
     const st = markOf(r.ticker).decision?.status ?? null;
     return {
       ...r,
-      themeName: tv?.name || (r.themeId ? r.themeId.replace(/[-_]/g, ' ') : (r.industry || 'Unclassified')),
-      themeEmoji: tv?.emoji || (r.themeId ? '◆' : '·'), tracked: !!r.themeId, tape: tv?.verdict ?? null,
+      themeName: tv?.name || definition?.name || (r.themeId ? r.themeId.replace(/[-_]/g, ' ') : (r.industry || 'Unclassified')),
+      themeEmoji: tv?.emoji || definition?.emoji || (r.themeId ? '◆' : '·'), tracked: !!r.themeId, tape: tv?.verdict ?? null,
       mark: st,
     };
   }).filter((r) => (days == null || !r.filingDate || (Date.parse(today) - Date.parse(r.filingDate)) / 86_400_000 <= days)
@@ -121,6 +135,16 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
   const themesShown = activeStance ? a.themes.filter(t => t.stance === activeStance) : a.themes;
   const selected = a.themes.find(t => t.key === themeSel);
   const compShown = selected?.companies ?? a.companies;
+  // A filtered-out theme must not silently reselect itself when the user
+  // broadens the bench again. Reset only selections that no longer exist.
+  useEffect(() => {
+    if (themeSel && !selected) setThemeSel(null);
+    if (stanceSel && !activeStance) setStanceSel(null);
+    if (openTheme && !a.themes.some(t => t.key === openTheme)) setOpenTheme(null);
+  }, [themeSel, selected, stanceSel, activeStance, openTheme, a.themes]);
+  const mapped = rows.filter(r => r.themeId).length;
+  const unclassified = rows.length - a.themes.reduce((sum,t) => sum + t.n, 0);
+  const withVerdict = rows.filter(r => !!r.tape).length;
   const checking = gate.enabled && !gate.data;
   const capWord = market === 'US' ? '$10B' : '₹25,000 Cr';
   const fmtCap = (v: number | null) => (v == null ? '—' : market === 'US' ? (v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`) : `₹${Math.round(v).toLocaleString('en-IN')} Cr`);
@@ -146,6 +170,12 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
        : checking ? <div role="status" style={card}>{gate.failed ? 'Turn off the EMA filter to analyse this bench without price data.' : 'Waiting for the EMA snapshot…'}</div>
        : !rows.length ? <div role="status" style={card}>No companies pass these filters. {gate.enabled && 'Untick Above 200 EMA to include lower prices and unverified names.'}</div>
        : <>
+      <div style={{fontSize:12, color:C.dim, display:'flex', alignItems:'center', flexWrap:'wrap', gap:'4px 12px'}} aria-label="Classification coverage">
+        <span><b>Theme coverage</b> · {mapped} mapped · {rows.length - mapped - unclassified} grouped by industry · {unclassified} unclassified</span>
+        {feed === 'loading' && <span role="status">Checking industries…</span>}
+        {feed === 'partial' && <span role="alert">Some industry data failed to load. <button type="button" style={chip(false)} onClick={() => retry(i => i + 1)}>Retry industries</button></span>}
+        {!!unclassified && <span>Unclassified names appear only in company results and overall statistics.</span>}
+      </div>
       {/* summary strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
         {[
@@ -153,8 +183,8 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
           { k: 'Themes', v: a.summary.themes, sub: `${stanceCount('LEAD')} leading · ${stanceCount('EMERGING')} emerging` },
           { k: 'Median sales', v: pct(a.summary.salesMed), sub: `profit ${pct(a.summary.profitMed)}` },
           { k: 'Median P/E', v: a.summary.peMed == null ? '—' : Math.round(a.summary.peMed), sub: 'profitable names' },
-          { k: 'Tape agrees', v: a.summary.aligned, sub: `${a.summary.against} against${tapeLoading ? ' · loading board…' : ''}` },
-          { k: 'Biggest theme', v: `${Math.round(a.summary.topThemeShare * 100)}%`, sub: 'of filtered companies', warn: a.summary.topThemeShare >= 0.3 },
+          { k: 'Rotation agrees', v: withVerdict ? a.summary.aligned : '—', sub: tapeLoading ? 'Loading rotation data…' : withVerdict ? `${a.summary.against} against · ${withVerdict} assessed` : 'No rotation verdicts' },
+          { k: 'Biggest theme', v: a.summary.themes ? `${Math.round(a.summary.topThemeShare * 100)}%` : '—', sub: 'of filtered companies', warn: a.summary.topThemeShare >= 0.3 },
         ].map((x) => (
           <div key={x.k} style={{ ...card, padding: 10 }}>
             <div style={{ fontSize: 11, fontWeight: 800, color: C.faint, textTransform: 'uppercase' }}>{x.k}</div>
@@ -168,7 +198,7 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
       <div style={card}>
         <h2 style={h2}>Where to concentrate research</h2>
         <div style={{ fontSize: 12, color: C.dim, marginBottom: 8 }}>Leading and emerging themes, the best two or three names in each (rejected names left out). A theme cap stops one theme dominating — themes turn together. A research order, not a recommendation.</div>
-        {sl.length === 0 ? <div style={{ fontSize: 13, color: C.dim }}>No theme qualifies as leading or emerging yet — the bench is a set of company stories. Judge each name on its own filing, and keep positions small.</div> : (
+        {sl.length === 0 ? <div style={{ fontSize: 13, color: C.dim }}>No research shortlist for these filters. Check individual filings and the theme coverage above.</div> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
             {sl.map(({ theme: t, picks, cap }) => (
               <div key={t.key} style={{ border: `1px solid ${STANCE_META[t.stance].color}55`, borderRadius: 8, padding: 10, background: `${STANCE_META[t.stance].color}08` }}>
@@ -199,6 +229,7 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
           ))}
         </div>
         <div style={{ overflowX: 'auto' }}>
+          {!themesShown.length && <p>No classified groups under these filters.</p>}
           <table aria-label="Themes, ranked" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead><tr style={{ textAlign: 'left', color: C.faint, fontSize: 11, textTransform: 'uppercase' }}>
               {['Theme', 'Stance', 'Score', 'Names', 'Sales', 'Profit', 'Margins up', 'ROCE', 'Cash-backed', 'P/E', 'PEG', 'Since results', 'Tape', 'Best names'].map((h) => <th key={h} style={{ padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>{h}</th>)}
@@ -231,17 +262,18 @@ export function ConvictionAnalyticsPanel({ market, entries, gate }: Bench & { ga
       <div style={card}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
           <h2 style={{ ...h2, margin: 0 }}>Companies, ranked {selected ? `· ${selected.name}` : ''}</h2>
+          <span style={{ fontSize:12, color:C.dim }}>{compShown.length} {compShown.length === 1 ? 'company' : 'companies'} · EMA gap shows the distance from the 200-day EMA.</span>
           {selected && <button type="button" style={chip(true)} onClick={() => setThemeSel(null)}>show all ✕</button>}
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table aria-label="Companies, ranked" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead><tr style={{ textAlign: 'left', color: C.faint, fontSize: 11, textTransform: 'uppercase' }}>
-              {['#', 'Company', 'Theme', 'Score', 'Grade', 'Sales', 'Profit', 'Margin Δ', 'ROCE', 'P/E', 'PEG', 'Since results', 'Size', 'Why'].map((h) => <th key={h} style={{ padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>{h}</th>)}
+              {['#', 'Company', 'EMA gap', 'Theme', 'Score', 'Grade', 'Sales', 'Profit', 'Margin Δ', 'ROCE', 'P/E', 'PEG', 'Since results', 'Size', 'Why'].map((h) => <th key={h} style={{ padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>{h}</th>)}
             </tr></thead>
-            <tbody>{compShown.slice(0, 80).map((c, i) => <CompanyRow key={c.ticker} c={c} i={i} fmtCap={fmtCap} />)}</tbody>
+            <tbody>{compShown.slice(0, expanded ? compShown.length : 80).map((c, i) => <CompanyRow key={c.ticker} c={c} gap={gate.data?.by.get(c.ticker)} i={i} fmtCap={fmtCap} />)}</tbody>
           </table>
         </div>
-        {compShown.length > 80 && <div style={{ fontSize: 11, color: C.faint, marginTop: 6 }}>Top 80 of {compShown.length} shown.</div>}
+        {compShown.length > 80 && <button type="button" aria-expanded={expanded} style={{...chip(expanded),marginTop:8}} onClick={() => setExpanded(v => !v)}>{expanded ? 'Show top 80' : 'Show all '+compShown.length+' companies'}</button>}
       </div>
 
       {/* risks + discipline */}
@@ -302,7 +334,7 @@ function ThemeRow({ t, open, onOpen, onPick, picked }: { t: CaTheme; open: boole
   );
 }
 
-function CompanyRow({ c, i, fmtCap }: { c: CaCompany; i: number; fmtCap: (v: number | null) => string }) {
+function CompanyRow({ c, i, gap, fmtCap }: { c: CaCompany; i: number; gap?: number; fmtCap: (v: number | null) => string }) {
   const [open, setOpen] = useState(false);
   const td: React.CSSProperties = { padding: '6px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
   const dm = c.opm != null && c.opmPrev != null ? c.opm - c.opmPrev : null;
@@ -312,6 +344,9 @@ function CompanyRow({ c, i, fmtCap }: { c: CaCompany; i: number; fmtCap: (v: num
       <tr onClick={() => setOpen((v) => !v)} style={{ cursor: 'pointer', opacity: c.mark === 'REJECTED' ? 0.5 : 1 }}>
         <td style={{ ...td, color: C.faint }}>{i + 1}</td>
         <td style={td}><b>{c.ticker}</b> <span style={{ color: C.faint }}>{c.company.slice(0, 28)}</span>{c.mark && c.mark !== 'NEUTRAL' && <span style={{ marginLeft: 4, fontSize: 10, fontWeight: 800, color: c.mark === 'BUY' ? C.green : c.mark === 'REJECTED' ? C.red : C.cyan }}>{c.mark}</span>}</td>
+        <td style={{ ...td, color: gap == null ? C.faint : gap > 0 ? C.green : C.dim, fontWeight:700 }}>
+          {gap == null ? 'Unverified' : gap === 0 ? 'At EMA' : Math.abs(gap) < .05 ? (gap > 0 ? '<0.05% above' : '<0.05% below') : pct(gap, 1)}
+        </td>
         <td style={{ ...td, color: C.dim }}>{c.themeEmoji} {c.themeName}</td>
         <td style={td}><b style={{ color: sc }}>{c.score}</b></td>
         <td style={{ ...td, fontSize: 11, fontWeight: 800, color: c.tier === 'BLOCKBUSTER' ? C.amber : C.green }}>{c.tier}</td>
@@ -326,7 +361,7 @@ function CompanyRow({ c, i, fmtCap }: { c: CaCompany; i: number; fmtCap: (v: num
         <td style={{ ...td, color: C.faint }}>{open ? '▲' : `${c.plus.length}+ ${c.minus.length}−`}</td>
       </tr>
       {open && (
-        <tr><td colSpan={14} style={{ padding: '8px 12px', background: C.bg2, fontSize: 12.5 }}>
+        <tr><td colSpan={15} style={{ padding: '8px 12px', background: C.bg2, fontSize: 12.5 }}>
           {c.plus.map((p) => <div key={p} style={{ color: C.green }}>+ {p}</div>)}
           {c.minus.map((p) => <div key={p} style={{ color: C.red }}>− {p}</div>)}
           {c.filingDate && <div style={{ color: C.faint, marginTop: 4 }}>results filed {c.filingDate}{c.industry ? ` · ${c.industry}` : ''}</div>}

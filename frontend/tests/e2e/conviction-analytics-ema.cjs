@@ -4,8 +4,6 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const esbuild = require('esbuild');
 const mocks = {
-  'theme-classify': 'export const classifyTheme=()=>null',
-  'theme-confluence': 'export const useThemeVerdicts=()=>({byId:new Map(),loading:false})',
   'cb-decisions': "export const cbMarkReader=()=>t=>({decision:t==='SKIP'?{status:'REJECTED'}:null})",
   CbMarkControl: 'export const useDecisionsMap=()=>({})',
   useAskScope: 'export const useAskScope=()=>{}',
@@ -19,12 +17,16 @@ const US=({entries})=>{
   const gate=useTrendGate('US');
   return <ConvictionAnalyticsPanel market="US" entries={entries} gate={gate}/>;
 };
-window.mount=(market)=>{
+window.leave=()=>root.render(<main>Bench</main>);
+window.mount=(market,real=false)=>{
+  const us=market==='US';
   const today=new Date().toISOString().slice(0,10);
   const row=(ticker,industry='',extras={})=>({ticker,industry,company:ticker+' Ltd',filing_date:today,tier:'STRONG',
     sales_yoy_pct:40,net_profit_yoy_pct:60,opm_pct:20,opm_prev_pct:15,pe:20,roce:28,
     annual_cfo_pat:[1.1],cfo_to_pat_ratio:1.1,market_cap_cr:1000,market_cap_musd:300,...extras});
-  const entries=[row('A@2024','Old',{filing_date:'2024-01-03',sales_yoy_pct:-94}),row(market==='IN'?'NSE:A.NS':'NASDAQ:A','Solar'),
+  const names=us?['NVDA','AMD','AVGO']:['MENONBE','SSWL','LUMAXIND'];
+  const entries=real?[...names.map(t=>row(t)),row(us?'MSFT':'BSE','',{sector:us?'IT':'Capital Markets'}),
+    row('EQUAL'),row('UNKNOWN'),row('DOWN')]:[row('A@2024','Old',{filing_date:'2024-01-03',sales_yoy_pct:-94}),row(market==='IN'?'NSE:A.NS':'NASDAQ:A','Solar'),
     row('B','Solar'), row('C','Solar'), row('DOWN','Hidden',{move_pct:95}),row('EQUAL','Hidden'),
     row('UNKNOWN','Hidden'),row('BAD','Hidden'),row('SKIP','Solar'),row('LARGE','Solar',{market_cap_cr:50000,market_cap_musd:50000}),
     ...Array.from({length:401},(_,i)=>row('Q'+i,'Archive',{market_cap_cr:50000,market_cap_musd:50000})),row('ZZZ')];
@@ -47,7 +49,7 @@ async function run() {
     for(const market of ['IN','US']) for(const width of [390,1366]) {
       const page=await browser.newPage({viewport:{width,height:900}});
       const errors=[],batches=[];
-      let attempt=0;
+      let attempt=0,real=false,industryAttempts=0;
       page.setDefaultTimeout(7500);
       page.on('pageerror', e=>errors.push(String(e)));
       await page.route('**/*',async r=>{
@@ -57,10 +59,17 @@ async function run() {
           if (width===390 && attempt===1) return r.fulfill({status:404,json:{}});
           return r.fulfill({json:{market,at:'2026-12-30',rows:[
             ['A',105,100],['B',120,100],['C',110,100],['ZZZ',115,100],['SKIP',110,100],['LARGE',110,100],
-            ['DOWN',99,100],['EQUAL',100,100],['BAD',1,null]
+            ['DOWN',99,100],['EQUAL',100,100],['BAD',1,null],
+            ['MENONBE',188,160],['SSWL',201,200],['LUMAXIND',3000,2500],['BSE',2600,2500],
+            ['NVDA',188,160],['AMD',201,200],['AVGO',300,250],['MSFT',520,500]
           ]}});
         }
+        if (url.pathname==='/api/market/theme-rotation') {
+          return r.fulfill({json:{themes:[market==='US'?{id:'us-semis',name:'Semiconductors',emoji:'🔩',verdict:'BUY'}:{id:'in-auto',name:'Auto / EV',emoji:'🚗',verdict:'BUY'}]}});
+        }
         if (url.pathname==='/api/v1/stock-screener') {
+          if (real && industryAttempts++===0) return r.fulfill({status:503,json:{}});
+          if (real) return r.fulfill({json:{market,rows:(market==='US'?['NVDA','AMD','AVGO']:['MENONBE','SSWL','LUMAXIND']).map(t=>({t,ind:market==='US'?'Semiconductors':'Auto Parts'}))}});
           const tickers=url.searchParams.get('tickers').split(',');
           batches.push(tickers);
           return r.fulfill({json:{market,rows:tickers.map(t=>({t,ind:t==='ZZZ'?'Tail industry':'Other'}))}});
@@ -92,7 +101,7 @@ async function run() {
       assert.equal(await checkbox.count(),1);
       const filtered=await panel.innerText();
       assert.doesNotMatch(filtered,/DOWN|UNKNOWN|EQUAL|LARGE|SKIP|Old|Hidden|A@2024/);
-      assert.match(filtered,/Solar \(3\)/);
+      assert.match(filtered,/(?:Solar \/ Clean|Renewables \/ Green) \(3\)/);
       assert.match(filtered,/cap this theme/);
       await checkbox.uncheck();
       await panel.getByText('8 of 411 companies after filters',{exact:true}).waitFor();
@@ -112,6 +121,34 @@ async function run() {
       await panel.getByText('6 of 411 companies after filters',{exact:true}).waitFor();
       assert.equal(attempt,width===390?2:1);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow');
+      await checkbox.uncheck();
+      await panel.getByRole('button',{name:'Show all 411 companies'}).click();
+      assert.equal(await companies.locator('tbody tr').count(),411);
+      await page.evaluate(()=>window.leave());
+      await panel.waitFor({state:'detached'});
+      real=true;
+      await page.evaluate(m=>window.mount(m,true),market);
+      await panel.getByRole('button',{name:'Retry industries'}).waitFor();
+      assert.equal(await checkbox.isChecked(),false,'same market navigation should keep the selected EMA switch');
+      await panel.getByRole('button',{name:'Retry industries'}).click();
+      await panel.getByText(/4 mapped · 0 grouped by industry · 3 unclassified/).waitFor();
+      assert.equal(await themes.locator('tbody tr').count(),2);
+      assert.equal(await companies.locator('tbody tr').count(),7);
+      const label=market==='US'?'Semiconductors':'Auto / EV';
+      const chart=panel.getByText(new RegExp(label+' .*3.*')).first();
+      await chart.waitFor();
+      assert(!(await themes.innerText()).includes('Unclassified'));
+      const details=await companies.innerText();
+      for(const value of ['+17.5%','+0.5%','+20.0%','At EMA','Unverified','-1.0%'])assert(details.includes(value),value);
+      await checkbox.check();
+      await panel.getByText('4 of 7 companies after filters',{exact:true}).waitFor();
+      assert.equal(await companies.locator('tbody tr').count(),4);
+      assert.equal(await themes.locator('tbody tr').count(),2);
+      await panel.getByText(/4 mapped · 0 grouped by industry · 0 unclassified/).waitFor();
+      await themes.locator('tbody tr').filter({hasText:label}).getByRole('button').click();
+      assert.equal(await companies.locator('tbody tr').count(),3);
+      assert(!/EQUAL|UNKNOWN|DOWN|Unverified/.test(await companies.innerText()));
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'real-data layout overflow');
       assert.deepEqual(errors,[]);
       console.log(market,width,'EMA gate, latest filing, 411 names, recovery, filters, rankings, quadrants, shortlist and risks passed');
       await page.close();
