@@ -28,7 +28,9 @@ function isRisk(text:string) {
   .replace(/\b(?:credit costs?|cost of (?:deposits?|funds)|deposit costs?|cost[-‑ ]to[-‑ ](?:assets|income)|[gn]npas?)(?: ratio)?(?: (?:was |at |was at )?[\d.]+%,?)? (?:has |have )?declin(?:ed|ing)\b/gi,'')
   .replace(/\bdecline in (?:deposit costs?|credit costs?|[gn]npas?|cost of (?:deposits?|funds))\b/gi,'')
   .replace(/\b(?:net debt|debt|borrowings|interest costs?|finance costs?) (?:has |have )?declined\b/gi,'')
-  .replace(/\b(?:no|without) (?:any )?(?:delays?|cancellations?)\b/gi,'');
+  .replace(/\b(?:no|without) (?:any )?(?:delays?|cancellations?)\b/gi,'')
+  .replace(/\b(?:without further delay|no postponement|will not (?:come under|face) pressure)\b/gi,'')
+  .replace(/\b(?:no|none of them are (?:facing (?:any )?)?|don['’]t see any |should not have any )\s*(?:substantial risk (?:in terms )?of (?:any )?)?delay(?:ed|s)?\b/gi,'');
  return concern.test(rest)||disputedOrder(rest);
 }
 // Distinguish a direct description of export momentum embedded in an
@@ -48,7 +50,7 @@ function companyTurns(input:string,transcript:boolean){
   .map(m=>m[1].trim().toLowerCase());
  return parsed.turns.filter(t=>{
   const name=t.speaker.toLowerCase().replace(/^(?:mr|mrs|ms|dr)\.? /,'');
-  return t.role==='MANAGEMENT' && !introduced.some(n=>n===name||n.startsWith(name+' '));
+  return t.role==='MANAGEMENT' && name!=='analyst'&&!/\blimited$|^ajcon ?global$/i.test(name) && !introduced.some(n=>n===name||n.startsWith(name+' '));
  }).map(t=>({body:input.slice(t.start,t.end),start:t.start,speaker:t.speaker}));
 }
 function* sentences(body:string) {
@@ -67,8 +69,8 @@ export function scanCall(raw:string,transcript=true):CallScan{
  // Preserve offsets when suppressing it and honor the name before a job title.
  const input=raw.slice(0,patternLimit)
   .replace(/^[ \t]*(?:Regd\.? Off(?:ice)?\.?|Email)\s*:[^\r\n]*/gim,line=>' '.repeat(line.length))
-  .replace(/^([\w. ]{3,42}) +[-–] +(?:MD|CEO|CFO|ED|Head of Investor Relations)\b[^:\n]{0,88}:/gim,
-   (line,name:string)=>name+':'+' '.repeat(line.length-name.length-1));
+  .replace(/^[\t \uF02D\f-]*(?:Mr\.? +)?([\w. ]{3,42}) +[-–] +(?:Chief Financial Officer|(?:Co-)?Founder|Chairman, State Bank|MD|CEO|CFO|ED|Head of Investor Relations)\b[^:\n]{0,88}:/gim,
+   (line,name:string)=>(name.trim().replace(/\b([A-Z])\.([A-Z])\./g,'$1$2')+':').padEnd(line.length));
  const turns=companyTurns(input,transcript);
  const seen=new Set<string>(),hits:Entry[]=[];
  const contrasts:Entry[]=[];
@@ -85,13 +87,15 @@ export function scanCall(raw:string,transcript=true):CallScan{
   if(input.length<raw.length && turn.start+at+line.length===input.length)continue;
   const text=line.trim().replace(/\s+/g,' ');
   if(text.length>900){limited=true;continue;}
-  if(text.length<10||seen.has(text)||question.test(text))continue;
+  if(text.length<10||seen.has(text)||question.test(text)||/\b(?:used to project|previously projected|were projecting|we had guided)\b/i.test(text))continue;
   seen.add(text);
   // A past expectation belongs beside the actual, never under new guidance.
   if(contrasts.some(x=>x.text.includes(text))||/\b(?:we had (?:predicted|expected|forecast|guided)|if you check our competitors|not like if|quality getting missed out)\b/i.test(text))continue;
   const observed=new Set<number>();
   const risk=isRisk(text);
-  const plan=future.test(text.replace(dateMay,'').replace(/\b(?:if you (?:see|look at)|would like to (?:tell|say|add))\b/gi,''));
+  if(/\b(?:without further delay|last year, you would recollect|we used to project)\b/i.test(text))continue;
+  const currentMix=/\b(?:we are at that steady state now|at present, the segment-wise revenue)\b/i.test(text);
+  const plan=!currentMix&&future.test(text.replace(dateMay,'').replace(/\b(?:if you (?:see|look at)|would like to (?:tell|say|add))\b/gi,''));
   const unsupported=uncertain.test(text.replace(/\(year not stated\)/gi,''));
   const momentum=!risk && !unsupported && exportMomentum(text);
   const ids=risk||plan||unsupported?[]:classify(text,observed).patterns;
@@ -107,7 +111,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
   if(ids.includes(7)&&/\b(?:acres?|hectares?|land|plot|parcel|property|real estate)\b/i.test(text))ids.splice(ids.indexOf(7),1);
   const topic=categories.find(([,re])=>re.test(text))?.[0];
   const tail=turn.start+at>=figuresLimit;
-  const highlight=figure.test(text)&&(topic||plan);
+  const highlight=figure.test(text)&&(topic||plan||currentMix);
   if(!ids.length&&!observed.size&&!risk&&(tail || !highlight && !(plan&&topic==='Execution')))continue;
   hits.push({text,ids,stages:[...observed],topic:topic??'Business update',speaker:turn.speaker,
    kind:risk?'Risk':plan?'Outlook':turn.speaker&&!unsupported?'Reported':'Excerpt'});
@@ -133,16 +137,16 @@ export function scanCall(raw:string,transcript=true):CallScan{
 
 // Quote a complete measured change or level, not just the first number
 // in a range. Keep scope and units, including the basis of liquid balances.
-const metric=String.raw`(?:(?:adjusted|consolidated|standalone|reported|net|gross|organic|export|domestic|international|operating|total|diluted|basic|core)\s+)*(?:operating margin|EBITDA|EBIT|PBT|PAT|EPS|earnings per share|sales|turnover|revenue(?: from operations)?|profit(?: after tax| before tax)?|ROCE|ROE|operating cash flow|free cash flow|net debt|order book|capacity utili[sz]ation)(?:\s+margins?)?`;
+const metric=String.raw`(?:(?:adjusted|consolidated|standalone|reported|net|gross|organic|export|domestic|international|operating|total|diluted|basic|core)\s+)*(?:operating margin|EBITDA|EBIT|PBT|PAT|EPS|earnings per share|sales|average daily turnover|turnover|revenue(?: from operations)?|profit(?: after tax| before tax)?|ROCE|ROE|operating cash flow|free cash flow|net debt|order book|capacity utili[sz]ation)(?:\s+margins?)?`;
 const cash=String.raw`cash (?:(?:and|&) (?:bank balances?|cash equivalents?))(?: including mutual funds)?`;
 const change=String.raw`(?:(?:has |have )?(?:increased|grew|climbed|rose|fell|declined|expanded|contracted|reduced|improved|up|down) (?:by |to )?|by |(?:also )?has\s*-*\s*there is a growth of |(?:was|were|is|stood at|came in at|amounted to|reached|of) )`;
-const amount=String.raw`(?:INR|Rs\.?|₹|USD|\$)\s*[-+]?\d[\d,]*(?:\.\d+)?(?:\s*(?:crores?|cr|lakhs?|lacs?|million|billion|mn|bn)\b(?:[- ]+plus)?)?`;
+const amount=String.raw`(?:INR|Rs\.?|₹|USD|\$)\s*[-+]?\d[\d,]*(?:\.\d+)?(?:\s*(?:(?:lakhs?|lacs?)\s+(?:crores?|cr)|crores?|cr|lakhs?|lacs?|million|billion|trillion|mn|bn)\b(?:[- ]+plus)?)?`;
 const rate=String.raw`[-+]?\d+(?:\.\d+)?\s*(?:%|bps\b|basis points?\b|percentage points?\b)`;
 const basis=String.raw`(?:\s+(?:y[- ]?o[- ]?y|q[- ]?o[- ]?q|year[- ](?:over|on)[- ]year|sequentially|over last year)\b)?`;
 const phrase=new RegExp(String.raw`\b(?:${metric}|${cash})\s+${change}(?:${rate}|${amount})${basis}`,'gi');
 export function financialPhrases(text:string){
  if(question.test(text)||uncertain.test(text.replace(/\(year not stated\)/gi,''))||future.test(text.replace(dateMay,'').replace(/\bif you (?:see|look at)\b/gi,''))||
-    /\b(?:segment|division|subsidiary|constant currency|pro forma|excluding|restated|prior guidance|approximately|roughly|about|between|at least|up to)\b/i.test(text))return [];
+    /\b(?:segment|division|subsidiary|market share|business|vertical|would have|export API|domestic branded|standalone financial|constant currency|pro forma|excluding|restated|prior guidance|approximately|roughly|about|between|at least|up to)\b/i.test(text))return [];
  const phrases:string[]=[];
  const quarterIncome=text.match(/\btotal income of the company for this quarter has a growth of \d+(?:\.\d+)?% over last year same quarter\b/i);
  if(quarterIncome)phrases.push(quarterIncome[0]);
@@ -151,6 +155,7 @@ export function financialPhrases(text:string){
   // reported a revenue of …”. Keep the full passage with its scope.
   if(/^revenue of\b/i.test(m[0])&&m.index!>0)continue;
   const rest=text.slice(m.index!+m[0].length);
+  if(/^\s*(?:crores?|lakhs?|lacs?|billion|trillion|million|thousand|hundred|tn|bn|mn|cr)\b/i.test(rest))continue;
   if(/^\s*(?:[-–—/]|to\s+(?:[\d₹$]|Rs|INR|USD)|through\b|and\s+\d|or\s+\d|per\s+(?:unit|tonne)|compared to\b|versus\b|vs\.?\s|from\s+(?:\d|INR|Rs|USD|₹|\$))/i.test(rest))continue;
   if(/\bby\s+\d/i.test(m[0])&&!/\b(?:increased|grew|climbed|rose|fell|declined|expanded|contracted|reduced|improved|up|down) by\b/i.test(m[0])){
    // Shorthand such as Menon's “PBT by 123%” inherits direction only
@@ -159,6 +164,21 @@ export function financialPhrases(text:string){
   }
   phrases.push(m[0]);
  }
+ return phrases;
+}
+
+// Only shorten sentences where the first phrase starts with the metric,
+// retaining the complete sentence if a geography, division, ratio or customer
+// would be lost. This also guards the comparison against the company result.
+export function headlineFigures(text:string){
+ if(/\b(?:six months|first half|half year|H[12](?:\s*FY)?\s*\d*|[12]HFY\d+|segment|domestic|geograph\w*|division|market share|customers?|region\w*|clients?|subsidiar\w*|standalone|excluding|would have|business|vertical|unit|portfolio|for the year)\b/i.test(text))return [];
+ const phrases=financialPhrases(text);
+ if(!phrases.length)return [];
+ if(/^total income of the company for this quarter/i.test(phrases[0]))return phrases;
+ const start=text.indexOf(phrases[0]);
+ if(start<0||!/^(?:(?:our|the|consolidated|reported|net|gross)\s+)*$/i.test(text.slice(0,start)))return [];
+ if(phrases.length>1&&!/^EBITDA (?:has )?increased by [\d.]+% then PBT by [\d.]+%, PAT by [\d.]+%/i.test(text))return [];
+ if(phrases.length===1&&!/^[.!\s]*$/.test(text.slice(start+phrases[0].length)))return [];
  return phrases;
 }
 

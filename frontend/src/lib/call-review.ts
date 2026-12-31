@@ -1,3 +1,4 @@
+import {previousQuarter} from './results-filing-precision';
 import {trackingRecords} from './promise-review';
 import {isCallQuestion} from './call-brief';
 import {numericGuidance} from './call-numbers';
@@ -54,7 +55,9 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  }
  const series=r.sq??[],n=series.length;
  const yoy=(i:number)=>{const a=series[i],b=series[i-4];return num(a)&&num(b)&&a>0&&b>0?Math.round(1000*(a/b-1))/10:null};
- const prev=yoy(n-2),now=num(r.sg)?r.sg:yoy(n-1);
+ const feedPrev=yoy(n-2);
+ const prev=r.filingPrecision&&r.t===r.filingPrecision.ticker&&market===r.filingPrecision.market&&r.fd===r.filingPrecision.filed
+   ?previousQuarter.sales.yoy:feedPrev,now=num(r.sg)?r.sg:yoy(n-1);
  const delta=num(now)&&num(prev)?Math.round((now-prev)*10)/10:null;
  const byDate=[...docs].sort((a,b)=>b.day.localeCompare(a.day));
  const current=byDate.filter(d=>days(d.day,r.fd)>=0&&days(d.day,r.fd)<=30);
@@ -157,7 +160,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  ];
  const hasVoice=!!(a||m);
  const original=r.filingPrecision?.graded.sg;
- const originalDelta=num(original)&&num(prev)?Math.round((original-prev)*10)/10:null;
+ const originalDelta=num(original)&&num(feedPrev)?Math.round((original-feedPrev)*10)/10:null;
  if(num(originalDelta)&&num(delta)&&originalDelta!==delta){
   const before=Math.round(Math.max(0,Math.min(20,10+originalDelta))),after=Math.round(Math.max(0,Math.min(20,10+delta)));
   parts[0].notes.push('Filing precision · sales acceleration '+fmt(originalDelta)+' → '+fmt(delta)+' pp · trend points '+before+' → '+after+' / 20');

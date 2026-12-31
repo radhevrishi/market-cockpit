@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {callIssuer,archiveSymbols,archivedCall,manifestCall,activeLedger,ledgerCalls,inResultWindow,recoveryKeys,pdfAliases,distinctCalls} from '../call-discovery';
-import {matchingChunks,retainedText,usefulScan} from '../call-retained';
+import {documentQuality,matchingChunks,retainedText,usefulScan} from '../call-retained';
 import {CALL_SCAN_VERSION} from '../call-brief';
 import type {StoredDoc} from '../guidance-docs-store';
 import type {CompanyLedger} from '../thesis/evidence-ledger';
@@ -51,6 +51,8 @@ test('Only current, nonempty scans suppress retries, only verified text can repl
  const doc={ticker:'ACME',kind:'TRANSCRIPT',url,docId:'a',collectedAt:'2026-11-12',filedAt:'2026-11-12'} as StoredDoc;
  const chunk={ticker:'ACME',url,id:'a',day:'2026-11-12',indexed:'2026-11-13',parts:['one','two']};
  assert.equal(matchingChunks(doc,chunk),'one\n\ntwo');
+ assert.equal(matchingChunks(doc,{...chunk,parts:['Reported profit rose 12%.','Reported profit rose 12%.\nSales rose 8%.']}),'Reported profit rose 12%.\n\nSales rose 8%.');
+ assert.equal(matchingChunks(doc,{...chunk,parts:['First.','']}),undefined);
  for(const patch of [{ticker:'OTHER'},{id:'b'},{indexed:'2026-11-11'},{day:'2026-11-09'},{url:'https://wrong'}])assert.equal(matchingChunks(doc,{...chunk,...patch}),undefined);
  assert.equal(retainedText({...doc,originalChars:1000},'one'),undefined);
  const scan={version:CALL_SCAN_VERSION,limited:false,entries:[],lines:0};
@@ -86,5 +88,14 @@ test('Every pinned public transcript resolves by exact company, date and source 
   assert.equal(verifiedEvidence('WRONG',source.filedAt,source.url),undefined);
   assert.equal(verifiedEvidence(t,'1990-01-01',source.url),undefined);
   assert.equal(verifiedEvidence(t,source.filedAt,source.url+'#wrong'),undefined);
+ }
+});
+test('a blank archive pointer never outranks a full scan or legacy speaker evidence',()=>{
+ const blank={kind:'TRANSCRIPT',day:'2026-10-12',url,rows:[]};
+ const full={...blank,recovered:true,lines:['Profit grew 29%.']};
+ const legacy={...blank,voice:{management:{facts:1,confidence:0,risks:0,quote:'Profit grew 29%.'}}};
+ assert.equal(documentQuality(blank),0);
+ for(const rows of [[blank,legacy,full],[full,legacy,blank],[legacy,blank,full]]){
+  assert.deepEqual(rows.sort((a,b)=>documentQuality(b)-documentQuality(a)),[full,legacy,blank]);
  }
 });

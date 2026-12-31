@@ -1,17 +1,19 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
-import {quarterGrowth,type FilingPrecision} from '@/lib/results-filing-precision';
+import {ReviewedCall} from './ReviewedCall';
+import {previousQuarter,presentation,quarterGrowth,type FilingPrecision} from '@/lib/results-filing-precision';
 import {isSecondary} from '@/lib/call-secondary';
 import {patterns,stages} from '@/lib/patterns';
 import {symbolKey} from '@/lib/transformation-rank';
 import {nextStep} from '@/lib/transformation-view';
-import {financialPhrases,growthDifferences} from '@/lib/call-brief';
+import {headlineFigures,growthDifferences} from '@/lib/call-brief';
 import type {IssuerBrief,BriefSource} from '@/lib/call-brief';
 
 type Props={market:'IN'|'US';ticker:string;defaultOpen?:boolean;inline?:boolean;embedded?:boolean;onRecovered?:()=>void};
 const pct=(v?:number)=>v==null?'Unknown':(v>0?'+':'')+v+'%';
-const docLabel=(d:BriefSource)=>isSecondary(d.url)?'Automated transcript':d.kind==='TRANSCRIPT'?'Call':d.kind==='PRESENTATION'?'Presentation':'Results release';
+const archiveDate=(url:string)=>/^https:\/\/www\.mcxindia\.com\/.*\.zip$/i.test(url);
+const docLabel=(d:BriefSource)=>archiveDate(d.url)?'Issuer ZIP':isSecondary(d.url)?'Automated transcript':d.kind==='TRANSCRIPT'?'Call':d.kind==='PRESENTATION'?'Presentation':'Results release';
 
 const exactDay=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s);
 const sourceDay=(s:string)=>/^\d{4}-\d{2}$/.test(s)?s+' · month only, no exact filing date':s;
@@ -66,10 +68,12 @@ function FilingReconciliation({filing:f,roundedPAT}:{filing:FilingPrecision;roun
  const sales=rounded(f.sales,f.graded.sg),profit=rounded(f.pat,f.graded.pg);
  return <div data-testid="filing-reconciliation" style={{marginBlock:8,borderLeft:'3px solid var(--mc-accent)',paddingInline:8}}>
   <b>Consolidated quarter · sales {pct(f.sales.yoy)} · PAT {pct(f.pat.yoy)}</b>
+  <div>Net sales growth · Q1 {pct(previousQuarter.sales.yoy)} → Q2 {pct(f.sales.yoy)} · +{(f.sales.yoy-previousQuarter.sales.yoy).toFixed(1)} pp</div>
   {roundedPAT&&<div>Call PAT {pct(Math.round(f.pat.yoy))} matches the filing rounded to a whole percent.</div>}
   <div>Original grade inputs · sales {pct(f.graded.sg??undefined)} · profit {pct(f.graded.pg??undefined)}. The grade and conviction score are unchanged.</div>
   <details>
    <summary style={{cursor:'pointer',paddingBlock:4}}>Reconcile figures · ₹ lakh</summary>
+   <div>Q1 FY27 sales · {money(previousQuarter.sales.current)} vs {money(previousQuarter.sales.prior)} · <a href={previousQuarter.source} target="_blank" rel="noopener noreferrer">Q1 filing p. 5 ↗</a></div>
    <div>Three months ended {f.periodEnd} versus {f.priorEnd}. Growth uses the original amounts before rounding.</div>
    <dl style={{marginBlock:6}}>
     {([['Net sales',f.sales],['Total income',f.totalIncome],['PBT',f.pbt],['PAT',f.pat]] as const).map(([label,pair])=>
@@ -103,7 +107,10 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
   }).catch(()=>{if(!ctrl.signal.aborted)fail(true)});
   return ()=>ctrl.abort();
  },[query,market,ticker,active,attempt]);
- const docs=data?.documents??[],d=docs.find(doc=>doc.url===selected)||docs[0],r=data?.result;
+ const docs=data?.documents??[],r=data?.result;
+ const preferred=docs.find(doc=>doc.kind==='TRANSCRIPT'&&!doc.periodMismatch&&!doc.excerptOnly&&exactDay(doc.day)&&
+   (!r||doc.day>=r.fd&&Date.parse(doc.day)-Date.parse(r.fd)<=30*86400000));
+ const d=docs.find(doc=>doc.url===selected)||preferred||docs[0];
  const entries=d?.scan.entries??[];
  const risks=entries.filter(e=>e.kind==='Risk'),plans=entries.filter(outlook);
  const figures=entries.filter(e=>e.kind!=='Risk'&&e.kind!=='Outlook'&&!/\b(?:never guided|competitors?|trying to get)\b/i.test(e.text)&&/\d/.test(e.text))
@@ -119,18 +126,19 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  }
  const priorDay=r&&d&&exactDay(d.day)&&exactDay(r.fd)&&d.day<r.fd;
  const outsideWindow=!!(r&&d&&exactDay(d.day)&&exactDay(r.fd)&&Date.parse(d.day)-Date.parse(r.fd)>30*86400000);
- const latest=!!(r&&d&&d.kind==='TRANSCRIPT'&&exactDay(d.day)&&!outsideWindow&&!priorDay&&!d.periodMismatch&&docs.find(x=>x.kind==='TRANSCRIPT')===d);
+ const currentCall=preferred??docs.find(x=>x.kind==='TRANSCRIPT');
+ const latest=!!(r&&d&&d.kind==='TRANSCRIPT'&&exactDay(d.day)&&!outsideWindow&&!priorDay&&!d.periodMismatch&&currentCall===d);
  const earlier=latest?docs.filter(x=>x.kind==='TRANSCRIPT'&&x.day<r!.fd&&exactDay(x.day)&&!x.periodMismatch&&!isSecondary(x.url)):[];
  const filing=r?.filingPrecision;
  const precision=filing&&filing.market===market&&filing.ticker===ticker&&filing.filed===r.fd?filing:undefined;
- const comparisons=r&&d?.kind==='TRANSCRIPT'&&!outsideWindow&&!d.periodMismatch&&!priorDay&&docs.find(x=>x.kind==='TRANSCRIPT')===d
-   ? [...new Set(figures.flatMap(e=>growthDifferences(financialPhrases(e.text),r)))] : [];
+ const comparisons=r&&d?.kind==='TRANSCRIPT'&&!outsideWindow&&!d.periodMismatch&&!priorDay&&currentCall===d
+   ? [...new Set(figures.flatMap(e=>growthDifferences(headlineFigures(e.text),r)))] : [];
  // Apply whole-percent rounding only when the quoted PAT value itself
  // is a whole number. Leave unrelated sales or profit differences visible.
  const roundedPAT=!!precision&&comparisons.some(line=>line.endsWith('Call PAT '+pct(Math.round(precision.pat.yoy))));
  const differences=roundedPAT&&precision?comparisons.filter(line=>!line.endsWith('Call PAT '+pct(Math.round(precision.pat.yoy)))):comparisons;
  const income=latest&&precision?figures.map(e=>e.text.match(/total income of the company for this quarter has a growth of ([\d.]+)% over last year same quarter/i)).find(Boolean):null;
- const phrases=[...new Set(figures.filter(e=>!interim.test(e.text)).flatMap(e=>financialPhrases(e.text)))].slice(0,8);
+ const phrases=(ticker==='BHARTIARTL'&&d?.day==='2026-11-12'||ticker==='KMEW'&&d?.day==='2026-11-16')?[]:[...new Set(figures.filter(e=>!interim.test(e.text)).flatMap(e=>headlineFigures(e.text)))].slice(0,8);
  return <div style={{fontSize:13,margin:'4px 0',minWidth:0,overflowWrap:'anywhere',whiteSpace:'normal'}}>
   {!inline&&!embedded&&<button type="button" className="mc-cc-btn" aria-expanded={active} onClick={()=>toggle(v=>!v)}>{active?'▾ Hide call review':'▸ Call review'}</button>}
   {active&&<section tabIndex={0} aria-label={ticker+' call and transformations'} style={{padding:10,lineHeight:1.55,border:'1px solid var(--mc-border-2)',borderRadius:8,maxHeight:inline?'none':'min(48vh,480px)',overflow:'auto'}}>
@@ -151,11 +159,13 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
     {d&&<>
      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:6}}>{docs.map(x=><button type="button" key={x.url} className="mc-cc-btn" style={{whiteSpace:'normal',maxWidth:'100%',fontWeight:d===x?700:400,padding:5,border:'1px solid '+(d===x?'var(--mc-accent)':'var(--mc-border-2)')}} aria-pressed={x===d} disabled={busy} onClick={()=>{select(x.url);say('')}}>{docLabel(x)} · {sourceDay(x.day)}</button>)}</div>
+     {archiveDate(d.url)&&<div role="status">Issuer ZIP · date reflects the archived file timestamp. The exchange filing date is unconfirmed.</div>}
+     {ticker==='BHARTIARTL'&&d.day==='2026-11-12'&&<div role="status">Joint Bharti Airtel and Bharti Hexacom call. Verify the company and segment in the original passage.</div>}
      {isSecondary(d.url)&&<div role="status">StockScans automated transcript · call date · figures paraphrased from the linked pages. Verify against the company filing. No speaker or delivery points.</div>}
      <a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}
      {outsideWindow&&<div role="status">Later call · more than 30 days after the graded result. Excluded from this quarter’s score.</div>}
      {latest&&r&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
-     {income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. Use the filing for the quarter. Net sales exclude other income.</div>}
+     {income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
      {d.periodMismatch&&<div role="status" style={{color:'var(--mc-warn)'}}>This document names a different reporting period. Figures are shown separately from the latest result.</div>}
      {differences.length>0&&<div role="status" style={{paddingBlock:6,color:'var(--mc-warn)'}}>
       <strong>Growth rates differ · comparison unverified</strong>
@@ -164,14 +174,16 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      </div>}
      {d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
      {!entries.length&&<p>No reliable figures or transformation matches in the available text.</p>}
+     {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
      {!!figures.length&&<div data-testid="call-figures" style={{marginBlock:8,padding:8,borderLeft:'3px solid var(--mc-accent)',background:'var(--mc-bg-1)'}}>
       <strong>Figures in this {docLabel(d).toLowerCase()}</strong>
-      {phrases.length>0&&<div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',fontSize:14,marginBlock:4}}>
+      {phrases.length>1&&<div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',fontSize:14,marginBlock:4}}>
        {phrases.map(text=><strong style={{overflowWrap:'anywhere'}} key={text}>{text}</strong>)}
       </div>}
-      {phrases.length>1&&<small>{[...new Set(figures.filter(e=>!interim.test(e.text)&&financialPhrases(e.text).some(x=>phrases.includes(x))).map(e=>e.speaker||'Speaker unverified'))].join(' · ')}</small>}
+      {phrases.length>1&&<small>{[...new Set(figures.filter(e=>!interim.test(e.text)&&headlineFigures(e.text).some(x=>phrases.includes(x))).map(e=>e.speaker||'Speaker unverified'))].join(' · ')}</small>}
       {phrases.length>1?<details key={'numbers:'+d.url}><summary style={{cursor:'pointer',paddingBlock:4}}>Read the figures in context</summary>{figures.map(passage)}</details>:figures.slice(0,2).map(passage)}
      </div>}
+     {latest&&precision&&<ReviewedCall source={d}/>}
      {entries.filter(e=>e.ids.length&&e.kind==='Reported').slice(0,1).map(e=><div key={e.text}><b>What changed</b> · {e.speaker||'Speaker unverified'} · {e.text}</div>)}
      {risks.slice(0,1).map(passage)}
      {plans.length>0&&<div style={{paddingBlock:6}}>

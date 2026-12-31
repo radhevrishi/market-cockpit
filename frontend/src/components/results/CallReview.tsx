@@ -123,7 +123,7 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
   <strong>{r.c} · {r.tier} · {r.q} · filed {a.fd}</strong>
-  <div className="cv-line"><span>{a.call?(a.links.some(l=>l.day===a.call&&isSecondary(l.url))?'Automated transcript · call date ':'Transcript filed ')+a.call:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
+  <div className="cv-line"><span>{a.call?(a.links.some(l=>l.day===a.call&&isSecondary(l.url))?'Automated transcript · call date ':a.links.some(l=>l.day===a.call&&/\.zip$/i.test(l.url))?'Issuer ZIP timestamp ':'Transcript filed ')+a.call:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
    <a href={'/command-center?view=calls&market='+market+'&ticker='+encodeURIComponent(r.t)}>Command Center ↗</a>
    <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a>
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>

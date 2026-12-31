@@ -35,8 +35,10 @@ test('MENONBE whole-call scan keeps mixed export evidence and no false forecast 
  for(const n of ['103.8%','123%','117%','25.69','58.60%'])assert.ok(latest.lines!.some(x=>x.includes(n)),n);
  const row=withFilingPrecision({t:'MENONBE',q:'Q2 FY27',fd:'2026-10-29',sg:55.6,pg:114.3,sq:[100,100,100,100,137.3,155.6]} as BookRow,'IN');
  const a=reviewCall(row,'IN',docs);
- assert.equal(a.delta,20);
- assert.ok(a.parts[0].notes.some(x=>x.includes('18.3 → 20 pp')));
+ assert.equal(a.prev,36.6);
+ assert.equal(a.delta,20.7);
+ assert.equal(a.parts[0].points,20);
+ assert.ok(a.parts[0].notes.some(x=>x.includes('18.3 → 20.7 pp')));
  assert.equal(a.prior,2);
  assert.equal(a.parts[4].available,0);
  assert.ok(!a.targetsOnFile.some(x=>/we had predicted|if you check our competitors/i.test(x.text)));

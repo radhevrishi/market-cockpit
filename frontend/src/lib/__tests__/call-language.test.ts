@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CALL_SCAN_VERSION,financialPhrases,growthDifferences,scanCall} from '../call-brief';
+import {CALL_SCAN_VERSION,headlineFigures,financialPhrases,growthDifferences,scanCall} from '../call-brief';
 import {callNumbers,numericGuidance} from '../call-numbers';
 import {reviewCall,type Document} from '../call-review';
 import type {BookRow,ListItem} from '../results-book';
@@ -128,4 +128,28 @@ test('long-range aspirations are outlook and scoped amounts retain their subject
  for(const line of [plan,'Garmenting reported a revenue of INR577 crores, which is a growth of 9%.','Moving on to advanced material, this business reported a record revenue of INR805 crores, up 81%.','Phase Transfer Catalyst, it recorded revenue of INR311 million, registering an 11% sequential growth.']){
   assert.deepEqual(financialPhrases(line),[]);
  }
+});
+
+test('negated delays and earlier projections stay out of current risk and actuals',()=>{
+ const body='None of them are facing any delay penalties. We should not have any substantial risk in terms of any delay in any of the projects. So initially, we used to project EBITDA margins between 35% to 40%. The new plant was delayed until May 2028.';
+ const rows=scanCall(body,false).entries;
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].kind,'Risk');
+ assert.match(rows[0].text,/plant was delayed/);
+});
+
+test('turnover and business-line figures keep their full scale and scope',()=>{
+ assert.deepEqual(financialPhrases('Our average daily turnover grew to INR12.6 lakh crores, and this is a 20% increase.'),['average daily turnover grew to INR12.6 lakh crores']);
+ for(const text of ['Our overall market share based on turnover stood at 19.7%.','In Solar business, EBITDA of INR0.73 crores.','Domestic branded formulations revenue stood at INR132 crores.','Export API revenue was INR62.6 crores.']){
+  assert.deepEqual(financialPhrases(text),[]);
+ }
+ for(const text of ['Without further delay I would like to invite the MD.','There is no delay or no postponement.','The margin will not come under pressure.']){
+  assert.equal(scanCall(text,false).entries.filter(x=>x.kind==='Risk').length,0);
+ }
+});
+
+test('scoped and half-year snippets keep the complete sentence instead of a misleading headline',()=>{
+ assert.equal(headlineFigures(menonResults).length,5);
+ assert.deepEqual(headlineFigures('Our revenue grew by 29% YoY.'),['revenue grew by 29% YoY']);
+ for(const text of ['FCF to PAT came in at 90%.','India revenue grew 6% YoY.','The top five customers’ revenue grew by 38.9% YoY.','Revenue grew by 99% YoY in H1FY27.','DET PAT stood at INR20 crores.','Sales grew 75% YoY in India.'])assert.deepEqual(headlineFigures(text),[]);
 });
