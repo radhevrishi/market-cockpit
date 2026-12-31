@@ -1,7 +1,8 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
-import {ReviewedCall} from './ReviewedCall';
+import {CallHighlights,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
+import {ReviewedCall,hasReview} from './ReviewedCall';
 import {previousQuarter,presentation,quarterGrowth,type FilingPrecision} from '@/lib/results-filing-precision';
 import {isSecondary} from '@/lib/call-secondary';
 import {patterns,stages} from '@/lib/patterns';
@@ -17,17 +18,13 @@ const docLabel=(d:BriefSource)=>archiveDate(d.url)?'Issuer ZIP':isSecondary(d.ur
 
 const exactDay=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s);
 const sourceDay=(s:string)=>/^\d{4}-\d{2}$/.test(s)?s+' · month only, no exact filing date':s;
-type Entry=BriefSource['scan']['entries'][number];
+
 
 // Preserve unanchored answers in the transcript. A range without a subject
 // or a description of today's sales mix is unsafe as forward guidance.
 const outlook=(e:Entry)=>e.kind==='Outlook'&&!/^it will range between|\bif you break up\b/i.test(e.text);
 const interim=/\b(?:six months|first half|half year|H1|H2)\b/i;
-function passage(e:Entry){
- return <div key={e.text} style={{paddingBlock:4}}>
-  <strong>{e.kind==='Risk'||e.kind==='Outlook'?e.kind:e.topic}</strong> · {e.speaker||'Speaker unverified'} · {e.text.split(/((?:INR |USD |₹|\$)?[+-]?\d[\d,.]*\s*(?:%|bps|crores?|million|billion|MW))/ig).map((part,i)=>i%2?<b key={i}>{part}</b>:part)}
- </div>;
-}
+const passage=(e:Entry)=>line(e);
 
 function PatternList({source}:{source?:BriefSource}){
  const entries=source?.scan.entries??[];
@@ -36,22 +33,25 @@ function PatternList({source}:{source?:BriefSource}){
  const assessed=!!source&&(entries.length>0||source.scan.lines>0);
  return <div style={{marginBlock:8}}>
   {source?.excerptOnly&&<div role="status" style={{color:'var(--mc-warn)'}}>Incomplete scan · only retained excerpts were checked. Missing matches may appear in the full document.</div>}
-  <strong>{source?.excerptOnly&&!matches.length?'No pattern found in the excerpts':assessed?matches.length+' of '+patterns.length+' transformation patterns mentioned':'Transformation evidence unavailable'}</strong>
-  <div style={{fontSize:12,color:'var(--mc-text-3)'}}>Matches apply only to the available text. They add no driver points. Expand a pattern to see what to verify.</div>
-  <ul aria-label="Transformation patterns" style={{listStyle:'none',padding:0,marginBlock:6,display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,246px),1fr))',gap:'0 14px'}}>
+  <div className="cr-heading"><strong>{source?.excerptOnly&&!matches.length?'No pattern found in the excerpts':assessed?matches.length+' of '+patterns.length+' transformation patterns mentioned':'Transformation evidence unavailable'}</strong>
+   <span className="cr-caption">Selected document only · no driver points</span>
+  </div>
+  <div className="cr-caption">A match flags wording to investigate. Expand any pattern for evidence and the next check. A missing match leaves the question open.</div>
+  <ul aria-label="Transformation patterns" className="cr-patterns">
    {[...matches,...rows.filter(x=>!x.hits.length)].map(({name,i,hits})=>{
     const lead=hits.length>0&&hits.every(hit=>hit.kind==='Outlook');
     const milestones=[...new Set(hits.filter(hit=>hit.kind!=='Outlook').flatMap(hit=>hit.stages.map(n=>stages[n-1])).filter(Boolean))];
-    return <li key={i} style={{minWidth:0,borderTop:'1px solid var(--mc-border-2)'}}>
+    return <li key={i} data-match={!!hits.length}>
      <details>
       <summary style={{cursor:'pointer',paddingBlock:7}}>
-       <strong>{name}</strong> · <span style={{color:hits.length?'var(--mc-accent)':'var(--mc-text-3)'}}>{lead?'Lead · verify':hits.length?'Matched':assessed?(source?.excerptOnly?'No match in excerpts':'No match'):'Unavailable'}</span>
+       <strong>{name}</strong> · <span>{lead?'Lead · verify':hits.length?'Matched':assessed?(source?.excerptOnly?'No match in excerpts':'No match'):'Unavailable'}</span>
       </summary>
       {lead&&<div>Export momentum mentioned in the outlook. Verify reported export sales before judging execution.</div>}
       {!!milestones.length&&<div>{milestones.join(' · ')}</div>}
       {hits.map(passage)}
-      <div style={{paddingBottom:8}}><b>Verify next</b> · {nextStep[i]}</div>
+      {!hits.length&&<div style={{paddingBottom:8}}><b>Verify next</b> · {nextStep[i]}</div>}
      </details>
+     {!!hits.length&&<div><b>Verify next</b> · {nextStep[i]}</div>}
     </li>;
    })}
   </ul>
@@ -138,23 +138,31 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  const roundedPAT=!!precision&&comparisons.some(line=>line.endsWith('Call PAT '+pct(Math.round(precision.pat.yoy))));
  const differences=roundedPAT&&precision?comparisons.filter(line=>!line.endsWith('Call PAT '+pct(Math.round(precision.pat.yoy)))):comparisons;
  const income=latest&&precision?figures.map(e=>e.text.match(/total income of the company for this quarter has a growth of ([\d.]+)% over last year same quarter/i)).find(Boolean):null;
+ const reviewed=!!(latest&&precision&&d&&hasReview(d));
+ const reviewedFigures=reviewed&&figures.find(e=>e.text.includes('EBITDA has increased by 103.8% then PBT by 123%, PAT by 117%')&&e.text.includes('growth of 117% over last year')&&e.text.includes('INR 25.69 crores'));
+
  const phrases=(ticker==='BHARTIARTL'&&d?.day==='2026-11-12'||ticker==='KMEW'&&d?.day==='2026-11-16')?[]:[...new Set(figures.filter(e=>!interim.test(e.text)).flatMap(e=>headlineFigures(e.text)))].slice(0,8);
+ const selectedFacts=d&&!reviewed&&!d.notes?distinctFacts(entries):[];
+ const inHighlights=!!(d?.notes||selectedFacts.length&&phrases.length<2);
+ const shortList=!selectedFacts.length&&!d?.notes&&!reviewedFigures&&phrases.length<2?figures.slice(0,2):[];
+ const change=entries.find(e=>e.ids.length&&e.kind==='Reported'&&!selectedFacts.includes(e)&&!shortList.includes(e));
  return <div style={{fontSize:13,margin:'4px 0',minWidth:0,overflowWrap:'anywhere',whiteSpace:'normal'}}>
+  <style>{readingStyle}</style>
   {!inline&&!embedded&&<button type="button" className="mc-cc-btn" aria-expanded={active} onClick={()=>toggle(v=>!v)}>{active?'▾ Hide call review':'▸ Call review'}</button>}
-  {active&&<section tabIndex={0} aria-label={ticker+' call and transformations'} style={{padding:10,lineHeight:1.55,border:'1px solid var(--mc-border-2)',borderRadius:8,maxHeight:inline?'none':'min(48vh,480px)',overflow:'auto'}}>
-   <div style={{display:'flex',gap:12,flexWrap:'wrap'}}><b>{ticker} · {market}</b>
+  {active&&<section tabIndex={0} className="call-read" aria-label={ticker+' call and transformations'} style={{padding:10,lineHeight:1.55,border:'1px solid var(--mc-border-2)',borderRadius:8,maxHeight:inline?'none':'min(48vh,480px)',overflow:'auto'}}>
+   {!inline&&<div style={{display:'flex',gap:12,flexWrap:'wrap'}}><b>{ticker} · {market}</b>
     {!inline&&r&&<a href={route+'view=calls&ticker='+encodeURIComponent(ticker)}>Full evidence ↗</a>}
     <a href={'/concall-intel?tab=library&'+query}>Library ↗</a>
     {r&&<a href={route+'view=analytics&ticker='+encodeURIComponent(ticker)}>Transformations ↗</a>}
     <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(ticker)}>Bets questions ↗</a>
-   </div>
+   </div>}
    {failed?<button type="button" onClick={()=>retry(i=>i+1)}>Could not load call data · Retry</button>:!data?<span role="status">Checking disclosures…</span>:<>
     {data.warnings.map(x=><div key={x} role="status">{x}</div>)}
     {r&&!inline&&<div style={{paddingBlock:6}}><b>{precision?'Latest result':'Latest graded result'} · {r.q} · {r.fd} · {r.tier} · {r.pts} pts</b>
      <div>Sales YoY {pct(r.sg)} · Profit YoY {r.turn==='profit'?'back to profit':r.turn?'loss':pct(r.pg)}{!r.fin&&<> · Operating margin {r.om==null?'unknown':r.om+'%'}{r.om!=null&&r.omp!=null?' ('+(r.om-r.omp).toFixed(1)+' pp YoY)':''} · CFO/PAT {r.cash==null?'unknown':r.cash+'×'}</>}</div>
      <div>Since reaction vs index {r.sx==null?'unknown':r.sx+' pp'}{r.gd&&' · Guidance '+r.gd}</div>
     </div>}
-    {precision&&<FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>}
+    {!inline&&precision&&<FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>}
     {!r&&<div>No current graded result. Filing evidence is separate.</div>}
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
     {d&&<>
@@ -164,6 +172,9 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      {isSecondary(d.url)&&<div role="status">StockScans automated transcript · call date · figures paraphrased from the linked pages. Verify against the company filing. No speaker or delivery points.</div>}
      <a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}
      {outsideWindow&&<div role="status">Later call · more than 30 days after the graded result. Excluded from this quarter’s score.</div>}
+     {inline&&precision&&<details><summary>Why the grade uses different growth rates · reconcile the NSE figures</summary>
+      <FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>
+     </details>}
      {latest&&r&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
      {income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
      {d.periodMismatch&&<div role="status" style={{color:'var(--mc-warn)'}}>This document names a different reporting period. Figures are shown separately from the latest result.</div>}
@@ -175,21 +186,31 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      {d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
      {!entries.length&&<p>No reliable figures or transformation matches in the available text.</p>}
      {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
-     {!!figures.length&&<div data-testid="call-figures" style={{marginBlock:8,padding:8,borderLeft:'3px solid var(--mc-accent)',background:'var(--mc-bg-1)'}}>
-      <strong>Figures in this {docLabel(d).toLowerCase()}</strong>
-      {phrases.length>1&&<div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',fontSize:14,marginBlock:4}}>
-       {phrases.map(text=><strong style={{overflowWrap:'anywhere'}} key={text}>{text}</strong>)}
-      </div>}
-      {phrases.length>1&&<small>{[...new Set(figures.filter(e=>!interim.test(e.text)&&headlineFigures(e.text).some(x=>phrases.includes(x))).map(e=>e.speaker||'Speaker unverified'))].join(' · ')}</small>}
-      {phrases.length>1?<details key={'numbers:'+d.url}><summary style={{cursor:'pointer',paddingBlock:4}}>Read the figures in context</summary>{figures.map(passage)}</details>:figures.slice(0,2).map(passage)}
+     {reviewed?<ReviewedCall source={d}/>:<CallHighlights source={d} withFigures={inHighlights} facts={selectedFacts}/>}
+     {!!figures.length&&<div data-testid={inHighlights?undefined:'call-figures'} style={{marginBlock:10}}>
+      {reviewedFigures?<><strong>Figures in this call</strong> · {reviewedFigures.speaker||'Speaker unverified'} · YoY growth and cash balance
+       <div className="cr-numbers">
+        {[['EBITDA','+103.8%'],['PBT','+123%'],['PAT','+117%'],['EPS','+117%'],['Cash, bank and mutual funds','₹25.69 Cr']].map(([label,value])=><div key={label}><span className="cr-caption">{label}</span><b>{value}</b></div>)}
+       </div>
+      </>:!d.notes&&phrases.length>1?<><strong>Figures in this {docLabel(d).toLowerCase()}</strong>
+       <div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',fontSize:14,marginBlock:4}}>
+        {phrases.map(text=><strong style={{overflowWrap:'anywhere'}} key={text}>{text}</strong>)}
+       </div>
+       <small>{[...new Set(figures.filter(e=>!interim.test(e.text)&&headlineFigures(e.text).some(x=>phrases.includes(x))).map(e=>e.speaker||'Speaker unverified'))].join(' · ')}</small>
+      </>:shortList.map(passage)}
+      <details key={'numbers:'+d.url}><summary>Read the figures in context</summary>{figures.map(passage)}</details>
      </div>}
-     {latest&&precision&&<ReviewedCall source={d}/>}
-     {entries.filter(e=>e.ids.length&&e.kind==='Reported').slice(0,1).map(e=><div key={e.text}><b>What changed</b> · {e.speaker||'Speaker unverified'} · {e.text}</div>)}
-     {risks.slice(0,1).map(passage)}
+     {(change||risks.length>0)&&<div className="cr-pair">
+      {change&&line(change,'What changed')}
+      {risks.slice(0,1).map(passage)}
+     </div>}
+     {risks.length>1&&<details key={'risk:'+d.url}><summary>Other risk mentions · {risks.length-1}</summary>{risks.slice(1).map(passage)}</details>}
      {plans.length>0&&<div style={{paddingBlock:6}}>
       <strong>Forward guidance and conditions · no delivery points</strong>
-      {plans.map(passage)}
+      {plans.slice(0,2).map(passage)}
+      {plans.length>2&&<details key={'plans:'+d.url}><summary>Other forward statements · {plans.length-2}</summary>{plans.slice(2).map(passage)}</details>}
      </div>}
+     <PatternList key={'patterns:'+d.url} source={d}/>
      {earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
       <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
       <small>Compare the same period, business and units. These statements have no delivery credit.</small>
@@ -200,7 +221,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      </details>}
      {entries.length>0&&<details key={'passages:'+d.url}><summary style={{cursor:'pointer',paddingBlock:5}}>All retained evidence · {entries.length} passages · {risks.length} risk mentions · {plans.length} outlook statements</summary>{entries.map(passage)}</details>}
     </>}
-    <PatternList key={d?.url} source={d}/>
+    {!d&&<PatternList/>}
    </>}
   </section>}
  </div>

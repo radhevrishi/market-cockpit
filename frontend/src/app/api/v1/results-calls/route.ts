@@ -4,7 +4,7 @@ import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
 import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,ledgerCalls,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
 import {documentQuality,usefulScan,retainedText,retainedScans,type Recovered} from '@/lib/call-retained';
-import {verifiedCallSources,verifiedEvidence,isCallNotice} from '@/lib/verified-call-sources';
+import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes} from '@/lib/verified-call-sources';
 import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
@@ -185,7 +185,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const scan=full??scanCall(text,transcript);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
   const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,url:d.url,kind:d.kind,scan,periodMismatch,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
+  return {day,url:d.url,kind:d.kind,scan,periodMismatch,notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
  const priority=(d:typeof candidates[number])=>Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
  const documents=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);

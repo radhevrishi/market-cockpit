@@ -13,7 +13,8 @@ const concern=/\b(?:cancel\w*|withdraw\w*|terminat\w*|suspend\w*|revoke\w*|resci
 type Entry={text:string;topic:string;ids:number[];stages:number[];speaker:string;kind:'Risk'|'Outlook'|'Reported'|'Excerpt'};
 export const CALL_SCAN_VERSION=4;
 export type CallScan={version?:number;entries:Entry[];lines:number;limited:boolean};
-export type BriefSource={periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
+export type CallNotes={points:{title:string;body:string;page:number}[];watch:string};
+export type BriefSource={notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
 export type IssuerBrief={market:'IN'|'US';ticker:string;documents:BriefSource[];warnings:string[];result?:import('./results-book').ListItem};
 
 const question=/\?|\b(?:my (?:first |second )?question|I would like to know|did I hear|congratulations|congrats|could you|can you|would you|if I understand|you mentioned|just to clarify|wanted to (?:ask|understand)|analyst\s*:|operator\s*:|moderator\s*:)/i;
@@ -28,7 +29,9 @@ function isRisk(text:string) {
   .replace(/\b(?:credit costs?|cost of (?:deposits?|funds)|deposit costs?|cost[-‑ ]to[-‑ ](?:assets|income)|[gn]npas?)(?: ratio)?(?: (?:was |at |was at )?[\d.]+%,?)? (?:has |have )?declin(?:ed|ing)\b/gi,'')
   .replace(/\bdecline in (?:deposit costs?|credit costs?|[gn]npas?|cost of (?:deposits?|funds))\b/gi,'')
   .replace(/\b(?:net debt|debt|borrowings|interest costs?|finance costs?) (?:has |have )?declined\b/gi,'')
+  .replace(/\bpaid (?:the )?creditors without delay (?:resulting in|causing) (?:a )?decline in creditors\b/gi,'')
   .replace(/\b(?:no|without) (?:any )?(?:delays?|cancellations?)\b/gi,'')
+  .replace(/\b(?:would |does |did )?not require (?:substantial )?time[- ]delayed\b/gi,'')
   .replace(/\b(?:without further delay|no postponement|will not (?:come under|face) pressure)\b/gi,'')
   .replace(/\b(?:no|none of them are (?:facing (?:any )?)?|don['’]t see any |should not have any )\s*(?:substantial risk (?:in terms )?of (?:any )?)?delay(?:ed|s)?\b/gi,'');
  return concern.test(rest)||disputedOrder(rest);
@@ -94,7 +97,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
   const observed=new Set<number>();
   const risk=isRisk(text);
   if(/\b(?:without further delay|last year, you would recollect|we used to project)\b/i.test(text))continue;
-  const currentMix=/\b(?:we are at that steady state now|at present, the segment-wise revenue)\b/i.test(text);
+  const currentMix=/\b(?:we are at that steady state now|at present, the segment-wise revenue|we are going to -- in the [^.!?]{1,125} were around)\b/i.test(text);
   const plan=!currentMix&&future.test(text.replace(dateMay,'').replace(/\b(?:if you (?:see|look at)|would like to (?:tell|say|add))\b/gi,''));
   const unsupported=uncertain.test(text.replace(/\(year not stated\)/gi,''));
   const momentum=!risk && !unsupported && exportMomentum(text);
@@ -103,6 +106,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
   // Check whose business and which metric the sentence describes. A
   // combined line of business cannot establish a rise in exports alone.
   const exclude=(id:number)=>{const index=ids.indexOf(id);if(index>=0)ids.splice(index,1)};
+  if(/\b(?:costs?|expenses?) (?:of|for|associated with) (?:this |the )?increased capacity\b/i.test(text))exclude(4);
   if(/\b(?:scrap|raw material|funds?|cash|loan|credit|water|energy) utili[sz]ation\b/i.test(text))exclude(11);
   if(/\b(?:development|sales|business|distribution|domestic|services?|products?) (?:and|&) exports?\b/i.test(text))exclude(10);
   if(/\bacquired by\b/i.test(text)&&!/\b(?:we|our company|the company|issuer) (?:was|were|has been|have been|got) acquired by\b|\b(?:parent company|controlling shareholder|promoter|change of control)\b/i.test(text))exclude(6);

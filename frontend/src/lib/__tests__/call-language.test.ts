@@ -153,3 +153,10 @@ test('scoped and half-year snippets keep the complete sentence instead of a misl
  assert.deepEqual(headlineFigures('Our revenue grew by 29% YoY.'),['revenue grew by 29% YoY']);
  for(const text of ['FCF to PAT came in at 90%.','India revenue grew 6% YoY.','The top five customers’ revenue grew by 38.9% YoY.','Revenue grew by 99% YoY in H1FY27.','DET PAT stood at INR20 crores.','Sales grew 75% YoY in India.'])assert.deepEqual(headlineFigures(text),[]);
 });
+
+test('contextual costs and explicitly negated delays cannot imply an expansion or warning',()=>{
+ const body='We paid the creditors without delay resulting in decline in creditors. This would not require substantial time delayed testing. These are running expenses for this increased capacity. However, the second project is delayed.';
+ const rows=scanCall(body,false).entries;
+ assert.deepEqual(rows.flatMap(e=>e.ids),[]);
+ assert.deepEqual(rows.filter(e=>e.kind==='Risk').map(e=>e.text),['However, the second project is delayed.']);
+});

@@ -19,7 +19,7 @@ async function main(){
    const archive=await JSZip.loadAsync(pdf);
    const files=archive.file(/\.pdf$/i);
    if(files.length!==1)throw Error('Expected one transcript per archive');
-   pdf=await files[0].async('nodebuffer');
+   pdf=Buffer.from(await files[0].async('uint8array'));
   }
   const digest=createHash('sha256').update(pdf).digest('hex');
   if(item.pdfSha256!==digest)throw Error('Document changed. Review '+item.ticker+' '+item.day);

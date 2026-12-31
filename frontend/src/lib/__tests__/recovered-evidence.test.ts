@@ -62,3 +62,28 @@ test('annual targets, operating data and questions do not masquerade as quarterl
   assert.equal(reviewCall(row,'IN',[],[],[{day,text,url,...change}]).parts[4].available,0);
  }
 });
+
+import {reviewedNotes} from '../verified-call-sources';
+import reviews from '../reviewed-call-notes.json';
+import index from '../india-call-index.json';
+
+test('page notes never cross issuers, filing dates, revisions or source URLs',()=>{
+ assert.ok(reviews.length>=30);
+ const seen=new Set<string>();
+ for(const review of reviews){
+  const {ticker,day,pdfSha256,points,watch}=review;
+  const item=index.sources.find(d=>d.ticker===ticker&&d.day===day&&d.pdfSha256===pdfSha256);
+  assert.ok(item,ticker);
+  assert.ok(!seen.has(pdfSha256));seen.add(pdfSha256);
+  const {url}=item;
+  assert.ok(points.length>=3&&watch.length>=20);
+  assert.equal(new Set(points.map(p=>p.title)).size,points.length);
+  for(const p of points){
+   assert.ok(p.title&&p.body&&p.anchor.trim()&&Number.isInteger(p.page)&&p.page>0);
+  }
+  assert.deepEqual(reviewedNotes(ticker,day,url),{points:points.map(({title,body,page})=>({title,body,page})),watch});
+  assert.equal(reviewedNotes(ticker,day,url+'?changed'),undefined);
+  assert.equal(reviewedNotes(ticker,'2020-01-01',url),undefined);
+  assert.equal(reviewedNotes('OTHER',day,url),undefined);
+ }
+});

@@ -4,7 +4,7 @@ import {promiseSummary,promiseStatus} from '@/lib/promise-review';
 import {isSecondary} from '@/lib/call-secondary';
 import {callNumbers} from '@/lib/call-numbers';
 import {useAskScope} from '@/components/useAskScope';
-import {useEffect,useMemo,useState,Fragment} from 'react';
+import {useEffect,useMemo,useState,useRef} from 'react';
 import {labels,weights,evidenceLabel,rankable,type CallRow} from '@/lib/call-review';
 import type {ListItem,BookMarket} from '@/lib/results-book';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
@@ -29,7 +29,13 @@ const css=`
 .callview .cv-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
 .callview .cv-bar{height:9px;display:flex;width:155px;border-radius:4px;overflow:hidden;background:var(--mc-bg-1)}
 .callview .cv-bar i{display:block;height:100%}
-.callview .cv-card{white-space:normal;text-align:left;max-width:min(91vw,1180px);position:sticky;left:0;overflow-wrap:anywhere}
+.callview .cv-card{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.callview .cv-reader{margin:12px 0 20px;scroll-margin-top:94px;padding:clamp(9px,1.6vw,22px);border:1px solid var(--mc-border-2);background:var(--mc-bg-0);border-radius:12px;text-align:left}
+.callview .cv-reader-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px}
+.callview .cv-reader-nav b{font-size:18px;margin-right:auto}
+.callview .cv-reader button:disabled{opacity:.55;cursor:default}
+.callview .cv-reader .cv-metrics b{display:block;font-size:18px;font-weight:680;letter-spacing:-.3px}
+.callview .cv-reader .cv-metrics{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
 .callview .cv-evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:7px}
 .callview .cv-evidence section{background:var(--mc-bg-1);border-radius:7px;padding:10px}
 .callview .cv-evidence p{margin:6px 0}
@@ -78,7 +84,7 @@ const css=`
 .callview .cv-foot{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:8px 0}
 .callview .cv-foot details{margin:0}
 @media(max-width:840px){.callview .cv-kpi strong{font-size:16px}.callview .cv-kpi button{font-size:11px;padding:5px}.callview .cv-board{padding:9px}.callview .cv-sub{max-width:112px}.callview .cv-visual{display:none}.callview .cv-kpi{grid-template-columns:repeat(5,1fr);overflow:auto}}
-@media(max-width:620px){.callview :is(td,th){padding:7px 5px}.callview .cv-bar{width:98px}.callview .cv-card{max-width:78vw}}
+@media(max-width:620px){.callview :is(td,th){padding:7px 5px}.callview .cv-bar{width:98px}}
 `;
 function NumberCell({a,i}:{a:CallRow;i:number}){
  const v=callNumbers(a,i);
@@ -119,7 +125,7 @@ function History({market,ticker}:{market:BookMarket;ticker:string}){
   {items.map((x,i)=><p key={i}><b>{x.date} · {x.status==='NO_ACTUAL'?'Outcome unverified':x.status.replace(/_/g,' ')}</b> {x.line} {x.outcome&&<small>{x.outcome}</small>} {x.url&&/^https?:\/\//i.test(x.url)&&<a target="_blank" rel="noopener noreferrer" href={x.url}>Source ↗</a>}</p>)}
  </details>:<small>No comparable target history available.</small>
 }
-function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
+function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()=>void;a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
   <strong>{r.c} · {r.tier} · {r.q} · filed {a.fd}</strong>
@@ -128,11 +134,16 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
    <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a>
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>
    <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(r.t)}>Bets questions</a></div>
-  <div className="cv-evidence">
+  <div className="cv-evidence cv-metrics">
    {a.now!=null&&<section><small>Sales growth YoY · previous → latest</small><b>{a.prev!=null?signed(a.prev)+'% → ':''}{signed(a.now)}%</b>{a.delta!=null&&<span> · {signed(a.delta)} pp</span>}</section>}
    {r.pg!=null&&<section><small>Net profit growth YoY</small><b>{signed(r.pg)}%</b></section>}
    {r.om!=null&&<section><small>Operating margin</small><b>{r.om.toFixed(1)}%</b>{r.omp!=null&&<span> · {signed(r.om-r.omp)} pp</span>}</section>}
+   {!r.fin&&r.cash!=null&&<section><small>Cash flow / net profit</small><b>{r.cash}×</b>{r.cash<.8&&<span>Check cash conversion</span>}</section>}
   </div>
+  {!promises&&<CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>}
+  <details key={'targets'+promises} open={promises}>
+  <summary>Promises and guidance · {a.targetsOnFile.length} records on file · {a.comparisons?.length??0} matched quarterly comparisons</summary>
+  {!a.targetsOnFile.length&&!a.guide&&!a.guidanceFigures?.length&&!a.promises.length&&!a.comparisons?.length&&<p>No comparable targets on file. Read the outlook in the selected disclosure.</p>}
   {a.guidanceFigures?.map((g,i)=><p key={'guide'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} · {g.status} · {g.text}</p>)}
   {a.comparisons?.map((g,i)=><p key={'target'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} sales YoY · target midpoint {signed(g.val)}% vs reported {signed(a.now)}% · {signed(g.diff)} pp</p>)}
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
@@ -148,13 +159,16 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
       <small>{check.reason}</small>
      </div>
    })}</div>}
+  </details>
+  {promises&&<CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>}
   {!!a.excerpts.length&&<details><summary>Stored excerpts · {a.excerpts.length}</summary>{a.excerpts.map((text,i)=><p key={i}>{text}</p>)}</details>}
-  <CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>
+  <details><summary>How the call earned points · {a.earned} of {a.coverage} assessed</summary>
   <div className="cv-evidence">{a.parts.map((p,i)=>!p.available?null:<section key={i} style={{borderTop:'3px solid '+colors[i]}}>
    <b>{labels[i]} · {p.available?p.points+' / '+p.available:'—'}</b>
    {p.notes.filter(note=>!note.startsWith('Sales YoY ')).map((note,j)=><p key={j}>{note}</p>)}
   </section>)}</div>
   {a.coverage<100&&<details><summary>Unassessed evidence</summary>{a.parts.map((p,i)=>p.available<weights[i]&&<p key={i}>{labels[i]} · {weights[i]-p.available} points unavailable · {p.available?["Next-quarter target missing","Consensus or revision missing","Estimate pair or analyst evidence missing","Tone incomplete","No comparable target"][i]:a.missing[i]}</p>)}</details>}
+  </details>
   <History market={market} ticker={a.t}/>
   <p><b>Check next</b> · {a.risks.length?a.risks.join(' · '):a.next!=null?'Compare next quarter with the stated sales target.':!a.call?'Check the company release for the call transcript.':'Verify management milestones against the next filing.'}</p>
   <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{isSecondary(x.url)?'Automated transcript':x.kind.replace(/_/g,' ')} · {x.day}{x.day.length===7?' (month only)':''}</a>)}</div>
@@ -214,6 +228,18 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     cuts:list.filter(x=>x.a.direction<0).map(x=>x.r.t),values:list.filter(x=>x.a.coverage>0).map(({a,r})=>({t:r.t,pts:a.earned,sg:r.sg,pg:r.turn?undefined:r.pg,sx:r.sx,cash:r.fin?undefined:r.cash})),
     research:list.map(({r,a})=>({t:r.t,coverage:a.coverage,summary:(a.coverage?a.earned+'/'+a.coverage+' assessed':'Unscored')+' · '+a.parts.map((_,i)=>labels[i]+' '+(callNumbers(a,i).score??'unscored')+' '+callNumbers(a,i).detail).join(' · ')}))}
  });
+ const reader=useRef<HTMLElement>(null),ranking=useRef<HTMLDivElement>(null);
+ const position=list.findIndex(x=>x.r.t===focus);
+ const active=list[position];
+ function readCompany(ticker:string){
+  open(ticker);
+  requestAnimationFrame(()=>{reader.current?.focus({preventScroll:true});reader.current?.scrollIntoView({block:'start'})});
+ }
+ function back(){
+  if(position>=limit)more(position+1);
+  open('');
+  requestAnimationFrame(()=>ranking.current?.querySelectorAll<HTMLButtonElement>('.cv-ticker')[position]?.focus());
+ }
  const select=(i:number)=>{if(i===9&&factor!==4){switchView(4);return}order(i);flip(i===sort?!asc:false);more(40)};
  const clear=()=>{setBucket('All evidence');compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
@@ -275,12 +301,23 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
    <p>Transcripts are matched by ticker and filing window (0–30 days). Earlier calls are checked only for matching quarterly targets. Speaker labels and phrase counts are heuristics. Releases may contribute guidance but cannot establish analyst tone. No unreported milestones are assumed. Cached for up to 15 minutes.</p>
   </details>
    </div>
-   {!list.length?<p>{factor>=0&&!filtered.length?'No assessed '+names[factor].toLowerCase()+' evidence in this selection. Missing inputs are left unscored.':'No matches. Check the EMA and ownership filters.'} <button onClick={clear}>Clear review filters</button></p>:<div className="cv-wrap"><table aria-label="Earnings evidence ranking">
+   {active&&<section ref={reader} tabIndex={-1} aria-label={focus+' call review'} className="cv-reader">
+    <div className="cv-reader-nav">
+     <b>{active.r.t} · Call review</b>
+     <small>{position+1} of {list.length}</small>
+     <button disabled={position<1} onClick={()=>readCompany(list[position-1].r.t)}>Previous company</button>
+     <button disabled={position+1>=list.length} onClick={()=>readCompany(list[position+1].r.t)}>Next company</button>
+     <button onClick={back}>Back to ranking</button>
+    </div>
+    <Proof key={market+':'+focus} promises={factor===4} refresh={()=>retry(n=>n+1)} a={active.a} r={active.r} market={market} onOpen={()=>show(focus)}/>
+    <button onClick={back}>Close review</button>
+   </section>}
+   {!list.length?<p>{factor>=0&&!filtered.length?'No assessed '+names[factor].toLowerCase()+' evidence in this selection. Missing inputs are left unscored.':'No matches. Check the EMA and ownership filters.'} <button onClick={clear}>Clear review filters</button></p>:<div ref={ranking} className="cv-wrap"><table aria-label="Earnings evidence ranking">
     <thead><tr><th>Company</th><th className={factor>=0?"":"cv-visual"} style={{textAlign:'left'}}>{factor<0?'Points by factor':names[factor]}</th>{head(0,'Earned / assessed')}{head(2,'Conviction')}{expanded&&factor<0&&names.map((l,i)=><th key={l} className="cv-factor" style={{borderTopColor:colors[i]}} aria-sort={sort===i+5?asc?'ascending':'descending':'none'}><button onClick={()=>select(i+5)}>{l}{sort===i+5?asc?' ↑':' ↓':''}<small>{weights[i]}%</small></button></th>)}{factor>=0&&<th>Evidence</th>}{(!expanded||factor>=0)&&<>{head(4,'Sales Δ pp')}<th>Review</th></>}</tr></thead>
     <tbody>{list.slice(0,limit).map(({a,r,mine},k)=>{
      const scored=a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null;
      const signal=factor===4?promiseSummary(a).category:a.risks[0]??(a.direction>0?'Guide raised':a.promises.length?'Milestone':a.hasVoice?'Speakers':a.excerpts.length?'Excerpts':a.call?'Read PDF':'Results');
-     return <Fragment key={r.t}><tr data-leading={k<3&&sort===0&&!asc&&scored} data-open={focus===r.t} onClick={()=>open(focus===r.t?'':r.t)}>
+     return <tr key={r.t} data-leading={k<3&&sort===0&&!asc&&scored} data-open={focus===r.t} onClick={()=>focus===r.t?back():readCompany(r.t)}>
      <td><button className="cv-ticker" aria-expanded={focus===r.t}><span style={{opacity:.6,fontWeight:400}}>{k+1}</span>{r.t}{mine&&<em>HELD</em>}{isNew(r)&&<em>NEW</em>}</button><small className="cv-sub" title={r.c}>{r.c}</small></td>
      <td className={factor>=0?"":"cv-visual"}>{factor>=0?<NumberCell a={a} i={factor}/>:<div className="cv-bar" aria-label={evidenceLabel(a)}>{a.parts.map((p,i)=><span key={i} style={{flex:p.points||0,display:p.points?undefined:"none"}} title={labels[i]+(p.available?' · '+p.points+' earned of '+p.available+' assessed':' · Unassessed')}><i style={{width:'100%',background:colors[i]}}/></span>)}<span style={{flex:100-a.earned,background:'transparent'}}/></div>}</td>
      <td title={evidenceLabel(a)}><b className="cv-total">{scored?a.earned+(a.coverage<100?' / '+a.coverage:' / 100'):'—'}</b><small>{scored?a.coverage===100?'Complete':(100-a.coverage)+' pts unknown':a.coverage?'Sales only':'Unscored'}</small></td>
@@ -288,7 +325,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
      {expanded&&factor<0&&a.parts.map((p,i)=><td className="cv-num" key={i}><NumberCell a={a} i={i}/></td>)}
      {factor>=0&&<td className="cv-note">{factor===4?delivery(a):a.parts[factor].available?a.parts[factor].notes.join(' · '):a.context[factor]}</td>}
      {(!expanded||factor>=0)&&<><td>{signed(a.delta)}</td><td><span style={{color:a.risks.length?'var(--mc-danger, #c55632)':'inherit'}}>{signal}</span></td></>}
-    </tr>{focus===r.t&&<tr><td colSpan={factor>=0?7:expanded?9:6}><Proof refresh={()=>retry(n=>n+1)} a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>})}</tbody>
+    </tr>})}</tbody>
    </table></div>}
    {list.length>limit&&<button onClick={()=>more(limit+40)}>Show more companies</button>}
   </>}

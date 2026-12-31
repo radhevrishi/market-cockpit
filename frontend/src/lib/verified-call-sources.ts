@@ -2,7 +2,8 @@
 // source URL. The digest keys the local, reproducible extraction for that PDF.
 import index from './india-call-index.json';
 import extracts from './india-call-evidence.json';
-import type {CallScan} from './call-brief';
+import reviews from './reviewed-call-notes.json';
+import type {CallNotes,CallScan} from './call-brief';
 import type {Voice} from './call-evidence';
 
 import {secondaryCalls} from './call-secondary';
@@ -28,4 +29,13 @@ export function verifiedEvidence(ticker:string,day:string,url:string){
    /\b(?:increased|grew|recorded|declined|delivered|reached|stood at)\b/i.test(e.text)&&/\d/.test(e.text));
  const management=voice?.management;
  return {scan,voice:quote&&management?.facts?{...voice,management:{...management,quote:quote.text}}:voice,lines:[] as string[]};
+}
+
+// A revised file or another filing from the same day needs a fresh review.
+// Keep literal PDF anchors on the server for repeatable page-level audits.
+export function reviewedNotes(ticker:string,day:string,url:string):CallNotes|undefined{
+ const digest=bySource.get(JSON.stringify([ticker,day,url]));
+ const doc=digest&&reviews.find(r=>r.pdfSha256===digest&&r.ticker===ticker&&r.day===day);
+ if(!doc)return;
+ return {watch:doc.watch,points:doc.points.map(({title,body,page})=>({title,body,page}))};
 }
