@@ -105,17 +105,19 @@ test('route rejects cross-site calls, never widens scope, and caches identical r
     (id: string) => fake[id] ?? local(id.replace('@/', './src/')),
     api,
   );
-  const call = (symbols: string[], site = 'same-origin') =>
+  const call = (symbols: string[], site = 'same-origin', theme = 'discover') =>
     api.POST(
       new Request('https://example.test/api/v1/portal-ask', {
         method: 'POST',
         headers: { 'sec-fetch-site': site, 'content-type': 'application/json' },
-        body: JSON.stringify({ market: 'IN', q: 'nuclear', symbols }),
+        body: JSON.stringify({ market: 'IN', q: 'nuclear', theme, symbols }),
       }),
     );
   assert.equal((await call(['ISGEC'], 'cross-site')).status, 403);
   assert.equal((await call([])).status, 400);
   assert.equal((await call(['MISSING'])).status, 400);
+  assert.equal((await call(['ISGEC'], 'same-origin', 'auto')).status, 400);
+  assert.equal((await call(['ISGEC'], 'same-origin', 'DEFENSE')).status, 400);
   assert.equal(prompts.length, 0);
   const first = await (await call(['ISGEC'])).json();
   assert.equal(first.matched, 1);
@@ -123,4 +125,91 @@ test('route rejects cross-site calls, never widens scope, and caches identical r
   assert.ok(!prompts[0].includes('unrelated company'));
   assert.equal((await (await call(['ISGEC'])).json()).cached, true);
   assert.equal(prompts.length, 1);
+});
+
+import { blocks, emaStatus, sourceName } from '../ask-report';
+import { askScreens } from '../ask-screens';
+import { CC_SCREENS } from '../command-center/screens';
+test('EMA badges compare each real level independently, never use an SMA', () => {
+  assert.equal(emaStatus(110, 100)?.side, 'Above');
+  assert.equal(emaStatus(110, 200)?.side, 'Below');
+  assert.equal(emaStatus(110, 110)?.side, 'At');
+  assert.equal(emaStatus(110, 100)?.gap, 10);
+  for (const bad of [null, undefined, 0, NaN])
+    assert.equal(emaStatus(110, bad), null);
+});
+test('numbered prose and copied Markdown produce company cards and separate coverage', () => {
+  const lines = blocks(
+    '**Yes**\n1. [UNIMECH] **Direct**\n**Watch:** Timing\n2. [[SAMBHV]](https://example.com/chart) **Planned**\n**Coverage limits:** [OTHER]',
+    ['UNIMECH', 'SAMBHV', 'OTHER'].map((t) => ({ t, n: t })),
+  );
+  assert.deepEqual(
+    lines.map((x) => x.ticker),
+    [undefined, 'UNIMECH', 'SAMBHV', undefined],
+  );
+  assert.deepEqual(lines[1].lines, ['Direct', 'Watch: Timing']);
+  assert.equal(sourceName('javascript:void(0)'), '');
+  assert.equal(
+    sourceName('https://www.example.org/x#page=5'),
+    'example.org · p. 5',
+  );
+});
+test('all basic Command Center screens execute, preserve multiple matches and deduplicate tickers', () => {
+  const row = {
+    t: 'TEST',
+    n: 'Test',
+    px: 100,
+    chg: 12,
+    ema50: 95,
+    ema200: 90,
+    sma50: 95,
+    sma200: 90,
+    perf3M: 20,
+    perf6M: 30,
+    perf1Y: 50,
+    hi52: 102,
+    rsR: 97,
+    mc: 3000,
+    adv$: 80,
+    ipoD: 20700,
+  } as ScreenRow;
+  const { names, coverage } = askScreens(
+    [row, row],
+    'IN',
+    '2026-12-30T12:00:00Z',
+    [],
+  );
+  for (const s of CC_SCREENS)
+    assert.ok(coverage.some((c) => c.name === s.name));
+  assert.equal(names.size, 1);
+  assert.ok(names.get('TEST')!.length > 1);
+  assert.ok(coverage.every((c) => c.count <= 1));
+});
+
+import { themeFor, validPicks } from '../ask-themes';
+test('Live basket membership is market specific and discovery is explicit', () => {
+  assert.deepEqual(themeFor('nuclear suppliers', 'US')?.members, [
+    'CCJ',
+    'UEC',
+    'NNE',
+    'SMR',
+    'CEG',
+  ]);
+  assert.deepEqual(themeFor('nuclear suppliers', 'IN')?.members, []);
+  assert.equal(themeFor('nuclear proxy', 'IN', 'discover'), null);
+  assert.ok(
+    themeFor('compare these', 'IN', 'DEFENSE')?.members.includes('HAL'),
+  );
+  assert.equal(themeFor('earnings acceleration', 'US'), null);
+  assert.deepEqual(
+    themeFor('nuclear', 'IN', 'custom:x', [
+      { id: 'custom:x', name: 'Custom', members: ['ABC'] },
+    ])?.members,
+    ['ABC'],
+  );
+  assert.equal(
+    validPicks('1. [OTHER] direct supplier', new Set(['CCJ'])),
+    false,
+  );
+  assert.equal(validPicks('1. [CCJ] supplier [D1]', new Set(['CCJ'])), true);
 });

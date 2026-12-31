@@ -13,105 +13,7 @@ import { isIndianMarketOpen } from '@/lib/market-hours';
 
 // ── Static theme definitions ──────────────────────────────────────────────────
 
-const THEMES = [
-  {
-    id: 'AI_INFRA',
-    label: 'AI Infrastructure',
-    emoji: '🤖',
-    description: 'Data centers, GPU compute, networking, power for AI workloads',
-    color: 'from-blue-600/20 to-cyan-600/20',
-    border: 'border-blue-500/30',
-    tickers: [
-      { ticker: 'NVDA',  exchange: 'NASDAQ', name: 'NVIDIA' },
-      { ticker: 'AMD',   exchange: 'NASDAQ', name: 'Advanced Micro Devices' },
-      { ticker: 'SMCI',  exchange: 'NASDAQ', name: 'Super Micro Computer' },
-      { ticker: 'DELL',  exchange: 'NYSE',   name: 'Dell Technologies' },
-      { ticker: 'VRT',   exchange: 'NYSE',   name: 'Vertiv Holdings' },
-      { ticker: 'ANET',  exchange: 'NYSE',   name: 'Arista Networks' },
-    ],
-    etfs: ['QQQ', 'SMH', 'BOTZ'],
-  },
-  {
-    id: 'SEMICONDUCTORS',
-    label: 'Semiconductors',
-    emoji: '💾',
-    description: 'Chip designers, fabs, EDA tools, materials and equipment',
-    color: 'from-violet-600/20 to-purple-600/20',
-    border: 'border-violet-500/30',
-    tickers: [
-      { ticker: 'TSM',  exchange: 'NYSE',   name: 'TSMC' },
-      { ticker: 'ASML', exchange: 'NASDAQ', name: 'ASML Holding' },
-      { ticker: 'AVGO', exchange: 'NASDAQ', name: 'Broadcom' },
-      { ticker: 'MU',   exchange: 'NASDAQ', name: 'Micron Technology' },
-      { ticker: 'LRCX', exchange: 'NASDAQ', name: 'Lam Research' },
-    ],
-    etfs: ['SMH', 'SOXX'],
-  },
-  {
-    id: 'DEFENSE',
-    label: 'Defense & Aerospace',
-    emoji: '🛡️',
-    description: 'Defense primes, drones, missile systems, India defense',
-    color: 'from-green-700/20 to-emerald-600/20',
-    border: 'border-green-500/30',
-    tickers: [
-      { ticker: 'LMT',  exchange: 'NYSE', name: 'Lockheed Martin' },
-      { ticker: 'RTX',  exchange: 'NYSE', name: 'Raytheon Technologies' },
-      { ticker: 'NOC',  exchange: 'NYSE', name: 'Northrop Grumman' },
-      { ticker: 'HAL',  exchange: 'NSE',  name: 'Hindustan Aeronautics' },
-      { ticker: 'BDL',  exchange: 'NSE',  name: 'Bharat Dynamics' },
-      { ticker: 'MTAR', exchange: 'NSE',  name: 'MTAR Technologies' },
-    ],
-    etfs: ['ITA', 'XAR'],
-  },
-  {
-    id: 'NUCLEAR',
-    label: 'Nuclear Energy',
-    emoji: '⚛️',
-    description: 'Uranium miners, reactor builders, SMR developers',
-    color: 'from-yellow-600/20 to-orange-600/20',
-    border: 'border-yellow-500/30',
-    tickers: [
-      { ticker: 'CCJ', exchange: 'NYSE',   name: 'Cameco Corp' },
-      { ticker: 'UEC', exchange: 'NYSE',   name: 'Uranium Energy Corp' },
-      { ticker: 'NNE', exchange: 'NYSE',   name: 'Nano Nuclear Energy' },
-      { ticker: 'SMR', exchange: 'NYSE',   name: 'NuScale Power' },
-      { ticker: 'CEG', exchange: 'NASDAQ', name: 'Constellation Energy' },
-    ],
-    etfs: ['URA', 'URNM'],
-  },
-  {
-    id: 'SPACE',
-    label: 'Space Economy',
-    emoji: '🚀',
-    description: 'Launch providers, satellite operators, space tech',
-    color: 'from-indigo-600/20 to-blue-800/20',
-    border: 'border-indigo-500/30',
-    tickers: [
-      { ticker: 'RKLB', exchange: 'NASDAQ', name: 'Rocket Lab USA' },
-      { ticker: 'ASTS', exchange: 'NASDAQ', name: 'AST SpaceMobile' },
-      { ticker: 'PL',   exchange: 'NYSE',   name: 'Planet Labs' },
-      { ticker: 'SPCE', exchange: 'NYSE',   name: 'Virgin Galactic' },
-    ],
-    etfs: ['UFO', 'ARKX'],
-  },
-  {
-    id: 'GRID_TECH',
-    label: 'Grid Technology',
-    emoji: '⚡',
-    description: 'Power grid modernization, energy storage, transformers',
-    color: 'from-amber-600/20 to-yellow-600/20',
-    border: 'border-amber-500/30',
-    tickers: [
-      { ticker: 'ETN',       exchange: 'NYSE',   name: 'Eaton Corporation' },
-      { ticker: 'ABB',       exchange: 'NYSE',   name: 'ABB Ltd' },
-      { ticker: 'FLNC',      exchange: 'NASDAQ', name: 'Fluence Energy' },
-      { ticker: 'AMSC',      exchange: 'NASDAQ', name: 'American Superconductor' },
-      { ticker: 'POWERGRID', exchange: 'NSE',    name: 'Power Grid Corp India' },
-    ],
-    etfs: ['GRID', 'ICLN'],
-  },
-];
+import {THEMES} from '@/lib/live-theme-baskets';
 
 // Split tickers by market to avoid backend confusion between US and India quotes
 const US_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX']);
@@ -217,6 +119,13 @@ function TickerCard({
 export default function ThemesPage() {
   const searchParams = useSearchParams();
   const [active, setActive] = useState<string | null>(null);
+  useEffect(()=>{
+    const pick=THEMES.find(t=>t.id===active);
+    if(!pick)return;
+    const select=(e:Event)=>(e as CustomEvent).detail({market:pick.tickers.some(x=>US_EXCHANGES.has(x.exchange))?'US':'IN',theme:pick.id});
+    window.addEventListener('mc:ask-scope',select);
+    return ()=>window.removeEventListener('mc:ask-scope',select);
+  },[active]);
   const [drawerTicker, setDrawerTicker] = useState<{ symbol: string; exchange: string } | null>(null);
   const { data: quotes, isLoading: quotesLoading, isError: quotesError, isFetching: quotesFetching, dataUpdatedAt: quotesUpdatedAt } = useThemeQuotes();
 

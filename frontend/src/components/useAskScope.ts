@@ -1,9 +1,10 @@
 'use client';
-import {useEffect} from 'react';
+import { useEffect } from 'react';
 export type Context = {
   market: 'IN' | 'US';
   symbols?: string[];
   selected?: string;
+  theme?: string;
 };
 export function useAskScope(
   market: Context['market'],

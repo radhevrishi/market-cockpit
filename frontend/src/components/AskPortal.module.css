@@ -212,3 +212,132 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+.coverage {
+  margin: 8px 0;
+}
+.company,
+.intro {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.company {
+  background: #101f31;
+  border: 1px solid #2c455d;
+  border-radius: 14px;
+  padding: 14px;
+  margin: 14px 0;
+}
+.panel .company p,
+.panel .intro p {
+  margin: 10px 0 0;
+  white-space: pre-line;
+}
+.panel .company strong,
+.panel .intro strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: #ffcf89;
+}
+.quote,
+.trends > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.panel .quote a {
+  font-size: 17px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.trends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0 8px;
+}
+.trends > div {
+  background: #182e43;
+  padding: 9px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.company [data-side='Above'] {
+  color: #77e6b3;
+}
+.company [data-side='Below'] {
+  color: #ff9b98;
+}
+.trends span {
+  color: #d4dfeb;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+.figures div {
+  padding: 5px 2px;
+  border-bottom: 1px solid #263b51;
+}
+.figures dt {
+  font-size: 11px;
+  color: #aabed2;
+}
+.figures dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.panel a.cite {
+  background: #1b3947;
+  padding: 2px 5px;
+  margin: 0 2px;
+  border-radius: 5px;
+  font-size: 11px;
+  text-decoration: none;
+}
+.panel a.cite:hover {
+  text-decoration: underline;
+}
+@media (max-width: 420px) {
+  .company {
+    padding: 10px;
+  }
+  .figures dt {
+    font-size: 10px;
+  }
+  .figures dd {
+    font-size: 12px;
+  }
+  .body {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 340px) {
+  .figures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.company {
+  display: flex;
+  flex-direction: column;
+}
+.company .trends > div {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+.company .figures {
+  order: 2;
+}
+.company details {
+  order: 3;
+}
+.company .quote a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
