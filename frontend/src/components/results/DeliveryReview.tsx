@@ -1,4 +1,5 @@
 import type {Ledger,PendingTarget} from '@/lib/delivery-checks';
+import {guidanceText} from '@/lib/promise-review';
 import type {CallRow} from '@/lib/call-review';
 import {highlight,pageUrl} from './CallHighlights';
 
@@ -9,11 +10,14 @@ function source(doc:Pick<PendingTarget,'day'|'url'|'page'>,label:string,metric:s
 export function deliveryContext(a:CallRow){
  const compared=(a.checks?.length??0)+(a.comparisons?.length??0);
  const waiting=a.pending?.length??0;
- const guidance=a.guidanceFigures?.[0]?.text||a.guide||a.context?.[1];
+ const guidance=guidanceText(a);
+ const prior=a.targetsOnFile.filter(x=>x.day<a.fd).length;
+ const current=a.targetsOnFile.length-prior;
  const summary=[
   compared?compared+' matched quarterly comparison'+(compared===1?'':'s'):a.parts[4].available?'Graded guidance comparison':'No matched quarterly comparison',
   waiting?waiting+' awaiting verification':'',
-  a.targetsOnFile.length?a.targetsOnFile.length+' statements to check':guidance?'Outlook on file':''
+  prior?prior+' earlier statement'+(prior===1?'':'s'):'',
+  current?current+' current statement'+(current===1?'':'s'):guidance?'Outlook on file':''
  ].filter(Boolean).join(' · ');
  return {compared,waiting,guidance,summary};
 }

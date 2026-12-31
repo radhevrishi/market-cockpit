@@ -954,13 +954,40 @@
     {
       "ticker": "MACPOWER",
       "fd": "2026-10-26",
-      "text": "We are saying that we will utilize 90% capacity this year.",
+      "text": "Use 90% of annual capacity of 2,400–2,500 machines in FY27.",
       "period": "FY27",
       "day": "2026-08-04",
       "url": "https://nsearchives.nseindia.in/corporate/MACPOWER_04082026181859_Q1FY27_Conference_Call_dated_30_07_2026_Transcript.pdf",
       "pdfSha256": "5f93a0277a9ee09186d7bf8e573564601ecebb67e2c6f3de3d683ffc56f948fa",
-      "page": 10,
-      "anchor": "We are saying that we will utilize 90% capacity this year."
+      "page": 11,
+      "anchor": "capacity of 2,400-2,500, we will utilize 90% of it.",
+      "update": {
+        "day": "2026-10-30",
+        "url": "https://nsearchives.nseindia.in/corporate/MACPOWER_30102026150000_Q2H1FY27_Conference_Call_dated_27102026_Transcript.pdf",
+        "pdfSha256": "476f3b2413de1366721173efbd94098cb85447ec22ef22accc86bba146b9861c",
+        "page": 6,
+        "anchor": "we are easily able to deliver 2,300 to 2,400 machines in this financial year."
+      },
+      "progress": "Management now expects 2,300–2,400 deliveries, including earlier inventory. Check actual production against available capacity at year-end."
+    },
+    {
+      "ticker": "MACPOWER",
+      "fd": "2026-10-26",
+      "text": "Grow by more than 30% in FY27.",
+      "period": "FY27",
+      "day": "2026-08-04",
+      "url": "https://nsearchives.nseindia.in/corporate/MACPOWER_04082026181859_Q1FY27_Conference_Call_dated_30_07_2026_Transcript.pdf",
+      "pdfSha256": "5f93a0277a9ee09186d7bf8e573564601ecebb67e2c6f3de3d683ffc56f948fa",
+      "page": 4,
+      "anchor": "So we are slightly we are increasing our growth target by 30-plus percentage in this coming year.",
+      "update": {
+        "day": "2026-10-30",
+        "url": "https://nsearchives.nseindia.in/corporate/MACPOWER_30102026150000_Q2H1FY27_Conference_Call_dated_27102026_Transcript.pdf",
+        "pdfSha256": "476f3b2413de1366721173efbd94098cb85447ec22ef22accc86bba146b9861c",
+        "page": 5,
+        "anchor": "now I am increasing our guidance for this year growth is nearly 35%."
+      },
+      "progress": "Management raised the forecast to nearly 35% in prepared remarks, then cited nearly 30% in Q&A on page 6. The full-year result is still pending."
     },
     {
       "ticker": "MOTHERSON",

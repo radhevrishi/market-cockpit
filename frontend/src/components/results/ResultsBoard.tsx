@@ -12,6 +12,7 @@ import { openChartList } from '@/lib/command-center/chart-list';
 import dynamic from 'next/dynamic';
 import CallLink from './CallLink';
 import {useTrendGate,TrendControl,Transformations} from '@/components/conviction/Transformations';
+import {cachedRank,loadRank,rankingURL} from '@/lib/call-ranking-client';
 import {reviewGet} from '@/lib/review-fetch';
 import { useKept } from '@/lib/use-kept';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -36,7 +37,8 @@ const signals:Record<string,(r:ListItem)=>boolean>={
   'Support + relative strength': readyToReview,
 };
 type Mode = 'opportunities' | 'conviction';
-const CallReview=dynamic(()=>import('./CallReview'),{loading:()=><p role="status">Opening call review…</p>});
+const openCalls=()=>import('./CallReview');
+const CallReview=dynamic(openCalls,{loading:()=><p role="status">Opening call review…</p>});
 type Tab = 'calls' | 'analytics' | 'list' | 'soon' | 'log' | 'proof';
 type Sort = 'pts' | 'fd' | 'sg' | 'pg' | 'om' | 'x' | 'sn' | 'fs' | 'mc';
 interface Prefs { min: number; max: number; sec: string; sort: Sort; asc: boolean; top: boolean; crit: boolean; ext: boolean }
@@ -315,14 +317,15 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const [previewNew,setOnlyNew]=useState<boolean|null>(null);
   const onlyNew=previewNew??savedNew;
   const temporary=useRef(false);
+  const [requestedTicker,requestTicker]=useState('');
   const wanted = useRef<string | null>(null);
   useEffect(() => {
     const t = setTimeout(() => {
       try { const s = JSON.parse(localStorage.getItem(key) || 'null'); if (s) setP({ ...base, ...s }); } catch { /* defaults */ }
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
       if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); }
-      if (s) { temporary.current=true; wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
-      if (u.get('view')==='calls'){setCards(false);setTab('calls')}
+      if (s) { temporary.current=true; setOnlyNew(false); requestTicker(s); wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
+      if (u.get('view')==='calls'){void openCalls().catch(()=>{});setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
       if (u.get('view')==='research')setResearchCards(true);
       if (u.get('view') === 'cards') setCards(true);
@@ -341,10 +344,27 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const gate=useTrendGate(m),pass=gate.pass;
   const rawRows=useMemo(()=>data?.rows||[],[data]);
   const all = useMemo(() => rawRows.filter(r=>pass(r.t)), [rawRows,pass]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
+  const trendSymbols=useMemo(()=>rawRows.map(r=>r.t),[rawRows]);
   const joined = useMemo(() => new Set((data?.log || []).filter((c) => (c.k === 'added' || c.k === 'up') && last && c.at > last).map((c) => c.t)), [data, last]);
   const isNew = useCallback((r: ListItem) => isTop(r.tier) && (joined.has(r.t) || (!!lastDay && r.fd > lastDay)), [joined, lastDay]);
-  const sized = useMemo(() => all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec]);
-  const topOnly = mode === 'conviction' || p.top;
+  const inCalls=tab==='calls';
+  // Start the actual filtered request while the reader chunk is mounting.
+  // The reader joins this same in-flight promise, including on a tab revisit.
+  const callsStarted=useRef('');
+  useEffect(()=>{
+    if(!inCalls||cards){callsStarted.current='';return}
+    if(!data||document.hidden||callsStarted.current===m)return;
+    const t=new URLSearchParams(location.search).get('ticker')?.trim().toUpperCase()||'';
+    if(!t&&(!all.length||gate.enabled&&!gate.data))return;
+    callsStarted.current=m;
+    const url=rankingURL(m,t,all);
+    if(!cachedRank(data.v,url))void loadRank(m,data.v,url).catch(()=>{});
+  },[inCalls,cards,m,data,all,gate.enabled,gate.data]);
+  const sized = useMemo(() => inCalls?[]:all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec,inCalls]);
+  // Call Review includes every grade. Opening one named filing must not
+  // silently discard it on return to the default high-grade list.
+  const inspectingTicker=mode==='conviction'&&temporary.current&&!p.top&&!!ql&&requestedTicker.toLowerCase()===ql;
+  const topOnly = mode === 'conviction'&&!inspectingTicker || p.top;
   const flat=mode==='opportunities', calm=flat && p.top && !p.ext && !day && !ql && !onlyNew;
   const [researchCards,setResearchCards]=useState(false);
   const [signal,setSignal]=useState('');
@@ -411,13 +431,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const selection=useMemo(()=>{
     const filters={query:ql,top:topOnly,day,near,changed:changedOnly?changes.delta:undefined,crit:p.crit,calm,inspect:!!day&&inspect,
       rejected:(t:string)=>mark(t).mark==='rejected',fresh:(r:ListItem)=>!onlyNew||isNew(r)};
-    const available=selectResults(sized,filters).out;
-    const result=selectResults(sized,{...filters,signal:focusSignals[signal]});
+    const candidates=inspectingTicker?sized.filter(r=>r.t.toLowerCase()===ql):sized;
+    const available=selectResults(candidates,filters).out;
+    const result=selectResults(candidates,{...filters,signal:focusSignals[signal]});
     const {out}=result;
     const val = (r: ListItem): number | string | null => (p.sort === 'om' ? marginGain(r) : p.sort === 'pg' ? (r.turn === 'profit' ? 900 : r.turn ? -900 : r.pg ?? null) : (r as any)[p.sort] ?? null);
     out.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : b.pts - a.pts || 0) * (p.asc ? 1 : -1); });
     return {...result,available};
-  },[sized,ql,topOnly,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
+  },[sized,ql,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
   const {available}=selection;
   const list=useMemo(()=>flat?selection.out:ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)),[selection,flat]);
   const reviewGroups=['Held with flags','Risk review','Support + relative strength','Unreviewed or changed'].map(label=>{
@@ -455,7 +476,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const picked=quick.picked;
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -470,13 +491,13 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     {open===r.t&&data&&<ResultCheckpoint market={m} row={r} asOf={data.builtAt} stale={!!err||!!data.unread?.length}/>}
     <Row r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} /></div>; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
       <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{setResearchCards(!researchCards||cards||tab!=='list');setCards(false);setTab('list')}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
-      {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
+      {tab!=='proof'&&<TrendControl gate={gate} symbols={trendSymbols}/>}
       {tab!=='analytics'&&tab!=='calls'&&<details open={flat||tab!=='list'} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat||tab!=='list'?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
         {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}
         {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); })}
@@ -524,7 +545,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       </>}
       <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['calls','Call review'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
-        <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
+        <input type="search" value={q} onChange={(e) => { requestTicker(''); setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
         <select className="opt" value={`${p.min}|${p.max}`} onChange={(e) => { const [a, b] = e.target.value.split('|').map(Number); save({ min: a, max: b }); }} aria-label="Company size">
           {SIZES[m].map((s) => <option key={s} value={`${s}|0`}>{s ? `Above ${capText(s, m)}` : 'All sizes'}</option>)}<option value={`${SIZES[m][1]}|${LARGE[m]}`}>Small and mid only</option>
@@ -553,7 +574,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div>}</>}
-      {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew}/>}
+      {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew} holdings={held??null} trendReady={!gate.enabled||!!gate.data} refreshBook={load}/>}
       {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
       {tab === 'soon' && <ComingUp pass={gate.pass} m={m} rows={all} min={p.min} q={ql} />}
       {tab === 'log' && <ChangeLog data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}

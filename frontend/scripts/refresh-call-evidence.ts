@@ -32,7 +32,7 @@ async function main(){
   if(raw.length<10000||!/(?:moderator|questions?|operator|management)/i.test(raw))throw Error('No call dialogue for '+item.ticker);
   const scan=scanCall(raw);
   if(!scan.entries.length)throw Error('No retained passages for '+item.ticker);
-  rows[digest]={scan,voice:readVoice(raw)};
+  rows[digest]={scanTextSha256:createHash('sha256').update(raw).digest('hex'),scan,voice:readVoice(raw)};
   console.log(item.ticker,item.day,scan.entries.length,'passages',new Set(scan.entries.flatMap(x=>x.ids)).size,'patterns');
  }
  writeFileSync('src/lib/india-call-evidence.json',JSON.stringify(rows,null,1)+'\n');

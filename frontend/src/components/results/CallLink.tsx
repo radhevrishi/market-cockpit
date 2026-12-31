@@ -1,4 +1,5 @@
 'use client';
+import {FilingContext} from './CallScoreBasis';
 import {EvidenceFinder,ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
 import {DeliveryReview} from './DeliveryReview';
 import {useEffect,useState} from 'react';
@@ -184,7 +185,8 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  const shortList=!selectedFacts.length&&!d?.notes&&!reviewedFigures&&phrases.length<2?figures.slice(0,2):[];
  const change=entries.find(e=>e.ids.length&&e.kind==='Reported'&&!selectedFacts.includes(e)&&!shortList.includes(e));
  const equipment=!!(market==='IN'&&ticker==='ACE'&&d&&isEquipmentReview(d)&&!d.periodMismatch);
- const voices=!!(equipment||change||risks.length||plans.length);
+ const machines=latest&&r?.salesEvidence?.guidance.source===d?.url&&!!r?.salesEvidence&&r.salesEvidence.guidance.day===d?.day;
+ const voices=!!(machines||equipment||change||risks.length||plans.length);
  return <div style={{fontSize:13,margin:'4px 0',minWidth:0,overflowWrap:'anywhere',whiteSpace:'normal'}}>
   <style>{readingStyle}</style>
   {!inline&&!embedded&&<button type="button" className="mc-cc-btn" aria-expanded={active} onClick={()=>toggle(v=>!v)}>{active?'▾ Hide call review':'▸ Call review'}</button>}
@@ -199,16 +201,17 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     {d&&<ReadingGuide voices={voices}/>}
     <div data-reading="overview" tabIndex={-1}>
     {data.warnings.map(x=><div key={x} role="status">{x}</div>)}
-    {r&&!inline&&<div style={{paddingBlock:6}}><b>{precision?'Latest result':'Latest graded result'} · {r.q} · {r.fd} · {r.tier} · {r.pts} pts</b>
+    {r&&!inline&&<div style={{paddingBlock:6}}><b>{precision?'Latest result':'Latest graded result'} · {r.q} · {r.fd} · {r.tier}{r.fc!=null?' ('+r.fc+'/100)':''} · Conviction {r.pts} pts</b>
      <div className="cr-result">
       {r.sg!=null&&<span>Sales YoY <b>{pct(r.sg)}</b></span>}
       {(r.pg!=null||r.turn)&&<span>Profit YoY <b>{r.turn==='profit'?'back to profit':r.turn?'loss':pct(r.pg)}</b></span>}
       {!r.fin&&r.om!=null&&<span>Operating margin <b>{r.om}%</b>{r.omp!=null?' ('+(r.om-r.omp).toFixed(1)+' pp YoY)':''}</span>}
       {!r.fin&&r.cash!=null&&<span>CFO/PAT <b>{r.cash}×</b></span>}
       {r.sx!=null&&<span>Since reaction vs index <b>{r.sx} pp</b></span>}
-      {r.gd&&<span>Guidance <b>{r.gd}</b></span>}
+      {r.guidanceSource&&r.gl&&!r.salesEvidence?<span>{r.gl} <a href={r.guidanceSource} target="_blank" rel="noopener noreferrer">Source ↗</a></span>:r.gd&&<span>Guidance <b>{r.gd}</b></span>}
      </div>
     </div>}
+    {!inline&&r?.salesEvidence&&<FilingContext r={r}/>}
     {!inline&&precision&&<FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>}
     {!r&&<div>No current graded result. Filing evidence is separate.</div>}
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
@@ -224,7 +227,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      {inline&&precision&&<details><summary>Why the grade uses different growth rates · reconcile the NSE figures</summary>
       <FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>
      </details>}
-     {latest&&r&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
+     {latest&&r&&!r.salesEvidence&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
      {income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
      {d.periodMismatch&&<div role="status" style={{color:'var(--mc-warn)'}}>This document names a different reporting period. Figures are shown separately from the latest result.</div>}
      {differences.length>0&&<div role="status" style={{paddingBlock:6,color:'var(--mc-warn)'}}>
@@ -252,10 +255,15 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      </div>}
      {!inline&&latest&&data.ledger&&<DeliveryReview {...data.ledger}/>}
      {voices&&<section tabIndex={-1} data-reading="voices" aria-label="Management commentary">
-      <div className="cr-heading"><strong>{equipment?'Risks and outlook':d.kind==='TRANSCRIPT'?'From the call':'From the disclosure'}</strong>
-       <span className="cr-caption">{equipment?'Summarized from the transcript':'Selected passages'} · Outlook carries no delivery points</span>
+      <div className="cr-heading"><strong>{equipment||machines?'Risks and outlook':d.kind==='TRANSCRIPT'?'From the call':'From the disclosure'}</strong>
+       <span className="cr-caption">{equipment||machines?'Summarized from the transcript':'Selected passages'} · Outlook carries no delivery points</span>
       </div>
-      {equipment?<EquipmentOutlook source={d}/>:<>
+      {machines?<div className="cr-pair">
+        <div className="cr-voice" data-type="Risk"><header><strong>Risk · Land approval</strong><span>Rupesh Mehta</span></header>
+         <p>The <b>60-acre</b> proposal is waiting on government policy. Construction is already under way on the separate <b>13-acre</b> site.</p><a href={d.url+'#page=14'} target="_blank" rel="noopener noreferrer">Call p. 14 ↗</a></div>
+        <div className="cr-voice" data-type="Risk"><header><strong>Cash collection</strong><span>Rupesh Mehta</span></header>
+         <p>Some corporate buyers pay the final <b>10–20%</b> after commissioning. Track collections as deliveries grow.</p><a href={d.url+'#page=9'} target="_blank" rel="noopener noreferrer">Call p. 9 ↗</a></div>
+       </div>:equipment?<EquipmentOutlook source={d}/>:<>
      {(change||risks.length>0)&&<div className="cr-pair">
       {change&&line(change,'What changed')}
       {risks.slice(0,1).map(passage)}

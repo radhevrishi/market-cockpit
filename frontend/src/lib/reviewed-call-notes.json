@@ -4311,25 +4311,43 @@
     "pdfSha256": "476f3b2413de1366721173efbd94098cb85447ec22ef22accc86bba146b9861c",
     "points": [
       {
-        "title": "Quarterly revenue and earnings tracked closely",
-        "body": "Q2 FY27 revenue climbed 40.4% year on year to ₹120.33 crore. EBITDA rose 40.8% to ₹19.94 crore, with a 16.6% margin.",
+        "title": "Revenue and profit set quarterly records",
+        "body": "Q2 sales grew 40.4% year on year to ₹120.33 crore. PAT rose 43.7% to ₹13.47 crore. EBITDA rose 40.8% to ₹19.94 crore at a 16.6% margin.",
         "page": 3,
         "anchor": "EBITDA stood at INR 19.94 crores with growth of 40.8% y-o-y"
       },
       {
-        "title": "NEXA fills two-fifths of backlog",
-        "body": "Macpower’s September order book rose 36% year on year to ₹476 crore. The NEXA machine series represented nearly 40% of pending work.",
+        "title": "₹476 crore in orders, another ₹939 crore in bids",
+        "body": "Orders rose 36% year on year. NEXA machines account for nearly 40% of the backlog. The separate ₹939 crore bid pipeline includes ₹194 crore of government tenders.",
         "page": 4,
         "anchor": "in this order book is almost 40% of the pending order book"
       },
       {
-        "title": "New site targets FY28 start",
-        "body": "Construction began on 13 acres near the existing plant. Management aims to start operations by the end of Q2 FY28 but has yet to quantify the extra capacity.",
+        "title": "Two different FY27 growth estimates",
+        "body": "Rupesh Mehta raised the full-year estimate to nearly 35% in his opening remarks. In Q&A on page 6 he cited nearly 30% for the same year. The precise target remains unclear.",
+        "page": 5,
+        "anchor": "now I am increasing our guidance for this year growth is nearly 35%"
+      },
+      {
+        "title": "2,300–2,400 machines targeted for FY27",
+        "body": "Management expects to use existing inventory to help meet deliveries. The 95% utilisation figure came from an analyst’s question. Deliveries can include machines made earlier.",
+        "page": 6,
+        "anchor": "2,300 to 2,400 machines in this financial year. And the guidance for the entire year is nearly 30%."
+      },
+      {
+        "title": "13-acre site first, 60-acre project later",
+        "body": "Construction began on 13 acres, with operations targeted by the end of Q2 FY28. The separate 60-acre expansion awaits Gujarat’s defence policy and completion of the first site.",
         "page": 4,
         "anchor": "capacity at newly acquired 13 acres (9 + 4) land at nearby"
+      },
+      {
+        "title": "Five-axis machines remain a niche",
+        "body": "Management cited a ₹2 crore machine order but said scaling this line would require a specialist sales and training team. Its immediate priority is filling existing orders.",
+        "page": 12,
+        "anchor": "Recently, we have one order of INR 2 crores, one machine value of INR 2 crores."
       }
     ],
-    "watch": "Check whether NEXA deliveries keep pace with orders while the new site is under construction."
+    "watch": "Confirm the FY27 growth target and check deliveries against the 2,300–2,400 machine plan as the new site takes shape."
   },
   {
     "ticker": "MAHABANK",

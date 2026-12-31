@@ -4,7 +4,35 @@ import type {Document} from './call-review';
 import {filingPdf,readVoice,type Voice} from './call-evidence';
 import type {StoredDoc} from './guidance-docs-store';
 import type {BookMarket} from './results-book';
-import {pdfAliases} from './call-discovery';
+import {callIssuer,pdfAliases} from './call-discovery';
+import {indexedText} from './verified-call-sources';
+import {createHash} from 'node:crypto';
+import {yieldToServer} from './screener/yield';
+
+// Retain bounded, parsed evidence only. Repeated market and issuer requests
+// may refer to exactly the same raw text through different archive copies.
+// Serialise the excerpts so sliced strings cannot retain entire PDFs.
+const recent=new Map<string,string>();
+const maxChars=8*1024*1024;
+let chars=0;
+export function scanStoredText(market:BookMarket,ticker:string|null,day:string,url:string,text:string):{scan:CallScan;voice?:Voice}{
+ const digest=createHash('sha256').update(text).digest('hex');
+ const exact=market==='IN'?indexedText(callIssuer(market,ticker),day,url,digest):undefined;
+ if(exact)return exact;
+ const cached=recent.get(digest);
+ if(cached)return JSON.parse(cached);
+ const entry={scan:scanCall(text),voice:readVoice(text)};
+ const encoded=JSON.stringify(entry);
+ if(encoded.length>maxChars)return entry;
+ while(recent.size>=2048||chars+encoded.length>maxChars){
+  const first=recent.keys().next().value!;
+  chars-=recent.get(first)!.length;
+  recent.delete(first);
+ }
+ recent.set(digest,encoded);
+ chars+=encoded.length;
+ return entry;
+}
 
 export type Recovered={scan?:CallScan;voice?:Voice;lines:string[]};
 export function usefulScan(scan:CallScan|null|undefined):boolean{
@@ -52,12 +80,14 @@ export async function retainedScans(market:BookMarket,documents:StoredDoc[],warn
     WHERE d.market=$1 AND d.doc_id=ANY($2::text[]) AND d.source_level='full'
        AND d.kind='TRANSCRIPT' AND c.seq<72
     GROUP BY d.doc_id`,[market,[...docs.keys()]]);
+  let start=performance.now();
   for(const x of rows){
+   if(performance.now()-start>10){await yieldToServer();start=performance.now()}
    const doc=docs.get(x.id),text=doc&&matchingChunks(doc,x);
    if(!text)continue;
-   const scan=scanCall(text);
+   const {scan,voice}=scanStoredText(market,x.ticker,x.day,x.url,text);
    if(usefulScan(scan))scans.set(x.id,{scan:{...scan,limited:true},
-    voice:x.complete&&text.length<500000&&!text.includes('\n[…]\n')?readVoice(text):undefined});
+    voice:x.complete&&text.length<500000&&!text.includes('\n[…]\n')?voice:undefined});
   }
  }catch{warning.add('Archived full-text search unavailable. Open the source PDF to check missing passages.');}
  return scans;

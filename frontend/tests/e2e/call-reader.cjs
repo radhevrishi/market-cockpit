@@ -48,6 +48,7 @@ async function run(){
      const u=new URL(input,'https://reader.invalid'),q=u.searchParams;
      if(u.pathname!=='/api/v1/results-calls'||q.get('market')!=='IN')throw Error('Unexpected request');
      if(!q.has('history')&&!q.has('brief'))(window.rankingScopes??=[]).push(q.get('ticker'));
+     if(window.holdRanking&&!q.has('ticker'))await new Promise(resolve=>window.releaseRanking=resolve);
      const ranking=window.data.ranking;
      const body=q.has('history')?{history:[]}:q.has('brief')?window.data.briefs[q.get('ticker')]:
        q.has('ticker')?{...ranking,rows:ranking.rows.filter(row=>row.t===q.get('ticker'))}:ranking;
@@ -140,6 +141,20 @@ async function run(){
    console.log(width,'passed',order.join(' → '),'→ previous → ranking, reviewed notes and source pages, attribution, 15 patterns');
    await page.close();
   }
+  const delayed=await browser.newPage({offline:true});
+  delayed.setDefaultTimeout(7500);
+  await delayed.setContent('<main></main>');
+  await delayed.evaluate(x=>{window.data=x;window.holdRanking=true},data);
+  await delayed.addScriptTag({content:bundle.outputFiles[0].text});
+  await delayed.getByRole('searchbox',{name:'Find a company while loading'}).fill('MENON');
+  await delayed.getByRole('button',{name:/MENONBE ·/}).click();
+  await delayed.locator('.cv-reader').getByText(/MENONBE · Call review/).waitFor();
+  await delayed.evaluate(()=>window.releaseRanking());
+  await delayed.getByRole('button',{name:'Back to ranking'}).click();
+  await delayed.locator('table .cv-ticker').nth(1).waitFor();
+  assert.deepEqual(await delayed.evaluate(()=>window.rankingScopes),[null,'MENONBE']);
+  await delayed.close();
+  console.log('A delayed ranking permits immediate selection and back navigation without a duplicate read');
   const direct=await browser.newPage({offline:true});
   direct.setDefaultTimeout(7500);
   await direct.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));

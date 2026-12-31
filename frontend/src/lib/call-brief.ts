@@ -74,7 +74,9 @@ export function scanCall(raw:string,transcript=true):CallScan{
  // Preserve offsets when suppressing it and honor the name before a job title.
  const input=raw.slice(0,patternLimit)
   .replace(/^[ \t]*(?:Regd\.? Off(?:ice)?\.?|Email)\s*:[^\r\n]*/gim,line=>' '.repeat(line.length))
-  .replace(/^[\t \uF02D\f-]*(?:Mr\.? +)?([\w. ]{3,42}) +[-–] +(?:Chief Financial Officer|(?:Co-)?Founder|Chairman, State Bank|MD|CEO|CFO|ED|Head of Investor Relations)\b[^:\n]{0,88}:/gim,
+  // Rule out lines without the required title separator before trying
+  // overlapping whitespace and speaker-name matches on indented PDF text.
+  .replace(/^(?=[^\r\n\u2028\u2029]* [-–] )[\t \uF02D\f-]*(?:Mr\.? +)?([\w. ]{3,42}) +[-–] +(?:Chief Financial Officer|(?:Co-)?Founder|Chairman, State Bank|MD|CEO|CFO|ED|Head of Investor Relations)\b[^:\n]{0,88}:/gim,
    (line,name:string)=>(name.trim().replace(/\b([A-Z])\.([A-Z])\./g,'$1$2')+':').padEnd(line.length));
  const turns=companyTurns(input,transcript);
  const seen=new Set<string>(),hits:Entry[]=[];
