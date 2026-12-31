@@ -5,7 +5,10 @@ import {hasSiteSession} from '@/lib/site-session';
 import {kvGet,kvMGet,kvSet} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
-import {reviewCall,type Document} from '@/lib/call-review';
+import type {CompanyLedger} from "@/lib/thesis/evidence-ledger";
+import {bareSymbol} from "@/lib/thesis/filing-dates";
+import {deriveGuidanceLedger} from "@/lib/thesis/guidance-ledger";
+import {reviewCall,type Commitment,type Document} from '@/lib/call-review';
 import {filingPdf,readVoice,transcriptLines,exchangePdf,type Voice,type Annual} from '@/lib/call-evidence';
 import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
 import type {GuidanceDocIndex,GuidanceExtractResult} from '@/lib/guidance-docs-types';
@@ -108,7 +111,35 @@ async function build(book:BookAnswer){
   if(Array.isArray(trail))annual.set(t,trail.filter(x=>typeof x?.day==='string'&&typeof x.end==='string'));
  });
  await Promise.all([guides,texts,transcripts(),estimates]);
- const rows=book.rows.map(r=>reviewCall(r,market,selected.get(symbolKey(r.t))??[],annual.get(symbolKey(r.t))));
+ // Read company evidence once per cached review, in small batches. Never fan out per row.
+ const records=new Map<string,Commitment[]>();
+ const candidates=[...selected.keys()].filter(t=>selected.get(t)?.some(d=>d.kind==='TRANSCRIPT'));
+ for(let i=0;i<candidates.length;i+=16){
+  await batch<CompanyLedger>(candidates.slice(i,i+16),t=>'evidence:ledger:v1:'+bareSymbol(t),(t,ledger)=>{
+   try{
+    if(ledger.market!==market||symbolKey(ledger.ticker)!==t)return;
+    const fd=dates.get(t)!;
+    const docs=selected.get(t)!;
+    for(const period of Object.values(ledger.periods)){
+     for(const d of period.documents||[]){
+      const day=d.date_iso?.slice(0,10),url=filingPdf(d.url);
+      if(!day||!url||!(/transcript/i.test(d.kind+' '+d.label))||day>=fd||docs.some(x=>x.url===url))continue;
+      docs.push({day,url,kind:'TRANSCRIPT',rows:[]});
+     }
+    }
+    const items:Commitment[]=[];
+    for(const entry of deriveGuidanceLedger(ledger)){
+     for(const step of entry.history){
+      const day=step.source.publication_date?.slice(0,10);
+      if(!day||!step.source.source_url||!step.value)continue;
+      items.push({day,text:entry.label+' · '+step.value.slice(0,190),url:step.source.source_url});
+     }
+    }
+    records.set(t,items);
+   }catch{warning.add('Some earlier company records were unreadable.')}
+  });
+ }
+ const rows=book.rows.map(r=>reviewCall(r,market,selected.get(symbolKey(r.t))??[],annual.get(symbolKey(r.t)),records.get(symbolKey(r.t))));
  return {market,at:new Date().toISOString(),version:book.v,rows,warnings:[...warning]};
 }
 const cache=new Map<BookMarket,{v:string;expiry:number;task:ReturnType<typeof build>}>();
