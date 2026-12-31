@@ -119,3 +119,16 @@ test('operating guidance from the same filing survives old snapshots without dis
     }
   }
 });
+
+test('BAHETI disclosed six months. Keep the FY28 outlook separate from quarterly acceleration and delivery',()=>{
+ const row=rowFromIndia({ticker:'BAHETI',quarter:'Q2 FY27',filing_date:'2026-11-02',sales_yoy_pct:67.6,net_profit_yoy_pct:111.1},'STRONG','2026-11-02')!;
+ assert.deepEqual([row.q,row.sg,row.pg],['H1 FY27',67.7,105.8]);
+ const url=row.guidanceSource!.split('#')[0],day='2026-11-07';
+ const source=verifiedEvidence(row.t,day,url)!;
+ assert.equal(reviewedNotes(row.t,day,url)?.points.length,6);
+ assert.ok(source.scan.entries.length>0);
+ const a=reviewCall({...row,sq:[1,2,3,4,5,6]},'IN',[{url,day,kind:'TRANSCRIPT',rows:[],voice:source.voice}]);
+ assert.deepEqual([a.call,a.prev,a.delta,a.parts[0].available,a.parts[4].available],[day,null,null,0,0]);
+ assert.equal(a.parts[1].points,9);
+ assert.match(a.guide!,/FY28/);
+});

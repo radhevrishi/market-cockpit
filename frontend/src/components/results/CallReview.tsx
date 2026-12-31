@@ -157,7 +157,7 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>
    <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(r.t)}>Bets questions</a></div>
   <div className="cv-evidence cv-metrics">
-   {a.now!=null&&<section><small>Sales growth YoY{a.prev!=null?' · previous → latest':' · latest quarter'}</small><b>{a.prev!=null?signed(a.prev)+'% → ':''}{signed(a.now)}%</b>{a.delta!=null?<span> · {signed(a.delta)} pp</span>:a.prev==null?<small>Previous YoY unavailable</small>:null}</section>}
+   {a.now!=null&&<section><small>Sales growth YoY{a.prev!=null?' · previous → latest':r.q?.startsWith('H')?' · half year':' · latest quarter'}</small><b>{a.prev!=null?signed(a.prev)+'% → ':''}{signed(a.now)}%</b>{a.delta!=null?<span> · {signed(a.delta)} pp</span>:a.prev==null&&!r.q?.startsWith('H')?<small>Previous YoY unavailable</small>:null}</section>}
    {r.pg!=null&&<section><small>Net profit growth YoY</small><b>{signed(r.pg)}%</b></section>}
    {r.om!=null&&<section><small>Operating margin</small><b>{r.om.toFixed(1)}%</b>{r.omp!=null&&<span> · {signed(r.om-r.omp)} pp</span>}</section>}
    {!r.fin&&r.cash!=null&&<section><small>{r.salesEvidence?'Annual cash flow / net profit':'Cash flow / net profit'}</small><b>{r.cash}×</b>{r.cash<.8&&!r.salesEvidence&&<span>Check cash conversion</span>}</section>}

@@ -67,10 +67,11 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   parts[i].points+=Math.round(Math.max(0,Math.min(max,points)));
   parts[i].available+=max;parts[i].notes.push(note);
  }
- const series=r.sq??[],n=series.length;
+ const half=/^H[12]\s*(?:FY|CY)/i.test(r.q||'');
+ const series=half?[]:r.sq??[],n=series.length;
  const yoy=(i:number)=>{const a=series[i],b=series[i-4];return num(a)&&num(b)&&a>0&&b>0?Math.round(1000*(a/b-1))/10:null};
  const feedPrev=yoy(n-2);
- const prev=r.filingPrecision&&r.t===r.filingPrecision.ticker&&market===r.filingPrecision.market&&r.fd===r.filingPrecision.filed
+ const prev=half?null:r.filingPrecision&&r.t===r.filingPrecision.ticker&&market===r.filingPrecision.market&&r.fd===r.filingPrecision.filed
    ?previousQuarter.sales.yoy:num(r.prevSalesYoy)?r.prevSalesYoy:feedPrev,now=num(r.sg)?r.sg:yoy(n-1);
  const delta=num(now)&&num(prev)?Math.round((now-prev)*10)/10:null;
  const byDate=[...docs].sort((a,b)=>b.day.localeCompare(a.day));
@@ -98,7 +99,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const next=current.map(d=>guide(d,1,baseAt(n-4))).find(Boolean);
  if(num(delta)&&num(prev)&&num(now))add(0,20,10+delta,'Sales YoY '+pct(prev)+' → '+pct(now)+' ('+fmt(delta)+' pp)');
  if(next&&num(now))add(0,10,5+(next.val-now)/2,next.period+' guided YoY '+pct(next.val)+' · '+next.quote);
- const e=r.callPrint;
+ const e=half?undefined:r.callPrint;
  if(num(e?.sales))add(1,5,2.5+.5*e.sales,'Revenue vs consensus '+pct(e.sales));
  if(num(e?.eps))add(1,7,3.5+.35*e.eps,'EPS vs consensus '+pct(e.eps));
  const figures=current.flatMap(d=>isSecondary(d.url)?[]:d.rows).filter(g=>comparableWording(g.quote,g.period)&&['REVENUE','REVENUE_GROWTH','EPS','ADJ_EPS','PAT'].includes(g.metric));
@@ -158,7 +159,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   const hits=targets.filter(t=>t.diff>=0).length;
   add(4,10,10*hits/targets.length,hits+'/'+targets.length+' prior revenue targets met');
   for(const t of targets)parts[4].notes.push(t.day+' · '+t.period+' guide '+pct(t.val)+' vs actual '+pct(now!)+' · '+t.quote);
- }else if(num(e?.guide))add(4,10,5+e.guide,'Reported vs prior guidance '+pct(e.guide)+' · graded filing');
+ }else if(!half&&num(e?.guide))add(4,10,5+e.guide,'Reported vs prior guidance '+pct(e.guide)+' · graded filing');
  const earned=parts.reduce((s,p)=>s+p.points,0),coverage=parts.reduce((s,p)=>s+p.available,0);
  const promises=[...(call?[call]:[]),...prior].flatMap(d=>d.voice?.milestone&&!isPastOrQuestion(d.voice.milestone)?[{day:d.day,text:d.voice.milestone}]:[]);
  const priorYoy=yoy(n-3);
@@ -179,7 +180,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   null,null,follow||null
  ];
  const missing=[
-  'Need comparable sales history',
+  half?'Half-year disclosure · quarterly trend unavailable':'Need comparable sales history',
   outlook?'Guidance on file':mention?'Check wording':'No comparison',
   'No matched revisions or Q&A',
   call?'Check speakers':'No transcript',

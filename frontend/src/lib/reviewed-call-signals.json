@@ -10323,5 +10323,54 @@
         "anchor": "quarter, we had a higher mix of ADS resulting in Rs.9.3 Crores higher provision in Q2"
       }
     ]
+  },
+  {
+    "ticker": "BAHETI",
+    "day": "2026-11-07",
+    "pdfSha256": "059d6e88834c6755ccec5a5007eb819632c2bd59418a2c008a87de3cf359349b",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "H1 EBITDA margin increased from 6.74% to 8.02%, a gain of 1.28 percentage points.",
+        "page": 4,
+        "anchor": "EBITDA margin improved to approximately 8.02%, compared with 6.74%"
+      },
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "Baheti expects to add 12,500 tonnes of wire rod capacity by the end of Q4 FY27.",
+        "page": 9,
+        "anchor": "12,500 tons capacity will be added by the end of Q4 for aluminum wire rod"
+      },
+      {
+        "id": 5,
+        "state": "reported",
+        "why": "Management reported approvals from several original equipment manufacturers. Order volumes still need confirmation.",
+        "page": 5,
+        "anchor": "we have received an approval from the many of the OEMs"
+      },
+      {
+        "id": 5,
+        "state": "risk",
+        "why": "Debtors reached ₹135 crore as customers were added. Watch collections alongside new sales.",
+        "page": 10,
+        "anchor": "135 crores debtors is due to the increasing of the added of the new clienteles"
+      },
+      {
+        "id": 8,
+        "state": "plan",
+        "why": "Management plans to expand into aluminium wire rods, with a longer-term target of 25,000 tonnes.",
+        "page": 3,
+        "anchor": "Our upcoming aluminium wire rod division is an important part of this strategy"
+      },
+      {
+        "id": 11,
+        "state": "plan",
+        "why": "Management targets about 75% utilisation this year and 80–85% next year.",
+        "page": 5,
+        "anchor": "on 40,800 tons, and next year we are targeting somewhere close to 80-85%"
+      }
+    ]
   }
 ]

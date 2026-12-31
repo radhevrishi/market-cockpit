@@ -7898,5 +7898,49 @@
       }
     ],
     "watch": "Watch collections on Q2 deliveries and whether supplier advances unwind as equipment ships."
+  },
+  {
+    "ticker": "BAHETI",
+    "day": "2026-11-07",
+    "pdfSha256": "059d6e88834c6755ccec5a5007eb819632c2bd59418a2c008a87de3cf359349b",
+    "points": [
+      {
+        "title": "Six months of trading",
+        "body": "H1 FY27 revenue rose 67.7% to ₹528.47 crore. PAT more than doubled to ₹19.08 crore. Both figures cover April through September.",
+        "page": 4,
+        "anchor": "revenue from operations stood at ₹528.47 crore, compared with ₹315.14 crore in H1 FY26"
+      },
+      {
+        "title": "Profit per tonne improved",
+        "body": "H1 EBITDA reached ₹42.37 crore. The company earned about ₹32,400 per tonne, up from ₹26,536 in FY26. This helps separate operating gains from changes in aluminium prices.",
+        "page": 4,
+        "anchor": "EBITDA per metric tonne of approximately ₹32,400, compared with approximately ₹26,536"
+      },
+      {
+        "title": "FY28 revenue outlook raised",
+        "body": "Management now targets more than ₹1,300 crore of FY28 revenue. The forecast depends on converting customer approvals into orders.",
+        "page": 3,
+        "anchor": "we have revised our FY28 revenue guidance upwards to over ₹1,300 crore"
+      },
+      {
+        "title": "Wire rods could add capacity",
+        "body": "Management plans to add 12,500 tonnes of wire rod capacity by the end of Q4 FY27, on top of 40,800 tonnes of existing capacity.",
+        "page": 9,
+        "anchor": "The capacity is 40,800 tons, with 12,500 tons capacity will be added by the end of Q4"
+      },
+      {
+        "title": "Orders to convert in H2",
+        "body": "Management reported about ₹300 crore of orders in hand for H2 FY27. Track shipments and collections separately.",
+        "page": 11,
+        "anchor": "for H2, we have an order in hand of around 300 crores"
+      },
+      {
+        "title": "Receivables need attention",
+        "body": "Management put debtors at ₹135 crore as new customers joined. Watch how much of the higher profit turns into cash.",
+        "page": 10,
+        "anchor": "135 crores debtors is due to the increasing of the added of the new clienteles"
+      }
+    ],
+    "watch": "Check Q4 wire rod commissioning, operating cash flow and EBITDA per tonne against the ₹32,400 H1 level."
   }
 ]

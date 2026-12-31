@@ -6628,6 +6628,7 @@
   }
  },
  "3f9d43340cb847359267a18531bbb2ff51524ae6a5689076e8c64c40fb9a1303": {
+  "scanTextSha256": "2fd66b588994da5f3cb887d85faea1fdba380641a3ef0c6773a977cd101a3a76",
   "scan": {
    "version": 4,
    "entries": [
@@ -6756,6 +6757,7 @@
   }
  },
  "5ebc28dfca3389c11320de60c3c5a22beafa9c7536a8e2addaf7a0f39abcaf7d": {
+  "scanTextSha256": "a8a04b878db6eadb01f80d427d5eb43168079eff01b8f53ac4c71e6d2d04c99f",
   "scan": {
    "hints": [
     {
@@ -7012,6 +7014,7 @@
   }
  },
  "c6e305a567698fbf40ff9aea772db5ef659cffb7cee81f32eb0ffbf7dd392ce0": {
+  "scanTextSha256": "a913420798795b9ca38f9537303a17112ab423fd7d602a2fac955014a2be89af",
   "scan": {
    "version": 4,
    "entries": [
@@ -7138,6 +7141,7 @@
   }
  },
  "ff0ba43e093673d5592d2441eeeff9ecffa9dce24409a63f3e293efb045e6c69": {
+  "scanTextSha256": "2e13d6cf7c129e7714a3fb62415bf59a9dc1053e27ab612779197f2079f0e303",
   "scan": {
    "version": 4,
    "entries": [
@@ -7234,6 +7238,7 @@
   }
  },
  "3b8e869b3be3abb5d8dcccf58d9269bfa3230e5420a285a50c4b46fa454b0c0e": {
+  "scanTextSha256": "03ea10d8d56fe0956e784dc4c0bfde25dca8a995d4e23127fff27a39ceda016c",
   "scan": {
    "version": 4,
    "entries": [
@@ -7336,6 +7341,7 @@
   }
  },
  "f790a13b827a9a61a5b61b16fffa3361a96291262681d6c4f0ac540fe5e2b7a1": {
+  "scanTextSha256": "d99ce372b0cc6a40641c75f537496a321d4fdc760e0f56194d7fb74b756c6d89",
   "scan": {
    "version": 4,
    "entries": [
@@ -7430,6 +7436,7 @@
   }
  },
  "034bcb0c62d36e62feb1516f9042f32f75d0620726d6c0c5c1d2cc2995baaabf": {
+  "scanTextSha256": "7c9975882920d0c48ebe1867bb88a25b787c7309025b85c39c682bafe9c2d842",
   "scan": {
    "version": 4,
    "entries": [
@@ -14092,6 +14099,7 @@
   }
  },
  "3701210e1650ff7d56d059992e0d68d3210f1ff84001442afa1cdd58ddbbb6b0": {
+  "scanTextSha256": "f87159721befa8a9e540dff2200bacd0fdd70cb48d72d116ca5c8e87ab4701d5",
   "scan": {
    "version": 4,
    "entries": [
@@ -17125,6 +17133,7 @@
   }
  },
  "ebdc72d08e5edd49ae53337480eb5a6f3e22e8b7c8886250a2bd30f7008b0eca": {
+  "scanTextSha256": "c0b05dd4431cfd4a4ef24c70a350baa794dcacb5ae84f329871576bb9f53c75a",
   "scan": {
    "version": 4,
    "entries": [
@@ -23789,6 +23798,7 @@
   }
  },
  "7af276444d835a05d0620fce7be84b660b80b30399451e6acd7c7b8e36afafc1": {
+  "scanTextSha256": "d251edce0ae3ee339b6ef88326cf11f33ae9da5ec00101b0a61787bb1fb2278a",
   "scan": {
    "version": 4,
    "entries": [
@@ -23851,6 +23861,7 @@
   }
  },
  "be1cd299f5f259ee34a9d8ac3711800336dba4fb127bd709c5a928b7d2cdc39c": {
+  "scanTextSha256": "1fe98d86ea94484bb8810f6faa5e3cacd6aafed40051c420b46f589bb27bd897",
   "scan": {
    "version": 4,
    "entries": [
@@ -35055,6 +35066,7 @@
   }
  },
  "f3e4e7d5dc2adf60295dfc2d0ea42bc7ef08e840ed61c4a0852aa5b12c8f3fc5": {
+  "scanTextSha256": "a56cdc9aa599cab434eeade94bd015c4041ab931cd550bb8967b182eb8428570",
   "scan": {
    "version": 4,
    "entries": [
@@ -35083,6 +35095,176 @@
     "praise": 0,
     "concern": 3,
     "quote": "purpose, but serve a significant purpose, which is to delay insulinization."
+   }
+  }
+ },
+ "69753f8f00cf6192b81bc57be0fb11b4db21a3437acc99b77ab795d14cf07786": {
+  "scanTextSha256": "6e70f0014a771d624ed6e1a0aea1b7459b693dd4c6da1e65d1382fa423da9446",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "The overall working capital also has improved and the value added per employee also has gone up by around 8%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Shantanu Roy",
+     "kind": "Reported"
+    },
+    {
+     "text": "The first time probably again we have hit a positive EBITDA ever and the overall loss has gone down by almost 50%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Shantanu Roy",
+     "kind": "Reported"
+    },
+    {
+     "text": "We are currently sitting at an order book of around INR16,000 crores, a little more than INR16,000 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Shantanu Roy",
+     "kind": "Reported"
+    },
+    {
+     "text": "And mining was muted, it went down by 14%, mainly because some of the projects where we are already L1, the contract finalization has got deferred.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Shantanu Roy",
+     "kind": "Risk"
+    },
+    {
+     "text": "And we have a very healthy export order book currently at around USD115 million and we should end the year with an export order book of around USD200 million.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Shantanu Roy",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 17,
+   "limited": false
+  },
+  "voice": {
+   "management": {
+    "facts": 2,
+    "confidence": 0,
+    "risks": 0,
+    "quote": "And mining was muted, it went down by 14%, mainly"
+   },
+   "analysts": {
+    "praise": 1,
+    "concern": 9,
+    "quote": "concern areas."
+   }
+  }
+ },
+ "059d6e88834c6755ccec5a5007eb819632c2bd59418a2c008a87de3cf359349b": {
+  "scanTextSha256": "e807714333c0b2405882317d7a1bd60d5c832cd05154ffe91934041b624b6da9",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "Our EBITDA margin improved to approximately 8.02%, compared with 6.74% in H1 FY26, representing an expansion of approximately 128 basis points.",
+     "ids": [
+      0
+     ],
+     "stages": [
+      8
+     ],
+     "topic": "Profitability",
+     "speaker": "Manoj Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "During the first half, our revenue grew by approximately 68% year-on-year to ₹528 crore, while EBITDA nearly doubled to ₹42 crore and PAT increased by approximately 106% to ₹19 crore.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Yash Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "During H1 FY27, revenue from operations stood at ₹528.47 crore, compared with ₹315.14 crore in H1 FY26, registering year-on-year growth of 67.69%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Manoj Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "As in this financial year, as we received the top line of 528 crores, and as stated by our joint MD that we are hoping to getting order or even topline of the revenue more than 1000 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Manoj Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "See, for H2, we have an order in hand of around 300 crores.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Yash Shah",
+     "kind": "Reported"
+    },
+    {
+     "text": "This, this year we are targeting to close somewhere around 75% on 40,800 tons, and next year we are targeting somewhere close to 80-85%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    },
+    {
+     "text": "Now, secondary wire rod, because of the EPR norms and everything, the secondary wire rod has come into place, and many people will start buying secondary wire rod without deviating the tensile strength or the, or the conductivity of the wire without deteriorating that.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yash Shah",
+     "kind": "Risk"
+    },
+    {
+     "text": "However, your cash conversion cycle has been deteriorating over the period.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Ayush Divecha",
+     "kind": "Risk"
+    },
+    {
+     "text": "So we, we will be in that range, 7% of bare minimum EBITDA to 10%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    },
+    {
+     "text": "We are expanding on our existing owned land, with a planned scale-up to 25,000 tonnes.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Yash Shah",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 210,
+   "limited": true
+  },
+  "voice": {
+   "management": {
+    "facts": 8,
+    "confidence": 4,
+    "risks": 1,
+    "quote": "from OEMs have made us realize that the figure of 1100 Crores would be achieved in this"
+   },
+   "analysts": {
+    "praise": 4,
+    "concern": 0,
+    "quote": "congrats to the whole management entity."
    }
   }
  }

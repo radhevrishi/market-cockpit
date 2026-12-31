@@ -59,6 +59,15 @@ export type SalesEvidence=typeof macpower&{graded:Pick<BookRow,'sg'|'pg'>};
 
 export function withFilingPrecision<T extends BookRow>(row:T,market:BookMarket):T{
  if(row.precisionExcluded||market!=='IN'||!/^Q2\s+FY(?:20)?27$/i.test(row.q?.trim()??''))return row;
+ // The NSE result is explicitly for six months. The original feed
+ // labeled it Q2 and calculated PAT growth from whole crores.
+ if(row.t==='BAHETI'&&row.fd==='2026-11-02'&&row.salesBasis!=='consolidated'&&
+    (row.sg===67.6&&row.pg===111.1||row.sg===67.7&&row.pg===105.8)){
+  return {...row,q:'H1 FY27',sg:67.7,pg:105.8,gd:'raised',
+   gl:'Guidance raised — FY28 revenue above ₹1,300 crore. The result covers H1 FY27.',
+   guidanceSource:'https://nsearchives.nseindia.in/corporate/BAHETI_07112026171854_Intimation_of_Transcript_07-11-2026__1_.pdf#page=3',
+   url:'https://nsearchives.nseindia.in/corporate/BAHETI_02112026123905_Outcome_of_BM_02-11-2026.pdf'};
+ }
  if(row.t==='MACPOWER'&&row.fd==='2026-10-26'&&!row.salesEvidence&&row.salesBasis!=='consolidated'&&
     (row.reportedSales==null||Math.abs(row.reportedSales-120.3258)<.5)&&
     (row.sg===39.5&&row.pg===44.4||row.sg===macpower.sales.yoy&&row.pg===macpower.pat.yoy)){

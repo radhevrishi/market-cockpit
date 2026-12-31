@@ -28,10 +28,10 @@ export default function CallScoreBasis({a,r,market}:{a:CallRow;r:ListItem;market
  const components=['Acceleration','Beat & guide','Analysts','Management','Delivery'];
  return <section aria-label="Score breakdown" style={{marginBlock:10}}>
   <div className="cv-evidence">
-   <section><small>Quarterly fundamentals</small><strong>{r.tier}{r.fc!=null?' · '+r.fc+'/100':''}</strong>
+   <section><small>{r.q?.startsWith('H')?'Half-year fundamentals':'Quarterly fundamentals'}</small><strong>{r.tier}{r.fc!=null?' · '+r.fc+'/100':''}</strong>
     {mixed&&<div>The standard STRONG threshold is 68 with other checks.{!r.fin&&m!=null&&m<.5&&r.fc!=null&&r.fc>=60?' The alternative growth test needs at least 0.5 pp of margin expansion.':''}</div>}
     {r.why&&<div>{r.why}</div>}
-    {!!r.tags?.length&&<small>Grade flags · {r.tags.map(t=>t==='ocf divergence'?'cash flow trails profit':t.replaceAll('_',' ')).join(' · ')}</small>}
+    {!!r.tags?.length&&<small>Grade flags · {r.tags.map(t=>t==='ocf divergence'?'cash flow trails profit':t.replace(/_/g,' ')).join(' · ')}</small>}
    </section>
    <section><small>Conviction</small><strong>{r.pts} / 100</strong>
     <div>Result 25% · follow-through 35% · trend 20% · safety 20%</div>
