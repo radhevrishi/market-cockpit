@@ -19,7 +19,7 @@ import { useWorkspaceLight, workspaceThemeClass } from '@/lib/workspace-theme';
 import WorkspaceThemeToggle from '@/components/WorkspaceThemeToggle';
 // zzz1326 — the Command Center chart (`pro`) carries the /charts analysis overlays: auto trendlines + support / resistance levels,
 // trader setups and volume / accumulation marks (same hooks and rules as /charts)
-import type { Bar } from '@/lib/chart-math';
+import { cleanTicker, type Bar } from '@/lib/chart-math';
 import { useAutoLines } from './AutoLinesIndicator';
 import { useSetupIndicator } from './SetupIndicator';
 import { useAccIndicator } from './AccIndicator';
@@ -336,6 +336,10 @@ export function ChartCell({ cell, index, onChange, light, pro = false }: { cell:
       if (signal?.aborted) return;
       if (!r.ok || !j?.ok || !j.bars) throw Object.assign(new Error(r.ok || isTransientStatus(r.status) ? 'The chart could not be loaded just now.' : j?.error || `Could not load ${cellLabel(c)} (HTTP ${r.status})`), { final: !r.ok && !isTransientStatus(r.status) });
       if (commoditySpec(c.t) && (j.ticker !== c.t || j.symbol !== c.t)) throw new Error(`The price feed returned a different contract for ${c.t}.`);
+      if (pro && !isIntraday(c.tf) && (j.market!==c.m || j.ticker!==cleanTicker(c.t) ||
+        (j.requestedExchange??null)!==(c.m==='IN'?c.x??null:null))) {
+        throw Object.assign(new Error('The chart response belongs to a different listing.'),{final:true});
+      }
       const b = j.bars;
       const bars: KLineData[] = b.t.map((t: number, i: number) => ({ timestamp: t, open: b.o[i], high: b.h[i], low: b.l[i], close: b.c[i], volume: b.v[i], dollarVolume: b.dv?.[i] ?? null, ...(b.s ? { s: b.s[i] } : {}) }));
       const n = bars.length;

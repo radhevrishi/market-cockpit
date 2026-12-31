@@ -748,7 +748,7 @@ function Workspace({source}:{source?:ChartList}) {
   const [shortcutMessage, setShortcutMessage] = useState('');
   const watchKeys = useMemo(() => new Set(wl?.lists.flatMap(l=>l.sections.filter(s=>!s.book).flatMap(s=>s.items.map(itemKey))) ?? []),[wl]);
   const selectedReview = sym ? reviewId(sym.m,sym.t,sym.x) : '';
-  const selectedRecord=sym&&sym.m===m?review.record(sym.t,sym.x):null;
+  const selectedRecord=sym&&sym.m===m&&sym.x!=='BSE'?review.record(sym.t,sym.x):null;
   const handleReviewKey = (e: React.KeyboardEvent) => {
     if (!sym || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !shortcutAllowed(e.target)) return;
     const flag = flagForKey(e.key);
@@ -803,11 +803,11 @@ function Workspace({source}:{source?:ChartList}) {
   const trendColumns = trendScreen ? trendEvidenceKeys(trendScreen).filter(key => !key.endsWith('Session') && !['jcPriorMargin', 'jcFiling', 'jcMarginGrowth', 'jcMarginStep', 'etEma30', 'etEma40'].includes(key)) : [];
   const showMetric = !trendScreen && !portfolio && !ibdLeaders && !shortlist && !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
   const symRow = useMemo(() => (sym && rows && sym.m === m && sym.x!=='BSE' ? marketRowsByTicker.get(normalizeDecisionSymbol(sym.t)) ?? null : null), [sym, rows, marketRowsByTicker, m]);
-  const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
+  const liveRow = sym?.x==='BSE' ? null : convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
   const [lab, setLab] = useState<Record<string, any>>({});
-  const labKey = sym ? `${sym.m}:${sym.t}` : '';
-  const labMarket = commoditiesMode ? undefined : sym?.m;
+  const labKey = selectedReview;
+  const labMarket = commoditiesMode || sym?.x==='BSE' ? undefined : sym?.m;
   const labTicker = commoditiesMode ? undefined : sym?.t;
   const labCached = lab[labKey];
   useEffect(() => {
@@ -829,7 +829,7 @@ function Workspace({source}:{source?:ChartList}) {
       void fetch(url, { signal: ctl.signal }).then(async r => {
         if (!r.ok) throw Error(`HTTP ${r.status}`);
         const j = await r.json();
-        if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: j.figures ?? false }));
+        if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: j.ok && j.market===labMarket && j.ticker===labTicker ? j.figures ?? false : false }));
       }).catch(() => { if (!ctl.signal.aborted) setChartFilings(x => ({ ...x, [labKey]: false })); });
     }, 350);
     return () => { clearTimeout(timer); ctl.abort(); };
@@ -838,9 +838,9 @@ function Workspace({source}:{source?:ChartList}) {
   const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
   const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached), [symRow, filingCached]);
-  const dayChange = dayChangeStat(symRow, sym && sym.m === m ? liveNow?.q[`${m}:${sym.t}`] : null, m, ctx.now);
+  const dayChange = dayChangeStat(symRow, sym && sym.m === m && sym.x!=='BSE' ? liveNow?.q[`${m}:${sym.t}`] : null, m, ctx.now);
   const rejectSelected = () => {
-    if (!sym) return;
+    if (!sym || !selectedRecord) return;
     const wasRejected = selectedRecord?.status === 'REJECTED';
     if (!review.saveRecord(sym.t, sym.x, { status: wasRejected ? 'NEUTRAL' : 'REJECTED' })) return;
     if (!wasRejected && reviewFilter !== 'all' && reviewFilter !== 'rejected') {
@@ -1112,7 +1112,7 @@ function Workspace({source}:{source?:ChartList}) {
                 <tbody>
                   {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
                     const i = firstRow + offset;
-                    const on = sym?.t === r.t && sym.m === m;
+                    const on = sym?.t === r.t && sym.m === m && sym.x!=='BSE';
                     const a = r as any;
                     const key = normalizeDecisionSymbol(r.t);
                     const model = ibdLeaders ? ibdCard(key) : undefined;
@@ -1195,7 +1195,7 @@ function Workspace({source}:{source?:ChartList}) {
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={!sorted.length || idx >= sorted.length - 1}>Next ›</button>
-            <button type="button" className="mc-cc-btn" onClick={rejectSelected}>
+            <button type="button" className="mc-cc-btn" onClick={rejectSelected} disabled={!selectedRecord}>
               {selectedRecord?.status === 'REJECTED' ? 'Restore stock' : 'Reject stock'}
             </button>
             <span role="group" aria-label="Stock flags" className="mc-mseg">
@@ -1203,26 +1203,27 @@ function Workspace({source}:{source?:ChartList}) {
                 style={{ color: REVIEW_COLORS[f.flag - 1] }} onClick={() => review.save(selectedReview, { flag: reviewMap[selectedReview]?.flag === f.flag ? undefined : f.flag })}>⚑ {f.label}</button>)}
             </span>
             {review.error && <span role="status">{review.error}</span>}
-            <a className="mc-mlink" href={'/concall-intel?tab=library&market='+sym.m+'&ticker='+encodeURIComponent(sym.t)}>Library</a>
+            {sym.m!==m && <span role="status">Switch market to update this decision.</span>}
+            {sym.x==='BSE' ? <span role="status">BSE chart · NSE records and decisions excluded</span> : <a className="mc-mlink" href={'/concall-intel?tab=library&market='+sym.m+'&ticker='+encodeURIComponent(sym.t)}>Library</a>}
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}
               {checkpoint && <> · {checkpoint.next<=today?'Check due':'Check'} {checkpoint.next}{symBuy && checkpoint.score!==symBuy.score && <> · Score {checkpoint.score} → {symBuy.score}</>}</>}
               {symBuy?.minus[0] && <> · Risk: {symBuy.minus[0]}</>}
               {symBuy?.plan?.earningsInDays != null && <> · Results estimate {symBuy.plan.earningsInDays<=0?'due now':'in '+symBuy.plan.earningsInDays+'d'}</>}</button>
           </div>}
-          {sym && !commodityChart && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
+          {sym && !commodityChart && sym.x!=='BSE' && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t}/>}
-          {sym && !commodityChart && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
+          {sym && !commodityChart && sym.x!=='BSE' && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t}/>}
+          {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
-            <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)}>{notesOpen?'Hide note':'Stock note'}</button>
+            <button type="button" className="mc-cc-btn" onClick={()=>setNotesOpen(v=>!v)} disabled={!selectedRecord}>{notesOpen?'Hide note':'Stock note'}</button>
             {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
             <button type="button" className="mc-cc-btn" onClick={()=>review.save(selectedReview,{flag:undefined})}>Clear flag</button>
-            <label className="mc-mchk">Journal <select aria-label="Investment decision" value={selectedRecord?.status??''} onChange={e=>{if(e.target.value)review.saveRecord(sym.t,sym.x,{status:e.target.value as DecisionStatus})}}><option value="" disabled>Unmarked</option>{(['BUY','WATCH','NEUTRAL','REJECTED'] as const).map(s=><option key={s}>{s}</option>)}</select></label>
+            <label className="mc-mchk">Journal <select aria-label="Investment decision" disabled={!selectedRecord} value={selectedRecord?.status??''} onChange={e=>{if(e.target.value)review.saveRecord(sym.t,sym.x,{status:e.target.value as DecisionStatus})}}><option value="" disabled>Unmarked</option>{(['BUY','WATCH','NEUTRAL','REJECTED'] as const).map(s=><option key={s}>{s}</option>)}</select></label>
             {symBuy && <form key={selectedReview} style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}} onSubmit={e=>{
               e.preventDefault();
               const next=String(new FormData(e.currentTarget).get('next'));
@@ -1262,7 +1263,7 @@ function Workspace({source}:{source?:ChartList}) {
           </div>}
           </>}
           </div>
-          {sym && !commodityChart && <ReviewBoundary label="Results" key={"results"+sym.m+sym.t}><ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} /></ReviewBoundary>}
+          {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Results" key={"results"+sym.m+sym.t}><ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} /></ReviewBoundary>}
           <div className="mc-mgrid" data-n={L.charts}>
             {shownCells.map((c, i) => <ReviewBoundary label="Chart" key={i+":"+reviewId(c.m,c.t,c.x)}><ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} /></ReviewBoundary>)}
           </div>
