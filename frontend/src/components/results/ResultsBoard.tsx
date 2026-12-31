@@ -310,8 +310,10 @@ function Proof({ m }: { m: BookMarket }) {
 export default function ResultsBoard({ market: m, mode, cards: cardView, page }: { market: BookMarket; mode: Mode; /** the detailed card view with its own filters and tools; built only when opened */ cards?: () => ReactNode; /** a page of its own (adds the side margins) */ page?: boolean }) {
   const { data, err, busy, load } = useResults(m), last = useLastVisit(m), marks = useDecisionsMap(), mark = useMemo(() => cbMarkReader(marks, m), [marks, m]);
   const key = `mc:results:prefs:${m}:${mode}`, base: Prefs = useMemo(() => ({ min: SIZES[m][1], max: 0, sec: '', sort: 'pts', asc: false, top: true, crit: mode === 'conviction', ext: false }), [m, mode]);
-  const [p, setP] = useState<Prefs>(base), [tab, setTab] = useState<Tab>('list'), [day, setDay] = useState<string | null>(null), [onlyNew, setOnlyNew] = useKept('mc:kept:results-resultsboard:onlyNew', false), [near, setNear] = useState(false), [q, setQ] = useState('');
+  const [p, setP] = useState<Prefs>(base), [tab, setTab] = useState<Tab>('list'), [day, setDay] = useState<string | null>(null), [savedNew, saveNew] = useKept('mc:kept:results-resultsboard:onlyNew', false), [near, setNear] = useState(false), [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null), [n, setN] = useState(60), [filters, setFilters] = useState(false), [cards, setCards] = useState(false), [shut, setShut] = useState<Record<string, boolean>>({ EXT: true, FADE: true });
+  const [previewNew,setOnlyNew]=useState<boolean|null>(null);
+  const onlyNew=previewNew??savedNew;
   const temporary=useRef(false);
   const wanted = useRef<string | null>(null);
   useEffect(() => {
@@ -331,6 +333,11 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const saved=temporary.current?{...base,...JSON.parse(localStorage.getItem(key)||'null'),...x}:w;
     localStorage.setItem(key,JSON.stringify(saved)); } catch { /* not kept */ } return w; });
 
+  // Quick shortcuts never become saved sort, size or grade preferences.
+  const preview=(patch:Partial<Prefs>)=>{
+    temporary.current=true;
+    setP(v=>({...v,...patch}));
+  };
   const gate=useTrendGate(m),pass=gate.pass;
   const rawRows=useMemo(()=>data?.rows||[],[data]);
   const all = useMemo(() => rawRows.filter(r=>pass(r.t)), [rawRows,pass]), ql = q.trim().toLowerCase(), lastDay = last?.slice(0, 10) || null;
@@ -471,13 +478,19 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
       {tab!=='proof'&&<TrendControl gate={gate} symbols={rawRows.map(r=>r.t)}/>}
       {tab!=='analytics'&&tab!=='calls'&&<details open={flat||tab!=='list'} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat||tab!=='list'?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
-        {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) save({ top: false, sort: 'fd', asc: false }); else {temporary.current=true;setSignal('Risk review');setP(v=>({...v,crit:false}));} })}
-        {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); temporary.current=true;setP(v=>({...v,top:true,crit:false,ext:true,sort:'pts',asc:false})); })}
-        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); save({ top: true }); })}
-        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(!onlyNew); })}
+        {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}
+        {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); })}
+        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); preview({ top: true }); })}
+        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(null);saveNew(!onlyNew); })}
         {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
       </div></details>}
       {tab === 'list' && <>
+        {temporary.current&&<button className="rb-b" style={{marginBottom:8}} onClick={()=>{
+          try{
+            const saved=JSON.parse(localStorage.getItem(key)||'null');
+            temporary.current=false;setP({...base,...saved});clear();setOnlyNew(null);setOpen(null);setN(60);
+          }catch{toast.error('Could not restore saved filters.')}
+        }}>Restore saved filters</button>}
         {!flat&&!inspect&&!ql&&<section aria-label="Companies to review" className="rb-review">
          <div><strong>Where to look first</strong> · {screenFacts.qualified} top grades · {list.length} in list
           {held?' · '+heldTop.length+' held before list filters':' · Holdings unavailable'}
@@ -521,7 +534,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           <select className="opt" value={p.sort} onChange={(e) => save({ sort: e.target.value as Sort, asc: false })} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}</select>
           {flat && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
           <button className="rb-b opt" data-on={p.crit ? '1' : '0'} aria-pressed={p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
-          {(day || onlyNew || near || q) && <button className="rb-b" onClick={day?()=>chooseDay(null):clear}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
+          {(day || onlyNew || near || q) && <button className="rb-b" onClick={day?()=>chooseDay(null):()=>{clear();if(onlyNew){saveNew(false);setOnlyNew(null)}}}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
         </>}
       </div>}
       {tab === 'list' && <>
