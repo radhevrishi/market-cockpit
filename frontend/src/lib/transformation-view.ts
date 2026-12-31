@@ -87,7 +87,7 @@ export function csv(rows:Item[],market:string){
  .map(row=>row.map(escape).join(',')).join('\r\n');
 }
 
-const nextStep=[
+export const nextStep=[
  'Check whether higher margins persist for two quarters and convert to cash.',
  'Check validation batches, commercial supply and the CDMO revenue share.',
  'Reconcile net debt, interest savings and new borrowing with cash flows.',
@@ -137,7 +137,9 @@ function describe(a:Item){
  const reasons=[
   !a.top?'Outside top grades':'',a.filed<3?(3-a.filed)+' more independent drivers needed by filing':'',
   !a.signals.includes('Sales + profit growth')?'Check sales ≥15% and profit ≥20%':'',
-  !quality?(r.fin?'Separate financial-sector checks required':'Verify CFO/PAT ≥0.8 and ROCE ≥15%'):'',
+  r.fin?'Separate financial-sector checks required':'',
+  !r.fin&&!finite(x.cash)?'CFO/PAT unavailable':'',
+  !r.fin&&!finite(x.roce)?'ROCE unavailable':!r.fin&&finite(x.roce)&&x.roce<15?'ROCE '+x.roce+'% needs +'+Number((15-x.roce).toFixed(2))+' pp to reach 15%':'',
   !finite(pe)?'P/E unavailable':'',...a.risks
  ].filter(Boolean);
  const metrics=[...(a.signals.includes('Sales accelerated')?[7]:[]),...(a.signals.includes('Margin expanded')?[8]:[])];

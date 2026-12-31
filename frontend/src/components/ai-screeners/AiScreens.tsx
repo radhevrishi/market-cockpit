@@ -1,6 +1,8 @@
 'use client';
+import { Progression } from './Progression';
+import { challengeText } from '@/lib/transformational/investigation';
 import { contrast } from '@/lib/ai-screeners/scoped-proof';
-import { openChartList } from '@/lib/command-center/chart-list';
+import { chartVenues, openChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
 // zzz1396 — 🤖 AI Screeners (India + USA): screens built from the owner's documents (10-stage ladder, Story → Evidence,
 // 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
@@ -155,7 +157,10 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     label:'Proof · '+(scope?.label ?? 'Transformation')+(onlyPass?' · passes only':''),
     asOf:d.intelAt || d.snapshotAt,
   }:null);
-  const comparison = scope && tab==='TI' ? contrast(candidates.filter(r=>!rejected(r))) : null;
+  const venueByTicker=chartVenues(scope ?? undefined);
+  const focus=scope && candidates.find(r=>r.t===scope.selected);
+  const challenge=(r:AsRow)=>r.evidence.some(e=>challengeText(e.line));
+  const comparison = scope && tab==='TI' ? contrast(candidates.filter(r=>!rejected(r) && !challenge(r))) : null;
   const inspect = (row:AsRow) => {
     setOnlyPass(false);setOpen(row.key);
     requestAnimationFrame(()=>document.getElementById('proof-'+row.t)?.scrollIntoView({block:'center'}));
@@ -267,6 +272,9 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             <div>All eligible selected names checked before ranking. Untick passes only to inspect weaker evidence.
               {!!d.withheld && ` ${d.withheld} dated call excerpts excluded because the current document index could not confirm them. This can change the stage.`}
               {!d.textAt && ' Company text store unavailable.'} {!d.intelAt && ' Intelligence feed unavailable.'}</div>
+            {focus && !rejected(focus) && <button type="button" onClick={()=>inspect(focus)}>Inspect {focus.t} · {focus.res.TI.pass?'passes':'below threshold'}</button>}
+            {scope.selected && !focus && <div>{scope.selected} has no eligible Proof row.</div>}
+            {focus && rejected(focus) && <div>{focus.t} hidden by your rejection.</div>}
             {comparison && <div>Cash check among stage 3+ names, including non-passes ·
               <button type="button" onClick={()=>inspect(comparison.lead)}>{comparison.lead.t} · {comparison.positive}</button> vs
               <button type="button" onClick={()=>inspect(comparison.counter)}>{comparison.counter.t} · {comparison.negative}</button>
@@ -295,7 +303,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                     <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
                     <td style={{ padding: 6, fontWeight: 700 }}>{tab === 'CV' ? Math.round(r.passes.reduce((a, p) => a + r.res[p].score, 0) / r.passes.length) : res.score}</td>
-                    <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}</td>
+                    <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}{tab==='TI' && challenge(r) && <div><b>Check possible contradiction before relying on this score.</b></div>}</td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? '' : r.passes.filter((p) => p !== tab).map((p) => <span key={p} title={SCREENS.find((s) => s.id === p)?.name} style={{ marginRight: 3 }}>{ICON[p]}</span>)}</td>
                     <td style={{ padding: 6, color: C.muted, whiteSpace: 'nowrap' }}>{money(r.m, r.mc)}</td>
                     <td data-l="RS" style={{ padding: 6 }}>{r.rs ?? '—'}</td>
@@ -308,6 +316,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                         const show: ScreenId[] = scope ? ['TI'] : tab === 'CV' ? f.passes : [tab as ScreenId, ...f.passes.filter((p) => p !== tab)];
                         return (
                           <div style={{ display: 'grid', gap: 12 }}>
+                            {tab==='TI' && <Progression row={f}/>}
                             {show.map((p) => (
                               <div key={p}><div style={{ fontWeight: 700, marginBottom: 4 }}>{ICON[p]} {SCREENS.find((s) => s.id === p)?.name} — <Chip v={f.res[p].verdict} /> <span style={{ color: C.muted, fontWeight: 400 }}>{f.res[p].headline}</span></div><Checks res={f.res[p]} /></div>
                             ))}
@@ -317,7 +326,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                                   {'url' in e && typeof e.url==='string' && /^https?:\/\//i.test(e.url) && <a href={e.url} style={{color:C.cyan}} target="_blank" rel="noopener noreferrer"> Original filing ↗</a>}</div>)}</div>
                             )}
                             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                              <button type="button" onClick={()=>openChartList(r.m,rows.map(o=>o.t),r.t,scr?.name ?? 'AI Screeners')}>Command Center</button>
+                              <button type="button" onClick={()=>openChartList(r.m,rows.map(o=>o.t),r.t,scope?.label ?? scr?.name ?? 'AI Screeners','/command-center',scope?.exchanges ? rows.map(o=>venueByTicker.get(o.t)) : undefined)}>Command Center</button>
                               {tab==='TI' && <Link href={`/concall-intel?tab=library&market=${r.m}&ticker=${encodeURIComponent(r.t)}`} style={{color:C.cyan}}>Review filings in Library</Link>}
                               <Link href={`/company-lab?add=${r.m}:${r.t}`} style={{ color: C.cyan }}>🔬 Company Lab</Link>
                               <Link href={`/charts?t=${r.t}&m=${r.m}`} style={{ color: C.cyan }}>📈 Chart</Link>

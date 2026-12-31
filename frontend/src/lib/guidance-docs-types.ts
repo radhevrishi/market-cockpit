@@ -27,6 +27,7 @@ export type GuidanceDocKind =
   | 'OTHER_COMPANY_DOC';  // other company-authored disclosure
 
 export interface GuidanceDoc {
+  callScan?:import('./call-brief').CallScan;
   callVoice?:import('./call-evidence').Voice;
   docId: string;                 // stable: sha1(url) hex, first 20 chars
   market: 'IN' | 'US';

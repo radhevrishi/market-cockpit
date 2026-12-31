@@ -1,8 +1,10 @@
 'use client';
 // zzz1437 — stage, real size and sell line for every holding, the short list of names that need a look, and the phone cards.
 import React, { useEffect, useState } from 'react';
-import { needs, openRisk, readOf, stageText, lineText, sizeOf, type HealthRow, type HoldingRead } from '@/lib/portfolio-health';
+import { openRisk, readOf, stageText, lineText, sizeOf, type HealthRow, type HoldingRead } from '@/lib/portfolio-health';
 import { bookDrivers, priceScenario, holdingKey, type DriverRow } from '@/lib/portfolio-health';
+import { useHoldingReview } from './useHoldingReview';
+import { nextDay, libraryPath, type HoldingIssue } from '@/lib/holding-review';
 import { openChartList } from '@/lib/command-center/chart-list';
 import { openPassport } from '@/lib/engines';
 import { isCashFund } from '@/lib/tradebook/core';
@@ -41,6 +43,8 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
   const [all, setAll] = useState(false);
   const [scope,setScope] = useState('');
   const [shock,setShock] = useState(-10);
+  const book=useHoldingReview(market,rows,health.reads,health.state==='ok');
+  const [includeReviewed,setIncludeReviewed]=useState(false);
   if (!rows.length) return null;
   const {drivers,net,priced} = bookDrivers(rows);
   const equity = rows.filter(r=>!isCashFund(r.symbol));
@@ -51,16 +55,25 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
   const signed = (n:number)=>(n>0?'+':n<0?'−':'')+money(Math.abs(n));
   const bySymbol = new Map(rows.map(r=>[r.symbol,r]));
   const day = new Map(drivers.map(r=>[r.symbol,r.dayPnl]));
-  const actions = (symbol:string) => <span style={{display:'inline-flex',gap:12,alignItems:'center',color:'var(--mc-cyan)',fontSize:13}}>
-    <a style={{color:'inherit'}} href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(ticker(symbol))}>Library</a>
+  const active=book.items.filter(x=>x.state!=='reviewed');
+  const reviewed=book.items.filter(x=>x.state==='reviewed');
+  const list=includeReviewed?[...active,...reviewed]:active;
+  const actions = (symbol:string,issue?:HoldingIssue) => <span style={{display:'inline-flex',gap:12,alignItems:'center',color:'var(--mc-cyan)',fontSize:13}}>
+    <a style={{color:'inherit'}} href={libraryPath(market,ticker(symbol))} onClick={e=>{
+      if(!issue||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      e.preventDefault();void book.library(issue);
+    }}>{issue&&book.opening===issue.key?'Opening…':'Library'}</a>
     <button type="button" style={{border:0,padding:0,background:'transparent',color:'inherit',cursor:'pointer',textDecoration:'underline',minHeight:32}}
-      onClick={()=>openChartList(market,rows.map(r=>ticker(r.symbol)),ticker(symbol),market==='IN'?'Portfolio Book':'US Portfolio Book')}>Charts</button>
+      onClick={()=>{
+        if(issue)book.remember(issue,location.pathname+location.search+location.hash);
+        void openChartList(market,rows.map(r=>ticker(r.symbol)),ticker(symbol),market==='IN'?'Portfolio Book':'US Portfolio Book');
+      }}>Charts</button>
   </span>;
-  const list = needs(rows, health.reads), risk = openRisk(rows, health.reads), at = [...health.reads.values()].map((x) => x.exit?.at).filter(Boolean).sort().at(-1);
+  const risk = openRisk(rows, health.reads), at = [...health.reads.values()].map((x) => x.exit?.at).filter(Boolean).sort().at(-1);
   return (
     <section aria-label="Holdings that need a look" data-testid="needs-a-look" style={{ border: `1px solid ${list.some((x) => x.rank === 0) ? 'var(--mc-bearish)' : 'var(--mc-border-2)'}`, borderRadius: 12, padding: '10px 14px', marginBottom: 14, background: 'var(--mc-bg-2)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', alignItems: 'baseline' }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{health.state === 'loading' ? 'Checking your holdings…' : list.length ? `${list.length} holding${list.length === 1 ? '' : 's'} need a look` : unknown.length || !priced ? 'Check missing coverage' : 'No holding needs a look'}</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{health.state === 'loading' ? 'Checking your holdings…' : active.length ? `${active.length} holding${active.length === 1 ? ' needs' : 's need'} a look` : !book.snapshot?'Checking company records…':book.snapshot.partial||unknown.length || !priced ? 'Check missing coverage' : reviewed.length?'No new changes to review':'No holding needs a look'}</h2>
         <span style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>your sell rule{at ? `, close of ${at}` : ''} · weekly stage{health.builtAt ? `, read ${new Date(health.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</span>
       </div>
       {health.state === 'part' && <div role="alert" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>⚠ Part of the check could not be read. This list may be incomplete.</div>}
@@ -71,11 +84,17 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
         {rows.some(r=>r.stale) && <b style={{color:TONE.warn}}> · Includes stale quotes</b>}
       </div>
       {health.state!=='loading' && unknown.length>0 && <div style={{fontSize:13,color:TONE.warn}}>Stage or sell rule missing for {unknown.length} · {unknown.slice(0,4).map(r=>r.symbol).join(', ')}{unknown.length>4?'…':''}</div>}
-      {list.length>0 && <small style={{color:TONE.none}}>Sell signals first, then missing prices, weakening trends and concentration. Larger positions lead each group.</small>}
+      <div style={{fontSize:12.5,color:TONE.none,marginBottom:6}}>
+        {!book.snapshot?'Checking Company Library…':<>{book.snapshot.at&&<>Library summary · latest document and up to two targets per company · last 30 days · fetched {new Date(book.snapshot.at).toLocaleString('en-GB')}</>}
+          {book.snapshot.partial&&<span role="alert" style={{color:TONE.warn}}> Company records incomplete. <button type="button" onClick={book.repeat}>Retry</button></span>}</>}
+        {book.items.length>0&&<div>Sell signals and guidance cuts first. Larger positions lead each group. Reviews stay in this browser until evidence changes or the next check.</div>}
+        {reviewed.length>0&&<button type="button" aria-pressed={includeReviewed} onClick={()=>{setIncludeReviewed(v=>!v);setAll(true)}}>{includeReviewed?'Hide':'Show'} reviewed ({reviewed.length})</button>}
+        {book.message&&<span role="status"> {book.message}</span>}
+      </div>
       {(all ? list : list.slice(0, 5)).map((x,i) => {
         const row = bySymbol.get(x.symbol)!;
         const move = day.get(x.symbol);
-        const reason = x.rank===0?'Price rule':x.rank===1?'Coverage':x.rank===4?'Exposure':'Trend';
+        const reason = x.category;
         return <div key={x.symbol+i} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'0 12px',borderTop:'1px solid var(--mc-border-2)',padding:'5px 0'}}>
           <button type="button" onClick={()=>onOpen(x.symbol)} style={{flex:'1 1 270px',minWidth:0,textAlign:'left',background:'transparent',border:0,padding:0,cursor:'pointer',fontSize:13.5,color:'var(--mc-text-2)',overflowWrap:'anywhere'}}>
             <b style={{color:x.rank===0?TONE.bad:TONE.warn}}>{x.symbol} · {reason}</b> · {x.why}
@@ -83,7 +102,21 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
               {row.cmp>0?money(x.value)+' · '+row.weight.toFixed(1)+'%':'Price unavailable'} · Day {move==null?'—':signed(move)}
               {move!=null && row.quantity && row.quantity>0 && row.currentValue>move ? ' · '+money((row.currentValue-move)/row.quantity)+' → '+money(row.currentValue/row.quantity):''}
             </span>
-          </button>{actions(x.symbol)}
+          </button>
+          <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',fontSize:13}}>
+            {actions(x.symbol,x)}
+            {x.state==='reviewed'?<button type="button" onClick={()=>book.save(x,null)}>Reopen</button>:book.ready&&
+              <details><summary style={{cursor:'pointer',color:'var(--mc-cyan)'}}>Review</summary>
+                <form key={x.version} style={{display:'flex',flexWrap:'wrap',gap:5}} onSubmit={e=>{e.preventDefault();book.save(x,String(new FormData(e.currentTarget).get('next')));}}>
+                  <label>Next check <input required name="next" type="date" min={nextDay(book.today)} defaultValue={nextDay(book.today)}/></label>
+                  <button type="submit">Mark reviewed</button>
+                </form>
+              </details>}
+          </div>
+          {x.prior&&<small style={{width:'100%',color:TONE.none}}>{x.state==='changed'?'Changed since '+x.prior.category+' review':x.state==='due'?'Review due':'Reviewed'} · {new Date(x.prior.at).toLocaleDateString()} · Check {x.prior.next}</small>}
+          {x.signals.map((signal,j)=><small key={j} style={{width:'100%',overflowWrap:'anywhere',color:TONE.none}}>
+            <a href={signal.url} target="_blank" rel="noopener noreferrer" style={{color:'var(--mc-cyan)'}}>Source · {signal.date}</a> {j>0?signal.description:signal.line?.quote}
+          </small>)}
         </div>;
       })}
       {list.length > 5 && <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>{all ? 'Show the first 5' : `Show all ${list.length}`}</button>}

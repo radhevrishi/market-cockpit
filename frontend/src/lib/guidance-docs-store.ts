@@ -1,3 +1,4 @@
+import {scanCall} from './call-brief';
 import {readVoice} from './call-evidence';
 // ═══════════════════════════════════════════════════════════════════════════
 // GUIDANCE DOC STORE — the companies' own guidance-bearing documents.  (zzz857)
@@ -279,7 +280,7 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
     periodHint: raw.periodHint ?? null,
     textChars: text.length,
     originalChars: raw.text.length,
-    ...(raw.kind==='TRANSCRIPT'?{callVoice:readVoice(raw.text)}:{}),
+    ...(raw.kind==='TRANSCRIPT'?{callVoice:readVoice(raw.text),callScan:scanCall(raw.text)}:{}),
     text,
     collectedAt: raw.collectedAt ? new Date(raw.collectedAt).toISOString() : new Date().toISOString(),
     collector: isStr(raw.collector, 60) && raw.collector ? raw.collector : collector,

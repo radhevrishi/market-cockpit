@@ -2,6 +2,11 @@
 export const RESULTS_CSS = `
 .rb{--a:var(--mc-accent);--line:var(--mc-border-1);font-size:14px;line-height:1.45;color:var(--mc-text-1);width:100%;min-width:0}
 
+.rb-review{margin:0 0 12px}
+.rb-review-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:7px;margin:6px 0}
+.rb .rb-review-groups button.rb-b{flex-direction:column;align-items:flex-start;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere;gap:3px}
+.rb-review-groups span{font-weight:400}
+.rb-review-groups button:disabled{opacity:.68}
 .rb-page{padding:20px 24px 48px}
 .rb *{box-sizing:border-box}
 .rb h1{font-size:22px;line-height:1.25;font-weight:700;color:var(--mc-text-0);margin:0}

@@ -1,13 +1,18 @@
 'use client';
 import { useState } from 'react';
+import { companyQuestion, betLink, samePassage, related } from '@/lib/bets-passage-review';
+import type { BetMarket } from '@/lib/bets';
+import { PassagePin, usePassageReviews } from './PassageReview';
 import type { Commitment, passageContext } from '@/lib/library-history';
 
 export interface HistoryResponse {
   history?: { rows: Commitment[]; unavailable: number };
   context?: ReturnType<typeof passageContext>;
 }
-export function Commitments({data,market,ticker,query}:{data:HistoryResponse;market:string;ticker:string;query:URLSearchParams}) {
+export function Commitments({data,market,ticker,query}:{data:HistoryResponse;market:BetMarket;ticker:string;query:URLSearchParams}) {
   const [search, setSearch] = useState('');
+  const reviews=usePassageReviews({market,ticker});
+  const question=companyQuestion(query.get('question'));
   const {history,context} = data;
   if (!history) return null;
   const target = history.rows.find(r => r.doc === query.get('doc') && r.period === query.get('period') &&
@@ -20,6 +25,14 @@ export function Commitments({data,market,ticker,query}:{data:HistoryResponse;mar
     return '/concall-intel?'+params+'#commitments';
   };
   return <section id="commitments" style={{marginBottom:14, fontSize:13,lineHeight:1.55,overflowWrap:'anywhere',scrollMarginTop:100}}>
+    {question&&<div style={{padding:'6px 0'}}><b>Bets · {question.short}</b> {question.q}{' '}
+      <a href={betLink(market,ticker,question.id)}>Return to Bets</a>
+      <div>Compare the wording and reported outcomes. Pin a passage to track revisions without changing your decision.</div>
+    </div>}
+    {reviews.problem&&<p role="alert">{reviews.problem}</p>}
+    {[...reviews.active.values()].filter(x=>!history.rows.some(r=>samePassage(x.target,r))).map(x=>
+      <p role="status" key={x.q}>The passage linked to {companyQuestion(x.q)?.short} is unavailable or revised.{' '}
+        <a href={betLink(market,ticker,x.q)}>Review earlier decisions</a></p>)}
     <h3 style={{fontSize:14,margin:'0 0 6px'}}>Management commitments · {rows.length} of {history.rows.length}</h3>
     <div style={{color:'var(--mc-text-3)'}}>Only comparable reported growth counts as delivery. {history.unavailable > 0 && <span role="status">{history.unavailable} document(s) unreadable or extraction unavailable.</span>}</div>
     {query.has('doc') && !target && <p role="status">That passage or version is unavailable. Check the original filing before using a newer estimate.</p>}
@@ -35,6 +48,10 @@ export function Commitments({data,market,ticker,query}:{data:HistoryResponse;mar
       <a href={r.url} target="_blank" rel="noopener noreferrer">Original ↗</a>{' · '}
       <a href={open(r)}>Open passage</a>
       <div>{r.outcome ? <><b>{r.outcome.text}</b> · <a href={r.outcome.url} target="_blank" rel="noopener noreferrer">Result {r.outcome.date.slice(0,10)} ↗</a> “{r.outcome.quote}”</> : r.hold || 'Comparable outcome unavailable'}</div>
+      {[...reviews.active.values()].filter(x=>!samePassage(x.target,r)&&related(x.target,r)).map(x=>
+        <div key={x.q}>Related to <a href={betLink(market,ticker,x.q)}>Bets · {companyQuestion(x.q)?.short}</a> · check the basis before comparing</div>)}
+      <PassagePin market={market} ticker={ticker} requested={question?.id??null} row={r} rows={history.rows}
+        reviews={reviews} partial={history.unavailable>0}/>
     </article>)}
   </section>;
 }

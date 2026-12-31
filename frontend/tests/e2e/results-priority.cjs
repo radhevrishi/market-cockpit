@@ -48,6 +48,10 @@ async function run(){
        localStorage.setItem(key,'{"crit":true,"top":true}');
        window.mount(market,mode);
      },[market,mode,key]);
+     if(mode==='conviction'){
+       assert.equal(await p.locator('.rb-bars').count(),0);
+       await p.getByRole('button',{name:'Results by day',exact:true}).click();
+     }
      const bars=p.locator('.rb-bars button');
      await bars.first().waitFor();
      const started=Date.now();
