@@ -23,7 +23,7 @@
         "anchor": "Oil and gas already accounts for 33%"
       },
       {
-        "title": "Magnum still needs contract wins",
+        "title": "Magnum plans cover 14 of 16 blocks",
         "body": "At the Q2 FY27 call, Aether had identified uses for 14 of Magnum’s 16 blocks. It expects commercial production on 12 contract manufacturing blocks within two to three years.",
         "page": 6,
         "anchor": "14 of the 16 production blocks at Magnum"
@@ -61,7 +61,7 @@
         "anchor": "it could take 1 or 2 quarters"
       }
     ],
-    "watch": "Watch for European approval and a signed order. Check whether contract manufacturing profits catch up with sales growth."
+    "watch": "Check for European approval and a signed order. Compare contract manufacturing EBITDA and sales growth against Q2."
   },
   {
     "ticker": "ANTHEM",
@@ -122,7 +122,7 @@
     "points": [
       {
         "title": "Denim volumes reached a multiyear high",
-        "body": "Q2 FY27 denim volume exceeded 18 million metres, up 19% year on year and the highest in 17 quarters. Garment output topped 11 million pieces for a second consecutive quarter.",
+        "body": "Q2 FY27 denim volume exceeded 18 million metres, up 19% year on year and the highest in 17 quarters. Garment volume topped 11 million pieces for a second consecutive quarter.",
         "page": 3,
         "anchor": "highest in 17 quarters"
       },
@@ -159,8 +159,8 @@
         "anchor": "1.8 lakh preorders in Q2 FY27"
       },
       {
-        "title": "Factory output and registrations rose",
-        "body": "Average production increased from 28,000 units a month in Q1 to 33,000 in Q2 FY27. Registrations reached 92,500, up from 57,000 a year earlier.",
+        "title": "Capacity and registrations rose",
+        "body": "Average monthly manufacturing capacity rose from 28,000 units in Q1 to 33,000 in Q2 FY27. Registrations reached 92,500, up from 57,000 a year earlier.",
         "page": 6,
         "anchor": "33,000 units average per month in Q2 FY27"
       },
@@ -183,7 +183,7 @@
         "anchor": "AtherStack Pro attach rate, which came in at 94%"
       }
     ],
-    "watch": "Track registrations against factory output and check whether EBITDA stays positive after excluding other income."
+    "watch": "Track registrations against shipments and check whether EBITDA stays positive after excluding other income."
   },
   {
     "ticker": "AVALON",
@@ -326,7 +326,7 @@
       },
       {
         "title": "Funding costs stayed flat",
-        "body": "The bank put its Q2 FY27 funding cost at about 4.4%, unchanged from Q1. Calling back bonds in August helped contain interest expense.",
+        "body": "The bank put its Q2 FY27 funding cost at about 4.4%, unchanged from Q1. The bank saved interest by calling bonds in August. New borrowing offset those savings.",
         "page": 8,
         "anchor": "cost of funds is flat quarter-to-quarter"
       }
@@ -378,7 +378,7 @@
       },
       {
         "title": "Cement prices eased from last quarter",
-        "body": "JSW earned ₹4,781 per tonne of cement in Q2 FY27. That was 3% higher than a year earlier but 3% below Q1.",
+        "body": "JSW realised an average selling price of ₹4,781 per tonne of cement in Q2 FY27. That was 3% higher than a year earlier but 3% below Q1.",
         "page": 4,
         "anchor": "Cement realization for quarter 2 FY27 was INR4,781"
       },
@@ -523,8 +523,8 @@
         "anchor": "increased by 33% year-on-year"
       },
       {
-        "title": "Lower research spending helped margins",
-        "body": "Q2 EBITDA margin rose from 25% to 27.1% year on year. Research spending fell from 2.9% to 2.5% of sales, below management’s 3% spending target for FY27.",
+        "title": "Research costs fell relative to sales",
+        "body": "Q2 EBITDA margin rose from 25% to 27.1% year on year. Research costs of ₹108 crore were 2.5% of sales, down from 2.9% and below the FY27 target of 3%.",
         "page": 7,
         "anchor": "lower than our guidance of 3%"
       },
@@ -835,7 +835,7 @@
         "anchor": "cost-to-income declining by 438 basis points"
       }
     ],
-    "watch": "Watch whether motor finance closes the 0.2 percentage point gap in returns without pushing up credit costs."
+    "watch": "Track whether the gap between group returns and returns excluding motor finance narrows without higher credit costs."
   },
   {
     "ticker": "TCS",
@@ -939,8 +939,8 @@
     "pdfSha256": "2536944fb3fb7af978e1ca31cb155a11062fbdcbf7fc046de65195e08548cbe3",
     "points": [
       {
-        "title": "Banking led growth as telecom slipped",
-        "body": "Q2 FY27 revenue reached $166.2 million, up 4.1% from Q1 at constant exchange rates. Financial services grew 7.1% while telecom, media and technology fell 2.2%.",
+        "title": "Financial services led quarterly growth",
+        "body": "Q2 FY27 revenue hit $166.2 million, up 4.1% sequentially in constant currency. Banking, financial services and insurance grew 7.1%. Telecom, media and technology fell 2.2%.",
         "page": 3,
         "anchor": "Telecommunication, Media and Technology declined by 2.2%"
       },

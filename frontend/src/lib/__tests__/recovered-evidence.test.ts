@@ -87,3 +87,22 @@ test('page notes never cross issuers, filing dates, revisions or source URLs',()
   assert.equal(reviewedNotes('OTHER',day,url),undefined);
  }
 });
+
+test('automated summaries alone can never establish speaker tone, promises or delivered targets',()=>{
+ const secondary=verifiedCallSources.filter(x=>isSecondary(x.url));
+ assert.ok(secondary.some(x=>x.ticker==='APOLLOHOSP'));
+ for(const item of secondary){
+  const {ticker,day,url}=item;
+  const data=verifiedEvidence(ticker,day,url)!;
+  const row=reviewCall({t:ticker,fd:day,q:'Q2 FY27'} as BookRow,'IN',[
+   {day,url,kind:'TRANSCRIPT',voice:data.voice,rows:[],lines:data.scan.entries.map(x=>x.text)}
+  ]);
+  assert.equal(row.call,day);
+  assert.equal(row.hasVoice,false);
+  assert.deepEqual(row.targetsOnFile,[]);
+  assert.equal(row.parts[4].available,0);
+  assert.equal(row.parts[3].available,0);
+  assert.equal(row.parts[2].available,0);
+  assert.ok(row.excerpts.length,ticker);
+ }
+});

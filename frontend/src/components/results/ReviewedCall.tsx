@@ -11,7 +11,7 @@ const deck=(n:number)=>page(presentation,n,'Deck');
 const call=(n:number)=>page(transcript,n,'Call');
 
 export const hasReview=(source:BriefSource)=>source.url===transcript&&source.day==='2026-11-03'&&source.kind==='TRANSCRIPT'&&!source.periodMismatch;
-export function ReviewedCall({source}:{source:BriefSource}){
+export function ReviewedCall({source,filing}:{source:BriefSource;filing:import('@/lib/results-filing-precision').FilingPrecision}){
  if(!hasReview(source))return null;
  return <section aria-label="Reviewed operating milestones">
   <div className="cr-heading"><strong>Key takeaways</strong><span className="cr-caption">30 Oct call · filed 3 Nov · call and presentation · no additional points</span></div>
@@ -34,7 +34,7 @@ export function ReviewedCall({source}:{source:BriefSource}){
    <summary style={{cursor:'pointer',paddingBlock:5}}><b>Promises to revisit</b> · ₹360 Cr FY27 benchmark · ₹500 Cr ambition</summary>
    <p>July management called ₹360 Cr conservative. The October call discussed growth above 30% and ₹500 Cr next year or the year after. Verify the revenue definition and year before judging either. {page(previous,23,'July')} · {call(3)} · {call(14)}</p>
    <p><b>Potential additional business</b> · ~₹30 Cr FY27, ₹131 Cr FY28 and ₹157 Cr for 2029. These estimates include commercial discussions and requests for quotes. Do not add them together or treat them as firm orders. {call(4)}</p>
-   <p><b>Check the half-year basis</b> · Net sales are ₹189.26 Cr in the filed six-month column and ₹190.12 Cr in the presentation. The deck’s ₹194.93 Cr is revenue from operations. Confirm the basis before calculating progress against the annual goal. {deck(12)}</p>
+   <p><b>Check the half-year basis</b> · Net sales are ₹189.26 Cr in the filed six-month column and ₹190.12 Cr in the presentation. The deck’s ₹194.93 Cr is revenue from operations. Confirm the basis before calculating progress against the annual goal. {page(filing.source,filing.page,'Filing')} · {deck(12)}</p>
   </details>
  </section>;
 }

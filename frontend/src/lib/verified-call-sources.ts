@@ -16,7 +16,7 @@ const data=extracts as unknown as Record<string,{scan:CallScan;voice?:Voice}>;
 export function verifiedEvidence(ticker:string,day:string,url:string){
  const alt=secondaryCalls.find(d=>d.ticker===ticker&&d.url===url&&d.day===day);
  if(alt){
-   const entries=alt.facts.map((text,i)=>({text,ids:i===1&&alt.lead!=null?[alt.lead]:[],stages:[],topic:'Call summary',speaker:'StockScans automated transcript',kind:'Excerpt' as const}));
+   const entries=alt.facts.map((text,i)=>({text,ids:i===1&&alt.lead!=null?[alt.lead]:[],stages:[],topic:ticker==='APOLLOHOSP'&&i===1?'Healthcare services':'Call summary',speaker:'StockScans automated transcript',kind:'Excerpt' as const}));
    return {scan:{entries,version:CALL_SCAN_VERSION,lines:entries.length,limited:true},lines:[] as string[],voice:undefined};
  }
  const key=bySource.get(JSON.stringify([ticker,day,url]));
