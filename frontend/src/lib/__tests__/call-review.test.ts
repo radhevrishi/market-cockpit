@@ -78,3 +78,21 @@ test('a guidance placeholder cannot contradict a recovered transcript',()=>{
  assert.equal(a.guide,null);assert.equal(a.call,'2026-11-03');assert.equal(a.prior,2);assert.equal(a.parts[4].available,0);
  assert.equal(transcriptLines('Capital expenditure on capacity reached Rs. 25 crore this quarter.').length,1);
 });
+test('a reiterated annual growth target is guidance but never proves quarterly delivery',()=>{
+ const x=doc('2026-10-28',{...guide('FY27',20),metric:'REVENUE_GROWTH',unit:'%',periodKind:'ANNUAL',status:'REITERATED'});
+ const a=reviewCall(row,'IN',[x]);
+ assert.equal(a.parts[1].points,6);assert.equal(a.parts[4].available,0);assert.equal(a.next,null);
+ assert.equal(reviewCall({...row,gl:'Guidance raised — FY27 sales'},'IN',[]).parts[1].points,9);
+ assert.equal(reviewCall({...row,gl:'Guidance lowered — FY27 sales'},'IN',[]).parts[1].points,0);
+});
+test('ledger comparisons require an explicit comparable company target',()=>{
+ const entry={day:'2026-07-22',url:'https://example.org/a.pdf',text:'Q2 FY27 consolidated revenue growth of 25% YoY'};
+ const a=reviewCall(row,'IN',[],[],[entry]);
+ assert.equal(a.parts[4].points,10);
+ for(const text of ['FY27 revenue growth 25%','Q2 FY27 exports 25% YoY',entry.text.replace('Q2','Q1')]){
+ const b=reviewCall(row,'IN',[],[],[{...entry,text}]);
+ assert.equal(b.parts[4].available,0);assert.equal(b.context[4],text);
+ }
+ assert.equal(reviewCall(row,'IN',[],[],[{...entry,day:'2027-01-21'}]).targetsOnFile.length,0);
+ assert.deepEqual(quarter('FY2027 Q2'),quarter('Q2 FY27'));
+});
