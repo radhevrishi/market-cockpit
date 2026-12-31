@@ -1,7 +1,7 @@
 import type {BookMarket,BookRow} from './results-book';
 import type {ExtractedGuidance as Guide} from './guidance-docs-types';
 import type {Voice,Annual} from './call-evidence';
-export type Document={day:string;kind:string;url:string;rows:Guide[];voice?:Voice};
+export type Document={day:string;kind:string;url:string;rows:Guide[];voice?:Voice;lines?:string[];recovered?:boolean};
 export const labels=['Acceleration','Beat & guide','Analysts','Management','Delivery'] as const;
 export const weights=[30,25,20,15,10] as const;
 const num=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
@@ -101,6 +101,18 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const priorDelta=num(prev)&&num(priorYoy)?Math.round((prev-priorYoy)*10)/10:null;
  const risks=[direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
  const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
- return {t:r.t,fd:r.fd,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:r.gl,filing:r.url,prior:prior.length};
+ const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].slice(0,5);
+ const hasVoice=!!(a||m);
+ return {t:r.t,fd:r.fd,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:r.gl,filing:r.url,prior:prior.length};
 }
 export type CallRow=ReturnType<typeof reviewCall>;
+
+export function evidenceLabel(a:CallRow){
+ if(a.hasVoice)return 'Speaker evidence';
+ if(a.excerpts.length)return 'Transcript excerpts';
+ if(a.coverage===20&&a.parts[0].available===20)return 'Sales trend only';
+ return a.coverage?'Results & guidance':'No scored inputs';
+}
+export function rankable(a:CallRow){
+ return a.hasVoice||a.excerpts.length>0||a.parts.slice(1).some(p=>p.available>0)||a.next!=null;
+}

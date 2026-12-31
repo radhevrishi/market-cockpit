@@ -1,9 +1,11 @@
+import {checkRateLimit} from '@/lib/rateLimit';
+import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
-import {kvGet,kvMGet} from '@/lib/kv';
+import {kvGet,kvMGet,kvSet} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
 import {reviewCall,type Document} from '@/lib/call-review';
-import {readVoice,type Annual} from '@/lib/call-evidence';
+import {readVoice,transcriptLines,exchangePdf,type Voice,type Annual} from '@/lib/call-evidence';
 import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
 import type {GuidanceDocIndex,GuidanceExtractResult} from '@/lib/guidance-docs-types';
 import {symbolKey} from '@/lib/transformation-rank';
@@ -11,6 +13,8 @@ import {yieldToServer} from '@/lib/screener/yield';
 export const dynamic='force-dynamic';
 export const maxDuration=120;
 
+type Recovered={voice?:Voice;lines:string[]};
+const recoveryKey=(id:string)=>'call:source:v1:'+id;
 async function build(book:BookAnswer){
  const market=book.market,warning=new Set<string>();
  const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null);
@@ -44,9 +48,24 @@ async function build(book:BookAnswer){
   if(d.docId!==id||d.market!==market||d.kind!=='TRANSCRIPT')return;
   try{
    const doc=keys.get(id)!;
-   doc.voice=d.callVoice??readVoice(d.text??(d.textGz?decodeText(d.textGz):''));
+   const text=d.text??(d.textGz?decodeText(d.textGz):'');
+   doc.voice=d.callVoice??readVoice(text);
+   doc.lines=transcriptLines(text);
   }catch{warning.add('Some transcript passages could not be read.')}
  });
+ const calls=ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
+ if(calls.length){
+  const archive=await readTextStore(market).catch(()=>null);
+  for(const id of calls){
+   const doc=keys.get(id)!,old=archive?.docs?.[id];
+   if(Array.isArray(old))doc.lines=[...(doc.lines??[]),...old.filter(x=>Array.isArray(x)&&x[0]===doc.day&&typeof x[1]==='string').map(x=>x[1].slice(0,450))];
+  }
+  await batch<Recovered>(calls,recoveryKey,(id,item)=>{
+   const d=keys.get(id)!;
+   if(!Array.isArray(item.lines))return;
+   d.voice=item.voice??d.voice;d.lines=[...item.lines,...(d.lines??[])];d.recovered=true;
+  });
+ }
  const annual=new Map<string,Annual[]>();
  if(market==='US')await batch<Record<string,{annualTrail?:Annual[]}>>([...dates.keys()],t=>'us-est:v2:'+t,(t,idx)=>{
   const trail=idx[Object.keys(idx).sort().pop()||'']?.annualTrail;
@@ -85,4 +104,39 @@ export async function GET(req:Request){
   const body=ticker?{...result,rows:result.rows.filter(r=>symbolKey(r.t)===symbolKey(ticker))}:result;
   return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
  }catch{return Response.json({error:'Call evidence is unavailable. Retry shortly.'},{status:503})}
+}
+
+const inFlight=new Map<string,Promise<Recovered>>();
+export async function POST(req:Request){
+ if(req.headers.get('sec-fetch-site')!=='same-origin'||!req.headers.get('content-type')?.startsWith('application/json')||!await hasSiteSession(req))return Response.json({error:'Sign in again.'},{status:403});
+ const q=await req.json().catch(()=>null);
+ const m=q?.market;
+ if((m!=='IN'&&m!=='US')||typeof q?.ticker!=='string')return Response.json({error:'Invalid company.'},{status:400});
+ try{
+  const book=await getBook(m);
+  const r=book?.rows.find(x=>x.t===q.ticker);
+  const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY);
+  const d=r&&index?.rows.find(x=>x.market===m&&symbolKey(x.ticker??'')===symbolKey(r.t)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&x.url===q.url);
+  if(!r||!d||!exchangePdf(d.url)||q.day<r.fd||Date.parse(q.day)-Date.parse(r.fd)>30*86400000)return Response.json({error:'Open the source filing to check this document.'},{status:404});
+  const key=recoveryKey(d.docId);
+  let result=await kvGet<Recovered>(key);
+  if(!result){
+   let task=inFlight.get(key);
+   if(!task){
+    if(!checkRateLimit('call-pdf',5,60000).allowed)return Response.json({error:'Try again in one minute.'},{status:429});
+    task=(async()=>{
+     const {extractPdfText}=await import('@/lib/pdf-text-extractor');
+     const pdf=await extractPdfText(d.url,{maxBytes:10000000,timeoutMs:10000,parseTimeoutMs:16000});
+     if(!pdf.text||pdf.source==='FAILED')throw Error();
+     const saved={voice:readVoice(pdf.text),lines:transcriptLines(pdf.text)};
+     await kvSet(key,saved,90*86400);
+     return saved;
+    })().finally(()=>inFlight.delete(key));
+    inFlight.set(key,task);
+   }
+   result=await task;
+  }
+  cache.delete(m);
+  return Response.json({ok:true,speakers:!!(result.voice?.management||result.voice?.analysts),lines:result.lines.length});
+ }catch{return Response.json({error:'Could not read the PDF. Retry or open the source directly.'},{status:503})}
 }

@@ -1,9 +1,10 @@
 'use client';
 import {useEffect,useMemo,useState,Fragment} from 'react';
-import {labels,weights,type CallRow} from '@/lib/call-review';
+import {labels,weights,evidenceLabel,rankable,type CallRow} from '@/lib/call-review';
 import type {ListItem,BookMarket} from '@/lib/results-book';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
 import {reviewGet} from '@/lib/review-fetch';
+import {exchangePdf} from '@/lib/call-evidence';
 import {symbolKey} from '@/lib/transformation-rank';
 
 type Payload={market:BookMarket;version:string;at:string;rows:CallRow[];warnings:string[]};
@@ -54,7 +55,29 @@ function History({market,ticker}:{market:BookMarket;ticker:string}){
   {items.map((x,i)=><p key={i}><b>{x.date} · {x.status.replace(/_/g,' ')}</b> {x.line} {x.url&&/^https?:\/\//i.test(x.url)&&<a target="_blank" rel="noopener noreferrer" href={x.url}>Source ↗</a>}</p>)}
  </details>:<small>No comparable target history available.</small>
 }
-function Proof({a,r,market,onOpen}:{a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
+function Transcript({a,market,refresh}:{a:CallRow;market:BookMarket;refresh:()=>void}){
+ const [busy,wait]=useState(false),[message,say]=useState('');
+ const doc=a.links.find(x=>x.kind==='TRANSCRIPT'&&x.day===a.call);
+ async function read(){
+  if(!doc||busy)return;
+  wait(true);say('');
+  try{
+   const res=await fetch('/api/v1/results-calls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,ticker:a.t,day:doc.day,url:doc.url}),signal:AbortSignal.timeout(105000)});
+   const j=await res.json();
+   if(!res.ok||!j.ok)throw Error(j.error||'Document unavailable.');
+   say(j.speakers?'Speaker evidence recovered.':j.lines?'Recovered excerpts only.':'No reliable speaker text or operating figures found.');
+   refresh();
+  }catch(e){say(e instanceof Error?e.message:'Retry the source.')}finally{wait(false)}
+ }
+ if(!a.call)return null;
+ return <div>
+  {!a.hasVoice&&<p>Transcript filed {a.call}. The available text did not establish who said what. No speaker score was assigned.</p>}
+  {doc&&exchangePdf(doc.url)&&!a.recovered&&!a.hasVoice&&<button type="button" disabled={busy} onClick={read}>{busy?'Reading transcript…':'Read original transcript PDF'}</button>}
+  {message&&<span role="status"> {message}</span>}
+  {!!a.excerpts.length&&<details><summary>Transcript excerpts · {a.excerpts.length}</summary><small>Unscored excerpts may include questions.</small>{a.excerpts.map((text,i)=><p key={i}>{text}</p>)}</details>}
+ </div>
+}
+function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
   <strong>{r.c} · {r.q} · filed {a.fd}</strong>
@@ -63,11 +86,13 @@ function Proof({a,r,market,onOpen}:{a:CallRow;r:ListItem;market:BookMarket;onOpe
   <p>Sales growth YoY · previous {a.prev==null?'—':signed(a.prev)+'%'} → reported {a.now==null?'—':signed(a.now)+'%'} → guided {a.next==null?'—':signed(a.next)+'%'}. Acceleration · {signed(a.priorDelta)} → {signed(a.delta)} pp.</p>
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
   {a.guide&&<p>{a.guide}</p>}
-  <div className="cv-evidence">{a.parts.map((p,i)=><section key={i} style={{borderTop:'3px solid '+colors[i]}}>
+  <Transcript a={a} market={market} refresh={refresh}/>
+  <div className="cv-evidence">{a.parts.map((p,i)=>!p.available?null:<section key={i} style={{borderTop:'3px solid '+colors[i]}}>
    <b>{labels[i]} · {p.available?p.points+' / '+p.available:'—'}</b>
    {p.notes.map((note,j)=><p key={j}>{note}</p>)}
    {p.available<weights[i]&&<small>{weights[i]-p.available} points unassessed · {['Comparable quarterly sales or guidance missing','Consensus or guidance comparison incomplete','Matched FY estimates or attributed Q&A missing','Limited attributable remarks','No matched target for this quarter'][i]}</small>}
   </section>)}</div>
+  {a.coverage<100&&<details><summary>Unassessed evidence</summary>{a.parts.map((p,i)=>p.available<weights[i]&&<p key={i}>{labels[i]} · {weights[i]-p.available} points unavailable</p>)}</details>}
   <History market={market} ticker={a.t}/>
   <p><b>Check next</b> · {a.risks.length?a.risks.join(' · '):a.next!=null?'Compare next quarter with the stated sales target.':!a.call?'Check the company release for the call transcript.':'Verify management milestones against the next filing.'}</p>
   <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{x.kind.replace(/_/g,' ')} · {x.day}</a>)}</div>
@@ -100,15 +125,16 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   void load();const timer=setInterval(load,900000);document.addEventListener('visibilitychange',load);
   return ()=>{ctrl.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load)};
  },[market,version,run]);
+ const [expanded,expand]=useState(false),[includeAll,include]=useState(false);
  const current=data?.version===version?data:null;
  const pool=useMemo(()=>{
   const by=new Map(current?.rows.map(a=>[a.t,a]));
   return rows.flatMap(r=>{
    const a=by.get(r.t),mine=held?.has(symbolKey(r.t).replace(/-/g,'.'));
-   if(!a||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||(owns!=='All'&&(!held||mine!==(owns==='Held')))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
+   if(!a||(!includeAll&&!query.trim()&&!rankable(a))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||(owns!=='All'&&(!held||mine!==(owns==='Held')))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
    return [{r,a,mine,flags:[true,(a.delta??0)>0,(a.delta??0)<0,r.gd==='raised',!!a.risks.length,!!a.call,!!a.parts[4].available,isNew(r),a.promises.length>0]}];
   });
- },[current,rows,held,min,top,owns,query,isNew]);
+ },[current,rows,held,min,top,owns,query,isNew,includeAll]);
  const list=useMemo(()=>{
   const val=({r,a}:typeof pool[number])=>sort===0?a.coverage?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
   const sorted=pool.filter(x=>x.flags[group]).sort((x,y)=>{
@@ -118,14 +144,15 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   return twenty?sorted.slice(0,20):sorted;
  },[pool,sort,asc,group,twenty]);
  const select=(i:number)=>{order(i);flip(i===sort?!asc:false);more(40)};
- const clear=()=>{shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
+ const clear=()=>{include(false);expand(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
  return <section className="callview"><style>{css}</style>
   <div className="cv-line"><strong style={{fontSize:18}}>Earnings call review</strong><span>{market} · {current?new Date(current.at).toLocaleString():'Matching results…'}</span><button disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
   {error&&<p role="alert">{error} {current?'Showing last successful review.':''} <button onClick={()=>retry(i=>i+1)}>Retry</button></p>}
   {current?.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
+  <details><summary>Scoring weights and methodology</summary>
   <div className="cv-line">{labels.map((l,i)=><button key={l} aria-pressed={sort===5+i} style={{borderTop:'4px solid '+colors[i]}} onClick={()=>select(5+i)}>{l} · {weights[i]}</button>)}</div>
-  <details><summary>How to read points and missing evidence</summary>
+
    <p>Earned / available. A dash means unassessed. The colored bars show points earned out of 100 without rescaling partial data. Filter by coverage to compare similar records. Conviction points remain separate.</p>
    <p>Sales growth acceleration 20 and next quarter guidance 10. Consensus EPS 7, sales 5 and guide change 13. Next fiscal year EPS and revenue revisions 7 each plus analyst language 6. Quantified management statements 10 and confidence vs concerns 5. Delivery 10 for meeting prior sales midpoints, or the existing graded guidance comparison.</p>
    <p>Transcripts are matched by ticker and filing window (0–30 days). Earlier calls are checked only for matching quarterly targets. Speaker labels and phrase counts are heuristics. Releases may contribute guidance but cannot establish analyst tone. No unreported milestones are assumed. Cached for up to 15 minutes.</p>
@@ -136,21 +163,24 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
     <select aria-label="Holdings" value={owns} onChange={e=>own(e.target.value)}><option>All</option><option disabled={!held}>Held</option><option disabled={!held}>Not held</option></select>
     <select aria-label="Minimum coverage" value={min} onChange={e=>coverage(+e.target.value)}>{[0,20,40,60,80,100].map(n=><option key={n} value={n}>{n?'Coverage ≥ '+n:'Any coverage'}</option>)}</select>
+    <button aria-pressed={expanded} onClick={()=>expand(!expanded)}>{expanded?'Compact view':'Show score columns'}</button>
+    <label><input type="checkbox" checked={includeAll} onChange={e=>include(e.target.checked)}/> Include sales-only and unscored</label>
     <button aria-pressed={twenty} onClick={()=>shortlist(!twenty)}>First 20</button>
     <label><input type="checkbox" checked={top} onChange={e=>grade(e.target.checked)}/> Top grades</label>
     <select aria-label="Order reviews" value={sort} onChange={e=>select(+e.target.value)}>{sorts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
     <button onClick={()=>flip(!asc)}>{asc?'Ascending ↑':'Descending ↓'}</button><button onClick={clear}>Reset</button>
    </div>
+   <small>Search includes sales-only and unscored companies. Select a ticker to inspect the evidence.</small>
    <p aria-live="polite">{list.length} companies · {list.filter(x=>x.a.call).length} with transcripts · {list.filter(x=>x.a.parts[3].available).length} with management evidence · {held?list.filter(x=>x.mine).length+' held':'Holdings unavailable'}</p>
    {!list.length?<p>No matches. Check the EMA setting or <button onClick={clear}>Clear review filters</button></p>:<div className="cv-wrap"><table aria-label="Earnings evidence ranking">
-    <thead><tr><th>Company</th>{head(0,'Earned / available')}{head(2,'Conviction')}{head(4,'Sales Δ pp')}{labels.map((s,i)=>head(5+i,s))}{head(3,'Filed')}<th>Review</th></tr></thead>
+    <thead><tr><th>Company</th>{head(0,'Evidence')}{head(2,'Conviction')}{head(4,'Sales Δ pp')}{expanded&&labels.map((s,i)=>head(5+i,s))}{head(3,'Filed')}<th>Review</th></tr></thead>
     <tbody>{list.slice(0,limit).map(({a,r,mine},k)=><Fragment key={r.t}><tr>
      <td><button aria-expanded={focus===r.t} onClick={()=>open(focus===r.t?'':r.t)}>{k+1} · {r.t} {mine?'● Held':''}</button><small>{r.tier} {isNew(r)?'· New':''}</small></td>
-     <td><b>{a.coverage?a.earned+' / '+a.coverage:'—'}</b><div className="cv-bar">{a.parts.map((p,i)=><i key={i} style={{width:p.points+'%',background:colors[i]}}/>)}</div></td>
+     <td><b>{evidenceLabel(a)}</b>{rankable(a)&&a.coverage>0&&<small>{a.earned} earned · {a.coverage} assessed</small>}{expanded&&<div className="cv-bar">{a.parts.map((p,i)=><i key={i} style={{width:p.points+'%',background:colors[i]}}/>)}</div>}</td>
      <td>{r.pts}</td><td>{signed(a.delta)}</td>
-     {a.parts.map((p,i)=><td key={i}><span className="cv-cell" style={{background:p.available?colors[i]+'22':'transparent'}}>{p.available?p.points+' / '+p.available:'—'}</span></td>)}
-     <td>{r.fd}<small>{a.call?'Call '+a.call:'No transcript'}</small></td><td>{a.risks[0]??(a.coverage?'Read evidence':'Await evidence')}</td>
-    </tr>{focus===r.t&&<tr><td colSpan={11}><Proof a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>)}</tbody>
+     {expanded&&a.parts.map((p,i)=><td key={i}><span className="cv-cell" style={{background:p.available?colors[i]+'22':'transparent'}}>{p.available?p.points+' / '+p.available:'—'}</span></td>)}
+     <td>{r.fd}<small>{a.call?'Filed transcript '+a.call:'Results only'}</small></td><td>{a.risks[0]??(a.coverage?'Read evidence':'Await evidence')}</td>
+    </tr>{focus===r.t&&<tr><td colSpan={expanded?11:6}><Proof refresh={()=>retry(n=>n+1)} a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>)}</tbody>
    </table></div>}
    {list.length>limit&&<button onClick={()=>more(limit+40)}>Show more companies</button>}
   </>}

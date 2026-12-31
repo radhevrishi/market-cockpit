@@ -1,5 +1,4 @@
 'use client';
-import CallLink from '../results/CallLink';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {trend,symbolKey,finite,type Research,type ResearchAnswer,type Suggestion} from '@/lib/transformation-rank';
@@ -204,7 +203,6 @@ function Card({a,market,pick,checked,full}:{a:Item;market:BookMarket;pick:()=>vo
   <b>Reported changes</b>
   <div className="line">{signals.length?signals.map(s=><span className="badge good" key={s}>{s}</span>):<small>No positive change met the selected thresholds.</small>}</div>
   {journey(a).active&&<Brief a={a}/>}
-  <CallLink market={market} ticker={r.t}/>
   <b>Scored disclosures</b>
   <div className="line">{a.ids.length?a.ids.map(i=><span className="badge" key={i}>{patterns[i]}</span>):<small>{coverage(a)} · {x.dated??0} dated excerpts</small>}</div>
   {milestone?.stage&&<p>Latest milestone · {milestone.date} · {stages[milestone.stage-1]}</p>}
