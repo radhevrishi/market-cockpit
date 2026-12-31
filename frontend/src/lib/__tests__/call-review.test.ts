@@ -48,3 +48,21 @@ test('speaker separation, target follow-up, and management factual claims',()=>{
  const v=readVoice(body);
  assert.ok(v?.management?.facts);assert.ok(v?.analysts?.concern);assert.match(v?.milestone??'',/trial/);
 });
+import {evidenceLabel,rankable} from '../call-review';
+import {exchangePdf,transcriptLines} from '../call-evidence';
+test('KMEW data shape: a transcript date and slowing sales do not represent a scored call',()=>{
+ const a=reviewCall({...row,sg:-10},'IN',[{kind:'TRANSCRIPT',day:'2026-11-16',url:'',rows:[]}]);
+ assert.equal(a.parts[0].points,0);
+ assert.equal(a.coverage,20);
+ assert.equal(rankable(a),false);
+ assert.equal(evidenceLabel(a),'Sales trend only');
+ assert.equal(a.hasVoice,false);
+ assert.equal(rankable({...a,excerpts:['An unscored excerpt']}),true);
+ assert.equal(rankable(reviewCall({...row,sq:[]},'US',[])),false);
+});
+test('source recovery only accepts exchange PDFs and keeps unassigned figures out of scores',()=>{
+ assert.ok(exchangePdf('https://www.bseindia.com/attach/x.pdf'));
+ for(const url of ['http://www.bseindia.com/x.pdf','https://www.bseindia.com.evil.test/x.pdf','https://www.bseindia.com/a.html','example'])assert.equal(exchangePdf(url),false);
+ const lines=transcriptLines('Can margins rise to 45% over the next year? Our order book stood at 250 crore at quarter end.');
+ assert.deepEqual(lines,['Our order book stood at 250 crore at quarter end.']);
+});

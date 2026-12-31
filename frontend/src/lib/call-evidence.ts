@@ -68,3 +68,21 @@ export function printEvidence(e:any):PrintEvidence|undefined{
  if(c!=null)out.change=c;
  return Object.keys(out).length?out:undefined;
 }
+
+// Keep unassigned transcript facts separate from attributed speaker evidence.
+export function transcriptLines(raw:unknown){
+ if(typeof raw!=='string')return [];
+ const lines=raw.slice(0,160000).replace(/\s+/g,' ').split(/(?<=[.!?])\s+/);
+ const hits:string[]=[];
+ for(const re of [/\b(?:order book|backlog|orders? received)\b/i,/\b(?:capacity|utilisation|utilization|capex|commissioned)\b/i,/\b(?:margins?|ebitda|cash flow)\b/i,/\b(?:target|expect|guidance|outlook)\b/i,/\b(?:revenue|sales|profit)\b/i]){
+  const line=lines.find(s=>s.length>=30&&s.length<=450&&!s.includes('?')&&!hits.includes(s)&&re.test(s)&&quantified.test(s));
+  if(line)hits.push(line);
+ }
+ return hits;
+}
+export function exchangePdf(s:string){
+ try{
+  const u=new URL(s);
+  return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&['www.bseindia.com','nsearchives.nseindia.com','archives.nseindia.com','www.nseindia.com','www.sec.gov'].includes(u.hostname)&&/\.pdf$/i.test(u.pathname);
+ }catch{return false}
+}
