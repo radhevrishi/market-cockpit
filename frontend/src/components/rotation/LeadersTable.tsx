@@ -1,4 +1,5 @@
 'use client';
+import { useRotationScope } from '@/components/useAskScope';
 // zzz1424 — layer 3: the leaders of the chosen theme, or of the whole market. Only the rows on screen are drawn, so 3,000 stocks scroll freely.
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -26,6 +27,11 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const names = useMemo(() => new Map(p.groups.map((g) => [g.id, g.name])), [p]);
   const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^ind:/, '') : ''), [names]);
   const rows = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
+
+  useRotationScope(market, () => ({
+    label: ['Rotation Command', nameOf(group), chosen?.name].filter(Boolean).join(' · '),
+    symbols: rows.map(r => r.t),
+  }));
 
   const box = useRef<HTMLDivElement>(null), [win, setWin] = useState({ top: 0, h: 700 });
   useEffect(() => {

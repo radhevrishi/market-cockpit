@@ -303,7 +303,13 @@ export default function AskResearch({
       if (!res.ok) throw Error(data.error || 'Research unavailable.');
       if (result) setTrail((t) => [...t.slice(-9), { result, last }]);
       setCompare([]);
-      setResult({ ...data, q, market, scope, previous });
+      setResult({
+        ...data,
+        q,
+        market,
+        scope: scope === 'Screen' && context.label ? context.label : scope,
+        previous,
+      });
       setLast(list);
       setQuery('');
     } catch (e) {
@@ -386,7 +392,9 @@ export default function AskResearch({
             }}
           >
             {market === context.market && context.symbols && (
-              <option value="Screen">Current screener</option>
+              <option value="Screen">
+                {context.label || 'Current screener'}
+              </option>
             )}
             {market === context.market && context.selected && (
               <option value="Company">{context.selected}</option>
@@ -419,13 +427,21 @@ export default function AskResearch({
             reset();
           }}
         >
-          <option value="auto">Auto · match Themes tab</option>
+          <option value="auto">Auto · Rotation &amp; Leadership</option>
           <option value="discover">Discover outside themes</option>
-          {options.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} · {t.members.length}
-            </option>
-          ))}
+          {['Rotation & Leadership', 'Theme library & custom'].map(
+            (source, i) => (
+              <optgroup key={source} label={source}>
+                {options
+                  .filter((t) => t.id.startsWith('rotation:') === (i === 0))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} · {t.members.length}
+                    </option>
+                  ))}
+              </optgroup>
+            ),
+          )}
         </select>
         {scope === 'Paste' && (
           <input
@@ -595,7 +611,7 @@ export default function AskResearch({
         <article>
           <small>
             {archived ? 'Saved · ' : r.cached ? 'Cached · ' : ''}
-            {r.market} · {r.time.slice(0, 16)} UTC
+            {r.market} · {r.scope} · {r.time.slice(0, 16)} UTC
           </small>
           <h3>{r.q}</h3>
           {!r.themeName && !r.discovery && (
@@ -603,7 +619,10 @@ export default function AskResearch({
           )}
           {r.themeName && (
             <p>
-              Theme · {r.themeName} · {r.themeHits} in scope
+              {r.themeId?.startsWith('rotation:')
+                ? 'Rotation & Leadership'
+                : 'Theme library'}{' '}
+              · {r.themeName} · {r.themeHits} in scope
             </p>
           )}
           {r.discovery && <p>Exploratory research · may include non-members</p>}

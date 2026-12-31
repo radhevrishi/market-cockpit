@@ -1,4 +1,6 @@
 'use client';
+import { useRotationScope } from '@/components/useAskScope';
+import { rotationSymbols } from '@/lib/ask-themes';
 // ═══════════════════════════════════════════════════════════════════════════
 // MARKET LEADERSHIP & RISK  (zzz1290) — one command centre over the site's existing engines:
 //   • /api/market/leadership-risk — benchmark structure, distribution days, rally / follow-through, breadth and leader health
@@ -293,6 +295,17 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
   const label=(s:ReviewState)=>s==='EMERGING'?'Emerging':s==='UNASSESSED'?'Not on shortlist':LEADER_LABEL[s];
   const tone=(s:ReviewState)=>s==='EMERGING'?T.info:s==='UNASSESSED'?T.absent:LEADER_TONE[s];
   const pctKnown=(v:number|null)=>v==null?'—':fmtN(v)+'%';
+  useRotationScope(sel, () => {
+    if (tab === 'leaders') return { label: 'Leaders · ' + leaderFilter, symbols: filteredLeaders.map(l => l.t) };
+    const ids = tab === 'themes' ? visibleThemes.map(x => x.v.row.id) : side.views.map(v => v.row.id);
+    const active = tab === 'themes' && openTheme && ids.includes(openTheme) ? [openTheme] : ids;
+    const label = tab === 'themes' ? 'Theme cycle · ' + (active.length === 1 ? side.nameOf(active[0]) : themeSection) : 'Rotation · ' + tab;
+    const symbols = [
+      ...active.flatMap(id => perfTheme.get(id)?.members.map(mm => mm.t) ?? []),
+      ...rotationSymbols(sel === 'india' ? 'IN' : 'US', active.filter(id => !perfTheme.has(id))),
+    ];
+    return { label: label + ' · ' + active.length + ' themes', symbols };
+  });
   const eps = hist[sel]?.episodes || [];
 
   return (

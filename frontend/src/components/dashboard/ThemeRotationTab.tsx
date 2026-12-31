@@ -1,4 +1,6 @@
 'use client';
+import { useRotationScope } from '@/components/useAskScope';
+import { rotationSymbols } from '@/lib/ask-themes';
 // ═══════════════════════════════════════════════════════════════════════════
 // THEME ROTATION TAB — US + India  (zzz480 → zzz795 overhaul)
 //
@@ -100,6 +102,15 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
     setExpanded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else { n.add(id); void loadDrill(id, false, extraFor(id)); } return n; });
   }, [loadDrill, extraFor]);
   const shownIds = useMemo(() => new Set(shown.map((v) => v.row.id)), [shown]);
+  useRotationScope(region, () => {
+    if (section === 'names') return { label: 'Theme evidence · My lists', symbols: entries.map(e => e.ticker) };
+    const active = section === 'board' ? [...expanded].filter(id => shownIds.has(id)) : [];
+    const ids = active.length ? active : section === 'board' ? [...shownIds] : (vm?.themes || []).map(v => v.row.id);
+    return {
+      label: 'Theme evidence · ' + (active.length === 1 ? nameOf(active[0]) : section + ' · ' + ids.length + ' themes'),
+      symbols: rotationSymbols(region === 'india' ? 'IN' : 'US', ids),
+    };
+  });
   const pick = useCallback((id: string) => {
     // Clear filters only if they are hiding the theme that was asked for.
     if (!shownIds.has(id)) setFilter(emptyFilter());

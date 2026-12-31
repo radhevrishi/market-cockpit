@@ -107,7 +107,11 @@ export async function POST(req: Request) {
         themeList.name +
           ' has no ' +
           (m === 'IN' ? 'Indian' : 'US') +
-          ' stocks in the Themes tab. Switch market, select a different theme, or choose Discover outside themes. No AI call was made.',
+          ' members in ' +
+          (themeList.id.startsWith('rotation:')
+            ? 'Rotation & Leadership'
+            : 'Theme library') +
+          '. Switch market, select another theme, or choose Discover outside themes. No AI call was made.',
       );
     const candidates = screens
       ? Array.from(
