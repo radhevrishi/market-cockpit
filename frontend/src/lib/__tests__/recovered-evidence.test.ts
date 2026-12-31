@@ -1,0 +1,61 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {CALL_SCAN_VERSION} from '../call-brief';
+import {verifiedCallSources,verifiedEvidence,isCallNotice} from '../verified-call-sources';
+import {isSecondary} from '../call-secondary';
+import {reviewCall,type Document} from '../call-review';
+import {promiseStatus,promiseSummary,trackingRecords} from '../promise-review';
+import {withFilingPrecision} from '../results-filing-precision';
+import type {BookRow} from '../results-book';
+
+test('each recovered call is bound to the exact issuer, date and source, including IR copies',()=>{
+ for(const item of verifiedCallSources){
+  const {ticker,day,url}=item,doc=verifiedEvidence(ticker,day,url);
+  assert.ok(doc&&doc.scan.version===CALL_SCAN_VERSION,ticker);
+  assert.ok(!isCallNotice(url));
+  assert.ok(doc.scan.entries.some(x=>/\d/.test(x.text)),ticker);
+  assert.ok(doc.scan.entries.every(x=>x.ids.every(i=>i>=0&&i<15)));
+  assert.equal(verifiedEvidence(ticker,'2020-01-01',url),undefined);
+  assert.equal(verifiedEvidence('OTHER',day,url),undefined);
+  assert.equal(verifiedEvidence(ticker,day,url+'?other'),undefined);
+  if(isSecondary(url))assert.equal(doc.voice,undefined);
+ }
+});
+test('MENONBE whole-call scan keeps mixed export evidence and no false forecast carryover',()=>{
+ const docs:Document[]=verifiedCallSources.filter(x=>x.ticker==='MENONBE').map(x=>{
+  const data=verifiedEvidence(x.ticker,x.day,x.url)!;
+  return {...x,kind:'TRANSCRIPT',rows:[],voice:data.voice,lines:data.scan.entries.map(e=>e.text)};
+ });
+ assert.equal(docs.length,3);
+ const latest=docs.find(d=>d.day==='2026-11-03')!;
+ const scan=verifiedEvidence('MENONBE',latest.day,latest.url)!.scan;
+ assert.deepEqual([...new Set(scan.entries.flatMap(x=>x.ids))].sort((a,b)=>a-b),[0,10]);
+ assert.ok(scan.entries.some(x=>x.kind==='Risk'&&/34%.*35%.*38%.*40%/.test(x.text)));
+ for(const n of ['103.8%','123%','117%','25.69','58.60%'])assert.ok(latest.lines!.some(x=>x.includes(n)),n);
+ const row=withFilingPrecision({t:'MENONBE',q:'Q2 FY27',fd:'2026-10-29',sg:55.6,pg:114.3,sq:[100,100,100,100,137.3,155.6]} as BookRow,'IN');
+ const a=reviewCall(row,'IN',docs);
+ assert.equal(a.delta,20);
+ assert.ok(a.parts[0].notes.some(x=>x.includes('18.3 → 20 pp')));
+ assert.equal(a.prior,2);
+ assert.equal(a.parts[4].available,0);
+ assert.ok(!a.targetsOnFile.some(x=>/we had predicted|if you check our competitors/i.test(x.text)));
+ assert.ok(a.targetsOnFile.some(x=>/30%.*FY27/.test(x.text)));
+ assert.equal(promiseSummary(a).category,'Earlier target');
+});
+test('annual targets, operating data and questions do not masquerade as quarterly outcomes',()=>{
+ const url='https://example.org/call.pdf',fd='2026-10-29',day='2026-07-22';
+ const items=trackingRecords([{kind:'TRANSCRIPT',day,url,rows:[],lines:[
+  'In the previous con call, you mentioned that you expect the Zambia business to deliver a revenue of $25 million.',
+  'We expect FY27 sales growth of 20%.','We plan to raise capacity by 30%.',
+ ]}],[{day,text:'Capacity utilisation · 50%',url}],fd);
+ assert.equal(items.length,3);
+ assert.deepEqual(items.map(x=>promiseStatus(x,fd).label).sort(),['Annual outlook','Check source','Operating milestone']);
+ const row={q:'Q2 FY27',fd,sg:35} as BookRow;
+ const text='Q2 FY27 consolidated revenue growth of 25% YoY';
+ const due=reviewCall(row,'IN',[],[],[{day,text,url}]);
+ assert.equal(due.parts[4].points,10);
+ assert.equal(promiseSummary(due).category,'Compared');
+ for(const change of [{period:'FY27'},{quote:'Earlier target withdrawn.'},{quote:'Can you reconfirm the guidance?'}]){
+  assert.equal(reviewCall(row,'IN',[],[],[{day,text,url,...change}]).parts[4].available,0);
+ }
+});

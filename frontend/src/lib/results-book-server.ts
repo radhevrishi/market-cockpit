@@ -8,6 +8,7 @@
 //   5. the server lists that Conviction Beats, Portfolio Catalysts and the header chip read (`bench:server:v1`, `bench:us:server:v1`) are written
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
+import {withBookPrecision} from './results-filing-precision';
 import { decodeEntities } from './india-eo-card-data';
 import { gunzipSync } from 'node:zlib';
 import { kvExistsMany, kvGet, kvSet } from './kv';
@@ -235,7 +236,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   };
   answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}${r.callPrint?JSON.stringify(r.callPrint):''}${r.reportedSales??''}`))}`;
   // Failed reads and recovery must invalidate the chart even if the cached rows did not change.
-  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.ph,r.ok,r.sx,r.url])))+'|unread=' + mem.unread.slice().sort().join(',');
+  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.ph,r.ok,r.sx,r.url,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 
@@ -266,7 +267,7 @@ export async function getBook(m: BookMarket): Promise<BookAnswer | null> {
   const mem = MEM[m];
   if (mem.answer) return mem.answer;
   const saved = await kvGet<BookAnswer>(KEY(m, 'answer')).catch(() => null);
-  if (saved?.rows?.length) { if (!mem.answer) mem.answer = saved; return mem.answer; }
+  if (saved?.rows?.length) { if (!mem.answer) mem.answer = withBookPrecision(saved); return mem.answer; }
   await runBookPass(m, { anchorMs: 5_000, anchorMax: 20 });
   return MEM[m].answer;
 }

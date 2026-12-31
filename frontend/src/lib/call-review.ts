@@ -1,9 +1,11 @@
+import {trackingRecords} from './promise-review';
+import {isCallQuestion} from './call-brief';
 import {numericGuidance} from './call-numbers';
 import type {BookMarket,BookRow} from './results-book';
 import type {ExtractedGuidance as Guide} from './guidance-docs-types';
 import type {Voice,Annual} from './call-evidence';
-export type Commitment={day:string;text:string;url:string};
-export type Document={day:string;kind:string;url:string;rows:Guide[];voice?:Voice;lines?:string[];recovered?:boolean};
+export type Commitment={status?:string;quote?:string;period?:string;day:string;text:string;url:string};
+export type Document={guidanceUrl?:string;day:string;kind:string;url:string;rows:Guide[];voice?:Voice;lines?:string[];recovered?:boolean};
 export const labels=['Acceleration','Beat & guide','Analysts','Management','Delivery'] as const;
 export const weights=[30,25,20,15,10] as const;
 const num=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
@@ -21,7 +23,7 @@ export function quarter(s:string|null){
  return m?{index:Number(m[3])*4+Number(m[1]),basis:m[2]?.toUpperCase()||'FY'}:null;
 }
 function target(g:Guide,market:BookMarket,base:number|null){
- if(/\b(?:segment|exports?|standalone|subsidiary|constant currency|organic|annualised|adjusted|withdrawn|qoq|sequential|CAGR)\b/i.test(g.quote)||g.quote.includes('?'))return null;
+ if(isCallQuestion(g.quote)||/\b(?:segment|exports?|standalone|subsidiary|constant currency|organic|annualised|adjusted|withdrawn|qoq|sequential|CAGR)\b/i.test(g.quote)||g.quote.includes('?'))return null;
  const stated=g.quote.match(/\b(?:Q[1-4]\s*(?:FY|CY)\s*(?:20)?\d{2}|(?:FY|CY)\s*(?:20)?\d{2}\s*Q[1-4])\b/gi)??[];
  if(stated.some(s=>quarter(s)?.index!==quarter(g.period)?.index||quarter(s)?.basis!==quarter(g.period)?.basis)||
    (!stated.length&&/\b(?:FY|CY)\s*(?:20)?\d{2}\b/i.test(g.quote))||
@@ -81,7 +83,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const e=r.callPrint;
  if(num(e?.sales))add(1,5,2.5+.5*e.sales,'Revenue vs consensus '+pct(e.sales));
  if(num(e?.eps))add(1,7,3.5+.35*e.eps,'EPS vs consensus '+pct(e.eps));
- const figures=current.flatMap(d=>d.rows).filter(g=>['REVENUE','REVENUE_GROWTH','EPS','ADJ_EPS','PAT'].includes(g.metric));
+ const figures=current.flatMap(d=>d.rows).filter(g=>!isCallQuestion(g.quote)&&['REVENUE','REVENUE_GROWTH','EPS','ADJ_EPS','PAT'].includes(g.metric));
  const raised=figures.filter(g=>['RAISED','LOWERED'].includes(g.status));
  const line=r.gl?.trim()||'';
  const overlay=market==='IN'?/^Guidance (raised|lowered|kept|reiterated|withdrawn|mixed)\b/i.exec(line)?.[1]?.toLowerCase():undefined;
@@ -103,16 +105,18 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  }
  const prior:Document[]=[];
  for(const d of byDate)if(d.kind==='TRANSCRIPT'&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=220&&prior.every(p=>days(p.day,d.day)>40)&&prior.length<2)prior.push(d);
- const targets=prior.flatMap(d=>{const g=guide(d,0,baseAt(n-5));return g&&num(now)?[{...g,day:d.day,diff:Math.round((now-g.val)*10)/10,url:d.url}]:[]});
+ const targets=prior.flatMap(d=>{const g=guide(d,0,baseAt(n-5));return g&&num(now)?[{...g,day:d.day,diff:Math.round((now-g.val)*10)/10,url:d.guidanceUrl||d.url}]:[]});
  // Strict fallback for a sourced, single company-wide quarterly YoY promise.
  if(!targets.length&&num(now)&&q){
   for(const item of [...records].sort((a,b)=>b.day.localeCompare(a.day))){
+   if(item.quote&&(isCallQuestion(item.quote)||/withdraw|cancel|defer|suspend|retract|no longer|standalone|segment|export|adjusted/i.test(item.quote)))continue;
    if(!(days(r.fd,item.day)>=35&&days(r.fd,item.day)<=220)||!/^https?:\/\//i.test(item.url))continue;
    const hit=/\bQ([1-4])\s*(FY|CY)\s*(?:20)?(\d{2})\b/i.exec(item.text);
    const dest=quarter(hit?.[0]??null);
    if((item.text.match(/\bQ[1-4]\b/gi)||[]).length!==1||/\b(?:cancel\w*|defer\w*|suspend\w*|revok\w*|no longer|retract\w*|delayed|discontinued)\b/i.test(item.text))continue;
    if(!hit||dest?.index!==q.index||dest.basis!==q.basis)continue;
    const pctHit=/\b(?:consolidated|company.wide|overall) (?:sales|revenue) growth (?:of |target |guidance )?(\d+(?:\.\d+)?)\s*%\s*(?:yoy|year.on.year)\b/i.exec(item.text);
+   if(item.period&&(!quarter(item.period)||quarter(item.period)?.index!==q.index||quarter(item.period)?.basis!==q.basis))continue;
    if(!pctHit||item.text.split('%').length!==2||/segment|export|standalone|withdraw|adjusted|\bto\b|\?|at least/i.test(item.text))continue;
    const val=Number(pctHit[1]);
    if(!num(val))continue;
@@ -131,13 +135,13 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const priorDelta=num(prev)&&num(priorYoy)?Math.round((prev-priorYoy)*10)/10:null;
  const risks=[direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
  const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
- const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].slice(0,5);
- const uniqueRecords=new Map(records.map(x=>[x.day+'|'+x.text,x]));
- const targetsOnFile=[...uniqueRecords.values()].filter(x=>days(r.fd,x.day)<=220&&days(x.day,r.fd)<=30&&/^https?:\/\//i.test(x.url)).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,6);
+ const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].filter(s=>!isCallQuestion(s)).slice(0,5);
+
+ const targetsOnFile=trackingRecords([...prior,...current],records,r.fd);
  const guidanceFigures=numericGuidance(current);
  const outlook=figures.find(g=>g.status!=='UNCLEAR')?.quote||
   (/^(?:Guidance (?:given|raised|kept|reiterated|mixed|withdrawn|lowered|cautious)|Standing guidance|Last guidance)/i.test(line)?line:null);
- const mention=excerpts.find(s=>/\b(?:guidance|target|expect|outlook|plan to|aim to)\b/i.test(s)&&/\d/.test(s)&&!s.includes('?'));
+ const mention=excerpts.find(s=>!isCallQuestion(s)&&/\b(?:guidance|target|expect|outlook|plan to|aim to)\b/i.test(s)&&/\d/.test(s)&&!s.includes('?'));
  const follow=targetsOnFile[0]?.text||promises[0]?.text||outlook||mention|| (prior.length?'Prior transcript found. No matching quarterly target.':null);
  const context=[
   null,
@@ -152,6 +156,12 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   targetsOnFile.length?'Targets':promises.length?'Milestone':outlook?'Outlook':mention?'Check wording':prior.length?'No match':'No prior call'
  ];
  const hasVoice=!!(a||m);
+ const original=r.filingPrecision?.graded.sg;
+ const originalDelta=num(original)&&num(prev)?Math.round((original-prev)*10)/10:null;
+ if(num(originalDelta)&&num(delta)&&originalDelta!==delta){
+  const before=Math.round(Math.max(0,Math.min(20,10+originalDelta))),after=Math.round(Math.max(0,Math.min(20,10+delta)));
+  parts[0].notes.push('Filing precision · sales acceleration '+fmt(originalDelta)+' → '+fmt(delta)+' pp · trend points '+before+' → '+after+' / 20');
+ }
  return {t:r.t,fd:r.fd,guidanceFigures,comparisons:targets,context,missing,targetsOnFile,direction,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:/no forward guidance|guidance direction not checked|no guidance yet|earlier calls are being looked up|no call or presentation/i.test(r.gl??'')?null:r.gl,filing:r.url,prior:prior.length};
 }
 export type CallRow=ReturnType<typeof reviewCall>;

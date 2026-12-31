@@ -1,4 +1,5 @@
 'use client';
+import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 
 import { useAskScope } from '@/components/useAskScope';
 import BrokerSnapshotPanel from './BrokerSnapshotPanel';
@@ -412,16 +413,20 @@ export default function PortfolioPage() {
   const phone = usePhone(), scored = sortedRows.some((r) => r.score !== undefined);
   const sizedRows = useMemo(() => sortedRows.map((r) => ({ ...r, cap: sizeFor(r, health) })), [sortedRows, health]);
   // PATCH 1100 — cap normalization + cap-filtered view for the holdings table.
+  // The trend filter only changes the holdings list. Full-book totals, edits
+  // and risk checks use the complete ledger.
+  const gate=useTrendGate('IN');
+  const holdingsSymbols=useMemo(()=>sortedRows.filter(r=>!isCashFund(r.symbol)).map(r=>holdingKey(r.symbol)),[sortedRows]);
   const displayRows = useMemo(() => {
     let out = capFilter === 'all' ? sortedRows : sortedRows.filter(r => normCapBucket(sizeFor(r, health)) === capFilter);
     if (tierFilter) {
       out = out.filter(r => (tickerToTier[String(r.symbol).toUpperCase()] || 'NONE') === tierFilter);
     }
-    return out;
-  }, [sortedRows, capFilter, tierFilter, tickerToTier, health]);
+    return out.filter(r=>r.symbol===editSymbol||isCashFund(r.symbol)||gate.pass(holdingKey(r.symbol)));
+  }, [sortedRows, capFilter, tierFilter, tickerToTier, health,editSymbol,gate.pass]);
 
   useAskScope('IN',displayRows.map(r=>({t:holdingKey(r.symbol)})),undefined,
-    !loading && viewTab==='holdings' ? {label:['Portfolio Book',capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
+    !loading && viewTab==='holdings' ? {label:['Portfolio Book',gate.enabled?'Above EMA 200':null,capFilter!=='all'?capFilter:null,tierFilter].filter(Boolean).join(' · '),asOf:lastRefresh?.toISOString()} : null);
 
   // The bulk quote already carries classification for most holdings.
   useEffect(() => {
@@ -827,9 +832,11 @@ export default function PortfolioPage() {
         <>
           <div style={{ marginBottom: '12px' }}>
             <p style={{ fontSize: '12px', color: 'var(--mc-text-3)', margin: 0 }}>
-              {displayRows.length}{capFilter !== 'all' ? ` of ${sortedRows.length}` : ''}{displayRows.length === 1 && capFilter === 'all' ? ' holding' : ' holdings'} · Last refreshed: {lastRefresh ? lastRefresh.toLocaleTimeString() : '—'}
+              {displayRows.length}{displayRows.length!==sortedRows.length ? ` of ${sortedRows.length}` : ''}{displayRows.length === 1 && capFilter === 'all' ? ' holding' : ' holdings'} · Last refreshed: {lastRefresh ? lastRefresh.toLocaleTimeString() : '—'}
             </p>
           </div>
+          <TrendControl gate={gate} symbols={holdingsSymbols}/>
+          {gate.enabled&&<p style={{fontSize:12,color:'var(--mc-text-3)'}}>Only the equity list is filtered. Cash funds and active edits stay visible. Totals and risk checks cover every holding. Clear Above 200 EMA to see all positions.</p>}
           {phone ? <HoldingCards rows={displayRows.map((r) => cardRow(r, health))} editing={editSymbol} onEdit={(k) => setEditSymbol(editSymbol === k ? null : k)} onRemove={handleRemove} busy={savingHolding}
             form={(k) => { const x = displayRows.find((r) => r.symbol === k); return x ? <EditHoldingRow row={x} colSpan={1} onSave={(patch) => handleSaveRow(x.symbol, patch)} onCancel={() => closeEdit(x.symbol)} /> : null; }} /> :
           <div style={{ overflowX: 'auto', border: '1px solid var(--mc-border-2)', borderRadius: '12px' }}>

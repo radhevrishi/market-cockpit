@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { Progression } from './Progression';
 import { challengeText } from '@/lib/transformational/investigation';
 import { contrast } from '@/lib/ai-screeners/scoped-proof';
@@ -150,9 +151,11 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     if (!scope) return list;
     return selectCompanies(list.map(r=>({ticker:r.t, market:r.m, r})),scope).map(x=>x.r);
   }, [scope,d,tab]);
+  const gate = useTrendGate(market);
+  const eligible = useMemo(()=>candidates.filter(r=>gate.pass(r.t)),[candidates,gate.pass]);
   const rows = useMemo(() => {
-    return candidates.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
-  }, [candidates, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+    return eligible.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
+  }, [eligible, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
   useAskScope(market,rows,undefined,tab==='TI' && d ? {
     label:'Proof · '+(scope?.label ?? 'Transformation')+(onlyPass?' · passes only':''),
     asOf:d.intelAt || d.snapshotAt,
@@ -160,7 +163,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
   const venueByTicker=chartVenues(scope ?? undefined);
   const focus=scope && candidates.find(r=>r.t===scope.selected);
   const challenge=(r:AsRow)=>r.evidence.some(e=>challengeText(e.line));
-  const comparison = scope && tab==='TI' ? contrast(candidates.filter(r=>!rejected(r) && !challenge(r))) : null;
+  const comparison = scope && tab==='TI' ? contrast(eligible.filter(r=>!rejected(r) && !challenge(r))) : null;
   const inspect = (row:AsRow) => {
     setOnlyPass(false);setOpen(row.key);
     requestAnimationFrame(()=>document.getElementById('proof-'+row.t)?.scrollIntoView({block:'center'}));
@@ -220,6 +223,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
 
       {tab === 'overview' && d && (
         <div style={{ display: 'grid', gap: 14 }}>
+          <TrendControl gate={gate} symbols={BUY_SCREENS.flatMap(s=>(d.lists[s.id]||[]).map((r:AsRow)=>r.t))}/>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 10 }}>
             {researchViews.map(s => (
               <button key={s.id} onClick={() => setTab(s.id)} style={{ background: C.bg, border: '1px solid ' + C.border, borderRadius: 8, padding: 12, cursor: 'pointer', textAlign: 'left', color: C.text2 }}>
@@ -228,7 +232,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
               </button>
             ))}
             {SCREENS.map((s) => {
-              const top = s.id === 'SD' ? [] : (d.lists[s.id] || []).filter((r: AsRow) => r.res[s.id].pass && !rejected(r)).slice(0, 5);
+              const top = s.id === 'SD' ? [] : (d.lists[s.id] || []).filter((r: AsRow) => r.res[s.id].pass && gate.pass(r.t) && !rejected(r)).slice(0, 5);
               return (
                 <div key={s.id} onClick={() => setTab(s.id)} style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, cursor: 'pointer' }}>
                   <div style={{ fontWeight: 700, fontSize: 15 }}>{s.icon} {s.name}{s.id !== 'SD' && <span style={{ color: C.green, marginLeft: 8 }}>{d.counts[s.id]} pass</span>}</div>
@@ -237,7 +241,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                     : top.length ? top.map((r: AsRow) => (
                       <div key={r.key} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '2px 0' }}>
                         <b style={{ minWidth: 92 }}>{r.t}</b><span style={{ color: C.muted, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.res[s.id].headline}</span>
-                      </div>)) : <div style={{ color: C.muted, fontSize: 13 }}>No company passes today.</div>}
+                      </div>)) : <div style={{ color: C.muted, fontSize: 13 }}>No passing company matches the filters.</div>}
                 </div>
               );
             })}
@@ -262,8 +266,9 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
+          <TrendControl gate={gate} symbols={candidates.map(r=>r.t)}/>
           {scope ? <Coverage available={candidates.map(r=>r.t)} visible={rows.map(r=>r.t)}
-            missing="outside screen coverage" hidden="rejected or below pass threshold" />
+            missing="outside screen coverage" hidden="hidden by EMA, rejection or pass threshold" />
             : <ListRecord market={market} ids={[`ai:${tab}`]} />}
           {scope && <div style={{fontSize:13,lineHeight:1.55,marginBottom:10}}>
             {Object.entries(d.excluded || {}).map(([why,names])=><details key={why}>
@@ -272,7 +277,8 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             <div>All eligible selected names checked before ranking. Untick passes only to inspect weaker evidence.
               {!!d.withheld && ` ${d.withheld} dated call excerpts excluded because the current document index could not confirm them. This can change the stage.`}
               {!d.textAt && ' Company text store unavailable.'} {!d.intelAt && ' Intelligence feed unavailable.'}</div>
-            {focus && !rejected(focus) && <button type="button" onClick={()=>inspect(focus)}>Inspect {focus.t} · {focus.res.TI.pass?'passes':'below threshold'}</button>}
+            {focus && !gate.pass(focus.t) && <div>{focus.t} hidden by the EMA filter. Untick Above 200 EMA to include it.</div>}
+            {focus && gate.pass(focus.t) && !rejected(focus) && <button type="button" onClick={()=>inspect(focus)}>Inspect {focus.t} · {focus.res.TI.pass?'passes':'below threshold'}</button>}
             {scope.selected && !focus && <div>{scope.selected} has no eligible Proof row.</div>}
             {focus && rejected(focus) && <div>{focus.t} hidden by your rejection.</div>}
             {comparison && <div>Cash check among stage 3+ names, including non-passes ·
@@ -285,6 +291,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             // your own rejects live in this browser, the server does not know them
             const mark = a.verdict === 'listed' ? decisionLookup(dec, a.t, market) : null;
             return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }
+              : a.verdict === 'listed' && !gate.pass(a.t) ? {...a,verdict:'hidden' as const,headline:a.t+' is hidden by the EMA filter. Untick Above 200 EMA to include it.'}
               : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
           }} />}
           <table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
@@ -342,7 +349,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
               })}
             </tbody>
           </table>
-          {!rows.length && <div style={{ color: C.muted, padding: 16 }}>No company {onlyPass && tab !== 'CV' ? 'passes' : 'is listed'} today{onlyPass && tab !== 'CV' ? ' — untick “passes only” to see the nearest ones' : ''}.</div>}
+          {!rows.length && <div style={{ color: C.muted, padding: 16 }}>No company matches the current filters{onlyPass && tab !== 'CV' ? ' — untick “passes only” to see the nearest ones' : ''}.</div>}
         </div>
       )}
 

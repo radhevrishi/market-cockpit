@@ -1,5 +1,6 @@
 'use client';
 // zzz1424 — what changed today, and the lists that fill themselves.
+import { useTrendGate } from '@/components/conviction/Transformations';
 import React, { useMemo, useState } from 'react';
 import { T } from '@/components/dashboard/theme-rotation/tokens';
 import type { RotationPayload, Signal } from '@/lib/rotation-engine/types';
@@ -14,7 +15,8 @@ const isGroup = (k: Signal['kind']) => k === 'ROTATION_UP' || k === 'ROTATION_DO
 export const FeedPanel = React.memo(function FeedPanel({ p, list, onGroup, onList }: { p: RotationPayload; list: string | null; onGroup: (id: string) => void; onList: (id: string | null) => void }) {
   const [d, setD] = useState(p.feed[0]?.d ?? ''), [small, setSmall] = useState(true), [note, setNote] = useState('');
   const feed = p.feed.find((x) => x.d === d) ?? p.feed[0];
-  const shown = useMemo(() => ORDER.map((k) => ({ k, s: (feed?.sig || []).filter((x) => x.kind === k && (!small || x.mc == null || x.mc <= SMALL_MID[p.market])), more: feed?.more[k] ?? 0 })), [feed, small, p.market]);
+  const gate = useTrendGate(p.market);
+  const shown = useMemo(() => ORDER.map((k) => ({ k, s: (feed?.sig || []).filter((x) => x.kind === k && (feed?.d !== p.session || isGroup(k) || gate.pass(x.ref)) && (!small || x.mc == null || x.mc <= SMALL_MID[p.market])), more: feed?.more[k] ?? 0 })), [feed, small, p.market, p.session, gate.pass]);
   const by = useMemo(() => new Map(p.stocks.map((x) => [x.t, x])), [p]);
   const t = p.track, enough = t.days >= 20;
   return (
@@ -26,15 +28,15 @@ export const FeedPanel = React.memo(function FeedPanel({ p, list, onGroup, onLis
         <div className="rot-feed">
           {shown.map(({ k, s, more }) => (
             <div key={k}><h3 style={{ color: k === 'ROTATION_UP' || k === 'NEW_RS' || k === 'TIGHT_BREAKOUT' ? T.up : T.warn }}>{KIND[k]} <small>{s.length}</small></h3>
-              {s.length ? <ul>{s.map((x) => <li key={x.ref}>{isGroup(k) ? <button type="button" onClick={() => onGroup(x.ref)}>{x.name}</button> : <a href={`/charts?ticker=${encodeURIComponent(x.ref)}&market=${p.market}`} title={x.name}>{x.ref}</a>} <span>{x.text}</span></li>)}</ul> : <p>None this session.</p>}
+              {s.length ? <ul>{s.map((x) => <li key={x.ref}>{isGroup(k) ? <button type="button" onClick={() => onGroup(x.ref)}>{x.name}</button> : <a href={`/charts?ticker=${encodeURIComponent(x.ref)}&market=${p.market}`} title={x.name}>{x.ref}</a>} <span>{x.text}</span></li>)}</ul> : <p>None shown.</p>}
               {more ? <p>{more} more, weaker ones left out.</p> : null}</div>
           ))}
         </div>
-        <p className="rot-note">Facts from the last completed session, not buy or sell signals.</p>
+        <p className="rot-note">{feed?.d !== p.session ? 'Historical signals omit today’s EMA filter.' : 'The leaders EMA filter applies to company signals and automatic lists.'}</p>
       </section>
       <section className="rot-panel" aria-label="Automatic lists">
         <header><h2>Automatic lists</h2><span role="status" className="rot-say">{note}</span></header>
-        {p.lists.map((l) => (
+        {p.lists.map(l=>({...l,t:l.t.filter(gate.pass)})).map((l) => (
           <div key={l.id} className="rot-auto"><div><b>{l.name}</b> <small>{l.t.length}, all sizes</small><p>{l.rule}</p></div>
             <div><Chip on={list === l.id} onClick={() => onList(list === l.id ? null : l.id)}>Show</Chip>
               <Chip onClick={async () => { const ok = await copyText(tvText(l.t.flatMap((x) => by.get(x) ?? []), l.name, p.market)); setNote(ok ? `${l.t.length} copied` : 'Copy was blocked'); setTimeout(() => setNote(''), 2_500); }}>Copy</Chip></div></div>

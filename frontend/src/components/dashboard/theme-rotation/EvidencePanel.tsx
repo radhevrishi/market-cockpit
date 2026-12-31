@@ -22,6 +22,7 @@ export interface EvidencePanelProps {
   drillLoading: boolean;
   onRetryDrill: () => void;
   listNames: ListEntry[];
+  pass?:(ticker:string)=>boolean;
   flows: CrossFlow[];
   clusterPeers: string[];
   snapshots: WeeklySnapshot[];
@@ -59,9 +60,9 @@ function EvidenceList({ items, max = 4 }: { items: EvidenceLink[]; max?: number 
   );
 }
 
-export function EvidencePanel({ v, drill, drillLoading, onRetryDrill, listNames, flows, clusterPeers, snapshots, nameOf, onPick, region = 'us', capOf = () => null }: EvidencePanelProps) {
+export function EvidencePanel({ pass = ()=>true, v, drill, drillLoading, onRetryDrill, listNames, flows, clusterPeers, snapshots, nameOf, onPick, region = 'us', capOf = () => null }: EvidencePanelProps) {
   const { row, a, trend } = v;
-  const stocks: any[] = Array.isArray(drill?.stocks) ? drill.stocks : [];
+  const stocks: any[] = Array.isArray(drill?.stocks) ? drill.stocks.filter((s:any)=>pass(s.sym)) : [];
   const subs: any[] = Array.isArray(drill?.subs) ? drill.subs.filter((s: any) => !s.residual) : [];
   const hasChange = stocks.some((s) => typeof s.rsChange === 'number');
   const gaining = hasChange ? stocks.filter((s) => s.strengthTrend === 'gaining').sort((x, y) => y.rsChange - x.rsChange) : [];
@@ -130,7 +131,7 @@ export function EvidencePanel({ v, drill, drillLoading, onRetryDrill, listNames,
                 {ll.laggards.length ? <> · <span style={{ fontWeight: 900 }}>Laggards</span>: <NameChips names={ll.laggards.map(llFmt)} n={3} color={T.down} /></> : null}
                 <div style={{ fontSize: 10.5, color: T.faint }}>{ll.eligible} small / mid names priced{ll.excludedLarge ? `; ${ll.excludedLarge} large cap${ll.excludedLarge === 1 ? '' : 's'} left out` : ''}. ★ = on your lists.</div>
               </div>
-            ) : <div style={{ fontSize: 11, color: T.faint }}>Leaders / laggards: {ll.eligible ? 'only one' : 'no'} small / mid name priced in this theme{ll.excludedLarge ? ` (${ll.excludedLarge} large caps left out)` : ''} — the constituents on file are mostly large caps.</div>
+            ) : <div style={{ fontSize: 11, color: T.faint }}>Leaders / laggards: {ll.eligible ? 'only one' : 'no'} small / mid name priced in this theme{ll.excludedLarge ? ` (${ll.excludedLarge} large caps left out)` : ''} under current filters.</div>
           ) : null}
           {hasChange ? (
             <>
@@ -164,13 +165,13 @@ export function EvidencePanel({ v, drill, drillLoading, onRetryDrill, listNames,
             </div>
           ) : null}
         </div>
-      ) : (!drillLoading && drill && !drill.error && !drill.note ? <div style={{ fontSize: 11.5, color: T.faint }}>No constituent prices came back.</div> : null)}
+      ) : (!drillLoading && drill && !drill.error && !drill.note ? <div style={{ fontSize: 11.5, color: T.faint }}>{drill?.stocks?.length ? 'No constituents match the EMA filter.' : 'No constituent prices came back.'}</div> : null)}
 
       {/* Your names */}
       <div style={sub}>Names on your lists in this theme</div>
       {listNames.length
         ? <NameChips names={listNames.map((e) => `${e.held ? '● ' : ''}${e.ticker}${e.benchTier ? (/BLOCK/i.test(e.benchTier) ? ' BB' : ' STR') : ''}${e.grade ? ` ${e.grade}` : ''}`)} n={8} />
-        : <span style={{ fontSize: 11.5, color: T.faint }}>None of your names map to this theme.</span>}
+        : <span style={{ fontSize: 11.5, color: T.faint }}>No matching names from your lists.</span>}
       {listNames.some((e) => e.held) ? <div style={{ fontSize: 10.5, color: T.faint, marginTop: 2 }}>● = a holding. BB / STR = last graded print BLOCKBUSTER / STRONG.</div> : null}
 
       {/* Cross-theme links */}

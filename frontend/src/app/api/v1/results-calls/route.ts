@@ -1,19 +1,21 @@
-import {matchesSource,type ExpectedSource} from '@/lib/call-source';
-import {scanCall,type IssuerBrief,type CallScan} from '@/lib/call-brief';
+import {matchesSource} from '@/lib/call-source';
+import {scanCall,type IssuerBrief} from '@/lib/call-brief';
 import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
-import {createHash} from 'node:crypto';
+import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,ledgerCalls,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
+import {usefulScan,retainedText,retainedScans,type Recovered} from '@/lib/call-retained';
+import {verifiedCallSources,verifiedEvidence,isCallNotice} from '@/lib/verified-call-sources';
+import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
-import {kvGet,kvMGet,kvSet} from '@/lib/kv';
+import {kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
 import type {CompanyLedger} from "@/lib/thesis/evidence-ledger";
-import {bareSymbol} from "@/lib/thesis/filing-dates";
 import {deriveGuidanceLedger} from "@/lib/thesis/guidance-ledger";
 import {reviewCall,type Commitment,type Document} from '@/lib/call-review';
-import {filingPdf,readVoice,transcriptLines,exchangePdf,type Voice,type Annual} from '@/lib/call-evidence';
+import {filingPdf,readVoice,transcriptLines,exchangePdf,type Annual} from '@/lib/call-evidence';
 import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
 import type {GuidanceDocIndex,GuidanceExtractResult} from '@/lib/guidance-docs-types';
 import {symbolKey} from '@/lib/transformation-rank';
@@ -21,103 +23,200 @@ import {yieldToServer} from '@/lib/screener/yield';
 export const dynamic='force-dynamic';
 export const maxDuration=120;
 
-type Recovered={scan?:CallScan;voice?:Voice;lines:string[]};
-// Older exchange-only keys already bind the Indian ticker and SHA-256 of
-// the PDF URL. Keep those passages on migration, never adopt an old bare doc ID.
-const legacyArchive=(m:BookMarket,d:ExpectedSource)=>m==='IN'&&d.docId==='archive:'+d.ticker+':'+createHash('sha256').update(d.url).digest('hex');
-const recoveryKey=(market:BookMarket,d:ExpectedSource)=>'call:source:v2:'+createHash('sha256')
- .update(JSON.stringify([market,d.ticker,d.docId,d.filedAt,d.kind,d.url])).digest('hex');
-// Supplement the document index with exchange disclosures, never client URLs.
-async function sources(book:{market:BookMarket;rows:{t:string}[]},warning:Set<string>,single=false){
- const market=book.market;
- const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null);
- if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
- const today=new Date().toISOString().slice(0,10);
- const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&(!single||symbolKey(d.ticker||'')===symbolKey(book.rows[0].t))&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&d.filedAt.slice(0,10)<=today)
- .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url||''})).sort((a,b)=>b.filedAt.localeCompare(a.filedAt));
- const add=(ticker:string,day:string,raw:string)=>{
-  const url=filingPdf(raw);
-  if(!url||!Number.isFinite(Date.parse(day))||day>today)return;
-  entries.push({ticker,docId:'archive:'+ticker+':'+createHash('sha256').update(url).digest('hex'),kind:'TRANSCRIPT',filedAt:day,url});
- };
- if(single){
-  const t=symbolKey(book.rows[0].t);
-  try{
-   const {loadLedger}=await import('@/lib/thesis/evidence-store');
-   const ledger=await loadLedger(t);
-   if(ledger?.market===market&&symbolKey(ledger.ticker)===t){
-    for(const period of Object.values(ledger.periods))for(const d of period.documents||[]){
-     if(!d.date_iso||!d.url||!/transcript/i.test(d.kind+' '+d.label)||/invitation|intimation of schedule|will be available/i.test(d.label||''))continue;
-     add(t,d.date_iso.slice(0,10),d.url);
+type CallBook={market:BookMarket;rows:{t:string}[]};
+const ledgerKey=(t:string)=>'evidence:ledger:v1:'+t;
+const issuer=(m:BookMarket,t:string)=>callIssuer(m,t);
+async function ledgers(book:CallBook,today:string,warning:Set<string>,records?:Map<string,Commitment[]>){
+ const entries:CallSource[]=[],market=book.market;
+ const candidates=[...new Set(book.rows.flatMap(r=>[issuer(market,r.t),symbolKey(r.t)]).filter(Boolean))];
+ const have=candidates.length>1&&kvBackend()==='pg'?await kvExistsMany(candidates.map(ledgerKey)).catch(()=>null):null;
+ const ids=candidates.filter((_,i)=>!have||have[i]);
+ const loaded=new Set<string>();
+ // Project each batch immediately. Never keep thousands of full ledgers in memory.
+ for(let i=0;i<ids.length;i+=32){
+  const batch=ids.slice(i,i+32);
+  const values=await kvMGet<CompanyLedger>(batch.map(ledgerKey)).catch(()=>{warning.add('Company filing history unavailable.');return []});
+  values.forEach((ledger,j)=>{
+   const key=issuer(market,batch[j]);
+   if(!ledger||ledger.market!==market||issuer(market,ledger.ticker)!==key||loaded.has(key))return;
+   try{
+    const calls=ledgerCalls(market,key,ledger,today);
+    entries.push(...calls);loaded.add(key);
+    if(!records)return;
+    const items:Commitment[]=[];
+    for(const entry of deriveGuidanceLedger(activeLedger(ledger))){
+     for(const step of entry.history){
+      const day=step.source.publication_date?.slice(0,10),url=step.source.source_url;
+      if(!day||!validDay(day)||day>today||!url||!step.value||!/^https?:\/\//i.test(url))continue;
+      if(market==='IN'&&pdfAliases(filingPdf(url)||url).some(isCallNotice))continue;
+      const month=calls.find(c=>c.filedAt.length===7&&pdfAliases(c.url).includes(filingPdf(url)||url));
+      if(month)continue; // a placeholder first of a month is not an observation date
+      const record={day,text:entry.label+' · '+step.value.slice(0,190),url,
+       quote:step.source.quote?.trim().slice(0,450)||undefined,period:entry.target_period||undefined};
+      items.push(record);
+     }
     }
-   }
-  }catch{warning.add('Company filing history unavailable.')}
- }
- if(market!=='IN')return entries;
- try{
-  const {dbQuery}=await import('@/lib/db');
-  const files=await dbQuery<{symbol:string;day:string;url:string}>(`
-   SELECT symbol,to_char(d,'YYYY-MM-DD') AS day,url FROM filing_archive
-   WHERE market='IN' AND d BETWEEN current_date-365 AND current_date AND symbol=ANY($1::text[])
-   AND url IS NOT NULL AND title ~* 'transcript' AND title !~* 'invitation|intimation of schedule|will be available'
-   ORDER BY d DESC,id LIMIT 12000`,[book.rows.map(r=>symbolKey(r.t))]);
-  if(!files)throw Error();
-  for(const f of files)add(f.symbol,f.day,f.url);
- }catch{warning.add('Exchange archive unavailable. Retry for additional transcripts.')}
- // Public exchange documents omitted from the original feed. Screener MENONBE
- // consolidated Concalls, Nov/Jul/May 2026. Prior filing dates known to month only.
- for(const [date,id] of [['2026-11-03','94248125-0875-4d70-98c7-9d80d586709a'],['2026-07-01','9bbda2ff-57d7-415d-8ecb-d282f064ab21'],['2026-05-01','df155569-d824-43e5-905b-5b9c544a09b5']]){
-  add('MENONBE',date,'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+id+'.pdf');
+    if(items.length)records.set(key,items);
+   }catch{warning.add('Some earlier company records were unreadable.');}
+  });
+  await yieldToServer();
  }
  return entries;
 }
+
+type Filing={symbol:string;day:string;url:string;title:string;detail:string};
+type FeedRow={symbol:string;subject:string;detail?:string;company_name?:string;filing_datetime:string;attachment_urls:string[]};
+// Cache only public exchange pointers, never results, account data or raw feed blobs.
+let feedCache:{until:number;task:Promise<CallSource[]>}|undefined;
+function feedCalls(today:string){
+ if(feedCache&&Date.now()<feedCache.until)return feedCache.task;
+ const task=(async()=>{
+  const keys=['corp-filings:v1:latest',CONCALL_FEED_KEY(30),CONCALL_FEED_LASTGOOD_KEY];
+  const found:CallSource[]=[];
+  for(const key of keys){
+   const f=await kvGet<{filings:FeedRow[]}>(key).catch(()=>null);
+   if(!Array.isArray(f?.filings))continue;
+   for(let i=0;i<f.filings.length;i++){
+    if(i&&i%1000===0)await yieldToServer();
+    const x=f.filings[i];
+    if(!x?.symbol||!Array.isArray(x.attachment_urls)||!/transcript/i.test(x.subject+' '+x.detail))continue;
+    for(const url of x.attachment_urls){
+     const d=archivedCall('IN',{ticker:x.symbol,title:x.subject,detail:x.detail,company:x.company_name,
+       date:x.filing_datetime,url},today);
+     if(d){found.push(d);break;}
+    }
+   }
+   if(key===CONCALL_FEED_KEY(30)&&f.filings.length)break;
+  }
+  return distinctCalls('IN',found);
+ })();
+ feedCache={until:Date.now()+5*60000,task};
+ task.catch(()=>{if(feedCache?.task===task)feedCache=undefined;});
+ return task;
+}
+
+async function exchangeCalls(book:CallBook,today:string,warning:Set<string>){
+ if(book.market!=='IN')return [];
+ const wanted=new Set(book.rows.map(r=>issuer('IN',r.t)));
+ const entries:CallSource[]=[];
+ const feed=feedCalls(today).catch(()=>{warning.add('Cached exchange feed unavailable.');return []});
+ try{
+  const {dbQuery}=await import('@/lib/db');
+  const files=await dbQuery<Filing>(`
+   SELECT symbol,to_char(d,'YYYY-MM-DD') AS day,url,title,text AS detail FROM filing_archive
+   WHERE market='IN' AND d BETWEEN current_date-365 AND current_date AND symbol=ANY($1::text[])
+   AND url IS NOT NULL AND concat_ws(' ',title,text) ~* 'transcript'
+   ORDER BY d DESC,id LIMIT 12000`,[archiveSymbols('IN',book.rows.map(r=>r.t))]);
+  if(files.length===12000)warning.add('Exchange archive reached its disclosure limit. Earlier calls may be missing.');
+  for(const f of files){
+   const d=archivedCall('IN',{ticker:f.symbol,date:f.day,url:f.url,title:f.title,detail:f.detail},today);
+   if(d)entries.push(d);
+  }
+ }catch{warning.add('Exchange archive unavailable. Retry for additional transcripts.');}
+ for(const row of verifiedCallSources){
+  const d=manifestCall(row,today);
+  if(d)entries.push(d);
+ }
+ return [...entries,...await feed].filter(d=>wanted.has(callIssuer('IN',d.ticker)));
+}
+
+async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Commitment[]>){
+ const market=book.market,today=new Date().toISOString().slice(0,10);
+ const wanted=new Set(book.rows.map(r=>issuer(market,r.t)));
+ const [index,history,files]=await Promise.all([
+  kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),
+  ledgers(book,today,warning,records),exchangeCalls(book,today,warning)
+ ]);
+ if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
+ const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&
+   wanted.has(callIssuer(market,d.ticker))&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&
+   validDay(d.filedAt.slice(0,10))&&Date.parse(d.filedAt)<=Date.now()&&/^https?:\/\//i.test(d.url))
+   .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url}));
+ const all=[...entries,...history,...files].filter(d=>market!=='IN'||!pdfAliases(d.url).some(isCallNotice));
+ return distinctCalls(market,all);
+}
+
+function publicEvidence(m:BookMarket,d:CallSource):Recovered|undefined{
+ if(m==='IN'&&d.kind==='TRANSCRIPT')for(const url of pdfAliases(d.url)){
+  const item=verifiedEvidence(callIssuer(m,d.ticker),d.filedAt.slice(0,10),url);
+  if(usefulScan(item?.scan))return item;
+ }
+ return undefined;
+}
+
+async function recoveredPdf(m:BookMarket,d:CallSource){
+ const versions=await kvMGet<Recovered>(recoveryKeys(m,d)).catch(()=>[]);
+ return versions.find(x=>usefulScan(x?.scan))??publicEvidence(m,d)??versions.find(x=>x?.lines?.length||x?.scan?.entries?.length);
+}
+
 async function issuerBrief(m:BookMarket,ticker:string){
- const key=symbolKey(ticker),warning=new Set<string>();
- const [book,entries]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:[{t:key}]},warning,true)]);
+ const warning=new Set<string>();
+ const [book,sorted]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:[{t:ticker}]},warning)]);
  if(!book)warning.add('Results currently unavailable.');
- const r=book?.rows.find(x=>symbolKey(x.t)===key);
- const sorted=entries.filter(d=>symbolKey(d.ticker||'')===key&&/^https?:\/\//i.test(d.url)&&
-   !(d.docId.startsWith('archive:MENONBE:')&&['2026-07-01','2026-05-01'].includes(d.filedAt)))
-   .sort((a,b)=>b.filedAt.localeCompare(a.filedAt)||Number(a.docId.startsWith('archive:'))-Number(b.docId.startsWith('archive:')));
- const calls=sorted.filter(x=>x.kind==='TRANSCRIPT');
- const choices=[...calls.filter((x,i)=>calls.findIndex(y=>y.url===x.url||y.filedAt.slice(0,10)===x.filedAt.slice(0,10))===i).slice(0,3)];
+ const r=book?.rows.find(x=>x.t===ticker);
+ const calls=sorted.filter(x=>x.kind==='TRANSCRIPT').sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
+  Number(!!publicEvidence(m,b))-Number(!!publicEvidence(m,a)));
+ const choices=calls.filter((x,i)=>calls.findIndex(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10))===i).slice(0,3);
+ // Check alternative exchange copies for the same dates as well.
+ for(const x of calls)if(choices.length<6&&!choices.includes(x)&&choices.some(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10)))choices.push(x);
  for(const kind of ['PRESENTATION','RESULTS_RELEASE']){
   const d=sorted.find(x=>x.kind===kind);
   if(d&&!choices.some(c=>c.url===d.url))choices.push(d);
  }
- const documents=await Promise.all(choices.map(async d=>{
+ const candidates=await Promise.all(choices.map(async d=>{
   const day=d.filedAt.slice(0,10),id=d.docId;
-  const [stored,recovered,g]=await Promise.all([
-   getDoc(id).catch(()=>null),
-   kvGet<Recovered>(recoveryKey(m,d)).catch(()=>null),
+  const [stored,pdf,g]=await Promise.all([
+   id.startsWith("archive:")?null:getDoc(id).catch(()=>null),
+   recoveredPdf(m,d),
    id.startsWith('archive:')?null:kvGet<GuidanceExtractResult>('guidance-extract:v1:'+id).catch(()=>null),
   ]);
-  const pdf=recovered??(legacyArchive(m,d)?await kvGet<Recovered>('call:source:v1:'+id).catch(()=>null):null);
   const doc=stored&&matchesSource(m,d,stored)?stored:null;
   const excerpts=g&&matchesSource(m,d,g)&&g.status==='ok'&&Array.isArray(g.rows)?g.rows.map(x=>x?.quote):[];
-  const text=[doc?.text,...excerpts,...(pdf?.lines||[]),doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
-  const scan=doc?.callScan??pdf?.scan??scanCall(text,d.kind==='TRANSCRIPT');
-  return {day,url:d.url,kind:d.kind,scan,excerptOnly:!pdf?.scan&&!doc?.callScan,canRead:d.kind==='TRANSCRIPT'&&exchangePdf(d.url)&&!pdf?.scan&&!doc?.callScan};
+  const transcript=d.kind==='TRANSCRIPT';
+  let full=usefulScan(pdf?.scan)?pdf?.scan:usefulScan(doc?.callScan)?doc?.callScan:undefined;
+  if(doc&&transcript&&!full){
+   const raw=retainedText(doc,doc.text??'');
+   const local=raw?scanCall(raw):undefined;
+   full=usefulScan(local)?local:(await retainedScans(m,[doc],warning)).get(id);
+  }
+  const text=[doc?.text,...excerpts,...(d.excerpts||[]),...(pdf?.lines||[]),
+    ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
+    doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
+  const scan=full??scanCall(text,transcript);
+  const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
+  const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
+  return {day,url:d.url,kind:d.kind,scan,periodMismatch,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
+ const priority=(d:typeof candidates[number])=>Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
+ const documents=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
  const body:IssuerBrief={market:m,ticker,documents,warnings:[...warning],result:r?listItem(r):undefined};
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
 }
 
 async function build(book:BookAnswer){
  const market=book.market,warning=new Set<string>();
- const entries=await sources(book,warning);
- const dates=new Map(book.rows.map(r=>[symbolKey(r.t),r.fd]));
- const identity=new Map<string,ExpectedSource>();
+ const records=new Map<string,Commitment[]>();
+ const entries=await sources(book,warning,records);
+ const results=new Map(book.rows.map(r=>[issuer(market,r.t),r]));
+ const identity=new Map<string,CallSource>();
  const selected=new Map<string,Document[]>(),keys=new Map<string,Document>();
- for(const d of entries){
-  const t=symbolKey(d.ticker||''),fd=dates.get(t);
-  if(!fd||keys.has(d.docId)||!['TRANSCRIPT','PRESENTATION','RESULTS_RELEASE'].includes(d.kind))continue;
-  const day=d.filedAt.slice(0,10),offset=(Date.parse(day)-Date.parse(fd))/86400000;
-  if(d.docId.startsWith('archive:MENONBE:')&&['2026-07-01','2026-05-01'].includes(day)&&offset>=0)continue;
-  if(!Number.isFinite(offset)||offset>30||offset< -220||(offset<0&&(offset> -35||d.kind!=='TRANSCRIPT')))continue;
+ const months=new Map<string,Document[]>();
+ const byDate=entries.sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
+   Number(!!publicEvidence(market,b))-Number(!!publicEvidence(market,a)));
+ for(const d of byDate){
+  const t=callIssuer(market,d.ticker),r=results.get(t);
+  if(!t||!r||keys.has(d.docId)||!['TRANSCRIPT','PRESENTATION','RESULTS_RELEASE'].includes(d.kind))continue;
+  const day=d.filedAt.slice(0,10),fd=r.fd;
+  const doc:Document={day,kind:d.kind,url:d.url,rows:[],lines:d.excerpts};
+  if(day.length===7){
+   const links=months.get(t)??[];
+   if(links.length<3){links.push(doc);months.set(t,links);}
+   continue;
+  }
+  if(!inResultWindow(d,fd,r.q||null))continue;
   const list=selected.get(t)??[];
-  if(list.some(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000)||(day<fd&&list.filter(x=>x.day<fd).length>=2))continue;
-  const doc:Document={day,kind:d.kind,url:typeof d.url==='string'?d.url:'',rows:[]};
+  if(list.filter(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000).length>=3||
+    (day<fd&&list.filter(x=>x.day<fd).length>=6))continue;
   identity.set(d.docId,d);list.push(doc);keys.set(d.docId,doc);selected.set(t,list);
  }
  async function batch<T>(ids:string[],key:(id:string)=>string,apply:(id:string,v:T)=>void){
@@ -132,16 +231,27 @@ async function build(book:BookAnswer){
  const guides=batch<GuidanceExtractResult>(ids,id=>'guidance-extract:v1:'+id,(id,x)=>{
   if(matchesSource(market,identity.get(id)!,x)&&x.status==='ok'&&Array.isArray(x.rows))keys.get(id)!.rows=x.rows.filter(g=>g&&typeof g.quote==='string'&&g.quote.trim()&&typeof g.period==='string');
  });
+ const pending:StoredDoc[]=[];
+ const excluded=new Set<Document>();
  const verified=new Set<string>(),freshScans=new Set<string>();
  const texts=batch<StoredDoc>(ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT'),docKey,(id,d)=>{
   if(!matchesSource(market,identity.get(id)!,d))return;
   try{
-   verified.add(id);
-   if(d.callScan)freshScans.add(id);
    const doc=keys.get(id)!;
+   const source=identity.get(id)!;
+   const r=results.get(callIssuer(market,d.ticker));
+   const label=[source.label,d.title,d.periodHint].filter(Boolean).join(' ');
+   if(!r||!inResultWindow({...source,label},r.fd,r.q)){
+    excluded.add(doc);return;
+   }
+   verified.add(id);
    const text=d.text??(d.textGz?decodeText(d.textGz):'');
-   doc.voice=d.callVoice??readVoice(text);
-   doc.lines=[...transcriptLines(text),...(d.callScan?.entries??[]).map(x=>x.text)];
+   const raw=retainedText(d,text);
+   const scan=usefulScan(d.callScan)?d.callScan:raw?scanCall(raw):undefined;
+   if(usefulScan(scan))freshScans.add(id);
+   else if(pending.length<48)pending.push({...d,text:undefined,textGz:undefined});
+   doc.voice=d.callVoice??(raw?readVoice(raw):undefined);
+   doc.lines=[...transcriptLines(text),...((scan??d.callScan)?.entries??[]).map(x=>x.text),...(doc.lines??[])];
   }catch{warning.add('Some transcript passages could not be read.')}
  });
  const calls=[...keys.keys()].filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
@@ -154,11 +264,28 @@ async function build(book:BookAnswer){
   }
   function applyPdf(id:string,item:Recovered){
    const d=keys.get(id)!;
-   if(freshScans.has(id)||!Array.isArray(item.lines))return;
-   d.voice=d.voice??item.voice;d.lines=[...item.lines,...(item.scan?.entries??[]).map(x=>x.text),...(d.lines??[])];d.recovered=true;
+   if(excluded.has(d)||!Array.isArray(item.lines)||freshScans.has(id)&&!usefulScan(item.scan))return;
+   d.voice=usefulScan(item.scan)?item.voice??d.voice:d.voice??item.voice;d.lines=[...item.lines,...(item.scan?.entries??[]).map(x=>x.text),...(d.lines??[])];d.recovered=usefulScan(item.scan);
   }
-  await batch<Recovered>(calls,id=>recoveryKey(market,identity.get(id)!),applyPdf);
-  await batch<Recovered>(calls.filter(id=>!keys.get(id)?.recovered&&legacyArchive(market,identity.get(id)!)),id=>'call:source:v1:'+id,applyPdf);
+  const variants=new Map(calls.map(id=>[id,recoveryKeys(market,identity.get(id)!)]));
+  for(let i=0;i<4;i++){
+   const eligible=calls.filter(id=>!keys.get(id)?.recovered&&variants.get(id)?.[i]);
+   await batch<Recovered>(eligible,id=>variants.get(id)![i],applyPdf);
+  }
+  for(const id of calls)if(!freshScans.has(id)&&!keys.get(id)?.recovered){
+   const evidence=publicEvidence(market,identity.get(id)!);
+   if(evidence)applyPdf(id,evidence);
+  }
+  const missing=pending.filter(d=>!keys.get(d.docId)?.recovered);
+  for(let i=0;i<missing.length;i+=8){
+   const retained=await retainedScans(market,missing.slice(i,i+8),warning);
+   for(const [id,scan] of retained){
+    const doc=keys.get(id)!;
+    doc.lines=[...scan.entries.map(e=>e.text),...(doc.lines??[])];
+    freshScans.add(id);
+   }
+   await yieldToServer();
+  }
  }
  };
  const annual=new Map<string,Annual[]>();
@@ -170,35 +297,22 @@ async function build(book:BookAnswer){
   if(Array.isArray(trail))annual.set(t,trail.filter(x=>typeof x?.day==='string'&&typeof x.end==='string'));
  });
  await Promise.all([guides,texts,transcripts(),estimates]);
- // Read company evidence once per cached review, in small batches. Never fan out per row.
- const records=new Map<string,Commitment[]>();
- const candidates=[...selected.keys()];
- for(let i=0;i<candidates.length;i+=16){
-  await batch<CompanyLedger>(candidates.slice(i,i+16),t=>'evidence:ledger:v1:'+bareSymbol(t),(t,ledger)=>{
-   try{
-    if(ledger.market!==market||symbolKey(ledger.ticker)!==t)return;
-    const fd=dates.get(t)!;
-    const docs=selected.get(t)!;
-    for(const period of Object.values(ledger.periods)){
-     for(const d of period.documents||[]){
-      const day=d.date_iso?.slice(0,10),url=filingPdf(d.url);
-      if(!day||!url||!(/transcript/i.test(d.kind+' '+d.label))||day>=fd||docs.some(x=>x.url===url))continue;
-      docs.push({day,url,kind:'TRANSCRIPT',rows:[]});
-     }
-    }
-    const items:Commitment[]=[];
-    for(const entry of deriveGuidanceLedger(ledger)){
-     for(const step of entry.history){
-      const day=step.source.publication_date?.slice(0,10);
-      if(!day||!step.source.source_url||!step.value)continue;
-      items.push({day,text:entry.label+' · '+step.value.slice(0,190),url:step.source.source_url});
-     }
-    }
-    records.set(t,items);
-   }catch{warning.add('Some earlier company records were unreadable.')}
-  });
- }
- const rows=book.rows.map(r=>reviewCall(r,market,selected.get(symbolKey(r.t))??[],annual.get(symbolKey(r.t)),records.get(symbolKey(r.t))));
+ const quality=new Map<Document,number>();
+ for(const [id,d] of keys)quality.set(d,Number(freshScans.has(id)||d.recovered)*8+Number(!!d.rows.length)*4+Number(!!d.voice)*2+Number(!!d.lines?.length));
+ const rows=book.rows.map(r=>{
+  const t=issuer(market,r.t),docs:Document[]=[];
+  for(const d of (selected.get(t)??[]).sort((a,b)=>quality.get(b)!-quality.get(a)!)){
+   if(excluded.has(d))continue;
+   const better=docs.find(x=>x.kind===d.kind&&Math.abs(Date.parse(d.day)-Date.parse(x.day))<35*86400000);
+   if(!better)docs.push(d);
+   else if(better.day===d.day&&d.rows.length&&!better.rows.length){
+    Object.assign(better,{rows:d.rows,guidanceUrl:d.url});
+   }
+  }
+  const item=reviewCall(r,market,docs,annual.get(t),records.get(t));
+  for(const d of months.get(t)??[])item.links.push({day:d.day,url:d.url,kind:d.kind});
+  return item;
+ });
  return {market,at:new Date().toISOString(),version:book.v,rows,warnings:[...warning]};
 }
 const cache=new Map<BookMarket,{v:string;expiry:number;task:ReturnType<typeof build>}>();
@@ -220,7 +334,7 @@ export async function GET(req:Request){
    if(!book.rows.some(r=>r.t===ticker))return Response.json({error:'No matching result'},{status:404});
    const [{loadLedger},{deriveGuidanceLedger}]=await Promise.all([import('@/lib/thesis/evidence-store'),import('@/lib/thesis/guidance-ledger')]);
    const ledger=await loadLedger(ticker);
-   const history=ledger?.market===m&&symbolKey(ledger.ticker)===symbolKey(ticker)?deriveGuidanceLedger(ledger).flatMap(x=>x.history.map((step,i)=>({
+   const history=ledger?.market===m&&issuer(m,ledger.ticker)===issuer(m,ticker)?deriveGuidanceLedger(activeLedger(ledger)).flatMap(x=>x.history.map((step,i)=>({
     date:step.source.publication_date?.slice(0,7),status:i===x.history.length-1?x.status:'STATEMENT',
     line:step.source.quote?.trim().slice(0,360)||step.value,url:step.source.source_url||null,
     outcome:i===x.history.length-1&&x.actual_source?x.line:null
@@ -250,22 +364,27 @@ export async function POST(req:Request){
  if((m!=='IN'&&m!=='US')||typeof q?.ticker!=='string')return Response.json({error:'Invalid company.'},{status:400});
  try{
   if(!/^[A-Z0-9][A-Z0-9&._-]{0,29}$/.test(q.ticker))return Response.json({error:'Invalid issuer'},{status:400});
-  const entries=await sources({market:m,rows:[{t:q.ticker}]},new Set(),true);
-  const d=entries.find(x=>symbolKey(x.ticker??'')===symbolKey(q.ticker)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&x.url===q.url);
+  const entries=await sources({market:m,rows:[{t:q.ticker}]},new Set());
+  const d=entries.find(x=>callIssuer(m,x.ticker)===issuer(m,q.ticker)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&pdfAliases(x.url).includes(q.url));
   if(!d||!exchangePdf(d.url))return Response.json({error:'Open the source filing to check this document.'},{status:404});
-  const key=recoveryKey(m,d);
-  let result=await kvGet<Recovered>(key);
-  if(!result?.scan){
+  const key=recoveryKeys(m,d)[0];
+  let result=await recoveredPdf(m,d);
+  if(!result||!usefulScan(result.scan)){
    let task=inFlight.get(key);
    if(!task){
     if(!checkRateLimit('call-pdf',5,60000).allowed)return Response.json({error:'Try again in one minute.'},{status:429});
     task=(async()=>{
      const {extractPdfText}=await import('@/lib/pdf-text-extractor');
      const read=(url:string)=>extractPdfText(url,{maxBytes:10000000,timeoutMs:10000,parseTimeoutMs:16000}).catch(()=>null);
-     let pdf=await read(d.url);
-     if(!pdf?.text&&d.url.startsWith('https://www.bseindia.com/xml-data/corpfiling/Attach'))pdf=await read(d.url.includes('/AttachHis/')?d.url.replace('/AttachHis/','/AttachLive/'):d.url.replace('/AttachLive/','/AttachHis/'));
-     if(!pdf?.text||pdf.source==='FAILED')throw Error();
-     const saved={scan:scanCall(pdf.text),voice:readVoice(pdf.text),lines:transcriptLines(pdf.text)};
+     let saved:Recovered|undefined;
+     for(const url of pdfAliases(q.url)){
+      const pdf=await read(url);
+      if(!pdf?.text||pdf.source==='FAILED')continue;
+      const item={scan:scanCall(pdf.text),voice:readVoice(pdf.text),lines:transcriptLines(pdf.text)};
+      if(!saved||usefulScan(item.scan)||item.lines.length>saved.lines.length)saved=item;
+      if(usefulScan(item.scan))break;
+     }
+     if(!saved)throw Error();
      await kvSet(key,saved,90*86400);
      return saved;
     })().finally(()=>inFlight.delete(key));

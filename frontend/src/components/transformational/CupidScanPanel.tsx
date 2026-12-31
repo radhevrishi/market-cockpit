@@ -1,6 +1,7 @@
 'use client';
 // zzz1341 — the whole-market Next Cupid scan on Transformational Gainers: every small / mid grower in the stock screener read
 // with the Next Cupid rules by the daily job (not only the companies on this board). Opens with ?cupid=1.
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import React, { useEffect, useState } from 'react';
 import { R, tint } from '@/components/special-situations/radar-tokens';
 import { cupidColor } from './CupidChip';
@@ -25,7 +26,9 @@ export function CupidScanPanel({ market }: { market: 'ALL' | 'IN' | 'US' }) {
     catch (e: any) { setErr(String(e?.message || e)); } finally { setBusy(false); }
   };
   const sc = scans?.[m] ?? null;
-  const rows: CupidScanRow[] = sc?.rows || [];
+  const gate = useTrendGate(m);
+  const candidates: CupidScanRow[] = sc?.rows || [];
+  const rows = candidates.filter(r=>gate.pass(r.t));
   const strong = rows.filter((r) => r.score >= 65).length;
   return (
     <div style={{ border: `1px solid ${tint(R.green, 40)}`, borderRadius: 10, margin: '6px 0 10px', background: R.bg }}>
@@ -42,6 +45,7 @@ export function CupidScanPanel({ market }: { market: 'ALL' | 'IN' | 'US' }) {
             {err && <span style={{ color: R.red }}>{err}</span>}
           </div>
           {sc?.notes?.length ? <div style={{ fontSize: 11, color: R.faint, marginBottom: 4 }}>{sc.notes.join(' · ')} · runs daily (India 07:43 + 17:43 IST, USA 18:43 New York) · new strong names are sent to you</div> : null}
+          <TrendControl gate={gate} symbols={candidates.map(r=>r.t)} />
           {rows.length > 0 && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>

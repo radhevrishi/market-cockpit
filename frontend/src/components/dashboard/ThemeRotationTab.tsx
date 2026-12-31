@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { useRotationScope } from '@/components/useAskScope';
 import { rotationSymbols } from '@/lib/ask-themes';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -86,6 +87,8 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   const [hover, setHover] = useState<string | null>(null);
   useEffect(() => { setExpanded(new Set()); }, [region]);
 
+  const gate = useTrendGate(region === 'india' ? 'IN' : 'US');
+  const matching = useMemo(()=>entries.filter(e=>gate.pass(e.ticker)),[entries,gate.pass]);
   const groups = useMemo(() => {
     const byTheme = new Map<string, ListEntry[]>();
     for (const e of entries) if (e.theme) (byTheme.get(e.theme) || byTheme.set(e.theme, []).get(e.theme)!).push(e);
@@ -103,12 +106,12 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   }, [loadDrill, extraFor]);
   const shownIds = useMemo(() => new Set(shown.map((v) => v.row.id)), [shown]);
   useRotationScope(region, () => {
-    if (section === 'names') return { label: 'Theme evidence · My lists', symbols: entries.map(e => e.ticker) };
+    if (section === 'names') return { label: 'Theme evidence · My lists', symbols: matching.map(e => e.ticker) };
     const active = section === 'board' ? [...expanded].filter(id => shownIds.has(id)) : [];
     const ids = active.length ? active : section === 'board' ? [...shownIds] : (vm?.themes || []).map(v => v.row.id);
     return {
       label: 'Theme evidence · ' + (active.length === 1 ? nameOf(active[0]) : section + ' · ' + ids.length + ' themes'),
-      symbols: rotationSymbols(region === 'india' ? 'IN' : 'US', ids),
+      symbols: rotationSymbols(region === 'india' ? 'IN' : 'US', ids).filter(t=>section!=='board'||gate.pass(t)),
     };
   });
   const pick = useCallback((id: string) => {
@@ -149,7 +152,7 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   const heatRows = useMemo(() => (vm ? heatmapRows(vm.themes) : []), [vm]);
   const clusters = useMemo(() => (vm && payload ? clusterGroups(vm.themes, payload.clusters) : []), [vm, payload]);
   const log = useMemo(() => changeLog(history.snapshots), [history.snapshots]);
-  const best = useMemo(() => bestSupported(entries, favoured, new Date().toISOString()), [entries, favoured]);
+  const best = useMemo(() => bestSupported(matching, favoured, new Date().toISOString()), [matching, favoured]);
 
   // ── TradingView export (grouped by print tier × verdict) ───────────────
   const [tvScope, setTvScope] = useState<'combo' | 'hold' | 'all'>('combo');
@@ -158,7 +161,7 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   const tvGroups = useMemo(() => {
     const verdicts = tvScope === 'combo' ? ['BUY', 'EARLY BUY'] : tvScope === 'hold' ? ['BUY', 'EARLY BUY', 'HOLD'] : ['BUY', 'EARLY BUY', 'HOLD', 'WATCH', 'TRIM', 'AVOID'];
     const out = new Map<string, string[]>();
-    for (const e of entries) {
+    for (const e of matching) {
       const v = e.theme ? vm?.byId.get(e.theme)?.row.verdict : undefined;
       if (!v || !verdicts.includes(v)) continue;
       const tier = /BLOCK/i.test(e.benchTier || '') ? 'BB' : /STRONG/i.test(e.benchTier || '') ? 'STRONG' : '';
@@ -169,7 +172,7 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
     const rank = (k: string) => { const [a, b] = k.includes(' · ') ? k.split(' · ') : ['', k]; return (a === 'BB' ? 0 : a === 'STRONG' ? 1 : 2) * 10 + Math.max(0, ['BUY', 'EARLY BUY', 'HOLD', 'WATCH', 'TRIM', 'AVOID'].indexOf(b)); };
     const ordered = [...out.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
     return { ordered, total: ordered.reduce((a, [, v]) => a + v.length, 0) };
-  }, [entries, vm, tvScope]);
+  }, [matching, vm, tvScope]);
   const copyTv = useCallback(async () => {
     setTvBusy(true);
     try {
@@ -203,8 +206,8 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   const flowsFor = (id: string) => (vm?.flows || []).filter((f) => f.from === id || f.to === id);
   const clusterPeers = (v: ThemeView) => (v.row.cluster == null || !vm ? [] : vm.themes.filter((o) => o.row.id !== v.row.id && o.row.cluster === v.row.cluster).map((o) => o.row.id));
   const highlight = useMemo(() => new Set([...(vm?.summary.early || []), ...(vm?.summary.breakdown || [])]), [vm]);
-  const listGroups = useMemo(() => (vm ? vm.themes.filter((v) => groups.has(v.row.id)).map((v) => ({ v, names: groups.get(v.row.id)! })) : []), [vm, groups]);
-  const unclassified = useMemo(() => entries.filter((e) => !e.theme).sort(listOrder), [entries]);
+  const listGroups = useMemo(() => (vm ? vm.themes.filter((v) => groups.has(v.row.id)).map((v) => ({ v, names: groups.get(v.row.id)!.filter(e=>gate.pass(e.ticker)) })).filter(g=>g.names.length) : []), [vm, groups, gate.pass]);
+  const unclassified = useMemo(() => matching.filter((e) => !e.theme).sort(listOrder), [matching]);
   const asOf = payload?.asOf ? new Date(payload.asOf) : null;
 
   return (
@@ -263,6 +266,10 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
             ))}
           </div>
 
+          {(section === 'board' || section === 'names') && <>
+            <TrendControl gate={gate} symbols={section==='names' ? entries.map(e=>e.ticker) : rotationSymbols(region==='india'?'IN':'US',[...shownIds])}/>
+            <div style={{fontSize:12}}>The EMA filter applies to company lists. Theme metrics and portfolio exposure include all names.</div>
+          </>}
           {section === 'board' && <>
           <Overview vm={vm} benchName={benchName} onPick={pick} yours={yours} holdingsTotal={holdings.total} heldThemes={new Set(entries.filter((e) => e.held && e.theme).map((e) => e.theme)).size} />
           <SummaryStrip vm={vm} benchName={benchName} nameOf={nameOf} onPick={pick} holdings={holdings.total ? holdings : null} historyLoaded={history.loaded} />
@@ -274,9 +281,9 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
             expanded={expanded} onToggle={toggle} onExpandAll={expandAll} onCollapseAll={() => setExpanded(new Set())}
             yours={yours} heldIn={heldIn}
             renderPanel={(v) => (
-              <EvidencePanel v={v} drill={drill[`${region}:${v.row.id}`]} drillLoading={loadingKey === `${region}:${v.row.id}`}
+              <EvidencePanel pass={gate.pass} v={v} drill={drill[`${region}:${v.row.id}`]} drillLoading={loadingKey === `${region}:${v.row.id}`}
                 onRetryDrill={() => void loadDrill(v.row.id, true)}
-                listNames={groups.get(v.row.id) || []} flows={flowsFor(v.row.id)} clusterPeers={clusterPeers(v)}
+                listNames={(groups.get(v.row.id) || []).filter(e=>gate.pass(e.ticker))} flows={flowsFor(v.row.id)} clusterPeers={clusterPeers(v)}
                 snapshots={history.snapshots} nameOf={nameOf} onPick={pick} region={region} capOf={capOf} />
             )}
           />
@@ -309,7 +316,7 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
           </div>}
 
           {section === 'names' && <ListsByTheme
-            region={region} entries={entries} groups={listGroups} unclassified={unclassified}
+            region={region} entries={matching} groups={listGroups} unclassified={unclassified}
             holdings={holdings} holdingsSource={lists.holdingsSource} holdingsNote={lists.holdingsNote}
             best={best} nameOf={nameOf} onPick={pick} resolving={nsePending}
             tv={{ busy: tvBusy, done: tvDone, count: tvGroups.total, onCopy: copyTv, scope: tvScope, setScope: setTvScope }}

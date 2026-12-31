@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { useRotationScope } from '@/components/useAskScope';
 import { rotationSymbols } from '@/lib/ask-themes';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -290,7 +291,9 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
 
   const memberThemes=useMemo(()=>{const map=new Map<string,string[]>();for(const t of perf.d?.themes??[])for(const mm of t.members){const k=mm.t.trim().toUpperCase(),a=map.get(k)??[];a.push(t.name);map.set(k,a)}return map},[perf.d]);
   const reviewRows=useMemo(()=>stockReview(p?.leaders??[],p?.emerging??[],held,memberThemes),[p,held,memberThemes]);
-  const filteredLeaders=filterStockReview(reviewRows,leaderFilter,leaderQuery,leaderSort);
+  const gate=useTrendGate(sel==='india'?'IN':'US');
+  const eligibleLeaders=reviewRows.filter(l=>gate.pass(l.t));
+  const filteredLeaders=filterStockReview(eligibleLeaders,leaderFilter,leaderQuery,leaderSort);
   const leadersShown=showAllLeaders?filteredLeaders:filteredLeaders.slice(0,20);
   const label=(s:ReviewState)=>s==='EMERGING'?'Emerging':s==='UNASSESSED'?'Not on shortlist':LEADER_LABEL[s];
   const tone=(s:ReviewState)=>s==='EMERGING'?T.info:s==='UNASSESSED'?T.absent:LEADER_TONE[s];
@@ -304,13 +307,14 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
       ...active.flatMap(id => perfTheme.get(id)?.members.map(mm => mm.t) ?? []),
       ...rotationSymbols(sel === 'india' ? 'IN' : 'US', active.filter(id => !perfTheme.has(id))),
     ];
-    return { label: label + ' · ' + active.length + ' themes', symbols };
+    return { label: label + ' · ' + active.length + ' themes', symbols: ['themes','performance'].includes(tab) ? symbols.filter(gate.pass) : symbols };
   });
   const eps = hist[sel]?.episodes || [];
 
   return (
     <div style={{color:T.text}}>
       <div className="mlr-asof"><span>Completed-session data; not buy or sell signals.</span><span><b>{MK[sel].flag} {MK[sel].name}</b></span><span>Benchmark close: {p?.bench?.last??'—'}</span><span>Stock snapshot: {p?.snapshotAt?new Date(p.snapshotAt).toLocaleString('en-GB',{timeZone:'UTC',hour12:false})+' UTC':'—'}</span><span>Cache age: {p?.ageMin!=null?p.ageMin+' min':'—'}</span>{err[sel]&&<span role="status" style={{color:T.warn}}>Refresh failed — retained data shown where available</span>}{p&&!p.regime.complete&&<span style={{color:T.warn}}>Partial evidence</span>}</div>
+      {['themes','performance'].includes(tab) && <TrendControl gate={gate} symbols={Array.from(memberThemes.keys())}/>}
       {tab === 'overview' && (<>
 
       {p&&<>
@@ -439,6 +443,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
           </>)}
           {tab === 'leaders' && (<>
           <H2 n={5}>Stock leadership &amp; portfolio watch</H2>
+          <div>Totals include the full universe. The EMA filter applies to the company list below.</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))',gap:8}}>
             <Stat label="Tracked leaders" value={p.leaders.length} sub="Historical run-up universe"/>
             <Stat label="Healthy / recovering" value={p.health?p.health.healthy+p.health.recovering:'—'} c={T.up}/>
@@ -447,9 +452,10 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
             <Stat label="Holdings in review" value={reviewRows.filter(r=>r.held).length}/>
             <Stat label="Holdings not assessed here" value={reviewRows.filter(r=>r.state==='UNASSESSED').length} c={T.dim}/>
           </div>
+          <TrendControl gate={gate} symbols={reviewRows.map(l=>l.t)}/>
           <div style={{...card,marginTop:10,padding:12}}>
             <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
-              {([['all','All'],['held','My holdings'],['risk','Under pressure / broken'],['emerging','Emerging'],['healthy','Healthy / recovering'],['unassessed','Not on shortlist']] as Array<[ReviewFilter,string]>).map(([k,l])=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{l} · {filterStockReview(reviewRows,k,'','priority').length}</Btn>)}
+              {([['all','All'],['held','My holdings'],['risk','Under pressure / broken'],['emerging','Emerging'],['healthy','Healthy / recovering'],['unassessed','Not on shortlist']] as Array<[ReviewFilter,string]>).map(([k,l])=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{l} · {filterStockReview(eligibleLeaders,k,'','priority').length}</Btn>)}
             </div>
             <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:10}}>
               <input aria-label="Search leadership stocks" placeholder="Ticker, company, industry or theme" value={leaderQuery} onChange={e=>{setLeaderQuery(e.target.value);setShowAllLeaders(false)}} style={{minWidth:220,flex:'1 1 240px',maxWidth:420,padding:7,border:'1px solid '+T.border,borderRadius:6,background:T.bg,color:T.text}}/>
@@ -515,7 +521,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
                       <div><b style={{ color: T.down }}>Against / missing</b>{r.againstEvidence.map((e) => <div key={e}>• {e}</div>)}</div>
                       <div><b>Next confirmation</b><div>{r.milestone}</div><b>Invalidation</b><div>{r.invalidation}</div>
                         <Link href={`/market-leadership?tab=evidence&market=${sel}`} style={{ color: T.accent, fontSize: 11.5 }}>Full evidence in Theme evidence →</Link></div>
-                      <div><b>Best companies</b><BestCompanies th={perfTheme.get(t.id)} m={sel} max={5}/><Btn onClick={()=>{setLeaderQuery(t.name);setLeaderFilter('all');setShowAllLeaders(false);pickTab('leaders')}}>Review tracked stocks in theme →</Btn></div>
+                      <div><b>Best companies</b><BestCompanies pass={gate.pass} th={perfTheme.get(t.id)} m={sel} max={5}/><Btn onClick={()=>{setLeaderQuery(t.name);setLeaderFilter('all');setShowAllLeaders(false);pickTab('leaders')}}>Review tracked stocks in theme →</Btn></div>
                     </div>
                   </td></tr> : null}
                 </React.Fragment>
@@ -550,7 +556,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
 
       </details>
       </>)}
-      {tab === 'performance' && <PerformanceTab m={sel} d={perf.d} err={perf.err} />}
+      {tab === 'performance' && <PerformanceTab pass={gate.pass} m={sel} d={perf.d} err={perf.err} />}
       {tab === 'cycles' && <CyclesTab m={sel} d={perf.d} err={perf.err} history={<>
       {side.payload&&<details style={{...card,marginTop:10,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Historical drawdown &amp; resilience map</summary><CyclePanel region={sel} payload={side.payload} views={side.views} nameOf={side.nameOf} onPick={id=>{setOpenTheme(id);setThemeQuery('');setThemeSection('all');setAllThemes(true);pickTab('themes')}} benchName={side.benchName}/></details>}
       <H2 n={11} hint="Past 15%+ falls of the same benchmark, every figure over each fall's own dates. Later returns are shown only for completed falls.">Historical comparison</H2>

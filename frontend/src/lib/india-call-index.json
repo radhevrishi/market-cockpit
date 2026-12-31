@@ -1,0 +1,454 @@
+{
+  "sources": [
+    {
+      "ticker": "FEDERALBNK",
+      "day": "2026-10-16",
+      "url": "https://www.federal.bank.in/documents/10180/0/Earnings+Call+Transcript_Q2FY27.pdf/527958cc-0d06-64e5-a169-bd1a69116f75?t=1792159944025",
+      "exchange": "https://nsearchives.nseindia.in/corporate/FEDERALBNK_16102026195845_Analyst_Call_Transcript_Q2FY27_Exchange_Intimation_S.pdf",
+      "id": "106820672",
+      "pdfSha256": "c458a282ead188d7d9bf5124903a5ef6f4099dd8b2e634cf4461f78bb9c81e0e"
+    },
+    {
+      "ticker": "AXISBANK",
+      "day": "2026-10-26",
+      "url": "https://www.axis.bank.in/docs/default-source/shareholders/financial-results-and-other-information/call-transcript/2026-2027/q2fy27-earnings-call.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/AXISBANK1_26102026203250_SignedSEIntimationQ2FY27EarningsCallTranscript.pdf",
+      "id": "106829203",
+      "pdfSha256": "4af19e3fc9dbb6fe1bdfd38522e892e372d8eeabc56736aec8a4383d3303d532"
+    },
+    {
+      "ticker": "UNIMECH",
+      "day": "2026-10-31",
+      "url": "https://nsearchives.nseindia.in/corporate/UNIMECH_31102026212707_Transcript_31102026.pdf",
+      "id": "106838620",
+      "pdfSha256": "d9072a6d738d0c3cb741b50192782117864a7134882a234008b43d021d5bebe8"
+    },
+    {
+      "ticker": "SONACOMS",
+      "day": "2026-10-31",
+      "url": "https://nsearchives.nseindia.in/corporate/SONACOMS_31102026183421_Intimation.pdf",
+      "id": "106838453",
+      "pdfSha256": "538fd52e76ccc15c31604c877441618554d970883af8c21f7ab680159991914a"
+    },
+    {
+      "ticker": "STARHEALTH",
+      "day": "2026-10-31",
+      "url": "https://nsearchives.nseindia.in/corporate/STARHEALTH_31102026112250_TranscriptsQ2FY27.pdf",
+      "id": "106837827",
+      "pdfSha256": "15857f00dd2b621bfa14086c76b4d51fe189050d6702b4c4fd0f983fce157eb1"
+    },
+    {
+      "ticker": "SUNTECK",
+      "day": "2026-10-30",
+      "url": "https://nsearchives.nseindia.in/corporate/SUNTECK_30102026183532_SRL.pdf",
+      "id": "106837149",
+      "pdfSha256": "be8bb7750209e18754b30eab7ec8fa0685e79aa8a13fca14a9798a51e16c8c80"
+    },
+    {
+      "ticker": "SSWL",
+      "day": "2026-10-30",
+      "url": "https://nsearchives.nseindia.in/corporate/SSWL_30102026181644_INTIMATION_TRANSCRIPTSigned.pdf",
+      "id": "106837062",
+      "pdfSha256": "a3d31457cb749299e910cfde5bc9befc19e597c04d3cca0720b1744b9fe44250"
+    },
+    {
+      "ticker": "PPLPHARMA",
+      "day": "2026-10-30",
+      "url": "https://ppl-da-website-new-afd-endpoint-bgd4d0c9egf9g2eq.a01.azurefd.net/media/documents/Q2FY27-Piramal-Pharma-transcript.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/Priyankamehta_30102026153649_SEIntimationAnalystcallTranscript.pdf",
+      "id": "106836442",
+      "pdfSha256": "03daa5500174974df3173f117ebe64714e4a7fc0de8a65f8072f8a8b65f4b13d"
+    },
+    {
+      "ticker": "MANKIND",
+      "day": "2026-10-30",
+      "url": "https://nsearchives.nseindia.in/corporate/MANKIND1_30102026151831_CoveringTranscript_sd.pdf",
+      "id": "106836400",
+      "pdfSha256": "8526c593c3b1b06da06380e8f97175dd213825525d0e8bf133dc7a5360157ddb"
+    },
+    {
+      "ticker": "ATHERENERG",
+      "day": "2026-10-30",
+      "url": "https://nsearchives.nseindia.in/corporate/ATHERENERGY_30102026150952_EarningscallQ2FY26signed.pdf",
+      "id": "106836389",
+      "pdfSha256": "3acff7b034701734133711886d5425e0858fd8ced7d9990da47688194fd03850"
+    },
+    {
+      "ticker": "JLHL",
+      "day": "2026-10-29",
+      "url": "https://nsearchives.nseindia.in/corporate/JUPITER2023_29102026182244_Earnings_Call_Transcripts_-_Quarter_2.pdf",
+      "id": "106834953",
+      "pdfSha256": "b4e14f54deaef05dfe7f0a86a539210fbcc581b62551a43a2856421ddeaa0bb1"
+    },
+    {
+      "ticker": "AEQUS",
+      "day": "2026-10-29",
+      "url": "https://nsearchives.nseindia.in/corporate/AEQUSLIMITED_29102026175502_Transcript_Q2FY27.pdf",
+      "id": "106834843",
+      "pdfSha256": "49dcb90224f6178e284527a12b14928e2854031b33a4db82b64fd0d15a233006"
+    },
+    {
+      "ticker": "JSWSTEEL",
+      "day": "2026-10-29",
+      "url": "https://jsw-steel-s3.s3.ap-south-1.amazonaws.com/jsw-steel-images/uploads/2026/10/JSWSL-Q2FY27-Earnings-Oct23-2026.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/jessydenny_29102026171858_analysts_transcript.pdf",
+      "id": "106834683",
+      "pdfSha256": "09bb4cc0138f86f70ea9eadc9f9b8944cbe93617edcb89f77dd33ee499568df1"
+    },
+    {
+      "ticker": "SGMART",
+      "day": "2026-10-29",
+      "url": "https://nsearchives.nseindia.in/corporate/SGMART_29102026171749_SGML_Transcript_Q2FY27_27102026.pdf",
+      "id": "106834675",
+      "pdfSha256": "ee0c8bd6ea4e7b070dc4924ab78d474c9765f41845de397403a0b3bb4c9dcad8"
+    },
+    {
+      "ticker": "TINNARUBR",
+      "day": "2026-10-29",
+      "url": "https://nsearchives.nseindia.in/corporate/TINNARUBBER_29102026151738_SEIntimationTRILECallTranscript_29Oct2026.pdf",
+      "id": "106834264",
+      "pdfSha256": "ce6eb181ec7e2f4d2b8d2d5be47655f61d1b771e7eca53d69393674667f10bf5"
+    },
+    {
+      "ticker": "MODIS",
+      "day": "2026-10-29",
+      "url": "https://nsearchives.nseindia.in/corporate/MODIS_29102026125615_MNL_Transcript_Q2_H1_FY_26-27.pdf",
+      "id": "106833975",
+      "pdfSha256": "2b645e1f1acf381b50e5ee449d1a58c8726621c5922617e7c0ce0e5b589ddae5"
+    },
+    {
+      "ticker": "SUNPHARMA",
+      "day": "2026-11-04",
+      "url": "https://nsearchives.nseindia.in/corporate/SUNPHARMA456_04112026191520_IntimationSE20261104EarningsCallTranscriptQ2FY27_Signed.pdf",
+      "id": "106845480",
+      "pdfSha256": "b84e5abff1ac824625e0ede73942a42991a6d717177d32d1d2afe8f96a5afeff"
+    },
+    {
+      "ticker": "ZENSARTECH",
+      "day": "2026-11-04",
+      "url": "https://www.zensar.com/assets/files/3TDywUZMA6bERFr69QUnSh/Transcript-Oct29-2026.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/ZENSARTECH_04112026184754_SE_intimation_Earning_call_transcript.pdf",
+      "id": "106845326",
+      "pdfSha256": "2536944fb3fb7af978e1ca31cb155a11062fbdcbf7fc046de65195e08548cbe3"
+    },
+    {
+      "ticker": "PNGSREVA",
+      "day": "2026-11-04",
+      "url": "https://nsearchives.nseindia.in/corporate/PNGSREVA_04112026181815_Covering_Letter_with_Transcript_signed.pdf",
+      "id": "106845176",
+      "pdfSha256": "0c20be69cbcceb543355b7675437d13227ae8389a75be92b7ff1669dd93702e9"
+    },
+    {
+      "ticker": "DODLA",
+      "day": "2026-11-04",
+      "url": "https://nsearchives.nseindia.in/corporate/DODLA_04112026180017_Transcript_of_Q2_FY27_Results_Earnings_Call.pdf",
+      "id": "106845054",
+      "pdfSha256": "24f93e568280754a8c657e5ceec3a399721ec7fee92e8b88e9f69a321fac38ae"
+    },
+    {
+      "ticker": "KFINTECH",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/KFINTECHNSE_03112026190946_Intimation.pdf",
+      "id": "106842667",
+      "pdfSha256": "29b176da5a16568bdf46c530f46d8d2e432adad4eac73acc4b8d92833d37863e"
+    },
+    {
+      "ticker": "WELSPUNLIV",
+      "day": "2026-11-03",
+      "url": "https://www.welspunliving.com/uploads/investor_data/Q2-FY27-Earning-conference-call-03.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/WELSPUNIND_03112026190121_Reg30_Transcript30102026_signed.pdf",
+      "id": "106842628",
+      "pdfSha256": "8b707a41229460de439587b2bad2fa82b0b4fa6aa8a9fc198aff88cec6bc9eda"
+    },
+    {
+      "ticker": "PVRINOX",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/PVRINOXLTD_03112026181747_PVRINOXEarningsCallTranscript28102026.pdf",
+      "id": "106842440",
+      "pdfSha256": "76859fdd59cd5400af7fb52ca6f9f0f4c50e5295063224b4bf1324cdf27ec327"
+    },
+    {
+      "ticker": "LUMAXTECH",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/LUMAXTECH_03112026181029_LATLEarningCallTranscript03112026.pdf",
+      "id": "106842396",
+      "pdfSha256": "9f11573db39afd9d796fa2ebbd5cbfada0778d96c76361acc2a545d32aaf4a71"
+    },
+    {
+      "ticker": "JAGSNPHARM",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/JAGSNPHARM_03112026172036_SignedTranscript.pdf",
+      "id": "106842199",
+      "pdfSha256": "56fe141024c7dec7da3199acc44c8de84e87801aa822450ee2c5f8c102d6080b"
+    },
+    {
+      "ticker": "YASHO",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/8291904474_03112026162658_TRANSCRIPTS_-_FY2027-Q2.pdf",
+      "id": "106841996",
+      "pdfSha256": "681ee6d220c911b08dd4a757249839c426167be32d9587331a44e1762e04e5f4"
+    },
+    {
+      "ticker": "SATIN",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/SATIN_03112026155807_SCNLTRANSCRIPT.pdf",
+      "id": "106841883",
+      "pdfSha256": "243da5912f867dca40ec208760bee593c6c69371e38679e9fd67567cdccc95b0"
+    },
+    {
+      "ticker": "MENONBE",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/MENONBE_03112026153958_TRANCESCRIPT.pdf",
+      "id": "106841838",
+      "pdfSha256": "53ae2cb2cea087d567a6b4e63241568431de0abfd1fc3ae2afdb9fe0ab472f60"
+    },
+    {
+      "ticker": "SUDEEPPHRM",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/SUDEEPPHARMALIMITED_03112026150919_Submission_of_Transcript.pdf",
+      "id": "106841762",
+      "pdfSha256": "fc98c790bea9e166604b3c69fefb014e93283f950108adf0e64ff03d31074960"
+    },
+    {
+      "ticker": "RADICO",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/RADICO_03112026111240_Transcriptofearningsconferencecall.pdf",
+      "id": "106841289",
+      "pdfSha256": "975f6ed67c7e816e12d1e84765c4d9d101e49118e0c05bc9ee7951cae1656b5a"
+    },
+    {
+      "ticker": "CNL",
+      "day": "2026-11-03",
+      "url": "https://nsearchives.nseindia.in/corporate/CREATIVE_03112026073058_Transcript_CreativeNewtech-Oct29-2026.pdf",
+      "id": "106841008",
+      "pdfSha256": "1ee4188a62005a769af37d392c68c434884de80397c9ebda50c4a46131467860"
+    },
+    {
+      "ticker": "TATACAP",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/TATACAPITAL_02112026210700_SEIntimationTranscriptOctober2026Signed.pdf",
+      "id": "106840681",
+      "pdfSha256": "94331c63112ea14accbaa548b67897f02d2eeba9f0987e9bca3a5ea38c76bc7f"
+    },
+    {
+      "ticker": "LT",
+      "day": "2026-11-02",
+      "url": "https://investors.larsentoubro.com/upload/Analysttrans/FY2027AnalysttransL&T%20Q2FY27%20Earnings%20Call%20Transcript.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/PAM_02112026175603_TranscriptSep2026.pdf",
+      "id": "106840137",
+      "pdfSha256": "7aedb0fb0c0ef403ba25a2b495d8861fe522e326a4292884119e54bf3262e5ce"
+    },
+    {
+      "ticker": "ARVIND",
+      "day": "2026-11-02",
+      "url": "https://www.arvind.com/sites/default/files/quatery_reports/Concall%20Transcript%20for%20Q2_2.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/ARVIND1_02112026175444_Arvind.pdf",
+      "id": "106840129",
+      "pdfSha256": "c97808b31c3767500e7ee0254073475c9ee58630d0fb5a50d7f06c32c82da702"
+    },
+    {
+      "ticker": "PRUDENT",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/PRUDENT9992_02112026174609_Intimation.pdf",
+      "id": "106840089",
+      "pdfSha256": "eea3c83deb0651e9d2342629205b2ed3966bfedec06ba725b0e94e369fa1b71c"
+    },
+    {
+      "ticker": "GANDHAR",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/GANDHAROIL_02112026163835_Transcript.pdf",
+      "id": "106839860",
+      "pdfSha256": "e17d4b56b9601f1b4d37e682453208ceeaa647aba5f8a673b401de3c7803397a"
+    },
+    {
+      "ticker": "JSWCEMENT",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/JSWCL_02112026161705_SE_Intimation_with_Transcript_signed.pdf",
+      "id": "106839753",
+      "pdfSha256": "36bb04347966d6039af3844300bc94636331fdd6140b22a21dfdca975e2deacc"
+    },
+    {
+      "ticker": "PNBHOUSING",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/PNBHOUSING_02112026160847_Intimation_of_Earnings_Call_Transcript.pdf",
+      "id": "106839723",
+      "pdfSha256": "9d5130070ac283ab772ce4396c4299b16b7e249d5278b7c937c9b515eb1bf046"
+    },
+    {
+      "ticker": "VSSL",
+      "day": "2026-11-02",
+      "url": "https://nsearchives.nseindia.in/corporate/VSSL_02112026143937_vssl_transcript_sd.pdf",
+      "id": "106839480",
+      "pdfSha256": "95422931bc83e9c126ab87a5d6678f9cad1d1d9a7c35bc5134176923928a8a60"
+    },
+    {
+      "ticker": "DIACABS",
+      "day": "2026-11-07",
+      "url": "https://nsearchives.nseindia.in/corporate/DIACABS_07112026202100_EarnigCallTranscriptNov2026.pdf",
+      "id": "106852759",
+      "pdfSha256": "c6b0633bbe89791874af4e9f4debeadbc32805f49720e0ecda6b33f6111c2768"
+    },
+    {
+      "ticker": "MARICO",
+      "day": "2026-11-06",
+      "url": "https://nsearchives.nseindia.in/corporate/marico_06112026165447_SEtranscript.pdf",
+      "id": "106850812",
+      "pdfSha256": "209956df835a1467eb77cd0f4897cd6a5988a83deb8f4ee0faac929ca4d15dc4"
+    },
+    {
+      "ticker": "SUBEXLTD",
+      "day": "2026-11-06",
+      "url": "https://nsearchives.nseindia.in/corporate/SUBEXLTD_06112026130155_Transcript_of_Earnings_Call_04112026.pdf",
+      "id": "106849871",
+      "pdfSha256": "3936291c50677f0f681f9615dea3e344f42ac487f41e34abbb816d61b3c2bd17"
+    },
+    {
+      "ticker": "PIDILITIND",
+      "day": "2026-11-05",
+      "url": "https://nsearchives.nseindia.in/corporate/Nisha_05112026172520_SEintimationTranscriptQ2.pdf",
+      "id": "106847798",
+      "pdfSha256": "cf87820950b9388a64719af732334b074c16dd69ff884e6fdcc903fb91b89e3a"
+    },
+    {
+      "ticker": "HNDFDS",
+      "day": "2026-11-12",
+      "url": "https://nsearchives.nseindia.in/corporate/HINDFOODS_12112026181503_Transcript.pdf",
+      "id": "106857226",
+      "pdfSha256": "75d6d389b764bb05278b5b8b6d098dbf521cbf43e0e0f01d1f5073fce7c4e572"
+    },
+    {
+      "ticker": "GALAPREC",
+      "day": "2026-11-11",
+      "url": "https://nsearchives.nseindia.in/corporate/GALAPRE_11112026190341_Gala-_Earnings_call_Transcript.pdf",
+      "id": "106855630",
+      "pdfSha256": "da3dfce3ad75dfd3b8856abbfc05461b7dccb171334e4ee3c8163491ba30542c"
+    },
+    {
+      "ticker": "EMUDHRA",
+      "day": "2026-11-09",
+      "url": "https://nsearchives.nseindia.in/corporate/EMUDHRA2008_09112026195622_Conferencecall_Transcript__1_.pdf",
+      "id": "106853703",
+      "pdfSha256": "bc51fc349d8b65788025edb9f8fac2e583f0692d40940a8521f9a6720c650893"
+    },
+    {
+      "ticker": "SANATHAN",
+      "day": "2026-11-09",
+      "url": "https://nsearchives.nseindia.in/corporate/SANATHAN_09112026145646_Earnings_Call_transcript_November_05_2026.pdf",
+      "id": "106853373",
+      "pdfSha256": "83cbca5bbe98dc052c30134d4e94b3840fb667066385b230991e3fbb577b9107"
+    },
+    {
+      "ticker": "PWL",
+      "day": "2026-11-09",
+      "url": "https://nsearchives.nseindia.in/corporate/NEAPSPW_09112026123848_IntimationEarningsCallTranscript_signed.pdf",
+      "id": "106853245",
+      "pdfSha256": "4918c1493ae4087ec06197d569cc2550dd7dd212e94c3483dc7c478dc6fb60bd"
+    },
+    {
+      "ticker": "WELENT",
+      "day": "2026-11-13",
+      "url": "https://nsearchives.nseindia.in/corporate/WELENT_13112026154424_FinalUpload.pdf",
+      "id": "106858795",
+      "pdfSha256": "fcb5bdc0a24672664e58eea94bdfef15b1d4f0467d422288e3e12d4b93bf3c89"
+    },
+    {
+      "ticker": "AVALON",
+      "day": "2026-11-19",
+      "url": "https://www.avalontec.com/investor/weblink/Avalon-Technologies-Earning-call-Transcript-Q2-FY27.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/AVALON2022_19112026184349_Q2FY27_Trns.pdf",
+      "id": "106866534",
+      "pdfSha256": "6c133fd641a99da4af3a77046f778c9c38f06fdd8a52c861eecd036bdbec0e7d"
+    },
+    {
+      "ticker": "SUPRAJIT",
+      "day": "2026-11-17",
+      "url": "https://nsearchives.nseindia.in/corporate/SUPRAJIT_17112026172151_Conference_Call_Q2_Transcripts.pdf",
+      "id": "106863819",
+      "pdfSha256": "6765df0128e68eaaa6f0a8862afafa03cb629f773c3136d5f2631ee0a475f67e"
+    },
+    {
+      "ticker": "ENRIN",
+      "day": "2026-12-02",
+      "url": "https://nsearchives.nseindia.in/corporate/ENRIN3_02122026155652_Reg30EarningsCallTranscript02122026.pdf",
+      "id": "106876731",
+      "pdfSha256": "ac62d35aaae5104f4371b338252c593895263f8d25bc6f0df78aeb23e866d811"
+    },
+    {
+      "ticker": "VADILALIND",
+      "day": "2026-12-08",
+      "url": "https://nsearchives.nseindia.in/corporate/VADILALIND_08122026180016_Announcement_Transcript_02122026.pdf",
+      "id": "106881704",
+      "pdfSha256": "037622b2d59c372072db97a753e4a7bd607e990bc263648a687e831caa58a615"
+    },
+    {
+      "ticker": "INDOBORAX",
+      "day": "2026-12-08",
+      "url": "https://nsearchives.nseindia.in/corporate/INDOBORAX_08122026165707_BSE_Transcipt_Intimation_HOna.pdf",
+      "id": "106881571",
+      "pdfSha256": "7adfc8910f096c0be1832e2d8936427960d2b3ebe268aa91ad509305e765b8c8"
+    },
+    {
+      "ticker": "MENONBE",
+      "day": "2026-07-22",
+      "url": "https://nsearchives.nseindia.in/corporate/MENONBE_22072026164701_Filing_Transcript_signed.pdf",
+      "pdfSha256": "3f9d43340cb847359267a18531bbb2ff51524ae6a5689076e8c64c40fb9a1303"
+    },
+    {
+      "ticker": "MENONBE",
+      "day": "2026-05-24",
+      "url": "https://nsearchives.nseindia.in/corporate/MENONBE_24052026165404_Filing_Transcript.pdf",
+      "pdfSha256": "5ebc28dfca3389c11320de60c3c5a22beafa9c7536a8e2addaf7a0f39abcaf7d"
+    },
+    {
+      "ticker": "BEML",
+      "day": "2026-12-11",
+      "url": "https://nsearchives.nseindia.in/corporate/BEML_11122026173543_Transcript_of_Inestor_meet__1_.pdf",
+      "pdfSha256": "d28019145c5c6224dd64c095bc458dc99f62bdeee927a30c40a6be7beec44291"
+    },
+    {
+      "ticker": "BEML",
+      "day": "2026-06-16",
+      "url": "https://nsearchives.nseindia.in/corporate/BEML_16062026163902_TRANSC.pdf",
+      "pdfSha256": "c6e305a567698fbf40ff9aea772db5ef659cffb7cee81f32eb0ffbf7dd392ce0"
+    },
+    {
+      "ticker": "TATVA",
+      "day": "2026-07-21",
+      "url": "https://nsearchives.nseindia.in/corporate/TATVA_21072026172120_T.pdf",
+      "pdfSha256": "ff0ba43e093673d5592d2441eeeff9ecffa9dce24409a63f3e293efb045e6c69"
+    },
+    {
+      "ticker": "TATVA",
+      "day": "2026-05-19",
+      "url": "https://nsearchives.nseindia.in/corporate/TATVA_19052026103604_T.pdf",
+      "pdfSha256": "3b8e869b3be3abb5d8dcccf58d9269bfa3230e5420a285a50c4b46fa454b0c0e"
+    },
+    {
+      "ticker": "UNIONBANK",
+      "day": "2026-07-21",
+      "url": "https://nsearchives.nseindia.in/corporate/UNIONBANK_21072026183852_Transcript_June2026.pdf",
+      "pdfSha256": "f790a13b827a9a61a5b61b16fffa3361a96291262681d6c4f0ac540fe5e2b7a1"
+    },
+    {
+      "ticker": "KAMDHENU",
+      "day": "2026-06-04",
+      "url": "https://nsearchives.nseindia.in/corporate/KAMDHENU_04062026133941_transcriptsigned.pdf",
+      "pdfSha256": "034bcb0c62d36e62feb1516f9042f32f75d0620726d6c0c5c1d2cc2995baaabf"
+    }
+  ],
+  "notices": [
+    "https://nsearchives.nseindia.in/corporate/FEDERALBNK_16102026195845_Analyst_Call_Transcript_Q2FY27_Exchange_Intimation_S.pdf",
+    "https://nsearchives.nseindia.in/corporate/AXISBANK1_26102026203250_SignedSEIntimationQ2FY27EarningsCallTranscript.pdf",
+    "https://nsearchives.nseindia.in/corporate/Priyankamehta_30102026153649_SEIntimationAnalystcallTranscript.pdf",
+    "https://nsearchives.nseindia.in/corporate/jessydenny_29102026171858_analysts_transcript.pdf",
+    "https://nsearchives.nseindia.in/corporate/WELCORP_04112026192350_SEintimation.pdf",
+    "https://nsearchives.nseindia.in/corporate/ZENSARTECH_04112026184754_SE_intimation_Earning_call_transcript.pdf",
+    "https://nsearchives.nseindia.in/corporate/WELSPUNIND_03112026190121_Reg30_Transcript30102026_signed.pdf",
+    "https://nsearchives.nseindia.in/corporate/rkbhagia_02112026193059_TranscriptofEarningsCall.pdf",
+    "https://nsearchives.nseindia.in/corporate/PAM_02112026175603_TranscriptSep2026.pdf",
+    "https://nsearchives.nseindia.in/corporate/ARVIND1_02112026175444_Arvind.pdf",
+    "https://nsearchives.nseindia.in/corporate/AVALON2022_19112026184349_Q2FY27_Trns.pdf",
+    "https://nsearchives.nseindia.in/corporate/BEML_19082026114401_Transcript_signed.pdf",
+    "https://nsearchives.nseindia.in/corporate/rkbhagia_06112026165120_Letter14.pdf"
+  ]
+}

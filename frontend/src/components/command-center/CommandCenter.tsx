@@ -1,4 +1,5 @@
 'use client';
+import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
@@ -131,7 +132,8 @@ function trendMark(r: ScreenRow) {
 }
 
 export default function CommandCenter() {
-  const id = useSearchParams()?.get('chartList');
+  const params=useSearchParams();
+  const id=params?.get('chartList');
   const [loaded,setLoaded] = useState<{id:string;list:ChartList|null}>();
   const [retry,setRetry] = useState(0);
   useEffect(()=>{
@@ -140,6 +142,20 @@ export default function CommandCenter() {
     void readChartList(id).then(list=>{if(active)setLoaded({id,list});});
     return ()=>{active=false;};
   },[id,retry]);
+  if (id==null && params?.get('view')==='calls') {
+    const market=params.get('market')?.toUpperCase();
+    const ticker=params.get('ticker')?.trim().toUpperCase();
+    const venue=params.get('exchange')?.toUpperCase();
+    if ((market!=='IN' && market!=='US') || !ticker || !/^[A-Z0-9][A-Z0-9.&_-]{0,19}$/.test(ticker) ||
+        ['market','ticker','view','exchange'].some(k=>params.getAll(k).length>1) ||
+        (venue!==undefined && !(market==='IN'&&venue==='NSE')) || params.has('x') ||
+        /\.(BO|NS)$/.test(ticker) || (market==='IN' && /^\d+$/.test(ticker))) {
+      return <p role="alert">Call review needs one NSE or US ticker and its market. <a href="/command-center">Open saved layout</a></p>;
+    }
+    return <Workspace key={'call:'+market+':'+ticker} directCall source={{
+      market,symbols:[ticker],selected:ticker,label:'Call review',from:'/command-center',scroll:0,at:0,
+    }}/>;
+  }
   if (id == null) return <Workspace/>;
   if (id && loaded?.id!==id) return <p role="status">Opening selected companies…</p>;
   if (!id || !loaded?.list) return <p role="alert">This selection is unavailable or has expired.
@@ -150,15 +166,16 @@ export default function CommandCenter() {
   return <Workspace key={id} source={loaded.list}/>;
 }
 
-function useSavedLayout() {
+function useSavedLayout(temporary=false) {
   const [L, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
   // zzz1421 — a layout that arrived from another tab is shown, never written back: two open tabs answered each other's writes, so an
   // older timeframe could overwrite the newer one and the charts started loading again and again
   const remoteRef = useRef<CcLayout | null>(null);
   useEffect(() => {
     if (remoteRef.current === L) return;
+    if (temporary) return;
     try { const j = JSON.stringify(L); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
-  }, [L]);
+  }, [L,temporary]);
   // another tab / device (vault sync) changed the layout
   useEffect(() => {
     const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { const next = cleanLayout(JSON.parse(e.newValue)); remoteRef.current = next; setL((x) => { if (JSON.stringify(x) === JSON.stringify(next)) return x; return next; }); } catch { /* ignore */ } } };
@@ -167,9 +184,9 @@ function useSavedLayout() {
   return [L,setL] as const;
 }
 
-function Workspace({source}:{source?:ChartList}) {
+function Workspace({source,directCall=false}:{source?:ChartList;directCall?:boolean}) {
   const [light, toggleLight] = useWorkspaceLight();
-  const [savedLayout,setL] = useSavedLayout();
+  const [savedLayout,setL] = useSavedLayout(directCall);
   const [selection,setSelection] = useState(source);
   // A visit may temporarily change market and list, never the owner's synced default.
   const L = selection ? {...savedLayout,market:selection.market,screen:PORTFOLIO_ID} : savedLayout;
@@ -178,6 +195,7 @@ function Workspace({source}:{source?:ChartList}) {
     setL((x) => cleanLayout({ ...x, ...p }));
   }, []);
   const m = L.market;
+  const gate=useTrendGate(m);
   const venues=useMemo(()=>chartVenues(selection),[selection]);
   const pickListing=useCallback((ticker:string)=>chartPick(m,ticker,venues),[m,venues]);
   const isBse=useCallback((ticker:string)=>pickListing(ticker).x==='BSE',[pickListing]);
@@ -307,6 +325,11 @@ function Workspace({source}:{source?:ChartList}) {
   // zzz1434 — 24 screen buttons and nine filters left room for seven companies: both fold to one line and open on a click
   const [screensOpen, setScreensOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), [optsOpen, setOptsOpen] = useState(false);
   const chartsRef = useRef<HTMLElement | null>(null);
+  useEffect(()=>{
+    if(!directCall)return;
+    const frame=requestAnimationFrame(()=>chartsRef.current?.querySelector('#mc-cc-calls')?.scrollIntoView({block:'nearest'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[directCall]);
   // zzz1435 — "/command-center?symbol=X&market=IN" opens X. About twenty links (Home, notices, the glance window) used it, and the page ignored it and showed the first name of the list.
   const linkQuery = useSearchParams(), linked = linkQuery?.get('symbol')?.trim().toUpperCase() ?? '', linkedM = linkQuery?.get('market') ?? null, linkedScreen = linkQuery?.get('screen') ?? null;
   useEffect(() => {
@@ -319,6 +342,8 @@ function Workspace({source}:{source?:ChartList}) {
   useEffect(() => { setScreensOpen(false); }, [L.screen]);
   // Chart-first layout: do not restore an expanded panel from a previous visit.
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [callOverride,setCallOverride] = useState<boolean|null>(directCall?true:null);
+  const callOpen = callOverride ?? detailsOpen;
   const review = useReview(m);
   const reviewMap = review.reviews;
   const rsOf = (r: ScreenRow): number | null => { const a = r as any; return fin(a.rsR) ? a.rsR : ranks.get(String(r.t).toUpperCase()) ?? null; };
@@ -541,11 +566,13 @@ function Workspace({source}:{source?:ChartList}) {
     }
     return [];
   }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
-  // zzz1507 — the owner's two rules for every list but his portfolios: nothing below the 200-day EMA, nothing far above both the 50 and
-  // the 200-day EMA. Judged on the price shown. A company outside the screener data gets its lines from its own daily chart.
+  // Stretch protection remains separate from the optional EMA list filter.
+  // Never apply either to the selected chart, or substitute NSE prices for BSE.
   const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
+  const showTrend=!commoditiesMode&&!shortScreen;
+  const trendSymbols=useMemo(()=>listed.filter(r=>!isBse(r.t)).map(r=>r.t),[listed,isBse]);
   const gated = useMemo(() => {
     const keep: ScreenRow[] = [];
     let under = 0, stretched = 0, waiting = 0;
@@ -555,17 +582,18 @@ function Workspace({source}:{source?:ChartList}) {
       if (portfolio) { keep.push(r); continue; }
       if (absent && !lines.has(r0.t)) { waiting++; continue; }
       const why = trendGate(r);
-      if (why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
+      if (gate.enabled && why === 'under' && !shortScreen) under++; else if (why === 'stretched') stretched++; else keep.push(r);
     }
     return { keep, under, stretched, waiting };
-  }, [listed, lines, marketRowsByTicker, portfolio, shortScreen]);
+  }, [listed, lines, marketRowsByTicker, portfolio, shortScreen,gate.enabled]);
   const [keptEma,setEmaOnly]=useKept('mc:cc:both-ema:v1',false);
   const [keptSales,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
   const emaOnly=!portfolio && keptEma, salesOnly=!portfolio && keptSales;
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
   const salesRows=sales?.matches??gated.keep;
-  const result=useMemo(()=>emaOnly?salesRows.filter(aboveBothEMA):salesRows,[emaOnly,salesRows]);
+  const quickRows=useMemo(()=>emaOnly?salesRows.filter(aboveBothEMA):salesRows,[emaOnly,salesRows]);
+  const result=useMemo(()=>showTrend?quickRows.filter(r=>isBse(r.t)||gate.pass(r.t)):quickRows,[showTrend,quickRows,isBse,gate.pass]);
   const leftOut = [gated.under && `${gated.under.toLocaleString()} below the 200-day EMA`, gated.stretched && `${gated.stretched.toLocaleString()} stretched`].filter(Boolean).join(' · ');
 
   // ── active symbol + charts ──
@@ -686,7 +714,8 @@ function Workspace({source}:{source?:ChartList}) {
     const steps: WhyStep[] = ccScreen ? ccSteps(r, ccScreen, ctx)
       : ssScreen ? [...explainRow(r0, ssScreen.filters, m, ctx.now).map(c => ({ label: c.label, ok: c.pass, detail: c.detail })), ...(trendScreen ? [] : switchSteps(r0, ctx))]
       : [{ label: 'Picked by this list', ok: has(listed), detail: has(listed) ? undefined : 'this list comes from its own source, not from rules on this page' }, ...(otherSetups && !reviewUniverse || aiSetups ? switchSteps(r0, ctx) : [])];
-    if (!portfolio) steps.push(...(ccScreen || shortScreen ? [] : [underStep(line)]), stretchStep(line));
+    if (!portfolio) steps.push(...(ccScreen || shortScreen || !gate.enabled ? [] : [underStep(line)]), stretchStep(line));
+    if(showTrend&&gate.enabled&&!isBse(r0.t))steps.push({label:'Above daily EMA 200',ok:gate.pass(r0.t),detail:gate.state(r0.t)==='unknown'?'EMA unavailable':'Latest daily snapshot'});
     if(emaOnly) steps.push({label:'Above both 50/200 EMA',ok:aboveBothEMA(line),detail:'Price must exceed both daily EMAs. Both values are required.'});
     if(salesOnly){
       const value=salesOf(r0);
@@ -861,7 +890,7 @@ function Workspace({source}:{source?:ChartList}) {
   const today = bookDay(sym?.m??m);
   const [bookMessage,setBookMessage]=useState('');
   const [pendingBook]=useState(()=>{
-    try{return source?readHandoff(sessionStorage,source):null}catch{return null}
+    try{return source&&!directCall?readHandoff(sessionStorage,source):null}catch{return null}
   });
   const heldReview = pendingBook && selection && sym && sym.x!=='BSE' && sym.m===selection.market && sym.t===selection.selected
     ? pendingBook : null;
@@ -977,6 +1006,8 @@ function Workspace({source}:{source?:ChartList}) {
                 <div>Portal composite uses RS (50%), EPS growth (25%), sales growth, operating margin and ROE (15%), accumulation (5%), and industry strength (5%). IBD’s exact ratings and selection are proprietary.</div>
               </details>
               {m === 'US' && <><NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink></>}
+            </> : directCall&&selection ? <>
+              <b>Call review · {selection.selected}</b> · Temporary view. <a className="mc-mlink" href="/command-center">Open saved layout</a>
             </> : selection ? <>
               {bseCount>0 && <div>{bseCount} BSE listings · chart only. Screener scores, Review and Ask exclude these rows.</div>}
               <b>{selection.symbols.length} selected · {new Date(selection.at).toLocaleString()}</b> · Original order. Quotes refresh separately.
@@ -984,7 +1015,7 @@ function Workspace({source}:{source?:ChartList}) {
                 if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&document.referrer===new URL(selection.from,location.origin).href){e.preventDefault();history.back();}
               }}>← Return to {selection.label}</a></div>
             </> : portfolio ? <>
-              <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed. Every holding is shown; those below the 200-day EMA or stretched are marked.
+              <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed. The EMA checkbox filters this list only. Your holdings and risk alerts are unchanged.
               <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>
             </> : shortlist ? <>
               {cbList && <><b>Quality preset on · {m === 'IN' ? 'India' : 'USA'}</b> · the same list as the Conviction Beats page, best first. It renews itself{shortlistResult?.at ? `, last at ${new Date(shortlistResult.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.
@@ -1106,10 +1137,15 @@ function Workspace({source}:{source?:ChartList}) {
             {!otherSetups&&<input type="search" aria-label="Find symbol, company or industry" placeholder="Find company…" value={rowQuery} onChange={e=>setLookup({key:lookupKey,text:e.target.value})}/>}
             <TableGuide/>
           </div>
+          {showTrend&&<div style={{maxHeight:'24vh',overflow:'auto',flexShrink:0}}>
+            <TrendControl gate={gate} symbols={trendSymbols}/>
+            {gate.enabled&&bseCount>0&&<small>BSE chart-only listings are outside the EMA filter.</small>}
+            {gate.enabled&&sym&&sym.m===m&&sym.x!=='BSE'&&!gate.pass(sym.t)&&<small>{sym.t} remains selected outside the EMA filter.</small>}
+          </div>}
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
             onKeyDown={(e) => { if(!shortcutAllowed(e.target))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
-            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
+            {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {showTrend&&gate.enabled&&quickRows.length>0&&!result.length?'No verified matches above EMA 200. Clear the checkbox to see this list.':(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
               <table className="mc-cc-tbl">
                 <thead><tr><th style={{ cursor: 'pointer' }} title="Screen order" onClick={() => setSort(null)}><button type="button" className="rt-h" aria-label="Restore screen order">#</button></th>{th('t', 'Symbol', false)}{salesOnly&&th('salesYoY','Sales YoY',true,'Latest quarter vs the same quarter last year')}{leadScreen && trendColumns.map(key => <Fragment key={key}>{th(key, LEAD_LABEL[key] ?? fieldOf(key)?.label ?? key, true, `${fieldOf(key)?.label ?? key}. Click to sort, again to flip.`)}</Fragment>)}{newSetups && <th>Latest setup</th>}{convergence&&<>{th('convergence','Prime')}<th className="n">Signals</th><th className="n">vs 50D</th></>}{researchLens&&<>{rsLens?<><th className="n">RS 1W Δ</th><th className="n">RS 4W Δ</th><th className="n">RS group</th></>:<><th className="n">Support</th><th className="n">Risk %</th></>}</>}
@@ -1218,6 +1254,8 @@ function Workspace({source}:{source?:ChartList}) {
             <button type="button" className="mc-cc-btn" onClick={() => step(-1)} disabled={idx <= 0}>‹ Prev</button>
             <span><b>{sym.t}</b>{symRow?.n ? <span className="dim"> {symRow.n}</span> : null} <span className="dim">· {idx >= 0 ? `${idx + 1} of ${sorted.length}` : 'Outside shortlist'}</span></span>
             <button type="button" className="mc-cc-btn" onClick={() => step(1)} disabled={!sorted.length || idx >= sorted.length - 1}>Next ›</button>
+            {sym.x!=='BSE'&&<button type="button" className="mc-cc-btn" aria-expanded={callOpen} aria-controls="mc-cc-calls"
+              onClick={()=>setCallOverride(!callOpen)}>{callOpen?'▾ Hide call review':'▸ Call review'}</button>}
             <button type="button" className="mc-cc-btn" onClick={rejectSelected} disabled={!selectedRecord}>
               {selectedRecord?.status === 'REJECTED' ? 'Restore stock' : 'Reject stock'}
             </button>
@@ -1230,16 +1268,20 @@ function Workspace({source}:{source?:ChartList}) {
             {sym.x==='BSE' ? <span role="status">BSE chart · NSE records and decisions excluded</span> : <a className="mc-mlink" href={'/concall-intel?tab=library&market='+sym.m+'&ticker='+encodeURIComponent(sym.t)}>Library</a>}
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
             {heldReview&&<span><b>{heldReview.category}</b> · <a href={bookLink} className="mc-mlink">Back to Portfolio Book</a></span>}
-            <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}
+            <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>{setCallOverride(null);setDetailsOpen(v=>!v)}}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}
               {checkpoint && <> · {checkpoint.next<=today?'Check due':'Check'} {checkpoint.next}{symBuy && checkpoint.score!==symBuy.score && <> · Score {checkpoint.score} → {symBuy.score}</>}</>}
               {symBuy?.minus[0] && <> · Risk: {symBuy.minus[0]}</>}
               {symBuy?.plan?.earningsInDays != null && <> · Results estimate {symBuy.plan.earningsInDays<=0?'due now':'in '+symBuy.plan.earningsInDays+'d'}</>}</button>
+          </div>}
+          {sym && !commodityChart && sym.x!=='BSE' && <div id="mc-cc-calls" hidden={!callOpen}>
+            {callOpen&&<ReviewBoundary label="Call review" key={'call:'+selectedReview}>
+              <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
+            </ReviewBoundary>}
           </div>}
           {sym && !commodityChart && sym.x!=='BSE' && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t} defaultOpen={detailsOpen}/>}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
@@ -1387,6 +1429,7 @@ const CC_CSS = `
 .mc-cc-stat b { font-size: 13px; color: var(--mc-text-0); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mc-cc-stat.good b { color: #089981; } .mc-cc-stat.bad b { color: #F23645; } .mc-cc-stat.warn b { color: #D97706; }
 .mc-cc-charts { overflow-y: auto; }
+.mc-cc-charts > #mc-cc-calls { flex: none; min-width: 0; }
 .mc-cc-charts .mc-mgrid { flex: 1 0 auto; min-height: min(620px, 76vh); }
 .mc-cc-chart-fund .mc-cc-stat { flex-direction: row; align-items: baseline; gap: 5px; border: 0; padding: 0 8px 0 0; min-width: 0; }
 .mc-cc-chart-fund .mc-cc-stat i { text-transform: none; font-size: 12px; letter-spacing: 0; }
@@ -1404,7 +1447,7 @@ const CC_CSS = `
   .mc-cc-charts { overflow: visible; }
   .mc-cc-charts > * { order: 3; flex: none; }   /* the chart comes right under the name; figures, brief and results follow it */
   .mc-cc-charts > .mc-cc-back { align-self: flex-start; }
-  .mc-cc-charts > .mc-cc-back, .mc-cc-charts > .mc-cc-nav { order: 1; }
+  .mc-cc-charts > .mc-cc-back, .mc-cc-charts > .mc-cc-nav, .mc-cc-charts > #mc-cc-calls { order: 1; }
   .mc-cc-charts > .mc-mgrid { order: 2; }
   .mc-cc-charts .mc-mgrid { height: auto; min-height: 0; }
   .mc-cc-charts .mc-mcell { height: 78vh; min-height: 560px; }
