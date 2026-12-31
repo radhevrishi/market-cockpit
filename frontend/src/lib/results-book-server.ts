@@ -8,6 +8,8 @@
 //   5. the server lists that Conviction Beats, Portfolio Catalysts and the header chip read (`bench:server:v1`, `bench:us:server:v1`) are written
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
+import {dbQuery} from './db';
+import {datedPreviousGrowth,needsSalesHistory,type StoredSales} from './results-book-history';
 import {withBookPrecision} from './results-filing-precision';
 import { decodeEntities } from './india-eo-card-data';
 import { gunzipSync } from 'node:zlib';
@@ -188,6 +190,30 @@ export function unpackAnchors(seed: Record<BookMarket, Array<[string, string, st
   return Object.fromEntries((seed?.[m] || []).map(([t, fd, d, b, c, x, h, i]) => [`${t}|${fd}`, { d, b, c, x, h, i }]));
 }
 
+// A single projection of the stored company tables, never a request per name.
+// Keep the result with the graded day until it is refreshed (at most six hours).
+// If the store is unavailable the book still works and the next pass retries.
+const checkedSales = new WeakSet<BookRow>();
+async function completeSalesHistory(rows:BookRow[]){
+  const wanted=rows.filter(r=>!checkedSales.has(r)&&needsSalesHistory(r));
+  if(!wanted.length)return;
+  const tables=await dbQuery<StoredSales>(`
+    SELECT split_part(upper(ticker), ':', 1) AS ticker, payload->>'basis' AS basis,
+           payload#>'{raw,T,q,headers}' AS headers,
+           coalesce(payload#>'{raw,T,q,rows,Sales}',payload#>'{raw,T,q,rows,Revenue}') AS sales
+    FROM screener_store WHERE market='IN' AND kind='fund'
+      AND split_part(upper(ticker), ':', 1)=ANY($1)`,[wanted.map(r=>r.t)]).catch(()=>null);
+  if(!tables)return;
+  const unique=new Map<string,StoredSales|null>();
+  for(const t of tables)unique.set(t.ticker,unique.has(t.ticker)?null:t);
+  for(const row of wanted){
+    const table=unique.get(row.t);
+    const previous=table&&datedPreviousGrowth(row,table);
+    if(previous)Object.assign(row,previous);
+    checkedSales.add(row);
+  }
+}
+
 // ── one pass ────────────────────────────────────────────────────────────────────────────────────────
 function seasonOf(rows: readonly BookRow[]): string | null {
   const n = new Map<string, number>();
@@ -209,6 +235,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   const px = new Map<string, any>((snap?.rows || []).map((r: any) => [String(r.t).toUpperCase(), r]));
   const newest = newestPerCompany(m === 'IN' ? firstOfQuarter(allRows(mem)) : allRows(mem));
   if (!newest.length) return { market: m, days: 0, results: 0, top: 0, priced: 0, wanted: 0, changes: 0, benchWritten: false, ms: Date.now() - t0, unread: mem.unread.length };
+  if(m==='IN')await completeSalesHistory(newest);
   await fillAnchors(m, mem, newest, px, o.anchorMs ?? 90_000, o.anchorMax ?? 400);
   const ix = await indexCloses(m, mem);
   const lastOf = (x?: Map<string, number>) => (x && x.size ? [...x.values()].pop()! : null);
@@ -236,7 +263,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   };
   answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}${r.callPrint?JSON.stringify(r.callPrint):''}${r.reportedSales??''}`))}`;
   // Failed reads and recovery must invalidate the chart even if the cached rows did not change.
-  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.ph,r.ok,r.sx,r.url,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
+  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.guidanceSource,r.ph,r.ok,r.sx,r.url,r.prevSalesYoy,r.prevSalesSource,r.salesEvidence,r.fc,r.why,r.tags,r.opmChange,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 

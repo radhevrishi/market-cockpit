@@ -2054,6 +2054,22 @@
       "url": "https://www.abbott.com/content/dam/abbottdam/corp/gmea/global/corporate-sites/in/investors/agm/Transcript-of-Investor-Meet-November-30-2026.pdf",
       "exchange": "https://www.bseindia.com/xml-data/corpfiling/AttachHis/ee974c47-4c23-4e42-99c2-50765747da48.pdf",
       "pdfSha256": "f3e4e7d5dc2adf60295dfc2d0ea42bc7ef08e840ed61c4a0852aa5b12c8f3fc5"
+    },
+    {
+      "ticker": "BEML",
+      "day": "2026-08-19",
+      "pdfSha256": "69753f8f00cf6192b81bc57be0fb11b4db21a3437acc99b77ab795d14cf07786",
+      "url": "https://www.bemlindia.in/wp-content/uploads/2026/08/InvestorsCall-ElaraSec-BEML-Aug13-2026.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/BEML_19082026114401_Transcript_signed.pdf",
+      "id": "106749404"
+    },
+    {
+      "ticker": "BAHETI",
+      "day": "2026-11-07",
+      "pdfSha256": "059d6e88834c6755ccec5a5007eb819632c2bd59418a2c008a87de3cf359349b",
+      "url": "https://nsearchives.nseindia.in/corporate/BAHETI_07112026171854_Intimation_of_Transcript_07-11-2026__1_.pdf",
+      "exchange": "https://nsearchives.nseindia.in/corporate/BAHETI_07112026171854_Intimation_of_Transcript_07-11-2026__1_.pdf",
+      "id": "106852619"
     }
   ],
   "notices": [

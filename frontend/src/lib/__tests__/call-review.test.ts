@@ -96,3 +96,12 @@ test('ledger comparisons require an explicit comparable company target',()=>{
  assert.equal(reviewCall(row,'IN',[],[],[{...entry,day:'2027-01-21'}]).targetsOnFile.length,0);
  assert.deepEqual(quarter('FY2027 Q2'),quarter('Q2 FY27'));
 });
+test('a plausible extraction label cannot make contrary transcript wording score',()=>{
+ for(const quote of ['We achieved sales growth of 24% YoY.', 'You expect our sales growth to be 24% YoY.', 'We expect sales growth of 24% YoY for Q1.', 'We expect sales growth of 24% YoY for Q2 FY27, if demand recovers.', 'We expect sales growth of 24% YoY for Q2 FY27 on a constant-currency basis.', 'We are not targeting sales growth of 24% YoY for Q2 FY27.', 'We had predicted sales growth of 24% YoY.', 'At least 24% YoY growth is not our target.']){
+  const g={...guide('Q2 FY27',24),quote,metric:'REVENUE_GROWTH',unit:'%',status:'RAISED'} as ExtractedGuidance;
+  const r={quote,day:'2026-07-26',text:'Q2 FY27 consolidated sales growth of 24% YoY',url:'https://example.org'};
+  const a=reviewCall(row,'IN',[doc(r.day,g),doc('2026-10-28',g)],[],[r]);
+  assert.equal(a.parts[1].available,0,quote);
+  assert.equal(a.parts[4].available,0,quote);
+ }
+});

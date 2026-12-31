@@ -100,3 +100,12 @@ export const PREFETCH_FAVOURITES = 0;
 export function navPrefetch(_href: string, _favouriteIndex: number | null): false {
   return false;
 }
+
+// Cache, chart and timer writes from another window are frequent. They do
+// not change the header's count or the payload assembled by book-sync-client.
+export const affectsConvictionBadge = (key: string | null) =>
+  key == null || key.startsWith('mc:conviction-beats:');
+
+export const affectsBookSync = (key: string | null) =>
+  affectsConvictionBadge(key) || key === 'mc_portfolio_holdings' || key === 'mc_watchlist_tickers' ||
+  key === 'mc:decisions:v1' || key === 'mc:book-flags:v1';

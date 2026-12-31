@@ -44,7 +44,7 @@ import OfflineBar from '@/components/pwa/OfflineBar';
 import { clearCopy } from '@/lib/home-copy';
 import DesktopShortcuts from '@/components/pwa/DesktopShortcuts';   // zzz1379 — Mac app: ⌘1–7 hubs, ? list
 import pwa from '@/components/pwa/pwa.module.css';
-import { navPrefetch, shellFetchJson, whenIdle } from '@/lib/shell-fetch';
+import { affectsConvictionBadge, affectsBookSync, navPrefetch, shellFetchJson, whenIdle } from '@/lib/shell-fetch';
 const AlertBell = dynamic(() => import('@/components/alerts/AlertBell'), { ssr: false });   // zzz1054
 
 interface NavItem { href: string; label: string; icon: ReactNode; }
@@ -231,16 +231,22 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
         // zzz880: same scope as the Conviction Beats tab — its "bench starts on" date, and a removal hides only the filing it removed
         const since = getBenchSince();
         setBenchSinceHeader(since);
+        if (!server) {
+          const count = getConvictionTickers().size;
+          setConvictionCount(count);
+          setConvictionTitle(`${count} in this browser (server list not read yet)`);
+          return;
+        }
         const okSince = (d: unknown) => !since || String(d || '').slice(0, 10) >= since;
         const local = (getConvictionList() as any[]).filter((e) => okSince(e?.filing_date)).map((e) => ({ ticker: String(e?.ticker || ''), company: e?.company || null }));
         const removed = (readConvictionBin() as any[]).map((e) => ({ ticker: String(e?.ticker || ''), filing_date: e?.filing_date || null })).filter((e) => !!e.ticker);
-        if (!server) { setConvictionCount(getConvictionTickers().size); setConvictionTitle(`${getConvictionTickers().size} in this browser (server list not read yet)`); return; }
         const mg = mergeIndiaBench(server.filter((x) => okSince(x.filing_date)), local, removed);
         setConvictionCount(mg.names.length);
         setConvictionTitle(`${mg.names.length} names: ${mg.server} on the server list${mg.localOnly ? ` + ${mg.localOnly} only in this browser` : ''}${mg.removed ? ` − ${mg.removed} removed here` : ''}`);
       } catch { try { setConvictionCount(getConvictionTickers().size); } catch { setConvictionCount(0); } }
     };
     const refresh = () => recount();
+    const onStorage = (event: StorageEvent) => { if (affectsConvictionBadge(event.key)) recount(); };
     recount();
     // zzz855 — idle + shared request (the count from this browser shows meanwhile, title says so)
     let alive = true;
@@ -260,14 +266,14 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
     const cancelIdle = whenIdle(() => readServer(0));
     const onVisible = () => { if (document.visibilityState === 'visible') readServer(3); };
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('storage', refresh);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('conviction-beats:updated', refresh);
     return () => {
       alive = false;
       cancelIdle();
       retryTimers.forEach(clearTimeout);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('storage', refresh);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('conviction-beats:updated', refresh);
     };
   }, []);
@@ -281,13 +287,14 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     scheduleBookSync(1500);
     const onChange = () => scheduleBookSync();
-    window.addEventListener('storage', onChange);
+    const onStorage = (event: StorageEvent) => { if (affectsBookSync(event.key)) onChange(); };
+    window.addEventListener('storage', onStorage);
     window.addEventListener('conviction-beats:updated', onChange);
     window.addEventListener('mc:decisions:updated', onChange);
     window.addEventListener('mc:watchlist:updated', onChange);
     window.addEventListener('mc:book-flags:updated', onChange);
     return () => {
-      window.removeEventListener('storage', onChange);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('conviction-beats:updated', onChange);
       window.removeEventListener('mc:decisions:updated', onChange);
       window.removeEventListener('mc:watchlist:updated', onChange);

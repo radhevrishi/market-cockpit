@@ -18,7 +18,15 @@ const notices=new Set(index.notices);
 export const isCallNotice=(url:string)=>notices.has(url);
 const byReview=new Map(reviews.map(r=>[r.pdfSha256,r]));
 const bySource=new Map(index.sources.map(d=>[JSON.stringify([d.ticker,d.day,d.url]),d.pdfSha256]));
-const data=extracts as unknown as Record<string,{scan:CallScan;voice?:Voice}>;
+const data=extracts as unknown as Record<string,{scanTextSha256?:string;scan:CallScan;voice?:Voice}>;
+
+// A source URL alone cannot establish that the stored text was extracted
+// from the same pages. Compare the exact input to scanCall / readVoice.
+export function indexedText(ticker:string,day:string,url:string,textDigest:string){
+ const key=bySource.get(JSON.stringify([ticker,day,url]));
+ const doc=key?data[key]:undefined;
+ return textDigest&&doc?.scanTextSha256===textDigest&&doc.scan.version===CALL_SCAN_VERSION?doc:undefined;
+}
 export function verifiedEvidence(ticker:string,day:string,url:string){
  const alt=secondaryCalls.find(d=>d.ticker===ticker&&d.url===url&&d.day===day);
  if(alt){

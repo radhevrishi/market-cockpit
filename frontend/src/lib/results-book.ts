@@ -1,4 +1,4 @@
-import {withFilingPrecision,type FilingPrecision} from './results-filing-precision';
+import {withFilingPrecision,type FilingPrecision,type SalesEvidence} from './results-filing-precision';
 import {printEvidence} from './call-evidence';
 // zzz1455 — THE RESULTS BOOK: every graded result of the season in one list per market, kept up to date by the server.
 //
@@ -37,6 +37,13 @@ export interface FollowScore { score: number | null; parts: ScorePart[] }
 export interface BookRow {
   precisionExcluded?:true;
   filingPrecision?:FilingPrecision;
+  salesEvidence?:SalesEvidence;
+  opmChange?:number;
+  guidanceSource?:string;
+  /** Dated prior quarter vs the same quarter a year earlier, on comparable sales. */
+  prevSalesYoy?:number;
+  prevSalesSource?:string;
+  salesBasis?:'standalone'|'consolidated';
   callPrint?:import('./call-evidence').PrintEvidence;
   reportedSales?:number;
   t: string; c: string; d: string; fd: string; tier: BookTier; q: string | null; sec: string | null; mc: number | null;
@@ -95,7 +102,10 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
   const g = e.grade_input || {};
   const pat = num(e.pat_curr_cr) ?? num(g.pat_curr_cr), patP = num(e.pat_prev_cr) ?? num(g.pat_prev_cr), sales = num(e.sales_curr_cr) ?? num(g.sales_curr_cr);
   const sq = lastQ(g.quarters_sales ?? e.quarters_sales), pq = lastQ(g.quarters_pat);
+  const basis = String(e.basis ?? g.basis ?? '').trim().toLowerCase();
   const row:BookRow = {
+    ...(basis==='standalone'||basis==='consolidated'?{salesBasis:basis}:{}),
+    ...(fin(e.opm_exp_pp)?{opmChange:e.opm_exp_pp}:{}),
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
     ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
     sg: n1(e.sales_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, patP),
@@ -107,8 +117,8 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
     gl: str(typeof e.guide_line === 'string' ? e.guide_line : e.guide_line?.text)?.slice(0, 220) ?? null,
     url: str(e.filing_url), tm: str(e.filing_time_iso),
   };
-  // A grade date fallback or explicit standalone basis cannot establish the consolidated filing.
-  if(!e.filing_date||(e.market&&!/^(IN|INDIA)$/i.test(String(e.market)))||/standalone/i.test(String(e.basis??g.basis??'')))return {...row,precisionExcluded:true};
+  // A grade date fallback cannot establish a specific filing. MENONBE uses the consolidated statement.
+  if(!e.filing_date||(e.market&&!/^(IN|INDIA)$/i.test(String(e.market)))||(t==='MENONBE'&&/standalone/i.test(basis)))return {...row,precisionExcluded:true};
   return withFilingPrecision(row,'IN');
 }
 
@@ -417,7 +427,11 @@ export function setupChecks(b: Pick<BookItem, 'tier' | 'l'> | null, l: Live | nu
 
 /** What a page's list needs of a row; everything else is asked for when a row is opened (?ticker=). Empty figures are left out. */
 export interface ListItem {
+  fc?:number; why?:string; tags?:string[]; gl?:string;
   filingPrecision?:FilingPrecision;
+  salesEvidence?:SalesEvidence;
+  opmChange?:number;
+  guidanceSource?:string;
   t: string; c: string; fd: string; tier: BookTier; q?: string; sec?: string; mc?: number; sg?: number; pg?: number; turn?: BookRow['turn']; om?: number; omp?: number; pe?: number; fin?: boolean;
   cash?:number; pq?: Array<number | null>; gd?: BookRow['gd'];
   fs?: number; x?: number; rd?: string; sn?: number; sx?: number; sb?: number;
@@ -426,7 +440,9 @@ export interface ListItem {
 }
 export function listItem(x: BookItem): ListItem {
   const o: Record<string, unknown> = {
-    filingPrecision:x.filingPrecision,
+    filingPrecision:x.filingPrecision, salesEvidence:x.salesEvidence, opmChange:x.opmChange,
+    fc:x.fc, why:x.why, tags:x.tags?.length?x.tags:null,
+    guidanceSource:x.guidanceSource, gl:x.guidanceSource?x.gl:null,
     t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, cash:x.fin?null:x.cash, gd: x.gd,
     pq: isTop(x.tier) && x.pq.length > 2 ? x.pq.slice(-8) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
     ph: x.ph, pts: x.pts, px: x.l?.px, chg: x.l?.chg, st: x.l?.st, en: x.l?.en, enl: x.l?.enl, rs: x.l?.rs, ok: x.ok, miss: x.miss.length ? x.miss : null,
