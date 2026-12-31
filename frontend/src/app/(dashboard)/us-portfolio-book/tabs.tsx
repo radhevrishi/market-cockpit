@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 'use client';
+import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 
 import { useAskScope } from '@/components/useAskScope';
 import { useMemo, useState } from 'react';
@@ -34,14 +35,16 @@ function statusChip(r: UsBookRow) {
 export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookView; health: Health; onEdit: (r: UsBookRow) => void; onRemove: (r: UsBookRow) => void }) {
   const [listing, setListing] = useState<'all' | 'US' | 'NON_US'>('all');
   const [q, setQ] = useState('');
-  const shown = useMemo(() => view.rows.filter((r) => (listing === 'all' || r.listing === listing)
-    && (!q.trim() || `${r.ticker} ${r.name || ''} ${r.sector}`.toLowerCase().includes(q.trim().toLowerCase()))), [view.rows, listing, q]);
+  const gate=useTrendGate('US');
+  const holdingsSymbols=useMemo(()=>view.rows.filter(r=>r.listing==='US').map(r=>r.ticker),[view.rows]);
+  const shown = useMemo(() => view.rows.filter((r) => (r.listing!=='US'||gate.pass(r.ticker))&& (listing === 'all' || r.listing === listing)
+    && (!q.trim() || `${r.ticker} ${r.name || ''} ${r.sector}`.toLowerCase().includes(q.trim().toLowerCase()))), [view.rows, listing, q,gate.pass]);
   const localRows = shown.filter(r=>r.listing==='US');
   useAskScope('US',localRows.map(r=>({t:r.ticker})),undefined,{
-    label:'US Portfolio Book · US listings only' + (q.trim()?' · search results':''),
+    label:'US Portfolio Book · US listings only'+(gate.enabled?' · Above EMA 200':'') + (q.trim()?' · search results':''),
     asOf:localRows.map(r=>r.priceTime).filter((t):t is string=>!!t).sort().at(-1),
   });
-  const filtered = listing !== 'all' || !!q.trim();
+  const filtered = listing !== 'all' || !!q.trim() || shown.length!==view.rows.length;
   const phone = usePhone(), read = (r: UsBookRow) => (r.listing === 'US' ? health.reads.get(r.ticker.toUpperCase()) : undefined);
   const chart = (t: string) => { window.location.href = `/charts?ticker=${encodeURIComponent(t)}&market=US`; };
   const cols: Col<UsBookRow>[] = [
@@ -89,7 +92,7 @@ export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookVi
         <td style={tdSum}>{wt(w)}</td>
         {blank(4)}
       </tr>
-      {!filtered && view.cash.map((c) => (
+      {view.cash.map((c) => (
         <tr key={c.currency}>
           <td style={{ ...tdLbl, fontWeight: 700 }} colSpan={8}>Cash · {c.currency}{c.currency !== 'USD' ? ` (${money(c.amount, c.currency)})` : ''}{c.usd == null ? <span style={{ color: C.amber }}> — FX unavailable, left out</span> : ''}</td>
           <td style={{ ...tdSum, fontWeight: 700 }}>{money(c.usd, 'USD')}</td>
@@ -98,15 +101,13 @@ export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookVi
           {blank(4)}
         </tr>
       ))}
-      {!filtered && (
         <tr style={{ borderTop: `1px solid ${C.border}` }}>
-          <td style={tdLbl} colSpan={8}>Whole book (shares + cash)</td>
+          <td style={tdLbl} colSpan={8}>{filtered?'Whole book (all shares + cash)':'Whole book (shares + cash)'}</td>
           <td style={tdSum} data-testid="us-total-book">{money(t.totalUsd, 'USD')}</td>
           {blank(3)}
           <td style={tdSum} data-testid="us-weight-sum">{wt(t.weightsHoldingsPct + t.weightsCashPct)}</td>
           {blank(4)}
         </tr>
-      )}
     </>
   );
   return (
@@ -120,6 +121,8 @@ export function HoldingsTab({ view, health, onEdit, onRemove }: { view: UsBookVi
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find ticker, name or sector" style={{ fontSize: 13, padding: '4px 8px', borderRadius: 6, border: `1px solid ${C.border}`, background: 'transparent', color: C.text, width: 220 }} />
         <span style={{ fontSize: 12, color: C.faint }}>All $ amounts are US dollars. Avg cost and price are in the listing currency (€ for Frankfurt lines).</span>
       </div>
+      <TrendControl gate={gate} symbols={holdingsSymbols}/>
+      {gate.enabled&&<p style={{fontSize:12,color:C.dim}}>{shown.length} of {view.rows.length} shown. EMA applies to US listings only. Risk checks and whole-book totals stay unchanged. Clear Above 200 EMA for all positions.</p>}
       {!view.rows.length ? <div style={{ fontSize: 13.5, color: C.dim }}>No holdings yet — use the Manage tab to import or add one.</div> : phone ? (
         <HoldingCards onOpen={chart} onEdit={(k) => { const r = shown.find((x) => x.key === k); if (r) onEdit(r); }} onRemove={(k) => { const r = shown.find((x) => x.key === k); if (r) onRemove(r); }}
           rows={[...shown].sort((a, b) => (b.mvUsd ?? -1) - (a.mvUsd ?? -1)).map((r) => ({ key: r.key, symbol: r.ticker, name: r.name || r.sector, value: r.mvUsd == null ? 'no price' : money(r.mvUsd, 'USD', 0), pnl: r.pnlUsd == null ? null : `${signedMoney(r.pnlUsd, 'USD', 0)} (${pct(r.pnlPct)})`, up: (r.pnlUsd ?? 0) >= 0,

@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { radarSelection } from '@/lib/change-investigation';
 import { useAskScope } from '@/components/useAskScope';
 // zzz1235 — Hidden Inflection Radar: abnormal industry signals (Class 8 trucks, grid, packaging, aerospace …) found
@@ -185,8 +186,8 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
                   </tr>
                 ))}</tbody>
               </table>
-              {rewardedCount > 0 && <div style={{ fontSize: 11.5, color: C.amber, padding: '6px 4px 0' }}>{rewardedCount === companies.length ? 'Every mapped name has already run (up 40%+ in 3 months): the move is probably paid for — look for the next link in the chain.' : `${rewardedCount} name${rewardedCount === 1 ? '' : 's'} already rewarded (up 40%+ in 3 months, year also up) — dimmed. A rebound after a falling year is not counted.`}</div>}
-              {companies.length === 0 && <div style={{ fontSize: 12, color: C.dim, padding: 6 }}>Only large companies are mapped here — untick "Small and mid caps only" to see them.</div>}
+              {rewardedCount > 0 && <div style={{ fontSize: 11.5, color: C.amber, padding: '6px 4px 0' }}>{rewardedCount === companies.length ? 'Every visible name has already run (up 40%+ in 3 months): the move is probably paid for — look for the next link in the chain.' : `${rewardedCount} name${rewardedCount === 1 ? '' : 's'} already rewarded (up 40%+ in 3 months, year also up) — dimmed. A rebound after a falling year is not counted.`}</div>}
+              {companies.length === 0 && <div style={{ fontSize: 12, color: C.dim, padding: 6 }}>No companies match. Check the EMA and size filters.</div>}
             </div>
             <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 900, color: C.dim, letterSpacing: 0.4, marginBottom: 6 }}>INCREMENTAL EPS · SENSITIVITY</div>
@@ -209,7 +210,8 @@ export default function InflectionRadarPage() {
   const [smallOnly, setSmallOnly] = useState(!scope);
   const [showQuiet, setShowQuiet] = useState(false);
   const [market, setMarket] = useState<'IN' | 'US'>(scope?.market ?? 'IN');
-  const d = useMemo(() => {
+  const gate = useTrendGate(market);
+  const unfiltered = useMemo(() => {
     if (!raw || raw.market !== market) return null;
     if (!scope) return raw;
     const names = new Map(scope.symbols.map((t,i)=>[t,i]));
@@ -222,6 +224,9 @@ export default function InflectionRadarPage() {
     }).filter(x=>x.companies.length).sort((a,b)=>b.top-a.top);
     return {...raw,industries};
   }, [scope,raw,market]);
+  const d = useMemo(() => unfiltered && ({...unfiltered,
+    industries:unfiltered.industries.map(x=>({...x,companies:x.companies.filter(c=>gate.pass(c.ticker))}))
+  }), [unfiltered,gate.pass]);
   const us = market === 'US';
   const load = async (force = false, m = market) => {
     const version = ++request.current;
@@ -264,9 +269,10 @@ export default function InflectionRadarPage() {
       </div>
 
       {scope && <p style={{fontSize:12}}>Signal scores use the {scope.days}-day selection within the latest retained stories. Headline totals cover the full archive search.</p>}
-      {d && <Coverage available={d.industries.flatMap(x=>x.companies.map(c=>c.ticker))}
+      {unfiltered && <TrendControl gate={gate} symbols={unfiltered.industries.flatMap(x=>x.companies.map(c=>c.ticker))}/> }
+      {unfiltered && <Coverage available={unfiltered.industries.flatMap(x=>x.companies.map(c=>c.ticker))}
         visible={visible}
-        missing="unmapped" hidden="hidden by size or folded quiet industries" />}
+        missing="unmapped" hidden="hidden by EMA, size or folded quiet industries" />}
       {!scope && <ListRecord market={market} ids={['infl']} />}
       {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err}</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}
@@ -278,7 +284,7 @@ export default function InflectionRadarPage() {
             <Tile label="Strong (70+)" value={strong.length} sub={strong.length ? strong.map((x) => x.name).slice(0, 2).join(', ') : 'none yet — map and monitor'} c={C.blue} />
             <Tile label="Top industry" value={best ? best.top : '—'} sub={best ? best.name : 'no signal yet'} c={best ? bandCol(best.top) : C.slate} />
             <Tile label="Signals" value={active.reduce((s, x) => s + x.signals.length, 0)} sub={`${active.reduce((s, x) => s + x.confirmations, 0)} confirming others`} c={C.teal} />
-            <Tile label={us ? 'US names mapped' : 'Indian names mapped'} value={new Set(d.industries.flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker))).size} sub={smallOnly ? 'small and mid caps' : 'all sizes'} c={C.green} />
+            <Tile label={us ? 'US names matching' : 'Indian names matching'} value={new Set(d.industries.flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker))).size} sub={smallOnly ? 'small and mid caps' : 'all sizes'} c={C.green} />
           </div>
 
           <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 14, padding: '12px 14px', marginBottom: 14 }}>

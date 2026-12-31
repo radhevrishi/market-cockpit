@@ -1,5 +1,7 @@
 'use client';
 import CallLink from './CallLink';
+import {promiseSummary,promiseStatus} from '@/lib/promise-review';
+import {isSecondary} from '@/lib/call-secondary';
 import {callNumbers} from '@/lib/call-numbers';
 import {useAskScope} from '@/components/useAskScope';
 import {useEffect,useMemo,useState,Fragment} from 'react';
@@ -79,13 +81,24 @@ const css=`
 @media(max-width:620px){.callview :is(td,th){padding:7px 5px}.callview .cv-bar{width:98px}.callview .cv-card{max-width:78vw}}
 `;
 function NumberCell({a,i}:{a:CallRow;i:number}){
- const {score,detail,text}=callNumbers(a,i);
+ const v=callNumbers(a,i);
+ const follow=i===4?promiseSummary(a):null;
+ const score=v.score;
+ const detail=follow&&!score?follow.label+' · '+v.detail:v.detail;
+ const text=follow?.item&&!score?follow.item.d.text:v.text;
  return <div className="cv-figure" title={[detail,text,...a.parts[i].notes].filter(Boolean).join(' · ')}>
   <b style={{color:score?'inherit':'var(--mc-text-3)'}}>{score??'Unscored'}</b>
   <small>{detail}</small>{text&&<small className="cv-quote">{text}</small>}
  </div>
 }
-const sections=['Ranking','Accelerating','Slowing','Guidance raised','Review risks','Transcripts','Prior targets','New results','Milestones'];
+function delivery(a:CallRow){
+ const p=promiseSummary(a);
+ if(p.matched)return <><b>{p.label}</b>{a.comparisons.map(t=><div key={t.day}><a href={t.url} target="_blank" rel="noopener noreferrer">{t.day} ↗</a> · {t.period} · {signed(t.val)}% vs {signed(a.now)}% actual · {signed(t.diff)} pp</div>)}{!a.comparisons.length&&a.parts[4].notes.join(' · ')}</>;
+ if(!p.item)return <><b>{p.label}</b><div>{a.promises[0]?.text||'No comparable promise in the available text.'}</div><small>Check an earlier dated call for a measurable deadline.</small></>;
+ const {d,reason}=p.item;
+ return <><a href={d.url} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>{d.day} ↗</a> · {d.day<a.fd?'Before result':'Current disclosure'}{d.period?' · '+d.period:''}<div>{d.quote||d.text}</div><small>{reason}</small></>;
+}
+const sections=['Ranking','Accelerating','Slowing','Guidance raised','Review risks','Transcripts','Prior targets','New results','Milestones','No current transcript'];
 const sorts=['Evidence points','Coverage','Conviction points','Latest filing','Sales Δ',...labels];
 type PromiseLine={outcome?:string;date:string|null;status:string;line:string;url:string|null};
 function History({market,ticker}:{market:BookMarket;ticker:string}){
@@ -110,7 +123,8 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
   <strong>{r.c} · {r.tier} · {r.q} · filed {a.fd}</strong>
-  <div className="cv-line"><span>{a.call?'Transcript filed '+a.call:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
+  <div className="cv-line"><span>{a.call?(a.links.some(l=>l.day===a.call&&isSecondary(l.url))?'Automated transcript · call date ':'Transcript filed ')+a.call:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
+   <a href={'/command-center?view=calls&market='+market+'&ticker='+encodeURIComponent(r.t)}>Command Center ↗</a>
    <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a>
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>
    <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(r.t)}>Bets questions</a></div>
@@ -124,7 +138,16 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
   {a.guide&&<p>{a.guide}</p>}
   {a.context[1]&&a.context[1]!==a.guide&&!a.parts[1].available&&<p><b>Outlook to verify</b> · {a.context[1]}</p>}
-  {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>{a.targetsOnFile.map((item,i)=><p key={i}><a href={item.url} target="_blank" rel="noopener noreferrer">{item.day} ↗</a> · {item.text}</p>)}</div>}
+  {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>
+   <div>Prior statements and new outlook are shown separately. Only the matched comparisons above earn delivery points.</div>
+   {a.targetsOnFile.map((item,i)=>{
+     const check=promiseStatus(item,a.fd);
+     return <div key={i} style={{paddingBlock:7,borderBottom:'1px solid var(--mc-border-2)'}}>
+      <a href={item.url} target="_blank" rel="noopener noreferrer">{item.day} ↗</a> · {item.day<a.fd?'Before result':'Current disclosure'} · <b>{check.label}</b> {item.period}
+      <div>{item.text}</div>{item.quote&&item.quote!==item.text&&<details><summary>Source wording</summary>{item.quote}</details>}
+      <small>{check.reason}</small>
+     </div>
+   })}</div>}
   {!!a.excerpts.length&&<details><summary>Stored excerpts · {a.excerpts.length}</summary>{a.excerpts.map((text,i)=><p key={i}>{text}</p>)}</details>}
   <CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>
   <div className="cv-evidence">{a.parts.map((p,i)=>!p.available?null:<section key={i} style={{borderTop:'3px solid '+colors[i]}}>
@@ -134,7 +157,7 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
   {a.coverage<100&&<details><summary>Unassessed evidence</summary>{a.parts.map((p,i)=>p.available<weights[i]&&<p key={i}>{labels[i]} · {weights[i]-p.available} points unavailable · {p.available?["Next-quarter target missing","Consensus or revision missing","Estimate pair or analyst evidence missing","Tone incomplete","No comparable target"][i]:a.missing[i]}</p>)}</details>}
   <History market={market} ticker={a.t}/>
   <p><b>Check next</b> · {a.risks.length?a.risks.join(' · '):a.next!=null?'Compare next quarter with the stated sales target.':!a.call?'Check the company release for the call transcript.':'Verify management milestones against the next filing.'}</p>
-  <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{x.kind.replace(/_/g,' ')} · {x.day<a.fd?x.day.slice(0,7):x.day}</a>)}</div>
+  <div className="cv-line">{a.filing&&/^https?:\/\//i.test(a.filing)&&<a target="_blank" rel="noopener noreferrer" href={a.filing}>Result filing</a>}{a.links.map((x,i)=><a key={i} target="_blank" rel="noopener noreferrer" href={x.url}>{isSecondary(x.url)?'Automated transcript':x.kind.replace(/_/g,' ')} · {x.day}{x.day.length===7?' (month only)':''}</a>)}</div>
  </div>
 }
 export default function CallReview({market,rows,version,show,isNew}:{market:BookMarket;rows:ListItem[];version:string;show:(t:string)=>void;isNew:(r:ListItem)=>boolean}){
@@ -166,18 +189,20 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
  },[market,version,run]);
  const [comparable,compare]=useState(false),[factor,view]=useState(-1),[filters,toggleFilters]=useState(false),[expanded,expand]=useState(true),[includeAll,include]=useState(false);
  const current=data?.version===version&&data.market===market?data:null;
+ const [bucket,setBucket]=useState('All evidence');
  const pool=useMemo(()=>{
   const by=new Map(current?.rows.map(a=>[a.t,a]));
   return rows.flatMap(r=>{
    const a=by.get(r.t),mine=held?.has(symbolKey(r.t).replace(/-/g,'.'));
-   if(!a||(comparable&&!(a.parts[0].available===20&&a.parts[2].available===6&&a.parts[3].available===15&&a.coverage===41))||(!includeAll&&!query.trim()&&!rankable(a))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
-   return [{r,a,mine,flags:[true,(a.delta??0)>0,(a.delta??0)<0,a.direction>0,!!a.risks.length,!!a.call,!!a.parts[4].available||!!a.targetsOnFile?.length,isNew(r),a.promises.length>0]}];
+   if(!a||(comparable&&!(a.parts[0].available===20&&a.parts[2].available===6&&a.parts[3].available===15&&a.coverage===41))||(!includeAll&&!query.trim()&&!rankable(a)&&!(a.call&&a.links.some(l=>l.kind==='TRANSCRIPT'&&l.day===a.call)))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
+   return [{r,a,mine,review:promiseSummary(a),flags:[true,(a.delta??0)>0,(a.delta??0)<0,a.direction>0,!!a.risks.length,!!a.call,!!a.parts[4].available||!!a.targetsOnFile?.length,isNew(r),a.promises.length>0,!a.call]}];
   });
  },[current,rows,held,min,top,query,isNew,includeAll,comparable]);
- const filtered=useMemo(()=>pool.filter(x=>x.flags[group]&&(factor<0||x.a.parts[factor].available>0||!!x.a.context?.[factor])),[pool,group,factor]);
+ const candidates=useMemo(()=>pool.filter(x=>x.flags[group]&&(factor<0||x.a.parts[factor].available>0||!!x.a.context?.[factor])),[pool,group,factor]);
+ const filtered=useMemo(()=>factor===4&&bucket!=='All evidence'?candidates.filter(x=>x.review.category===bucket):candidates,[candidates,factor,bucket]);
  const owned=filtered.filter(x=>x.mine).length;
  const list=useMemo(()=>{
-  const val=({r,a}:typeof pool[number])=>sort===0?a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
+  const val=({r,a,review}:typeof pool[number])=>sort===9?review.weight:sort===0?a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
   const sorted=filtered.filter(x=>owns==='All'||(held&&x.mine===(owns==='Held'))).sort((x,y)=>{
    const a=val(x),b=val(y);
    return (a==null?b==null?0:1:b==null?-1:(asc?1:-1)*(a-b))||y.a.coverage-x.a.coverage||y.r.pts-x.r.pts||x.r.t.localeCompare(y.r.t);
@@ -189,20 +214,20 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     cuts:list.filter(x=>x.a.direction<0).map(x=>x.r.t),values:list.filter(x=>x.a.coverage>0).map(({a,r})=>({t:r.t,pts:a.earned,sg:r.sg,pg:r.turn?undefined:r.pg,sx:r.sx,cash:r.fin?undefined:r.cash})),
     research:list.map(({r,a})=>({t:r.t,coverage:a.coverage,summary:(a.coverage?a.earned+'/'+a.coverage+' assessed':'Unscored')+' · '+a.parts.map((_,i)=>labels[i]+' '+(callNumbers(a,i).score??'unscored')+' '+callNumbers(a,i).detail).join(' · ')}))}
  });
- const select=(i:number)=>{order(i);flip(i===sort?!asc:false);more(40)};
- const clear=()=>{compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
+ const select=(i:number)=>{if(i===9&&factor!==4){switchView(4);return}order(i);flip(i===sort?!asc:false);more(40)};
+ const clear=()=>{setBucket('All evidence');compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;
  const counts=sections.map((_,i)=>pool.filter(x=>x.flags[i]).length);
  const advanced=[min>0,includeAll,top,group!==0].filter(Boolean).length;
  const leaders=factor<0&&!asc&&sort===0?list.filter(({a})=>a.hasVoice&&a.coverage>=35).slice(0,3).map(x=>x.r.t):[];
  const names=['Acceleration','Beat & guide','Analyst surprise','Management','Promises'];
- const switchView=(i:number)=>{view(i);open('');order(i<0?0:5+i);flip(false);more(40)};
+ const switchView=(i:number)=>{setBucket('All evidence');view(i);open('');order(i<0?0:5+i);flip(false);more(40)};
  return <section className="callview"><style>{css}</style>
   <div style={{fontWeight:760,fontSize:21,letterSpacing:'-.4px'}}>{leaders.length>1?leaders.join(' · ')+' lead on assessed call points':factor>=0?names[factor]+' evidence':'Earnings call review'}</div>
   <small>{market} · {leaders.length>1?'Leaders have speaker evidence and at least 35% coverage. ':''}Call points and Conviction grades are independent. Select a row for sources.</small>
   <div className="cv-board">
    <div className="cv-line"><div><strong>{current?'Last check '+new Date(current.at).toLocaleString():'Matching results…'}</strong>
-   {current&&<small>{pool.length} in scope · {counts[5]} transcripts · {counts[1]} accelerating · {counts[2]} slowing · {counts[4]} with risks</small>}</div>
+   {current&&<small>{pool.length} in scope · {counts[5]} transcripts ({pool.filter(x=>x.a.call&&x.a.links.some(l=>l.day===x.a.call&&isSecondary(l.url))).length} automated) · {counts[9]} without a current call · {counts[1]} accelerating · {counts[2]} slowing · {counts[4]} with risks</small>}</div>
    <button style={{marginLeft:'auto',background:'#3167cf',borderRadius:24,color:'white'}} disabled={busy} onClick={()=>retry(i=>i+1)}>{busy?'Checking…':'Check updates'}</button></div>
   </div>
   {current&&focus&&query.trim().toUpperCase()===focus&&!rows.some(r=>r.t===focus)&&<div><b>{focus} is outside this filtered results list.</b><CallLink market={market} ticker={focus} inline onRecovered={()=>retry(n=>n+1)}/></div>}
@@ -210,6 +235,12 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   {current?.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
   {current&&<>
    <div className="cv-pills" aria-label="Call views">{['Ranking',...names].map((name,i)=><button key={name} aria-pressed={factor===i-1} onClick={()=>switchView(i-1)}>{name}</button>)}</div>
+   {factor===4&&<div style={{borderLeft:'3px solid #8760be',padding:'8px 12px',marginBlock:8}}>
+    <strong>What did management commit to?</strong>
+    <p style={{marginBlock:5}}>{candidates.some(x=>x.review.matched)?'Compare guidance with the reported outcome.':'No verified delivery comparison in this selection.'} Targets for the full year, segments and capex require separate outcomes. New targets cannot explain a result already reported.</p>
+    <div className="cv-pills" style={{flexWrap:'wrap'}}>{['All evidence','Compared','Earlier target','New outlook','Needs evidence'].map(k=><button key={k} aria-pressed={bucket===k} onClick={()=>{setBucket(k);open('');more(40)}}>{k} · {candidates.filter(x=>(k==='All evidence'||x.review.category===k)&&(owns==='All'||held&&x.mine===(owns==='Held'))).length}</button>)}</div>
+    <small>Order starts with assessed outcomes, then earlier targets and new outlook. Source-only items need confirmation. Select a row for the full timeline.</small>
+   </div>}
    <div style={{overflowX:'auto'}}><div className="cv-scale">{weights.map((w,i)=><button key={i} style={{borderColor:colors[i]}} onClick={()=>switchView(i)}>{names[i]} · {w} pts<b>{list.filter(x=>x.a.parts[i].available>0).length} / {list.length}</b><small>companies scored</small></button>)}</div></div>
    <div className="cv-pills"><small>Sort by</small>{['Call points','Conviction',...names].map((l,i)=>{
     const id=i===0?0:i===1?2:i+3;
@@ -219,6 +250,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <input type="search" placeholder="Ticker, company or sector" aria-label="Search call reviews" value={query} onChange={e=>search(e.target.value)}/>
     {market==='IN'&&<button aria-pressed={comparable} title="Same 41 available points for sales acceleration, analyst language and management" onClick={()=>compare(!comparable)}>Compare like for like</button>}
     <button aria-pressed={twenty} onClick={()=>shortlist(!twenty)}>First 20</button>
+    <button aria-pressed={group===9} onClick={()=>{choose(group===9?0:9);switchView(-1)}}>Missing calls · {counts[9]}</button>
     <button aria-expanded={filters} onClick={()=>toggleFilters(!filters)}>Filters {advanced||''} {filters?'▴':'▾'}</button>
     {factor<0&&<button aria-pressed={!expanded} onClick={()=>expand(!expanded)}>{expanded?'Compact view':'Show score columns'}</button>}
     <button onClick={clear}>Reset</button>
@@ -247,14 +279,14 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <thead><tr><th>Company</th><th className={factor>=0?"":"cv-visual"} style={{textAlign:'left'}}>{factor<0?'Points by factor':names[factor]}</th>{head(0,'Earned / assessed')}{head(2,'Conviction')}{expanded&&factor<0&&names.map((l,i)=><th key={l} className="cv-factor" style={{borderTopColor:colors[i]}} aria-sort={sort===i+5?asc?'ascending':'descending':'none'}><button onClick={()=>select(i+5)}>{l}{sort===i+5?asc?' ↑':' ↓':''}<small>{weights[i]}%</small></button></th>)}{factor>=0&&<th>Evidence</th>}{(!expanded||factor>=0)&&<>{head(4,'Sales Δ pp')}<th>Review</th></>}</tr></thead>
     <tbody>{list.slice(0,limit).map(({a,r,mine},k)=>{
      const scored=a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null;
-     const signal=a.risks[0]??(a.direction>0?'Guide raised':a.promises.length?'Milestone':a.hasVoice?'Speakers':a.excerpts.length?'Excerpts':a.call?'Read PDF':'Results');
+     const signal=factor===4?promiseSummary(a).category:a.risks[0]??(a.direction>0?'Guide raised':a.promises.length?'Milestone':a.hasVoice?'Speakers':a.excerpts.length?'Excerpts':a.call?'Read PDF':'Results');
      return <Fragment key={r.t}><tr data-leading={k<3&&sort===0&&!asc&&scored} data-open={focus===r.t} onClick={()=>open(focus===r.t?'':r.t)}>
      <td><button className="cv-ticker" aria-expanded={focus===r.t}><span style={{opacity:.6,fontWeight:400}}>{k+1}</span>{r.t}{mine&&<em>HELD</em>}{isNew(r)&&<em>NEW</em>}</button><small className="cv-sub" title={r.c}>{r.c}</small></td>
      <td className={factor>=0?"":"cv-visual"}>{factor>=0?<NumberCell a={a} i={factor}/>:<div className="cv-bar" aria-label={evidenceLabel(a)}>{a.parts.map((p,i)=><span key={i} style={{flex:p.points||0,display:p.points?undefined:"none"}} title={labels[i]+(p.available?' · '+p.points+' earned of '+p.available+' assessed':' · Unassessed')}><i style={{width:'100%',background:colors[i]}}/></span>)}<span style={{flex:100-a.earned,background:'transparent'}}/></div>}</td>
      <td title={evidenceLabel(a)}><b className="cv-total">{scored?a.earned+(a.coverage<100?' / '+a.coverage:' / 100'):'—'}</b><small>{scored?a.coverage===100?'Complete':(100-a.coverage)+' pts unknown':a.coverage?'Sales only':'Unscored'}</small></td>
      <td title={r.tier}><b>{r.pts}</b><small style={{fontSize:10}}>{r.tier}</small></td>
      {expanded&&factor<0&&a.parts.map((p,i)=><td className="cv-num" key={i}><NumberCell a={a} i={i}/></td>)}
-     {factor>=0&&<td className="cv-note">{a.parts[factor].available?a.parts[factor].notes.join(' · '):factor===4?([a.context[4],a.now!=null?'Reported sales YoY '+signed(a.now)+'%':'','No matched quarterly comparison'].filter(Boolean).join(' · ')):a.context[factor]}</td>}
+     {factor>=0&&<td className="cv-note">{factor===4?delivery(a):a.parts[factor].available?a.parts[factor].notes.join(' · '):a.context[factor]}</td>}
      {(!expanded||factor>=0)&&<><td>{signed(a.delta)}</td><td><span style={{color:a.risks.length?'var(--mc-danger, #c55632)':'inherit'}}>{signal}</span></td></>}
     </tr>{focus===r.t&&<tr><td colSpan={factor>=0?7:expanded?9:6}><Proof refresh={()=>retry(n=>n+1)} a={a} r={r} market={market} onOpen={()=>show(r.t)}/></td></tr>}</Fragment>})}</tbody>
    </table></div>}

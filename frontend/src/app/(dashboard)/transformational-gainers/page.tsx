@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { EventReaction } from '@/components/transformational/EventReaction';
 import { useAskScope } from '@/components/useAskScope';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -34,7 +35,7 @@ import { CupidScanPanel } from '@/components/transformational/CupidScanPanel';  
 import { CUPID_MIN_FILTER, type NextCupid } from '@/lib/transformational/next-cupid';
 import { PGEL_MIN_FILTER, type NextPgel } from '@/lib/transformational/next-pgel';
 import { isStrong, usFails, isSmallMid } from '@/lib/transformational/board-filters';
-import { tgKeeps, whyTg, type TgAux, type TgFilters } from '@/lib/transformational/why';   // zzz1415
+import { tgKey, tgKeeps, whyTg, type TgAux, type TgFilters } from '@/lib/transformational/why';   // zzz1415
 import WhyMissing from '@/components/WhyMissing';
 import { MB_NAME, MB_WORD, ONE_PAGE_CASE, OTHER_THEME, aiIsCurrent, chanceOf, marginDeltaOf, tgKindWord, type MbLabel, type TgBoard, type TgItem, type TgStrength } from '@/lib/transformational/core';
 
@@ -140,7 +141,11 @@ export default function TransformationalGainersPage() {
     const sc = (r: { na?: unknown; score?: number } | undefined) => (r && !r.na && typeof r.score === 'number' ? r.score : null);
     return { isNew: (k) => newSet.has(k), isTurnaround: (id) => taById.has(id), pgel: (k) => sc(data?.pgel?.[k] as any), cupid: (k) => sc(data?.cupid?.[k] as any) };
   }, [data, newSet, taById]);
-  const filtered = useMemo(() => (data?.items || []).filter((x) => tgKeeps(x, F, aux)), [data, F, aux]);
+  const indiaGate = useTrendGate('IN');
+  const usGate = useTrendGate('US');
+  const passesTrend = useCallback((x:{market:string,ticker:string})=>
+    (x.market==='IN' ? indiaGate.pass : usGate.pass)(x.ticker), [indiaGate.pass, usGate.pass]);
+  const filtered = useMemo(() => (data?.items || []).filter((x) => passesTrend(x) && tgKeeps(x, F, aux)), [data, F, aux, passesTrend]);
 
   // Keep later adverse updates visible even if a strength or theme filter hid the update.
   const histories=useMemo(()=>{
@@ -257,7 +262,12 @@ export default function TransformationalGainersPage() {
     items: data?.items || [], needsCheck: data?.needsCheck || [], rejected: data?.rejected || [], days, filters: F, aux,
     company: (key) => {
       const g = groupsSorted.find((x) => x.key === key);
-      if (!g) return [];   // already out by a filter above
+      if (!g) {
+        const item = data?.items.find(x=>tgKey(x)===key);
+        if (!item || passesTrend(item)) return [];
+        const trend = (item.market==='IN'?indiaGate:usGate).state(item.ticker);
+        return [{label:'Above 200 EMA',ok:false,detail:trend==='unknown'?'Price or EMA unverified':'Price at or below 200 EMA'}];
+      }
       const r = rejOf(g), e = entryOf(g);
       return [
         ...(watchOnly ? [{ label: 'Watchlist only', ok: r.mark === 'watchlist' }] : showMineRej ? [] : [{ label: 'Not rejected by you', ok: r.state !== 'hidden', detail: r.state === 'hidden' ? `rejected ${r.date}` : undefined }]),
@@ -354,17 +364,21 @@ export default function TransformationalGainersPage() {
       {filling && <div style={{ fontSize: 12, color: R.cyan, marginTop: 6 }}>{filling}</div>}
 
       {/* zzz1171 — India / USA tabs at the top (also in the side panel), with company counts */}
+      {data && state==='ok' && (['IN','US'] as const).filter(m=>mkt==='ALL'||m===mkt).map(m=>
+        <div key={m} style={{fontSize:12}}><b>{m==='IN'?'India':'USA'}</b>
+          <TrendControl gate={m==='IN'?indiaGate:usGate} symbols={[...data.items,...data.needsCheck,...(data.rejected??[])].filter(x=>x.market===m).map(x=>x.ticker)}/>
+        </div>)}
       {data && scope && state==='ok' && <Coverage available={data.items.map(x=>x.ticker)} visible={groups.map(g=>g.ticker)}
-        missing="without accepted events in this window" hidden="hidden by filters or marks" />}
+        missing="without accepted events in this window" hidden="hidden by EMA, filters or marks" />}
       {data && scope && state==='ok' && <div style={{fontSize:13,lineHeight:1.6}}>
         {data.from} to {data.to} · {data.items.filter(verifiedReport).length} reports with a filing check · {data.needsCheck.length} pending · {data.rejected?.length ?? 0} rejected or unverifiable.
-        {data.items.length>0 && <button type="button" style={chip(false)} onClick={clearFilters}>Show all accepted events</button>}
+        {data.items.length>0 && <button type="button" style={chip(false)} onClick={clearFilters}>Clear event filters</button>}
       </div>}
       {data && !scope && (
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           {(['ALL', 'IN', 'US'] as Mkt[]).map((m) => {
             // zzz1349 — the counts follow "Small & mid only" (owner: no large caps), like the list below them
-            const n = new Set((data.items || []).filter((x) => (m === 'ALL' || x.market === m) && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x))).map((x) => `${x.market}:${x.ticker}`)).size;
+            const n = new Set((data.items || []).filter((x) => passesTrend(x) && (m === 'ALL' || x.market === m) && (!smallMid || isSmallMid(x) || x.marketCap == null) && (!strongOnly || isStrong(x)) && (!usQuality || !usFails(x))).map((x) => `${x.market}:${x.ticker}`)).size;
             const on = mkt === m;
             return (
               <button key={m} type="button" onClick={() => setMkt(m)}
@@ -477,7 +491,7 @@ export default function TransformationalGainersPage() {
 
           {/* results */}
           <section style={{ minWidth: 0 }}>
-            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F, days, watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
+            <WhyMissing testId="tg-why" check={whyCheck} scope={JSON.stringify([F,days,indiaGate.enabled,usGate.enabled,indiaGate.data?.at,usGate.data?.at,watchOnly, entryOnly, noDanger, showMineRej, groups.map((g) => g.key).join()])} style={{ marginBottom: 10 }} />
             {groups.length === 0 ? (
               <div style={{ fontSize: 13, color: R.dim, padding: 16, border: `1px dashed ${R.border}`, borderRadius: 10 }}>
                 No events match these filters.{scope && data.items.length === 0 ? " No accepted reports for these companies in this window." : data.items.length === 0 ? ' The board fills from each day’s gainers research and grows by one session a day until it holds 60 days.' : <button type="button" style={{ marginLeft: 10, border: '1px solid var(--mc-border-2)', borderRadius: 8, background: 'transparent', color: 'var(--mc-text-1)', fontWeight: 700, fontSize: 13, padding: '4px 10px', cursor: 'pointer' }} onClick={clearFilters}>Remove the filters</button>}
@@ -662,7 +676,7 @@ export default function TransformationalGainersPage() {
                 }} style={{ marginLeft: 10, fontSize: 11.5, fontWeight: 800, padding: '3px 10px', borderRadius: 6, border: `1px solid ${R.cyan}`, color: R.cyan, background: 'transparent', cursor: verBusy ? 'wait' : 'pointer' }}>✓ Verify now</button>
                 {verBusy && <span style={{ marginLeft: 8, fontSize: 11.5, color: R.dim }}>{verBusy}</span>}
                 {showCheck && <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {data.needsCheck.filter((x) => mkt === 'ALL' || x.market === mkt).map((x) => (
+                  {data.needsCheck.filter((x) => passesTrend(x) && (mkt === 'ALL' || x.market === mkt)).map((x) => (
                     <div key={x.id} style={{ fontSize: 12, borderTop: `1px dashed ${R.border}`, paddingTop: 6 }}>
                       <b>{x.ticker}</b> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
                       <div style={{ color: R.amber }}>⚠ {x.needsCheck}</div>
@@ -679,7 +693,7 @@ export default function TransformationalGainersPage() {
                   {showRej ? '▲' : '▼'} Checked and not accepted ({data.rejected!.length}) — rejected under the criteria, or the filing could not be read{data.verifiedCount ? ` · ${data.verifiedCount} accepted are on the board above (✓ verified)` : ''}
                 </button>
                 {showRej && <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {data.rejected!.filter((x) => mkt === 'ALL' || x.market === mkt).map((x) => (
+                  {data.rejected!.filter((x) => passesTrend(x) && (mkt === 'ALL' || x.market === mkt)).map((x) => (
                     <div key={x.id} style={{ fontSize: 12, borderTop: `1px dashed ${R.border}`, paddingTop: 6 }}>
                       <b>{x.ticker}</b> <span style={{ color: R.dim }}>{x.market === 'IN' ? '🇮🇳' : '🇺🇸'} {x.company} · labelled {tgKindWord(x.kind)} · {x.sessionDate}</span>
                       <div style={{ color: x.verify?.verdict === 'NOT_VERIFIABLE' ? R.amber : R.red }}>{x.verify?.verdict === 'NOT_VERIFIABLE' ? '◌ Not verifiable' : '✗ Rejected'} ({x.verify?.by === 'ai' ? 'filing + AI check' : 'criteria'}): {x.verify?.reason}</div>

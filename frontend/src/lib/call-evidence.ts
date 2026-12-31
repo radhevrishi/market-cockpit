@@ -83,7 +83,7 @@ export function transcriptLines(raw:unknown){
 export function exchangePdf(s:string){
  try{
   const u=new URL(s);
-  return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&['www.bseindia.com','nsearchives.nseindia.com','archives.nseindia.com','www.nseindia.com','www.sec.gov'].includes(u.hostname)&&/\.pdf$/i.test(u.pathname);
+  return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&['www.bseindia.com','nsearchives.nseindia.com','nsearchives.nseindia.in','archives.nseindia.com','www.nseindia.com','www.sec.gov'].includes(u.hostname)&&/\.pdf$/i.test(u.pathname);
  }catch{return false}
 }
 

@@ -1,4 +1,5 @@
 'use client';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { BusinessSupport } from './BusinessSupport';
 import { readDecisions, subscribeDecisions, decisionLookup } from '@/lib/decisions';
 import { alignedReturns, leadershipRead } from '@/lib/change-investigation';
@@ -30,8 +31,10 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const listSet = useMemo(() => (chosen ? new Set(chosen.t) : null), [chosen]);
   const names = useMemo(() => new Map(p.groups.map((g) => [g.id, g.name])), [p]);
   const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^ind:/, '') : ''), [names]);
-  const rows = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m).map(row=>alignedReturns(row,p.session,p.indexClose)), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
+  const gate = useTrendGate(m);
+  const eligible = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m).map(row=>alignedReturns(row,p.session,p.indexClose)), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
 
+  const rows = useMemo(() => eligible.filter(r => gate.pass(r.t)), [eligible, gate.pass]);
   const read = useMemo(() => leadershipRead(rows), [rows]);
   const [days,setDays]=useState(60);
   const [marks,setMarks]=useState<ReturnType<typeof readDecisions>>({});
@@ -76,6 +79,7 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
         <span className="rot-sep" />
         <input aria-label="Search ticker, company or industry" placeholder="Ticker, company, industry" value={q} onChange={(e) => setQ(e.target.value)} />
       </header>
+      <TrendControl gate={gate} symbols={p.stocks.map(x=>x.t)} />
       <div className="rot-tools">
         <Chip on={smallMid} onClick={() => setSmallMid((v) => !v)} title={m === 'IN' ? 'Up to ₹30,000 Cr. Off = all sizes' : 'Up to $10B. Off = all sizes'}>Small + mid only</Chip>
         <Chip on={good} onClick={() => setGood((v) => !v)}>Score {SCORE_BANDS.strong}+</Chip>

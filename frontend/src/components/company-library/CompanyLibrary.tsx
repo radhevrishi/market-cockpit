@@ -2,6 +2,7 @@
 // zzz1439 — 📚 the company library list: what every company says about its own growth, with the sentence and the document behind it.
 // One list for India or the USA, search over company, industry and the quoted words, and the whole record when a company is opened.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { Commitments, type HistoryResponse } from './Commitments';
 import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
@@ -110,18 +111,20 @@ export default function CompanyLibrary({ onUpload }: { onUpload?: () => void }) 
   const [data, setData] = useState<Partial<Record<LibMarket, Body>>>({}); const [err, setErr] = useState(''); const [open, setOpen] = useState<string | null>(null); const [n, setN] = useState(30);
   const [ready, setReady] = useState(false);
   const [edited, setEdited] = useState(false);
+  const gate = useTrendGate(m);
+  const [linked, setLinked] = useState('');
   const held = useHeld(m === 'IN' ? 'india' : 'us');
   useEffect(() => {
     try {
       let p; try { p = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { p = {}; } const sp = new URLSearchParams(window.location.search);
       const mk = (sp.get('market') || p.m || 'IN').toUpperCase(); setM(mk === 'US' ? 'US' : 'IN');
       if (SHOW.some((x) => x.id === p.show)) setShow(p.show); if (SORT.some((x) => x.id === p.sort)) setSort(p.sort); if (typeof p.small === 'boolean') setSmall(p.small);
-      const t = sp.get('ticker'); if (t) { setQ(t.toUpperCase()); setOpen(t.toUpperCase()); }
+      const t = sp.get('ticker'); if (t) { setLinked(t.toUpperCase()); setQ(t.toUpperCase()); setOpen(t.toUpperCase()); }
     } catch { /* defaults */ }
     setReady(true);
   }, []);
   useEffect(() => { if (ready && edited) try { localStorage.setItem(LS, JSON.stringify({ m, show, sort, small })); } catch { /* full */ } }, [ready, edited, m, show, sort, small]);
-  useEffect(() => { setN(30); }, [m, show, sort, small, mine, q]);
+  useEffect(() => { setN(30); }, [m, show, sort, small, mine, q, gate.enabled]);
   const load = useCallback((mk: LibMarket) => {
     setErr('');
     fetch(`/api/v1/company-library?market=${mk}`, { signal: AbortSignal.timeout(45_000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
@@ -129,11 +132,13 @@ export default function CompanyLibrary({ onUpload }: { onUpload?: () => void }) 
   }, []);
   const cur = data[m];
   useEffect(() => { if (ready && !cur) load(m); }, [ready, m, cur, load]);
-  const all = useMemo(() => cur?.rows || [], [cur]);
+  const unfiltered = useMemo(() => cur?.rows || [], [cur]);
+  const symbols = useMemo(() => unfiltered.map(e=>e.t), [unfiltered]);
+  const all = useMemo(() => unfiltered.filter(e=>linked ? e.t===linked : gate.pass(e.t)), [unfiltered, linked, gate.pass]);
   const count = useMemo(() => { const o = {} as Record<LibShow, number>; for (const s of SHOW) o[s.id] = pickLibrary(all, { show: s.id, sort: 'new', smallMid: small, market: m }).length; return o; }, [all, small, m]);
   const rows = useMemo(() => pickLibrary(all, { q, show, sort, smallMid: small, market: m, only: mine ? held : null }), [all, q, show, sort, small, m, mine, held]);
   useAskScope(m,rows,open&&rows.some(e=>e.t===open)?open:undefined,cur?{
-    label:['Company Library',q.trim()||show,!q.trim()&&small?'Small + mid':'',mine?'Only held':'',sort].filter(Boolean).join(' · '),
+    label:['Company Library',q.trim()||show,!linked&&gate.enabled?'Above 200 EMA':'',!q.trim()&&small?'Small + mid':'',mine?'Only held':'',sort].filter(Boolean).join(' · '),
     asOf:cur.builtAt
   }:null);
   const toggle = (t: string) => setOpen((o) => (o === t ? null : t));
@@ -143,10 +148,12 @@ export default function CompanyLibrary({ onUpload }: { onUpload?: () => void }) 
     <div data-testid="company-library">
       <p style={{ margin: '0 0 12px', color: C.dim, fontSize: 14, lineHeight: 1.5, maxWidth: 900 }}>What each company says about its own growth, with its exact words and the document. Use it to see who has started to promise more than it delivers today, and to check the source before you trust a figure.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-        {(['IN', 'US'] as LibMarket[]).map((x) => <button key={x} type="button" style={btn(m === x)} onClick={() => { setEdited(true); setM(x); setOpen(null); }}>{x === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>)}
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, industry or words it said (defence, exports…)" aria-label="Search the library"
+        {(['IN', 'US'] as LibMarket[]).map((x) => <button key={x} type="button" style={btn(m === x)} onClick={() => { setEdited(true); setM(x); setLinked(''); setOpen(null); }}>{x === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>)}
+        <input value={q} onChange={(e) => {setLinked(''); setQ(e.target.value)}} placeholder="Company, industry or words it said (defence, exports…)" aria-label="Search the library"
           style={{ flex: '1 1 240px', minWidth: 0, fontSize: 16, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.line2}`, background: C.bg2, color: C.text }} />
       </div>
+      <TrendControl gate={gate} symbols={symbols}/>
+      {linked && <p style={{ color: C.dim, fontSize: 13 }}>Linked company · EMA filter paused. <button type="button" style={btn(false)} onClick={()=>{setLinked('');setQ('');setOpen(null)}}>Return to list</button></p>}
       <PhoneFold label="Filters and order" note={`${SHOW.find((x) => x.id === show)?.w} · ${SORT.find((x) => x.id === sort)?.w}`}>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
           {SHOW.map((s) => <button key={s.id} type="button" title={s.tip} style={btn(show === s.id)} onClick={() => {setEdited(true); setShow(s.id);}}>{s.w}{cur ? ` ${count[s.id]}` : ''}</button>)}
@@ -157,10 +164,10 @@ export default function CompanyLibrary({ onUpload }: { onUpload?: () => void }) 
       </PhoneFold>
       {err && <p style={{ color: C.amber }}>The library could not be read ({err}). <button type="button" style={btn(false)} onClick={() => load(m)}>Try again</button></p>}
       {!cur && !err && <p style={{ color: C.dim }}>Loading the library…</p>}
-      {cur && <>
+      {cur && (linked || !gate.enabled || gate.data) && <>
         <p style={{ color: C.dim, fontSize: 13, margin: '0 0 10px' }}>{rows.length} {rows.length === 1 ? 'company' : 'companies'}{q.trim() ? ` found for “${q.trim()}” (all sizes)` : ''} · {cur.documents.toLocaleString('en-GB')} documents held · read {new Date(cur.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{cur.stockDataAt ? ` · growth now from stock data of ${new Date(cur.stockDataAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}</p>
         {cur.missing.length > 0 && <p style={{ color: C.amber, fontSize: 13.5 }}>⚠ Not read this time: {cur.missing.join(', ')}. The list is incomplete. <button type="button" style={btn(false)} onClick={() => load(m)}>Read again</button></p>}
-        {rows.length === 0 && <div style={{ padding: 24, border: `1px solid ${C.line}`, borderRadius: 10, color: C.dim }}>{q.trim() ? `Nothing in the library for “${q.trim()}”. ` : 'No company passes these filters. '}{onUpload && <button type="button" style={btn(false)} onClick={onUpload}>Add a document yourself</button>}</div>}
+        {rows.length === 0 && <div style={{ padding: 24, border: `1px solid ${C.line}`, borderRadius: 10, color: C.dim }}>{q.trim() ? `No match for “${q.trim()}” with these filters. ` : 'No company passes these filters. '}{onUpload && <button type="button" style={btn(false)} onClick={onUpload}>Add a document yourself</button>}</div>}
         {rows.length > 0 && (phone ? (
           <div style={{ display: 'grid', gap: 10 }}>{rows.slice(0, n).map((e) => (
             <article key={e.t} style={{ background: C.bg, border: `1px solid ${C.line}`, borderRadius: 10, padding: 12, fontSize: 14, color: C.text2, minWidth: 0 }}>

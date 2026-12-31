@@ -1,0 +1,130 @@
+// Production Command Center with local, synthetic responses. Run from frontend.
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright-core');
+const {build}=require('esbuild');
+
+async function run(){
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+   import {createRoot} from 'react-dom/client';
+   import CommandCenter from './src/components/command-center/CommandCenter';
+   import {patterns} from './src/lib/patterns';
+   window.names=patterns;
+   createRoot(document.querySelector('main')).render(<CommandCenter/>);`},
+   bundle:true,jsx:'automatic',write:false,platform:'browser',define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},
+   plugins:[{name:'navigation',setup(b){
+    b.onResolve({filter:/^next\/navigation$/},()=>({path:'nav',namespace:'mock'}));
+    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const useSearchParams=()=>new URLSearchParams(location.search),usePathname=()=>location.pathname,useRouter=()=>({});'}));
+   }}]
+ });
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
+ try{
+  for(const [market,width] of [['IN',390],['US',1366]]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   page.setDefaultTimeout(15000);
+   const errors=[],calls=[];
+   page.on('pageerror',e=>errors.push(String(e)));
+   const rows=['ABC','XYZ'].map(t=>({t,n:t+' Steel',sec:'Steel',ind:'Steel',px:50,chg:2,ema200:55,ema50:54,rsR:65,twSt:2,revQYoY:7}));
+   const list={market,selected:'ABC',symbols:['ABC','XYZ'],from:'/portfolio',label:'Fixture',scroll:0,at:Date.now()};
+   await page.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url());
+    if(req.isNavigationRequest())return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><style>body{font:14px Arial;--mc-bg-1:#eff4fa;--mc-border-2:#b8c5cc;--mc-text-3:#425261;--mc-text-1:#192432;--mc-accent:#007e77}</style><small>Controlled example · synthetic data</small><main></main>'});
+    if(u.pathname.endsWith('/results-trend'))return route.fulfill({json:{market,at:'2026-11-02T00:00:00Z',rows:[['ABC',50,55],['XYZ',50,40]]}});
+    if(u.pathname.endsWith('/selection'))return route.fulfill({json:list});
+    if(u.pathname.endsWith('/stock-screener'))return route.fulfill({json:{ok:true,market,rows,builtAt:'2026-11-02T00:00:00Z'}});
+    if(u.pathname.endsWith('/results-calls')){
+     const ticker=u.searchParams.get('ticker');
+     calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
+     const entries=[
+       {kind:'Reported',speaker:'CFO',topic:'Profitability',text:'EBITDA grew by 29% in the September quarter.',ids:[],stages:[]},
+       {kind:'Reported',speaker:'CEO',topic:'Execution',text:'We commissioned the East plant.',ids:[4],stages:[3]},
+       {kind:'Risk',speaker:'CEO',topic:'Execution',text:'A contract worth USD 5 million was cancelled.',ids:[],stages:[]},
+       {kind:'Outlook',speaker:'CFO',topic:'Execution',text:'We expect 12% sales growth.',ids:[],stages:[]}
+     ];
+     if(ticker==='TEST'){
+      const claims=[
+       {kind:'Reported',speaker:'CFO',topic:'Profitability',text:'PAT increased by 117% YoY.',ids:[],stages:[]},
+       {kind:'Outlook',speaker:'CEO',topic:'Sales',text:'We expect FY27 growth above 30%, and US exports are growing rapidly.',ids:[10],stages:[]},
+       {kind:'Outlook',speaker:'CEO',topic:'Sales',text:'If orders continue, FY28 could grow above 30%.',ids:[],stages:[]}
+      ];
+      return route.fulfill({json:{market,ticker,warnings:[],result:{t:ticker,tier:'STRONG',q:'Q2 FY27',fd:'2026-10-28',pts:78,pg:114.3},documents:[
+       {day:'2026-10',kind:'TRANSCRIPT',url:'https://example.test/oct',scan:{entries:claims,lines:3,limited:false},excerptOnly:true},
+       {day:'2026-10-29',kind:'TRANSCRIPT',url:'https://example.test/other',periodMismatch:true,scan:{entries:[],lines:5,limited:false},excerptOnly:true}
+      ]}});
+     }
+     const documents=ticker==='ABC'?[{day:'2026-10-15',kind:'TRANSCRIPT',url:'https://example.test/abc',scan:{entries,lines:4,limited:false},excerptOnly:true,canRead:false}]:[];
+     return route.fulfill({json:{market,ticker,warnings:[],documents}});
+    }
+    return route.fulfill({status:404,json:{ok:false}});
+   });
+   await page.goto('http://localhost/command-center?chartList=00000000-0000-0000-0000-000000000001');
+   await page.addScriptTag({content:bundle.outputFiles[0].text});
+   const toggle=page.locator('.mc-cc-nav button[aria-controls="mc-cc-calls"]');
+   await page.locator('.mc-cc-detail-toggle').waitFor();
+   assert.equal(await toggle.count(),1,'Call review must be available in stock navigation');
+   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+   assert.deepEqual(calls,[]);
+   const gate=page.getByRole('checkbox',{name:/Above 200 EMA/i});
+   const listRows=page.locator('.mc-cc-list [data-i]');
+   await listRows.first().waitFor();
+   assert(await gate.isChecked());
+   assert.equal(await listRows.count(),1);
+   assert.match(await listRows.first().innerText(),/XYZ/);
+   await gate.uncheck();
+   await listRows.nth(1).waitFor();
+   assert.equal(await listRows.count(),2);
+   await gate.check();
+   await toggle.focus();await page.keyboard.press('Enter');
+   const panel=page.getByRole('region',{name:'ABC call and transformations'});
+   await panel.getByText(/1 of 15 transformation patterns/).waitFor();
+   assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+   assert.equal(await page.locator('.mc-cc-detail-toggle').getAttribute('aria-expanded'),'false');
+   const copy=await panel.innerText();
+   for(const expected of ['No current graded result','EBITDA grew by 29%','CFO','September quarter','cancelled','12%','Retained excerpts only'])assert(copy.includes(expected),expected);
+   const checks=panel.getByRole('list',{name:'Transformation patterns'});
+   const names=await page.evaluate(()=>window.names);
+   assert.equal(await checks.getByRole('listitem').count(),15);
+   const labels=await checks.innerText();
+   for(const name of names)assert(labels.includes(name),name);
+   assert.equal(await checks.getByText('No match in excerpts',{exact:true}).count(),14);
+   const match=checks.locator('summary').filter({hasText:'Capacity inflection'});
+   await match.focus();await page.keyboard.press('Enter');
+   assert.match(await checks.innerText(),/commissioned the East plant/);
+   assert.match(await checks.innerText(),/Facility ready/);
+   assert.match(await checks.innerText(),/Verify next/);
+   assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth&&el.getBoundingClientRect().right<=innerWidth),'panel must fit');
+   if(process.env.MC_SCREENSHOTS)await panel.screenshot({path:process.env.MC_SCREENSHOTS+'/command-call-'+width+'.png'});
+   await page.getByText('Next ›',{exact:true}).click();
+   const other=page.getByRole('region',{name:'XYZ call and transformations'});
+   await other.getByText(/No indexed call/).waitFor();
+   assert.doesNotMatch(await other.innerText(),/East plant|29%|0 of 15/);
+   assert.equal(await other.getByText('Unavailable',{exact:true}).count(),15);
+   assert.deepEqual(calls,[['GET','1',market,'ABC'],['GET','1',market,'XYZ']]);
+   await toggle.click();
+   assert.equal(await other.count(),0);
+   const launch=async params=>{
+    await page.goto('http://localhost/command-center?view=calls&'+params);
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+   };
+   const saved=await page.evaluate(()=>localStorage.getItem('mc:command-center:v1'));
+   assert(saved);
+   await launch('market='+market+'&ticker=TEST');
+   const direct=page.getByRole('region',{name:'TEST call and transformations'});
+   await direct.getByText('Lead · verify',{exact:true}).waitFor();
+   const text=await direct.innerText();
+   for(const expected of ['month only, no exact filing date','comparison unverified','114.3%','117%','FY27 growth above 30%','If orders continue, FY28','Export inflection','no delivery points','Incomplete scan'])assert(text.includes(expected),expected);
+   assert.doesNotMatch(text,/Predates latest result/);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('mc:command-center:v1')),saved);
+   if(process.env.MC_SCREENSHOTS)await direct.screenshot({path:process.env.MC_SCREENSHOTS+'/command-growth-'+width+'.png'});
+   await direct.getByText('Call · 2026-10-29',{exact:true}).click();
+   assert.match(await direct.innerText(),/different reporting period/);
+   assert.doesNotMatch(await direct.innerText(),/0 of 15|comparison unverified|117%/);
+   await launch('market=IN&ticker=TEST&exchange=BSE');
+   await page.getByRole('alert').waitFor();
+   assert.equal(calls.length,3,'unsupported venue must not load NSE data');
+   assert.deepEqual(errors,[]);
+   console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
+   await page.close();
+  }
+ }finally{await browser.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1});

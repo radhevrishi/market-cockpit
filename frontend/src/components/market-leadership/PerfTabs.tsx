@@ -77,13 +77,14 @@ function Spark({ v }: { v: number[] }) {
 }
 
 /** The best companies of one theme, compact — used by the radar and the theme list. */
-export function BestCompanies({ th, m, max = 5 }: { th: ThemePerf | undefined; m: Market; max?: number }) {
+export function BestCompanies({ th, m, max = 5, pass = ()=>true }: { pass?:(ticker:string)=>boolean; th: ThemePerf | undefined; m: Market; max?: number }) {
   const held = useHeld(m);
   if (!th) return <div style={{ fontSize: 12.5, color: T.faint }}>Companies loading…</div>;
+  if (th.best.length && !th.best.some(x=>pass(x.t))) return <div>No top companies match the EMA filter.</div>;
   if (!th.best.length) return <div style={{ fontSize: 12.5, color: T.faint }}>None of the theme&apos;s {th.n} companies are in the stock-screener data.</div>;
   return (
     <div style={{ display: 'grid', gap: 3 }}>
-      {th.best.slice(0, max).map((x) => (
+      {th.best.filter(x=>pass(x.t)).slice(0, max).map((x) => (
         <div key={x.t} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 8, fontSize: 13, alignItems: 'baseline' }}>
           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <Link href={chartHref(x.t, m)} style={{ color: T.text, fontWeight: 900, textDecoration: 'none' }}>{x.t}</Link><HeldDot on={held.has(x.t)} /> <span style={{ color: T.dim }}>{x.n}</span> <span style={{ color: T.faint, fontSize: 11.5 }}>{mcText(x.mc, m)}</span>
@@ -98,7 +99,7 @@ export function BestCompanies({ th, m, max = 5 }: { th: ThemePerf | undefined; m
 const th = { padding: '6px 8px', fontSize: 12, color: T.faint, textAlign: 'right' as const, whiteSpace: 'nowrap' as const, cursor: 'pointer' };
 const td = { padding: '6px 8px', textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums' as const, whiteSpace: 'nowrap' as const };
 
-export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; err: string | null; other?: React.ReactNode }) {
+export function PerformanceTab({ m, d, err, other, pass = ()=>true }: { pass?:(ticker:string)=>boolean; m: Market; d: PP | null; err: string | null; other?: React.ReactNode }) {
   const held = useHeld(m);
   const [sortK, setSortK] = useState<PerfKey>('m1');
   const [direction,setDirection]=useState<'leaders'|'laggards'>('leaders');
@@ -143,7 +144,7 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
           <b style={{ fontSize: 16 }}>Themes — median of their companies</b>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a theme or company (e.g. cyber, CRWD)" style={{ fontSize: 13, padding: '4px 9px', borderRadius: 7, border: `1px solid ${T.border}`, background: 'transparent', color: T.text, minWidth: 260 }} />
           <label style={{fontSize:12}}><input type="checkbox" checked={heldOnly} onChange={e=>{setHeldOnly(e.target.checked);setShowAll(false)}}/> My holdings only</label><span style={{fontSize:12,color:T.faint}}>{themes.length} themes</span>
-          <span style={{ fontSize: 12, color: T.faint }}>Click a theme for every company in it, best first (Stage 2, relative strength, current growth, distance from the high).</span>
+          <span style={{ fontSize: 12, color: T.faint }}>Click a theme for matching companies, best first (Stage 2, relative strength, current growth, distance from the high).</span>
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead><tr><th style={{ ...th, textAlign: 'left' }}>Theme</th><th style={th}>Companies</th>{visibleKeys.map((k) => <th key={k} style={{ ...th, color: sortK === k ? T.accent : T.faint }} onClick={() => setSortK(k)}>{PERF_LABEL[k]}{sortK === k ? (direction==='leaders'?' ▾':' ▴') : ''}</th>)}<th style={{ ...th, textAlign: 'left' }}>Best companies</th></tr></thead>
@@ -153,9 +154,9 @@ export function PerformanceTab({ m, d, err, other }: { m: Market; d: PP | null; 
                 <td style={{ ...td, textAlign: 'left' }}><b>{t.emoji} {t.name}</b> <span style={{ color: T.faint, fontSize: 12 }}>{t.group}</span>{(() => { const k = t.members.filter((x) => held.has(x.t)).length; return k ? <span style={{ fontSize: 11, fontWeight: 900, color: T.accent, marginLeft: 6 }}>● {k} held</span> : null; })()}</td>
                 <td style={td}>{t.found}{t.found < t.n ? <span style={{ color: T.faint }}>/{t.n}</span> : ''}</td>
                 {visibleKeys.map((k) => <td key={k} style={{ ...td, background: heat(t.med[k], SCALE[k]), fontWeight: sortK === k ? 900 : 600 }}>{pc(t.med[k])}</td>)}
-                <td style={{ ...td, textAlign: 'left', fontSize: 13 }}>{t.best.slice(0, 3).map((x) => <span key={x.t} style={{ marginRight: 10 }}><b>{x.t}</b> <span style={{ color: T.faint }}>{x.n.slice(0, 18)}</span></span>)}</td>
+                <td style={{ ...td, textAlign: 'left', fontSize: 13 }}>{t.best.filter(x=>pass(x.t)).slice(0, 3).map((x) => <span key={x.t} style={{ marginRight: 10 }}><b>{x.t}</b> <span style={{ color: T.faint }}>{x.n.slice(0, 18)}</span></span>)}</td>
               </tr>
-              {open === t.id ? <tr><td colSpan={visibleKeys.length + 3} style={{ padding: '6px 10px', background: tint(T.accent, 3) }}><Members rows={t.members} m={m} /></td></tr> : null}
+              {open === t.id ? <tr><td colSpan={visibleKeys.length + 3} style={{ padding: '6px 10px', background: tint(T.accent, 3) }}><Members rows={t.members.filter(x=>pass(x.t))} m={m} /></td></tr> : null}
             </React.Fragment>))}</tbody>
         </table>
         {themes.length>20&&<button type="button" style={{margin:'8px 0',padding:'6px 10px',color:T.accent,border:'1px solid '+T.border,borderRadius:6,background:'transparent'}} onClick={()=>setShowAll(v=>!v)}>{showAll?'Show top 20':`Show all ${themes.length} themes`}</button>}

@@ -86,6 +86,15 @@ const css=`
 .tx .steps>div{background:var(--mc-bg-1);padding:10px;border-radius:8px;font-size:12px}
 .tx .steps b{display:block;font-size:14px;margin:3px 0}
 .tx .story{overflow-wrap:anywhere}
+.tx .review{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:6px;margin-block:8px}
+.tx .review>div{border-left:3px solid var(--mc-border-2);background:var(--mc-bg-1);padding:7px 10px}
+.tx .review b,.tx .review small{display:block}
+.tx .review .attention{border-color:var(--mc-warn,#b65d00)}
+.tx .review .ready{border-color:var(--mc-bullish,#178a65)}
+.tx .review .excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tx .story a{color:var(--mc-info);text-decoration:underline}
+.tx .stats.compact button{flex:0 1 auto;padding:5px 10px;display:inline-flex;gap:6px;align-items:center}
+.tx .stats.compact b{font-size:14px}
 .tx .story strong{font-size:16px}
 .tx .story .source{background:var(--mc-bg-1);padding:10px}
 
@@ -167,24 +176,55 @@ function PeerMap({rows,choose,inspect}:{rows:Item[];choose:(id:number)=>void;ins
 }
 function Brief({a,choose}:{a:Item;choose?:(i:number)=>void}){
  const j=journey(a),{r,x}=a;
- const fact=j.facts[0],source=j.notice?.date===j.event?j.notice:fact?.date===j.event?fact:undefined;
+ const source=j.latestSource;
+ const heading=j.latestKind==='Notice'?'Unconfirmed notice':j.latestKind==='Project'?'Project update':j.latestKind==='Disclosure'?'Disclosure match':j.level;
+ const names=(ids:number[])=>ids.map(id=>patterns[id]).join(' · ');
+ const profit=r.turn==='profit'?'Back to profit':r.turn?'Loss':display(a,'pg');
+ const flags=[...new Set([...a.risks,...j.economics.gaps])];
  return <div className="story">
-  <div className="line"><strong>{j.title}</strong>{a.changed&&<span className="badge good">New disclosure</span>}<span className="badge">{j.level}</span>{j.event&&<small>{j.event}</small>}</div>
-  <Ladder a={a}/>
-  {source&&<div className="source">{source.text} {source.url&&<a href={source.url} target="_blank" rel="noopener noreferrer">Filing ↗</a>}</div>}
-  {x.projects?.map((p,i)=><div key={i} className="source"><b>{p.product} · {p.stage}</b>
-   <div>{[p.amount,p.scale,p.use!=null?'Utilisation '+p.use+'%':'',p.due?'Target '+p.due:'',p.delays?p.delays+' delays':''].filter(Boolean).join(' · ')}</div>
-   <small>{p.source} · {p.first} → {p.date}</small> {p.url&&<a href={p.url} target="_blank" rel="noopener noreferrer">Project source ↗</a>}</div>)}
-  <div className="steps">
-   <div><small>Operations · {r.fd}</small><b>Sales {display(a,'sg')} · profit {display(a,'pg')}</b>Sales acceleration {display(a,'accel')} pp · margin Δ {display(a,'margin')} pp</div>
-   <div><small>Cash and capital</small><b>CFO/PAT {display(a,'cash')} · ROCE {display(a,'roce')}</b>{j.quality?'Both quality thresholds met':r.fin?'Separate financial-sector review':[!finite(x.cash)?'Cash unknown':x.cash>=.8?'Cash passes':'Cash below 0.8×',!finite(x.roce)?'ROCE unknown':x.roce>=15?'ROCE passes':'ROCE below 15%'].join(' · ')}</div>
-   <div><small>Valuation hurdle</small><b>P/E {display(a,'pe')} · {j.hurdle==null?'EPS hurdle unknown':j.hurdle.toFixed(1)+'% EPS CAGR'}</b>For 3× in five years at {j.hurdle!=null?Math.min(30,r.pe!)+'×':'unknown'} exit P/E</div>
+  <div className="line"><strong>{j.title}</strong>{a.changed&&<span className="badge good">New disclosure</span>}
+   {j.after&&<span className="badge bad">After results</span>}</div>
+  <div className="review">
+   <div>
+    <small>{heading} {j.event&&' · '+j.event}</small>
+    <b>{a.filed} independent by filing · {a.count} now</b>
+    {source?<><span className="excerpt">{source.text}</span>{source.url&&<a href={source.url} target="_blank" rel="noopener noreferrer">Original source ↗</a>}</>:<span>{coverage(a)}</span>}
+   </div>
+   <div className={j.economics.pass?'ready':'attention'}>
+    <small>Economics · {j.economics.pass?'Thresholds met':'Check gaps'} · {r.fd}</small>
+    <b>Sales {display(a,'sg')} · Profit {profit}</b>
+    <div>{r.fin?'Separate financial-sector checks':<>CFO/PAT {display(a,'cash')}{finite(x.cash)?'×':''} · ROCE {display(a,'roce')}</>}</div>
+    <div>P/E {display(a,'pe')} · Margin Δ {display(a,'margin')} pp</div>
+    {j.economics.gaps.length>0&&<b>{j.economics.gaps[0]}</b>}
+   </div>
+   <div className={a.risks.length?'attention':''}>
+    <small>Next check</small>
+    {a.risks.length>0&&<span className="badge bad">{a.risks[0]}</span>}
+    <b>{j.follow}</b><small>{j.caveat}</small>
+   </div>
   </div>
-  <div className="line">{a.risks.map(w=><span className="badge bad" key={w}>{w}</span>)}{j.after&&<span className="badge bad">After results</span>}</div>
-  <small>Debt/equity {display(a,'de')} · Forensic {display(a,'forensic')} · Pledge {display(a,'pledge')} · Incremental ROIC requires separate review</small>
-  <div><b>Next check</b> · {j.follow}</div><small>{j.caveat}</small>
+  {j.filedTopics.length>0&&<div>By filing · {names(j.filedTopics)}</div>}
+  {j.laterTopics.length>0&&<div>Later disclosures · {names(j.laterTopics)}</div>}
+  {j.leadTopics.length>0&&<div>Leads only · {names(j.leadTopics)} · no driver points</div>}
+  {flags.length>1&&<div className="line">{flags.slice(1).map(w=><span className="badge bad" key={w}>{w}</span>)}</div>}
+  <details>
+   <summary>Evidence timeline and thresholds · {j.events.length} dated records · {a.checks.length}/11 text checks</summary>
+   <small>Newest first. Project and notice dates can coincide with a disclosure. Only independent disclosure matches count as drivers.</small>
+   {j.events.map((e,i)=><div className="source" key={i}>
+    <b>{e.date} · {e.kind==='Notice'?'Unconfirmed notice':e.kind}</b> · {e.source.source}
+    {a.filing&&<span> · {e.date>a.filing?'After results':e.date===a.filing?'Filing day':'Before results'}</span>}
+    <div>{e.source.text}</div>
+    {e.source.url&&<a target="_blank" rel="noopener noreferrer" href={e.source.url}>Source ↗</a>}
+   </div>)}
+   {j.projects.map((p,i)=><div key={i} className="source"><b>{p.product} · {p.stage}</b>
+    <div>{[p.amount,p.scale,p.use!=null?'Utilisation '+p.use+'%':'',p.due?'Target '+p.due:'',p.delays?p.delays+' delays':''].filter(Boolean).join(' · ')}</div>
+    <small>{p.source} · {p.first} → {p.date}</small> {p.url&&<a href={p.url} target="_blank" rel="noopener noreferrer">Project source ↗</a>}</div>)}
+   <Ladder a={a}/>
+   <div>Sales acceleration {display(a,'accel')} pp · Debt/equity {display(a,'de')} · Forensic {display(a,'forensic')} · Pledge {display(a,'pledge')}</div>
+   <div>Valuation hurdle · {j.hurdle==null?'EPS hurdle unknown':j.hurdle.toFixed(1)+'% EPS CAGR for 3× in five years at '+Math.min(30,r.pe!)+'× exit P/E'}</div>
+   <small>Thresholds require sales growth ≥15%, profit growth ≥20%, CFO/PAT ≥0.8×, ROCE ≥15% and positive P/E ≤50×. Check incremental ROIC separately.</small>
+  </details>
   {choose&&j.topics.length>0&&<div className="line">Find peers {j.topics.map(i=><button key={i} onClick={()=>choose(i)}>{patterns[i]} ↗</button>)}</div>}
-  {!!x.notices?.length&&<details><summary>Notice history · {x.notices.length}</summary>{x.notices.map((n,i)=><div className="source" key={i}>{n.date} · {n.source} · {n.text} {n.url&&<a target="_blank" rel="noopener noreferrer" href={n.url}>Source ↗</a>}</div>)}</details>}
  </div>
 }
 
@@ -229,6 +269,9 @@ const groups:Record<string,(a:Item)=>boolean>={
  'New disclosures':a=>a.changed,
  'Research first':a=>journey(a).priority,
  'Early evidence':a=>journey(a).early,
+ 'Economics pass':a=>journey(a).economics.pass,
+ 'Economic gaps':a=>!journey(a).economics.pass,
+ 'Notice only':a=>journey(a).level==='Notice only',
  '3+ by filing':a=>a.filed>=3,
  'Orders or first sales':a=>a.milestones.some(i=>i===5||i===6),
  'Repeat demand':a=>a.milestones.includes(9)||a.ids.includes(12),
@@ -255,7 +298,8 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  const update=(patch:Partial<Query>)=>{setQ(old=>({...old,...patch}));more(40);open('');say('')};
  const reset=()=>{update(initial);setGroup('All');orderBy('Research order')};
  const toggle=(i:number)=>update({ids:q.ids.includes(i)?q.ids.filter(id=>id!==i):[...q.ids,i]});
- const [data,setData]=useState<ResearchAnswer|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
+ const [response,setData]=useState<(ResearchAnswer&{market:BookMarket})|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
+ const data=response?.market===market?response:null;
  const url='/api/v1/results-transformations';
  useEffect(()=>{
   let checked=Date.now();
@@ -267,8 +311,8 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
  useEffect(()=>{
   const ctrl=new AbortController();
   void reviewGet(url+'?market='+market,ctrl.signal).then(async r=>{
-   const j=await r.json();if(!r.ok||!Array.isArray(j?.rows)||!j.rows.every((row:Research)=>typeof row?.t==='string'&&Array.isArray(row.facts))||!Array.isArray(j.warnings))throw Error(j?.error||'No evidence response.');
-   if(!ctrl.signal.aborted){setData(j);setError('')}
+   const j=await r.json();if(!r.ok||j?.market&&j.market!==market||!Array.isArray(j?.rows)||!j.rows.every((row:Research)=>typeof row?.t==='string'&&Array.isArray(row.facts))||!Array.isArray(j.warnings))throw Error(j?.error||'No evidence response.');
+   if(!ctrl.signal.aborted){setData({...j,market});setError('')}
   }).catch(e=>{if(!ctrl.signal.aborted)setError(String(e.message))});
   return ()=>ctrl.abort();
  },[market,version,attempt]);
@@ -345,7 +389,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
     <div className="tools"><button onClick={save}>Save screen</button><button onClick={restore}>Load saved</button><button onClick={reset}>Reset filters</button></div></div>
   <div className="muted">{all.length} earnings results {gate.enabled?'above EMA 200':'with EMA filter off'} · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated).length+' with dated text':'Checking text'} · {data?.at?.slice(0,10)}. {lastDay?'New disclosures are dated after '+lastDay+'.':''}</div>
   {aligned&&<div className="box">
-   <strong>What clears your screen?</strong> · {matched.length} matches · {matched.filter(a=>a.top).length} top grades · {matched.filter(a=>a.filed>=3).length} with three drivers by filing
+   <strong>Priority review</strong> · {matched.filter(a=>journey(a).economics.pass).length} pass economic checks · {matched.filter(a=>a.filed>=3).length} with three drivers by filing
    <div className="line">{['Research first','Early evidence','Verify execution','Await results','Find the cause','Recheck risk'].map(bucket=>{
     const names=matched.filter(a=>journey(a).bucket===bucket);
     return <details key={bucket}><summary><b>{names.length} {bucket}</b></summary>
@@ -353,11 +397,10 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
       <button onClick={()=>{setMode('Theses');open(a.r.t);more(matched.length);requestAnimationFrame(()=>document.getElementById('thesis-'+a.r.t)?.scrollIntoView({block:'start'}))}}>{a.r.t} · {a.score}/100</button> {journey(a).reasons[0]||journey(a).follow}
      </div>)}</div></details>;
    })}</div>
-   <small>Each match appears once above. The filters below can overlap. A shortlist match is a lead, not necessarily a priority.</small>
+   <small>Each match appears once above. The filters below can overlap.</small>
   </div>}
-  <details><summary>How priority is decided</summary><p>Research first requires three independent drivers by the filing date and all priority checks. Early evidence highlights one or two drivers with a top earnings grade, accelerating growth, margin gains and quality checks. Later disclosures stay separate.</p></details>
   {aligned&&<PeerMap rows={all} choose={id=>{update({...initial,ids:[id]});setGroup('All');setMode('Theses')}} inspect={t=>{update({...initial,q:t});setGroup('All');setMode('Theses');open(t);requestAnimationFrame(()=>document.getElementById('thesis-'+t)?.scrollIntoView({block:'start'}))}}/>}
-  <div className="line stats">{Object.entries(groups).filter(([k,test])=>k===group||k==='All'||pool.some(test)).map(([k,test])=><button key={k} aria-pressed={group===k} onClick={()=>{setGroup(k);more(40);open('')}}><b>{pool.filter(test).length}</b>{k}</button>)}</div>
+  <div className="line stats compact">{Object.entries(groups).filter(([k,test])=>k===group||k==='All'||pool.some(test)).map(([k,test])=><button key={k} aria-pressed={group===k} onClick={()=>{setGroup(k);more(40);open('')}}><b>{pool.filter(test).length}</b>{k}</button>)}</div>
   <div className="box">
    <div className="line"><input type="search" style={{flex:'1 1 220px'}} aria-label="Search companies" placeholder="Ticker, sector, pattern or comma-separated list" value={q.q} onChange={e=>{update({q:e.target.value});if(group==='Shortlist')setGroup('All')}}/>
     <select aria-label="Grade" value={q.tier} onChange={e=>update({tier:e.target.value})}><option value="">All grades</option><option value="Top">Conviction grades</option>{['BLOCKBUSTER','STRONG','MIXED','AVOID'].map(k=><option key={k}>{k}</option>)}</select>
@@ -369,7 +412,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
     <div className="grid">
      <label>Result age<select value={q.days} onChange={e=>update({days:e.target.value})}><option value="">Full season</option>{[7,14,30,60,90].map(d=><option key={d} value={d}>{d} days</option>)}</select></label>
      <label>Reported change<select value={q.signal} onChange={e=>update({signal:e.target.value})}><option value="">Any change</option>{['Margin expanded','Sales accelerated','Guidance raised','Back to profit','Sales + profit growth'].map(k=><option key={k}>{k}</option>)}</select></label>
-     <label>Text coverage<select value={q.coverage} onChange={e=>update({coverage:e.target.value})}><option value="">Any coverage</option><option value="missing">No dated text</option><option value="checked">Read without match</option><option value="undated">Has undated excerpts</option></select></label>
+     <label>Evidence and economics<select value={q.coverage} onChange={e=>update({coverage:e.target.value})}><option value="">Any coverage</option><option value="economic">Economics pass</option><option value="gap">Economic gaps</option><option value="notice">Any notice</option><option value="noticeOnly">Unconfirmed notice only</option><option value="later">Post-result driver</option><option value="missing">No dated text</option><option value="checked">Read without match</option><option value="undated">Has undated excerpts</option></select></label>
      <label>Stage<select value={q.stage} onChange={e=>update({stage:e.target.value})}><option value="">All milestones</option>{stages.map((s,i)=><option key={s} value={i+1}>{i+1} · {s}</option>)}</select></label>
      {ranges.map(k=><label key={k}>{bounds[k]}{k==='mc'?(market==='IN'?' ₹ Cr':' $M'):''}<input type="number" step="any" placeholder="Any" value={q.numbers[k]??''} onChange={e=>update({numbers:{...q.numbers,[k]:e.target.value}})}/></label>)}
     </div><small>Active numeric limits exclude unknown values. Sales Δ compares the latest two YoY growth rates in percentage points.</small>
@@ -387,15 +430,15 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
   </div>
   <details><summary>Evidence, ranking and priority rules</summary>
    <p>Research score out of 100. Driver breadth 25, execution 20, earnings 20, cash conversion and ROCE 15, raised guidance 10, valuation 10. Unknown inputs earn no points. Only dated disclosures count toward drivers. Related labels share credit. The score is a research heuristic.</p>
-   <p>Priority requires a top grade, three independent drivers by filing, sales growth ≥15%, profit growth ≥20%, CFO/PAT ≥0.8, ROCE ≥15%, P/E above zero and ≤50, and no listed flags. Delayed projects, pledge ≥10% or forensic scores below 50 block priority when reported. The result can be empty. Financial companies require separate analysis.</p>
+   <p>Priority requires a top grade, three independent drivers by filing, sales growth ≥15%, profit growth ≥20%, CFO/PAT ≥0.8, ROCE ≥15%, P/E above zero and ≤50, and no listed flags. Delayed projects, pledge ≥10% or forensic scores below 50 block priority when reported. The result can be empty. Financial companies require separate analysis. Early evidence highlights one or two drivers at filing with a top grade, accelerating growth, margin gains and quality checks.</p>
   </details>
-  {aligned&&data&&<div className="line"><b>AI evidence review</b> {data.reviewed} checked · {data.ai?.length??0} suggestions · {data.waiting} pending
+  {aligned&&data&&<details><summary>AI evidence review · {data.reviewed} checked · {data.ai?.length??0} suggestions · {data.waiting} pending</summary>
     {data.eligible>0&&<button onClick={enrich} disabled={busy||!data.configured||data.v!==version}>{busy?'Reviewing…':'Check next '+data.eligible+' with AI'}</button>}
     {data.v!==version&&<button onClick={()=>retry(i=>i+1)}>Refresh evidence</button>}
     <small>{!data.configured?'AI unavailable. ':''}One metered call per click. Covers unmatched dated excerpts from top grades across this market, including hidden companies. Suggestions never change scores.</small>
-  </div>}
+  </details>}
  </>}
- <div className="line"><b aria-live="polite">{matched.length} matches</b>
+ <div className="line"><b aria-live="polite">{matched.length} {matched.length===1?'match':'matches'}</b>
  {!cardsOnly&&<>
   {mode==='Theses'&&<select aria-label="Thesis order" value={order} onChange={e=>orderBy(e.target.value)}>{['Research order','Independent drivers','Newest disclosure','Lowest EPS hurdle','Column order'].map(k=><option key={k}>{k}</option>)}</select>}
   {(mode!=='Theses'||order==='Column order')&&<><select value={q.sort} aria-label="Sort results" onChange={e=>sortBy(e.target.value as Field)}>{columns.map(k=><option key={k} value={k}>{fields[k]}</option>)}</select>
@@ -419,6 +462,8 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
    <div className="tools"><button aria-pressed={selected.includes(a.r.t)} onClick={()=>pick(a.r.t)}>Compare</button><button onClick={()=>open(focus===a.r.t?'':a.r.t)}>{focus===a.r.t?'Close':'Full evidence'}</button></div></div>
   <div className="line">
    <a href={(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(a.r.t)}>Call evidence ↗</a>
+   <a href={'/command-center?'+new URLSearchParams({market,ticker:a.r.t,view:'calls'})}>Chart and call ↗</a>
+   {a.x.url&&<a href={a.x.url} target="_blank" rel="noopener noreferrer">Result filing ↗</a>}
    <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(a.r.t)}>Bets questions ↗</a>
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(a.r.t)}>Commitments ↗</a>
   </div>
