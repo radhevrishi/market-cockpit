@@ -140,7 +140,7 @@ export function inResultWindow(d:CallSource,fd:string,q:string|null){
  const day=d.filedAt.slice(0,10);
  if(!validDay(day)||!validDay(fd))return false;
  const offset=(Date.parse(day)-Date.parse(fd))/86400000;
- if(offset<0)return offset<=-35&&offset>=-220&&d.kind==='TRANSCRIPT';
+ if(offset<0)return offset<=-35&&offset>=-400&&d.kind==='TRANSCRIPT';
  if(offset>30)return false;
  const expected=quarter(q);
  const stated=d.label?.replace(/[-’]/g,' ').match(/\b(?:Q[1-4]\s*(?:FY|CY)\s*'?(?:20)?\d{2}|(?:FY|CY)\s*'?(?:20)?\d{2}\s*Q[1-4])\b/gi)??[];

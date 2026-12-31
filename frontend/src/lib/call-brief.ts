@@ -132,6 +132,10 @@ export function scanCall(raw:string,transcript=true):CallScan{
    kind:risk?'Risk':plan?'Outlook':turn.speaker&&!unsupported?'Reported':'Excerpt'});
  }
  const unique=new Set<Entry>(contrasts.slice(0,2));
+ // Preserve dated management targets and full-year figures even if the
+ // summary already has several more prominent numbers for that topic.
+ for(const h of hits.filter(h=>h.speaker&&/\b(?:Q[1-4]|FY|CY)\s*['’]?(?:20)?\d\d\b/i.test(h.text)&&
+   /\b(?:revenue|sales|EBITDA|PAT|profit after tax)\b/i.test(h.text)&&figure.test(h.text)).slice(0,18))unique.add(h);
  if(!hits.length&&hints.size)for(const e of hints.values())unique.add({...e,ids:[]});
  const ordered=hits.sort((a,b)=>(b.text.match(/\d+\s*%/g)?.length??0)-(a.text.match(/\d+\s*%/g)?.length??0));
  // Reserve a source for each matched pattern and milestone. Repeated metrics

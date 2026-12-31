@@ -4,121 +4,29 @@ import {matchesSource} from '@/lib/call-source';
 import {scanCall,type IssuerBrief} from '@/lib/call-brief';
 import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
-import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
+import {callIssuer,validDay,activeLedger,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
 import {documentQuality,usefulScan,retainedText,retainedScans,scanStoredText,type Recovered} from '@/lib/call-retained';
-import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes,reviewedSignals,verifiedDay,relatedDisclosure,reviewedFiling,reviewedLedger} from '@/lib/verified-call-sources';
-import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
+import {reviewedNotes,reviewedSignals,relatedDisclosure,reviewedFiling,reviewedLedger} from '@/lib/verified-call-sources';
+
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
 import {kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
-import {ledgers} from '@/lib/call-ledger-reader';
+
 
 import {reviewCall,type Commitment,type Document} from '@/lib/call-review';
-import {filingPdf,readVoice,transcriptLines,exchangePdf,type Annual} from '@/lib/call-evidence';
-import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
-import type {GuidanceDocIndex,GuidanceExtractResult} from '@/lib/guidance-docs-types';
+import {readVoice,transcriptLines,exchangePdf,type Annual} from '@/lib/call-evidence';
+import {decodeText,docKey,type StoredDoc} from '@/lib/guidance-docs-store';
+import type {GuidanceExtractResult} from '@/lib/guidance-docs-types';
 import {symbolKey} from '@/lib/transformation-rank';
 import {yieldToServer} from '@/lib/screener/yield';
 export const dynamic='force-dynamic';
 export const maxDuration=120;
 
-type CallBook={market:BookMarket;rows:{t:string}[]};
-const issuer=(m:BookMarket,t:string)=>callIssuer(m,t);
-type Filing={symbol:string;day:string;url:string;title:string;detail:string};
-type FeedRow={symbol:string;subject:string;detail?:string;company_name?:string;filing_datetime:string;attachment_urls:string[]};
-// Cache only public exchange pointers, never results, account data or raw feed blobs.
-let feedCache:{until:number;task:Promise<CallSource[]>}|undefined;
-function feedCalls(today:string){
- if(feedCache&&Date.now()<feedCache.until)return feedCache.task;
- const task=(async()=>{
-  const keys=['corp-filings:v1:latest',CONCALL_FEED_KEY(30),CONCALL_FEED_LASTGOOD_KEY];
-  const found:CallSource[]=[];
-  for(const key of keys){
-   const f=await kvGet<{filings:FeedRow[]}>(key).catch(()=>null);
-   if(!Array.isArray(f?.filings))continue;
-   for(let i=0;i<f.filings.length;i++){
-    if(i&&i%1000===0)await yieldToServer();
-    const x=f.filings[i];
-    if(!x?.symbol||!Array.isArray(x.attachment_urls)||!/transcript/i.test(x.subject+' '+x.detail))continue;
-    for(const url of x.attachment_urls){
-     const d=archivedCall('IN',{ticker:x.symbol,title:x.subject,detail:x.detail,company:x.company_name,
-       date:x.filing_datetime,url},today);
-     if(d){found.push(d);break;}
-    }
-   }
-   if(key===CONCALL_FEED_KEY(30)&&f.filings.length)break;
-  }
-  return distinctCalls('IN',found);
- })();
- feedCache={until:Date.now()+5*60000,task};
- task.catch(()=>{if(feedCache?.task===task)feedCache=undefined;});
- return task;
-}
-
-async function exchangeCalls(book:CallBook,today:string,warning:Set<string>){
- if(book.market!=='IN')return [];
- const wanted=new Set(book.rows.map(r=>issuer('IN',r.t)));
- const entries:CallSource[]=[];
- const feed=feedCalls(today).catch(()=>{warning.add('Cached exchange feed unavailable.');return []});
- try{
-  const {dbQuery}=await import('@/lib/db');
-  const files=await dbQuery<Filing>(`
-   SELECT symbol,to_char(d,'YYYY-MM-DD') AS day,url,title,text AS detail FROM filing_archive
-   WHERE market='IN' AND d BETWEEN current_date-365 AND current_date AND symbol=ANY($1::text[])
-   AND url IS NOT NULL AND concat_ws(' ',title,text) ~* 'transcript'
-   ORDER BY d DESC,id LIMIT 12000`,[archiveSymbols('IN',book.rows.map(r=>r.t))]);
-  if(files.length===12000)warning.add('Exchange archive reached its disclosure limit. Earlier calls may be missing.');
-  let start=performance.now();
-  for(const f of files){
-   if(performance.now()-start>10){await yieldToServer();start=performance.now()}
-   const d=archivedCall('IN',{ticker:f.symbol,date:f.day,url:f.url,title:f.title,detail:f.detail},today);
-   if(d)entries.push(d);
-  }
- }catch{warning.add('Exchange archive unavailable. Retry for additional transcripts.');}
- for(const row of verifiedCallSources){
-  if(!wanted.has(issuer('IN',row.ticker)))continue;
-  const d=manifestCall(row,today);
-  if(d)entries.push(d);
- }
- return [...entries,...await feed].filter(d=>wanted.has(callIssuer('IN',d.ticker)));
-}
-
-async function measured<T>(name:string,task:Promise<T>,timing?:string[]){
- const start=performance.now();
- try{return await task}finally{timing?.push(name+';dur='+Math.round(performance.now()-start))}
-}
-async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Commitment[]>,timing?:string[]){
- const market=book.market,today=new Date().toISOString().slice(0,10);
- const wanted=new Set(book.rows.map(r=>issuer(market,r.t)));
- const [index,history,files]=await Promise.all([
-  measured('index',kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),timing),
-  measured('ledgers',ledgers(book,today,warning,records,{timing}),timing),
-  measured('filings',exchangeCalls(book,today,warning),timing)
- ]);
- if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
- const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&
-   wanted.has(callIssuer(market,d.ticker))&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&
-   validDay(d.filedAt.slice(0,10))&&Date.parse(d.filedAt)<=Date.now()&&/^https?:\/\//i.test(d.url))
-   .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url}));
- const all=[...entries,...history,...files].filter(d=>market!=='IN'||!pdfAliases(d.url).some(isCallNotice));
- // A record keyed by the call date can otherwise displace the dated exchange PDF.
- return distinctCalls(market,market==='IN'?all.filter(d=>{
-  const published=verifiedDay(callIssuer(market,d.ticker),d.url);
-  return !published||d.kind!=='TRANSCRIPT'||published===d.filedAt.slice(0,10);
- }):all);
-}
-
-function publicEvidence(m:BookMarket,d:CallSource):Recovered|undefined{
- if(m==='IN'&&d.kind==='TRANSCRIPT')for(const url of pdfAliases(d.url)){
-  const item=verifiedEvidence(callIssuer(m,d.ticker),d.filedAt.slice(0,10),url);
-  if(usefulScan(item?.scan))return item;
- }
- return undefined;
-}
-
+import {sources,publicEvidence,measured} from '@/lib/call-sources-server';
+const issuer=callIssuer;
 async function recoveredPdf(m:BookMarket,d:CallSource){
  const reviewed=publicEvidence(m,d);
  if(reviewed)return reviewed;
@@ -128,7 +36,8 @@ async function recoveredPdf(m:BookMarket,d:CallSource){
 
 async function issuerBrief(m:BookMarket,ticker:string){
  const warning=new Set<string>();
- const [book,sorted]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:[{t:ticker}]},warning)]);
+ const records=new Map<string,Commitment[]>();
+ const [book,sorted]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:[{t:ticker}]},warning,records)]);
  if(!book)warning.add('Results currently unavailable.');
  const r=book?.rows.find(x=>x.t===ticker);
  const calls=sorted.filter(x=>x.kind==='TRANSCRIPT').sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
@@ -178,7 +87,11 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const old=same<0?undefined:documents.splice(same,1)[0];
   documents.unshift(old?.scan.entries.length?{...release,scan:old.scan}:release);
  }
- const body:IssuerBrief={market:m,ticker,documents,ledger:m==='IN'&&r?reviewedLedger(ticker,r.fd,r.q):undefined,warnings:[...warning],result:r?listItem(r):undefined};
+ // Use the same evidence and revision rules as the ranking, even when
+ // Command Center opens directly and the market cache is still cold.
+ const call=book&&r?(await build({...book,rows:[r]},[],sorted,records)).rows[0]:undefined;
+ const ledger=call?{checks:call.checks,pending:call.pending,comparisons:call.comparisons}:undefined;
+ const body:IssuerBrief={market:m,ticker,documents,ledger,warnings:[...warning],result:r?listItem(r):undefined};
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
 }
 
@@ -193,7 +106,7 @@ async function indexedCalls(market:BookMarket,docs:StoredDoc[]){
   return docs.filter(d=>ids.has(d.docId));
  }catch{return docs}
 }
-async function build(book:BookAnswer,timing:string[]){
+async function build(book:BookAnswer,timing:string[],found?:CallSource[],records=new Map<string,Commitment[]>()){
  let stage=performance.now();
  function mark(name:string){
   const now=performance.now();
@@ -201,8 +114,7 @@ async function build(book:BookAnswer,timing:string[]){
   stage=now;
  }
  const market=book.market,warning=new Set<string>();
- const records=new Map<string,Commitment[]>();
- const entries=await sources(book,warning,records,timing);
+ const entries=found??await sources(book,warning,records,timing);
  mark('discovery');
  const results=new Map(book.rows.map(r=>[issuer(market,r.t),r]));
  const identity=new Map<string,CallSource>();
@@ -233,7 +145,7 @@ async function build(book:BookAnswer,timing:string[]){
   if(!inResultWindow(d,fd,r.q||null))continue;
   const list=selected.get(t)??[];
   if(list.filter(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000).length>=3||
-    (day<fd&&list.filter(x=>x.day<fd).length>=6))continue;
+    (day<fd&&list.filter(x=>x.day<fd).length>=12))continue;
   identity.set(d.docId,d);list.push(doc);keys.set(d.docId,doc);selected.set(t,list);
  }
  async function batch<T>(ids:string[],key:(id:string)=>string,apply:(id:string,v:T)=>void,limit=75){
@@ -284,6 +196,7 @@ async function build(book:BookAnswer,timing:string[]){
    const scan=usefulScan(d.callScan)?d.callScan:cached?.scan;
    if(usefulScan(scan))freshScans.add(id);
    else pending.push({...d,text:undefined,textGz:undefined});
+   doc.statements=scan?.entries;
    doc.voice=d.callVoice??(cached?cached.voice:raw?readVoice(raw):undefined);
    doc.lines=[...transcriptLines(text),...((scan??d.callScan)?.entries??[]).map(x=>x.text),...(doc.lines??[])];
   }catch{warning.add('Some transcript passages could not be read.')}
@@ -298,6 +211,7 @@ async function build(book:BookAnswer,timing:string[]){
   function applyPdf(id:string,item:Recovered){
    const d=keys.get(id)!;
    if(excluded.has(d)||!Array.isArray(item.lines)||freshScans.has(id)&&!usefulScan(item.scan))return;
+   if(usefulScan(item.scan))d.statements=item.scan?.entries;
    d.voice=usefulScan(item.scan)?item.voice??d.voice:d.voice??item.voice;d.lines=[...item.lines,...(item.scan?.entries??[]).map(x=>x.text),...(d.lines??[])];d.recovered=usefulScan(item.scan);
   }
   const variants=new Map(calls.map(id=>[id,recoveryKeys(market,identity.get(id)!)]));
@@ -337,6 +251,7 @@ async function build(book:BookAnswer,timing:string[]){
    const retained=await retainedScans(market,available.slice(i,i+16),warning);
    for(const [id,{scan,voice}] of retained){
     const doc=keys.get(id)!;
+    doc.statements=scan.entries;
     doc.voice??=voice;
     doc.lines=[...scan.entries.map(e=>e.text),...(doc.lines??[])];
     freshScans.add(id);

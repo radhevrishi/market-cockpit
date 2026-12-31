@@ -103,12 +103,13 @@ function NumberCell({a,i}:{a:CallRow;i:number}){
 }
 function delivery(a:CallRow){
  const p=promiseSummary(a);
- if(a.checks?.length)return <>{a.checks.map(c=><div key={c.metric+c.period} style={{paddingBlock:4}}>
+ if(a.checks?.length||a.comparisons?.length)return <>{(a.checks??[]).map(c=><div key={c.metric+c.period} style={{paddingBlock:4}}>
   <b>{c.metric} · {c.verdict}</b>
   <div>{c.period} · <a href={c.before.url+'#page='+c.before.page} onClick={e=>e.stopPropagation()} target="_blank" rel="noopener noreferrer">{c.goal} target ↗</a>
    {' → '}<a href={c.after.url+'#page='+c.after.page} onClick={e=>e.stopPropagation()} target="_blank" rel="noopener noreferrer">{c.reported} actual ↗</a></div>
- </div>)}{a.comparisons?.map(c=><div key={c.day}>{c.period} sales · {c.val}% target → {a.now}% actual</div>)}</>;
- if(p.matched)return <><b>{p.label}</b>{a.comparisons.map(t=><div key={t.day}><a onClick={e=>e.stopPropagation()} href={t.url} target="_blank" rel="noopener noreferrer">{t.day} ↗</a> · {t.period} · {signed(t.val)}% vs {signed(a.now)}% actual · {signed(t.diff)} pp</div>)}{!a.comparisons.length&&a.parts[4].notes.join(' · ')}</>;
+ </div>)} {a.comparisons?.map(c=><div key={c.metric+c.period} style={{paddingBlock:4}}><b>{c.metric} · {c.met?'Met':'Missed'}</b>
+  <div>{c.period} · <a href={c.url} onClick={e=>e.stopPropagation()} target="_blank" rel="noopener noreferrer">{c.goal} target ↗</a> → {c.reported} actual</div></div>)}</>;
+ if(p.matched)return <><b>{p.label}</b>{a.parts[4].notes.join(' · ')}</>;
  const {guidance}=p;
  if(!p.item&&guidance)return <><b>Outlook to verify · Unscored</b><div>{guidance}</div>
   {a.guidanceSource&&<a href={a.guidanceSource} onClick={e=>e.stopPropagation()} target="_blank" rel="noopener noreferrer">Call page ↗</a>}
@@ -163,14 +164,13 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
    {!r.fin&&r.cash!=null&&<section><small>{r.salesEvidence?'Annual cash flow / net profit':'Cash flow / net profit'}</small><b>{r.cash}×</b>{r.cash<.8&&!r.salesEvidence&&<span>Check cash conversion</span>}</section>}
   </div>
   <CallScoreBasis a={a} r={r} market={market}/>
-  <DeliveryReview checks={a.checks} pending={a.pending}/>
+  <DeliveryReview checks={a.checks} pending={a.pending} comparisons={a.comparisons}/>
   {!promises&&<CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>}
   <details key={'targets'+promises} open={promises}>
   <summary>Promises and guidance · {summary}</summary>
   {!a.checks?.length&&!a.pending?.length&&!a.targetsOnFile.length&&!a.parts[4].available&&!a.context[1]&&!a.guide&&!a.guidanceFigures?.length&&!a.promises.length&&!a.comparisons?.length&&<p>No comparable targets on file. Read the outlook in the selected disclosure.</p>}
   {!!a.parts[4].available&&!a.checks?.length&&!a.comparisons?.length&&<p><b>Graded comparison</b> · {a.parts[4].notes.join(' · ')}</p>}
   {a.guidanceFigures?.map((g,i)=><p key={'guide'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} · {g.status} · {g.text}</p>)}
-  {a.comparisons?.map((g,i)=><p key={'target'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} sales YoY · target midpoint {signed(g.val)}% vs reported {signed(a.now)}% · {signed(g.diff)} pp</p>)}
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
   {guidance&&<p><b>Guidance on file</b> · {guidance} {a.guidanceSource&&<a href={a.guidanceSource} target="_blank" rel="noopener noreferrer">Call source ↗</a>}</p>}
   {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>
@@ -282,7 +282,14 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
   });
  },[current,rows,held,min,top,query,isNew,includeAll,comparable]);
  const candidates=useMemo(()=>pool.filter(x=>x.flags[group]&&(factor<0||factor===4||x.a.parts[factor].available>0||!!x.a.context?.[factor])),[pool,group,factor]);
- const filtered=useMemo(()=>factor===4&&bucket!=='All evidence'?candidates.filter(x=>x.review.category===bucket):candidates,[candidates,factor,bucket]);
+ function inBucket(x:typeof candidates[number],key:string){
+  const all=[...(x.a.checks??[]),...(x.a.comparisons??[])];
+  if(key==='Missed')return all.some(c=>!c.met);
+  if(key==='Not due')return x.a.pending?.some(d=>d.status==='future');
+  if(key==='Needs confirmation')return x.a.pending?.some(d=>d.status!=='future');
+  return key==='All evidence'||x.review.category===key;
+ }
+ const filtered=useMemo(()=>factor===4&&bucket!=='All evidence'?candidates.filter(x=>inBucket(x,bucket)):candidates,[candidates,factor,bucket]);
  const owned=filtered.filter(x=>x.mine).length;
  const list=useMemo(()=>{
   const val=({r,a,review}:typeof pool[number])=>sort===9?review.weight:sort===0?a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null?a.earned:null:sort===1?a.coverage:sort===2?r.pts:sort===3?Date.parse(r.fd):sort===4?a.delta:a.parts[sort-5]?.available?a.parts[sort-5].points:null;
@@ -292,6 +299,9 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
   });
   return twenty?sorted.slice(0,20):sorted;
  },[filtered,sort,asc,owns,held,twenty]);
+ const verified=list.flatMap(({a})=>[...(a.checks??[]),...(a.comparisons??[])]);
+ const awaiting=list.flatMap(({a})=>a.pending??[]);
+ const future=awaiting.filter(t=>t.status==='future').length;
  const askRows=useMemo(()=>list.map(x=>x.r),[list]);
  const details=useMemo(()=>({label:'Call Review · '+(factor===4?'Promises':sections[group]),asOf:current?.at,
   facts:{qualified:list.filter(x=>['STRONG','BLOCKBUSTER'].includes(x.r.tier)).length,graded:list.length,incomplete:!!error||!!current?.warnings.length,
@@ -360,11 +370,14 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
    <div className="cv-pills" aria-label="Call views">{['Ranking',...names].map((name,i)=><button key={name} aria-pressed={factor===i-1} onClick={()=>switchView(i-1)}>{name}</button>)}</div>
    {factor===4&&<div style={{borderLeft:'3px solid #8760be',padding:'8px 12px',marginBlock:8}}>
     <strong>What did management commit to?</strong>
-    <p style={{marginBlock:5}}>{list.some(x=>x.review.matched)?'Compare guidance with the reported outcome.':'No verified delivery comparison in this selection.'} Each comparison uses the same metric, business and period. Annual goals and conditional plans stay unscored. New targets cannot explain a result already reported.</p>
-    {list.some(x=>x.a.checks?.length>0)&&<p>{list.flatMap(x=>x.a.checks??[]).filter(c=>c.met).length} met · {list.flatMap(x=>x.a.checks??[]).filter(c=>!c.met).length} missed · {list.filter(x=>x.a.checks?.length>0).length} companies with page-linked comparisons</p>}
-    {list.some(x=>x.a.pending?.length>0)&&<p role="status">{list.reduce((n,x)=>n+(x.a.pending?.length??0),0)} earlier targets awaiting verification · Unscored</p>}
-    <div className="cv-pills" style={{flexWrap:'wrap'}}>{['All evidence','Compared','Earlier target','New outlook','Needs evidence'].map(k=><button key={k} aria-pressed={bucket===k} onClick={()=>{setBucket(k);open('');more(40)}}>{k} · {candidates.filter(x=>(k==='All evidence'||x.review.category===k)&&(owns==='All'||held&&x.mine===(owns==='Held'))).length}</button>)}</div>
-    <small>Order starts with assessed outcomes, then earlier targets and new outlook. Source-only items need confirmation. Select a row for the full timeline.</small>
+    <p style={{marginBlock:5}}>{list.some(x=>x.review.matched)?'Compare guidance with the reported outcome.':'No verified delivery comparison in this selection.'} Each comparison uses the same metric, business and period. Annual goals require full-year results. Conditional plans stay unscored. New targets cannot explain a result already reported.</p>
+    <div className="cv-line" role="status" style={{gap:18,marginBlock:8}}>
+     <div><strong>{verified.length} comparisons</strong><br/>{verified.filter(c=>c.met).length} met · {verified.filter(c=>!c.met).length} missed</div>
+     <div><strong>{list.filter(x=>x.a.checks?.length||x.a.comparisons?.length).length} companies</strong><br/>with matched outcomes</div>
+     <div><strong>{awaiting.length} unscored targets</strong><br/>{future} not due · {awaiting.length-future} need confirmation</div>
+    </div>
+    <div className="cv-pills" style={{flexWrap:'wrap'}}>{['All evidence','Compared','Missed','Not due','Needs confirmation','Earlier target','New outlook','Needs evidence'].map(k=><button key={k} aria-pressed={bucket===k} onClick={()=>{setBucket(k);open('');more(40)}}>{k} · {candidates.filter(x=>inBucket(x,k)&&(owns==='All'||held&&x.mine===(owns==='Held'))).length}</button>)}</div>
+    <small>Filters count companies. A company can have a missed target and a future goal. Only matched outcomes count toward the 10 delivery points. Select a row for the full timeline.</small>
    </div>}
    <div style={{overflowX:'auto'}}><div className="cv-scale">{weights.map((w,i)=><button key={i} style={{borderColor:colors[i]}} onClick={()=>switchView(i)}>{names[i]} · {w} pts<b>{list.filter(x=>x.a.parts[i].available>0).length} / {list.length}</b><small>companies scored</small></button>)}</div></div>
    <div className="cv-pills"><small>Sort by</small>{['Call points','Conviction',...names].map((l,i)=>{
@@ -389,15 +402,15 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
     <select aria-label="Order reviews" value={sort} onChange={e=>select(+e.target.value)}>{sorts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
     <button onClick={()=>flip(!asc)}>{asc?'Ascending ↑':'Descending ↓'}</button>
    </div>}
-   {factor>=0&&<small>{['Reported sales growth and next-quarter guidance','Consensus comparisons and guidance revisions','Forward estimates and analyst questions','Quantified statements and management tone','Actual results against prior quarterly targets'][factor]} · {list.filter(x=>x.a.parts[factor].available).length} scored · {list.filter(x=>!x.a.parts[factor].available).length} for follow-up. Follow-up items carry no points.</small>}
+   {factor>=0&&<small>{['Reported sales growth and next-quarter guidance','Consensus comparisons and guidance revisions','Forward estimates and analyst questions','Quantified statements and management tone','Actual results against prior targets'][factor]} · {list.filter(x=>x.a.parts[factor].available).length} scored · {list.filter(x=>!x.a.parts[factor].available).length} for follow-up. Follow-up items carry no points.</small>}
    {comparable&&<small>Same 41 points assessed for every row · Sales acceleration 20 · Analyst language 6 · Management 15</small>}
   <div className="cv-foot"><small aria-live="polite">{list.length} {list.length===1?'company':'companies'} · {list.filter(x=>x.a.hasVoice).length} with speakers · {held?list.filter(x=>x.mine).length+' held':'Holdings unavailable'} · Earned / assessed points · Unscored means no comparable input</small>
   <details><summary>How scoring works</summary>
   <div className="cv-line">{labels.map((l,i)=><button key={l} aria-pressed={sort===5+i} style={{borderTop:'4px solid '+colors[i]}} onClick={()=>select(5+i)}>{l} · {weights[i]}</button>)}</div>
 
    <p>Each column shows earned / assessed points. The five counts above show coverage of the displayed list. A total appears only with evidence beyond reported sales. Unscored records and source excerpts carry no points. Each colored segment represents points earned on the same 100-point scale. Missing inputs never earn points and are never rescaled. Filter by coverage to compare similar records. Conviction points remain separate.</p>
-   <p>Sales growth acceleration 20 and next quarter guidance 10. Consensus EPS 7, sales 5 and sales or earnings guide change 13 (a reiterated guide earns 6 and a raise without a figure earns 9). Next fiscal year EPS and revenue revisions 7 each plus analyst language 6. Quantified management statements 10 and confidence vs concerns 5. Delivery awards up to 10 points for the share of matched quarterly targets met. This includes sales midpoints and source-linked operating targets. With no matched target, an existing graded guidance comparison can supply this factor.</p>
-   <p>Transcripts are matched by ticker and filing window (0–30 days). Earlier calls are checked only for matching quarterly targets. Speaker labels and phrase counts are heuristics. Releases may contribute guidance but cannot establish analyst tone. No unreported milestones are assumed. Cached for up to 15 minutes.</p>
+   <p>Sales growth acceleration 20 and next quarter guidance 10. Consensus EPS 7, sales 5 and sales or earnings guide change 13 (a reiterated guide earns 6 and a raise without a figure earns 9). Next fiscal year EPS and revenue revisions 7 each plus analyst language 6. Quantified management statements 10 and confidence vs concerns 5. Delivery awards up to 10 points for the share of matched targets met. Repeated forecasts of the same measure count once. An explicit range includes both endpoints. With no matched target, an existing graded guidance comparison can supply this factor.</p>
+   <p>Transcripts are matched by ticker and filing window (0–30 days). The automatic check searches earlier calls 35–400 days before filing. Full-year targets require a matching annual result. Dated milestones require evidence of completion or delay. Speaker labels and phrase counts are heuristics. Releases may contribute guidance but cannot establish analyst tone. No unreported milestones are assumed. Cached for up to 15 minutes.</p>
   </details>
    </div>
    {active&&<section ref={reader} tabIndex={-1} aria-label={focus+' call review'} className="cv-reader">

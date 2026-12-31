@@ -41,7 +41,7 @@ export function trackingRecords(docs:Document[],records:Commitment[],fd:string){
  const grouped=new Map<string,Commitment>();
  function insert(d:Commitment){
   const day=(Date.parse(d.day)-Date.parse(fd))/86400000;
-  if(!Number.isFinite(day)||day< -220||day>30||!/^https?:\/\//i.test(d.url)||isSecondary(d.url))return;
+  if(!Number.isFinite(day)||day< -400||day>30||!/^https?:\/\//i.test(d.url)||isSecondary(d.url))return;
   const quote=d.quote?.trim();
   if(quote&&isPastOrQuestion(quote))return;
   // Retain ambiguous ledger labels for source inspection, never as targets.
@@ -66,6 +66,7 @@ export function trackingRecords(docs:Document[],records:Commitment[],fd:string){
  return [...list.filter(x=>x.day<fd).slice(0,8),...list.filter(x=>x.day>=fd).slice(0,6)];
 }
 export function promiseStatus(d:Commitment,fd:string){
+ if(d.status==='REVIEWED'&&d.reason)return {label:/^(FY|CY)/.test(d.period||'')?'Annual outlook':/^Q/.test(d.period||'')?'Quarterly target':'Milestone',reason:d.reason,weight:4};
  const body=d.quote||d.text,context=[body,d.period].filter(Boolean).join(' ');
  if(d.status==='CHECK_PERIOD')return {label:'Check period',reason:'The extracted period conflicts with the source wording. Confirm the deadline.',weight:1};
  if(d.status!=='REVIEWED'&&isPastOrQuestion(body))return {label:'Check source',reason:'No forward commitment confirmed in this wording.',weight:1};
@@ -97,7 +98,7 @@ export function guidanceText(a:CallRow){
 }
 export function promiseSummary(a:CallRow){
  const matched=a.parts[4].available>0;
- const reviewed:Commitment[]=(a.pending??[]).map(d=>({day:d.day,url:d.url+'#page='+d.page,text:d.text,period:d.period,status:'REVIEWED'}));
+ const reviewed:Commitment[]=(a.pending??[]).map(d=>({day:d.day,url:d.page?d.url+'#page='+d.page:d.url,text:d.text,period:d.period,status:'REVIEWED',reason:d.reason}));
  const items=[...reviewed,...(a.targetsOnFile??[])].map(d=>({d,...promiseStatus(d,a.fd)}))
    .sort((a,b)=>b.weight-a.weight||b.d.day.localeCompare(a.d.day));
  const first=items[0];
@@ -105,7 +106,7 @@ export function promiseSummary(a:CallRow){
  const milestone=a.promises.find(p=>outlookWording(p.text));
  const prior=items.filter(x=>x.d.day<a.fd);
  const item=items.find(x=>x.d.status==='REVIEWED')??prior.find(x=>x.weight>1)??first;
- const label=matched?(a.checks?.length?a.checks.every(c=>c.met)&&!a.comparisons?.some(t=>t.diff<0)?'Met':'Missed':a.comparisons?.length?(a.comparisons.some(t=>t.diff<0)?'Below midpoint':'Met midpoint'):'Compared'):
+ const label=matched?(a.checks?.length||a.comparisons?.length?[...(a.checks??[]),...(a.comparisons??[])].every(c=>c.met)?'Met':'Missed':'Compared'):
    item?.label??(guidance?'Outlook to verify':milestone?'Milestone to verify':'No target extracted');
  const current=guidance&&!/^Guidance conflicting|^Last guidance|^Standing guidance/i.test(guidance);
  const category=matched?'Compared':prior.some(x=>x.weight>1)?'Earlier target':current||items.some(x=>x.d.day>=a.fd&&x.weight>1)?'New outlook':'Needs evidence';

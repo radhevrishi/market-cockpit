@@ -39,14 +39,12 @@ export function callNumbers(a:CallRow,i:number){
  if(i===2)return {score,detail:first?.split(' · “')[0]||'No revisions or Q&A'};
  if(i===3)return {score,detail:first?.split(' · “')[0]||'No speaker data'};
  const targets=a.comparisons??[];
- if(a.checks?.length){
-  const checked=a.checks.map(c=>c.metric+' · '+c.goal+' target → '+c.reported+' actual');
-  const growth=targets.map(t=>t.period+' sales · '+t.val+'% target → '+a.now+'% actual');
-  return {score,detail:first,text:[...checked,...growth].join(' · ')};
+ const all=[...(a.checks??[]),...targets];
+ if(all.length){
+  const t=targets[0];
+  const detail=all.length===1&&t?t.period+' · '+signed(t.diff)+(t.unit==='%'?' pp':' '+t.unit)+' vs target':first;
+  return {score,detail,text:all.map(c=>c.metric+' · '+c.goal+' target → '+c.reported+' actual').join(' · ')};
  }
- if(targets.length>1)return {score,detail:first,text:targets.map(t=>t.day+' · '+t.period+' '+t.val+'% target ('+signed(t.diff)+' pp)').join(' · ')+' vs '+a.now+'% actual'};
- const target=targets[0];
- if(target)return {score,detail:target.period+' · '+signed(target.diff)+' pp',text:target.val+'% target vs '+a.now+'% actual'};
  if(score)return {score,detail:first};
  const {item,milestone,guidance}=promiseSummary(a);
  if(item){

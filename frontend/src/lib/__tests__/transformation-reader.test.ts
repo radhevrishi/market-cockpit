@@ -72,5 +72,5 @@ test('comparisons enforce filing dates and period, thresholds, exact issuer and 
  const menon=reviewedLedger('MENONBE','2026-10-29','Q2 FY27');
  assert.equal(menon.checks.length,0);
  assert.match(menon.pending[0].text,/360/);
- assert.equal(menon.pending[0].update?.page,3);
+ assert.equal(menon.pending[0].update?.page,14);
 });

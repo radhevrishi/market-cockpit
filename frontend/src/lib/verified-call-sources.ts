@@ -9,7 +9,7 @@ import signals from './reviewed-call-signals.json';
 import other from './reviewed-other-disclosures.json';
 import type {BriefSource,CallSignal} from './call-brief';
 import targets from './reviewed-call-targets.json';
-import {compareTarget,type Ledger} from './delivery-checks';
+import {compareTarget,type Ledger,type PendingTarget} from './delivery-checks';
 // Server-only filing inventory. Only use an extract on the same listing, day and
 // source URL. The digest keys the local, reproducible extraction for that PDF.
 
@@ -101,6 +101,15 @@ export function reviewedLedger(ticker:string,fd:string,q?:string|null):Ledger{
   const check=compareTarget(row,ticker,fd,quarter);
   return check?[check]:[];
  });
- const pending=targets.open.filter(row=>row.ticker===ticker&&row.fd===fd&&row.day<fd&&quarter==='Q2 FY27');
+ // The original filing period is pinned for reproducibility. Carry unclosed
+ // annual commitments into later prints until the matching full year is reported.
+ const pending:PendingTarget[]=[];
+ for(const row of targets.open){
+  if(row.ticker!==ticker||row.fd>fd||row.day>=fd)continue;
+  const carry=row.fd<fd&&/^FY\d{2}$/.test(row.period)&&/^Q[1-4] FY\d{2}$/.test(quarter)&&quarter.endsWith(row.period);
+  if(!carry&&(row.fd!==fd||quarter!==row.asOf))continue;
+  pending.push(carry?{...row,status:quarter.startsWith('Q4')?'unresolved':row.status,
+   reason:quarter.startsWith('Q4')?'Look for a comparable full-year disclosure.':row.reason}:row);
+ }
  return {checks,pending};
 }
