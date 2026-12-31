@@ -49,9 +49,17 @@ async function run(){
        window.mount(market,mode);
      },[market,mode,key]);
      const bars=p.locator('.rb-bars button');
+     await bars.first().waitFor();
+     const started=Date.now();
      await bars.first().click();
      await p.getByText('9 Nov 2026 · 12 visible',{exact:true}).waitFor();
+     console.log(market, mode, 'day to matching rows (ms)',Date.now()-started);
      assert.equal(await p.locator('.rb-r').count(),12);
+     assert.equal(await p.locator('#rb-X2').count(),0);
+     await p.locator('#rb-X3 .rb-r').click();
+     await p.getByText('Mark result reviewed',{exact:true}).click();
+     await p.getByText(/No change to the reviewed result/).waitFor();
+     await p.locator('#rb-X3 .rb-r').click();
      await p.mouse.move(1,1);
      await bars.last().focus();
      await p.locator('#outside').focus();
@@ -63,6 +71,15 @@ async function run(){
      await p.getByText('Clear date',{exact:true}).click();
      assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),'{"crit":true,"top":true}');
      assert.equal(p.url(),'http://localhost/fixture?original=1#keep');
+     assert.equal(await p.evaluate(m=>!!localStorage.getItem('mc:result-review:v1:'+m+':X3'),market),true);
+     if(process.env.MC_SCREENSHOTS){
+       for(const width of [390,768,1366,1920]){
+         await p.setViewportSize({width,height:1000});
+         await p.addStyleTag({content:'body{font:14px Arial;--mc-bg-1:#f6fafb;--mc-bg-0:white;--mc-text-0:#081728;--mc-text-1:#0c243b;--mc-text-3:#59708a;--mc-border-1:#d2dde6;--mc-accent:#007e77;--mc-info:#1769ad;--mc-bearish:#b83d35}button{font:inherit;background:none;border:none;color:inherit}'});
+         await p.screenshot({path:process.env.MC_SCREENSHOTS+'/'+market+'-'+mode+'-'+width+'.png'});
+         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal page overflow');
+       }
+     }
      console.log(market,mode,'passed');
      await p.close();
    }

@@ -21,7 +21,7 @@ export function useEventFeed(on: boolean, market: 'US' | 'IN', ticker: string, d
       .then((j: any) => {
         if (ctl.signal.aborted) return;
         if (!j?.ok || j.market!==market || j.ticker!==ticker || !Array.isArray(j.events) ||
-            !j.events.every((e:FeedEvent)=>e && Object.hasOwn(KIND_META,e.kind) && typeof e.title==='string' && typeof e.date==='string'))
+            !j.events.every((e:FeedEvent)=>e && Object.prototype.hasOwnProperty.call(KIND_META,e.kind) && typeof e.title==='string' && typeof e.date==='string'))
           throw Error('Mismatched feed');
         setSt({key,events:j.events,sources:j.sources||{},filingsFrom:typeof j.filingsFrom==='string'?j.filingsFrom:null,error:j.error||null,loading:false});
       })
