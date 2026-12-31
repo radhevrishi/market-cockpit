@@ -106,7 +106,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  const docs=data?.documents??[],d=docs.find(doc=>doc.url===selected)||docs[0],r=data?.result;
  const entries=d?.scan.entries??[];
  const risks=entries.filter(e=>e.kind==='Risk'),plans=entries.filter(outlook);
- const figures=entries.filter(e=>e.kind!=='Risk'&&e.kind!=='Outlook'&&/\d/.test(e.text))
+ const figures=entries.filter(e=>e.kind!=='Risk'&&e.kind!=='Outlook'&&!/\b(?:never guided|competitors?|trying to get)\b/i.test(e.text)&&/\d/.test(e.text))
   .sort((a,b)=>(b.text.match(/\d+%/g)?.length??0)-(a.text.match(/\d+%/g)?.length??0));
  async function read(doc:BriefSource){
   if(busy)return;
@@ -182,8 +182,8 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
       <small>Compare the same period, business and units. These statements have no delivery credit.</small>
       {earlier.map(x=>{
-       const outlook=x.scan.entries.filter(y=>outlook(y)&&/\d/.test(y.text));
-       return outlook.length?<div key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer">{x.day} ↗</a>{outlook.map(passage)}</div>:null;
+       const earlierPlans=x.scan.entries.filter(y=>outlook(y)&&/\d/.test(y.text));
+       return earlierPlans.length?<div key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer">{x.day} ↗</a>{earlierPlans.map(passage)}</div>:null;
       })}
      </details>}
      {entries.length>0&&<details key={'passages:'+d.url}><summary style={{cursor:'pointer',paddingBlock:5}}>All retained evidence · {entries.length} passages · {risks.length} risk mentions · {plans.length} outlook statements</summary>{entries.map(passage)}</details>}

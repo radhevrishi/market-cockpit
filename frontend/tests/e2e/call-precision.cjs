@@ -8,7 +8,7 @@ import CallLink from './src/components/results/CallLink';
 const row=rowFromIndia({ticker:'MENONBE',quarter:'Q2 FY27',filing_date:'2026-10-29',sales_yoy_pct:55.6,net_profit_yoy_pct:114.3},'STRONG','2026-10-29');
 const text='EBITDA has increased by 103.8% then PBT by 123%, PAT by 117%, and similarly EPS also has -- there is a growth of 117% over last year with cash and bank balance including mutual funds is INR 25.69 crores- plus.';
 window.brief={market:'IN',ticker:row.t,result:listItem({...row,miss:[],pts:74,ph:'READY'}),warnings:[],
- documents:['2026-11-03','2026-07-12'].map(day=>({day,url:'https://example.org/'+day,kind:'TRANSCRIPT',scan:scanCall(text)}))};
+ documents:['2026-11-03','2026-07-12'].map(day=>({day,url:'https://example.org/'+day,kind:'TRANSCRIPT',scan:scanCall(day==='2026-07-12'?'We expect sales growth of 31% for FY27. It will range between 20% to 22%, always there.':text)}))};
 createRoot(document.querySelector('main')).render(<CallLink market="IN" ticker={row.t} defaultOpen/>);`;
 const js=await esbuild.build({stdin:{contents:code,resolveDir:process.cwd(),loader:'tsx'},jsx:'automatic',bundle:true,write:false,plugins:[{name:'mocks',setup(b){
  b.onResolve({filter:/review-fetch/},a=>({path:a.path,namespace:'mock'}));
@@ -31,6 +31,10 @@ try{
    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
    if(process.env.MC_SCREENSHOTS)await p.screenshot({path:process.env.MC_SCREENSHOTS+'/precision-'+width+'.png',fullPage:true});
  }
+ const history=p.locator('details').filter({hasText:'Earlier guidance to check'});
+ await history.locator('summary').click();
+ assert.match(await history.innerText(),/2026-07-12[\s\S]*31% for FY27/);
+ assert.doesNotMatch(await history.innerText(),/It will range/);
  await p.getByText('Call · 2026-07-12').click();
  await p.getByText(/Predates latest result/).waitFor();
  assert(!(await panel.innerText()).includes('Call PAT'));

@@ -58,7 +58,7 @@ async function run(){
     assert.match(await story.innerText(),/Net debt fell/);
     await p.getByRole('button',{name:/Notice only/}).click();
     assert.equal(await story.count(),0);
-    assert.match(await p.locator('#thesis-XYZ').innerText(),/CFO\/PAT needs/);
+    assert.match(await p.locator('#thesis-XYZ').innerText(),/CFO\/PAT 0\.42× needs \+0\.38× to reach 0\.8×/);
     await p.getByRole('button',{name:/Economics pass/}).click();
     await story.waitFor();
     assert.equal(await p.locator('#thesis-XYZ').count(),0);
