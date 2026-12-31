@@ -16,6 +16,7 @@
 // cap is whatever the tab can hold in memory, not Vercel's body limit.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { extractDocxText as parseDocx } from './docx-text';
 import { extractPdfText } from '@/app/(dashboard)/auto-valuation/engine';
 
 export interface ParsedFile {
@@ -44,15 +45,6 @@ async function parseXlsx(file: File): Promise<string> {
     parts.push(`--- sheet: ${sheetName} ---\n${trimmed}`);
   }
   return parts.join('\n\n');
-}
-
-async function parseDocx(file: File): Promise<string> {
-  // Mammoth's package.json `browser` field maps to mammoth.browser.js for
-  // bundlers — webpack/Next picks it up automatically in client code.
-  const mammoth: any = await import('mammoth');
-  const arrayBuffer = await file.arrayBuffer();
-  const out = await mammoth.extractRawText({ arrayBuffer });
-  return out.value || '';
 }
 
 async function parsePptx(file: File): Promise<string> {
