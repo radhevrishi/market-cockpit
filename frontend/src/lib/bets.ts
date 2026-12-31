@@ -156,7 +156,7 @@ export function answer(x: BetIn): Bet {
   const ps = num(r.ps), nm = pe != null && pe > 0 && ps != null ? (100 * ps) / pe : null, once = nm != null && om != null && nm - om >= 1 && nm >= om * 1.1;
   if (once) L7.push({ s: 'part', t: `Net profit is ${f1(nm!)}% of sales, more than the operating profit (${f1(om!)}%). A one-time gain, other income or a tax credit helps, so the real P/E is higher.` });
   if (pe != null && pe > 0) L7.push({ s: pe <= 60 ? 'yes' : 'part', t: `P/E ${Math.round(pe)}${mult ? `. Price in five years: ${f1(mult.same)} times at the same P/E${falls(mult, pe) ? `, ${f1(mult.stress)} times if the P/E falls to ${B.stressPe}` : ''}` : ''}.` });
-  else if (pe == null) L7.push({ s: '?', t: 'No P/E: no profit in the last 12 months, or not known.' });
+  else L7.push({ s: '?', t: 'The five-year case needs positive earnings and a positive P/E. One or both are missing or nonpositive.' });
   put('triple', L7, 'Check the growth against plant output, prices and new shares.');
 
   // 8–10 chart
@@ -236,7 +236,7 @@ export function waitFor(b: Bet): string {
 }
 
 /** His own ticks for what no data source can settle, kept per company. */
-export interface OwnMark { ok: QId[]; note?: string; at: string }
+export interface OwnMark { snapshot?: { at: string; states: Partial<Record<QId,St>> }; ok: QId[]; note?: string; at: string }
 export type OwnMarks = Record<string, OwnMark>;
 export const OWN_KEY = 'mc:bets:own:v1';
 export const HAND: readonly QId[] = ['theme', 'edge', 'change'];
@@ -249,4 +249,4 @@ export function withMarks(b: Bet, m: OwnMark | undefined): Bet {
 
 export interface CheckedCompany { t:string; n:string; core:number; state:'listed'|'thin'|'fail'; gaps:QId[] }
 export interface BetsAnswer { checked?:CheckedCompany[]; ok: true; v: number; market: BetMarket; at: string; session: string | null; dataAt: string | null; seen: number; scored: number; /** no "no", but too little known */ thin: number; charts: number; bets: Bet[]; counts: Record<Group, number> & { pass: number }; failed: string[]; /** companies whose own papers were read */ docs?: { read: number; of: number }; out: Record<string, number> }
-export const BETS_V = 12;
+export const BETS_V = 13;

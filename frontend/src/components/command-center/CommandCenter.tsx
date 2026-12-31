@@ -1,4 +1,5 @@
 'use client';
+import { readChartList, type ChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
@@ -129,16 +130,42 @@ function trendMark(r: ScreenRow) {
 }
 
 export default function CommandCenter() {
+  const id = useSearchParams()?.get('chartList');
+  const [loaded,setLoaded] = useState<{id:string;list:ChartList|null}>();
+  const [retry,setRetry] = useState(0);
+  useEffect(()=>{
+    if (!id) return;
+    let active=true;
+    void readChartList(id).then(list=>{if(active)setLoaded({id,list});});
+    return ()=>{active=false;};
+  },[id,retry]);
+  if (id == null) return <Workspace/>;
+  if (id && loaded?.id!==id) return <p role="status">Opening selected companies…</p>;
+  if (!id || !loaded?.list) return <p role="alert">This selection is unavailable or has expired.
+    <button type="button" onClick={()=>{setLoaded(undefined);setRetry(n=>n+1);}}>Retry</button>
+    <button type="button" onClick={()=>history.back()}>Return to refresh the list</button>
+    <a href="/command-center">Open saved layout</a>
+  </p>;
+  return <Workspace key={id} source={loaded.list}/>;
+}
+
+function Workspace({source}:{source?:ChartList}) {
   const [light, toggleLight] = useWorkspaceLight();
-  const [L, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
-  const save = useCallback((p: Partial<CcLayout>) => setL((x) => cleanLayout({ ...x, ...p })), []);
+  const [savedLayout, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
+  const [selection,setSelection] = useState(source);
+  // A visit may temporarily change market and list, never the owner's synced default.
+  const L = selection ? {...savedLayout,market:selection.market,screen:PORTFOLIO_ID} : savedLayout;
+  const save = useCallback((p: Partial<CcLayout>) => {
+    if (p.market || p.screen) setSelection(undefined);
+    setL((x) => cleanLayout({ ...x, ...p }));
+  }, []);
   // zzz1421 — a layout that arrived from another tab is shown, never written back: two open tabs answered each other's writes, so an
   // older timeframe could overwrite the newer one and the charts started loading again and again
   const remoteRef = useRef<CcLayout | null>(null);
   useEffect(() => {
-    if (remoteRef.current === L) return;
-    try { const j = JSON.stringify(L); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
-  }, [L]);
+    if (remoteRef.current === savedLayout) return;
+    try { const j = JSON.stringify(savedLayout); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
+  }, [savedLayout]);
   // another tab / device (vault sync) changed the layout
   useEffect(() => {
     const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { const next = cleanLayout(JSON.parse(e.newValue)); remoteRef.current = next; setL((x) => { if (JSON.stringify(x) === JSON.stringify(next)) return x; return next; }); } catch { /* ignore */ } } };
@@ -165,6 +192,7 @@ export default function CommandCenter() {
   const [techOnly,setTechOnly]=useState(false);
   const [techList,setTechList]=useState<(TechList&{market:CcMarket})|null>(null);
   useEffect(()=>{
+    if (source) return;
     const q=new URLSearchParams(window.location.search),market=q.get('market');
     const screen=q.get('screen');
     const trend = screen?.startsWith('ss:') && (market === 'US' || market === 'IN') ? trendScreenFor(screen.slice(3), market) : undefined;
@@ -177,7 +205,7 @@ export default function CommandCenter() {
     else if (market === 'US' || market === 'IN' || deepLinkScreen)
       save({ ...(market === 'US' || market === 'IN' ? { market } : {}), ...(deepLinkScreen ? { screen } : {}) });
     if(q.get('scope')==='technicals')setTechOnly(true);
-  },[save,pickFuture]);
+  },[save,pickFuture,source]);
   const technicalShortlist = L.screen === 'technicals-best';
   useEffect(()=>{
     if(!techOnly && !technicalShortlist)return;
@@ -247,7 +275,7 @@ export default function CommandCenter() {
     return () => ctl.abort();
   }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
-  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(null);
+  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(source ? {t:source.selected,m:source.market} : null);
   const [volumeReports,setVolumeReports]=useState<Record<string,VolumeScoreReport|null>>({});
   const volumeKey=(market:CcMarket,ticker:string,exchange?:string)=>market+':'+ticker+':'+(exchange??'');
   const onVolumeReport=useCallback((symbol:VolumeSymbol,report:VolumeScoreReport|null)=>{
@@ -265,7 +293,7 @@ export default function CommandCenter() {
   const groups = useMemo(() => rankIndustries(rows ?? []), [rows]);
   const breadth = useMemo(() => snapshotBreadth(rows ?? []), [rows]);
   const [topGroups, setTopGroups] = useState(false);
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('active');
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(L.screen===PORTFOLIO_ID?'all':'active');
   const [notesOpen, setNotesOpen] = useState(false);
   // zzz1434 — 24 screen buttons and nine filters left room for seven companies: both fold to one line and open on a click
   const [screensOpen, setScreensOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), [optsOpen, setOptsOpen] = useState(false);
@@ -273,7 +301,7 @@ export default function CommandCenter() {
   // zzz1435 — "/command-center?symbol=X&market=IN" opens X. About twenty links (Home, notices, the glance window) used it, and the page ignored it and showed the first name of the list.
   const linkQuery = useSearchParams(), linked = linkQuery?.get('symbol')?.trim().toUpperCase() ?? '', linkedM = linkQuery?.get('market') ?? null, linkedScreen = linkQuery?.get('screen') ?? null;
   useEffect(() => {
-    if (!linked || linkedScreen === 'commodities' || !/^[A-Z0-9][A-Z0-9.&_-]{0,24}$/.test(linked)) return;
+    if (source || !linked || linkedScreen === 'commodities' || !/^[A-Z0-9][A-Z0-9.&_-]{0,24}$/.test(linked)) return;
     const mm: CcMarket = linkedM === 'US' ? 'US' : linkedM === 'IN' ? 'IN' : m;
     save({ market: mm, ...(L.screen === 'commodities' ? { screen: 'rs-stage2' } : {}) }); setSym({ t: linked, m: mm });
     if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 300);
@@ -335,7 +363,7 @@ export default function CommandCenter() {
   const shortlist = SHORTLISTS.find(s => s.id === L.screen);
   // zzz1402 — 'My portfolio': India = the India portfolio, USA = the US Portfolio Book; follows the book automatically (useReview re-reads it).
   const portfolio = L.screen === PORTFOLIO_ID;
-  const heldList = useMemo(() => review.heldSymbols ? review.heldSymbols.split(',') : [], [review.heldSymbols]);
+  const heldList = useMemo(() => selection?.symbols ?? (review.heldSymbols ? review.heldSymbols.split(',') : []), [review.heldSymbols,selection]);
   const researchLists = useResearchShortlists(m, shortlist?.id ?? '', newSetups);
   const technicalHits = useMemo(() => technicalShortlist && rows ? rankTechnicalShortlist(rows, techKeys, new Date(snap?.builtAt ?? Date.now())) : [], [rows, technicalShortlist, techKeys, snap?.builtAt]);
   const researchLoading = newSetups && (!researchLists?.['conviction-beats'] || !researchLists?.['special-situations'] || !researchLists?.['transformational-gainers'] || (m === 'IN' && !researchLists?.['transformation-radar']));
@@ -424,6 +452,10 @@ export default function CommandCenter() {
   const snapResult = useMemo(() => {
     if (!rows || commoditiesMode) return [];
     if (reviewUniverse) return rows;
+    if (selection) return selection.symbols.map(t => {
+      const row = marketRowsByTicker.get(normalizeDecisionSymbol(t));
+      return row ? {...row,t} : {t,n:t} as ScreenRow;
+    });
     if (portfolio) return heldList.map(t => marketRowsByTicker.get(normalizeDecisionSymbol(t)) ?? { t, n: t } as ScreenRow);
     if (ibdLeaders) return (ibdReference ? IBD_REFERENCE : ibdList ?? []).map(({ ticker }) =>
       marketRowsByTicker.get(ticker) ?? { t: ticker, n: '' } as ScreenRow);
@@ -449,7 +481,7 @@ export default function CommandCenter() {
       return matches.filter((x) => (!L.smallMid || inCapBand(x, m)) && (!L.liquidOnly || liquid(x, m)));
     }
     return [];
-  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen]);
+  }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
   const poolKey = useMemo(() => {
     const t = snapResult.filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
     if (sym && sym.m === m && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
@@ -517,8 +549,9 @@ export default function CommandCenter() {
     }
     return { keep, under, stretched, waiting };
   }, [listed, lines, marketRowsByTicker, portfolio, shortScreen]);
-  const [emaOnly,setEmaOnly]=useKept('mc:cc:both-ema:v1',false);
-  const [salesOnly,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
+  const [keptEma,setEmaOnly]=useKept('mc:cc:both-ema:v1',false);
+  const [keptSales,setSalesOnly]=useKept('mc:cc:quarter-sales-20:v1',false);
+  const emaOnly=!portfolio && keptEma, salesOnly=!portfolio && keptSales;
   const salesOf=useCallback((row:ScreenRow)=>marketRowsByTicker.get(normalizeDecisionSymbol(row.t))?.revQYoY ?? row.revQYoY,[marketRowsByTicker]);
   const sales=useMemo(()=>salesOnly?quarterlySales(gated.keep,salesOf):null,[salesOnly,gated.keep,salesOf]);
   const salesRows=sales?.matches??gated.keep;
@@ -542,7 +575,7 @@ export default function CommandCenter() {
       return;
     }
     if (c.tf !== cells[i].tf) { const tfs = [...L.tfs]; tfs[i] = c.tf as CcTf; save({ tfs }); }
-    if (c.t !== cells[i].t || c.m !== cells[i].m) { if (L.sync) setSym({ t: c.t, m: c.m, ...(c.x ? { x: c.x } : {}) }); else setCells((cs) => cs.map((x, k) => (k === i ? c : x))); }
+    if (c.t !== cells[i].t || c.m !== cells[i].m || c.x !== cells[i].x) { if (L.sync) setSym({ t: c.t, m: c.m, ...(c.x ? { x: c.x } : {}) }); else setCells((cs) => cs.map((x, k) => (k === i ? c : x))); }
     else setCells((cs) => cs.map((x, k) => (k === i ? { ...x, vwap: c.vwap } : x)));
   };
 
@@ -594,7 +627,7 @@ export default function CommandCenter() {
   const [lookup,setLookup]=useState({key:'',text:''});
   const lookupKey=m+':'+L.screen;
   const rowQuery=lookup.key===lookupKey&&!otherSetups?lookup.text:'';
-  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
+  const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(()=>portfolio||researchLens||newSetups||aiSetups||otherSetups||shortlist||ibdLeaders||trendScreen?null:({ k: convergence?'convergence':'buy', d: -1 }));
   const ibdCard = (ticker: string) => ibdRanks.get(ticker) ?? ibdComparison?.byTicker.get(ticker);
   const sortVal = (r: ScreenRow, k: string): number | string | null => (k==='salesYoY'?salesOf(r):k === 'fsc' ? r.fsc ?? null : k === 'cpY' || k === 'cp3' ? cpSort(r[k]) : k === 'ibdComposite' ? ibdCard(normalizeDecisionSymbol(r.t))?.composite ?? null : k === 'ibdRefRs' ? ibdReferenceByTicker.get(normalizeDecisionSymbol(r.t))?.rs ?? null : k === 'ctrS' ? ctrOf(r)?.s ?? null : k === 'volumeQuality' ? volumeOf(r)?.score ?? null : k === 'convergence' ? convergenceOf.get(r.t)?.score ?? null : k === 'business' ? businessOf.get(r.t)?.score ?? null : k === 'group' ? groups.get(industryKey(r))?.rank ?? null : k === 't' ? r.t : k === 'rs' ? rsOf(r) : k === 'buy' ? (buyOf.get(r.t)?.score ?? null) : ((r as any)[k] ?? null));
   const sorted = useMemo(() => {
@@ -677,6 +710,17 @@ export default function CommandCenter() {
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
   const idx = sym ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
+  const positioned = useRef(false);
+  useEffect(()=>{
+    if (positioned.current || !selection || idx<0) return;
+    const targetPage = paged ? Math.floor(idx/OTHER_PAGE_SIZE) : 0;
+    if (page!==targetPage) {setOtherPage(targetPage);return;}
+    const target = listRef.current?.querySelector<HTMLElement>('[data-i="'+idx+'"]');
+    if (!target) return;
+    positioned.current=true;
+    target.scrollIntoView({block:'nearest'});
+    if (window.innerWidth<=1100) chartsRef.current?.scrollIntoView({block:'start'});
+  },[selection,idx,page,paged]);
   const step = (d: 1 | -1) => {
     if (!sorted.length) return;
     let n = idx < 0 ? (d > 0 ? 0 : sorted.length - 1) : idx + d;
@@ -733,7 +777,7 @@ export default function CommandCenter() {
     closeListFull();
     if (window.innerWidth <= 1100) setTimeout(() => chartsRef.current?.scrollIntoView({ block: 'start' }), 60);
   };
-  useAskScope(m, sorted.filter(selectable), sym?.m === m ? sym.t : undefined);
+
   const copyList = () => {
     const pre = m === 'IN' ? 'NSE:' : '';
     const txt = sorted.filter(selectable).map((r) => `${pre}${r.t}`).join(',');
@@ -804,6 +848,8 @@ export default function CommandCenter() {
   const selectedSupport=supportLens&&liveRow&&lensMatches(liveRow,L.screen,ctx)?supportEvidence(liveRow):null;
   const commodityChart = commoditiesMode || !!commoditySpec(sym?.t ?? '');
   const symBuy = liveRow && (!convergence || selectedConvergence) ? (buyOf.get(liveRow.t) || buyScore(liveRow, rsOf(liveRow))) : null;
+  const checkpoint = reviewMap[selectedReview]?.check;
+  const today = new Date().toLocaleDateString('sv-SE');
   const shownCells = cells.slice(0, L.charts).map((stored, i): GridCell => {
     const c = commoditiesMode && (L.sync || i === 0) ? { ...stored, t: future, m: 'US' as const, x: undefined } : stored;
     return commoditySpec(c.t) && c.tf !== 'D' && c.tf !== 'W' && c.tf !== 'M' ? { ...c, tf: 'D' } : c;
@@ -820,9 +866,11 @@ export default function CommandCenter() {
   }, [idx, sorted, m, shownCells.map((c) => c.tf).join()]);
   const filtersOn = noMarketFilters ? 0 : [techOnly, bothStrong, noDanger, topGroups, minBuy > 0, reviewFilter !== 'active'].filter(Boolean).length;
   const pickScreen = (id: string) => { save({ screen: id }); setSym(null); setSort(id === CONVERGENCE_ID ? { k: 'convergence', d: -1 } : CC_SCREENS.some((x) => x.id === id) ? { k: 'buy', d: -1 } : null); if (id === PORTFOLIO_ID) setReviewFilter('all'); };
-  const screenName = newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
+  const screenName = selection ? selection.label : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
+  useAskScope(m, sorted.filter(selectable), sym?.m === m ? sym.t : undefined,
+    {label:screenName,asOf:snap?.m===m?snap.builtAt??undefined:undefined});
   // zzz1479: a list width chosen on a wide screen must leave room for the chart on a narrower one (it was squeezed to about 190 px)
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
   const reviewRows = useMemo(()=>commoditiesMode ? [] : sorted.filter(selectable).map(r=>{
@@ -910,6 +958,11 @@ export default function CommandCenter() {
                 <div>Portal composite uses RS (50%), EPS growth (25%), sales growth, operating margin and ROE (15%), accumulation (5%), and industry strength (5%). IBD’s exact ratings and selection are proprietary.</div>
               </details>
               {m === 'US' && <><NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink></>}
+            </> : selection ? <>
+              <b>{selection.symbols.length} selected · {new Date(selection.at).toLocaleString()}</b> · Original order. Quotes refresh separately.
+              <div><a href={selection.from} className="mc-mlink" onClick={e=>{
+                if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&document.referrer===new URL(selection.from,location.origin).href){e.preventDefault();history.back();}
+              }}>← Return to {selection.label}</a></div>
             </> : portfolio ? <>
               <b>{m === 'IN' ? 'India portfolio' : 'US Portfolio Book'} · {heldList.length} holding{heldList.length === 1 ? '' : 's'}</b> — read from your book and refreshed automatically when it changes; no copying into a watchlist needed. Every holding is shown; those below the 200-day EMA or stretched are marked.
               <div><NavLink href={m === 'IN' ? '/portfolio' : '/us-portfolio-book'} className="mc-mlink">Open {m === 'IN' ? 'Portfolio' : 'US Portfolio Book'}</NavLink></div>
@@ -974,7 +1027,7 @@ export default function CommandCenter() {
             pick={t=>{setDesk(null);setSym({t,m});showChart()}} rows={reviewRows}/>}
           <div className="mc-cc-count">
             <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Latest reported quarter vs the same quarter last year. Exactly 20% and unknown growth are excluded. Applies across stock screens.">
-              <input type="checkbox" checked={salesOnly} onChange={e=>{
+              <input type="checkbox" disabled={portfolio} checked={salesOnly} onChange={e=>{
                 const enabled=e.target.checked;
                 setSalesOnly(enabled);
                 if(enabled&&sym&&!sorted.some(r=>r.t===sym.t&&salesPass(salesOf(r))))setSym(null);
@@ -982,7 +1035,7 @@ export default function CommandCenter() {
               }}/> Sales YoY &gt; 20% · quarterly
             </label>
             <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Price must be strictly above both the 50-day and 200-day exponential moving averages. Both EMAs are required.">
-              <input type="checkbox" checked={emaOnly} onChange={e=>{
+              <input type="checkbox" disabled={portfolio} checked={emaOnly} onChange={e=>{
                 const enabled=e.target.checked;
                 setEmaOnly(enabled);
                 if(enabled&&sym&&!sorted.some(r=>r.t===sym.t&&aboveBothEMA(r)))setSym(null);
@@ -1144,8 +1197,12 @@ export default function CommandCenter() {
                 style={{ color: REVIEW_COLORS[f.flag - 1] }} onClick={() => review.save(selectedReview, { flag: reviewMap[selectedReview]?.flag === f.flag ? undefined : f.flag })}>⚑ {f.label}</button>)}
             </span>
             {review.error && <span role="status">{review.error}</span>}
+            <a className="mc-mlink" href={'/concall-intel?tab=library&market='+sym.m+'&ticker='+encodeURIComponent(sym.t)}>Library</a>
             <span className="dim" style={{ fontSize: 12 }}>{shownCells.map((c) => TF_LABEL[c.tf as CcTf] || c.tf).join(' · ')}</span>
-            <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}</button>
+            <button type="button" className="mc-cc-btn mc-cc-detail-toggle" aria-expanded={detailsOpen} aria-controls="mc-cc-stock-details" onClick={()=>setDetailsOpen(v=>!v)}>{detailsOpen ? '▾ Hide stock details' : '▸ Show stock details'}
+              {checkpoint && <> · {checkpoint.next<=today?'Check due':'Check'} {checkpoint.next}{symBuy && checkpoint.score!==symBuy.score && <> · Score {checkpoint.score} → {symBuy.score}</>}</>}
+              {symBuy?.minus[0] && <> · Risk: {symBuy.minus[0]}</>}
+              {symBuy?.plan?.earningsInDays != null && <> · Results estimate {symBuy.plan.earningsInDays<=0?'due now':'in '+symBuy.plan.earningsInDays+'d'}</>}</button>
           </div>}
           {sym && !commodityChart && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
@@ -1160,6 +1217,15 @@ export default function CommandCenter() {
             {[1,2,3,4,5].map((n)=><button type="button" key={n} className="mc-cc-btn" aria-label={'Flag '+n} aria-pressed={reviewMap[selectedReview]?.flag===n} style={{color:REVIEW_COLORS[n-1]}} onClick={()=>review.save(selectedReview,{flag:n as 1|2|3|4|5})}>⚑ {n}</button>)}
             <button type="button" className="mc-cc-btn" onClick={()=>review.save(selectedReview,{flag:undefined})}>Clear flag</button>
             <label className="mc-mchk">Journal <select aria-label="Investment decision" value={selectedRecord?.status??''} onChange={e=>{if(e.target.value)review.saveRecord(sym.t,sym.x,{status:e.target.value as DecisionStatus})}}><option value="" disabled>Unmarked</option>{(['BUY','WATCH','NEUTRAL','REJECTED'] as const).map(s=><option key={s}>{s}</option>)}</select></label>
+            {symBuy && <form key={selectedReview} style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}} onSubmit={e=>{
+              e.preventDefault();
+              const next=String(new FormData(e.currentTarget).get('next'));
+              if(next>=today) review.save(selectedReview,{check:{at:new Date().toISOString(),next,score:symBuy.score,risk:symBuy.minus[0]??''}});
+            }}>
+              <label>Next check <input type="date" name="next" min={today} defaultValue={checkpoint?.next??''} required/></label>
+              <button type="submit" className="mc-cc-btn">Mark reviewed</button>
+              {checkpoint && <span role="status">Reviewed {new Date(checkpoint.at).toLocaleDateString()} · Buy score {checkpoint.score} → {symBuy.score} · Previous risk {checkpoint.risk||'unavailable'}</span>}
+            </form>}
             {selectedRecord?.legacyOnly&&<span className="dim">Legacy browser record</span>}
             <NavLink href="/journal?tab=decisions" className="mc-mlink">Decision Logbook</NavLink>
             {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
@@ -1285,7 +1351,7 @@ const CC_CSS = `
 .mc-cc-chart-fund .mc-cc-stat i { text-transform: none; font-size: 12px; letter-spacing: 0; }
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; flex-shrink: 0; }
-.mc-cc-detail-toggle { margin-left: auto; white-space: nowrap; }
+.mc-cc-nav .mc-cc-detail-toggle { margin-left: auto; white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 .mc-cc-details:not([hidden]) { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; max-height: 48%; min-height: 0; overflow: auto; padding: 2px 0; }
 .mc-cc-details[hidden] { display: none; }
 @media (max-width: 1100px) {

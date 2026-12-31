@@ -2,6 +2,9 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import { seasonDays, compareDays, describeDay, selectResults } from '@/lib/result-season';
+import { useAskScope } from '@/components/useAskScope';
+import { openChartList } from '@/lib/command-center/chart-list';
 import dynamic from 'next/dynamic';
 import CallLink from './CallLink';
 import {useTrendGate,TrendControl,Transformations} from '@/components/conviction/Transformations';
@@ -97,28 +100,43 @@ function Spark({ xs }: { xs?: Array<number | null> }) {
   </svg>;
 }
 
-function SeasonMap({ rows, day, onDay, others }: { rows: ListItem[]; others: boolean; day: string | null; onDay: (d: string | null) => void }) {
-  const [hover, setHover] = useState<string | null>(null);
-  const days = useMemo(() => {
-    const m = new Map<string, [number, number, number]>();
-    for (const r of rows) { let v = m.get(r.fd); if (!v) m.set(r.fd, v = [0, 0, 0]); v[r.tier === 'BLOCKBUSTER' ? 0 : r.tier === 'STRONG' ? 1 : 2]++; }
-    const known = [...m.keys()].sort(), out: Array<[string, [number, number, number]]> = [];
-    if (!known.length) return out;
-    // every weekday gets its place, also one without results, so the axis is a real calendar; weekends only when something came out
-    for (let t = Date.parse(`${known[known.length - 1]}T00:00:00Z`), first = Date.parse(`${known[0]}T00:00:00Z`); t >= first && out.length < 75; t -= 86_400_000) { const d = new Date(t).toISOString().slice(0, 10), n = m.get(d); if (n || new Date(t).getUTCDay() % 6 !== 0) out.push([d, n || [0, 0, 0]]); }
-    return out.reverse();
-  }, [rows]);
-  if (days.length < 2) return null;
-  const max = Math.max(...days.map(([, n]) => n[0] + n[1] + n[2])), at = hover || day, one = days.find(([d]) => d === at);
-  const H = (n: number) => `${Math.max(2, (n / max) * 88)}%`, fill = ['var(--a)', 'color-mix(in srgb,var(--a) 50%,var(--mc-bg-1))', 'color-mix(in srgb,var(--mc-text-3) 38%,var(--mc-bg-1))'];
+function SeasonMap({rows,day,onDay,market,builtAt,stale,unread=[]}:{
+  rows:ListItem[]; day:string|null; onDay:(day:string|null)=>void; market:BookMarket; builtAt:string; stale?:boolean;unread?:string[]
+}) {
+  const [hover,setHover]=useState<string|null>(null),[wantRate,setRate]=useState(false);
+  const rate=wantRate&&!unread.length;
+  const days=useMemo(()=>seasonDays(rows),[rows]);
+  const strip=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const el=strip.current;
+    if(!el)return;
+    const target=el.querySelector<HTMLElement>('[aria-pressed=true]');
+    el.scrollLeft=target?target.offsetLeft-el.clientWidth/2:el.scrollWidth;
+  },[days,day]);
+  if(!days.length)return null;
+  const max=Math.max(...days.map(d=>d.total)),one=days.find(d=>d.date===(hover||day));
+  const last=days[days.length-1],prev=days[days.length-2];
+  const colors=['var(--a)','var(--mc-info,#438bd1)','var(--mc-text-3)','var(--mc-bearish,#ce634a)'];
   return <section className="rb-map" aria-label="Results by day">
-    <div className="rb-mh"><h3 style={{ margin: 0 }}>Results by day</h3><div className="rb-leg"><span><i style={{ background: fill[0] }} />Blockbuster</span><span><i style={{ background: fill[1] }} />Strong</span>{others && <span><i style={{ background: fill[2] }} />Mixed or avoid</span>}</div></div>
-    <div className="rb-bars" data-sel={day ? '1' : '0'} onMouseLeave={() => setHover(null)}>
-      {days.map(([d, n]) => <button key={d} data-on={d === day ? '1' : '0'} aria-pressed={d === day} aria-label={`${dayText(d)}: ${n[0]} blockbuster, ${n[1]} strong, ${n[2]} mixed or avoid`} onMouseEnter={() => setHover(d)} onFocus={() => setHover(d)} onClick={() => onDay(d === day ? null : d)}>
-        {n.map((x, i) => (x ? <i key={i} style={{ height: H(x), background: fill[i] }} /> : null))}
-      </button>)}
+    <div className="rb-mh" style={{flexWrap:'wrap',gap:6}}>
+      <h3 style={{margin:0}}>Results by day</h3>
+      <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&!!unread.length} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
     </div>
-    <div className="rb-ax"><span>{dayText(days[0][0])}</span><span className="num" style={{ color: 'var(--mc-text-1)' }}>{one ? `${dayText(one[0])}: ${one[1][0]} blockbuster, ${one[1][1]} strong${others ? `, ${one[1][2]} other` : ''}` : 'Tap a day to see only its results'}</span><span>{dayText(days[days.length - 1][0])}</span></div>
+    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {new Date(builtAt).toLocaleString('en-GB')} · Size, sector and trend filters apply. Only reported dates shown. Coverage may be incomplete.</div>
+    {unread.length>0&&<div role="status" style={{padding:5,background:'repeating-linear-gradient(135deg,transparent 0 6px,#c6901926 6px 10px)'}}>Partial snapshot · Could not refresh {unread.join(', ')}. Cached results may remain. Rates withheld.</div>}
+    {!unread.length&&<div style={{marginBlock:6}}>{prev?<><b>{dayText(last.date)} vs {dayText(prev.date)}</b> · {compareDays(prev,last)}</>:describeDay(last)}</div>}
+    <div className="rb-leg" style={{display:'flex',flexWrap:'wrap'}}>{['Blockbuster','Strong','Mixed','Avoid'].slice(0,rate?2:4).map((label,i)=><span key={label}><i style={{background:colors[i]}}/>{label}</span>)}{rate&&' / all graded'}</div>
+    <div ref={strip} style={{overflowX:'auto',position:'relative',paddingBottom:23}}>
+      <div className="rb-bars" style={{minWidth:days.length*36}} data-sel={day?'1':'0'} onMouseLeave={()=>setHover(null)} onBlur={()=>setHover(null)}>
+        {days.map((d,i)=><button key={d.date} style={{position:'relative',maxWidth:100}} data-on={d.date===day?'1':'0'} aria-pressed={day===d.date} aria-label={dayText(d.date,true)+' '+describeDay(d,!!unread.length)}
+          onMouseEnter={()=>setHover(d.date)} onFocus={()=>setHover(d.date)} onClick={()=>{setHover(null);onDay(day===d.date?null:d.date)}}>
+          {d.counts.slice(0,rate?2:4).map((v,j)=>v?<i key={j} style={{background:colors[j],height:Math.max(1,84*v/(rate?d.total:max))+'%'}}/>:null)}
+          {rate&&!d.top&&'0%'}
+          {(days.length<5||i%3===0)&&<span className="sm mut" style={{position:'absolute',top:'100%',whiteSpace:'nowrap',left:0}}>{dayText(d.date)}</span>}
+        </button>)}
+      </div>
+    </div>
+    <div className="num" aria-live="polite">{one?dayText(one.date)+' · '+describeDay(one,!!unread.length):'Select a date to inspect matching rows.'}</div>
   </section>;
 }
 
@@ -286,13 +304,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const key = `mc:results:prefs:${m}:${mode}`, base: Prefs = useMemo(() => ({ min: SIZES[m][1], max: 0, sec: '', sort: 'pts', asc: false, top: true, crit: mode === 'conviction', ext: false }), [m, mode]);
   const [p, setP] = useState<Prefs>(base), [tab, setTab] = useState<Tab>('list'), [day, setDay] = useState<string | null>(null), [onlyNew, setOnlyNew] = useKept('mc:kept:results-resultsboard:onlyNew', false), [near, setNear] = useState(false), [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null), [n, setN] = useState(60), [filters, setFilters] = useState(false), [cards, setCards] = useState(false), [shut, setShut] = useState<Record<string, boolean>>({ EXT: true, FADE: true });
+  const temporary=useRef(false);
   const wanted = useRef<string | null>(null);
   useEffect(() => {
     const t = setTimeout(() => {
       try { const s = JSON.parse(localStorage.getItem(key) || 'null'); if (s) setP({ ...base, ...s }); } catch { /* defaults */ }
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
-      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); setP((v) => ({ ...v, top: false, min: 0 })); }
-      if (s) { wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
+      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); }
+      if (s) { temporary.current=true; wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
       if (u.get('view')==='calls'){setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
       if (u.get('view')==='research')setResearchCards(true);
@@ -300,7 +319,9 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     }, 0);
     return () => clearTimeout(t);
   }, [key, base, mode]);
-  const save = (x: Partial<Prefs>) => setP((v) => { const w = { ...v, ...x }; try { localStorage.setItem(key, JSON.stringify(w)); } catch { /* not kept */ } return w; });
+  const save = (x: Partial<Prefs>) => setP((v) => { const w = { ...v, ...x }; try {
+    const saved=temporary.current?{...base,...JSON.parse(localStorage.getItem(key)||'null'),...x}:w;
+    localStorage.setItem(key,JSON.stringify(saved)); } catch { /* not kept */ } return w; });
 
   const gate=useTrendGate(m),pass=gate.pass;
   const rawRows=useMemo(()=>data?.rows||[],[data]);
@@ -309,36 +330,49 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const isNew = useCallback((r: ListItem) => isTop(r.tier) && (joined.has(r.t) || (!!lastDay && r.fd > lastDay)), [joined, lastDay]);
   const sized = useMemo(() => all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec]);
   const topOnly = mode === 'conviction' || p.top;
-  const hiddenRef = useMemo(() => {
-    let crit = 0, rej = 0; const out: ListItem[] = [];
-    for (const r of sized) {
-      if (ql && !`${r.t} ${r.c} ${r.sec || ''}`.toLowerCase().includes(ql)) continue;
-      if (topOnly && !isTop(r.tier)) continue;
-      if (day && r.fd !== day) continue;
-      if (onlyNew && !isNew(r)) continue;
-      if (near && r.ph !== 'READY') continue;
-      if (!ql && mark(r.t).mark === 'rejected') { rej++; continue; }
-      if (p.crit && r.ok === 'fail') { crit++; continue; }
-      out.push(r);
-    }
-    const val = (r: ListItem): number | string | null => (p.sort === 'om' ? marginGain(r) : p.sort === 'pg' ? (r.turn === 'profit' ? 900 : r.turn ? -900 : r.pg ?? null) : (r as any)[p.sort] ?? null);
-    out.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : b.pts - a.pts || 0) * (p.asc ? 1 : -1); });
-    return { out, crit, rej };
-  }, [sized, ql, topOnly, day, onlyNew, isNew, near, mark, p.crit, p.sort, p.asc]);
-  const flat = mode === 'opportunities', calm = flat && p.top && !p.ext && !day && !ql && !onlyNew;
+  const flat=mode==='opportunities', calm=flat && p.top && !p.ext && !day && !ql && !onlyNew;
   const [researchCards,setResearchCards]=useState(false);
   const [signal,setSignal]=useState('');
-  const available = useMemo(() => (calm ? hiddenRef.out.filter((r) => r.ph !== 'EXT' && r.ph !== 'FADE') : hiddenRef.out), [calm, hiddenRef]);
-  const late = hiddenRef.out.length - available.length;
-  const list=useMemo(()=>signal?available.filter(signals[signal]):available,[signal,available]);
-
+  const [inspect,setInspect]=useState(false);
+  const prior=useRef<{n:number;y:number}|null>(null);
+  const chooseDay=(d:string|null)=>{
+    if(!day && d)prior.current={n,y:window.scrollY};
+    if(!d && prior.current){
+      const snapshot=prior.current;
+      setN(snapshot.n);
+      requestAnimationFrame(()=>window.scrollTo(0,snapshot.y));
+      prior.current=null;
+    }else setN(60);
+    const url=new URL(location.href);
+    url.searchParams.delete('date');
+    if(d)url.searchParams.set('d',d);else url.searchParams.delete('d');
+    history.replaceState(history.state,'',url);
+    setInspect(false);setDay(d);
+  };
+  const selection=useMemo(()=>{
+    const filters={query:ql,top:topOnly,day,near,crit:p.crit,calm,inspect:!!day&&inspect,
+      rejected:(t:string)=>mark(t).mark==='rejected',fresh:(r:ListItem)=>!onlyNew||isNew(r)};
+    const available=selectResults(sized,filters).out;
+    const result=selectResults(sized,{...filters,signal:signals[signal]});
+    const {out}=result;
+    const val = (r: ListItem): number | string | null => (p.sort === 'om' ? marginGain(r) : p.sort === 'pg' ? (r.turn === 'profit' ? 900 : r.turn ? -900 : r.pg ?? null) : (r as any)[p.sort] ?? null);
+    out.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : b.pts - a.pts || 0) * (p.asc ? 1 : -1); });
+    return {...result,available};
+  },[sized,ql,topOnly,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc]);
+  const {available}=selection;
+  const list=useMemo(()=>flat?selection.out:ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)),[selection,flat]);
+  const hiddenRef=selection, late=selection.reasons['Extended or fading']||0;
+  useAskScope(m,list,open&&list.some(r=>r.t===open)?open:undefined,tab==='list'&&!cards?{
+    label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+' · '+(inspect?'all grades · filters paused':[signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
+    asOf:data?.builtAt, reasons:selection.reasons
+  }:null);
   useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
   const top = useMemo(() => sized.filter((r) => isTop(r.tier)), [sized]);
   const picked = useMemo(() => (p.crit ? top.filter((r) => r.ok !== 'fail') : top), [top, p.crit]);
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); setDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -346,9 +380,9 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <Row key={r.t} r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : null} />; });
+  const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <Row key={r.t} r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} />; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setSignal('');setDay(null); setOnlyNew(false); setNear(false); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
@@ -362,7 +396,17 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(!onlyNew); })}
         {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
       </div>}
-      {tab === 'list' && <SeasonMap others={flat} rows={flat ? sized : picked} day={day} onDay={(d) => { setDay(d); setN(60); if (d && flat && !(sized.some((r) => r.fd === d && isTop(r.tier)))) save({ top: false }); }} />}
+      {tab === 'list' && <><SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={sized} day={day} onDay={chooseDay}/>
+        {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+          <b>{dayText(day,true)} · {list.length} visible</b>
+          {inspect&&<span>Inspecting all grades · list filters paused · decisions unchanged</span>}
+          {Object.entries(selection.reasons).map(([k,v])=><span key={k}>{k} −{v}</span>)}
+          <button className="rb-b" aria-pressed={inspect} onClick={()=>setInspect(!inspect)}>{inspect?'Restore filters':'Inspect all grades and exclusions'}</button>
+          <button className="rb-b" onClick={()=>chooseDay(null)}>Clear date</button>
+          {flat&&<a className="rb-b" href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'d='+day}>Conviction Beats ↗</a>}
+        </div>}
+        {list.length>0&&<button className="rb-b" onClick={()=>openChartList(m,list.map(r=>r.t),list.find(r=>r.t===open)?.t||list[0].t,title)}>Chart list ({list.length}) ↗</button>}
+      </>}
       <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['calls','Call review'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
@@ -375,7 +419,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           <select className="opt" value={p.sort} onChange={(e) => save({ sort: e.target.value as Sort, asc: false })} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}</select>
           {flat && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
           <button className="rb-b opt" data-on={p.crit ? '1' : '0'} aria-pressed={p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
-          {(day || onlyNew || near || q) && <button className="rb-b" onClick={clear}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
+          {(day || onlyNew || near || q) && <button className="rb-b" onClick={day?()=>chooseDay(null):clear}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
         </>}
       </div>}
       {tab === 'list' && <>

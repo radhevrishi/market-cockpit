@@ -23,9 +23,10 @@ export function useReview(m:'IN'|'US'){
  const [held,setHeld]=useState<{market:'IN'|'US';keys:Set<string>}|null>(null);
  const [bench,setBench]=useState(()=>({market:m,keys:benchKeys(m)}));
  useEffect(()=>{
-  let stopped=false;
+  let stopped=false,revision=0;
   const refresh=()=>{
-   void readBook(m).then(r=>{if(!stopped)setHeld({market:m,keys:new Set(r.ok?r.items.map(x=>norm(m,x.t)):[])});});
+   const request=++revision;
+   void readBook(m).then(r=>{if(!stopped && request===revision)setHeld({market:m,keys:new Set(r.ok?r.items.map(x=>norm(m,x.t)):[])});});
    setBench({market:m,keys:benchKeys(m)});
   };
   // zzz1399 — only keys this hook reads. It used to re-read the book from the server on EVERY storage event (another tab's

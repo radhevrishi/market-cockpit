@@ -49,6 +49,7 @@ export interface PortfolioRow {
   pnl: number;
   pnlPercent: number;
   dayPnl: number;
+  dayKnown?: boolean;
   notes?: string;
   score?: number;
   decision?: string;

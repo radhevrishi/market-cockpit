@@ -1,3 +1,4 @@
+import { uploadCredential } from '@/lib/company-intel/access';
 import { mergedTarget } from '@/lib/page-merges';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
@@ -107,7 +108,7 @@ export async function proxy(req: NextRequest) {
   }
 
   // zzz778 — personal data and paid AI: owner cookie or a service key.
-  const service = isService(req);
+  const service = isService(req) || uploadCredential(req);
   noteRequest(path, service ? 'service' : req.cookies.get(SITE_COOKIE)?.value ? 'owner' : 'anon');
   if (isProtectedApi(path) && !service && !(await hasSiteSession(req))) {
     return NextResponse.json({ ok: false, error: 'login required', login: '/login' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });

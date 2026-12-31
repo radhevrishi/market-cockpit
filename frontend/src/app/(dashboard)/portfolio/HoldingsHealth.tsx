@@ -2,6 +2,8 @@
 // zzz1437 — stage, real size and sell line for every holding, the short list of names that need a look, and the phone cards.
 import React, { useEffect, useState } from 'react';
 import { needs, openRisk, readOf, stageText, lineText, sizeOf, type HealthRow, type HoldingRead } from '@/lib/portfolio-health';
+import { bookDrivers, priceScenario, holdingKey, type DriverRow } from '@/lib/portfolio-health';
+import { openChartList } from '@/lib/command-center/chart-list';
 import { openPassport } from '@/lib/engines';
 import { isCashFund } from '@/lib/tradebook/core';
 import { capBadge } from './PortfolioAnalytics';
@@ -14,7 +16,7 @@ const get = async (u: string, ms: number) => { try { const r = await fetch(u, { 
 
 export function useHoldingsHealth(symbols: readonly string[], on: boolean, market: 'IN' | 'US' = 'IN'): Health {
   const key = [...new Set(symbols.map((s) => s.toUpperCase()))].sort().join(',');
-  const [h, setH] = useState<Health>({ reads: new Map(), builtAt: null, state: 'loading' });
+  const [h, setH] = useState<Health & {scope?: string}>({ reads: new Map(), builtAt: null, state: 'loading' });
   useEffect(() => {
     if (!on || !key) return;
     let alive = true;
@@ -26,33 +28,82 @@ export function useHoldingsHealth(symbols: readonly string[], on: boolean, marke
       const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
       for (const s of all) { const r = rows.get(s), x = exits[s]; if (!r && !x) continue;
         reads.set(s, { mc: n(r?.mc), stage: n(r?.twSt), health: n(r?.twH), weeks: n(r?.twWk), rs: n(r?.rsR), exit: x ? { status: x.status, ref: x.ref, line: n(x.refValue), vsLinePct: n(x.refPct), exitDate: x.exit?.date ?? null, at: x.at ?? null, count: x.count || 0 } : null }); }
-      setH({ reads, builtAt: slim?.builtAt ?? null, state: slim && ex.every(Boolean) ? 'ok' : 'part' });
+      setH({ scope:market+':'+key, reads, builtAt: slim?.builtAt ?? null, state: slim && ex.every(Boolean) ? 'ok' : 'part' });
     })();
     return () => { alive = false; };
   }, [key, on, market]);
-  return h;
+  return h.scope === market+':'+key ? h : { reads:new Map(), builtAt:null, state:'loading' };
 }
 export const usePhone = () => { const [p, setP] = useState(false); useEffect(() => { const q = window.matchMedia('(max-width: 760px)'), f = () => setP(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []); return p; };
 export const sizeFor = (r: PortfolioRow, h: Health) => sizeOf(readOf(h.reads, r.symbol)?.mc) || r.cap;
 
-export function NeedsALook({ rows, health, money = fmt, onOpen = openPassport }: { rows: readonly HealthRow[]; health: Health; money?: (n: number) => string; onOpen?: (symbol: string) => void }) {
+export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = openPassport }: { rows: readonly DriverRow[]; market?: 'IN'|'US'; health: Health; money?: (n: number) => string; onOpen?: (symbol: string) => void }) {
   const [all, setAll] = useState(false);
+  const [scope,setScope] = useState('');
+  const [shock,setShock] = useState(-10);
   if (!rows.length) return null;
+  const {drivers,net,priced} = bookDrivers(rows);
+  const equity = rows.filter(r=>!isCashFund(r.symbol));
+  const unknown = equity.filter(r=>{const h = readOf(health.reads,r.symbol);return !h?.exit || h.stage == null;});
+  const sectors = [...new Set(equity.map(r=>r.sector).filter((s):s is string=>!!s && !/^unknown|^—$/i.test(s)))].sort();
+  const scenario = priceScenario(rows,shock,scope.startsWith('s:')?[scope.slice(2)]:[],scope.startsWith('t:')?[scope.slice(2)]:[]);
+  const ticker = (s:string)=>market==='IN'?holdingKey(s):s;
+  const signed = (n:number)=>(n>0?'+':n<0?'−':'')+money(Math.abs(n));
+  const bySymbol = new Map(rows.map(r=>[r.symbol,r]));
+  const day = new Map(drivers.map(r=>[r.symbol,r.dayPnl]));
+  const actions = (symbol:string) => <span style={{display:'inline-flex',gap:12,alignItems:'center',color:'var(--mc-cyan)',fontSize:13}}>
+    <a style={{color:'inherit'}} href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(ticker(symbol))}>Library</a>
+    <button type="button" style={{border:0,padding:0,background:'transparent',color:'inherit',cursor:'pointer',textDecoration:'underline',minHeight:32}}
+      onClick={()=>openChartList(market,rows.map(r=>ticker(r.symbol)),ticker(symbol),market==='IN'?'Portfolio Book':'US Portfolio Book')}>Charts</button>
+  </span>;
   const list = needs(rows, health.reads), risk = openRisk(rows, health.reads), at = [...health.reads.values()].map((x) => x.exit?.at).filter(Boolean).sort().at(-1);
   return (
     <section aria-label="Holdings that need a look" data-testid="needs-a-look" style={{ border: `1px solid ${list.some((x) => x.rank === 0) ? 'var(--mc-bearish)' : 'var(--mc-border-2)'}`, borderRadius: 12, padding: '10px 14px', marginBottom: 14, background: 'var(--mc-bg-2)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', alignItems: 'baseline' }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{health.state === 'loading' ? 'Checking your holdings…' : list.length ? `${list.length} holding${list.length === 1 ? '' : 's'} need a look` : 'No holding needs a look'}</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--mc-text-0)' }}>{health.state === 'loading' ? 'Checking your holdings…' : list.length ? `${list.length} holding${list.length === 1 ? '' : 's'} need a look` : unknown.length || !priced ? 'Check missing coverage' : 'No holding needs a look'}</h2>
         <span style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>your sell rule{at ? `, close of ${at}` : ''} · weekly stage{health.builtAt ? `, read ${new Date(health.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</span>
       </div>
       {health.state === 'part' && <div role="alert" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>⚠ Part of the check could not be read. This list may be incomplete.</div>}
       {health.state !== 'loading' && !rows.some((r) => r.cmp > 0) && <div role="status" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>Prices have not loaded yet, so amounts are missing.</div>}
-      {(all ? list : list.slice(0, 5)).map((x) => (
-        <button key={x.symbol} type="button" onClick={() => onOpen(x.symbol)} style={{ display: 'flex', width: '100%', gap: 10, alignItems: 'baseline', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid var(--mc-border-3, var(--mc-border-2))', padding: '7px 0', cursor: 'pointer', fontSize: 13.5, color: 'var(--mc-text-2)' }}>
-          <b style={{ color: x.rank === 0 ? TONE.bad : x.rank <= 2 ? TONE.warn : 'var(--mc-text-1)', flex: 'none' }}>{x.symbol}</b><span style={{ flex: 1, minWidth: 0 }}>{x.why}</span><span style={{ flex: 'none', color: 'var(--mc-text-3)' }}>{x.value > 0 ? money(x.value) : '—'}</span>
-        </button>))}
+      <div style={{fontSize:13,color:'var(--mc-text-2)',margin:'5px 0'}}>
+        {market==='US'?'US listings · USD':'India · INR'} · {priced}/{rows.length} priced · Day P&amp;L {net===null?'unavailable':signed(net)} ({drivers.length}/{rows.length})
+        {drivers[0] && <> · Biggest move by value <b>{drivers[0].symbol} {signed(drivers[0].dayPnl)}</b></>}
+        {rows.some(r=>r.stale) && <b style={{color:TONE.warn}}> · Includes stale quotes</b>}
+      </div>
+      {health.state!=='loading' && unknown.length>0 && <div style={{fontSize:13,color:TONE.warn}}>Stage or sell rule missing for {unknown.length} · {unknown.slice(0,4).map(r=>r.symbol).join(', ')}{unknown.length>4?'…':''}</div>}
+      {list.length>0 && <small style={{color:TONE.none}}>Sell signals first, then missing prices, weakening trends and concentration. Larger positions lead each group.</small>}
+      {(all ? list : list.slice(0, 5)).map((x,i) => {
+        const row = bySymbol.get(x.symbol)!;
+        const move = day.get(x.symbol);
+        const reason = x.rank===0?'Price rule':x.rank===1?'Coverage':x.rank===4?'Exposure':'Trend';
+        return <div key={x.symbol+i} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'0 12px',borderTop:'1px solid var(--mc-border-2)',padding:'5px 0'}}>
+          <button type="button" onClick={()=>onOpen(x.symbol)} style={{flex:'1 1 270px',minWidth:0,textAlign:'left',background:'transparent',border:0,padding:0,cursor:'pointer',fontSize:13.5,color:'var(--mc-text-2)',overflowWrap:'anywhere'}}>
+            <b style={{color:x.rank===0?TONE.bad:TONE.warn}}>{x.symbol} · {reason}</b> · {x.why}
+            <span style={{display:'block',fontSize:12.5,color:TONE.none,marginTop:3}}>
+              {row.cmp>0?money(x.value)+' · '+row.weight.toFixed(1)+'%':'Price unavailable'} · Day {move==null?'—':signed(move)}
+              {move!=null && row.quantity && row.quantity>0 && row.currentValue>move ? ' · '+money((row.currentValue-move)/row.quantity)+' → '+money(row.currentValue/row.quantity):''}
+            </span>
+          </button>{actions(x.symbol)}
+        </div>;
+      })}
       {list.length > 5 && <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>{all ? 'Show the first 5' : `Show all ${list.length}`}</button>}
       {risk && <div style={{ fontSize: 13, color: 'var(--mc-text-3)', marginTop: 6 }}>If every holding fell to the line your sell rule watches, the book would lose about <b style={{ color: 'var(--mc-text-1)' }}>{money(risk.amount)} ({risk.pct.toFixed(1)}%)</b>. A gap down can make it more.{risk.unknown.length ? ` Not included: ${risk.unknown.slice(0, 5).join(', ')}${risk.unknown.length > 5 ? ` +${risk.unknown.length - 5}` : ''}.` : ''}</div>}
+      <details style={{fontSize:13,color:'var(--mc-text-2)',marginTop:8}}>
+        <summary style={{cursor:'pointer',color:'var(--mc-cyan)',fontWeight:700}}>Day contributors and price scenario</summary>
+        <p>Current quantities at the previous close versus latest price. Excludes flows, dividends, fees and FX moves. Unpriced holdings are omitted.</p>
+        <div style={{display:'flex',flexWrap:'wrap',gap:10}}>
+          <label>Apply to <select style={{maxWidth:210}} value={scope} onChange={e=>setScope(e.target.value)}>
+            <option value="">All priced equities</option>
+            <optgroup label="Sector">{sectors.map(s=><option key={s} value={'s:'+s}>{s}</option>)}</optgroup>
+            <optgroup label="Holding">{equity.map((r,i)=><option key={i} value={'t:'+r.symbol}>{r.symbol}</option>)}</optgroup>
+          </select></label>
+          <label>Shock {shock}% <input type="range" min="-100" max="100" step="1" value={shock} onChange={e=>setShock(Number(e.target.value))}/></label>
+        </div>
+        <p role="status">{scenario?<><b>{signed(scenario.delta)}</b> on {money(scenario.base)} · {scenario.names.join(', ')}. Cash funds excluded. Holdings unchanged.</>:'No priced equity in this selection.'}</p>
+        <div style={{maxHeight:220,overflowY:'auto'}}>{drivers.map((r,i)=><div key={i} style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',borderTop:'1px solid var(--mc-border-2)'}}>
+          <b style={{flex:1}}>{r.symbol}</b>{signed(r.dayPnl)} {actions(r.symbol)}
+        </div>)}</div>
+      </details>
     </section>
   );
 }

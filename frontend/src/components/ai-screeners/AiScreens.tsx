@@ -1,8 +1,11 @@
 'use client';
+import { useAskScope } from '@/components/useAskScope';
 // zzz1396 — 🤖 AI Screeners (India + USA): screens built from the owner's documents (10-stage ladder, Story → Evidence,
 // 15 transformation patterns, 5-Bagger EPS note, 100-Bagger reports + Decision Atlas, 500-Baggers study, Suresh K notes,
 // sell framework). Data: /api/v1/ai-screeners (lib/ai-screeners) — the stock-screener snapshot + the Intelligence evidence.
 // No model call. A missing figure is "not known" and never passes.
+import { Coverage, useBusinessSelection } from '@/components/BusinessSelection';
+import { selectCompanies } from '@/lib/change-investigation';
 import ListRecord from '@/components/ListRecord';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -70,7 +73,8 @@ export const SCREEN_HOME: Partial<Record<ScreenId, { href: string; label: string
 
 /** `only` = one or two screens shown inside another tab (Business Change, Multibagger); without it, the full page. */
 export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
-  const [market, setMarket] = useState<Mkt>('IN');
+  const scope = useBusinessSelection();
+  const [market, setMarket] = useState<Mkt>(scope?.market ?? 'IN');
   const [tab, setTab] = useState<Tab>(only ? only[0] : 'overview');
   const [data, setData] = useState<Record<Mkt, any>>({ IN: null, US: null });
   const [err, setErr] = useState<string | null>(null);
@@ -88,7 +92,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     const u = new URLSearchParams(location.search);
     const view = only ? only[0] : u.get('ai') || saved.tab || 'overview';
     if (['overview', 'how', 'CV', 'PUTS', ...researchViews.map(s => s.id), ...SCREENS.map(s => s.id)].includes(view)) setTab(view as Tab);
-    const selected = u.get('market') || (u.get('ai') === 'PROOF' ? 'IN' : saved.market);
+    const selected = scope?.market || u.get('market') || (u.get('ai') === 'PROOF' ? 'IN' : saved.market);
     setMarket(selected === 'US' ? 'US' : 'IN');
     setDec(readDecisions());
     setReady(true);
@@ -133,11 +137,19 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
 
   const d = data[market];
   const rejected = (r: AsRow) => decisionLookup(dec, r.t, r.m)?.status === 'REJECTED';
-  const rows: AsRow[] = useMemo(() => {
+  const candidates: AsRow[] = useMemo(() => {
     if (!d) return [];
     const list: AsRow[] = tab === 'CV' ? d.convergence : (BUY_SCREENS.some((s) => s.id === tab) ? d.lists[tab as ScreenId] : []) || [];
-    return list.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
-  }, [d, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (!scope) return list;
+    return selectCompanies(list.map(r=>({ticker:r.t, market:r.m, r})),scope).map(x=>x.r);
+  }, [scope,d,tab]);
+  const rows = useMemo(() => {
+    return candidates.filter((r) => !rejected(r) && (tab === 'CV' || !onlyPass || r.res[tab as ScreenId].pass));
+  }, [candidates, tab, onlyPass, dec]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useAskScope(market,rows,undefined,tab==='TI' && d ? {
+    label:'Proof · '+(scope?.label ?? 'Transformation')+(onlyPass?' · passes only':''),
+    asOf:d.intelAt || d.snapshotAt,
+  }:null);
   const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
 
   const tabBtn = (id: Tab, label: string, n?: number) => (
@@ -156,7 +168,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
           : 'Nine screens · Execution Proof covers India only · small & mid companies · every check shows its figure'}</span>
         <span style={{ flex: 1 }} />
         {(['IN', 'US'] as Mkt[]).map((m) => (
-          <button key={m} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
+          <button key={m} disabled={!!scope} aria-pressed={market === m} onClick={() => { setMarket(m); setOpen(null); }} style={{ padding: '6px 14px', borderRadius: 6, border: `1px solid ${market === m ? C.cyan : C.border}`, background: market === m ? C.bg2 : 'transparent', color: C.text, fontWeight: 700, cursor: 'pointer' }}>{m === 'IN' ? '🇮🇳 India' : '🇺🇸 USA'}</button>
         ))}
       </div>
       {only && only.length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '14px 0 10px' }}>
@@ -187,7 +199,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
       {ready && !standalone && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
       {!standalone && d && (
         <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
-          {d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
+          {scope && "Market coverage · "}{d.universe.toLocaleString()} small &amp; mid companies checked · prices {d.snapshotAt ? new Date(d.snapshotAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} · filings &amp; events {d.intelAt ? new Date(d.intelAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not built yet'} · left out: {Object.entries(d.skipped || {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}
         </div>
       )}
 
@@ -235,9 +247,13 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
-          <ListRecord market={market} ids={[`ai:${tab}`]} />
+          {scope ? <Coverage available={candidates.map(r=>r.t)} visible={rows.map(r=>r.t)}
+            missing="outside screen coverage" hidden="rejected or below pass threshold" />
+            : <ListRecord market={market} ids={[`ai:${tab}`]} />}
           <WhyMissing key={market} testId="ai-why" scope={`${tab}:${onlyPass}:${rows.map((r) => r.t).join()}`} style={{ marginBottom: 10 }} check={async (q) => {
             const a = await askWhy(`/api/v1/ai-screeners?market=${market}&screen=${tab}${onlyPass ? '' : '&all=1'}&why=${encodeURIComponent(q)}`);
+            if (scope && a.verdict === 'listed' && !scope.symbols.includes(a.t.toUpperCase()))
+              return {...a,verdict:'hidden' as const,headline:`${a.t} is outside your selection.`};
             // your own rejects live in this browser, the server does not know them
             const mark = a.verdict === 'listed' ? decisionLookup(dec, a.t, market) : null;
             return mark?.status === 'REJECTED' ? { ...a, verdict: 'hidden' as const, headline: `${a.t} passes, but you rejected it, so it is hidden here.` }

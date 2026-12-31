@@ -1,3 +1,4 @@
+import { scopedSearch, validReferences } from '@/lib/ask-selection';
 import { themeFor, validPicks } from '@/lib/ask-themes';
 import { askScreens } from '@/lib/ask-screens';
 import { buyScore } from '@/lib/command-center/buy-score';
@@ -139,14 +140,8 @@ export async function POST(req: Request) {
     const eligible = new Set(scoped.map((r) => r.t));
     if (!scoped.length)
       return fail('No matching symbols in this market snapshot.');
-    const hits = await searchDocs(
-      terms(q),
-      {
-        market: m,
-        ...(scoped.length <= 100 ? { tickers: scoped.map((r) => r.t) } : {}),
-      },
-      { limit: 80, meaning: false, rerank: false },
-    ).catch(() => null);
+    const hits = await scopedSearch([...eligible], tickers =>
+      searchDocs(terms(q),{market:m,tickers},{ limit:80,meaning:false,rerank:false }),req.signal);
     const docs = (hits?.results || []).filter(
       (h) => h.ticker && h.market === m && eligible.has(h.ticker),
     );
@@ -300,9 +295,9 @@ export async function POST(req: Request) {
       '\n';
     const prompt = header + fenceDoc(payload);
     const key =
-      'portal-ask:v1:' +
+      'portal-ask:v2:' +
       createHash('sha256')
-        .update(activeModel() + system + header + payload)
+        .update(JSON.stringify([activeModel(),system,header,payload,[...eligible],offset]))
         .digest('hex');
     const meta = {
       facts,
@@ -350,6 +345,8 @@ export async function POST(req: Request) {
         'AI returned an out-of-scope ticker. Report withheld. Try a narrower selection.',
         502,
       );
+    if(!validReferences(result.text,sources))
+      return fail('Unverified document reference or quotation. Report withheld.',502);
     const output = {
       answer: result.text,
       urls: result.urls,

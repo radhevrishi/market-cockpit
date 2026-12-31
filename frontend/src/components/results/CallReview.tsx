@@ -1,4 +1,5 @@
 'use client';
+import {useAskScope} from '@/components/useAskScope';
 import {useEffect,useMemo,useState,Fragment} from 'react';
 import {labels,weights,evidenceLabel,rankable,type CallRow} from '@/lib/call-review';
 import type {ListItem,BookMarket} from '@/lib/results-book';
@@ -117,7 +118,9 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
  return <div className="cv-card">
   <strong>{r.c} · {r.tier} · {r.q} · filed {a.fd}</strong>
   <div className="cv-line"><span>{a.call?'Transcript filed '+a.call:'Transcript missing from portal'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
-   <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a></div>
+   <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a>
+   <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>
+   <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(r.t)}>Bets questions</a></div>
   <div className="cv-evidence">
    {a.now!=null&&<section><small>Sales growth YoY · previous → latest</small><b>{a.prev!=null?signed(a.prev)+'% → ':''}{signed(a.now)}%</b>{a.delta!=null&&<span> · {signed(a.delta)} pp</span>}</section>}
    {r.pg!=null&&<section><small>Net profit growth YoY</small><b>{signed(r.pg)}%</b></section>}
@@ -126,7 +129,7 @@ function Proof({a,r,market,onOpen,refresh}:{refresh:()=>void;a:CallRow;r:ListIte
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
   {a.guide&&<p>{a.guide}</p>}
   {a.context[1]&&a.context[1]!==a.guide&&!a.parts[1].available&&<p><b>Outlook to verify</b> · {a.context[1]}</p>}
-  {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>{a.targetsOnFile.map((item,i)=><p key={i}><a href={item.url} target="_blank" rel="noopener noreferrer">{item.day.slice(0,7)} ↗</a> · {item.text}</p>)}</div>}
+  {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>{a.targetsOnFile.map((item,i)=><p key={i}><a href={item.url} target="_blank" rel="noopener noreferrer">{item.day} ↗</a> · {item.text}</p>)}</div>}
   <Transcript a={a} market={market} refresh={refresh}/>
   <div className="cv-evidence">{a.parts.map((p,i)=>!p.available?null:<section key={i} style={{borderTop:'3px solid '+colors[i]}}>
    <b>{labels[i]} · {p.available?p.points+' / '+p.available:'—'}</b>
@@ -185,6 +188,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   });
   return twenty?sorted.slice(0,20):sorted;
  },[filtered,sort,asc,owns,held,twenty]);
+ useAskScope(market,list.map(x=>x.r),focus||undefined,{label:'Call Review · '+(factor===4?'Promises':sections[group]),asOf:current?.at});
  const select=(i:number)=>{order(i);flip(i===sort?!asc:false);more(40)};
  const clear=()=>{compare(false);view(-1);include(false);expand(true);toggleFilters(false);shortlist(false);own('All');search('');choose(0);grade(false);coverage(0);open('');more(40);order(0);flip(false)};
  const head=(i:number,name:string)=><th key={name} aria-sort={sort===i?asc?'ascending':'descending':'none'}><button onClick={()=>select(i)}>{name} {sort===i?asc?'↑':'↓':''}</button></th>;

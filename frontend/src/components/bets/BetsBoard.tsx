@@ -5,6 +5,10 @@ import ReviewBoundary from '@/components/ReviewBoundary';
 
 // zzz1490 — "Multibagger Bets" (owner, 29 Dec 2026): his strategy text and entry playbook asked of every small and mid cap. Three views: the list,
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
+import { useAskScope } from '@/components/useAskScope';
+import { openChartList } from '@/lib/command-center/chart-list';
+import { QuestionMatrix, DilutionCase } from './QuestionMatrix';
+import { evidenceRule } from '@/lib/bets-evidence';
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
 import CheckedCompanies from './CheckedCompanies';
 import {partition,summary,lane,lanes,projectStats,projectsOf} from '@/lib/decision-review';
@@ -87,7 +91,7 @@ function useOwn(m: BetMarket) {
   useEffect(() => { const go = () => setOwn(readOwn()), t = setTimeout(go, 0); window.addEventListener('storage', go); return () => { clearTimeout(t); window.removeEventListener('storage', go); }; }, []);
   const save = useCallback((t: string, f: (x: OwnMark) => OwnMark) => {
     const all = readOwn(), k = `${m}:${t}`, x = f(all[k] ?? { ok: [], at: '' });
-    if (!x.ok.length && !x.note?.trim()) delete all[k]; else all[k] = { ...x, at: new Date().toISOString() };
+    if (!x.snapshot && !x.ok.length && !x.note?.trim()) delete all[k]; else all[k] = { ...x, at: new Date().toISOString() };
     try { localStorage.setItem(OWN_KEY, JSON.stringify(all)); setFailed(false); } catch { setFailed(true); }
     setOwn(all);
   }, [m]);
@@ -102,14 +106,18 @@ export function Strip({ b, own }: { b: Bet; own?: OwnMark }) {
 
 function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnMark; save: (f: (x: OwnMark) => OwnMark) => void; onClose: () => void }) {
   const [note, setNote] = useState(own?.note ?? ''), c = b.ch;
-  const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
+  const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" tabIndex={-1} id={'evidence-'+Q.id} key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
+    <p className="mut sm">{evidenceRule[Q.id]}</p>
     {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
     {!q.lines.length && <p>We have no data for this.</p>}
+    {Q.id==='edge' && <button className="rb-b" type="button" onClick={()=>openChartList(m,[b.t],b.t,'Bets · catalyst','/business-change?view=companies')}>Check Business Change</button>}
     {q.hand && <p className="hand">By hand: {q.hand}</p>}
     {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
   </div></div>; })}</>;
-  return <div className="rb-x"><div className="rb-x3">
+  return <div className="rb-x">
+    <QuestionMatrix b={b} m={m} own={own} snapshot={()=>save(x=>x.snapshot?x:{...x,snapshot:{at:new Date().toISOString(),states:Object.fromEntries(b.qs.map(q=>[q.id,q.s]))}})}/>
+    <div className="rb-x3">
     <div><h3>The company</h3>{b.notice?.map((x) => <p key={x} className="dn">⚠ {x}</p>)}{qs('company')}</div>
     <div>
       <h3>The chart</h3>{qs('chart')}
@@ -129,6 +137,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
       <div className="bt-st" role="img" aria-label={b.stage ? `Stage ${b.stage} of 6` : 'Stage not known'}>{[1, 2, 3, 4, 5, 6].map((k) => <i key={k} data-on={b.stage == null ? '0' : k === b.stage ? '2' : k < b.stage ? '1' : '0'} />)}</div>
       <p className="sm" style={{ margin: '0 0 14px' }}>{b.stage ? `${b.stage} of 6: ${STAGES[b.stage]}. ${b.stage === 3 ? 'The step to stage 4 is what you look for.' : b.stage >= 6 ? 'Most of the change may be known already.' : ''}` : 'Nothing on file shows a change yet.'}</p>
       {b.mult && <><h3>Price in five years</h3><dl className="rb-kv num"><dt>Growth used ({b.fig.g5Src === 'guided' ? 'low end of guidance' : 'pace of 12 months'})</dt><dd>{b.fig.g5}% a year</dd><dt>At today’s P/E of {Math.round(b.fig.pe!)}</dt><dd>{b.mult.same}x</dd>{falls(b.mult, b.fig.pe) && <><dt>If the P/E falls to 25</dt><dd>{b.mult.stress}x</dd></>}</dl><p className="sm mut" style={{ margin: '0 0 12px' }}>Arithmetic, not a forecast. Growth above 40% is counted as 40%, because very few companies keep more for five years.</p></>}
+      <DilutionCase b={b} m={m}/>
       <ProjectList b={b}/>
       <h3>Your note</h3>
       <textarea className="bt-note" aria-label={`Your note on ${b.t}`} placeholder="What would prove you wrong?" value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note !== (own?.note ?? '')) save((x) => ({ ...x, note })); }} />
@@ -265,6 +274,11 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     return {scoped,counts,groups:partition(scoped,m)};
   },[baseRows,lens,lenses,m]);
   const rows=section?groups[section]:scoped;
+  const ordered=useMemo(()=>GROUPS.filter(g=>!section||section===g.id).flatMap(g=>groups[g.id]),[groups,section]);
+  useAskScope(m,ordered,open&&ordered.some(b=>b.t===open)?open:undefined,metric==='checked'?null:{
+    label:['Multibagger Bets',linked,pinned?'Pinned':'',section,metric,theme,s,show,...lens,order,!linked&&!pinned&&line==='above'?'Above 200 EMA':''].filter(Boolean).join(' · '),
+    asOf:full.at
+  });
   const clear=()=>{setMetric('');setSection('');onlyPins(false);setLens([]);setQ('');setShow('all');setTheme('');setLinked('');setOrder('default');setOpen(null);setMore({});window.history.replaceState(window.history.state,'','/bets?market='+m)};
   const chosen=picks.map(t=>bySymbol.get(t)).filter((b):b is Bet=>!!b).map(b=>withMarks(b,own.of(b.t)));
   const toggle=(t:string)=>setPicks(chosen.some(b=>b.t===t)?chosen.filter(b=>b.t!==t).map(b=>b.t):[...chosen.map(b=>b.t),t].slice(0,3));
@@ -304,6 +318,10 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
     <div className="bx-line" role="group" aria-label="Operating and valuation filters">{lenses.map(([k],i)=>(counts[i]>0||lens.includes(k))&&<button key={k} aria-pressed={lens.includes(k)} onClick={()=>{setSection('');setLens(a=>a.includes(k)?a.filter(x=>x!==k):[...a,k])}}>{k} · {counts[i]}</button>)}</div></>}
     <div className="bx-line"><select aria-label="Add company to comparison" value="" disabled={chosen.length>=3} onChange={e=>toggle(e.target.value)}><option value="" disabled>{chosen.length===3?'Comparison full':'Compare up to 3 companies'}</option>{rows.filter(b=>!picks.includes(b.t)).map(b=><option value={b.t} key={b.t}>{b.t} · {b.n}</option>)}</select>
     {open&&rows.some(b=>b.t===open)&&<button disabled={chosen.length>=3&&!picks.includes(open)} onClick={()=>toggle(open)}>{picks.includes(open)?'Remove':'Compare'} {open}</button>}</div>
+    {rows.length>0&&<button type="button" className="rb-b" onClick={()=>{
+      const list=ordered.map(b=>b.t);
+      void openChartList(m,list,open&&list.includes(open)?open:list[0],'Multibagger Bets');
+    }}>Command Center charts ({rows.length})</button>}
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
     {!rows.length&&!linked&&<p>No companies match these filters. Reset filters to see the full list.</p>}
     {!classic&&<p className="mut sm">The four must-haves are growth, trust, cash and the 3x test. The five-year figure is arithmetic, not a forecast. A dash means that we do not have the figure.</p>}

@@ -1,0 +1,71 @@
+// Run from frontend with esbuild and playwright-core on NODE_PATH, Chromium on PATH.
+// Mount production components with controlled inputs. No application server or external requests.
+const {chromium}=require('playwright-core');
+const esbuild=require('esbuild');
+const assert=require('node:assert/strict');
+const mocks={
+ 'next/dynamic':'export default ()=>()=>null',
+ 'react-hot-toast':'export default {}',
+ 'CbMarkControl':'export const CbMarkControl=()=>null,useDecisionsMap=()=>({})',
+ 'cb-decisions':"export const cbMarkReader=()=>t=>({mark:['X0','X1'].includes(t)?'rejected':null})",
+ 'use-kept':'export {useState as state} from "react";import {useState} from "react"; export const useKept=(_,x)=>useState(x)',
+ 'review-fetch':'export const reviewGet=async()=>new Response(JSON.stringify(window.payload))',
+ 'Transformations':'export const useTrendGate=()=>({pass:()=>true}),TrendControl=()=>null,Transformations=()=>null',
+ 'CallLink':'export default ()=>null',
+ 'EntryPlan':'export default ()=>null',
+};
+async function run(){
+ const bundle=await esbuild.build({
+   stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+    import {createRoot} from 'react-dom/client';
+    import ResultsBoard from './src/components/results/ResultsBoard';
+    window.mount=(market,mode)=>{
+      const rows=Array.from({length:61},(_,i)=>({t:'X'+i,c:'Fixture '+i,mc:3000,
+        fd:i===60?'2026-11-11':'2026-11-09',pts:80-i,ph:'READY',ok:i===2?'fail':'pass',
+        tier:i<3?'BLOCKBUSTER':i<15?'STRONG':'MIXED'}));
+      window.payload={market,rows,builtAt:'2026-11-11T12:00Z',v:'v1',log:[],unread:[]};
+      createRoot(document.querySelector('main')).render(<ResultsBoard market={market} mode={mode}/>);
+    }`},
+   bundle:true,jsx:'automatic',write:false,plugins:[{name:'fixture',setup(b){
+     b.onResolve({filter:/.*/},({path})=>{
+       const key=path in mocks?path:path.split('/').pop();
+       if(key in mocks)return {path:key,namespace:'mock'};
+     });
+     b.onLoad({filter:/.*/,namespace:'mock'},({path})=>({contents:mocks[path],resolveDir:process.cwd()}));
+   }}]
+ });
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox']});
+ try{
+   for(const market of ['IN','US'])for(const mode of ['conviction','opportunities']){
+     const p=await browser.newPage({viewport:{width:390,height:844}});
+     p.setDefaultTimeout(30000);
+     p.on('pageerror',console.error);
+     await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main></main><button id="outside">Other control</button>'}));
+     await p.goto('http://localhost/fixture?original=1#keep');
+     await p.addScriptTag({content:bundle.outputFiles[0].text});
+     const key='mc:results:prefs:'+market+':'+mode;
+     await p.evaluate(([market,mode,key])=>{
+       localStorage.setItem(key,'{"crit":true,"top":true}');
+       window.mount(market,mode);
+     },[market,mode,key]);
+     const bars=p.locator('.rb-bars button');
+     await bars.first().click();
+     await p.getByText('9 Nov 2026 · 12 visible',{exact:true}).waitFor();
+     assert.equal(await p.locator('.rb-r').count(),12);
+     await p.mouse.move(1,1);
+     await bars.last().focus();
+     await p.locator('#outside').focus();
+     await p.locator('.rb-map [aria-live]').filter({hasText:'9 Nov · 15/60'}).waitFor();
+     await p.getByText('Inspect all grades and exclusions').click();
+     assert.equal(await p.locator('#rb-X0').getByText(/rejected/).filter({visible:true}).count(),1);
+     await bars.last().click();
+     await p.getByText('11 Nov 2026 · 0 visible',{exact:true}).waitFor();
+     await p.getByText('Clear date',{exact:true}).click();
+     assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),'{"crit":true,"top":true}');
+     assert.equal(p.url(),'http://localhost/fixture?original=1#keep');
+     console.log(market,mode,'passed');
+     await p.close();
+   }
+ }finally{await browser.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1});

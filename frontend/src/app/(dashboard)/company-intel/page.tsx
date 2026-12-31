@@ -82,6 +82,8 @@ interface IntelCorpus {
 
 export default function CompanyIntelPage() {
   const [tab, setTab] = useState<Tab>('library');
+  const [indexError,setIndexError] = useState('');
+  const pendingCorpus = useRef<AbortController|null>(null);
   const [rows, setRows] = useState<TableRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -124,7 +126,10 @@ export default function CompanyIntelPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();
       setRows(j.rows || []);
+      setIndexError(j.incomplete?'Some uploads could not be verified. Reload the list.':'');
     } catch (e) {
+      setRows([]);
+      setIndexError('Upload list unavailable. Reload to try again.');
       console.error('[company-intel] index fetch failed', e);
     } finally {
       clearTimeout(timer);
@@ -133,15 +138,18 @@ export default function CompanyIntelPage() {
   }, []);
 
   const loadCorpus = useCallback(async (tk: string) => {
-    // PATCH 0468 — 15s timeout
+    pendingCorpus.current?.abort();
+    setDrillCorpus(null);
     const ctl = new AbortController();
+    pendingCorpus.current = ctl;
     const timer = setTimeout(() => ctl.abort(), 15_000);
     try {
       const res = await fetch(`/api/v1/company-intel/${encodeURIComponent(tk)}`, { cache: 'no-store', signal: ctl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();
-      setDrillCorpus(j);
+      if (!ctl.signal.aborted) setDrillCorpus(j);
     } catch (e) {
+      if (ctl.signal.aborted) return;
       console.error('[company-intel] corpus fetch failed', e);
       setDrillCorpus(null);
     } finally {
@@ -152,6 +160,8 @@ export default function CompanyIntelPage() {
   useEffect(() => { loadIndex(); }, [loadIndex]);
   useEffect(() => {
     if (tab === 'drilldown' && drillTicker) loadCorpus(drillTicker);
+    else setDrillCorpus(null);
+    return () => pendingCorpus.current?.abort();
   }, [tab, drillTicker, loadCorpus]);
 
   // ── File pick → read text ─────────────────────────────────────────────
@@ -197,7 +207,7 @@ export default function CompanyIntelPage() {
         setUploadResult(`⚠ Upload failed: ${j?.error || res.status}`);
       } else {
         setUploadResult(
-          `✓ Saved · ${j.doc_count} docs total · ${j.guidance_count} guidance items · ${j.guidance_extracted_now} newly extracted.`
+          j.duplicate ? 'Already saved. The original upload and date were kept.' : `✓ Saved · ${j.doc_count} docs total · ${j.guidance_count} guidance items · ${j.guidance_extracted_now} newly extracted.`
         );
         setText('');
         setTitle('');
@@ -265,6 +275,7 @@ export default function CompanyIntelPage() {
           </button>
         </div>
 
+        {indexError && tab==='table' && <p role="alert">{indexError}</p>}
         {tab === 'library' && <CompanyLibrary onUpload={() => setTab('upload')} />}
 
         {/* ── TABLE VIEW ──────────────────────────────────────────────── */}
@@ -541,6 +552,7 @@ export default function CompanyIntelPage() {
                     if (!confirm(`Reset entire corpus for ${drillTicker}? This cannot be undone.`)) return;
                     // PATCH 0716 — 15s timeout + try/catch so a network error
                     // doesn't leave the user with no feedback.
+                    pendingCorpus.current?.abort();
                     const delCtl = new AbortController();
                     const delTimer = setTimeout(() => delCtl.abort(), 15_000);
                     try {

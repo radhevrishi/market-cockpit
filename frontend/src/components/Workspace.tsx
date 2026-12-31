@@ -26,7 +26,7 @@ export interface WorkspaceTab {
   when?: string[];
 }
 
-export default function Workspace({ title, blurb, tabs, param = 'view' }: { title: string; blurb: string; tabs: WorkspaceTab[]; param?: string }) {
+export default function Workspace({ title, blurb, tabs, param = 'view', carrySelection = false }: { carrySelection?: boolean; title: string; blurb: string; tabs: WorkspaceTab[]; param?: string }) {
   const sp = useSearchParams();
   const router = useRouter();
   const path = usePathname() || '/';
@@ -48,14 +48,20 @@ export default function Workspace({ title, blurb, tabs, param = 'view' }: { titl
     if (v && ids.has(v)) { if (v !== activeRef.current) setActive(v); return; }
     const q = new URLSearchParams(sp?.toString() || '');
     q.set(param, activeRef.current);
-    router.replace(`${path}?${q.toString()}`, { scroll: false });
-  }, [sp, param, ids, path, router]);
+    router.replace(`${path}?${q.toString()}${carrySelection ? window.location.hash : ''}`, { scroll: false });
+  }, [sp, param, ids, path, router, carrySelection]);
 
   const open = (id: string) => {
     if (id === active) return;
     setActive(id);
     setSeen((s) => (s.has(id) ? s : new Set(s).add(id)));
     // a new tab starts clean: the other tab's own address values (filters, ticker…) would confuse it
+    if (carrySelection) {
+      const q = new URLSearchParams(sp?.toString());
+      q.set(param,id);
+      router.push(`${path}?${q.toString()}${window.location.hash}`, { scroll:false });
+      return;
+    }
     router.replace(`${path}?${param}=${encodeURIComponent(id)}`, { scroll: false });
   };
   useEffect(() => { setSeen((s) => (s.has(active) ? s : new Set(s).add(active))); }, [active]);

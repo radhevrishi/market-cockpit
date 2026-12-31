@@ -1,12 +1,15 @@
 'use client';
+import { useAskScope } from '@/components/useAskScope';
 // zzz1235 — Hidden Inflection Radar: abnormal industry signals (Class 8 trucks, grid, packaging, aerospace …) found
 // automatically from industry news, scored with the owner's framework, and mapped to Indian listed suppliers.
 // zzz1241 — full-width layout: overview tiles, a score bar per industry, cards in two columns, colour by score band,
 // signal-type chips, score parts as small bars, one card per story (×N sources), quiet industries folded away, and
 // the EPS sensitivity prefilled from a chosen company's sales and shares.
+import { Coverage, useBusinessSelection } from '@/components/BusinessSelection';
+import { openChartList } from '@/lib/command-center/chart-list';
 import ListRecord from '@/components/ListRecord';
-import { useEffect, useMemo, useState } from 'react';
-import { SIGNAL_WORD, epsSensitivity, type SignalClass } from '@/lib/inflection/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { industryScore, scoreBand, SIGNAL_WORD, epsSensitivity, type SignalClass } from '@/lib/inflection/core';
 import type { RadarData, RadarIndustry } from '@/lib/inflection/server';
 
 const C = {
@@ -86,6 +89,7 @@ function Sens({ companies, us }: { companies: RadarIndustry['companies']; us: bo
 function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; open: boolean; onToggle: () => void; smallOnly: boolean; us: boolean }) {
   // zzz1259 — names whose price already ran (3M ≥ 40% with a rising year) go to the end, dimmed, with the reason
   const companies = x.companies.filter((c) => !smallOnly || !c.large).map((c, i) => ({ c, i })).sort((a, b) => Number(!!a.c.rewarded) - Number(!!b.c.rewarded) || a.i - b.i).map((o) => o.c);
+  const scope = useBusinessSelection();
   const rewardedCount = companies.filter((c) => c.rewarded).length;
   const col = bandCol(x.top);
   const classes = Array.from(new Set(x.signals.flatMap((s) => s.read.classes as SignalClass[])));
@@ -116,6 +120,14 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
         )}
         <div style={{ fontSize: 11.5, color: col, marginTop: 8, fontWeight: 700 }}>{x.band.action} <span style={{ color: C.dim, fontWeight: 600 }}>{open ? '▴ close' : '▾ signals, companies, EPS'}</span></div>
       </button>
+      {open && companies.length > 0 && (
+        <div style={{marginTop:10,fontSize:13}}>
+          <button type="button" style={{padding:'6px 10px',cursor:'pointer',borderRadius:7,color:C.txt,border:'1px solid '+C.line,background:C.panel}}
+            onClick={()=>openChartList(us?'US':'IN',companies.map(c=>c.ticker),companies[0].ticker,x.name,'/business-change?view=companies&eventDays='+(scope?.days ?? 60))}>
+            Investigate {companies.length} mapped suppliers →
+          </button> Inferred exposure · check each contract and customer. Repeat reports can share one source.
+        </div>
+      )}
       {open && (
         <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 520px), 1fr))', gap: 14 }}>
           <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
@@ -130,7 +142,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
                       {(s.read.classes as SignalClass[]).map((k) => <Chip key={k} c={CLASS_COL[k]}>{CLASS_SHORT[k]}</Chip>)}
                       {!s.read.classes.length && <Chip c={C.slate}>Numbers only</Chip>}
-                      {(s.sources ?? 1) > 1 && <Chip c={C.teal} title="The same story from several outlets — counted once">×{s.sources} sources</Chip>}
+                      {(s.sources ?? 1) > 1 && <Chip c={C.teal} title="The same story from several outlets — counted once">×{s.sources} reports</Chip>}
                       <span style={{ fontSize: 11, color: C.dim }}>{s.source ? `${s.source} · ` : ''}{ago(s.at)}{s.reasons.length ? ` · ${s.reasons.join(' · ')}` : ''}</span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '3px 12px', marginTop: 6 }}>
@@ -185,22 +197,42 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
 }
 
 export default function InflectionRadarPage() {
-  const [d, setD] = useState<RadarData | null>(null);
+  const scope = useBusinessSelection();
+  const [raw, setD] = useState<RadarData | null>(null);
+  const request = useRef(0);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const [smallOnly, setSmallOnly] = useState(true);
+  const [smallOnly, setSmallOnly] = useState(!scope);
   const [showQuiet, setShowQuiet] = useState(false);
-  const [market, setMarket] = useState<'IN' | 'US'>('IN');
+  const [market, setMarket] = useState<'IN' | 'US'>(scope?.market ?? 'IN');
+  const d = useMemo(() => {
+    if (!raw || raw.market !== market) return null;
+    if (!scope) return raw;
+    const names = new Set(scope.symbols);
+    const industries = raw.industries.map(x=>{
+      const signals = x.signals.filter(s=>s.ageDays <= scope.days);
+      const {top, confirmations} = industryScore(signals);
+      return {...x, signals, top, confirmations, band:scoreBand(top),
+        companies:x.companies.filter(c=>names.has(c.ticker.toUpperCase()))};
+    }).filter(x=>x.companies.length).sort((a,b)=>b.top-a.top);
+    return {...raw,industries};
+  }, [scope,raw,market]);
   const us = market === 'US';
   const load = async (force = false, m = market) => {
+    const version = ++request.current;
     setBusy(true); setErr(null);
-    try { const j = await fetch(`/api/v1/inflection-radar?market=${m}${force ? '&force=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(150_000) }).then((r) => r.json()); if (!j?.ok) throw new Error(j?.error || 'failed'); setD(j); }
-    catch (e: any) { setErr(String(e?.message || e)); } finally { setBusy(false); }
+    try { const j = await fetch(`/api/v1/inflection-radar?market=${m}${force ? '&force=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(150_000) }).then((r) => r.json()); if (!j?.ok) throw new Error(j?.error || 'failed'); if (j.market !== m) throw new Error('Market mismatch'); if (version === request.current) setD(j); }
+    catch (e: any) { if (version === request.current) setErr(String(e?.message || e)); } finally { if (version === request.current) setBusy(false); }
   };
   useEffect(() => { setD(null); setOpen(null); void load(false, market); }, [market]);   // eslint-disable-line react-hooks/exhaustive-deps
   const active = d?.industries.filter((x) => x.signals.length > 0) ?? [];
   const quiet = d?.industries.filter((x) => x.signals.length === 0) ?? [];
+  const mapped = [...new Set(d?.industries.filter(x=>!open || x.id===open).flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker)))];
+  useAskScope(market,mapped.map(t=>({t})),undefined,d ? {
+    label:'Industry news · '+(d.industries.find(x=>x.id===open)?.name ?? scope?.label ?? 'Mapped suppliers'),
+    asOf:d.builtAt,
+  }:null);
   const strong = active.filter((x) => x.top >= 70);
   const best = active[0];
   const go = (id: string) => { setOpen(id); setTimeout(() => document.getElementById(`ind-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
@@ -217,7 +249,7 @@ export default function InflectionRadarPage() {
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', borderRadius: 9, overflow: 'hidden', border: `1px solid ${C.line}` }}>
               {([['IN', '🇮🇳 India'], ['US', '🇺🇸 USA']] as const).map(([k, l]) => (
-                <button key={k} onClick={() => setMarket(k)} disabled={busy} style={{ padding: '7px 14px', fontSize: 12.5, fontWeight: 800, border: 'none', cursor: 'pointer', background: market === k ? C.violet : C.panel, color: market === k ? '#fff' : C.mute }}>{l}</button>
+                <button key={k} onClick={() => setMarket(k)} disabled={busy || !!scope} style={{ padding: '7px 14px', fontSize: 12.5, fontWeight: 800, border: 'none', cursor: 'pointer', background: market === k ? C.violet : C.panel, color: market === k ? '#fff' : C.mute }}>{l}</button>
               ))}
             </div>
             <label style={{ fontSize: 12, color: C.txt, display: 'flex', gap: 6, alignItems: 'center', padding: '6px 10px', borderRadius: 8, background: C.panel, border: `1px solid ${C.line}` }}><input type="checkbox" checked={smallOnly} onChange={(e) => setSmallOnly(e.target.checked)} /> Small and mid caps only</label>
@@ -227,7 +259,11 @@ export default function InflectionRadarPage() {
         </div>
       </div>
 
-      <ListRecord market={market} ids={['infl']} />
+      {scope && <p style={{fontSize:12}}>Signal scores use the {scope.days}-day selection within the latest retained stories. Headline totals cover the full archive search.</p>}
+      {d && <Coverage available={d.industries.flatMap(x=>x.companies.map(c=>c.ticker))}
+        visible={d.industries.flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker))}
+        missing="unmapped" hidden="hidden by size" />}
+      {!scope && <ListRecord market={market} ids={['infl']} />}
       {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err}</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}
 
@@ -238,7 +274,7 @@ export default function InflectionRadarPage() {
             <Tile label="Strong (70+)" value={strong.length} sub={strong.length ? strong.map((x) => x.name).slice(0, 2).join(', ') : 'none yet — map and monitor'} c={C.blue} />
             <Tile label="Top industry" value={best ? best.top : '—'} sub={best ? best.name : 'no signal yet'} c={best ? bandCol(best.top) : C.slate} />
             <Tile label="Signals" value={active.reduce((s, x) => s + x.signals.length, 0)} sub={`${active.reduce((s, x) => s + x.confirmations, 0)} confirming others`} c={C.teal} />
-            <Tile label={us ? 'US names mapped' : 'Indian names mapped'} value={d.industries.reduce((s, x) => s + x.companies.filter((c) => !smallOnly || !c.large).length, 0)} sub={smallOnly ? 'small and mid caps' : 'all sizes'} c={C.green} />
+            <Tile label={us ? 'US names mapped' : 'Indian names mapped'} value={new Set(d.industries.flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker))).size} sub={smallOnly ? 'small and mid caps' : 'all sizes'} c={C.green} />
           </div>
 
           <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 14, padding: '12px 14px', marginBottom: 14 }}>

@@ -14,16 +14,17 @@ export default function AskPortal() {
   const params = useSearchParams();
   const [context, setContext] = useState<Context>();
   const [open, setOpen] = useState(false);
+  const [locked,setLocked]=useState(false);
   const symbol = (params?.get('symbol') || params?.get('ticker') || '')
     .trim()
     .toUpperCase()
     .replace(/\.(NS|BO)$/, '');
   useEffect(() => {
     setOpen(false);
-    setContext(undefined);
+    setLocked(false);setContext(undefined);
   }, [path, symbol]);
   useEffect(() => {
-    const show = () => {
+    const refresh = () => {
       let ctx: Context = {
         market:
           params?.get('market')?.toUpperCase() === 'US' || /^\/us\b/.test(path)
@@ -38,7 +39,11 @@ export default function AskPortal() {
           },
         }),
       );
-      setContext(ctx);
+      setContext(old=>JSON.stringify(old)===JSON.stringify(ctx)?old:ctx);
+    };
+    const sync=()=>{if(open&&!locked)refresh()};
+    const show=()=>{
+      if(!locked)refresh();
       setOpen(true);
     };
     const key = (e: KeyboardEvent) => {
@@ -47,13 +52,16 @@ export default function AskPortal() {
         show();
       }
     };
+    if(open&&!locked)refresh();
+    window.addEventListener('mc:ask-changed',sync);
     window.addEventListener('mc:ask-open', show);
     window.addEventListener('keydown', key);
     return () => {
+      window.removeEventListener('mc:ask-changed',sync);
       window.removeEventListener('mc:ask-open', show);
       window.removeEventListener('keydown', key);
     };
-  }, [params, path, symbol]);
+  }, [params, path, symbol, open, locked]);
   return (
     <>
       {!open && (
@@ -78,7 +86,7 @@ export default function AskPortal() {
         >
           <header>
             <strong>✦ Ask AI</strong>
-            <small>Market research</small>
+            <button aria-pressed={locked} onClick={()=>setLocked(!locked)}>{locked?'Pinned · Resume live selection':'Pin selection'}</button>
             <button onClick={() => setOpen(false)} aria-label="Close research">
               ✕
             </button>

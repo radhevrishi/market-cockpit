@@ -1,4 +1,6 @@
 'use client';
+import { leadershipRead } from '@/lib/change-investigation';
+import { openChartList } from '@/lib/command-center/chart-list';
 import { useRotationScope } from '@/components/useAskScope';
 // zzz1424 — layer 3: the leaders of the chosen theme, or of the whole market. Only the rows on screen are drawn, so 3,000 stocks scroll freely.
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,6 +30,8 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const nameOf = useCallback((id: string | null) => (id ? names.get(id) ?? id.replace(/^ind:/, '') : ''), [names]);
   const rows = useMemo(() => sortStocks(filterStocks(p.stocks, { group, list: listSet, smallMid, stage2, minScore: good ? SCORE_BANDS.strong : 0, hideFlags: clean, q: dq }, m), ...sort), [p, group, listSet, smallMid, stage2, good, clean, dq, sort, m]);
 
+  const read = useMemo(() => leadershipRead(rows), [rows]);
+  const selectedGroup = p.groups.find(g=>g.id === group);
   useRotationScope(market, () => ({
     label: ['Rotation Command', nameOf(group), chosen?.name].filter(Boolean).join(' · '),
     symbols: rows.map(r => r.t),
@@ -45,11 +49,12 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
   const { from, to } = windowOf(rows.length, win.top, win.h, ROW);
   const say = (s: string) => { setNote(s); setTimeout(() => setNote(''), 2_500); };
   const label = chosen ? chosen.name : group ? `${nameOf(group)} leaders` : 'Market-wide leaders';
+  const openSelection = (destination?: string) => openChartList(m, rows.map(r=>r.t), rows[0].t, label, destination);
   const by = (k: SortKey, first: 1 | -1 = -1) => setSort(sort[0] === k ? [k, sort[1] === 1 ? -1 : 1] : [k, first]);
   const H = ({ k, children, title, first }: { k: SortKey; children: React.ReactNode; title: string; first?: 1 | -1 }) => (
     <button type="button" title={title} aria-sort={sort[0] === k ? (sort[1] === 1 ? 'ascending' : 'descending') : undefined} onClick={() => by(k, first)}>{children}{sort[0] === k ? (sort[1] === 1 ? ' ↑' : ' ↓') : ''}</button>
   );
-  const x = open ? p.stocks.find((s) => s.t === open) ?? null : null;
+  const x = open ? rows.find((s) => s.t === open) ?? null : null;
   return (
     <section className="rot-panel rot-leaders" aria-label="Leaders">
       <header>
@@ -70,6 +75,20 @@ export const LeadersTable = React.memo(function LeadersTable({ p, market, group,
         <Chip onClick={() => { saveFile(`leaders-${m}-${p.session}.csv`, csvText(rows, nameOf)); say('CSV saved'); }}>CSV</Chip>
         <span role="status" className="rot-say">{note}</span>
       </div>
+      {rows.length > 0 && <>
+        <div className="rot-tools">
+          <Chip onClick={() => openSelection()}>Chart {rows.length} in order</Chip>
+          <Chip onClick={() => openSelection('/business-change?view=industry')}>Check Business Change →</Chip>
+        </div>
+        <div className="rot-note" aria-live="polite">
+          <b>{read.count ? `${read.ahead}/${read.count} beat ${p.benchName}` : 'Relative returns unavailable'}</b> · 1M equal weight {n1(read.average)} pp
+          {read.top && <> · without {read.top} {n1(read.without)} pp</>}
+          {read.count < rows.length && <> · {rows.length-read.count} missing</>}
+          {read.count < 5 && ' · thin coverage'}
+          <br/>EPS up YoY {read.epsKnown ? `${read.epsUp}/${read.epsKnown}` : 'unknown'} · {rows.filter(r=>held.has(r.t.toUpperCase())).length} held among visible names · {p.session}
+          {selectedGroup && <div>Full group median RS (4 weeks → 1 week → now) {selectedGroup.rs4 ?? '—'} → {selectedGroup.rs1 ?? '—'} → {selectedGroup.rs ?? '—'} · current membership. Verify demand separately.</div>}
+        </div>
+      </>}
       {chosen ? <p className="rot-note">{chosen.rule} Not a buy or sell signal.</p> : null}
       <div className="rot-scroll rot-list" ref={box} role="table" aria-label={label} aria-rowcount={rows.length}>
         <div className="rot-lr rot-head" role="row">

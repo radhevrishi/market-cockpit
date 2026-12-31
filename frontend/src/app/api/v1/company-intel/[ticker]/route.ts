@@ -22,13 +22,12 @@
 //     does not produce duplicate guidance rows.
 //
 // Document size cap: 200 kB per upload (Vercel body limit headroom).
-// Total corpus cap: 50 docs × 200 kB = 10 MB per ticker. Older docs auto-
-// drop when the cap is hit (FIFO).
+// Retain existing versions when the 50-document cap is reached.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { secretFromRequest } from '@/lib/request-secret';   // zzz883: header first, ?secret= only for old callers
-import { kvGet, kvSet, kvDel, isRedisAvailable } from '@/lib/kv';
+import { uploadCredential } from '@/lib/company-intel/access';
+import { kvGetStrict, kvSetDurable, kvDel, isRedisAvailable } from '@/lib/kv';
 import { extractGuidance, guidanceSummary } from '@/lib/company-intel/guidance-extractor';
 // PATCH 0458 — maintainIndex lives in /lib now; route files can't export helpers.
 import { maintainCompanyIntelIndex as maintainIndex } from '@/lib/company-intel/index-maintenance';
@@ -46,21 +45,12 @@ const MAX_DOCS = 50;
 const MAX_DOC_CHARS = 200_000;
 const TTL_S = 365 * 24 * 3600; // 1 year
 
-// PATCH 0460 — gate mutating handlers behind a per-tenant secret OR a same-
-// origin Referer. The intel corpus is shared per-ticker across all users
-// today, so any unauthenticated POST/DELETE could poison or wipe another
-// user's research notes. Until proper auth lands, require either:
-//   - a valid COMPANY_INTEL_SECRET passed as ?secret=...
-//   - a same-origin Referer header (browser UI path)
-// Background workers should pass the secret; users hitting the UI in a
-// browser are fine because the Referer header is automatic.
+// The proxy validates the owner session. Browser writes also need a same-origin referrer.
 function checkMutation(req: NextRequest): NextResponse | null {
-  const secret = secretFromRequest(req);
-  const expected = process.env.COMPANY_INTEL_SECRET || process.env.CRON_SECRET;
-  if (expected && secret === expected) return null;
+  if (uploadCredential(req)) return null;
   const ref = req.headers.get('referer') || '';
   const origin = req.nextUrl.origin;
-  if (ref && ref.startsWith(origin)) return null;
+  try { if (new URL(ref).origin === origin) return null; } catch { /* malformed or missing */ }
   return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 }
 
@@ -82,13 +72,13 @@ export async function GET(
   if (!isRedisAvailable()) return NextResponse.json({ ticker: tk, documents: [], guidance: [], updated_at: new Date().toISOString() });
 
   try {
-    const corpus = await kvGet<IntelCorpus>(KEY(tk));
+    const corpus = await kvGetStrict<IntelCorpus>(KEY(tk));
     if (!corpus) {
       return NextResponse.json({
         ticker: tk, documents: [], guidance: [], summary: '', updated_at: new Date(0).toISOString(),
       });
     }
-    return NextResponse.json(corpus);
+    return NextResponse.json(corpus, {headers:{'Cache-Control':'private, no-store'}});
   } catch (e: any) {
     return NextResponse.json({ error: 'kv-read-failed', message: e?.message }, { status: 500 });
   }
@@ -110,7 +100,8 @@ export async function POST(
   try { body = await req.json(); }
   catch { return NextResponse.json({ error: 'invalid-json' }, { status: 400 }); }
 
-  const text = String(body?.text || '').slice(0, MAX_DOC_CHARS).trim();
+  const text = String(body?.text || '').trim();
+  if (text.length > MAX_DOC_CHARS) return NextResponse.json({ error: 'Over 200,000 characters. Split the document before saving.' }, { status: 413 });
   if (text.length < 30) {
     return NextResponse.json({ error: 'text too short — paste full transcript/PPT' }, { status: 400 });
   }
@@ -121,13 +112,26 @@ export async function POST(
   // Read existing corpus
   let corpus: IntelCorpus | null = null;
   try {
-    corpus = await kvGet<IntelCorpus>(KEY(tk));
-  } catch {}
+    corpus = await kvGetStrict<IntelCorpus>(KEY(tk));
+  } catch {
+    return NextResponse.json({ error: 'Could not verify prior uploads. Nothing saved.' }, { status: 503 });
+  }
+  const same = corpus?.documents.find(d => d.text === text);
+  if (same && corpus) {
+    await maintainIndex(tk);
+    return NextResponse.json({
+      ok: true, duplicate: true, ticker: tk, doc_id: same.id, doc_count: corpus.documents.length,
+      guidance_count: corpus.guidance.length, guidance_extracted_now: 0, summary: corpus.summary,
+    });
+  }
   if (!corpus) {
     corpus = { ticker: tk, company, documents: [], guidance: [], updated_at: new Date().toISOString() };
   }
   if (company && !corpus.company) corpus.company = company;
 
+  if (corpus.documents.length >= MAX_DOCS) {
+    return NextResponse.json({error:'This company already has 50 documents. The original versions were kept. Nothing saved.'}, {status:409});
+  }
   // Append the new doc
   const doc: IntelDocument = {
     id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -136,10 +140,6 @@ export async function POST(
     size_chars: text.length,
   };
   corpus.documents.push(doc);
-  // FIFO trim
-  if (corpus.documents.length > MAX_DOCS) {
-    corpus.documents = corpus.documents.slice(-MAX_DOCS);
-  }
 
   // Extract guidance from the new doc; merge into existing list, de-dup by (category, text).
   const fresh = extractGuidance(text).map(g => ({ ...g, source_doc_id: doc.id }));
@@ -173,7 +173,7 @@ export async function POST(
   corpus.updated_at = new Date().toISOString();
 
   try {
-    await kvSet(KEY(tk), corpus, TTL_S);
+    await kvSetDurable(KEY(tk), corpus, TTL_S);
     await maintainIndex(tk);
   } catch (e: any) {
     return NextResponse.json({ error: 'kv-write-failed', message: e?.message }, { status: 500 });
@@ -203,6 +203,9 @@ export async function DELETE(
   if (!isRedisAvailable()) return NextResponse.json({ error: 'kv-unavailable' }, { status: 503 });
   try {
     await kvDel(KEY(tk));
+    if (await kvGetStrict(KEY(tk)) !== null) {
+      return NextResponse.json({error:'Deletion could not be verified.'},{status:503});
+    }
     return NextResponse.json({ ok: true, ticker: tk });
   } catch (e: any) {
     return NextResponse.json({ error: 'kv-delete-failed', message: e?.message }, { status: 500 });

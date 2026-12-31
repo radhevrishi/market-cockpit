@@ -1,4 +1,5 @@
 'use client';
+import { selectionAnswer } from '@/lib/ask-selection';
 import { baskets } from '@/lib/ask-themes';
 import { loadCustomThemes } from '@/lib/critical-themes';
 
@@ -245,7 +246,9 @@ export default function AskResearch({
       ? null
       : [...new Set(input.filter(Boolean))];
   const [last, setLast] = useState<string[] | null>(null);
+  const [instant,setInstant]=useState('');
   function reset() {
+    setInstant('');
     setArchived(undefined);
     setTrail([]);
     setCompare([]);
@@ -272,6 +275,9 @@ export default function AskResearch({
       setError('Select a populated list or check your ticker symbols.');
       return;
     }
+    const quick=list && !offset && theme==='auto' ? selectionAnswer(q,list,scope==='Screen'&&!previous?context.reasons:undefined) : '';
+    setInstant(quick);
+    if(quick)return;
     const ctl = new AbortController();
     controller.current = ctl;
     document.getElementById('mc-research-drawer')?.scrollTo(0, 0);
@@ -300,6 +306,7 @@ export default function AskResearch({
         signal: ctl.signal,
       });
       const data = await res.json();
+      if (ctl.signal.aborted)return;
       if (!res.ok) throw Error(data.error || 'Research unavailable.');
       if (result) setTrail((t) => [...t.slice(-9), { result, last }]);
       setCompare([]);
@@ -465,6 +472,8 @@ export default function AskResearch({
               : 'All snapshot rows screened · ranked shortlist'}{' '}
           · Up to 32 per AI request
         </small>
+        <small>{market} · {path} · {scope==='Screen'?context.label:scope} {scope==='Screen'&&context.asOf?' · '+context.asOf:''}</small>
+        {instant&&<p role="status">{instant} · Selection only · No AI call</p>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
