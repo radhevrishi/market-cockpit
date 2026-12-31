@@ -27,7 +27,7 @@ export const QUESTIONS: ReadonlyArray<{ id: QId; short: string; q: string; side:
 ];
 export const STAGES = ['', 'Existing business', 'Investing in something new', 'Customers and orders', 'New sales speeding up', 'Margin and returns rising', 'Scaling, widely known'];
 export interface Line { s: St; t: string; url?: string | null }
-export interface Q { id: QId; s: St; lines: Line[]; /** what he can only settle by reading */ hand?: string }
+export interface Q { id: QId; unchecked?:string[]; s: St; lines: Line[]; /** what he can only settle by reading */ hand?: string }
 export type Group = 'buy' | 'proof' | 'watch' | 'ignore';
 export interface Plant { stage: string; amount: string | null; size: string | null; product: string | null; use: number | null; due: string | null; delays: number; funding: string[]; date: string; url: string | null }
 export interface Bet {
@@ -141,6 +141,13 @@ export function answer(x: BetIn): Bet {
   if (sh != null) L5.push({ s: sh < -10 ? 'no' : sh < -3 ? 'part' : 'yes', t: sh < 0 ? `${f1(-sh)}% more shares than a year ago.` : 'No new shares in the last year.' });
   if (x.raise?.cred && x.raise.cred.label !== 'Thin record') L5.push({ s: x.raise.cred.label === 'Reliable' ? 'yes' : x.raise.cred.label === 'Unreliable' ? 'no' : 'part', t: `Guidance record: ${x.raise.cred.label.toLowerCase()}.` });
   put('trust', L5, `Compare the last two targets with what was delivered. Read the auditor's notes${sh == null ? ', and check for new shares' : ''}.`);
+
+  // The owner's score uses observed checks only. Disclose the evidence gaps separately.
+  qs[qs.length-1].unchecked=[
+    ...(x.m==='IN' && plg==null?['promoter pledges']:[]),
+    ...(sh==null?['share count']:[]),
+    ...(!x.raise?.cred||x.raise.cred.label==='Thin record'?['guidance record']:[]),
+  ];
 
   // 6 cash, returns, debt
   put('cash', [

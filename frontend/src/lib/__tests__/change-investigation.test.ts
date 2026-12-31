@@ -46,3 +46,29 @@ test('ties use name and missing ranks do not suggest group deterioration',()=>{
   assert.equal(result.falling?.name,'D');
   assert.equal(rankChanges([rank('T',75,75)]).falling,null);
 });
+
+import { alignedReturns, radarSelection } from '../change-investigation';
+import type { StockRow } from '../rotation-engine/types';
+test('leadership excludes stale stocks, mismatched benchmarks and undated cached payloads',()=>{
+  const date='2026-04-04', prior='2026-04-03';
+  const stock={t:'A',priceDate:date,chg:2,x1:15,x3:25,x6:35,x12:45,s:85} as StockRow;
+  const old=alignedReturns({...stock,priceDate:prior},date,date);
+  assert.equal(old.chg,null);
+  assert.equal(old.s,85);
+  assert.equal(alignedReturns(stock,date,prior).chg,2);
+  for(const row of [old,alignedReturns(stock,date,prior),alignedReturns(stock,date),alignedReturns({...stock,priceDate:undefined},date,date)]){
+    assert.deepEqual([row.x1,row.x3,row.x6,row.x12],[null,null,null,null]);
+    assert.equal(leadershipRead([row]).count,0);
+  }
+  assert.equal(leadershipRead([old,alignedReturns(stock,date,date)]).count,1);
+  assert.equal(stock.x1,15);
+});
+test('folded quiet industries and hidden large companies are excluded from visible and Ask selections',()=>{
+  const groups=[{id:'one',signals:[1],companies:[{ticker:'A',large:false},{ticker:'B',large:true}]},
+    {id:'two',signals:[],companies:[{ticker:'C',large:false}]}];
+  assert.deepEqual(radarSelection(groups,true,false,null).visible,['A']);
+  assert.deepEqual(radarSelection(groups,true,true,'two').mapped,['C']);
+  assert.deepEqual(radarSelection(groups,false,false,'two').mapped,['A','B']);
+  assert.deepEqual(radarSelection(groups,false,true,'one').visible,['A','B','C']);
+  assert.deepEqual(radarSelection(groups.slice(1),false,false,null).mapped,[]);
+});

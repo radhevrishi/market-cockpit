@@ -87,7 +87,7 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
         </div>;
       })}
       {list.length > 5 && <button type="button" onClick={() => setAll((v) => !v)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 700, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>{all ? 'Show the first 5' : `Show all ${list.length}`}</button>}
-      {risk && <div style={{ fontSize: 13, color: 'var(--mc-text-3)', marginTop: 6 }}>If every holding fell to the line your sell rule watches, the book would lose about <b style={{ color: 'var(--mc-text-1)' }}>{money(risk.amount)} ({risk.pct.toFixed(1)}%)</b>. A gap down can make it more.{risk.unknown.length ? ` Not included: ${risk.unknown.slice(0, 5).join(', ')}${risk.unknown.length > 5 ? ` +${risk.unknown.length - 5}` : ''}.` : ''}</div>}
+      {risk && <div style={{ fontSize: 13, color: 'var(--mc-text-3)', marginTop: 6 }}>Estimated fall to sell lines for {risk.known} covered positions · <b style={{ color: 'var(--mc-text-1)' }}>{money(risk.amount)} ({risk.pct.toFixed(1)}% of covered value, including priced cash funds)</b>. Unpriced positions are excluded. A gap down can make it more.{risk.unknown.length ? ` Not included: ${risk.unknown.slice(0, 5).join(', ')}${risk.unknown.length > 5 ? ` +${risk.unknown.length - 5}` : ''}.` : ''}</div>}
       <details style={{fontSize:13,color:'var(--mc-text-2)',marginTop:8}}>
         <summary style={{cursor:'pointer',color:'var(--mc-cyan)',fontWeight:700}}>Day contributors and price scenario</summary>
         <p>Current quantities at the previous close versus latest price. Excludes flows, dividends, fees and FX moves. Unpriced holdings are omitted.</p>

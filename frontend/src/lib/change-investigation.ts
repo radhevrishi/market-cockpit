@@ -65,3 +65,19 @@ export function rankChanges(groups:readonly Pick<import('./rotation-engine/types
     .sort((a,b)=>direction*(b.change-a.change) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0] ?? null;
   return {rising:biggest(1),falling:biggest(-1),covered:changes.length};
 }
+
+/** Mask mismatched and unverified closes for display only. Keep the engine's scores intact. */
+export function alignedReturns(row:StockRow, session:string, indexClose?:string) {
+  const same = !!session && session === row.priceDate;
+  if (same && indexClose === session) return row;
+  return {...row, chg:same ? row.chg : null, x1:null, x3:null, x6:null, x12:null};
+}
+
+type Industry = {id:string; signals:readonly unknown[]; companies:readonly {ticker:string; large:boolean}[]};
+export function radarSelection(groups:readonly Industry[], smallOnly:boolean, showQuiet:boolean, open:string|null) {
+  const shown = groups.filter(g=>g.signals.length || showQuiet);
+  const expanded = shown.find(g=>g.id===open);
+  const names = (items:readonly Industry[]) => [...new Set(items.flatMap(g=>g.companies
+    .filter(c=>!smallOnly || !c.large).map(c=>c.ticker)))];
+  return {visible:names(shown), mapped:names(expanded ? [expanded] : shown), expanded:expanded?.id};
+}

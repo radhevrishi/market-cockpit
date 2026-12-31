@@ -56,3 +56,24 @@ test('explicit review persists separately from a flag and survives edits on othe
   assert.equal(next[reviewId('US','ABC')],undefined);
   assert.equal(patchReview(next,key,{check:{...check,score:NaN}})[key].check,undefined);
 });
+
+import { chartVenues, chartPick, copyChartTicker } from '../command-center/chart-list';
+import { cellUrl } from '../multichart';
+test('BSE handoff survives deduplication, reorder, copy and chart prefetch',()=>{
+ const list=parseChartList({...input,selected:'ABC',exchanges:['BSE','NSE','BSE']},42)!;
+ assert.deepEqual(list.symbols,['ABC','A&B']);
+ assert.deepEqual(list.exchanges,['BSE','NSE']);
+ const venues=chartVenues(list);
+ const pick=chartPick(list.market,list.selected,venues);
+ assert.deepEqual(pick,{t:'ABC',m:'IN',x:'BSE'});
+ assert.match(cellUrl({...pick,tf:'D'}),/exchange=BSE/);
+ assert.equal(copyChartTicker(pick),'BSE:ABC');
+ assert.equal(copyChartTicker(chartPick('IN','A&B',venues)),'NSE:A&B');
+ assert.equal(copyChartTicker(chartPick('US','ABC',venues)),'ABC');
+});
+test('ambiguous and mismatched exchanges fail closed, legacy numeric India symbols retain BSE',()=>{
+ for (const exchanges of [['BSE','NSE','NSE'],['BSE'],['US','NSE','US'],['NSE','NSE',null]])
+   assert.equal(parseChartList({...input,exchanges},42),null);
+ assert.equal(parseChartList({...input,market:'US',exchanges:['BSE','NSE','BSE']},42),null);
+ assert.equal(chartPick('IN','532067',new Map()).x,'BSE');
+});

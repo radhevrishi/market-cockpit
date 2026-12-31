@@ -1,4 +1,5 @@
 'use client';
+import { radarSelection } from '@/lib/change-investigation';
 import { useAskScope } from '@/components/useAskScope';
 // zzz1235 — Hidden Inflection Radar: abnormal industry signals (Class 8 trucks, grid, packaging, aerospace …) found
 // automatically from industry news, scored with the owner's framework, and mapped to Indian listed suppliers.
@@ -132,7 +133,7 @@ function IndustryCard({ x, open, onToggle, smallOnly, us }: { x: RadarIndustry; 
         <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 520px), 1fr))', gap: 14 }}>
           <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
             <div style={{ fontSize: 11, fontWeight: 900, color: C.dim, letterSpacing: 0.4, marginBottom: 6 }}>SIGNALS · BEST FIRST</div>
-            {x.signals.length === 0 && <div style={{ fontSize: 12, color: C.dim }}>No abnormal signal in the news yet — the industry is watched, nothing has moved.</div>}
+            {x.signals.length === 0 && <div style={{ fontSize: 12, color: C.dim }}>{scope ? 'No retained signal in the selected window.' : 'No abnormal signal found in the stories reviewed.'}</div>}
             {x.signals.map((s, i) => (
               <div key={i} style={{ padding: '8px 0', borderTop: i ? `1px dashed ${C.line}` : 'none' }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
@@ -228,9 +229,9 @@ export default function InflectionRadarPage() {
   useEffect(() => { setD(null); setOpen(null); void load(false, market); }, [market]);   // eslint-disable-line react-hooks/exhaustive-deps
   const active = d?.industries.filter((x) => x.signals.length > 0) ?? [];
   const quiet = d?.industries.filter((x) => x.signals.length === 0) ?? [];
-  const mapped = [...new Set(d?.industries.filter(x=>!open || x.id===open).flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker)))];
+  const {mapped,visible,expanded} = radarSelection(d?.industries ?? [],smallOnly,showQuiet,open);
   useAskScope(market,mapped.map(t=>({t})),undefined,d ? {
-    label:'Industry news · '+(d.industries.find(x=>x.id===open)?.name ?? scope?.label ?? 'Mapped suppliers'),
+    label:'Industry news · '+(d.industries.find(x=>x.id===expanded)?.name ?? scope?.label ?? 'Mapped suppliers'),
     asOf:d.builtAt,
   }:null);
   const strong = active.filter((x) => x.top >= 70);
@@ -261,8 +262,8 @@ export default function InflectionRadarPage() {
 
       {scope && <p style={{fontSize:12}}>Signal scores use the {scope.days}-day selection within the latest retained stories. Headline totals cover the full archive search.</p>}
       {d && <Coverage available={d.industries.flatMap(x=>x.companies.map(c=>c.ticker))}
-        visible={d.industries.flatMap(x=>x.companies.filter(c=>!smallOnly || !c.large).map(c=>c.ticker))}
-        missing="unmapped" hidden="hidden by size" />}
+        visible={visible}
+        missing="unmapped" hidden="hidden by size or folded quiet industries" />}
       {!scope && <ListRecord market={market} ids={['infl']} />}
       {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err}</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}
@@ -302,10 +303,10 @@ export default function InflectionRadarPage() {
           {quiet.length > 0 && (
             <div style={{ marginTop: 14, background: C.panel, border: `1px dashed ${C.line}`, borderRadius: 14, padding: '12px 14px' }}>
               <button onClick={() => setShowQuiet(!showQuiet)} style={{ all: 'unset', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: C.mute }}>
-                {showQuiet ? '▾' : '▸'} {quiet.length} {quiet.length === 1 ? 'industry' : 'industries'} watched with no signal in the news yet
+                {showQuiet ? '▾' : '▸'} {quiet.length} {quiet.length === 1 ? 'industry' : 'industries'} {scope ? 'with no retained signal in this window' : 'watched with no signal in the news yet'}
               </button>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                {quiet.map((x) => <span key={x.id} title={x.why} style={{ fontSize: 11.5, padding: '3px 9px', borderRadius: 999, border: `1px solid ${C.line}`, color: C.mute }}>{x.name}{x.newsCount ? ` · ${x.newsCount} headlines, none abnormal` : ''}</span>)}
+                {quiet.map((x) => <span key={x.id} title={x.why} style={{ fontSize: 11.5, padding: '3px 9px', borderRadius: 999, border: `1px solid ${C.line}`, color: C.mute }}>{x.name}{x.newsCount ? ` · ${x.newsCount} headlines in archive search` : ''}</span>)}
               </div>
               {showQuiet && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 560px), 1fr))', gap: 14, marginTop: 12 }}>
                 {quiet.map((x) => <IndustryCard key={x.id} x={x} open={open === x.id} onToggle={() => setOpen(open === x.id ? null : x.id)} smallOnly={smallOnly} us={us} />)}

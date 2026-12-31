@@ -21,6 +21,7 @@ export function QuestionMatrix({b,m,own,snapshot}:{b:Bet;m:BetMarket;own?:OwnMar
       {QUESTIONS.map((q,i)=><button type="button" className="rb-b" key={q.id} onClick={()=>jump(q.id)}
         style={{display:'grid',textAlign:'left',whiteSpace:'normal',borderColor:blocker?.id===q.id?'var(--mc-warn)':undefined}}>
         <b>{q.short}</b>
+        {!!b.qs[i].unchecked?.length&&<small>Partial coverage</small>}
         <span>{previous?.states[q.id] && <>{previous.states[q.id]} → </>}{b.qs[i].s}{own?.ok.includes(q.id)&&b.qs[i].s==='yes'?' · tick':''}</span>
       </button>)}
     </div>

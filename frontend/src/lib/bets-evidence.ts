@@ -8,7 +8,7 @@ export const evidenceRule: Record<QId,string> = {
   edge: 'A single event confirmed by the company within '+CAT_DAYS+' days. Size must reach 25% of annual sales or fixed assets, 10% of market value or 50% of capacity.',
   growth: 'Quarterly sales growth ≥15% and EPS growth ≥25%. Check the low-base exception, deceleration, latest result grade and guidance cuts.',
   change: 'Operating margin must rise by at least 1 percentage point and return on capital must hold or improve.',
-  trust: 'Forensic score ≥'+B.forensic+', no promoter pledges, share count growth ≤3%. Check available guidance history.',
+  trust: 'Forensic score ≥'+B.forensic+', with no promoter pledges and share count growth ≤3% where reported. Only available checks count.',
   cash: 'Three-year cash/profit ≥'+B.cash+', return on capital ≥'+B.roce+'% and debt/equity below '+B.debt+'.',
   triple: 'Five-year growth ≥'+B.need+'% a year at a positive P/E up to 60. Check cyclicality and exceptional income.',
   trend: 'Close above a rising 50-day EMA above a rising 200-day EMA, with positive relative strength over 20 sessions.',

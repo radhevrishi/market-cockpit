@@ -1,5 +1,7 @@
 /** Ordered research snapshot. Keep the members and source URL off shared links. */
+type Venue='BSE'|'NSE';
 export type ChartList = {
+  exchanges?:(Venue|null)[];
   market:'IN'|'US'; symbols:string[]; selected:string; label:string; from:string; scroll:number; at:number;
 };
 const endpoint = '/api/v1/command-center/selection';
@@ -12,7 +14,30 @@ export function parseChartList(v: unknown, at: number): ChartList | null {
     typeof label !== 'string' || !label.trim() || label.length > 200 ||
     typeof from !== 'string' || !/^\/[A-Za-z0-9]/.test(from) || from.length > 8192 || /[\\\x00-\x1f]/.test(from) ||
     !Number.isFinite(scroll) || scroll < 0 || !Number.isFinite(at)) return null;
-  return {market,symbols:[...new Set(symbols)],selected,label,from,scroll,at};
+  const {exchanges}=v as ChartList;
+  const unique=[...new Set(symbols)];
+  const base={market,symbols:unique,selected,label,from,scroll,at};
+  if (exchanges===undefined) return base;
+  if (!Array.isArray(exchanges)||exchanges.length!==symbols.length) return null;
+  const venues=new Map<string,Venue|null>();
+  for (const [i,t] of symbols.entries()) {
+    const venue=exchanges[i];
+    if (venue!==null && (market!=='IN'||(venue!=='NSE'&&venue!=='BSE'))) return null;
+    if (market==='IN' && /^\d{6}$/.test(t) && venue==='NSE') return null;
+    if (venues.has(t) && venues.get(t)!==venue) return null;
+    venues.set(t,venue);
+  }
+  return {...base,exchanges:unique.map(t=>venues.get(t)??null)};
+}
+export function chartVenues(list?:ChartList) {
+  return new Map(list?.symbols.map((t,i)=>[t,list.exchanges?.[i]??null] as const));
+}
+export function chartPick(m:ChartList['market'],t:string,venues:ReadonlyMap<string,Venue|null>):{m:ChartList['market'];t:string;x?:Venue} {
+  const x = m==='IN' ? venues.get(t) ?? (/^\d{6}$/.test(t)?'BSE':undefined) : undefined;
+  return x ? {m,t,x} : {m,t};
+}
+export function copyChartTicker(pick:ReturnType<typeof chartPick>) {
+  return pick.m==='IN' ? (pick.x??'NSE')+':'+pick.t : pick.t;
 }
 export function chartListStore(limit = 100) {
   const values = new Map<string,{owner:string; value:ChartList}>();
@@ -41,15 +66,21 @@ export async function readChartList(id:string | null):Promise<ChartList|null> {
 }
 
 let pending = 0;
-export async function openChartList(market:ChartList['market'], symbols:readonly string[], selected:string, label:string, destination='/command-center') {
+export async function openChartList(market:ChartList['market'], symbols:readonly string[], selected:string, label:string, destination='/command-center', exchanges?:readonly (string|undefined|null)[]) {
   const token = ++pending;
   const from = location.pathname + location.search + location.hash;
   const scroll = Math.max(0, window.scrollY);
   try {
     const target = new URL(destination,location.origin);
     if (target.origin !== location.origin) throw Error();
+    const input={market,symbols:symbols.map(t=>t.trim().toUpperCase()),selected:selected.trim().toUpperCase(),label,from,scroll,
+      exchanges:exchanges?.map(x=>x==null?null:x.trim().toUpperCase())};
+    if (!parseChartList(input,Date.now())) {
+      window.alert('This list contains unsupported or ambiguous symbols or exchanges. Check the listings and try again.');
+      return;
+    }
     const r = await fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({market,symbols:symbols.map(t=>t.trim().toUpperCase()),selected:selected.trim().toUpperCase(),label,from,scroll}),
+      body:JSON.stringify(input),
       signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw Error();
     const {id} = await r.json();

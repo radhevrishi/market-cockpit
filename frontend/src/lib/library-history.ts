@@ -32,6 +32,19 @@ export interface Commitment {
 }
 const issuerName = (s?:string) => typeof s==='string' ? s.trim().toUpperCase().replace(/\s+/g,' ') : '';
 const issuer = (doc:GuidanceDocIndexRow) => [doc.market,doc.ticker,issuerName(doc.company)];
+// First calendar day after the reporting period. A US fiscal year label
+// alone does not establish the issuer's fiscal year end.
+function firstReportDay(market: GuidanceDocIndexRow['market'], period: string) {
+  const match = /^(?:Q([1-4]) )?(FY|CY)(?:20)?(\d\d)$/.exec(period);
+  if (!match || (match[2] === 'FY' && market !== 'IN')) return null;
+  const fiscal = match[2] === 'FY';
+  const startYear = 2000 + Number(match[3]) - (fiscal ? 1 : 0);
+  return new Date(Date.UTC(startYear, (fiscal ? 3 : 0) + 3 * Number(match[1] ?? 4), 1)).toISOString().slice(0,10);
+}
+
+const annualBase = /\b(?:yoy|y\/y|year[- ](?:over|on)[- ]year)\b/i;
+const sequentialBase = /\b(?:qoq|q\/q|quarter[- ](?:over|on)[- ]quarter|sequential(?:ly)?|previous quarter|prior quarter)\b/i;
+
 // Compare only percentage growth explicitly stated for whole-company reported
 // revenue. Segment amounts, currency conversions and inferred bases stay open.
 function series(doc: GuidanceDocIndexRow, r: ExtractedGuidance, q: string) {
@@ -46,10 +59,12 @@ function series(doc: GuidanceDocIndexRow, r: ExtractedGuidance, q: string) {
       r.periodKind !== (r.period.startsWith('Q') ? 'QUARTER' : 'ANNUAL') ||
       (!r.period.startsWith('Q') && /\b(?:Q[1-4]|H[12]|quarters?|half|YTD)\b/i.test(q))) return null;
   if (!scope || /consolidated/i.test(q) && /standalone/i.test(q)) return null;
-  return JSON.stringify([...issuer(doc), r.period, r.periodKind, r.basis, r.currency, scope]);
+  const yoy = annualBase.test(q), sequential = sequentialBase.test(q);
+  if (r.periodKind === 'QUARTER' ? yoy === sequential : sequential) return null;
+  return JSON.stringify([...issuer(doc), r.period, r.periodKind, r.basis, r.currency, scope, sequential ? 'QoQ' : 'YoY']);
 }
 export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[], asOf = Date.now()) {
-  const rows: Commitment[] = [], actuals = new Map<string,{value:number; quote:string; date:string; url:string}[]>();
+  const rows: Commitment[] = [], actuals = new Map<string,{value:number; quote:string; date:string; url:string; reportDay:string}[]>();
   const seen = new Set<string>();
   let unavailable = 0;
   docs.forEach((doc,i) => {
@@ -69,7 +84,7 @@ export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[
       const key = series(doc,r,r.quote), low = r.growthPctLow ?? r.low, high = r.growthPctLow != null ? r.growthPctHigh ?? low : r.high ?? low;
       const numbers = (r.quote.replace(/\b(?:Q[1-4] )?(?:FY|CY)(?:20)?\d\d\b/gi,'').replace(/(\d)\s*[-–—]\s*(?=\d)/g,'$1 ').match(/[-+]?\d+(?:\.\d+)?/g) || []).map(Number);
       const range = key && r.quote.includes('%') && low != null && high != null && Number.isFinite(low) && Number.isFinite(high) && low <= high && numbers.includes(low) && numbers.includes(high) &&
-        !/\b(?:about|at least|up to|over|more than|less than)\b/i.test(r.quote) && ['NEW','RAISED','LOWERED','NARROWED','REITERATED'].includes(r.status)
+        !/\b(?:about|at least|up to|over|more than|less than)\b/i.test(r.quote.replace(annualBase,'').replace(sequentialBase,'')) && ['NEW','RAISED','LOWERED','NARROWED','REITERATED'].includes(r.status)
         ? {low,high} : null;
       const change = /\b(?:withdrawn|withdrawing|withdraw|suspend(?:ed|ing)?)\b/i.test(r.quote) && r.status !== 'WITHDRAWN' ? 'Possible withdrawal' :
         /\b(?:postponed|delayed|deferred)\b/i.test(r.quote) && r.status !== 'WITHDRAWN' ? 'Possible delay' :
@@ -79,11 +94,13 @@ export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[
         range: change === 'Possible delay' || change === 'Possible withdrawal' ? null : range,key,change,outcome:null});
       const a = r.priorActual;
       if (typeof a?.quote !== 'string' || !Number.isFinite(a.value)) return;
+      const reportDay = firstReportDay(doc.market,a.period);
+      if (!reportDay || x.filedAt.slice(0,10) < reportDay) return;
       const k = series(doc,{...r,period:a.period},a.quote);
       // A prior amount or another forecast can share a period and number.
       // Require an explicit reported percentage in its own complete sentence.
-      const match = a.quote.trim().match(/^(?:(?:Q[1-4] )?(?:FY|CY)(?:20)?\d\d) (?:consolidated|standalone) (?:revenue|sales) (?:grew|growth was|increased) (?:by )?([+-]?\d+(?:\.\d+)?)%[.]?$/i);
-      if (k && match && +match[1] === a.value) actuals.set(k,[...(actuals.get(k) || []),{value:a.value,quote:a.quote,date:x.filedAt,url:x.docUrl}]);
+      const match = a.quote.trim().match(/^(?:(?:Q[1-4] )?(?:FY|CY)(?:20)?\d\d) (?:consolidated|standalone) (?:revenue|sales) (?:grew|growth was|increased) (?:by )?([+-]?\d+(?:\.\d+)?)%(?: (?:yoy|y\/y|year[- ](?:over|on)[- ]year|qoq|q\/q|quarter[- ](?:over|on)[- ]quarter|sequentially))?[.]?$/i);
+      if (k && match && +match[1] === a.value) actuals.set(k,[...(actuals.get(k) || []),{value:a.value,quote:a.quote,date:x.filedAt,url:x.docUrl,reportDay}]);
     });
   });
   rows.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date) || a.doc.localeCompare(b.doc) || a.index-b.index);
@@ -105,7 +122,7 @@ export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[
     if (previous?.range && previous.change!=='Conflicting statements') r.change=rangeChange(previous.range,r.range);
     const later=seriesRows.filter(x=>x.date.slice(0,10)>date);
     if (later.length) r.supersededBy=later[0].date.slice(0,10);
-    const matches=(actuals.get(r.key)||[]).filter(a=>a.date.slice(0,10)>date).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+    const matches=(actuals.get(r.key)||[]).filter(a=>date<a.reportDay && a.date.slice(0,10)>date).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
     const a=matches[0];
     const stop=later.find(x=>(!a || x.date.slice(0,10)<=a.date.slice(0,10)) &&
       ['Possible delay','Withdrawn','Possible withdrawal'].includes(x.change));

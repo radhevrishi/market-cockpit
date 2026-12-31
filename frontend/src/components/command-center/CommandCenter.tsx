@@ -1,5 +1,5 @@
 'use client';
-import { readChartList, type ChartList } from '@/lib/command-center/chart-list';
+import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
 import { useAskScope } from '@/components/useAskScope';
 import {reviewGet} from '@/lib/review-fetch';
 import ReviewBoundary from '@/components/ReviewBoundary';
@@ -177,6 +177,9 @@ function Workspace({source}:{source?:ChartList}) {
     setL((x) => cleanLayout({ ...x, ...p }));
   }, []);
   const m = L.market;
+  const venues=useMemo(()=>chartVenues(selection),[selection]);
+  const pickListing=useCallback((ticker:string)=>chartPick(m,ticker,venues),[m,venues]);
+  const isBse=useCallback((ticker:string)=>pickListing(ticker).x==='BSE',[pickListing]);
   const commoditiesMode = L.screen === 'commodities';
   const [future, setFuture] = useState(() => {
     try { return commoditySymbol(localStorage.getItem('mc:command-center:future') ?? '') ?? 'GC=F'; } catch { return 'GC=F'; }
@@ -280,7 +283,7 @@ function Workspace({source}:{source?:ChartList}) {
     return () => ctl.abort();
   }, [m,snapshotRetry]);
   const rows = snap && snap.m === m ? snap.rows : null;
-  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(source ? {t:source.selected,m:source.market} : null);
+  const [sym, setSym] = useState<{ t: string; m: CcMarket; x?: 'NSE' | 'BSE' } | null>(source ? pickListing(source.selected) : null);
   const [volumeReports,setVolumeReports]=useState<Record<string,VolumeScoreReport|null>>({});
   const volumeKey=(market:CcMarket,ticker:string,exchange?:string)=>market+':'+ticker+':'+(exchange??'');
   const onVolumeReport=useCallback((symbol:VolumeSymbol,report:VolumeScoreReport|null)=>{
@@ -458,6 +461,7 @@ function Workspace({source}:{source?:ChartList}) {
     if (!rows || commoditiesMode) return [];
     if (reviewUniverse) return rows;
     if (selection) return selection.symbols.map(t => {
+      if (isBse(t)) return {t,n:t,exch:['BSE']} as ScreenRow;
       const row = marketRowsByTicker.get(normalizeDecisionSymbol(t));
       return row ? {...row,t} : {t,n:t} as ScreenRow;
     });
@@ -488,8 +492,8 @@ function Workspace({source}:{source?:ChartList}) {
     return [];
   }, [rows, ccScreen, ssScreen, open, ctx, m, L.smallMid, L.liquidOnly, convergence, candidates,researchLens,L.screen,research,newSetups,recentByTicker,aiSetups,aiByTicker,otherSetups,otherByTicker,reviewUniverse,shortlist,cbList,shortlistHits,marketRowsByTicker,infoByTicker,ibdLeaders,ibdReference,ibdList,commoditiesMode,portfolio,heldList,trendScreen,selection]);
   const poolKey = useMemo(() => {
-    const t = snapResult.filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
-    if (sym && sym.m === m && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
+    const t = snapResult.filter(r=>!isBse(r.t)).filter(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).slice(0, LIVE_MAX - 1).map((r) => r.t);
+    if (sym && sym.m === m && sym.x!=='BSE' && !commoditySpec(sym.t) && !t.includes(sym.t)) t.push(sym.t);
     return t.join(',');
   }, [snapResult, sym, m, ibdLeaders, ibdReference, marketRowsByTicker]);
   useEffect(() => {
@@ -538,7 +542,7 @@ function Workspace({source}:{source?:ChartList}) {
   }, [rows, ccScreen, open, snapResult, liveNow, ctx, m, ssScreen, convergence, ranked,researchLens,L.screen,research,freshQuotes,newSetups,aiSetups,otherSetups,shortlist,ibdLeaders,portfolio]);
   // zzz1507 — the owner's two rules for every list but his portfolios: nothing below the 200-day EMA, nothing far above both the 50 and
   // the 200-day EMA. Judged on the price shown. A company outside the screener data gets its lines from its own daily chart.
-  const lineNeed = useMemo(() => listed.filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
+  const lineNeed = useMemo(() => listed.filter(r=>!isBse(r.t)).filter(r => !marketRowsByTicker.has(normalizeDecisionSymbol(r.t))).map(r => r.t), [listed, marketRowsByTicker]);
   const lines = useLines(lineNeed, m);
   const shortScreen = SHORT_SCREENS.has(L.screen);
   const gated = useMemo(() => {
@@ -606,7 +610,7 @@ function Workspace({source}:{source?:ChartList}) {
   const buyOf = useMemo(() => {
     const map = new Map<string, BuyScore>();
     for (const r of result) {
-      if (marketRowsByTicker.has(normalizeDecisionSymbol(r.t))) map.set(r.t, buyScore(r, rsOf(r)));
+      if (!isBse(r.t) && marketRowsByTicker.has(normalizeDecisionSymbol(r.t))) map.set(r.t, buyScore(r, rsOf(r)));
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -616,7 +620,7 @@ function Workspace({source}:{source?:ChartList}) {
   const [noDanger, setNoDanger] = useState(false);   // zzz1419 — leave out companies whose forensic score is in the danger zone
   const businessOf=useMemo(()=>new Map(result.map(r=>[r.t,businessScore(r)])),[result]);
   // zzz1337b — VCP score: from the screener build, else worked out now from the chart for up to 80 rows on screen
-  const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
+  const vcpNeed = useMemo(() => reviewUniverse ? [] : result.filter(r=>!isBse(r.t)).filter((r) => !fin((r as any).ctrS) || (r as any).ctrV == null).map((r) => r.t), [result, reviewUniverse]);
   const vcpPending=useMemo(()=>new Set(vcpNeed.slice(0,200)),[vcpNeed]);
   const vcpLive = useVcpLive(vcpNeed, m, 200);
   const ctrOf = (r: ScreenRow): { s: number; T: number | null; W: number | null; D1: number | null; DL: number | null; Tp: number | null; Pv: number | null; Vd: number | null; Bo: number | null; live: boolean } | null => {
@@ -640,7 +644,7 @@ function Workspace({source}:{source?:ChartList}) {
     const base = result.filter(r =>
       (!query || [r.t,r.n,r.ind,r.sec].join(' ').toLowerCase().includes(query)) &&
       (!stageOf || r.mybSt === stageOf) &&
-      reviewMatches(reviewFilter, review.record(r.t).status, reviewMap[reviewId(m, r.t)]?.flag) &&
+      reviewMatches(reviewFilter, isBse(r.t)?null:review.record(r.t).status, reviewMap[reviewId(m,r.t,pickListing(r.t).x)]?.flag) &&
       (noMarketFilters || (
         (!techOnly || techKeys.has(normTicker(r.t))) &&
         (!minBuy || (buyOf.get(r.t)?.score ?? 0) >= minBuy) &&
@@ -662,7 +666,7 @@ function Workspace({source}:{source?:ChartList}) {
   const selectable = (row: ScreenRow) => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(row.t));
   useEffect(() => {
     const row = sorted.find(r => !ibdLeaders || !ibdReference || marketRowsByTicker.has(normalizeDecisionSymbol(r.t)));
-    if (!sym && row) setSym({ t: row.t, m });
+    if (!sym && row) setSym(pickListing(row.t));
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker]);
   const whyScope = useMemo(() => JSON.stringify([emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
     [emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
@@ -714,7 +718,7 @@ function Workspace({source}:{source?:ChartList}) {
 
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
-  const idx = sym && sym.x!=='BSE' ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
+  const idx = sym && (sym.x==='BSE')===isBse(sym.t) ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
   const positioned = useRef(false);
   useEffect(()=>{
     if (positioned.current || !selection || idx<0) return;
@@ -732,7 +736,7 @@ function Workspace({source}:{source?:ChartList}) {
     while (n >= 0 && n < sorted.length && !selectable(sorted[n])) n += d;
     if (n < 0 || n >= sorted.length) return;
     if (paged) setOtherPage(Math.floor(n / OTHER_PAGE_SIZE));
-    setSym({ t: sorted[n].t, m });
+    setSym(pickListing(sorted[n].t));
     requestAnimationFrame(()=>{
       const list=listRef.current, row=list?.querySelector<HTMLElement>('[data-i="'+n+'"]');
       if(!list||!row)return;
@@ -784,8 +788,7 @@ function Workspace({source}:{source?:ChartList}) {
   };
 
   const copyList = () => {
-    const pre = m === 'IN' ? 'NSE:' : '';
-    const txt = sorted.filter(selectable).map((r) => `${pre}${r.t}`).join(',');
+    const txt = sorted.filter(selectable).map(r=>copyChartTicker(pickListing(r.t))).join(',');
     if(!txt)return;
     if (!navigator.clipboard?.writeText) { window.prompt('Copy these symbols',txt); return; }
     void navigator.clipboard.writeText(txt).then(()=>{ setCopied(true); setTimeout(()=>setCopied(false),1500); },()=>{window.prompt('Copy these symbols',txt);});
@@ -845,7 +848,7 @@ function Workspace({source}:{source?:ChartList}) {
     if (!review.saveRecord(sym.t, sym.x, { status: wasRejected ? 'NEUTRAL' : 'REJECTED' })) return;
     if (!wasRejected && reviewFilter !== 'all' && reviewFilter !== 'rejected') {
       const next = sorted[idx + 1] ?? (idx > 0 ? sorted[idx - 1] : undefined);
-      setSym(next ? { t: next.t, m } : null);
+      setSym(next ? pickListing(next.t) : null);
     }
   };
   const selectedConvergence = sym?.m===m ? convergenceOf.get(sym.t) : undefined;
@@ -866,7 +869,7 @@ function Workspace({source}:{source?:ChartList}) {
     if (idx < 0 || !sorted.length) return;
     const rows = [sorted[idx + 1], sorted[idx + 2], sorted[idx - 1]].filter(Boolean);
     const urls: string[] = [];
-    for (const r of rows) for (const c of shownCells) if (c.tf === 'D' || c.tf === 'W' || c.tf === 'M') urls.push(cellUrl({ ...c, t: r.t, m, x: undefined }));
+    for (const r of rows) for (const c of shownCells) if (c.tf === 'D' || c.tf === 'W' || c.tf === 'M') urls.push(cellUrl({tf:c.tf,...pickListing(r.t)}));
     if (urls.length) prefetchCharts([...new Set(urls)]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx, sorted, m, shownCells.map((c) => c.tf).join()]);
@@ -875,18 +878,20 @@ function Workspace({source}:{source?:ChartList}) {
   const screenName = selection ? selection.label : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
-  useAskScope(m, sorted.filter(selectable), sym?.m === m && sym.x!=='BSE' ? sym.t : undefined,
-    {label:screenName,asOf:snap?.m===m?snap.builtAt??undefined:undefined});
+  const researchRows=useMemo(()=>sorted.filter(r=>selectable(r)&&!isBse(r.t)),[sorted,isBse,ibdLeaders,ibdReference,marketRowsByTicker]);
+  const bseCount=sorted.filter(r=>isBse(r.t)).length;
+  useAskScope(m, researchRows, sym?.m === m && sym.x!=='BSE' ? sym.t : undefined,
+    {label:bseCount?screenName+' · '+bseCount+' BSE listings excluded':screenName,asOf:snap?.m===m?snap.builtAt??undefined:undefined});
   // zzz1479: a list width chosen on a wide screen must leave room for the chart on a narrower one (it was squeezed to about 190 px)
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
-  const reviewRows = useMemo(()=>commoditiesMode ? [] : sorted.filter(selectable).map(r=>{
+  const reviewRows = useMemo(()=>commoditiesMode ? [] : researchRows.map(r=>{
               const risk=readForensic(r,m), vol=volumeOf(r);
               return {t:r.t,px:r.px,chg:r.chg,ema50:r.ema50,ema200:r.ema200,month:r.perf1M,cash:r.cp3,roce:r.roceTTM??r.roceFY,pe:r.pe,debt:r.de,sales:r.revQYoY,eps:r.epsQYoY,name:String(r.n??r.t),industry:String(r.ind||r.sec||'—'),rs:rsOf(r),
                 buy:buyOf.get(r.t)?.score??null,business:businessOf.get(r.t)?.score??null,
                 volume:vol?.score??null,volumeDate:vol?.asOf??'',danger:risk?.band==='DANGER',forensic:risk?.score??null};
             }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [commoditiesMode, sorted, m, ranks, buyOf, businessOf, tableVolume, volumeReports, volumeCut, ibdLeaders, ibdReference, marketRowsByTicker]);
+    [commoditiesMode, researchRows, m, ranks, buyOf, businessOf, tableVolume, volumeReports, volumeCut, ibdLeaders, ibdReference, marketRowsByTicker]);
   const buckets = ['Risk','Aligned','Demand','Incomplete'];
   const totals=useMemo(()=>{
     const counts=[0,0,0,0];
@@ -965,6 +970,7 @@ function Workspace({source}:{source?:ChartList}) {
               </details>
               {m === 'US' && <><NavLink href={IBD_METHODOLOGY} className="mc-mlink">Published methodology</NavLink>{' · '}<NavLink href={IBD_OFFICIAL} className="mc-mlink">Official IBD list</NavLink></>}
             </> : selection ? <>
+              {bseCount>0 && <div>{bseCount} BSE listings · chart only. Screener scores, Review and Ask exclude these rows.</div>}
               <b>{selection.symbols.length} selected · {new Date(selection.at).toLocaleString()}</b> · Original order. Quotes refresh separately.
               <div><a href={selection.from} className="mc-mlink" onClick={e=>{
                 if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&document.referrer===new URL(selection.from,location.origin).href){e.preventDefault();history.back();}
@@ -1030,7 +1036,7 @@ function Workspace({source}:{source?:ChartList}) {
             </button>)}
           </div>}
           {desk!==null && <ReviewDesk initial={desk} market={m} stamp={priceAt} close={()=>setDesk(null)}
-            pick={t=>{setDesk(null);setSym({t,m});showChart()}} rows={reviewRows}/>}
+            pick={t=>{setDesk(null);setSym(pickListing(t));showChart()}} rows={reviewRows}/>}
           <div className="mc-cc-count">
             <label className="mc-mchk" style={{cursor:'pointer',fontWeight:650}} title="Latest reported quarter vs the same quarter last year. Exactly 20% and unknown growth are excluded. Applies across stock screens.">
               <input type="checkbox" disabled={portfolio} checked={salesOnly} onChange={e=>{
@@ -1112,7 +1118,16 @@ function Workspace({source}:{source?:ChartList}) {
                 <tbody>
                   {sorted.slice(firstRow, paged ? firstRow + OTHER_PAGE_SIZE : 400).map((r, offset) => {
                     const i = firstRow + offset;
-                    const on = sym?.t === r.t && sym.m === m && sym.x!=='BSE';
+                    const on = sym?.t === r.t && sym.m === m && (sym.x==='BSE')===isBse(r.t);
+                    if (isBse(r.t)) {
+                      const flag=reviewMap[reviewId(m,r.t,'BSE')]?.flag;
+                      return <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on?'on':''}
+                        onClick={()=>{setSym(pickListing(r.t));if(window.innerWidth<=1100&&!listFull)showChart();else listRef.current?.focus();}}
+                        onDoubleClick={()=>{if(listFull)showChart();}}>
+                        <td>{i+1}</td><td className="rt-name">{flag && <span style={{color:REVIEW_COLORS[flag-1]}}>⚑ </span>}<b>{r.t}</b><div className="nm">BSE</div></td>
+                        <td colSpan={3} className="dim">BSE chart only</td>
+                      </tr>;
+                    }
                     const a = r as any;
                     const key = normalizeDecisionSymbol(r.t);
                     const model = ibdLeaders ? ibdCard(key) : undefined;
@@ -1120,7 +1135,7 @@ function Workspace({source}:{source?:ChartList}) {
                     const sourceDetail = reference ? [reference.industry, ibdRanks.has(key) ? 'In portal top 50' : model?.reason || 'Ticker unavailable'].join(' · ')
                       : ibdLeaders ? r.ind || r.sec : shortlist ? sourceDetails.get(key) : aiSetups && aiSources.includes(aiSource) ? aiByTicker.get(key)?.[0]?.detail : undefined;
                     return (
-                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym({ t: r.t, m }); if (window.innerWidth <= 1100 && !listFull) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }} onDoubleClick={() => { if (listFull && selectable(r)) showChart(); }}>
+                      <tr key={r.t} data-i={i} role="option" aria-selected={on} className={on ? 'on' : ''} aria-disabled={!selectable(r) || undefined} onClick={() => { if (selectable(r)) { setSym(pickListing(r.t)); if (window.innerWidth <= 1100 && !listFull) chartsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); else listRef.current?.focus(); } }} onDoubleClick={() => { if (listFull && selectable(r)) showChart(); }}>
                         <td className="dim">{reference?.rank ?? (ibdLeaders ? model?.rank : null) ?? i + 1}</td>
                         <td className="rt-name" title={[r.t,r.n,sourceDetail].filter(Boolean).join(' · ')}>{reviewMap[reviewId(m,r.t)]?.flag ? <span title={'Flag '+reviewMap[reviewId(m,r.t)]?.flag} style={{color:REVIEW_COLORS[reviewMap[reviewId(m,r.t)].flag!-1],marginRight:4}}>⚑</span> : null}<b>{r.t}</b>{shortScreen ? null : trendMark(r)}
                           <div className="nm">{r.n}{sourceDetail?' · '+sourceDetail:''}</div>

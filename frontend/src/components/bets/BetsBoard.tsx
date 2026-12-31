@@ -112,6 +112,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
   const qs = (side: 'company' | 'chart') => <>{QUESTIONS.map((Q, i) => { const q = b.qs[i]; return Q.side !== side ? null : <div className="bt-q" tabIndex={-1} id={'evidence-'+Q.id} key={Q.id} data-s={q.s}><span className="k" aria-hidden>{MARK[q.s]}</span><div>
     <b>{Q.q}</b><span className="mut sm"> {WORD[q.s]}</span>
     <p className="mut sm">{evidenceRule[Q.id]}</p>
+    {!!q.unchecked?.length&&<p className="sm">Missing evidence · {q.unchecked.join(', ')}</p>}
     {q.lines.map((l, k) => <p key={k} data-s={l.s}>{l.t}{l.url && /^https?:\/\//.test(l.url) ? <> <a href={l.url} target="_blank" rel="noopener noreferrer">Source</a></> : null}</p>)}
     {!q.lines.length && <p>We have no data for this.</p>}
     {Q.id==='edge' && <button className="rb-b" type="button" onClick={()=>openChartList(m,[b.t],b.t,'Bets · catalyst','/business-change?view=companies')}>Check Business Change</button>}
