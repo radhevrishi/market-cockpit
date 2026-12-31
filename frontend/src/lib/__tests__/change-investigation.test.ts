@@ -36,3 +36,13 @@ test('same-day duplicate reports retain all sources, revisions and cancellations
   assert.match(evidenceLabel({...sample,headline:'Shares jumped',quote:null,evidence:'press'}),/press/i);
   assert.equal(eventHistory([{...sample,id:'one',eventDate:null},{...sample,id:'two',eventDate:null}]).length,2);
 });
+
+import { rankChanges } from '../change-investigation';
+test('ties use name and missing ranks do not suggest group deterioration',()=>{
+  const rank=(name:string,rs:number|null,rs1:number|null)=>({id:name,name,rs,rs1});
+  const result=rankChanges([rank('B',65,60),rank('A',75,70),rank('C',null,90),rank('D',40,45)]);
+  assert.equal(result.covered,3);
+  assert.equal(result.rising?.name,'A');
+  assert.equal(result.falling?.name,'D');
+  assert.equal(rankChanges([rank('T',75,75)]).falling,null);
+});

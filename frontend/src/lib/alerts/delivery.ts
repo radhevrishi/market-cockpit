@@ -17,7 +17,7 @@ import type { NotifyMessage } from '@/lib/owner-notify';
 import type { PushPayload } from '@/lib/push/contract';
 import { externalMessage } from './messages';
 import { retryDelayMin, type ClaimedRow, type DeliveryChannel, type OutboxUpdate } from './store';
-import type { AlertEvent } from './types';
+import type { AlertEvent, PriceAlert } from './types';
 
 export interface ChannelSend { state: 'sent' | 'skipped' | 'error'; error?: string }
 export interface DeliveryAdapters {
@@ -26,6 +26,7 @@ export interface DeliveryAdapters {
   push: (p: PushPayload) => Promise<ChannelSend>;
 }
 export interface DeliveryDeps {
+  currentRules?: () => Promise<PriceAlert[]>;
   claim: (limit: number) => Promise<ClaimedRow[]>;
   events: (ids: number[]) => Promise<AlertEvent[]>;
   finish: (u: OutboxUpdate[]) => Promise<void>;
@@ -83,8 +84,29 @@ export async function deliverOnce(deps: DeliveryDeps, limit = 200): Promise<Deli
     rep.claimed = rows.length;
     if (!rows.length) return rep;
     const events = await deps.events([...new Set(rows.map((r) => r.eventId))]);
-    const { byChannel, orphans } = groupClaimed(rows, events);
+    // A user can pause, delete, or opt out between enqueueing and retry.
+    // Triggered one-shots remain eligible. Only remove channels, never add them here.
     const updates: OutboxUpdate[] = [];
+    let allowed=rows;
+    if(deps.currentRules){
+      const rules=new Map((await deps.currentRules()).map(a=>[a.id,a]));
+      const byId=new Map(events.map(e=>[e.id,e]));
+      const skip:number[]=[];
+      allowed=rows.filter(row=>{
+        const event=byId.get(row.eventId);
+        if(!event)return true; // handle orphan receipts below
+        const rule=rules.get(event.alertId);
+        if(rule && (rule.status==='active'||rule.status==='triggered') &&
+            (row.channel==='push'?rule.notify.push!==false:rule.notify[row.channel]))return true;
+        skip.push(row.id);
+        return false;
+      });
+      if(skip.length){
+        rep.skippedRows=skip.length;
+        updates.push({ids:skip,status:'skipped',error:'Alert or channel no longer active',delayMin:null});
+      }
+    }
+    const { byChannel, orphans } = groupClaimed(allowed, events);
     if (orphans.length) { updates.push({ ids: orphans.map((r) => r.id), status: 'gave_up', error: 'the alert event was deleted', delayMin: null }); rep.gaveUp += orphans.length; }
     await Promise.all([...byChannel].map(async ([ch, g]) => {
       let res: ChannelSend;
@@ -131,6 +153,7 @@ export async function defaultAdapters(): Promise<DeliveryAdapters> {
 async function defaultDeps(): Promise<DeliveryDeps> {
   const store = await import('./store');
   return {
+    currentRules: store.listAlerts,
     claim: (n) => store.claimOutbox(n), events: (ids) => store.eventsByIds(ids), finish: (u) => store.finishOutbox(u),
     giveUpLost: () => store.giveUpLostSends(), nextDue: () => store.nextOutboxDue(), adapters: await defaultAdapters(),
   };

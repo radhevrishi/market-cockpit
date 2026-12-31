@@ -236,7 +236,7 @@ export function waitFor(b: Bet): string {
 }
 
 /** His own ticks for what no data source can settle, kept per company. */
-export interface OwnMark { snapshot?: { at: string; states: Partial<Record<QId,St>> }; ok: QId[]; note?: string; at: string }
+export interface OwnMark { snapshot?: import('./bets-saved-proof').SavedAnswers; ok: QId[]; note?: string; at: string }
 export type OwnMarks = Record<string, OwnMark>;
 export const OWN_KEY = 'mc:bets:own:v1';
 export const HAND: readonly QId[] = ['theme', 'edge', 'change'];

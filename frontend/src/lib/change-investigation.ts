@@ -56,3 +56,12 @@ export function evidenceLabel(x:TgItem) {
   if (x.kind === 'CAPACITY') return 'Capacity · check commissioning and actual utilisation';
   return 'Announcement · verify execution';
 }
+
+/** Week-over-week movement in median RS for the same current constituent set. */
+export function rankChanges(groups:readonly Pick<import('./rotation-engine/types').GroupRow,'id'|'name'|'rs'|'rs1'>[]) {
+  const changes = groups.flatMap(g=>g.rs!=null && g.rs1!=null && Number.isFinite(g.rs-g.rs1)
+    ? [{...g,change:g.rs-g.rs1}] : []);
+  const biggest = (direction:1|-1) => changes.filter(g=>direction*g.change>0)
+    .sort((a,b)=>direction*(b.change-a.change) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0] ?? null;
+  return {rising:biggest(1),falling:biggest(-1),covered:changes.length};
+}

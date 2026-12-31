@@ -7,6 +7,7 @@ import type { ThemeRow } from '@/lib/theme-rotation/types';
 import { quadShown } from '@/lib/rotation-engine/groups';
 import type { GroupRow, Quad, RotationPayload } from '@/lib/rotation-engine/types';
 import { sortGroups, spread1m, type GroupSort } from '@/lib/rotation-engine/view';
+import { rankChanges } from '@/lib/change-investigation';
 import { Chip, n1, QuadTag, toneOf, whole } from './bits';
 
 const QUADS: Quad[] = ['Leading', 'Improving', 'Weakening', 'Lagging'];
@@ -26,6 +27,7 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel }: { p:
   const [hover, setHover] = useState<string | null>(null);
   const [sort, setSort] = useState<[GroupSort, 1 | -1]>(['rank', 1]);
   const all = useMemo(() => p.groups.filter((g) => g.kind === kind), [p, kind]);
+  const change = useMemo(()=>rankChanges(all),[all]);
   const count = useMemo(() => { const c: Partial<Record<Quad, number>> = {}; for (const g of all) { const q = quadShown(g); if (q) c[q] = (c[q] || 0) + 1; } return c; }, [all]);
   const rows = useMemo(() => sortGroups(quad ? all.filter((g) => quadShown(g) === quad) : all, ...sort), [all, quad, sort]);
   const dots = useMemo(() => rows.flatMap((g) => {
@@ -51,6 +53,13 @@ export const GroupPanel = React.memo(function GroupPanel({ p, sel, onSel }: { p:
         <span className="rot-sep" />
         {QUADS.map((q) => <Chip key={q} on={quad === q} onClick={() => setQuad(quad === q ? null : q)}>{q} {count[q] || 0}</Chip>)}
       </header>
+      <div className="rot-tools">
+        <span className="rot-note">Median RS · 1 week · {change.covered}/{all.length} groups</span>
+        {[change.rising,change.falling].map(g=>g && <Chip key={g.id} on={sel===g.id} onClick={()=>{setQuad(null);pick(g.id);}}>
+          {g.change>0?'↑':'↓'} {g.name} {g.rs1} → {g.rs}
+        </Chip>)}
+      </div>
+      <p className="rot-note">Current members only. Historical membership unavailable. {p.left.stale} stale quotes excluded market-wide.</p>
       <div className="rot-map"><RrgMap themes={dots} hover={hover} setHover={setHover} onPick={pick} highlight={mark} /></div>
       <p className="rot-note">{kind === 'theme' ? `Against the ${p.benchName}, ${all.some((g) => g.board?.trail?.length) ? 'with an eight-week trail. Ringed = changed quadrant this week' : 'placed by the middle stock until the theme board is built'}.` : `Placed by the middle stock: lead over the ${p.benchName} in 3 months (→) and whether the last month ran faster (↑).`} Click a group to see its leaders.</p>
       <div className="rot-scroll rot-matrix" role="table" aria-label="Rotation matrix">

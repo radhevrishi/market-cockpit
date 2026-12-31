@@ -1,5 +1,6 @@
 // zzz1396 — AI Screeners: run the seven screens over the stock-screener snapshot (both markets) with the Intelligence evidence
 // laid on. No model call, no new data spend: everything comes from what the portal already stores. 30-minute memo per market.
+import { indexedPassages, proofUniverse } from './scoped-proof';
 import { coreAiSetupHits, type AiSetupHit } from '../command-center/ai-setups';
 import { getSnapshot } from '@/lib/screener/snapshot-cache';
 import { rsRanks } from '@/lib/screener/rs-rank';
@@ -42,14 +43,14 @@ async function intelMap(m: Mkt): Promise<{ at: string | null; by: Map<string, { 
   return { at: doc?.at ?? null, by };
 }
 
-async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<typeof intelMap>>, own: TextStore | null = null) {
+async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<typeof intelMap>>, own: TextStore | null = null, selected?:ReadonlySet<string>) {
   const rs = rsRanks(rows);
   const out: AsRow[] = [];
   const skipped: Record<string, number> = {};
   let i = 0;
   for (const r of rows) {
     if (++i % 150 === 0) await yieldNow();
-    const t = bare(r.t); if (!t) continue;
+    const t = bare(r.t); if (!t || (selected && !selected.has(t))) continue;
     const why = outOfUniverse(m, r);
     if (why) { skipped[why] = (skipped[why] || 0) + 1; continue; }
     const iv = intel.by.get(t);
@@ -58,6 +59,20 @@ async function scoreSnapshot(m: Mkt, rows: any[], intel: Awaited<ReturnType<type
     if (row) out.push(row);
   }
   return { out, skipped };
+}
+
+// Keep RS on the full market. Score just the authorised cohort, without the discovery top-60 cap.
+export async function selectedProof(m:Mkt,symbols:readonly string[]) {
+  const [snap,intel,own]=await Promise.all([getSnapshot(m),intelMap(m),readTextStore(m)]);
+  if (!snap?.rows.length) throw Error('Snapshot unavailable');
+  const {included,excluded}=proofUniverse(m,symbols,snap.rows);
+  const {readIndexStrict,realDocsKv}=await import('../guidance-docs-store');
+  const index=own ? await readIndexStrict(realDocsKv()).catch(()=>null) : null;
+  const {lines,withheld}=indexedPassages(m,included,index?.rows ?? [],own?.docs ?? {},own?.by ?? {});
+  const {out}=await scoreSnapshot(m,snap.rows,intel,own ? {...own,by:lines} : null,included);
+  const rows=out.map(r=>({...r,res:{TI:r.res.TI},evidence:[...r.evidence.filter(e=>!lines[r.t]?.includes(e)),...(lines[r.t] || [])]}));
+  return {ok:true,market:m,universe:rows.length,snapshotAt:snap.builtAt,intelAt:intel.at,textAt:own?.at ?? null,
+    lists:{TI:rows},excluded,withheld,skipped:Object.fromEntries(Object.entries(excluded).map(([k,v])=>[k,v.length]))};
 }
 
 export async function aiHitsForSnapshot(m: Mkt, rows: any[]) {

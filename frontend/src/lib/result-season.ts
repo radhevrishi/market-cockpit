@@ -25,7 +25,7 @@ export function compareDays(a:Day,b:Day){
   return `${delta===0?'Same number of':Math.abs(delta)+(delta>0?' more':' fewer')} top grades · graded volume ${a.total} → ${b.total}${a.total*2===b.total?' (doubled)':''} · share ${round(a.rate)}% → ${round(b.rate)}% (${pp>0?'+':''}${pp} pp)`;
 }
 type Filters={
-  query?:string; day?:string|null; top:boolean; crit:boolean; near?:boolean; calm?:boolean; inspect?:boolean;
+  changed?:Map<string,string[]>;query?:string; day?:string|null; top:boolean; crit:boolean; near?:boolean; calm?:boolean; inspect?:boolean;
   rejected:(t:string)=>boolean; fresh:(row:ListItem)=>boolean; signal?:(row:ListItem)=>boolean;
 };
 export function selectResults(rows:ListItem[],f:Filters){
@@ -34,6 +34,7 @@ export function selectResults(rows:ListItem[],f:Filters){
     if(f.day && r.fd!==f.day)continue;
     const reason=f.top && r.tier!=='BLOCKBUSTER' && r.tier!=='STRONG'?'Other grade':
       f.query && ![r.t,r.c,r.sec].join(' ').toLowerCase().includes(f.query)?'Search':
+      f.changed&&!f.changed.has(r.t)?'No reviewed change':
       !f.fresh(r)?'Earlier result':
       f.near && r.ph!=='READY'?'Away from support':
       !f.query && f.rejected(r.t)?'Rejected':

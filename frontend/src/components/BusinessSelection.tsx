@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useSearchParams } from 'next/navigation';
 import { readChartList, type ChartList } from '@/lib/command-center/chart-list';
 
-const Selection = createContext<(ChartList & {days:number})|null>(null);
+const Selection = createContext<(ChartList & {days:number;id:string})|null>(null);
 export const useBusinessSelection = () => useContext(Selection);
 
 export function BusinessSelection({children}:{children:ReactNode}) {
@@ -32,7 +32,7 @@ export function BusinessSelection({children}:{children:ReactNode}) {
       </> : <span role="alert">This selection expired or is unavailable. Go back to its source and select the companies again.</span>}
       {' · '}<a href={'/business-change?'+q.toString()}>Whole market</a>
     </div>
-    {scope && <Selection.Provider key={id} value={{...scope,days}}>{children}</Selection.Provider>}
+    {scope && <Selection.Provider key={id} value={{...scope,days,id}}>{children}</Selection.Provider>}
   </>;
 }
 

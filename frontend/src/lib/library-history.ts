@@ -27,12 +27,15 @@ export interface Commitment {
   doc: string; version: string; index: number; date: string; url: string;
   metric: string; period: string; quote: string; speaker: string | null; label: string;
   range: Range | null; key: string | null; change: string;
+  family: string; supersededBy?: string; hold?: string;
   outcome: { text: string; url: string; quote: string; date: string } | null;
 }
+const issuerName = (s?:string) => typeof s==='string' ? s.trim().toUpperCase().replace(/\s+/g,' ') : '';
+const issuer = (doc:GuidanceDocIndexRow) => [doc.market,doc.ticker,issuerName(doc.company)];
 // Compare only percentage growth explicitly stated for whole-company reported
 // revenue. Segment amounts, currency conversions and inferred bases stay open.
 function series(doc: GuidanceDocIndexRow, r: ExtractedGuidance, q: string) {
-  if (!/^((Q[1-4] )?(FY|CY)(20)?\d\d)$/.test(r.period) ||
+  if (!issuerName(doc.company) || !r.currency || !/^((Q[1-4] )?(FY|CY)(20)?\d\d)$/.test(r.period) ||
       !['REVENUE','REVENUE_GROWTH'].includes(r.metric) ||
       !['GAAP','REPORTED'].includes(r.basis) || r.unit !== '%' ||
       !/^(?:revenue|sales)(?: growth)?$/i.test(r.metricLabel) ||
@@ -43,29 +46,37 @@ function series(doc: GuidanceDocIndexRow, r: ExtractedGuidance, q: string) {
       r.periodKind !== (r.period.startsWith('Q') ? 'QUARTER' : 'ANNUAL') ||
       (!r.period.startsWith('Q') && /\b(?:Q[1-4]|H[12]|quarters?|half|YTD)\b/i.test(q))) return null;
   if (!scope || /consolidated/i.test(q) && /standalone/i.test(q)) return null;
-  return JSON.stringify([doc.market, doc.ticker, r.period, r.periodKind, r.basis, r.currency, scope]);
+  return JSON.stringify([...issuer(doc), r.period, r.periodKind, r.basis, r.currency, scope]);
 }
-export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[]) {
+export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[], asOf = Date.now()) {
   const rows: Commitment[] = [], actuals = new Map<string,{value:number; quote:string; date:string; url:string}[]>();
+  const seen = new Set<string>();
   let unavailable = 0;
   docs.forEach((doc,i) => {
     const x = results[i] as GuidanceExtractResult | null;
-    if (!x || x.docId !== doc.docId || x.market !== doc.market || !x.ticker || x.ticker !== doc.ticker ||
+    if (!Number.isFinite(asOf) || Date.parse(doc.filedAt)>asOf) return;
+    if (!x || issuerName(doc.company)!==issuerName(x.company) || x.docId !== doc.docId || x.market !== doc.market || !x.ticker || x.ticker !== doc.ticker ||
         x.docUrl !== doc.url || x.filedAt !== doc.filedAt || !/^https?:\/\//i.test(x.docUrl) ||
-        !Array.isArray(x.rows) || !Number.isFinite(Date.parse(x.extractedAt)) || !Number.isFinite(Date.parse(x.filedAt)) ||
+        Date.parse(x.extractedAt)>asOf || !Array.isArray(x.rows) || !Number.isFinite(Date.parse(x.extractedAt)) || !Number.isFinite(Date.parse(x.filedAt)) ||
         !['ok','no_guidance'].includes(x.status)) { unavailable++; return; }
     if (x.status !== 'ok') return;
     x.rows.forEach((r,index) => {
-      if (typeof r?.quote !== 'string' || !r.quote.trim()) return;
+      if (typeof r?.quote !== 'string' || !r.quote.trim() || typeof r.period!=='string') return;
+      const identity=JSON.stringify([...issuer(doc),x.docId,x.extractedAt,r]);
+      if (seen.has(identity)) return;
+      seen.add(identity);
+      const family=JSON.stringify([...issuer(doc),r.period,['REVENUE','REVENUE_GROWTH'].includes(r.metric)?'REVENUE':r.metric]);
       const key = series(doc,r,r.quote), low = r.growthPctLow ?? r.low, high = r.growthPctLow != null ? r.growthPctHigh ?? low : r.high ?? low;
-      const range = key && low != null && high != null && Number.isFinite(low) && Number.isFinite(high) && low <= high &&
-        !/\b(?:about|at least|up to|over|more than|less than)\b/i.test(r.quote) && !['WITHDRAWN','UNCLEAR'].includes(r.status)
+      const numbers = (r.quote.replace(/\b(?:Q[1-4] )?(?:FY|CY)(?:20)?\d\d\b/gi,'').replace(/(\d)\s*[-–—]\s*(?=\d)/g,'$1 ').match(/[-+]?\d+(?:\.\d+)?/g) || []).map(Number);
+      const range = key && r.quote.includes('%') && low != null && high != null && Number.isFinite(low) && Number.isFinite(high) && low <= high && numbers.includes(low) && numbers.includes(high) &&
+        !/\b(?:about|at least|up to|over|more than|less than)\b/i.test(r.quote) && ['NEW','RAISED','LOWERED','NARROWED','REITERATED'].includes(r.status)
         ? {low,high} : null;
-      const change = /\b(?:postponed|delayed|deferred)\b/i.test(r.quote) && r.status !== 'WITHDRAWN' ? 'Possible delay' :
+      const change = /\b(?:withdrawn|withdrawing|withdraw|suspend(?:ed|ing)?)\b/i.test(r.quote) && r.status !== 'WITHDRAWN' ? 'Possible withdrawal' :
+        /\b(?:postponed|delayed|deferred)\b/i.test(r.quote) && r.status !== 'WITHDRAWN' ? 'Possible delay' :
         ({NEW:'New',REITERATED:'Repeated',NARROWED:'Narrowed',WITHDRAWN:'Withdrawn',LOWERED:'Lowered',RAISED:'Raised',UNCLEAR:'Unclear'})[r.status];
-      rows.push({doc:x.docId,version:x.extractedAt,index,date:x.filedAt,url:x.docUrl,metric:r.metricLabel || r.metric,
+      rows.push({family,doc:x.docId,version:x.extractedAt,index,date:x.filedAt,url:x.docUrl,metric:r.metricLabel || r.metric,
         period:r.period,quote:r.quote,speaker:r.speaker || null, label:[r.basis,r.unit,r.currency].filter(Boolean).join(' · '),
-        range: change === 'Possible delay' ? null : range,key,change,outcome:null});
+        range: change === 'Possible delay' || change === 'Possible withdrawal' ? null : range,key,change,outcome:null});
       const a = r.priorActual;
       if (typeof a?.quote !== 'string' || !Number.isFinite(a.value)) return;
       const k = series(doc,{...r,period:a.period},a.quote);
@@ -75,24 +86,36 @@ export function commitmentHistory(docs: GuidanceDocIndexRow[], results: unknown[
       if (k && match && +match[1] === a.value) actuals.set(k,[...(actuals.get(k) || []),{value:a.value,quote:a.quote,date:x.filedAt,url:x.docUrl}]);
     });
   });
-  rows.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
-  const prior = new Map<string,Commitment>();
+  rows.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date) || a.doc.localeCompare(b.doc) || a.index-b.index);
+  // Same-day contradictory extracts are unordered. Do not compare a later filing
+  // with an arbitrary member of that set, or count a withdrawal as delivery.
   for (const r of rows) {
-    if (!r.key) continue;
-    const prev = prior.get(r.key);
-    if (prev?.range && r.range && Date.parse(prev.date) < Date.parse(r.date)) r.change = rangeChange(prev.range,r.range);
-    prior.set(r.key,r);
-    if (!r.range) continue;
-    if (rows.some(x => x.key === r.key && x.date === r.date && x !== r &&
-      (x.range?.low !== r.range?.low || x.range?.high !== r.range?.high))) {
-      r.change = 'Conflicting statements';
+    if (!r.key || !r.range) continue;
+    const seriesRows = rows.filter(x => x.family===r.family && (x.key===r.key ||
+      (!x.key && ['Withdrawn','Possible delay','Possible withdrawal'].includes(x.change))));
+    const date = r.date.slice(0,10);
+    const conflict = seriesRows.some(x => x.date.slice(0,10)===date && x!==r &&
+      (x.range?.low!==r.range?.low || x.range?.high!==r.range?.high));
+    if (conflict) {
+      r.change='Conflicting statements';
+      r.hold='Same-day statements disagree';
       continue;
     }
-    const matches = (actuals.get(r.key) || []).filter(a=>Date.parse(a.date)>Date.parse(r.date));
-    const a = matches[0];
-    if (a && rows.some(x => x.key === r.key && Date.parse(x.date)>Date.parse(r.date) && Date.parse(x.date)<=Date.parse(a.date) &&
-      ['Possible delay','Withdrawn'].includes(x.change))) continue;
-    if (a && matches.every(x => x.value === a.value)) r.outcome = {text:a.value+'% · '+delivered(r.range,a.value),url:a.url,quote:a.quote,date:a.date};
+    const previous = seriesRows.filter(x => x.date.slice(0,10)<date).at(-1);
+    if (previous?.range && previous.change!=='Conflicting statements') r.change=rangeChange(previous.range,r.range);
+    const later=seriesRows.filter(x=>x.date.slice(0,10)>date);
+    if (later.length) r.supersededBy=later[0].date.slice(0,10);
+    const matches=(actuals.get(r.key)||[]).filter(a=>a.date.slice(0,10)>date).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+    const a=matches[0];
+    const stop=later.find(x=>(!a || x.date.slice(0,10)<=a.date.slice(0,10)) &&
+      ['Possible delay','Withdrawn','Possible withdrawal'].includes(x.change));
+    if (stop) {
+      r.hold=stop.change+' · '+stop.date.slice(0,10);
+    } else if (a && matches.some(x=>x.value!==a.value)) {
+      r.hold='Conflicting reported results';
+    } else if (a) {
+      r.outcome={text:a.value+'% · '+delivered(r.range,a.value),url:a.url,quote:a.quote,date:a.date};
+    }
   }
   return { rows:rows.reverse(), unavailable };
 }

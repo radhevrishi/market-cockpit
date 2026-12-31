@@ -2,6 +2,8 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import ResultCheckpoint from './ResultCheckpoint';
+import {readReceipt,receiptId,reviewChanges} from '@/lib/result-receipt';
 import { seasonDays, compareDays, describeDay, selectResults } from '@/lib/result-season';
 import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
@@ -145,15 +147,16 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
   const map = useDecisionsMap(), mk = cbMarkReader(map, m)(t);
   const [attempt,retry]=useState(0);
   useEffect(()=>{
+    setX(null); setErr(false);
     const ctrl=new AbortController();
     void reviewGet(`/api/v1/results-book?market=${m}&ticker=${encodeURIComponent(t)}`,ctrl.signal)
       .then(async r=>{
         const j=await r.json();
-        if(!r.ok||j?.row?.t!==t||!Array.isArray(j.row.pq)||!Array.isArray(j.row.cp)||!Array.isArray(j.row.miss)||!Array.isArray(j.log))throw Error();
+        if(!r.ok||j?.market!==m||j?.row?.t!==t||j.row.fd!==item.fd||j.row.tier!==item.tier||!Array.isArray(j.row.pq)||!Array.isArray(j.row.cp)||!Array.isArray(j.row.miss)||!Array.isArray(j.log))throw Error();
         if(!ctrl.signal.aborted)setX(j);
       }).catch(()=>{if(!ctrl.signal.aborted)setErr(true)});
     return ()=>ctrl.abort();
-  },[t,m,attempt]);
+  },[t,m,attempt,item.fd,item.tier,item.pts,item.gd,item.sg,item.pg,item.cash]);
   if(!x)return <div className="rb-x">{err?<>Could not read the result. <button className="rb-b" onClick={()=>{setErr(false);retry(i=>i+1)}}>Retry</button></>:'Reading result…'}</div>;
   const r = x.row, s = storyOf(r, m), l = r.l, max = Math.max(1e-9, ...r.pq.map((v) => Math.abs(v ?? 0)));
   return <div className="rb-x">
@@ -189,6 +192,8 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
     {x.log.map((c) => <p className="sm mut" key={c.at + c.k} style={{ margin: '6px 0 0' }}>{dayText(c.at.slice(0, 10))}: {c.why}</p>)}
     <CallLink market={m} ticker={t}/>
     <div className="rb-lk">
+      <a className="rb-b" href={`/bets?market=${m}&symbol=${encodeURIComponent(t)}`}>Bets questions</a>
+      <a className="rb-b" href={`/concall-intel?tab=library&market=${m}&ticker=${encodeURIComponent(t)}`}>Company Library</a>
       <a className="rb-b" href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${m}`}>Company page</a>
       <a className="rb-b" href={`/charts?t=${encodeURIComponent(t)}&m=${m}&tf=D`}>Chart</a>
       {r.url && /^https:\/\//.test(r.url) && <a className="rb-b" href={r.url} target="_blank" rel="noopener noreferrer">Filing</a>}
@@ -221,7 +226,7 @@ function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; 
         {r.el && <span className="rb-el" data-s={r.es}>Entry: {r.el.toLowerCase()}</span>}
       </span>
     </div>
-    {open && <Detail t={r.t} m={m} item={r} onClose={onOpen} />}
+    {open && <Detail key={[m,r.t,r.fd,r.tier,r.pts,r.gd,r.sg,r.pg,r.cash].join('|')} t={r.t} m={m} item={r} onClose={onOpen} />}
   </div>;
 }
 
@@ -349,8 +354,31 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     history.replaceState(history.state,'',url);
     setInspect(false);setDay(d);
   };
+  const [changedOnly,setChangedOnly]=useState(false);
+  const [revision,reload]=useState(0);
+  useEffect(()=>{
+    const refresh=()=>reload(n=>n+1);
+    const changed=(e:StorageEvent)=>{if(!e.key||e.key.startsWith('mc:result-review:'))refresh()};
+    window.addEventListener('storage',changed);
+    window.addEventListener('mc:result-reviewed',refresh);
+    return ()=>{window.removeEventListener('storage',changed);window.removeEventListener('mc:result-reviewed',refresh)};
+  },[]);
+  const changes=useMemo(()=>{
+    const delta=new Map<string,string[]>();
+    let failed=false;
+    if(data&&!data.unread?.length&&!err)for(const r of sized){
+      try{
+        const prev=readReceipt(localStorage.getItem(receiptId(m,r.t)));
+        if(prev&&Date.parse(prev.asOf)<=Date.parse(data.builtAt)){
+          const diff=reviewChanges(prev,r);
+          if(diff.length)delta.set(r.t,diff);
+        }
+      }catch{failed=true}
+    }
+    return {delta,failed};
+  },[sized,revision,m,data,err]);
   const selection=useMemo(()=>{
-    const filters={query:ql,top:topOnly,day,near,crit:p.crit,calm,inspect:!!day&&inspect,
+    const filters={query:ql,top:topOnly,day,near,changed:changedOnly?changes.delta:undefined,crit:p.crit,calm,inspect:!!day&&inspect,
       rejected:(t:string)=>mark(t).mark==='rejected',fresh:(r:ListItem)=>!onlyNew||isNew(r)};
     const available=selectResults(sized,filters).out;
     const result=selectResults(sized,{...filters,signal:signals[signal]});
@@ -358,13 +386,21 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const val = (r: ListItem): number | string | null => (p.sort === 'om' ? marginGain(r) : p.sort === 'pg' ? (r.turn === 'profit' ? 900 : r.turn ? -900 : r.pg ?? null) : (r as any)[p.sort] ?? null);
     out.sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : b.pts - a.pts || 0) * (p.asc ? 1 : -1); });
     return {...result,available};
-  },[sized,ql,topOnly,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc]);
+  },[sized,ql,topOnly,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes]);
   const {available}=selection;
   const list=useMemo(()=>flat?selection.out:ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)),[selection,flat]);
   const hiddenRef=selection, late=selection.reasons['Extended or fading']||0;
+  const screenFacts=useMemo(()=>{
+    const eligible=day?sized.filter(r=>r.fd===day):sized;
+    return {
+      graded:eligible.length,qualified:eligible.filter(r=>isTop(r.tier)).length,
+      incomplete:!!err||!!data?.unread?.length,cuts:list.filter(r=>r.gd==='lowered').map(r=>r.t),
+      values:list.map(({t,pts,pg,sg,sx,om,cash,turn})=>({t,pts,pg:turn?undefined:pg,sg,sx,om,cash}))
+    };
+  },[sized,day,list,err,data]);
   useAskScope(m,list,open&&list.some(r=>r.t===open)?open:undefined,tab==='list'&&!cards?{
-    label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+' · '+(inspect?'all grades · filters paused':[signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
-    asOf:data?.builtAt, reasons:selection.reasons
+    label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+' · '+(inspect?'all grades · filters paused':[changedOnly?'changed since review':'',signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
+    asOf:data?.builtAt, reasons:selection.reasons, facts:screenFacts
   }:null);
   useEffect(() => { if (!data || !wanted.current || (gate.enabled&&!gate.data)) return; const t = wanted.current; wanted.current = null; setTimeout(() => document.getElementById(`rb-${t}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); }, [data,gate.data,gate.enabled]);
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sec).filter(Boolean) as string[])].sort(), [all]);
@@ -372,7 +408,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const picked = useMemo(() => (p.crit ? top.filter((r) => r.ok !== 'fail') : top), [top, p.crit]);
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -380,9 +416,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <Row key={r.t} r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} />; });
+  const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <div key={m+r.t}>
+    {changes.delta.has(r.t)&&<div className="sm" style={{padding:'6px 12px'}}>Since review · {changes.delta.get(r.t)?.join(' · ')}</div>}
+    {open===r.t&&data&&<ResultCheckpoint market={m} row={r} asOf={data.builtAt} stale={!!err||!!data.unread?.length}/>}
+    <Row r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} /></div>; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); setQ(''); };
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Updates by itself; last check {new Date(data.builtAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.pricesAt ? `, prices ${new Date(data.pricesAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
@@ -400,6 +439,9 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
           <b>{dayText(day,true)} · {list.length} visible</b>
           {inspect&&<span>Inspecting all grades · list filters paused · decisions unchanged</span>}
+          {screenFacts.cuts.length>0&&<details><summary>Guidance cuts · {screenFacts.cuts.length} visible</summary>
+            {screenFacts.cuts.map(t=><a className="rb-b" key={t} href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(t)}>{t} · check call ↗</a>)}
+          </details>}
           {Object.entries(selection.reasons).map(([k,v])=><span key={k}>{k} −{v}</span>)}
           <button className="rb-b" aria-pressed={inspect} onClick={()=>setInspect(!inspect)}>{inspect?'Restore filters':'Inspect all grades and exclusions'}</button>
           <button className="rb-b" onClick={()=>chooseDay(null)}>Clear date</button>
@@ -424,6 +466,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       </div>}
       {tab === 'list' && <>
         <div role="group" aria-label="Signals in current results" style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+          <button type="button" className="rb-b" aria-pressed={changedOnly} data-on={changedOnly?'1':'0'} disabled={!changedOnly&&(!!err||!!data.unread?.length)} onClick={()=>setChangedOnly(!changedOnly)}>Changed since review · {changes.delta.size}</button>
+          {changes.failed&&<span>Some review records were unavailable.</span>}
           {Object.entries(signals).map(([label,match])=><button type="button" className="rb-b" key={label} aria-pressed={signal===label} data-on={signal===label?'1':'0'} onClick={()=>{setSignal(signal===label?'':label);setN(60)}}>{label} · {available.filter(match).length}</button>)}
           {signal&&<button className="rb-b" onClick={()=>setSignal('')}>Clear signal</button>}
           {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}

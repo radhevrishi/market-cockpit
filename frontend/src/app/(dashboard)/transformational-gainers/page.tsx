@@ -1,4 +1,5 @@
 'use client';
+import { EventReaction } from '@/components/transformational/EventReaction';
 import { useAskScope } from '@/components/useAskScope';
 // ═══════════════════════════════════════════════════════════════════════════
 // TRANSFORMATIONAL GAINERS (zzz1166). The events from AI Daily Gainers (India + USA) that can change a company's future
@@ -305,6 +306,7 @@ export default function TransformationalGainersPage() {
         .tg-table th{position:sticky;top:0;background:var(--mc-bg-1);text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--mc-text-3);padding:8px 10px;border-bottom:2px solid var(--mc-bg-4);white-space:nowrap}
         .tg-table td{padding:9px 10px;border-bottom:1px solid var(--mc-bg-4);vertical-align:top}
         .tg-row{cursor:pointer}
+        .tg-table td[colspan]>*{max-width:min(100%,calc(100vw - 90px));overflow-wrap:anywhere;position:sticky;left:8px}
         .tg-row:hover td{background:color-mix(in srgb, var(--mc-cyan) 6%, transparent)}
         .tg-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
         @media (max-width:1100px){.tg-grid{grid-template-columns:1fr}.tg-side{position:static}.tg-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -571,19 +573,20 @@ export default function TransformationalGainersPage() {
                                 <PgelPanel p={data.pgel?.[g.key]} />
                                 <nav style={{display:'flex',gap:15,flexWrap:'wrap',margin:'8px 0'}}>
                                   <button type="button" style={chip(false)} onClick={()=>openChartList(g.market,[g.ticker],g.ticker,g.ticker+' · '+days+'d events','/business-change?view=proof&eventDays='+days)}>Check Proof for {g.ticker} →</button>
+                                  <NavLink href={`/concall-intel?tab=library&market=${g.market}&ticker=${encodeURIComponent(g.ticker)}`} style={{color:R.cyan}}>Company Library →</NavLink>
                                   <NavLink href={`/bets?market=${g.market}&symbol=${encodeURIComponent(g.ticker)}`} style={{color:R.cyan}}>Review Bets →</NavLink>
                                 </nav>
                                 <b>Evidence timeline · earliest first</b>
                                 <div style={{fontSize:12,color:R.dim}}>Matching dated reports grouped. Check later filings for delays or cancellations outside this gainers feed. The session move alone cannot establish cause.</div>
-                                {eventHistory(g.items).map(({items}) => {
+                                {eventHistory(g.items).map(({items,key}) => {
                                   const it = items.find(report=>report.evidence==='official') ?? items[0];
                                   return (
-                                  <div key={it.id} style={{ padding: '8px 0', borderTop: `1px dashed ${R.border}` }}>
+                                  <div key={key} style={{ padding: '8px 0', borderTop: `1px dashed ${R.border}` }}>
                                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12, color: R.faint }}>
                                       <b style={{ color: R.text }}>{tgKindWord(it.kind)}</b>
                                       <b>{evidenceLabel(it)}</b>
                                       {!it.eventDate && <span>Publication date unavailable</span>}
-                                      <span>session {it.sessionDate}{it.eventDate && it.eventDate !== it.sessionDate ? ` · filed ${it.eventDate}` : ''}</span>
+                                      <span>session {it.sessionDate}{it.eventDate ? ` · report ${it.eventDate}` : ''}</span>
                                       <span style={{ color: it.evidence === 'official' ? R.green : R.amber }}>{it.evidence === 'official' ? '✓ company filing' : '⚠ press only — verify'}</span>
                                       {it.durationYears && <span style={{ color: R.green }}>multi-year · sales timing unresolved</span>}
                                       {it.materiality && <span>materiality {String(it.materiality).toLowerCase()}</span>}
@@ -598,6 +601,7 @@ export default function TransformationalGainersPage() {
                                       {it.signals.map((sg) => <span key={sg} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: tint(R.green, 8), border: `1px solid ${R.border}` }}>{sg}</span>)}
                                     </div>}
                                     {it.quote && <div style={{ fontSize: 12, color: R.faint, marginTop: 5, fontStyle: 'italic', lineHeight: 1.45 }}>“{it.quote}”</div>}
+                                    <EventReaction key={it.id+it.sourceUrl} item={it}/>
                                     <div style={{ marginTop: 6 }}><MbChip mb={it.mb} ai={it.ai} /></div>
                                     {(it.research || []).length > 0 && (
                                       <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5 }}>

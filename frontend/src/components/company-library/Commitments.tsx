@@ -28,12 +28,13 @@ export function Commitments({data,market,ticker,query}:{data:HistoryResponse;mar
     {rows.length===0 && <p>{term?'No matching commitments.':'No verified extracts available for this issuer.'}</p>}
     {[...rows].sort((a,b)=>Number(b===target)-Number(a===target)).map(r=><article key={r.doc+':'+r.index} style={{padding:'8px 0',borderTop:'1px solid var(--mc-border-2)'}}>
       <b>{r.date.slice(0,10)} · {r.period} · {r.metric} · {r.change}</b> {r.label}
+      {r.supersededBy && <div>Superseded {r.supersededBy} · earlier range retained for comparison</div>}
       <div>{r===target && context?.quote===r.quote.replace(/\s+/g,' ').trim() ? <>{context.before}<mark>{context.quote}</mark>{context.after}</> :
         <>{r===target ? <mark>{r.quote}</mark> : <>“{r.quote}”</>}{r===target && ' · Adjacent text unavailable.'}</>}</div>
       <span>{r.speaker ? 'Attributed to '+r.speaker : 'Speaker unavailable'} · </span>
       <a href={r.url} target="_blank" rel="noopener noreferrer">Original ↗</a>{' · '}
       <a href={open(r)}>Open passage</a>
-      <div>{r.outcome ? <><b>{r.outcome.text}</b> · <a href={r.outcome.url} target="_blank" rel="noopener noreferrer">Result {r.outcome.date.slice(0,10)} ↗</a> “{r.outcome.quote}”</> : 'Comparable outcome unavailable'}</div>
+      <div>{r.outcome ? <><b>{r.outcome.text}</b> · <a href={r.outcome.url} target="_blank" rel="noopener noreferrer">Result {r.outcome.date.slice(0,10)} ↗</a> “{r.outcome.quote}”</> : r.hold || 'Comparable outcome unavailable'}</div>
     </article>)}
   </section>;
 }

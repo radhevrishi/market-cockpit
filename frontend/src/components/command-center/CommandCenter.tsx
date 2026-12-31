@@ -149,27 +149,32 @@ export default function CommandCenter() {
   return <Workspace key={id} source={loaded.list}/>;
 }
 
+function useSavedLayout() {
+  const [L, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
+  // zzz1421 — a layout that arrived from another tab is shown, never written back: two open tabs answered each other's writes, so an
+  // older timeframe could overwrite the newer one and the charts started loading again and again
+  const remoteRef = useRef<CcLayout | null>(null);
+  useEffect(() => {
+    if (remoteRef.current === L) return;
+    try { const j = JSON.stringify(L); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
+  }, [L]);
+  // another tab / device (vault sync) changed the layout
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { const next = cleanLayout(JSON.parse(e.newValue)); remoteRef.current = next; setL((x) => { if (JSON.stringify(x) === JSON.stringify(next)) return x; return next; }); } catch { /* ignore */ } } };
+    window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
+  }, []);
+  return [L,setL] as const;
+}
+
 function Workspace({source}:{source?:ChartList}) {
   const [light, toggleLight] = useWorkspaceLight();
-  const [savedLayout, setL] = useState<CcLayout>(() => (typeof window === 'undefined' ? cleanLayout(null) : readLayout()));
+  const [savedLayout,setL] = useSavedLayout();
   const [selection,setSelection] = useState(source);
   // A visit may temporarily change market and list, never the owner's synced default.
   const L = selection ? {...savedLayout,market:selection.market,screen:PORTFOLIO_ID} : savedLayout;
   const save = useCallback((p: Partial<CcLayout>) => {
     if (p.market || p.screen) setSelection(undefined);
     setL((x) => cleanLayout({ ...x, ...p }));
-  }, []);
-  // zzz1421 — a layout that arrived from another tab is shown, never written back: two open tabs answered each other's writes, so an
-  // older timeframe could overwrite the newer one and the charts started loading again and again
-  const remoteRef = useRef<CcLayout | null>(null);
-  useEffect(() => {
-    if (remoteRef.current === savedLayout) return;
-    try { const j = JSON.stringify(savedLayout); if (localStorage.getItem(CC_KEY) !== j) localStorage.setItem(CC_KEY, j); } catch { /* this visit only */ }
-  }, [savedLayout]);
-  // another tab / device (vault sync) changed the layout
-  useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === CC_KEY && e.newValue) { try { const next = cleanLayout(JSON.parse(e.newValue)); remoteRef.current = next; setL((x) => { if (JSON.stringify(x) === JSON.stringify(next)) return x; return next; }); } catch { /* ignore */ } } };
-    window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
   }, []);
   const m = L.market;
   const commoditiesMode = L.screen === 'commodities';
@@ -575,7 +580,7 @@ function Workspace({source}:{source?:ChartList}) {
       return;
     }
     if (c.tf !== cells[i].tf) { const tfs = [...L.tfs]; tfs[i] = c.tf as CcTf; save({ tfs }); }
-    if (c.t !== cells[i].t || c.m !== cells[i].m || c.x !== cells[i].x) { if (L.sync) setSym({ t: c.t, m: c.m, ...(c.x ? { x: c.x } : {}) }); else setCells((cs) => cs.map((x, k) => (k === i ? c : x))); }
+    if (c.t !== cells[i].t || c.m !== cells[i].m || c.x !== cells[i].x) { if (L.sync || i===0) setSym({ t: c.t, m: c.m, ...(c.x ? { x: c.x } : {}) }); else setCells((cs) => cs.map((x, k) => (k === i ? c : x))); }
     else setCells((cs) => cs.map((x, k) => (k === i ? { ...x, vwap: c.vwap } : x)));
   };
 
@@ -709,7 +714,7 @@ function Workspace({source}:{source?:ChartList}) {
 
   // ── keyboard: ↑ / ↓ through the screen's rows ──
   const listRef = useRef<HTMLDivElement | null>(null);
-  const idx = sym ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
+  const idx = sym && sym.x!=='BSE' ? sorted.findIndex((r) => r.t === sym.t && sym.m === m) : -1;
   const positioned = useRef(false);
   useEffect(()=>{
     if (positioned.current || !selection || idx<0) return;
@@ -797,7 +802,7 @@ function Workspace({source}:{source?:ChartList}) {
   const leadScreen = !!trendScreen && LEAD_SCREENS.includes(trendScreen);
   const trendColumns = trendScreen ? trendEvidenceKeys(trendScreen).filter(key => !key.endsWith('Session') && !['jcPriorMargin', 'jcFiling', 'jcMarginGrowth', 'jcMarginStep', 'etEma30', 'etEma40'].includes(key)) : [];
   const showMetric = !trendScreen && !portfolio && !ibdLeaders && !shortlist && !otherSetups && !aiSetups && !newSetups && !convergence && !researchLens && !['1 month'].includes(metricOf(ccScreen, ({} as ScreenRow)).label);
-  const symRow = useMemo(() => (sym && rows && sym.m === m ? marketRowsByTicker.get(normalizeDecisionSymbol(sym.t)) ?? null : null), [sym, rows, marketRowsByTicker, m]);
+  const symRow = useMemo(() => (sym && rows && sym.m === m && sym.x!=='BSE' ? marketRowsByTicker.get(normalizeDecisionSymbol(sym.t)) ?? null : null), [sym, rows, marketRowsByTicker, m]);
   const liveRow = convergence ? (sym?.m===m ? convergenceOf.get(sym.t)?.row??symRow : null) : symRow && researchLens ? withLive([symRow],freshQuotes,m)[0] : symRow && liveNow ? withLive([symRow], liveNow.q, m)[0] : symRow;
   // zzz1327 — blanks in the Business row are filled from the company's own filings (Company Lab read of the chosen stock)
   const [lab, setLab] = useState<Record<string, any>>({});
@@ -851,7 +856,8 @@ function Workspace({source}:{source?:ChartList}) {
   const checkpoint = reviewMap[selectedReview]?.check;
   const today = new Date().toLocaleDateString('sv-SE');
   const shownCells = cells.slice(0, L.charts).map((stored, i): GridCell => {
-    const c = commoditiesMode && (L.sync || i === 0) ? { ...stored, t: future, m: 'US' as const, x: undefined } : stored;
+    const c = commoditiesMode && (L.sync || i === 0) ? { ...stored, t: future, m: 'US' as const, x: undefined }
+      : sym && (L.sync || i===0) ? {...stored,t:sym.t,m:sym.m,x:sym.x} : stored;
     return commoditySpec(c.t) && c.tf !== 'D' && c.tf !== 'W' && c.tf !== 'M' ? { ...c, tf: 'D' } : c;
   });
   // zzz1395 — TradingView-fast list stepping: the next two rows (and the one before) are loaded in the background for every
@@ -869,7 +875,7 @@ function Workspace({source}:{source?:ChartList}) {
   const screenName = selection ? selection.label : newSetups ? 'New Stocks · 7 days' : ccScreen ? `${ccScreen.num} ${ccScreen.name}` : convergence ? '12 Prime Setups' : aiSetups ? '13 AI Screeners' : otherSetups ? OTHER_SCREENERS_LABEL : portfolio ? (m === 'IN' ? 'My India Portfolio' : 'My US Portfolio')
     : shortlist ? `${shortlist.num} ${shortlist.name}` : trendScreen ? TREND_SCREENS.find((x) => x.id === trendScreen)?.name ?? 'Trend' : ibdLeaders ? IBD_LEADERS_NAME : commoditiesMode ? 'Commodities'
     : [...RS_LENSES, ...SUPPORT_LENSES].find((x) => x.id === L.screen)?.label ?? ssScreen?.name ?? 'Choose a screen';
-  useAskScope(m, sorted.filter(selectable), sym?.m === m ? sym.t : undefined,
+  useAskScope(m, sorted.filter(selectable), sym?.m === m && sym.x!=='BSE' ? sym.t : undefined,
     {label:screenName,asOf:snap?.m===m?snap.builtAt??undefined:undefined});
   // zzz1479: a list width chosen on a wide screen must leave room for the chart on a narrower one (it was squeezed to about 190 px)
   const cols = `max(300px, min(${L.leftW}px, 100% - ${486 + (L.showList ? L.rightW + 6 : 0)}px)) 6px minmax(0,1fr)${L.showList ? ` 6px ${L.rightW}px` : ''}`;
@@ -1087,7 +1093,7 @@ function Workspace({source}:{source?:ChartList}) {
             <TableGuide/>
           </div>
           <div className="mc-cc-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Screen results"
-            onKeyDown={(e) => { if((e.target as HTMLElement).closest("button"))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
+            onKeyDown={(e) => { if(!shortcutAllowed(e.target))return; handleReviewKey(e); if (e.defaultPrevented) return; if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } }}>
             {!rows && !err && <div className="dim" style={{ padding: 12 }}>Loading the screener…</div>}
             {rows && sorted.length === 0 && <div className="dim" style={{ padding: 12 }}> {(salesOnly||emaOnly)&&gated.keep.length>0&&(!result.length||(stageOf!==0&&!result.some(r=>r.mybSt===stageOf)))?<>No companies pass the selected filters {stageOf?'in this stage':'on this screen'}. <button type="button" className="mc-cc-btn" onClick={()=>{setEmaOnly(false);setSalesOnly(false);if(sort?.k==='salesYoY')setSort(null)}}>Clear quick filters</button></>:rowQuery.trim()?<>No matching companies. <button className="mc-cc-btn" onClick={()=>setLookup({key:lookupKey,text:''})}>Clear search</button></>:!result.length && gated.waiting > 0 ? `Checking the 200-day line of ${gated.waiting} companies…` : !result.length && leftOut ? `The screen found ${(gated.under + gated.stretched).toLocaleString()} companies, but this page leaves them all out: ${leftOut}. Stretched means ${STRETCH_TEXT}.` : trendScreen ? emptyTrendText(rows, trendScreen) ?? 'No company passes every rule today.' : ibdLeaders ? 'No names match this view.' : newSetups ? (!newRead || researchLoading ? 'Reading the seven-day window…' : 'No dated or newly observed setups match this view.') : shortlist ? (!shortlistHits && !(m === 'US' && shortlist.id === 'transformation-radar') ? 'Loading shortlist…' : shortlistResult?.why ?? 'No stocks meet this shortlist.') : aiSetups ? (aiRead ? 'No AI screen matches this view.' : 'Loading AI screen matches…') : 'Nothing passes right now.'}{ccScreen?.live && !open ? ' This screen uses today\'s move — it fills during the session.' : ''}</div>}
             {sorted.length > 0 && (
@@ -1208,8 +1214,8 @@ function Workspace({source}:{source?:ChartList}) {
             {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
             {filingCached === undefined && <small className="dim">Loading filings…</small>}
           </div>}
-          {sym && !commodityChart && <CallLink key={sym.m+sym.t} market={sym.m} ticker={sym.t}/>}
-          {sym && !commodityChart && <ReviewBoundary label="Brief" key={sym.m+sym.t}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
+          {sym && !commodityChart && <CallLink key={'call:'+selectedReview} market={sym.m} ticker={sym.t}/>}
+          {sym && !commodityChart && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
           {sym && <div className="mc-cc-plan" aria-label="Stock review">
@@ -1230,7 +1236,7 @@ function Workspace({source}:{source?:ChartList}) {
             <NavLink href="/journal?tab=decisions" className="mc-mlink">Decision Logbook</NavLink>
             {(review.error||wlError||shortcutMessage)&&<span className="dim" role="status">{review.error||wlError||shortcutMessage}</span>}
           </div>}
-          {sym && notesOpen && selectedRecord && <StockDecisionNote key={selectedReview} ticker={sym.t} note={selectedRecord.note} legacyNote={selectedRecord.legacyNote} needsImport={selectedRecord.needsImport} onSave={note=>review.saveRecord(sym.t,sym.x,{note})}/>}
+          {sym && notesOpen && selectedRecord && <StockDecisionNote key={"notes:"+selectedReview} ticker={sym.t} note={selectedRecord.note} legacyNote={selectedRecord.legacyNote} needsImport={selectedRecord.needsImport} onSave={note=>review.saveRecord(sym.t,sym.x,{note})}/>}
           {convergence && sym && !selectedConvergence && <div className="mc-cc-plain" role="status" style={{color:'#D97706'}}>This selection is outside the current Prime Setups shortlist. Trade plan hidden; reselect a qualifying candidate.</div>}
           {selectedConvergence && <div className="mc-cc-plain"><b>Prime {selectedConvergence.score}/100</b> · {selectedConvergence.families.join(' · ')} · {selectedConvergence.window.atrDistance.toFixed(1)} ATR above SMA50 · {selectedConvergence.quoted?'Fresh quote':'Snapshot only'}{selectedConvergence.ipo?' · IPO: limited history':''} · Business {selectedConvergence.business??'unknown'}<details><summary>{selectedConvergence.hits.length} matching screens — inspect evidence</summary>{selectedConvergence.hits.map(h=><div key={h.id}>{h.name} — {h.family??'context only'}</div>)}</details></div>}
           {symBuy && <div className="mc-cc-buyrow">
@@ -1245,7 +1251,7 @@ function Workspace({source}:{source?:ChartList}) {
           {supportLens&&!selectedSupport&&<div className="mc-cc-plain">Selected stock no longer meets this support lens.</div>}
           {!supportLens&&symBuy && <div className="mc-cc-plain" title={symBuy.entryCheck.reason}><b>Entry:</b> {symBuy.entryCheck.reason}{symBuy.entryCheck.distancePct!==null?' · '+pct(symBuy.entryCheck.distancePct)+' vs pivot':''}</div>}
           {!aiSetups&&!reviewUniverse&&!shortlist&&!ibdLeaders&&!supportLens&&selectedRecord?.status!=='REJECTED'&&symBuy?.plan && liveRow && (symBuy.grade==='A'||symBuy.grade==='B') && <TradePlanRow plan={symBuy.plan} m={m} t={liveRow.t} />}
-          {sym && <ResearchPanel key={selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
+          {sym && <ResearchPanel key={"research:"+selectedReview} symbol={sym} estimatedDays={symBuy?.plan?.earningsInDays} />}
           {stats && <div className="mc-cc-statwrap">
             <div className="mc-cc-stats" aria-label="Price and trend"><span className="mc-cc-stlab">Price</span>
               {stats.filter((x) => !x.g).map((x) => <span key={x.k} className={`mc-cc-stat ${x.tone || ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
@@ -1258,7 +1264,7 @@ function Workspace({source}:{source?:ChartList}) {
           </div>
           {sym && !commodityChart && <ReviewBoundary label="Results" key={"results"+sym.m+sym.t}><ResultsTable key={sym.m + ':' + sym.t} symbol={{ t: sym.t, m: sym.m }} /></ReviewBoundary>}
           <div className="mc-mgrid" data-n={L.charts}>
-            {shownCells.map((c, i) => <ReviewBoundary label="Chart" key={i+":"+c.t}><ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} /></ReviewBoundary>)}
+            {shownCells.map((c, i) => <ReviewBoundary label="Chart" key={i+":"+reviewId(c.m,c.t,c.x)}><ChartCell key={commoditySpec(c.t) ? `${i}:${c.t}` : i} index={i} cell={c} light={light} pro onChange={(nc) => onCell(i, nc)} /></ReviewBoundary>)}
           </div>
         </section>
 

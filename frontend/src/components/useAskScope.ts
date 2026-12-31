@@ -8,12 +8,13 @@ export type Context = {
   label?: string;
   reasons?:Record<string,number>;
   asOf?:string;
+  facts?:import('@/lib/ask-selection').ScreenFacts;
 };
 export function useAskScope(
   market: Context['market'],
   rows: { t: string }[],
   selected?: string,
-  details?:Pick<Context,'label'|'reasons'|'asOf'>|null,
+  details?:Pick<Context,'label'|'reasons'|'asOf'|'facts'>|null,
 ) {
   useEffect(() => {
     if(details===null)return;

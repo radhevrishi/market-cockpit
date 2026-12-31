@@ -25,3 +25,14 @@ test('15 qualify, 12 visible with disjoint reasons, inspect preserves rejected r
  assert.equal(selectResults(rows,{...opts,query:rows[0].t}).out.length,1);
  assert.equal(selectResults(rows,{...opts,near:true,fresh:()=>false}).out.length,0);
 });
+
+import {readReceipt,receipt,receiptId,reviewChanges} from '../result-receipt';
+test('explicit review is stable on replay but reopens for setup, guidance and same-quarter restatements',()=>{
+ const row=sample('2026-11-09',1,1)[0];
+ const saved=readReceipt(JSON.stringify(receipt({...row,sg:12},'2026-11-10','2026-11-11')))!;
+ assert.notEqual(receiptId('IN',row.t),receiptId('US',row.t));
+ assert.deepEqual(reviewChanges(saved,{...row,sg:12,px:99,sx:4}),[]);
+ assert.deepEqual(reviewChanges(saved,{...row,sg:0,gd:'lowered',ph:'FADE'}),['Sales growth % 12 → 0','Guidance unavailable → lowered','Setup READY → FADE']);
+ assert.deepEqual(reviewChanges(saved,{...row,sg:12,cash:0}),['Cash / profit × unavailable → 0']);
+ assert.throws(()=>readReceipt('{"at":false}'));
+});

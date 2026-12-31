@@ -8,6 +8,7 @@ import ReviewBoundary from '@/components/ReviewBoundary';
 import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
 import { QuestionMatrix, DilutionCase } from './QuestionMatrix';
+import { originalAnswers, readMarks } from '@/lib/bets-saved-proof';
 import { evidenceRule } from '@/lib/bets-evidence';
 import {EvidenceRow,ProjectList,evidenceCSS} from './EvidenceBoard';
 import CheckedCompanies from './CheckedCompanies';
@@ -84,16 +85,18 @@ function useBets(m: BetMarket) {
   },[m,retry]);
   return {data:got[m]??null,err,load:()=>load(x=>x+1)};
 }
-const readOwn = (): OwnMarks => { try { return JSON.parse(localStorage.getItem(OWN_KEY) || '{}') || {}; } catch { return {}; } };
+const readOwn = (): OwnMarks => readMarks(localStorage.getItem(OWN_KEY));
 function useOwn(m: BetMarket) {
   const [failed,setFailed]=useState(false);
   const [own, setOwn] = useState<OwnMarks>({});
-  useEffect(() => { const go = () => setOwn(readOwn()), t = setTimeout(go, 0); window.addEventListener('storage', go); return () => { clearTimeout(t); window.removeEventListener('storage', go); }; }, []);
+  useEffect(() => { const go = () => {try { setOwn(readOwn()); setFailed(false); } catch {setFailed(true);} }, t = setTimeout(go, 0); window.addEventListener('storage', go); return () => { clearTimeout(t); window.removeEventListener('storage', go); }; }, []);
   const save = useCallback((t: string, f: (x: OwnMark) => OwnMark) => {
-    const all = readOwn(), k = `${m}:${t}`, x = f(all[k] ?? { ok: [], at: '' });
-    if (!x.snapshot && !x.ok.length && !x.note?.trim()) delete all[k]; else all[k] = { ...x, at: new Date().toISOString() };
-    try { localStorage.setItem(OWN_KEY, JSON.stringify(all)); setFailed(false); } catch { setFailed(true); }
-    setOwn(all);
+    try {
+      const all = readOwn(), k = `${m}:${t}`, x = f(all[k] ?? { ok: [], at: '' });
+      if (!x.snapshot && !x.ok.length && !x.note?.trim()) delete all[k]; else all[k] = { ...x, at: new Date().toISOString() };
+      localStorage.setItem(OWN_KEY, JSON.stringify(all));
+      setOwn(all); setFailed(false);
+    } catch { setFailed(true); }
   }, [m]);
   return { failed, own, of: (t: string) => own[`${m}:${t}`], save };
 }
@@ -116,7 +119,7 @@ function Detail({ b, m, own, save, onClose }: { b: Bet; m: BetMarket; own?: OwnM
     {HAND.includes(Q.id) && q.s !== 'no' && (q.s !== 'yes' || own?.ok.includes(Q.id)) && <label><input type="checkbox" checked={!!own?.ok.includes(Q.id)} onChange={(e) => save((x) => ({ ...x, ok: e.target.checked ? [...x.ok.filter((z) => z !== Q.id), Q.id] : x.ok.filter((z) => z !== Q.id) }))} />I checked it: yes</label>}
   </div></div>; })}</>;
   return <div className="rb-x">
-    <QuestionMatrix b={b} m={m} own={own} snapshot={()=>save(x=>x.snapshot?x:{...x,snapshot:{at:new Date().toISOString(),states:Object.fromEntries(b.qs.map(q=>[q.id,q.s]))}})}/>
+    <QuestionMatrix b={b} m={m} own={own} snapshot={()=>save(x=>x.snapshot?x:{...x,snapshot:originalAnswers(b,x,new Date().toISOString())})}/>
     <div className="rb-x3">
     <div><h3>The company</h3>{b.notice?.map((x) => <p key={x} className="dn">⚠ {x}</p>)}{qs('company')}</div>
     <div>

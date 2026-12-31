@@ -29,5 +29,13 @@ export async function GET(req: Request) {
   const owner = await getSiteSessionOwner(req);
   if (!owner) return reply(null,403);
   const value = lists.read(new URL(req.url).searchParams.get('id') ?? '',owner,Date.now());
+  if (new URL(req.url).searchParams.get('view')==='proof') {
+    if (!value) return reply({ok:false,error:'Selection expired. Reopen from the source.'},404);
+    if (!checkRateLimit('selection-proof', 30, 60000).allowed) return reply({ok:false,error:'Please retry in a minute.'},429);
+    try {
+      const {selectedProof}=await import('@/lib/ai-screeners/server');
+      return reply(await selectedProof(value.market,value.symbols));
+    } catch {return reply({ok:false,error:'Proof unavailable. Retry with a fresh snapshot.'},503);}
+  }
   return reply(value,value ? 200 : 404);
 }
