@@ -1,10 +1,11 @@
+import {isSecondary} from '@/lib/call-secondary';
 import {matchesSource} from '@/lib/call-source';
 import {scanCall,type IssuerBrief} from '@/lib/call-brief';
 import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
 import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,ledgerCalls,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
 import {documentQuality,usefulScan,retainedText,retainedScans,type Recovered} from '@/lib/call-retained';
-import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes} from '@/lib/verified-call-sources';
+import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes,reviewedSignals,verifiedDay,relatedDisclosure,reviewedFiling,reviewedLedger} from '@/lib/verified-call-sources';
 import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
@@ -133,7 +134,11 @@ async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Com
    validDay(d.filedAt.slice(0,10))&&Date.parse(d.filedAt)<=Date.now()&&/^https?:\/\//i.test(d.url))
    .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url}));
  const all=[...entries,...history,...files].filter(d=>market!=='IN'||!pdfAliases(d.url).some(isCallNotice));
- return distinctCalls(market,all);
+ // A record keyed by the call date can otherwise displace the dated exchange PDF.
+ return distinctCalls(market,market==='IN'?all.filter(d=>{
+  const published=verifiedDay(callIssuer(market,d.ticker),d.url);
+  return !published||d.kind!=='TRANSCRIPT'||published===d.filedAt.slice(0,10);
+ }):all);
 }
 
 function publicEvidence(m:BookMarket,d:CallSource):Recovered|undefined{
@@ -146,7 +151,7 @@ function publicEvidence(m:BookMarket,d:CallSource):Recovered|undefined{
 
 async function recoveredPdf(m:BookMarket,d:CallSource){
  const versions=await kvMGet<Recovered>(recoveryKeys(m,d)).catch(()=>[]);
- return versions.find(x=>usefulScan(x?.scan))??publicEvidence(m,d)??versions.find(x=>x?.lines?.length||x?.scan?.entries?.length);
+ return publicEvidence(m,d)??versions.find(x=>usefulScan(x?.scan))??versions.find(x=>x?.lines?.length||x?.scan?.entries?.length);
 }
 
 async function issuerBrief(m:BookMarket,ticker:string){
@@ -156,6 +161,10 @@ async function issuerBrief(m:BookMarket,ticker:string){
  const r=book?.rows.find(x=>x.t===ticker);
  const calls=sorted.filter(x=>x.kind==='TRANSCRIPT').sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
   Number(!!publicEvidence(m,b))-Number(!!publicEvidence(m,a)));
+ const reviewed=(x:CallSource)=>m==='IN'&&!isSecondary(x.url)&&!!reviewedNotes(ticker,x.filedAt.slice(0,10),x.url)&&
+   (!r||x.filedAt.slice(0,10)>=r.fd);
+ // Reserve the reviewed original even when there are several later exchange mirrors.
+ calls.sort((a,b)=>Number(reviewed(b))-Number(reviewed(a)));
  const choices=calls.filter((x,i)=>calls.findIndex(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10))===i).slice(0,3);
  // Check alternative exchange copies for the same dates as well.
  for(const x of calls)if(choices.length<6&&!choices.includes(x)&&choices.some(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10)))choices.push(x);
@@ -185,11 +194,19 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const scan=full??scanCall(text,transcript);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
   const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,url:d.url,kind:d.kind,scan,periodMismatch,notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
+  return {day,url:d.url,kind:d.kind,scan,periodMismatch,
+   signals:m==='IN'&&transcript&&!periodMismatch?reviewedSignals(ticker,day,d.url):undefined,
+   notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
- const priority=(d:typeof candidates[number])=>Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
- const documents=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
- const body:IssuerBrief={market:m,ticker,documents,warnings:[...warning],result:r?listItem(r):undefined};
+ const priority=(d:typeof candidates[number])=>Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
+ const documents:IssuerBrief["documents"]=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
+ const release=m==='IN'&&r?reviewedFiling(ticker,r.fd):undefined;
+ if(release){
+  const same=documents.findIndex(doc=>doc.url===release.url);
+  const old=same<0?undefined:documents.splice(same,1)[0];
+  documents.unshift(old?.scan.entries.length?{...release,scan:old.scan}:release);
+ }
+ const body:IssuerBrief={market:m,ticker,documents,ledger:m==='IN'&&r?reviewedLedger(ticker,r.fd,r.q):undefined,warnings:[...warning],result:r?listItem(r):undefined};
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
 }
 
@@ -201,7 +218,9 @@ async function build(book:BookAnswer){
  const identity=new Map<string,CallSource>();
  const selected=new Map<string,Document[]>(),keys=new Map<string,Document>();
  const months=new Map<string,Document[]>();
- const byDate=entries.sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
+ const isReviewed=(d:CallSource)=>market==='IN'&&d.kind==='TRANSCRIPT'&&!isSecondary(d.url)&&
+  !!reviewedNotes(callIssuer(market,d.ticker),d.filedAt.slice(0,10),d.url);
+ const byDate=entries.sort((a,b)=>Number(isReviewed(b))-Number(isReviewed(a))||b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
    Number(!!publicEvidence(market,b))-Number(!!publicEvidence(market,a)));
  for(const d of byDate){
   const t=callIssuer(market,d.ticker),r=results.get(t);
@@ -303,18 +322,19 @@ async function build(book:BookAnswer){
  });
  await Promise.all([guides,texts,transcripts(),estimates]);
  const quality=new Map<Document,number>();
- for(const [id,d] of keys)quality.set(d,documentQuality(d,freshScans.has(id)));
+ for(const [id,d] of keys)quality.set(d,(isSecondary(d.url)?1:documentQuality(d,freshScans.has(id)))+(isReviewed(identity.get(id)!)?16:0));
  const rows=book.rows.map(r=>{
   const t=issuer(market,r.t),docs:Document[]=[];
   for(const d of (selected.get(t)??[]).sort((a,b)=>quality.get(b)!-quality.get(a)!)){
    if(excluded.has(d))continue;
    const better=docs.find(x=>x.kind===d.kind&&Math.abs(Date.parse(d.day)-Date.parse(x.day))<35*86400000);
    if(!better)docs.push(d);
-   else if(better.day===d.day&&d.rows.length&&!better.rows.length){
+   else if(!isSecondary(d.url)&&!isSecondary(better.url)&&better.day===d.day&&d.rows.length&&!better.rows.length){
     Object.assign(better,{rows:d.rows,guidanceUrl:d.url});
    }
   }
-  const item=reviewCall(r,market,docs,annual.get(t),records.get(t));
+  const item=reviewCall(r,market,docs,annual.get(t),records.get(t),market==='IN'?reviewedLedger(t,r.fd,r.q):undefined);
+  if(market==='IN'&&!item.call)item.related=relatedDisclosure(t,r.fd);
   for(const d of months.get(t)??[])item.links.push({day:d.day,url:d.url,kind:d.kind});
   return item;
  });

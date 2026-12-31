@@ -815,6 +815,18 @@
  },
  "03daa5500174974df3173f117ebe64714e4a7fc0de8a65f8072f8a8b65f4b13d": {
   "scan": {
+   "hints": [
+    {
+     "text": "Contribution from differentiated revenues to our CDMO business increased to 43% compared to 40% at the end of the last financial year.",
+     "topic": "Business update",
+     "speaker": "Nandini Piramal",
+     "ids": [
+      1
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -2397,6 +2409,18 @@
  },
  "29b176da5a16568bdf46c530f46d8d2e432adad4eac73acc4b8d92833d37863e": {
   "scan": {
+   "hints": [
+    {
+     "text": "We have added 18 new clients, which are in the transition and they are expected to go live into the coming quarter to two, depending upon the transition timelines, which will then go on to add, hopefully, additional AUM and consequent revenue soon after that.",
+     "topic": "Sales",
+     "speaker": "Sreekanth Nadella",
+     "ids": [
+      5
+     ],
+     "stages": [],
+     "kind": "Outlook"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -2733,6 +2757,18 @@
  },
  "9f11573db39afd9d796fa2ebbd5cbfada0778d96c76361acc2a545d32aaf4a71": {
   "scan": {
+   "hints": [
+    {
+     "text": "For H1 FY 27, EBITDA stood at INR 434 crore, up by 42% y-o-y, and margin expansion of 90 bps from H1 FY 26.",
+     "topic": "Profitability",
+     "speaker": "Ankit Thakral",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -5271,6 +5307,18 @@
  },
  "da3dfce3ad75dfd3b8856abbfc05461b7dccb171334e4ee3c8163491ba30542c": {
   "scan": {
+   "hints": [
+    {
+     "text": "And it's that because the exports has grown.",
+     "topic": "Sales",
+     "speaker": "Balkishan Jalan",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -6655,6 +6703,18 @@
  },
  "5ebc28dfca3389c11320de60c3c5a22beafa9c7536a8e2addaf7a0f39abcaf7d": {
   "scan": {
+   "hints": [
+    {
+     "text": "In aluminium, we incur capacity utilization gone up from 45% to 60%.",
+     "topic": "Execution",
+     "speaker": "Arun Aradhye",
+     "ids": [
+      11
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -10259,6 +10319,18 @@
  },
  "86df7f60e524ee2bbf5ab22fd01d86a6fdbf7fd421d7ecd6f7e60f4909e45134": {
   "scan": {
+   "hints": [
+    {
+     "text": "Domestic revenue and export revenue have grown by 20.7% and 20%, respectively.",
+     "topic": "Sales",
+     "speaker": "Kushal Desai",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -17261,6 +17333,28 @@
  },
  "16e1574e969e4e6857ebc915581d6341bdecc2d8e98c059949340c4336a3dba8": {
   "scan": {
+   "hints": [
+    {
+     "text": "This is our eighth straight quarter of margin improvement with margins up 100 basis points year-on-year and 10 basis points quarter-on-quarter.",
+     "topic": "Profitability",
+     "speaker": "Dinesh Jain",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "kind": "Reported"
+    },
+    {
+     "text": "We added 3 clients to our $10 million plus cohort, taking the total to 23.",
+     "topic": "Business update",
+     "speaker": "Ritesh Idnani",
+     "ids": [
+      5
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -20662,6 +20756,18 @@
  },
  "18bf89b7b947e9cb4d337dd0571cb696959f4cf6fd4388290fa77b5c53c56d00": {
   "scan": {
+   "hints": [
+    {
+     "text": "As you know, the ethanol plant started commercial production for the current sugarcane season on December 17, 2025 using sugarcane as feedstock and concluded sugarcane crushing on April 20, 2026.",
+     "topic": "Business update",
+     "speaker": "Aditya Puri",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -22245,16 +22351,6 @@
   "scan": {
    "version": 4,
    "entries": [
-    {
-     "text": "We have now entered more than 20 new export countries since our listing, and our Sri City plant remains firmly on track to commence compressor manufacturing in the third quarter, a milestone",
-     "ids": [
-      9
-     ],
-     "stages": [],
-     "topic": "Sales",
-     "speaker": "Aditya Bhasin",
-     "kind": "Reported"
-    },
     {
      "text": "Our premiumization strategy continues to strengthen on the back of rising demand for high- value, technology-led products, which is further improving our product mix.",
      "ids": [
@@ -24707,6 +24803,18 @@
  },
  "52b317ba68cc421d0cca6f772ed20a6aeabe9bc8a7161862af9ff29c338e341b": {
   "scan": {
+   "hints": [
+    {
+     "text": "You will also see growth coming in HPP from the new R32 commission plant that is being commissioned shortly.",
+     "topic": "Business update",
+     "speaker": "Anish Ganatra",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "kind": "Outlook"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -25307,6 +25415,18 @@
  },
  "62d551e7a0d1b3b9d54a6e737da1701fa0de12bbe2458f780962de81497f880b": {
   "scan": {
+   "hints": [
+    {
+     "text": "I am sure that whatever date we have kept now, we will be able to start the wet commissioning and commission the plant as scheduled.",
+     "topic": "Execution",
+     "speaker": "Bhupender Gupta",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "kind": "Outlook"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -25742,6 +25862,18 @@
  },
  "eb1c21525720bec35f49fa81f182f6fde31a454fd784e328374efbf77f959509": {
   "scan": {
+   "hints": [
+    {
+     "text": "Construction is underway on a 5-acre land parcel with a covered area of about 1,35,000 square feet and we are on track to commission the plant in Q4 FY27.",
+     "topic": "Business update",
+     "speaker": "Rajesh Gupta",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "kind": "Outlook"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -26555,15 +26687,15 @@
      "kind": "Reported"
     },
     {
-     "text": "We remain on track to expand our bed capacity by 40% in FY27 over FY26.",
+     "text": "This represents a staggering 54% growth in our bed capacity by December 2028.",
      "ids": [],
      "stages": [],
      "topic": "Execution",
-     "speaker": "Ankit Gupta",
+     "speaker": "Rajesh Sharma",
      "kind": "Reported"
     },
     {
-     "text": "This represents a staggering 54% growth in our bed capacity by December 2028.",
+     "text": "And third year is a time where we normally reach 70% of the total capacity.",
      "ids": [],
      "stages": [],
      "topic": "Execution",
@@ -28886,6 +29018,18 @@
  },
  "3450d46e0a053c7b915a5be9a2685ac954432352e6cdf2495708218518a90857": {
   "scan": {
+   "hints": [
+    {
+     "text": "For the first half, revenue grew 33% to INR21,127 million, and EBITDA grew 48% to INR4,073 million, with margin up 200 basis points to 19.3%.",
+     "topic": "Profitability",
+     "speaker": "Vikas Goel",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -30166,6 +30310,18 @@
  },
  "3465b10855cef7dd2dc09fdd8cf7323e3fbb5d185f2bd60a1dae95f05608651c": {
   "scan": {
+   "hints": [
+    {
+     "text": "Exports have grown from about INR35 crores plus a year in FY23 to roughly 18% of our business today.",
+     "topic": "Sales",
+     "speaker": "Darshan Chauhan",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -30280,6 +30436,18 @@
  },
  "1dc88ef83f0a859725be07ad079016786853bdd56bb2b16c0013fef217cb5abc": {
   "scan": {
+   "hints": [
+    {
+     "text": "EBITDA margins have moved from 17% to 20% and now 21% driven by operating leverage.",
+     "topic": "Profitability",
+     "speaker": "Vamsi Krishna Potluri",
+     "ids": [
+      0
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -30642,6 +30810,18 @@
  },
  "670ccd3266275c127ebc590c3f7e33cb3ec9aa580a3c5380f2d4852e4f764141": {
   "scan": {
+   "hints": [
+    {
+     "text": "The business has added 3 customers, while discussion with additional U.K.",
+     "topic": "Execution",
+     "speaker": "P. Sundararajan",
+     "ids": [
+      5
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -31357,6 +31537,18 @@
  },
  "7d566576f0a9f881024b983e87c227020941cd637d3fa7916a8247f9405698a7": {
   "scan": {
+   "hints": [
+    {
+     "text": "And exports have grown significantly.",
+     "topic": "Sales",
+     "speaker": "Gujral",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -32873,6 +33065,18 @@
  },
  "a205b455b35915a1cae9956a0765df0b24eba263c2fba0a4dd6b30ce4d0088c1": {
   "scan": {
+   "hints": [
+    {
+     "text": "Number two, in terms of ramp-up of Inovance, that also the project is currently under execution phase, and we expect to commission this plant by end of the current fiscal year in the Khed City.",
+     "topic": "Business update",
+     "speaker": "Sunil Bohra",
+     "ids": [
+      4
+     ],
+     "stages": [],
+     "kind": "Outlook"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -34095,6 +34299,18 @@
  },
  "1b93b4a0515dd31290c026bc121d1a36bffeefc1113ea351ed3035335fd540d9": {
   "scan": {
+   "hints": [
+    {
+     "text": "Total exports were higher at INR17.09 crores against INR9.39 crores.",
+     "topic": "Sales",
+     "speaker": "C. Bhaskar",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "kind": "Reported"
+    }
+   ],
    "version": 4,
    "entries": [
     {
@@ -34557,6 +34773,38 @@
     "praise": 8,
     "concern": 2,
     "quote": "delayed, what could be the maximum delayed when you can see this order inflows coming"
+   }
+  }
+ },
+ "f3e4e7d5dc2adf60295dfc2d0ea42bc7ef08e840ed61c4a0852aa5b12c8f3fc5": {
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "(inaudible question about IQVIA showing non-pen Mixtard vials also declining and whether there is an impact from pen discontinuation)",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Audience Member",
+     "kind": "Risk"
+    },
+    {
+     "text": "So if you look at the sales promotion marketing cost which we have reported for FY26, there has been a reduction from 103 crores to 98—a marginal reduction, I would say.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Maithilee",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 53,
+   "limited": false
+  },
+  "voice": {
+   "analysts": {
+    "praise": 0,
+    "concern": 3,
+    "quote": "purpose, but serve a significant purpose, which is to delay insulinization."
    }
   }
  }

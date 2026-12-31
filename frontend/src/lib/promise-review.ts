@@ -15,7 +15,7 @@ export function trackingRecords(docs:Document[],records:Commitment[],fd:string){
   if(!Number.isFinite(day)||day< -220||day>30||!/^https?:\/\//i.test(d.url)||isSecondary(d.url))return;
   const quote=d.quote?.trim();
   if(quote&&isCallQuestion(quote))return;
-  const key=d.day+'|'+(quote||d.text).toLowerCase().replace(/\s+/g,' ').trim();
+  const key=d.day+'|'+(quote||d.text).toLowerCase().replace(/[.,!?]+$/,'').replace(/\s+/g,' ').trim();
   if(!grouped.has(key))grouped.set(key,d);
  }
  records.forEach(insert);
@@ -37,6 +37,7 @@ export function trackingRecords(docs:Document[],records:Commitment[],fd:string){
 export function promiseStatus(d:Commitment,fd:string){
  const body=d.quote||d.text,context=[body,d.period].filter(Boolean).join(' ');
  if(d.status==='WITHDRAWN'||cancelled.test(context))return {label:'Withdrawn or delayed',reason:'Find the replacement target before comparing.',weight:5};
+ if(d.status==='REVIEWED'&&!annual.test(d.period??''))return {label:'Operating milestone',reason:'Check the deadline against the later disclosure.',weight:4};
  if(isCallQuestion(body)||(!intended.test(body)&&!d.status&&!d.period))return {label:'Check source',reason:'Confirm this was a forward target and identify its deadline.',weight:1};
  if(annual.test(d.period||context)&&!quarterly.test(d.period||context))return {label:'Annual outlook',reason:'Compare with a full year on the same basis.',weight:3};
  if(missingScope.test(context))return {label:'Operating milestone',reason:'Check the stated metric in the next disclosure for this business.',weight:2};
@@ -45,12 +46,13 @@ export function promiseStatus(d:Commitment,fd:string){
 }
 export function promiseSummary(a:CallRow){
  const matched=a.parts[4].available>0;
- const items=(a.targetsOnFile??[]).map(d=>({d,...promiseStatus(d,a.fd)}))
+ const reviewed:Commitment[]=(a.pending??[]).map(d=>({day:d.day,url:d.url+'#page='+d.page,text:d.text,period:d.period,status:'REVIEWED'}));
+ const items=[...reviewed,...(a.targetsOnFile??[])].map(d=>({d,...promiseStatus(d,a.fd)}))
    .sort((a,b)=>b.weight-a.weight||b.d.day.localeCompare(a.d.day));
  const first=items[0];
  const prior=items.filter(x=>x.d.day<a.fd);
- const item=prior.find(x=>x.weight>1)??first;
- const label=matched?(a.comparisons?.length?(a.comparisons.some(t=>t.diff<0)?'Below midpoint':'Met midpoint'):'Compared'):
+ const item=items.find(x=>x.d.status==='REVIEWED')??prior.find(x=>x.weight>1)??first;
+ const label=matched?(a.checks?.length?a.checks.every(c=>c.met)&&!a.comparisons?.some(t=>t.diff<0)?'Met':'Missed':a.comparisons?.length?(a.comparisons.some(t=>t.diff<0)?'Below midpoint':'Met midpoint'):'Compared'):
    item?.label??(a.promises.length?'Milestone to verify':'No target extracted');
  const category=matched?'Compared':prior.some(x=>x.weight>1)?'Earlier target':items.some(x=>x.d.day>=a.fd&&x.weight>1)?'New outlook':'Needs evidence';
  const weight=matched?100+a.parts[4].points:category==='Earlier target'?50+item!.weight:category==='New outlook'?30+item!.weight:items.length?10:0;

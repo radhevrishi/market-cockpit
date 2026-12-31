@@ -1,3 +1,5 @@
+import type {Ledger} from './delivery-checks';
+import {isSecondary} from './call-secondary';
 import {previousQuarter} from './results-filing-precision';
 import {trackingRecords} from './promise-review';
 import {isCallQuestion} from './call-brief';
@@ -46,7 +48,7 @@ export function revision(series:Annual[],date:string){
  return {eps:change(past.eps,now.eps,.1),sales:change(past.revenue,now.revenue,1),from:past.day,to:now.day,end:past.end};
 }
 type Part={points:number;available:number;notes:string[]};
-export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:Annual[]=[],records:Commitment[]=[]){
+export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:Annual[]=[],records:Commitment[]=[],ledger?:Ledger){
  const parts:Part[]=labels.map(()=>({points:0,available:0,notes:[]}));
  function add(i:number,max:number,points:number,note:string){
   if(!num(points))return;
@@ -62,7 +64,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const byDate=[...docs].sort((a,b)=>b.day.localeCompare(a.day));
  const current=byDate.filter(d=>days(d.day,r.fd)>=0&&days(d.day,r.fd)<=30);
  const call=current.find(d=>d.kind==='TRANSCRIPT');
- const voice=call?.voice;
+ const voice=call&&!isSecondary(call.url)?call.voice:undefined;
  const q=quarter(r.q);
  // The US series may be absolute dollars while a result card is in millions.
  const baseAt=(i:number)=>{
@@ -72,6 +74,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   return divisor?raw/divisor:null;
  };
  const guide=(d:Document,offset:number,base:number|null)=>{
+  if(isSecondary(d.url))return undefined;
   for(const g of d.rows){
    const dest=quarter(g.period);
    if(!q||!dest||dest.basis!==q.basis||dest.index!==q.index+offset)continue;
@@ -86,7 +89,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const e=r.callPrint;
  if(num(e?.sales))add(1,5,2.5+.5*e.sales,'Revenue vs consensus '+pct(e.sales));
  if(num(e?.eps))add(1,7,3.5+.35*e.eps,'EPS vs consensus '+pct(e.eps));
- const figures=current.flatMap(d=>d.rows).filter(g=>!isCallQuestion(g.quote)&&['REVENUE','REVENUE_GROWTH','EPS','ADJ_EPS','PAT'].includes(g.metric));
+ const figures=current.flatMap(d=>isSecondary(d.url)?[]:d.rows).filter(g=>!isCallQuestion(g.quote)&&['REVENUE','REVENUE_GROWTH','EPS','ADJ_EPS','PAT'].includes(g.metric));
  const raised=figures.filter(g=>['RAISED','LOWERED'].includes(g.status));
  const line=r.gl?.trim()||'';
  const overlay=market==='IN'?/^Guidance (raised|lowered|kept|reiterated|withdrawn|mixed)\b/i.exec(line)?.[1]?.toLowerCase():undefined;
@@ -107,12 +110,12 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   if(m.confidence||m.risks)add(3,5,2.5+m.confidence-m.risks,m.confidence+' confidence · '+m.risks+' risk phrases');
  }
  const prior:Document[]=[];
- for(const d of byDate)if(d.kind==='TRANSCRIPT'&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=220&&prior.every(p=>days(p.day,d.day)>40)&&prior.length<2)prior.push(d);
+ for(const d of byDate)if(d.kind==='TRANSCRIPT'&&!isSecondary(d.url)&&days(r.fd,d.day)>=35&&days(r.fd,d.day)<=220&&prior.every(p=>days(p.day,d.day)>40)&&prior.length<2)prior.push(d);
  const targets=prior.flatMap(d=>{const g=guide(d,0,baseAt(n-5));return g&&num(now)?[{...g,day:d.day,diff:Math.round((now-g.val)*10)/10,url:d.guidanceUrl||d.url}]:[]});
  // Strict fallback for a sourced, single company-wide quarterly YoY promise.
  if(!targets.length&&num(now)&&q){
   for(const item of [...records].sort((a,b)=>b.day.localeCompare(a.day))){
-   if(item.quote&&(isCallQuestion(item.quote)||/withdraw|cancel|defer|suspend|retract|no longer|standalone|segment|export|adjusted/i.test(item.quote)))continue;
+   if(isSecondary(item.url)||item.status==='WITHDRAWN'||item.quote&&(isCallQuestion(item.quote)||/withdraw|cancel|defer|suspend|retract|no longer|standalone|segment|export|adjusted/i.test(item.quote)))continue;
    if(!(days(r.fd,item.day)>=35&&days(r.fd,item.day)<=220)||!/^https?:\/\//i.test(item.url))continue;
    const hit=/\bQ([1-4])\s*(FY|CY)\s*(?:20)?(\d{2})\b/i.exec(item.text);
    const dest=quarter(hit?.[0]??null);
@@ -127,7 +130,14 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
    break;
   }
  }
- if(targets.length){
+ const checks=ledger?.checks??[];
+ const pending=ledger?.pending??[];
+ if(checks.length){
+  const count=checks.length+targets.length;
+  const met=checks.filter(c=>c.met).length+targets.filter(c=>c.diff>=0).length;
+  add(4,10,10*met/count,met+'/'+count+' quarterly targets met');
+  for(const c of checks)parts[4].notes.push(c.period+' '+c.metric+' · '+c.goal+' vs '+c.reported+' · '+c.verdict);
+ }else if(targets.length){
   const hits=targets.filter(t=>t.diff>=0).length;
   add(4,10,10*hits/targets.length,hits+'/'+targets.length+' prior revenue targets met');
   for(const t of targets)parts[4].notes.push(t.day+' · '+t.period+' guide '+pct(t.val)+' vs actual '+pct(now!)+' · '+t.quote);
@@ -136,16 +146,16 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const promises=[...(call?[call]:[]),...prior].flatMap(d=>d.voice?.milestone?[{day:d.day,text:d.voice.milestone}]:[]);
  const priorYoy=yoy(n-3);
  const priorDelta=num(prev)&&num(priorYoy)?Math.round((prev-priorYoy)*10)/10:null;
- const risks=[direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
+ const risks=[checks.some(c=>!c.met)?'Operating target missed':null,direction<0||num(change)&&change<0?'Guidance cut':null,num(delta)&&delta< -2?'Sales slowing':null,targets.some(t=>t.diff<0)||num(e?.guide)&&e.guide<0?'Below guide':null,a&&a.concern>a.praise?'Analyst concerns':null,num(e?.eps)&&e.eps<0?'EPS miss':null].filter((s):s is string=>!!s);
  const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
  const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].filter(s=>!isCallQuestion(s)).slice(0,5);
 
  const targetsOnFile=trackingRecords([...prior,...current],records,r.fd);
- const guidanceFigures=numericGuidance(current);
+ const guidanceFigures=numericGuidance(current.filter(d=>!isSecondary(d.url)));
  const outlook=figures.find(g=>g.status!=='UNCLEAR')?.quote||
   (/^(?:Guidance (?:given|raised|kept|reiterated|mixed|withdrawn|lowered|cautious)|Standing guidance|Last guidance)/i.test(line)?line:null);
  const mention=excerpts.find(s=>!isCallQuestion(s)&&/\b(?:guidance|target|expect|outlook|plan to|aim to)\b/i.test(s)&&/\d/.test(s)&&!s.includes('?'));
- const follow=targetsOnFile[0]?.text||promises[0]?.text||outlook||mention|| (prior.length?'Prior transcript found. No matching quarterly target.':null);
+ const follow=pending[0]?.text||targetsOnFile[0]?.text||promises[0]?.text||outlook||mention|| (prior.length?'Prior transcript found. No matching quarterly target.':null);
  const context=[
   null,
   outlook||mention||guidanceFigures[0]?.text||null,
@@ -165,7 +175,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
   const before=Math.round(Math.max(0,Math.min(20,10+originalDelta))),after=Math.round(Math.max(0,Math.min(20,10+delta)));
   parts[0].notes.push('Filing precision · sales acceleration '+fmt(originalDelta)+' → '+fmt(delta)+' pp · trend points '+before+' → '+after+' / 20');
  }
- return {t:r.t,fd:r.fd,guidanceFigures,comparisons:targets,context,missing,targetsOnFile,direction,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:/no forward guidance|guidance direction not checked|no guidance yet|earlier calls are being looked up|no call or presentation/i.test(r.gl??'')?null:r.gl,filing:r.url,prior:prior.length};
+ return {checks,pending,related:undefined as {label:string;day:string;url:string}|undefined,t:r.t,fd:r.fd,guidanceFigures,comparisons:targets,context,missing,targetsOnFile,direction,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:/no forward guidance|guidance direction not checked|no guidance yet|earlier calls are being looked up|no call or presentation/i.test(r.gl??'')?null:r.gl,filing:r.url,prior:prior.length};
 }
 export type CallRow=ReturnType<typeof reviewCall>;
 

@@ -1,0 +1,826 @@
+[
+  {
+    "ticker": "APOLLOHOSP",
+    "points": [
+      {
+        "page": 1,
+        "title": "EBITDA margin gained 0.7 percentage points",
+        "body": "Q2 FY27 consolidated revenue was INR 7,615 crore. EBITDA reached INR 1,191 crore and margin rose to 15.6% from 14.9% a year earlier.",
+        "anchor": "23% year-on-year to 7,615 crore during quarter two FY27. Consolida"
+      },
+      {
+        "page": 2,
+        "title": "New hospitals supplied a small share of revenue",
+        "body": "Healthcare services brought in ₹3,900 crore, including ₹135 crore from new hospitals. Overall occupancy was 73%.",
+        "anchor": "spitals contributed 135 crore during the quarter. Inpatient volu"
+      },
+      {
+        "page": 2,
+        "title": "More beds are still to come",
+        "body": "Apollo had commissioned 520 of the 1,395 census beds it planned to add in FY27.",
+        "anchor": "FY26-27. Of these, 520 have been commissioned and the remaining will be commissi"
+      }
+    ],
+    "watch": "Check how quickly newly opened beds fill and whether hospital margins recover as staffing costs are absorbed.",
+    "day": "2026-11-05",
+    "url": "https://assets.stockscans.in/docs/as-5076bd54b7135388a0412a12.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 FY27 consolidated revenue was INR 7,615 crore. EBITDA reached INR 1,191 crore and margin rose to 15.6% from 14.9% a year earlier.",
+        "page": 1,
+        "anchor": "23% year-on-year to 7,615 crore during quarter two FY27. Consolida"
+      },
+      {
+        "id": 4,
+        "state": "reported",
+        "why": "Apollo had commissioned 520 of the 1,395 census beds it planned to add in FY27.",
+        "page": 2,
+        "anchor": "FY26-27. Of these, 520 have been commissioned and the remaining will be commissi"
+      }
+    ]
+  },
+  {
+    "ticker": "AJANTPHARM",
+    "points": [
+      {
+        "page": 1,
+        "title": "Second-quarter profit outpaced sales",
+        "body": "Q2 revenue from operations rose 33% to ₹1,794 crore. EBITDA rose 47% to ₹543 crore and profit after tax rose 49% to ₹388 crore. The faster EBITDA growth implies a margin gain.",
+        "anchor": "rter grew by 33% to INR1,794 crores. EBITDA grew by 47% to INR5"
+      },
+      {
+        "page": 2,
+        "title": "US launches followed approvals",
+        "body": "The US generics business launched three products and received four final approvals in the first half. It filed one new abbreviated drug application.",
+        "anchor": "hed three products, received four final approvals, and filed 1 ANDA. We currently ha"
+      },
+      {
+        "page": 3,
+        "title": "The gross margin outlook allows for currency moves",
+        "body": "Management expected full-year gross margin around 78%, with a range of one percentage point either way.",
+        "anchor": "s margins to remain around 78% with a variation of plus or minus"
+      }
+    ],
+    "watch": "Compare US launches with regulatory approvals and monitor the gross margin as currency effects change.",
+    "day": "2026-10-30",
+    "url": "https://assets.stockscans.in/docs/as-31729670da0859b18c83b1d7.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 revenue from operations rose 33% to ₹1,794 crore. EBITDA rose 47% to ₹543 crore and profit after tax rose 49% to ₹388 crore. The faster EBITDA growth implies a margin gain.",
+        "page": 1,
+        "anchor": "rter grew by 33% to INR1,794 crores. EBITDA grew by 47% to INR5"
+      }
+    ]
+  },
+  {
+    "ticker": "NELCAST",
+    "points": [
+      {
+        "page": 1,
+        "title": "Higher earnings per kilogram lifted profit",
+        "body": "Q2 revenue rose 35.2% to ₹409.6 crore. EBITDA grew 70.4% to ₹36.4 crore as EBITDA per kilogram increased to ₹14.30 from ₹10.30.",
+        "anchor": "al revenue stood at 409.6 crores, growing 35.2% year on year. EBITD"
+      },
+      {
+        "page": 1,
+        "title": "Exports grew faster than total sales",
+        "body": "Q2 exports reached ₹140.9 crore, up 78.3% year on year. First-half exports were ₹254 crore.",
+        "anchor": "during the quarter. Export revenue grew 78.3% year over year to 140.9 crore in Q"
+      },
+      {
+        "page": 1,
+        "title": "Machining could add value to castings",
+        "body": "Nelcast is investing in machining capabilities to meet customer requirements. Commercial volumes will determine the payoff.",
+        "anchor": "h machining. We are investing in machining capability to meet our customer re"
+      }
+    ],
+    "watch": "Check whether machining increases earnings per kilogram and whether exports keep growing faster than domestic sales.",
+    "day": "2026-11-03",
+    "url": "https://assets.stockscans.in/docs/as-3db232f5591b5d3f8ef85552.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 revenue rose 35.2% to ₹409.6 crore. EBITDA grew 70.4% to ₹36.4 crore as EBITDA per kilogram increased to ₹14.30 from ₹10.30.",
+        "page": 1,
+        "anchor": "al revenue stood at 409.6 crores, growing 35.2% year on year. EBITD"
+      },
+      {
+        "id": 10,
+        "state": "reported",
+        "why": "Q2 exports reached ₹140.9 crore, up 78.3% year on year. First-half exports were ₹254 crore.",
+        "page": 1,
+        "anchor": "during the quarter. Export revenue grew 78.3% year over year to 140.9 crore in Q"
+      },
+      {
+        "id": 8,
+        "state": "plan",
+        "why": "Nelcast is investing in machining capabilities to meet customer requirements. Commercial volumes will determine the payoff.",
+        "page": 1,
+        "anchor": "h machining. We are investing in machining capability to meet our customer re"
+      }
+    ]
+  },
+  {
+    "ticker": "IOC",
+    "points": [
+      {
+        "page": 1,
+        "title": "Sales eased from the June quarter",
+        "body": "Q2 FY27 operating revenue was ₹2,62,936 crore, down from ₹2,75,972 crore in Q1 and above ₹2,02,992 crore a year ago.",
+        "anchor": "uarter stood at Rs. 262,936 crore against Rs. 275,972 crore in the p"
+      },
+      {
+        "page": 3,
+        "title": "Refineries ran above nameplate capacity",
+        "body": "Q2 crude throughput was 18.1 million tonnes. Utilisation rose to 102.3% from 99.4% a year earlier.",
+        "anchor": "city utilization of 102.3%, in comparison to throughput of 19"
+      },
+      {
+        "page": 3,
+        "title": "Pipeline throughput slowed",
+        "body": "Pipeline throughput dropped to 25.3 million tonnes from 28.5 million tonnes in Q1. Pipeline utilisation was 64.3%.",
+        "anchor": "line throughput was 25.3 MMT with a capacity utilization of 64."
+      }
+    ],
+    "watch": "Compare refinery throughput and pipeline use next quarter. Watch whether sales recover from the sequential decline.",
+    "day": "2026-10-31",
+    "url": "https://assets.stockscans.in/docs/as-fce2e87e09f75d85b4c87eeb.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 11,
+        "state": "reported",
+        "why": "Q2 crude throughput was 18.1 million tonnes. Utilisation rose to 102.3% from 99.4% a year earlier.",
+        "page": 3,
+        "anchor": "city utilization of 102.3%, in comparison to throughput of 19"
+      },
+      {
+        "id": 11,
+        "state": "risk",
+        "why": "Pipeline throughput dropped to 25.3 million tonnes from 28.5 million tonnes in Q1. Pipeline utilisation was 64.3%.",
+        "page": 3,
+        "anchor": "line throughput was 25.3 MMT with a capacity utilization of 64."
+      }
+    ]
+  },
+  {
+    "ticker": "GAIL",
+    "points": [
+      {
+        "page": 1,
+        "title": "Transmission recovered from Q1",
+        "body": "Q2 natural gas transmission rose to 130.10 million standard cubic metres per day from 122.36 in Q1. The first-half average was 126.25.",
+        "anchor": "Q2 FY '27 stood at 130.10 MMSCMD as against 122.36 MMSCMD in the pr"
+      },
+      {
+        "page": 1,
+        "title": "Marketing volumes also rose",
+        "body": "Gas marketing volumes reached 97.23 million standard cubic metres per day, up about 3.6% from Q1.",
+        "anchor": "Q2 FY '27 stood at 97.23 MMSCMD as against 93.82 MMSCMD during Q1"
+      },
+      {
+        "page": 2,
+        "title": "A new chemicals plant approached start-up",
+        "body": "The 1.25 million tonne annual PTA plant at GMPL was in advanced commissioning. The company expected commercial production to follow soon.",
+        "anchor": "micals project. The 1,250 KTA PTA plant at GMPL is in the advanced s"
+      }
+    ],
+    "watch": "Compare actual transmission with the 126–127 million daily volume outlook and verify first commercial output from the new PTA plant.",
+    "day": "2026-10-30",
+    "url": "https://assets.stockscans.in/docs/as-92dfd99e70ec51f69f9a5080.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "The 1.25 million tonne annual PTA plant at GMPL was in advanced commissioning. The company expected commercial production to follow soon.",
+        "page": 2,
+        "anchor": "micals project. The 1,250 KTA PTA plant at GMPL is in the advanced s"
+      }
+    ]
+  },
+  {
+    "ticker": "UNIONBANK",
+    "points": [
+      {
+        "page": 1,
+        "title": "Operating profit grew nearly 19%",
+        "body": "Q2 operating profit rose 18.99% year on year to ₹8,108 crore. Net profit was ₹5,537 crore.",
+        "anchor": "t profit for Q2, INR5,537 crores, registering a growth of 30"
+      },
+      {
+        "page": 1,
+        "title": "New stress eased",
+        "body": "The reported slippage ratio fell from 0.91 to 0.72 year on year. New slippages were ₹1,909 crore in the quarter.",
+        "anchor": "the slippages. The slippage ratio improved to 0.72 compared with 0.91 in the"
+      },
+      {
+        "page": 1,
+        "title": "Bad loan ratios improved",
+        "body": "Net non-performing assets fell 13 basis points to 0.42% of loans. Credit costs were 21 basis points.",
+        "anchor": "ed to 0.42, down by 13 basis points YoY. PCR remained strong at 95.20. Cre"
+      }
+    ],
+    "watch": "Compare new bad loans, recoveries and credit costs next quarter to see whether improved asset quality lasts.",
+    "day": "2026-10-19",
+    "url": "https://assets.stockscans.in/docs/as-382a980896855f7ca594e0df.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": []
+  },
+  {
+    "ticker": "ADANIPORTS",
+    "points": [
+      {
+        "page": 1,
+        "title": "Revenue and earnings grew together",
+        "body": "Q2 consolidated revenue grew 24% to INR 11,340 crore. EBITDA rose 23% to ₹6,807 crore.",
+        "anchor": "year-on-year to INR 11,340 crore, while EBITDA increased 23%"
+      },
+      {
+        "page": 1,
+        "title": "Domestic port expansion continues",
+        "body": "Management described a path toward one billion tonnes of domestic capacity, including expansion at Mundra and Vizhinjam.",
+        "anchor": "omestic capacity to one billion metric tonnes with multiple ports, including Mun"
+      },
+      {
+        "page": 1,
+        "title": "Container volumes rebounded",
+        "body": "Q2 container volumes rose 15% from the previous quarter despite disruption in West Asia.",
+        "anchor": "d strongly, growing 15% sequentially in quarter two. What is particular"
+      },
+      {
+        "page": 2,
+        "title": "Marine operations entered subsea services",
+        "body": "The company described its entry into subsea solutions as its marine fleet reached 138 vessels.",
+        "anchor": "trategic entry into subsea solutions. Today our fleet has grown to 138"
+      }
+    ],
+    "watch": "Track throughput as new port capacity opens and compare subsea contract wins with fleet spending.",
+    "day": "2026-10-28",
+    "url": "https://assets.stockscans.in/docs/as-7d13502562525076b31e965e.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "Management described a path toward one billion tonnes of domestic capacity, including expansion at Mundra and Vizhinjam.",
+        "page": 1,
+        "anchor": "omestic capacity to one billion metric tonnes with multiple ports, including Mun"
+      },
+      {
+        "id": 9,
+        "state": "reported",
+        "why": "The company described its entry into subsea solutions as its marine fleet reached 138 vessels.",
+        "page": 2,
+        "anchor": "trategic entry into subsea solutions. Today our fleet has grown to 138"
+      }
+    ]
+  },
+  {
+    "ticker": "WELCORP",
+    "points": [
+      {
+        "page": 1,
+        "title": "First-half growth outpaced Q2",
+        "body": "Q2 EBITDA rose 25% to ₹782 crore. For the half year it rose 30% to ₹1,538 crore.",
+        "anchor": "rd all-time high of INR 782 crore, registering 25% year-on-yea"
+      },
+      {
+        "page": 1,
+        "title": "Order book reached a record",
+        "body": "The group reported an order book of approximately ₹50,000 crore. Delivery schedules determine when those orders become sales.",
+        "anchor": "gh of approximately INR50,000 crores, roughly $5.2 billion. This"
+      },
+      {
+        "page": 1,
+        "title": "Cash provides room for investment",
+        "body": "Welspun reported an improved net cash position of ₹3,887 crore after first-half investment spending.",
+        "anchor": "er to a net cash of INR 3,887 crore. This is after having incurr"
+      },
+      {
+        "page": 1,
+        "title": "US spiral pipe capacity could expand",
+        "body": "The company outlined an additional 225,000 tonnes of annual US spiral pipe capacity. Check the commissioning date before assuming extra shipments.",
+        "anchor": "city in the U.S. by 225,000 metric tons per annum at a capex o"
+      }
+    ],
+    "watch": "Compare revenue converted from the order book with US expansion spending and the net cash balance.",
+    "day": "2026-10-30",
+    "url": "https://assets.stockscans.in/docs/as-1d0f8d48a2d150789bccc98e.pdf",
+    "kind": "TRANSCRIPT",
+    "signals": [
+      {
+        "id": 2,
+        "state": "reported",
+        "why": "Welspun reported an improved net cash position of ₹3,887 crore after first-half investment spending.",
+        "page": 1,
+        "anchor": "er to a net cash of INR 3,887 crore. This is after having incurr"
+      },
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "The company outlined an additional 225,000 tonnes of annual US spiral pipe capacity. Check the commissioning date before assuming extra shipments.",
+        "page": 1,
+        "anchor": "city in the U.S. by 225,000 metric tons per annum at a capex o"
+      }
+    ]
+  },
+  {
+    "ticker": "CARERATING",
+    "points": [
+      {
+        "page": 2,
+        "title": "Operating income grew 20%",
+        "body": "Consolidated operating income reached ₹164.13 crore in Q2 FY27. Ratings contributed ₹148.51 crore.",
+        "anchor": "134.21 Crs YoY Rs. 164.13 Crs YOY Operating Income Operating Inc"
+      },
+      {
+        "page": 2,
+        "title": "Operating earnings outpaced income",
+        "body": "Consolidated EBITDA rose 23% to ₹84.61 crore and the company reported a 52% EBITDA margin. EBITDA growth outpaced operating income growth by 3 points, implying a margin gain.",
+        "anchor": "n Rs. 77.99 Crs Rs. 84.61 Crs EBITDA & EBITDA Margin % EBITDA &"
+      },
+      {
+        "page": 2,
+        "title": "Ratings remain the main growth driver",
+        "body": "Non-ratings income rose 15% to ₹15.62 crore, behind 21% growth in ratings. Diversification still depends on a small revenue base.",
+        "anchor": "Rs. 148.51 Crs Rs. 15.62 Crs Ratings Business Non-Ratings Busin"
+      }
+    ],
+    "watch": "Compare growth in fees outside ratings with the core ratings business and monitor whether margin holds above 50%.",
+    "day": "2026-10-29",
+    "url": "https://nsearchives.nseindia.in/corporate/CARERATINGS_29102026204248_CARE.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Consolidated EBITDA rose 23% to ₹84.61 crore and the company reported a 52% EBITDA margin. EBITDA growth outpaced operating income growth by 3 points, implying a margin gain.",
+        "page": 2,
+        "anchor": "n Rs. 77.99 Crs Rs. 84.61 Crs EBITDA & EBITDA Margin % EBITDA &"
+      }
+    ],
+    "pdfSha256": "62045ed85fc0a2ca85ce35cc1eb04a9c469759685d864b2f2dbb2edf50ed1a1f",
+    "result": "2026-10-29"
+  },
+  {
+    "ticker": "EIMCOELECO",
+    "points": [
+      {
+        "page": 15,
+        "title": "Quarterly revenue jumped",
+        "body": "Q2 FY27 revenue climbed 71% to ₹57 crore as the company stepped up execution.",
+        "anchor": "7 performance, with revenue reaching ₹57 crore, We saw strong growth in our"
+      },
+      {
+        "page": 15,
+        "title": "Operating earnings more than doubled",
+        "body": "Quarterly EBITDA grew 109% to ₹11 crore. H1 EBITDA reached ₹25 crore, up 43%.",
+        "anchor": "our Q2 F27 EBITDA, growing to ₹11 crore, demonstrating a registering a 71%"
+      },
+      {
+        "page": 18,
+        "title": "Profitability improved",
+        "body": "Q2 EBITDA margin rose from 15.4% to 18.8%, a gain of 340 basis points.",
+        "anchor": "-24.7% 25 17 43.4% EBITDA Margin (%) 18.8% 15.4% 340 bps 18.3% 50 bps 18.5% 17.2% 130 bps O"
+      },
+      {
+        "page": 16,
+        "title": "The order book tripled",
+        "body": "Orders on hand rose from ₹44 crore to ₹133 crore over the year to September 2026. Timing of dispatches will determine sales.",
+        "anchor": "gnificantly, rising 202% year-on-year to ₹133 crore as of September 30,"
+      }
+    ],
+    "watch": "Compare conversion of the September backlog into deliveries with spares revenue and cash collections.",
+    "day": "2026-10-13",
+    "url": "https://nsearchives.nseindia.in/corporate/EIMCOELECO_13102026152415_Investor_Presentation_13102026.pdf",
+    "kind": "PRESENTATION",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 EBITDA margin rose from 15.4% to 18.8%, a gain of 340 basis points.",
+        "page": 18,
+        "anchor": "-24.7% 25 17 43.4% EBITDA Margin (%) 18.8% 15.4% 340 bps 18.3% 50 bps 18.5% 17.2% 130 bps O"
+      }
+    ],
+    "pdfSha256": "210006624f833501c5275857bb0fedc6d23b6b998ae049f861987423cdd5ad0a",
+    "result": "2026-10-13"
+  },
+  {
+    "ticker": "FINEORG",
+    "points": [
+      {
+        "page": 2,
+        "title": "Sales grew more than a fifth",
+        "body": "Q2 FY27 operating revenue grew 22.1% to ₹729.4 crore. Profit after tax rose 40.1% to ₹152.1 crore.",
+        "anchor": "nue from Operations 729.4 597.3 22.1% 1,423.6 1,185.7 20.1% 2,365."
+      },
+      {
+        "page": 2,
+        "title": "Margins rose with sales",
+        "body": "EBITDA grew 36.8% to ₹184.9 crore. Margin rose from 22.6% to 25.4% year on year.",
+        "anchor": "483.0 EBITDA Margin 25.4% 22.6% 25.4% 21.8% 20.4% PAT 152.1 108.6"
+      },
+      {
+        "page": 2,
+        "title": "Exports supplied more than half of revenue",
+        "body": "Exports represented about 56% of Q2 revenue and 58% of first-half revenue. A higher share alone would not establish volume growth.",
+        "anchor": "enue performance. o Exports accounted for ~58% and 56% of total revenue"
+      }
+    ],
+    "watch": "Watch export demand and check whether next quarter’s EBITDA margin holds near 25% as input costs move.",
+    "day": "2026-11-03",
+    "url": "https://nsearchives.nseindia.in/corporate/FINEORG_03112026212059_Investor_Release.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "EBITDA grew 36.8% to ₹184.9 crore. Margin rose from 22.6% to 25.4% year on year.",
+        "page": 2,
+        "anchor": "483.0 EBITDA Margin 25.4% 22.6% 25.4% 21.8% 20.4% PAT 152.1 108.6"
+      }
+    ],
+    "pdfSha256": "20797b5a6c06b408e252c5c63c08fc92bbb92c72165fcf6db96cc0b55213d014",
+    "result": "2026-11-02"
+  },
+  {
+    "ticker": "ITCHOTELS",
+    "points": [
+      {
+        "page": 2,
+        "title": "Operating leverage lifted earnings",
+        "body": "Q2 consolidated revenue rose 26% to ₹1,054 crore. EBITDA grew 37% to ₹337 crore and profit rose 52% to ₹203 crore. Faster EBITDA growth implies a margin gain.",
+        "anchor": "rom Operations at ₹ 1,054 cr. up 26%, EBITDA at ₹ 337 cr. up 37"
+      },
+      {
+        "page": 2,
+        "title": "The managed portfolio has room to grow",
+        "body": "ITC Hotels signed 20 hotels in H1. The managed pipeline stood at 84 hotels with about 8,200 rooms. Those rooms are still in the pipeline.",
+        "anchor": "xpansion continues: 20 new hotel signings in H1 FY27; Managed pipeline at 84"
+      },
+      {
+        "page": 2,
+        "title": "An Ahmedabad purchase closed",
+        "body": "The company completed the acquisition of the 130-room Welcomhotel Ahmedabad.",
+        "anchor": "eys. Acquisition of 130-key Welcomhotel Ahmedabad completed. Have been all"
+      }
+    ],
+    "watch": "Track openings against signed hotels and distinguish room-rate growth from the contribution of acquired hotels.",
+    "day": "2026-10-26",
+    "url": "https://nsearchives.nseindia.in/corporate/ITCHOTELS12_26102026143508_Disclosure_Media_Release.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 consolidated revenue rose 26% to ₹1,054 crore. EBITDA grew 37% to ₹337 crore and profit rose 52% to ₹203 crore. Faster EBITDA growth implies a margin gain.",
+        "page": 2,
+        "anchor": "rom Operations at ₹ 1,054 cr. up 26%, EBITDA at ₹ 337 cr. up 37"
+      },
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "ITC Hotels signed 20 hotels in H1. The managed pipeline stood at 84 hotels with about 8,200 rooms. Those rooms are still in the pipeline.",
+        "page": 2,
+        "anchor": "xpansion continues: 20 new hotel signings in H1 FY27; Managed pipeline at 84"
+      },
+      {
+        "id": 7,
+        "state": "reported",
+        "why": "The company completed the acquisition of the 130-room Welcomhotel Ahmedabad.",
+        "page": 2,
+        "anchor": "eys. Acquisition of 130-key Welcomhotel Ahmedabad completed. Have been all"
+      }
+    ],
+    "pdfSha256": "86e8ef023a6a0583d4250f97a0d2d3d68324ba95beb9afa9e7dc9f3f250bffc3",
+    "result": "2026-10-26"
+  },
+  {
+    "ticker": "KAMDHENU",
+    "points": [
+      {
+        "page": 2,
+        "title": "Revenue rose 12%",
+        "body": "Kamdhenu reported ₹215 crore in Q2 operating revenue. Its own facilities contributed ₹167.3 crore, up 14%.",
+        "anchor": "nue from Operations 215.0 191.1 12% 428.3 386.9 11% Profit Before"
+      },
+      {
+        "page": 2,
+        "title": "Net margin gained 1.3 percentage points",
+        "body": "Q2 profit increased 27% to ₹23.8 crore. Net margin rose to 11.1% from 9.8% a year earlier.",
+        "anchor": "31% PAT Margin (%) 11.1% 9.8% 130 bps 12.3% 10.4% 190 bps Partic"
+      },
+      {
+        "page": 2,
+        "title": "Franchise volume grew faster than royalties",
+        "body": "Franchise volume rose 13% to 9.7 lakh tonnes, while royalty income grew 7% to ₹47.7 crore.",
+        "anchor": "from Royalty Income 47.7 44.4 7% 95.8 85.9 11% Franchise Volumes"
+      }
+    ],
+    "watch": "Compare royalty growth with franchise volumes and check whether profit margins stay above last year’s level.",
+    "day": "2026-10-28",
+    "url": "https://nsearchives.nseindia.in/corporate/KAMDHENU_28102026173910_Press_Release_28102026_sign.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Q2 profit increased 27% to ₹23.8 crore. Net margin rose to 11.1% from 9.8% a year earlier.",
+        "page": 2,
+        "anchor": "31% PAT Margin (%) 11.1% 9.8% 130 bps 12.3% 10.4% 190 bps Partic"
+      },
+      {
+        "id": 12,
+        "state": "reported",
+        "why": "Franchise volume rose 13% to 9.7 lakh tonnes, while royalty income grew 7% to ₹47.7 crore.",
+        "page": 2,
+        "anchor": "from Royalty Income 47.7 44.4 7% 95.8 85.9 11% Franchise Volumes"
+      }
+    ],
+    "pdfSha256": "61d6b5fa9cca6138cea8ec18a1e1f817db4dbcdd0c7396f1dde4215ecfb81012",
+    "result": "2026-10-28"
+  },
+  {
+    "ticker": "MARINE",
+    "points": [
+      {
+        "page": 12,
+        "title": "Revenue rose by more than 80%",
+        "body": "September-quarter consolidated revenue from operations rose to ₹404.65 crore from ₹222.25 crore a year earlier.",
+        "anchor": "Visual check"
+      },
+      {
+        "page": 12,
+        "title": "Profit grew faster than sales",
+        "body": "Consolidated profit for the quarter reached ₹32.09 crore against ₹16.62 crore a year earlier. Net profit as a share of sales rose to 7.9% from 7.5%.",
+        "anchor": "Visual check"
+      },
+      {
+        "page": 12,
+        "title": "Finance costs increased",
+        "body": "Quarterly finance costs reached ₹4.87 crore, up from ₹3.86 crore in the prior-year quarter. Monitor the funding required for growth.",
+        "anchor": "Visual check"
+      }
+    ],
+    "watch": "Check whether receivables and operating cash flow keep pace with the rapid rise in sales.",
+    "day": "2026-11-04",
+    "url": "https://nsearchives.nseindia.in/corporate/MARINE_04112026175953_Regulation_30_Board_Meeting_Outcome.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Consolidated profit for the quarter reached ₹32.09 crore against ₹16.62 crore a year earlier. Net profit as a share of sales rose to 7.9% from 7.5%.",
+        "page": 12,
+        "anchor": "Visual check"
+      }
+    ],
+    "pdfSha256": "53c518a05fd55cf62d990517c6146b8d292826e8e0ab5c452e1468e3a8d5047e",
+    "result": "2026-11-04"
+  },
+  {
+    "ticker": "PGHL",
+    "points": [
+      {
+        "page": 2,
+        "title": "Sales accelerated year on year",
+        "body": "September-quarter sales rose 18% to ₹376 crore. The company credited retail execution, distribution and new products.",
+        "anchor": "delivered sales of ₹376 crores, up 18% versus a year ago, driven"
+      },
+      {
+        "page": 2,
+        "title": "Productivity helped earnings grow faster",
+        "body": "Profit rose 26% to ₹112 crore. The company attributed the increase to higher sales and productivity gains. Profit grew faster than sales, implying a higher profit margin.",
+        "anchor": "Tax (PAT) stood at ₹112 crores, up 26% versus a year ago, led by"
+      },
+      {
+        "page": 2,
+        "title": "New products supported demand",
+        "body": "The company cited positive consumer response to innovation. It did not quantify that contribution in the sales explanation.",
+        "anchor": "r retail execution, positive consumer response to new innovations and strengthene"
+      }
+    ],
+    "watch": "Compare sales growth with productivity savings and look for repeat purchases of newly introduced products.",
+    "day": "2026-11-02",
+    "url": "https://nsearchives.nseindia.in/corporate/PGHL_02112026144711_Press_Release_Intimation_1.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Profit rose 26% to ₹112 crore. The company attributed the increase to higher sales and productivity gains. Profit grew faster than sales, implying a higher profit margin.",
+        "page": 2,
+        "anchor": "Tax (PAT) stood at ₹112 crores, up 26% versus a year ago, led by"
+      }
+    ],
+    "pdfSha256": "1faf6236e83e717f941cab5dbc3cc3f878140c5dfbb8b7106960baa270fcde77",
+    "result": "2026-11-02"
+  },
+  {
+    "ticker": "SPECTRUM",
+    "points": [
+      {
+        "page": 14,
+        "title": "Quarterly sales grew nearly 69%",
+        "body": "Consolidated operating revenue rose to ₹198.39 crore from ₹117.68 crore in the prior-year quarter.",
+        "anchor": "nue from operations 19,839.33 1585527 | 11,768.48 35,294.60 2031"
+      },
+      {
+        "page": 14,
+        "title": "After-tax earnings more than doubled",
+        "body": "Quarterly consolidated profit reached ₹18.08 crore against ₹7.81 crore a year ago. Net profit as a share of sales rose from 6.6% to 9.1%.",
+        "anchor": "for the year (3-4) 1,807.85 1,305.11 780.87 3112.96 1,3a3.68 |"
+      },
+      {
+        "page": 14,
+        "title": "Funding costs also increased",
+        "body": "Quarterly finance costs rose to ₹5.87 crore from ₹2.62 crore a year earlier. Rising borrowing costs can absorb some of the operating gains.",
+        "anchor": "271452 Finance cost 587.27 52189 26174 1,109.16 72137 | 14833"
+      }
+    ],
+    "watch": "Check whether higher profit converts to cash and monitor the finance cost of expansion.",
+    "day": "2026-11-07",
+    "url": "https://nsearchives.nseindia.in/corporate/SPECTRUM_07112026143218_SPECTRUM_Unaudited_Finacial_Results_30092026.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "reported",
+        "why": "Quarterly consolidated profit reached ₹18.08 crore against ₹7.81 crore a year ago. Net profit as a share of sales rose from 6.6% to 9.1%.",
+        "page": 14,
+        "anchor": "for the year (3-4) 1,807.85 1,305.11 780.87 3112.96 1,3a3.68 |"
+      }
+    ],
+    "pdfSha256": "0c5834697ccce4db2ac2b43682e1c9c81a1eb5bc68e8b1351dedf4f0afadd75b",
+    "result": "2026-11-07"
+  },
+  {
+    "ticker": "SWANDEF",
+    "points": [
+      {
+        "page": 2,
+        "title": "Shipyard execution lifted first-half revenue",
+        "body": "H1 FY27 operating revenue rose to ₹99.46 crore from ₹39.99 crore. These first-half figures include the restated merger basis.",
+        "anchor": "nue from Operations 99.46 39.99 Total Income 167.87 111.49 Reporte"
+      },
+      {
+        "page": 2,
+        "title": "The shipyard has a multiyear workload",
+        "body": "Firm orders were about ₹6,500 crore at September 30. The company sees work through FY31, including six chemical tankers and four dual-fuel bulk carriers.",
+        "anchor": "od at approximately ₹6,500 crore as of September 30, 2026, providin"
+      },
+      {
+        "page": 2,
+        "title": "Reported net profit masks a pre-tax loss",
+        "body": "H1 net profit was ₹524.78 crore alongside a ₹38.37 crore loss before tax. Net profit alone does not establish an operating turnaround.",
+        "anchor": "(3.48) Reported PAT 524.78 (15.17) * Consolidated Financial S"
+      }
+    ],
+    "watch": "Check delivery dates against the order book and reconcile the profit after tax with the pre-tax loss before judging the turnaround.",
+    "day": "2026-10-12",
+    "url": "https://nsearchives.nseindia.in/corporate/SWANRNEL_12102026211130_SDH_Press_Release_and_Presentation.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 5,
+        "state": "reported",
+        "why": "Firm orders were about ₹6,500 crore at September 30. The company sees work through FY31, including six chemical tankers and four dual-fuel bulk carriers.",
+        "page": 2,
+        "anchor": "od at approximately ₹6,500 crore as of September 30, 2026, providin"
+      },
+      {
+        "id": 14,
+        "state": "risk",
+        "why": "H1 net profit was ₹524.78 crore alongside a ₹38.37 crore loss before tax. Net profit alone does not establish an operating turnaround.",
+        "page": 2,
+        "anchor": "(3.48) Reported PAT 524.78 (15.17) * Consolidated Financial S"
+      }
+    ],
+    "pdfSha256": "4c9636d4f55d62069acf40204a807d0022db14cdb6e5b212344212c9bf11927c",
+    "result": "2026-10-12"
+  },
+  {
+    "ticker": "TATVA",
+    "points": [
+      {
+        "page": 10,
+        "title": "Sales rose sharply",
+        "body": "Q2 FY27 revenue from operations climbed from ₹123.5 crore a year earlier to ₹217.3 crore. Profit after tax reached ₹21.5 crore.",
+        "anchor": "% 4.00 76% 83% 3.0% 1,235 1,671 2,173 150 18% 100 3.00 1.0% YoY YoY 222"
+      },
+      {
+        "page": 6,
+        "title": "New emissions rules are driving demand",
+        "body": "Tatva said Euro 7 standards were already contributing to sales of structured directing agents. It did not give the incremental amount in this statement.",
+        "anchor": "recting Agents, the implementation of EURO 7 emission standards is already tran"
+      },
+      {
+        "page": 5,
+        "title": "Solvent costs pressured earnings",
+        "body": "Prices of some solvents increased 60–100%. The company saw early signs of reversal, but the impact on future margins is uncertain.",
+        "anchor": "n these solvents by 60%-100%. Some of these solvents are used b"
+      }
+    ],
+    "watch": "Watch solvent costs and sales to customers meeting Euro 7 rules. The scheduled October 19 call was cancelled.",
+    "day": "2026-10-19",
+    "url": "https://nsearchives.nseindia.in/corporate/TATVA_19102026180659_I.pdf",
+    "kind": "PRESENTATION",
+    "signals": [
+      {
+        "id": 9,
+        "state": "reported",
+        "why": "Tatva said Euro 7 standards were already contributing to sales of structured directing agents. It did not give the incremental amount in this statement.",
+        "page": 6,
+        "anchor": "recting Agents, the implementation of EURO 7 emission standards is already tran"
+      },
+      {
+        "id": 0,
+        "state": "risk",
+        "why": "Prices of some solvents increased 60–100%. The company saw early signs of reversal, but the impact on future margins is uncertain.",
+        "page": 5,
+        "anchor": "n these solvents by 60%-100%. Some of these solvents are used b"
+      }
+    ],
+    "pdfSha256": "66a06f98229525833bf369ad6886fc68ef69634ba8e3df833d6e6f6b9a0e8db8",
+    "result": "2026-10-19",
+    "notice": "https://nsearchives.nseindia.in/corporate/TATVA_19102026161634_CN.pdf"
+  },
+  {
+    "ticker": "UYFINCORP",
+    "points": [
+      {
+        "page": 4,
+        "title": "Interest income expanded sharply",
+        "body": "Standalone interest income reached ₹46.02 crore in the September quarter, up from ₹12.54 crore a year earlier.",
+        "anchor": "Visual check"
+      },
+      {
+        "page": 4,
+        "title": "Net profit rose year on year",
+        "body": "Quarterly standalone profit after tax reached ₹22.13 crore, against ₹8.09 crore a year earlier.",
+        "anchor": "Visual check"
+      },
+      {
+        "page": 4,
+        "title": "Cost of funding rose too",
+        "body": "Quarterly finance costs increased to ₹1.26 crore from about ₹0.34 crore a year earlier. Check whether funding costs are rising faster than loan yields.",
+        "anchor": "Visual check"
+      }
+    ],
+    "watch": "Track interest collections, finance costs and loan impairment charges alongside the growth in interest income.",
+    "day": "2026-11-02",
+    "url": "https://nsearchives.nseindia.in/corporate/UYFINCORP_02112026173301_UYFL_UFR_as_on_30092026.PDF",
+    "kind": "RESULTS_RELEASE",
+    "signals": [],
+    "pdfSha256": "5be7eddf6d02c0550e599a71c4575e83451517cd6952590826f828031eb5e97b",
+    "result": "2026-11-02"
+  },
+  {
+    "ticker": "WOCKPHARMA",
+    "points": [
+      {
+        "page": 3,
+        "title": "Q2 sales grew 24%",
+        "body": "Revenue rose to ₹969 crore in Q2 FY27, from ₹782 crore in the prior-year quarter.",
+        "anchor": "us year, revenue of Rs.969 Cr in Q2 FY27 compared to Rs.782 Cr i"
+      },
+      {
+        "page": 3,
+        "title": "Launch costs weighed on margins",
+        "body": "Q2 EBITDA margin fell to 17% from 20.5%. Excluding pre-launch Zaynich costs, management reported 20.8%.",
+        "anchor": "165 160 188 353 261 EBITDA Margins % 17.0% 20.5% 20.2% 18.6% 17.2% EBITDA (Excludin"
+      },
+      {
+        "page": 3,
+        "title": "First-half profit growth was stronger",
+        "body": "First-half EBITDA grew 35% to ₹353 crore. That pace was faster than the increase in reported EBITDA for Q2 alone.",
+        "anchor": "ous year, EBITDA of Rs.353 Cr compared to Rs.261 Cr in the previ"
+      }
+    ],
+    "watch": "Track Zaynich launch sales and costs against reported EBITDA, using the same basis each quarter.",
+    "day": "2026-11-02",
+    "url": "https://nsearchives.nseindia.in/corporate/WOCKPHARMA_02112026165707_PressReleasesigned.pdf",
+    "kind": "RESULTS_RELEASE",
+    "signals": [
+      {
+        "id": 0,
+        "state": "risk",
+        "why": "Q2 EBITDA margin fell to 17% from 20.5%. Excluding pre-launch Zaynich costs, management reported 20.8%.",
+        "page": 3,
+        "anchor": "165 160 188 353 261 EBITDA Margins % 17.0% 20.5% 20.2% 18.6% 17.2% EBITDA (Excludin"
+      }
+    ],
+    "pdfSha256": "8b1499ef2ee0ab08538fcd45fda2ff6b774ec6e48bf25a54f4c51ea21e7522fd",
+    "result": "2026-11-02"
+  }
+]

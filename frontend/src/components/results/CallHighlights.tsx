@@ -57,14 +57,16 @@ export function distinctFacts(entries:Entry[]){
   seen.add(e.topic);return true;
  }).slice(0,4);
 }
+export const pageUrl=(url:string,page:number)=>/\.zip$/i.test(url)?url:url.split('#')[0]+'#page='+page;
 export function CallHighlights({source,withFigures,facts}:{source:BriefSource;withFigures:boolean;facts:Entry[]}){
  const {notes,url}=source;
  const zip=/\.zip$/i.test(url);
+ const label=isSecondary(url)?'Automated transcript':source.kind==='TRANSCRIPT'?'Call':source.kind==='PRESENTATION'?'Presentation':'Results release';
  if(notes)return <section data-testid="call-figures" aria-label="Reviewed call takeaways">
-  <div className="cr-heading"><strong>Key takeaways</strong><span className="cr-caption">Reviewed summary · {zip?'PDF inside the issuer ZIP':'linked to transcript pages'}</span></div>
+  <div className="cr-heading"><strong>Key takeaways</strong><span className="cr-caption">Reviewed summary · {zip?'PDF inside the issuer ZIP':label==='Call'?'linked to transcript pages':label}</span></div>
   <div className="cr-grid">{notes.points.map(({title,body,page})=><div key={title}>
    <b>{title}</b><div>{highlight(body)}</div>
-   <footer><a href={zip?url:url.split('#')[0]+'#page='+page} target="_blank" rel="noopener noreferrer">{zip?'Issuer ZIP · PDF':'Call'} p. {page} ↗</a></footer>
+   <footer><a href={pageUrl(url,page)} target="_blank" rel="noopener noreferrer">{zip?'Issuer ZIP · PDF':label} p. {page} ↗</a></footer>
   </div>)}</div>
   <div className="cr-watch"><b>Watch next</b> · {highlight(notes.watch)}</div>
  </section>;
