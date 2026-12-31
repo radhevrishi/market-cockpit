@@ -9,8 +9,8 @@
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
 import {dbQuery} from './db';
-import {datedPreviousGrowth,needsSalesHistory,type StoredSales} from './results-book-history';
-import {withBookPrecision} from './results-filing-precision';
+import {datedPreviousGrowth,historySymbol,needsSalesHistory,type StoredSales} from './results-book-history';
+import {restoreSeason} from './results-book-restore';
 import { decodeEntities } from './india-eo-card-data';
 import { gunzipSync } from 'node:zlib';
 import { kvExistsMany, kvGet, kvSet } from './kv';
@@ -197,17 +197,19 @@ const checkedSales = new WeakSet<BookRow>();
 async function completeSalesHistory(rows:BookRow[]){
   const wanted=rows.filter(r=>!checkedSales.has(r)&&needsSalesHistory(r));
   if(!wanted.length)return;
+  const symbols=[...new Set(wanted.map(r=>historySymbol(r.t)).filter(Boolean))];
   const tables=await dbQuery<StoredSales>(`
     SELECT split_part(upper(ticker), ':', 1) AS ticker, payload->>'basis' AS basis,
            payload#>'{raw,T,q,headers}' AS headers,
-           coalesce(payload#>'{raw,T,q,rows,Sales}',payload#>'{raw,T,q,rows,Revenue}') AS sales
+           coalesce(payload#>'{raw,T,q,rows,Sales}',payload#>'{raw,T,q,rows,sales}',
+                    payload#>'{raw,T,q,rows,Revenue}',payload#>'{raw,T,q,rows,revenue}') AS sales
     FROM screener_store WHERE market='IN' AND kind='fund'
-      AND split_part(upper(ticker), ':', 1)=ANY($1)`,[wanted.map(r=>r.t)]).catch(()=>null);
+      AND split_part(upper(ticker), ':', 1)=ANY($1)`,[symbols]).catch(()=>null);
   if(!tables)return;
   const unique=new Map<string,StoredSales|null>();
   for(const t of tables)unique.set(t.ticker,unique.has(t.ticker)?null:t);
   for(const row of wanted){
-    const table=unique.get(row.t);
+    const table=unique.get(historySymbol(row.t));
     const previous=table&&datedPreviousGrowth(row,table);
     if(previous)Object.assign(row,previous);
     checkedSales.add(row);
@@ -289,12 +291,15 @@ async function writeBench(m: BookMarket, mem: Mem, top: BookRow[]): Promise<bool
   return true;
 }
 
+/** Restore only already built data at boot. Never run discovery or a price pass here. */
+export function restoreSavedBook(m: BookMarket) {
+  return restoreSeason(MEM[m],m,()=>kvGet<BookAnswer>(KEY(m,'answer')));
+}
+
 /** The answer for the pages: memory, else the stored copy, else a first pass (days only; prices follow with the job). */
 export async function getBook(m: BookMarket): Promise<BookAnswer | null> {
-  const mem = MEM[m];
-  if (mem.answer) return mem.answer;
-  const saved = await kvGet<BookAnswer>(KEY(m, 'answer')).catch(() => null);
-  if (saved?.rows?.length) { if (!mem.answer) mem.answer = withBookPrecision(saved); return mem.answer; }
+  const saved = await restoreSavedBook(m);
+  if (saved) return saved;
   await runBookPass(m, { anchorMs: 5_000, anchorMax: 20 });
   return MEM[m].answer;
 }

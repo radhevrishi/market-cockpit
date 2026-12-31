@@ -240,7 +240,8 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
  const refreshed=useRef('');
  useEffect(()=>{
   if(!url){wait(false);fail('');return}
-  let alive=true,pending=false,at=0;
+  let alive=true,pending=false,at=0,followups=0;
+  let followup:ReturnType<typeof setTimeout>|undefined;
   const load=async()=>{
    if(pending||document.hidden||at&&Date.now()-at<900000)return;
    pending=true;fail('');
@@ -248,7 +249,16 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
     const hit=cachedRank(version,url);
     if(!hit)wait(true);
     const data=hit??await loadRank(market,version,url);
-    if(alive){set({url,data});at=Date.now()}
+    if(alive){
+     set({url,data});
+     clearTimeout(followup);
+     // Keep the readable last result on screen, then pick up the completed
+     // refresh. Prevent retries in background tabs or on a failed refresh.
+     if(data.refreshing&&followups<4){
+      at=0;
+      followup=setTimeout(load,[4000,10000,20000,30000][followups++]);
+     }else{at=Date.now();followups=0}
+    }
    }catch(e){
     if(!alive)return;
     if(e instanceof ResultChanged&&refreshBook&&refreshed.current!==version){
@@ -258,7 +268,7 @@ export default function CallReview({market,rows,version,show,isNew,holdings,tren
    }finally{pending=false;if(alive)wait(false)}
   };
   void load();const timer=setInterval(load,900000);document.addEventListener('visibilitychange',load);
-  return ()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',load)};
+  return ()=>{alive=false;clearTimeout(followup);clearInterval(timer);document.removeEventListener('visibilitychange',load)};
  },[market,version,run,url,refreshBook]);
  const [comparable,compare]=useState(false),[factor,view]=useState(-1),[filters,toggleFilters]=useState(false),[expanded,expand]=useState(true),[includeAll,include]=useState(false);
  const current=result?.url===url&&result.data.version===version&&result.data.market===market?result.data:null;

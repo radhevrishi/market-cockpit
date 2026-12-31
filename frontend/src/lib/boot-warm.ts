@@ -27,6 +27,10 @@ async function run(): Promise<void> {
     step('snapshot IN', () => snap.getSnapshot('IN')),
     step('guidance index', async () => (await import('./in-guide-check')).prewarmInGuideIndex()),
   ]);
+  // Read the large season once, before the compute-heavy guidance work.
+  // Never start a results build from the boot path. Concurrent visitors
+  // await the same saved copy. US pages restore their own market on demand.
+  await step('India results', async () => (await import('./results-book-server')).restoreSavedBook('IN'));
   // zzz1265 — the guidance universe took ~19 s on the first Guidance Upgrades visit after every deploy; build it now
   // (after the snapshots, one thing at a time) so the first visit reads the kept bundle
   await step('guidance universe', async () => { await (await import('./guidance-universe-service')).getUniverseBundle(Date.now(), false); });

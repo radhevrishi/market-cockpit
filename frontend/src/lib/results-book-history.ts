@@ -1,3 +1,4 @@
+import {bareSymbol} from './thesis/filing-dates';
 import {quarterEndDate} from './earnings/quarter-window';
 import {quarterGrowth} from './results-filing-precision';
 import type {BookRow} from './results-book';
@@ -8,6 +9,10 @@ export interface StoredSales {
   headers:string[]|null;
   sales:(number|null)[]|null;
 }
+
+// The results feed may include an exchange suffix such as IFBAGRO-BE.
+// The stored page uses the bare company symbol. No company-name matching.
+export const historySymbol=(t:string)=>bareSymbol(t.replace(/\.(NS|BO)$/i,''));
 
 const monthNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const positive=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x)&&x>0;
@@ -24,7 +29,7 @@ export function needsSalesHistory(row:BookRow){
 // the earlier figures into the original series used to grade the company.
 export function datedPreviousGrowth(row:BookRow,table:StoredSales){
   const {basis,headers,sales}=table;
-  if(!needsSalesHistory(row)||table.ticker!==row.t||
+  if(!needsSalesHistory(row)||table.ticker!==historySymbol(row.t)||
     (basis!=='standalone'&&basis!=='consolidated')||(row.salesBasis&&row.salesBasis!==basis)||
     !Array.isArray(headers)||!Array.isArray(sales)||headers.length!==sales.length)return;
   const filed=new Date(row.fd),end=quarterEndDate(row.q!,filed);
@@ -41,6 +46,6 @@ export function datedPreviousGrowth(row:BookRow,table:StoredSales){
   if(!current||!prior||Math.abs(now-row.reportedSales!)>0.5||Math.abs(current.yoy-row.sg!)>0.11)return;
   const adjacent=row.sq[row.sq.length-2];
   if(adjacent!=null&&(!positive(adjacent)||Math.abs(adjacent-previous)>0.5))return;
-  const source='https://www.screener.in/company/'+encodeURIComponent(row.t)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
+  const source='https://www.screener.in/company/'+encodeURIComponent(table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
   return {prevSalesYoy:prior.yoy,prevSalesSource:source};
 }

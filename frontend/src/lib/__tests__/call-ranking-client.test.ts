@@ -49,3 +49,14 @@ test('AUM and margin forecasts are visible without credit for a sales or earning
   assert.equal(a.parts[4].available,0);
  }
 });
+test('a background refresh is visible immediately and never masks the completed response',async t=>{
+ const url=rankingURL('US','',[{t:'TEST'}]);
+ let stale=true;
+ t.mock.method(globalThis,'fetch',async()=>Response.json({market:'US',version:'v3',rows:[],warnings:[]},{headers:{'X-Call-Cache':stale?'refreshing':'hit'}}));
+ assert.equal((await loadRank('US','v3',url)).refreshing,true);
+ assert.equal(cachedRank('v3',url),undefined);
+ stale=false;
+ assert.equal((await loadRank('US','v3',url)).refreshing,undefined);
+ assert.ok(cachedRank('v3',url));
+ invalidateRanks('US');
+});

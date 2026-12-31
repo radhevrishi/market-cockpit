@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rankingVersion,requestedSymbols,selectRanking} from '../call-ranking-cache';
+import {RankingCache,rankingVersion,requestedSymbols,selectRanking} from '../call-ranking-cache';
 import {indexedText} from '../verified-call-sources';
 import {scanStoredText} from '../call-retained';
 import {scanCall} from '../call-brief';
@@ -50,4 +50,57 @@ test('precomputed evidence requires the same issuer, day, source URL and exact t
   assert.deepEqual(stored.voice,readVoice(text));
   assert.ok(stored.scan.entries.some(e=>e.text.includes(pct+'%')&&e.text.startsWith('Arun Kumar:')));
  }
+});
+
+type Sample={at:string;warnings:string[];rows:string[]};
+const answer=(...rows:string[]):Sample=>({at:new Date().toISOString(),warnings:[],rows});
+test('a cold screen only builds selected rows and stays usable while a larger request is pending',async()=>{
+ const cache=new RankingCache<Sample>();
+ const log:boolean[]=[];
+ let complete!:(x:Sample)=>void;
+ const market=cache.read('IN:v1','',async full=>{log.push(full);return new Promise<Sample>(r=>{complete=r})});
+ const load=async(full:boolean)=>{log.push(full);return answer('ACE')};
+ const cold=cache.read('IN:v1','ACE',load);
+ const duplicate=cache.read('IN:v1','ACE',load);
+ assert.equal(duplicate.state,'pending');
+ assert.equal(duplicate.task,cold.task);
+ assert.deepEqual((await cold.task).rows,['ACE']);
+ assert.equal(cache.read('IN:v1','ACE',load).state,'hit');
+ complete(answer('ACE','MENONBE'));
+ assert.deepEqual((await market.task).rows,['ACE','MENONBE']);
+ assert.deepEqual((await cache.read('IN:v1','MENONBE',load).task).rows,['ACE','MENONBE']);
+ assert.deepEqual(log,[true,false]);
+});
+test('same-version stale data is bounded, single-flight and superseded on invalidation',async()=>{
+ const cache=new RankingCache<Sample>();
+ const old=answer('old'),next=answer('new');
+ await cache.read('IN:v1','ACE',async()=>old).task;
+ const at=Date.now()+16*60000;
+ let calls=0,finish!:(result:Sample)=>void;
+ const build=async()=>{calls++;return new Promise<Sample>(resolve=>{finish=resolve})};
+ const first=cache.read('IN:v1','ACE',build,at);
+ assert.equal(first.state,'refreshing');
+ assert.equal(await first.task,old);
+ assert.equal(await cache.read('IN:v1','ACE',build,at).task,old);
+ assert.equal(calls,1);
+ const expired=cache.read('IN:v1','ACE',build,Date.now()+46*60000);
+ assert.equal(expired.state,'pending');
+ cache.clear();
+ const refreshed=answer('recovered');
+ await cache.read('IN:v1','ACE',async()=>refreshed).task;
+ finish(next);
+ assert.equal(await expired.task,next);
+ assert.equal(await cache.read('IN:v1','ACE',build).task,refreshed);
+ assert.equal(await cache.read('IN:v2','ACE',async()=>next).task,next);
+});
+test('partial reads do not replace good evidence or extend its deadline',async()=>{
+ const cache=new RankingCache<Sample>();
+ const prev=answer('ACE'),partial={...answer(),warnings:['index unavailable']};
+ await cache.read('IN:v1','',async()=>prev).task;
+ const at=Date.now()+16*60000;
+ const stale=cache.read('IN:v1','',async()=>partial,at);
+ assert.equal(await stale.task,prev);
+ const expired=cache.read('IN:v1','',async()=>partial,Date.now()+46*60000);
+ assert.equal(await expired.task,partial);
+ assert.equal(cache.read('IN:v1','',async()=>partial,Date.now()+46*60000).state,'miss');
 });
