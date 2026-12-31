@@ -41,10 +41,10 @@ async function build(book:BookAnswer){
   }
  }
  const ids=[...keys.keys()];
- await batch<GuidanceExtractResult>(ids,id=>'guidance-extract:v1:'+id,(id,x)=>{
+ const guides=batch<GuidanceExtractResult>(ids,id=>'guidance-extract:v1:'+id,(id,x)=>{
   if(x.market===market&&x.docId===id&&x.status==='ok'&&Array.isArray(x.rows))keys.get(id)!.rows=x.rows.filter(g=>g&&typeof g.quote==='string'&&g.quote.trim()&&typeof g.period==='string');
  });
- await batch<StoredDoc>(ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT'),docKey,(id,d)=>{
+ const texts=batch<StoredDoc>(ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT'),docKey,(id,d)=>{
   if(d.docId!==id||d.market!==market||d.kind!=='TRANSCRIPT')return;
   try{
    const doc=keys.get(id)!;
@@ -54,8 +54,9 @@ async function build(book:BookAnswer){
   }catch{warning.add('Some transcript passages could not be read.')}
  });
  const calls=ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
+ const transcripts=async()=>{
  if(calls.length){
-  const archive=await readTextStore(market).catch(()=>null);
+  const [archive]=await Promise.all([readTextStore(market).catch(()=>null),texts]);
   for(const id of calls){
    const doc=keys.get(id)!,old=archive?.docs?.[id];
    if(Array.isArray(old))doc.lines=[...(doc.lines??[]),...old.filter(x=>Array.isArray(x)&&x[0]===doc.day&&typeof x[1]==='string').map(x=>x[1].slice(0,450))];
@@ -66,11 +67,16 @@ async function build(book:BookAnswer){
    d.voice=item.voice??d.voice;d.lines=[...item.lines,...(d.lines??[])];d.recovered=true;
   });
  }
+ };
  const annual=new Map<string,Annual[]>();
- if(market==='US')await batch<Record<string,{annualTrail?:Annual[]}>>([...dates.keys()],t=>'us-est:v2:'+t,(t,idx)=>{
+ // Only collect history for a dated annual observation or a result still inside the post-print window.
+ const eligible=market==='US'?book.rows.filter(r=>r.callPrint?.annual||Date.now()-Date.parse(r.fd)<=22*86400000).map(r=>symbolKey(r.t)):[];
+
+ const estimates=batch<Record<string,{annualTrail?:Annual[]}>>(eligible,t=>'us-est:v2:'+t,(t,idx)=>{
   const trail=idx[Object.keys(idx).sort().pop()||'']?.annualTrail;
   if(Array.isArray(trail))annual.set(t,trail.filter(x=>typeof x?.day==='string'&&typeof x.end==='string'));
  });
+ await Promise.all([guides,texts,transcripts(),estimates]);
  const rows=book.rows.map(r=>reviewCall(r,market,selected.get(symbolKey(r.t))??[],annual.get(symbolKey(r.t))));
  return {market,at:new Date().toISOString(),version:book.v,rows,warnings:[...warning]};
 }
