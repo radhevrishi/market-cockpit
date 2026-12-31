@@ -63,7 +63,7 @@ import { buildFunnel, BUCKET_META, bucketFor, type BucketId } from '@/lib/us-pro
 import { classifyTheme } from '@/lib/theme-classify';
 import { useThemeVerdicts, confluenceFor, type ConfluenceKind } from '@/lib/theme-confluence';
 import { DeskHeader, deskNumerals } from '@/components/desk-chrome';
-import { ConvictionAnalytics } from '@/components/conviction-analytics/ConvictionAnalytics';
+import { ConvictionAnalyticsPanel } from '@/components/conviction-analytics/ConvictionAnalytics';
 import { usEasternDate } from '@/lib/us-earnings-dates';
 import { decodeHTMLEntities } from '@/lib/html-decode';
 import { US_ENGINE_VERSION } from '@/lib/us-engine-version';
@@ -1154,14 +1154,14 @@ function UsConvictionBeatsCards() {
           deleted — it is one click away, and it remembers whether you wanted
           it open. What takes its place is the state of the book, which is what
           a desk actually opens with. */}
-      <TrendControl gate={gate} symbols={benchSymbols} />
+      {!analyticsOn && <TrendControl gate={gate} symbols={benchSymbols} />}
       <div role="tablist" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
         {([[false, '🏅 Bench'], [true, '📊 Conviction Analytics']] as const).map(([v, l]) => (
           <button key={l} type="button" role="tab" aria-selected={analyticsOn === v} onClick={() => setAnalyticsOn(v)}
             style={{ cursor: 'pointer', fontSize: 13, fontWeight: 800, padding: '6px 14px', borderRadius: 8, border: `1px solid ${analyticsOn === v ? 'var(--mc-accent, #2453c4)' : 'var(--mc-border-1, #dde2e8)'}`, background: analyticsOn === v ? 'rgba(36,83,196,0.08)' : 'transparent', color: analyticsOn === v ? 'var(--mc-accent, #2453c4)' : 'var(--mc-text-2)' }}>{l}</button>
         ))}
       </div>
-      {analyticsOn ? <ConvictionAnalytics market="US" entries={entries} /> : (<>
+      {analyticsOn ? <ConvictionAnalyticsPanel market="US" entries={fullBench} gate={gate} /> : (<>
       <DeskHeader
         icon="🏅" title="US Conviction Beats"
         tagline="NYSE · NASDAQ"
