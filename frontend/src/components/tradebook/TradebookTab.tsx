@@ -113,6 +113,7 @@ function GrowthChart({ pts }: { pts: TradebookAnalytics['growth'] }) {
         <label style={{ cursor: 'pointer' }}><input type="checkbox" checked={showBench} onChange={(e) => setShowBench(e.target.checked)} style={{ verticalAlign: 'middle' }} /> <span style={{ color: C.violet }}>Same money in Nifty Smallcap 100</span></label>
       </div>
       {gain === null && <p style={{ fontSize: 12, color: C.amber, margin: '6px 0' }}>The selected period has incomplete valuation coverage.</p>}
+      {showBench && measures.some(m => m.indexValue != null && m.indexValue < -0.005) && <p style={{fontSize:12,color:C.mute}}>Hypothetical index comparison. Matching withdrawals required borrowing, with no financing costs included.</p>}
       {showBench && idxP === null && <p style={{ fontSize: 12, color: C.dim, margin: '6px 0' }}>A benchmark return requires matched index closes and a positive capital base.</p>}
       <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={pct ? 'Book return in % against the index' : 'Book value and invested amount over time'}>
@@ -174,7 +175,7 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead><tr><th style={thL}>{title}</th><th style={th}>Value at start</th><th style={th}>Bought</th><th style={th}>Sold</th><th style={th}>Value at end</th><th style={th} title="Estimated cash dividends received in the period (in the gain and the XIRR)">Dividends</th><th style={th}>Gain</th><th style={th} title="Money-weighted return of the period (Modified Dietz) — not annualised">Period return</th><th style={th} title="Money-weighted rate (XIRR). A year or longer: per year. A part year (marked 'period'): the rate for that part only, not stretched to a year.">XIRR</th><th style={th} title="The same money in Nifty Smallcap 100 on the same days, on the same basis">Index XIRR</th><th style={th}>XIRR vs index</th></tr></thead>
+        <thead><tr><th style={thL}>{title}</th><th style={th}>Value at start</th><th style={th}>Net buys by day</th><th style={th}>Net sales by day</th><th style={th}>Value at end</th><th style={th} title="Estimated cash dividends received in the period (in the gain and the XIRR)">Dividends</th><th style={th}>Gain</th><th style={th} title="Money-weighted return of the period (Modified Dietz) — not annualised">Period return</th><th style={th} title="Money-weighted rate (XIRR). A year or longer: per year. A part year (marked 'period'): the rate for that part only, not stretched to a year.">XIRR</th><th style={th} title="The same money in Nifty Smallcap 100 on the same days, on the same basis">Index XIRR</th><th style={th}>XIRR vs index</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const diff = r.xirr != null && r.bench?.xirr != null ? r.xirr - r.bench.xirr : null;
@@ -188,7 +189,7 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
                   <td style={{ ...td, color: tone(r.gain), fontWeight: 700 }}>{inr(r.gain)}</td>
                   <td style={{ ...td, color: tone(r.simple) }}>{pct(r.simple)}</td>
                   <td style={{ ...td, color: tone(r.xirr), fontWeight: 800 }}>{pct(r.xirr)}{r.xirr != null && r.annualised === false ? <div style={{ fontSize: 9.5, color: C.dim, fontWeight: 600 }}>period</div> : null}</td>
-                  <td style={{ ...td, color: C.violet }}>{pct(r.bench?.xirr)}</td>
+                  <td style={{ ...td, color: C.violet }}>{pct(r.bench?.xirr)}{r.bench?.borrowed && <div style={{fontSize:11}}>Hypothetical · borrowing required</div>}</td>
                   <td style={{ ...td, color: tone(diff), fontWeight: 700 }}>{diff == null ? '—' : `${diff >= 0 ? '+' : ''}${(diff * 100).toFixed(1)} pts`}</td>
                 </tr>
                 {isOpen && r.top?.length ? (
@@ -246,6 +247,9 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
       let j=await read(force);
       if(id!==requestId.current)return null;
       if(!force&&(j.stale||j.outdated)){
+        // An explicit stale response invalidates any screen already shown.
+        // Keep it hidden if the forced read fails, including on duplicate imports.
+        setData(old=>old?{...old,stale:true}:null);
         setBusy('Saved trades found. Updating prices and yearly returns…');
         setNeedsRefresh(true);
         j=await read(true);
@@ -445,7 +449,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
             <Kpi label="PRICED EQUITY VALUE" value={inr(s.value)} sub={`${s.pricedCount} of ${data.holdings.length} holdings priced · ${data.priceDate}`} />
             <Kpi label="UNREALISED" value={inr(s.unrealized)} color={tone(s.unrealized)} sub={s.pricedCost > 0 && s.unrealized !== null ? `${pct(s.unrealized / s.pricedCost)} on priced cost` : undefined} />
             <Kpi label="REALISED (all years)" value={inr(s.realized)} color={tone(s.realized)} sub="before charges and tax" />
-            <Kpi label="XIRR — OVERALL" value={pct(s.xirrAll)} color={tone(s.xirrAll)} sub={`${s.xirrAllAnnualised ? 'Annualised' : 'Period rate'} · Nifty Smallcap 100 ${pct(s.benchXirrAll)}`} />
+            <Kpi label="XIRR — OVERALL" value={pct(s.xirrAll)} color={tone(s.xirrAll)} sub={`${s.xirrAllAnnualised ? 'Annualised' : 'Period rate'} · Nifty Smallcap 100 ${pct(s.benchXirrAll)}${data.trailing.find(row => row.label === 'Since start')?.bench?.borrowed ? ' · Hypothetical, borrowing required' : ''}`} />
             <Kpi label={`${data.priceDate?.slice(0, 4) ?? 'YEAR'} · XIRR (PERIOD)`} value={pct(s.xirrYtd)} color={tone(s.xirrYtd)} sub={`Fiscal year ${pct(s.xirrFytd)} · money-weighted`} />
             <Kpi label="DIVIDENDS (estimated)" value={inr(s.dividends)} sub={`${data.tradeCount.toLocaleString('en-IN')} trades · ${data.firstDate} → ${data.lastDate}`} />
           </div>

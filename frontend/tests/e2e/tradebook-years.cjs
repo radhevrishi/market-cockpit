@@ -4,7 +4,7 @@ const {chromium}=require('playwright-core'),esbuild=require('esbuild'),assert=re
 const code=`import {createRoot} from 'react-dom/client';
 import Tab from './src/components/tradebook/TradebookTab';
 window.mutations=0;window.req=[];window.files=[];
-const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:109,dividends:1,gain:20,simple:.23,xirr:.24,indexPrices:{from:'2025-03-31',to:'2026-03-31',opening:20000,closing:17500},bench:{gain:12},annualised:true});
+const row=(from,to)=>({from,to,startValue:80,invested:20,withdrawn:10,endValue:109,dividends:1,gain:20,simple:.23,xirr:.24,indexPrices:{from:'2025-03-31',to:'2026-03-31',opening:20000,closing:17500},bench:{gain:12,borrowed:from==='2025-04-01'},annualised:true});
 window.fetch=async(url,o)=>{
  window.req.push(url);
  const json=x=>Response.json({ok:true,...x});
@@ -17,6 +17,7 @@ window.fetch=async(url,o)=>{
  }
  if(url.includes('analytics=1')){
  const stale=!url.includes('force=1');
+ if(window.rejectRefresh&&!stale)return Response.json({ok:false,error:'Synthetic failure'},{status:503});
  return json({stale,summary:{},files:[],holdings:[],tradedSymbols:[{symbol:'TEST',isin:'SYM:TEST'}],unmatchedIsins:[],ledgerPositions:[],tradeCount:1,priceDate:stale?'2024-01-01':'2026-07-01',growth:[],trailing:[],builtAt:Date.now(),byFy:[row('2025-04-01','2026-03-31'),row('2026-04-01','2026-07-01')],byYear:[row('2025-01-01','2025-12-31'),row('2026-01-01','2026-07-01')]});
  }
  throw Error('unexpected URL')
@@ -41,6 +42,7 @@ for(const width of [390,1366]){
  for(const label of ['FY26','2025']){
  const d=section.locator('details').filter({hasText:label}).filter({has:p.locator('summary').filter({hasText:label})});
  const row=d.locator('summary');
+ assert.equal((await row.innerText()).includes('borrowing required'),label==='FY26');
  assert.equal(await row.getByTestId('index-price-return').innerText(),'-12.5%');
  assert.equal(await row.getByTestId('index-matched-return').innerText(),'+12.0%');
  assert.equal(await row.getByTestId('index-gap').innerText(),'+8.0 pp');
@@ -54,6 +56,16 @@ for(const width of [390,1366]){
  await p.getByText(/Valuation through 2026-07-01/).waitFor();
  const state=await p.evaluate(()=>[window.mutations,window.req.map(x=>x.split('tradebook')[1]),new Set(window.files).size]);
  assert.deepEqual(state,[0,['','/upload','?analytics=1&force=1','/upload','?analytics=1','?analytics=1&force=1'],1]);
+ // The server explicitly invalidates the displayed snapshot before a forced read fails.
+ await p.evaluate(()=>{window.rejectRefresh=true});
+ await upload();
+ await p.getByText(/Synthetic failure/).waitFor();
+ assert.equal(await section.count(),0,'a known stale valuation remained visible after refresh failed');
+ assert.equal(await p.getByRole('button',{name:'Update portfolio from tradebook'}).count(),0);
+ await p.evaluate(()=>{window.rejectRefresh=false});
+ await p.getByRole('button',{name:'Retry valuation'}).click();
+ await section.waitFor();
+ assert.equal(await p.evaluate(()=>window.mutations),0);
  assert.deepEqual(errors,[]);console.log(width,'passed');await p.close();
 }
 }finally{await browser.close()}

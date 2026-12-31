@@ -29,13 +29,15 @@ function YearList({rows,fiscal,fullOnly}:{rows:WindowReturn[];fiscal:boolean;ful
        <span>Same trades <b data-testid="index-matched-return">{pct(benchmark)}</b></span>
        <span>Simple gap <b data-testid="index-gap" style={{color:tone(difference)}}>{points(difference)}</b></span>
       </span>
+      {r.bench?.borrowed&&<small style={{gridColumn:'1/-1',textAlign:'left'}}>Same trades and gap are hypothetical · borrowing required</small>}
       {!!r.estimated&&<small style={{gridColumn:'1/-1',textAlign:'left',color:C.amber}}>Close missing · {r.estimatedSymbols.join(', ')}</small>}
      </summary>
      <div className="tb-year-proof">
       <b>{r.from} → {r.to}</b>
       {r.indexPrices&&indexReturn!=null?<div>Nifty Smallcap 100 · {r.indexPrices.from} at {level(r.indexPrices.opening)} → {r.indexPrices.to} at {level(r.indexPrices.closing)} · <b>{pct(indexReturn,2)}</b></div>:<div>Index price return unavailable · missing opening or closing index level.</div>}
       {r.estimated?<p>Opening or closing values need verified prices before returns can be calculated.</p>:<>
-       <div>Opening {inr(r.startValue)} · Bought {inr(r.invested)} · Sold {inr(r.withdrawn)} · Closing {inr(r.endValue)}</div>
+       <div>Opening {inr(r.startValue)} · Net buys {inr(r.invested)} · Net sales {inr(r.withdrawn)} · Closing {inr(r.endValue)}</div>
+       {r.bench?.borrowed&&<div>Withdrawals exceeded the value of the simulated index holding. The model carries a short position without borrowing costs. This affects the same-trade comparison only.</div>}
        <div>Gain includes {inr(r.dividends)} in estimated dividends.</div>
        {simple!=null&&<div>Simple return · {inr(r.gain)} ÷ {inr(base)} = <b>{pct(simple,2)}</b></div>}
        {difference!=null?<div>Same trades in the index · {inr(r.bench?.gain)} ÷ {inr(base)} = {pct(benchmark,2)} · <b style={{color:tone(difference)}}>{points(difference)}</b> vs index</div>:<div>Same-trade comparison unavailable · requires index prices on trade dates and a positive capital base.</div>}
@@ -73,7 +75,7 @@ export function AnnualReturns({fy,cy}:{fy:WindowReturn[];cy:WindowReturn[]}){
   `}</style>
   <div className="tb-years" data-testid="annual-returns">
    <div><YearList rows={fy} fiscal fullOnly={full}/><YearList rows={cy} fiscal={false} fullOnly={full}/></div>
-   <p><b>Simple</b> divides gain by opening value plus all purchases. Reinvesting sale proceeds counts that money again. <b>Period</b> adjusts for when money went in and out using Modified Dietz. Neither rate is annualised.</p>
+   <p><b>Simple</b> divides gain by opening value plus net buys on buying days. Buys and sales offset each other within a day. Reinvesting proceeds on later days counts that money again. <b>Period</b> adjusts for when money went in and out using Modified Dietz. Neither rate is annualised.</p>
    <p><b>Nifty Smallcap 100</b> shows the change in the price index over those dates. <b>Same trades</b> applies your buys and sales to the index on the same dates. <b>Simple gap</b> is your simple return minus that same-trades return, in percentage points. The index excludes dividends.</p>
    <p>* XIRR uses dated cash flows. Short periods show the rate for that period. Gain includes estimated dividends before fees and tax. Select any year to see the arithmetic and index comparison.</p>
   </div>
