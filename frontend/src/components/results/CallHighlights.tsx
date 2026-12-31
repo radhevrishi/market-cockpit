@@ -37,12 +37,20 @@ export const readingStyle=`
 .call-read .cr-voice header{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;margin-bottom:4px}
 .call-read .cr-voice header span{font-size:12px;color:var(--mc-text-3)}
 .call-read .cr-verify{margin-top:auto;font-size:12.5px;color:var(--mc-text-3);padding-top:6px;border-top:1px solid var(--mc-border-2)}
+.call-read .cr-filters{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
+.call-read .cr-filters button,.call-read .cr-finder button{font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--mc-border-2);border-radius:16px;background:var(--mc-bg-1);color:var(--mc-text-1);cursor:pointer}
+.call-read .cr-filters button[aria-pressed=true]{background:#12645b;color:#fff;border-color:#12645b}
+.call-read .cr-caution{padding:5px 8px;border-left:2px solid #d28a3a;background:color-mix(in srgb,#d28a3a 8%,var(--mc-bg-1))}
+.call-read .cr-finder{margin-block:8px;font-size:13px}
+.call-read .cr-finder label{font-weight:600;display:block}
+.call-read .cr-finder input{display:block;width:100%;margin:5px 0;padding:9px;font:inherit;font-weight:400;border:1px solid var(--mc-border-2);border-radius:7px;background:var(--mc-bg-1);color:var(--mc-text-1);box-sizing:border-box}
+.call-read .cr-hit{border-bottom:1px solid var(--mc-border-2);padding-block:8px}
 .call-read .cr-status{font-weight:650;margin-bottom:3px}
 .call-read .cr-remaining{padding-top:12px;font-size:12px;font-weight:650;color:var(--mc-text-3)}
 .call-read .cr-patterns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;list-style:none;padding:0;margin:6px 0}
 .call-read .cr-patterns li{min-width:0;border-top:1px solid var(--mc-border-2);font-size:13px}
 .call-read .cr-patterns li[data-match=false]{color:var(--mc-text-3)}
-.call-read .cr-patterns li[data-first-empty=true],.call-read .cr-patterns li[data-match=true]:has(+li[data-match=false]):nth-child(odd),.call-read .cr-patterns li:has(details[open]){grid-column:1/-1}
+.call-read .cr-patterns li[data-first-empty=true],.call-read .cr-patterns li[data-match=true]:has(+li[data-match=false]):nth-child(odd),.call-read .cr-patterns li:only-child,.call-read .cr-patterns li:has(details[open]){grid-column:1/-1}
 .call-read .cr-patterns li[data-match=true]{display:flex;flex-direction:column;border-radius:6px;border-left:3px solid var(--mc-accent);border-top:none;padding:3px 12px 10px;background:var(--mc-bg-1);margin-bottom:8px;font-size:14px}
 .call-read .cr-patterns li[data-match=true] summary{font-size:15px}
 .call-read .cr-patterns li summary span{font-size:12px;font-weight:500;color:var(--mc-text-3)}

@@ -1,5 +1,5 @@
 'use client';
-import {DeliveryReview} from './DeliveryReview';
+import {DeliveryReview,deliveryContext} from './DeliveryReview';
 import CallLink from './CallLink';
 import {promiseSummary,promiseStatus} from '@/lib/promise-review';
 import {isSecondary} from '@/lib/call-secondary';
@@ -91,8 +91,9 @@ function NumberCell({a,i}:{a:CallRow;i:number}){
  const v=callNumbers(a,i);
  const follow=i===4?promiseSummary(a):null;
  const score=v.score;
- const detail=follow&&!score?follow.label+' · '+v.detail:v.detail;
- const text=follow?.item&&!score?follow.item.d.text:v.text;
+ const context=follow?deliveryContext(a):null;
+ const detail=follow&&!score?(context?.waiting?context.waiting+' awaiting verification':!follow.item&&context?.guidance?'Outlook to verify':follow.label+' · '+v.detail):v.detail;
+ const text=follow&&!score?follow.item?.d.text||context?.guidance||v.text:v.text;
  return <div className="cv-figure" title={[detail,text,...a.parts[i].notes].filter(Boolean).join(' · ')}>
   <b style={{color:score?'inherit':'var(--mc-text-3)'}}>{score??'Unscored'}</b>
   <small>{detail}</small>{text&&<small className="cv-quote">{text}</small>}
@@ -101,7 +102,9 @@ function NumberCell({a,i}:{a:CallRow;i:number}){
 function delivery(a:CallRow){
  const p=promiseSummary(a);
  if(a.checks?.length)return <>{a.checks.map(c=><div key={c.metric}><b>{c.metric} · {c.verdict}</b><div>{c.period} · {c.goal} target → {c.reported} actual</div></div>)}{a.comparisons?.map(c=><div key={c.day}>{c.period} sales · {c.val}% target → {a.now}% actual</div>)}</>;
- if(p.matched)return <><b>{p.label}</b>{a.comparisons.map(t=><div key={t.day}><a href={t.url} target="_blank" rel="noopener noreferrer">{t.day} ↗</a> · {t.period} · {signed(t.val)}% vs {signed(a.now)}% actual · {signed(t.diff)} pp</div>)}{!a.comparisons.length&&a.parts[4].notes.join(' · ')}</>;
+ if(p.matched)return <><b>{p.label}</b>{a.comparisons.map(t=><div key={t.day}><a onClick={e=>e.stopPropagation()} href={t.url} target="_blank" rel="noopener noreferrer">{t.day} ↗</a> · {t.period} · {signed(t.val)}% vs {signed(a.now)}% actual · {signed(t.diff)} pp</div>)}{!a.comparisons.length&&a.parts[4].notes.join(' · ')}</>;
+ const {guidance}=deliveryContext(a);
+ if(!p.item&&guidance)return <><b>Outlook to verify · Unscored</b><div>{guidance}</div><small>Check the source, period and metric before comparing.</small></>;
  if(!p.item)return <><b>{p.label}</b><div>{a.promises[0]?.text||'No comparable promise in the available text.'}</div><small>Check an earlier dated call for a measurable deadline.</small></>;
  const {d,reason}=p.item;
  return <><a href={d.url} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>{d.day} ↗</a> · {d.day<a.fd?'Before result':'Current disclosure'}{d.period?' · '+d.period:''}<div>{d.quote||d.text}</div><small>{reason}</small></>;
@@ -125,13 +128,14 @@ function History({market,ticker}:{market:BookMarket;ticker:string}){
   <summary>Management statements · {items.length}</summary>
   <small>From company records, separate from the score. Check the source for the target period.</small>
   {items.map((x,i)=><p key={i}><b>{x.date} · {x.status==='NO_ACTUAL'?'Outcome unverified':x.status.replace(/_/g,' ')}</b> {x.line} {x.outcome&&<small>{x.outcome}</small>} {x.url&&/^https?:\/\//i.test(x.url)&&<a target="_blank" rel="noopener noreferrer" href={x.url}>Source ↗</a>}</p>)}
- </details>:<small>No comparable target history available.</small>
+ </details>:<small>No additional target history available.</small>
 }
 function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()=>void;a:CallRow;r:ListItem;market:BookMarket;onOpen:()=>void}){
+ const {summary}=deliveryContext(a);
  const url=(market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=analytics&ticker='+encodeURIComponent(r.t);
  return <div className="cv-card">
-  <strong>{r.c} · {r.tier} · {r.q} · filed {a.fd}</strong>
-  <div className="cv-line"><span>{a.call?(a.links.some(l=>l.day===a.call&&isSecondary(l.url))?'Automated transcript · call date ':a.links.some(l=>l.day===a.call&&/\.zip$/i.test(l.url))?'Issuer ZIP timestamp ':'Transcript filed ')+a.call:a.related?a.related.label+' · '+a.related.day:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · Evidence covers {a.coverage} of 100 points</span>
+  <strong>{r.c} · {r.tier}{r.q&&' · '+r.q} · filed {a.fd}</strong>
+  <div className="cv-line"><span>{a.call?(a.links.some(l=>l.day===a.call&&isSecondary(l.url))?'Automated transcript · call date ':a.links.some(l=>l.day===a.call&&/\.zip$/i.test(l.url))?'Issuer ZIP timestamp ':'Transcript filed ')+a.call:a.related?a.related.label+' · '+a.related.day:'No transcript matched to this result'}{a.prior?' · '+a.prior+' earlier':''} · {a.coverage?'Evidence covers '+a.coverage+' of 100 points':'Unscored · no comparable inputs'}</span>
    <a href={'/command-center?view=calls&market='+market+'&ticker='+encodeURIComponent(r.t)}>Command Center ↗</a>
    <button onClick={onOpen}>Open result & entry plan ↗</button><a href={url}>Transformations</a>
    <a href={'/concall-intel?tab=library&market='+market+'&ticker='+encodeURIComponent(r.t)}>Company Library</a>
@@ -145,12 +149,13 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
   <DeliveryReview checks={a.checks} pending={a.pending}/>
   {!promises&&<CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>}
   <details key={'targets'+promises} open={promises}>
-  <summary>Promises and guidance · {a.targetsOnFile.length+(a.pending?.length??0)} records on file · {(a.comparisons?.length??0)+(a.checks?.length??0)} matched quarterly comparisons</summary>
-  {!a.checks?.length&&!a.pending?.length&&!a.targetsOnFile.length&&!a.guide&&!a.guidanceFigures?.length&&!a.promises.length&&!a.comparisons?.length&&<p>No comparable targets on file. Read the outlook in the selected disclosure.</p>}
+  <summary>Promises and guidance · {summary}</summary>
+  {!a.checks?.length&&!a.pending?.length&&!a.targetsOnFile.length&&!a.parts[4].available&&!a.context[1]&&!a.guide&&!a.guidanceFigures?.length&&!a.promises.length&&!a.comparisons?.length&&<p>No comparable targets on file. Read the outlook in the selected disclosure.</p>}
+  {!!a.parts[4].available&&!a.checks?.length&&!a.comparisons?.length&&<p><b>Graded comparison</b> · {a.parts[4].notes.join(' · ')}</p>}
   {a.guidanceFigures?.map((g,i)=><p key={'guide'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} · {g.status} · {g.text}</p>)}
   {a.comparisons?.map((g,i)=><p key={'target'+i}><a href={g.url} target="_blank" rel="noopener noreferrer">{g.day} ↗</a> · {g.period} sales YoY · target midpoint {signed(g.val)}% vs reported {signed(a.now)}% · {signed(g.diff)} pp</p>)}
   {a.promises.map(p=><p key={p.day}><b>Milestone to verify · {p.day}</b> {p.text} · Unscored pending outcome evidence</p>)}
-  {a.guide&&<p>{a.guide}</p>}
+  {a.guide&&<p><b>Guidance on file</b> · {a.guide}</p>}
   {a.context[1]&&a.context[1]!==a.guide&&!a.parts[1].available&&<p><b>Outlook to verify</b> · {a.context[1]}</p>}
   {!!a.targetsOnFile.length&&<div><b>Target timeline · unscored</b>
    <div>Prior statements and new outlook are shown separately. Only the matched comparisons above earn delivery points.</div>
@@ -165,7 +170,7 @@ function Proof({a,r,market,onOpen,refresh,promises}:{promises:boolean;refresh:()
   </details>
   {promises&&<CallLink market={market} ticker={a.t} inline onRecovered={refresh}/>}
   {!!a.excerpts.length&&<details><summary>Stored excerpts · {a.excerpts.length}</summary>{a.excerpts.map((text,i)=><p key={i}>{text}</p>)}</details>}
-  <details><summary>How the call earned points · {a.earned} of {a.coverage} assessed</summary>
+  <details><summary>{a.coverage?'How the call earned points · '+a.earned+' of '+a.coverage+' assessed':'Why this result is unscored'}</summary>
   <div className="cv-evidence">{a.parts.map((p,i)=>!p.available?null:<section key={i} style={{borderTop:'3px solid '+colors[i]}}>
    <b>{labels[i]} · {p.available?p.points+' / '+p.available:'—'}</b>
    {p.notes.filter(note=>!note.startsWith('Sales YoY ')).map((note,j)=><p key={j}>{note}</p>)}
@@ -217,7 +222,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
   const by=new Map(current?.rows.map(a=>[a.t,a]));
   return rows.flatMap(r=>{
    const a=by.get(r.t),mine=held?.has(symbolKey(r.t).replace(/-/g,'.'));
-   if(!a||(comparable&&!(a.parts[0].available===20&&a.parts[2].available===6&&a.parts[3].available===15&&a.coverage===41))||(!includeAll&&!query.trim()&&!rankable(a)&&!a.related&&!(a.call&&a.links.some(l=>l.kind==='TRANSCRIPT'&&l.day===a.call)))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
+   if(!a||(comparable&&!(a.parts[0].available===20&&a.parts[2].available===6&&a.parts[3].available===15&&a.coverage===41))||(!includeAll&&!query.trim()&&!rankable(a)&&!a.guide&&!a.related&&!(a.call&&a.links.some(l=>l.kind==='TRANSCRIPT'&&l.day===a.call)))||a.fd!==r.fd||a.coverage<min||(top&&!['STRONG','BLOCKBUSTER'].includes(r.tier))||![r.t,r.c,r.sec].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return [];
    return [{r,a,mine,review:promiseSummary(a),flags:[true,(a.delta??0)>0,(a.delta??0)<0,a.direction>0,!!a.risks.length,!!a.call,!!a.parts[4].available||!!a.pending?.length||a.targetsOnFile?.some(x=>x.day<a.fd),isNew(r),a.promises.length>0,!a.call]}];
   });
  },[current,rows,held,min,top,query,isNew,includeAll,comparable]);
@@ -287,8 +292,9 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
    <div className="cv-pills" aria-label="Call views">{['Ranking',...names].map((name,i)=><button key={name} aria-pressed={factor===i-1} onClick={()=>switchView(i-1)}>{name}</button>)}</div>
    {factor===4&&<div style={{borderLeft:'3px solid #8760be',padding:'8px 12px',marginBlock:8}}>
     <strong>What did management commit to?</strong>
-    <p style={{marginBlock:5}}>{candidates.some(x=>x.review.matched)?'Compare guidance with the reported outcome.':'No verified delivery comparison in this selection.'} Each comparison uses the same metric, business and period. Annual goals and conditional plans stay unscored. New targets cannot explain a result already reported.</p>
+    <p style={{marginBlock:5}}>{list.some(x=>x.review.matched)?'Compare guidance with the reported outcome.':'No verified delivery comparison in this selection.'} Each comparison uses the same metric, business and period. Annual goals and conditional plans stay unscored. New targets cannot explain a result already reported.</p>
     {list.some(x=>x.a.checks?.length>0)&&<p>{list.flatMap(x=>x.a.checks??[]).filter(c=>c.met).length} met · {list.flatMap(x=>x.a.checks??[]).filter(c=>!c.met).length} missed · {list.filter(x=>x.a.checks?.length>0).length} companies with page-linked comparisons</p>}
+    {list.some(x=>x.a.pending?.length>0)&&<p role="status">{list.reduce((n,x)=>n+(x.a.pending?.length??0),0)} earlier targets awaiting verification · Unscored</p>}
     <div className="cv-pills" style={{flexWrap:'wrap'}}>{['All evidence','Compared','Earlier target','New outlook','Needs evidence'].map(k=><button key={k} aria-pressed={bucket===k} onClick={()=>{setBucket(k);open('');more(40)}}>{k} · {candidates.filter(x=>(k==='All evidence'||x.review.category===k)&&(owns==='All'||held&&x.mine===(owns==='Held'))).length}</button>)}</div>
     <small>Order starts with assessed outcomes, then earlier targets and new outlook. Source-only items need confirmation. Select a row for the full timeline.</small>
    </div>}
@@ -315,7 +321,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
     <select aria-label="Order reviews" value={sort} onChange={e=>select(+e.target.value)}>{sorts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
     <button onClick={()=>flip(!asc)}>{asc?'Ascending ↑':'Descending ↓'}</button>
    </div>}
-   {factor>=0&&<small>{['Reported sales growth and next-quarter guidance','Consensus comparisons and guidance revisions','Forward estimates and analyst questions','Quantified statements and management tone','Actual results against prior quarterly targets'][factor]} · {filtered.filter(x=>x.a.parts[factor].available).length} scored · {filtered.filter(x=>!x.a.parts[factor].available).length} for follow-up. Follow-up items carry no points.</small>}
+   {factor>=0&&<small>{['Reported sales growth and next-quarter guidance','Consensus comparisons and guidance revisions','Forward estimates and analyst questions','Quantified statements and management tone','Actual results against prior quarterly targets'][factor]} · {list.filter(x=>x.a.parts[factor].available).length} scored · {list.filter(x=>!x.a.parts[factor].available).length} for follow-up. Follow-up items carry no points.</small>}
    {comparable&&<small>Same 41 points assessed for every row · Sales acceleration 20 · Analyst language 6 · Management 15</small>}
   <div className="cv-foot"><small aria-live="polite">{list.length} {list.length===1?'company':'companies'} · {list.filter(x=>x.a.hasVoice).length} with speakers · {held?list.filter(x=>x.mine).length+' held':'Holdings unavailable'} · Earned / assessed points · Unscored means no comparable input</small>
   <details><summary>How scoring works</summary>
@@ -343,7 +349,7 @@ export default function CallReview({market,rows,version,show,isNew}:{market:Book
      const scored=a.parts.slice(1).some(p=>p.available)||a.next!=null&&a.now!=null;
      const signal=factor===4?promiseSummary(a).category:a.related?.label??a.risks[0]??(a.direction>0?'Guide raised':a.promises.length?'Milestone':a.hasVoice?'Speakers':a.excerpts.length?'Excerpts':a.call?'Read PDF':'Results');
      return <tr key={r.t} data-leading={k<3&&sort===0&&!asc&&scored} data-open={focus===r.t} onClick={()=>focus===r.t?back():readCompany(r.t)}>
-     <td><button className="cv-ticker" aria-expanded={focus===r.t}><span style={{opacity:.6,fontWeight:400}}>{k+1}</span>{r.t}{mine&&<em>HELD</em>}{isNew(r)&&<em>NEW</em>}</button><small className="cv-sub" title={r.c}>{r.c}</small></td>
+     <td><button className="cv-ticker" aria-label={r.t+(focus===r.t?' · Close call review':' · Open call review')} aria-expanded={focus===r.t}><span style={{opacity:.6,fontWeight:400}}>{k+1}</span>{r.t}{mine&&<em>HELD</em>}{isNew(r)&&<em>NEW</em>}</button><small className="cv-sub" title={r.c}>{r.c}</small></td>
      <td className={factor>=0?"":"cv-visual"}>{factor>=0?<NumberCell a={a} i={factor}/>:<div className="cv-bar" aria-label={evidenceLabel(a)}>{a.parts.map((p,i)=><span key={i} style={{flex:p.points||0,display:p.points?undefined:"none"}} title={labels[i]+(p.available?' · '+p.points+' earned of '+p.available+' assessed':' · Unassessed')}><i style={{width:'100%',background:colors[i]}}/></span>)}<span style={{flex:100-a.earned,background:'transparent'}}/></div>}</td>
      <td title={evidenceLabel(a)}><b className="cv-total">{scored?a.earned+(a.coverage<100?' / '+a.coverage:' / 100'):'—'}</b><small>{scored?a.coverage===100?'Complete':(100-a.coverage)+' pts unknown':a.coverage?'Sales only':'Unscored'}</small></td>
      <td title={r.tier}><b>{r.pts}</b><small style={{fontSize:10}}>{r.tier}</small></td>

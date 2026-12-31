@@ -1,5 +1,5 @@
 'use client';
-import {ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
+import {EvidenceFinder,ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
 import {DeliveryReview} from './DeliveryReview';
 import {useEffect,useState} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
@@ -34,6 +34,18 @@ function PatternList({source}:{source?:BriefSource}){
  const evidence=rows.filter(x=>x.state&&x.state!=='risk');
  const ordered=['reported','plan','lead','outlook'].flatMap(state=>evidence.filter(x=>x.state===state));
  const risks=rows.filter(x=>x.state==='risk');
+ const [filter,choose]=useState('All');
+ // The main count assigns each pattern a single state. In the filters, a
+ // reported improvement can still have a risk or a future plan worth reading.
+ const all=[...ordered,...risks,...rows.filter(x=>!x.state)];
+ const groups=[
+  {name:'All',items:all},
+  {name:'Reported',items:ordered.filter(x=>x.state==='reported')},
+  {name:'Plans',items:ordered.filter(x=>x.state==='plan'||x.notes.some(n=>n.state==='plan'))},
+  {name:'Text leads',items:ordered.filter(x=>x.state==='lead'||x.state==='outlook')},
+  {name:'Risks',items:all.filter(x=>x.notes.some(n=>n.state==='risk'))},
+ ].filter(x=>x.items.length);
+ const current=groups.find(g=>g.name===filter)??groups[0];
  const assessed=!!source&&(source.scan.entries.length>0||source.scan.lines>0||!!source.notes);
  const url=source?.url??'';
  const label={reported:'Reported',plan:'Planned',risk:'Risk',lead:'Text lead',outlook:'Lead · verify'};
@@ -46,9 +58,16 @@ function PatternList({source}:{source?:BriefSource}){
     const n=rows.filter(x=>x.state===type).length;
     return n?[n+' '+(type==='risk'?'risk only':label[type].toLowerCase())]:[];
    }).join(' · ')}</div>}
-  <div className="cr-caption">Plans need confirmation. Risk alone adds no positive match. Select a pattern for supporting passages or the next check.</div>
+  {groups.length>1&&<div className="cr-filters" role="group" aria-label="Filter transformation evidence">
+   {groups.map(g=><button type="button" key={g.name} aria-pressed={g===current} onClick={()=>choose(g.name)}>{g.name} {g.items.length}</button>)}
+  </div>}
+  <div className="cr-caption" role="status">{current.name==='All'?'Each pattern counts once. Plans need confirmation. A reported change can also carry a risk.':
+    current.name==='Risks'?'Showing patterns with a risk, including risks alongside reported progress. Risks add no positive match.':
+    current.name==='Plans'?'Showing patterns with planned changes. Check for completion in the next disclosure.':
+    current.name==='Reported'?'Showing changes the company reported. Check whether they persist.':
+    'These passages suggest a change. Verify the wording and figures in the source.'}</div>
   <ul aria-label="Transformation patterns" className="cr-patterns">
-   {[...ordered,...risks,...rows.filter(x=>!x.state)].map(({name,i,hits,state,notes},position)=>{
+   {current.items.map(({name,i,hits,state,notes},position)=>{
     const check=i===3&&notes.some(n=>/automation|robotics/i.test(n.why))
       ?'Check commissioning dates, output per worker and the effect on unit costs.':nextStep[i];
     const milestones=[...new Set(hits.filter(hit=>hit.kind!=='Outlook').flatMap(hit=>hit.stages.map(n=>stages[n-1])).filter(Boolean))];
@@ -64,7 +83,7 @@ function PatternList({source}:{source?:BriefSource}){
       {!hits.length&&notes.length>0&&<div>See the linked pages below for management’s wording and the scope of each figure.</div>}
       {!state&&<div style={{paddingBottom:8}}><b>Verify next</b> · {check}</div>}
      </details>
-     {notes.map((n,k)=><div key={k} style={{marginBottom:6}}>
+     {notes.map((n,k)=><div key={k} className={n.state==='risk'?'cr-caution':undefined} style={{marginBottom:6}}>
        {n.state!==state&&<b>{label[n.state]} · </b>}{highlight(n.why)}{' '}
        <a href={pageUrl(url,n.page)} target="_blank" rel="noopener noreferrer">{docLabel(source!)} p. {n.page} ↗</a>
      </div>)}
@@ -251,6 +270,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      <PatternList key={'patterns:'+d.url} source={d}/>
      <section data-reading="sources" tabIndex={-1} aria-label="Source passages">
       <div className="cr-heading"><strong>Source passages</strong><a href={d.url} target="_blank" rel="noopener noreferrer">{docLabel(d)} · {sourceDay(d.day)} ↗</a></div>
+     <EvidenceFinder source={d} entries={entries} key={d.url}/>
      {earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
       <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
       <small>Compare the same period, business and units. These statements have no delivery credit.</small>

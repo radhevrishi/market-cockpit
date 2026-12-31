@@ -1,5 +1,6 @@
 import type {BriefSource} from '@/lib/call-brief';
-import {pageUrl} from './CallHighlights';
+import {useState} from 'react';
+import {highlight,line,type Entry,pageUrl} from './CallHighlights';
 
 export function ReadingGuide({voices}:{voices:boolean}){
  const jumps=[['overview','Overview'],...(voices?[['voices','Risks & outlook']]:[]),['patterns','Transformations'],['sources','Sources']];
@@ -19,7 +20,7 @@ export function isEquipmentReview(source:BriefSource){
   source.url==='https://nsearchives.nseindia.in/corporate/ACE_17112026145618_TRANSCRIPTQ2FY2027.pdf';
 }
 
-const ref=(source:BriefSource,page:number)=><a href={pageUrl(source.url,page)} target="_blank" rel="noopener noreferrer">Call p. {page} ↗</a>;
+const ref=(source:BriefSource,page:number)=><a href={pageUrl(source.url,page)} target="_blank" rel="noopener noreferrer">{source.kind==='TRANSCRIPT'?'Call':source.kind==='PRESENTATION'?'Presentation':'Results'} p. {page} ↗</a>;
 
 export function EquipmentContext({source}:{source:BriefSource}){
  return <section className="cr-context" aria-label="ACE reporting basis">
@@ -46,5 +47,32 @@ export function EquipmentOutlook({source}:{source:BriefSource}){
    <header><strong>What changed · Pricing</strong><span>Sorab Agarwal</span></header>
    Equipment price realizations rose about <b>7–8%</b> by late September. Deliveries at those prices started only in September. {ref(source,6)}
   </div>
+ </div>;
+}
+
+// Search only text that can be inspected here. An empty set of matches must
+// never imply the company did not discuss a topic elsewhere in the source.
+export function EvidenceFinder({source,entries}:{source:BriefSource;entries:Entry[]}){
+ const [query,search]=useState('');
+ const clean=(text:string)=>text.toLowerCase().replace(/(\d),(?=\d)/g,'$1').replace(/\s+/g,' ').trim();
+ const words=clean(query).split(' ').filter(Boolean);
+ const matches=(s:string)=>words.every(w=>clean(s).includes(w));
+ if(!source.notes&&!source.signals?.length&&!entries.length)return null;
+ const points=[
+  ...(source.notes?.points??[]).map(n=>({label:n.title,body:n.body,page:n.page})),
+  ...(source.signals??[]).map(n=>({label:n.state==='plan'?'Planned':n.state==='reported'?'Reported':'Risk',body:n.why,page:n.page})),
+ ];
+ const pages=words.length?points.filter((n,i)=>matches(n.label+' '+n.body)&&points.findIndex(x=>x.body===n.body&&x.page===n.page)===i):[];
+ const quotes=words.length?entries.filter(e=>matches([e.speaker,e.topic,e.kind,e.text].join(' '))):[];
+ return <div className="cr-finder" role="search" aria-label="Selected disclosure">
+  <label>Find in reviewed notes and retained passages
+   <input type="search" value={query} placeholder="Metric, amount, speaker or topic" onChange={e=>search(e.target.value)}/>
+  </label>
+  {query&&<button type="button" onClick={()=>search('')}>Clear search</button>}
+  {!!words.length&&<>
+   <div role="status" className="cr-caption">{pages.length+quotes.length?pages.length+' reviewed notes · '+quotes.length+' retained passages':'No match in the saved evidence. Check the original document for other mentions.'}</div>
+   {pages.map(n=><div className="cr-hit" key={n.page+'-'+n.body}><b>{n.label}</b> · {highlight(n.body)} {ref(source,n.page)}</div>)}
+   {quotes.map(e=>line(e))}
+  </>}
  </div>;
 }

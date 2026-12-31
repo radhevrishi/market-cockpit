@@ -157,7 +157,7 @@ async function run(){
   assert.deepEqual(await direct.evaluate(()=>window.rankingScopes),[t]);
   await direct.locator('[aria-label="Call views"]').getByText('Promises').click();
   await direct.locator('.cv-reader [aria-label="Commitments and outcomes"] b:visible').filter({hasText:'8.2%'}).waitFor();
-  await direct.getByRole('searchbox').fill('');
+  await direct.getByRole('searchbox',{name:'Search call reviews'}).fill('');
   await direct.locator('table .cv-ticker').nth(2).waitFor();
   assert.deepEqual(await direct.evaluate(()=>window.rankingScopes),[t,null]);
   console.log('Direct company ranking, missed target, Promises and clearing to full market passed');
@@ -182,6 +182,22 @@ async function run(){
    await panel.locator('[data-reading="'+target+'"]:focus').waitFor();
    assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
+  const filter=panel.getByRole('group',{name:'Filter transformation evidence'});
+  const items=panel.getByRole('list',{name:'Transformation patterns'}).getByRole('listitem');
+  for(const [name,count] of [['Reported',5],['Plans',4],['Risks',1],['All',15]]){
+   await filter.getByRole('button',{name:name+' '+count,exact:true}).click();
+   assert.equal(await items.count(),count);
+   if(name==='Risks')assert.match(await items.first().innerText(),/Steel prices/);
+  }
+  const sources=panel.getByRole('search',{name:'Selected disclosure'});
+  const find=sources.getByRole('searchbox');
+  await find.fill('2812');
+  await sources.getByText('Equipment segment margin reached 18.65%',{exact:true}).waitFor();
+  assert.equal(await sources.locator('a[href$="#page=4"]').count(),1);
+  await find.fill('nonexistent amount');
+  await sources.getByText(/No match in the saved evidence/).waitFor();
+  await sources.getByRole('button',{name:'Clear search'}).click();
+  assert.equal(await find.inputValue(),'');
   await ace.close();
   console.log('ACE mobile direct reader, nine patterns, distinct margins, exceptional profit, section jumps and evidence passed');
  }finally{await browser.close()}
