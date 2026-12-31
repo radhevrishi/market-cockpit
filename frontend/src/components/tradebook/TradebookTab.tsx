@@ -10,6 +10,7 @@ import { applyHoldingsDiff, growthPeriod, holdingsDiff, parseTradebookRows, reco
 import type { TradebookAnalytics } from '@/lib/tradebook/server';
 import { confirmedTradebookBatch } from '@/lib/tradebook/upload-recovery';
 import { C, inr, pct, tone, Card, Kpi, th, thL, td, tdL } from './tb-ui';
+import {AnnualReturns} from './AnnualReturns';
 import { StockAnalytics, SortTable } from './StockAnalytics';
 
 type H = { symbol: string; entryPrice: number; quantity: number; weight: number; addedAt: string; notes?: string };
@@ -173,7 +174,7 @@ function ReturnsTable({ rows, title }: { rows: TradebookAnalytics['byFy']; title
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead><tr><th style={thL}>{title}</th><th style={th}>Value at start</th><th style={th}>Bought</th><th style={th}>Sold</th><th style={th}>Value at end</th><th style={th} title="Estimated cash dividends received in the period (in the gain and the XIRR)">Dividends</th><th style={th}>Gain</th><th style={th} title="Money-weighted return of the period (Modified Dietz) — not annualised">Return</th><th style={th} title="Money-weighted rate (XIRR). A year or longer: per year. A part year (marked 'period'): the rate for that part only, not stretched to a year.">XIRR</th><th style={th} title="The same money in Nifty Smallcap 100 on the same days, on the same basis">Nifty Smallcap 100</th><th style={th}>Beat index by</th></tr></thead>
+        <thead><tr><th style={thL}>{title}</th><th style={th}>Value at start</th><th style={th}>Bought</th><th style={th}>Sold</th><th style={th}>Value at end</th><th style={th} title="Estimated cash dividends received in the period (in the gain and the XIRR)">Dividends</th><th style={th}>Gain</th><th style={th} title="Money-weighted return of the period (Modified Dietz) — not annualised">Period return</th><th style={th} title="Money-weighted rate (XIRR). A year or longer: per year. A part year (marked 'period'): the rate for that part only, not stretched to a year.">XIRR</th><th style={th} title="The same money in Nifty Smallcap 100 on the same days, on the same basis">Index XIRR</th><th style={th}>XIRR vs index</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const diff = r.xirr != null && r.bench?.xirr != null ? r.xirr - r.bench.xirr : null;
@@ -229,27 +230,48 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const [applied, setApplied] = useState<{ changes: HoldingChange[]; before: H[]; version: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);
+  const requestId = useRef(0);
+  const [needsRefresh,setNeedsRefresh]=useState(false);
 
   const load = useCallback(async (force = false) => {
+    const id=++requestId.current;
     setBusy(force ? 'Recomputing with fresh prices… (about a minute)' : 'Loading your last result…'); setErr(null);
     try {
+      const read=async (force:boolean)=>{
       const r = await fetch(`/api/v1/tradebook?analytics=1${force ? '&force=1' : ''}`, { signal: AbortSignal.timeout(280_000) });
       const j = await r.json();
-      if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+      if (!r.ok||!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+      return j;
+      };
+      let j=await read(force);
+      if(id!==requestId.current)return null;
+      if(!force&&(j.stale||j.outdated)){
+        setBusy('Saved trades found. Updating prices and yearly returns…');
+        setNeedsRefresh(true);
+        j=await read(true);
+        if(id!==requestId.current)return null;
+      }
+      setNeedsRefresh(!!(j.stale||j.outdated));
       setData(j); setFiles(j.files || []);
       return j as TradebookAnalytics & { stale?: boolean; outdated?: boolean };
-    } catch (e: any) { setErr(String(e?.message || e)); return null; } finally { setBusy(null); }
+    } catch (e: any) {
+      if(id===requestId.current){
+        setNeedsRefresh(true);
+        setErr('Valuation unavailable. Retry the calculation without uploading the file again. '+String(e?.message||e).slice(0,120));
+      }
+      return null;
+    } finally { if(id===requestId.current)setBusy(null); }
   }, []);
 
   useEffect(() => {
     let active = true;
     (async () => {
       const r = await fetch('/api/v1/tradebook', { signal: AbortSignal.timeout(30_000) }).then((x) => x.json()).catch(() => null);
-      if (!active || uploading.current) return;
+      if (!active || uploading.current||requestId.current>0) return;
+      if(!r?.ok){setErr('Could not load saved tradebooks. Retry to check your history.');setNeedsRefresh(true);return;}
       if (r?.files) setFiles(r.files);
       if (r?.files?.length) {
-        const result = await load();
-        if (active && !uploading.current && result?.outdated) void load(true);
+        await load();
       }
     })();
     return () => { active = false; };
@@ -280,6 +302,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
   const onFiles = useCallback(async (list: File[]) => {
     if (!list.length || uploading.current) return;
     uploading.current = true;
+    requestId.current++;
     setErr(null); setLog([]); setUploadSaved(false);
     setBusy('Reading tradebook files…');
     let total = 0;
@@ -325,18 +348,22 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           total += added;
           const tradeCount = `${p.trades.length} ${p.trades.length === 1 ? 'trade' : 'trades'}`;
           const priorCount = p.trades.length - added;
-          setLog((l) => [...l, duplicate ? `${file.name} · Already uploaded.` : `${file.name} · ${tradeCount}, ${added} new${priorCount ? ` (${priorCount} already stored)` : ''}.`]);
+          setLog((l) => [...l, duplicate ?`${file.name} · Already uploaded. 0 new trades.` : `${file.name} · ${tradeCount}, ${added} new${priorCount ? ` (${priorCount} already stored)` : ''}.`]);
         } catch (e: unknown) {
           const message = e instanceof Error ? e.message : String(e);
           setLog((l) => [...l, `${file.name} · ${message.slice(0, 180)}`]);
         }
       }
-      if (confirmedFile) { setUploadSaved(true); await load(total > 0); }
+      if (confirmedFile) {
+        setUploadSaved(true);
+        if(total>0)setData(old=>old?{...old,stale:true}:null);
+        await load(total>0||!!data?.priceCoverage?.incompleteSymbols?.length);
+      }
     } finally {
       uploading.current = false;
       setBusy(null);
     }
-  }, [load]);
+  }, [load,data?.priceCoverage?.incompleteSymbols?.length]);
   // zzz1485 — a tradebook dropped on any page is read here
   useEffect(() => { const on = () => { const f = takeDrop('zerodha'); if (f) void onFiles(f); }; on(); window.addEventListener(DROP_EVENT, on); return () => window.removeEventListener(DROP_EVENT, on); }, [onFiles]);
 
@@ -363,7 +390,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
 
   return (
     <div data-testid="tradebook-tab">
-      <Card title="📒 Tradebook — upload your Zerodha equity tradebooks" right={data && <button onClick={() => load(true)} disabled={!!busy} style={{ fontSize: 11.5, padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.mute, cursor: 'pointer' }}>↻ Recompute with latest prices</button>}>
+      <Card title="📒 Tradebook — upload your Zerodha equity tradebooks" right={(data||needsRefresh) && <button onClick={() => load(true)} disabled={!!busy} style={{ fontSize: 11.5, padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.mute, cursor: 'pointer' }}>{needsRefresh?'Retry valuation':'↻ Recompute with latest prices'}</button>}>
         {data && (
           <div style={{ fontSize: 11.5, color: data.stale || data.outdated ? C.amber : C.dim, marginBottom: 8 }}>
             {calculationsReady
@@ -375,9 +402,10 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv" multiple disabled={!!busy} hidden onChange={(e) => { const picked = Array.from(e.target.files || []); e.currentTarget.value = ''; void onFiles(picked); }} />
           <button type="button" disabled={!!busy} onClick={() => fileInput.current?.click()} style={{ padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.txt, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Choose tradebook files</button>
           <p>Console → Reports → Tradebook → Equity. One file per year is fine.</p>
-          Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. Historical uploads update trade history only, not current holdings. Use the Zerodha connection for holdings.
+          <details><summary style={{cursor:'pointer'}}>How repeat uploads work</summary>Upload all years once. After that, re-download and upload just this year's file whenever you trade — trades already stored are recognised (by exchange, date, trade and order number) and only the new ones are added; earlier years stay as they are. Historical uploads update trade history only, not current holdings. Use the Zerodha connection for holdings.</details>
         </div>
-        {uploadSaved && <p role="status" style={{ color: C.mute, fontSize: 12.5 }}>Tradebook file confirmed. Historical valuation loads separately.</p>}
+        {data?.refreshWarning && <p role="status" style={{color:C.amber}}>{data.refreshWarning}</p>}
+        {uploadSaved && <p role="status" style={{ color: C.mute, fontSize: 12.5 }}>Tradebook file confirmed. {busy?'Updating returns…':needsRefresh?'Valuation still needs a refresh.':'Historical trades only. Live holdings are unchanged.'}</p>}
         {calculationsReady && data?.priceCoverage && (data.priceCoverage.incompleteSymbols.length > 0 || data.priceCoverage.missingIndexDates > 0) && (
           <div style={{ color: C.amber, marginTop: 10, fontSize: 12.5 }}>
             <b>Historical valuation coverage</b>
@@ -385,6 +413,10 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
             {data.priceCoverage.missingIndexDates > 0 && <div>Benchmark closes are missing on {data.priceCoverage.missingIndexDates} trade dates.</div>}
           </div>
         )}
+        {calculationsReady&&!!data.priceCoverage?.repairedSymbols?.length&&<details style={{fontSize:12,marginTop:8}}>
+          <summary style={{cursor:'pointer'}}>Recovered historical prices · {data.priceCoverage.repairedSymbols.length} instruments</summary>
+          {data.priceCoverage.repairedSymbols.join(', ')}
+        </details>}
         {busy && <div role="status" style={{ marginTop: 10, color: C.blue, fontSize: 12.5 }}>{busy}</div>}
         {err && <div role="alert" style={{ marginTop: 10, color: C.red, fontSize: 12.5 }}>{err}</div>}
         <div aria-live="polite">{log.length > 0 && <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.mute }}>{log.map((x, i) => <li key={i}>{x}</li>)}</ul>}</div>
@@ -414,7 +446,7 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
             <Kpi label="UNREALISED" value={inr(s.unrealized)} color={tone(s.unrealized)} sub={s.pricedCost > 0 && s.unrealized !== null ? `${pct(s.unrealized / s.pricedCost)} on priced cost` : undefined} />
             <Kpi label="REALISED (all years)" value={inr(s.realized)} color={tone(s.realized)} sub="before charges and tax" />
             <Kpi label="XIRR — OVERALL" value={pct(s.xirrAll)} color={tone(s.xirrAll)} sub={`${s.xirrAllAnnualised ? 'Annualised' : 'Period rate'} · Nifty Smallcap 100 ${pct(s.benchXirrAll)}`} />
-            <Kpi label={`${data.priceDate?.slice(0, 4) ?? 'YEAR'} SO FAR`} value={pct(s.xirrYtd)} color={tone(s.xirrYtd)} sub={`this fiscal year so far: ${pct(s.xirrFytd)} · money-weighted, not stretched to a year`} />
+            <Kpi label={`${data.priceDate?.slice(0, 4) ?? 'YEAR'} · XIRR (PERIOD)`} value={pct(s.xirrYtd)} color={tone(s.xirrYtd)} sub={`Fiscal year ${pct(s.xirrFytd)} · money-weighted`} />
             <Kpi label="DIVIDENDS (estimated)" value={inr(s.dividends)} sub={`${data.tradeCount.toLocaleString('en-IN')} trades · ${data.firstDate} → ${data.lastDate}`} />
           </div>
           <div style={{ display: 'flex', gap: 4, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -425,12 +457,14 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
 
           {sub === 'performance' && (
             <>
+              <AnnualReturns fy={data.byFy} cy={data.byYear}/>
               <Card title="Portfolio value and price returns" right={<span style={{ fontSize: 11, color: C.dim }}>Cash flows matched to the index. Period tables include estimated dividends.</span>}>
                 <GrowthChart pts={data.growth} />
               </Card>
               <Card title="Trailing returns"><ReturnsTable rows={data.trailing} title="Period" /></Card>
+              <details><summary style={{cursor:'pointer',paddingBlock:10}}>Yearly cash flows, holdings and benchmark detail</summary>
               <Card title="Returns by fiscal year (April – March)"><ReturnsTable rows={data.byFy} title="Fiscal year" /></Card>
-              <Card title="Returns by calendar year"><ReturnsTable rows={data.byYear} title="Year" /></Card>
+              <Card title="Returns by calendar year"><ReturnsTable rows={data.byYear} title="Year" /></Card></details>
             </>
           )}
 
@@ -533,10 +567,10 @@ export default function TradebookTab({ holdings, portfolioVersion, onApply, port
           )}
         </>
       )}
-      {files.length > 0 && (!s || sub === 'files') && (
+      {!busy && files.length > 0 && (!s || sub === 'files') && (
               <Card title={`Uploaded files — ${files.length}`} right={<button onClick={async () => { if (!window.confirm('Permanently remove every uploaded trade and its file history?')) return; try { const response=await fetch('/api/v1/tradebook?confirm=1', { method: 'DELETE' }); const result=await response.json().catch(()=>null); if(!response.ok||result?.ok!==true)throw Error('Tradebook deletion not confirmed; existing view retained.'); setData(null); setFiles([]); } catch(e) { setErr(e instanceof Error?e.message:'Tradebook deletion not confirmed.'); } }} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 6, border: `1px solid ${C.red}`, color: C.red, background: 'transparent', cursor: 'pointer' }}>Forget all trades</button>}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={thL}>File</th><th style={th}>From</th><th style={th}>To</th><th style={th}>Trades</th><th style={th}>New</th><th style={th}>Uploaded</th></tr></thead>
-                  <tbody>{files.map((f) => <tr key={f.hash}><td style={tdL}>{f.name}</td><td style={td}>{f.from}</td><td style={td}>{f.to}</td><td style={td}>{f.rows}</td><td style={td}>{f.added}</td><td style={td}>{f.at.slice(0, 10)}</td></tr>)}</tbody></table>
+                <div style={{overflowX:"auto"}}><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={thL}>File</th><th style={th}>From</th><th style={th}>To</th><th style={th}>Trades</th><th style={th}>New</th><th style={th}>Uploaded</th></tr></thead>
+                  <tbody>{files.map((f) => <tr key={f.hash}><td style={tdL}>{f.name}</td><td style={td}>{f.from}</td><td style={td}>{f.to}</td><td style={td}>{f.rows}</td><td style={td}>{f.added}</td><td style={td}>{f.at.slice(0, 10)}</td></tr>)}</tbody></table></div>
               </Card>
       )}
     </div>
