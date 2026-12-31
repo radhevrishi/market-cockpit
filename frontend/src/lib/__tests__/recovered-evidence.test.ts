@@ -53,7 +53,7 @@ test('annual targets, operating data and questions do not masquerade as quarterl
  ]}],[{day,text:'Capacity utilisation · 50%',url}],fd);
  assert.equal(items.length,3);
  assert.deepEqual(items.map(x=>promiseStatus(x,fd).label).sort(),['Annual outlook','Check source','Operating milestone']);
- const row={q:'Q2 FY27',fd,sg:35} as BookRow;
+ const row={q:'Q2 FY27',fd,sg:35,salesBasis:'consolidated',url:'https://example.org/result.pdf'} as BookRow;
  const text='Q2 FY27 consolidated revenue growth of 25% YoY';
  const due=reviewCall(row,'IN',[],[],[{day,text,url}]);
  assert.equal(due.parts[4].points,10);
