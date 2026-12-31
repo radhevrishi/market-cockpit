@@ -1,4 +1,7 @@
 'use client';
+import { baskets } from '@/lib/ask-themes';
+import { loadCustomThemes } from '@/lib/critical-themes';
+
 import { useEffect, useRef, useState } from 'react';
 import { questions, category, validTicker } from '@/lib/portal-ask';
 import { readBook } from './charts/useBookWatchlistSync';
@@ -6,7 +9,24 @@ import { AddToWatchlist, useWatchlistStore } from './charts/WatchlistPanel';
 import type { Context } from './useAskScope';
 import styles from './AskPortal.module.css';
 
+import { SCREENS_KEY } from '@/lib/screener/filters';
+import ResearchAnswer from './ResearchAnswer';
+import { sourceName } from '@/lib/ask-report';
+function savedScreens() {
+  try {
+    return JSON.parse(localStorage.getItem(SCREENS_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
 type Result = {
+  themeName?: string;
+  themeId?: string;
+  discovery?: boolean;
+  themeHits?: number;
+  coverage?: { name: string; count: number }[];
+  universe?: number;
+  screenNames?: string[][];
   q: string;
   market: Context['market'];
   scope: string;
@@ -35,6 +55,23 @@ type Result = {
 const link = (url: string) =>
   /^https?:\/\//i.test(url || '') ? url : undefined;
 const labels: Record<string, string> = {
+  ema50Side: 'vs EMA 50',
+  ema200Side: 'vs EMA 200',
+  ema50: '50-day EMA',
+  ema200: '200-day EMA',
+  business: 'Business',
+  buy: 'Buy score',
+  volume: 'Volume score',
+  perf1W: '1W %',
+  perf1M: '1M %',
+  perf3M: '3M %',
+  avgValue: 'Avg traded value',
+  industryRank: 'Industry rank',
+  chg: 'Today %',
+  roceTTM: 'TTM ROCE %',
+  pxAt: 'Price date',
+  volumeAt: 'Volume date',
+  screenCount: 'Screen matches',
   sec: 'Sector',
   ind: 'Industry',
   mc: 'Market cap',
@@ -115,16 +152,29 @@ export default function AskResearch({
 }) {
   const [wl, update, wlError] = useWatchlistStore();
   const [market, setMarket] = useState(context.market);
+  const [theme, setTheme] = useState(context.theme || 'auto');
+  const customThemes = loadCustomThemes(market)
+    .filter((t) => Array.isArray(t.leaders))
+    .map((t) => ({
+      id: 'custom:' + t.id,
+      name: t.name,
+      members: t.leaders.map((l) => l.ticker),
+    }));
+  const options = baskets(market, customThemes);
   const [scope, setScope] = useState(
-    context.symbols
-      ? 'Screen'
-      : context.selected
-        ? 'Company'
-        : /portfolio|holding/.test(path)
-          ? 'Portfolio'
-          : /watchlist/.test(path)
-            ? 'Watchlist'
-            : 'Market',
+    context.theme
+      ? 'Market'
+      : path === '/command-center'
+        ? 'All screens'
+        : context.symbols
+          ? 'Screen'
+          : context.selected
+            ? 'Company'
+            : /portfolio|holding/.test(path)
+              ? 'Portfolio'
+              : /watchlist/.test(path)
+                ? 'Watchlist'
+                : 'All screens',
   );
   const [group, setGroup] = useState(category(path)),
     [query, setQuery] = useState(''),
@@ -191,7 +241,9 @@ export default function AskResearch({
                 .map((x) => x.split(':').pop() || '')
             : watch;
   const symbols =
-    scope === 'Market' ? null : [...new Set(input.filter(Boolean))];
+    scope === 'Market' || scope === 'All screens'
+      ? null
+      : [...new Set(input.filter(Boolean))];
   const [last, setLast] = useState<string[] | null>(null);
   function reset() {
     setArchived(undefined);
@@ -231,7 +283,20 @@ export default function AskResearch({
       const res = await fetch('/api/v1/portal-ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ market, q, previous, offset, symbols: list }),
+        body: JSON.stringify({
+          market,
+          q,
+          previous,
+          offset,
+          symbols: list,
+          theme: previous && result?.themeId ? result.themeId : theme,
+          customThemes,
+          allScreens: scope === 'All screens' && list === null,
+          saved:
+            scope === 'All screens' && list === null
+              ? savedScreens()
+              : undefined,
+        }),
         signal: ctl.signal,
       });
       const data = await res.json();
@@ -242,7 +307,11 @@ export default function AskResearch({
       setLast(list);
       setQuery('');
     } catch (e) {
-      if (!ctl.signal.aborted) setQuery(q);
+      if (!ctl.signal.aborted) {
+        if (result) setTrail((t) => [...t.slice(-9), { result, last }]);
+        setResult(undefined);
+        setQuery(q);
+      }
       if (!ctl.signal.aborted)
         setError(
           e instanceof SyntaxError
@@ -300,7 +369,8 @@ export default function AskResearch({
             value={market}
             onChange={(e) => {
               setMarket(e.target.value as Context['market']);
-              setScope('Market');
+              setTheme('auto');
+              setScope('All screens');
               reset();
             }}
           >
@@ -321,6 +391,7 @@ export default function AskResearch({
             {market === context.market && context.selected && (
               <option value="Company">{context.selected}</option>
             )}
+            <option value="All screens">All Command Center screeners</option>
             <option value="Market">Market snapshot</option>
             <option value="Portfolio">My portfolio</option>
             <option value="Watchlist">All watchlists</option>
@@ -340,6 +411,22 @@ export default function AskResearch({
             Questions
           </button>
         </div>
+        <select
+          aria-label="Theme membership"
+          value={theme}
+          onChange={(e) => {
+            setTheme(e.target.value);
+            reset();
+          }}
+        >
+          <option value="auto">Auto · match Themes tab</option>
+          <option value="discover">Discover outside themes</option>
+          {options.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name} · {t.members.length}
+            </option>
+          ))}
+        </select>
         {scope === 'Paste' && (
           <input
             aria-label="Ticker symbols"
@@ -357,7 +444,9 @@ export default function AskResearch({
               ' symbols · ' +
               symbols.slice(0, 5).join(', ') +
               (symbols.length > 5 ? '…' : '')
-            : 'All snapshot rows screened · ranked shortlist'}{' '}
+            : scope === 'All screens'
+              ? 'All basic screens, RS, support and saved filters · unique symbols'
+              : 'All snapshot rows screened · ranked shortlist'}{' '}
           · Up to 32 per AI request
         </small>
         <form
@@ -509,31 +598,44 @@ export default function AskResearch({
             {r.market} · {r.time.slice(0, 16)} UTC
           </small>
           <h3>{r.q}</h3>
+          {!r.themeName && !r.discovery && (
+            <small>General research · no theme membership filter</small>
+          )}
+          {r.themeName && (
+            <p>
+              Theme · {r.themeName} · {r.themeHits} in scope
+            </p>
+          )}
+          {r.discovery && <p>Exploratory research · may include non-members</p>}
           <small>
             Snapshot {r.at.slice(0, 10)} · {r.matched}/{r.requested} symbols
             found · AI reviewed {r.offset + 1}–{r.offset + r.facts.length} of{' '}
             {r.total} candidates. {r.index ? '' : 'Filing index unavailable.'}
           </small>
-          <p className={styles.answer}>
-            {r.answer.split(/(\[[A-Z0-9.&_-]+\])/g).map((part, i) =>
-              i % 2 && r.facts.some((x) => x.t === part.slice(1, -1)) ? (
-                <a
-                  key={i}
-                  href={
-                    '/command-center?market=' +
-                    r.market +
-                    '&symbol=' +
-                    encodeURIComponent(part.slice(1, -1))
-                  }
-                  onClick={close}
-                >
-                  {part}
-                </a>
-              ) : (
-                part
-              ),
-            )}
-          </p>
+          <div className={styles.coverage}>
+            {r.coverage ? (
+              <details>
+                <summary>
+                  {r.coverage.length} screens · {r.matched} unique stocks from{' '}
+                  {r.universe} stocks
+                </summary>
+                <p>
+                  Snapshot rules before optional display filters. Separate
+                  research feeds, portfolios and watchlists are excluded.
+                </p>
+                {r.coverage.map((v, i) => (
+                  <div key={i}>
+                    {v.name} · {v.count}
+                  </div>
+                ))}
+              </details>
+            ) : null}
+            <small>
+              {r.sources.length} filing excerpts · {r.urls.length} web
+              references · Snapshot prices
+            </small>
+          </div>
+          <ResearchAnswer report={r} close={close} />
           <div className={styles.row}>
             {!archived && r.offset + r.facts.length < r.total && (
               <button
@@ -642,6 +744,8 @@ export default function AskResearch({
                       </thead>
                       <tbody>
                         {[
+                          'ema50Side',
+                          'ema200Side',
                           'pe',
                           'revQYoY',
                           'epsQYoY',
@@ -699,7 +803,7 @@ export default function AskResearch({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {url}
+              {sourceName(url)} ↗
             </a>
           ))}
           {r.sources.map((d) => (
