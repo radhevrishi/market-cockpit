@@ -4,7 +4,7 @@ import {matchesSource} from '@/lib/call-source';
 import {scanCall,type IssuerBrief} from '@/lib/call-brief';
 import {listItem} from '@/lib/results-book';
 import {getDoc} from '@/lib/guidance-docs-store';
-import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,ledgerCalls,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
+import {callIssuer,archiveSymbols,validDay,archivedCall,manifestCall,activeLedger,distinctCalls,inResultWindow,pdfAliases,recoveryKeys,type CallSource} from '@/lib/call-discovery';
 import {documentQuality,usefulScan,retainedText,retainedScans,scanStoredText,type Recovered} from '@/lib/call-retained';
 import {verifiedCallSources,verifiedEvidence,isCallNotice,reviewedNotes,reviewedSignals,verifiedDay,relatedDisclosure,reviewedFiling,reviewedLedger} from '@/lib/verified-call-sources';
 import {CONCALL_FEED_KEY,CONCALL_FEED_LASTGOOD_KEY} from '@/lib/concall-feed';
@@ -14,8 +14,8 @@ import {hasSiteSession} from '@/lib/site-session';
 import {kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
-import type {CompanyLedger} from "@/lib/thesis/evidence-ledger";
-import {deriveGuidanceLedger} from "@/lib/thesis/guidance-ledger";
+import {ledgers} from '@/lib/call-ledger-reader';
+
 import {reviewCall,type Commitment,type Document} from '@/lib/call-review';
 import {filingPdf,readVoice,transcriptLines,exchangePdf,type Annual} from '@/lib/call-evidence';
 import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
@@ -26,50 +26,7 @@ export const dynamic='force-dynamic';
 export const maxDuration=120;
 
 type CallBook={market:BookMarket;rows:{t:string}[]};
-const ledgerKey=(t:string)=>'evidence:ledger:v1:'+t;
 const issuer=(m:BookMarket,t:string)=>callIssuer(m,t);
-async function ledgers(book:CallBook,today:string,warning:Set<string>,records?:Map<string,Commitment[]>){
- const entries:CallSource[]=[],market=book.market;
- const candidates=[...new Set(book.rows.flatMap(r=>[issuer(market,r.t),symbolKey(r.t)]).filter(Boolean))];
- const have=candidates.length>1&&kvBackend()==='pg'?await kvExistsMany(candidates.map(ledgerKey)).catch(()=>null):null;
- const ids=candidates.filter((_,i)=>!have||have[i]);
- const loaded=new Set<string>();
- // Overlap one PG read with projecting the previous batch. Consume in
- // original order so that aliases retain deterministic precedence.
- const read=(i:number)=>kvMGet<CompanyLedger>(ids.slice(i,i+32).map(ledgerKey)).catch(()=>{warning.add('Company filing history unavailable.');return []});
- let next=ids.length?read(0):undefined;
- for(let i=0;i<ids.length;i+=32){
-  const batch=ids.slice(i,i+32);
-  const values=await (next??read(i));
-  next=i+32<ids.length&&kvBackend()==='pg'?read(i+32):undefined;
-  values.forEach((ledger,j)=>{
-   const key=issuer(market,batch[j]);
-   if(!ledger||ledger.market!==market||issuer(market,ledger.ticker)!==key||loaded.has(key))return;
-   try{
-    const calls=ledgerCalls(market,key,ledger,today);
-    entries.push(...calls);loaded.add(key);
-    if(!records)return;
-    const items:Commitment[]=[];
-    for(const entry of deriveGuidanceLedger(activeLedger(ledger))){
-     for(const step of entry.history){
-      const day=step.source.publication_date?.slice(0,10),url=step.source.source_url;
-      if(!day||!validDay(day)||day>today||!url||!step.value||!/^https?:\/\//i.test(url))continue;
-      if(market==='IN'&&pdfAliases(filingPdf(url)||url).some(isCallNotice))continue;
-      const month=calls.find(c=>c.filedAt.length===7&&pdfAliases(c.url).includes(filingPdf(url)||url));
-      if(month)continue; // a placeholder first of a month is not an observation date
-      const record={day,text:entry.label+' · '+step.value.slice(0,190),url,
-       quote:step.source.quote?.trim().slice(0,450)||undefined,period:entry.target_period||undefined};
-      items.push(record);
-     }
-    }
-    if(items.length)records.set(key,items);
-   }catch{warning.add('Some earlier company records were unreadable.');}
-  });
-  await yieldToServer();
- }
- return entries;
-}
-
 type Filing={symbol:string;day:string;url:string;title:string;detail:string};
 type FeedRow={symbol:string;subject:string;detail?:string;company_name?:string;filing_datetime:string;attachment_urls:string[]};
 // Cache only public exchange pointers, never results, account data or raw feed blobs.
@@ -138,7 +95,7 @@ async function sources(book:CallBook,warning:Set<string>,records?:Map<string,Com
  const wanted=new Set(book.rows.map(r=>issuer(market,r.t)));
  const [index,history,files]=await Promise.all([
   measured('index',kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null),timing),
-  measured('ledgers',ledgers(book,today,warning,records),timing),
+  measured('ledgers',ledgers(book,today,warning,records,{timing}),timing),
   measured('filings',exchangeCalls(book,today,warning),timing)
  ]);
  if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');

@@ -309,6 +309,10 @@ export async function resultsBookJob(): Promise<{ ok: boolean; status: number; e
   if (process.uptime() < 90) return { ok: true, status: 200, error: 'server just started' };
   const out: PassResult[] = [];
   for (const m of ['IN', 'US'] as const) out.push(await runBookPass(m));
+  const ready=MEM.IN.answer;
+  if(ready&&out[0].results>0){
+    void import('./call-ledger-reader').then(m=>m.warmLedgerSummaries(ready)).catch(()=>{});
+  }
   if (out.some((r) => r.changes || r.benchWritten || r.unread)) console.log('[results-book]', JSON.stringify(out));
   return { ok: out.every((r) => r.results > 0), status: 200, error: out.some((r) => !r.results) ? 'no graded results could be read' : null };
 }

@@ -43,10 +43,12 @@ export function loadRank(market:BookMarket,version:string,url:string){
   if(data?.market!==market||!Array.isArray(data.rows)||!Array.isArray(data.warnings)||
     !data.rows.every(r=>typeof r?.t==='string'&&Array.isArray(r.parts)&&r.parts.length===5&&r.parts.every(p=>Number.isFinite(p?.points)&&Number.isFinite(p.available)&&p.points>=0&&p.points<=p.available&&Array.isArray(p.notes))&&Array.isArray(r.risks)&&Array.isArray(r.links)))throw Error('Invalid ranking');
   if(data.version!==version)throw new ResultChanged();
-  if(res.headers?.get('X-Call-Cache')==='refreshing')return {...data,refreshing:true};
-  if(epoch===generation[market]&&!data.warnings.length){
+  // A fast stale response can finish before the reader mounts. Bridge
+  // that handoff, expiring before its first scheduled refresh at 4s.
+  if(res.headers?.get('X-Call-Cache')==='refreshing')data.refreshing=true;
+  if(epoch===generation[market]&&(data.refreshing||!data.warnings.length)){
    cache.delete(key);
-   cache.set(key,{data,expires:Date.now()+180000});
+   cache.set(key,{data,expires:Date.now()+(data.refreshing?2000:180000)});
    while(cache.size>4)cache.delete(cache.keys().next().value!);
   }
   return data;
