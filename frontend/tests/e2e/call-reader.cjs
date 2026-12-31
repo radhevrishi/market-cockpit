@@ -5,7 +5,7 @@ const {build}=require('esbuild');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {require:load}=require('tsx/cjs/api');
-const {verifiedEvidence,verifiedCallSources,reviewedNotes}=load('../../src/lib/verified-call-sources.ts',__filename);
+const {verifiedEvidence,verifiedCallSources,reviewedNotes,reviewedSignals,reviewedLedger}=load('../../src/lib/verified-call-sources.ts',__filename);
 const {reviewCall}=load('../../src/lib/call-review.ts',__filename);
 const {rowFromIndia,listItem}=load('../../src/lib/results-book.ts',__filename);
 const {patterns}=load('../../src/lib/patterns.ts',__filename);
@@ -22,7 +22,7 @@ function fixture(){
   const {scan,voice}=verifiedEvidence(ticker,day,url);
   const notes=reviewedNotes(ticker,day,url);
   if(ticker==='KMEW')assert(notes?.points.length>=3,'KMEW requires reviewed, sourced notes');
-  const doc={day,url,kind:'TRANSCRIPT',scan,notes,canRead:false,excerptOnly:false};
+  const doc={day,url,kind:'TRANSCRIPT',scan,notes,signals:reviewedSignals(ticker,day,url),canRead:false,excerptOnly:false};
   const row=rowFromIndia({ticker,company,quarter:'Q2 FY27',filing_date,
    ...(ticker==='MENONBE'?{sales_yoy_pct:55.6,net_profit_yoy_pct:114.3}:{})},'STRONG',filing_date);
   const result=listItem({...row,miss:[],pts:74,ph:'READY'});
@@ -47,7 +47,10 @@ async function run(){
     export async function reviewGet(input){
      const u=new URL(input,'https://reader.invalid'),q=u.searchParams;
      if(u.pathname!=='/api/v1/results-calls'||q.get('market')!=='IN')throw Error('Unexpected request');
-     const body=q.has('history')?{history:[]}:q.has('brief')?window.data.briefs[q.get('ticker')]:window.data.ranking;
+     if(!q.has('history')&&!q.has('brief'))(window.rankingScopes??=[]).push(q.get('ticker'));
+     const ranking=window.data.ranking;
+     const body=q.has('history')?{history:[]}:q.has('brief')?window.data.briefs[q.get('ticker')]:
+       q.has('ticker')?{...ranking,rows:ranking.rows.filter(row=>row.t===q.get('ticker'))}:ranking;
      return Response.json(body);
     }`}));
   }}]
@@ -137,6 +140,28 @@ async function run(){
    console.log(width,'passed',order.join(' → '),'→ previous → ranking, reviewed notes and source pages, attribution, 15 patterns');
    await page.close();
   }
+  const direct=await browser.newPage({offline:true});
+  direct.setDefaultTimeout(7500);
+  await direct.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+  await direct.goto('https://reader.invalid/watchlists?tab=conviction&view=calls&ticker=LUMAXIND');
+  const t='LUMAXIND',fd='2026-10-26',q='Q2 FY27';
+  const ledger=reviewedLedger(t,fd,q);
+  const row=rowFromIndia({ticker:t,company:'Lumax Industries',quarter:q,filing_date:fd},'STRONG',fd);
+  const r=listItem({...row,miss:[],pts:50,ph:'READY'});
+  data.ranking.rows.push(reviewCall(row,'IN',[],[],[],ledger));
+  data.rows.push(r);
+  data.briefs[t]={market:'IN',ticker:t,warnings:[],result:r,ledger,documents:[]};
+  await direct.evaluate(x=>{window.data=x},data);
+  await direct.addScriptTag({content:bundle.outputFiles[0].text});
+  await direct.locator('.cv-reader [aria-label="Commitments and outcomes"]').getByText('Below target').waitFor();
+  assert.deepEqual(await direct.evaluate(()=>window.rankingScopes),[t]);
+  await direct.locator('[aria-label="Call views"]').getByText('Promises').click();
+  await direct.locator('.cv-reader [aria-label="Commitments and outcomes"] b:visible').filter({hasText:'8.2%'}).waitFor();
+  await direct.getByRole('searchbox').fill('');
+  await direct.locator('table .cv-ticker').nth(2).waitFor();
+  assert.deepEqual(await direct.evaluate(()=>window.rankingScopes),[t,null]);
+  console.log('Direct company ranking, missed target, Promises and clearing to full market passed');
+  await direct.close();
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
