@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
@@ -5,7 +6,7 @@ import {kvGet,kvMGet,kvSet} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
 import {reviewCall,type Document} from '@/lib/call-review';
-import {readVoice,transcriptLines,exchangePdf,type Voice,type Annual} from '@/lib/call-evidence';
+import {filingPdf,readVoice,transcriptLines,exchangePdf,type Voice,type Annual} from '@/lib/call-evidence';
 import {decodeText,docKey,DOCS_INDEX_KEY,type StoredDoc} from '@/lib/guidance-docs-store';
 import type {GuidanceDocIndex,GuidanceExtractResult} from '@/lib/guidance-docs-types';
 import {symbolKey} from '@/lib/transformation-rank';
@@ -15,20 +16,50 @@ export const maxDuration=120;
 
 type Recovered={voice?:Voice;lines:string[]};
 const recoveryKey=(id:string)=>'call:source:v1:'+id;
+// Supplement the document index with exchange disclosures, never client URLs.
+async function sources(book:BookAnswer,warning:Set<string>){
+ const market=book.market;
+ const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null);
+ if(!Array.isArray(index?.rows))warning.add('Guidance index unavailable. Some documents may be missing.');
+ const today=new Date().toISOString().slice(0,10);
+ const entries=(Array.isArray(index?.rows)?index.rows:[]).filter(d=>d?.market===market&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&d.filedAt.slice(0,10)<=today)
+ .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,url:filingPdf(d.url)||d.url||''})).sort((a,b)=>b.filedAt.localeCompare(a.filedAt));
+ if(market!=='IN')return entries;
+ const add=(ticker:string,day:string,raw:string)=>{
+  const url=filingPdf(raw);
+  if(!url||day>today)return;
+  entries.push({ticker,docId:'archive:'+ticker+':'+createHash('sha256').update(url).digest('hex'),kind:'TRANSCRIPT',filedAt:day,url});
+ };
+ try{
+  const {dbQuery}=await import('@/lib/db');
+  const files=await dbQuery<{symbol:string;day:string;url:string}>(`
+   SELECT symbol,to_char(d,'YYYY-MM-DD') AS day,url FROM filing_archive
+   WHERE market='IN' AND d BETWEEN current_date-365 AND current_date AND symbol=ANY($1::text[])
+   AND url IS NOT NULL AND title ~* 'transcript' AND title !~* 'invitation|intimation of schedule|will be available'
+   ORDER BY d DESC,id LIMIT 12000`,[book.rows.map(r=>symbolKey(r.t))]);
+  if(!files)throw Error();
+  for(const f of files)add(f.symbol,f.day,f.url);
+ }catch{warning.add('Exchange archive unavailable. Retry for additional transcripts.')}
+ // Public exchange documents omitted from the original feed. Screener MENONBE
+ // consolidated Concalls, Nov/Jul/May 2026. Prior filing dates known to month only.
+ for(const [date,id] of [['2026-11-03','94248125-0875-4d70-98c7-9d80d586709a'],['2026-07-01','9bbda2ff-57d7-415d-8ecb-d282f064ab21'],['2026-05-01','df155569-d824-43e5-905b-5b9c544a09b5']]){
+  add('MENONBE',date,'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+id+'.pdf');
+ }
+ return entries;
+}
 async function build(book:BookAnswer){
  const market=book.market,warning=new Set<string>();
- const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY).catch(()=>null);
- if(!Array.isArray(index?.rows))warning.add('Document index unavailable. Only result data can be evaluated.');
+ const entries=await sources(book,warning);
  const dates=new Map(book.rows.map(r=>[symbolKey(r.t),r.fd]));
  const selected=new Map<string,Document[]>(),keys=new Map<string,Document>();
- const entries=Array.isArray(index?.rows)?index.rows.filter(d=>d?.market===market&&typeof d.docId==='string'&&typeof d.filedAt==='string'&&d.filedAt.slice(0,10)<=new Date().toISOString().slice(0,10)).sort((a,b)=>b.filedAt.localeCompare(a.filedAt)):[];
  for(const d of entries){
   const t=symbolKey(d.ticker||''),fd=dates.get(t);
   if(!fd||keys.has(d.docId)||!['TRANSCRIPT','PRESENTATION','RESULTS_RELEASE'].includes(d.kind))continue;
   const day=d.filedAt.slice(0,10),offset=(Date.parse(day)-Date.parse(fd))/86400000;
+  if(d.docId.startsWith('archive:MENONBE:')&&['2026-07-01','2026-05-01'].includes(day)&&offset>=0)continue;
   if(!Number.isFinite(offset)||offset>30||offset< -220||(offset<0&&(offset> -35||d.kind!=='TRANSCRIPT')))continue;
   const list=selected.get(t)??[];
-  if(list.some(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000)||list.filter(x=>x.day<fd).length>=2)continue;
+  if(list.some(x=>x.kind===d.kind&&Math.abs(Date.parse(day)-Date.parse(x.day))<35*86400000)||(day<fd&&list.filter(x=>x.day<fd).length>=2))continue;
   const doc:Document={day,kind:d.kind,url:typeof d.url==='string'?d.url:'',rows:[]};
   list.push(doc);keys.set(d.docId,doc);selected.set(t,list);
  }
@@ -40,7 +71,7 @@ async function build(book:BookAnswer){
    await yieldToServer();
   }
  }
- const ids=[...keys.keys()];
+ const ids=[...keys.keys()].filter(id=>!id.startsWith("archive:"));
  const guides=batch<GuidanceExtractResult>(ids,id=>'guidance-extract:v1:'+id,(id,x)=>{
   if(x.market===market&&x.docId===id&&x.status==='ok'&&Array.isArray(x.rows))keys.get(id)!.rows=x.rows.filter(g=>g&&typeof g.quote==='string'&&g.quote.trim()&&typeof g.period==='string');
  });
@@ -53,7 +84,7 @@ async function build(book:BookAnswer){
    doc.lines=transcriptLines(text);
   }catch{warning.add('Some transcript passages could not be read.')}
  });
- const calls=ids.filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
+ const calls=[...keys.keys()].filter(id=>keys.get(id)?.kind==='TRANSCRIPT');
  const transcripts=async()=>{
  if(calls.length){
   const [archive]=await Promise.all([readTextStore(market).catch(()=>null),texts]);
@@ -94,7 +125,11 @@ export async function GET(req:Request){
    if(!book.rows.some(r=>r.t===ticker))return Response.json({error:'No matching result'},{status:404});
    const [{loadLedger},{deriveGuidanceLedger}]=await Promise.all([import('@/lib/thesis/evidence-store'),import('@/lib/thesis/guidance-ledger')]);
    const ledger=await loadLedger(ticker);
-   const history=ledger?.market===m&&symbolKey(ledger.ticker)===symbolKey(ticker)?deriveGuidanceLedger(ledger).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15).map(x=>({date:x.date,status:x.status,line:x.line,url:x.source?.source_url||null})):[];
+   const history=ledger?.market===m&&symbolKey(ledger.ticker)===symbolKey(ticker)?deriveGuidanceLedger(ledger).flatMap(x=>x.history.map((step,i)=>({
+    date:step.source.publication_date?.slice(0,7),status:i===x.history.length-1?x.status:'STATEMENT',
+    line:step.source.quote?.trim().slice(0,360)||step.value,url:step.source.source_url||null,
+    outcome:i===x.history.length-1&&x.actual_source?x.line:null
+   }))).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15):[];
    return Response.json({history},{headers:{'Cache-Control':'private, no-store'}});
   }
   let hit=cache.get(m);
@@ -121,8 +156,8 @@ export async function POST(req:Request){
  try{
   const book=await getBook(m);
   const r=book?.rows.find(x=>x.t===q.ticker);
-  const index=await kvGet<GuidanceDocIndex>(DOCS_INDEX_KEY);
-  const d=r&&index?.rows.find(x=>x.market===m&&symbolKey(x.ticker??'')===symbolKey(r.t)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&x.url===q.url);
+  const entries=book&&r?await sources(book,new Set()):[];
+  const d=r&&entries.find(x=>symbolKey(x.ticker??'')===symbolKey(r.t)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&x.url===q.url);
   if(!r||!d||!exchangePdf(d.url)||q.day<r.fd||Date.parse(q.day)-Date.parse(r.fd)>30*86400000)return Response.json({error:'Open the source filing to check this document.'},{status:404});
   const key=recoveryKey(d.docId);
   let result=await kvGet<Recovered>(key);
@@ -132,8 +167,10 @@ export async function POST(req:Request){
     if(!checkRateLimit('call-pdf',5,60000).allowed)return Response.json({error:'Try again in one minute.'},{status:429});
     task=(async()=>{
      const {extractPdfText}=await import('@/lib/pdf-text-extractor');
-     const pdf=await extractPdfText(d.url,{maxBytes:10000000,timeoutMs:10000,parseTimeoutMs:16000});
-     if(!pdf.text||pdf.source==='FAILED')throw Error();
+     const read=(url:string)=>extractPdfText(url,{maxBytes:10000000,timeoutMs:10000,parseTimeoutMs:16000}).catch(()=>null);
+     let pdf=await read(d.url);
+     if(!pdf?.text&&d.url.startsWith('https://www.bseindia.com/xml-data/corpfiling/Attach'))pdf=await read(d.url.includes('/AttachHis/')?d.url.replace('/AttachHis/','/AttachLive/'):d.url.replace('/AttachLive/','/AttachHis/'));
+     if(!pdf?.text||pdf.source==='FAILED')throw Error();
      const saved={voice:readVoice(pdf.text),lines:transcriptLines(pdf.text)};
      await kvSet(key,saved,90*86400);
      return saved;

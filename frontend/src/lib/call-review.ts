@@ -103,7 +103,7 @@ export function reviewCall(r:BookRow,market:BookMarket,docs:Document[],history:A
  const links=[...current,...prior].filter(d=>/^https?:\/\//i.test(d.url)).map(d=>({day:d.day,url:d.url,kind:d.kind}));
  const excerpts=[...new Set([...(call?.rows??[]).map(g=>g.quote),...(call?.lines??[])])].slice(0,5);
  const hasVoice=!!(a||m);
- return {t:r.t,fd:r.fd,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:r.gl,filing:r.url,prior:prior.length};
+ return {t:r.t,fd:r.fd,excerpts,hasVoice,recovered:!!call?.recovered,promises,parts,earned,coverage,delta,priorDelta,prev,now,next:next?.val??null,risks,links,call:call?.day??null,guide:/no guidance yet|earlier calls are being looked up|no call or presentation/i.test(r.gl??'')?null:r.gl,filing:r.url,prior:prior.length};
 }
 export type CallRow=ReturnType<typeof reviewCall>;
 

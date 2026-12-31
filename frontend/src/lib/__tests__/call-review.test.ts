@@ -66,3 +66,15 @@ test('source recovery only accepts exchange PDFs and keeps unassigned figures ou
  const lines=transcriptLines('Can margins rise to 45% over the next year? Our order book stood at 250 crore at quarter end.');
  assert.deepEqual(lines,['Our order book stood at 250 crore at quarter end.']);
 });
+import {filingPdf} from '../call-evidence';
+test('BSE viewer opens only verified exchange PDF paths',()=>{
+ const name='94248125-0875-4d70-98c7-9d80d586709a.pdf',base='https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=';
+ assert.equal(filingPdf(base+name),'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+name);
+ for(const url of [base+'../'+name,base+'https://example.org/'+name,base.replace('.com','.com.evil')+name])assert.equal(filingPdf(url),null);
+});
+test('a guidance placeholder cannot contradict a recovered transcript',()=>{
+ const docs=['2026-11-03','2026-07-23','2026-05-20'].map(day=>({kind:'TRANSCRIPT',day,url:'https://www.bseindia.com/a.pdf',rows:[]}));
+ const a=reviewCall({...row,gl:'No guidance yet — no call or presentation'},'IN',docs);
+ assert.equal(a.guide,null);assert.equal(a.call,'2026-11-03');assert.equal(a.prior,2);assert.equal(a.parts[4].available,0);
+ assert.equal(transcriptLines('Capital expenditure on capacity reached Rs. 25 crore this quarter.').length,1);
+});
