@@ -1,14 +1,16 @@
 'use client';
+import {DeliveryReview} from './DeliveryReview';
 import {useEffect,useState} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
-import {CallHighlights,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
+import {CallHighlights,highlight,pageUrl,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
 import {ReviewedCall,hasReview} from './ReviewedCall';
 import {previousQuarter,presentation,quarterGrowth,type FilingPrecision} from '@/lib/results-filing-precision';
 import {isSecondary} from '@/lib/call-secondary';
-import {patterns,stages} from '@/lib/patterns';
+import {patternEvidence} from '@/lib/call-transformation';
+import {stages} from '@/lib/patterns';
 import {symbolKey} from '@/lib/transformation-rank';
 import {nextStep} from '@/lib/transformation-view';
-import {headlineFigures,growthDifferences} from '@/lib/call-brief';
+import {isCallQuestion,headlineFigures,growthDifferences} from '@/lib/call-brief';
 import type {IssuerBrief,BriefSource} from '@/lib/call-brief';
 
 type Props={market:'IN'|'US';ticker:string;defaultOpen?:boolean;inline?:boolean;embedded?:boolean;onRecovered?:()=>void};
@@ -27,37 +29,46 @@ const interim=/\b(?:six months|first half|half year|H1|H2)\b/i;
 const passage=(e:Entry)=>line(e);
 
 function PatternList({source}:{source?:BriefSource}){
- const entries=source?.scan.entries??[];
- const rows=patterns.map((name,i)=>({name,i,hits:entries.filter(e=>e.ids.includes(i)&&e.kind!=='Risk'&&(e.kind!=='Outlook'||i===10))}));
- const matches=rows.filter(x=>x.hits.length);
- const assessed=!!source&&(entries.length>0||source.scan.lines>0);
- return <div style={{marginBlock:8}}>
+ const rows=patternEvidence(source);
+ const evidence=rows.filter(x=>x.state&&x.state!=='risk');
+ const risks=rows.filter(x=>x.state==='risk');
+ const assessed=!!source&&(source.scan.entries.length>0||source.scan.lines>0||!!source.notes);
+ const url=source?.url??'';
+ const label={reported:'Reported',plan:'Planned',risk:'Risk',lead:'Text lead',outlook:'Lead · verify'};
+ return <section style={{marginBlock:8}} aria-label="Transformation evidence">
   {source?.excerptOnly&&<div role="status" style={{color:'var(--mc-warn)'}}>Incomplete scan · only retained excerpts were checked. Missing matches may appear in the full document.</div>}
-  <div className="cr-heading"><strong>{source?.excerptOnly&&!matches.length?'No pattern found in the excerpts':assessed?matches.length+' of '+patterns.length+' transformation patterns mentioned':'Transformation evidence unavailable'}</strong>
+  <div className="cr-heading"><strong>{evidence.length?evidence.length+' of '+rows.length+' transformation patterns with evidence':source?.excerptOnly?'No pattern found in the excerpts':assessed?'No positive transformation evidence identified':'Transformation evidence unavailable'}</strong>
    <span className="cr-caption">Selected document only · no driver points</span>
   </div>
-  <div className="cr-caption">A match flags wording to investigate. Expand any pattern for evidence and the next check. A missing match leaves the question open.</div>
+  {!!(evidence.length+risks.length)&&<div>{(['reported','plan','lead','outlook','risk'] as const).flatMap(type=>{
+    const n=rows.filter(x=>x.state===type).length;
+    return n?[n+' '+(type==='risk'?'risk only':label[type].toLowerCase())]:[];
+   }).join(' · ')}</div>}
+  <div className="cr-caption">Each pattern counts once. Plans and text leads need confirmation. Risks alone do not count. Expand a label to check the source or see what to verify.</div>
   <ul aria-label="Transformation patterns" className="cr-patterns">
-   {[...matches,...rows.filter(x=>!x.hits.length)].map(({name,i,hits})=>{
-    const lead=hits.length>0&&hits.every(hit=>hit.kind==='Outlook');
+   {[...evidence,...risks,...rows.filter(x=>!x.state)].map(({name,i,hits,state,notes})=>{
     const milestones=[...new Set(hits.filter(hit=>hit.kind!=='Outlook').flatMap(hit=>hit.stages.map(n=>stages[n-1])).filter(Boolean))];
-    return <li key={i} data-match={!!hits.length}>
+    return <li key={i} data-match={!!state} data-evidence={state} style={{borderLeftColor:state==='risk'?'#d28a3a':state==='plan'?'#5387dc':undefined}}>
      <details>
-      <summary style={{cursor:'pointer',paddingBlock:7}}>
-       <strong>{name}</strong> · <span>{lead?'Lead · verify':hits.length?'Matched':assessed?(source?.excerptOnly?'No match in excerpts':'No match'):'Unavailable'}</span>
-      </summary>
-      {lead&&<div>Export momentum mentioned in the outlook. Verify reported export sales before judging execution.</div>}
+      <summary><strong>{name}</strong>{(!!state||!assessed||source?.excerptOnly)&&<> · <span>{state?label[state]:assessed?'No match in excerpts':'Unavailable'}</span></>}</summary>
+      {!state&&assessed&&<div>No supporting passage identified here. Check the original and earlier filings.</div>}
+      {state==='outlook'&&<div>Export momentum mentioned in the outlook. Verify reported export sales before judging execution.</div>}
       {!!milestones.length&&<div>{milestones.join(' · ')}</div>}
       {hits.map(passage)}
-      {!hits.length&&<div style={{paddingBottom:8}}><b>Verify next</b> · {nextStep[i]}</div>}
+      {!hits.length&&notes.length>0&&<div>See the linked pages below for management’s wording and the scope of each figure.</div>}
+      {!state&&<div style={{paddingBottom:8}}><b>Verify next</b> · {nextStep[i]}</div>}
      </details>
-     {!!hits.length&&<div><b>Verify next</b> · {nextStep[i]}</div>}
+     {notes.map((n,k)=><div key={k} style={{marginBottom:6}}>
+       {n.state!==state&&<b>{label[n.state]} · </b>}{highlight(n.why)}{' '}
+       <a href={pageUrl(url,n.page)} target="_blank" rel="noopener noreferrer">{docLabel(source!)} p. {n.page} ↗</a>
+     </div>)}
+     {state&&!notes.length&&hits.length>0&&<div>{highlight(hits[0].text)}</div>}
+     {state&&<div style={{fontSize:13}}><b>Verify next</b> · {nextStep[i]}</div>}
     </li>;
    })}
   </ul>
- </div>;
+ </section>;
 }
-
 function FilingReconciliation({filing:f,roundedPAT}:{filing:FilingPrecision;roundedPAT:boolean}){
  const money=(x:number)=>x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const rounded=(pair:typeof f.sales,rate:number|null)=>{
@@ -108,10 +119,11 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
   return ()=>ctrl.abort();
  },[query,market,ticker,active,attempt]);
  const docs=data?.documents??[],r=data?.result;
- const preferred=docs.find(doc=>doc.kind==='TRANSCRIPT'&&!doc.periodMismatch&&!doc.excerptOnly&&exactDay(doc.day)&&
+ const currentDocs=docs.filter(doc=>doc.kind==='TRANSCRIPT'&&!doc.periodMismatch&&!doc.excerptOnly&&exactDay(doc.day)&&
    (!r||doc.day>=r.fd&&Date.parse(doc.day)-Date.parse(r.fd)<=30*86400000));
- const d=docs.find(doc=>doc.url===selected)||preferred||docs[0];
- const entries=d?.scan.entries??[];
+ const preferred=currentDocs.find(doc=>!isSecondary(doc.url)&&(doc.notes||hasReview(doc)))??currentDocs.find(doc=>!isSecondary(doc.url))??currentDocs[0];
+ const d=docs.find(doc=>doc.url===selected)||preferred||docs.find(doc=>doc.notes&&!doc.periodMismatch&&(!r||doc.day>=r.fd))||docs[0];
+ const entries=(d?.scan.entries??[]).filter(e=>!isCallQuestion(e.text)&&!/(?:inaudible question|question inaudible)/i.test(e.text));
  const risks=entries.filter(e=>e.kind==='Risk'),plans=entries.filter(outlook);
  const figures=entries.filter(e=>e.kind!=='Risk'&&e.kind!=='Outlook'&&!/\b(?:never guided|competitors?|trying to get)\b/i.test(e.text)&&/\d/.test(e.text))
   .sort((a,b)=>(b.text.match(/\d+%/g)?.length??0)-(a.text.match(/\d+%/g)?.length??0));
@@ -167,10 +179,11 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
     {d&&<>
      <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:6}}>{docs.map(x=><button type="button" key={x.url} className="mc-cc-btn" style={{whiteSpace:'normal',maxWidth:'100%',fontWeight:d===x?700:400,padding:5,border:'1px solid '+(d===x?'var(--mc-accent)':'var(--mc-border-2)')}} aria-pressed={x===d} disabled={busy} onClick={()=>{select(x.url);say('')}}>{docLabel(x)} · {sourceDay(x.day)}</button>)}</div>
+     {d.kind!=='TRANSCRIPT'&&d.notes&&<div role="status">{d.notice?<><b>Call cancelled</b> · <a href={d.notice} target="_blank" rel="noopener noreferrer">Cancellation notice ↗</a></>:<b>No current transcript located</b>} · Figures below come from the {docLabel(d).toLowerCase()}. No speaker or delivery points.</div>}
      {archiveDate(d.url)&&<div role="status">Issuer ZIP · date reflects the archived file timestamp. The exchange filing date is unconfirmed.</div>}
      {ticker==='BHARTIARTL'&&d.day==='2026-11-12'&&<div role="status">Joint Bharti Airtel and Bharti Hexacom call. Verify the company and segment in the original passage.</div>}
      {isSecondary(d.url)&&<div role="status">StockScans automated transcript · call date · figures paraphrased from the linked pages. Verify against the company filing. No speaker or delivery points.</div>}
-     <a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}
+     <a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}
      {outsideWindow&&<div role="status">Later call · more than 30 days after the graded result. Excluded from this quarter’s score.</div>}
      {inline&&precision&&<details><summary>Why the grade uses different growth rates · reconcile the NSE figures</summary>
       <FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>
@@ -184,7 +197,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       Check the period and reporting basis in both sources. The reason for the difference is unknown.
      </div>}
      {d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
-     {!entries.length&&<p>No reliable figures or transformation matches in the available text.</p>}
+     {!entries.length&&!d.notes&&<p>No reliable figures or transformation matches in the available text.</p>}
      {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
      {reviewed&&precision?<ReviewedCall source={d} filing={precision}/>:<CallHighlights source={d} withFigures={inHighlights} facts={selectedFacts}/>}
      {!!figures.length&&<div data-testid={inHighlights?undefined:'call-figures'} style={{marginBlock:10}}>
@@ -200,6 +213,8 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       </>:shortList.map(passage)}
       <details key={'numbers:'+d.url}><summary>Read the figures in context</summary>{figures.map(passage)}</details>
      </div>}
+     {!inline&&latest&&data.ledger&&<DeliveryReview {...data.ledger}/>}
+     <PatternList key={'patterns:'+d.url} source={d}/>
      {(change||risks.length>0)&&<div className="cr-pair">
       {change&&line(change,'What changed')}
       {risks.slice(0,1).map(passage)}
@@ -210,7 +225,6 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       {plans.slice(0,2).map(passage)}
       {plans.length>2&&<details key={'plans:'+d.url}><summary>Other forward statements · {plans.length-2}</summary>{plans.slice(2).map(passage)}</details>}
      </div>}
-     <PatternList key={'patterns:'+d.url} source={d}/>
      {earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
       <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
       <small>Compare the same period, business and units. These statements have no delivery credit.</small>

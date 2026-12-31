@@ -1,16 +1,22 @@
-// Server-only filing inventory. Only use an extract on the same listing, day and
-// source URL. The digest keys the local, reproducible extraction for that PDF.
 import index from './india-call-index.json';
 import extracts from './india-call-evidence.json';
 import reviews from './reviewed-call-notes.json';
 import type {CallNotes,CallScan} from './call-brief';
 import type {Voice} from './call-evidence';
-
 import {secondaryCalls} from './call-secondary';
 import {CALL_SCAN_VERSION} from './call-brief';
+import signals from './reviewed-call-signals.json';
+import other from './reviewed-other-disclosures.json';
+import type {BriefSource,CallSignal} from './call-brief';
+import targets from './reviewed-call-targets.json';
+import {compareTarget,type Ledger} from './delivery-checks';
+// Server-only filing inventory. Only use an extract on the same listing, day and
+// source URL. The digest keys the local, reproducible extraction for that PDF.
+
 export const verifiedCallSources=[...index.sources,...secondaryCalls];
 const notices=new Set(index.notices);
 export const isCallNotice=(url:string)=>notices.has(url);
+const byReview=new Map(reviews.map(r=>[r.pdfSha256,r]));
 const bySource=new Map(index.sources.map(d=>[JSON.stringify([d.ticker,d.day,d.url]),d.pdfSha256]));
 const data=extracts as unknown as Record<string,{scan:CallScan;voice?:Voice}>;
 export function verifiedEvidence(ticker:string,day:string,url:string){
@@ -35,7 +41,58 @@ export function verifiedEvidence(ticker:string,day:string,url:string){
 // Keep literal PDF anchors on the server for repeatable page-level audits.
 export function reviewedNotes(ticker:string,day:string,url:string):CallNotes|undefined{
  const digest=bySource.get(JSON.stringify([ticker,day,url]));
- const doc=digest&&reviews.find(r=>r.pdfSha256===digest&&r.ticker===ticker&&r.day===day);
- if(!doc)return;
+ const doc=digest?byReview.get(digest):extras.get(signature(ticker,day,url));
+ if(!doc||doc.ticker!==ticker||doc.day!==day)return;
  return {watch:doc.watch,points:doc.points.map(({title,body,page})=>({title,body,page}))};
+}
+
+
+const signature=(t:string,day:string,url:string)=>JSON.stringify([t,day,url]);
+const published=new Map(index.sources.map(d=>[signature(d.ticker,'',d.url),d.day]));
+const extras=new Map(other.map(d=>[signature(d.ticker,d.day,d.url),d]));
+const bySignal=new Map(signals.map(d=>[d.pdfSha256,d]));
+export function verifiedDay(ticker:string,url:string){
+ return published.get(signature(ticker,'',url));
+}
+export function reviewedSignals(ticker:string,day:string,url:string):CallSignal[]|undefined{
+ const key=signature(ticker,day,url);
+ const sha=bySource.get(key);
+ const doc=sha?bySignal.get(sha):extras.get(key);
+ if(!doc||doc.ticker!==ticker||doc.day!==day)return;
+ return doc.signals.flatMap(({id,state,why,page})=>{
+  if(!Number.isInteger(id)||id<0||id>=15||!Number.isInteger(page)||page<1||
+    (state!=='reported'&&state!=='plan'&&state!=='risk'))return [];
+  return [{id,state,why,page}];
+ });
+}
+
+// When a company published results without a call, keep its release available
+// without creating transcript, speaker or delivery evidence.
+export function reviewedFiling(ticker:string,fd:string):BriefSource|undefined{
+ const doc=other.find(d=>d.ticker===ticker&&d.result===fd&&d.kind!=='TRANSCRIPT');
+ if(!doc)return;
+ const {day,kind,url,notice}=doc;
+ return {day,kind,url,notice,canRead:false,excerptOnly:false,notes:reviewedNotes(ticker,day,url),
+  signals:reviewedSignals(ticker,day,url),scan:{lines:0,limited:true,entries:[]}};
+}
+const later=new Map([['INDOBORAX','2026-11-06'],['BEML','2026-11-05'],['VADILALIND','2026-10-30']]);
+export function relatedDisclosure(ticker:string,fd:string){
+ if(later.get(ticker)===fd){
+  const doc=index.sources.find(x=>x.ticker===ticker&&x.day>fd);
+  if(doc)return {label:'Later call',day:doc.day,url:doc.url};
+ }
+ const doc=reviewedFiling(ticker,fd);
+ if(doc)return {label:doc.notice?'Call cancelled':doc.kind==='PRESENTATION'?'Presentation only':'Results only',day:doc.day,url:doc.url};
+ return undefined;
+}
+
+
+export function reviewedLedger(ticker:string,fd:string,q?:string|null):Ledger{
+ const quarter=q?.trim().toUpperCase().replace(/^Q([1-4])\s*FY\s*(?:20)?(\d\d)$/,'Q$1 FY$2')??'';
+ const checks=targets.comparisons.flatMap(row=>{
+  const check=compareTarget(row,ticker,fd,quarter);
+  return check?[check]:[];
+ });
+ const pending=targets.open.filter(row=>row.ticker===ticker&&row.fd===fd&&row.day<fd&&quarter==='Q2 FY27');
+ return {checks,pending};
 }

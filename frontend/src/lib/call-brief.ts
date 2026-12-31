@@ -1,3 +1,4 @@
+import {additionalLeads} from './call-transformation';
 import {classify,disputedOrder} from './patterns';
 import {parseTranscript} from './radar-speakers';
 
@@ -8,14 +9,15 @@ const categories=[
  ['Execution',/\b(?:backlog|orders?|capex|capacity|facility|utili[sz]ation|commissioning|dispatches|shipments|customers?)\b/i],
 ] as const;
 const figure=/(?:\d[\d,.]*\s*(?:%|x\b|bps|basis points?|percentage points?|lakhs?|lacs?|crores?|cr\b|million|billion|mn\b|bn\b|tonnes?|units|MTPA\b|TPA\b|GW\b|MW\b|customers?|days\b)|[$₹]\s*\d|(?:INR|USD|Rs\.?)\s*\d)/i;
-const future=/\b(?:vision (?:fy ?)?20\d{2}|to achieve|will|would|may|could|might|should|aim(?:s|ing)?|projected|likely|potential|pending|scheduled|hope(?:s|ful)?|if|plan(?:s|ned|ning)?|anticipate\w*|guidance|targets?|outlook|expect\w*|intends?|propos\w*|subject to|seeking|forecasts?|estimates?|under consideration|yet to|going to|next (?:quarter|year))\b/i;
+const future=/\b(?:vision (?:fy ?)?20\d{2}|to achieve|will|would|may|could|might|should|aim(?:s|ing)?|projected|likely|potential|pending|scheduled|on track to|hope(?:s|ful)?|if|plan(?:s|ned|ning)?|anticipate\w*|guidance|targets?|outlook|expect\w*|intends?|propos\w*|subject to|seeking|forecasts?|estimates?|under consideration|yet to|going to|next (?:quarter|year))\b/i;
 const concern=/\b(?:cancel\w*|withdraw\w*|terminat\w*|suspend\w*|revoke\w*|rescinded|delay\w*|slowdown|pressure|declin\w*|deteriorat\w*|weakness|headwinds?|postpon\w*|missed|impairment|shortfall|defer\w*|losses)\b/i;
 type Entry={text:string;topic:string;ids:number[];stages:number[];speaker:string;kind:'Risk'|'Outlook'|'Reported'|'Excerpt'};
 export const CALL_SCAN_VERSION=4;
-export type CallScan={version?:number;entries:Entry[];lines:number;limited:boolean};
+export type CallScan={hints?:Entry[];version?:number;entries:Entry[];lines:number;limited:boolean};
 export type CallNotes={points:{title:string;body:string;page:number}[];watch:string};
-export type BriefSource={notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
-export type IssuerBrief={market:'IN'|'US';ticker:string;documents:BriefSource[];warnings:string[];result?:import('./results-book').ListItem};
+export type CallSignal={id:number;state:'reported'|'plan'|'risk';why:string;page:number};
+export type BriefSource={signals?:CallSignal[];notice?:string;notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
+export type IssuerBrief={ledger?:import('./delivery-checks').Ledger;market:'IN'|'US';ticker:string;documents:BriefSource[];warnings:string[];result?:import('./results-book').ListItem};
 
 const question=/\?|\b(?:my (?:first |second )?question|I would like to know|did I hear|congratulations|congrats|could you|can you|would you|if I understand|you mentioned|just to clarify|wanted to (?:ask|understand)|analyst\s*:|operator\s*:|moderator\s*:)/i;
 export const isCallQuestion=(text:string)=>question.test(text);
@@ -77,6 +79,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
  const turns=companyTurns(input,transcript);
  const seen=new Set<string>(),hits:Entry[]=[];
  const contrasts:Entry[]=[];
+ const hints=new Map<number,Entry>();
  for(const turn of turns){
   // Keep the reported share and management's earlier expectation together.
   // This is a review prompt, not a computed shortfall or a delivery score.
@@ -114,6 +117,12 @@ export function scanCall(raw:string,transcript=true):CallScan{
   // A property purchase alone does not establish a corporate acquisition.
   if(ids.includes(7)&&/\b(?:acres?|hectares?|land|plot|parcel|property|real estate)\b/i.test(text))ids.splice(ids.indexOf(7),1);
   const topic=categories.find(([,re])=>re.test(text))?.[0];
+  if(!risk&&!unsupported&&turn.speaker){
+   for(const id of additionalLeads(text)){
+    if(ids.includes(id)||hints.has(id)&&(plan||hints.get(id)?.kind!=='Outlook'))continue;
+    hints.set(id,{text,topic:topic??'Business update',speaker:turn.speaker,ids:[id],stages:[],kind:plan?'Outlook':'Reported'});
+   }
+  }
   const tail=turn.start+at>=figuresLimit;
   const highlight=figure.test(text)&&(topic||plan||currentMix);
   if(!ids.length&&!observed.size&&!risk&&(tail || !highlight && !(plan&&topic==='Execution')))continue;
@@ -121,6 +130,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
    kind:risk?'Risk':plan?'Outlook':turn.speaker&&!unsupported?'Reported':'Excerpt'});
  }
  const unique=new Set<Entry>(contrasts.slice(0,2));
+ if(!hits.length&&hints.size)for(const e of hints.values())unique.add({...e,ids:[]});
  const ordered=hits.sort((a,b)=>(b.text.match(/\d+\s*%/g)?.length??0)-(a.text.match(/\d+\s*%/g)?.length??0));
  // Reserve a source for each matched pattern and milestone. Repeated metrics
  // cannot evict a less frequently mentioned order, cancellation or delay.
@@ -136,7 +146,7 @@ export function scanCall(raw:string,transcript=true):CallScan{
  const reversal=hits.find(h=>h.kind==='Risk'&&/\b(?:cancel\w*|withdraw\w*|delay\w*|terminat\w*|revoked|suspend\w*|rescinded)\b/i.test(h.text));
  if(reversal)unique.add(reversal);
  for(const kind of ['Risk','Outlook'])for(const x of ordered.filter(h=>h.kind===kind).slice(0,3))unique.add(x);
- return {version:CALL_SCAN_VERSION,entries:[...unique],lines:seen.size,limited:limited||unique.size<hits.length+contrasts.length};
+ return {...(hints.size?{hints:[...hints.values()]}:{}),version:CALL_SCAN_VERSION,entries:[...unique],lines:seen.size,limited:limited||unique.size<hits.length+contrasts.length};
 }
 
 // Quote a complete measured change or level, not just the first number

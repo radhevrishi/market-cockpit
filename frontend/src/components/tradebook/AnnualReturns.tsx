@@ -1,0 +1,65 @@
+import {useState} from 'react';
+import {annualResult} from '@/lib/tradebook/annual-returns';
+import type {WindowReturn} from '@/lib/tradebook/core';
+import {C,Card,inr,pct,tone} from './tb-ui';
+
+function YearList({rows,fiscal,fullOnly}:{rows:WindowReturn[];fiscal:boolean;fullOnly:boolean}){
+ const all=rows.map(r=>({...annualResult(r,fiscal),r})).reverse();
+ const shown=all.filter(x=>!fullOnly||x.full);
+ const max=Math.max(.01,...shown.map(x=>Math.abs(x.simple??0)));
+ return <section aria-label={fiscal?'Fiscal returns':'Calendar returns'}>
+  <header><b>{fiscal?'Fiscal years':'Calendar years'}</b><small>{fiscal?'Apr – Mar':'Jan – Dec'}</small></header>
+  {!shown.length?<p>No full year in this trade history yet.</p>:<>
+   <div className="tb-year-row"><small>Year</small><small>Simple</small><small>Gain</small><small>Period</small><small>XIRR*</small></div>
+   {shown.map(({r,label,partial,simple,period,base,benchmark,difference})=>
+    <details key={r.from}>
+     <summary className="tb-year-row">
+      <span>▸ {label}{partial&&<small style={{display:'block'}}>{partial}</small>}</span>
+      <strong style={{color:tone(simple)}}>{pct(simple)}
+       {simple!=null&&<span style={{display:'block',marginLeft:'auto',height:3,marginTop:4,borderRadius:3,background:'currentColor',width:(Math.abs(simple)/max*100)+'%'}}/>}
+      </strong>
+      <span style={{color:tone(r.gain)}}>{inr(r.gain)}</span>
+      <span style={{color:tone(period)}}>{pct(period)}</span>
+      <span>{pct(r.xirr)}</span>
+      {!!r.estimated&&<small style={{gridColumn:'1/-1',textAlign:'left',color:C.amber}}>Close missing · {r.estimatedSymbols.join(', ')}</small>}
+     </summary>
+     <div className="tb-year-proof">
+      <b>{r.from} → {r.to}</b>
+      {r.estimated?<p>Opening or closing values need verified prices before returns can be calculated.</p>:<>
+       <div>Opening {inr(r.startValue)} · Bought {inr(r.invested)} · Sold {inr(r.withdrawn)} · Closing {inr(r.endValue)}</div>
+       <div>Gain includes {inr(r.dividends)} in estimated dividends.</div>
+       {simple!=null&&<div>Simple return · {inr(r.gain)} ÷ {inr(base)} = <b>{pct(simple,2)}</b></div>}
+       {difference!=null&&<div>Nifty Smallcap 100 · {pct(benchmark)} simple · <b style={{color:tone(difference)}}>{difference>=0?'+':''}{(difference*100).toFixed(1)} pp</b> vs index</div>}
+       <div>{r.xirr==null?'No reliable XIRR for this window.':r.annualised?'XIRR is annualised.':'XIRR is adjusted to this period.'}</div>
+      </>}
+     </div>
+    </details>)}
+  </>}
+ </section>;
+}
+export function AnnualReturns({fy,cy}:{fy:WindowReturn[];cy:WindowReturn[]}){
+ const [full,setFull]=useState(false);
+ return <Card title="Yearly returns" right={<label style={{fontSize:12,cursor:'pointer'}}><input type="checkbox" checked={full} onChange={e=>setFull(e.target.checked)}/> Full years only</label>}>
+  <style>{`
+  .tb-years{container-type:inline-size;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mc-text-1)}
+  .tb-years>div:first-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+  .tb-years header{display:flex;justify-content:space-between;align-items:baseline;margin:6px 0}
+  .tb-years small,.tb-years p{font-size:11.5px;line-height:1.55;color:var(--mc-text-3)}
+  .tb-years details{border-top:1px solid var(--mc-border-2)}
+  .tb-years summary{cursor:pointer;list-style:none}
+  .tb-years summary::-webkit-details-marker{display:none}
+  .tb-years summary:hover,.tb-years details[open]{background:var(--mc-bg-2)}
+  .tb-year-row{display:grid;grid-template-columns:1fr 1.15fr 1.3fr 1fr 1fr;gap:6px;text-align:right;align-items:center;padding:9px 3px}
+  .tb-year-row>:first-child{text-align:left;font-weight:650}
+  .tb-year-row strong{font-size:15px}
+  .tb-year-proof{padding:5px 8px 10px;line-height:1.7;font-size:12px}
+  @container(max-width:860px){.tb-years>div:first-child{grid-template-columns:minmax(0,1fr)}}
+  @container(max-width:430px){.tb-year-row{font-size:11.5px;gap:3px;padding-inline:0}.tb-year-row small{font-size:10px}.tb-year-row strong{font-size:12px}}
+  `}</style>
+  <div className="tb-years" data-testid="annual-returns">
+   <div><YearList rows={fy} fiscal fullOnly={full}/><YearList rows={cy} fiscal={false} fullOnly={full}/></div>
+   <p><b>Simple</b> divides gain by opening value plus all purchases. Reinvesting sale proceeds counts that money again. <b>Period</b> adjusts for when money went in and out using Modified Dietz. Neither rate is annualised.</p>
+   <p>* XIRR uses dated cash flows. Short periods show the rate for that period. Gain includes estimated dividends before fees and tax. Select any year to see the arithmetic and index comparison.</p>
+  </div>
+ </Card>;
+}

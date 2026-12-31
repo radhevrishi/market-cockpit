@@ -2047,6 +2047,13 @@
       "url": "https://nsearchives.nseindia.in/corporate/ZENTEC_05112026170334_SECLTr30092026.pdf",
       "id": "106847625",
       "pdfSha256": "06ca0e14acdae324e81bd18e41c1be14cc9ac5b4a80f7874942e8b8a67bd40b0"
+    },
+    {
+      "ticker": "ABBOTINDIA",
+      "day": "2026-12-04",
+      "url": "https://www.abbott.com/content/dam/abbottdam/corp/gmea/global/corporate-sites/in/investors/agm/Transcript-of-Investor-Meet-November-30-2026.pdf",
+      "exchange": "https://www.bseindia.com/xml-data/corpfiling/AttachHis/ee974c47-4c23-4e42-99c2-50765747da48.pdf",
+      "pdfSha256": "f3e4e7d5dc2adf60295dfc2d0ea42bc7ef08e840ed61c4a0852aa5b12c8f3fc5"
     }
   ],
   "notices": [

@@ -1,0 +1,1157 @@
+{
+  "comparisons": [
+    {
+      "ticker": "MATRIMONY",
+      "fd": "2026-11-10",
+      "period": "Q2 FY27",
+      "metric": "Matchmaking billings growth YoY",
+      "unit": "%",
+      "op": ">=",
+      "target": 10.0,
+      "upper": null,
+      "actual": 10.9,
+      "before": {
+        "day": "2026-08-18",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_18082026160201_NSEConcalltranscript18Aug26.pdf",
+        "pdfSha256": "1ccad69aeb7361d046f00ac79140bab059c3336762093e4cca8b4ff45ca82fd8",
+        "page": 4,
+        "anchor": "Matchmaking billing and revenue will have a double-digit growth, year-on-year basis in Quarter 2."
+      },
+      "after": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_16112026125340_NSEConcalltranscript16Nov26.pdf",
+        "pdfSha256": "2138c4ba2bed7b66cfe1d9a5c6dfe79f4a4bc56541b7f2f106f1af463cdc4a77",
+        "page": 4,
+        "anchor": "Matchmaking business Q2 are as follows Billing at INR130.3 crores, a growth of 10.9% year-on-year"
+      },
+      "note": "Matchmaking billings cleared the double-digit floor by 0.9 percentage points."
+    },
+    {
+      "ticker": "MATRIMONY",
+      "fd": "2026-11-10",
+      "period": "Q2 FY27",
+      "metric": "Matchmaking revenue growth YoY",
+      "unit": "%",
+      "op": ">=",
+      "target": 10.0,
+      "upper": null,
+      "actual": 17.9,
+      "before": {
+        "day": "2026-08-18",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_18082026160201_NSEConcalltranscript18Aug26.pdf",
+        "pdfSha256": "1ccad69aeb7361d046f00ac79140bab059c3336762093e4cca8b4ff45ca82fd8",
+        "page": 4,
+        "anchor": "Matchmaking billing and revenue will have a double-digit growth, year-on-year basis in Quarter 2."
+      },
+      "after": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_16112026125340_NSEConcalltranscript16Nov26.pdf",
+        "pdfSha256": "2138c4ba2bed7b66cfe1d9a5c6dfe79f4a4bc56541b7f2f106f1af463cdc4a77",
+        "page": 4,
+        "anchor": "Revenue at INR133.9 crores, a growth of 17.9% year-on-year"
+      },
+      "note": "Matchmaking segment revenue comfortably exceeded the double-digit growth threshold."
+    },
+    {
+      "ticker": "MATRIMONY",
+      "fd": "2026-11-10",
+      "period": "Q2 FY27",
+      "metric": "Consolidated net profit growth YoY",
+      "unit": "%",
+      "op": ">=",
+      "target": 100.0,
+      "upper": null,
+      "actual": 167.3,
+      "before": {
+        "day": "2026-08-18",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_18082026160201_NSEConcalltranscript18Aug26.pdf",
+        "pdfSha256": "1ccad69aeb7361d046f00ac79140bab059c3336762093e4cca8b4ff45ca82fd8",
+        "page": 4,
+        "anchor": "On the outlook for Q2 margins, we expect to achieve a triple digit year-on-year growth in PAT."
+      },
+      "after": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/MATRIMONY_16112026125340_NSEConcalltranscript16Nov26.pdf",
+        "pdfSha256": "2138c4ba2bed7b66cfe1d9a5c6dfe79f4a4bc56541b7f2f106f1af463cdc4a77",
+        "page": 3,
+        "anchor": "net profit increased by 167.3% to INR20.7 crores"
+      },
+      "note": "Consolidated quarterly profit more than doubled, clearing the triple-digit growth threshold."
+    },
+    {
+      "ticker": "MMFL",
+      "fd": "2026-11-05",
+      "period": "Q2 FY27",
+      "metric": "Sales volume",
+      "unit": "tons",
+      "op": "range",
+      "target": 23000.0,
+      "upper": 25000.0,
+      "actual": 24200.0,
+      "before": {
+        "day": "2026-08-21",
+        "url": "https://nsearchives.nseindia.in/corporate/MMFL_21082026174845_TranscriptQ1FY27.pdf",
+        "pdfSha256": "e94086b55f653a2a759592c96ed9d8484e79a59d614d9bd44a5bbf64cf008b77",
+        "page": 10,
+        "anchor": "23,000 tons to 25,000 tons minimum in Q2 and beyond"
+      },
+      "after": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/MMFL_16112026124929_SEearningstranscrptQ2FY27disclosure.pdf",
+        "pdfSha256": "04575c571bf07599b111fe8c4b4a4ac14ed2968d56e2c3345664f83c2ab545be",
+        "page": 3,
+        "anchor": "19,700 tons was in the first quarter and 24,200 tons was in the second quarter"
+      },
+      "note": "Quarterly shipments landed near the midpoint of management's stated volume range."
+    },
+    {
+      "ticker": "PARKHOSPS",
+      "fd": "2026-11-13",
+      "period": "Q2 FY27",
+      "metric": "Quarter-end bed capacity",
+      "unit": "beds",
+      "op": ">=",
+      "target": 4290.0,
+      "upper": null,
+      "actual": 4290.0,
+      "before": {
+        "day": "2026-08-08",
+        "url": "https://nsearchives.nseindia.in/corporate/PARKMEDIWORLD2025_08082026155552_transcript08.pdf",
+        "pdfSha256": "a67258502f80da6c71fcac48aa649a46168021870283fd4c30c0106ef93bdb2b",
+        "page": 11,
+        "anchor": "In Q2 of FY’27 end of H1, on account of Rudrapur facility, which got commissioned this Sunday on the 2nd of August, we will be at 4,290."
+      },
+      "after": {
+        "day": "2026-11-19",
+        "url": "https://nsearchives.nseindia.in/corporate/PARKMEDIWORLD2025_19112026162237_transcript191126.pdf",
+        "pdfSha256": "552c6fb8212fd42e46e7559af9fba6ce78bc2a7258505496419538cd79a98f39",
+        "page": 5,
+        "anchor": "4,290 beds as on 30 September 2026"
+      },
+      "note": "Reported bed capacity at September-end matched the expected total after Rudrapur opened."
+    },
+    {
+      "ticker": "PRIVISCL",
+      "fd": "2026-10-29",
+      "period": "Q2 FY27",
+      "metric": "Phase 1 installed capacity addition",
+      "unit": "tonnes/year",
+      "op": ">=",
+      "target": 6000.0,
+      "upper": null,
+      "actual": 6000.0,
+      "before": {
+        "day": "2026-08-03",
+        "url": "https://nsearchives.nseindia.in/corporate/FAIRCHEMDP_03082026173116_LettertoBSENSEtranscriptsigned1.pdf",
+        "pdfSha256": "362ec93708e60b00496b86da6ee1aa93e350a1be9fe413707f73910de8c05a55",
+        "page": 8,
+        "anchor": "the 6,000 metric tons of capacity was to come by June 2026, will now come by September 2026"
+      },
+      "after": {
+        "day": "2026-11-03",
+        "url": "https://nsearchives.nseindia.in/corporate/FAIRCHEMDP_03112026181551_LettertoSEtranscriptQ2.pdf",
+        "pdfSha256": "af2bfdf18907d71180d8f288c3b13ee5e82f0fc25f0d45f7d0fa100402518e7d",
+        "page": 4,
+        "anchor": "an addition of 6,000 metric tons per annum. As of 30th September 2026, this project has been completed."
+      },
+      "note": "Phase 1 met the revised September deadline after slipping from June."
+    },
+    {
+      "ticker": "TIMKEN",
+      "fd": "2026-10-29",
+      "period": "Q2 FY27",
+      "metric": "Spherical roller bearing line utilisation",
+      "unit": "%",
+      "op": ">=",
+      "target": 70.0,
+      "upper": null,
+      "actual": 70.0,
+      "before": {
+        "day": "2026-08-10",
+        "url": "https://nsearchives.nseindia.in/corporate/TIMKEN_10082026184711_SEIntimation_10082026.pdf",
+        "pdfSha256": "10972ef5aaeb137b87cabaf67601cca2486a71c6b64c52f4b3b3e0393522e6cd",
+        "page": 6,
+        "anchor": "we expect that to ramp it up to 70%, which Chairman told in the last meeting, in August, September timeframe"
+      },
+      "after": {
+        "day": "2026-11-03",
+        "url": "https://nsearchives.nseindia.in/corporate/TIMKEN_03112026123458_SEIntimation03112026.pdf",
+        "pdfSha256": "8fa5eb0ba3699ec8c7914082560b650f673ced99cd30e0313e3e193679cf30ed",
+        "page": 5,
+        "anchor": "SRB lines, we have already reached 70% for the quarter, what we promised in the last quarter."
+      },
+      "note": "The spherical roller bearing lines reached the target while the separate cylindrical bearing lines remained below 60%."
+    },
+    {
+      "ticker": "BANKBARODA",
+      "fd": "2026-10-30",
+      "period": "Q2 FY27",
+      "metric": "Return on assets",
+      "unit": "%",
+      "op": ">",
+      "target": 1.0,
+      "upper": null,
+      "actual": 1.26,
+      "before": {
+        "day": "2026-07-30",
+        "url": "https://nsearchives.nseindia.in/corporate/BANKBARODA_30072026181329_SETranscript.pdf",
+        "pdfSha256": "a37c9c5499e96df723a0281e1df3ada419122a7e692a204e04f2bfa7bafe2d43",
+        "page": 22,
+        "anchor": "at least Q2, Q3 and Q4, we expect the ROA to be more than 1%"
+      },
+      "after": {
+        "day": "2026-11-04",
+        "url": "https://nsearchives.nseindia.in/corporate/BANKBARODA_04112026175646_SEQ2MMAMT.pdf",
+        "pdfSha256": "46cdb901b78ad80984d830401ff5aebf81ae86f0932ead64c73e881d789ccaa2",
+        "page": 3,
+        "anchor": "Return on assets stands at 1.26%"
+      },
+      "note": "The bank cleared the Q2 threshold. Half-year ROA was lower because it includes Q1."
+    },
+    {
+      "ticker": "LUMAXIND",
+      "fd": "2026-10-26",
+      "period": "Q2 FY27",
+      "metric": "Consolidated EBITDA margin",
+      "unit": "%",
+      "op": ">",
+      "target": 10.0,
+      "upper": null,
+      "actual": 8.2,
+      "before": {
+        "day": "2026-08-18",
+        "url": "https://nsearchives.nseindia.in/corporate/LUMAXIND_18082026182722_LILtranscript18082026.pdf",
+        "pdfSha256": "9c060971100368ed4704992bc3b8d811372af986c73a005c92266712f76946e9",
+        "page": 14,
+        "anchor": "it definitely should be above 10% for Q2"
+      },
+      "after": {
+        "day": "2026-11-03",
+        "url": "https://nsearchives.nseindia.in/corporate/LUMAXIND_03112026180036_LIL_Transcript_Q2_FY_27.pdf",
+        "pdfSha256": "73473e8dbf225171ed0e5398c1e5227fbab7891bac32f1612c81f65a7b5dc055",
+        "page": 4,
+        "anchor": "Consolidated EBITDA for the quarter stood at INR 110 crore, up 21% y-o-y with a margin of 8.2%"
+      },
+      "note": "The margin fell 1.8 percentage points short of 10%. Management cited material costs and the timing of recoveries."
+    },
+    {
+      "ticker": "LODHA",
+      "fd": "2026-10-30",
+      "period": "Q2 FY27",
+      "metric": "Pre-sales",
+      "unit": "₹ billion",
+      "op": ">=",
+      "target": 50.0,
+      "upper": null,
+      "actual": 50.4,
+      "before": {
+        "day": "2026-07-30",
+        "url": "https://nsearchives.nseindia.in/corporate/LODHA_30072026162245_Lodha_Q1FY27_Earnings_call_Transcript_30072026.pdf",
+        "pdfSha256": "73503f5dfd75fadfdf9fcb7f3d81bedc883f6fb76c564dbb74f7967dbbc5d04f",
+        "page": 5,
+        "anchor": "we expect pre-sales to be INR 50 billion or more"
+      },
+      "after": {
+        "day": "2026-10-30",
+        "url": "https://nsearchives.nseindia.in/corporate/LODHA_30102026180523_LDL_Investor_Presentation_30102026.pdf",
+        "pdfSha256": "b4dfca855c5751c164eac7a922d341396afced7e078696c1aa497445ab97bb62",
+        "page": 10,
+        "anchor": "Pre-sales Collections Price Growth1 INR 50.4 bn"
+      },
+      "note": "Use the Q2 presentation for the quarterly total. The call’s ₹96 billion figure covers the first half."
+    },
+    {
+      "ticker": "BANKINDIA",
+      "fd": "2026-10-23",
+      "period": "Q2 FY27",
+      "metric": "FCNR deposits raised",
+      "unit": "$ billion",
+      "op": ">=",
+      "target": 1.2,
+      "upper": null,
+      "actual": 2.2,
+      "before": {
+        "day": "2026-07-30",
+        "url": "https://nsearchives.nseindia.in/corporate/BANKINDIA6_30072026181621_Transcriptjune2026.pdf",
+        "pdfSha256": "1ef99cf26222b981586f30c81a754e74b9ec59e3cd45554cbf51d21a26b6cdd0",
+        "page": 9,
+        "anchor": "already garnered more than 200 million of FCNRB deposit. And our target is, to achieve the number of 1.2 billion by the 30th of September"
+      },
+      "after": {
+        "day": "2026-10-30",
+        "url": "https://nsearchives.nseindia.in/corporate/BANKINDIA5_30102026155810_TranscriptQ2FY27.pdf",
+        "pdfSha256": "92144b853577a70bff9be77341f8a0df56c6f477ce50b229b2b48590abf8a789",
+        "page": 10,
+        "anchor": "we have raised FCNR of $2.2 billion"
+      },
+      "note": "Foreign currency deposits exceeded the September target by $1 billion, though management linked the funding to a narrower interest margin."
+    },
+    {
+      "ticker": "CAMPUS",
+      "fd": "2026-11-05",
+      "period": "Q2 FY27",
+      "metric": "Average selling price growth YoY",
+      "unit": "%",
+      "op": ">=",
+      "target": 6.0,
+      "upper": null,
+      "actual": 6.0,
+      "before": {
+        "day": "2026-08-11",
+        "url": "https://nsearchives.nseindia.in/corporate/CAMPUSSHOES_11082026151105_Transcript_Intimation_11082026s.pdf",
+        "pdfSha256": "8233cb694ccae159394855ea1b2731479017f9768055d104a36611342572a808",
+        "page": 8,
+        "anchor": "ASP, we are looking to deliver back again like 6% to 7% at least, right, which will come back from quarter 2 onwards"
+      },
+      "after": {
+        "day": "2026-11-12",
+        "url": "https://nsearchives.nseindia.in/corporate/CAMPUSSHOES_12112026150424_earningscallsigned.pdf",
+        "pdfSha256": "d4e07a7f35a97abe18988d50eb266c8ceb9194a1c9e1f372e8aff689c34171ba",
+        "page": 4,
+        "anchor": "ASP has grown by 6% year-on-year"
+      },
+      "note": "Selling price growth reached the 6% floor management expected from Q2 onwards."
+    },
+    {
+      "ticker": "JYOTICNC",
+      "fd": "2026-11-03",
+      "period": "Q2 FY27",
+      "metric": "Annual machine capacity commissioned",
+      "unit": "machines",
+      "op": ">=",
+      "target": 10000.0,
+      "upper": null,
+      "actual": 10000.0,
+      "before": {
+        "day": "2026-08-14",
+        "url": "https://nsearchives.nseindia.in/corporate/JYOTICNC_NSE_14082026154204_BSEnseJCALIntimationTranscriptQ1June2026.pdf",
+        "pdfSha256": "d868a8f355fdff7892e318cc6202759b0ec8a87dced36f011b62b3ab1c7b3a0d",
+        "page": 6,
+        "anchor": "our expansion project, which will add the capacity for 10,000 machines annually is in progress as planned. Installation of machinery is well underway. Our operating teams have already been put on place and we have proactively built up raw material and inventory over the past 9 months to ensure a smooth production ramp-up. We remain on track to commission the new facility by the end of September"
+      },
+      "after": {
+        "day": "2026-11-06",
+        "url": "https://nsearchives.nseindia.in/corporate/JYOTICNC_NSE_06112026164133_BSEnseJCALsubmissionTranscriptQ2FY27EarningCall06112026.pdf",
+        "pdfSha256": "57ae25591c1e6e61064bd311c7890e762724622994ba293c8fccacede01454be",
+        "page": 4,
+        "anchor": "additional 10,000 machines which we put to use during this quarter"
+      },
+      "note": "The expansion came into use by the September deadline, adding annual production capacity while quarterly dispatches were about 1,900 machines."
+    }
+  ],
+  "open": [
+    {
+      "ticker": "EMCURE",
+      "fd": "2026-11-03",
+      "text": "Estimated net debt near ₹1,450 crore at September end.",
+      "period": "Q2 FY27",
+      "day": "2026-08-12",
+      "url": "https://nsearchives.nseindia.in/corporate/EMCURE_12082026182451_TranscriptofEarningCallQ1FY27.pdf",
+      "pdfSha256": "ab809f86566416a94c95bd7c84cbfa74358c35d336da434f6569e7fc74ccdebd",
+      "page": 15,
+      "anchor": "by the end of next quarter, we should have a net debt of close to around INR 1,450 crore",
+      "update": {
+        "day": "2026-11-06",
+        "url": "https://nsearchives.nseindia.in/corporate/EMCURE_06112026164953_TranscriptofEarningCallQ2FY27.pdf",
+        "pdfSha256": "5f042349b496b44ed5327918e1f2ce8299deb33eda86e0c267d412f662b61d4e",
+        "page": 6,
+        "anchor": "Net debt as of September stood at INR1,317 crores"
+      },
+      "progress": "Reported 1317 ₹ crore. Net debt ended ₹133 crore below management’s approximate estimate despite rising during the quarter."
+    },
+    {
+      "ticker": "BLUSPRING",
+      "fd": "2026-11-06",
+      "text": "Management hoped for about ₹22–23 crore in recognised foundit revenue.",
+      "period": "Q2 FY27",
+      "day": "2026-08-02",
+      "url": "https://nsearchives.nseindia.in/corporate/BLUSPRING_02082026211013_Analyst_call.pdf",
+      "pdfSha256": "c21a0b2dd47c077a98e8d21754700d85772533c61460cb8665516debfb3674dc",
+      "page": 17,
+      "anchor": "With the increased sales, I'm hopeful it should again increase to around INR22 crores, INR23 crores in Q2",
+      "update": {
+        "day": "2026-11-13",
+        "url": "https://nsearchives.nseindia.in/corporate/BLUSPRING_13112026193902_Earnings_Call_Transcript_Final.pdf",
+        "pdfSha256": "6b42e659877055f6959498204bb76c34a96ef7d23a21568aa6650548a2d878a0",
+        "page": 8,
+        "anchor": "We clocked revenue of ₹22 Crore during the quarter compared to ₹19 Crore during the previous quarter"
+      },
+      "progress": "Reported 22 ₹ crore. Revenue reached the low end of the indicative range while sales bookings were higher at ₹30 crore."
+    },
+    {
+      "ticker": "ARTEMISMED",
+      "fd": "2026-10-30",
+      "text": "Gurugram occupancy expected to improve on Q1’s 65.7%.",
+      "period": "Q2 FY27",
+      "day": "2026-08-10",
+      "url": "https://nsearchives.nseindia.in/corporate/ARTEMISMED_10082026134609_Intimation_Transcript_10_08_2026.pdf",
+      "pdfSha256": "389846f7391028ca61f65b399307cf692af1c6b0879e44c7d4a8ce392890f647",
+      "page": 8,
+      "anchor": "Our occupancy for Q1 was 65.7%, and we are looking to improve it in Q2",
+      "update": {
+        "day": "2026-11-05",
+        "url": "https://nsearchives.nseindia.in/corporate/ARTEMISMED_05112026171326_Intimation_Transcript_05_11_2026.pdf",
+        "pdfSha256": "62d948f7aa4937d0d7490a9fa6ae8a37c19859533d4825c819917f78fe5248d1",
+        "page": 9,
+        "anchor": "almost 24% in Gurgaon, 23.8% to be precise. And, we had a 68% occupancy"
+      },
+      "progress": "Reported 68%. Occupancy at the flagship rose 2.3 percentage points from Q1, in line with the direction management expected."
+    },
+    {
+      "ticker": "WELENT",
+      "fd": "2026-11-05",
+      "text": "Welspun expected the Aunta-Simaria road sale to close in Q2, subject to approvals.",
+      "period": "Q2 FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/WELENT_11082026201726_Final.pdf",
+      "pdfSha256": "69bb12341b9e53cafbdea78beb90ffdc90e80359c206cab1e65f396560600d39",
+      "page": 4,
+      "anchor": "We expect to complete the transaction during Q2 FY27.",
+      "update": {
+        "day": "2026-11-13",
+        "url": "https://nsearchives.nseindia.in/corporate/WELENT_13112026154424_FinalUpload.pdf",
+        "pdfSha256": "fcb5bdc0a24672664e58eea94bdfef15b1d4f0467d422288e3e12d4b93bf3c89",
+        "page": 5,
+        "anchor": "the divestment of the Aunta-Simaria Road Project is progressing towards closure with the transaction expected to be reflected in our Q3 FY27 financials."
+      },
+      "progress": "The sale was still pending at the Q2 call and management expected it to appear in Q3 accounts."
+    },
+    {
+      "ticker": "UNIMECH",
+      "fd": "2026-10-27",
+      "text": "Management expected higher consolidated revenue in Q2.",
+      "period": "Q2 FY27",
+      "day": "2026-08-08",
+      "url": "https://nsearchives.nseindia.in/corporate/UNIMECH_08082026103119_Earning_Call_Transcript_SE.pdf",
+      "pdfSha256": "7feb9627781239290bf5eb8464fa236c26188ad48510b5bd7cdfbc66c654a130",
+      "page": 7,
+      "anchor": "We expect the next quarter to be stronger with higher revenue with robust EBITDA margins.",
+      "update": {
+        "day": "2026-10-31",
+        "url": "https://nsearchives.nseindia.in/corporate/UNIMECH_31102026212707_Transcript_31102026.pdf",
+        "pdfSha256": "d9072a6d738d0c3cb741b50192782117864a7134882a234008b43d021d5bebe8",
+        "page": 8,
+        "anchor": "revenue for the quarter stood at approximately INR123 crore representing 14% sequential growth"
+      },
+      "progress": "Revenue rose 14% sequentially to about ₹123 crore."
+    },
+    {
+      "ticker": "SPAL",
+      "fd": "2026-11-12",
+      "text": "Management expected second-quarter sales to exceed Q1.",
+      "period": "Q2 FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/SPAL_17082026181712_Cover_Letter-1__1_.pdf",
+      "pdfSha256": "2963f103f49cc6664bb9821c9ce3b5555c44e430303090fc16d26432f55a68d9",
+      "page": 10,
+      "anchor": "with respect to Q2 performance, we feel that Q2 will be better than Q1 on the top line.",
+      "update": {
+        "day": "2026-11-20",
+        "url": "https://nsearchives.nseindia.in/corporate/SPAL_20112026141501_Cover_Letter_sd.pdf",
+        "pdfSha256": "670ccd3266275c127ebc590c3f7e33cb3ec9aa580a3c5380f2d4852e4f764141",
+        "page": 3,
+        "anchor": "Consolidated revenue for Q2 FY27 stood at INR 452.2 crores, registering growth of 12.8% sequentially"
+      },
+      "progress": "Consolidated revenue rose 12.8% from Q1 to ₹452.2 crore."
+    },
+    {
+      "ticker": "PWL",
+      "fd": "2026-11-04",
+      "text": "Physics Wallah planned to roll out its Socratic AI tutor to students.",
+      "period": "Q2 FY27",
+      "day": "2026-08-20",
+      "url": "https://nsearchives.nseindia.in/corporate/NEAPSPW_20082026144212_TranscriptJune30Signed.pdf",
+      "pdfSha256": "8f57af8864ac55dd394ea056916275c6d724cf4616ccafde3730c1982ec4cf51",
+      "page": 6,
+      "anchor": "This product is already in beta phase and by next quarter we will roll it out to our students.",
+      "update": {
+        "day": "2026-11-09",
+        "url": "https://nsearchives.nseindia.in/corporate/NEAPSPW_09112026123848_IntimationEarningsCallTranscript_signed.pdf",
+        "pdfSha256": "4918c1493ae4087ec06197d569cc2550dd7dd212e94c3483dc7c478dc6fb60bd",
+        "page": 4,
+        "anchor": "Socratic AI tutor launch. The product is live at tuto.pw.live. We have completed more than 5,000 hours of learning"
+      },
+      "progress": "The tutor went live and students completed over 5,000 hours of learning. A wider rollout is planned."
+    },
+    {
+      "ticker": "PGIL",
+      "fd": "2026-11-05",
+      "text": "Pearl Global planned to start its Bangladesh laundry in September.",
+      "period": "Q2 FY27",
+      "day": "2026-08-13",
+      "url": "https://nsearchives.nseindia.in/corporate/PGIL_13082026122819_Transcript_Earnings_Conference_Call.pdf",
+      "pdfSha256": "beedc78e46c01b2ebf583ced8b676c49a2763261d2cd5df503e0a580ed9ae0d1",
+      "page": 5,
+      "anchor": "the sustainable laundry operations that we are starting in September",
+      "update": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/PGIL_16112026165648_Intimation-EC_Transcript_06112026.pdf",
+        "pdfSha256": "9ffbd3e8d4110ff6cced9d556758d164fd7c9d41dd3a204832159fb845a9c3a7",
+        "page": 5,
+        "anchor": "the new washing laundry that also we started in September"
+      },
+      "progress": "Management confirmed the Bangladesh laundry started in September."
+    },
+    {
+      "ticker": "NEOGEN",
+      "fd": "2026-10-31",
+      "text": "The rebuilt Dahej plant was expected to begin commercial production in Q2.",
+      "period": "Q2 FY27",
+      "day": "2026-08-01",
+      "url": "https://nsearchives.nseindia.in/corporate/NEOGEN_01082026181727_EarningsCallTranscriptQ1FY27.pdf",
+      "pdfSha256": "9d49ef333c58033c48906276572e4a19e0a8196a47c1bec17ff92ce47b3e86c3",
+      "page": 3,
+      "anchor": "Trial runs are actively underway with commercial production set to commence within the current Q2 FY27 quarter.",
+      "update": {
+        "day": "2026-11-08",
+        "url": "https://nsearchives.nseindia.in/corporate/NEOGEN_08112026234145_Transcript.pdf",
+        "pdfSha256": "f7da19c2878156a6af6ca339c586d6fc5667016253e7845765712353bde5ec54",
+        "page": 4,
+        "anchor": "trial runs of the rebuilt Dahej plant are currently underway, and we expect to commence commercial production shortly"
+      },
+      "progress": "The rebuilt plant was still in trials at the Q2 call. Management moved its production expectation to later in FY27."
+    },
+    {
+      "ticker": "NDRAUTO",
+      "fd": "2026-11-04",
+      "text": "NDR Auto South planned to start Anantapur production in Q2.",
+      "period": "Q2 FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/NDRAUTO_17082026171646_NACL_-_SE_-_Transcript.pdf",
+      "pdfSha256": "cb0ec8d60b70dc462eced4988ef85084a80f3e6e7f6785fd67cd02478ee92cf0",
+      "page": 3,
+      "anchor": "our new facility under the subsidiary NDR Auto South in Anantapur. The SOP will start from Q2 FY27.",
+      "update": {
+        "day": "2026-11-12",
+        "url": "https://nsearchives.nseindia.in/corporate/NDRAUTO_12112026155708_transcript_coversd.pdf",
+        "pdfSha256": "544b9f988393c67daf9756b12015950e98f034fa292379a04930ca490bfb2a60",
+        "page": 6,
+        "anchor": "The NDR auto south has started, and we have some more models starting at the end of the year."
+      },
+      "progress": "Management confirmed the southern operation had started by the call, without giving an exact start date."
+    },
+    {
+      "ticker": "VRLLOG",
+      "fd": "2026-11-02",
+      "text": "Management expected freight revenue per tonne above ₹8,546 if fuel rates stayed flat.",
+      "period": "Q2 FY27",
+      "day": "2026-08-10",
+      "url": "https://nsearchives.nseindia.in/corporate/VRLLOGI_10082026101742_Transcript05082026sd.pdf",
+      "pdfSha256": "37d18064f5728bd420a51b17f9bd6a0ee6e8ffae700f958c798b3c6d94ebd5b1",
+      "page": 7,
+      "anchor": "if there is no fuel rate change in the next quarter, if there is no decline, then this 8,546 will further improve in the quarter",
+      "update": {
+        "day": "2026-11-07",
+        "url": "https://nsearchives.nseindia.in/corporate/VRLLOGI_07112026133738_Transcript05112026.pdf",
+        "pdfSha256": "6d8778154735fee59ba220db0ab5d76a5f0007a006278df5d7b930a5db8fe724",
+        "page": 3,
+        "anchor": "improvement in freight realization per ton from INR8,079 to INR8,840"
+      },
+      "progress": "Freight realisation rose to ₹8,840 per tonne. Fuel costs varied, so the original condition did not hold."
+    },
+    {
+      "ticker": "UNIMECH",
+      "fd": "2026-10-27",
+      "text": "Management expected other income to halve from Q1.",
+      "period": "Q2 FY27",
+      "day": "2026-08-08",
+      "url": "https://nsearchives.nseindia.in/corporate/UNIMECH_08082026103119_Earning_Call_Transcript_SE.pdf",
+      "pdfSha256": "7feb9627781239290bf5eb8464fa236c26188ad48510b5bd7cdfbc66c654a130",
+      "page": 14,
+      "anchor": "in quarter two, you can expect actually half the number of what we did in quarter one",
+      "update": {
+        "day": "2026-10-31",
+        "url": "https://nsearchives.nseindia.in/corporate/UNIMECH_31102026212707_Transcript_31102026.pdf",
+        "pdfSha256": "d9072a6d738d0c3cb741b50192782117864a7134882a234008b43d021d5bebe8",
+        "page": 8,
+        "anchor": "Other income for the quarter and half year stood at approximately INR7 crore and INR14 crore respectively"
+      },
+      "progress": "Rounded figures imply roughly ₹7 crore in both quarters, suggesting little change."
+    },
+    {
+      "ticker": "STLTECH",
+      "fd": "2026-10-23",
+      "text": "Management aimed for an optical connectivity attach rate above 20% from Q2 onwards.",
+      "period": "Q2 FY27",
+      "day": "2026-07-28",
+      "url": "https://nsearchives.nseindia.in/corporate/STLTECH_28072026190327_SEintimationEarningscalltranscript_July2026.pdf",
+      "pdfSha256": "5f3da2ceba2ad39d4f453d9646dfb5de677b8aa35c361ba94f5d55700d32d3b3",
+      "page": 7,
+      "anchor": "increasing our attach rate to above 20% from next quarter onwards",
+      "update": {
+        "day": "2026-10-27",
+        "url": "https://nsearchives.nseindia.in/corporate/STLTECH_27102026164226_SEIntimation_Transcript_Signed.pdf",
+        "pdfSha256": "73bd280f38f9537c6c29f4235b93917abe1344dbd95b7b1e9cdeea3a3c738bdc",
+        "page": 6,
+        "anchor": "our attach rate has reached an all-time high of 24% in H1 FY '27"
+      },
+      "progress": "The 24% figure covers the first half, leaving the standalone Q2 rate unconfirmed."
+    },
+    {
+      "ticker": "SANATHAN",
+      "fd": "2026-11-04",
+      "text": "Management aimed for 85–90% utilisation in the first phase at Punjab.",
+      "period": "Q2 FY27",
+      "day": "2026-08-06",
+      "url": "https://nsearchives.nseindia.in/corporate/SANATHAN_06082026160905_STL_Transcript_06082026.pdf",
+      "pdfSha256": "96f1c63a09f3aa89cb9d45cc4e66d6aced96c01a77eb20b36379d6bb7e4ca836",
+      "page": 8,
+      "anchor": "In the coming quarter, we aim to be between 85% and 90%",
+      "update": {
+        "day": "2026-11-09",
+        "url": "https://nsearchives.nseindia.in/corporate/SANATHAN_09112026145646_Earnings_Call_transcript_November_05_2026.pdf",
+        "pdfSha256": "83cbca5bbe98dc052c30134d4e94b3840fb667066385b230991e3fbb577b9107",
+        "page": 5,
+        "anchor": "average capacity utilization for the quarter was above 90%"
+      },
+      "progress": "Punjab reported average utilisation above 90%. The call did not specify an exact phase-one percentage."
+    },
+    {
+      "ticker": "REGAAL",
+      "fd": "2026-11-13",
+      "text": "Management expected 100,000–110,000 tonnes of maize crushing if integration went smoothly.",
+      "period": "Q2 FY27",
+      "day": "2026-08-21",
+      "url": "https://nsearchives.nseindia.in/corporate/REGAAL_21082026112300_Transcript_of_Earnings_call_for_the_Q1_FY27.pdf",
+      "pdfSha256": "ef04749bebd5e406f9707998e0e6f6a85a1a7cdabf57656357e227fc2a590b3e",
+      "page": 9,
+      "anchor": "we will go at about 100,000-110,000 tons in quarter two",
+      "update": {
+        "day": "2026-11-19",
+        "url": "https://nsearchives.nseindia.in/corporate/REGAAL_19112026183508_Transcript_of_Earnings_Call_for_the_Q2_FY27.pdf",
+        "pdfSha256": "c999170cffb43aa8df816bb58c1e83593157a4e24a461ee8cc66547f2533fc55",
+        "page": 3,
+        "anchor": "Despite the disruption, we recorded maize crushing volume of 90,489 metric ton in Q2 FY27"
+      },
+      "progress": "Actual crushing fell 9,511 tonnes short of the lower estimate after a plant disruption."
+    },
+    {
+      "ticker": "NITINSPIN",
+      "fd": "2026-10-31",
+      "text": "Management agreed with an analyst that margins around 17–18% could hold absent major global disruption.",
+      "period": "Q2 FY27",
+      "day": "2026-08-13",
+      "url": "https://nsearchives.nseindia.in/corporate/NITINSPIN_13082026164947_Transcript_of_Earning_Call_On_Q1_FY_26_Results.pdf",
+      "pdfSha256": "56873f5b4dd90582f9055838882bbeedb78bb71e8a2d88e7bdd938cc3705ff9c",
+      "page": 7,
+      "anchor": "17%, 18% that should sustain going forward at least for next quarter or two? Dinesh Nolkha: We are expecting same.",
+      "update": {
+        "day": "2026-11-06",
+        "url": "https://nsearchives.nseindia.in/corporate/NITINSPIN_06112026141957_Transcript_of_Earning_Call_on_Q2_FY_27_Results.pdf",
+        "pdfSha256": "236e9580e4c5605e162bde1f730e3729c7f05f61e7dcb93449b3ccfb1dccb44d",
+        "page": 3,
+        "anchor": "EBITDA margin stood at 17.8% as against 13.1% in Q2 FY26"
+      },
+      "progress": "EBITDA margin held near Q1's 17.78%. The numerical range originated with an analyst."
+    },
+    {
+      "ticker": "NAVINFLUOR",
+      "fd": "2026-10-30",
+      "text": "Management targeted completion of the Chemours project by September.",
+      "period": "Q2 FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/NAVINFLUOR_11082026154547_NFILIntimationofTranscriptofEarningsCallQ1FY27.pdf",
+      "pdfSha256": "62289da39194030d3f5861248d92c02fa84be84fef6544f124723f1ccd4b62bd",
+      "page": 4,
+      "anchor": "Chemours project, which also form a part of this vertical is targeted for completion by end of Q2 FY '27",
+      "update": {
+        "day": "2026-11-06",
+        "url": "https://nsearchives.nseindia.in/corporate/NAVINFLUOR_06112026142511_NFILIntimationofTranscriptofEarningsCallQ2FY27.pdf",
+        "pdfSha256": "52b317ba68cc421d0cca6f772ed20a6aeabe9bc8a7161862af9ff29c338e341b",
+        "page": 4,
+        "anchor": "progressing towards commissioning in Q3 FY27"
+      },
+      "progress": "The Chemours project was still progressing toward commissioning, now expected in Q3."
+    },
+    {
+      "ticker": "MARKSANS",
+      "fd": "2026-11-04",
+      "text": "Management expected second-quarter revenue to exceed Q1.",
+      "period": "Q2 FY27",
+      "day": "2026-08-20",
+      "url": "https://nsearchives.nseindia.in/corporate/MARKSANS_20082026114505_Seintimation.pdf",
+      "pdfSha256": "1f096826f0af6567e9c832436bb0cc1b35c37f39764a0dd3c0e4fb5fc320182d",
+      "page": 9,
+      "anchor": "But revenue, definitely, the Q2 will be better than the Q1",
+      "update": {
+        "day": "2026-11-13",
+        "url": "https://nsearchives.nseindia.in/corporate/MARKSANS_13112026142026_SEIntimation.pdf",
+        "pdfSha256": "fffb4c2443136818011494a2102c7f334f992651729712b358245384bbfebaf0",
+        "page": 5,
+        "anchor": "Revenue from operations was INR940 crores, up 30.5% year-on-year and 11.8% sequentially."
+      },
+      "progress": "Operating revenue grew 11.8% from Q1 to ₹940 crore, consistent with the direction indicated."
+    },
+    {
+      "ticker": "MEDANTA",
+      "fd": "2026-11-03",
+      "text": "Management hoped to add two or three cardiac catheterisation labs at Gurugram.",
+      "period": "Q2 FY27",
+      "day": "2026-08-05",
+      "url": "https://nsearchives.nseindia.in/corporate/MEDANTA21_05082026170034_GHLTRANSCRIPTSINTAUG2026SIGNED.pdf",
+      "pdfSha256": "0aeb4460af1eecbec0b4847a54796cfed0de58467244441985d685f93b1786e2",
+      "page": 17,
+      "anchor": "So we may add 2 to 3 cath labs, so we will find additional procedural capacity in Gurgaon",
+      "update": {
+        "day": "2026-11-10",
+        "url": "https://nsearchives.nseindia.in/corporate/MEDANTA21_10112026114048_GHLTRANSCRIPTSINTNOV2026SIGNED.pdf",
+        "pdfSha256": "457bd94e0b37063ac06ad4441c9c3ab2bc705b540c8f500d3829e23ec71387ea",
+        "page": 5,
+        "anchor": "Medanta Gurugram added 2 new operating theatres and 1 new biplane cath lab during the quarter."
+      },
+      "progress": "Gurugram added one biplane lab in Q2. Management now expects another two over the next couple of quarters."
+    },
+    {
+      "ticker": "MEDANTA",
+      "fd": "2026-11-03",
+      "text": "Gurugram was likely to add two operating rooms.",
+      "period": "Q2 FY27",
+      "day": "2026-08-05",
+      "url": "https://nsearchives.nseindia.in/corporate/MEDANTA21_05082026170034_GHLTRANSCRIPTSINTAUG2026SIGNED.pdf",
+      "pdfSha256": "0aeb4460af1eecbec0b4847a54796cfed0de58467244441985d685f93b1786e2",
+      "page": 17,
+      "anchor": "we will probably in the coming quarter, activate 2 more operating rooms.",
+      "update": {
+        "day": "2026-11-10",
+        "url": "https://nsearchives.nseindia.in/corporate/MEDANTA21_10112026114048_GHLTRANSCRIPTSINTNOV2026SIGNED.pdf",
+        "pdfSha256": "457bd94e0b37063ac06ad4441c9c3ab2bc705b540c8f500d3829e23ec71387ea",
+        "page": 5,
+        "anchor": "Medanta Gurugram added 2 new operating theatres and 1 new biplane cath lab during the quarter."
+      },
+      "progress": "Gurugram opened the two operating theatres management had tentatively expected."
+    },
+    {
+      "ticker": "ALIVUS",
+      "fd": "2026-10-29",
+      "text": "We are guiding for revenue growth of 10% to 12% in FY '27 with growth skewed towards H2 FY '27.",
+      "period": "FY27",
+      "day": "2026-08-07",
+      "url": "https://nsearchives.nseindia.in/corporate/GLS_07082026121612_Transcript_BSE_NSE_Signed.pdf",
+      "pdfSha256": "14d4b3143e094d95ea9b8b7156982c4434377e038cf2aa1cb3ccce8e0d5d0388",
+      "page": 4,
+      "anchor": "We are guiding for revenue growth of 10% to 12% in FY '27 with growth skewed towards H2 FY '27."
+    },
+    {
+      "ticker": "ANANDRATHI",
+      "fd": "2026-10-09",
+      "text": "During the first quarter of FY27, we have achieved 24% of full year revenue guidance of INR1,415 crores and 25% of its full year PAT guidance of INR460 crores.",
+      "period": "FY27",
+      "day": "2026-07-15",
+      "url": "https://nsearchives.nseindia.in/corporate/ANANDRATHI_15072026112736_IntimationSD.pdf",
+      "pdfSha256": "347950b73061b1394e98b96e33cd8dd511c80af8536b82f7214082914bf22381",
+      "page": 4,
+      "anchor": "During the first quarter of FY27, we have achieved 24% of full year revenue guidance of INR1,415 crores and 25% of its full year PAT guidance of INR460 crores."
+    },
+    {
+      "ticker": "ANTHEM",
+      "fd": "2026-11-03",
+      "text": "So, we will have a much more marginalized tax rate of about 25% to 25.5% for this full year.",
+      "period": "FY27",
+      "day": "2026-07-27",
+      "url": "https://nsearchives.nseindia.in/corporate/COMPLIANCE_ABL1_27072026105731_Earnings_Call_Transcript_Q1_Signed.pdf",
+      "pdfSha256": "32fa8f8b0a20220902aed8f958087c38dcf17c80b0997680af1a1c3c28c9e5a9",
+      "page": 10,
+      "anchor": "So, we will have a much more marginalized tax rate of about 25% to 25.5% for this full year."
+    },
+    {
+      "ticker": "ASTRAMICRO",
+      "fd": "2026-11-12",
+      "text": "We are targeting a top line growth of more than 15% year-on-year, resulting into about INR1,350 crores for this financial year, maintaining a healthy bottom line.",
+      "period": "FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/ASTRAMICRO_17082026122010_Concalltranscript.pdf",
+      "pdfSha256": "1f55cb521d60d13b7330ae66991e02ce5a7e8080df8c7ff854b29cd6dca46e23",
+      "page": 4,
+      "anchor": "We are targeting a top line growth of more than 15% year-on-year, resulting into about INR1,350 crores for this financial year, maintaining a healthy bottom line."
+    },
+    {
+      "ticker": "BANKBARODA",
+      "fd": "2026-10-30",
+      "text": "At the same time, we intend to raise roughly 6,000 crores of Tier 2 in this year.",
+      "period": "FY27",
+      "day": "2026-07-30",
+      "url": "https://nsearchives.nseindia.in/corporate/BANKBARODA_30072026181329_SETranscript.pdf",
+      "pdfSha256": "a37c9c5499e96df723a0281e1df3ada419122a7e692a204e04f2bfa7bafe2d43",
+      "page": 11,
+      "anchor": "At the same time, we intend to raise roughly 6,000 crores of Tier 2 in this year."
+    },
+    {
+      "ticker": "BANKINDIA",
+      "fd": "2026-10-23",
+      "text": "Against this backdrop, our guidance for FY27 stays unchanged – global advances to grow by 15-16%, and global deposits by 13- 14%.",
+      "period": "FY27",
+      "day": "2026-07-30",
+      "url": "https://nsearchives.nseindia.in/corporate/BANKINDIA6_30072026181621_Transcriptjune2026.pdf",
+      "pdfSha256": "1ef99cf26222b981586f30c81a754e74b9ec59e3cd45554cbf51d21a26b6cdd0",
+      "page": 6,
+      "anchor": "Against this backdrop, our guidance for FY27 stays unchanged – global advances to grow by 15-16%, and global deposits by 13- 14%."
+    },
+    {
+      "ticker": "CAPITALSFB",
+      "fd": "2026-10-29",
+      "text": "We expect further ROTA expansion and targeting to make it towards 1.4% in FY27 and 1.6% plus by FY29 and ROE expansion to 15% plus by FY29.",
+      "period": "FY27",
+      "day": "2026-07-30",
+      "url": "https://nsearchives.nseindia.in/corporate/CAPITALSFB_30072026152703_Intimationoftranscriptsigned.pdf",
+      "pdfSha256": "6aca22b590b12c5191887611b365b96e72d4be7c195fcf9368d9172c6130a0b8",
+      "page": 6,
+      "anchor": "We expect further ROTA expansion and targeting to make it towards 1.4% in FY27 and 1.6% plus by FY29 and ROE expansion to 15% plus by FY29."
+    },
+    {
+      "ticker": "CHALET",
+      "fd": "2026-11-04",
+      "text": "We expect monthly rentals to scale up to INR 300 - 320 million during FY2027.",
+      "period": "FY27",
+      "day": "2026-08-05",
+      "url": "https://nsearchives.nseindia.in/corporate/CHALET_05082026173711_Transcript29072026.pdf",
+      "pdfSha256": "90abf029ffcab4c1be8ba273a855fa68b1445dfd91b22bbce2852bf9e384bb3f",
+      "page": 6,
+      "anchor": "We expect monthly rentals to scale up to INR 300 - 320 million during FY2027."
+    },
+    {
+      "ticker": "DIACABS",
+      "fd": "2026-11-03",
+      "text": "For this year, we have targeted that we will get an order book of at least INR500 crores before we end the year, and this shall be our first year.",
+      "period": "FY27",
+      "day": "2026-08-21",
+      "url": "https://nsearchives.nseindia.in/corporate/DIACABS_21082026160507_Transcript_Final.pdf",
+      "pdfSha256": "9af0b189f97bcaf4031c24f981d4e94cfac2b7cfc5f6dedf57d1334724e9ed07",
+      "page": 10,
+      "anchor": "For this year, we have targeted that we will get an order book of at least INR500 crores before we end the year, and this shall be our first year."
+    },
+    {
+      "ticker": "ENTERO",
+      "fd": "2026-11-04",
+      "text": "We remain firmly committed to our stated FY27 guidance of consolidated revenue growth of approximately 23% year-on-year, excluding any contribution from new acquisitions, alongside an EBITDA margin of 5% and EBITDA to operating cash flow conversion of 50%.",
+      "period": "FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/ENTERO_17082026134523_SElettersd.pdf",
+      "pdfSha256": "d6dbaedad4c2f39f55407cf5ff983ae1044f81e945f23b6d193fcef9b7bbdbf1",
+      "page": 5,
+      "anchor": "We remain firmly committed to our stated FY27 guidance of consolidated revenue growth of approximately 23% year-on-year, excluding any contribution from new acquisitions, alongside an EBITDA margin of 5% and EBITDA to operating cash flow conversion of 50%."
+    },
+    {
+      "ticker": "GRWRHITECH",
+      "fd": "2026-10-22",
+      "text": "Accordingly, we reaffirm our guidance of achieving over INR2,500 crores in revenue for FY27 while maintaining EBITDA margin in the range of 25% plus/minus 2%.",
+      "period": "FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/GRWRHITECH_11082026173246_GHFL_Earnings_Call_Transcript_Reg_30.pdf",
+      "pdfSha256": "a6f8752f61ca9746fb93ef1f187a2da177eba842b4d63980f8517ed0e4609e72",
+      "page": 5,
+      "anchor": "Accordingly, we reaffirm our guidance of achieving over INR2,500 crores in revenue for FY27 while maintaining EBITDA margin in the range of 25% plus/minus 2%."
+    },
+    {
+      "ticker": "HCLTECH",
+      "fd": "2026-10-12",
+      "text": "Looking ahead, we are retaining our guidance of 1% to 4% and margin guidance of 17.5% to 18.5% for FY27.",
+      "period": "FY27",
+      "day": "2026-07-15",
+      "url": "https://nsearchives.nseindia.in/corporate/HCLTECH_15072026223403_TranscriptEarningsCall.pdf",
+      "pdfSha256": "dac08c9eb661454215e2a4d96378c33d194cfda874b11bc4ee7bd663ca213a7a",
+      "page": 14,
+      "anchor": "Looking ahead, we are retaining our guidance of 1% to 4% and margin guidance of 17.5% to 18.5% for FY27."
+    },
+    {
+      "ticker": "HIKAL",
+      "fd": "2026-11-03",
+      "text": "We believe that the momentum will accelerate even further in H2 FY27, with full-year growth expectations in the range of approximately 14% to 16%, with strong growth in pharma and marginal growth in crop, and EBITDA growth in the range of 25%-30%.",
+      "period": "FY27",
+      "day": "2026-08-12",
+      "url": "https://nsearchives.nseindia.in/corporate/HIKAL_12082026171752_SETranscriptAug12.pdf",
+      "pdfSha256": "29b0922f5e562d02ba7d22c86d27cba9bb4a4fb77f7804227e4b2efe45e7f113",
+      "page": 6,
+      "anchor": "We believe that the momentum will accelerate even further in H2 FY27, with full-year growth expectations in the range of approximately 14% to 16%, with strong growth in pharma and marginal growth in crop, and EBITDA growth in the range of 25%-30%."
+    },
+    {
+      "ticker": "HNDFDS",
+      "fd": "2026-11-05",
+      "text": "Additionally, we continue to engage with our customers for various new projects, which gives us the confidence not only to reaffirm our FY '27 PAT guidance of INR200 crores to INR220 crores, but also makes us optimistic about sustaining this growth in FY '28 and beyond.",
+      "period": "FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/9136565850_11082026151857_Transcript.pdf",
+      "pdfSha256": "3284cde9086b4576c4caccd1c5562370b9562de578b23599e4dd45494db9ad0b",
+      "page": 3,
+      "anchor": "Additionally, we continue to engage with our customers for various new projects, which gives us the confidence not only to reaffirm our FY '27 PAT guidance of INR200 crores to INR220 crores, but also makes us optimistic about sustaining this growth in FY '28 and beyond."
+    },
+    {
+      "ticker": "ICIL",
+      "fd": "2026-11-04",
+      "text": "We remain confident of delivering our FY27 volume guidance of 105 million to 110 million meters and core business revenue of approximately INR4,000 crores.",
+      "period": "FY27",
+      "day": "2026-08-20",
+      "url": "https://nsearchives.nseindia.in/corporate/ICIL_20082026175929_Transcript.pdf",
+      "pdfSha256": "1f4301361137427c6d9633d21418d5e4b0dbb5fb97f88817cf4479312e9c23e3",
+      "page": 4,
+      "anchor": "We remain confident of delivering our FY27 volume guidance of 105 million to 110 million meters and core business revenue of approximately INR4,000 crores."
+    },
+    {
+      "ticker": "INNOVACAP",
+      "fd": "2026-11-13",
+      "text": "The performance is broadly in line with growth trajectory we have outlined in the year and provided -- provides further confidence in our ability to deliver on our guidance of 20% revenue growth and profitability outpace revenue for FY27.",
+      "period": "FY27",
+      "day": "2026-08-14",
+      "url": "https://nsearchives.nseindia.in/corporate/INNOVACAPTAB_14082026183853_Intimation_of_Transcript_of_Earning_Call_Signed.pdf",
+      "pdfSha256": "dfc1c57c02fcb71b6d0a89bbd1cf816b68ebc0dde3e6a31abbca1c41b91456d6",
+      "page": 3,
+      "anchor": "The performance is broadly in line with growth trajectory we have outlined in the year and provided -- provides further confidence in our ability to deliver on our guidance of 20% revenue growth and profitability outpace revenue for FY27."
+    },
+    {
+      "ticker": "IPCALAB",
+      "fd": "2026-11-05",
+      "text": "And I think by this year-end, what we will have is INR70 crores of term loan debt outstanding and that will be repaid completely in the next financial year.",
+      "period": "FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/IPCALAB_17082026120645_IpcaConcallTranscript14082026.pdf",
+      "pdfSha256": "8a35ddf3b7f9d4f66e54eb282457ed02ddde96aefb28f58d5320dd9cda077918",
+      "page": 12,
+      "anchor": "And I think by this year-end, what we will have is INR70 crores of term loan debt outstanding and that will be repaid completely in the next financial year."
+    },
+    {
+      "ticker": "ISGEC",
+      "fd": "2026-11-04",
+      "text": "FY 2027 Outlook – Standalone Looking ahead on a standalone basis, we expect FY 2027 revenue to increase by 10% to 12%.",
+      "period": "FY27",
+      "day": "2026-08-18",
+      "url": "https://nsearchives.nseindia.in/corporate/ISGEC_18082026165458_Intimation-_Transcript.pdf",
+      "pdfSha256": "dc4513372acde925bc91430636e2dc5290cce8aa214a45d04f36694e8913155e",
+      "page": 5,
+      "anchor": "FY 2027 Outlook – Standalone Looking ahead on a standalone basis, we expect FY 2027 revenue to increase by 10% to 12%."
+    },
+    {
+      "ticker": "JAGSNPHARM",
+      "fd": "2026-10-28",
+      "text": "Starting with a revenue base of Rs.53 crores, we are targeting Rs.10 crores EBITDA by year two post-integration, driving higher revenue contribution and improving profitability from FY27.",
+      "period": "FY27",
+      "day": "2026-08-04",
+      "url": "https://nsearchives.nseindia.in/corporate/JAGSNPHARM_04082026162032_SignedPressReleaseTrabscript.pdf",
+      "pdfSha256": "534b390f91a2115edbc9598b65197f95cacc4c1ebe7df38c44f562df173e0cfe",
+      "page": 7,
+      "anchor": "Starting with a revenue base of Rs.53 crores, we are targeting Rs.10 crores EBITDA by year two post-integration, driving higher revenue contribution and improving profitability from FY27."
+    },
+    {
+      "ticker": "JYOTICNC",
+      "fd": "2026-11-03",
+      "text": "So Huron, we are expecting to have close to INR300 crores to INR325 crores of revenue this full year.",
+      "period": "FY27",
+      "day": "2026-08-14",
+      "url": "https://nsearchives.nseindia.in/corporate/JYOTICNC_NSE_14082026154204_BSEnseJCALIntimationTranscriptQ1June2026.pdf",
+      "pdfSha256": "d868a8f355fdff7892e318cc6202759b0ec8a87dced36f011b62b3ab1c7b3a0d",
+      "page": 15,
+      "anchor": "So Huron, we are expecting to have close to INR300 crores to INR325 crores of revenue this full year."
+    },
+    {
+      "ticker": "LUMAXIND",
+      "fd": "2026-10-26",
+      "text": "So, as I mentioned, basically this year, we are expecting capex of somewhere around INR 200 crore to INR 250 crore.",
+      "period": "FY27",
+      "day": "2026-08-18",
+      "url": "https://nsearchives.nseindia.in/corporate/LUMAXIND_18082026182722_LILtranscript18082026.pdf",
+      "pdfSha256": "9c060971100368ed4704992bc3b8d811372af986c73a005c92266712f76946e9",
+      "page": 9,
+      "anchor": "So, as I mentioned, basically this year, we are expecting capex of somewhere around INR 200 crore to INR 250 crore."
+    },
+    {
+      "ticker": "MACPOWER",
+      "fd": "2026-10-26",
+      "text": "We are saying that we will utilize 90% capacity this year.",
+      "period": "FY27",
+      "day": "2026-08-04",
+      "url": "https://nsearchives.nseindia.in/corporate/MACPOWER_04082026181859_Q1FY27_Conference_Call_dated_30_07_2026_Transcript.pdf",
+      "pdfSha256": "5f93a0277a9ee09186d7bf8e573564601ecebb67e2c6f3de3d683ffc56f948fa",
+      "page": 10,
+      "anchor": "We are saying that we will utilize 90% capacity this year."
+    },
+    {
+      "ticker": "MOTHERSON",
+      "fd": "2026-11-05",
+      "text": "We spent INR 1,614 crores on capex in the first quarter, in-line with our full year guidance of INR 6,000 crores, plus/minus 10%.",
+      "period": "FY27",
+      "day": "2026-08-13",
+      "url": "https://nsearchives.nseindia.in/corporate/MOTHERSON_13082026195322_SE_Disclosure_Transcript13082026.pdf",
+      "pdfSha256": "1520353adb28babb339fd9510ce3cb2bb23e948fead396c73e76f78287325f5b",
+      "page": 4,
+      "anchor": "We spent INR 1,614 crores on capex in the first quarter, in-line with our full year guidance of INR 6,000 crores, plus/minus 10%."
+    },
+    {
+      "ticker": "MTARTECH",
+      "fd": "2026-10-29",
+      "text": "As discussed in the last earnings call, we expect a robust closing order book of INR5,000 crores by end of this fiscal year, providing a strong revenue visibility.",
+      "period": "FY27",
+      "day": "2026-08-06",
+      "url": "https://nsearchives.nseindia.in/corporate/MTARTECH_06082026204853_Transcript_sw.pdf",
+      "pdfSha256": "47c002e83ed209411a5824873274a6b851d6de7c3581d139798f3d2c395309ee",
+      "page": 6,
+      "anchor": "As discussed in the last earnings call, we expect a robust closing order book of INR5,000 crores by end of this fiscal year, providing a strong revenue visibility."
+    },
+    {
+      "ticker": "PNB",
+      "fd": "2026-10-16",
+      "text": "Our guidance for slippages ratio was to remain below 0.9% in FY 2027 and we are well within our guidance level as slippages ratio for this year is 0.68%.",
+      "period": "FY27",
+      "day": "2026-07-24",
+      "url": "https://nsearchives.nseindia.in/corporate/pnb2_24072026155118_Intimation_Transcript_24072026_DS.pdf",
+      "pdfSha256": "e3b5eb2933fa7ecfe9980056115323121452fe92ff6b7448a2f760e2c0029555",
+      "page": 5,
+      "anchor": "Our guidance for slippages ratio was to remain below 0.9% in FY 2027 and we are well within our guidance level as slippages ratio for this year is 0.68%."
+    },
+    {
+      "ticker": "PNBHOUSING",
+      "fd": "2026-10-28",
+      "text": "Maintaining full year guidance of 18% to 20% overall book growth.",
+      "period": "FY27",
+      "day": "2026-08-07",
+      "url": "https://nsearchives.nseindia.in/corporate/PNBHOUSING_07082026122832_Earning_Call_Transcript_Q1FY27_0708.pdf",
+      "pdfSha256": "489868fd381ea012765655d43b7f852e1c9e143b21038996d58b805bdbde3ca2",
+      "page": 6,
+      "anchor": "Maintaining full year guidance of 18% to 20% overall book growth."
+    },
+    {
+      "ticker": "RKFORGE",
+      "fd": "2026-10-30",
+      "text": "So, this year what we are looking at somewhere between 12% to 15% ROCE this we will end, and next year in FY28 we will target 20% ROCE.",
+      "period": "FY27",
+      "day": "2026-07-30",
+      "url": "https://nsearchives.nseindia.in/corporate/RKFORGE_30072026161950_EarningscalltranscriptQ127Signed.pdf",
+      "pdfSha256": "0236b7f37f847afceab653c512440c08a7d3d800e7c7a7cbc1398f62e7766c9d",
+      "page": 9,
+      "anchor": "So, this year what we are looking at somewhere between 12% to 15% ROCE this we will end, and next year in FY28 we will target 20% ROCE."
+    },
+    {
+      "ticker": "SAREGAMA",
+      "fd": "2026-11-04",
+      "text": "If I have to look at on a full year basis, we maintain our guidance of the music vertical growing between 20% to 23% year-on-year.",
+      "period": "FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/SAREGAMA_11082026184644_SignedTranscriptIntimation.pdf",
+      "pdfSha256": "06114bc90d495c0455eec46bb19f2319044c2cf9e2079e0f245e87afc15d6286",
+      "page": 3,
+      "anchor": "If I have to look at on a full year basis, we maintain our guidance of the music vertical growing between 20% to 23% year-on-year."
+    },
+    {
+      "ticker": "SATIN",
+      "fd": "2026-10-28",
+      "text": "Our guidance for FY27 is consolidated AUM growth of 20% to 25%, implying INR18,200 crores to INR18,900 crores by March '27.",
+      "period": "FY27",
+      "day": "2026-08-03",
+      "url": "https://nsearchives.nseindia.in/corporate/SATIN_03082026180316_SATINTRANSCRIPT.pdf",
+      "pdfSha256": "7ea1bf869d387539d31a68ac3d81e6118b8a64417ac82432fa6ff000e44085e1",
+      "page": 6,
+      "anchor": "Our guidance for FY27 is consolidated AUM growth of 20% to 25%, implying INR18,200 crores to INR18,900 crores by March '27."
+    },
+    {
+      "ticker": "SPAL",
+      "fd": "2026-11-12",
+      "text": "Based on current customer discussions, our receipt order visibility, expected capacity ramp-up and planned utilization levels, we remain confident of achieving our previously stated consolidating revenue guidance of INR 2,000 crores for FY27.",
+      "period": "FY27",
+      "day": "2026-08-17",
+      "url": "https://nsearchives.nseindia.in/corporate/SPAL_17082026181712_Cover_Letter-1__1_.pdf",
+      "pdfSha256": "2963f103f49cc6664bb9821c9ce3b5555c44e430303090fc16d26432f55a68d9",
+      "page": 4,
+      "anchor": "Based on current customer discussions, our receipt order visibility, expected capacity ramp-up and planned utilization levels, we remain confident of achieving our previously stated consolidating revenue guidance of INR 2,000 crores for FY27."
+    },
+    {
+      "ticker": "SUNTECK",
+      "fd": "2026-10-26",
+      "text": "And that's why we are confident that we will be able to achieve 25% to 30% growth in our presales for the FY27.",
+      "period": "FY27",
+      "day": "2026-07-28",
+      "url": "https://nsearchives.nseindia.in/corporate/SUNTECK_28072026190334_SRL.pdf",
+      "pdfSha256": "b7785d09f3b7b506df1c4aa3f9bd4142e4f8c05f2ab7d701ba31845fc8e86d79",
+      "page": 6,
+      "anchor": "And that's why we are confident that we will be able to achieve 25% to 30% growth in our presales for the FY27."
+    },
+    {
+      "ticker": "VARROC",
+      "fd": "2026-11-04",
+      "text": "In financial year '26, we delivered revenues of approximately INR8,900 crores and in FY27, we expect the revenue to exceed INR10,500 crores reflecting an anticipated growth of around 20%.",
+      "period": "FY27",
+      "day": "2026-08-21",
+      "url": "https://nsearchives.nseindia.in/corporate/VARROC_21082026185024_AGM_Transcript.pdf",
+      "pdfSha256": "bbabb2e1517efb49ee473faf0890db699a0bba2dfa85c690b7d58f3bcfbb1c14",
+      "page": 10,
+      "anchor": "In financial year '26, we delivered revenues of approximately INR8,900 crores and in FY27, we expect the revenue to exceed INR10,500 crores reflecting an anticipated growth of around 20%."
+    },
+    {
+      "ticker": "VRLLOG",
+      "fd": "2026-11-02",
+      "text": "But considering the present scenario, present volume growth, what we are seeing, and on a full year basis, we are expecting around 8%.",
+      "period": "FY27",
+      "day": "2026-08-10",
+      "url": "https://nsearchives.nseindia.in/corporate/VRLLOGI_10082026101742_Transcript05082026sd.pdf",
+      "pdfSha256": "37d18064f5728bd420a51b17f9bd6a0ee6e8ffae700f958c798b3c6d94ebd5b1",
+      "page": 10,
+      "anchor": "But considering the present scenario, present volume growth, what we are seeing, and on a full year basis, we are expecting around 8%."
+    },
+    {
+      "ticker": "WELENT",
+      "fd": "2026-11-05",
+      "text": "But at an annualized basis, our order book has been growing, and we are sure that even in the FY27, we will be able to aggregate another INR8,000 crores to INR10,000 crores of order.",
+      "period": "FY27",
+      "day": "2026-08-11",
+      "url": "https://nsearchives.nseindia.in/corporate/WELENT_11082026201726_Final.pdf",
+      "pdfSha256": "69bb12341b9e53cafbdea78beb90ffdc90e80359c206cab1e65f396560600d39",
+      "page": 8,
+      "anchor": "But at an annualized basis, our order book has been growing, and we are sure that even in the FY27, we will be able to aggregate another INR8,000 crores to INR10,000 crores of order."
+    },
+    {
+      "ticker": "YATHARTH",
+      "fd": "2026-11-03",
+      "text": "So, we have always mentioned that I think upwards of 24% is what we're targeting for the EBITDA margin this year, and I think going forward, yes, a percentage up or so in few years is expected, but we're not targeting a 28% EBITDA margin anytime soon, even at the consolidated group level.",
+      "period": "FY27",
+      "day": "2026-08-18",
+      "url": "https://nsearchives.nseindia.in/corporate/YATHARTH_18082026171616_Trans.pdf",
+      "pdfSha256": "63ad8ce2c7daf2f90546a02c9ac57a5ad18e20a6de5c1a4e15047388d6fe4533",
+      "page": 15,
+      "anchor": "So, we have always mentioned that I think upwards of 24% is what we're targeting for the EBITDA margin this year, and I think going forward, yes, a percentage up or so in few years is expected, but we're not targeting a 28% EBITDA margin anytime soon, even at the consolidated group level."
+    },
+    {
+      "ticker": "MENONBE",
+      "fd": "2026-10-29",
+      "text": "Management retained a conservative ₹360 crore revenue figure for FY27. Check the full year on the same reporting basis.",
+      "period": "FY27",
+      "day": "2026-07-22",
+      "url": "https://nsearchives.nseindia.in/corporate/MENONBE_22072026164701_Filing_Transcript_signed.pdf",
+      "pdfSha256": "3f9d43340cb847359267a18531bbb2ff51524ae6a5689076e8c64c40fb9a1303",
+      "page": 23,
+      "anchor": "INR360 crores, I would say is a conservative figure and we will stick to that",
+      "update": {
+        "day": "2026-11-03",
+        "url": "https://nsearchives.nseindia.in/corporate/MENONBE_03112026153958_TRANCESCRIPT.pdf",
+        "pdfSha256": "53ae2cb2cea087d567a6b4e63241568431de0abfd1fc3ae2afdb9fe0ab472f60",
+        "page": 3,
+        "anchor": "more than 30% growth for this year, FY27"
+      },
+      "progress": "The next call described growth above 30% for FY27. A growth rate does not settle a rupee target. Check FY27 reported revenue."
+    },
+    {
+      "ticker": "KROSS",
+      "fd": "2026-10-17",
+      "text": "The axle shaft line was due for commissioning by September. The later call discusses expansion without confirming that date.",
+      "period": "September 2026",
+      "day": "2026-07-29",
+      "url": "https://nsearchives.nseindia.in/corporate/8910457293_29072026165638_Reg_30_27072026_Outcome_writtentranscript__.pdf",
+      "pdfSha256": "1aa91f14e912a369b10e1b46b0ddbcabc689fde1da418650c9b3fd2b7c6c1756",
+      "page": 4,
+      "anchor": "on track for commissioning by September 2026"
+    },
+    {
+      "ticker": "KALYANKJIL",
+      "fd": "2026-11-10",
+      "text": "Chennai showroom planned for 21 August. The later call confirms the month but does not establish the exact opening day.",
+      "period": "August 2026",
+      "day": "2026-08-08",
+      "url": "https://nsearchives.nseindia.in/corporate/KALYANKJIL_08082026094605_Transcript_q1.pdf",
+      "pdfSha256": "a7aae1f0ceef33838352251874823e2a423618108b8c4185d8473ec85389e672",
+      "page": 4,
+      "anchor": "first showroom will be launched on 21st August in Chennai",
+      "update": {
+        "day": "2026-11-16",
+        "url": "https://nsearchives.nseindia.in/corporate/KALYANKJIL_16112026104217_EC_Q2.pdf",
+        "pdfSha256": "b490cc081396877d9d98b3fa18e8dfc1f1c39a4afd710f0540add675d9686244",
+        "page": 3,
+        "anchor": "we launched our regional brand, ATM in T. Nagar, Chennai during the month of August"
+      }
+    }
+  ]
+}
