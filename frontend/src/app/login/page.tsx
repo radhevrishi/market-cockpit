@@ -1,14 +1,12 @@
 'use client';
 // zzz778 — the one public page. Owner password → site cookie → back to `next`.
-import { customerSite, loginStarted } from '@/lib/owner-access';
+import { loginStarted } from '@/lib/owner-access';
 import { useState, useRef, useEffect } from 'react';
 
 export default function LoginPage() {
   const [ready, setReady] = useState(false);
-  const [portal, setPortal] = useState<string | null>(null);
   const finishTiming = useRef<(() => void) | null>(null);
   useEffect(() => {
-    setPortal(customerSite(process.env.NEXT_PUBLIC_CUSTOMER_URL, window.location.origin));
     setReady(true);
   }, []);
   useEffect(() => {
@@ -59,10 +57,6 @@ export default function LoginPage() {
         </div>
         <button type="submit" disabled={busy || !pw} style={{ minHeight: 44, fontSize: 15, fontWeight: 750, padding: '10px 12px', borderRadius: 8, border: 'none', background: 'var(--mc-accent-dark)', color: '#fff', cursor: busy ? 'wait' : 'pointer', opacity: busy || !pw ? 0.6 : 1 }}>{busy ? 'Checking…' : 'Log in'}</button>
         {msg && <div ref={alert} role="alert" style={{ fontSize: 13, color: 'var(--mc-bearish)' }}>{msg}</div>}
-        <p style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
-          {portal ? <a href={portal} referrerPolicy="no-referrer" style={{ textDecoration: 'underline' }}>Go to customer sign-in</a>
-            : 'Customer access is separate. Ask your administrator for the customer sign-in link.'}
-        </p>
         <details id="help" style={{ fontSize: 13 }}>
           <summary style={{ cursor: 'pointer' }}>Need help signing in?</summary>
           <p>Access is limited to the owner. Check your password manager and Caps Lock. If you lost access, ask the deployment administrator to reset the owner password. Never send your password in a message.</p>

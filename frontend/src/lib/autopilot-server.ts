@@ -7,6 +7,7 @@ import type { JobCtx, JobOutcome } from './app-scheduler';
 const SET = 'autopilot:settings:v1', GONE = 'autopilot:gone:v1', BOOK = 'autopilot:book:v1:', EXITS = 'autopilot:exits:v1:', TRADES = 'autopilot:trades:v1', CHECKS = 'autopilot:checks:v1', LAST = 'autopilot:last:v1:', YEARS = 5 * 365 * 86_400;
 let mem: { at: number; v: AutoSettings } | null = null;
 /** Settings, kept 30 seconds. Unreadable store = the defaults, never "everything off". */
+export async function strictAutoSettings() { return readSettings(await kvGetStrict(SET)); }
 export async function autoSettings(): Promise<AutoSettings> {
   if (mem && Date.now() - mem.at < 30_000) return mem.v;
   try {

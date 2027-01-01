@@ -10,6 +10,7 @@
     "lint": "eslint src --quiet",
     "test": "tsx --test 'src/lib/__tests__/*.test.ts'",
     "typecheck": "tsc --noEmit",
+    "preflight": "node scripts/run-tests.mjs --preflight",
     "verify": "node scripts/run-tests.mjs && node scripts/tsc-gate.mjs && next build"
   },
   "engines": {

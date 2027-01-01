@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { getHeapStatistics } from 'node:v8';
 import { join } from 'node:path';
 import {
   parseCron, prevCronSlot, nextCronSlot, prevSlot, nextSlot, dueSlot, slotWindowMs, lockTtlSec, lockKeyFor, shouldRetry,
@@ -216,7 +217,8 @@ test('web scheduler allows one heavy job at a time', () => {
 
 // 2026-11-07: prevent another 3 GB heap OOM while preserving alert delivery.
 test('web scheduler defers heavy jobs when near heap ceiling', () => {
-  assert.equal(HEAVY_JOB_HEAP_GUARD_MB, 1800);
+  const expected = typeof process.getBuiltinModule === "function" ? Math.round(getHeapStatistics().heap_size_limit * 0.75 / 1048576) : 1800;
+  assert.equal(HEAVY_JOB_HEAP_GUARD_MB, Math.min(1800, expected));
   assert.equal(shouldDeferHeavyJob((HEAVY_JOB_HEAP_GUARD_MB - 1) * 1048576), false);
   assert.equal(shouldDeferHeavyJob(HEAVY_JOB_HEAP_GUARD_MB * 1048576), true);
   assert.equal(shouldDeferHeavyJob((HEAVY_JOB_HEAP_GUARD_MB + 1) * 1048576), true);

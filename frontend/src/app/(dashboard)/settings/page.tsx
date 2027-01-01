@@ -1,11 +1,10 @@
 'use client';
 
-import CustomerAdmin from '@/components/CustomerAdmin';
 import { OwnerTiming } from '@/components/OwnerTiming';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Check, RefreshCw, Shield, Save, Moon, Sun, Users, SlidersHorizontal, Plug, Download, LockKeyhole } from 'lucide-react';
+import { ExternalLink, Check, RefreshCw, Shield, Save, Moon, Sun, SlidersHorizontal, Plug, Download, LockKeyhole } from 'lucide-react';
 import { InstallAppCard } from '@/components/pwa/InstallApp';
 import styles from './settings.module.css';
 import api from '@/lib/api';
@@ -451,14 +450,13 @@ function Privacy() {
             ↓ Download JSON
           </button>
       </Row>
-      <p className={styles.note}>This download excludes server records and customer accounts. Market data and AI features can send requests to external providers.</p>
+      <p className={styles.note}>This download excludes server records. Market data and AI features can send requests to external providers.</p>
       <OwnerTiming />
     </>
   );
 }
 
 const sections = [
-  { id: 'customers', label: 'Customers', icon: Users },
   { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
   { id: 'connections', label: 'Connections', icon: Plug },
   { id: 'privacy', label: 'Data & privacy', icon: Shield },
@@ -495,7 +493,6 @@ export default function SettingsPage() {
         <section className={styles.panel} aria-labelledby="settings-heading">
           <div className={styles.title}><h2 id="settings-heading">{active.label}</h2></div>
           <div className={styles.body}>
-            <div hidden={active.id !== 'customers'}><CustomerAdmin /></div>
             <div hidden={active.id !== 'preferences'}>
               {hasProfileServer && <ProfileSection />}
               <DisplayPrefs />

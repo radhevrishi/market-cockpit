@@ -1,14 +1,3 @@
-// Deployment-configured only. Never build a customer link from login parameters.
-export function customerSite(value: string | undefined, ownerOrigin: string): string | null {
-  if (!value?.trim()) return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-        url.origin === new URL(ownerOrigin).origin) return null;
-    return url.href;
-  } catch { return null; }
-}
-
 export const bands = ['under_1s', '1_to_3s', '3_to_5s', '5s_or_more'] as const;
 type Band = typeof bands[number];
 type Counts = { starts: number; completions: number };

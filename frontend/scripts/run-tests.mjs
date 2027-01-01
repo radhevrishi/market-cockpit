@@ -17,7 +17,10 @@ for (const name of Object.keys(testEnv)) {
   if (/(?:SECRET|PASSWORD|TOKEN|API_KEY|FMP_KEY|SESSIONID)(?:_|$)/.test(name) || /^(?:DATABASE_URL|POSTGRES_URL|PG_URL|REDIS_URL|KV_URL|NOTIFY_EMAIL_TO|TELEGRAM_CHAT_ID(?:_.*)?|SMTP_.*)$/.test(name)) delete testEnv[name];
 }
 const run = (list) => spawnSync(process.execPath, ['--import', 'tsx', '--test', '--test-concurrency=4', '--test-reporter=tap', ...list], { cwd: root, env: testEnv, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-const r = run(files);
+// Fast local check for the link contracts, page citations, screener
+// refresh and support delivery. CI always invokes the full suite.
+const quick = ['zzz1435-links-open-the-right-thing', 'conviction-decisions', 'shell-tech-speed', 'support-digest', 'support-job', 'zzz907-app-scheduler', 'zzz1484-messages-and-jobs'];
+const r = run(process.argv.includes('--preflight') ? quick.map(f => dir+'/'+f+'.test.ts') : files);
 const tap = String(r.stdout || '');
 const pass = /^# pass (\d+)/m.exec(tap)?.[1], fail = Number(/^# fail (\d+)/m.exec(tap)?.[1] || 0);
 console.log(`tests: ${pass} passed, ${fail} failed`);
@@ -26,6 +29,7 @@ const failedFiles = new Set();
 const lines = tap.split('\n');
 lines.forEach((l, i) => {
   if (!/^\s*not ok /.test(l)) return;
+  console.error(l.slice(0,240));
   for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) {
     const m = /location: '([^']+?\.test\.ts)/.exec(lines[j]);
     if (m) { failedFiles.add(m[1].slice(m[1].indexOf(dir))); break; }

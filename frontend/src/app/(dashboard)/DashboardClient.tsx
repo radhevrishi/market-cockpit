@@ -671,7 +671,6 @@ export default function DashboardClient({ children }: { children: ReactNode }) {
                       <p style={{ fontSize: '11px', color: 'var(--mc-text-4)', margin: 0 }}>Market Cockpit</p>
                     </div>
                     <div style={{ padding: '6px 0' }}>
-                      <a href="/settings#customers" onClick={() => setUserMenu(false)} style={{ display: 'block', padding: '12px 16px', fontSize: '13px', color: 'var(--mc-cyan)' }}>Customers</a>
                       <NavLink href="/settings" prefetch={false} onClick={() => setUserMenu(false)} style={{ display: 'block', padding: '12px 16px', fontSize: '13px', color: 'var(--mc-text-2)' }}>Settings</NavLink>
                       <button onClick={handleSignOut} style={{ width: '100%', textAlign: 'left', padding: '8px 16px', fontSize: '13px', color: 'var(--mc-bearish)', background: 'none', border: 'none', cursor: 'pointer', borderTop: '1px solid var(--mc-bg-4)' }}>
                         🚪 Sign Out

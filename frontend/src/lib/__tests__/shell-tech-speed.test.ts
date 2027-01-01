@@ -50,7 +50,7 @@ test('global tech refresh caps work at two reads, preserves file precedence and 
       if(!url.includes('?')) return Response.json({lastSync:date,files:Array.from({length:6},(_,i)=>({name:i+'.csv',ok:true}))});
       ongoing++;peak=Math.max(peak,ongoing);
       const n=Number(url.split('file=')[1][0]);
-      await new Promise(resolve=>setTimeout(resolve,n%2?1:4));
+      await new Promise(resolve=>setTimeout(resolve,broken&&n===5?40:n%2?1:4));
       ongoing--;
       if(broken&&n===4)return new Response('unavailable',{status:503});
       return new Response(header+'AAA,NSE,Row '+n+',100,99\nB'+n+',NASDAQ,Company,10,5');
@@ -59,6 +59,7 @@ test('global tech refresh caps work at two reads, preserves file precedence and 
   try{
     const before=keys.get(saved);
     assert.equal(await refreshTechRowsIfStale(),'failed');
+    assert.equal(ongoing,0,'a sibling download must settle before the failed refresh releases its lock');
     assert.equal(keys.get(saved),before);
     assert.equal(keys.has(last),false);
     keys.delete('mb_tech_last_check_v1');broken=false;
