@@ -157,6 +157,15 @@ export function ambiguousGrowthWording(statement:string|null|undefined,family:st
     && !/\b(?:we|our|yes|correct|confirmed)\b/i.test(t))
     return 'The excerpt addresses management in the second person. Confirm the target in its response.';
   if(family!=='REVENUE'&&family!=='REVENUE_GROWTH')return null;
+  if(/\b(?:grew|increased|rose|expanded)\s+(?:at|by)\s+(?:about\s+|around\s+)?\d+(?:\.\d+)?\s*(?:%|per ?cent)/i.test(t)
+    && !FUTURE.test(t))
+    return 'Reported growth is an outcome. Verify a separate forward target.';
+  if(/\b(?:non[- ]?MF (?:business|revenue)|other business category|growth in (?:the )?HPC\b)/i.test(t)
+    && !/\b(?:consolidated|company[- ]wide|total company|overall company)\s+(?:revenue|sales|growth)/i.test(t))
+    return 'A business category has its own outlook. Verify consolidated sales growth.';
+  if(/\b(?:just to clarify|to confirm my understanding|my question is)\b[^?.]{0,80}\b(?:guidance|target|guiding)\b/i.test(t))
+    return 'A participant is checking the target. Verify the management response before using it.';
+
   if(/\b(?:this|the current|the coming) year to be (?:about |around )?\d+(?:\.\d+)?\s*(?:%|per ?cent) (?:higher|lower) than\b/i.test(t)
     && !/\b(?:revenues?|sales|turnover|top[- ]?line)\b/i.test(t))
     return 'This year-on-year claim does not identify company revenue as the measure.';

@@ -112,3 +112,23 @@ test('verified Q2 confirmations stay separate from the dated guidance and never 
     assert.equal(read({...doc,rows:[{...doc.rows[0],growthPctHigh:92,high:92}]}).lastVerified,primary);
   }
 });
+
+test('actuals, segment goals, group slides and analyst prompts never create company-wide raises',()=>{
+  const results=[
+    filing('SANDHAR','2026-11-19','d534182a-d8fc-4c1c-933e-d9c19e1123c1','The overall industry growth was 21%. Sandhar grew at 27%.',27,27),
+    filing('PATANJALI','2026-11-20','457fee21-f617-4b45-ad16-e770791bb88a','We expect to close the year at what has been a broad basis, 15% growth in the HPC.',15,15),
+    filing('KMEW','2026-11-16','7816b917-1659-4898-b01f-587f7008ef27',"Jenish Karia: First, just to clarify on the guidance, we have been guiding for a top line growth of 80% in FY '27 and 40% for '28 and '29.",80,80),
+    filing('CAMS','2026-09-24','6eea256f-e30e-4035-9e58-2533d72b4a3d',"So we believe that for the year, overall blended non-MF revenue will certainly be 20%. If you're lucky, it could come at 22%, 23%.",20,23),
+    filing('IKIO','2026-12-23','3545602b-d839-49a2-9b3c-26a9668378d7','In the other business category, we should be able to see 35% to 50%.',35,50),
+  ];
+  for(const d of results)d.rows[0].status='RAISED';
+  const review=buildUniverse([],[],[],now,{extracted:{results}});
+  assert.equal(review.defaultRecords.length,0);
+  assert.ok(review.reviewQueue.length>=4);
+  for(const r of review.reviewQueue){
+    assert.notEqual(r.record.revision,'RAISED');
+    assert.equal(r.revisionVsPriorGuidance,null);
+  }
+  assert.match(reviewedAnnualIssue('WELENT','Medium term (no fixed year)','REVENUE',archive+'34e05155-e98e-4108-bd68-bb976ec77422.pdf','Drive 20%+ CAGR in the medium term',now)!,/Welspun Living/);
+  assert.equal(ambiguousGrowthWording('Sales grew at 17%. We now expect group revenue growth of 30%.','REVENUE'),null);
+});

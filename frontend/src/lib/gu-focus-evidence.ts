@@ -1,3 +1,4 @@
+import {ambiguousGrowthWording} from './guidance-prior-match';
 import {focusException} from './gu-focus-audit';
 import {reviewedAnnualIssue} from './guidance-source-corrections';
 import type {AiCheckResult} from './gu-ai-check';
@@ -34,6 +35,8 @@ export function focusHold(r:AiCheckResult,now:Date):string|null{
     const reason=reviewedAnnualIssue(r.ticker,r.period??'',r.metric,doc.url,q,now);
     if(reason)return reason;
   }
+  const wording=ambiguousGrowthWording(q,r.metric);
+  if(wording)return wording;
   if((ambition.test(q)&&!/supported by our stated target/i.test(q))||r.evidence?.language==='ASPIRATIONAL'||/\?\s*$/.test(q))return 'Ambition, conditional target or question. Verify a company commitment.';
   if(/\b(?:division|segment|subsidiary)\b/i.test(q)&&!/\b(?:consolidated|company.wide|overall company)\b/i.test(q))return 'The quoted target may cover only part of the company.';
   const term=endOfTerm(r,day);

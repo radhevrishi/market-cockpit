@@ -1073,7 +1073,7 @@ function pointOf(it: Item, history: Prior[], ps: GuPeriodInfo, x: PointCtx): GuP
   const changeType: GuEventType | null = prevVer && (prevVer.low != null || prevVer.high != null) && low != null
     ? classifyGuidanceChange({ text: it.statement, company: it.company, metric: it.metric, period: it.period, curr: { low, high: open ? null : (high ?? low) }, prev: { low: prevVer.low ?? null, high: prevVer.high ?? prevVer.low ?? null, metric: it.metric, period: it.period } }).type : null;
   const ver: GuVersionIn[] = x.versions.length ? x.versions : [versionOfItem(it)];
-  const hist = buildHistory(ver, x.lifecycle);
+  const hist = buildHistory(it.needsReview ? [versionOfItem(it)] : ver, x.lifecycle);
   const lastStep = hist[hist.length - 1];
   const revPrior = lastStep && lastStep.from ? revisionVsPriorOf(toVersionIn(lastStep.from), toVersionIn(lastStep.to)) : null;
   // zzz1267: the point's OWN sentence decides last. A reiteration ("reiterated", "(Unchanged)", "reaffirming") or a capital raise is never shown as
@@ -1084,6 +1084,7 @@ function pointOf(it: Item, history: Prior[], ps: GuPeriodInfo, x: PointCtx): GuP
     if (revision === 'RAISED' && !movedUp && !textSaysGuidanceRaised(stmt) && (isCapitalRaise(stmt) || isReiteration(stmt))) revision = isCapitalRaise(stmt) && !isReiteration(stmt) ? 'NONE' : 'MAINTAINED';
     else if ((revision === 'INITIAL' || revision === 'NONE') && saysUnchanged(stmt) && !textSaysGuidanceRaised(stmt) && !isCapitalRaise(stmt) && (!revPrior || revPrior.direction === 'MAINTAINED')) revision = 'MAINTAINED';
   }
+  if(it.needsReview || (lastStep?.from && !revPrior && (revision==='RAISED'||revision==='LOWERED')))revision='NONE';
   const gvp: GuGrowthVsPriorYear | null = growthType === 'EXPLICIT' && low != null ? { type: 'EXPLICIT', low, mid: (low + (high ?? low)) / 2, high: high ?? low, display: pctText(low, open ? null : high === low ? null : high, open), baseLabel: null, basis: 'stated_by_company' }
     : growthType === 'DERIVED' && derivation && derivation.basis === 'absolute_vs_prior_year_actual' ? { type: 'DERIVED', low: derivation.growthLow, mid: derivation.growthMid, high: derivation.growthHigh, display: `${pctShown} ${basisLabel}`, baseLabel, basis: derivation.basis }
     : growthType === 'IMPLIED' && low != null ? { type: 'IMPLIED', low, mid: (low + (high ?? low)) / 2, high: high ?? low, display: `${pctShown} (${basisLabel})`, baseLabel, basis: growthBasis } : null;
@@ -1091,7 +1092,7 @@ function pointOf(it: Item, history: Prior[], ps: GuPeriodInfo, x: PointCtx): GuP
   return {
     metric: it.metric, period: it.period, periodKind: it.pkind, display,
     low, high, open, implied: origin === 'IMPLIED', compareValue: cv, counted, verification: legacyVerification, origin: it.origin, sourceName: it.src.name, sourceType: it.src.type, sourceUrl: it.src.url,
-    sourceDate: it.src.date, sourceRank: it.src.rank, primarySource: srcPrimary(it.src.rank, it.src.type), revision, proxy, statement: it.statement, notes: it.notes, priors: history, absolute: it.abs,
+    sourceDate: it.src.date, sourceRank: it.src.rank, primarySource: srcPrimary(it.src.rank, it.src.type), revision, proxy, statement: it.statement, notes: it.notes, priors: it.needsReview?[]:history, absolute: it.abs,
     periodRunState: ps.status, periodInferred: ps.inferred, periodNote: ps.note, periodEnd: ps.end ? ps.end.toISOString().slice(0, 10) : null,
     statedGrowth, impliedGrowth, impliedDisplay, secondaryDisplay, impliedRejected, needsReview, hg, awaitingVerification,
     growthType, guidanceType: gType, isRange: (low != null && high != null && low !== high) || it.abs?.valueLow != null, growthBasis, basisLabel, growthDerivation: derivation, growthExact: exact, growthVsPriorYear: gvp, revisionVsPriorGuidance: evx.override?.code === 'EVENT_CONFLICT' ? null : revPrior,
@@ -1104,7 +1105,7 @@ function pointOf(it: Item, history: Prior[], ps: GuPeriodInfo, x: PointCtx): GuP
     lastVerified, lastVerifiedDaysAgo: ago, staleVerification: isStale(ago),
     sources: x.sources, sourceConflict: x.conflict, primaryValue: x.primaryValue, mediaClaim: x.mediaClaim, reviewReasons: rflags, inDefaultView: listBucket === 'ACTIVE',
     listBucket, awaitingVerificationReason: gate, eventOverride: evx.override, latestEvent: evx.latest,
-    calculationType: calcType, verificationStatus: verStatus, freshness: freshnessOf(ago).tier, wording: guidanceWording(verStatus, calcType), eventType: changeType,
+    calculationType: calcType, verificationStatus: verStatus, freshness: freshnessOf(ago).tier, wording: guidanceWording(verStatus, calcType), eventType: it.needsReview||lastStep?.from&&!revPrior?null:changeType,
   };
 }
 /** zzz1267: when the earlier value is an AMOUNT, the new value leads with its amount too ("₹43,000–45,000 Cr → ₹44,000–46,000 Cr (+14–19%)"), never amount → percent. */
@@ -1168,6 +1169,7 @@ export function buildUniverse(live: GgCompany[], ledgerRows: Array<{ market: 'IN
     }
     if(it.market==='IN'){
       const period=normPeriod(it.period);
+      it.needsReview??=focusException(it.market,it.ticker,it.src.date,it.metric,period,compareValue(it.low,it.high,it.open))?.reason??null;
       it.needsReview??=reviewedAnnualIssue(it.ticker,period,it.metric,it.src.url,it.statement,now);
       if(!it.needsReview&&!it.withdrawn&&it.gOrigin==='STATED'){
         const confirmation=annualConfirmation(it.ticker,period,it.metric,it.src.url,it.statement,it.low,it.high,now);
@@ -1245,8 +1247,9 @@ export function buildUniverse(live: GgCompany[], ledgerRows: Array<{ market: 'IN
     // zzz1267: an earlier figure more than 4x away from the current amount is another measure (a segment, a quarter), not an earlier value of this guidance
     const winVer = versionOfItem(win);
     const sameMeasurePrior = (p: Prior): boolean => sameMeasureAs(versionOfPrior(p, win.abs?.unit ?? null), winVer);
-    const history: Prior[] = [...win.priors, ...rest.map((l) => ({ date: l.src.date || '', low: l.low, high: l.high, note: l.src.name, abs: l.abs })).filter((p) => p.date)].filter((p) => p.date && sameMeasurePrior(p));
-    const versions: GuVersionIn[] = [...win.priors.filter(sameMeasurePrior).map((p) => versionOfPrior(p, win.abs?.unit ?? null)), ...rest.map(versionOfItem).filter((v) => sameMeasureAs(v, winVer)), winVer];
+    const comparableRest=rest.filter(l=>!l.needsReview);
+    const history: Prior[] = [...win.priors, ...comparableRest.map((l) => ({ date: l.src.date || '', low: l.low, high: l.high, note: l.src.name, abs: l.abs })).filter((p) => p.date)].filter((p) => p.date && sameMeasurePrior(p));
+    const versions: GuVersionIn[] = [...win.priors.filter(sameMeasurePrior).map((p) => versionOfPrior(p, win.abs?.unit ?? null)), ...comparableRest.map(versionOfItem).filter((v) => sameMeasureAs(v, winVer)), winVer];
     const conflict = losers.length > 0;
     const sources: GuSourceEntry[] = [srcEntry(win, tierOf(win) <= 2 ? 'PRIMARY' : 'OTHER'), ...losers.map((l) => srcEntry(l, tierOf(l) >= 3 ? 'MEDIA_CLAIM' : 'OTHER'))];
     for (const c of win.confirmedBy || []) { const t = classifySourceTier({ rank: win.src.rank, type: c.type, name: c.name, url: c.url }).tier; sources.push({ name: c.name, type: c.type, url: c.url, date: c.date, tier: t, tierLabel: TIER_LABEL[t], value: 'reiterated', low: null, high: null, absolute: null, role: t <= 2 ? 'PRIMARY' : 'OTHER' }); }
@@ -1564,6 +1567,15 @@ export function countEquationsOf(active: GuUniverseRecordX[], groups: GuHighGrow
 }
 export function summarize(records: GuUniverseRecordX[], now: Date, threshold = HIGH_GROWTH_THRESHOLD, inactive: GuInactiveRecord[] = [], reviewQueue: GuUniverseRecordX[] = [], claims: GuUniverseRecordX[] = []): GuSummaryX {
   const groups = selectHighGrowthGroups(records, threshold, claims);
+  // Retain the explanation for blocked claims even when the issuer has
+  // separate, valid guidance on another metric in the active table.
+  for(const r of reviewQueue)for(const p of r.points){
+    if(!p.needsReview||p.compareValue==null||p.compareValue<threshold)continue;
+    const {ticker,market,company}=r.record;
+    const review=focusException(market,ticker,p.sourceDate,p.metric,p.period,p.compareValue);
+    groups.scopeHeld?.push({entityKey:r.entityKey,market,ticker,company,metric:p.metric,text:p.display,
+      url:review?.url||p.sourceUrl,reason:p.needsReview});
+  }
   const hg = selectHighGrowth(records, threshold); const inM = (m: 'IN' | 'US') => records.filter((r) => r.record.market === m);
   const allPoints = records.flatMap((r) => r.points);
   const reasonCounts: Record<string, number> = {};

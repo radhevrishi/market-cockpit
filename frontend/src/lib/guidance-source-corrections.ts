@@ -35,6 +35,11 @@ function isSource(url:string,id:string,nseFile:string) {
 }
 
 const reviews:Record<string,{id:string,file:string,line:string,date:string,reason:string}>={
+  KMEW:{
+    id:'7816b917-1659-4898-b01f-587f7008ef27',file:'KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf',date:'2026-11-16',
+    line:'First, just to clarify on the guidance',
+    reason:'This is a question. On page 12 the CEO uses 60% as a reference and makes 80% conditional on expected order inflows. Do not compare with ₹200 crore.',
+  },
   KROSS:{
     id:'4f06fcc5-e797-40ad-bf5d-c519c8c6bad1',file:'8910457293_22102026090029_Reg_30_191026_Outcome_writtentranscript.pdf',date:'2026-10-22',
     line:'Year-on-year, we expect this year to be 45% higher than our previous year.',
@@ -58,6 +63,10 @@ const reviews:Record<string,{id:string,file:string,line:string,date:string,reaso
 };
 
 export function reviewedAnnualIssue(ticker:string|null|undefined,period:string,metric:string,url:string|null|undefined,quote:string|null|undefined,now=new Date()):string|null {
+  if(ticker==='WELENT'&&url&&quote&&/REVENUE/.test(metric)&&/medium.term/i.test(period)
+    &&isSource(url,'34e05155-e98e-4108-bd68-bb976ec77422','WELENT_23112026102400_Group_upload.pdf')
+    &&normal(quote).includes(normal('Drive 20%+ CAGR in the medium term'))&&now.getTime()>=Date.parse('2026-11-23T23:59:59+05:30'))
+    return 'The 20%+ on page 24 belongs to Welspun Living. Page 58 gives Welspun Enterprises revenue CAGR of about 15%.';
   if(!ticker||!url||!quote||!/^FY\s*(?:20)?27$/i.test(period)||!/^REVENUE(?:_GROWTH)?$/i.test(metric))return null;
   const r=reviews[ticker.toUpperCase()];
   if(!r?.line||!isSource(url,r.id,r.file)||!normal(quote).includes(normal(r.line)))return null;
