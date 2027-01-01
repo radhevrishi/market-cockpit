@@ -25,7 +25,7 @@ function fixture(){
     rows[1].ch.push({name:'EBITDA margin',m:'OP_MARGIN',per:'FY27',pct:true,b:[16,16],a:[16.5,16.5],cur:'',u:'%',d:0.5});
   }
   const us={...rows[0],m:'US',t:'OTHER',n:'Second market',src:{u:null},k:'CUT',newer:null};
-  return {rows:[...rows,us],packs:['IN','US'].map(market=>({market,builtAt:'2027-01-01T14:00:00Z',sourceAt:'2027-01-01T12:00:00Z'})),err:{},busy:false};
+  return {rows:[...rows,us],packs:['IN','US'].map(market=>({market,builtAt:'2027-01-01T14:00:00Z',sourceAt:'2027-01-01T12:00:00Z'})),err:{},busy:false,checkedAt:Date.parse('2027-01-01T15:10:00Z')};
 }
 
 async function run(){
@@ -66,6 +66,7 @@ async function run(){
       const rows=p.locator('tbody tr');
       const coverage=p.locator('summary').filter({hasText:'329 records · 257 companies'});
       await coverage.waitFor();
+      await p.getByText(/Disclosure refresh overdue/).first().waitFor();
       assert.match(await coverage.innerText(),/7 upgrades · 6 active · 5 scored/);
       assert.equal(await rows.count(),6);
       const level=p.getByRole('checkbox',{name:'Above 200 EMA or IPO VWAP'});
@@ -88,6 +89,7 @@ async function run(){
       assert.equal(new URL(p.url()).searchParams.get('levels'),'false');
       await searchBox.fill('');
       await coverage.waitFor();
+      await p.getByText(/Disclosure refresh overdue/).first().waitFor();
       assert.equal(await rows.count(),6);
       await coverage.click();
       await p.getByText(/329 of 329 have a document link/).waitFor();

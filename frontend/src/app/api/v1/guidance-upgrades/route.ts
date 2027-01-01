@@ -24,7 +24,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from 'next/server';
 import { leanEventsBody } from '@/lib/gu-lean';
-import { kvGet, kvMGet, kvSet } from '@/lib/kv';
+import { kvBackend, kvGet, kvMGet, kvSet, kvSetDurable } from '@/lib/kv';
+import { boardOverflow } from '@/lib/guidance-board/overflow';
 import { withDocFacts } from '@/lib/gu-doc-facts';
 import { auditUpgrades } from '@/lib/guidance-upgrade-audit';
 import { lastGoodKey, slimForStore, isUsableLastGood, lastGoodAgeMs, LASTGOOD_TTL_S, LASTGOOD_SERVE_MS } from '@/lib/guidance-lastgood';
@@ -125,6 +126,7 @@ async function getFull(req: NextRequest) {
   const window = parseWindow(sp.get('window'));
   const market = parseMarket(sp.get('market'));
   const now = new Date();
+  const brief = sp.get('force')==='1' && sp.get('brief')==='1' && !sp.get('id') && !sp.get('lean');
   const memKey = `${window}:${market}`;
   const hit = mem.get(memKey);
   if (hit && Date.now() - hit.at < MEM_TTL_MS && sp.get('force') !== '1') {
@@ -417,6 +419,7 @@ async function getFull(req: NextRequest) {
   } catch (e: any) {
     console.error('[guidance-upgrades] engine error', e?.message || e);
     // zzz865: if the engine fails, an older saved copy is still better than an empty page (it is labelled as saved)
+    if(brief)return NextResponse.json({ok:false,error:'Guidance engine failed. Previous snapshot retained.'},{status:503});
     const lg2 = await withTimeout(kvGet<unknown>(lgKey), 2_500, null);
     if (isUsableLastGood(lg2)) return NextResponse.json({ ...(lg2.body as object), servedFromSaved: true, savedAt: new Date(lg2.savedAt).toISOString() }, { headers: { 'Cache-Control': 'no-store' } });
     return NextResponse.json({ ok: false, error: 'The guidance engine could not finish. Please try again.' }, { status: 500 });
@@ -637,7 +640,23 @@ async function getFull(req: NextRequest) {
   // zzz880: market caps seen in the graded results (India ₹ Cr, US $M), for the focus list's small / mid filter
   (body as any).caps = { IN: Object.fromEntries(capByTicker.IN), US: Object.fromEntries(capByTicker.US) };
   mem.set(memKey, { at: Date.now(), body });
-  { const slim = slimForStore(body as any); if (slim) await withTimeout(kvSet(lgKey, { savedAt: Date.now(), body: slim.body }, LASTGOOD_TTL_S).catch(() => 0), 8_000, 0); }
+  let saved=false,extra=0;
+  try {
+    const slim=slimForStore({...body,unresolved:unresolvedList.slice(0,50)});
+    if(slim){
+      const savedAt=Date.now();
+      const overflow=window==='120D'&&market==='ALL'
+        ?boardOverflow(events,reviewQueue,slim.body,new Date(savedAt).toISOString()):undefined;
+      extra=overflow?overflow.events.length+overflow.firsts.length:0;
+      // The scheduler needs confirmation from the database, not just the
+      // process cache. A failed write must leave the previous copy readable.
+      const write=kvBackend()==='pg'?kvSetDurable:kvSet;
+      saved=await withTimeout(write(lgKey,{savedAt,body:slim.body,overflow},LASTGOOD_TTL_S).then(()=>true),8000,false);
+    }
+  } catch { saved=false; }
+  if(!saved)console.warn('[guidance-upgrades] snapshot save unconfirmed',window,market);
   if (mem.size > 20) mem.delete(mem.keys().next().value as string);
+  if(brief)return NextResponse.json({ok:saved,window,market,events:events.length,queue:reviewQueue.length,extra,
+    ...(!saved?{error:'Guidance snapshot save unconfirmed'}:{})},{status:saved?200:503,headers:{'Cache-Control':'no-store'}});
   return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -10,6 +10,7 @@
 //  - decisions are only IMMEDIATE_BUY / WATCHLIST / DELAYED_EP / REJECT (+ UNVERIFIED); thesis labels only A/B/F/G
 //  - no visible 0-100 scores (rankKey is internal only)
 
+import { compactFiscalYears } from './guidance-fiscal';
 import {indiaRevisionPairs} from './guidance-india-revision';
 import { earlierPriorMismatch } from './guidance-prior-match';
 import { measureLabel } from './guidance-metric-label';   // zzz1134 (pure, no imports)
@@ -303,6 +304,7 @@ const PCT_METRICS = new Set<GuMetric>(['REVENUE_GROWTH', 'ORGANIC_GROWTH', 'OP_M
 const PCT_OK_METRICS = new Set<GuMetric>([...PCT_METRICS, 'VOLUME', 'PRODUCTION', 'ORDER_INTAKE', 'BACKLOG']);
 
 function periodOf(sent: string, near: number, fallback: string): string {
+  sent=compactFiscalYears(sent);
   const cands: Array<{ idx: number; end: number; val: string }> = [];
   const push = (re: RegExp, fmt: (m: RegExpExecArray) => string) => {
     const r = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'); let m: RegExpExecArray | null;
@@ -327,7 +329,7 @@ const WORD_NUM: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, s
 /** zzz853: a growth target over several years ("30-35% over FY27-FY29", "CAGR of 20% over the next 3 years") is a multi-year CAGR, never a single-year figure. */
 export function multiYearSpan(sent: string): { period: string; years: number | null } | null {
   const yr = (s: string) => { const n = Number(s.length === 4 ? s.slice(2) : s); return Number.isFinite(n) ? n : NaN; };
-  const m = /\b(?:FY|F\.Y\.?)\s*'?(\d{4}|\d{2})\s*(?:[-–—]|to)\s*(?:FY|F\.Y\.?)?\s*'?(\d{4}|\d{2})(?!\d)/i.exec(sent);
+  const m = /\b(?:FY|F\.Y\.?)\s*'?(\d{4}|\d{2})\s*(?:[-–—/]|to)\s*(?:FY|F\.Y\.?)?\s*'?(\d{4}|\d{2})\b(?!\s*(?:%|percent|bps|crores?|cr\b|million|billion|[.,]\d|[-–—/]\s*\d))/i.exec(sent);
   if (m) { const a = yr(m[1]); const b = yr(m[2]); if (b - a >= 2) return { period: `FY${String(a).padStart(2, '0')}–${String(b).padStart(2, '0')}`, years: b - a + 1 }; }
   const n = /\b(?:over|across|during|for|in)\s+(?:the\s+)?(?:next|coming|following)?\s*(\d+|two|three|four|five|six|seven)(?:\s*(?:to|-|–)\s*(?:\d+|two|three|four|five|six|seven))?[-\s]*years?\b/i.exec(sent);
   if (n) { const k = /^\d+$/.test(n[1]) ? Number(n[1]) : WORD_NUM[n[1].toLowerCase()]; if (k >= 2) return { period: `${k} years`, years: k }; }
@@ -2556,7 +2558,7 @@ const X_EV_DOC: Record<string, { name: string; kind: GuCandidate['kind']; type: 
 export const EXTRACTED_VIA = 'company document (AI-read, quote-checked)';
 /** 'FY2027' -> 'FY27', 'Q3 FY2027' -> 'Q3 FY27', 'FY27-FY29' -> 'FY27-29'; '' when nothing usable. */
 export function extractedPeriod(p: string): string {
-  let s = String(p || '').trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+  let s = compactFiscalYears(String(p || '')).trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
   s = s.replace(/^(FY|CY)\s?(\d{2,4})\s*-\s*(?:FY|CY)?\s?(\d{2,4})$/i, (_m, a: string, x: string, y: string) => `${a.toUpperCase()}${x.slice(-2)}-${y.slice(-2)}`);
   s = s.replace(/^(FY|CY)\s?(\d{2,4})$/i, (_m, a: string, y: string) => `${a.toUpperCase()}${y.slice(-2)}`);
   s = s.replace(/^(Q[1-4]|H[12])\s?(FY|CY)\s?(\d{2,4})$/i, (_m, q: string, a: string, y: string) => `${q.toUpperCase()} ${a.toUpperCase()}${y.slice(-2)}`);

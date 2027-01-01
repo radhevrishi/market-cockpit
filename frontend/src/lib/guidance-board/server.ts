@@ -1,6 +1,6 @@
 import { applyVerifiedPairs } from './verified-pairs';
 import { reviewDisclosure,collapseReviews } from './disclosure-review';
-import { readIndiaResults } from './india-results';
+import { readIndiaResults, saveAnnouncementStatements, type IndiaStatementLink } from './india-results';
 import { linkContext } from './filing-context';
 import { periodResult } from '../guidance-upgrades-validate';
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
@@ -14,7 +14,9 @@ import { readDeliveries } from './delivery-server';
 import type { GbDelivery } from './delivery';
 import { peerValues, researchFor } from './research';
 import { sameGuide } from './comparison';
-import { kvGet, kvMGet, kvSet } from '../kv';
+import { kvGet, kvMGet, kvSet, kvGetStrict, kvBackend, kvSetDurable } from '../kv';
+import type { Overflow } from './overflow';
+import { allowRecovery } from './refresh';
 import { isUsableLastGood, lastGoodKey } from '../guidance-lastgood';
 import type { GuidanceEvent, GuReviewItem } from '../guidance-upgrades-types';
 import { getSnapshot } from '../screener/snapshot-cache';
@@ -38,7 +40,7 @@ const validDay = (d:string,today:string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=
 const DAY = 86_400_000;
 export const boardKey = (m: GbMarket) => `guidance-board:v${GB_VERSION}:${m}`;
 export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?4:2}:${m}`;
-interface Store { v: 1; since: string; rows: GbRecord[] }
+interface Store { v: 1; since: string; rows: GbRecord[]; statements?:IndiaStatementLink[] }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 /** New reading over the stored one: figures follow the engine (it corrects itself), facts of the day stay as first seen. */
@@ -164,12 +166,17 @@ export function buildBoard(m: GbMarket, budgetMs = 6 * 60_000): Promise<GbPayloa
 }
 async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const t0 = Date.now(), until = t0 + budgetMs, now = new Date(), nowS = now.toISOString(), today = marketDate(m,now);
-  const lg = await kvGet<{ savedAt: number; body: { events: GuidanceEvent[]; reviewQueue?: GuReviewItem[] } }>(lastGoodKey('120D', 'ALL'));
+  // A database timeout is not an empty ledger. Abort the build before
+  // writing partial history, and leave the last published board readable.
+  const read=kvBackend()==='pg'?kvGetStrict:kvGet;
+  const write=kvBackend()==='pg'?kvSetDurable:kvSet;
+  const lg = await read<{ savedAt: number; overflow?: Overflow; body: { events: GuidanceEvent[]; reviewQueue?: GuReviewItem[] } }>(lastGoodKey('120D', 'ALL'));
   if (!isUsableLastGood(lg)) throw new Error('the 120-day guidance answer is not stored yet');
   const events = (lg.body.events as GuidanceEvent[]).filter((e) => e.market === m), rejected: GbReject[] = [];
   for (const e of events) for (const i of e.validationIssues || []) if (i.severity === 'INVALID') rejected.push({ t: e.ticker, d: e.announcement_date.slice(0, 10), text: i.text });
-  const store = await kvGet<Store>(recordKey(m)) ?? (m==='IN' ? await kvGet<Store>('guidance-board:rec:v3:IN') : null), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
-  const automatic=events.map(e=>fromEvent(e,first)).filter((r):r is GbRecord=>!!r&&validDay(r.d,today));
+  const store = await read<Store>(recordKey(m)) ?? (m==='IN' ? await read<Store>('guidance-board:rec:v3:IN') : null), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
+  const tail=(rows?:GbRecord[])=>rows?.filter(r=>r.m===m).map(r=>({...r,first}))??[];
+  const automatic=[...events.map(e=>fromEvent(e,first)),...tail(lg.overflow?.events)].filter((r):r is GbRecord=>!!r&&validDay(r.d,today));
   for(const r of automatic){
     if(r.k!=='RAISE'&&r.k!=='CUT')continue;
     if(!/^https?:\/\//i.test(r.src.u||'')||!r.ch.some(c=>c.b&&c.quote&&!c.review&&isNum(c.d)&&c.d!==0)){
@@ -178,7 +185,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
     }
   }
   const cutoff=new Date(Date.parse(today)-(SHOW_DAYS-1)*DAY).toISOString().slice(0,10);
-  const firsts=(lg.body.reviewQueue || []).filter(q=>q.market===m).map(q=>fromFirst(q,first))
+  const firsts=[...(lg.body.reviewQueue || []).filter(q=>q.market===m).map(q=>fromFirst(q,first)),...tail(lg.overflow?.firsts)]
     .filter((r):r is GbRecord=>!!r&&validDay(r.d,today)&&r.d>=cutoff&&!automatic.some(o=>o.id===r.id||
       (o.t===r.t&&o.d===r.d&&o.src.u===r.src.u&&r.also.every(x=>o.also.includes(x)))));
   const queued=new Set(firsts.map(r=>r.id));
@@ -192,7 +199,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const starts=(m==='IN'?td.rows.filter(extraOnly):tidy(firsts).rows).sort((a,b)=>b.d.localeCompare(a.d));
   await yieldToServer();
   // Preserve earlier ledgers for rollback, carrying only dated observations.
-  const legacy=store?null:await kvGet<Store>('guidance-board:rec:'+(m==='IN'?'v2:':'v1:')+m);
+  const legacy=store?null:await read<Store>('guidance-board:rec:'+(m==='IN'?'v2:':'v1:')+m);
   const priorPrices=new Map(legacy?.rows.map(r=>[r.id,r]));
   const previous=store?.rows??[];
   let recs=mergeRecords(m==='IN'?applyVerifiedPairs(previous,today):previous,td.rows.filter(r=>!extraOnly(r)),today);
@@ -218,7 +225,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
 
   // prices: once per finished session and company
   const B = BENCH[m], snapD = await getSnapshot(m), snap = new Map((snapD?.rows || []).map((r) => [r.t.toUpperCase(), r]));
-  const tickers=[...new Set([...recs.map(r=>r.t),...(lg.body.reviewQueue??[]).filter(q=>q.market===m&&q.status==='first_guidance'&&q.ticker).map(q=>q.ticker.toUpperCase())])];
+  const tickers=[...new Set([...recs.map(r=>r.t),...starts.map(r=>r.t)])];
   const deliveryJob=readDeliveries(m,tickers,now,recs,usPrints).catch(()=>null);
   const ledgerJob=readGgLedgers(tickers,m).catch(()=>new Map()) as Promise<Map<string,LedgerRow[]>>;
   for(const r of recs){
@@ -262,7 +269,8 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const tick = new Map<string, GbRecord[]>(); for (const r of estTodo) tick.set(r.t, [...(tick.get(r.t) || []), r]);
   await pool([...tick], 4, until, async ([t, rs]) => { const e = await yahooEstimateTrend(m === 'IN' ? `${t}.NS` : t); if (e.length) for (const r of rs) r.est = readEstimate(e, r.d, now, r.est); });
 
-  await kvSet(recordKey(m), { v: 1, since: store?.since ?? today, rows: recs } satisfies Store, KEEP_DAYS * 86_400);
+  const nextStore:Store={v:1,since:store?.since??today,rows:recs};
+  if(m==='US')await write(recordKey(m),nextStore,KEEP_DAYS*86_400);
   const [led,deliveries]=await Promise.all([ledgerJob,deliveryJob]);
   const a = assemble(m, recs, { snap, led, deliveries:deliveries??undefined, snapshotAt:snapD?.builtAt }, now);
   const extra: GbRow[] = starts.map((r) => { const s = snap.get(r.t); return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: s?.mc ?? null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50: null, fsc: s?.fsc ?? null, head: 0, bc: null, gap: null, cred: credibility({ raised: 0, cut: 0, repeated: 0 }, 0.7), sc: null, exp: null, tide: null, newer: null, stop: [] }; });
@@ -276,7 +284,9 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   let resultReadFailed=false;
   if(m==='IN'){
     linkContext(visible,docs,today);
-    const results=await readIndiaResults(visible,today,deliveries??undefined).catch(()=>null);
+    const results=await readIndiaResults(visible,today,deliveries??undefined,store?.statements).catch(()=>null);
+    nextStore.statements=results?saveAnnouncementStatements(visible,results,today):store?.statements;
+    await write(recordKey(m),nextStore,KEEP_DAYS*86_400);
     if(!results)resultReadFailed=true;
     else {
       const peers=peerValues(snap);
@@ -284,8 +294,10 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
         const data=results.get(row.id);
         if(!data)continue;
         row.reportedResult=data;
-        // Only a raise without reported EPS growth can use a turnaround.
-        if(row.k!=='RAISE'||row.research?.eps!=null)continue;
+        // Re-evaluate the earnings contribution after matching a named
+        // basis, or if a prior loss prevented a conventional EPS rate.
+        const scope=row.ch[row.head]?.scope;
+        if(row.k!=='RAISE'||(scope!=='standalone'&&scope!=='consolidated'&&row.research?.eps!=null))continue;
         const s=snap.get(row.t);
         row.research=researchFor(row,s,today,peers(s),snapD?.builtAt);
       }
@@ -305,18 +317,25 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   };
   if(!deliveries)out.notes.push('Delivery history could not be refreshed.');
   if(now.getTime()-lg.savedAt>36*3600000)out.notes.push('Source disclosures are more than 36 hours old.');
-  await kvSet(boardKey(m), out, 14 * 86_400);
+  await write(boardKey(m), out, 14 * 86_400);
   mem.set(m,{at:Date.now(),p:out});
   return out;
 }
 const mem = new Map<GbMarket, { at: number; p: GbPayload }>();
-/** Stored page (memory for a minute). Missing = starts one build and reports that. */
+const recovery = new Map<GbMarket, number>();
+/** Serve the stored answer immediately. Recover missed builds once per
+ * market with a cooldown, without starting work for passive consumers. */
 export async function readBoard(m: GbMarket, passive=false): Promise<GbPayload | null> {
-  const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.p;
-  const p = await kvGet<GbPayload>(boardKey(m));
-  if (p?.v === GB_VERSION && Array.isArray(p.rows)) { mem.set(m, { at: Date.now(), p }); return p; }
-  if(!passive)void buildBoard(m).catch((e) => console.warn('[guidance-board]', m, String(e?.message || e)));
-  return null;
+  const h=mem.get(m),now=Date.now();
+  const cached=h && now-h.at<60_000;
+  const p=cached?h.p:await kvGet<GbPayload>(boardKey(m));
+  const usable=p?.v===GB_VERSION&&Array.isArray(p.rows)?p:null;
+  if(!cached&&usable)mem.set(m,{at:now,p:usable});
+  if(!busy.has(m)&&allowRecovery(passive,usable,recovery.get(m),now)){
+    recovery.set(m,now);
+    void buildBoard(m).catch(e=>console.warn('[guidance-board]',m,String(e?.message||e)));
+  }
+  return usable;
 }
 /** The raises, cuts and repeats on record, for the track record of the Focus list. */
 export async function boardHistory(m: GbMarket, tickers: ReadonlySet<string>): Promise<GbRecord[]> {

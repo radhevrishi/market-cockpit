@@ -2,6 +2,7 @@
 // outside the event score, analyst surprise, and promise-delivery paths.
 import { fiscalQuarterEnd, resolveFyYear } from '../calendar-dates';
 import { RP_RESULT_KEY, type RpRecord } from '../india-results-pdf';
+import { SHOW_DAYS } from './config';
 import { cachedStatement, reviewedStatement } from './india-statements';
 import type { BookRow } from '../results-book';
 import type { GbDelivery } from './delivery';
@@ -9,7 +10,7 @@ import { headIndex } from './score';
 import type { GbRecord } from './types';
 
 export interface IndiaResult {
-  period:string; end:string; filed:string;
+  period:string; end:string; filed:string; retained?:true;
   basis:'consolidated'|'standalone'|'unverified';
   source:string; sourceKind:'Filing'|'NSE lookup'|'Dated table';
   financial:boolean;
@@ -31,7 +32,7 @@ const round=(v:number)=>Math.round(v*10)/10;
 const symbol=(s:string)=>String(s??'').trim().toUpperCase().replace(/\.NS$/,'');
 const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function proof(raw:string|null|undefined,t:string):Proof|undefined {
+function proof(raw:string|null|undefined,t:string,basis?:string):Proof|undefined {
   if(!raw)return;
   try {
     const u=new URL(raw);
@@ -42,7 +43,10 @@ function proof(raw:string|null|undefined,t:string):Proof|undefined {
       return;
     }
     if(u.hostname==='www.screener.in'&&symbol(decodeURIComponent(u.pathname.split('/')[2]??''))===symbol(t)&&
-      /^\/company\/[^/]+\/(?:consolidated\/)?$/.test(u.pathname))return {source:raw,sourceKind:'Dated table'};
+      /^\/company\/[^/]+\/(?:consolidated\/)?$/.test(u.pathname)){
+      if((basis==='consolidated'||basis==='standalone')&&u.pathname.endsWith('/consolidated/')!==(basis==='consolidated'))return;
+      return {source:raw,sourceKind:'Dated table'};
+    }
     if(/^(?:(?:nsearchives|archives|www)\.nseindia\.(?:com|in)|(?:www|www1)\.bseindia\.com)$/.test(u.hostname)
         && /\.pdf$/i.test(u.pathname))return {source:raw,sourceKind:'Filing'};
   }catch{ /* Suppress unverified links. */ }
@@ -55,7 +59,7 @@ function proof(raw:string|null|undefined,t:string):Proof|undefined {
 function corroborates(row:BookRow,end:string,h:History|undefined,today:string) {
   if(!h||!day(h.asOf)||h.asOf>today||h.asOf<row.fd||h.scope!==row.salesBasis||
       !Array.isArray(h.rows)||!num(row.reportedSales)||!num(row.priorSales)||row.priorSales<=0)return false;
-  if(proof(h.url,row.t)?.sourceKind!=='Dated table')return false;
+  if(proof(h.url,row.t,h.scope)?.sourceKind!=='Dated table')return false;
   const dt=new Date(end);
   for(let i=0;i<5;i++){
     const d=Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()+1-i*3,0);
@@ -90,14 +94,14 @@ function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaRe
   if(review&&(row.t!=='MACPOWER'||row.fd!=='2026-10-26'||period!=='Q2 FY27'))return;
   const g=row.growthEvidence;
   const mon=months[Number(end.slice(5,7))-1],year=Number(end.slice(0,4));
-  if(g&&(!proof(g.source,row.t)||g.period!==mon+' '+year||g.prior!==mon+' '+(year-1)))return;
+  if(g&&(!proof(g.source,row.t,g.basis)||g.period!==mon+' '+year||g.prior!==mon+' '+(year-1)))return;
   const scopes=new Set([row.salesBasis,g?.basis,fx?'consolidated':review?'standalone':null].filter(Boolean));
   if(scopes.size>1)return;
   const scope=[...scopes][0];
   const basis=scope==='consolidated'||scope==='standalone'?scope:'unverified';
   const precision=fx??review;
   const ref=precision?proof(precision.source+'#page='+precision.page,row.t)
-    :proof(row.url,row.t)??proof(g?.source,row.t);
+    :proof(row.url,row.t,basis)??proof(g?.source,row.t,basis);
   if(!ref)return;
   const financial=!!row.fin;
   const result:IndiaResult={period,end,filed:row.fd,basis,...ref,financial,
@@ -141,7 +145,7 @@ function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaRe
   if(num(row.priorPat)&&row.priorPat<0&&num(result.patCr)&&result.patCr>0)
     notes.push('PAT turned positive from a loss a year earlier.');
   if(!half&&num(row.prevSalesYoy)){
-    const prev=proof(row.prevSalesSource,row.t);
+    const prev=proof(row.prevSalesSource,row.t,basis);
     if(prev){result.previousSalesYoy=row.prevSalesYoy;result.previousSource=prev.source;}
   }
   if(notes.length)result.note=notes.join(' ');
@@ -161,7 +165,7 @@ export function matchIndiaResults(records:readonly GbRecord[],rows:readonly Book
     list.push(row);bySymbol.set(t,list);
   }
   for(const r of records){
-    if(r.m!=='IN'||!r.id||!day(r.d)||r.d>today||!r.ch?.length)continue;
+    if(r.m!=='IN'||r.k==='CONTEXT'||!r.id||!day(r.d)||r.d>today||!r.ch?.length)continue;
     const pool=bySymbol.get(symbol(r.t))?.filter(x=>x.fd<=r.d);
     if(!pool?.length)continue;
     const last=pool.reduce((a,b)=>a.fd>b.fd?a:b).fd;
@@ -185,19 +189,21 @@ export function matchIndiaResults(records:readonly GbRecord[],rows:readonly Book
   return found;
 }
 
-// One read for direct PDF conflicts only. No queueing, extraction or model calls.
+// One batch of existing checked statements for explicit scope conflicts.
+// Never queue or extract a new document here.
 export async function resolveIndiaStatements(records:readonly GbRecord[],found:Map<string,IndiaResult>,
-  fetchSaved:(keys:string[])=>Promise<(RpRecord|null)[]>){
+  fetchSaved:(keys:string[])=>Promise<(RpRecord|null)[]>,today?:string){
   const pending=new Map<string,((pdf:RpRecord)=>void)[]>();
   for(const r of records){
     const base=found.get(r.id);
-    if(!base||r.m!=='IN'||base.sourceKind!=='Filing'||!base.period.startsWith('Q'))continue;
+    if(!base||r.m!=='IN'||base.retained||!base.period.startsWith('Q')||base.filed>r.d||
+      (today&&(!day(today)||r.d>today))||!proof(base.source,r.t,base.basis))continue;
     const change=r.ch[headIndex(r.ch,r.k!=='CUT')],scope=change?.scope;
     if((scope!=='standalone'&&scope!=='consolidated')||scope===base.basis)continue;
     const t=symbol(r.t),key=RP_RESULT_KEY(t,base.end);
     const list=pending.get(key)??[];
     list.push(pdf=>{
-      const x=cachedStatement(t,scope,base,pdf);
+      const x=cachedStatement(t,scope,base,pdf,today);
       if(!x)return;
       const caveat=measureNote(change.basis);
       if(caveat)x.note=[x.note,caveat].join(' ');
@@ -215,12 +221,84 @@ export async function resolveIndiaStatements(records:readonly GbRecord[],found:M
 }
 
 export async function readIndiaResults(records:readonly GbRecord[],today:string,
-  deliveries?:ReadonlyMap<string,GbDelivery>):Promise<Map<string,IndiaResult>> {
+  deliveries?:ReadonlyMap<string,GbDelivery>,saved?:readonly IndiaStatementLink[]):Promise<Map<string,IndiaResult>> {
   if(!records.some(r=>r.m==='IN'))return new Map();
   // Never call getBook(): on a cold miss it starts a grading/price pass.
   const {restoreSavedBook}=await import('../results-book-server');
   const book=await restoreSavedBook('IN').catch(()=>null);
-  if(book?.market!=='IN'||!Array.isArray(book.rows))return new Map();
+  if(book?.market!=='IN'||!Array.isArray(book.rows)||!book.rows.length){
+    if(saved?.length)throw new Error('Saved India results unavailable');
+    return new Map();
+  }
   const found=matchIndiaResults(records,book.rows,today,deliveries);
-  return resolveIndiaStatements(records,found,async keys=>(await import('../kv')).kvMGet<RpRecord>(keys));
+  await resolveIndiaStatements(records,found,async keys=>(await import('../kv')).kvMGet<RpRecord>(keys),today);
+  return restoreAnnouncementStatements(records,book.rows,found,today,saved);
+}
+
+// The saved results book replaces each issuer's row when the next quarter
+// arrives. Keep the originally matched statement in the board's existing
+// record store. It is shown only alongside the same public guidance and is
+// never used as today's earnings input.
+export type IndiaStatementLink={id:string;identity:string;result:IndiaResult};
+const archiveLabel='At announcement · a newer quarter has since been filed. ';
+function identity(r:GbRecord,x:IndiaResult,today:string){
+  const c=r.ch[headIndex(r.ch,r.k!=='CUT')];
+  if(r.m!=='IN'||!['RAISE','MIXED','CUT','REAFFIRM'].includes(r.k)||!r.id||!c||c.review||r.review?.length||
+      !day(r.d)||r.d>today||Date.parse(today)-Date.parse(r.d)>SHOW_DAYS*DAY||
+      !r.src?.u?.startsWith('https://')||r.src.primary===false||!day(x.end)||!day(x.filed)||
+      x.end>=x.filed||x.filed>r.d||Date.parse(x.filed)-Date.parse(x.end)>120*DAY||
+      Date.parse(r.d)-Date.parse(x.filed)>90*DAY||!num(x.salesCr)||x.salesCr<=0||
+      !['standalone','consolidated'].includes(x.basis)||
+      (c.scope&&c.scope!=='unspecified'&&c.scope!==x.basis)||
+      proof(x.source,r.t,x.basis)?.sourceKind!==x.sourceKind||
+      (x.previousSource&&!proof(x.previousSource,r.t,x.basis))||
+      (x.marginSource&&!proof(x.marginSource,r.t,x.basis)))return;
+  const q=/^Q([1-4]) FY(\d\d)$/.exec(x.period);
+  const target=/^(?:Q([1-4])\s*)?FY\s*(?:20)?(\d\d)$/i.exec(c.per);
+  if(!q||!target||target[2]!==q[2]||(target[1]&&target[1]!==q[1])||
+      fiscalQuarterEnd(+q[1],resolveFyYear(+q[2],new Date(x.filed))).toISOString().slice(0,10)!==x.end)return;
+  return JSON.stringify([r.t,r.d,r.k,r.src.u,c.m,c.scope,c.basis,c.per,c.a,c.b,c.u,c.cur,c.pct,c.quote,x.source,x.basis,x.end,x.filed]);
+}
+
+export function saveAnnouncementStatements(records:readonly GbRecord[],found:ReadonlyMap<string,IndiaResult>,today:string) {
+  if(!day(today))return [];
+  const out:IndiaStatementLink[]=[];
+  for(const r of records){
+    const x=found.get(r.id);
+    if(!x)continue;
+    const key=identity(r,x,today);
+    if(key)out.push({id:r.id,identity:key,result:x});
+  }
+  return out.sort((a,b)=>b.result.filed.localeCompare(a.result.filed)||a.id.localeCompare(b.id)).slice(0,500);
+}
+
+export function restoreAnnouncementStatements(records:readonly GbRecord[],rows:readonly BookRow[],found:Map<string,IndiaResult>,
+  today:string,saved?:readonly IndiaStatementLink[]){
+  if(!day(today)||!Array.isArray(saved)||!saved.length)return found;
+  const links=new Map<string,IndiaStatementLink>();
+  for(const x of saved.slice(0,500))if(x?.id&&x.result&&x.identity)links.set(x.id,x);
+  const current=new Map<string,BookRow[]>();
+  for(const row of rows){
+    if(!row?.t)continue;
+    const key=symbol(row.t),list=current.get(key)??[];
+    list.push(row);current.set(key,list);
+  }
+  for(const r of records){
+    if(found.has(r.id))continue;
+    const saved=links.get(r.id),newer=current.get(symbol(r.t));
+    if(!saved||!newer?.length||identity(r,saved.result,today)!==saved.identity)continue;
+    const x=saved.result;
+    // A changed statement for the same quarter, an exclusion or a missing
+    // issuer is never evidence of a rollover. Never bypass a disputed row.
+    const moved=newer.every(b=>{
+      if(!day(b.fd)||b.fd<=r.d||b.fd>today||!day(b.reportedEnd)||b.reportedEnd<=x.end||
+          b.reportedEnd>=b.fd||Date.parse(b.fd)-Date.parse(b.reportedEnd)>120*DAY||
+          b.precisionExcluded||b.cadence==='half-yearly'||!proof(b.url,r.t,b.salesBasis))return false;
+      const q=/^Q([1-4])\s*FY\s*(?:20)?(\d\d)$/i.exec(b.q??'');
+      return !!q&&(!b.issuerQuarter||b.issuerQuarter==='Q'+q[1]+' FY'+q[2])&&
+        fiscalQuarterEnd(+q[1],resolveFyYear(+q[2],new Date(b.fd))).toISOString().slice(0,10)===b.reportedEnd;
+    });
+    if(moved)found.set(r.id,{...x,retained:true,note:x.note?.startsWith(archiveLabel)?x.note:archiveLabel+(x.note??'')});
+  }
+  return found;
 }

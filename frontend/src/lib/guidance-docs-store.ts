@@ -98,14 +98,14 @@ export interface DocsKv {
 // ── passage selection + compression ─────────────────────────────────────────
 
 const STRONG_CUE = /\b(guidance|guiding|guided|outlook|expects?|expecting|expected to|sees|target(?:s|ing|ed)?|raise[sd]?|raising|reaffirm(?:s|ed|ing)?|full[- ]year)\b/gi;
-const WEAK_CUE = /(\bFY\s*'?2\d\b|\bFY\s*20\d\d|\bfiscal\s+(?:year\s+)?20\d\d|\bcrores?\b|\bmillion\b|\bbillion\b|\d\s?%|\bmargins?\b|\bgrowth\b)/gi;
+const WEAK_CUE = /(\bFY\s*['’]?(?:20)?\d{2}\b|\bfiscal\s+(?:year\s+)?20\d\d|\bcrores?\b|\bmillion\b|\bbillion\b|\d\s?%|\bmargins?\b|\bgrowth\b)/gi;
 export const PASSAGE_SEP = '\n[…]\n';
 
 /**
  * The guidance-relevant part of a document, as VERBATIM excerpts (so a quote
  * the extractor finds in it is also in the original): the first 2k chars, then
  * windows around strong cues (guidance / outlook / expect / sees / target /
- * raise / reaffirm / full-year), then windows around weak cues (FY2x, fiscal
+ * raise / reaffirm / full-year), then windows around weak cues (FYyy, fiscal
  * 20xx, crore, million, billion, %, margin, growth) while room remains. Windows
  * snap to line breaks, overlapping windows merge, output is in document order,
  * joined by "\n[…]\n", capped at `cap` chars. Short texts are returned as-is.

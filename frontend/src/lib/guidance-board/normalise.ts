@@ -1,4 +1,5 @@
 import { periodResult } from '../guidance-upgrades-validate';
+import { compactFiscalYears } from '../guidance-fiscal';
 // zzz1429 — turns the engine's events into board records: the kind is decided by the numbers, never by the headline; the same raise told
 // twice is kept once; an old figure that is not the newest one we hold is replaced by the newest. Pure.
 import type { GuChange, GuGuidancePoint, GuidanceEvent, GuMetric, GuReviewItem } from '../guidance-upgrades-types';
@@ -222,33 +223,48 @@ function explicitTarget(c:GbChange){
   const q=c.quote??'';
   if(!q||c.review||!LINK_METRIC[c.m]?.test(q)||!/^FY\d\d$/.test(c.per)||c.scope==='segment')return false;
   if(!/\b(?:guidance|outlook|target|forecast|expect(?:ed|s|ing)?)\b/i.test(q)
-    ||/\?|\b(?:Q[1-4]|H[12]|quarter\w*|half|segment|subsidiary|YoY base|would|might|could|may|hope|subject to|if|about|around|approximately|roughly)\b/i.test(q))return false;
-  const years=[...q.matchAll(/\bFY\s*['’]?(?:20)?(\d{2})\b/gi)];
-  if(years.length!==1||'FY'+years[0][1]!==c.per)return false;
+    ||/[?~≈<>≤≥±+]|\b(?:at least|at most|over|above|below|under|up to|nearly|plus|more than|less than|Q[1-4]|H[12]|quarter\w*|half|segment|subsidiary|YoY base|would|might|could|may|hope|subject to|if|about|around|approximately|roughly|unless|assuming|not|never|pending|analyst|consensus|street)\b/i.test(q))return false;
+  // Match a whole, single India fiscal label. Counting just its first
+  // year would mistake FY 2046–47 for FY46 or treat 47 as a target.
+  const text=compactFiscalYears(q);
+  const years=[...text.matchAll(/\b(?:FY|financial year|fiscal(?: year)?)\s*['’]?(?:20)?\d{2}\b(?!\s*[-–—/]\s*\d)/gi)];
+  if(years.length!==1||periodLabel(years[0][0],'IN')!==c.per)return false;
   if(c.pct){
     if(!q.includes('%')||/\b(?:bps|basis points?|sequential|QoQ)\b/i.test(q))return false;
     if(c.m!=='OP_MARGIN'&&!/\bgrowth\b/i.test(q))return false;
   }else if(!/(?:₹|INR|Rs\.?)\s*[\d,.]+/i.test(q)||c.cur!=='₹'||c.u!=='Cr'||!/\b(?:cr|crores?)\b/i.test(q))return false;
-  const values=(q.replace(years[0][0],'').replace(/,/g,'').match(/\d+(?:\.\d+)?/g)??[]).map(Number);
+  const values=(text.replace(years[0][0],'').replace(/,/g,'').match(/\d+(?:\.\d+)?/g)??[]).map(Number);
   return values.length===(c.a[0]===c.a[1]?1:2)&&values[0]===c.a[0]&&values.at(-1)===c.a[1];
+}
+// An exchange mirror or a new page link is not a second disclosure.
+function primaryDoc(url:string){
+  return url.split('#')[0].replace(/^https?:\/\/nsearchives\.nseindia\.com\//i,'https://nsearchives.nseindia.in/')
+    .replace('/corpfiling/AttachHis/','/corpfiling/AttachLive/');
 }
 function linkTarget(r:GbRecord,c:GbChange,last:{guide:GbChange;prev:GbRecord}|undefined):GbChange{
   if(r.m!=='IN'||!last||c.b||!explicitTarget(c))return c;
   const {guide:o,prev}=last;
   const url=r.src.u,prior=prev.src.u;
   if(!url||!prior||!r.src.primary||!prev.src.primary||!/^https?:\/\//i.test(url)||!/^https?:\/\//i.test(prior)
-    ||url.split('#')[0]===prior.split('#')[0]||prev.review?.length||!explicitTarget(o)||days(prev.d,r.d)>130)return c;
+    ||primaryDoc(url)===primaryDoc(prior)||prev.review?.length||!explicitTarget(o)||days(prev.d,r.d)>130)return c;
   const up=mid(c.a)>mid(o.a);
   const raise=/\b(?:rais(?:e|ed|ing)|upgrad(?:e|ed|ing)|increas(?:e|ed|ing)|revis(?:e|ed|ing)\b[^.?!]*\bupwards?)\b/i;
   const cut=/\b(?:lower(?:ed|ing)?|cut(?:ting)?|reduc(?:e|ed|ing)|revis(?:e|ed|ing)\b[^.?!]*\bdownwards?)\b/i;
-  if(!(up?raise:cut).test(c.quote!)||(up?cut:raise).test(c.quote!)||!sameGuide(c,o))return c;
+  if(!sameGuide(c,o))return c;
+  // Two equal numbers alone are not a reaffirmation. Require management
+  // to explicitly retain the target, with no competing direction.
+  const held=isRangeEqual(o.a,c.a);
+  if(held){
+    if(!/^we (?:are |have )?(?:reaffirm(?:ed|ing)?|reiterat(?:e|ed|ing)|maintain(?:ed|ing)?) (?:the |our )?[^.?!;]{0,90}\b(?:guidance|target|outlook|forecast)\b/i.test(c.quote!)
+      ||raise.test(c.quote!)||cut.test(c.quote!)||/\b(?:but|except|withdraw\w*|revis\w*|without|excluding|including|instead)\b/i.test(c.quote!))return c;
+  }else if(!(up?raise:cut).test(c.quote!)||(up?cut:raise).test(c.quote!))return c;
   const point=(x:GbChange):GuGuidancePoint=>({metric:x.m,period:x.per,low:x.a[0],high:x.a[1],midpoint:mid(x.a),
     currency:x.cur,unit:x.u,isGrowthRate:x.pct,raw:x.quote});
-  const change:GuChange={metric:c.m,before:point(o),after:point(c),direction:up?'UP':'DOWN',
+  const change:GuChange={metric:c.m,before:point(o),after:point(c),direction:held?'FLAT':up?'UP':'DOWN',
     absoluteChange:null,percentageChange:null,percentagePointChange:null};
-  if(comparisonIssue(change,o.a,c.a,'IN',r.d)||!stated(change,'IN'))return c;
+  if(comparisonIssue(change,o.a,c.a,'IN',r.d)||(!held&&!stated(change,'IN')))return c;
   const linked={...c,b:o.a,...deltas(c.m,c.pct,o.a,c.a),priorQuote:o.quote,priorSource:{u:prior,d:prev.d}};
-  return moved(linked)?linked:c;
+  return held||moved(linked)?linked:c;
 }
 
 /** Process each issuer in time order. Matching midpoints alone do not identify

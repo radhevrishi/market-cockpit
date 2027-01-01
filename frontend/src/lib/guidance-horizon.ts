@@ -18,6 +18,8 @@
 // Also here: the intimation-letter test (the TS twin of isIntimationText in .github/scripts/guidance-docs-lib.mjs).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { compactFiscalYears, indianGuidanceYear } from './guidance-fiscal';
+
 const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = (s: string): number | null => { const n = /^\d+$/.test(s) ? Number(s) : WORD_NUM[s.toLowerCase()]; return Number.isFinite(n) && n! > 0 && n! <= 15 ? n! : null; };
 const NUMW = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)';
@@ -130,8 +132,7 @@ export function cagrPct(target: number, base: number, years: number): number | n
 export function lastCompletedFy(dateIso: string | null | undefined): number | null {
   const d = new Date(String(dateIso || ''));
   if (!Number.isFinite(d.getTime())) return null;
-  const y = d.getUTCFullYear(), mo = d.getUTCMonth() + 1;
-  return (mo >= 4 ? y : y - 1) % 100;
+  return (indianGuidanceYear(d)-1)%100;
 }
 
 // ── scope: is the figure the COMPANY's revenue / profit? ────────────────────
@@ -334,13 +335,14 @@ export function isIntimationLetter(text: string): boolean {
  * Null when it names none, or several that cannot be told apart, or when the sentence reports a past result. Pure.
  */
 export function fiscalYearNamedIn(quote: string | null | undefined): string | null {
-  const q = String(quote || '');
+  const q = compactFiscalYears(String(quote || ''));
   if (/\b(?:reported|delivered|achieved|came in|grew|was|were|posted|recorded)\b/i.test(q)) return null;
   const re = /\b(?:FY|fiscal(?:\s+year)?|F)\s?['’]?\s?((?:20)?\d{2})\b/gi;
   const found = new Set<string>();
   for (let m = re.exec(q); m; m = re.exec(q)) {
     const before = q.slice(Math.max(0, m.index - 24), m.index);
     if (/\b(?:compared\s+(?:to|with)|vs\.?|versus|from|over|than|relative\s+to|against|prior\s+to|versus\s+the)\s+(?:the\s+)?(?:prior\s+|previous\s+|last\s+)?(?:year'?s?\s+)?$/i.test(before)) continue;
+    if (/^\s*[-–—/]\s*\d{2}/.test(q.slice(re.lastIndex))) return null;
     found.add(`FY${m[1].slice(-2)}`);
   }
   return found.size === 1 ? [...found][0] : null;

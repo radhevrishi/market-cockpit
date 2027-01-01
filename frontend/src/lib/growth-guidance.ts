@@ -1,6 +1,7 @@
 // zzz846 — GROWTH GUIDANCE engine. Pure, deterministic, NO AI, NO network, NO composite number.
 // Never invents a number: an absolute target only becomes a growth % when a base is supplied (labelled IMPLIED).
 // Research only: no BUY/SELL wording. Holdings are never read here (portfolio.held is always false).
+import { compactFiscalYears, indianGuidanceYear, rollingEnd } from './guidance-fiscal';
 import { HIGH_GROWTH_THRESHOLD } from './guidance-config';
 import { fiscalYearNamedIn } from './guidance-horizon';
 import type {
@@ -78,38 +79,48 @@ export function quarterEnd(q: number, year: number, market: 'IN' | 'US'): Date {
   return [utc(year, 2, 31), utc(year, 5, 30), utc(year, 8, 30), utc(year, 11, 31)][q - 1];
 }
 export function currentFyYear(now: Date, market: 'IN' | 'US'): number {
-  return market === 'IN' ? (now.getUTCMonth() >= 3 ? now.getUTCFullYear() + 1 : now.getUTCFullYear()) : now.getUTCFullYear();
+  return market === 'IN' ? indianGuidanceYear(now) : now.getUTCFullYear();
 }
 const ROLLING_RE = /(?:next|coming|following|forward)\s*(?:12|twelve)\s*months?|\bNTM\b|rolling\s*(?:12|twelve)[- ]months?|(?:12|twelve)[- ]months? (?:ahead|forward)/i;
 
+// With several fiscal labels, a bare Q1 must not inherit the first
+// year in a document (often the comparison year or the prior result).
+function singleFiscalYear(text:string,market:'IN'|'US') {
+  const full=market==='IN'?compactFiscalYears(text):text;
+  if(/\bCY\s*['’]?\d|\bFY\s*['’]?\d{2,4}\s*[-–—/]\s*\d/i.test(full))return null;
+  const years=new Set(Array.from(full.matchAll(/\bFY\s?['’]?((?:20)?\d{2})\b/gi),m=>yy(m[1])));
+  return years.size===1?[...years][0]:null;
+}
 export function periodOf(sentence: string, fullText: string, pub: Date, market: 'IN' | 'US', cagr: boolean, matchIdx: number): PeriodInfo {
-  const s = sentence;
-  const m1 = /\bFY\s?'?(\d{2,4})\s*(?:-|–|—|to)\s*(?:FY\s?)?'?(\d{2,4})\b/i.exec(s);
+  const s = market==='IN' ? compactFiscalYears(sentence) : sentence;
+  const m1 = /\bFY\s?['’]?((?:20)?\d{2})\s*(?:[-–—/]|to)\s*(?:FY\s?)?['’]?((?:20)?\d{2})\b(?!\s*(?:%|percent|bps|crores?|cr\b|million|billion|[.,]\d|[-–—/]\s*\d))/i.exec(s);
   if (m1) {
     const a = yy(m1[1]); const b = yy(m1[2]);
-    if (cagr || b > a + 1 || (b <= a && false)) return { period: `FY${short(a)}–${short(b)}`, kind: 'MULTI_YEAR_CAGR', end: fyEnd(b, market) };
+    if (b<=a)return {period:'Period not stated',kind:'UNKNOWN',end:null};
+    if (cagr || b > a + 1) return { period: `FY${short(a)}–${short(b)}`, kind: 'MULTI_YEAR_CAGR', end: fyEnd(b, market) };
     return { period: `FY${short(b)}`, kind: 'FY', end: fyEnd(b, market) };   // 'FY2026-27' names FY27
   }
   const ny = /\bover\s+(?:the\s+)?(?:next|coming)\s+(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\s*years?\b/i.exec(s);
   if (ny) {
     const n1 = parseInt(ny[1], 10); const n2 = ny[2] ? parseInt(ny[2], 10) : n1; const hi = Math.max(n1, n2);
     const label = n1 === n2 ? `Next ${n1} years` : `Next ${Math.min(n1, n2)}–${hi} years`;
-    return { period: cagr ? label : `${label} (yearly vs cumulative not stated)`, kind: cagr ? 'MULTI_YEAR_CAGR' : 'UNKNOWN', end: new Date(pub.getTime() + hi * 365 * DAY) };
+    return { period: cagr ? label : `${label} (yearly vs cumulative not stated)`, kind: cagr ? 'MULTI_YEAR_CAGR' : 'UNKNOWN', end: rollingEnd(pub,hi) };
   }
-  if (ROLLING_RE.test(s)) return { period: 'Next 12 months', kind: 'ROLLING_12M', end: new Date(pub.getTime() + 365 * DAY) };
-  const mq = /\b(?:Q([1-4])|(first|second|third|fourth) quarter)\b\s*(?:of\s*)?(?:FY\s?'?(\d{2,4})|CY\s?'?(\d{2,4})|'(\d{2})\b)?/i.exec(s);
+  if (ROLLING_RE.test(s)) return { period: 'Next 12 months', kind: 'ROLLING_12M', end: rollingEnd(pub,1) };
+  const mq = /\b(?:Q([1-4])|(first|second|third|fourth) quarter)(?=\b|[FC]Y)\s*(?:of\s*)?(?:FY\s?['’]?((?:20)?\d{2})\b|CY\s?['’]?((?:20)?\d{2})\b|['’](\d{2})\b)?/i.exec(s);
   if (mq) {
     const q = mq[1] ? parseInt(mq[1], 10) : ({ first: 1, second: 2, third: 3, fourth: 4 } as any)[mq[2].toLowerCase()];
     const yr = mq[3] ? yy(mq[3]) : mq[4] ? yy(mq[4]) : mq[5] ? yy(mq[5]) : null;
-    const fy = yr ?? (/\bFY\s?'?(\d{2,4})\b/i.exec(fullText) ? yy(/\bFY\s?'?(\d{2,4})\b/i.exec(fullText)![1]) : null);
-    if (fy) return { period: `Q${q} ${mq[4] ? 'CY' : 'FY'}${short(fy)}`, kind: 'QUARTER', end: quarterEnd(q, fy, market) };
+    const fy = yr ?? singleFiscalYear(fullText,market);
+    if (fy) return { period: `Q${q} ${mq[4] ? 'CY' : 'FY'}${short(fy)}`, kind: 'QUARTER', end: quarterEnd(q, fy, mq[4]?'US':market) };
     return { period: `Q${q} (year not stated)`, kind: 'QUARTER', end: null };
   }
-  const mh = /\b(?:H([12])|(first|second) half)\b\s*(?:of\s*)?(?:FY\s?'?(\d{2,4}))?/i.exec(s);
+  const mh = /\b(?:H([12])|(first|second) half)(?=\b|[FC]Y)\s*(?:of\s*)?(?:(FY|CY)\s?['’]?((?:20)?\d{2})\b)?/i.exec(s);
   if (mh) {
     const h = mh[1] ? parseInt(mh[1], 10) : mh[2].toLowerCase() === 'first' ? 1 : 2;
-    const fy = mh[3] ? yy(mh[3]) : null;
-    if (fy) return { period: `H${h} FY${short(fy)}`, kind: 'HALF', end: quarterEnd(h === 1 ? 2 : 4, fy, market) };
+    const fy = mh[4] ? yy(mh[4]) : null;
+    const cal = mh[3]?.toUpperCase()==='CY';
+    if (fy) return { period: `H${h} ${cal?'CY':'FY'}${short(fy)}`, kind: 'HALF', end: quarterEnd(h === 1 ? 2 : 4, fy, cal?'US':market) };
     return { period: `H${h} (year not stated)`, kind: 'HALF', end: null };
   }
   const fyAll = Array.from(s.matchAll(/\bFY\s?'?(\d{4}|\d{2})\b|\bfiscal(?: year)?\s*'?(\d{4})\b|\bfinancial year\s*'?(\d{4})\b/gi));
@@ -130,8 +141,8 @@ export function periodOf(sentence: string, fullText: string, pub: Date, market: 
   if (market === 'US') { const b = /\b(?:in|for|during|by|through)\s+(20\d{2})\b/i.exec(s); if (b) { const y = parseInt(b[1], 10); return { period: `CY${short(y)}`, kind: 'CY', end: utc(y, 11, 31) }; } }
   // text-wide fallback: one unambiguous FY token and no rolling wording anywhere
   if (!ROLLING_RE.test(fullText)) {
-    const all = Array.from(new Set(Array.from(fullText.matchAll(/\bFY\s?'?(\d{4}|\d{2})\b/gi)).map((m) => yy(m[1]))));
-    if (all.length === 1) return { period: `FY${short(all[0])}`, kind: 'FY', end: fyEnd(all[0], market) };
+    const fy=singleFiscalYear(fullText,market);
+    if (fy) return { period: `FY${short(fy)}`, kind: 'FY', end: fyEnd(fy, market) };
   }
   return { period: 'Period not stated', kind: 'UNKNOWN', end: null };
 }
@@ -660,14 +671,13 @@ export function valuationOf(ctx: GgTickerCtx, p: GgGuidancePoint, cap: number | 
 
 // ── build ────────────────────────────────────────────────────────────────────────────────────
 export function endOfPeriodLabel(period: string, announced: string, market: 'IN' | 'US'): Date | null {
-  const pub = Date.parse(announced) || Date.now();
-  let m = /^Q([1-4]) (?:FY|CY)(\d{2})$/.exec(period); if (m) return quarterEnd(parseInt(m[1], 10), 2000 + parseInt(m[2], 10), market);
-  m = /^H([12]) FY(\d{2})$/.exec(period); if (m) return quarterEnd(m[1] === '1' ? 2 : 4, 2000 + parseInt(m[2], 10), market);
+  let m = /^(Q[1-4]|H[12]) (FY|CY)(\d{2})$/.exec(period);
+  if(m) return quarterEnd(Number(m[1][1])*(m[1][0]==='H'?2:1),2000+Number(m[3]),m[2]==='CY'?'US':market);
   m = /^FY(\d{2})[–-](\d{2})$/.exec(period); if (m) return fyEnd(2000 + parseInt(m[2], 10), market);
   m = /^FY(\d{2})$/.exec(period); if (m) return fyEnd(2000 + parseInt(m[1], 10), market);
   m = /^CY(\d{2})$/.exec(period); if (m) return utc(2000 + parseInt(m[1], 10), 11, 31);
-  if (/^Next 12 months/.test(period)) return new Date(pub + 365 * DAY);
-  m = /^Next (?:\d+[–-])?(\d+) years/.exec(period); if (m) return new Date(pub + parseInt(m[1], 10) * 365 * DAY);
+  if (/^Next 12 months/.test(period)) return rollingEnd(announced,1);
+  m = /^Next (?:\d+[–-])?(\d+) years/.exec(period); if (m) return rollingEnd(announced,parseInt(m[1],10));
   return null;
 }
 export function exFromEntry(e: GgStoredEntry, market: 'IN' | 'US', ticker: string): ExPoint {

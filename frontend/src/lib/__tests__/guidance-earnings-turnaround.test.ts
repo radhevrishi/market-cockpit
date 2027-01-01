@@ -39,6 +39,9 @@ test('SMARTWORKS two successive loss-to-profit quarters support a single partial
   for(const name of ['Delivery','Visibility','Margin'])assert.equal(a.parts.find(x=>x.name===name)?.points,null);
   assert.equal(assess({...r,px:null,cred:{...r.cred,raised:0}}).score,null);
   const missing=assess({...r,reportedResult:undefined});assert.equal(missing.known,45);assert.equal(missing.score,null);
+  const old=assess({...r,reportedResult:{...r.reportedResult!,retained:true}});
+  assert.equal(old.known,45);assert.equal(old.score,null);
+  assert.equal(old.parts.find(p=>p.name==='Earnings')?.points,null);
 });
 test('Turnaround needs aligned dates, reported figures, scope, consistent listing and period',()=>{
   const changes:Array<(r:GbRow)=>void>=[

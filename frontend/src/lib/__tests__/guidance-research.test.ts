@@ -128,3 +128,17 @@ test('Unrelated lines cannot hide a verified measure and conflicting results rem
   const disputed=withReviewedRates([bad],latest,'').filter(r=>r.t===base.t);
   assert.equal(disputed.length,2);assert.ok(disputed.every(r=>r.k==='UNSURE'&&r.review?.length));
 });
+test('POLYMED earnings and momentum use the standalone statement, never a conflicting group snapshot',()=>{
+  const reportedResult={period:'Q2 FY27',end:'2026-09-30',filed:'2026-11-05',basis:'standalone',sales:17.2,eps:3.3} as NonNullable<GbRow['reportedResult']>;
+  const record=row({ch:[{...sale,scope:'standalone'}],reportedResult});
+  const group={...stock,t:'POLYMED',epsQYoY:3.6,revQYoY:30.9};
+  const a=researchFor({...record,t:'POLYMED'},group,now,peer);
+  assert.deepEqual([a.eps,a.sales,a.earningsBasis],[3.3,17.2,'Q2 FY27 · standalone']);
+  assert.match(a.parts.find(x=>x.name==='Earnings')!.why,/standalone .*EPS YoY 3.3%/);
+  for(const bad of [{basis:'consolidated' as const},{retained:true as const},{filed:'2026-12-01'},{eps:null}]){
+    const b=card({...record,reportedResult:{...reportedResult,...bad}});
+    assert.equal(b.eps,null);assert.equal(b.momentum,false);
+    assert.equal(b.parts.find(x=>x.name==='Earnings')!.points,null);
+  }
+  assert.equal(card({...record,reportedResult:undefined}).eps,null);
+});

@@ -147,6 +147,7 @@ export function fyActualFromDatedSeries(values: unknown, dates: unknown, period:
   let sum = 0;
   for (const e of ends) {
     const i = dates.findIndex((d) => monthIdx(String(d)) === e);
+    if(i < 0 || dates.some((d,j)=>j!==i && monthIdx(String(d))===e))return null;
     const v = i >= 0 ? values[i] : null;
     if (typeof v !== 'number' || !Number.isFinite(v)) return null;
     sum += v;
@@ -231,7 +232,7 @@ export async function loadPriorActuals(results: GuidanceExtractResult[], io?: Ex
       if (missing.length) {
         const snapRows: any[] = screenerRowsSource ? ((await Promise.race([screenerRowsSource().catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))])) as any[]) : [];
         const by = new Map<string, any>((snapRows || []).map((r) => [String(r.t).toUpperCase(), r]));
-        const lastFy = (() => { const d = new Date(); const y = d.getUTCFullYear() % 100; return `FY${String(d.getUTCMonth() >= 3 ? y : y - 1).padStart(2, '0')}`; })();
+        const lastFy = `FY${String(lastCompletedFy(new Date().toISOString())).padStart(2, '0')}`;
         for (const t of missing) {
           const r = by.get(t); if (!r) continue;
           for (const pp of Array.from(want.get(t) || [])) {

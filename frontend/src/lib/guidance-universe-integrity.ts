@@ -1,6 +1,7 @@
 // zzz853 — GUIDANCE UNIVERSE data-integrity helpers. Pure (no I/O, no company names, never invents a number).
 // Growth basis (explicit / derived / implied), period facts, metric family + units, verification state, claim type, revision chains,
 // source conflicts, review reasons. Used by guidance-universe.ts; types live in guidance-universe-types.ts.
+import { compactFiscalYears } from './guidance-fiscal';
 import type { GgKind, GgMetric, GgPeriodKind } from './growth-guidance-types';
 import { BROAD_RANGE_PP, DERIVE_TOLERANCE_PP, STALE_VERIFICATION_DAYS, canVerify, type SourceTier } from './guidance-config';
 import type {
@@ -17,7 +18,7 @@ export const sg = (n: number, dp = 1) => `${n < 0 ? '-' : '+'}${dp === 0 ? Strin
 // ═══ periods ═══════════════════════════════════════════════════════════════════════════════════
 /** 'FY2027' -> 'FY27', 'FY27–29' -> 'FY27-29', 'cy2026' -> 'CY26'. Anything else is returned trimmed. */
 export function normPeriod(p: string): string {
-  let s = String(p || '').trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+  let s = compactFiscalYears(String(p || '')).trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
   s = s.replace(/^(fy|cy)\s?(\d{2,4})(?:-(\d{2,4}))?$/i, (_m, a: string, y: string, z?: string) => `${a.toUpperCase()}${y.slice(-2)}${z ? `-${z.slice(-2)}` : ''}`);
   s = s.replace(/^(q[1-4]|h[12]) ?(fy|cy)\s?(\d{2,4})$/i, (_m, q: string, a: string, y: string) => `${q.toUpperCase()} ${a.toUpperCase()}${y.slice(-2)}`);
   return collapseIndianFy(s);

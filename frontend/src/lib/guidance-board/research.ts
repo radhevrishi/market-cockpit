@@ -11,7 +11,7 @@ export interface GbResearch {
   revision:number|null; growth:number|null; marginBps:number|null; streak:number; afterCut:boolean;
   dual:boolean; momentum:boolean; limited:boolean; reasonable:boolean; pe:number|null;
   reaction:number|null; risks:string[]; watch:string[]; peer:Comparison|null;
-  sales:number|null; eps:number|null; margin:number|null; cash:number|null; asOf:string|null;
+  earningsBasis?:string; sales:number|null; eps:number|null; margin:number|null; cash:number|null; asOf:string|null;
   scenarios:{period:string;metric:string;currency:string;values:number[];prices:number[];multiples:number[]}|null;
   age:number; reason:string|null; stalePrice:boolean; expired:boolean;
 }
@@ -74,7 +74,14 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   const staleSnapshot=!!asOf&&(days(today,asOf.slice(0,10))>5||days(today,asOf.slice(0,10))<0);
   const pe=pos(s?.pe)&&!s.pxConflict&&!staleSnapshot?s.pe:null;
   const reasonable=!!peer&&pe!=null&&pe<=peer.pe;
-  const sales=val(s?.revQYoY),eps=val(s?.epsQYoY),margin=val(s?.opmTTM),cash=val(s?.cpY);
+  // A scoped quarterly comparison must use the same statement as the
+  // drawer. Never substitute group growth for a parent-company figure.
+  const q=r.reportedResult;
+  const scoped=r.m==='IN'&&(c?.scope==='standalone'||(!!q&&c?.scope==='consolidated'));
+  const matched=scoped&&q&&!q.retained&&q.basis===c.scope&&q.period.startsWith('Q')&&
+    q.end<q.filed&&q.filed<=r.d&&r.d<=today&&days(today,q.end)<=150?q:null;
+  const earningsBasis=scoped?(matched?matched.period+' · '+matched.basis:'No current '+c.scope+' quarter matched'):undefined;
+  const sales=val(scoped?matched?.sales:s?.revQYoY),eps=val(scoped?matched?.eps:s?.epsQYoY),margin=val(s?.opmTTM),cash=val(s?.cpY);
   const momentum=pos(eps)&&pos(sales)&&eps>sales;
   const risks:string[]=[...new Set([...(r.review??[]),...r.ch.flatMap(x=>x.review?[x.review]:[])])],watch:string[]=[];
   const text=[r.why,...(r.text??[])].join(' ');
@@ -114,7 +121,7 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   add('Delivery',20,delivery?.score!=null?delivery.score/100:null,delivery?.n?delivery.met+' of '+delivery.n+' reached the disclosed target, adjusted for sample size.':'No verified outcomes.');
   const earningParts=[isNum(eps)?Math.min(1,Math.max(0,eps/25)):null,marginBps!=null?Math.min(1,Math.max(0,marginBps/100)):null];
   const turnaround=eps==null?sustainedTurnaround(r,s,today):null;
-  add('Earnings',10,turnaround?0.5:earningParts[0],turnaround??(eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.'));
+  add('Earnings',10,turnaround?0.5:earningParts[0],turnaround??(earningsBasis?earningsBasis+' · ':'')+(eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.'));
   if(turnaround)watch.push('Check whether reported EPS and PAT remain positive next quarter and are backed by cash flow.');
   add('Margin',5,earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':'No comparable margin revision.');
   const n=r.cred.raised+r.cred.cut+r.cred.repeated;
@@ -133,5 +140,5 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
     scenarios={period:target.per,metric:target.name,currency:target.cur,values,multiples:values.map(v=>px.last/v),
       prices:target.m==='EPS'&&peer?values.map((v,i)=>v*peer.pe*[0.8,1,1.2][i]):[]};
   }
-  return {score,known,confidence,parts,revision,growth,marginBps,streak,afterCut,dual,momentum,limited,reasonable,pe,reaction,risks,watch,peer,sales,eps,margin,cash,asOf,scenarios,age,expired,stalePrice,reason:reason??(known<50?'Less than half of the score has evidence.':null)};
+  return {...(earningsBasis?{earningsBasis}:{}),score,known,confidence,parts,revision,growth,marginBps,streak,afterCut,dual,momentum,limited,reasonable,pe,reaction,risks,watch,peer,sales,eps,margin,cash,asOf,scenarios,age,expired,stalePrice,reason:reason??(known<50?'Less than half of the score has evidence.':null)};
 }
