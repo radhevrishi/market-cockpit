@@ -39,7 +39,7 @@ test('a new indexed call carries only distinct, paged operating context, with da
   const brief={version:1,points:[{...p,page:undefined},{...p,speaker:'Analyst'},{...p,body:p.body+'?'},p,{...p,title:'Capacity'}],lead:[],questions:[]} as AutoBrief;
   const revisionContext=retainContext(brief);assert.equal(revisionContext.length,1);
   const d={market:'IN',ticker:r.t,url:r.src.u,kind:'TRANSCRIPT',filedAt:r.d,revisionContext} as GuidanceDocIndexRow;
-  for(const patch of [{market:'US' as const},{ticker:'OTHER'},{forwarded:true},{filedAt:'2026-10-10'},{filedAt:'2027-01-03'}]){
+  for(const patch of [{market:'US' as const},{ticker:'OTHER'},{forwarded:true as const},{filedAt:'2026-10-10'},{filedAt:'2027-01-03'}]){
     linkContext([r],[{...d,...patch}],'2027-01-01');assert.equal(r.context,undefined);
   }
   linkContext([r],[d],'2027-01-01');assert.deepEqual(r.context,revisionContext);
