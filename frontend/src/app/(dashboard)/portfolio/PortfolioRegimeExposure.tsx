@@ -38,6 +38,8 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
 
   const pct = (v: number) => totalValue > 0 ? (v / totalValue) * 100 : 0;
   const fmtCr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+  const exposed=[...buckets.EXPOSED.rows].sort((a,b)=>pricedValue(b)-pricedValue(a));
+  const unknown=rows.filter(r=>!r.sector||r.sector==='—'||r.sector==='Unknown').reduce((n,r)=>n+pricedValue(r),0);
   const BUCKET_META: Record<RegimeBucket, { c: string; label: string }> = {
     FAVORED: { c: '#10B981', label: 'FAVORED — owns the right things' },
     NEUTRAL: { c: '#94A3B8', label: 'NEUTRAL — no strong tilt' },
@@ -54,14 +56,15 @@ export function PortfolioRegimeExposure({ rows }: { rows: PortfolioRow[] }) {
   if (!(totalValue > 0)) return <p>Regime exposure requires at least one priced holding.</p>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* intro */}
-      <div style={{ ...card }}>
-        <div style={hdr}>🌀 Regime Exposure — how your book leans if the macro regime turns</div>
-        <div style={{ fontSize: 12.5, color: 'var(--mc-text-3)', lineHeight: 1.6 }}>
-          Each holding&rsquo;s sector is mapped onto the 7-phase framework from{' '}
-          <a href="/market-cycles" style={{ color: '#60A5FA' }}>Market Cycles → Regime Rotation</a>. Pick a phase to see which slice of your capital owns the right things and which sits in that phase&rsquo;s avoid list. This is scenario stress-testing, not a forecast.
+      <section style={card} aria-label="Regime scenario">
+        <b>{phase.name} scenario · {pct(buckets.EXPOSED.value).toFixed(1)}% exposed</b>
+        <div style={{fontSize:13,lineHeight:1.7}}>
+          {fmtCr(buckets.EXPOSED.value)} in {exposed.length} holdings on this phase’s avoid list.
+          {exposed.length>0&&<> Review {exposed.slice(0,3).map(r=>r.symbol+' '+pct(pricedValue(r)).toFixed(1)+'%').join(' · ')} first.</>}
+          {unknown>0&&<span style={{color:'var(--mc-warn)'}}> Missing sector for {pct(unknown).toFixed(1)}% of priced value.</span>}
+          <div>Illustrative sector mapping · <a href="/market-cycles" style={{color:'var(--mc-cyan)'}}>Check market cycles ↗</a></div>
         </div>
-      </div>
+      </section>
 
       {/* phase selector */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

@@ -1,6 +1,10 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
+import { changeLabel,riskFocus } from '@/lib/rotation-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { useRotationScope } from '@/components/useAskScope';
+import { themesForRegion } from '@/lib/theme-universe';
 import { rotationSymbols } from '@/lib/ask-themes';
 // ═══════════════════════════════════════════════════════════════════════════
 // MARKET LEADERSHIP & RISK  (zzz1290) — one command centre over the site's existing engines:
@@ -59,7 +63,7 @@ const fmtMon = (d?: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDa
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 // ── data hooks ─────────────────────────────────────────────────────────────
-function useLR(reload: number, poll = 0) {
+function useLR(reload: number, poll:number, selection:Market|'both') {
   const [d, setD] = useState<Record<Market, LR | null>>({ us: null, india: null });
   const [err, setErr] = useState<Record<Market, string | null>>({ us: null, india: null });
   const [tick, setTick] = useState(0);
@@ -68,12 +72,12 @@ function useLR(reload: number, poll = 0) {
   useEffect(() => {
     let dead = false;
     const force = reload !== lastReload.current; lastReload.current = reload;
-    (['us', 'india'] as Market[]).forEach(async (m) => {
+    ((selection==='both'?['us','india']:[selection]) as Market[]).forEach(async (m) => {
       try {
         const r = await fetch(`/api/market/leadership-risk?market=${m}${force && reload ? '&refresh=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(70_000) });
         const j = (await r.json()) as LR;
         if (dead) return;
-        if (j.ok) {
+        if (r.ok && j.ok && j.market===MK[m].code && j.posture && j.recovery && Array.isArray(j.recovery.checks)) {
           setD((x) => ({ ...x, [m]: j })); setErr((x) => ({ ...x, [m]: null }));
           // zzz1291 — an old copy was served while the server rebuilds: ask again shortly so the page never sits on it
           if ((j.ageMin ?? 0) > 45 && staleTries.current < 4) { staleTries.current++; setTimeout(() => !dead && setTick((t) => t + 1), 75_000); }
@@ -82,10 +86,10 @@ function useLR(reload: number, poll = 0) {
       } catch { if (!dead) { setErr((x) => ({ ...x, [m]: 'Request timed out — retrying.' })); setTimeout(() => !dead && setTick((t) => t + 1), 30_000); } }
     });
     return () => { dead = true; };
-  }, [reload, tick, poll]);
+  }, [reload, tick, poll,selection]);
   return { d, err };
 }
-function useCycleHist(enabled: boolean, selected: Market) {
+function useCycleHist(enabled: boolean, selected: Market, revision:number) {
   const [d, setD] = useState<Record<Market, { episodes: EpisodeRow[]; benchName: string } | null>>({ us: null, india: null });
   useEffect(() => {
     if(!enabled)return;
@@ -97,13 +101,20 @@ function useCycleHist(enabled: boolean, selected: Market) {
       }
     });
     return () => { dead = true; };
-  }, [enabled,selected]);
+  }, [enabled,selected,revision]);
   return d;
 }
 interface ThemeSide { payload: any; views: ThemeView[]; reads: Map<string, CycleRead>; nameOf: (id: string) => string; benchName: string; payloadOk: boolean; loading: boolean; error: string | null; ref: any }
-function useThemeSide(region: Market): ThemeSide {
+function useThemeSide(region: Market,reload:number): ThemeSide {
   const m = useThemeRotationModel(region, 0);
-  const views = m.vm?.themes || [];
+  const previousReload=React.useRef(reload);
+  const load=m.board.load;
+  useEffect(()=>{
+    if(previousReload.current===reload)return;
+    previousReload.current=reload;
+    void load(region,true);
+  },[region,load,reload]);
+  const views = useMemo(()=>m.vm?.themes || [],[m.vm]);
   const prev = useMemo(() => (typeof window === 'undefined' ? new Map<string, CycleState>() : previousStates(region)), [region]);
   const reads = useMemo(() => {
     const out = new Map<string, CycleRead>();
@@ -114,6 +125,21 @@ function useThemeSide(region: Market): ThemeSide {
   const nameOf = useMemo(() => { const by = new Map(views.map((v) => [v.row.id, `${v.row.emoji} ${v.row.name}`])); return (id: string) => by.get(id) || id; }, [views]);
   return { payload: m.payload, views, reads, nameOf, benchName: m.payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'Nifty 500'), payloadOk: !!m.payload, loading: m.board.loading, error: m.board.error ?? null, ref: m.payload?.cycleRef ?? null };
 }
+
+// Only mount the expensive theme data sources required by the visible view.
+// Publishing from a memoized child keeps the selected tab and filters intact.
+const EMPTY_THEME: ThemeSide = {
+  payload:null, views:[], reads:new Map(), nameOf:id=>id, benchName:'',
+  payloadOk:false, loading:true, error:null, ref:null
+};
+const ThemeSource=React.memo(function ThemeSource({region,reload,publish}:{
+  region:Market;reload:number;publish:(v:ThemeSide)=>void
+}){
+  const value=useThemeSide(region,reload);
+  useEffect(()=>{publish(value)},[value,publish]);
+  useEffect(()=>()=>{publish(EMPTY_THEME)},[publish]);
+  return null;
+});
 
 // ── small UI bits ──────────────────────────────────────────────────────────
 const Pill = ({ c, children, title, big }: { c: string; children: React.ReactNode; title?: string; big?: boolean }) => (
@@ -239,8 +265,10 @@ function SurvivalMap({ side, region }: { side: ThemeSide; region: Market }) {
 /** zzz1424 — a section of the Rotation & Leadership page, which owns the market, the tab, the header and Refresh. */
 export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pickTab, reload }: { market: Market; onMarket: (m: Market) => void; tab: Tab; onTab: (t: Tab) => void; reload: number }) {
   const [poll, setPoll] = useState(0);
-  const { d: lr, err } = useLR(reload, poll);
-  const us = useThemeSide('us'), ind = useThemeSide('india');
+  const { d: lr, err } = useLR(reload,poll,tab==='compare'||tab==='overview'?'both':sel);
+  const [us,setUs]=useState(EMPTY_THEME), [ind,setInd]=useState(EMPTY_THEME);
+  const bothThemes=tab==='compare'||tab==='overview';
+  const needTheme=tab==='themes'||tab==='cycles';
   const [themeSection,setThemeSection]=useState<ThemeSection>('radar');
   const [allThemes,setAllThemes]=useState(false);
   const [compareFilter,setCompareFilter]=useState('all');
@@ -248,7 +276,8 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
   const p = lr[sel];
   const [showAllLeaders, setShowAllLeaders] = useState(false);
   const [openTheme, setOpenTheme] = useState<string | null>(null);
-  const hist=useCycleHist(tab==='cycles',sel);
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const hist=useCycleHist(tab==='cycles',sel,reload+poll);
   const [themeQuery,setThemeQuery]=useState('');
   const [leaderFilter,setLeaderFilter]=useState<ReviewFilter>('all');
   const [leaderQuery,setLeaderQuery]=useState('');
@@ -256,7 +285,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
   const selectMarket = onMarket;
   useEffect(() => { setOpenTheme(null); setShowAllLeaders(false); }, [sel]);
   // zzz1291 — always live: everything re-reads every 10 minutes while the page is open (the server caches keep it cheap)
-  useEffect(() => { const id = setInterval(() => { if (document.visibilityState === 'visible') setPoll((r) => r + 1); }, 10 * 60_000); return () => clearInterval(id); }, []);
+  useResearchRefresh('leadership:'+sel,()=>setPoll(r=>r+1),false);
   const perf = usePerf(sel, reload + poll, ['leaders','themes','performance','cycles'].includes(tab));
   const held = useHeld(sel);
   const perfTheme = useMemo(() => new Map((perf.d?.themes || []).map((t) => [t.id, t])), [perf.d]);
@@ -300,7 +329,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
   const pctKnown=(v:number|null)=>v==null?'—':fmtN(v)+'%';
   useRotationScope(sel, () => {
     if (tab === 'leaders') return { label: 'Leaders · ' + leaderFilter, symbols: filteredLeaders.map(l => l.t) };
-    const ids = tab === 'themes' ? visibleThemes.map(x => x.v.row.id) : side.views.map(v => v.row.id);
+    const ids = tab === 'themes' ? visibleThemes.map(x => x.v.row.id) : side.payloadOk?side.views.map(v=>v.row.id):themesForRegion(sel).map(t=>t.id);
     const active = tab === 'themes' && openTheme && ids.includes(openTheme) ? [openTheme] : ids;
     const label = tab === 'themes' ? 'Theme cycle · ' + (active.length === 1 ? side.nameOf(active[0]) : themeSection) : 'Rotation · ' + tab;
     const symbols = [
@@ -313,8 +342,29 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
 
   return (
     <div style={{color:T.text}}>
+      {(bothThemes||(needTheme&&sel==='us'))&&<ThemeSource region="us" reload={reload} publish={setUs}/>}
+      {(bothThemes||(needTheme&&sel==='india'))&&<ThemeSource region="india" reload={reload} publish={setInd}/>}
+      {(bothThemes||needTheme)&&[...(bothThemes?['us','india'] as const:[sel])].map(m=>{
+        const current=m==='us'?us:ind;
+        return current.error?<p key={m} role="status">{MK[m].name} · {current.error} {current.payloadOk?'Last successful themes shown. ':''}Retrying automatically.</p>:null;
+      })}
       <div className="mlr-asof"><span>Completed-session data; not buy or sell signals.</span><span><b>{MK[sel].flag} {MK[sel].name}</b></span><span>Benchmark close: {p?.bench?.last??'—'}</span><span>Stock snapshot: {p?.snapshotAt?new Date(p.snapshotAt).toLocaleString('en-GB',{timeZone:'UTC',hour12:false})+' UTC':'—'}</span><span>Cache age: {p?.ageMin!=null?p.ageMin+' min':'—'}</span>{err[sel]&&<span role="status" style={{color:T.warn}}>Refresh failed — retained data shown where available</span>}{p&&!p.regime.complete&&<span style={{color:T.warn}}>Partial evidence</span>}</div>
       {['themes','performance'].includes(tab) && <TrendControl gate={gate} symbols={Array.from(memberThemes.keys())}/>}
+      {err[sel]&&p&&<p role="alert">Refresh failed. Previous market snapshot shown. Retrying automatically.</p>}
+      {tab==='risk'&&p&&<DecisionStrip title="What could change the risk assessment" scope={MK[sel].name+' · '+(p.bench?.last??'benchmark date unavailable')} cards={riskFocus(p)}/>}
+      {tab==='themes'&&side.payloadOk&&<DecisionStrip title="Theme changes to check" scope={visibleThemes.length+' shown · returns vs '+side.benchName}
+        cards={visibleThemes.slice(0,3).map(({v,r})=>({
+          name:v.row.name,label:STATE_LABEL[r.state],
+          numbers:'4w '+changeLabel(r.rel4w)+' · 12w '+changeLabel(r.rel12w),
+          risk:['FAILED_TRANSITION','BROKEN'].includes(r.state),
+          check:r.invalidation||r.milestone,onClick:()=>{setOpenTheme(v.row.id);requestAnimationFrame(()=>document.getElementById('ml-theme-'+v.row.id)?.scrollIntoView({block:'center'}));}
+        }))} empty="No themes match these filters."/>}
+      {tab==='compare'&&us.payloadOk&&ind.payloadOk&&<DecisionStrip title="Cross-market differences" scope="12 weeks vs each local index · largest gap first"
+        cards={cross.filter(x=>(compareFilter==='all'||x.verdict===compareFilter)&&x.ra?.rel12w!=null&&x.rb?.rel12w!=null)
+          .sort((a,b)=>Math.abs(b.ra!.rel12w!-b.rb!.rel12w!)-Math.abs(a.ra!.rel12w!-a.rb!.rel12w!)).slice(0,3)
+          .map(({pr,ra,rb,verdict})=>({name:pr.label,label:verdict,numbers:'US '+changeLabel(ra?.rel12w)+' · IN '+changeLabel(rb?.rel12w),
+          check:'US '+STATE_LABEL[ra!.state]+' · IN '+STATE_LABEL[rb!.state],risk:verdict==='Both deteriorating'}))}
+        empty="No matched theme pairs with both readings."/>}
       {tab === 'overview' && (<>
 
       {p&&<>
@@ -453,6 +503,11 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
             <Stat label="Holdings not assessed here" value={reviewRows.filter(r=>r.state==='UNASSESSED').length} c={T.dim}/>
           </div>
           <TrendControl gate={gate} symbols={reviewRows.map(l=>l.t)}/>
+          <DecisionStrip title="Leadership checks" scope={filteredLeaders.length+' shown · '+reviewRows.filter(l=>l.held&&!gate.pass(l.t)).length+' holdings hidden by EMA'}
+            cards={filteredLeaders.slice(0,3).map(l=>({name:l.t,label:(l.held?'Held · ':'')+label(l.state),numbers:'RS '+(l.rs??'—')+' · 1M vs market '+changeLabel(l.relM1)+' · vs 50D '+fmtP(l.vs50),
+            check:l.why,risk:['UNDER_PRESSURE','BROKEN'].includes(l.state),
+            onClick:()=>{const el=document.getElementById('ml-stock-'+l.t);el?.querySelector('details')?.setAttribute('open','');el?.scrollIntoView({block:'center'});}}))}
+            empty="No leaders in this selection. Check filters and EMA coverage."/>
           <div style={{...card,marginTop:10,padding:12}}>
             <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
               {([['all','All'],['held','My holdings'],['risk','Under pressure / broken'],['emerging','Emerging'],['healthy','Healthy / recovering'],['unassessed','Not on shortlist']] as Array<[ReviewFilter,string]>).map(([k,l])=><Btn key={k} on={leaderFilter===k} onClick={()=>{setLeaderFilter(k);setShowAllLeaders(false)}}>{l} · {filterStockReview(eligibleLeaders,k,'','priority').length}</Btn>)}
@@ -465,7 +520,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
             <div style={{overflowX:'auto'}}>
             <table style={{width:'100%',minWidth:850,borderCollapse:'collapse',fontSize:12.5}}>
               <thead><tr style={{textAlign:'right',color:T.faint,fontSize:11}}>{['Company / theme','Status','Run-up','Off high','vs 50DMA','vs 200DMA','RS','vs market 1M'].map((h,i)=><th key={h} style={{padding:8,textAlign:i<2?'left':'right'}}>{h}</th>)}</tr></thead>
-              <tbody>{leadersShown.map(l=><tr key={l.t} style={{borderTop:'1px solid '+T.border,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>
+              <tbody>{leadersShown.map(l=><tr key={l.t} id={'ml-stock-'+l.t} style={{borderTop:'1px solid '+T.border,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>
                 <td style={{textAlign:'left',padding:8,maxWidth:280,overflowWrap:'anywhere'}}><Link href={'/charts?ticker='+encodeURIComponent(l.t)+'&market='+MK[sel].code} style={{color:T.text,fontWeight:800}}>{l.t}</Link><HeldDot on={l.held}/><div style={{color:T.dim}}>{l.n!==l.t?l.n:''}{l.listedMonths?' · listed '+l.listedMonths+'m ago':''}</div><small style={{color:T.faint}}>{[l.ind,...l.themes.slice(0,2)].filter(Boolean).join(' · ')}</small></td>
                 <td style={{textAlign:'left',padding:8,maxWidth:230}}><b style={{color:tone(l.state)}}>{label(l.state)}</b><details style={{fontSize:11,color:T.dim,marginTop:3}}><summary style={{cursor:'pointer'}}>Evidence</summary>{l.why}{l.stage!==null?' · weekly Stage '+l.stage:''}</details></td>
                 <td>{l.runUp==null?'—':fmtP(l.runUp)}</td><td>{l.dd==null?'—':fmtP(-l.dd)}</td><td>{fmtP(l.vs50)}</td><td>{fmtP(l.vs200)}</td><td>{l.rs??'—'}</td><td>{pts(l.relM1)}</td>
@@ -505,7 +560,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
               const g = (d: CycleRead['dims'][keyof CycleRead['dims']]) => ({ up: ['▲', T.up], partial: ['◐', T.info], down: ['▼', T.down], flat: ['●', T.flat], unknown: ['○', T.absent] } as const)[d];
               return (
                 <React.Fragment key={t.id}>
-                  <tr onClick={() => setOpenTheme(open ? null : t.id)} style={{ borderTop: `1px solid ${T.border}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', background: open ? tint(T.accent, 5) : undefined }}>
+                  <tr id={'ml-theme-'+t.id} onClick={() => setOpenTheme(open ? null : t.id)} style={{ borderTop: `1px solid ${T.border}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', background: open ? tint(T.accent, 5) : undefined }}>
                     <td style={{textAlign:'left',padding:8,minWidth:160,fontWeight:800}}><button type="button" aria-expanded={open} onClick={e=>{e.stopPropagation();setOpenTheme(open?null:t.id)}} style={{textAlign:'left',background:'transparent',color:T.text,border:0,padding:0,fontWeight:800,cursor:'pointer'}}>{open?'▾':'▸'} {t.emoji} {t.name}</button></td>
                     <td style={{ textAlign: 'left' }}><span style={{ color: SURV_TONE[s], fontWeight: 800 }}>{SURVIVAL_LABEL[s]}</span></td>
                     <td style={{textAlign:'left'}} title={STATE_HELP[r.state]}>{STATE_LABEL[r.state]}<div style={{fontSize:11,color:T.faint}}>{r.confidence} confidence · {r.improving} improving</div></td>
@@ -558,7 +613,7 @@ export default function MarketLeadership({ market: sel, onMarket, tab, onTab: pi
       </>)}
       {tab === 'performance' && <PerformanceTab pass={gate.pass} m={sel} d={perf.d} err={perf.err} />}
       {tab === 'cycles' && <CyclesTab m={sel} d={perf.d} err={perf.err} history={<>
-      {side.payload&&<details style={{...card,marginTop:10,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Historical drawdown &amp; resilience map</summary><CyclePanel region={sel} payload={side.payload} views={side.views} nameOf={side.nameOf} onPick={id=>{setOpenTheme(id);setThemeQuery('');setThemeSection('all');setAllThemes(true);pickTab('themes')}} benchName={side.benchName}/></details>}
+      {side.payload&&<details open={historyOpen} onToggle={e=>setHistoryOpen(e.currentTarget.open)} style={{...card,marginTop:10,padding:10}}><summary style={{cursor:'pointer',fontWeight:800}}>Historical drawdown &amp; resilience map</summary>{historyOpen&&<CyclePanel region={sel} payload={side.payload} views={side.views} nameOf={side.nameOf} onPick={id=>{setOpenTheme(id);setThemeQuery('');setThemeSection('all');setAllThemes(true);pickTab('themes')}} benchName={side.benchName}/>}</details>}
       <H2 n={11} hint="Past 15%+ falls of the same benchmark, every figure over each fall's own dates. Later returns are shown only for completed falls.">Historical comparison</H2>
       {eps.length ? (
         <div style={{ ...card, padding: '6px 8px', overflowX: 'auto' }}>

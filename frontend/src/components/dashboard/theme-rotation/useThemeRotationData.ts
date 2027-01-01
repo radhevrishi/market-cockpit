@@ -36,39 +36,43 @@ const readLS = (k: string) => { try { return JSON.parse(localStorage.getItem(k) 
 // ── the server board ──────────────────────────────────────────────────────
 export function useBoard(region: Market) {
   const [data, setData] = useState<Record<Market, Payload | null>>({ us: null, india: null });
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<Record<Market, boolean>>({us:false,india:false});
+  const running=useRef(new Set<Market>());
   const [errors, setErrors] = useState<Record<Market, string | null>>({ us: null, india: null });
   const [loadedAt, setLoadedAt] = useState<Record<Market, number>>({ us: 0, india: 0 });
   const tried = useRef<Set<Market>>(new Set());
   const load = useCallback(async (r: Market, force = false) => {
+    if(running.current.has(r))return;
+    running.current.add(r);
     tried.current.add(r);
-    setLoading(true); setErrors((p) => ({ ...p, [r]: null }));
+    setPending(x=>({...x,[r]:true})); setErrors((p) => ({ ...p, [r]: null }));
     try {
       const j = (await getJson(`/api/market/theme-rotation?region=${r}${force ? '&refresh=1' : ''}`, 75_000)) as Payload;
+      if(j?.region!==r||!Array.isArray(j?.themes)||(!j.error&&!j.themes.length))throw new Error('No current themes');
       // A failed rebuild must not wipe a good board already on screen.
       setData((p) => ({ ...p, [r]: j?.error && p[r] && !p[r]!.error ? p[r] : j }));
       setLoadedAt((p) => ({ ...p, [r]: Date.now() }));
       if (j?.error) setErrors((p) => ({ ...p, [r]: `The theme engine returned an error: ${j.error}.` }));
     } catch (e: any) {
       setErrors((p) => ({ ...p, [r]: e?.name === 'AbortError' ? 'The board took too long to build. Try again in a minute.' : 'Could not reach the theme engine.' }));
-    } finally { setLoading(false); }
+    } finally { running.current.delete(r);setPending(x=>({...x,[r]:false})); }
   }, []);
   useEffect(() => { if (!data[region] && !tried.current.has(region)) void load(region); }, [region, data, load]);
-  return { payload: data[region], loading, error: errors[region], load, loadedAt: loadedAt[region] };
+  return { payload: data[region], loading: pending[region], error: errors[region], load, loadedAt: loadedAt[region] };
 }
 
 // ── weekly history ────────────────────────────────────────────────────────
 export function useHistory(region: Market, reloadKey: number) {
-  const [state, setState] = useState<{ snapshots: WeeklySnapshot[]; currentWeek: string | null; error: string | null; loaded: boolean }>({ snapshots: [], currentWeek: null, error: null, loaded: false });
+  const [state, setState] = useState<{ region:Market; snapshots: WeeklySnapshot[]; currentWeek: string | null; error: string | null; loaded: boolean }>({ region, snapshots: [], currentWeek: null, error: null, loaded: false });
   useEffect(() => {
     let alive = true;
     setState((s) => ({ ...s, loaded: false }));
     getJson(`/api/market/theme-rotation?region=${region}&history=1&weeks=12`, 15_000)
-      .then((j) => { if (alive) setState({ snapshots: Array.isArray(j?.snapshots) ? j.snapshots : [], currentWeek: j?.currentWeek || null, error: j?.error || null, loaded: true }); })
-      .catch(() => { if (alive) setState({ snapshots: [], currentWeek: null, error: 'History could not be read.', loaded: true }); });
+      .then((j) => { if (alive) setState({ region, snapshots: Array.isArray(j?.snapshots) ? j.snapshots : [], currentWeek: j?.currentWeek || null, error: j?.error || null, loaded: true }); })
+      .catch(() => { if (alive) setState(previous=>({region, snapshots: previous.region===region?previous.snapshots:[], currentWeek: null, error: 'History could not be read.', loaded: true})); });
     return () => { alive = false; };
   }, [region, reloadKey]);
-  return state;
+  return state.region===region?state:{region,snapshots:[],currentWeek:null,error:null,loaded:false};
 }
 
 export async function postOverlay(region: Market, week: string, overlay: Record<string, unknown>): Promise<boolean> {
@@ -82,24 +86,30 @@ export async function postOverlay(region: Market, week: string, overlay: Record<
 export function useDrill(region: Market) {
   const [drill, setDrill] = useState<Record<string, any>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
-  const asked = useRef<Set<string>>(new Set());
-  // zzz797 — `extra`: small / mid caps from your lists and the graded history
-  // mapped to this theme, priced alongside the declared constituents.
+  const requested=useRef(new Map<string,{signature:string,at:number}>());
   const loadDrill = useCallback(async (themeId: string, force = false, extra: string[] = []) => {
     const key = `${region}:${themeId}`;
-    if (asked.current.has(key) && !force) return;
-    asked.current.add(key);
+    const signature=extra.slice(0,12).join(',');
+    const previous=requested.current.get(key);
+    if (!force && previous?.signature===signature && Date.now()-previous.at<14*60_000) return;
+    const token={signature,at:Date.now()};
+    requested.current.set(key,token);
     setLoadingKey(key);
     try {
-      const ex = extra.length ? `&extra=${encodeURIComponent(extra.slice(0, 12).join(','))}` : '';
+      const ex = signature ? `&extra=${encodeURIComponent(signature)}` : '';
       const j = await getJson(`/api/market/theme-rotation?region=${region}&theme=${encodeURIComponent(themeId)}${ex}${force ? '&refresh=1' : ''}`, 45_000);
+      if (requested.current.get(key)!==token)return;
+      if(j?.themeId!==themeId||j?.error||!Array.isArray(j.stocks))throw Error('Incomplete constituent data');
       setDrill((p) => ({ ...p, [key]: j }));
     } catch {
-      setDrill((p) => ({ ...p, [key]: { themeId, stocks: [], error: 'Constituents could not be loaded. Try again.' } }));
-      asked.current.delete(key);
+      if(requested.current.get(key)!==token)return;
+      setDrill((p) => ({ ...p, [key]: p[key]?.stocks?.length?
+        {...p[key],error:'Refresh failed. Showing previous constituents.'}:
+        {themeId,stocks:[],error:'Constituents could not be loaded.'} }));
+      requested.current.delete(key);
     } finally { setLoadingKey((k) => (k === key ? null : k)); }
   }, [region]);
-  const reset = useCallback(() => { asked.current.clear(); setDrill({}); }, []);
+  const reset = useCallback(() => { requested.current.clear(); }, []);
   return { drill, loadingKey, loadDrill, reset };
 }
 
@@ -129,8 +139,9 @@ export function useClientLists(region: Market, reloadKey: number): ClientLists {
   useEffect(() => {
     const bump = () => setTick((x) => x + 1);
     window.addEventListener('storage', bump);
+    window.addEventListener('mc:portfolio:updated', bump);
     window.addEventListener('conviction-beats:updated', bump as any);
-    return () => { window.removeEventListener('storage', bump); window.removeEventListener('conviction-beats:updated', bump as any); };
+    return () => { window.removeEventListener('storage', bump); window.removeEventListener('mc:portfolio:updated', bump); window.removeEventListener('conviction-beats:updated', bump as any); };
   }, []);
   useEffect(() => {
     if (region !== 'us') return;
@@ -141,7 +152,7 @@ export function useClientLists(region: Market, reloadKey: number): ClientLists {
     getJson('/api/v1/us-book', 15_000)
       .then((j) => {
         if (!alive) return;
-        const hs = Array.isArray(j?.book?.holdings) ? j.book.holdings : [];
+        const hs = Array.isArray(j?.book?.holdings) ? j.book.holdings.filter((h:any)=>h?.quantity==null||Number(h.quantity)>0) : [];
         const held: string[] = [], nonUs: Array<[string, string]> = [], qty = new Map<string, number>();
         const isUs = new Set<string>();
         for (const h of hs) { const t = sanitizeTicker(h?.ticker); if (t && h?.listing === 'US') isUs.add(t); }
@@ -176,7 +187,7 @@ export function useClientLists(region: Market, reloadKey: number): ClientLists {
     try {
       for (const [sym, h] of getPortfolioMap()) {
         const isUs = h.market === 'US';
-        if ((region === 'us') === isUs) {
+        if ((region === 'us') === isUs && (h.quantity==null||h.quantity>0)) {
           const t = sanitizeTicker(sym); if (!t) continue;
           held.add(t);
           if (region === 'india' && typeof h.currentValue === 'number' && h.currentValue > 0) values.set(t, h.currentValue);

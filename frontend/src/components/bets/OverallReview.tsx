@@ -105,8 +105,10 @@ export default function OverallReview({ d, m, select, report }: { report:(value:
     {a && !fresh && <p role="status">This review belongs to an older list. Its reasons still stand, the price levels come back with the next review.</p>}
     {a && <>{a.overall && <p style={{ margin: '10px 0 0', maxWidth: '95ch' }}>{a.overall}</p>}
       {fresh && a.best.length > 0 && <Glances a={a} by={by} go={go} />}
+      {!!a.best.length&&<details><summary>Open the evidence and risks for {a.best.length} candidates</summary>
       {strong.length > 0 && cards(strong)}
       {weak.length > 0 && <><h3 className="ov-s">Weaker candidates ({weak.length})</h3><p className="mut sm" style={{ margin: '2px 0 0' }}>They complete the eight. Each one says what is missing.</p>{cards(weak)}</>}
+      </details>}
       {a.out.length > 0 && <details><summary>Looked good, but not chosen ({a.out.length})</summary><ul>{a.out.map((c) => <li key={c.t}><button className="ov-n" onClick={()=>select(c.t)}>{once(c.n)}</button> <span className="mut sm">{c.t}</span>: {c.why}</li>)}</ul></details>}
       <p className="mut sm" style={{ margin: '12px 0 0' }}>The choice is the AI’s judgement. It is not tested on past prices and not advice to buy. Buy level and stop come from the site’s own chart rules.{a.dropped ? ` ${a.dropped} ${a.dropped === 1 ? 'statement' : 'statements'} could not be matched to the data and ${a.dropped === 1 ? 'was' : 'were'} removed.` : ''}</p></>}
   </section>;

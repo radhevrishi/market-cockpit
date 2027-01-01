@@ -1,4 +1,5 @@
 'use client';
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
 // zzz1290 — the Theme Rotation model (board + evidence inputs + view model) as one hook, so the Theme Rotation tab and the
 // Market Leadership & Risk page read the SAME engine. Moved verbatim out of ThemeRotationTab; no logic change.
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,8 +14,14 @@ import { classifyThemeDetailed, type ClassifyResult } from '@/lib/theme-classify
 import { themesForRegion, drillSymbolsFor, sizeClass } from '@/lib/theme-universe';
 import { useBoard, useHistory, useClientLists, useNseIndustry, useCatalysts, useGradedHistory, useUsProfiles, CATALYST_WINDOW_DAYS } from './useThemeRotationData';
 
-export function useThemeRotationModel(region: Market, reloadKey: number) {
+export function useThemeRotationModel(region: Market, requested: number) {
   const board = useBoard(region);
+  const [revision,setRevision]=useState(0);
+  useResearchRefresh('themes:'+region,()=>{
+    void board.load(region);
+    setRevision(n=>n+1);
+  },!!board.error,board.loading,15*60_000);
+  const reloadKey=requested+revision;
   const history = useHistory(region, reloadKey);
   const lists = useClientLists(region, reloadKey);
   const catalysts = useCatalysts(region, reloadKey);

@@ -8,6 +8,7 @@ import NavLink from '@/components/NavLink';
 import { homeNews, type Mine, type NewsMk } from '@/lib/home-news';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { getUsConvictionList } from '@/lib/conviction-beats-us';
+import {visibleUpdates} from '@/lib/visible-updates';
 import { topKeywordHits, crossStreams, homeDrop, STREAM_WORD, SMALL_MID_MAX_CR, type CrossRow, type KwRow, type Slim } from '@/lib/home-concall-streams';
 import { readDecisions, subscribeDecisions, type Decision } from '@/lib/decisions';   // zzz1375
 import { cbMarkReader } from '@/lib/cb-decisions';
@@ -70,6 +71,7 @@ export function NewsCard({ show, mineOf }: { show: (m: NewsMk) => boolean; mineO
   const mineN = (items || []).filter((x) => x.mine).length;
   return (
     <Card title="📰 In play" link="/news" linkLabel="All news →" note={items ? `last 36 h · ${mineN ? `${mineN} on your names · ` : ''}times in Berlin` : undefined}>
+      {err&&items&&<p role="status">News refresh missed. Showing the previous read.</p>}
       {err && !items ? <div style={{ fontSize: 14.5, color: 'var(--mc-warn)' }}>News could not be read ({err}).</div> : !shown ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading news…</div> : shown.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No market news in the last 36 hours for this market.</div> : (
         <div>
           {shown.map((n) => (
@@ -111,21 +113,32 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
   const [rows, setRows] = useState<any[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [lookback,setLookback]=useState(60);
   useEffect(() => {
-    if (!showIn || rows) return;
-    let alive = true;
-    (async () => {
-      for (const q of ['days=60&limit=80', 'days=90&limit=200']) {
-        try {
-          const j = await fetch(`/api/v1/concall-intel/transformation-screener?${q}`, { signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null));
-          const es = Array.isArray(j?.entries) ? j.entries : [];
-          if (es.length) { if (alive) setRows(es); return; }
-        } catch (e: any) { if (alive) setErr(String(e?.message || e)); }
+    if (!showIn) return;
+    return visibleUpdates(async signal=>{
+      let knownEmpty=false;
+      for(const days of [60,90]){
+        if(signal.aborted)return false;
+        try{
+          const q=days===60?'days=60&limit=80':'days=90&limit=200';
+          const r=await fetch('/api/v1/concall-intel/transformation-screener?'+q,{signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)])});
+          const j=r.ok?await r.json():null;
+          if(!Array.isArray(j?.entries)||j?.ok===false)continue;
+          if(signal.aborted)return false;
+          if(j.entries.length||days===90){
+            setErr(null);setLookback(days);setRows(j.entries);return true;
+          }
+          knownEmpty=true;
+        }catch{/* try the alternate window */}
       }
-      if (alive) setRows([]);
-    })();
-    return () => { alive = false; };
-  }, [showIn, rows]);
+      if(!signal.aborted){
+        if(knownEmpty){setRows([]);setLookback(60)}
+        setErr(knownEmpty?'90-day history unavailable':'exchange data unavailable');
+      }
+      return false;
+    },900_000);
+  }, [showIn]);
   const list = useMemo(() => {
     const out = (rows || []).filter((e) => { const t = e?.insight?.transformation; return t && t.tier !== 'EXCLUDED' && t.state !== 'ROUTINE' && t.materiality?.level !== 'SMALL'; })
       .map((e, i) => ({ e, t: e.insight.transformation, i }));
@@ -138,7 +151,8 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
   const confirmed = list.filter((x) => x.t.tier === 'CONFIRMED').length;
   return (
     <Card title="🚀 Business changing" link="/concall-intel?tab=radar" linkLabel="Transformation Radar →"
-      note={rows ? `India concalls, 60 days · ${confirmed} confirmed, ${list.length - confirmed} research watch${small ? ` · ${small} too small to matter left out` : ''}` : undefined}>
+      note={rows ? `India concalls, ${lookback} days · ${confirmed} confirmed, ${list.length - confirmed} research watch${small ? ` · ${small} too small to matter left out` : ''}` : undefined}>
+      {rows&&err&&<p role="status">Last available result · {err}. Retrying automatically.</p>}
       {!rows ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read the radar (${err}).` : 'Reading the radar…'}</div> : list.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No company shows a structural change with proof in the last 60 days.</div> : (
         <div>
           {shown.map(({ e, t }) => {
@@ -189,23 +203,25 @@ export function TransformCard({ showIn, mineOf, entryOf }: { showIn: boolean; mi
 
 // ── zzz1372 — 🔎 Concall signals: Top keyword hits + cross-stream convergence (Concall Intelligence › Analytics) ──
 export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showIn: boolean; mineOf: (t: string) => Mine; entryOf: (t: string) => string | null; onCross?: (m: Map<string, string[]>) => void }) {
-  const [data, setData] = useState<{ kw: KwRow[]; cross: CrossRow[]; failed: number } | null>(null);
+  const [data, setData] = useState<{ kw: KwRow[]; cross: CrossRow[]; failed: number; blocked:string } | null>(null);
   const [slim, setSlim] = useState<Map<string, Slim>>(new Map());
   const [showOut, setShowOut] = useState(false);
   useEffect(() => {
-    if (!showIn || data) return;
-    let alive = true;
-    const get = (u: string) => fetch(u, { signal: AbortSignal.timeout(45_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    Promise.all([
-      get('/api/v1/concall-intel/warrant-feed?days=30&threshold=0'),
-      get('/api/v1/concall-intel/live-feed?days=30&bullishOnly=1&fields=symbol,company_name'),
-      get('/api/v1/concall-intel/keyword-watch?days=30'),
-    ]).then(([w, b, k]) => {
-      if (!alive) return;
-      setData({ kw: topKeywordHits(k), cross: crossStreams(w, b, k), failed: [w, b, k].filter((x) => !x).length });
-    });
-    return () => { alive = false; };
-  }, [showIn, data]);
+    if (!showIn) return;
+    return visibleUpdates(async signal=>{
+      const get = (u: string) => fetch(u, { signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const [w,b,k]=await Promise.all([
+        get('/api/v1/concall-intel/warrant-feed?days=30&threshold=0'),
+        get('/api/v1/concall-intel/live-feed?days=30&bullishOnly=1&fields=symbol,company_name'),
+        get('/api/v1/concall-intel/keyword-watch?days=30'),
+      ]);
+      if(signal.aborted)return false;
+      const blocked=[b?.sources?.nse==='NSE_BLOCKED'?'NSE':'',b?.sources?.bse==='BSE_BLOCKED'?'BSE':''].filter(Boolean).join(' and ');
+      const failed=[w,b,k].filter(x=>!x||x.ok===false||x.fetch_status?.state==='FAILED'||x.cacheStatus==='CACHE_WARMING').length;
+      setData({ kw: topKeywordHits(k), cross: crossStreams(w,b,k),failed,blocked });
+      return failed===0;
+    },900_000);
+  }, [showIn]);
   // market value + moving averages for the small / mid and extended checks (own effect: setData must not cancel it)
   useEffect(() => {
     if (!data) return;
@@ -251,7 +267,8 @@ export function ConcallStreamsCard({ showIn, mineOf, entryOf, onCross }: { showI
       note={data ? `India filings, 30 days · small / mid only (≤ ₹${SMALL_MID_MAX_CR.toLocaleString('en-IN')} Cr), extended names left out${data.failed ? ` · ${data.failed} of 3 feeds did not answer` : ''}` : undefined}>
       {!data ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>Reading warrants, bullish concalls and the keyword watch…</div> : (
         <div>
-          {cross.kept.length === 0 && kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)', padding: '4px 0' }}>Nothing on small / mid names right now — no name in two streams and no keyword hit.</div> : null}
+          {(data.failed>0||data.blocked)&&<p role="status" style={{color:'var(--mc-warn)'}}>Partial coverage · {data.blocked ? data.blocked+' filings unavailable. ' : ''}Checking again automatically.</p>}
+          {!data.failed&&!data.blocked&&cross.kept.length === 0 && kw.kept.length === 0 ? <div style={{ fontSize: 14, color: 'var(--mc-text-4)', padding: '4px 0' }}>Nothing on small / mid names right now — no name in two streams and no keyword hit.</div> : null}
           {cross.kept.length ? head(`Seen in 2+ streams (${cross.kept.length})`) : null}
           {cross.kept.length === 0 ? null
             : cross.kept.slice(0, 8).map((c) => row(`x-${c.symbol}`, c.symbol, c.company,
@@ -295,13 +312,20 @@ function useSlim(url: string, on: boolean) {
   const [j, setJ] = useState<any | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    if (!on || j) return;
-    let alive = true;
-    fetch(url, { signal: AbortSignal.timeout(90_000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((x) => { if (!alive) return; if (x?.ok) setJ(x); else setErr(String(x?.error || 'not available')); })
-      .catch((e) => { if (alive) setErr(String(e?.message || e)); });
-    return () => { alive = false; };
-  }, [url, on, j]);
+    if (!on) return;
+    return visibleUpdates(async signal=>{
+      try{
+        const r=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(90_000)])});
+        const data=r.ok?await r.json():null;
+        if(!data?.ok||!Array.isArray(data.rows))throw Error('Feed unavailable');
+        if(!signal.aborted){setJ(data);setErr(null)}
+        return true;
+      }catch{
+        if(!signal.aborted)setErr('Refresh missed. Retrying automatically');
+        return false;
+      }
+    },900_000);
+  },[url,on]);
   return { j, err };
 }
 
@@ -315,6 +339,7 @@ export function LongRunwayCard({ show, mineOf }: { show: (m: NewsMk) => boolean;
   return (
     <Card title="🏔️ Long-runway special situations" link="/special-situations?tab=radar" linkLabel="Special Situations →"
       note={j ? `Events that can change a business for a year or more — Event Radar reads first, then companies' own NSE filings of a lasting kind (120 days) · small & mid${j.largeLeftOut ? ` · ${j.largeLeftOut} large left out` : ''} · click a row for details` : undefined}>
+      {j&&err&&<p role="status">Showing the previous read · {err}.</p>}
       {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read Special Situations (${err}).` : 'Reading the Event Radar… (the first read after a restart takes up to a minute)'}</div>
         : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No confirmed special situation with a runway of a year or more right now for this market.{j.mix ? ` The radar read ${j.confirmed} confirmed events; most state no term, so their duration is not established.` : ''}</div> : (
         <div>
@@ -396,6 +421,7 @@ export function TgBestCard({ show, mineOf }: { show: (m: NewsMk) => boolean; min
   return (
     <Card title="🧬 Best transformational gainers" link="/transformational-gainers" linkLabel="Transformational Gainers →"
       note={j ? `60 days · strong events only, small & mid, US quality · ranked by multibagger potential (rules + AI) · ${j.companies} on the board${rejected ? ` · ${rejected} you rejected hidden` : ''}` : undefined}>
+      {j&&err&&<p role="status">Showing the previous read · {err}.</p>}
       {!j ? <div style={{ fontSize: 14.5, color: err ? 'var(--mc-warn)' : 'var(--mc-text-4)' }}>{err ? `Could not read the board (${err}).` : 'Reading the board…'}</div>
         : rows.length === 0 ? <div style={{ fontSize: 14.5, color: 'var(--mc-text-4)' }}>No strong transformational event on the board for this market.</div> : (
         <div>

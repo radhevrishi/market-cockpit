@@ -3,6 +3,7 @@ import { fetchNifty50, fetchNiftyNext50, fetchNifty500, fetchNifty200, fetchNift
 import { fetchQuotesWithFallback, US_TOP } from '@/lib/yahoo';
 // PATCH 0782 — KV blob primary source (populated by GH Actions scraper).
 import { kvGet, kvCountExternal, kvBackend, kvGetRaw } from '@/lib/kv';
+import { quotesWindow } from '@/lib/quotes-window';
 import { swrMemo, swrHeaders, privateCache, SwrUnusableError } from '@/lib/swr-cache';
 import { parseQuotesListOptions, shapeQuotesPayload, projectQuotePayload } from '@/lib/lean-view';
 
@@ -14,13 +15,6 @@ import { parseQuotesListOptions, shapeQuotesPayload, projectQuotePayload } from 
 // static optimisation creates a "stale forever until next deploy" risk.
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30; // PATCH 0818 — 60 → 30, caps CPU per call for ~2000 tickers (NSE master) needs up to 60s
-
-// Response-level cache: zzz855 moved to lib/swr-cache (swrMemo — memory layer + single flight + stale-while-revalidate)
-// PATCH 0873 — TTL 120s → 30s. 2-min cache on the live quote bar made
-// ticker prices visibly stale (user reported wrong %change on ticker bar).
-// CPU concern from 0818 is acceptable: heatmap is the heavy caller and it
-// uses a lighter sub-endpoint.
-const RESPONSE_TTL = 120_000; // PATCH 1010 — 30s->120s: the full ~2363-stock universe build is heavy (~25s cold); cache longer so home/movers reuse it instead of recomputing every poll
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -41,55 +35,17 @@ export async function GET(request: Request) {
   const limitN = (limitNRaw != null && Number.isFinite(limitNRaw))
     ? Math.max(1, Math.min(2500, Math.floor(limitNRaw)))
     : null;
-  const projectAndLimit = (data: any) => projectQuotePayload(data, allowFields, limitN);
-
-  // Build cache key based on market and index
-  const cacheKey = `quotes:${market}:${index || 'all'}`;
-
-  // PATCH 1019 — market-aware cache TTL. The full ~2,341-stock universe build
-  // is heavy; the old short TTL meant the cache went cold every ~2 min of idle,
-  // forcing a cold rebuild that overran the 30s budget → /movers "fetch timed
-  // out". When NSE is CLOSED (weekend / after-hours) the data is static
-  // last-close, so hold the cache 30 min; when OPEN keep it fresh (90s).
-  let _ttl = RESPONSE_TTL;
-  // PATCH zzz233 — root-cause fix for "yesterday's data" complaint.
-  // Old closed-hours TTL was 6h → when the CF worker or GH cron refreshed
-  // the underlying blobs, users still saw the pre-refresh cached response
-  // for up to 6h. Now: 10 min during the post-close window (15:30-22:00
-  // IST) when blobs are actively being refreshed, 2h overnight when
-  // they're static. Trade-off: rebuild costs ~25s cold but only fires a
-  // handful of times/day (users are far fewer post-close anyway).
-  try {
-    const { isIndianMarketOpen } = await import('@/lib/market-hours');
-    const _open = isIndianMarketOpen();
-    if (_open) {
-      _ttl = 90_000;
-    } else {
-      const _t = new Date(Date.now() + 5.5 * 3600 * 1000);
-      const _mins = _t.getUTCHours() * 60 + _t.getUTCMinutes();
-      const _dow = _t.getUTCDay();
-      const _weekday = _dow >= 1 && _dow <= 5;
-      // Post-close 15:30-22:00 IST Mon-Fri = pipeline actively refreshing;
-      // keep cache short so freshly-published data surfaces within 10 min.
-      const _postClose = _weekday && _mins >= 15 * 60 + 30 && _mins <= 22 * 60;
-      _ttl = _postClose ? 600_000 : 7_200_000;
-    }
-  } catch {}
-  // zzz855 — stale-while-revalidate (per instance, memory only; the payload is >1 MB so it stays out of KV).
-  // Fresh within the market-aware TTL above. After that the last good build is served AT ONCE — its own
-  // updatedAt is the age label, plus x-mc-cache: stale / x-mc-cache-age — while ONE background rebuild
-  // runs (single flight per key, so the home page's parallel calls never start several ~25 s rebuilds).
-  // Stale window: 20 min while that market is open (prices move), 12 h when closed (last close is static).
-  // ?refresh=1 still rebuilds synchronously. An empty build is never cached and never replaces last-good.
-  let _marketOpenNow = false;
-  try { const mh = await import('@/lib/market-hours'); _marketOpenNow = market === 'india' ? mh.isIndianMarketOpen() : mh.isUSMarketOpen(); } catch {}
-  const _maxStale = _marketOpenNow ? 20 * 60_000 : 12 * 3_600_000;
+  const w=quotesWindow(market,new Date());
+  const cacheKey='quotes:'+w.key+':'+(index||'all');
   const leanOpts = parseQuotesListOptions(searchParams);
-  const shape = (d: any) => shapeQuotesPayload(projectAndLimit(d), leanOpts);
+  // Filter on the original ticker before projecting fields or taking top N.
+  // This avoids copying thousands of rows for a small portfolio and works
+  // even when a caller wants prices without the ticker in its output.
+  const shape = (d: any) => projectQuotePayload(shapeQuotesPayload(d,leanOpts),allowFields,limitN);
   const cc = privateCache(30, 120);
   try {
     const r = await swrMemo<any>({
-      key: cacheKey, freshMs: _ttl, maxStaleMs: Math.max(_maxStale, _ttl), force: _forceFresh,
+      key: cacheKey, freshMs: w.freshMs, maxStaleMs: w.maxStaleMs, force: _forceFresh,
       build: () => buildQuotes(market, index),
       isUsable: (d) => !!d && ((Array.isArray(d.stocks) && d.stocks.length > 0) || (Array.isArray(d.gainers) && d.gainers.length > 0)),
     });

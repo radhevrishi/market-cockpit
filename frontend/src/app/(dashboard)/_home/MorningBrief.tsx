@@ -16,6 +16,7 @@ import HomeTools from './HomeTools';
 import PastDays from './PastDays';
 import { saveCopy } from '@/lib/home-copy';
 import { bookTotals, kasselDay, type HomeState } from '@/lib/home-state';
+import InvestorOverview from './InvestorOverview';
 import IdeasList, { mergeIdeas, type Idea } from './IdeasList';   // zzz1416
 import DayNote from './DayNote';
 import CashEntry from './CashEntry';
@@ -216,6 +217,14 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
 
   useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
 
+  const [bookRead,setBookRead]=useState(0);
+  const [completeRead,setCompleteRead]=useState({IN:false,US:false});
+  useEffect(()=>{
+    const update=()=>setBookRead(n=>n+1);
+    const stop=pollWhenVisible(update,900_000,{runImmediately:false});
+    window.addEventListener('online',update);
+    return ()=>{stop();window.removeEventListener('online',update)};
+  },[]);
   useEffect(() => {
     let alive = true; let stopPoll: () => void = () => {};
     const india = readIndia();
@@ -230,7 +239,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       .then((j) => { if (alive) setFx(j && typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' && (j.live || j.asOf) ? { eurUsd: j.eurUsd, usdInr: j.usdInr, live: !!j.live, asOf: j.asOf ?? null } : null); });
     (async () => {
       const us0 = await readUs(); const us = us0 || [];
-      if (alive) setUsDropped(usDroppedNow());
+      if (!alive) return;
+      setUsDropped(usDroppedNow());
       gate('US book', us0 != null, 'your US holdings could not be read');
       const c = usCashNow();
       if (c) {
@@ -239,6 +249,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         const eurUsd = other.some(([k]) => k === 'EUR') ? await fetch('/api/v1/fx', { signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.json() : null)).then((j) => (typeof j?.eurUsd === 'number' ? j.eurUsd : null)).catch(() => null) : null;
         const eur = other.find(([k]) => k === 'EUR')?.[1] ?? 0;
         const usd = (Number(c.USD) || 0) + (eurUsd != null ? eur * eurUsd : 0);
+        if(!alive)return;
         setCash((x) => ({ ...x, US: { usd, other: eurUsd != null ? other.filter(([k]) => k !== 'EUR') : other, eur: eurUsd != null && eur ? { eur, rate: eurUsd } : null } }));
       }
       const all = [...india, ...us];
@@ -261,7 +272,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         const [a, b] = await Promise.all([wantIn ? readQuotes('IN', inSyms) : Promise.resolve(new Map<string, Px>()), wantUs ? readQuotes('US', usSyms) : Promise.resolve(new Map<string, Px>())]);
         if (!alive) return;
         const at = Date.now();
-        if (wantIn) gate('India prices', a.size > 0, 'India prices could not be read'); if (wantUs) gate('US prices', b.size > 0, 'US prices could not be read');
+        const completeIn=inSyms.every(k=>a.has(k)),completeUs=usSyms.every(k=>b.has(k));
+        if(wantIn)gate('India prices',completeIn,'some India quotes are missing or retained');
+        if(wantUs)gate('US prices',completeUs,'some US quotes are missing or retained');
+        setCompleteRead(p=>({IN:wantIn?completeIn:p.IN,US:wantUs?completeUs:p.US}));
         setPxAt((o) => ({ IN: a.size ? at : o.IN, US: b.size ? at : o.US }));
         setPx((old) => { const m = new Map<string, Px>(old || []); for (const [k, v] of a) m.set(`IN:${k}`, v); for (const [k, v] of b) m.set(`US:${k}`, v); return m; });
       };
@@ -343,14 +357,14 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       })();
     })();
     return () => { alive = false; stopPoll(); };
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bookRead]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── book maths, per currency ──
   const book = useMemo(() => {
     if (!held) return null;
-    const per: Record<Mk, { value: number; cost: number; costKnown: number; day: number; prevValue: number; n: number; priced: number; moves: Array<{ sym: string; chg: number; dayAmt: number; name?: string }> }> = {
-      IN: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, priced: 0, moves: [] },
-      US: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, priced: 0, moves: [] },
+    const per: Record<Mk, { value: number; cost: number; costKnown: number; day: number; prevValue: number; n: number; compared:number; priced: number; moves: Array<{ sym: string; chg: number; dayAmt: number; name?: string }> }> = {
+      IN: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, compared:0, priced: 0, moves: [] },
+      US: { value: 0, cost: 0, costKnown: 0, day: 0, prevValue: 0, n: 0, compared:0, priced: 0, moves: [] },
     };
     for (const h of held) {
       const b = per[h.market]; b.n++;
@@ -361,7 +375,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       b.value += v;
       if (h.cost != null) { b.cost += h.cost * h.qty; b.costKnown += v; }
       const prev = prevOf(q);
-      if (prev != null) { b.prevValue += prev * h.qty; b.day += (q.price - prev) * h.qty; }
+      if (prev != null) { b.compared++; b.prevValue += prev * h.qty; b.day += (q.price - prev) * h.qty; }
       if (q.chg != null) b.moves.push({ sym: h.sym, chg: q.chg, dayAmt: prev != null ? (q.price - prev) * h.qty : 0, name: q.name });
     }
     return per;
@@ -542,7 +556,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   // was asked for; a source that failed is named in it, never left out silently.
   const [risk, setRisk] = useState<HomeRisk | null>(null);
   const [actionsAt, setActionsAt] = useState<string | null>(null);
-  useEffect(() => { if (actionsReady) setActionsAt(new Date().toISOString()); }, [actionsReady]);
+  useEffect(() => { if (actionsReady) setActionsAt(plan.list?.at ?? new Date().toISOString()); }, [actionsReady,plan.list?.at,bookRead]);
   const homeState = useMemo<HomeState | null>(() => {
     if (!actionsReady || !eurPos?.length || !fx || !held || !px || !actionsAt) return null;
     const t = bookTotals(eurPos, cashEur.IN + cashEur.US), at = new Date(Math.max(pxAt.IN ?? 0, pxAt.US ?? 0, Date.parse(actionsAt)));
@@ -602,7 +616,11 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
             ))}
           </span>
         </div>
-        {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => window.location.reload()} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        {gaps.length ? <div role="alert" data-testid="home-gaps" style={{ fontSize: 14, color: 'var(--mc-warn)', border: '1px solid var(--mc-warn)', borderRadius: 10, padding: '6px 10px' }}>⚠ Not everything could be checked: {gaps.map((g) => g.detail).join(' · ')}. <button type="button" onClick={() => setBookRead(n=>n+1)} style={{ border: 0, background: 'transparent', color: 'var(--mc-cyan)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>Try again</button></div> : null}
+        <InvestorOverview scope={mk} actions={actionItems} ready={actionsReady}
+          incomplete={gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length}
+          ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
+          onActions={()=>{setActionsOpen(true);requestAnimationFrame(()=>document.querySelector('[data-testid="action-list"],[data-testid="home-actions-list"],#home-act')?.scrollIntoView({block:'start'}));}}/>
         <DayNote now={now} />
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
         {plan.list || plan.state === 'loading' ? <ActionList read={plan} scope={mk} open={actionsOpen} /> : actionCount ? (

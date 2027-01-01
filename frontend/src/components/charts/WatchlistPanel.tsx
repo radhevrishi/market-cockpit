@@ -1,4 +1,5 @@
 'use client';
+import { watchMoves } from '@/lib/investor-glance';
 // zzz940 — the watchlist panel on the right of /charts (TradingView-style): lists with sections, Symbol / Last / Chg%
 // columns with sorting, coloured flags, ↑/↓ to flip through charts, import / export in TradingView's text format.
 // Lists live in localStorage 'mc:chart-watchlists:v1' and sync to the owner's database (user-vault-keys).
@@ -506,10 +507,11 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   const canDrag = !sort && !flagFilter && !search.trim() && marketFilter === 'ALL';
   const sectionsForMove = list.sections.length > 1;
   const navigate = (dir: 1 | -1) => { const next = stepRow(rows, currentKey, dir); if (next) onPick(next.item.m, next.item.t, next.item.x); };
-  const up = rows.filter(({ item }) => (quotes[itemKey(item)]?.chgPct ?? 0) > 0).length;
-  const down = rows.filter(({ item }) => (quotes[itemKey(item)]?.chgPct ?? 0) < 0).length;
+  const pricedRows = rows.filter(({item})=> !quotes[itemKey(item)]?.stale);
+  const up = pricedRows.filter(({ item }) => (quotes[itemKey(item)]?.chgPct ?? 0) > 0).length;
+  const down = pricedRows.filter(({ item }) => (quotes[itemKey(item)]?.chgPct ?? 0) < 0).length;
   const unknown = rows.filter(({ item }) => quotes[itemKey(item)]?.chgPct == null).length;
-  const flat = rows.filter(({ item }) => quotes[itemKey(item)]?.chgPct === 0).length;
+  const flat = pricedRows.filter(({ item }) => quotes[itemKey(item)]?.chgPct === 0).length;
   const filtered = Boolean(search.trim() || flagFilter || marketFilter !== 'ALL');
   // zzz1000 (improvement 1) — a filtered view shows only sections with matches ("1 of 13"); the stored grouping and
   // collapse choices are untouched and come back when the filters clear
@@ -545,6 +547,10 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
   const curRow = rows.find((r) => itemKey(r.item) === currentKey)?.item;
   // zzz1006 — one quote status for the whole panel; stale or missing quotes are still marked on their own rows
   const fresh = quoteFreshness(keys, quotes);
+  const moves = watchMoves(rows.map(({item})=>{
+    const q=quotes[itemKey(item)];
+    return {item, ticker:item.t,market:item.m,price:q?.last??null,changePercent:q?.chgPct??null,staleEOD:q?.stale};
+  }));
   const extSession = showExt ? usExtendedSession() : null;
   const openRowMenu = (k: string, btn: HTMLElement) => {
     if (rowMenu?.key === k) { setRowMenu(null); return; }
@@ -802,6 +808,14 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
           : keys.length ? <span><span className="mcwl-dot wait" aria-hidden />Loading quotes…</span> : null}
       </div>
 
+      {(moves.leader || moves.drag) && <div className="mcwl-status" aria-label="Daily movers in shown rows">
+        {[moves.leader,moves.drag].map(r=>r&&<button type="button" className="mcwl-ib" key={itemKey(r.item)}
+          title={'Open '+r.market+' '+r.ticker+' · daily move among visible rows'}
+          style={{color:(r.changePercent??0)>0?'var(--wl-up)':'var(--wl-down)',width:'auto',fontWeight:650}}
+          onClick={()=>onPick(r.item.m,r.item.t,r.item.x)}>
+          {r.market} {r.ticker} {(r.changePercent??0)>0?'+':''}{r.changePercent?.toFixed(2)}%
+        </button>)}
+      </div>}
       {editing && editing.list === list.id && findItem(list, editing.key) && (
         <form style={{ padding: 8 }} onSubmit={e => {
           e.preventDefault();

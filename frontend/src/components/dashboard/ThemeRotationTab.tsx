@@ -1,4 +1,7 @@
 'use client';
+import {DecisionStrip} from '@/components/research/DecisionStrip';
+import {compactText,focusRows} from '@/lib/research-decisions';
+import {changeLabel} from '@/lib/rotation-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { useRotationScope } from '@/components/useAskScope';
 import { rotationSymbols } from '@/lib/ask-themes';
@@ -46,7 +49,7 @@ import { card } from './theme-rotation/ui';
 import { T, tint } from './theme-rotation/tokens';
 
 /** zzz1424 — inside Rotation & Leadership the page owns the market: it is passed in, and this tab hides its own switch. */
-export default function ThemeRotationTab({ market, onMarket }: { market?: Market; onMarket?: (m: Market) => void } = {}) {
+export default function ThemeRotationTab({ market, onMarket,reload=0 }: { reload?:number;market?: Market; onMarket?: (m: Market) => void } = {}) {
   // zzz1316 — the market comes from the address (?region=india) or the last one used, read before the first fetch
   const [own, setRegionState] = useState<Market>(() => {
     try {
@@ -102,8 +105,8 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
   const nameOf = useCallback((id: string) => { const v = vm?.byId.get(id); return v ? `${v.row.emoji} ${v.row.name}` : id; }, [vm]);
 
   const toggle = useCallback((id: string) => {
-    setExpanded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else { n.add(id); void loadDrill(id, false, extraFor(id)); } return n; });
-  }, [loadDrill, extraFor]);
+    setExpanded((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }, []);
   const shownIds = useMemo(() => new Set(shown.map((v) => v.row.id)), [shown]);
   useRotationScope(region, () => {
     if (section === 'names') return { label: 'Theme evidence · My lists', symbols: matching.map(e => e.ticker) };
@@ -119,14 +122,29 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
     if (!shownIds.has(id)) setFilter(emptyFilter());
     setSection('board');
     setExpanded((cur) => new Set(cur).add(id));
-    void loadDrill(id, false, extraFor(id));
     setTimeout(() => { try { document.getElementById(`trt-row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ } }, 60);
-  }, [loadDrill, shownIds, extraFor, setSection]);
+  }, [shownIds, setSection]);
   const expandAll = useCallback(() => {
     const ids = shown.map((v) => v.row.id);
     setExpanded(new Set(ids));
-    ids.forEach((id, i) => setTimeout(() => void loadDrill(id, false, extraFor(id)), i * 150));
-  }, [shown, loadDrill, extraFor]);
+  }, [shown]);
+
+  // Refresh open rows when the market snapshot or company selection changes.
+  // Limit parallel lookups even when the user expands every theme.
+  const drillPlan = JSON.stringify(section==='board'
+    ? [...expanded].filter(id=>shownIds.has(id)).map(id=>[id,extraFor(id)]) : []);
+  useEffect(()=>{
+    const queue=JSON.parse(drillPlan) as [string,string[]][];
+    let cancelled=false;
+    const read=async()=>{
+      while(!cancelled&&queue.length){
+        const [id,extra]=queue.shift()!;
+        await loadDrill(id,false,extra);
+      }
+    };
+    void read(); void read();
+    return ()=>{cancelled=true};
+  },[drillPlan,loadDrill,board.loadedAt,reloadKey]);
 
   // ── holdings, best-supported names ─────────────────────────────────────
   const favoured = useMemo(() => new Set((vm?.themes || []).filter((v) => (v.row.verdict === 'BUY' || v.row.verdict === 'EARLY BUY') && !v.a.flags.some((f) => f.kind === 'breakdown')).map((v) => v.row.id)), [vm]);
@@ -202,6 +220,12 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
     void board.load(region, true);
   }, [board, region, resetDrill]);
 
+  const lastReload=useRef(reload);
+  useEffect(()=>{
+    if(lastReload.current===reload)return;
+    lastReload.current=reload;
+    refresh();
+  },[reload,refresh]);
   const benchName = payload?.benchmark?.name || (region === 'us' ? 'S&P 500' : 'Nifty 500');
   const flowsFor = (id: string) => (vm?.flows || []).filter((f) => f.from === id || f.to === id);
   const clusterPeers = (v: ThemeView) => (v.row.cluster == null || !vm ? [] : vm.themes.filter((o) => o.row.id !== v.row.id && o.row.cluster === v.row.cluster).map((o) => o.row.id));
@@ -270,9 +294,29 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
             <TrendControl gate={gate} symbols={section==='names' ? entries.map(e=>e.ticker) : rotationSymbols(region==='india'?'IN':'US',[...shownIds])}/>
             <div style={{fontSize:12}}>The EMA filter applies to company lists. Theme metrics and portfolio exposure include all names.</div>
           </>}
+          {section==='board'&&<DecisionStrip title="Theme checks" scope={shown.length+' shown · '+benchName+' comparison'}
+            cards={focusRows(shown.map(v=>({
+              name:v.row.name,label:v.row.verdict||'No price verdict',
+              numbers:'3M vs market '+changeLabel(v.row.excess3m)+' · '+v.a.improving.length+' improving · '+v.a.weakening.length+' weakening',
+              risk:v.row.fallingLeader||v.a.flags.some(f=>f.kind==='breakdown'),check:compactText(v.a.relation.text||v.a.why),onClick:()=>pick(v.row.id)
+            })))} empty="No themes match these filters."/>}
+          {section==='map'&&<DecisionStrip title="Breadth behind rotation" scope="Company count above moving averages · highest 50-day participation first"
+            cards={heatRows.filter(x=>x.p50!=null).slice().sort((a,b)=>b.p50!-a.p50!).slice(0,3).map(x=>({
+              name:nameOf(x.id),label:x.lowConfidence?'Small sample':'Breadth',numbers:x.n+' measured · 50D '+x.p50+'% · 200D '+(x.p200==null?'—':x.p200+'%'),
+              check:'New highs minus new lows · '+(x.hiLo??'—'),risk:x.lowConfidence,onClick:()=>pick(x.id)
+            }))} empty="No companies measured for 50-day breadth."/>}
+          {section==='names'&&exposure&&<DecisionStrip title="Exposure to weaker themes" scope={exposure.atRisk.length+' flagged · '+exposure.unmatched.length+' unclassified · all holdings before EMA'}
+            cards={exposure.atRisk.slice(0,3).map(x=>({name:x.ticker,label:x.verdict||'Theme under pressure',numbers:nameOf(x.theme),check:compactText(x.reason),risk:true,onClick:()=>pick(x.theme)}))}
+            empty={exposure.total?'No theme alerts for classified holdings.':'No mapped holdings for this market.'}/>}
+          {section==='history'&&<DecisionStrip title="Changes since the last snapshot" scope={log[0]?log[0].previousWeek+' → '+log[0].week:history.snapshots.length+' weeks stored'}
+            cards={focusRows((log[0]?.changes||[]).map(x=>({name:nameOf(x.id),label:x.kind+' change',numbers:x.from+' → '+x.to,check:'Check the current theme evidence.',risk:x.dir==='down',onClick:()=>pick(x.id)})))}
+            empty={history.error||(!history.loaded?'Reading history…':!log[0]?'Two snapshots needed for a comparison.':'No changes recorded.')}/>}
           {section === 'board' && <>
+          <details style={{marginBottom:12}}><summary style={{cursor:'pointer',fontWeight:700}}>Market indicators and theme overview</summary>
           <Overview vm={vm} benchName={benchName} onPick={pick} yours={yours} holdingsTotal={holdings.total} heldThemes={new Set(entries.filter((e) => e.held && e.theme).map((e) => e.theme)).size} />
           <SummaryStrip vm={vm} benchName={benchName} nameOf={nameOf} onPick={pick} holdings={holdings.total ? holdings : null} historyLoaded={history.loaded} />
+
+          </details>
 
           <ThemeTable
             rows={shown} total={vm.themes.length}
@@ -282,7 +326,7 @@ export default function ThemeRotationTab({ market, onMarket }: { market?: Market
             yours={yours} heldIn={heldIn}
             renderPanel={(v) => (
               <EvidencePanel pass={gate.pass} v={v} drill={drill[`${region}:${v.row.id}`]} drillLoading={loadingKey === `${region}:${v.row.id}`}
-                onRetryDrill={() => void loadDrill(v.row.id, true)}
+                onRetryDrill={() => void loadDrill(v.row.id, true, extraFor(v.row.id))}
                 listNames={(groups.get(v.row.id) || []).filter(e=>gate.pass(e.ticker))} flows={flowsFor(v.row.id)} clusterPeers={clusterPeers(v)}
                 snapshots={history.snapshots} nameOf={nameOf} onPick={pick} region={region} capOf={capOf} />
             )}

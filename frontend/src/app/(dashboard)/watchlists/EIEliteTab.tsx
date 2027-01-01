@@ -1,6 +1,10 @@
 'use client';
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { pollWhenVisible } from '@/lib/client-fetch';
+import { fetchBenchShared } from '@/lib/bench-client';
+import { marketDate } from '@/lib/exchange-calendar';
+import { dueEliteFilings, recentFiling, quarterFromPeriod,quarterOrder } from '@/lib/portfolio-grade-read';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import TickerExportToolbar from '@/components/TickerExportToolbar';
 import { EI_ELITE_LS_KEY, EI_ELITE_HIDDEN_KEY } from './constants';
 import { type EIEliteRow } from './types';
@@ -14,7 +18,12 @@ export function EIEliteTab() {
   // zzz266 — Quality Preset default ON: Sales≥20, PAT≥20, EPS≥25, OPM≥11
   const [qualityPreset, setQualityPreset] = useState(true);
   // zzz267 — time window selector; period filtered on scan result
-  const [timeWindow, setTimeWindow] = useState<'7d' | '1m' | '2m' | '3m'>('1m');
+  const [timeWindow, setTimeWindow] = useState<'all' | '7d' | '1m' | '2m' | '3m'>('all');
+  const [notice,setNotice]=useState('');
+  const running=useRef(false);
+  const attempts = useRef<Record<string,number>>({});
+  const attemptKey=EI_ELITE_LS_KEY+':checks:v1';
+  const today=marketDate('IN',new Date());
   // Load from cache on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -38,6 +47,8 @@ export function EIEliteTab() {
       if (raw) setHidden(new Set(JSON.parse(raw)));
     } catch {}
   }, []);
+  const hiddenNow=useRef(hidden);
+  useEffect(()=>{hiddenNow.current=hidden},[hidden]);
   const removeRow = useCallback((sym: string) => {
     const symUp = sym.toUpperCase();
     setHidden((prev) => {
@@ -57,42 +68,74 @@ export function EIEliteTab() {
   // (3) filter EXCELLENT+STRONG within 30 days of filing
   // (4) ADDITIVE merge — new tickers added, existing kept; nothing auto-removed
   // (5) User-hidden set persists across syncs
-  const fetchElite = useCallback(async () => {
-    setLoading(true);
+  const fetchElite = useCallback(async (auto=false,signal?:AbortSignal) => {
+    if(running.current||signal?.aborted)return;
+    running.current=true;
+    const checks=new Map<string,{date:string;quarter:string}>();
+    try{
+    setLoading(true);setNotice('');
     setProgress('Loading Screener universe…');
     // Step 1: full stock list
     let allStocks: string[] = [];
     try {
-      const qres = await fetch('/api/market/quotes?market=india', { cache: 'no-store' });
+      const bench=await fetchBenchShared();
+      if(signal?.aborted)return;
+      const day=marketDate('IN',new Date());
+      for(const row of Array.isArray(bench?.entries)?bench.entries:[]){
+        const t=String(row?.ticker||'').toUpperCase();
+        const date=String(row?.filing_date||'').slice(0,10);
+        if(/^[A-Z0-9&-]+$/.test(t)&&recentFiling(date,'3m',day)&&date>(checks.get(t)?.date??''))
+          checks.set(t,{date,quarter:row.quarter});
+      }
+      if(auto){
+        if(!Array.isArray(bench?.entries)||bench.stale)throw Error();
+        try{
+          const saved=JSON.parse(localStorage.getItem(attemptKey)||'{}');
+          attempts.current=Object.fromEntries(Object.entries(saved).filter(([,at])=>Number.isFinite(at)&&day&&Date.now()-Number(at)<4*3600_000)) as Record<string,number>;
+        }catch{}
+        allStocks=dueEliteFilings(checks,hiddenNow.current,attempts.current,Date.now());
+        if(!allStocks.length){setNotice('No dated bench entries due for another check.');return;}
+      }else{
+      const qres = await fetch('/api/market/quotes?market=india', { cache: 'no-store',signal:AbortSignal.timeout(20000) });
       if (!qres.ok) throw new Error('Failed to load stock list');
       const qj = await qres.json();
       allStocks = (Array.isArray(qj?.stocks) ? qj.stocks : [])
         .map((s: any) => s?.ticker).filter((t: any): t is string => typeof t === 'string' && t.length > 0);
-    } catch (e) {
-      setLoading(false); setProgress(null);
-      alert('Failed to load Screener universe: ' + String(e)); return;
+      if(!allStocks.length)throw Error();
+      }
+    } catch {
+      setNotice('Could not read the latest names. Saved results remain visible.'); return;
     }
     // Step 2: worker-pool batched scan
-    const BATCH = 15, WORKERS = 12;
+    const BATCH = 15, WORKERS = auto?1:4;
+    let failed=0;
     const batches: string[][] = [];
     for (let i = 0; i < allStocks.length; i += BATCH) batches.push(allStocks.slice(i, i + BATCH));
     let cursor = 0, done = 0;
     const claimNext = (): string[] | null => cursor < batches.length ? batches[cursor++] : null;
     const acc: EIEliteRow[] = [];
     const worker = async () => {
-      while (true) {
+      while (!signal?.aborted) {
         const batch = claimNext();
         if (!batch) return;
         try {
           const ctl = new AbortController();
           const timer = setTimeout(() => ctl.abort(), 20000);
           const url = '/api/market/earnings-scan?symbols=' + encodeURIComponent(batch.join(','));
-          const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+          const r = await fetch(url, { cache: 'no-store', signal: signal?AbortSignal.any([signal,ctl.signal]):ctl.signal });
           clearTimeout(timer);
+          if(!r.ok)failed++;
           if (r.ok) {
             const j = await r.json();
             const cards = Array.isArray(j?.cards) ? j.cards : Array.isArray(j?.data) ? j.data : [];
             for (const c of cards) {
+              const symbol=String(c?.symbol||c?.ticker||'').toUpperCase();
+              if(!batch.includes(symbol))continue;
+              const hit=checks.get(symbol);
+              const period=quarterFromPeriod(c?.period);
+              const aligned=period&&quarterOrder(period)===quarterOrder(hit?.quarter);
+              if(auto&&!aligned)continue;
+              if(c.dataAge==='missing')continue;
               const grade = c?.grade || c?.tier;
               if (grade !== 'EXCELLENT' && grade !== 'STRONG') continue;
               const qs = Array.isArray(c.quarters) ? c.quarters : [];
@@ -107,91 +150,72 @@ export function EIEliteTab() {
                 opmPct: lastQ.opm ?? c.opmPct ?? c.opm_pct,
                 guidance: c.guidance, price: c.cmp ?? c.price ?? c.currentPrice,
                 d1_close_pct: c.d1_close_pct ?? c.d1_pct, // zzz266: dropped priceScore fallback (was 50 default)
-                filed_date: c.resultDate ?? c.filed_date ?? c.filing_date, period: c.period ?? lastQ.period,
+                filed_date: aligned?hit?.date:(c.filed_date??c.filing_date??c.resultDate), period: c.period ?? lastQ.period,
                 fetched_at: new Date().toISOString(),
               });
             }
           }
-        } catch {}
+        } catch {failed++;}
         done++;
         setProgress(`Scanning ${done}/${batches.length} batches (${acc.length} elite found so far)…`);
       }
     };
     await Promise.all(Array.from({length: WORKERS}, () => worker()));
-    // Step 3: filter — drop hidden + apply time-window filter via period quarter.
-    // zzz267 — Use the period string (e.g. "Jun 2026") as a proxy for recency.
-    // We map today → current quarter, then count quarters back based on window.
-    // 7d/1M → only current quarter | 2M → current + prev | 3M → current + prev 2
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const curMonth = now.getMonth(); // 0-11
-    // Quarter mapping: Jan-Mar → Q4 prev FY (Mar), Apr-Jun → Q1 (Jun), Jul-Sep → Q2 (Sep), Oct-Dec → Q3 (Dec)
-    const quarterOf = (m: number) => m <= 2 ? 'Mar' : m <= 5 ? 'Jun' : m <= 8 ? 'Sep' : 'Dec';
-    const yearOf = (m: number, y: number) => m <= 2 ? y : y; // simplified — same calendar year
-    // Build acceptable "period" strings based on window
-    const acceptPeriods: Set<string> = new Set();
-    const monthsBack = timeWindow === '7d' || timeWindow === '1m' ? 0 : timeWindow === '2m' ? 3 : 6;
-    const quartersBack = Math.ceil(monthsBack / 3);
-    for (let q = 0; q <= quartersBack + 1; q++) {
-      const monthOffset = curMonth - q * 3;
-      let year = curYear;
-      let month = monthOffset;
-      while (month < 0) { month += 12; year -= 1; }
-      acceptPeriods.add(`${quarterOf(month)} ${year}`);
+    if(signal?.aborted)return;
+    if(auto){
+      for(const sym of allStocks)attempts.current[sym+':'+checks.get(sym)!.date]=Date.now();
+      try{localStorage.setItem(attemptKey,JSON.stringify(attempts.current));}catch{}
     }
-    const freshOnly = acc.filter(r => {
-      if (hidden.has(r.symbol.toUpperCase())) return false;
-      // If period is unknown, keep (data quality) unless very strict window
-      if (!r.period) return timeWindow !== '7d';
-      return acceptPeriods.has(String(r.period));
-    });
-    // Step 4: additive merge — union existing rows + new fresh (dedupe by symbol, prefer new)
-    // zzz264 — add diagnostic so user can verify: found X elite, Y after date filter, Z stored total.
-    const foundElite = acc.length;
-    const afterFilter = freshOnly.length;
-    let finalCount = 0;
+    if(failed===batches.length){setNotice('No scan results available. Keeping saved grades.');return;}
+    const freshOnly=acc.filter(r=>!hiddenNow.current.has(r.symbol));
     setRows((prev) => {
       const merged = new Map<string, EIEliteRow>();
-      for (const r of prev) if (!hidden.has(r.symbol.toUpperCase())) merged.set(r.symbol.toUpperCase(), r);
-      for (const r of freshOnly) merged.set(r.symbol.toUpperCase(), r); // new overwrites stale
+      for (const r of prev) if (!hiddenNow.current.has(r.symbol.toUpperCase())) merged.set(r.symbol.toUpperCase(), r);
+      for (const r of freshOnly) {
+        const prev=merged.get(r.symbol);
+        if(!prev||quarterOrder(quarterFromPeriod(r.period))>=quarterOrder(quarterFromPeriod(prev.period)))merged.set(r.symbol,r);
+      }
       const arr = Array.from(merged.values());
-      finalCount = arr.length;
+
       try { localStorage.setItem(EI_ELITE_LS_KEY, JSON.stringify({ rows: arr, ts: Date.now() })); } catch {}
       return arr;
     });
-    setTimeout(() => {
-      console.log('[EI Elite] Sync complete:', { foundElite, afterFilter, finalCount });
-    }, 100);
-    setLastFetch(Date.now()); setLoading(false); setProgress(null);
-  }, [hidden]);
-  // zzz267 — NO auto-fetch. User must click Refresh with a time window selected.
-  // Prevents 90-second scan running silently on every tab visit.
+    setNotice((auto?'Recent bench':'Full list')+' · '+allStocks.length+' requested · '+freshOnly.length+' qualifying'+(failed?' · '+failed+' batches unavailable':''));
+    setLastFetch(Date.now());
+    }finally{running.current=false;setLoading(false);setProgress(null);}
+  }, []);
+  useEffect(()=>{
+    const ctrl=new AbortController();
+    const stop=pollWhenVisible(()=>void fetchElite(true,ctrl.signal),15*60_000,{runImmediately:true,jitterMs:0});
+    return ()=>{ctrl.abort();stop();};
+  },[fetchElite]);
+  const dated=useMemo(()=>rows.filter(r=>!hidden.has(r.symbol)&&recentFiling(r.filed_date,timeWindow,today)),[rows,timeWindow,today,hidden]);
   const sorted = useMemo(() => {
     // zzz266 — apply Quality Preset filter (Sales≥20, PAT≥20, EPS≥25, OPM≥11) before sort
     const filtered = qualityPreset
-      ? rows.filter((r) => {
+      ? dated.filter((r) => {
           const s = typeof r.revenueYoy === 'number' ? r.revenueYoy : -Infinity;
           const pt = typeof r.patYoy === 'number' ? r.patYoy : -Infinity;
           const ep = typeof r.epsYoy === 'number' ? r.epsYoy : -Infinity;
           const om = typeof r.opmPct === 'number' ? r.opmPct : -Infinity;
           return s >= 20 && pt >= 20 && ep >= 25 && om >= 11;
         })
-      : rows;
+      : dated;
     return [...filtered].sort((a: any, b: any) => {
       const av = a[sort.col], bv = b[sort.col];
       if (typeof av === 'number' && typeof bv === 'number') return sort.dir === 'asc' ? av - bv : bv - av;
       const as = String(av || ''), bs = String(bv || '');
       return sort.dir === 'asc' ? as.localeCompare(bs) : bs.localeCompare(as);
     });
-  }, [rows, sort, qualityPreset]);
+  }, [dated, sort, qualityPreset]);
   const onSort = (col: string) => setSort((s) => s.col === col ? { col, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'desc' });
   const arrow = (c: string) => sort.col === c ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : '';
   const fmtPct = (v: any) => typeof v === 'number' && Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(1)}%` : '—';
   const fmtNum = (v: any) => typeof v === 'number' && Number.isFinite(v) ? v.toFixed(1) : '—';
   const fmtMcap = (v: any) => typeof v === 'number' && v > 0 ? (v >= 100000 ? `₹${(v/100000).toFixed(1)}L` : v >= 1000 ? `₹${(v/1000).toFixed(1)}k` : `₹${Math.round(v)}`) : '—';
   const pctCol = (v: any) => (typeof v === 'number' && v >= 0) ? 'var(--mc-bullish)' : (typeof v === 'number' ? 'var(--mc-bearish)' : 'var(--mc-text-4)');
-  const excellents = rows.filter(r => r.grade === 'EXCELLENT').length;
-  const strongs = rows.filter(r => r.grade === 'STRONG').length;
+  const excellents = dated.filter(r => r.grade === 'EXCELLENT').length;
+  const strongs = dated.filter(r => r.grade === 'STRONG').length;
   // zzz268 — export toolbar respects Quality Preset filter (use sorted, not rows)
   const filteredExcellents = sorted.filter(r => r.grade === 'EXCELLENT').length;
   const filteredStrongs = sorted.filter(r => r.grade === 'STRONG').length;
@@ -200,7 +224,7 @@ export function EIEliteTab() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 13, color: 'var(--mc-text-2)' }}>
-          <strong style={{ color: '#8B5CF6' }}>🎖️ EI Elite</strong> — sticky bench of EXCELLENT+STRONG from EI (last 30d, additive, × to remove)
+          <strong style={{ color: '#8B5CF6' }}>🎖️ EI Elite</strong> · Saved EXCELLENT and STRONG results · stocks stay until removed
         </div>
         <div style={{ display: 'flex', gap: 6, fontSize: 11 }}>
           {/* zzz268 — show filtered counts when preset ON so header matches export */}
@@ -222,22 +246,22 @@ export function EIEliteTab() {
         {/* zzz267 — Time window selector */}
         <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)', fontWeight: 700, letterSpacing: '0.3px', marginLeft: 8 }}>WINDOW:</span>
         <div style={{ display: 'flex', gap: 3 }}>
-          {(['7d', '1m', '2m', '3m'] as const).map((w) => (
+          {(['all','7d', '1m', '2m', '3m'] as const).map((w) => (
             <button key={w} onClick={() => setTimeWindow(w)}
-              title={w === '7d' ? 'Last 7 days (current quarter only)' : w === '1m' ? 'Last 1 month' : w === '2m' ? 'Last 2 months' : 'Last 3 months'}
+              title={w==='all'?'Include undated results':'Filter on the reported date. Excludes undated results.'}
               style={{ padding: '5px 10px', fontSize: 11, fontWeight: 700, borderRadius: 5, background: timeWindow === w ? '#22D3EE' : 'none', border: '1px solid #22D3EE', color: timeWindow === w ? '#0B1220' : '#22D3EE', cursor: 'pointer' }}>
-              {w === '7d' ? '7D' : w.toUpperCase()}
+              {w==='all'?'All':w==='7d'?'7D':w==='1m'?'30D':w==='2m'?'60D':'90D'}
             </button>
           ))}
         </div>
-        <button onClick={fetchElite} disabled={loading}
+        <button onClick={()=>void fetchElite()} disabled={loading}
           style={{ padding: '6px 12px', fontSize: 11.5, fontWeight: 700, borderRadius: 6, background: 'none', border: '1px solid #8B5CF6', color: '#8B5CF6', cursor: loading ? 'wait' : 'pointer' }}>
-          {loading ? '⏳ Fetching…' : '🔄 Refresh'}
+          {loading ? '⏳ Fetching…' : 'Scan full list'}
         </button>
         {hidden.size > 0 && (
           <button onClick={() => {
             if (!confirm(`Restore all ${hidden.size} hidden tickers? They will be eligible for re-add on next sync.`)) return;
-            setHidden(new Set());
+            setHidden(new Set());attempts.current={};try{localStorage.removeItem(attemptKey)}catch{}
             try { localStorage.removeItem(EI_ELITE_HIDDEN_KEY); } catch {}
           }} style={{ padding: '6px 10px', fontSize: 11, fontWeight: 700, borderRadius: 6, background: 'none', border: '1px solid var(--mc-text-4)', color: 'var(--mc-text-3)', cursor: 'pointer' }}>
             ↩ Restore ({hidden.size})
@@ -245,10 +269,19 @@ export function EIEliteTab() {
         )}
         {lastFetch && (
           <span style={{ fontSize: 10.5, color: 'var(--mc-text-4)' }}>
-            Last: {new Date(lastFetch).toLocaleString()}
+            Last scan · {new Date(lastFetch).toLocaleString()}
           </span>
         )}
       </div>
+      <section aria-label="Elite review" style={{fontSize:13,lineHeight:1.75}}>
+        <b>{sorted.length} shown · {dated.length} in window · {rows.length} saved</b>
+        <div>Automatic scan · Up to 15 recent Conviction filings every 15 minutes while open. Use the full scan for other stocks.</div>
+        {notice&&<div role="status">{notice}</div>}
+        {sorted.slice(0,3).map(r=><div key={r.symbol}>
+          <a style={{color:'var(--mc-cyan)'}} href={'/stock-sheet?market=IN&ticker='+encodeURIComponent(r.symbol)}>{r.symbol} ↗</a>
+          {' · '+(r.period||'Period unavailable')+' · Sales YoY '+fmtPct(r.revenueYoy)+' · PAT YoY '+fmtPct(r.patYoy)+' · OPM '+fmtPct(r.opmPct)}
+        </div>)}
+      </section>
       {progress && (
         <div style={{ padding: '8px 12px', background: 'color-mix(in srgb, #8B5CF6 8%, transparent)', border: '1px solid color-mix(in srgb, #8B5CF6 25%, transparent)', borderRadius: 6, fontSize: 11.5, color: '#8B5CF6' }}>
           {progress}

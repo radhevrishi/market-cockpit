@@ -1,6 +1,6 @@
 'use client';
 // zzz1424 — one fetch per market, kept in memory, so changing market, tab or theme never waits. Re-read every 10 minutes while visible.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import type { Market } from '@/lib/theme-rotation/types';
 import type { RotationPayload } from '@/lib/rotation-engine/types';
 
@@ -24,7 +24,7 @@ function load(m: Market, force = false): Promise<RotationPayload> {
   busy[m] = go;
   return go;
 }
-export function useRotation(m: Market, reload: number): { p: RotationPayload | null; err: string | null; loading: boolean } {
+export function useRotation(m: Market, reload: number, enabled=true): { p: RotationPayload | null; err: string | null; loading: boolean } {
   const [s, set] = useState<{ m: Market; p: RotationPayload | null; err: string | null; loading: boolean }>({ m, p: null, err: null, loading: true });
   const run = useCallback(async (force: boolean, alive: () => boolean) => {
     for (let k = 0; k < 6 && alive(); k++) {
@@ -33,14 +33,27 @@ export function useRotation(m: Market, reload: number): { p: RotationPayload | n
       if (alive() && k < 5) await new Promise((r) => setTimeout(r, 20_000));
     }
   }, [m]);
+  const lastReload=useRef(reload);
   useEffect(() => {
-    let on = true;
+    const force=reload>lastReload.current;
+    lastReload.current=reload;
+    if(!enabled)return;
+    let on = true, active=false;
     set({ m, p: mem[m]?.p ?? null, err: null, loading: true });
-    void run(reload > 0, () => on);
-    const id = setInterval(() => { if (document.visibilityState === 'visible') void run(false, () => on); }, 10 * 60_000);
+    const check=async (forced=false)=>{
+      if(active || !on || document.visibilityState==='hidden')return;
+      active=true;
+      try{await run(forced,()=>on&&document.visibilityState!=='hidden');}
+      finally{active=false;}
+    };
+    void check(force);
+    const resume=()=>{void check()};
+    const id=setInterval(resume,10*60_000);
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
     // A cold rotation build reads two index histories and thousands of stocks.
     // Keep each visited market cached, but do not build a second market on a timer.
-    return () => { on = false; clearInterval(id); };
-  }, [m, reload, run]);
+    return () => { on = false; clearInterval(id);document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume); };
+  }, [m, reload, run,enabled]);
   return s.m === m ? s : { p: mem[m]?.p ?? null, err: null, loading: true };
 }

@@ -1,4 +1,7 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
+import { focusRows, proofFocus } from '@/lib/research-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { Progression } from './Progression';
 import { challengeText } from '@/lib/transformational/investigation';
@@ -112,16 +115,28 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     if (url.href !== location.href) window.history.replaceState(null, '', url.href);
   }, [market, tab, ready, only]);
 
+  const [refresh, setRefresh] = useState(0);
+  const [updating,setUpdating] = useState(false);
+  const scopeKey=scope?.id??'';
+  const proofOnly=only?.length===1 && only[0]==='TI';
+  useResearchRefresh(ready&&!standalone?'proof:'+market+scopeKey:null,()=>setRefresh(n=>n+1),!!err,updating,15*60_000);
   useEffect(() => {
-    if (!ready || standalone || data[market]) return;
+    if (!ready || standalone) return;
+    const controller=new AbortController();
+    const url=scopeKey ? '/api/v1/command-center/selection?view=proof&id='+encodeURIComponent(scopeKey) : `/api/v1/ai-screeners?market=${market}${proofOnly?'&view=proof':''}`;
+    setUpdating(true);
     setErr(null);
-    let current=true;
-    const url=scope ? '/api/v1/command-center/selection?view=proof&id='+encodeURIComponent(scope.id) : `/api/v1/ai-screeners?market=${market}`;
-    fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(110_000) })
-      .then((r) => r.json()).then((j) => { if (!current) return; if (!j?.ok || j.market!==market) throw new Error(j?.error || 'Market unavailable'); setData((d) => ({ ...d, [market]: j })); })
-      .catch((e) => {if(current)setErr(String(e?.message || e));});
-    return ()=>{current=false;};
-  }, [market, data, ready, standalone,scope?.id]);
+    fetch(url, { cache: 'no-store', signal: AbortSignal.any([controller.signal,AbortSignal.timeout(110_000)]) })
+      .then(async r=>{if(!r.ok)throw new Error('HTTP '+r.status); return r.json()})
+      .then(j=>{
+        if(controller.signal.aborted)return;
+        if(!j?.ok||j.market!==market||!j.lists||!Array.isArray(j.lists.TI)||!Number.isFinite(j.universe))throw new Error(j?.error||'Market unavailable');
+        setData(d=>({...d,[market]:{...j,scopeKey}}));
+      })
+      .catch(e=>{if(!controller.signal.aborted)setErr(String(e?.message||e));})
+      .finally(()=>{if(!controller.signal.aborted)setUpdating(false);});
+    return ()=>{controller.abort();};
+  }, [market,ready,standalone,scopeKey,proofOnly,refresh]);
 
   // the book: India from this browser's portfolio, USA from the US book
   useEffect(() => {
@@ -143,7 +158,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
     })();
   }, [tab, market, book]);
 
-  const d = data[market];
+  const d = data[market]?.scopeKey===scopeKey ? data[market] : null;
   const rejected = (r: AsRow) => decisionLookup(dec, r.t, r.m)?.status === 'REJECTED';
   const candidates: AsRow[] = useMemo(() => {
     if (!d) return [];
@@ -165,11 +180,12 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
   const challenge=(r:AsRow)=>r.evidence.some(e=>challengeText(e.line));
   const comparison = scope && tab==='TI' ? contrast(eligible.filter(r=>!rejected(r) && !challenge(r))) : null;
   const inspect = (row:AsRow) => {
-    setOnlyPass(false);setOpen(row.key);
+    if(!row.res.TI.pass)setOnlyPass(false);setOpen(row.key);
     requestAnimationFrame(()=>document.getElementById('proof-'+row.t)?.scrollIntoView({block:'center'}));
   };
   const full = (k: string): AsRow | null => d?.index?.[k] ?? null;
 
+  const focusCards=useMemo(()=>tab==='TI'?focusRows(rows.map(r=>({...proofFocus(full(r.key)??r),onClick:()=>inspect(r)}))):[],[tab,rows,d]);
   const tabBtn = (id: Tab, label: string, n?: number) => (
     <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setOpen(null); }} style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${tab === id ? C.cyan : C.border}`, background: tab === id ? C.bg2 : 'transparent', color: tab === id ? C.text : C.text2, fontSize: 13.5, fontWeight: tab === id ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
       {label}{n != null ? <span style={{ color: C.muted, marginLeft: 6 }}>{n}</span> : null}
@@ -213,7 +229,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
         This screen is also part of <Link href={SCREEN_HOME[scr.id]!.href} style={{ color: C.cyan, fontWeight: 700 }}>{SCREEN_HOME[scr.id]!.label}</Link>, next to the other tools that answer the same question.</div>}
       {tab === 'PUTS' && <PutScreener key={market} market={market} evidence />}
       {research && <ResearchPanel key={market + tab} market={market} view={tab} decisions={dec} india={() => setMarket('IN')} />}
-      {!standalone && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}</div>}
+      {!standalone && err && <div style={{ color: C.red, margin: '10px 0' }}>Could not load: {err}. {d?'Showing the previous snapshot. ':''}Retrying automatically. <button onClick={()=>setRefresh(n=>n+1)}>Retry</button></div>}
       {ready && !standalone && !d && !err && <div style={{ color: C.muted, padding: 20 }}>Working out the screens for {market === 'IN' ? 'India' : 'the USA'} — about 10–40 seconds the first time…</div>}
       {!standalone && d && (
         <div style={{ color: C.dim, fontSize: 12.5, marginBottom: 10 }}>
@@ -261,12 +277,16 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
       {(tab === 'CV' || BUY_SCREENS.some((s) => s.id === tab)) && d && (
         <div>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-            <div style={{ color: C.text2, flex: 1, minWidth: 300 }}>
+            <div style={{ color: C.text2, flex: 1, minWidth: "min(300px,100%)" }}>
               {tab === 'CV' ? 'Companies that pass two or more of the six buy screens — independent confirmations from different evidence. Best first.' : <><b>{scr?.question}</b> <span style={{ color: C.dim }}>· based on: {scr?.source}</span></>}
             </div>
             {tab !== 'CV' && <label style={{ color: C.text2, fontSize: 13 }}><input type="checkbox" checked={onlyPass} onChange={(e) => setOnlyPass(e.target.checked)} /> passes only</label>}
           </div>
           <TrendControl gate={gate} symbols={candidates.map(r=>r.t)}/>
+          {tab==='TI'&&<DecisionStrip title="Proof and exceptions"
+            scope={rows.filter(r=>r.res.TI.pass).length+' passes among '+rows.length+' shown · '+eligible.filter(r=>!rejected(r)).length+' eligible in '+candidates.length+' ranked'}
+            cards={focusCards} empty={onlyPass?'No passing companies shown. Inspect the remaining checks below.':'No companies pass the current filters.'}
+            action={onlyPass&&!rows.length&&eligible.some(r=>!rejected(r))?<button onClick={()=>setOnlyPass(false)}>Review non-passes</button>:null}/>}
           {scope ? <Coverage available={candidates.map(r=>r.t)} visible={rows.map(r=>r.t)}
             missing="outside screen coverage" hidden="hidden by EMA, rejection or pass threshold" />
             : <ListRecord market={market} ids={[`ai:${tab}`]} />}
@@ -294,7 +314,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
               : a.verdict === 'listed' && !gate.pass(a.t) ? {...a,verdict:'hidden' as const,headline:a.t+' is hidden by the EMA filter. Untick Above 200 EMA to include it.'}
               : a.verdict === 'listed' && !rows.some((r) => r.t === a.t) ? { ...a, verdict: 'hidden' as const, headline: `${a.t} is on the newest list. Reload the page to see it.` } : a;
           }} />}
-          <table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+          <div style={{overflowX:"auto"}}><table className="mc-as-list" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
             <thead><tr style={{ color: C.muted, textAlign: 'left', borderBottom: `1px solid ${C.border}` }}>
               <th style={{ padding: 6 }}>#</th><th>Company</th><th>{tab === 'CV' ? 'Screens passed' : 'Verdict'}</th><th>Score</th><th>Why</th><th>Also passes</th><th>Size</th><th>RS</th><th></th>
             </tr></thead>
@@ -305,12 +325,12 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                 const isOpen = open === r.key;
                 const dm = decisionLookup(dec, r.t, r.m);
                 return [
-                  <tr key={r.key} id={tab==='TI'?'proof-'+r.t:undefined} className="mc-as-row" onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
+                  <tr key={r.key} id={tab==='TI'?'proof-'+r.t:undefined} className="mc-as-row" tabIndex={0} aria-expanded={isOpen} onKeyDown={e=>{if(e.currentTarget===e.target&&(e.key==="Enter"||e.key===" ")){e.preventDefault();setOpen(isOpen?null:r.key)}}} onClick={() => setOpen(isOpen ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}`, cursor: 'pointer', background: isOpen ? C.bg2 : 'transparent' }}>
                     <td style={{ padding: 6, color: C.dim }}>{i + 1}</td>
                     <td style={{ padding: 6 }}><b>{r.t}</b>{r.held && <span style={{ color: C.green, marginLeft: 6, fontSize: 11 }}>● held</span>}{dm && <span style={{ color: C.amber, marginLeft: 6, fontSize: 11 }}>{dm.status}</span>}<div style={{ color: C.muted, fontSize: 12 }}>{r.n}{r.ind ? ` · ${r.ind}` : ''}</div></td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? <span style={{ fontSize: 15 }}>{r.passes.map((p) => ICON[p]).join(' ')} <b>{r.passes.length}</b></span> : <Chip v={res.verdict} />}</td>
                     <td style={{ padding: 6, fontWeight: 700 }}>{tab === 'CV' ? Math.round(r.passes.reduce((a, p) => a + r.res[p].score, 0) / r.passes.length) : res.score}</td>
-                    <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}{tab==='TI' && challenge(r) && <div><b>Check possible contradiction before relying on this score.</b></div>}</td>
+                    <td style={{ padding: 6, color: C.text2, maxWidth: 520 }}>{tab === 'CV' ? r.passes.map((p) => `${ICON[p]} ${r.res[p].headline}`).join('  ·  ') : res.headline}{tab==='TI' && challenge(full(r.key)??r) && <div><b>Check possible contradiction before relying on this score.</b></div>}</td>
                     <td style={{ padding: 6 }}>{tab === 'CV' ? '' : r.passes.filter((p) => p !== tab).map((p) => <span key={p} title={SCREENS.find((s) => s.id === p)?.name} style={{ marginRight: 3 }}>{ICON[p]}</span>)}</td>
                     <td style={{ padding: 6, color: C.muted, whiteSpace: 'nowrap' }}>{money(r.m, r.mc)}</td>
                     <td data-l="RS" style={{ padding: 6 }}>{r.rs ?? '—'}</td>
@@ -348,7 +368,7 @@ export default function AiScreens({ only }: { only?: ScreenId[] } = {}) {
                 ];
               })}
             </tbody>
-          </table>
+          </table></div>
           {!rows.length && <div style={{ color: C.muted, padding: 16 }}>No company matches the current filters{onlyPass && tab !== 'CV' ? ' — untick “passes only” to see the nearest ones' : ''}.</div>}
         </div>
       )}

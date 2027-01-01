@@ -46,14 +46,14 @@ export default function RotationWorkspace() {
 
 interface InnerProps { market: Market; setMarket: (m: Market) => void; tab: Tab; setTab: (t: Tab) => void; group: string | null; setGroup: (g: string | null) => void; list: string | null; setList: (l: string | null) => void; reload: number; refresh: () => void }
 function Inner({ market, setMarket, tab, setTab, group, setGroup, list, setList, reload, refresh }: InnerProps) {
-  const { p, err, loading } = useRotation(market, reload);
+  const { p, err, loading } = useRotation(market, reload,tab==='command');
   // a theme in the address that this market does not have (or no longer has) must not leave an empty table
   const known = group && p ? (p.groups.some((g) => g.id === group) ? group : null) : group;
   return (
     <div className="mlr-workspace rot">
       <div className="mlr-toolbar">
         <div><h1>Rotation &amp; Leadership</h1>
-          <div className="rot-asof">{p ? <>Screener · {p.session} · {p.indexClose ? p.benchName : 'index data unavailable'} · built {new Date(p.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</> : loading ? 'Loading the last completed session' : 'Data unavailable'}</div></div>
+          <div className="rot-asof">{tab!=='command'?'Each panel shows its own source date':p ? <>Screener · {p.session} · {p.indexClose ? p.benchName : 'index data unavailable'} · built {new Date(p.builtAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</> : loading ? 'Loading the last completed session' : 'Data unavailable'}</div></div>
         <div className="rot-switch" role="group" aria-label="Market">
           <Chip on={market === 'india'} onClick={() => setMarket('india')}>🇮🇳 India</Chip><Chip on={market === 'us'} onClick={() => setMarket('us')}>🇺🇸 USA</Chip>
           <Chip onClick={refresh} title="Rebuild from the newest stored prices">↻ Refresh</Chip></div>
@@ -62,7 +62,7 @@ function Inner({ market, setMarket, tab, setTab, group, setGroup, list, setList,
       {tab !== 'command' && <p className="rot-note">Check historical membership before comparing periods. Current constituents can differ from earlier ones.</p>}
       {group && p && !known && <p role="alert">Group unavailable in this market. Showing market-wide leaders.</p>}
       {tab === 'command' ? <RotationCommand onRetry={refresh} {...{ market, p, err, loading, list }} group={known} onGroup={setGroup} onList={setList} />
-        : tab === 'evidence' ? <ThemeRotationTab market={market} onMarket={setMarket} />
+        : tab === 'evidence' ? <ThemeRotationTab reload={reload} market={market} onMarket={setMarket} />
         : <MarketLeadership market={market} onMarket={setMarket} tab={tab as OldTab} onTab={setTab} reload={reload} />}
     </div>
   );

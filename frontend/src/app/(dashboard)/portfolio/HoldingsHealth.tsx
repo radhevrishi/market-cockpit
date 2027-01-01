@@ -1,5 +1,6 @@
 'use client';
 // zzz1437 — stage, real size and sell line for every holding, the short list of names that need a look, and the phone cards.
+import { pollWhenVisible } from '@/lib/client-fetch';
 import React, { useEffect, useState } from 'react';
 import { openRisk, readOf, stageText, lineText, sizeOf, type HealthRow, type HoldingRead } from '@/lib/portfolio-health';
 import { bookDrivers, priceScenario, holdingKey, type DriverRow } from '@/lib/portfolio-health';
@@ -21,18 +22,28 @@ export function useHoldingsHealth(symbols: readonly string[], on: boolean, marke
   const [h, setH] = useState<Health & {scope?: string}>({ reads: new Map(), builtAt: null, state: 'loading' });
   useEffect(() => {
     if (!on || !key) return;
-    let alive = true;
-    void (async () => {
+    let alive = true,reading=false;
+    const update=async ()=>{
+      if(!alive||reading)return;
+      reading=true;
+      try{
       const all = key.split(','), parts: string[][] = []; for (let i = 0; i < all.length; i += 60) parts.push(all.slice(i, i + 60));
       const [slim, ...ex] = await Promise.all([get(`/api/v1/stock-screener?market=${market}&tickers=${encodeURIComponent(key)}`, 30_000), ...parts.map((p) => get(`/api/v1/exit-rule?market=${market}&tickers=${encodeURIComponent(p.join(','))}`, 65_000))]);
       if (!alive) return;
-      const reads = new Map<string, HoldingRead>(), rows = new Map<string, any>((slim?.rows || []).map((r: any) => [String(r.t).toUpperCase(), r])), exits = Object.assign({}, ...ex.map((x) => x?.results || {}));
+      if(!Array.isArray(slim?.rows)&&ex.every(x=>!x?.results))throw Error('Missing sell checks');
+      const reads = new Map<string, HoldingRead>(), rows = new Map<string, any>((Array.isArray(slim?.rows)?slim.rows:[]).map((r: any) => [String(r.t).toUpperCase(), r])), exits = Object.assign({}, ...ex.map((x) => x?.results || {}));
       const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
       for (const s of all) { const r = rows.get(s), x = exits[s]; if (!r && !x) continue;
         reads.set(s, { mc: n(r?.mc), stage: n(r?.twSt), health: n(r?.twH), weeks: n(r?.twWk), rs: n(r?.rsR), exit: x ? { status: x.status, ref: x.ref, line: n(x.refValue), vsLinePct: n(x.refPct), exitDate: x.exit?.date ?? null, at: x.at ?? null, count: x.count || 0 } : null }); }
-      setH({ scope:market+':'+key, reads, builtAt: slim?.builtAt ?? null, state: slim && ex.every(Boolean) ? 'ok' : 'part' });
-    })();
-    return () => { alive = false; };
+      setH({ scope:market+':'+key, reads, builtAt: slim?.builtAt ?? null, state: Array.isArray(slim?.rows) && ex.every(x=>x?.results) ? 'ok' : 'part' });
+      }catch{if(alive)setH({scope:market+':'+key,reads:new Map(),builtAt:null,state:'part'});}
+      finally{reading=false;}
+    };
+    void update();
+    const stop=pollWhenVisible(()=>void update(),10*60_000);
+    const online=()=>{if(!document.hidden)void update()};
+    window.addEventListener('online',online);
+    return () => { alive = false; stop();window.removeEventListener('online',online); };
   }, [key, on, market]);
   return h.scope === market+':'+key ? h : { reads:new Map(), builtAt:null, state:'loading' };
 }
@@ -46,7 +57,7 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
   const book=useHoldingReview(market,rows,health.reads,health.state==='ok');
   const [includeReviewed,setIncludeReviewed]=useState(false);
   if (!rows.length) return null;
-  const {drivers,net,priced} = bookDrivers(rows);
+  const {drivers,net,priced,mixed} = bookDrivers(rows);
   const equity = rows.filter(r=>!isCashFund(r.symbol));
   const unknown = equity.filter(r=>{const h = readOf(health.reads,r.symbol);return !h?.exit || h.stage == null;});
   const sectors = [...new Set(equity.map(r=>r.sector).filter((s):s is string=>!!s && !/^unknown|^—$/i.test(s)))].sort();
@@ -80,8 +91,9 @@ export function NeedsALook({ rows, health, market = 'IN', money = fmt, onOpen = 
       {health.state !== 'loading' && !rows.some((r) => r.cmp > 0) && <div role="status" style={{ fontSize: 13, color: 'var(--mc-warn)', marginTop: 4 }}>Prices have not loaded yet, so amounts are missing.</div>}
       <div style={{fontSize:13,color:'var(--mc-text-2)',margin:'5px 0'}}>
         {market==='US'?'US listings · USD':'India · INR'} · {priced}/{rows.length} priced · Day P&amp;L {net===null?'unavailable':signed(net)} ({drivers.length}/{rows.length})
-        {drivers[0] && <> · Biggest move by value <b>{drivers[0].symbol} {signed(drivers[0].dayPnl)}</b></>}
-        {rows.some(r=>r.stale) && <b style={{color:TONE.warn}}> · Includes stale quotes</b>}
+        {mixed&&' · Mixed quote dates'}
+        {!mixed && drivers[0] && <> · Biggest move by value <b>{drivers[0].symbol} {signed(drivers[0].dayPnl)}</b></>}
+        {rows.some(r=>r.stale||r.staleEOD) && <b style={{color:TONE.warn}}> · Includes stale quotes</b>}
       </div>
       {health.state!=='loading' && unknown.length>0 && <div style={{fontSize:13,color:TONE.warn}}>Stage or sell rule missing for {unknown.length} · {unknown.slice(0,4).map(r=>r.symbol).join(', ')}{unknown.length>4?'…':''}</div>}
       <div style={{fontSize:12.5,color:TONE.none,marginBottom:6}}>

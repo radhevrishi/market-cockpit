@@ -2,6 +2,10 @@
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
+import {latestChanges,resultSample} from '@/lib/conviction-decisions';
+import {addDays,marketDate} from '@/lib/exchange-calendar';
+import {marginDelta} from '@/lib/transformation-rank';
+import {useResearchRefresh} from '@/components/conviction/useResearchRefresh';
 import {conflicts,readyToReview,reviewLine} from '@/lib/conviction-focus';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
 import ResultCheckpoint from './ResultCheckpoint';
@@ -58,7 +62,7 @@ function resultTime(value:string|null|undefined,m:BookMarket){
   if(value.length===10)return value;
   return new Date(value).toLocaleString('en-GB',{timeZone:m==='IN'?'Asia/Kolkata':'America/New_York',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+(m==='IN'?' IST':' ET');
 }
-const marginGain = (r: { om?: number | null; omp?: number | null }) => (r.om != null && r.omp != null ? Math.round((r.om - r.omp) * 10) / 10 : null);
+const marginGain = marginDelta;
 
 // ── data: one copy per market for the whole visit, refreshed while the page is in view ─────────────
 const kept: Partial<Record<BookMarket, { etag: string | null; data: ListAnswer }>> = {};
@@ -78,12 +82,10 @@ function useResults(m: BookMarket) {
     } catch (e: any) { if(!ctrl.signal.aborted)setErr(e?.name === 'TimeoutError' ? 'The server took too long.' : String(e?.message || e)); } finally { if(active.current===ctrl){active.current=null;setBusy(false)} }
   }, [m]);
   useEffect(() => {
-    let at = Date.now();
     const first = setTimeout(() => void load(), 0);
-    const go = () => { if (document.visibilityState === 'visible' && Date.now() - at > 4 * 60_000) { at = Date.now(); void load(); } };
-    const t = setInterval(go, 60_000); document.addEventListener('visibilitychange', go);
-    return () => { active.current?.abort();active.current=null;clearTimeout(first); clearInterval(t); document.removeEventListener('visibilitychange', go); };
+    return () => {active.current?.abort();active.current=null;clearTimeout(first)};
   }, [load]);
+  useResearchRefresh(load,err?60000:300000);
   return { data:data?.market===m?data:null, err, busy, load };
 }
 
@@ -250,38 +252,71 @@ function Head({ sort, asc, onSort }: { sort: Sort; asc: boolean; onSort: (s: Sor
 
 // ── coming up ────────────────────────────────────────────────────────────────────────────────────────
 interface Due { t: string; c: string; d: string; mc: number | null; est: number | null; ly: number | null }
-function ComingUp({ m, rows, min, q, pass }: { pass:(t:string)=>boolean; m: BookMarket; rows: ListItem[]; min: number; q: string }) {
+function ComingUp({ m, rows, min, max, q, pass,held }: { pass:(t:string)=>boolean; m: BookMarket; rows: ListItem[]; min: number; max:number; q: string;held?:Set<string> }) {
   const [due, setDue] = useState<Due[] | null>(null), [err, setErr] = useState(false), [n, setN] = useState(80);
+  const [checked,asOf]=useState(''),[partial,setPartial]=useState(0),[attempt,retry]=useState(0),[group,pick]=useState('All dates');
+  const today=marketDate(m,new Date());
+  useResearchRefresh(()=>retry(i=>i+1),err||partial?120000:600000);
   useEffect(() => {
-    let on = true; const today = new Date().toISOString().slice(0, 10), to = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
-    fetch(m === 'IN' ? '/api/v1/earnings/calendar?days=45' : `/api/v1/earnings/calendar-us?from=${today}&to=${to}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('http')))).then((j) => {
+    const ctrl=new AbortController();
+    const to=addDays(today,45);
+    const path=m==='IN'?'/api/v1/earnings/calendar':'/api/v1/earnings/calendar-us';
+    void reviewGet(path+'?from='+today+'&to='+to,ctrl.signal,'no-cache',{timeoutMs:40000}).then(r=>r.ok?r.json():Promise.reject(Error())).then(j=>{
       const out = new Map<string, Due>(), num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-      const add = (d: string, it: any) => { const t = String(it?.ticker || it?.symbol || '').toUpperCase(); if (t && d > today && !out.has(t)) out.set(t, { t, c: it.company || t, d, mc: num(it.market_cap_musd), est: num(it.eps_estimate), ly: num(it.eps_last_year) }); };
-      if (m === 'IN') for (const [d, xs] of Object.entries<any>(j.by_date || {}).sort()) for (const it of xs || []) add(d.slice(0, 10), it);
-      else for (const d of j.days || []) for (const it of d.expected || []) add(d.date, it);
-      if (on) setDue([...out.values()]);
-    }).catch(() => on && setErr(true));
-    return () => { on = false; };
-  }, [m]);
+      const add = (d: string, it: any) => {
+        const t = String(it?.ticker || it?.symbol || '').trim().toUpperCase();
+        if(t && /^\d{4}-\d{2}-\d{2}$/.test(d) && d>=today && d<=to && (!out.has(t)||out.get(t)!.d>d))
+          out.set(t,{t,c:it.company||t,d,mc:m==='US'?num(it.market_cap_musd):num(it.market_cap_cr),est:num(it.eps_estimate),ly:num(it.eps_last_year)});
+      };
+      if (m === 'IN') {
+        if(!j?.by_date||typeof j.by_date!=='object'||Array.isArray(j.by_date))throw Error();
+        for (const [d,xs] of Object.entries<any>(j.by_date)) for (const it of xs||[]) add(d.slice(0,10),it);
+      } else {
+        if(!Array.isArray(j?.days))throw Error();
+        for (const d of j.days) for (const it of d.expected || []) add(d.date,it);
+      }
+      if(ctrl.signal.aborted)return;
+      setDue([...out.values()]);setErr(false);
+      asOf(new Date().toISOString());
+      setPartial(m==='US'?j.days.filter((d:{sources_failed?:string[]})=>d.sources_failed?.includes('nasdaq')).length:0);
+    }).catch(()=>{if(!ctrl.signal.aborted)setErr(true)});
+    return ()=>ctrl.abort();
+  }, [m,today,attempt]);
   const by = useMemo(() => new Map(rows.map((r) => [r.t, r])), [rows]);
-  const list = useMemo(() => (due || []).map((d) => {
+  const calendar = useMemo(() => (due || []).filter(d=>d.d>=today&&pass(d.t)&&(!by.get(d.t)||by.get(d.t)!.fd<d.d)).map((d) => {
     const b = by.get(d.t) || null, live = b ? ({ st: b.st ?? null, rs: b.rs ?? null, en: b.en ?? 'UNKNOWN' } as Live) : null, ck = setupChecks(b as any, live);
     return { ...d, c: b?.c || d.c, mc: b?.mc ?? d.mc, b, ck, ok: ck.filter((c) => c[1]).length };
-  }).filter((d) => pass(d.t) && (min ? (d.mc ?? 0) >= min : true) && (!q || `${d.t} ${d.c}`.toLowerCase().includes(q))).sort((a, b) => (a.d === b.d ? b.ok - a.ok : a.d < b.d ? -1 : 1)), [due, by, min, q, pass]);
-  if (err) return <div className="rb-card">The list of result dates could not be read. Try again in a few minutes.</div>;
-  if (!due) return <div className="rb-card">Reading the result dates…</div>;
+  }).filter(d=>!q || (d.t+' '+d.c).toLowerCase().includes(q)).sort((a,b)=>a.d.localeCompare(b.d)||b.ok-a.ok||a.t.localeCompare(b.t)),[due,by,today,q,pass]);
+  const sized=calendar.filter(d=>(!min||d.mc!=null&&d.mc>=min)&&(!max||d.mc!=null&&d.mc<max));
+  const options=[
+    {name:'All dates',rows:sized},
+    {name:'Next 7 days',rows:sized.filter(d=>d.d<addDays(today,7))},
+    {name:'Held',rows:sized.filter(d=>held?.has(d.t))},
+    {name:'All four checks',rows:sized.filter(d=>d.ok===4)},
+  ];
+  const list=options.find(x=>x.name===group)!.rows;
+  const unknown=calendar.filter(d=>d.mc==null).length;
+  const failure=err&&<div role="alert">Calendar unavailable. {due?'Showing the last successful read. ':''}Retrying automatically. <button className="rb-b" onClick={()=>retry(i=>i+1)}>Retry calendar</button></div>;
+  if(!due)return <div className="rb-card">{failure||'Reading the result dates…'}</div>;
   return <>
-    <p className="mut" style={{ margin: '0 0 10px' }}>Four plain checks before a result: last grade was high, weekly uptrend, stronger than 70% of shares, not extended. It is a checklist, not a forecast. {m === 'IN' ? 'Indian companies often announce the date only one or two weeks ahead.' : 'Dates can still move.'}</p>
+    <section className="rb-review" aria-label="Upcoming results">
+     {failure}
+     {partial>0&&<p role="alert">{partial} schedule dates unavailable. Retrying automatically.</p>}
+     <b>{list.length?'Next on '+list[0].d+' · '+list.filter(d=>d.d===list[0].d).slice(0,4).map(d=>d.t).join(' · '):'No scheduled reports match this view'}</b>
+     <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:8}}>{options.map(x=><button type="button" className="rb-b" key={x.name} data-on={group===x.name?'1':'0'} aria-pressed={group===x.name} disabled={x.name==='Held'&&!held} onClick={()=>{pick(x.name);setN(80)}}>{x.name} · {x.name==='Held'&&!held?'—':x.rows.length}</button>)}</div>
+     <small>Expected through {addDays(today,45)} · Checked {resultTime(checked,m)} · Dates can change. Four checks cover last grade, weekly trend, relative strength and price extension.</small>
+     {!!(min||max)&&!!unknown&&<div>{unknown} with unknown size. Choose All sizes to include them.</div>}
+    </section>
     <div className="rb-tbl">
       <div className="rb-up head rb-hd"><span>Company</span><span>Last grade</span><span>Last profit</span><span>First day then</span><span>{m === 'US' ? 'EPS expected (last year)' : 'Today'}</span><span>Checks</span></div>
-      {list.length === 0 && <div style={{ padding: 16 }}>No dated results for this size. Choose a bigger size above.</div>}
+      {list.length === 0 && <div style={{ padding: 16 }}>Check company size, search and EMA filters. Dates are shown only when published.</div>}
       {list.slice(0, n).map((d, i) => <div key={d.t}>
         {(i === 0 || list[i - 1].d !== d.d) && <div className="rb-sec"><b>{new Date(`${d.d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</b><span className="mut sm">{((k) => `${k} ${k === 1 ? 'company' : 'companies'}`)(list.filter((x) => x.d === d.d).length)}</span></div>}
-        <div className="rb-up"><span className="rb-nm"><b><a href={`/stock-sheet?ticker=${encodeURIComponent(d.t)}&market=${m}`} style={{ color: 'inherit', textDecoration: 'none' }}>{d.c}</a></b><span>{d.t}{d.mc ? ` · ${capText(d.mc, m)}` : ''}</span></span>
+        <div className="rb-up"><span className="rb-nm"><b><a href={`/stock-sheet?ticker=${encodeURIComponent(d.t)}&market=${m}`} style={{ color: 'inherit', textDecoration: 'none' }}>{d.c}</a>{held?.has(d.t)&&<small> · Held</small>}</b><span>{d.t}{d.mc ? ` · ${capText(d.mc, m)}` : ''}</span></span>
           <span>{d.b ? <span className="rb-gr" data-g={d.b.tier}>{d.b.tier[0] + d.b.tier.slice(1).toLowerCase()}</span> : <span className="mut">–</span>}</span>
           <span className={`num hd ${tone(d.b?.pg)}`}>{d.b ? growthText(d.b.pg ?? null, d.b.turn ?? null) : '–'}</span><span className={`num hd ${tone(d.b?.x)}`}>{signed(d.b?.x)}</span>
           <span className="num hd">{m === 'US' ? (d.est == null ? '–' : `$${d.est.toFixed(2)}${d.ly != null ? ` ($${d.ly.toFixed(2)})` : ''}`) : d.b ? PHASE[d.b.ph].label : '–'}</span>
-          <span className="wide sm" title={d.ck.map((c) => `${c[0]}: ${c[1] == null ? 'not known' : c[1] ? 'yes' : 'no'}`).join('\n')}><span className="rb-ck">{d.ck.map((c) => <i key={c[0]} data-v={c[1] == null ? '' : c[1] ? '1' : '0'} />)}</span>{d.ck.every((c) => c[1] == null) ? 'no result yet' : `${d.ok} of 4`}</span></div>
+          <span className="wide sm" title={d.ck.map((c) => `${c[0]}: ${c[1] == null ? 'not known' : c[1] ? 'yes' : 'no'}`).join('\n')}><span className="rb-ck">{d.ck.map((c) => <i key={c[0]} data-v={c[1] == null ? '' : c[1] ? '1' : '0'} />)}</span>{d.ck.every((c) => c[1] == null) ? 'no result yet' : `${d.ok} of 4`}{d.ok<4&&<span style={{display:'block'}}>{d.ck.filter(c=>c[1]==null).length||''}{d.ck.some(c=>c[1]==null)?' unknown':d.ck.find(c=>c[1]===false)?.[0]+' failed'}</span>}</span></div>
       </div>)}
       {list.length > n && <button className="rb-more" onClick={() => setN(n + 120)}>Show more ({list.length - n})</button>}
     </div>
@@ -289,18 +324,59 @@ function ComingUp({ m, rows, min, q, pass }: { pass:(t:string)=>boolean; m: Book
 }
 
 const KIND: Record<Change['k'], string> = { added: 'Joined', up: 'Up', down: 'Down', out: 'Left' };
-function ChangeLog({ data, onOpen }: { data: ListAnswer; onOpen: (t: string) => void }) {
-  return <div className="rb-tbl">
-    <div className="rb-sec" style={{ borderTop: 0 }}><b>Every change of the top grades</b><span className="mut sm">{data.since ? `recorded since ${dayText(data.since.slice(0, 10), true)}` : ''}</span></div>
-    {data.log.length === 0 && <div style={{ padding: 16 }}>No company has joined, moved or left since the record began. The list checks itself every 10 minutes.</div>}
-    {data.log.map((c) => <button key={`${c.at}${c.t}${c.k}`} className="rb-up" style={{ width: '100%', gridTemplateColumns: '64px minmax(0,1fr)' }} onClick={() => onOpen(c.t)}><b className={c.k === 'added' || c.k === 'up' ? 'up' : 'dn'}>{KIND[c.k]}</b><span className="rb-nm"><b>{c.c}</b><span style={{ whiteSpace: 'normal' }}>{dayText(c.at.slice(0, 10))} · {c.t} · {c.why}</span></span></button>)}
-  </div>;
+function ChangeLog({data,onOpen,held,last}:{data:ListAnswer;onOpen:(t:string)=>void;held?:Set<string>;last:string|null}) {
+  const [focus,pick]=useState('Latest per company'),[limit,more]=useState(60);
+  const latest=latestChanges(data.log);
+  const subsets=[
+    {name:'Latest per company',events:latest},
+    {name:'Since visit',events:latest.filter(e=>last&&Date.parse(e.at)>Date.parse(last)),unavailable:!last},
+    {name:'Held',events:latest.filter(e=>held?.has(e.t)),unavailable:!held},
+    {name:'Down or left',events:latest.filter(e=>e.k==='down'||e.k==='out')},
+    {name:'Joined or up',events:latest.filter(e=>e.k==='added'||e.k==='up')},
+    {name:'History',events:data.log},
+  ];
+  const current=subsets.find(s=>s.name===focus)!;
+  const by=new Map(data.rows.map(r=>[r.t,r]));
+  return <section aria-label="Grade changes">
+    <strong>{latest.length} companies changed in the available log</strong> · {data.log.length} events in scope
+    <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:10}}>{subsets.map(s=><button className="rb-b" type="button" key={s.name} data-on={focus===s.name?'1':'0'} aria-pressed={focus===s.name} disabled={s.unavailable} onClick={()=>{pick(s.name);more(60)}}>{s.name} · {s.unavailable?'—':s.events.length}</button>)}</div>
+    <div className="rb-tbl">
+    {!current.events.length&&<div style={{padding:14}}>No recorded changes in this selection.</div>}
+    {current.events.slice(0,limit).map((c,i)=>{
+      const r=by.get(c.t);
+      return <button key={c.at+c.t+c.k+i} disabled={!r} className="rb-up" style={{width:'100%',gridTemplateColumns:'64px minmax(0,1fr)',textAlign:'left'}} onClick={()=>onOpen(c.t)}>
+       <b className={c.k==='added'||c.k==='up'?'up':'dn'}>{KIND[c.k]}</b>
+       <span className="rb-nm"><b>{c.t} {held?.has(c.t)&&'· Held '} · {c.from||'New'} → {c.to||'Left'} · {dayText(marketDate(data.market,new Date(c.at)))}</b>
+        <span style={{whiteSpace:'normal'}}>{c.why}</span>
+        <span style={{whiteSpace:'normal'}}>{r?'Latest result · '+r.fd+' · '+r.pts+' pts · '+reviewLine(r):'Latest result unavailable'}</span>
+       </span>
+      </button>
+    })}
+    {limit<current.events.length&&<button className="rb-more" onClick={()=>more(n=>n+120)}>More events · {current.events.length-limit} remaining</button>}
+    </div>
+  </section>;
 }
 
-function Proof({ m }: { m: BookMarket }) {
+function Proof({m,rows,partial}:{m:BookMarket;rows:ListItem[];partial:boolean}) {
+  const sample=resultSample(rows);
+  const top=rows.filter(r=>isTop(r.tier));
+  const strong=resultSample(top);
   const e = EVIDENCE[m], lo = e.rows[0], hi = e.rows[4];
   return <div className="rb-card">
-    <h3>Does it work?</h3>
+    <section aria-label="Results against the index">
+      <h3>Does it work?</h3>
+      <p>Current season · All results after the EMA filter, before list preferences. Each comparison starts on the reaction close and ends at the latest price.</p>
+      {partial&&<div role="alert">Partial or cached results. Counts may change.</div>}
+      <div className="rb-review-groups">{[{name:'Blockbuster and Strong',s:strong},{name:'All grades',s:sample}].map(({name,s})=><div key={name} style={{padding:10,borderRadius:8,background:'var(--mc-bg-1)'}}>
+        <strong>{name}</strong>
+        <div style={{fontWeight:700,fontSize:18}}>{s.n?s.ahead+' / '+s.n+' ahead of the index':'Relative returns unavailable'}</div>
+        <small>{s.median==null?'':('Median '+(s.median>0?'+':'')+(+s.median.toFixed(2))+' pp · ')}{s.unknown} unmeasured</small>
+      </div>)}</div>
+      <small>Holding periods vary. The two groups overlap. These are descriptive readings of the latest filings.</small>
+    </section>
+    <h3 style={{marginTop:16}}>Historical test · {e.from} to {e.to}</h3>
+    <b>After 60 sessions, {hi.beat60}% in the highest group beat the index, versus {lo.beat60}% in the lowest group.</b>
+    <details><summary style={{cursor:'pointer',paddingBlock:10}}>Compare follow-through, entry timing and limits</summary>
     <p>{m === 'IN'
       ? `Partly. We checked ${e.results.toLocaleString('en-US')} Indian results (${e.from} to ${e.to}) against what the shares did next. High growth alone did not help: it worked in one season and failed in the next. Three things sorted the later moves in every season: how the market took the result on the first day, how close the share was to its 52-week high, and the net profit margin. Follow-through is built from these three.`
       : `A little. We checked ${e.results.toLocaleString('en-US')} US results (${e.from} to ${e.to}) against what the shares did next. The first-day move did not help. Profit above the company's own habit, a wider operating margin and a wider gross margin did, in both halves of the period. Follow-through is built from these three. The effect is small.`}</p>
@@ -313,6 +389,7 @@ function Proof({ m }: { m: BookMarket }) {
     <div style={{ overflowX: 'auto' }}><table className="rb-ev"><thead><tr><th>Points against the index</th><th className="wd">Cases</th><th>First day</th><th>Pullback</th><th className="wd">It came</th><th>New high</th><th className="wd">It came</th><th>Half and half</th></tr></thead>
       <tbody>{ENTRY_TEST[m].map((r) => <tr key={r.what + r.when}><td>{r.what}<div className="mut sm">{r.when}, after {r.days} sessions</div></td><td className="wd">{r.n.toLocaleString('en-US')}</td><td className={tone(r.first)}>{pts(r.first)}</td><td className={tone(r.pull)}>{pts(r.pull)}</td><td className="wd">{r.pullCame}%</td><td className={tone(r.high)}>{pts(r.high)}</td><td className="wd">{r.highCame}%</td><td className={r.half == null ? '' : tone(r.half)}>{r.half == null ? '–' : pts(r.half)}</td></tr>)}</tbody></table></div>
     <p className="mut" style={{ marginTop: 12 }}>Averages after costs. Good result = sales up 15% or more and profit up 25% or more, or a loss turned into a profit. Strong first day = 3 points or more ahead of the index. Money that waits stays in the index, also when the entry never comes. Half and half = half on the first day, half at the pullback.{m === 'IN' ? ' Raised guidance in India: only 25 cases, too few to test.' : ''}</p>
+    </details>
   </div>;
 }
 
@@ -335,6 +412,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       if (s) { temporary.current=true; setOnlyNew(false); requestTicker(s); wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
       if (u.get('view')==='calls'){void openCalls().catch(()=>{});setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
+      for(const sub of ['soon','log','proof'] as const)if(u.get('view')===sub)setTab(sub);
       if (u.get('view')==='research')setResearchCards(true);
       if (u.get('view') === 'cards') setCards(true);
     }, 0);
@@ -368,7 +446,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const url=rankingURL(m,t,all);
     if(!cachedRank(data.v,url))void loadRank(m,data.v,url).catch(()=>{});
   },[inCalls,cards,m,data,all,gate.enabled,gate.data]);
-  const sized = useMemo(() => inCalls?[]:all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec,inCalls]);
+  const sized = useMemo(() => tab!=='list'?[]:all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec,tab]);
   // Call Review includes every grade. Opening one named filing must not
   // silently discard it on return to the default high-grade list.
   const inspectingTicker=mode==='conviction'&&temporary.current&&!p.top&&!!ql&&requestedTicker.toLowerCase()===ql;
@@ -490,7 +568,18 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const picked=quick.picked;
   const country = m === 'IN' ? 'India' : 'USA', title = flat ? `Earnings Opportunities, ${country}` : `Conviction Beats, ${country}`;
   const onSort = (s: Sort) => save(p.sort === s ? { asc: !p.asc } : { sort: s, asc: false });
-  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');setTab('list'); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  // Keep the address on the screen the user is looking at, including
+  // shortcuts from a grade change or the call reader to a specific result.
+  function navigate(id:Tab,ticker='',research=false){
+    setTab(id);
+    const u=new URL(location.href);
+    if(id==='list'&&!research)u.searchParams.delete('view');else u.searchParams.set('view',research?'research':id);
+    for(const k of ['ticker','symbol','q'])u.searchParams.delete(k);
+    if(ticker)u.searchParams.set('ticker',ticker);
+    else if(requestedTicker){setQ('');requestTicker('');setOpen(null);wanted.current=null}
+    history.replaceState(history.state,'',u);
+  }
+  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');navigate('list',t); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -509,21 +598,25 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
 
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Results book · last check {resultTime(data.builtAt,m)} · prices {resultTime(data.pricesAt,m)}</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
-      <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{setResearchCards(!researchCards||cards||tab!=='list');setCards(false);setTab('list')}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
+      <div className="rb-act"><button className="rb-b" onClick={() => void copy()} disabled={!list.length||cards||tab!=='list'}>TradingView list</button><button className="rb-b" onClick={csv} disabled={!list.length||cards||tab!=='list'}>Download</button><button className="rb-b" aria-pressed={researchCards&&!cards&&tab==='list'} data-on={researchCards&&!cards&&tab==='list'?'1':'0'} onClick={()=>{const next=!researchCards||cards||tab!=='list';setResearchCards(next);setCards(false);navigate('list',tab==='list'?requestedTicker:'',next)}}>{researchCards&&!cards&&tab==='list'?'Back to rows':'Detailed cards'}</button>{cardView && <button className="rb-b" data-on={cards ? '1' : '0'} onClick={() => setCards(!cards)}>{cards ? 'Back to the list' : flat ? 'Day view and tools' : 'Bench tools'}</button>}</div></div>
     {cards && cardView ? cardView() : !data ? <div className="rb-card">{err ? 'The list is not available right now.' : 'Reading every result of the season…'}</div> : <>
+      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['calls','Call review'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => {
+        if(tab===id)return;
+        navigate(id,'',id==='list'&&researchCards);
+      }}>{label}</button>)}</div>
       {!flat&&tab==='list'&&<details className="rb-card" style={{padding:'9px 12px',marginBottom:8}}>
         <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · By setup, then {SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
         <p>Each setup is ranked separately. Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
         <div style={{display:'flex',gap:'8px 18px',flexWrap:'wrap'}}>{['Result 25','Follow-through 35','Trend 20','Safety 20'].map(x=><b key={x}>{x}</b>)}</div>
         <p>Grades supply a proxy when the result score is missing. Unknown risk and trend inputs earn half credit. Follow-through compares with past results. Call points are separate.</p>
       </details>}
-      {tab!=='proof'&&<TrendControl gate={gate} symbols={trendSymbols}/>}
-      {tab!=='analytics'&&tab!=='calls'&&<details open={flat||tab!=='list'} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat||tab!=='list'?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
+      {<TrendControl gate={gate} symbols={trendSymbols}/>}
+      {tab==='list'&&<details open={flat} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
         {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}
         {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); })}
         {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); preview({ top: true }); })}
         {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(null);saveNew(!onlyNew); })}
-        {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, tab === 'proof', () => setTab(tab === 'proof' ? 'list' : 'proof'))}
+        {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, false, () => navigate('proof'))}
       </div></details>}
       {tab === 'list' && <>
         {temporary.current&&<button className="rb-b" style={{marginBottom:8}} onClick={()=>{
@@ -546,7 +639,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
             {!!candidates.length&&!unavailable&&<span className="sm">{label.includes('flags')||label==='Risk review'?conflicts(candidates[0]).join(' · '):reviewLine(candidates[0])}</span>}
            </button>
          })}</div>
-         <small>Groups overlap. Held names first, then points. Figures describe the first name. Support requires a preset pass, positive relative return, no listed conflict and CFO/PAT ≥0.8× for non-lenders.</small>
+         <details><summary style={{cursor:'pointer'}}>How to use these groups</summary><small>Groups overlap. Held names first, then points. Figures describe the first name. Support requires a preset pass, positive relative return, no listed conflict and CFO/PAT ≥0.8× for non-lenders.</small></details>
         </section>}
         {!flat&&!day&&<button className="rb-b" style={{marginBottom:8,marginRight:6}} aria-expanded={calendar} onClick={()=>setCalendar(v=>!v)}>{calendar?'Hide results by day':'Results by day'}</button>}
         {(flat||calendar||!!day)&&dateMap}
@@ -563,7 +656,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </div>}
         {list.length>0&&<button className="rb-b" onClick={()=>openChartList(m,list.map(r=>r.t),list.find(r=>r.t===open)?.t||list[0].t,title)}>Chart list ({list.length}) ↗</button>}
       </>}
-      <div className="rb-tabs" role="tablist">{([['list', flat ? 'Results' : 'Conviction list'], ...(flat?[]:[['analytics','Transformation analytics']]), ['calls','Call review'], ['soon', 'Coming up'], ['log', 'What changed'], ['proof', 'Does it work?']] as Array<[Tab, string]>).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
         <input type="search" value={q} onChange={(e) => { requestTicker(''); setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
@@ -587,7 +680,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
         </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
-        {researchCards&&list.length?<Transformations key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
+        {researchCards&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
           {list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
           {flat ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
             : ORDER.map((ph) => { const xs = list.filter((r) => r.ph === ph); if (!xs.length) return null; const off = !!shut[ph] && !ql && !day && !signal; const lim = shut[`${ph}+`] ? xs.length : 25;
@@ -595,10 +688,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
                 {!off && rowsOf(xs.slice(0, lim))}{!off && xs.length > lim && <button className="rb-more" onClick={() => setShut({ ...shut, [`${ph}+`]: true })}>Show all {xs.length}</button>}</div>; })}
         </div>}</>}
       {tab==='calls'&&<CallReview key={m} market={m} rows={all} version={data.v} show={show} isNew={isNew} holdings={held??null} trendReady={!gate.enabled||!!gate.data} refreshBook={load}/>}
-      {tab==='analytics'&&!flat&&<Transformations key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
-      {tab === 'soon' && <ComingUp pass={gate.pass} m={m} rows={all} min={p.min} q={ql} />}
-      {tab === 'log' && <ChangeLog data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}
-      {tab === 'proof' && <Proof m={m} />}
+      {tab==='analytics'&&!flat&&<Transformations refreshBook={load} key={m} version={data.v} lastDay={lastDay} rows={all} market={m} gate={gate} isNew={isNew} full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>}
+      {tab === 'soon' && <ComingUp key={m} pass={gate.pass} held={held} m={m} rows={all} min={p.min} max={p.max} q={ql} />}
+      {tab === 'log' && <ChangeLog held={held} last={last} data={{...data,log:data.log.filter(c=>pass(c.t))}} onOpen={show} />}
+      {tab === 'proof' && <Proof m={m} rows={all} partial={!!data.unread?.length||!!err} />}
     </>}
   </div>;
 }

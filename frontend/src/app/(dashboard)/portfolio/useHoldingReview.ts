@@ -1,4 +1,5 @@
 'use client';
+import {pollWhenVisible} from '@/lib/client-fetch';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {BOOK_HANDOFF,BOOK_PREFIX,bookDay,holdingQueue,libraryPath,passHolding,readHoldingReview,resolvePassage,reviewState,saveHoldingReview,type HoldingIssue} from '@/lib/holding-review';
 import type {DriverRow,HoldingRead} from '@/lib/portfolio-health';
@@ -26,8 +27,8 @@ export function useHoldingReview(market:LibMarket,rows:readonly DriverRow[],read
   window.addEventListener('pageshow',onBack);
   window.addEventListener('pagehide',onLeave);
   const timer=setInterval(update,60000);
-  setOpening('');setMessage('');setData(undefined);
-  void (async()=>{
+  setOpening('');setMessage('');
+  const readEvidence=async()=>{
    try{
     const response=await fetch('/api/v1/company-library?market='+market,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});
     if(!response.ok)throw Error();
@@ -37,9 +38,11 @@ export function useHoldingReview(market:LibMarket,rows:readonly DriverRow[],read
     for(const entry of d.rows) if(typeof entry?.t==='string')entries.set(entry.t,entry);
     if(!controller.signal.aborted)setData({market,entries,at:d.builtAt,partial:d.missing.length>0});
    }catch{if(!controller.signal.aborted)setData({market,entries:new Map(),at:'',partial:true})}
-  })();
+  };
+  void readEvidence();
+  const stop=pollWhenVisible(()=>void readEvidence(),15*60_000);
   return ()=>{
-   controller.abort();onLeave();clearInterval(timer);
+   stop(); controller.abort();onLeave();clearInterval(timer);
    window.removeEventListener('storage',onStorage);
    window.removeEventListener('pageshow',onBack);
    window.removeEventListener('pagehide',onLeave);

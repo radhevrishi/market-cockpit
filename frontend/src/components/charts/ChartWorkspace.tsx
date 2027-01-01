@@ -1,4 +1,5 @@
 'use client';
+import { ChartDecision } from './ChartDecision';
 // zzz937 — the /charts workspace: candles (D / W / M), moving averages, volume with its average, drawings saved per ticker,
 // a measure tool and the header numbers. Chart engine: KLineChart (Apache-2.0), loaded in the browser only.
 // zzz944 — named layouts (indicator sets) with Save / Save as, more indicators, a TradingView-style legend, "✓ saved" note.
@@ -677,7 +678,10 @@ export default function ChartWorkspace() {
       if (!sameUrl) setLoadedVersion((v) => v + 1);
       loadedUrlRef.current = url;
     };
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let delay=15000;
     const load = (force = false) => {
+      if (retry) clearTimeout(retry);
       ctrl?.abort();
       ctrl = new AbortController();
       const signal = ctrl.signal;
@@ -693,16 +697,26 @@ export default function ChartWorkspace() {
         if (!r.ok || !j?.ok) throw new Error(j?.error || `Could not load ${ticker} (HTTP ${r.status}).`);
         if (disposed || signal.aborted) return;
         if (!j.bars?.t?.length) throw new Error('Chart data unavailable. No candles were returned.');
+        delay=15000;
         cacheChart(cacheRef.current, url, j);
         show(j);
       })
       // zzz1000 (improvement 6) — a first load of this symbol / view and a failed refresh say different things
-      .catch((e) => { if (!disposed && !signal.aborted) setError(chartLoadError(String(e?.message || e), loadedIdRef.current === id ? 'refresh' : 'first')); })
+      .catch((e) => {
+        if (disposed || signal.aborted) return;
+        setError(chartLoadError(String(e?.message || e), loadedIdRef.current === id ? 'refresh' : 'first'));
+        // Weekly/monthly charts otherwise spend half an hour on a failed read.
+        // Leave permanent client errors to the normal polling cycle.
+        if (delay<=60_000 && !/HTTP 4(00|01|03|04)/.test(String(e?.message))) {
+          retry=setTimeout(()=>{if(!document.hidden && toolRef.current==='cursor') load(true);},delay);
+          delay*=2;
+        }
+      })
       .finally(() => { if (!disposed && !signal.aborted) setLoading(false); });
     };
     load();
     const stop = pollWhenVisible(() => { if (toolRef.current === 'cursor') load(true); }, ttl);
-    return () => { disposed = true; stop(); ctrl?.abort(); };
+    return () => { disposed = true; if(retry)clearTimeout(retry); stop(); ctrl?.abort(); };
   }, [ready, ticker, market, exchange, tf, dataRange, restoreDrawings, refresh, basis]);
 
   // zoom to the chosen range after each load and whenever the range buttons change
@@ -1261,6 +1275,7 @@ export default function ChartWorkspace() {
         </div>
       </div>
       <div className="ct-status">
+        {live && <ChartDecision bars={bars} tf={tf} old={!!error} />}
         {live?.asOf && <span className="ct-fresh" title={freshTitle}>
           {live.lastBarAt ? <span>Last candle <b>{new Date(`${live.lastBarAt}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</b>{live.provenance?.lastBarFromQuote ? ' (from quote)' : ''}</span> : null}
           {live.provenance?.source && <span>{live.provenance.source}</span>}

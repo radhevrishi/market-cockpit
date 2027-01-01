@@ -1,4 +1,7 @@
 'use client';
+import { DecisionStrip } from '@/components/research/DecisionStrip';
+import { useResearchRefresh } from '@/components/research/useResearchRefresh';
+import { industryFocus } from '@/lib/research-decisions';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { radarSelection } from '@/lib/change-investigation';
 import { useAskScope } from '@/components/useAskScope';
@@ -231,10 +234,13 @@ export default function InflectionRadarPage() {
   const load = async (force = false, m = market) => {
     const version = ++request.current;
     setBusy(true); setErr(null);
-    try { const j = await fetch(`/api/v1/inflection-radar?market=${m}${force ? '&force=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(150_000) }).then((r) => r.json()); if (!j?.ok) throw new Error(j?.error || 'failed'); if (j.market !== m) throw new Error('Market mismatch'); if (version === request.current) setD(j); }
+    try { const j = await fetch(`/api/v1/inflection-radar?market=${m}${force ? '&force=1' : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(150_000) }).then((r) => r.json()); if (!j?.ok) throw new Error(j?.error || 'failed'); if (j.market !== m) throw new Error('Market mismatch');
+      if(!Array.isArray(j.industries)||!j.industries.every((x:RadarIndustry)=>Array.isArray(x?.companies)&&Array.isArray(x.signals)&&x.signals.every(sig=>typeof sig?.headline==='string'&&typeof sig.at==='string'))) throw new Error('Incomplete news response');
+       if (version === request.current) setD(j); }
     catch (e: any) { if (version === request.current) setErr(String(e?.message || e)); } finally { if (version === request.current) setBusy(false); }
   };
-  useEffect(() => { setD(null); setOpen(null); void load(false, market); }, [market]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setD(null); setOpen(null); void load(false, market); return ()=>{++request.current;}; }, [market]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useResearchRefresh('industry:'+market,()=>void load(),!!err,busy,15*60_000);
   const active = d?.industries.filter((x) => x.signals.length > 0) ?? [];
   const quiet = d?.industries.filter((x) => x.signals.length === 0) ?? [];
   const {mapped,visible,expanded} = radarSelection(d?.industries ?? [],smallOnly,showQuiet,open);
@@ -274,11 +280,14 @@ export default function InflectionRadarPage() {
         visible={visible}
         missing="unmapped" hidden="hidden by EMA, size or folded quiet industries" />}
       {!scope && <ListRecord market={market} ids={['infl']} />}
-      {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err}</div>}
+      {err && <div style={{ color: C.red, fontSize: 12.5, marginBottom: 10 }}>⚠ {err} {d?'Showing the previous feed. ':''}Retrying automatically.</div>}
       {!d && !err && <div style={{ fontSize: 13, color: C.mute, padding: 20 }}>Reading industry news…</div>}
 
       {d && (
         <>
+          <DecisionStrip title="Where to check demand" scope={active.length+' active industries · Review mapped suppliers against filings'}
+            cards={industryFocus(active,smallOnly).map(x=>({...x,onClick:()=>go(x.key)}))}
+            empty={active.length?'No mapped suppliers pass your size and trend filters.':'No industry signals in this window.'}/>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 }}>
             <Tile label="Industries watched" value={d.industries.length} sub={`${active.length} with a signal · ${quiet.length} quiet`} c={C.violet} />
             <Tile label="Strong (70+)" value={strong.length} sub={strong.length ? strong.map((x) => x.name).slice(0, 2).join(', ') : 'none yet — map and monitor'} c={C.blue} />

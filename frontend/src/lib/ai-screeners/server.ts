@@ -86,7 +86,11 @@ async function build(m: Mkt): Promise<AsMarket> {
   const ids = SCREENS.map((s) => s.id).filter((id) => id !== 'SD') as Array<Exclude<ScreenId, 'SD'>>;
   const lists = {} as AsMarket['lists'];
   const counts: Record<string, number> = { universe: out.length };
-  for (const id of ids) { lists[id] = rankFor(out, id, 60); counts[id] = out.filter((r) => r.res[id].pass).length; }
+  for (const id of ids) {
+    counts[id] = out.filter((r) => r.res[id].pass).length;
+    // Do not discard passing transformations before the personal EMA and rejection filters.
+    lists[id] = rankFor(out, id, id==='TI'?Math.max(60,counts[id]):60);
+  }
   const conv = convergence(out, 60);
   counts.convergence = out.filter((r) => r.passes.length >= 2).length;
   const index: Record<string, AsRow> = {};
@@ -181,7 +185,7 @@ export function explainAi(x: AsInput, screen: Exclude<ScreenId, 'SD'> | 'CV', li
   const uni: WhyStep = { label: 'Small or mid size, and traded enough', ok: !out, detail: `${out ? `${out}; ` : ''}market value ${showMoney(x.r.mc, x.m)}` };
   const row = runAll(x);
   if (!row) return decide(x.t, x.n, [uni], { listed: false });
-  const late = 'The list shows the best 60 and is worked out every 30 minutes.';
+  const late = screen==='TI'?'All passes are ranked first. Non-passes fill up to 60 places.':'The list shows the best 60 and is worked out every 30 minutes.';
   if (screen === 'CV') {
     const n = row.passes.length;
     return decide(x.t, x.n, [uni, { label: 'Passes 2 or more of the six buy screens', ok: n >= 2, detail: `passes ${n}` },
