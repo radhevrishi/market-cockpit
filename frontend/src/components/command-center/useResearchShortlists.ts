@@ -13,7 +13,7 @@ import type { TgBestRow } from '@/lib/transformational/board-filters';
 
 type RemoteId = Exclude<ShortlistId, 'technicals-best'>;
 type Result = { hits: ShortlistHit[]; error?: boolean; at?: string; /** why it is empty */ why?: string };
-const sourceIds: RemoteId[] = ['conviction-beats', 'special-situations', 'transformation-radar', 'transformational-gainers'];
+export const researchSourceIds: RemoteId[] = ['conviction-beats', 'special-situations', 'transformation-radar', 'transformational-gainers'];
 
 async function json(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal });
@@ -37,7 +37,7 @@ async function conviction(market: ScreenMarket): Promise<Result> {
   return { hits: uniqueShortlist([...kept].sort(byScore).map(e => ({ ticker: e.ticker, name: e.company, detail: e.tier, date: evidenceDate(market, e.filing_date) }))), error: true };
 }
 
-async function load(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Promise<Result> {
+export async function loadShortlist(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Promise<Result> {
   if (id === 'conviction-beats') return conviction(market);
   if (id === 'transformation-radar' && market !== 'IN') return { hits: [] };
   const path = id === 'special-situations' ? '/api/v1/special-situations/feed?view=command-center&market=' + market
@@ -59,12 +59,12 @@ async function load(id: RemoteId, market: ScreenMarket, signal: AbortSignal): Pr
 export function useResearchShortlists(market: ScreenMarket, active: string, recent: boolean) {
   const [results, setResults] = useState<Partial<Record<ScreenMarket, Partial<Record<RemoteId, Result>>>>>({});
   useEffect(() => {
-    const sources = sourceIds.filter(id => (recent || id === active) && (market === 'IN' || id !== 'transformation-radar'));
+    const sources = researchSourceIds.filter(id => (recent || id === active) && (market === 'IN' || id !== 'transformation-radar'));
     if (!sources.length) return;
     const stop = new AbortController();
     const refresh = () => {
       const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(90_000)]);
-      for (const source of sources) void load(source, market, signal).then(result => {
+      for (const source of sources) void loadShortlist(source, market, signal).then(result => {
         if (!stop.signal.aborted) setResults(old => ({ ...old, [market]: { ...old[market], [source]: result } }));
       }).catch(() => {
         if (!stop.signal.aborted) setResults(old => ({ ...old, [market]: { ...old[market], [source]: { hits: old[market]?.[source]?.hits ?? [], error: true } } }));

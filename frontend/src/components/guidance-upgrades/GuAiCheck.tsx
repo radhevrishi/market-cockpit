@@ -15,8 +15,11 @@ export function useGuAiCheck() {
   const [job, setJob] = useState<JobSt | null>(null);
   const [secs, setSecs] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
+  const [unavailable,setUnavailable]=useState(false);
   const load = useCallback(async () => {
-    const j: any = await fetch(URL_, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const j: any = await fetch(URL_, { cache: 'no-store',signal:AbortSignal.timeout(25000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if(!j?.ok||!Array.isArray(j.report?.results)){setUnavailable(true);return null;}
+    setUnavailable(false);
     if (j?.ok) { setReport(j.report); setJob(j.job); }
     return j;
   }, []);
@@ -30,7 +33,20 @@ export function useGuAiCheck() {
       if (st === 'done' || st === 'error') return;
     }
   }, [load]);
-  useEffect(() => { void load().then((j) => { if (j?.job?.state === 'running') void poll(j.job.startedAt); }); }, [load, poll]);
+  useEffect(() => {
+    let disposed=false;
+    const timer=setTimeout(()=>void load().then(j=>{
+      if(!disposed&&j?.job?.state==='running')void poll(j.job.startedAt);
+    }),0);
+    return ()=>{disposed=true;clearTimeout(timer);};
+  }, [load,poll]);
+  useEffect(()=>{
+    if(!unavailable||job?.state==='running')return;
+    const retry=()=>{if(!document.hidden)void load();};
+    const timer=setInterval(retry,60000);
+    document.addEventListener('visibilitychange',retry);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',retry);};
+  },[unavailable,job,load]);
   const run = useCallback(async (body: Record<string, unknown>) => {
     setMsg(null);
     const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -38,9 +54,9 @@ export function useGuAiCheck() {
     if (!r || !r.ok || !j?.ok) { setMsg(j?.error || (r?.status === 401 ? 'Log in to run the AI check.' : `Could not start (HTTP ${r?.status ?? '—'})`)); return; }
     setJob(j.job); await poll(j.job?.startedAt ?? null);
   }, [poll]);
-  const results = report?.results || [];
+  const results = useMemo(()=>report?.results??[],[report]);
   const evidence = useMemo(() => { const m = new Map<string, AiEvidence>(); for (const r of results) if (r.evidence) m.set(r.key, r.evidence); return m; }, [results]);
-  return { report, job, secs, msg, run, results, evidence, running: job?.state === 'running' };
+  return { report, unavailable, retry:load, job, secs, msg, run, results, evidence, running: job?.state === 'running' };
 }
 
 const DEC_COLOR: Record<string, string> = { ADD: R.green, NOT_FOCUS: R.dim, NOT_GUIDANCE: R.amber, NO_DOCUMENT: R.amber, CHECK: R.red };
@@ -56,7 +72,7 @@ export function GuAiCheckPanel({ ai, newTargets, evidenceTargets, market }: { ai
     return report.results.filter((r) => Date.parse(r.checkedAt) >= cut).sort((a, b) => (a.decision === 'ADD' ? -1 : 0) - (b.decision === 'ADD' ? -1 : 0) || b.checkedAt.localeCompare(a.checkedAt));
   }, [report, last]);
   const btn = (on: boolean, c: string): React.CSSProperties => ({ fontSize: 12.5, fontWeight: 800, padding: '5px 12px', borderRadius: 999, cursor: on ? 'pointer' : 'not-allowed', border: `1px solid ${c}`, background: tint(c, 10), color: c, opacity: on ? 1 : 0.5 });
-  const left = report ? Math.max(0, report.dailyCapUsd - report.spentToday) : null;
+  const left = report && Number.isFinite(report.dailyCapUsd) && Number.isFinite(report.spentToday) ? Math.max(0, report.dailyCapUsd - report.spentToday) : null;
   return (
     <div data-gu-ai-check style={{ border: `1px solid ${tint(R.violet, 50)}`, borderRadius: 8, padding: '8px 10px', display: 'grid', gap: 6, background: tint(R.violet, 4) }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -80,7 +96,7 @@ export function GuAiCheckPanel({ ai, newTargets, evidenceTargets, market }: { ai
       </div>
       {msg && <div style={{ fontSize: 12, color: R.red }}>{msg}</div>}
       {job?.state === 'error' && job.error && <div style={{ fontSize: 12, color: R.red }}>{job.error}</div>}
-      {last && !running && (
+      {last && Number.isFinite(last.spentUsd) && !running && (
         <div style={{ fontSize: 12, color: R.dim }}>
           Last run {new Date(last.at).toLocaleString()}: {last.checked} of {last.asked} read · <b style={{ color: last.added ? R.green : R.dim }}>{last.added} added</b> · ${last.spentUsd.toFixed(3)}
           {last.stoppedBy === 'budget' ? ' · stopped: the day\'s AI budget is used (resumes tomorrow, UTC)' : last.stoppedBy === 'time' ? ' · stopped: time limit — run again for the rest' : ''}

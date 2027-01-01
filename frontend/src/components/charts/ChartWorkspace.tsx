@@ -1393,7 +1393,7 @@ export default function ChartWorkspace() {
         {narrow && <button type="button" aria-label="Close the watchlist" tabIndex={-1} className={`ct-backdrop${drawer ? ' open' : ''}`} onClick={() => setDrawer(false)} />}
         <div className={`mc-charts-panel${narrow && drawer ? ' open' : ''}`} style={{ '--mc-watchlist-width': `${panelWidth}px` } as React.CSSProperties}
           {...(narrow ? { role: 'dialog', 'aria-label': 'Watchlist', inert: !drawer } : {})}>
-          <WatchlistPanel store={wlStore} update={wlUpdate} currentKey={drawingKey(market, ticker, exchange)} onPick={narrow ? pickAndClose : pickFromList} navOverride={reviewNav} loading={loading} prefetch={ready ? prefetchFor : undefined} />
+          <WatchlistPanel onScanOpen={()=>setReview(null)} store={wlStore} update={wlUpdate} currentKey={drawingKey(market, ticker, exchange)} onPick={narrow ? pickAndClose : pickFromList} navOverride={reviewNav} loading={loading} prefetch={ready ? prefetchFor : undefined} />
         </div>
       </>)}
       </div>

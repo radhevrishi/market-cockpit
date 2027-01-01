@@ -1,4 +1,5 @@
 'use client';
+import {focusCounts} from '@/lib/gu-focus-counts';
 import { FocusCoverage } from './FocusCoverage';
 import { useGuidanceLevels } from './GuidanceLevels';
 import { LevelMatch } from '@/components/SnapshotTrendFilter';
@@ -76,7 +77,7 @@ function GrowthEvidence({row:r}:{row:FocusRow}){
   const quote=r.aiQuote||r.growthWording;
   const calc=r.growthType==='DERIVED'||r.growthType==='IMPLIED'||r.growthTrust==='derived';
   return <div style={{minWidth:155,maxWidth:285,display:'grid',gap:3}}>
-    <b>{plainGuide(r.growth)}</b>
+    <b>{r.growthOpen?plainGuide(r.growth).replace(/\+(\d+(?:\.\d+)?)%\+/g, /more than|above|in excess of/i.test(quote||'')?'> $1%':'≥ $1%'):plainGuide(r.growth)}</b>
     <small style={{color:R.dim}}>{r.growthPeriod} · {calc?'Calculated':'Stated'}{r.growthOpen?' · lower bound':range?' · midpoint '+r.growthPct+'%':''}</small>
     {r.growthAmounts&&<small>{r.growthAmounts}</small>}
     {range&&r.growthLow!<30&&<small style={{color:R.amber}}>Low end below 30%</small>}
@@ -361,6 +362,21 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   const decOk = (r: FocusRow) => !decFilter || decs.get(r.key)?.decision === decFilter;
   const raisedSorted = (sortA === 'mb' ? byMb(raisedAll) : sortA === 'conv' ? byConv(raisedAll) : sortA === 'score' ? bySky(raisedAll, scores) : sortA === 'opp' ? byOpp(raisedAll, opps) : sortA === 'new' || sortA === 'old' ? sortByReported(raisedAll, (r) => r.raiseDate, sortA) : lastIfRewarded(raisedAll)).filter(decOk).filter(mbOk).filter(safeOk).filter(matches);
   const growthSorted = (sortB === 'mb' ? byMb(growthAll) : sortB === 'conv' ? byConv(growthAll) : sortB === 'score' ? bySky(growthAll, scores) : sortB === 'opp' ? byOpp(growthAll, opps) : sortB === 'new' || sortB === 'old' ? sortByReported(growthAll, (r) => r.growthDate, sortB) : lastIfRewarded(growthAll)).filter(decOk).filter(mbOk).filter(safeOk).filter(matches);
+  const priceOk=(r:FocusRow)=>priceEligible(levels,r.market,r.ticker);
+  const counts=focusCounts(everyone,mk,priceOk,smid,raisedSorted,growthSorted,r=>{
+    if(!priceOk(r))return levels.explain(r.market,r.ticker||'');
+    if(!matches(r))return 'Outside search';
+    if(majorOnly&&r.raised&&r.smallRaise&&!r.growth)return 'Smaller revision hidden';
+    if(!safeOk(r))return 'Forensic filter';
+    if(!bundles.get(r.key))return skyLoading?'Checking scores':'Required score unavailable';
+    if(!decOk(r))return 'Decision filter';
+    return 'Score filter';
+  });
+  const marketsNeeded=mk==='ALL'?['IN','US'] as const:[mk];
+  const failedBoards=marketsNeeded.filter(m=>board.err[m]);
+  const loadingSources=!data&&uni.state==='loading'||!aic.report&&!aic.unavailable||
+    marketsNeeded.some(m=>!board.err[m]&&!board.packs.some(p=>p.market===m));
+  const resetList=()=>{setSafe(false);setQuery('');setMajorOnly(false);setMbMin(0);setSkyMin(0);setDecFilter(null);setHorizon('ALL');};
   const fvCell = (r: FocusRow) => <FvCells fv={fvs.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} td={td} />;
   const raisedRows = allA ? raisedSorted : raisedSorted.slice(0, FOCUS_STEP);
   const growthRows = allB ? growthSorted : growthSorted.slice(0, FOCUS_STEP);
@@ -423,7 +439,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
       <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 16 }}>🎯 Focus list — the companies to look at first</b>
         <span style={{ fontSize: 12.5, color: R.dim }}>
-          {levels.loading ? priceState : all.length || data ? `${top} with both a guidance raise and 30%+ growth guided · ${inMk.length} eligible names · ${raisedSorted.length + growthSorted.length} in these tables` : 'Loading…'}
+          {priceState || loadingSources ? priceState||'Checking guidance sources…' : all.length || data ? `${top} with both a guidance raise and 30%+ growth guided · ${inMk.length} eligible names · ${raisedSorted.length + growthSorted.length} in these tables` : 'Loading…'}
         </span>
         <span role="group" aria-label="Market" style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" style={pillStyle(smid, R.amber)} aria-pressed={smid} onClick={() => setSmid((v) => !v)}
@@ -437,6 +453,21 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
           ))}
         </span>
       </div>
+      {!!failedBoards.length&&<div role="alert">Raise data may be incomplete for {failedBoards.join(' and ')}. <button type="button" onClick={()=>void board.read(true)}>Retry raises</button></div>}
+      {aic.unavailable&&<div role="alert">Stored guidance checks could not refresh. {aic.report?'Showing earlier checks.':'Some companies may be missing.'} <button type="button" onClick={()=>void aic.retry()}>Retry checks</button></div>}
+      {!priceState&&!loadingSources&&<details data-focus-counts key={term?'search':'all'} open={term&&counts.hidden.some(h=>matches(h.row))?true:undefined} style={{fontSize:12.5,color:R.dim}}>
+        <summary style={{cursor:'pointer',color:R.cyan}}>All Focus candidates · {counts.total} before filters · {counts.afterPrice} after price · {counts.afterSize} after size · {counts.matching} shown</summary>
+        <div style={{display:'grid',gap:5,paddingBlock:6}}>
+          <span>One company per row across A and B for the selected growth horizon. A company with both signals counts once. Evidence under review is separate.</span>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+            {smid&&counts.afterSize!==counts.afterPrice&&<button type="button" onClick={()=>setSmid(false)}>Include large caps</button>}
+            {levels.active&&counts.total!==counts.afterPrice&&<button type="button" onClick={()=>levels.setEnabled(false)}>Clear price filter across Guidance</button>}
+            {(counts.matching!==counts.afterSize||horizon!=='ALL')&&<button type="button" onClick={resetList}>Reset list filters</button>}
+          </div>
+          {counts.hidden.filter(h=>matches(h.row)).map(({row:r,reason,gate})=><span key={r.key}><b>{r.market} · {r.ticker||r.company}</b> · {gate==='price'?'Price filter · ':''}{reason}
+            {r.growthSourceUrl&&/^https?:/.test(r.growthSourceUrl)&&<> · <a href={r.growthSourceUrl} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Source ↗</a></>}</span>)}
+        </div>
+      </details>}
       <div role="group" aria-label="Find a company in Focus" style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',fontSize:12}}>
         <input type="search" aria-label="Search Focus" placeholder="Company or symbol" value={query} onChange={e=>setQuery(e.target.value)}
           style={{padding:7,borderRadius:6,border:'1px solid '+R.border,color:R.text,background:'transparent',maxWidth:'100%'}}/>
@@ -452,13 +483,14 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
       </div>
       {(() => {
         const held = (data?.summary?.highGrowthGroups?.scopeHeld??[]).map(h=>({...h,label:h.text}));
-        const checks=aic.results.filter(x=>x.decision==='CHECK' && x.quoteFound && x.growthLow!=null && x.growthLow>=30)
+        const checks=aic.results.filter(x=>x.decision==='CHECK' && x.quoteFound && x.growthLow!=null && (x.growthLow+(x.growthHigh??x.growthLow))/2>=30)
           .map(x=>({...x,label:x.period||'Growth',url:x.doc?.url}));
-        const rows=[...held,...checks].filter(h=>(mk==='ALL'||h.market===mk)&&priceEligible(levels,h.market,h.ticker)&&
+        const unique=new Map([...checks,...held].map(h=>[[h.market,h.ticker||h.company,h.reason].join('|'),h]));
+        const rows=[...unique.values()].filter(h=>(mk==='ALL'||h.market===mk)&&priceEligible(levels,h.market,h.ticker)&&
           (!term||[h.company,h.ticker].join(' ').toUpperCase().includes(term)));
         if(!rows.length)return null;
         return <details key={term} open={term?true:undefined} style={{color:R.dim,fontSize:12.5}}>
-          <summary style={{cursor:'pointer',color:R.amber}}>Excluded growth claims · {rows.length}</summary>
+          <summary style={{cursor:'pointer',color:R.amber}}>Excluded growth claims · {new Set(rows.map(r=>r.market+':'+(r.ticker||r.company))).size} companies · {rows.length} reasons</summary>
           {rows.map((h,i)=><div key={i} style={{marginTop:6}}><b>{h.ticker||cleanCompany(h.company)}</b> · {h.label} · {h.reason}
             {h.url&&/^https?:/.test(h.url)&&<> · <a href={h.url} target="_blank" rel="noreferrer" style={{color:R.cyan}}>Source ↗</a></>}</div>)}
         </details>;

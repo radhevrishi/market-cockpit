@@ -64,7 +64,7 @@ const industry=(p:Point)=> {
   return match(p.raw??'')||match(evidence(p));
 };
 const expansion=(s:string)=>/\b(?:bps?|basis points?|margin (?:expansion|improvement)|(?:expand|improv)\w* (?:the |our )?(?:\w+ )?margins? by)\b/i.test(s);
-function transaction(s:string) {
+export function transaction(s:string) {
   const ex=/\b(?:pre[- ]merger|(?:excluding|without|ex[- ]|before)\s*(?:the )?(?:merger|acquisition)s?)\b/i.test(s);
   const inc=/\b(?:post[- ]merger|(?:including|after|inclusive of) (?:the )?(?:merger|acquisition)s?|(?:merger|acquisition)[- ]inclusive)\b/i.test(s);
   return inc&&ex?'mixed':inc?'inclusive':ex?'excluding':'';

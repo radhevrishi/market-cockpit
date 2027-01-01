@@ -7,6 +7,7 @@
 // Now each ticker carries its own save time; per ticker the newer save wins, a cleared ticker is remembered as a tombstone.
 import { sanitizeDrawings, type SavedDrawing } from './chart-math';
 import { CHART_LAYOUTS_KEY, mergeLayoutStores } from './chart-layouts';
+import { FAVORITE_KEYS, mergeStars } from './command-center/screen-favorites';
 import { CHART_WATCHLISTS_KEY } from './chart-watchlist';
 import { mergeWatchlistStores, mergeWatchlistStoresDetailed, describeLost } from './chart-watchlist-merge';
 
@@ -80,6 +81,8 @@ function safeParse(s: string): unknown { try { return JSON.parse(s); } catch { r
 /** Keys whose two copies are merged instead of one replacing the other (used by the vault sync). Both values are the parsed
  *  JSON; the result is the merged value to keep on both sides. */
 export const VAULT_MERGERS: Record<string, (local: unknown, server: unknown, base?: unknown) => unknown> = {
+  [FAVORITE_KEYS[0]]: mergeStars,
+  [FAVORITE_KEYS[1]]: mergeStars,
   [CHART_DRAWINGS_KEY]: (l, s) => mergeDrawingStores(l, s),
   [CHART_LAYOUTS_KEY]: (l, s) => mergeLayoutStores(l, s),
   // zzz1074 — three-way: needs the copy this device last synced (VAULT_BASE_KEYS), so a deletion is not undone by the merge
@@ -92,4 +95,4 @@ export function vaultMergeLost(key: string, local: unknown, server: unknown, bas
   return r.lost.length ? describeLost(r.lost) : null;
 }
 /** zzz1074 — merged keys whose merge needs the last synced copy ("base"); the vault keeps it in mc:vault:base:<key>. */
-export const VAULT_BASE_KEYS: ReadonlySet<string> = new Set([CHART_WATCHLISTS_KEY]);
+export const VAULT_BASE_KEYS: ReadonlySet<string> = new Set([CHART_WATCHLISTS_KEY,...FAVORITE_KEYS]);

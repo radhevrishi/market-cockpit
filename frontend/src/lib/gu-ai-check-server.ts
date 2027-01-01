@@ -21,8 +21,12 @@ const KIND_WORD: Record<string, string> = { TRANSCRIPT: 'Earnings call transcrip
 const normName = (s: string) => s.toLowerCase().replace(/\b(limited|ltd|inc|corp|corporation|plc|the|india)\b/g, '').replace(/[^a-z0-9]+/g, '');
 
 export async function loadAiCheck(): Promise<AiCheckStore | null> {
-  const { kvGet } = await import('./kv');
-  return kvGet<AiCheckStore>(AI_CHECK_KEY).catch(() => null);
+  const { kvGetStrict } = await import('./kv');
+  const stored=await kvGetStrict<AiCheckStore>(AI_CHECK_KEY);
+  if(stored!==null && (stored.v!==1||!stored.results||typeof stored.results!=='object'||Array.isArray(stored.results)||
+    Object.entries(stored.results).some(([k,r])=>!r||r.key!==k||typeof r.checkedAt!=='string')))
+    throw Error('The saved guidance checks could not be verified.');
+  return stored;
 }
 
 /** The India figures: the Sky Gold reader's cached screener.in facts, else one page read now (which also gives the concall links). */
@@ -126,7 +130,7 @@ export interface AiCheckRunOut { ok: boolean; error?: string; checked: number; a
 
 /** One run over up to 12 companies. */
 export async function runAiCheck(targets: AiCheckTarget[], mode: AiCheckMode, opts: { deadlineMs?: number } = {}): Promise<AiCheckRunOut> {
-  const { kvGet, kvSet, kvIncrByFloat } = await import('./kv');
+  const { kvGetStrict, kvSetDurable, kvIncrByFloat } = await import('./kv');
   const { anthropicMessages, modelConfigured, costOf } = await import('./anthropic-meter');
   const { fenceDoc } = await import('./ai-fence');
   if (!modelConfigured()) return { ok: false, error: 'No AI model key is set on the server.', checked: 0, added: 0, spentUsd: 0, results: [] };
@@ -138,7 +142,8 @@ export async function runAiCheck(targets: AiCheckTarget[], mode: AiCheckMode, op
   const snap = await (async () => { try { const { getSnapshot } = await import('./screener/snapshot-cache'); const out: Record<string, Map<string, any>> = {}; for (const m of ['IN', 'US'] as const) { const s: any = await getSnapshot(m).catch(() => null); out[m] = new Map((s?.rows || []).map((r: any) => [String(r.t).toUpperCase(), r])); } return out; } catch { return { IN: new Map(), US: new Map() } as Record<string, Map<string, any>>; } })();
   for (const t0x of list) {
     if (Date.now() - t0 > deadline) { stoppedBy = 'time'; break; }
-    const spentToday = Number(await kvGet<number | string>(aiCheckDayKey()).catch(() => 0)) || 0;
+    const spentToday=Number(await kvGetStrict<number|string>(aiCheckDayKey()).catch(()=>Infinity));
+    if(!Number.isFinite(spentToday)){stoppedBy='budget';break;}
     if (spentToday >= cap) { stoppedBy = 'budget'; break; }
     // a typed name: resolve the symbol from the stock screener (exact symbol, else the company name)
     let t = { ...t0x };
@@ -173,8 +178,13 @@ export async function runAiCheck(targets: AiCheckTarget[], mode: AiCheckMode, op
     }
   }
   if (results.length) {
-    const prev = await loadAiCheck();
-    await kvSet(AI_CHECK_KEY, mergeStore(prev, results, new Date()), 120 * 86_400).catch(() => null);
+    try {
+      const prev=await loadAiCheck();
+      // Keep the bounded ledger. Each forecast expires by its own fiscal period.
+      await kvSetDurable(AI_CHECK_KEY,mergeStore(prev,results,new Date()));
+    } catch {
+      return {ok:false,checked:results.length,added:0,spentUsd:spent,results,error:'Could not confirm the save. Refresh the stored guidance checks before retrying.'};
+    }
   }
   const added = results.filter((r) => r.decision === 'ADD').length;
   return { ok: true, checked: results.length, added, spentUsd: Math.round(spent * 1e4) / 1e4, stoppedBy, results };

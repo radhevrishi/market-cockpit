@@ -1,5 +1,6 @@
 // The same scope supplies the board, counters, pagination and CSV. Dates are
 // inclusive calendar dates, never rolling 24-hour intervals.
+import { disclosureKey } from './identity';
 import { guidedRate, displayGrowth, growthEvidence } from './growth-display';
 import { marketDate } from '../exchange-calendar';
 import { BENCH } from './config';
@@ -78,7 +79,7 @@ export function matchesKind(r:GbRow,k:GbFilter['kind']) {
     case 'ALL':return true;
   }
 }
-export const recordKey=(r:GbRow)=>JSON.stringify([r.m,r.t,r.d,r.id]);
+export const recordKey=disclosureKey;
 export const companyCount=(rows:readonly GbRow[])=>new Set(rows.map(keyOf)).size;
 function documentLink(value?:string|null){
   if(!value||!/^https?:\/\//i.test(value))return null;

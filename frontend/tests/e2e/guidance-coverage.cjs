@@ -54,6 +54,7 @@ async function run(){
   try{
     for(const width of [360,1366]){
       const p=await browser.newPage({viewport:{width,height:900}});
+      await p.clock.setFixedTime(new Date('2027-01-02T03:00:00Z'));
       const errors=[];
       p.on('pageerror',e=>errors.push(e.message));
       p.setDefaultTimeout(4000);

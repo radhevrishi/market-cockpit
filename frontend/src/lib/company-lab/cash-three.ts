@@ -37,7 +37,7 @@ function conversion(years:CashYear[],basis:string,unit:string,now:number,reason?
 
 const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 type Table={headers:string[];rows:Record<string,(number|null)[]>};
-function annualColumns(table:Table|undefined,metric:string,scope:string){
+export function annualColumns(table:Table|undefined,metric:string,scope:string){
   if(!Array.isArray(table?.headers)||!table?.rows)return;
   const keys=Object.keys(table.rows).filter(k=>k.replace(/\s+/g,' ').trim().toLowerCase()===metric);
   const values=table.rows[keys[0]];

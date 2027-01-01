@@ -10,6 +10,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium'});
 try{for(const width of [390,1366]){
 const p=await browser.newPage({viewport:{width,height:960}});p.setDefaultTimeout(7500);
+await p.clock.setFixedTime(new Date('2027-01-02T03:00:00Z'));
 const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log(String(e.stack).slice(0,320))});
 const html='<meta charset=utf-8><style>body{margin:0;padding:12px;font:14px Arial;--mc-bg-1:#fff;--mc-bg-2:#f6f7fa;--mc-bg-4:#ddd;--mc-text-1:#132537;--mc-text-2:#556778;--mc-text-3:#708090;--mc-cyan:#065db4;--mc-bullish:#086849;}*{box-sizing:border-box}</style><main class=gu-page></main>';
 const stamp='2027-01-01T12:00:00Z',priceCalls=[];
@@ -23,8 +24,9 @@ const u=new URL(r.request().url()),market=u.searchParams.get('market')?.toUpperC
 if(!u.pathname.includes('/api/'))return r.fulfill({contentType:'text/html',body:html});
 if(u.pathname.endsWith('/results-trend')){
 priceCalls.push(market);await new Promise(r=>setTimeout(r,150));
-return r.fulfill({json:{market,at:stamp,session:'2027-01-01',levels:market==='IN'?[['ONE',101,100,null,109],['TWO',100,100,null,null],['NEW',100,null,99,null]]:[['ONE',10,20,null,null],['IPO',30,50,null,25]]}});
+return r.fulfill({json:{market,at:stamp,session:market==='IN'?'2027-01-01':'2026-12-31',levels:market==='IN'?[['ONE',101,100,null,109],['TWO',100,100,null,null],['NEW',100,null,99,null]]:[['ONE',10,20,null,null],['IPO',30,50,null,25]]}});
 }
+if(u.pathname.endsWith('/guidance-ai-check'))return r.fulfill({json:{ok:true,report:{results:[]},job:{state:'idle'}}});
 if(u.pathname.endsWith('/guidance-universe'))return r.fulfill({json:{ok:true,builtAt:stamp,records,summary:{india:{},usa:{},all:{},highGrowthGroups},inactive:annual,excluded:annual}});
 if(u.pathname.endsWith('/guidance-board'))return r.fulfill({json:{ok:true,market,builtAt:stamp,sourceAt:stamp,from:'2026-10-01',rows:[],study:[],parts:[],all:{up:0,down:0},tide:[],notes:[],checks:{rejected:[],repeats:0}}});
 return r.fulfill({json:{ok:true,rows:[],items:[],data:[]}});
@@ -38,6 +40,10 @@ for(const x of [browserPanel,summary,focus]){const txt=await x.innerText();asser
 assert.deepEqual(priceCalls.sort(),['IN','US']);
 await focus.getByText(/Why these companies/).click();
 await focus.getByRole('button',{name:/^India /}).click();
+const summaryCounts=focus.locator('[data-focus-counts] summary');
+assert.match(await summaryCounts.innerText(),/3 before filters · 2 after price · 2 after size · 2 shown/);
+await focus.getByRole('searchbox',{name:'Search Focus'}).fill('TWO');
+assert.match(await focus.locator('[data-focus-counts]').innerText(),/TWO · Price filter.*Close 100 · 200 EMA 100/);
 await focus.getByRole('searchbox',{name:'Search Focus'}).fill('NEW');
 assert.equal(await focus.locator('tr[data-focus-symbol]').count(),1);
 assert.match(await focus.locator('[data-focus-coverage]').innerText(),/Score coverage · 1 compan/);

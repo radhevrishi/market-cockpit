@@ -32,6 +32,7 @@ import { absentAnswer, chooseAnswer, decide, findCompany, type WhyAnswer, type W
 import { ccSteps, stretchStep, underStep, switchSteps } from '@/lib/command-center/why-cc';
 import { explainRow } from '@/lib/screener/research';
 import { ChartCell, MULTICHART_CSS } from '@/components/charts/MultiChart';
+import {ScanContext} from './ScanContext';
 import WatchlistPanel, { AddToWatchlist, useWatchlistStore } from '@/components/charts/WatchlistPanel';
 import { itemKey, activeList, addItem, findItem, updateList } from '@/lib/chart-watchlist';
 import { reviewId, REVIEW_COLORS, REVIEW_FLAGS, reviewMatches, flagForKey, shortcutAllowed, type ReviewFilter } from '@/lib/command-center/review';
@@ -63,6 +64,7 @@ import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-ce
 const PORTFOLIO_ID = 'my-portfolio';
 import { useCompanyFullscreen } from './useCompanyFullscreen';
 import { ChartFigures } from './ChartFigures';
+import { matchReportedCash, type IndiaChartInputs } from '@/lib/company-lab/chart-india';
 import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
@@ -780,6 +782,24 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
       setSym(row ? pickListing(row.t) : null);
     } else if (!sym && row) setSym(pickListing(row.t));
   }, [sym, sorted, m, ibdLeaders, ibdReference, marketRowsByTicker, ipoScreen, pickListing]);
+  // The open screen owns its list, including its source, search and late-filing controls.
+  // Never run a second, less filtered scan while its inputs are loading.
+  const scanPending=!!(levels.loading||(showTrend&&gate.enabled&&!gate.data)||
+    (shortlist&&(technicalShortlist?techList?.market!==m:!shortlistResult))||
+    (portfolio&&!review.bookAt&&!review.bookError)||(hidden&&!strength.data&&!strength.error)||
+    (aiSetups&&!aiRead)||(newSetups&&(researchLoading||!aiRead||(!newRead&&!setupError))));
+  const scanIssue=ipoScreen&&ipoScan&&ipoScan.checked<ipoScan.total?'IPO history verified for '+ipoScan.checked+' of '+ipoScan.total:
+    hidden&&(strength.error||strength.stale)?'Hidden Strength may be out of date':
+    technicalShortlist&&techList?.error?'Technicals unavailable':
+    shortlistResult?.error?'Latest shortlist unavailable':
+    portfolio&&review.bookError?'Portfolio refresh unavailable':
+    ibdLeaders&&!ibdWeekly?'Weekly ranking unavailable':
+    newSetups&&(setupError||Object.values(researchLists??{}).some(s=>s.error))?'Some dated sources are unavailable':
+    (newSetups||aiSetups)&&aiRead?.unavailable.length?'Some AI sources are unavailable':undefined;
+  const scanContext=useMemo(()=>({layout:L,rows,waiting:!rows&&!err,builtAt:snap?.m===m?snap.builtAt:null,above200:sharedGate.enabled,
+    bothEMA:localEma,salesOnly:localSales,useLevels,live:freshQuotes,refresh:()=>setSnapshotRetry(n=>n+1),
+    active:rows&&!selection&&!err&&!commoditiesMode&&!(ibdLeaders&&ibdReference)?{id:L.screen,rows:sorted,error:scanIssue,pending:scanPending}:undefined}),
+    [L,rows,err,snap,m,sharedGate.enabled,localEma,localSales,useLevels,freshQuotes,selection,commoditiesMode,ibdLeaders,ibdReference,sorted,scanIssue,scanPending]);
   const whyScope = useMemo(() => JSON.stringify([emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted.map(r => r.t).sort().join()]),
     [emaOnly,salesOnly,L.screen, L.smallMid, L.liquidOnly, otherSource, aiSource, reviewFilter, minBuy, techOnly, topGroups, bothStrong, noDanger, otherSearch, sorted]);
   // zzz1415 — why one company is not on the screen now, from the same rows, switches and filters the list uses
@@ -935,12 +955,30 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     const ctl = new AbortController();
     fetch(`/api/v1/company-lab?market=${labMarket}&tickers=${encodeURIComponent(labTicker)}&strict=1`, { signal: ctl.signal })
       .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
-      .then(j => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: j?.cards?.[0]?.ok ? j.cards[0] : false })); })
+      .then(j => {
+        // Company Lab can suggest close spellings or move a name to another market.
+        // Never attach that alternate issuer's figures to the selected chart.
+        const card = j?.cards?.[0];
+        if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: card?.ok && card.market === labMarket && card.ticker === labTicker ? card : false }));
+      })
       .catch(() => { if (!ctl.signal.aborted) setLab(x => ({ ...x, [labKey]: false })); });
     return () => ctl.abort();
   }, [detailsOpen, labKey, labMarket, labTicker, labCached]);
   const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
-  const filingCached = labCached || chartFilings[labKey];
+  const [checkedCash,setCheckedCash]=useState<Record<string,IndiaChartInputs>>({});
+  const initialFiling=labCached || chartFilings[labKey];
+  const checked=checkedCash[labKey];
+  const filingCached=useMemo(()=>initialFiling?.indiaChart?.checkCash&&checked?
+    {...initialFiling,indiaChart:matchReportedCash(initialFiling.indiaChart,checked)}:initialFiling,[initialFiling,checked]);
+  const checkRule=useCallback(async()=>{
+    if(!labTicker||labMarket!=='IN')return;
+    const url='/api/v1/command-center/chart-fundamentals?market=IN&cashLine=1&ticker='+encodeURIComponent(labTicker);
+    const res=await fetch(url);
+    if(!res.ok)return;
+    const reply=await res.json();
+    if(reply.ok&&reply.ticker===labTicker&&reply.market===labMarket&&reply.figures?.indiaChart?.fcf)
+      setCheckedCash(prev=>({...prev,[labKey]:reply.figures.indiaChart}));
+  },[labTicker,labMarket,labKey]);
   useEffect(() => {
     if (!labMarket || !labTicker || commoditySpec(labTicker) || filingCached !== undefined) return;
     const ctl = new AbortController();
@@ -954,10 +992,10 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     }, 350);
     return () => { clearTimeout(timer); ctl.abort(); };
   }, [labKey, labMarket, labTicker, filingCached]);
-  const stats0 = detailsOpen && liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now) : null;
-  const stats = stats0 ? fillFromLab(stats0, lab[labKey], ctx.now) : null;
+  const stats0 = detailsOpen && liveRow ? keyStats(liveRow, m, rsOf(liveRow), ctx.now, filingCached) : null;
+  const stats = stats0 ? fillFromLab(stats0, lab[labKey]) : null;
   const labLoading = !!sym && lab[labKey] === undefined;
-  const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached), [symRow, filingCached]);
+  const fundamentals = useMemo(() => chartFundamentals(symRow, filingCached, labMarket ?? m, ctx.now), [symRow, filingCached, labMarket, m, ctx.now]);
   const dayChange = dayChangeStat(symRow, sym && sym.m === m && sym.x!=='BSE' ? liveNow?.q[`${m}:${sym.t}`] : null, m, ctx.now);
   const rejectSelected = () => {
     if (!sym || !selectedRecord) return;
@@ -1419,7 +1457,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
             </ReviewBoundary>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
+          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} onCheckRule={filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
@@ -1486,8 +1524,17 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
         {L.showList && <>
           <div className="mc-cc-split" role="separator" aria-orientation="vertical" aria-label="Resize watchlist" onPointerDown={drag('r')} />
           <section className="mc-cc-pane mc-charts-panel" aria-label="Watchlist">
-            <WatchlistPanel store={wl} update={wlUpdate} currentKey={sym ? itemKey({ m: sym.m, t: sym.t, x: sym.x }) : ''}
-              onPick={(mm, t, x) => setSym({ t, m: mm, ...(x === 'BSE' || x === 'NSE' ? { x } : {}) })} />
+            <ScanContext.Provider value={scanContext}>
+              <WatchlistPanel store={wl} update={wlUpdate} currentKey={sym ? itemKey({ m: sym.m, t: sym.t, x: sym.x }) : ''}
+                onPick={(mm,t,x)=>{
+                  // Never relabel a stock from another source as an IPO or hidden-strength match.
+                  if(commoditiesMode||((ipoScreen||hidden)&&(mm!==m||x==='BSE'||!sorted.some(r=>r.t===t)))){
+                    window.open('/charts?'+new URLSearchParams({m:mm,t,...(x?{x}:{})}),'_blank','noopener');
+                    return;
+                  }
+                  setSym({t,m:mm,...(x==='BSE'||x==='NSE'?{x}:{})});
+                }}/>
+            </ScanContext.Provider>
           </section>
         </>}
       </div>
@@ -1583,7 +1630,8 @@ const CC_CSS = `
 .mc-cc-cash-detail tbody th { font-weight: normal; }
 .mc-cc-cash-detail tfoot { border-top: 1px solid var(--mc-border-3); font-weight: 600; }
 @media (max-width: 640px) {
-  .mc-cc-chart-fund .mc-cc-cash-pair { flex-basis: 100%; min-height: 36px; align-items: center; }
+  .mc-cc-chart-fund .mc-cc-cash-pair { min-height: 36px; align-items: center; }
+  .mc-cc-chart-fund .mc-cc-cash-pair:not(.mc-cc-quality) { flex-basis: 100%; }
 }
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; flex-shrink: 0; }
@@ -1644,30 +1692,22 @@ const CC_CSS = `
 
 // zzz1326 — trade plan line under the buy score: buy point, stop, risk, size at 1% account risk, results warning, alerts + links
 // zzz1327 — fill "—" fundamentals from the Company Lab card (company filings); filled cells say where the figure came from
-function fillFromLab(stats: ReturnType<typeof keyStats>, card: any, now: Date): ReturnType<typeof keyStats> {
+function fillFromLab(stats: ReturnType<typeof keyStats>, card: any): ReturnType<typeof keyStats> {
   if (!card) return stats;
   const q = card.quarter || {}, ex = card.extras || {};
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const p0 = (v: number) => `${v.toFixed(0)}%`;
-  const end = typeof q.r40?.fcfEnd === 'string' ? Date.parse(q.r40.fcfEnd) : NaN;
-  const fresh = Number.isFinite(end) && end <= now.getTime() && now.getTime() - end <= 456 * 86_400_000;
-  const fcfBlank = stats.find(x=>x.k==='FCF margin')?.v==='—';
   const fills: Record<string, { v: string; tip: string } | null> = {
-    'FCF margin': fresh && n(q.r40?.fcfMargin) != null ? { v: p0(q.r40.fcfMargin), tip: `FCF margin, ${q.r40.fcfFrom}` } : null,
-    'Rule of 40': fresh && fcfBlank && n(q.r40?.value) != null ? { v: q.r40.value.toFixed(0), tip: `Revenue growth ${q.r40.revYoY}% + FCF margin ${q.r40.fcfMargin}% (${q.r40.fcfFrom})` } : null,
     'Gross margin': n(q.gm?.now) != null ? { v: p0(q.gm.now), tip: `Gross margin, quarter ${q.gm.label}` } : null,
     'OPM': n(q.om?.now) != null ? { v: p0(q.om.now), tip: `Operating margin, quarter ${q.om.label}` } : null,
-    'ROCE': n(ex.roce) != null ? { v: p0(ex.roce), tip: 'Return on capital employed' } : null,
-    'ROE': n(ex.roe) != null ? { v: p0(ex.roe), tip: 'Return on equity' } : null,
     'P/E': n(ex.pe) != null ? { v: ex.pe.toFixed(0), tip: 'Price ÷ last 4 quarters\' earnings' } : null,
     'P/S': n(ex.ps) != null ? { v: ex.ps.toFixed(1), tip: 'Price ÷ last 4 quarters\' sales' } : null,
-    'Debt / equity': n(q.de?.value) != null ? { v: q.de.value.toFixed(2), tip: q.de.text || 'Debt ÷ equity' } : null,
   };
   return stats.map((x) => {
-    if (x.g !== 'fund' || x.v !== '—') return x;
+    if (x.g !== 'fund' || x.v !== '—' || ['FCF margin','Rule of 40','ROE','ROCE','Debt / equity'].includes(x.k)) return x;
     const f = fills[x.k];
     if (f) return { ...x, v: f.v, tip: `${f.tip} — from the company's filings`, tone: undefined };
-    const why = x.k === 'FCF margin' || x.k === 'Rule of 40' ? (q.r40?.fcfFrom && q.r40.fcfFrom.startsWith('not known') ? q.r40.fcfFrom : 'cash flow or capex not in the filings we read') : 'not in the filings we read';
+    const why = 'not in the filings we read';
     return { ...x, tip: `${x.tip?.replace(/ — not in our data for this company$/, '') || x.k} — ${why}` };
   });
 }

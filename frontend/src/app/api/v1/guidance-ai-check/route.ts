@@ -14,7 +14,8 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 const LAST_KEY = 'gu-ai-check:v1:last-run';
 
 export async function GET() {
-  const [store, job, last, spent] = await Promise.all([loadAiCheck(), jobState(AI_CHECK_JOB), kvGet<any>(LAST_KEY).catch(() => null), kvGet<number | string>(aiCheckDayKey()).catch(() => 0)]);
+  const [store, job, last, spent] = await Promise.all([loadAiCheck().catch(()=>undefined), jobState(AI_CHECK_JOB), kvGet<any>(LAST_KEY).catch(() => null), kvGet<number | string>(aiCheckDayKey()).catch(() => 0)]);
+  if(store===undefined)return NextResponse.json({ok:false,error:'Stored guidance checks temporarily unavailable.'},{status:503,headers:NO_STORE});
   const now=new Date();
   return NextResponse.json({ ok: true, report: { results: Object.values(store?.results || {}).map(r=>checkedFocusResult(r,now)), updatedAt: store?.updatedAt ?? null, last, spentToday: Number(spent) || 0, dailyCapUsd: aiCheckDailyCapUsd() }, job }, { headers: NO_STORE });
 }

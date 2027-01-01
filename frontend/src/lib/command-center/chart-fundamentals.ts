@@ -1,3 +1,5 @@
+import type { IndiaChartInputs } from '../company-lab/chart-india';
+import { chartQuality } from './chart-quality';
 import type { AnnualRow } from '../company-lab/core';
 import type { QuarterReport } from '../company-lab/quarterly';
 import type { ScreenRow } from '../screener/types';
@@ -5,20 +7,22 @@ import type { KeyStat } from './key-stats';
 import type {Cash3} from '../company-lab/cash-three';
 import {forensicLender} from '../forensic-risk';
 export type {Cash3} from '../company-lab/cash-three';
-export interface ChartStat extends KeyStat {cash3?:Cash3}
+export interface ChartStat extends KeyStat {cash3?:Cash3;quality?:boolean}
 import { marketParts } from '../exchange-calendar';
 
 export interface ChartFilingFigures {
+  indiaChart?:IndiaChartInputs;
   cash3?:Cash3;
-  rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'>>;
-  quarter?: Pick<QuarterReport, 'points' | 'om'>;
+  rows: Array<Pick<AnnualRow, 'end' | 'label' | 'revenue' | 'eps' | 'cfo' | 'netIncome'> & Partial<Pick<AnnualRow, 'debt'|'equity'|'capex'>>>;
+  quarter?: Pick<QuarterReport, 'points' | 'om'> & Partial<Pick<QuarterReport,'basis'|'r40'>>;
 }
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const signed = (x: number) => `${x > 0 ? '+' : ''}${x.toFixed(1)}`;
 const tone = (x: number): KeyStat['tone'] => x > 0 ? 'good' : x < 0 ? 'bad' : undefined;
 
-export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false): ChartStat[] {
+export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigures | false, market?:'IN'|'US', now=new Date()): ChartStat[] {
+  const quality=market?chartQuality(market,row,lab,now):null;
   const q = lab ? lab.quarter : undefined;
   const point = q?.points.at(-1);
   const fiscal = lab ? lab.rows.at(-1) : undefined;
@@ -75,6 +79,7 @@ export function chartFundamentals(row: ScreenRow | null, lab?: ChartFilingFigure
       tip:cash===null?(fin(pat)&&pat<=0?'A positive net profit is required.':cash3.reason||'Annual cash or net profit unavailable.'):
         `Operating cash flow divided by profit after tax · ${period}` },
     { k:'CFO / PAT · 3Y',v:three===null?'—':`${three.toFixed(2)}×`,tone:losses.length&&three!=null&&three>=1?undefined:cashTone(three),tip:evidence,cash3 },
+    ...(quality?[quality.de,quality.rule,quality.roe,quality.roce]:[]),
     marginStat,
     multiple('P/E · TTM', row?.pe, 'Price divided by trailing 12-month earnings per share'),
     multiple('P/S · TTM', row?.ps, 'Market cap divided by trailing 12-month sales'),

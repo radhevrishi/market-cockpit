@@ -31,6 +31,8 @@ export interface GbPrice {
 export interface GbEst { chg: number | null; up: number | null; down: number | null; from: number | null; to: number | null; /** end of the fiscal year the estimate is for */ end: string | null; at: string }
 /** What is stored for good: facts known at the time, plus prices measured later. */
 export interface GbRecord {
+  /** Original feed key when multiple distinct disclosures shared an id. */
+  upstreamId?:string;
   usEvidence?:import('./us-observed').UsObserved;
   audit?:{indexed:string;filed:string;original:string;category:string};
   review?:string[];

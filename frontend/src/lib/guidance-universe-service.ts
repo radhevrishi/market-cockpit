@@ -4,7 +4,8 @@
 // the last-good copy is served (servedFrom 'last_good'), else the bare seed (servedFrom 'seed'). Public data, never holdings.
 import { applyQuarantine } from './gu-quarantine';   // zzz1116
 import seedFile from '../data/growth-guidance-seed.json';
-import { kvGet, kvSet } from './kv';
+import { kvGetStrict, kvSet } from './kv';
+import { validGuStored } from './growth-guidance-ledger';
 import { UNIVERSE_LASTGOOD_KEY, UNIVERSE_TTL_S } from './guidance-config';
 import { buildUniverse, loadSeedRows, type GuSeedRow, type GuUniverseBuild, type GuStoredDoc } from './guidance-universe';
 import type { GgCompany, GgResponse } from './growth-guidance-types';
@@ -67,7 +68,7 @@ export async function getUniverseBundle(t0: number, force = false, deps: GuServi
 async function buildUniverseBundle(t0: number, force: boolean, deps: GuServiceDeps, useMem: boolean): Promise<GuBundle> {
   const now = deps.now ? deps.now() : new Date();
   const seed = getSeedRows(deps.seed ?? seedFile);
-  const kg = deps.kvGet ?? kvGet; const ks = deps.kvSet ?? kvSet;
+  const kg = deps.kvGet ?? kvGetStrict; const ks = deps.kvSet ?? kvSet;
   const readStored = deps.readStored ?? (async (m) => (await import('./growth-guidance-ledger')).readGuStored(m));
   const writeStored = deps.writeStored ?? (async (m, f, n, e) => (await import('./growth-guidance-ledger')).writeGuStored(m, f, n, e));
   const getLive = deps.getLive ?? (async (n, t, f) => (await import('./growth-guidance-live')).getLiveGuidance('ALL', n, t, f) as Promise<LiveIn>);
@@ -79,6 +80,14 @@ async function buildUniverseBundle(t0: number, force: boolean, deps: GuServiceDe
   const xP = withT(getX(now).catch((e: any) => ({ ...EMPTY_X, coverage: { ...EMPTY_X.coverage, error: String(e?.message || e).slice(0, 160) } })), 20_000, { ...EMPTY_X, coverage: { ...EMPTY_X.coverage, error: 'timed out' } });   // zzz880: was 5 s (the cached read answers at once)
   const evP = withT(getEvents(now).then((x) => ({ ...x, error: undefined as string | undefined }), (e: any) => ({ statuses: [] as GuEventStatus[], source: 'unavailable', error: String(e?.message || e).slice(0, 160) })), 6_000, { statuses: [] as GuEventStatus[], source: 'unavailable', error: 'timed out' });
 
+  const unavailable: string[] = [];
+  const readMarket = async (market: 'IN' | 'US') => {
+    // undefined means timeout or failed read. null means a confirmed first run.
+    const doc = await withT<GuStoredDoc | null | undefined>(Promise.resolve().then(() => readStored(market)), 2_500, undefined);
+    if (doc === null || validGuStored(doc, market)) return doc;
+    unavailable.push(market + ' saved guidance unavailable');
+    return null;
+  };
   let build: GuUniverseBuild | null = null; let scan = EMPTY_SCAN; let liveError: string | undefined;
   let persisted = { IN: false, US: false }; let sIN: GuStoredDoc | null = null; let sUS: GuStoredDoc | null = null;
   let evMeta: GuBundle['events'] = { statuses: 0, source: 'not read' };
@@ -86,46 +95,52 @@ async function buildUniverseBundle(t0: number, force: boolean, deps: GuServiceDe
   try {
     let live: LiveIn = { all: [], ledger: null, scan: EMPTY_SCAN };
     try { live = await getLive(now, t0, force); scan = live.scan; } catch (e: any) { liveError = String(e?.message || e).slice(0, 200); }   // a dead news cache never empties the universe
-    [sIN, sUS] = await Promise.all([withT(readStored('IN'), 2_500, null), withT(readStored('US'), 2_500, null)]);
+    [sIN, sUS] = await Promise.all([readMarket('IN'), readMarket('US')]);
     const stored: GuStoredDoc['rows'] = [...(sIN?.rows || []), ...(sUS?.rows || [])];
     const ev = await evP; evMeta = { statuses: ev.statuses.length, source: ev.source, ...(ev.error ? { error: ev.error } : {}) };
     xIn = await xP;
+    if (xIn.coverage.error) unavailable.push('company documents could not be read (' + xIn.coverage.error + ')');
+    if (ev.error) unavailable.push('guidance event history unavailable (' + ev.error + ')');
     build = buildUniverse(live.all || [], live.ledger, seed.rows, now, { stored, eventStatuses: ev.statuses, extracted: { results: xIn.results, actuals: xIn.actuals } });
     srcInfo = sourcesInfo(live.all || [], live.ledger, stored, seed.rows.length, xIn, build);
   } catch (e: any) { liveError = String(e?.message || e).slice(0, 200); build = null; }
 
-  // zzz880: a build made WITHOUT the company documents (their read failed) is not a universe — it dropped every India row. The last
-  // complete build is served instead (said so in liveError), and the degraded build is never saved over it.
-  if (build && nonEmpty(build) && xIn.coverage.error && !deps.getLive) {
-    try {
-      const lg = await withT(kg(UNIVERSE_LASTGOOD_KEY) as Promise<LastGood | null>, 4_000, null);
-      if (lg && lg.build && nonEmpty(lg.build)) {
-        return { at: Date.now(), now, build: lg.build, seed: lg.seed || seed, scan: lg.scan || scan, persisted, servedFrom: 'last_good', builtAt: lg.builtAt || now.toISOString(), liveError: `company documents could not be read this time (${xIn.coverage.error}); showing the last complete build`, events: evMeta, sources: srcInfo, extractCoverage: xIn.coverage };
-      }
-    } catch { /* fall through to the live build */ }
+  // A partial result can still contain hundreds of rows. Never infer a
+  // successful read from that count or overwrite either durable market on
+  // a missing prerequisite. Prefer the last complete bundle if available.
+  if (unavailable.length) liveError = [liveError, ...unavailable].filter(Boolean).join(' · ');
+  const builtAt = now.toISOString();
+  let firstRun = false;
+  if (liveError || !nonEmpty(build)) {
+    const lg = await withT<LastGood | null | undefined>(
+      Promise.resolve().then(() => kg(UNIVERSE_LASTGOOD_KEY)), 4_000, undefined);
+    firstRun = lg === null;
+    if (lg?.v === 1 && nonEmpty(lg.build)) {
+      return { at: Date.now(), now, build: lg.build, seed: lg.seed || seed, scan: lg.scan || EMPTY_SCAN, persisted,
+        servedFrom: 'last_good', builtAt: lg.builtAt || builtAt,
+        liveError: (liveError || 'live build returned no records') + ' · showing the last complete build',
+        events: evMeta, extractCoverage: xIn.coverage };
+    }
   }
   if (build && nonEmpty(build)) {
-    try {
-      const [pIN, pUS] = await Promise.all([withT(writeStored('IN', build.stored, now, sIN), 3_000, false), withT(writeStored('US', build.stored, now, sUS), 3_000, false)]);
-      persisted = { IN: pIN, US: pUS };
-    } catch { /* best effort */ }
-    const builtAt = now.toISOString();
-    // zzz1348 — the last-good copy is a fallback only, and serialising it held the server ~0.7 s: written at most every 30 minutes
-    if (deps.kvSet || Date.now() - lastGoodWrittenAt >= LASTGOOD_EVERY_MS) {
+    const complete = !liveError && scan.complete !== false;
+    if (complete) {
+      try {
+        const [pIN, pUS] = await Promise.all([withT(writeStored('IN', build.stored, now, sIN), 3_000, false), withT(writeStored('US', build.stored, now, sUS), 3_000, false)]);
+        persisted = { IN: pIN, US: pUS };
+      } catch { /* best effort */ }
+    }
+    // A confirmed first run can seed a missing fallback from verified
+    // documents even with no news feed. A failed fallback lookup cannot.
+    const bootstrap = firstRun && !unavailable.length;
+    if ((complete || bootstrap) && (deps.kvSet || Date.now() - lastGoodWrittenAt >= LASTGOOD_EVERY_MS)) {
       if (!deps.kvSet) lastGoodWrittenAt = Date.now();
       try { await withT(ks(UNIVERSE_LASTGOOD_KEY, { v: 1, builtAt, build, seed, scan } as LastGood, UNIVERSE_TTL_S), 4_000, undefined); } catch { /* best effort */ }
     }
     const b: GuBundle = { at: Date.now(), now, build, seed, scan, persisted, servedFrom: 'live', builtAt, events: evMeta, sources: srcInfo, extractCoverage: xIn.coverage, ...(liveError ? { liveError } : {}) };
-    if (useMem) mem = b;
+    if (useMem && !liveError) mem = b;
     return b;
   }
-  // fallback 1: last good copy
-  try {
-    const lg = await withT(kg(UNIVERSE_LASTGOOD_KEY) as Promise<LastGood | null>, 4_000, null);
-    if (lg && lg.build && nonEmpty(lg.build)) {
-      return { at: Date.now(), now, build: lg.build, seed: lg.seed || seed, scan: lg.scan || EMPTY_SCAN, persisted, servedFrom: 'last_good', builtAt: lg.builtAt || now.toISOString(), liveError: liveError || 'live build returned no records', events: evMeta, extractCoverage: xIn.coverage };
-    }
-  } catch { /* fall through */ }
   // fallback 2: the seed alone
   let sb: GuUniverseBuild;
   try { const ev = await evP; const x = await xP; xIn = x; sb = buildUniverse([], null, seed.rows, now, { stored: [], eventStatuses: ev.statuses, extracted: { results: x.results, actuals: x.actuals } }); srcInfo = sourcesInfo([], null, [], seed.rows.length, x, sb); } catch { sb = { records: [], inactive: [], excluded: [], stored: [], defaultRecords: [], reviewQueue: [], claimsAwaiting: [] }; }

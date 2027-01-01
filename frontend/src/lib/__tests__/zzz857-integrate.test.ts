@@ -257,10 +257,17 @@ describe('zzz857 reader', () => {
 });
 
 describe('zzz857 service + route body: sources and extractCoverage, count equations hold', () => {
+  test('June replay keeps the May statement before its August update and excludes the August US filing',()=>{
+    const extract=(results:GuidanceExtractResult[])=>buildUniverse([],null,[],JUNE,{extracted:{results,actuals:ACT}}).defaultRecords;
+    const may=extract([MAN_MAY]);
+    assert.ok(may?.length);
+    assert.deepEqual(extract([MAN_MAY,MAN_AUG,US_RAISED]),may);
+  });
+  // The integration example includes the August release and its October extraction.
   test('bundle built from company documents only (live empty) has Man Active and exposes sources / extractCoverage', async () => {
     const b = await getUniverseBundle(Date.now(), true, {
       getLive: async () => ({ all: [], ledger: null, scan: { complete: true, note: 'ok', sources: [] } as any }),
-      readStored: async () => null, writeStored: async () => true, kvGet: async () => null, kvSet: async () => undefined, now: () => JUNE, useMemory: false,
+      readStored: async () => null, writeStored: async () => true, kvGet: async () => null, kvSet: async () => undefined, now: () => OCT, useMemory: false,
       getEventStatuses: async () => ({ statuses: [], source: 'test' }),
       getExtracted: async () => ({ results: [MAN_MAY, US_RAISED], actuals: ACT, coverage: { docs: 10, extracted: 2, rows: 3, lastExtractAt: '2026-10-02T06:00:00Z' } }),
     });

@@ -17,7 +17,7 @@ import { canonicalTicker } from '@/lib/ticker-normalize'; // PATCH 0721
 import { quoteNumbers } from '@/lib/watchlist-export';
 import { CHAT_ID } from '@/lib/config';
 import { findInList, buildMembershipIndex, membershipsFor, isBulkQuery } from '@/lib/watchlist-find'; // zzz972
-import { CHART_WATCHLISTS_KEY } from '@/lib/chart-watchlist'; // zzz972 — read-only: which chart lists hold a company
+import { CHART_WATCHLISTS_KEY, type WlItem } from '@/lib/chart-watchlist'; // zzz972 — read-only: which chart lists hold a company
 import { getConvictionTickers, getConvictionList, removeConviction, syncFromEarningsOps, getBenchSince, setBenchSince, clearConvictionBeats, replaceConvictionFields, readConvictionBeats, type ConvictionEntry } from '@/lib/conviction-beats';
 // zzz811 — the Conviction Beats filter lives in one module, shared with Portfolio Catalysts.
 import { mergeCbEntries, serverBenchToCbEntries } from '@/lib/conviction-filter-india';
@@ -57,6 +57,7 @@ import { fmtClock } from './components';
 import nextDynamic from 'next/dynamic';
 import { chartListOptions } from '@/lib/alerts/chart-lists';
 // zzz1054 — "Create alert on My Watchlist" (dialog loaded only when opened)
+const ScanWatchlist = nextDynamic(() => import('@/components/charts/ScanWatchlist'), { ssr: false, loading: () => <p role="status">Loading screens…</p> });
 const CreateAlertDialog = nextDynamic(() => import('@/components/alerts/CreateAlertDialog'), { ssr: false });
 
 // ── Main Page ──────────────────────────────────────────────────────────────────
@@ -87,13 +88,15 @@ export default function WatchlistsPage() {
   }, []);
   const [quotes, setQuotes] = useState<StockQuote[]>([]);
   const quoteRequest = useRef(0);
-  const [loading, setLoading] = useState(true);
+  const [quotePending, setLoading] = useState(true);
+  const loading = !listOrigin.readFrom || (tickers.length > 0 && quotePending);
   const [addIssue, setAddIssue] = useState('');
   const [findQuery, setFindQuery] = useState(''); // zzz972 — the search box also narrows the rows already in the list
   const [sortField, setSortField] = useKept<SortField>('mc:kept:watchlists:sortField', 'ticker');
   const [sortOrder, setSortOrder] = useKept<SortOrder>('mc:kept:watchlists:sortOrder', 'asc');
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshing, setIsRefreshing] = useState(false);
+  const isRefreshing = refreshing && tickers.length > 0;
   // zzz1044c (F09) — flags: next value worked out outside React's updater, the server's answer checked.
   const [flagState, setFlagState] = useState<FlagState>({});
   const [flagSync] = useState(() => new FlagSync({
@@ -113,6 +116,8 @@ export default function WatchlistsPage() {
   const requestedTab=searchParams?.get('tab');
   const activeTab = requestedTab==='conviction'||requestedTab==='cb-analytics'||requestedTab==='ei-elite'||
     requestedTab==='portfolio-earnings'||requestedTab==='fundamentals'?requestedTab:'main';
+  const scans = activeTab === 'main' && searchParams?.get('source') === 'scans';
+  const personal = activeTab === 'main' && !scans;
   function setActiveTab(tab:typeof activeTab) {
     if (activeTab!==tab) router.push('/watchlists?tab='+tab,{scroll:false});
   }
@@ -176,12 +181,13 @@ export default function WatchlistsPage() {
   }, [activeTab,benchTick]);
   // Re-read on mount + listen for cross-tab updates
   useEffect(() => {
-    setConvictionEntries(getConvictionList());
     if (typeof window === 'undefined') return;
     const refresh = () => setConvictionEntries(getConvictionList());
+    const timer = setTimeout(refresh, 0);
     window.addEventListener('conviction-beats:updated', refresh);
     window.addEventListener('storage', refresh);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener('conviction-beats:updated', refresh);
       window.removeEventListener('storage', refresh);
     };
@@ -378,12 +384,13 @@ export default function WatchlistsPage() {
   // The other tabs use their own sources. Do not fetch both entire markets
   // or launch single-symbol fallbacks while someone reads a call.
   useEffect(() => {
-    if(activeTab!=='main'||!tickers.length){setLoading(false);setIsRefreshing(false);return;}
+    if(!personal||!tickers.length)return;
+    const requestId = quoteRequest;
     const stop=pollWhenVisible(()=>void fetchData(),60_000,{runImmediately:true,jitterMs:0});
     const online=()=>{if(!document.hidden)void fetchData();};
     window.addEventListener('online',online);
-    return ()=>{++quoteRequest.current;stop();window.removeEventListener('online',online);};
-  }, [activeTab,tickers,fetchData]);
+    return ()=>{++requestId.current;stop();window.removeEventListener('online',online);};
+  }, [personal,tickers,fetchData]);
 
 
   // Build watchlist items — show ALL tickers, even without live quotes
@@ -413,7 +420,7 @@ export default function WatchlistsPage() {
   const [avgs, setAvgs] = useState<Record<string, AvgRow>>({});
   const avgKey = tickers.map(screenerKey).sort().join(',');
   useEffect(() => {
-    if (!avgKey || activeTab!=='main') return;
+    if (!avgKey || !personal) return;
     let cancel=false, reading=false;
     const ctrl = new AbortController();
     const update=async ()=>{
@@ -437,7 +444,7 @@ export default function WatchlistsPage() {
     };
     const stop=pollWhenVisible(()=>void update(),10*60_000,{runImmediately:true,jitterMs:0});
     return ()=>{cancel=true;stop();ctrl.abort();};
-  }, [activeTab,avgKey,avgTick]);
+  }, [personal,avgKey,avgTick]);
   const watchlistItems = useMemo(() => {
     return tickers.map(ticker => {
       // zzz1076 (B01) — by instrument: "US:HAL" takes only the USA quote, "NSE:HAL" only the India one; a bare name quoted
@@ -616,7 +623,7 @@ export default function WatchlistsPage() {
       setSortField(field);
       setSortOrder('asc');
     }
-  }, [sortField, sortOrder]);
+  }, [sortField, sortOrder, setSortField, setSortOrder]);
 
   // zzz1000 (CW-04) — Export says which rows it writes: the filtered rows on screen, or the whole list. With a search on,
   // the default is the filtered rows; the whole list stays one explicit click away. A second sheet records the scope.
@@ -647,9 +654,34 @@ export default function WatchlistsPage() {
     router.push(chartReviewUrl(items[0]));
   }, [visibleItems, findActive, findQuery, router]);
 
+  const canSaveScan = listOrigin.readFrom === 'server' || listOrigin.reason === 'no-record';
+  const scanSymbol = (it: WlItem) => (it.m === 'US' ? 'US:' : it.x === 'BSE' ? 'BSE:' : 'NSE:') + it.t;
+  function addScanned(it: WlItem) {
+    const checked = checkListSymbol(scanSymbol(it));
+    if (!checked.ok) { toast.error('This listing cannot be saved to My Watchlist.'); return; }
+    if (!canSaveScan || alreadyOnList(checked.value, listQueue.snapshot().tickers)) return;
+    listQueue.enqueue('add', [checked.value]);
+  }
+  function browseScans(first: WlItem, rows: WlItem[], selection: string[]) {
+    const instruments = watchlistReviewItems(rows.map(it => ({ ticker: scanSymbol(it), market: it.m })));
+    const [target] = watchlistReviewItems([{ ticker: scanSymbol(first), market: first.m }]);
+    if (!target || !instruments.length) { toast.error('No rows to open'); return; }
+    const back = '/watchlists?source=scans&screen=' + encodeURIComponent(selection.join(','));
+    // The existing chart queue accepts 5,000 instruments. Even on broader
+    // scans, the chart the user clicked must be inside the loaded window.
+    const index = instruments.findIndex(it => it.symbol===target.symbol && it.exchange===target.exchange);
+    const start = index < 5000 ? 0 : Math.min(index, instruments.length - 5000);
+    if (!writeReviewQueue('Command Center screens', instruments.slice(start,start+5000), back, { source:'screener' })) {
+      toast.error('Chart browsing needs session storage. Allow it and try again.');
+      return;
+    }
+    if (instruments.length > 5000) toast('Charts opens 5,000 stocks at a time. Narrow the screen to review a smaller set.');
+    router.push(chartReviewUrl(target));
+  }
+
   // zzz1013 — one tab list, one accent: the active tab is ink with an accent underline (each tab used its own colour before)
   const tabs: Array<{ id: typeof activeTab; label: string; icon?: React.ReactNode; count?: number; hot?: boolean }> = [
-    { id: 'main', label: 'My Watchlist', count: tickers.length },
+    { id: 'main', label: scans ? 'Watchlist' : 'My Watchlist', count: scans ? undefined : tickers.length },
     { id: 'fundamentals', label: 'Fundamentals' },
     { id: 'conviction', label: 'Conviction Beats', icon: <Award style={{ width: 13, height: 13 }} />, count: convictionCount, hot: convictionCount > 0 },
     { id: 'cb-analytics', label: '📊 Conviction Analytics' },   // zzz1192
@@ -669,7 +701,7 @@ export default function WatchlistsPage() {
           {activeTab !== 'conviction' && activeTab !== 'cb-analytics' && (<>
             <h1 className="wlp-title">Watchlist</h1>
             <p className="wlp-lede">Tracking universe, observation only, no P&amp;L</p>
-            {activeTab === 'main' && (
+            {personal && (
               <p className="wlp-src" data-testid="watchlist-source" data-source={sourceLine.kind} title={sourceLine.detail}>
                 <b>My Watchlist</b> · {sourceLine.label}
               </p>
@@ -678,12 +710,12 @@ export default function WatchlistsPage() {
         </div>
         <div className="wlp-actions">
           <WorkspaceThemeToggle light={wlLight} onToggle={toggleWlLight} className="wlp-btn" />
-          <button type="button" className="wlp-btn" data-testid="watchlists-create-alert" onClick={() => setAlertOpen(true)} title="Price alert on My Watchlist (or another list / one ticker)">🔔 Create alert</button>
-          {activeTab==='main' && <button type="button" className="wlp-btn" onClick={() => {void fetchData();setAvgTick(t=>t+1);}} disabled={isRefreshing} title="Refresh data">
+          {!scans && <button type="button" className="wlp-btn" data-testid="watchlists-create-alert" onClick={() => setAlertOpen(true)} title="Price alert on My Watchlist (or another list / one ticker)">🔔 Create alert</button>}
+          {personal && <button type="button" className="wlp-btn" onClick={() => {void fetchData();setAvgTick(t=>t+1);}} disabled={isRefreshing} title="Refresh data">
             <RefreshCw className={isRefreshing ? 'wlp-spin' : undefined} style={{ width: '14px', height: '14px' }} />
             Refresh
           </button>}
-          {activeTab === 'main' && (
+          {personal && (
             <WatchlistExportControl filterActive={findActive || reviewOnly} filteredCount={visibleItems.length} totalCount={sortedItems.length} onExport={handleExportXLSX} />
           )}
         </div>
@@ -700,9 +732,22 @@ export default function WatchlistsPage() {
       </div>
 
       {benchIssue && (activeTab==='conviction'||activeTab==='cb-analytics')&&<div role="alert">Could not update the earnings list. Previous names may be out of date. <button className="wlp-btn" type="button" onClick={()=>setBenchTick(t=>t+1)}>Retry list</button></div>}
-      {activeTab==='main'&&<PriceRead items={visibleItems} loading={loading||isRefreshing} failed={quoteIssue}/>}
-      {activeTab === 'main' && <WatchCleanup tickers={tickers} />}
-      {activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab watchlist tickers={tickers} /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
+      {personal && <div style={{display:'flex', alignItems:'center', gap:10, flexWrap:'wrap', marginBottom:14}}>
+        <button type="button" className="wlp-btn accent" data-testid="watchlist-screens" onClick={() => router.push('/watchlists?source=scans',{scroll:false})}>★ Command Center screens</button>
+        <span className="wlp-lede">Browse favourites separately or combine matches.</span>
+      </div>}
+      {/* Saved-list writes stay visible across personal and scanner views. */}
+      {activeTab === 'main' && <SaveStatusStrip pending={listSync.pending} failed={listSync.failed} onRetry={(id) => listQueue.retry(id)} onDismiss={(id) => listQueue.dismiss(id)} />}
+      {personal&&<PriceRead items={visibleItems} loading={loading||isRefreshing} failed={quoteIssue}/>}
+      {personal && <WatchCleanup tickers={tickers} />}
+      {scans ? <>
+        <ScanWatchlist wide initial={searchParams?.get('screen') || undefined}
+          onClose={() => router.push('/watchlists',{ scroll:false })} onPick={browseScans}
+          onAdd={addScanned} canAdd={canSaveScan}
+          isSaved={item => alreadyOnList(scanSymbol(item), listSync.confirmed)}
+          isSaving={item => listSync.pending.some(op => op.kind==='add' && op.tickers.includes(scanSymbol(item)))} />
+        {listOrigin.readFrom === 'browser-copy' && !canSaveScan && <p role="status">Saving is paused until My Watchlist reconnects. You can still browse these screens.</p>}
+      </> : activeTab === 'cb-analytics' ? <ConvictionAnalytics market="IN" entries={cbShown} /> : activeTab === 'portfolio-earnings' ? <PortfolioEarningsTab watchlist tickers={tickers} /> : activeTab === 'ei-elite' ? <EIEliteTab /> : activeTab === 'fundamentals' ? <FundamentalsAnalyzerPage scope="watchlist" /> : activeTab === 'conviction' ? (
         <>
         <ResultsBoard market="IN" mode="conviction" cards={() => (<>
         <ConvictionBeatsPanel
@@ -763,8 +808,6 @@ export default function WatchlistsPage() {
 
       {addIssue && <p id="watchlist-add-issue" role="alert" style={{ color: 'var(--mc-bearish)', fontSize: 13 }}>{addIssue}</p>}
 
-      {/* zzz1044c (F10) — changes not yet saved / not saved */}
-      <SaveStatusStrip pending={listSync.pending} failed={listSync.failed} onRetry={(id) => listQueue.retry(id)} onDismiss={(id) => listQueue.dismiss(id)} />
 
       {/* ── Summary ───────────────────────────────────────────────────────── */}
       {tickers.length > 0 && <SummaryBar items={sortedItems} />}

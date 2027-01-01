@@ -78,6 +78,8 @@ export class UniverseStore {
   private m = new Map<string, UniverseEntry>();
   private subs = new Map<string, Set<() => void>>();
   private work = new Map<string, Promise<void>>();
+  private forceReads = new Set<string>();
+  private generations = new Map<string, number>();
   networkCalls = 0; cacheReads = 0;
   constructor(private io: { fetch: (url: string, force: boolean) => Promise<GuUniverseExt>; readCache: (url: string) => Promise<{ data: GuUniverseExt; ageMs: number } | null>; writeCache: (url: string, d: GuUniverseExt) => void; now?: () => number }) {}
   private now() { return this.io.now ? this.io.now() : Date.now(); }
@@ -87,12 +89,17 @@ export class UniverseStore {
   /** Make sure `url` has data: memory first, then the saved copy (once), then the network when not fresh. `force` = Retry / refresh. */
   ensure(url: string, force = false): Promise<void> {
     const running = this.work.get(url);
-    if (running && !force) return running;
+    if (running && (!force || this.forceReads.has(url))) return running;
+    if(force)this.forceReads.add(url);
+    const generation=(this.generations.get(url)??0)+1;
+    this.generations.set(url,generation);
+    const current=()=>this.generations.get(url)===generation;
     const p = (async () => {
       let e = this.get(url);
       if (!e.data && !force) {
         this.cacheReads++;
         const hit = await this.io.readCache(url).catch(() => null);
+        if (!current()) return;
         if (hit && isUniverseUsable(hit.data)) { this.set(url, { data: hit.data, at: this.now() - hit.ageMs, saved: true, error: null }); e = this.get(url); }
       }
       if (!force && e.data && e.at != null && this.now() - e.at < FRESH_MS) return;
@@ -100,16 +107,24 @@ export class UniverseStore {
       try {
         this.networkCalls++;
         const j = await this.io.fetch(url, force);
-        this.io.writeCache(url, j);
+        if (!current()) return;
+        const previous=this.get(url).data;
+        if(previous && (j.servedFrom==='seed' && previous.servedFrom!=='seed' ||
+          Date.parse(j.builtAt??'')<Date.parse(previous.builtAt??''))) {
+          this.set(url,{busy:false,refreshError:'The server returned an older or incomplete copy.'});
+          return;
+        }
+        if(!j.liveError && j.servedFrom!=='seed')this.io.writeCache(url, j);
         this.set(url, { data: j, at: this.now(), saved: false, error: null, refreshError: null, busy: false, fetchedAt: this.now() });
       } catch (err) {
+        if (!current()) return;
         const msg = (err as Error)?.message || 'Unknown error';
         if (this.get(url).data) this.set(url, { refreshError: msg, busy: false });   // this address's own rows stay, labelled
         else this.set(url, { error: msg, busy: false });
       }
     })();
     this.work.set(url, p);
-    p.finally(() => { if (this.work.get(url) === p) this.work.delete(url); });
+    p.finally(() => { if (this.work.get(url) === p) { this.work.delete(url); this.forceReads.delete(url); } });
     return p;
   }
   /** The hook's view of one address. */
@@ -135,6 +150,11 @@ export function universeStatusLine(h: Pick<UniverseHook, 'state' | 'error' | 're
   if (h.state === 'error') return { text: `The guidance data could not be loaded: ${h.error || 'unknown error'}.`, tone: 'error' };
   if (h.state === 'loading') return { text: 'Loading the guidance data…', tone: 'info' };
   if (h.refreshError) return { text: `Showing a saved copy${h.savedAgeMs != null ? ` from ${ageText(h.savedAgeMs)}` : ''} — the refresh failed (${h.refreshError}).`, tone: 'warn' };
+  if(h.data?.liveError||h.data?.servedFrom==='seed'||h.data?.servedFrom==='last_good'){
+    const built=h.data.builtAt, age=built&&Number.isFinite(Date.parse(built))?' · built '+ageText(Math.max(0,Date.now()-Date.parse(built))):'';
+    const source=h.data.servedFrom==='last_good'?'Showing the last complete guidance list':h.data.servedFrom==='seed'?'Only researched records are available':'Some guidance sources are unavailable';
+    return {text:source+age+'. Company counts may change when the sources recover.',tone:'warn'};
+  }
   if (h.refreshing && h.savedAgeMs != null) return { text: `Showing a saved copy from ${ageText(h.savedAgeMs)} — fresh data is loading.`, tone: 'info' };
   return null;
 }

@@ -1439,6 +1439,35 @@
     "unit": "$M",
     "period": "FY25"
    }
+  },
+  {
+   "company": "Ind-Swift Laboratories Ltd",
+   "ticker": "INDSWFTLAB",
+   "market": "IN",
+   "metric": "REVENUE",
+   "growthLow": 50,
+   "growthHigh": null,
+   "growthOrigin": "STATED",
+   "absoluteTarget": null,
+   "period": "FY27",
+   "periodKind": "FY",
+   "kind": "MANAGEMENT_GUIDANCE",
+   "organic": "UNKNOWN",
+   "statement": "Backed by deep owned presence in emerging markets, regulated CDMO commercializations, and a pipeline of complex formulations, we reiterate our full-year guidance of more than 50% revenue growth in FY27.",
+   "driver": "CDMO commercializations and complex formulations",
+   "mechanisms": [],
+   "sourceName": "Ind-Swift Laboratories · Q2 FY27 call, Pardeep Verma, PDF p. 4",
+   "sourceType": "Concall",
+   "sourceUrl": "https://nsearchives.nseindia.in/corporate/INDSWFTLAB_10112026163304_Intimation.pdf#page=4",
+   "sourceDate": "2026-11-10",
+   "sourceRank": 4,
+   "verification": "VERIFIED",
+   "primarySourceRead": true,
+   "sourceMetricLabel": "Revenue growth",
+   "priorGuidance": [],
+   "supersededBy": null,
+   "notes": "Reiterated revenue growth floor. The FY30 revenue CAGR and earlier possible profit target are separate statements. Reporting basis unspecified for guidance.",
+   "ownerListText": null
   }
  ]
 }

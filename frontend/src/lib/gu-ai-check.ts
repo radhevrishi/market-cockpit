@@ -245,11 +245,18 @@ export function mergeStore(prev: AiCheckStore | null, add: AiCheckResult[], now:
   const results: Record<string, AiCheckResult> = { ...(prev?.results || {}) };
   for (const r of add) {
     const old = results[r.key];
+    // A failed download or interrupted read is not a new management statement.
+    if(old?.decision==='ADD' && (r.decision==='NO_DOCUMENT'||
+      (r.decision==='CHECK'&&!r.quoteFound&&!r.metric&&!r.evidence&&!r.quote)))continue;
+    if(old?.doc?.filedAt&&r.doc?.filedAt&&Date.parse(old.doc.filedAt)>Date.parse(r.doc.filedAt))continue;
     // an evidence-only re-read never throws away an earlier ADD's guidance
     if (old && old.decision === 'ADD' && r.mode === 'evidence' && r.decision !== 'ADD') { results[r.key] = { ...old, evidence: r.evidence ?? old.evidence, checkedAt: r.checkedAt }; continue; }
     results[r.key] = r;
   }
-  const keys = Object.keys(results).sort((a, b) => (results[b].checkedAt || '').localeCompare(results[a].checkedAt || ''));
+  // A run of failed lookups should not evict live forecasts from the capped store.
+  const active=new Set(Object.keys(results).filter(k=>results[k].decision==='ADD'&&checkedFocusResult(results[k],now).decision==='ADD'));
+  const keys = Object.keys(results).sort((a,b)=>Number(active.has(b))-Number(active.has(a))||
+    (results[b].checkedAt || '').localeCompare(results[a].checkedAt || ''));
   for (const k of keys.slice(AI_CHECK_STORE_CAP)) delete results[k];
   return { v: 1, updatedAt: now.toISOString(), results };
 }

@@ -1,6 +1,7 @@
 // zzz1429 — Guidance board: what happened after raises, cuts and repeats, and which parts of the score told the difference. Pure.
 // Results after the two reaction days, against the size-matched index, after a round trip of costs. Only facts known on the day are tested.
 import { gapInterval, BLOCK_DAYS, MIN_CASES, statusOf, medianOf, type Case, type Interval } from '../signal-stats';
+import { distinctDisclosures } from './identity';
 import { HORIZONS } from './config';
 import type { GbCell, GbPartTest, GbRow, GbStudyRow } from './types';
 
@@ -18,7 +19,7 @@ export function cell(cs: Case[]): GbCell {
 // Deliberately omit the current priority, later revisions, trailing accounts,
 // valuations and completed deliveries. Even the old event score used a prior
 // estimated from the entire sample, including events after the announcement.
-type Row = Pick<GbRow, 'k' | 'd' | 'px' | 'ch' | 'head' | 'review' | 'src'>;
+type Row = Pick<GbRow, 'k' | 'd' | 'px' | 'ch' | 'head' | 'review' | 'src'> & Partial<Pick<GbRow,'id'|'upstreamId'|'m'|'t'|'also'>>;
 const finite=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
 const eligible=(r:Row)=>!r.review?.length&&!!r.src.u&&finite(dayNo(r.d))&&finite(r.px?.react);
 const comparable=(c:Row['ch'][number])=>!c.review&&!!c.b&&c.b.every(finite)&&c.a.every(finite)&&
@@ -46,7 +47,7 @@ export function announcementFactors(r:Pick<Row,'k'|'ch'|'head'|'review'|'src'>) 
   };
 }
 export function studyRows(rows: readonly Row[], cost: number): GbStudyRow[] {
-  const done=rows.filter(eligible);
+  const done=distinctDisclosures(rows.filter(eligible));
   const raises=done.flatMap(r=>{
     const f=announcementFactors(r);
     return f?[{r,f}]:[];
@@ -89,7 +90,7 @@ function sensitivity(pairs:Pair[],ic:number):Interval|null {
   return {lo:r2(Math.max(-1,ic-1.645*se)),hi:r2(Math.min(1,ic+1.645*se)),blocks:n};
 }
 export function partTests(rows: readonly Row[]): GbPartTest[] {
-  const cases=rows.flatMap(r=>{
+  const cases=distinctDisclosures(rows).flatMap(r=>{
     const outcome=r.px?.f[2];
     if(!eligible(r)||!finite(outcome))return [];
     const factors=announcementFactors(r);

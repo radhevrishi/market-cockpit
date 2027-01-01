@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Invalid market or ticker' }, { status: 400 });
   }
   try {
-    const figures = await chartFilingFigures(market, ticker);
+    const figures = await chartFilingFigures(market, ticker, req.nextUrl.searchParams.get('cashLine')==='1');
     return NextResponse.json({ ok: true, market, ticker, figures }, { headers: { 'Cache-Control': 'private, max-age=300' } });
   } catch {
     return NextResponse.json({ ok: false, error: 'Chart filings unavailable' }, { status: 503 });
