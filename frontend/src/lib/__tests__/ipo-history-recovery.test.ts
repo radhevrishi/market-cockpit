@@ -83,7 +83,7 @@ test('a long historical freeze needs every unchanged session, missing turnover i
   const dates = ['2026-06-15'];
   while (dates[0] > '2026-03-02') dates.unshift(previousIpoSession('US', dates[0]));
   const prices = dates.map(() => 90);
-  const volume = dates.map((_, i) => (i > 0 && i < 35 ? 0 : 10));
+  const volume: number[] = dates.map((_, i) => (i > 0 && i < 35 ? 0 : 10));
   const data = {
     d: dates,
     o: prices,
