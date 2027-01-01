@@ -13,13 +13,8 @@ export async function saveMode(m: BookMode): Promise<boolean> { await kvSet(MODE
 
 const norm = (s: unknown) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 async function holdings(m: Mk): Promise<string[] | null> {
-  if (m === 'US') {
-    const { readUsBook, US_BOOK_OWNER } = await import('./us-book-store'); const r = await readUsBook(US_BOOK_OWNER);
-    return r.error ? null : [...new Set((r.book.holdings || []).filter((h: any) => h?.ticker && (h.listing == null || h.listing === 'US') && Number(h.quantity) > 0).map((h: any) => norm(h.ticker)))];
-  }
-  const { getUserState } = await import('./user-state-store'); const { vaultValue } = await import('./owner-briefs/common');
-  const row = await getUserState('mc_portfolio_holdings'); const v = row ? vaultValue(row.value) : null;
-  return Array.isArray(v) ? [...new Set(v.filter((h: any) => h?.symbol && h.market !== 'US' && Number(h.quantity) > 0).map((h: any) => norm(h.symbol)))] : null;
+  const { readHeld } = await import('./thesis-check-server');
+  return (await readHeld(m)).held.map((h) => h.t);
 }
 const FACTS = 'book-watch:facts:v1:';
 export async function lastFacts(m: Mk): Promise<BookFact[]> { const v = await kvGet<{ at: string; facts: BookFact[] }>(FACTS + m).catch(() => null); return v && Date.now() - Date.parse(v.at) < 40 * 3_600_000 ? v.facts : []; }

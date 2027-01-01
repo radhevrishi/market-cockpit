@@ -1,4 +1,5 @@
 // zzz1428 — reading the owner's book and its prices (moved out of MorningBrief unchanged): Home and the glance window use the same code.
+import { currentIndiaBook } from '@/lib/current-india-book';
 import { dropSeriesTwins } from '@/lib/holding-twins';
 
 export type Mk = 'IN' | 'US';
@@ -33,13 +34,14 @@ export const cashEurOf = (inr: number | null, us: Record<string, number> | null,
 export function readIndiaCash(): number | null {
   try { const cp = JSON.parse(localStorage.getItem('mc_portfolio_cash_positions_v1') || '[]'); return Array.isArray(cp) && cp.length ? cp.reduce((a: number, c: any) => a + (Number(c?.amount) || 0), 0) : null; } catch { return null; }
 }
-export function readIndia(): Held[] {
+export async function readIndia(): Promise<Held[] | null> {
+  const raw = await currentIndiaBook();
+  if (!raw) return null;
   try {
-    const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
     const out = new Map<string, Held>();
     for (const h of dropSeriesTwins(Array.isArray(raw) ? raw.filter((x: any) => x?.symbol && x.market !== 'US') : [])) {
       const q = Number(h.quantity);
-      if (!(q > 0)) continue;
+      if (!Number.isFinite(q) || !(q > 0)) continue;
       const sym = norm(h.symbol);
       const prev = out.get(sym);
       const cost = Number(h.entryPrice) > 0 ? Number(h.entryPrice) : null;
@@ -47,7 +49,7 @@ export function readIndia(): Held[] {
       else out.set(sym, { sym, market: 'IN', qty: q, cost });
     }
     return [...out.values()];
-  } catch { return []; }
+  } catch { return null; }
 }
 let usCashRead: Record<string, number> | null = null;
 let usDroppedRead: string[] = [];   // zzz1407: holdings on another exchange (Frankfurt …) are named, not silently left out

@@ -27,7 +27,7 @@ export default function ControlPanel() {
   useEffect(() => {
     let on = true; setPx(null); setSnap(null); setRisk(null); setFx(undefined);
     (async () => {
-      const us = await readUs(), all = [...readIndia(), ...(us ?? [])]; if (!on) return; setUsFailed(us === null); setDropped(usDroppedNow()); setHeld(all);
+      const [india, us] = await Promise.all([readIndia(),readUs()]), all = [...(india ?? []), ...(us ?? [])]; if (!on) return; setUsFailed(us === null || india === null); setDropped(usDroppedNow()); setHeld(all);
       void getJson('/api/v1/fx', {}, 12_000).then((j) => on && setFx(typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' ? j : null)).catch(() => on && setFx(null));
       // zzz1477 — a slow price call must not hold every card: the last closes are shown first, live prices follow once they are there
       const syms = (m: Mk) => all.filter((h) => h.market === m).map((h) => h.sym), map = new Map<string, Px>();
@@ -61,11 +61,11 @@ export default function ControlPanel() {
     return () => { on = false; };
   }, [turn]);
 
-  const waiting = !held || !px || fx === undefined, none: CardState | null = waiting ? LOAD : fx === null ? { s: 'error', error: 'the euro exchange rate is missing' } : !held.length ? (usFailed ? { s: 'error', error: 'the US book did not answer' } : { s: 'empty', text: 'No holdings found on this device. Open Portfolio Book once, then come back.' }) : !pos?.length ? { s: 'error', error: 'no holding has a price right now' } : null;
+  const waiting = !held || !px || fx === undefined, none: CardState | null = waiting ? LOAD : fx === null ? { s: 'error', error: 'the euro exchange rate is missing' } : !held.length ? (usFailed ? { s: 'error', error: 'holdings could not be verified' } : { s: 'empty', text: 'No holdings found on this device. Open Portfolio Book once, then come back.' }) : !pos?.length ? { s: 'error', error: 'no holding has a price right now' } : null;
   const rows = snap && typeof snap !== 'string' ? snap : null, rowOf = (p: { market: Mk; sym: string }) => rows?.by.get(`${p.market}:${p.sym}`) ?? null;
   const x = pos?.length ? exposure(pos, rowOf) : null, priced = pos?.length ?? 0, left = (held?.length ?? 0) - priced;
   const snapAt = rows ? ([rows.at.IN, rows.at.US].filter(Boolean) as string[]).sort()[0] ?? null : null;
-  const gap = [left > 0 ? `${left} without a price are left out.` : '', usFailed ? 'The US book could not be read, so it is missing here.' : '', dropped.length ? `Not counted: ${dropped.join(', ')}.` : ''].filter(Boolean).join(' ') || undefined;
+  const gap = [left > 0 ? `${left} without a price are left out.` : '', usFailed ? 'A portfolio could not be read. Its positions are excluded.' : '', dropped.length ? `Not counted: ${dropped.join(', ')}.` : ''].filter(Boolean).join(' ') || undefined;
   const closes = held && px ? held.filter((h) => px.m.get(`${h.market}:${h.sym}`)?.close).length : 0, day = pos?.reduce((a, p) => a + (p.dayEur ?? 0), 0) ?? 0, whole: 'High' | 'Medium' | 'Low' = usFailed ? 'Low' : left > 0 || !fx?.live ? 'Medium' : 'High';
 
   const book: CardState = none ?? { s: 'ok', data: { headline: eur(x!.total), sub: `${priced} holdings · last move ${eur(day, true)}`, asOf: px!.at, confidence: whole, why: 'Shares × last price, at today’s exchange rate. Cash is not in it.', note: [closes ? `${closes} at the last close in our data.` : '', gap].filter(Boolean).join(' ') || undefined,

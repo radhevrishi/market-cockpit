@@ -25,7 +25,6 @@ import { assessHolding, composeThesisWatch, type HoldingInput, type WatchState, 
 export const CB_STATE_KEY = 'owner-brief:conviction:state:v1';
 export const TW_STATE_KEY = 'owner-brief:thesis-watch:state:v1';
 const STATE_TTL_S = 400 * 86400;
-const CHAT_ID = process.env.NEXT_PUBLIC_CHAT_ID || '5057319640';
 
 export interface RunOpts { now?: Date; dry?: boolean; force?: boolean; ai?: boolean }
 export interface RunOut {
@@ -199,25 +198,13 @@ export async function runThesisWatch(o: RunOpts = {}): Promise<RunOut> {
   const channels = notifyChannels('PORTFOLIO');
   const base = { channels } as const;
 
-  // holdings: the server copy of the Portfolio page, then the Telegram portfolio record, then the synced book
-  let src = ''; let sym = { india: [] as string[], usDropped: 0 };
-  const vault = await readVault('mc_portfolio_holdings');
-  if (vault) { sym = holdingSymbols(vault.value); src = `your India book (server copy, saved ${fmtSaved(vault.updatedAt)})`; }
+  const current = await (await import('../portfolio-durable')).readIndiaHoldings().catch(() => null);
+  const sym = holdingSymbols(current?.filter(h => Number(h.quantity) > 0) ?? []);
+  const src = 'your saved India Portfolio Book';
   if (!sym.india.length) {
-    const p = await kvGet<any>(`portfolio:${CHAT_ID}`).catch(() => null);
-    if (p) { sym = holdingSymbols(p.holdings); src = `your portfolio record (saved ${fmtSaved(p.updatedAt)})`; }
-  }
-  if (!sym.india.length) {
-    const { readBookState } = await import('@/lib/book-store');
-    const bs = await readBookState(CHAT_ID).catch(() => null);
-    if (bs) { sym = holdingSymbols((bs.tickers || []).filter((t) => t.held).map((t) => ({ symbol: t.ticker, market: t.market }))); src = `the synced book (saved ${fmtSaved(bs.updatedAt)})`; }
-  }
-  if (!sym.india.length) {
-    const partial = 'could not read your India holdings from the server. Open the Portfolio page once so the browser copy syncs.';
-    const b = composeThesisWatch({ results: [], dateLabel, source: 'none', prevAt: null, firstRun: false, partial });
-    if (o.dry) return { ...base, ok: false, sent: null, alreadySent: false, oneLine: false, partial, counts: { holdings: 0 }, brief: b };
-    const s = await send('thesis', `portfolio-thesis-watch:${briefDayKey(now)}`, b, !!o.force);
-    return { ...base, ok: false, ...s, oneLine: false, partial, counts: { holdings: 0 } };
+    const partial = current ? null : 'Could not verify the saved India portfolio. No holding alerts generated.';
+    const brief = composeThesisWatch({ results: [], dateLabel, source: src, prevAt: null, firstRun: false, partial });
+    return { ...base, ok: current !== null, sent: null, alreadySent: false, oneLine: false, partial, counts: { holdings: 0 }, ...(o.dry ? { brief } : {}) };
   }
 
   const tickers = sym.india;

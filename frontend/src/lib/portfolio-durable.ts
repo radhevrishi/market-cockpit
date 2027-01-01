@@ -4,6 +4,7 @@ import {kvGetPortfolioDurable,kvSetVersioned} from './kv';
 import type {SnapshotHolding,SnapshotCursor} from './broker-snapshot';
 import type {AutoScope} from './zerodha-auto-plan';
 import {dropSeriesTwins} from './holding-twins';
+import { CHAT_ID } from './config';
 export class PortfolioConflict extends Error {}
 export interface PortfolioState {holdings:SnapshotHolding[];updatedAt:string;version:number;exists:boolean;snapshotCursor?:SnapshotCursor;autoScope?:AutoScope}
 type SavedPortfolio=Omit<PortfolioState,'exists'>&{hash:string};
@@ -30,6 +31,17 @@ export async function readPortfolioState(key:string):Promise<PortfolioState>{
  // zzz1447 — the same shares stored under two series labels (KABRAEXTRU, KABRAEXTRU-BE) count once
  const holdings=dropSeriesTwins(state.holdings);
  return holdings===state.holdings?state:{...state,holdings};
+}
+/**
+ * Same account and revision boundary as GET /api/portfolio. The browser vault can
+ * lag a broker sync, even after a refresh. An explicit empty book is authoritative.
+ */
+export async function readIndiaHoldings(read = readPortfolioState): Promise<SnapshotHolding[]> {
+  const book = await read(`portfolio:${CHAT_ID || 'default'}`);
+  if (!book.exists || book.holdings.some(h => !h.symbol.trim() || !Number.isFinite(Number(h.quantity)))) {
+    throw new Error('India holdings unavailable');
+  }
+  return book.holdings;
 }
 export async function savePortfolioState(key:string,base:PortfolioState,holdings:SnapshotHolding[],updatedAt=new Date().toISOString(),snapshotCursor=base.snapshotCursor,write:typeof kvSetVersioned=kvSetVersioned,autoScope=base.autoScope):Promise<PortfolioState>{
  // Validate every writer at the persistence boundary without rewriting notes or weights.

@@ -7,12 +7,13 @@
 //
 // A separate page on purpose: Exit Radar is the price-free thesis screen (the owner's rule
 // "no price-based reason is allowed inside this screen"). This page is only price.
-// Holdings: India from this browser's portfolio (mc_portfolio_holdings, quantity > 0),
+// Holdings: India from the saved portfolio (quantity > 0),
 // USA from the US book (/api/v1/us-book). Nothing is stored.
 // ═══════════════════════════════════════════════════════════════════════════
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {readIndia} from '../_home/book-read';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   EXIT_STATUS_META, EXTENDED_ATR_MULT, EXTENDED_CAP_PCT, EXTENDED_FLOOR_PCT, TYPICAL_RANGE_SESSIONS,
@@ -33,22 +34,6 @@ const money = (m: Mk, v: number | null | undefined) =>
   v == null ? '—' : m === 'IN' ? `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : `$${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const signed = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
 const lineName = (r: Row) => (r.ref === 'EMA50' ? '50-day EMA' : '200-day EMA');
-
-function readIndia(): Held[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem('mc_portfolio_holdings') || '[]');
-    if (!Array.isArray(raw)) return [];
-    const out = new Map<string, Held>();
-    for (const h of raw) {
-      if (h?.market === 'US' || !h?.symbol) continue;
-      const q = Number(h.quantity);
-      if (Number.isFinite(q) && q <= 0) continue;
-      const sym = String(h.symbol).trim().toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/, '').replace(/-(BE|BZ|SM|ST)$/, '');
-      out.set(sym, { sym, market: 'IN', qty: Number.isFinite(q) ? q : null, cost: Number(h.entryPrice) > 0 ? Number(h.entryPrice) : null });
-    }
-    return [...out.values()];
-  } catch { return []; }
-}
 
 async function readUs(): Promise<Held[]> {
   try {
@@ -87,12 +72,18 @@ export default function ExitRulesPage() {
   useEffect(() => { try { const v = localStorage.getItem(MKEY); if (v === 'IN' || v === 'US' || v === 'BOTH') setMarket(v); } catch { /* none */ } }, []);
   const pickMarket = (v: Mk | 'BOTH') => { setMarket(v); try { localStorage.setItem(MKEY, v); } catch { /* none */ } };
 
+  const revision = useRef(0);
   const load = useCallback(async () => {
+    const request = ++revision.current;
+    setHeld(null);
+    setRows({});
     setLoading(true);
-    const all = [...readIndia(), ...(await readUs())];
+    const [india,us] = await Promise.all([readIndia(),readUs()]);
+    if(request !== revision.current) return;
+    const all = [...(india??[]), ...us];
     setHeld(all);
     const next: Record<string, Row> = {};
-    const bad: string[] = [];
+    const bad: string[] = india ? [] : ['IN: portfolio unavailable'];
     const unf: Partial<Record<Mk, boolean>> = {};
     for (const m of ['IN', 'US'] as Mk[]) {
       const syms = all.filter((h) => h.market === m).map((h) => h.sym);
@@ -108,9 +99,21 @@ export default function ExitRulesPage() {
         } catch { for (const t of part) bad.push(`${m}:${t}`); }
       }
     }
+    if(request !== revision.current) return;
     setRows(next); setFailed(bad); setUnfinished(unf); setStamp(Date.now()); setLoading(false);
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const refresh = () => { void load(); };
+    const storage = (e: StorageEvent) => { if (!e.key || e.key === 'mc_portfolio_holdings') refresh(); };
+    refresh();
+    window.addEventListener('mc:portfolio:updated',refresh);
+    window.addEventListener('storage',storage);
+    return () => {
+      revision.current++;
+      window.removeEventListener('mc:portfolio:updated',refresh);
+      window.removeEventListener('storage',storage);
+    };
+  }, [load]);
 
   const list = useMemo(() => {
     const hs = (held || []).filter((h) => market === 'BOTH' || h.market === market);

@@ -33,11 +33,11 @@ export async function undoLast(): Promise<RunResult> {
   const u = last, r = await u.back(); if (r.ok && last === u) last = null; return r;
 }
 
-// holdings of both books, kept for a minute
+// share only concurrent reads of both books
 let book: { at: number; p: Promise<{ held: Held[]; usMissing: boolean }> } | null = null;
 export function readHeld(): Promise<{ held: Held[]; usMissing: boolean }> {
-  if (book && Date.now() - book.at < 60_000) return book.p;
-  const p = readUs().catch(() => null).then((us) => { if (!us) book = null; return { held: [...readIndia(), ...(us ?? [])], usMissing: us === null }; });
+  if (book) return book.p;
+  const p = Promise.all([readIndia(),readUs().catch(() => null)]).then(([india,us]) => ({ held: [...(india ?? []), ...(us ?? [])], usMissing: us === null })).finally(()=>{book=null});
   book = { at: Date.now(), p }; return p;
 }
 

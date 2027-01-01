@@ -1,8 +1,11 @@
 'use client';
 // zzz1474 — the one daily action list on Home and in the Action Cockpit: buy, add, trim, sell or wait, each with its reasons.
 // Worked out on the server (lib/action-list, /api/v1/portfolio/action-list); this file only shows it and keeps the "Decided" marks.
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import {visibleUpdates} from '@/lib/visible-updates';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { currentIndiaBook, invalidateIndiaBook } from '@/lib/current-india-book';
+import { seriesBase } from '@/lib/holding-twins';
+import { normSymbol } from '@/lib/portfolio-symbols';
+import { visibleUpdates } from '@/lib/visible-updates';
 import NavLink from '@/components/NavLink';
 import QuickActions from '@/components/QuickActions';
 import ListRecord from '@/components/ListRecord';
@@ -13,27 +16,78 @@ export type ActionListRead = { list: List | null; state: 'loading' | 'ready' | '
 const readMarks = (): Record<string, string> => { try { const v = JSON.parse(localStorage.getItem(DECIDED_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 const ask = (fresh: boolean, signal:AbortSignal): Promise<List | null> => fetch(`/api/v1/portfolio/action-list${fresh ? '?fresh=1' : ''}`, { cache: 'no-store', signal: AbortSignal.any([signal,AbortSignal.timeout(110_000)]) }).then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? j : null)).catch(() => null);
 
+// Home, its badge and Cockpit all consume the same verified rows. The India
+// portfolio may have changed while a slow calculation or a cached read was in flight.
+const indiaSymbol = (s: string) => seriesBase(normSymbol(s));
+function verifiedList(list: List, book: Awaited<ReturnType<typeof currentIndiaBook>>): List {
+  const held = new Set(book?.filter(h => !('market' in h && h.market === 'US') && Number(h.quantity) > 0)
+    .map(h => indiaSymbol(h.symbol)));
+  // Main WAIT rows are holdings, watch WAIT rows are candidates. A null
+  // valuation can mean a missing quote and says nothing about ownership.
+  const matches = (r: ActionRow, candidate: boolean) => {
+    if (r.m === 'US') return true;
+    if (book === null) return false;
+    const owned = held.has(indiaSymbol(r.t));
+    return candidate ? !owned : owned;
+  };
+  const rows = list.rows.filter(r => matches(r, r.act === 'BUY'));
+  const watch = list.watch.filter(r => matches(r, r.act === 'BUY' || r.act === 'WAIT'));
+  if (book !== null && rows.length === list.rows.length && watch.length === list.watch.length) return list;
+
+  const holdings = rows.filter(r => r.act !== 'BUY');
+  const issue = book === null ? 'your India holdings' : 'actions that no longer match your India holdings';
+  return { ...list, rows, watch, holdings: holdings.length,
+    checked: holdings.filter(r => !r.missing.includes('sell rule')).length,
+    failed: [...new Set([...list.failed, issue])] };
+}
+
 export function useActionList(): ActionListRead {
-  const [list, setList] = useState<List | null>(null), [state, setState] = useState<ActionListRead['state']>('loading'), [decided, setDecided] = useState<Record<string, string>>({}), [n, setN] = useState(0);
+  const [list, setList] = useState<List | null>(null), [state, setState] = useState<ActionListRead['state']>('loading'), [decided, setDecided] = useState<Record<string, string>>({});
+  const refresh = useRef<() => void>(() => {});
   useEffect(() => {
-    setDecided(readMarks());
-    let fresh=n>0;
-    if (fresh) setState('loading');
-    return visibleUpdates(async signal=>{
-      const j=await ask(fresh,signal);
-      fresh=false;
-      if(signal.aborted)return false;
-      if(!j||!Array.isArray(j.rows)||!Array.isArray(j.watch)||!Array.isArray(j.failed)||!Number.isFinite(Date.parse(j.at))){
-        setState('failed');
-        return false;
-      }
-      setList(j);
-      setState('ready');
-      return !j.stale;
-    },600_000);
-  }, [n]);
+    let stop = () => {};
+    function start(fresh: boolean) {
+      stop();
+      setDecided(readMarks());
+      stop = visibleUpdates(async signal => {
+        const j = await ask(fresh, signal);
+        fresh = false;
+        if (signal.aborted) return false;
+        const book = await currentIndiaBook();
+        if (signal.aborted) return false;
+        if (!j || !Array.isArray(j.rows) || !Array.isArray(j.watch) || !Array.isArray(j.failed) || !Number.isFinite(Date.parse(j.at))) {
+          setList(last => last && verifiedList(last, book));
+          setState('failed');
+          return false;
+        }
+        const checked = verifiedList(j, book);
+        setList(checked);
+        setState('ready');
+        return checked === j && !j.stale;
+      }, 600_000);
+    }
+    function reload(fresh: boolean) {
+      invalidateIndiaBook();
+      setList(null);
+      setState('loading');
+      start(fresh);
+    }
+    // A book change invalidates the server cache by itself. Only a manual
+    // rebuild should request fresh market data.
+    const update = () => reload(false);
+    const storage = (e: StorageEvent) => { if (!e.key || e.key === 'mc_portfolio_holdings') update(); };
+    refresh.current = () => reload(true);
+    window.addEventListener('storage', storage);
+    window.addEventListener('mc:portfolio:updated', update);
+    start(false);
+    return () => {
+      stop();
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('mc:portfolio:updated', update);
+    };
+  }, []);
   const decide = useCallback((id: string, on: boolean) => { const next = markDecided(readMarks(), id, on, new Date().toISOString()); try { localStorage.setItem(DECIDED_KEY, JSON.stringify(next)); } catch { /* this visit only */ } setDecided(next); }, []);
-  return { list, state, again: () => setN((x) => x + 1), decided, decide };
+  return { list, state, again: () => refresh.current(), decided, decide };
 }
 export const inScope = (rows: readonly ActionRow[], s: Scope) => rows.filter((r) => s === 'BOTH' || r.m === s);
 
