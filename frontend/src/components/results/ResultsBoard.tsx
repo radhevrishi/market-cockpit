@@ -366,7 +366,7 @@ function ComingUp({ m, rows, min, max, q, pass,held }: { pass:(t:string)=>boolea
     </section>
     <div className="rb-tbl">
       <div className="rb-up head rb-hd"><span>Company</span><span>Last grade</span><span>Last profit</span><span>First day then</span><span>{m === 'US' ? 'EPS expected (last year)' : 'Today'}</span><span>Checks</span></div>
-      {!linked && list.length === 0 && <div style={{ padding: 16 }}>Check company size, search and EMA filters. Dates are shown only when published.</div>}
+      {list.length === 0 && <div style={{ padding: 16 }}>Check company size, search and EMA filters. Dates are shown only when published.</div>}
       {list.slice(0, n).map((d, i) => <div key={d.t}>
         {(i === 0 || list[i - 1].d !== d.d) && <div className="rb-sec"><b>{new Date(`${d.d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</b><span className="mut sm">{((k) => `${k} ${k === 1 ? 'company' : 'companies'}`)(list.filter((x) => x.d === d.d).length)}</span></div>}
         <div className="rb-up"><span className="rb-nm"><b><a href={`/stock-sheet?ticker=${encodeURIComponent(d.t)}&market=${m}`} style={{ color: 'inherit', textDecoration: 'none' }}>{d.c}</a>{held?.has(d.t)&&<small> · Held</small>}</b><span>{d.t}{d.mc ? ` · ${capText(d.mc, m)}` : ''}</span></span>
