@@ -16,8 +16,8 @@ import type { DailyBars } from './tech';
 import type { ScreenMarket, ScreenRow } from './types';
 import { STAGE_RULES, weeklyBars } from '../stage-analysis';
 
-export const STRONG_CLOSE_VERSION = 1;
-export interface StrongCloseFigures {
+export const STRONG_CLOSE_VERSION = 2;  // completed EMA reclaim and next-session inputs
+export interface StrongCloseFigures extends Pick<ScreenRow, 'reclaimClose' | 'reclaimSeed'> {
   sesD?: number; sesC?: number; sesChg?: number; sesV?: number; sesSh?: number; dcr?: number; ma30P?: number; ma30S?: number; sesVer?: number;
 }
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -55,10 +55,12 @@ export function strongCloseFigures(done: DailyBars, market: ScreenMarket): Stron
   return out;
 }
 
-/** The figures as they go on a screener row (nothing from another version of this reading). */
+/** Version 1 has identical basic figures. Keep the existing Strong Closes list whole during a rolling refill. */
 export function strongCloseRowFields(tf: StrongCloseFigures | undefined | null): Partial<ScreenRow> {
-  if (!tf || tf.sesVer !== STRONG_CLOSE_VERSION || tf.sesD == null) return {};
+  if (!tf || (tf.sesVer !== 1 && tf.sesVer !== STRONG_CLOSE_VERSION) || tf.sesD == null) return {};
   const o: Partial<ScreenRow> = {};
+  if (tf.sesVer === STRONG_CLOSE_VERSION && tf.reclaimSeed) o.reclaimSeed = tf.reclaimSeed;
+  if (tf.sesVer === STRONG_CLOSE_VERSION && tf.reclaimClose) o.reclaimClose = tf.reclaimClose;
   for (const k of ['sesD', 'sesC', 'sesChg', 'sesV', 'dcr', 'ma30P', 'ma30S'] as const) if (fin(tf[k])) o[k] = tf[k];
   return o;
 }

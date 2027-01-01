@@ -21,6 +21,7 @@ import { fcfmSourceText, passes, cleanScreens, fieldOf, filterKeys, filterLabel,
 import type { ScreenMarket, ScreenRow } from './types';
 import type { TechStored } from './tech-fetch';
 import { strongCloseFigures } from './strong-close';
+import { reclaimFields } from './ema-reclaim';
 import { tvFigures, rsRatings, type TvFigures } from './tv-screens';
 import { setupFigures, SETUP_FIGURE_KEYS, type SetupBar, type SetupFigures } from '../setups';
 import { passesResult, resultRuleOn, resultRuleText, marketToday } from './latest-result';
@@ -216,7 +217,7 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   const n = recent.c.length;
   const live = n > 0 && (!!partial || (!!src?.market && liveSessionBar(recent.d[n - 1], src.market, now)));
   const cc = live ? closedFigures(recent) : null;
-  const done: DailyBars = live ? { d: recent.d.slice(0, -1), o: recent.o.slice(0, -1), h: recent.h.slice(0, -1), l: recent.l.slice(0, -1), c: recent.c.slice(0, -1), v: recent.v.slice(0, -1) } : recent;
+  const done: DailyBars = live ? { ...recent, d: recent.d.slice(0, -1), o: recent.o.slice(0, -1), h: recent.h.slice(0, -1), l: recent.l.slice(0, -1), c: recent.c.slice(0, -1), v: recent.v.slice(0, -1) } : recent;
   const p = patternsFromBars(done, ipoD, { session: 'completed', obsAt });
   let lv: { pat: ScreenPatternTag[]; scan: LiveScanMeta } | null = null;
   if (live) {
@@ -232,7 +233,7 @@ export function techEntry(bars: DailyBars, firstTradeSec: number | null, partial
   // zzz1046a — volume & accumulation from the same COMPLETED sessions (big-volume weeks: completed exchange weeks only)
   const acc = accEntry(done, src?.market, now);
   // zzz1409 — the last completed session: change, daily closing range, value traded, distance from the 30-week average
-  const ses = src?.market ? strongCloseFigures(done, src.market) : {};
+  const ses = src?.market ? { ...strongCloseFigures(done, src.market), ...reclaimFields(done, src.market, tv.twSt ?? null) } : {};
   // zzz993 (MC-01) — the close every price figure of this entry was worked out from, and its date / source
   const scanPx = n && Number.isFinite(recent.c[n - 1]) ? Number(recent.c[n - 1].toPrecision(6)) : null;
   // zzz993 — weekly / monthly patterns from the same daily bars (completed periods only); zzz1003 — monthly from the full ~10 years

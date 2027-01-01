@@ -48,7 +48,7 @@ export function retainedText(doc:StoredDoc,text:string){
 export function documentQuality(d:Document,fresh=false){
  return Number(fresh||!!d.recovered)*8+Number(!!d.rows.length)*4+Number(!!d.voice)*2+Number(!!d.lines?.length);
 }
-type ChunkSet={complete?:boolean;id:string;ticker:string;url:string;day:string;indexed:string;parts:string[]};
+type ChunkSet={complete?:boolean;chars?:number;id:string;ticker:string;url:string;day:string;indexed:string;parts:string[]};
 export function matchingChunks(doc:StoredDoc,x:ChunkSet){
  const indexed=Date.parse(x.indexed),collected=Date.parse(doc.collectedAt);
  if(!doc.ticker||x.ticker!==doc.ticker||x.id!==doc.docId||x.day!==doc.filedAt.slice(0,10)||
@@ -64,14 +64,14 @@ export function matchingChunks(doc:StoredDoc,x:ChunkSet){
 
 // Read only previously indexed full public text for a still-active verified
 // source. No semantic search, embedding requests, unindexed uploads or writes.
-export async function retainedScans(market:BookMarket,documents:StoredDoc[],warning:Set<string>){
+export async function retainedScans(market:BookMarket,documents:StoredDoc[],warning:Set<string>,onFullText?:(text:string,scan:CallScan)=>void){
  const scans=new Map<string,{scan:CallScan;voice?:Voice}>();
  if(!documents.length)return scans;
  try{
   const {dbQuery}=await import('./db');
   const docs=new Map(documents.map(d=>[d.docId,d]));
   const rows=await dbQuery<ChunkSet>(`
-    SELECT d.doc_id AS id,d.ticker,d.url,to_char(d.filed_at,'YYYY-MM-DD') AS day,
+    SELECT d.doc_id AS id,d.ticker,d.url,d.chars,to_char(d.filed_at,'YYYY-MM-DD') AS day,
            d.indexed_at::text AS indexed,
            (count(*)=d.chunk_count AND min(c.seq)=0 AND max(c.seq)=d.chunk_count-1
             AND max(length(c.body))<=10000) AS complete,array_agg(left(c.body,10000) ORDER BY c.seq) AS parts
@@ -86,6 +86,7 @@ export async function retainedScans(market:BookMarket,documents:StoredDoc[],warn
    const doc=docs.get(x.id),text=doc&&matchingChunks(doc,x);
    if(!text)continue;
    const {scan,voice}=scanStoredText(market,x.ticker,x.day,x.url,text);
+   if(x.complete&&x.chars&&x.chars<=500000&&x.chars>=(doc.originalChars||0)&&text.length<500000&&!text.includes('[…]'))onFullText?.(text,scan);
    if(usefulScan(scan))scans.set(x.id,{scan:{...scan,limited:true},
     voice:x.complete&&text.length<500000&&!text.includes('\n[…]\n')?voice:undefined});
   }

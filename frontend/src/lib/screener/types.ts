@@ -1,3 +1,4 @@
+import type { ReclaimClose, ReclaimSeed } from './ema-reclaim';
 import type { IpoCrossReading } from './ipo-cross';
 import type { FrLater, FrWarning } from '../forensic-risk';
 // zzz938 — STOCK SCREENER (our own, replaces the TradingView screener). Shared shapes for the snapshot rows and the filters.
@@ -223,6 +224,8 @@ export interface ScreenRow {
   rsl1M?: number | null;     // RS line change over 21 sessions, %
   rsS5?: number | null;      // weighted RS score (3M 40 / 6M 30 / 1Y 30) as it stood 5 sessions ago
   // ── zzz1409: the last COMPLETED session (lib/screener/strong-close.ts) ──
+  // Internal daily history inputs for Home. Omitted from public screener payloads.
+  reclaimSeed?: ReclaimSeed; reclaimClose?: ReclaimClose;
   sesD?: number | null;      // that session, days since 1970
   sesC?: number | null;      // its close
   sesChg?: number | null;    // its change, %

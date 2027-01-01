@@ -66,7 +66,9 @@ export async function GET(req: Request) {
   const version = etagFor('stock-screener', market, snap.builtAt, JSON.stringify(snap.meta ?? null));
   let b = bodies.get(market);
   if (!b || b.version !== version) {
-    const body = await t.time('serialize', () => JSON.stringify({ ok: true, market, builtAt: snap.builtAt, checkedAt: snap.meta?.checkedAt ?? null, rows, notes: snap.meta?.notes || [], sources: snap.meta?.sources || [] }));
+    // Keep the next-session EMA inputs on the shared server snapshot only.
+    const publicRows = rows.map(({ reclaimClose, reclaimSeed, ...row }) => row);
+    const body = await t.time('serialize', () => JSON.stringify({ ok: true, market, builtAt: snap.builtAt, checkedAt: snap.meta?.checkedAt ?? null, rows: publicRows, notes: snap.meta?.notes || [], sources: snap.meta?.sources || [] }));
     b = { version, body };
     bodies.set(market, b);
   }

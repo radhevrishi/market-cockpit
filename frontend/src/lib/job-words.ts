@@ -60,6 +60,7 @@ export const JOB_WORDS: Readonly<Record<string, JobWord>> = {
   'theme-cycle-us': w(P, 'Updates the history of sector cycles, USA.'),
   'leadership-regime-in': w(P, 'Checks if the India market state changed.'),
   'leadership-regime-us': w(P, 'Checks if the USA market state changed.'),
+  'home-ema-reclaims': w(P, 'Checks for strong stocks recovering their 50-day or 200-day EMA and confirms the Home alerts after the close.', { fixed: true }),
   'allocation-breadth': w(P, 'Keeps the paper tracker for market breadth.'),
   'macro-warm': w(P, 'Updates the macro cycle page.'),
   'fii-dii': w(P, 'Reads the buying and selling of foreign and domestic funds, India.'),

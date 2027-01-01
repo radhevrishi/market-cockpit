@@ -18,7 +18,7 @@ export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,sel
 }){
  const r=b.result;
  const menu:ReadingPage[]=['Summary'];
- if(d.notes?.questions?.length)menu.push('Q&A');
+ if(hasAnswers(d))menu.push('Q&A');
  menu.push('Numbers');
  if(voices)menu.push('Outlook');
  menu.push('Transformations');
@@ -45,24 +45,57 @@ export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,sel
  </>
 }
 
+export const hasAnswers=(d:BriefSource)=>!!(d.notes?.questions?.length||d.automated?.questions.length);
+export function ReaderQuestions({source:d}:{source:BriefSource}){
+ const reviewed=d.notes?.questions;
+ const questions=reviewed?.length?undefined:d.automated?.questions;
+ if(!hasAnswers(d))return null;
+ const link=(page?:number)=><a href={page?pageUrl(d.url,page):d.url} target="_blank" rel="noopener noreferrer">{page?'p. '+page:'Transcript'} ↗</a>;
+ return <section className="rd-qa" aria-label="Selected Q&A"><h3>Selected Q&A</h3>
+  {questions?.length?<><p className="rd-muted">Automatically selected from consecutive exchanges. Answers are excerpts. Check the original for context.</p>
+   {questions.map((q,i)=><article key={i}>
+    <small>Question {i+1}{q.asker?' · '+q.asker:''} {q.page&&link(q.page)}</small>
+    <p><b>{q.question}</b></p>
+    <small>Reply{q.speaker?' · '+q.speaker:''} {link(q.answerPage)}</small>
+    <p>{highlight(q.answer)}</p>
+   </article>)}</>:<>
+   <p className="rd-muted">Paraphrased from the transcript. Each link opens the relevant page.</p>
+   {reviewed?.map(q=><article key={q.question}><b>{q.question}</b><p>{highlight(q.answer)} {link(q.page)}</p></article>)}
+  </>}
+ </section>
+}
+
 export function ReaderSummary({source:d,open,lead}:Pick<PageProps,'source'|'open'>&{lead?:string[]}){
  const rows=useMemo(()=>readerTopics(d),[d]);
  const lines=useMemo(()=>lead??readerLead(d),[d,lead]);
  const patterns=useMemo(()=>patternEvidence(d).filter(p=>p.state&&p.state!=='risk'),[d]);
+ const watch=d.notes?.watch||d.automated?.watch;
  const missing=headings.filter(h=>!rows.some(r=>r.label===h));
  const hasQuestions=d.kind==='TRANSCRIPT'&&d.scan.entries.some(e=>isCallQuestion(e.text)&&e.text.includes('?'));
+ // Several reviewed points can describe the same topic (e.g. group and
+ // segment margins). Keep both scopes visible under one heading.
+ const groups=Array.from(new Set(rows.map(r=>r.label)),label=>({label,items:rows.filter(r=>r.label===label)}));
+ const promoted=d.automated&&!d.notes?groups.slice(0,Math.max(0,2-lines.length)):[];
+ function topic({label,items}:typeof groups[number]){
+  return <li key={label}>
+   <strong>{label}</strong>{' · '}{items.map((r,i)=><span key={i} className={i?'rd-additional':undefined}>
+    {highlight(r.body)}
+    {r.automatic&&<small> · Auto · {r.title}{r.speaker?' · '+r.speaker:''}</small>}
+    {r.page?[r.page,...(r.extraPages??[])].map(page=><a key={page} className="rd-page" href={pageUrl(d.url,page)} target="_blank" rel="noopener noreferrer">{/\.zip$/i.test(d.url)?'ZIP · ':''}p. {page}</a>):r.automatic?null:<small> · {r.title} · {r.speaker||'Speaker unverified'}</small>}
+   </span>)}
+  </li>;
+ }
  return <section className="rd-summary" aria-label="Call summary">
   <h3>Key takeaways</h3>
-  {!!lines.length&&<p className="rd-lead">{lines.join(' ')}</p>}
+  {!!lines.length&&<p className="rd-lead">{highlight(lines.join(' '))}</p>}
+  {!!promoted.length&&<ul className="rd-lead">{promoted.map(topic)}</ul>}
   {!lines.length&&!rows.length&&d.scan.entries.length>0&&<p>No complete, attributed takeaway for this document. <button className="rd-action" type="button" onClick={()=>open('Sources')}>Check the passages ›</button></p>}
-  {!!rows.length&&<ul>{rows.map((r,i)=><li key={i}>
-    <strong>{r.label}</strong>{' · '}{highlight(r.body)}
-    {r.page?[r.page,...(r.extraPages??[])].map(page=><a key={page} className="rd-page"  href={pageUrl(d.url,page)} target="_blank" rel="noopener noreferrer">{/\.zip$/i.test(d.url)?'ZIP · ':''}p. {page}</a>):<small> · {r.title} · {r.speaker||'Speaker unverified'}</small>}
-  </li>)}</ul>}
+  {groups.length>promoted.length&&<ul>{groups.slice(promoted.length).map(topic)}</ul>}
   {!!patterns.length&&<div className="rd-transform"><b>Transformations · {patterns.length} of 15</b> · {patterns.slice(0,4).map(p=>p.name+' ('+({reported:'reported',plan:'planned',lead:'lead',outlook:'outlook',risk:'risk'}[p.state!] )+')').join(' · ')} <button type="button" onClick={()=>open('Transformations')}>Review all 15 ›</button></div>}
-  {d.notes?.watch&&<p className="rd-watch"><b>Watch next</b> · {highlight(d.notes.watch)}</p>}
-  {!!d.notes?.questions?.length&&<button type="button" className="rd-action" onClick={()=>open('Q&A')}>Read selected Q&A ›</button>}
-  {!d.notes?.questions?.length&&hasQuestions&&<button type="button" className="rd-action" onClick={()=>open('Sources')}>Read retained questions ›</button>}
+  {watch&&<p className="rd-watch"><b>Watch next</b> · {highlight(watch)}</p>}
+  {hasAnswers(d)&&<button type="button" className="rd-action" onClick={()=>open('Q&A')}>Read selected Q&A ›</button>}
+  {!hasAnswers(d)&&hasQuestions&&<button type="button" className="rd-action" onClick={()=>open('Sources')}>Read retained questions ›</button>}
+  {d.kind==='TRANSCRIPT'&&!hasAnswers(d)&&!hasQuestions&&<p className="rd-muted">No reliably paired Q&A in this text. <a href={d.url} target="_blank" rel="noopener noreferrer">Check transcript ↗</a></p>}
   {!!missing.length&&<p className="rd-muted">No separate takeaway for · {missing.join(' · ')}</p>}
  </section>
 }
@@ -98,8 +131,13 @@ export const readerStyle=`
 .rd .rd-lead{font-size:17px;line-height:1.55;color:var(--mc-text-0);margin:0 0 15px;text-wrap:pretty}
 .rd .rd-summary ul{list-style:disc;display:block;margin:10px 0;padding-left:22px}
 .rd .rd-summary li{display:list-item;padding-left:2px;margin:9px 0;line-height:1.58;text-wrap:pretty}
+.rd .rd-summary .rd-additional{display:block;margin-top:5px}
 .rd .rd-summary li::marker{color:var(--mc-text-3)}
 
+.rd .rd-qa article{border-top:1px solid var(--mc-border-2);padding:16px 0 6px}
+.rd .rd-qa article p{margin:4px 0 12px}
+.rd .rd-qa article small{font-size:13px;color:var(--mc-text-2);font-weight:550}
+.rd .rd-qa article a{margin-left:6px;white-space:nowrap}
 .rd .rd-summary li b{font-weight:560}
 .rd .rd-summary .rd-page{display:inline-block;font-size:12px;white-space:nowrap;margin-left:7px}
 .rd .rd-watch,.rd .rd-transform{margin:14px 0}

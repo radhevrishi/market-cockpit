@@ -11,7 +11,9 @@ import {reviewedNotes,reviewedSignals,relatedDisclosure,reviewedFiling,reviewedL
 import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
-import {kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
+import {autoKey,currentBrief,generateBrief,storedBrief,type AutoBrief} from '@/lib/call-auto';
+import {readCallPdf} from '@/lib/call-auto-pdf';
+import {kvSetNX,kvSetDurable,kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
 import type {BookAnswer,BookMarket} from '@/lib/results-book';
 
@@ -53,7 +55,11 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const d=sorted.find(x=>x.kind===kind);
   if(d&&!choices.some(c=>c.url===d.url))choices.push(d);
  }
- const candidates=await Promise.all(choices.map(async d=>{
+ const bundled=choices.map(d=>storedBrief(m,d));
+ const keys=choices.flatMap((d,i)=>d.kind==='TRANSCRIPT'&&!bundled[i]&&!isSecondary(d.url)?[autoKey(m,d)]:[]);
+ const cached=keys.length?await kvMGet<AutoBrief>(keys).catch(()=>[]):[];
+ const byKey=new Map(keys.map((k,i)=>[k,cached[i]]));
+ const candidates=await Promise.all(choices.map(async (d,i)=>{
   const day=d.filedAt.slice(0,10),id=d.docId;
   const [stored,pdf,g]=await Promise.all([
    id.startsWith("archive:")?null:getDoc(id).catch(()=>null),
@@ -64,22 +70,40 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const excerpts=g&&matchesSource(m,d,g)&&g.status==='ok'&&Array.isArray(g.rows)?g.rows.map(x=>x?.quote):[];
   const transcript=d.kind==='TRANSCRIPT';
   let full=usefulScan(pdf?.scan)?pdf?.scan:usefulScan(doc?.callScan)?doc?.callScan:undefined;
-  if(doc&&transcript&&!full){
+  const eligible=transcript&&!isSecondary(d.url);
+  const saved=byKey.get(autoKey(m,d));
+  let automated=eligible?(bundled[i]??(currentBrief(doc?.callBrief)?doc.callBrief:currentBrief(saved)?saved:undefined)):undefined;
+  const consider=(raw:string,scan:NonNullable<Recovered['scan']>)=>{
+   if(automated)return;
+   const candidate=generateBrief(raw,scan);
+   if(currentBrief(candidate))automated=candidate;
+  };
+  if(doc&&eligible&&(!full||!automated)){
    const raw=retainedText(doc,doc.text??'');
-   const local=raw?scanStoredText(m,ticker,day,d.url,raw).scan:undefined;
-   full=usefulScan(local)?local:(await retainedScans(m,[doc],warning)).get(id)?.scan;
+   if(raw){
+    const local=scanStoredText(m,ticker,day,d.url,raw).scan;
+    if(!full&&usefulScan(local))full=local;
+    consider(raw,local);
+   }else{
+    const archive=await retainedScans(m,[doc],warning,consider);
+    full??=archive.get(id)?.scan;
+   }
   }
   const text=[doc?.text,...excerpts,...(d.excerpts||[]),...(pdf?.lines||[]),
     ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
     doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
   const scan=full??scanCall(text,transcript);
+  const canEnrich=eligible&&!automated&&exchangePdf(d.url)&&((m==='US')===(new URL(d.url).hostname==='www.sec.gov'));
+  // Only rank complete, attributed sentences from partial scans. Never pair
+  // analyst and management snippets that have lost their original order.
+  if(!automated&&eligible&&scan.entries.length)consider('',scan);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
   const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&Date.parse(day)-Date.parse(r.fd)<=30*86400000&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,url:d.url,kind:d.kind,scan,periodMismatch,
+  return {day,url:d.url,kind:d.kind,scan,periodMismatch,automated,canEnrich,
    signals:m==='IN'&&transcript&&!periodMismatch?reviewedSignals(ticker,day,d.url):undefined,
    notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
- const priority=(d:typeof candidates[number])=>Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length);
+ const priority=(d:typeof candidates[number])=>Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length)+Number(!!d.automated?.questions.length)*0.5;
  const documents:IssuerBrief["documents"]=candidates.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
  const release=m==='IN'&&r?reviewedFiling(ticker,r.fd):undefined;
  if(release){
@@ -359,6 +383,38 @@ export async function GET(req:Request){
  }catch{return Response.json({error:'Call evidence is unavailable. Retry shortly.'},{status:503})}
 }
 
+// Old scans can contain useful metrics without speaker turns. Enrich them
+// separately so a slow exchange never delays opening the existing summary.
+const enriching=new Map<string,Promise<ResponseData|null>>();
+type ResponseData={automated:AutoBrief;scan?:Recovered['scan']};
+async function enrich(m:BookMarket,d:CallSource):Promise<ResponseData|null>{
+ const key=autoKey(m,d);
+ const old=storedBrief(m,d)??await kvGet<AutoBrief>(key).catch(()=>null);
+ if(currentBrief(old))return {automated:old};
+ const pending=enriching.get(key);
+ if(pending)return pending;
+ if(!checkRateLimit('call-enrich',12,60000).allowed)return null;
+ const task=(async()=>{
+  if(!await kvSetNX(key+':open',1,1800))return null;
+  for(const url of pdfAliases(d.url)){
+   const text=await readCallPdf(url);
+   if(!text)continue;
+   const scan=scanCall(text);
+   const automated=generateBrief(text,scan);
+   if(!automated.points.length&&!automated.questions.length)continue;
+   await kvSetDurable(key,automated,180*86400);
+   if(usefulScan(scan)){
+    const evidence={scan,voice:readVoice(text),lines:transcriptLines(text)};
+    await kvSetNX(recoveryKeys(m,d)[0],evidence,180*86400);
+   }
+   return {automated,scan:usefulScan(scan)?scan:undefined};
+  }
+  return null;
+ })().finally(()=>enriching.delete(key));
+ enriching.set(key,task);
+ return task;
+}
+
 const inFlight=new Map<string,Promise<Recovered>>();
 export async function POST(req:Request){
  if(req.headers.get('sec-fetch-site')!=='same-origin'||!req.headers.get('content-type')?.startsWith('application/json')||!await hasSiteSession(req))return Response.json({error:'Sign in again.'},{status:403});
@@ -370,6 +426,11 @@ export async function POST(req:Request){
   const entries=await sources({market:m,rows:[{t:q.ticker}]},new Set());
   const d=entries.find(x=>callIssuer(m,x.ticker)===issuer(m,q.ticker)&&x.kind==='TRANSCRIPT'&&x.filedAt.slice(0,10)===q.day&&pdfAliases(x.url).includes(q.url));
   if(!d||!exchangePdf(d.url))return Response.json({error:'Open the source filing to check this document.'},{status:404});
+  if(q.enrich===true){
+   if((m==='US')!==(new URL(d.url).hostname==='www.sec.gov'))return Response.json({ok:false});
+   const data=await enrich(m,d);
+   return Response.json({ok:!!data,...data},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const key=recoveryKeys(m,d)[0];
   let result=await recoveredPdf(m,d);
   if(!result||!usefulScan(result.scan)){
