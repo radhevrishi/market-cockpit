@@ -114,8 +114,8 @@ function Spark({ xs }: { xs?: Array<number | null> }) {
   </svg>;
 }
 
-function SeasonMap({rows,day,onDay,market,builtAt,stale,unread=[]}:{
-  rows:ListItem[]; day:string|null; onDay:(day:string|null)=>void; market:BookMarket; builtAt:string; stale?:boolean;unread?:string[]
+function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
+  rows:ListItem[]; day:string|null; onDay:(day:string|null)=>void; onAll:()=>void; market:BookMarket; builtAt:string; stale?:boolean;unread?:string[]
 }) {
   const [hover,setHover]=useState<string|null>(null),[wantRate,setRate]=useState(false);
   const rate=wantRate&&!unread.length;
@@ -134,6 +134,12 @@ function SeasonMap({rows,day,onDay,market,builtAt,stale,unread=[]}:{
   return <section className="rb-map" aria-label="Results by day">
     <div className="rb-mh" style={{flexWrap:'wrap',gap:6}}>
       <h3 style={{margin:0}}>Results by day</h3>
+      <select aria-label="Filing date" style={{maxWidth:'100%',fontSize:13}} value={day||''}
+        onChange={e=>{setHover(null);if(e.currentTarget.value)onDay(e.currentTarget.value);else onAll()}}>
+        <option value="">All dates</option>
+        {day&&!days.some(d=>d.date===day)&&<option value={day}>{dayText(day,true)} · 0 in scope</option>}
+        {days.slice().reverse().map(d=><option key={d.date} value={d.date}>{dayText(d.date,true)} · {d.total} {d.total===1?'result':'results'}</option>)}
+      </select>
       <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&!!unread.length} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
     </div>
     <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {new Date(builtAt).toLocaleString('en-GB')} · Size, sector and trend filters apply. Only reported dates shown. Coverage may be incomplete.</div>
@@ -465,7 +471,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const t = setTimeout(() => {
       try { const s = JSON.parse(localStorage.getItem(key) || 'null'); if (s) setP({ ...base, ...s }); } catch { /* defaults */ }
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
-      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); }
+      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); setInspect(!s); }
       if (s) { temporary.current=true; setOnlyNew(false); requestTicker(s); wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
       if (u.get('view')==='calls'){void openCalls().catch(()=>{});setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
@@ -512,6 +518,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const [researchCards,setResearchCards]=useState(false);
   const [signal,setSignal]=useState('');
   const [inspect,setInspect]=useState(false);
+  const [dateQuery,searchDate]=useState('');
+  function inspectGrades(enabled:boolean){
+    searchDate(''); setInspect(enabled);setN(60);
+  }
   const prior=useRef<{n:number;y:number}|null>(null);
   const chooseDay=(d:string|null)=>{
     if(!day && d)prior.current={n,y:window.scrollY};
@@ -523,9 +533,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     }else setN(60);
     const url=new URL(location.href);
     url.searchParams.delete('date');
-    if(d)url.searchParams.set('d',d);else url.searchParams.delete('d');
+    if(d){
+      url.searchParams.set('d',d);
+      for(const key of ['ticker','symbol','q'])url.searchParams.delete(key);
+    }else url.searchParams.delete('d');
     history.replaceState(history.state,'',url);
-    setInspect(false);setDay(d);
+    // A selected bar represents every grade after size, sector and EMA.
+    // Keep saved preferences for the return to the ordinary ranking.
+    searchDate('');setInspect(!!d);setDay(d);
   };
   const [calendar,setCalendar]=useState(false);
   const [book,setBook]=useState<{market:BookMarket;tickers:Set<string>}>();
@@ -572,9 +587,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     'Held with flags':r=>!!held?.has(r.t)&&!!conflicts(r).length,
   }),[held,changes]);
   const selection=useMemo(()=>{
-    const filters={query:ql,top:topOnly,day,near,changed:changedOnly?changes.delta:undefined,crit:p.crit,calm,inspect:!!day&&inspect,
+    const filters={query:ql,top:topOnly,day,near,changed:changedOnly?changes.delta:undefined,crit:p.crit,calm,inspect,
       rejected:(t:string)=>mark(t).mark==='rejected',fresh:(r:ListItem)=>!onlyNew||isNew(r)};
-    const candidates=inspectingTicker?sized.filter(r=>r.t.toLowerCase()===ql):sized;
+    const find=dateQuery.trim().toLowerCase();
+    const candidates=inspect
+      ? find?sized.filter(r=>[r.t,r.c,r.sec].join(' ').toLowerCase().includes(find)):sized
+      : inspectingTicker?sized.filter(r=>r.t.toLowerCase()===ql):sized;
     const available=selectResults(candidates,filters).out;
     const result=selectResults(candidates,{...filters,signal:focusSignals[signal]});
     const {out}=result;
@@ -587,10 +605,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       return b.pts-a.pts||a.t.localeCompare(b.t);
     });
     return {...result,available};
-  },[sized,ql,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
+  },[sized,ql,dateQuery,topOnly,inspectingTicker,day,near,p.crit,calm,inspect,mark,onlyNew,isNew,signal,p.sort,p.asc,changedOnly,changes,focusSignals]);
   const {available}=selection;
   // A date order must span all setups, including normally collapsed sections.
-  const grouped = !flat && p.sort !== 'fd';
+  const grouped = !flat && !inspect && !day && p.sort !== 'fd';
   const list=useMemo(()=>grouped ? ORDER.flatMap(ph=>selection.out.filter(r=>r.ph===ph)) : selection.out,[selection,grouped]);
   const reviewGroups=['Held with flags','Risk review','Support + relative strength','Unreviewed or changed'].map(label=>{
     const candidates=available.filter(r=>isTop(r.tier)&&focusSignals[label](r)&&mark(r.t).mark!=='rejected')
@@ -639,7 +657,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     else if(requestedTicker){setQ('');requestTicker('');setOpen(null);wanted.current=null}
     history.replaceState(history.state,'',u);
   }
-  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');navigate('list',t); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');navigate('list',t); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null);else inspectGrades(false); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -647,18 +665,18 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={sized} day={day} onDay={chooseDay}/>:null;
+  const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={sized} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
   const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <div key={m+r.t}>
-    {!flat&&signal&&<div className="sm" style={{padding:'6px 12px'}}><b>{r.t}{held?.has(r.t)?' · Held':''}</b> · {reviewLine(r)}</div>}
+    {!flat&&!inspect&&signal&&<div className="sm" style={{padding:'6px 12px'}}><b>{r.t}{held?.has(r.t)?' · Held':''}</b> · {reviewLine(r)}</div>}
     {changes.delta.has(r.t)&&<div className="sm" style={{padding:'6px 12px'}}>Since review · {changes.delta.get(r.t)?.join(' · ')}</div>}
     {open===r.t&&data&&<ResultCheckpoint market={m} row={r} asOf={data.builtAt} stale={!!err||!!data.unread?.length}/>}
     <Row r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} /></div>; });
   const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
-  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
+  const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null);else inspectGrades(false); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
 
   // Opening one dated filing from Home is independent of the ranked list.
   // Never reuse a different quarter when the requested date is missing.
-  const linked = flat && day && requestedTicker && !list.some(r=>r.t===requestedTicker)
+  const linked = flat && !inspect && day && requestedTicker && !list.some(r=>r.t===requestedTicker)
     ? rawRows.find(r=>r.t===requestedTicker && r.fd===day) : undefined;
   return <div className={`rb${page ? ' rb-page' : ''}`} data-testid="results-board"><style>{RESULTS_CSS}</style>
     <div className="rb-top"><div><h1>{title}</h1><div className="mut">{data ? <>{data.season ? `${data.season} season. ` : ''}Results book · last check {resultTime(data.builtAt,m)} · prices {resultTime(data.pricesAt,m)}</> : busy ? 'Reading the season…' : ''}{err && <span className="dn"> {err}{data ? ' Showing the last good list.' : ''} <button style={{ textDecoration: 'underline' }} onClick={() => void load()}>Try again</button></span>}</div></div>
@@ -676,7 +694,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       {!flat && tab==='list' && <FilingOrder rows={rawRows} list={list} market={m} prefs={p} saveOrder={setOrder} partial={screenFacts.incomplete} pass={pass}/>}
       {!flat&&tab==='list'&&<details className="rb-card" style={{padding:'9px 12px',marginBottom:8}}>
         <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · {grouped ? 'By setup, then ' : 'Across all setups · '}{SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
-        <p>{grouped ? 'Each setup is ranked separately.' : 'Results are ordered by filing date across all setups.'} Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
+        <p>{grouped ? 'Each setup is ranked separately.' : day ? 'All setups on the selected date are shown together.' : 'Results are ordered by filing date across all setups.'} Equal readings favour higher Conviction scores, then ticker. Missing readings come last.</p>
         <div style={{display:'flex',gap:'8px 18px',flexWrap:'wrap'}}>{['Result 25','Follow-through 35','Trend 20','Safety 20'].map(x=><b key={x}>{x}</b>)}</div>
         <p>Grades supply a proxy when the result score is missing. Unknown risk and trend inputs earn half credit. Follow-through compares with past results. Call points are separate.</p>
       </details>}
@@ -713,14 +731,18 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         </section>}
         {!flat&&!day&&<button className="rb-b" style={{marginBottom:8,marginRight:6}} aria-expanded={calendar} onClick={()=>setCalendar(v=>!v)}>{calendar?'Hide results by day':'Results by day'}</button>}
         {(flat||calendar||!!day)&&dateMap}
+        {!day&&(flat||calendar||inspect)&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:10}}>
+          <button type="button" className="rb-b" aria-pressed={inspect} onClick={()=>inspectGrades(!inspect)}>{inspect?'Apply list filters':'Show every grade across all dates'}</button>
+          {inspect&&<span>All dates · {list.length} visible · size, sector and EMA settings still apply</span>}
+        </div>}
         {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
           <b>{dayText(day,true)} · {list.length} visible</b>
-          {inspect&&<span>Inspecting all grades · list filters paused · decisions unchanged</span>}
+          {inspect&&<span>All grades in this bar · size, sector and EMA settings still apply</span>}
           {screenFacts.cuts.length>0&&<details><summary>Guidance cuts · {screenFacts.cuts.length} visible</summary>
             {screenFacts.cuts.map(t=><a className="rb-b" key={t} href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(t)}>{t} · check call ↗</a>)}
           </details>}
-          {Object.entries(selection.reasons).map(([k,v])=><span key={k}>{k} −{v}</span>)}
-          <button className="rb-b" aria-pressed={inspect} onClick={()=>setInspect(!inspect)}>{inspect?'Restore filters':'Inspect all grades and exclusions'}</button>
+          {!inspect&&Object.entries(selection.reasons).map(([k,v])=><span key={k}>{k} · {v} hidden</span>)}
+          <button className="rb-b" aria-pressed={inspect} onClick={()=>inspectGrades(!inspect)}>{inspect?'Apply list filters':'Show all grades for this date'}</button>
           <button className="rb-b" onClick={()=>chooseDay(null)}>Clear date</button>
           {flat&&<a className="rb-b" href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'d='+day}>Conviction Beats ↗</a>}
         </div>}
@@ -728,7 +750,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       </>}
 
       {(tab === 'list' || tab === 'soon') && <div className="rb-fil" data-open={filters ? '1' : '0'}>
-        <input type="search" value={q} onChange={(e) => { requestTicker(''); setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
+        <input type="search" value={inspect&&tab==='list'?dateQuery:q} onChange={(e) => { if(tab==='list'&&inspect){searchDate(e.target.value);setN(60);return;} requestTicker(''); setQ(e.target.value); setN(60); }} placeholder="Company, ticker or sector" aria-label="Search" />
         <button className="rb-b rb-fb" data-on={filters ? '1' : '0'} onClick={() => setFilters(!filters)}>Filters</button>
         <select className="opt" value={`${p.min}|${p.max}`} onChange={(e) => { const [a, b] = e.target.value.split('|').map(Number); save({ min: a, max: b }); }} aria-label="Company size">
           {SIZES[m].map((s) => <option key={s} value={`${s}|0`}>{s ? `Above ${capText(s, m)}` : 'All sizes'}</option>)}<option value={`${SIZES[m][1]}|${LARGE[m]}`}>Small and mid only</option>
@@ -736,13 +758,13 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         {tab === 'list' && <>
           <select className="opt" value={p.sec} onChange={(e) => save({ sec: e.target.value })} aria-label="Sector" style={{ maxWidth: 220 }}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select>
           <select className="opt" value={p.sort} onChange={(e) => setOrder(e.target.value as Sort, false)} aria-label="Sort by">{SORTS.map(([s, l]) => <option key={s} value={s}>{s==='fd' ? (p.sort==='fd'&&p.asc?'Oldest result':'Newest result') : l}</option>)}</select>
-          {flat && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
-          <button className="rb-b opt" data-on={p.crit ? '1' : '0'} aria-pressed={p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
+          {flat && !inspect && <button className="rb-b opt" data-on={p.top ? '1' : '0'} aria-pressed={p.top} onClick={() => save({ top: !p.top })}>Top grades only</button>}
+          <button disabled={inspect} className="rb-b opt" data-on={!inspect&&p.crit ? '1' : '0'} aria-pressed={!inspect&&p.crit} onClick={() => save({ crit: !p.crit })} title="Your Quality Preset: sales +20%, EPS +25%, margin not falling, cash at least half of profit, debt at most 0.5× equity, Rule of 40 at least 20, easy to trade">My criteria</button>
           {(day || onlyNew || near || q) && <button className="rb-b" onClick={day?()=>chooseDay(null):()=>{clear();if(onlyNew){saveNew(false);setOnlyNew(null)}}}>Clear {day ? dayText(day) : onlyNew ? '"new"' : near ? '"near support"' : 'search'}</button>}
         </>}
       </div>}
       {tab === 'list' && <>
-        <div role="group" aria-label="Signals in current results" style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+        <div role="group" aria-label="Signals in current results" style={{display:inspect?'none':'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
           <button type="button" className="rb-b" aria-pressed={changedOnly} data-on={changedOnly?'1':'0'} disabled={!changedOnly&&(!!err||!!data.unread?.length)} onClick={()=>setChangedOnly(!changedOnly)}>Changed since review · {changes.delta.size}</button>
           {changes.failed&&<span>Some review records were unavailable.</span>}
           {Object.entries(focusSignals).filter(([label])=>flat?label in signals:label==='Held'&&!!held||label in signals&&!reviewGroups.some(g=>g.label===label)).map(([label,match])=><button type="button" className="rb-b" key={label} aria-pressed={signal===label} data-on={signal===label?'1':'0'} onClick={()=>{setSignal(signal===label?'':label);setN(60)}}>{label} · {available.filter(match).length}</button>)}
@@ -750,8 +772,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
         </div>
         <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
-        {researchCards&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
-          {!linked && list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
+        {researchCards&&!inspect&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
+          {!linked && inspect && dateQuery && !list.length && <div role="status">No matches for this search. <button className="rb-b" onClick={()=>searchDate('')}>Clear search</button></div>}
+          {!linked && !(inspect&&dateQuery) && list.length===0 && day && <div role="status" style={{padding:14}}>
+            {sized.some(r=>r.fd===day)?<>Your list filters hide the results for this date. <button className="rb-b" onClick={()=>setInspect(true)}>See the companies</button></>:rawRows.some(r=>r.fd===day)?'No results on this date meet the selected size, sector and EMA settings.':'No graded results for this date in the current season.'}
+          </div>}
+          {!linked && !(inspect&&dateQuery) && !day && list.length === 0 && <div style={{ padding: 16 }}>{!all.length&&rawRows.length?'No verified matches. Check the EMA filter above.':all.length ? <>Nothing matches these filters. <button style={{ color: 'var(--mc-info)' }} onClick={() => { clear(); save(base); }}>Reset them</button></> : 'No graded results yet.'}</div>}
           {!grouped ? <>{rowsOf(list.slice(0, n))}{list.length > n && <button className="rb-more" onClick={() => setN(n + 100)}>Show more ({count(list.length - n)})</button>}</>
             : ORDER.map((ph) => { const xs = list.filter((r) => r.ph === ph); if (!xs.length) return null; const off = !!shut[ph] && !ql && !day && !signal; const lim = shut[`${ph}+`] ? xs.length : 25;
               return <div key={ph}><button className="rb-sec" aria-expanded={!off} onClick={() => setShut({ ...shut, [ph]: !shut[ph] })}><span className="rb-ph" data-p={ph}><b>{PHASE[ph].label}</b></span><b className="num">{xs.length}</b><span className="mut sm">{PHASE[ph].note}</span><span className="sm" style={{ marginLeft: 'auto', color: 'var(--mc-info)' }}>{off ? 'Show' : 'Hide'}</span></button>
