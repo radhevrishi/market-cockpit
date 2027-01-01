@@ -2,7 +2,8 @@
 import {FilingContext} from './CallScoreBasis';
 import {EvidenceFinder,ReadingGuide,EquipmentContext,EquipmentOutlook,isEquipmentReview} from './CallReadingGuide';
 import {DeliveryReview} from './DeliveryReview';
-import {useEffect,useState} from 'react';
+import {ReaderTop,ReaderSummary,RetainedQuestions,readerStyle,type ReadingPage} from './CommandCallReader';
+import {useEffect,useState,useRef} from 'react';
 import {reviewGet} from '@/lib/review-fetch';
 import {CallHighlights,highlight,pageUrl,readingStyle,line,distinctFacts,type Entry} from './CallHighlights';
 import {ReviewedCall,hasReview} from './ReviewedCall';
@@ -128,6 +129,12 @@ function FilingReconciliation({filing:f,roundedPAT}:{filing:FilingPrecision;roun
 }
 
 function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,onRecovered}:Props){
+ const [page,setPage]=useState<ReadingPage>('Summary');
+ const panel=useRef<HTMLElement>(null);
+ function openPage(next:ReadingPage){
+  setPage(next);
+  if(panel.current)panel.current.scrollTop=0;
+ }
  const [active,toggle]=useState(defaultOpen||inline),[data,set]=useState<IssuerBrief>(),[failed,fail]=useState(false),[attempt,retry]=useState(0);
  const [selected,select]=useState(''),[busy,wait]=useState(false),[message,say]=useState('');
  const query='market='+market+'&ticker='+encodeURIComponent(ticker);
@@ -187,20 +194,34 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  const equipment=!!(market==='IN'&&ticker==='ACE'&&d&&isEquipmentReview(d)&&!d.periodMismatch);
  const machines=latest&&r?.salesEvidence?.guidance.source===d?.url&&!!r?.salesEvidence&&r.salesEvidence.guidance.day===d?.day;
  const voices=!!(machines||equipment||change||risks.length||plans.length);
- return <div style={{fontSize:13,margin:'4px 0',minWidth:0,overflowWrap:'anywhere',whiteSpace:'normal'}}>
-  <style>{readingStyle}</style>
-  {!inline&&!embedded&&<button type="button" className="mc-cc-btn" aria-expanded={active} onClick={()=>toggle(v=>!v)}>{active?'▾ Hide call review':'▸ Call review'}</button>}
-  {active&&<section tabIndex={0} className="call-read" data-contained={!inline} aria-label={ticker+' call and transformations'} style={{padding:10,lineHeight:1.55,border:'1px solid var(--mc-border-2)',borderRadius:8,maxHeight:inline?'none':embedded?'min(72vh,820px)':'min(55vh,620px)',overflow:'auto'}}>
-   {!inline&&<div style={{display:'flex',gap:'3px 12px',fontSize:12,flexWrap:'wrap'}}><b>{ticker} · {market}</b>
-    {!inline&&r&&<a href={route+'view=calls&ticker='+encodeURIComponent(ticker)}>Full evidence ↗</a>}
+ const priorGuidance=earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
+      <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
+      <small>Compare the same period, business and units. These statements have no delivery credit.</small>
+      {earlier.map(x=>{
+       const earlierPlans=x.scan.entries.filter(y=>outlook(y)&&/\d/.test(y.text));
+       return earlierPlans.length?<div key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer">{x.day} ↗</a>{earlierPlans.map(passage)}</div>:null;
+      })}
+     </details>;
+ const reader=embedded&&!!d;
+ const show=(part:ReadingPage)=>!reader||page==='All'||page===part;
+ const links=!inline&&<div className={reader?'rd-links':undefined} style={{display:'flex',gap:'3px 12px',fontSize:reader?13:12,flexWrap:'wrap'}}><b>{ticker} · {market}</b>
+    {r&&<a href={route+'view=calls&ticker='+encodeURIComponent(ticker)}>Full evidence ↗</a>}
     <a href={'/concall-intel?tab=library&'+query}>Library ↗</a>
     {r&&<a href={route+'view=analytics&ticker='+encodeURIComponent(ticker)}>Transformations ↗</a>}
     <a href={'/bets?market='+market+'&symbol='+encodeURIComponent(ticker)}>Bets questions ↗</a>
-   </div>}
+   </div>;
+ return <div style={{fontSize:13,margin:'4px 0',minWidth:0,overflowWrap:'anywhere',whiteSpace:'normal'}}>
+  <style>{readingStyle}{embedded&&readerStyle}</style>
+  {!inline&&!embedded&&<button type="button" className="mc-cc-btn" aria-expanded={active} onClick={()=>toggle(v=>!v)}>{active?'▾ Hide call review':'▸ Call review'}</button>}
+  {active&&<section ref={panel} tabIndex={0} className={reader?"call-read rd":"call-read"} data-contained={!inline} aria-label={ticker+' call and transformations'} style={{padding:reader?0:10,lineHeight:1.55,border:'1px solid var(--mc-border-2)',borderRadius:8,maxHeight:inline?'none':embedded?'min(80dvh,940px)':'min(55vh,620px)',overflow:'auto'}}>
+   <div className={reader?'rd-body':undefined}>
+   {!reader&&links}
    {failed?<button type="button" onClick={()=>retry(i=>i+1)}>Could not load call data · Retry</button>:!data?<span role="status">Checking disclosures…</span>:<>
-    {d&&<ReadingGuide voices={voices}/>}
+    {reader?<ReaderTop source={d} page={page} open={openPage} brief={data} latest={latest} voices={voices} reviewed={reviewed} disabled={busy}
+     select={url=>{select(url);say('');openPage('Summary')}}/>:d&&<ReadingGuide voices={voices}/>}
     <div data-reading="overview" tabIndex={-1}>
     {data.warnings.map(x=><div key={x} role="status">{x}</div>)}
+    {show("Numbers")&&<>
     {r&&!inline&&<div style={{paddingBlock:6}}><b>{precision?'Latest result':'Latest graded result'} · {r.q} · {r.fd} · {r.tier}{r.fc!=null?' ('+r.fc+'/100)':''} · Conviction {r.pts} pts</b>
      <div className="cr-result">
       {r.sg!=null&&<span>Sales YoY <b>{pct(r.sg)}</b></span>}
@@ -213,30 +234,53 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     </div>}
     {!inline&&r?.salesEvidence&&<FilingContext r={r}/>}
     {!inline&&precision&&<FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>}
+    </>}
     {!r&&<div>No current graded result. Filing evidence is separate.</div>}
     {!docs.some(x=>x.kind==='TRANSCRIPT')&&<div>No indexed call found for this listing. {docs.length?'Showing company filings instead.':'Check Library for other disclosures.'}</div>}
-     {d&&<div className="cr-docs" style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:6}}>{docs.map(x=><button type="button" key={x.url} className="mc-cc-btn" style={{whiteSpace:'normal',maxWidth:'100%',fontWeight:d===x?700:400,padding:5,border:'1px solid '+(d===x?'var(--mc-accent)':'var(--mc-border-2)')}} aria-pressed={x===d} disabled={busy} onClick={()=>{select(x.url);say('')}}>{docLabel(x)} · {sourceDay(x.day)}</button>)}</div>}
+     {d&&!reader&&<div className="cr-docs" style={{display:'flex',gap:6,flexWrap:'wrap',marginBlock:6}}>{docs.map(x=><button type="button" key={x.url} className="mc-cc-btn" style={{whiteSpace:'normal',maxWidth:'100%',fontWeight:d===x?700:400,padding:5,border:'1px solid '+(d===x?'var(--mc-accent)':'var(--mc-border-2)')}} aria-pressed={x===d} disabled={busy} onClick={()=>{select(x.url);say('')}}>{docLabel(x)} · {sourceDay(x.day)}</button>)}</div>}
     </div>
     {d&&<>
      {d.kind!=='TRANSCRIPT'&&d.notes&&<div role="status">{d.notice?<><b>Call cancelled</b> · <a href={d.notice} target="_blank" rel="noopener noreferrer">Cancellation notice ↗</a></>:<b>No current transcript located</b>} · Figures below come from the {docLabel(d).toLowerCase()}. No speaker or delivery points.</div>}
      {archiveDate(d.url)&&<div role="status">Issuer ZIP · date reflects the archived file timestamp. The exchange filing date is unconfirmed.</div>}
      {ticker==='BHARTIARTL'&&d.day==='2026-11-12'&&<div role="status">Joint Bharti Airtel and Bharti Hexacom call. Verify the company and segment in the original passage.</div>}
      {isSecondary(d.url)&&<div role="status">StockScans automated transcript · call date · figures paraphrased from the linked pages. Verify against the company filing. No speaker or delivery points.</div>}
-     <div className="cr-caption"><a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}</div>
+     {show("Sources")&&<div className="cr-caption"><a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}</div>}
+     {reader&&priorDay&&!show('Sources')&&<div role="status">Predates latest result · This document is earlier than the {r?.q} result filed on {r?.fd}.</div>}
      {outsideWindow&&<div role="status">Later call · more than 30 days after the graded result. Excluded from this quarter’s score.</div>}
      {inline&&precision&&<details><summary>Why the grade uses different growth rates · reconcile the NSE figures</summary>
       <FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>
      </details>}
-     {latest&&r&&!r.salesEvidence&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
-     {income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
+     {reader&&page==='Summary'&&<>
+      {reviewed&&precision?<section className="rd-summary" aria-label="Call summary">
+       <h3>Key takeaways</h3>
+       <p className="rd-lead">EBITDA doubled year on year, but margin fell from Q1. Exports grew more than 75% while their share of sales stayed below plan.</p>
+       <ul>
+        <li><strong>Growth</strong> · EBITDA rose 103.8% to ₹22.20 crore. <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">Deck p. 12</a></li>
+        <li><strong>Margins</strong> · 22.00% vs 17.12% last year and 23.80% last quarter. <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">Deck p. 12</a></li>
+        <li><strong>Growth drivers</strong> · Exports made up 34–35% of sales against an expected 38–40%. Domestic growth kept the share down. <a href={pageUrl(d.url,12)} target="_blank" rel="noopener noreferrer">Call p. 12</a></li>
+        <li><strong>Order book</strong> · Alkop tested 38 parts. The potential ₹50–60 crore in annual sales depends on orders. <a href={presentation+'#page=13'} target="_blank" rel="noopener noreferrer">Deck p. 13</a></li>
+        <li><strong>Capacity</strong> · Management planned a robotic cell for November and a wider rollout from January to April. <a href={presentation+'#page=14'} target="_blank" rel="noopener noreferrer">Deck p. 14</a></li>
+       </ul>
+       <p className="rd-watch"><b>Watch next</b> · Check cash conversion, signed orders and the export mix. <button type="button" className="rd-action" onClick={()=>openPage('Numbers')}>Compare with the filing ›</button></p>
+      </section>:<ReaderSummary source={d} open={openPage}/>}
+      {voices&&!d.notes&&!reviewed&&!selectedFacts.length&&<div className="cr-pair">{[...risks.slice(0,1),...plans.slice(0,1)].map(passage)}</div>}
+      {d.excerptOnly&&<p className="rd-muted">Incomplete scan · open Sources to check the original document.</p>}
+     </>}
+     {reader&&show('Q&A')&&!!d.notes?.questions?.length&&<section aria-label="Selected Q&A"><h3>Selected Q&A</h3>
+      <p className="rd-muted">Paraphrased from the transcript. Each link opens the relevant page.</p>
+      {d.notes.questions.map(q=><article key={q.question}><b>{q.question}</b><p>{highlight(q.answer)} <a href={pageUrl(d.url,q.page)} target="_blank" rel="noopener noreferrer">p. {q.page} ↗</a></p></article>)}
+     </section>}
+     {show("Numbers")&&latest&&r&&!r.salesEvidence&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
+     {show("Numbers")&&income&&precision&&Math.abs(Number(income[1])-precision.totalIncome.yoy)>.1&&<div role="status"><b>Total income differs</b> · Call {income[1]}% vs filing {precision.totalIncome.yoy}% YoY. The call’s rate matches revenue from operations in the <a href={presentation+'#page=12'} target="_blank" rel="noopener noreferrer">deck p. 12 ↗</a> (₹100.88 Cr vs ₹63.62 Cr). The filing reports total income separately.</div>}
      {d.periodMismatch&&<div role="status" style={{color:'var(--mc-warn)'}}>This document names a different reporting period. Figures are shown separately from the latest result.</div>}
      {differences.length>0&&<div role="status" style={{paddingBlock:6,color:'var(--mc-warn)'}}>
       <strong>Growth rates differ · comparison unverified</strong>
       {differences.map(diff=><div key={diff}>{diff}</div>)}
       Check the period and reporting basis in both sources. The reason for the difference is unknown.
      </div>}
-     {d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
+     {show("Sources")&&d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
      {!entries.length&&!d.notes&&<p>No reliable figures or transformation matches in the available text.</p>}
+     {show('Numbers')&&<>
      {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
      {equipment&&<EquipmentContext source={d}/>}
      {reviewed&&precision?<ReviewedCall source={d} filing={precision}/>:<CallHighlights source={d} withFigures={inHighlights} facts={selectedFacts}/>}
@@ -253,13 +297,27 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       </>:shortList.map(passage)}
       <details key={'numbers:'+d.url}><summary>Read the figures in context</summary>{figures.map(passage)}</details>
      </div>}
+     {reader&&!r&&!figures.length&&!d.notes&&<p>No verified financial figures for this disclosure.</p>}
+     </>}
+     {reader&&page==='Summary'&&voices&&<button type="button" className="rd-action" onClick={()=>openPage('Outlook')}>Risks and outlook ›</button>}
+     {show('Promises')&&<>
+     {reader&&page==='Promises'&&reviewed&&precision&&<ReviewedCall source={d} filing={precision}/>}
+     {reader&&page==='Promises'&&(!latest||!data.ledger||!((data.ledger.checks?.length??0)+(data.ledger.pending?.length??0)+(data.ledger.comparisons?.length??0)))&&<p>No verified comparison for this disclosure. Guidance alone earns no delivery points.</p>}
      {!inline&&latest&&data.ledger&&<DeliveryReview {...data.ledger}/>}
+     {reader&&page==='Promises'&&<>
+       {priorGuidance}
+       {plans.length>0&&<section aria-label="Guidance in this call"><h3>Guidance in this call</h3>
+         <p className="rd-muted">These statements still need a result for the same measure and period.</p>
+         {plans.map(passage)}
+       </section>}
+     </>}
      {!inline&&!preferred&&outsideWindow&&!d.periodMismatch&&d===currentCall&&!!data.ledger?.pending.length&&
       <section aria-label="Earlier commitments outside the scoring window">
        <p>These earlier targets remain open. This later call is outside the scoring window.</p>
        <DeliveryReview pending={data.ledger.pending}/>
       </section>}
-     {voices&&<section tabIndex={-1} data-reading="voices" aria-label="Management commentary">
+     </>}
+     {show("Outlook")&&voices&&<section tabIndex={-1} data-reading="voices" aria-label="Management commentary">
       <div className="cr-heading"><strong>{equipment||machines?'Risks and outlook':d.kind==='TRANSCRIPT'?'From the call':'From the disclosure'}</strong>
        <span className="cr-caption">{equipment||machines?'Summarized from the transcript':'Selected passages'} · Outlook carries no delivery points</span>
       </div>
@@ -280,23 +338,20 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      </div>}
       </>}
      </section>}
-     <PatternList key={'patterns:'+d.url} source={d}/>
+     {show('Transformations')&&<PatternList key={'patterns:'+d.url} source={d}/>}
+     {show('Sources')&&<>
+     {reader&&<RetainedQuestions source={d}/>}
      <section data-reading="sources" tabIndex={-1} aria-label="Source passages">
       <div className="cr-heading"><strong>Source passages</strong><a href={d.url} target="_blank" rel="noopener noreferrer">{docLabel(d)} · {sourceDay(d.day)} ↗</a></div>
      <EvidenceFinder source={d} entries={entries} key={d.url}/>
-     {earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
-      <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
-      <small>Compare the same period, business and units. These statements have no delivery credit.</small>
-      {earlier.map(x=>{
-       const earlierPlans=x.scan.entries.filter(y=>outlook(y)&&/\d/.test(y.text));
-       return earlierPlans.length?<div key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer">{x.day} ↗</a>{earlierPlans.map(passage)}</div>:null;
-      })}
-     </details>}
+     {priorGuidance}
      {entries.length>0&&<details key={'passages:'+d.url}><summary style={{cursor:'pointer',paddingBlock:5}}>All retained evidence · {entries.length} passages · {risks.length} risk mentions · {plans.length} outlook statements</summary>{entries.map(passage)}</details>}
-     </section>
+     </section></>}
     </>}
     {!d&&<PatternList/>}
    </>}
+  {reader&&links}
+  </div>
   </section>}
  </div>
 }

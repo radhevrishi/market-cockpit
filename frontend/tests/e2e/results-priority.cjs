@@ -10,7 +10,7 @@ const mocks={
  'cb-decisions':"export const cbMarkReader=()=>t=>({mark:['X0','X1'].includes(t)?'rejected':null})",
  'use-kept':'export {useState as state} from "react";import {useState} from "react"; export const useKept=(_,x)=>useState(x)',
  'review-fetch':'export const reviewGet=async()=>new Response(JSON.stringify(window.payload))',
- 'Transformations':'export const useTrendGate=()=>({pass:()=>true}),TrendControl=()=>null,Transformations=()=>null',
+ 'Transformations':'export const useTrendGate=()=>({pass:t=>t!==window.excluded}),TrendControl=()=>null,Transformations=()=>null',
  'CallLink':'export default ()=>null',
  'EntryPlan':'export default ()=>null',
 };
@@ -64,6 +64,9 @@ async function run(){
      await bars.first().waitFor();
      const started=Date.now();
      await bars.first().click();
+     await p.getByText('9 Nov 2026 · 60 visible',{exact:true}).waitFor();
+     assert.equal(await p.locator('.rb-r').count(),60);
+     await p.getByRole('button',{name:'Apply list filters',exact:true}).click();
      await p.getByText('9 Nov 2026 · 12 visible',{exact:true}).waitFor();
      console.log(market, mode, 'day to matching rows (ms)',Date.now()-started);
      assert.equal(await p.locator('.rb-r').count(),12);
@@ -76,13 +79,31 @@ async function run(){
      await bars.last().focus();
      await p.locator('#outside').focus();
      await p.locator('.rb-map [aria-live]').filter({hasText:'9 Nov · 15/60'}).waitFor();
-     await p.getByText('Inspect all grades and exclusions').click();
+     await p.getByText('Show all grades for this date').click();
      assert.equal(await p.locator('#rb-X0').getByText(/rejected/).filter({visible:true}).count(),1);
      await bars.last().click();
-     await p.getByText('11 Nov 2026 · 0 visible',{exact:true}).waitFor();
+     await p.getByText('11 Nov 2026 · 1 visible',{exact:true}).waitFor();
+     await p.locator('#rb-X60').waitFor();
+     assert.match(await p.locator('#rb-X60').innerText(),/MIXED/i);
+     const pick=p.getByRole('combobox',{name:'Filing date',exact:true});
+     await pick.selectOption('');
+     await p.getByText(/All dates · 61 visible/).waitFor();
+     await pick.selectOption('2026-11-09');
+     assert.equal(await p.locator('.rb-r').count(),60);
+     await pick.selectOption('2026-11-11');
+     await p.getByRole('button',{name:'Apply list filters',exact:true}).click();
+     await p.getByText('See the companies',{exact:true}).click();
+     await p.locator('#rb-X60').waitFor();
      await p.getByText('Clear date',{exact:true}).click();
      assert.equal(await p.evaluate(k=>localStorage.getItem(k),key),'{"crit":true,"top":true}');
      assert.equal(p.url(),'http://localhost/fixture?original=1#keep');
+     await p.getByText('Show every grade across all dates',{exact:true}).click();
+     await p.getByText(/All dates · 61 visible/).waitFor();
+     await p.locator('.rb-fil input[type=search]').fill('X60');
+     await p.locator('#rb-X60').waitFor();
+     assert.equal(await p.locator('.rb-r').count(),1);
+     await p.getByRole('button',{name:'Apply list filters',exact:true}).click();
+     assert.equal(await p.locator('.rb-r').count(),12);
      assert.equal(await p.evaluate(m=>!!localStorage.getItem('mc:result-review:v1:'+m+':X3'),market),true);
      if(mode==='opportunities'){
        await p.locator('.rb-kpi button').first().click();
@@ -103,6 +124,18 @@ async function run(){
      console.log(market,mode,'passed');
      await p.close();
    }
+   const link=await browser.newPage({viewport:{width:390,height:844}});
+   await link.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
+   await link.goto('http://localhost/earnings-opportunities?ticker=X60&d=2026-11-11');
+   await link.addScriptTag({content:bundle.outputFiles[0].text});
+   await link.evaluate(()=>{window.excluded='X60'; window.mount('IN','opportunities')});
+   const filing=link.getByRole('region',{name:'Linked earnings result'});
+   await filing.waitFor({timeout:8000});
+   assert.match(await filing.innerText(),/X60.*MIXED/);
+   assert.match(await filing.innerText(),/2026-11-11.*Outside EMA filter/);
+   assert.equal(await link.locator('.rb-r').count(),0);
+   await link.close();
+   console.log('Direct dated result outside EMA opened separately from the filtered list');
    const p=await browser.newPage({viewport:{width:1366,height:900}});
    await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
    await p.goto('http://localhost/large');

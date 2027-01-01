@@ -10372,5 +10372,54 @@
         "anchor": "on 40,800 tons, and next year we are targeting somewhere close to 80-85%"
       }
     ]
+  },
+  {
+    "ticker": "ASKAUTOLTD",
+    "day": "2026-11-09",
+    "pdfSha256": "874afee03c550ccb32f37256f6bd08f8b41dbf3075242d08a0e40ac879809fe7",
+    "signals": [
+      {
+        "id": 4,
+        "state": "reported",
+        "why": "ASK commissioned its 19th plant to expand production of brake friction materials.",
+        "page": 6,
+        "anchor": "have commissioned our 19th plant for the expansion in the friction material"
+      },
+      {
+        "id": 4,
+        "state": "plan",
+        "why": "Management expects to commission its 20th plant in Bengaluru in mid-January 2027.",
+        "page": 6,
+        "anchor": "likely on 14th January or 15th January 2027."
+      },
+      {
+        "id": 5,
+        "state": "reported",
+        "why": "Regular HPDC alloy wheel deliveries to a Japanese customer began on 3 August 2026.",
+        "page": 5,
+        "anchor": "diecasted HPDC alloy wheel commenced on 3rd August 2026 to our leading Japanese customer"
+      },
+      {
+        "id": 5,
+        "state": "reported",
+        "why": "Management cited ₹240 crore of alloy-wheel orders from one Japanese customer for FY28.",
+        "page": 6,
+        "anchor": "next year, the orders are up to the tune of INR240 crores."
+      },
+      {
+        "id": 10,
+        "state": "reported",
+        "why": "Q2 export revenue rose 133.3% year on year to ₹70 crore from ₹30 crore.",
+        "page": 4,
+        "anchor": "Export revenue rose by 133.3% year-on-year to INR70 crores"
+      },
+      {
+        "id": 11,
+        "state": "reported",
+        "why": "Management put utilisation at the previous Bengaluru plant at 90%.",
+        "page": 6,
+        "anchor": "90% capacity utilization."
+      }
+    ]
   }
 ]

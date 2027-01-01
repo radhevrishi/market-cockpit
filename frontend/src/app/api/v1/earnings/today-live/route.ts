@@ -6,7 +6,7 @@
 // complaint: "today's companies not showing at all" on filing day.
 // This endpoint hits NSE's announcements feed for TODAY (and optionally
 // yesterday) and returns every ticker whose subject matches a
-// quarterly-results pattern. Cached 3 minutes in KV.
+// quarterly-results pattern. Shared across Home and the day grader.
 //
 // Endpoint: GET /api/v1/earnings/today-live?date=YYYY-MM-DD (optional;
 // defaults to today IST).
@@ -20,7 +20,7 @@ import { istToday as _istToday } from '@/lib/market-hours';
 import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 import { fetchBSEAnnouncements } from '@/lib/nse-bse-feed';
 import { resolveTicker } from '@/lib/bse-nse-mapping';
-import { isNseResultsAnnouncement, nseAnnouncementText, nseIstToIso, istDateOf, periodEndFromText, fyQuarterLabelForEnd } from '@/lib/india-results-filing';   // zzz1068
+import { type LiveFiling, mergeResultFilings, todayLiveKey, TODAY_LIVE_FRESH_SECONDS, isRevisedResultsAnnouncement, isNseResultsAnnouncement, nseAnnouncementText, nseIstToIso, istDateOf, periodEndFromText, fyQuarterLabelForEnd } from '@/lib/india-results-filing';   // zzz1068
 import { nseApiFetch } from '@/lib/nse';
 import { readNseResults } from '@/lib/nse-results-store';
 import { feedResultsOn } from '@/lib/nse-results-feed';   // zzz1470
@@ -30,10 +30,7 @@ export const dynamic = 'force-dynamic';
 // BSE 3-page pagination. Vercel Pro allows up to 60s on Node runtime.
 export const maxDuration = 40;
 
-const KEY = (date: string) => `today-live:v3:${date}`;   // zzz1450: v2 held filings of other days
-//   // zzz1068: v1 held empty NSE answers (the scanner never read attchmntText)
-const CACHE_TTL_SECONDS = 3 * 60;  // 3 minutes — page auto-polls every 4
-
+// today-live:v3: excludes other dates. Home reads the same stored feed.
 // PATCH 0403 — POSITIVE patterns: subjects that genuinely indicate the
 // COMPANY HAS ACTUALLY FILED its quarterly/annual financial result on this
 // date. "Outcome of Board Meeting" is the canonical NSE/BSE phrase a
@@ -89,19 +86,6 @@ const SUBJECT_BLOCKLIST = [
   /\bdelay(?:ed)?\b/i,
 ];
 
-interface LiveFiling {
-  symbol: string;
-  company: string;
-  subject: string;
-  /** null = the day is known, the time is not (zzz1470) */
-  filing_iso: string | null;
-  filing_date: string;
-  attachment_url: string | null;
-  /** zzz1068 — the quarter end the filing names ("…period ended September 30, 2026"), and its label. */
-  period_end?: string | null;
-  quarter_label?: string | null;
-}
-
 interface LiveResponse {
   date: string;
   fetched_at: string;
@@ -109,6 +93,8 @@ interface LiveResponse {
   cache_age_seconds?: number;
   count: number;
   filings: LiveFiling[];
+  // Revisions must not enter the normal day grader as fresh quarterly results.
+  revisions: LiveFiling[];
   error?: string;
   // PATCH 0500 — telemetry for the merged-source debugging
   nse_count?: number;
@@ -145,9 +131,9 @@ async function fetchBseFilings(date: string, signal?: AbortSignal): Promise<Live
     if (source !== 'BSE_OK' || filings.length === 0) return [];
 
     const out: LiveFiling[] = [];
-    const seenSymbols = new Set<string>();
     for (const f of filings) {
-      if (SUBJECT_BLOCKLIST.some((re) => re.test(f.subject))) continue;
+      const revised = isRevisedResultsAnnouncement({ subject: f.subject });
+      if (!revised && SUBJECT_BLOCKLIST.some((re) => re.test(f.subject))) continue;
 
       // PATCH 0501 — Three-tier acceptance:
       //   Tier A — subject matches RESULT_PATTERNS (the strictest, most
@@ -162,21 +148,21 @@ async function fetchBseFilings(date: string, signal?: AbortSignal): Promise<Live
       const tierA = RESULT_PATTERNS.some((re) => re.test(f.subject));
       const tierB = /\bresult\b/i.test(catText) && !/dividend|buyback|allotment|rights/i.test(catText);
       const tierC = /\bresult/i.test(f.subject) && /\b(quarter|year|q[1-4]|h1|h2|fy)\b/i.test(f.subject);
-      if (!tierA && !tierB && !tierC) continue;
+      if (!revised && !tierA && !tierB && !tierC) continue;
 
       // BSE returns scrip code as symbol (e.g. '526612'). Resolve to NSE
       // symbol when we have the mapping; otherwise keep the BSE code so
       // downstream still has a stable key.
       const resolved = resolveTicker(f.symbol);
       const sym = (resolved.nseSymbol || resolved.display || f.symbol).toUpperCase();
-      if (!sym || seenSymbols.has(sym)) continue;
-      seenSymbols.add(sym);
+      if (!sym) continue;
 
       const attach = f.attachment_urls?.[0] || f.source_url || null;
       out.push({
         symbol: sym,
         company: resolved.shortName || f.company_name || sym,
         subject: f.subject,
+        revised,
         // zzz1450 — BSE gives India time without a zone, so the reader's date is already the India day and the real time is 5 h 30 earlier
         filing_iso: new Date(Date.parse(f.filing_datetime) - 330 * 60_000).toISOString(),
         filing_date: f.filing_datetime.slice(0, 10),
@@ -238,30 +224,29 @@ async function fetchFeedFilings(date: string): Promise<LiveFiling[]> {
 function nseResultFilingsFromFeed(json: any, date: string): LiveFiling[] {
   const entries: any[] = Array.isArray(json) ? json : Array.isArray(json?.data) ? json.data : Array.isArray(json?.rows) ? json.rows : [];
   const out: LiveFiling[] = [];
-  const bySymbol = new Map<string, number>();
   for (const e of entries) {
     const symbol = String(e?.symbol || e?.scrip || '').trim().toUpperCase();
     if (!symbol) continue;
     const subject = nseAnnouncementText(e);
     const legacy = !!e?.subject && !SUBJECT_BLOCKLIST.some((re) => re.test(String(e.subject))) && RESULT_PATTERNS.some((re) => re.test(String(e.subject)));
-    if (!legacy && !isNseResultsAnnouncement(e)) continue;
-    const isoTs = nseIstToIso(e.an_dt || e.exchdisstime || e.sort_date) || nseIstToIso(e.sort_date) || null;
-    const isoDate = isoTs ? istDateOf(isoTs) : date;
+    const revised = isRevisedResultsAnnouncement(e);
+    if (!revised && !legacy && !isNseResultsAnnouncement(e)) continue;
+    const isoTs = nseIstToIso(e.exchdisstime) || nseIstToIso(e.an_dt) || nseIstToIso(e.sort_date);
+    // Filter before deduplication: the exchange may return multiple dates.
+    if (!isoTs || istDateOf(isoTs) !== date) continue;
     const pe = periodEndFromText(e.attchmntText || e.subject || '');
     const f: LiveFiling = {
       symbol,
       company: String(e.company_name || e.companyName || e.sm_name || symbol),
       subject,
-      filing_iso: isoTs || new Date().toISOString(),
-      filing_date: isoDate,
+      revised,
+      filing_iso: isoTs,
+      filing_date: date,
       attachment_url: e.attchmntFile || e.attachmentUrl || e.attachment_url || null,
       period_end: pe,
       quarter_label: fyQuarterLabelForEnd(pe),
     };
-    // One filing per symbol: the exchange's own results filing beats a press release about it.
-    const at = bySymbol.get(symbol);
-    if (at == null) { bySymbol.set(symbol, out.length); out.push(f); continue; }
-    if (/press release/i.test(out[at].subject) && !/press release/i.test(String(e?.desc || ''))) out[at] = f;
+    out.push(f);
   }
   return out;
 }
@@ -295,10 +280,10 @@ async function _handleGET(req: NextRequest) {
   // Cache layer
   if (!force && isRedisAvailable()) {
     try {
-      const cached: any = await kvGet(KEY(date));
+      const cached: any = await kvGet(todayLiveKey(date));
       if (cached?.fetched_at) {
         const ageSec = Math.floor((Date.now() - new Date(cached.fetched_at).getTime()) / 1000);
-        if (ageSec < CACHE_TTL_SECONDS) {
+        if (ageSec < TODAY_LIVE_FRESH_SECONDS) {
           return NextResponse.json({
             ...cached,
             source: 'KV_CACHED',
@@ -322,28 +307,11 @@ async function _handleGET(req: NextRequest) {
   const nseFilings: LiveFiling[] = nseResult === 'BLOCKED' ? [] : nseResult;
   const bseFilings = bseResult;
 
-  // Merge — NSE filings keep priority (have proper symbols), BSE fills gaps.
-  const merged: LiveFiling[] = [];
-  const seen = new Set<string>();
-  for (const f of nseFilings) {
-    const key = f.symbol.toUpperCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push(f);
-  }
-  for (const f of bseFilings) {
-    const key = f.symbol.toUpperCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push(f);
-  }
-
-  // zzz1470 — then the companies only the results feed has
-  let feedAdded = 0;
-  for (const f of feedFilings) {
-    if (seen.has(f.symbol)) continue;
-    seen.add(f.symbol); merged.push(f); feedAdded++;
-  }
+  // Classify and filter by IST date first. The same result can be corrected
+  // on either exchange, even when the ordinary notice was on NSE.
+  const merged = mergeResultFilings([...nseFilings, ...bseFilings, ...feedFilings], date);
+  const added = new Set(feedFilings);
+  const feedAdded = merged.filter(f => added.has(f)).length;
 
   let source: LiveResponse['source'];
   if (nseFilings.length > 0 && bseFilings.length > 0) source = 'NSE_BSE_MERGED';
@@ -352,12 +320,14 @@ async function _handleGET(req: NextRequest) {
   else if (feedAdded > 0) source = 'NSE_RESULTS_FEED';
   else source = nseResult === 'BLOCKED' ? 'NSE_BLOCKED' : 'NSE_DIRECT';
 
+  const revisions = merged.filter(f => f.revised);
+  const filings = merged.filter(f => !f.revised);
   const payload: LiveResponse = {
     date,
     fetched_at: new Date().toISOString(),
     source,
-    count: merged.length,
-    filings: merged,
+    count: filings.length,
+    filings, revisions,
     nse_count: nseFilings.length,
     bse_count: bseFilings.length,
     feed_added: feedAdded,
@@ -367,7 +337,11 @@ async function _handleGET(req: NextRequest) {
   };
 
   if (isRedisAvailable()) {
-    try { await kvSet(KEY(date), payload, CACHE_TTL_SECONDS); } catch {}
+    // A failed poll must not erase the last known filings. Keep recent days for
+    // Home across IST midnight. The age check above still controls freshness.
+    if (!payload.error) {
+      try { await kvSet(todayLiveKey(date), payload, 3 * 86_400); } catch {}
+    }
   }
 
   return NextResponse.json(payload);

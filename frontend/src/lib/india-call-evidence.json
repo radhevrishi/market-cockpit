@@ -69239,5 +69239,147 @@
    "lines": 412,
    "limited": true
   }
+ },
+ "874afee03c550ccb32f37256f6bd08f8b41dbf3075242d08a0e40ac879809fe7": {
+  "scanTextSha256": "0f633e05dc770b904381a21f7ce571930971dd6bf97f49dfd4c721e4a8c02391",
+  "scan": {
+   "version": 4,
+   "entries": [
+    {
+     "text": "During Q2 FY27, we delivered strong performance in business and recorded consolidated revenue growth of 47.5%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "As a result, in first half of FY27, we delivered strong performance in business and recorded consolidated revenue growth of 49.6%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "Export revenue rose by 133.3% year-on-year to INR70 crores compared with INR30 crores in the corresponding period last year.",
+     "ids": [
+      10
+     ],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "So we are continuing with our capex and very happy to share with you that we have commissioned our 19th plant for the expansion in the friction material, the brakes.",
+     "ids": [
+      4
+     ],
+     "stages": [
+      3
+     ],
+     "topic": "Execution",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "So, repayment of the debt is no question at all because our debt equity ratio always remains around 0.5x, you know, which is very well controlled.",
+     "ids": [],
+     "stages": [],
+     "topic": "Cash & debt",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Excerpt"
+    },
+    {
+     "text": "Achieved EBITDA of INR185 crores with 30% year-on-year growth.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "EBITDA margin at 11.8%.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "When we see excluding pass-through impact of significant increase in alloy prices on revenue, which is 23%, and wheel assembly business strategic reduction, which is 5%, so overall net revenue has grown by 29.5% on year-on-year basis.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "Revenue from advanced braking system grew by 46% year-on-year, while aluminium lightweighting precision solutions and safety control cables recorded revenue growth of 69% and 33%, respectively.",
+     "ids": [],
+     "stages": [],
+     "topic": "Sales",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "Because there are so many orders that are coming from the south customers and also the previous plant, which we had put, with an investment of about approximately INR380 crores, that is now running on full capacity of 90% capacity utilization.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "Honda being the leading customer, it still enjoys about, I think, 35% of our total revenues.",
+     "ids": [],
+     "stages": [],
+     "topic": "Execution",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Reported"
+    },
+    {
+     "text": "FY27 has begun on a resilient note for the Indian economy, with GDP growing 7.8% in the first quarter ahead of expectations, supported by strong investment and steady consumption.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Outlook"
+    },
+    {
+     "text": "We are maintaining what I suggested, because if you adjust the abrupt aluminium prices, our margins will come to 13.5% or a little more.",
+     "ids": [],
+     "stages": [],
+     "topic": "Profitability",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Outlook"
+    },
+    {
+     "text": "And well, if we feel that the industry will keep on going at 20%, then it will not grow.",
+     "ids": [],
+     "stages": [],
+     "topic": "Business update",
+     "speaker": "Kuldip Singh Rathee",
+     "kind": "Outlook"
+    }
+   ],
+   "lines": 196,
+   "limited": true
+  },
+  "voice": {
+   "milestone": "plant will be commissioning very soon, likely on 14th January or 15th January 2027.",
+   "management": {
+    "facts": 8,
+    "confidence": 4,
+    "risks": 2,
+    "quote": "And secondly sir, EV revenue contribution has increased from 4.8% in H1 '26 to 5.9% in"
+   },
+   "analysts": {
+    "praise": 6,
+    "concern": 1,
+    "quote": "missed it."
+   }
+  }
  }
 }

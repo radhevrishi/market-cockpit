@@ -49,9 +49,14 @@ export function verifiedEvidence(ticker:string,day:string,url:string){
 // Keep literal PDF anchors on the server for repeatable page-level audits.
 export function reviewedNotes(ticker:string,day:string,url:string):CallNotes|undefined{
  const digest=bySource.get(JSON.stringify([ticker,day,url]));
- const doc=digest?byReview.get(digest):extras.get(signature(ticker,day,url));
+ const doc:(CallNotes & {ticker:string;day:string})|undefined=digest?byReview.get(digest):extras.get(signature(ticker,day,url));
  if(!doc||doc.ticker!==ticker||doc.day!==day)return;
- return {watch:doc.watch,points:doc.points.map(({title,body,page})=>({title,body,page}))};
+ const {callDay,lead,questions,watch}=doc;
+ return {
+  ...(callDay&&{callDay}),...(lead&&{lead}),
+  ...(questions&&{questions:questions.map(({question,answer,page})=>({question,answer,page}))}),
+  watch,points:doc.points.map(({title,body,page,extraPages})=>({title,body,page,...(extraPages&&{extraPages})})),
+ };
 }
 
 

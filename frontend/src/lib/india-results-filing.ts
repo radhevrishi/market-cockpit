@@ -17,6 +17,9 @@
 // clarification / reply / newspaper copy / meeting intimation).
 // ═══════════════════════════════════════════════════════════════════════════
 
+export const todayLiveKey = (date: string) => `today-live:v3:${date}`;
+export const TODAY_LIVE_FRESH_SECONDS = 60;
+
 const MON: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 
 /** Categories that can carry the results themselves (or the company's own
@@ -48,6 +51,14 @@ export interface NseAnnouncementLike {
 /** The text a results test reads: the category plus what the company wrote. */
 export function nseAnnouncementText(e: NseAnnouncementLike): string {
   return [e?.desc, e?.subject, e?.attchmntText].filter((x) => typeof x === 'string' && x.trim()).join(' — ').replace(/\s+/g, ' ').trim();
+}
+
+/** A revised statement can arrive as "General Updates" first. Keep it separate
+ * from a new quarter: the previous figures may have changed. */
+export function isRevisedResultsAnnouncement(e: NseAnnouncementLike): boolean {
+  const text = nseAnnouncementText(e);
+  return !NOT_A_FILING.test(text) && PERIOD.test(text)
+    && /\b(?:revised|restated|re[- ]stated|revision (?:to|of|in))\b(?:[\s,()&-]+(?:the|un-?audited|audited|standalone|consolidated|and|quarterly|annual|interim)){0,7}[\s,()&-]+financial results?\b/i.test(text);
 }
 
 /** True when the announcement is (or announces) the company's financial results. Pure. */
@@ -125,4 +136,47 @@ export function filedFiguresPendingReason(label: unknown, filed: unknown, screen
   const have = screenerEnd ? String(screenerEnd).slice(0, 10) : 'older';
   const src = how === 'exchange-filing' ? 'results filing seen on the exchange' : 'results filing confirmed';
   return `filed — figures being read: ${src}${d ? ` (${d})` : ''} for ${q}; Screener's newest quarter is ${have}, so the numbers come from the filing next`;
+}
+
+export interface LiveFiling {
+  revised?: boolean;
+  symbol: string;
+  company: string;
+  subject: string;
+  /** null = the day is known, the time is not (zzz1470) */
+  filing_iso: string | null;
+  filing_date: string;
+  attachment_url: string | null;
+  /** zzz1068 — the quarter end the filing names ("…period ended September 30, 2026"), and its label. */
+  period_end?: string | null;
+  quarter_label?: string | null;
+}
+
+/** Preserve different reporting periods for the same company. Prefer the
+ * first correction over any original, regardless of exchange or input order.
+ * For ordinary copies, keep the exchange filing ahead of a press release. */
+export function mergeResultFilings(rows: LiveFiling[], date: string): LiveFiling[] {
+  const periods = new Map<string, Map<string, LiveFiling>>();
+  for (const f of rows) {
+    if (f.filing_date !== date) continue;
+    const t = f.symbol.trim().toUpperCase();
+    if (!t) continue;
+    let group = periods.get(t);
+    if (!group) periods.set(t, group = new Map());
+    const key = f.period_end || f.quarter_label || '';
+    const old = group.get(key);
+    if (!old || (f.revised && !old.revised)
+      || (f.revised && old.revised && f.filing_iso && (!old.filing_iso || Date.parse(f.filing_iso) < Date.parse(old.filing_iso)))
+      || (!f.revised && !old.revised && /press release/i.test(old.subject) && !/press release/i.test(f.subject))) {
+      group.set(key, f);
+    }
+  }
+  const out: LiveFiling[] = [];
+  for (const group of periods.values()) {
+    // A generic duplicate without a reporting period must not put an
+    // explicitly corrected result back into the ordinary grading queue.
+    if (group.size > 1 && !group.get('')?.revised) group.delete('');
+    out.push(...group.values());
+  }
+  return out;
 }

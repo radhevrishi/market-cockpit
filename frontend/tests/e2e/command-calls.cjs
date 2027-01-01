@@ -3,6 +3,10 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright-core');
 const {build}=require('esbuild');
 
+const ask = require('../../src/lib/india-call-index.json').sources.find(d=>d.ticker==='ASKAUTOLTD'&&d.day==='2026-11-09');
+const review = require('../../src/lib/reviewed-call-notes.json').find(d=>d.pdfSha256===ask.pdfSha256);
+const signals = require('../../src/lib/reviewed-call-signals.json').find(d=>d.pdfSha256===ask.pdfSha256).signals;
+const scan = require('../../src/lib/india-call-evidence.json')[ask.pdfSha256].scan;
 async function run(){
  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
    import {createRoot} from 'react-dom/client';
@@ -34,6 +38,11 @@ async function run(){
     if(u.pathname.endsWith('/results-calls')){
      const ticker=u.searchParams.get('ticker');
      calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
+     if(ticker==='ASKAUTOLTD')return route.fulfill({json:{
+      market:'IN',ticker,warnings:[],
+      result:{t:ticker,c:'ASK Automotive Ltd',sec:'Auto Ancillary',q:'Q2 FY27',fd:'2026-11-03'},
+      documents:[{day:ask.day,url:ask.url,kind:'TRANSCRIPT',notes:review,scan,signals,excerptOnly:false}]
+     }});
      const entries=[
        {kind:'Reported',speaker:'CFO',topic:'Profitability',text:'EBITDA grew by 29% in the September quarter.',ids:[],stages:[]},
        {kind:'Reported',speaker:'CEO',topic:'Execution',text:'We commissioned the East plant.',ids:[4],stages:[3]},
@@ -75,9 +84,13 @@ async function run(){
    await gate.check();
    await toggle.focus();await page.keyboard.press('Enter');
    const panel=page.getByRole('region',{name:'ABC call and transformations'});
+   const tab=(area,name)=>area.getByRole('navigation',{name:'Call review sections'}).getByRole('button',{name,exact:true});
+   await panel.getByText('Key takeaways',{exact:true}).waitFor();
+   await tab(panel,'Transformations').click();
    await panel.getByText(/1 of 15 transformation patterns/).waitFor();
    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
    assert.equal(await page.locator('.mc-cc-detail-toggle').getAttribute('aria-expanded'),'false');
+   await tab(panel,'All').click();
    const copy=await panel.innerText();
    for(const expected of ['No current graded result','EBITDA grew by 29%','CFO','September quarter','cancelled','12%','Retained excerpts only'])assert(copy.includes(expected),expected);
    const checks=panel.getByRole('list',{name:'Transformation patterns'});
@@ -109,18 +122,43 @@ async function run(){
    assert(saved);
    await launch('market='+market+'&ticker=TEST');
    const direct=page.getByRole('region',{name:'TEST call and transformations'});
+   await tab(direct,'All').click();
    await direct.getByText('Lead · verify',{exact:true}).waitFor();
    const text=await direct.innerText();
    for(const expected of ['month only, no exact filing date','comparison unverified','114.3%','117%','FY27 growth above 30%','If orders continue, FY28','Export inflection','no delivery points','Incomplete scan'])assert(text.includes(expected),expected);
    assert.doesNotMatch(text,/Predates latest result/);
    assert.equal(await page.evaluate(()=>localStorage.getItem('mc:command-center:v1')),saved);
    if(process.env.MC_SCREENSHOTS)await direct.screenshot({path:process.env.MC_SCREENSHOTS+'/command-growth-'+width+'.png'});
-   await direct.getByText('Call · 2026-10-29',{exact:true}).click();
+   await direct.getByLabel('Select disclosure').selectOption('https://example.test/other');
+   assert.equal(await tab(direct,'Summary').getAttribute('aria-pressed'),'true');
    assert.match(await direct.innerText(),/different reporting period/);
    assert.doesNotMatch(await direct.innerText(),/0 of 15|comparison unverified|117%/);
    await launch('market=IN&ticker=TEST&exchange=BSE');
    await page.getByRole('alert').waitFor();
    assert.equal(calls.length,3,'unsupported venue must not load NSE data');
+   await launch('market=IN&ticker=ASKAUTOLTD');
+   const askPanel=page.getByRole('region',{name:'ASKAUTOLTD call and transformations'});
+   const summary=askPanel.getByRole('region',{name:'Call summary'});
+   await summary.waitFor();
+   assert.deepEqual(await summary.locator('li > strong').allTextContents(),['Growth','Margins','Growth drivers','Order book','Capacity']);
+   assert.equal(await summary.locator('.rd-lead').innerText(),review.lead.join(' '));
+   for(const expected of ['4 Nov 2026','29.5%','16.5%','11.8%','13.5%','₹240','₹700','FY28'])assert((await askPanel.innerText()).includes(expected),expected);
+   for(const p of review.points)for(const pageNumber of [p.page,...(p.extraPages||[])])assert(await summary.locator('a[href="'+ask.url+'#page='+pageNumber+'"]').count());
+   assert(await askPanel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth),'ASK reader clipped');
+   if(process.env.MC_SCREENSHOTS)await askPanel.screenshot({path:process.env.MC_SCREENSHOTS+'/ASK-'+width+'.png'});
+   await tab(askPanel,'Q&A').click();
+   assert.equal(await askPanel.locator('article').count(),3);
+   await tab(askPanel,'Transformations').click();
+   assert.equal(await askPanel.getByRole('listitem').count(),15);
+   for(const name of ['Capacity inflection','Customer inflection'])assert((await askPanel.innerText()).includes(name));
+   assert((await askPanel.innerText()).includes('4 of 15 transformation patterns'));
+   await tab(askPanel,'Numbers').click();
+   await askPanel.getByText('Read the figures in context').waitFor();
+   await tab(askPanel,'Sources').click();
+   await askPanel.getByText('Source passages',{exact:true}).waitFor();
+   await tab(askPanel,'Summary').click();
+   await summary.waitFor();
+   assert.equal(calls.filter(r=>r[3]==='ASKAUTOLTD').length,1,'section changes must not refetch the call');
    assert.deepEqual(errors,[]);
    console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
    await page.close();
