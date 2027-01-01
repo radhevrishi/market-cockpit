@@ -1,0 +1,26 @@
+.panel{color:var(--mc-text-1);background:var(--mc-bg-1);padding:14px 16px;margin:12px 0;border:1px solid var(--mc-border-2);border-radius:12px;line-height:1.55;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+.panel summary{cursor:pointer;font-weight:650}
+.panel summary strong{font-size:15px;margin-right:12px;color:var(--mc-text-0)}
+.panel p{margin:8px 0}
+.panel a{color:var(--mc-accent);font-weight:650;text-decoration:underline;text-underline-offset:2px}
+.panel input,.panel select,.panel button{min-width:0;max-width:100%;font-size:13px;background:var(--mc-bg-1);color:var(--mc-text-0);border:1px solid var(--mc-border-2);border-radius:7px;min-height:34px;padding:4px 8px;box-sizing:border-box}
+.panel input[type=number]{display:block;width:108px}
+.panel button{cursor:pointer;font-weight:650}
+.panel button:hover,.panel button[aria-pressed=true]{border-color:var(--mc-accent);color:var(--mc-accent)}
+.panel label{max-width:100%;display:block}
+.panel select{display:block;width:220px}
+.row,.stats{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:end;margin:10px 0}
+.stats{align-items:flex-start;background:var(--mc-bg-2);border-radius:9px;padding:11px 12px}
+.stats span{flex:1 0 116px}
+.stats b{display:block;font-size:17px}
+.panel small,.dim{font-size:12px;color:var(--mc-text-2)}
+.warn{color:var(--mc-warn)}
+.neg{color:var(--mc-bearish)}
+.pos{color:var(--mc-bullish)}
+.item{display:flex;align-items:center;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--mc-border-1)}
+.item>span:first-child{min-width:96px;flex:1 1 124px}
+.item small{display:block}
+.meter{height:5px;background:var(--mc-border-1);border-radius:5px;max-width:220px;margin:4px 0}
+.meter i{background:var(--mc-accent);height:100%;display:block;border-radius:5px}
+.panel details{margin:10px 0}
+@media(max-width:540px){.panel{padding:10px}.panel input[type=number]{width:94px}.stats b{font-size:15px}.row{gap:7px}.stats{padding:8px}.item>span:first-child{flex-basis:100%}}

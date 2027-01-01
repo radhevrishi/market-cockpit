@@ -9,6 +9,7 @@ import ReviewBoundary from '@/components/ReviewBoundary';
 // what the rules did on past prices, and the rules themselves. All answers come from /api/v1/bets; his own ticks stay in his own store.
 import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
+import CompoundingDesk from './CompoundingDesk';
 import { QuestionMatrix, DilutionCase } from './QuestionMatrix';
 import { originalAnswers, readMarks } from '@/lib/bets-saved-proof';
 import { ReviewDirectory, OutsideListReviews, CatalystSources } from '@/components/company-library/PassageReview';
@@ -206,7 +207,7 @@ function Comparison({items,m,remove}:{items:Bet[];m:BetMarket;remove:(t:string)=
     ['Company papers',b=>b.read?'Read':'Pending'],['Evidence to find',b=>missing(b).join(', ')||'—'],
   ];
   return <section className="bx-compare"><div className="bx-line"><strong>Compare · {items.length}/3</strong>
-    <label>Target <select value={target} onChange={e=>setTarget(+e.target.value)}>{[3,5,10].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>
+    <label>Target <select value={target} onChange={e=>setTarget(+e.target.value)}>{[2,3,5,10].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>
     <label>Years <select value={years} onChange={e=>setYears(+e.target.value)}>{[3,5,7,10].map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Exit P/E ceiling <select value={ceiling} onChange={e=>setCeiling(+e.target.value)}>{[15,20,25,30,40,60].map(v=><option key={v}>{v}</option>)}</select></label></div>
     <p className="mut sm">Exit P/E is capped at today’s multiple. Required growth excludes dividends. The five-year assumption stays fixed.</p>
@@ -367,6 +368,7 @@ function List({ d: full, m }: { d: BetsAnswer; m: BetMarket }) {
       const list=ordered.map(b=>b.t);
       void openChartList(m,list,open&&list.includes(open)?open:list[0],'Multibagger Bets');
     }}>Command Center charts ({rows.length})</button>}
+    <CompoundingDesk rows={ordered} market={m} at={full.dataAt||full.at} focus={open}/>
     {chosen.length>0&&<Comparison m={m} items={chosen} remove={toggle}/>}
     {!rows.length&&!linked&&<p>No companies match these filters. Reset filters to see the full list.</p>}
     {!classic&&<p className="mut sm">The four must-haves are growth, trust, cash and the 3x test. The five-year figure is arithmetic, not a forecast. A dash means that we do not have the figure.</p>}

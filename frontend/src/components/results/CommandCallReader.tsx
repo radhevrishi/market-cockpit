@@ -1,4 +1,4 @@
-import {useMemo} from 'react';
+import {useMemo,useState} from 'react';
 import {readerLead,readerTopics} from '@/lib/call-reader-topics';
 import type {BriefSource,IssuerBrief} from '@/lib/call-brief';
 import {isCallQuestion} from '@/lib/call-brief';
@@ -13,6 +13,32 @@ const friendly=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.p
  new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):d;
 const link=(d:BriefSource)=>d.kind==='TRANSCRIPT'?'Transcript':d.kind==='PRESENTATION'?'Presentation':'Filing';
 
+function ScoreHeader({brief:b,source:d,latest}:{brief:IssuerBrief;source:BriefSource;latest:boolean}){
+ const [expanded,show]=useState(false);
+ const score=latest&&!d.periodMismatch?d.score:undefined;
+ const unavailable=!latest?'No matching current result for this document.':'A matched call and evidence beyond reported sales are required.';
+ return <>
+  <div className="rd-name">
+    <h2>{b.result?.c||b.ticker}</h2>
+    {d.kind==='TRANSCRIPT'&&<button type="button" className="rd-score" aria-expanded={expanded} onClick={()=>show(!expanded)}>
+      Concall score · {score?score.earned+' / '+score.assessed+' assessed':'Unscored'} {expanded?'▴':'▾'}
+    </button>}
+  </div>
+  {expanded&&<section aria-label="Concall score breakdown" className="rd-score-panel">
+    {score?<><b>{score.earned} earned · {score.assessed-score.earned} points not earned · {100-score.assessed} unassessed</b>
+      {!!score.risks.length&&<div style={{color:'var(--mc-warn)'}}>Review · {score.risks.join(' · ')}</div>}
+      {score.factors.map(f=><details key={f.name}>
+       <summary><strong>{f.name}</strong> · {f.available?f.points+' / '+f.available:'Unassessed'} <small>· {f.max} possible</small></summary>
+       {f.notes.map((note,i)=><div key={i}>{highlight(note)}</div>)}
+       {f.available<f.max&&<div>{f.max-f.available} points lack comparable evidence.</div>}
+      </details>)}
+      <small>Call Review combines results, guidance, analyst and management language and verified delivery. Unassessed points stay open. Plans and pattern mentions earn no extra points. Compare like coverage.</small>
+      <div><a href={(b.market==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(b.ticker)}>Open full Call Review →</a></div>
+    </>:unavailable}
+  </section>}
+ </>;
+}
+
 export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,select,reviewed}:PageProps&{
  brief:IssuerBrief;latest:boolean;voices:boolean;disabled:boolean;select:(s:string)=>void;reviewed:boolean;
 }){
@@ -26,7 +52,7 @@ export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,sel
  menu.push('Sources','All');
  return <>
  <header className="rd-title">
-  <div><h2>{r?.c||b.ticker}</h2>
+  <div style={{minWidth:0,maxWidth:"100%"}}><ScoreHeader key={b.market+b.ticker+d.url} brief={b} source={d} latest={latest}/>
    <div className="rd-meta">
     <strong>{latest&&r?.q?r.q+' ':''}{d.kind==='TRANSCRIPT'?'Earnings call':link(d)}</strong>
     <span>{d.notes?.callDay?friendly(d.notes.callDay):isSecondary(d.url)?friendly(d.day):d.day.length===10?'Filed '+friendly(d.day):d.day+' · month only, no exact filing date'}</span>
@@ -79,6 +105,8 @@ export function ReaderSummary({source:d,open,lead}:Pick<PageProps,'source'|'open
  function topic({label,items}:typeof groups[number]){
   return <li key={label}>
    <strong>{label}</strong>{' · '}{items.map((r,i)=><span key={i} className={i?'rd-additional':undefined}>
+    {r.page&&!r.automatic&&r.title!==label&&!lines.some(line=>line.includes(r.title))&&
+     <span className="rd-heading">{highlight(r.title)}{' · '}</span>}
     {highlight(r.body)}
     {r.automatic&&<small> · Auto · {r.title}{r.speaker?' · '+r.speaker:''}</small>}
     {r.page?[r.page,...(r.extraPages??[])].map(page=><a key={page} className="rd-page" href={pageUrl(d.url,page)} target="_blank" rel="noopener noreferrer">{/\.zip$/i.test(d.url)?'ZIP · ':''}p. {page}</a>):r.automatic?null:<small> · {r.title} · {r.speaker||'Speaker unverified'}</small>}
@@ -117,6 +145,13 @@ export const readerStyle=`
 .rd .rd-body a:hover,.rd .rd-transform button:hover{text-decoration:underline}
 .rd .rd-title,.rd .rd-meta,.rd .rd-nav,.rd .rd-links{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
 .rd .rd-title{justify-content:space-between}
+.rd .rd-name{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;margin-bottom:6px}
+.rd .rd-title .rd-name h2{margin:0}
+.rd button.rd-score{line-height:1.6;font-family:inherit;font-weight:650;font-size:13px;border:1px solid var(--mc-border-2);background:color-mix(in srgb,var(--link) 7%,transparent);color:var(--link);border-radius:7px;cursor:pointer;padding:5px 9px;font-variant-numeric:tabular-nums}
+.rd .rd-score-panel{max-width:65ch;line-height:1.55;border-left:3px solid var(--link);padding:4px 12px;font-size:14px;margin:12px 0;overflow-wrap:anywhere}
+.rd .rd-score-panel details{padding-block:5px;border-bottom:1px solid var(--mc-border-1)}
+.rd .rd-score-panel summary{cursor:pointer}
+.rd .rd-score-panel small{color:var(--mc-text-3);font-size:12px}
 .rd .rd-title h2{color:var(--mc-text-0);font-weight:690;font-size:clamp(20px,3cqi,27px);line-height:1.23;letter-spacing:-.02em;margin:0 0 6px}
 .rd .rd-meta{font-size:14px;color:var(--mc-text-2);gap:4px 10px}
 .rd .rd-meta strong,.rd .rd-summary strong,.rd .rd-summary b{color:var(--mc-text-0);font-weight:630}
@@ -131,6 +166,7 @@ export const readerStyle=`
 .rd .rd-lead{font-size:17px;line-height:1.55;color:var(--mc-text-0);margin:0 0 15px;text-wrap:pretty}
 .rd .rd-summary ul{list-style:disc;display:block;margin:10px 0;padding-left:22px}
 .rd .rd-summary li{display:list-item;padding-left:2px;margin:9px 0;line-height:1.58;text-wrap:pretty}
+.rd .rd-summary .rd-heading{font-weight:600;color:var(--mc-text-0)}
 .rd .rd-summary .rd-additional{display:block;margin-top:5px}
 .rd .rd-summary li::marker{color:var(--mc-text-3)}
 

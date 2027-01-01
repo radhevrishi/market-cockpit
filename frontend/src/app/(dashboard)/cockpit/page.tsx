@@ -1,4 +1,5 @@
 'use client';
+import CapitalTrial from '@/components/decision-risk/CapitalTrial';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // DAILY ACTION COCKPIT
@@ -619,6 +620,8 @@ export default function CockpitPage() {
 
         {/* zzz1474 — the daily action list, the same one as on Home; the signals under it are the raw material */}
         <div style={{ margin: '14px 0' }}><ActionList read={plan} scope={mkt === 'ALL' ? 'BOTH' : mkt} /></div>
+        {plan.list && <CapitalTrial key={mkt} at={plan.list.at} stale={plan.list.stale}
+          rows={splitRows(inScope(plan.list.rows, mkt === 'ALL' ? 'BOTH' : mkt), plan.decided).today}/>}
         {/* KPI strip */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 1, background: C.border, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden', margin: '14px 0 16px' }}>
           {kpi.map((x, i) => (

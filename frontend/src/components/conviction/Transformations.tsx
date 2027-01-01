@@ -1,4 +1,5 @@
 'use client';
+import {BridgeDesk} from '../research/TestDesk';
 import {useResearchRefresh} from './useResearchRefresh';
 import {marketDate} from '@/lib/exchange-calendar';
 import {decision,lanes,researchOrder} from '@/lib/conviction-decisions';
@@ -500,6 +501,7 @@ export function Transformations({market,rows,gate,isNew,version,lastDay,full,car
   <div className="line"><strong className="number">Transformation analytics</strong>
     <button className="tools" onClick={reset}>Reset filters</button></div>
   <div className="muted">{all.length} earnings results {gate.enabled?'above EMA 200':'with EMA filter off'} · {all.filter(a=>a.top).length} top grades · {data?all.filter(a=>a.x.dated||a.x.callTopics?.length).length+' with dated text':'Checking text'} · {data?.checkedAt?'Checked '+new Date(data.checkedAt).toLocaleString():''}{data?.at?' · Text archive '+data.at.slice(0,10):''}. {lastDay?'New disclosures are dated after '+lastDay+'.':''}</div>
+  {market==='IN'&&<BridgeDesk rows={matched.map(a=>a.r)} at={aligned.at??'Evidence time unavailable'} show={t=>{update({...initial,q:t});setGroup('All');setMode('Theses');open(t)}}/>}
   {mode==='Theses'&&matched.length>0&&<FirstLook a={matched[0]}/>}
   {aligned&&<section aria-label="Transformation decisions">
    <div className="tx-strip">{laneMap.map(({k,items})=><button type="button" key={k} disabled={!items.length&&group!==k} aria-pressed={group===k} onClick={()=>switchGroup(group===k?'Shortlist':k)}>

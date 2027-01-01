@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { earningsLens } from '@/lib/earnings-lens';
 import { visibleUpdates } from '@/lib/visible-updates';
 import { homeVerdicts, verdictFigures, verdictHref } from '@/lib/home-verdicts';
 import type { RecentVerdict, RecentVerdictsAnswer } from '@/lib/recent-verdicts';
@@ -68,6 +69,7 @@ export default function RecentEarnings({ feed: { data, failed }, held, watched }
         {(all ? rows : rows.slice(0, preview)).map(r => {
           const key = encodeURIComponent(r.ticker);
           const figures = verdictFigures(r);
+          const lens = r.tier && !r.revised && earningsLens({t:r.ticker,sg:r.sales_yoy_pct??undefined,pg:r.net_profit_yoy_pct??undefined,eg:r.eps_yoy_pct??undefined,turn:r.turn});
           return (
             <article key={r.ticker + r.filing_date} className={styles.row}>
               <div className={styles.grade}>
@@ -85,6 +87,8 @@ export default function RecentEarnings({ feed: { data, failed }, held, watched }
               </div>
               {figures && <span className={styles.figures}>{figures}</span>}
               {r.conviction && r.tier && <a href={'/watchlists?tab=conviction&ticker=' + key}>Conviction Beats →</a>}
+              {lens && (lens.lane==='split'||lens.lane==='recovery'||r.turn==='toloss') &&
+                <span className={styles.reason}><b>Check next</b> · {lens.check} <a href={'/command-center?view=calls&market=IN&ticker='+key}>Review calls →</a></span>}
               {r.reason && <span className={styles.reason}>{r.reason}</span>}
             </article>
           );

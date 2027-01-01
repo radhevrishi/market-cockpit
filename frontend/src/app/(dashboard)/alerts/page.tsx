@@ -1,4 +1,5 @@
 'use client';
+import { eventRepeats } from '@/lib/alert-review';
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -360,6 +361,7 @@ export default function AlertsPage() {
   const { data: rules, isLoading: rulesLoading, error: rulesError, refetch: refetchRules, isFetching: rulesFetching, dataUpdatedAt: rulesUpdatedAt } = useAlertRules();
   const { data: instances, isLoading: histLoading, error: histError, refetch: refetchHist, isFetching: histFetching, dataUpdatedAt: histUpdatedAt } = useAlertInstances();
 
+  const repeats=eventRepeats(Array.isArray(instances)?instances:[]);
   // PATCH 1087 — alerts localStorage fallback (CRIT-03)
   const [localOnly, setLocalOnly] = useState(false);
   const [localRules, setLocalRules] = useState<AlertRule[]>(() => {
@@ -499,6 +501,11 @@ export default function AlertsPage() {
         ))}
       </div>
 
+      {!histLoading&&!histError&&repeats.length>0&&<details data-risk="rules" className="text-sm text-slate-300">
+        <summary style={{cursor:'pointer'}}>Repeated messages · {repeats.length} exact texts in loaded history</summary>
+        <p>Review cooldowns if these repeat the same event. Separate triggers can have identical wording.</p>
+        {repeats.map(([msg,n])=><p key={msg}><b>{n}×</b> {msg}</p>)}
+      </details>}
       {/* Rules tab */}
       {activeTab === 'rules' && (
         <div className="space-y-3">

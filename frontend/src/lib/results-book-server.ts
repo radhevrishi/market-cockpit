@@ -265,7 +265,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   };
   answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}${r.callPrint?JSON.stringify(r.callPrint):''}${r.reportedSales??''}`))}`;
   // Failed reads and recovery must invalidate the chart even if the cached rows did not change.
-  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.guidanceSource,r.ph,r.ok,r.sx,r.url,r.prevSalesYoy,r.prevSalesSource,r.salesEvidence,r.fc,r.why,r.tags,r.opmChange,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
+  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.eg,r.fin,r.pe,r.pq,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.guidanceSource,r.ph,r.ok,r.sx,r.url,r.prevSalesYoy,r.prevSalesSource,r.salesEvidence,r.fc,r.why,r.tags,r.opmChange,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 

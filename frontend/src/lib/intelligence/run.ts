@@ -11,6 +11,7 @@ import { collectBase, finalizeCandidates, source, bare, day, type RunOpts } from
 import { scoreCandidate, type Mkt, type Scored } from '@/lib/best-picks/score';
 import type { SourceStatus } from '@/lib/best-picks/render';
 import { rsEvidence, techEvidence, techWarnings, screenEvidence, dealEvidence, specsitEvidence, filingEvidence, signalEvidence, inflectionEvidence, chokeEvidence, themeRotationEvidence, capexEvidence, pgelEvidence, BEARISH_SCREEN_RE, type Deal } from './evidence';
+import { compareBuilds, type BuildChanges } from './movement';
 import { toRows, trimRows, evidenceIds, type IntelRow } from './rank';
 import { SOURCES } from './inventory';
 import { THEME_ROTATION_KEY } from '../theme-rotation/cache-key';
@@ -22,6 +23,7 @@ const TTL_S = 14 * 86_400;
 export interface IntelPayload {
   v: string; at: string; tookMs: number; today: string;
   regimes: Record<Mkt, any>; sources: SourceStatus[];
+  changes?: BuildChanges;
   rows: IntelRow[]; counts: Record<string, number>;
   /** evidence ids per name, to mark NEW on the next run */
   ids: Record<string, string[]>;
@@ -213,7 +215,7 @@ export async function runIntelligence(o: RunOpts): Promise<IntelPayload> {
   const counts: Record<string, number> = { candidates: scored.length, shown: rows.length };
   for (const r of rows) counts[r.list] = (counts[r.list] || 0) + 1;
   counts.failedSources = sources.filter((s) => s.state === 'failed').length;
-  const out: IntelPayload = { v: INTEL_VERSION, at: x.now.toISOString(), tookMs: Date.now() - x.t0, today, regimes: x.regimes, sources, rows, counts, ids: evidenceIds(scored), rsPast };
+  const out: IntelPayload = { v: INTEL_VERSION, changes: compareBuilds(rows,x.now.toISOString(),prev,sources), at: x.now.toISOString(), tookMs: Date.now() - x.t0, today, regimes: x.regimes, sources, rows, counts, ids: evidenceIds(scored), rsPast };
   await kvSet(INTEL_KEY, out, TTL_S).catch(() => undefined);
   return out;
 }

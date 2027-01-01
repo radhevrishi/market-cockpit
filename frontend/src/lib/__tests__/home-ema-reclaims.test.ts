@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {
   closingCandidates, confirmedReclaims, reclaimBatch, reclaimWindow, scanReclaims, visibleReclaims,
 } from '../home-ema-reclaims-server';
-import { verifiedHistory, reclaimMid, officialNseClose } from '../home-ema-history';
+import { chartReclaim, verifiedHistory, reclaimMid, officialNseClose } from '../home-ema-history';
 import { _setSnapshotReaderForTests, type SnapshotData } from '../screener/snapshot-cache';
 import { prevTradingDay } from '../exchange-calendar';
 import type { ScreenRow } from '../screener/types';
 import { GET } from '../../app/api/v1/home/ema-reclaims/route';
+import { packSeries, type DailySeries } from '../chart-data';
 import { NextRequest } from 'next/server';
 import { readReclaims } from '../home-ema-reclaims-server';
 
@@ -140,4 +141,70 @@ test('official NSE file recovers both EMAs without synthetic ranges or stale pri
   assert.equal(officialNseClose(d,{...indian,pxConflict:1},file),undefined);
   assert.equal(officialNseClose(d,indian,{...file,date:previous}),undefined);
   assert.equal(officialNseClose(d,indian,{date:d,px:{XYZ:[105,100,3e6]}}),undefined);
+});
+
+function indiaChart(t: string, low=99): DailySeries {
+  const d = ['2027-01-01'];
+  while (d.length < 275) d.unshift(prevTradingDay('IN',d[0]));
+  const bars = d.map((s,i) => ({t:Date.parse(s),o:i===274?102:100,h:i===274?105.5:101,
+    l:i===274?low:99,c:i===274?105:100,v:4e6}));
+  return {symbol:t+'.NS', exchange:'NSE',currency:'INR',name:t,granularity:'1d',bars};
+}
+
+function indiaRow(t: string, low=99): ScreenRow {
+  return {...closed,t, scanAt:'2027-01-01', scanEx:'NSE', sesD:20819, sesV:31.5,
+    dcr:(105-low)/(105.5-low)*100, adv$:30};
+}
+
+test('chart fallback checks the dated low, prior EMAs and trading venue against the closing screen', () => {
+  const when = Date.parse('2027-01-01T10:00:00Z');
+  const r = indiaRow('XYZ'), series = indiaChart('XYZ');
+  const check = (s:DailySeries, tick=r, at=when) => chartReclaim('IN','2027-01-01',tick,s,at);
+  const extended = {...series,bars:[...series.bars,{t:when+86400000,o:200,h:209,l:199,c:206,v:3e6}]};
+  assert.deepEqual(check(extended)?.hit?.lines,[50,200]);
+  assert.equal(check(series,r,when-1),undefined);
+  assert.equal(check({...series,lastBarSynthetic:true,quoteAt:'2027-01-01T09:30:00Z'}),undefined);
+  assert.equal(check({...series,exchange:'BSE'}),undefined);
+  assert.equal(check({...series,symbol:'XYZ.BO'}),undefined);
+  assert.equal(check({...series,bars:series.bars.slice(0,-1)}),undefined);
+  assert.equal(check({...series,bars:series.bars.slice(-200)}),undefined);
+  assert.equal(check(series,{...r,dcr:81}),undefined);
+  assert.equal(check(series,{...r,sesC:106}),undefined);
+  assert.equal(check(series,{...r,ema50:108}),undefined);
+  assert.equal(check(series,{...r,scanAt:previous}),undefined);
+});
+
+test('Home uses a single bounded database-only read for 13 stored daily charts and no official file',async () => {
+  const at = new Date('2027-01-01T11:00:00Z');
+  const rows = Array.from({length:13},(_,i) => indiaRow('TEST'+i, i<2?99:101));
+  const snapshot = {...snap,market:'IN' as const,rows, builtAt:at.toISOString()};
+  const oldUrl = process.env.DATABASE_URL, oldPool = (globalThis as any).__MC_PG_POOL__;
+  const originalFetch = globalThis.fetch;
+  let chartReads = 0, requests = 0;
+  _setSnapshotReaderForTests({builtAt:async () => snapshot.builtAt,full:async () => snapshot});
+  process.env.DATABASE_URL = 'postgres://example.invalid/test';
+  (globalThis as any).__MC_PG_POOL__ = {query:async (sql:string,[keys]: [string[]]) => {
+    if (!sql.includes('SELECT key,data,fetched_at')) return {rows:[]};
+    chartReads++;
+    assert.deepEqual(keys,rows.map(r => 'chart-series:v1:IN:'+r.t+':10y:auto'));
+    return {rows:keys.map((key,i) => ({key,fetched_at:at,data:packSeries(indiaChart(rows[i].t,i<2?99:101))}))};
+  }};
+  globalThis.fetch = async () => {requests++; throw Error('unexpected network call')};
+  try {
+    for (let i=0;i<2;i++) {
+      const result = (await readReclaims('IN', () => at)).markets.IN!;
+      assert.equal(result.eligible,13);
+      assert.equal(result.checked,13);
+      assert.equal(result.status,'ready');
+      assert.deepEqual(result.rows.map(r => r.t),['TEST0','TEST1']);
+    }
+    assert.equal(chartReads,1);
+    assert.equal(requests,0);
+  } finally {
+    if (oldUrl===undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL=oldUrl;
+    (globalThis as any).__MC_PG_POOL__=oldPool;
+    globalThis.fetch=originalFetch;
+    _setSnapshotReaderForTests(null);
+  }
 });

@@ -1,10 +1,12 @@
 // PATCH 0840 — EO Alerts page. Enable browser push notifications for
 // new BB / STRONG earnings landings. Free, no external service.
 'use client';
+import { growthRead } from '@/lib/alert-review';
 
 import { useEffect, useState } from 'react';
 import { eoAlertsEnabled, setEoAlertsEnabled, requestNotificationPermission, pollAndAlert, type EOAlert } from '@/lib/eo-alerts';
 
+const yoy=(n?:number)=>Number.isFinite(n)?n!.toFixed(1)+'%':'—';
 export default function EOAlertsPage() {
   const [enabled, setEnabled] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
@@ -107,7 +109,8 @@ export default function EOAlertsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {lastResult.newBB.map(b => (
                 <div key={b.ticker} style={{ fontSize: 12, padding: '6px 10px', background: 'color-mix(in srgb, var(--mc-bullish) 8%, transparent)', borderLeft: '3px solid var(--mc-bullish)', borderRadius: 4 }}>
-                  <strong>{b.ticker}</strong> — sales {Math.round(b.sales_yoy_pct || 0)}% · PAT {Math.round(b.net_profit_yoy_pct || 0)}% · EPS {Math.round(b.eps_yoy_pct || 0)}% · score {b.composite_score}
+                  <a href={'/command-center?market=IN&symbol='+encodeURIComponent(b.ticker)}><strong>{b.ticker}</strong></a> · {b.filing_date??'Date unavailable'} · sales {yoy(b.sales_yoy_pct)} · PAT {yoy(b.net_profit_yoy_pct)} · EPS {yoy(b.eps_yoy_pct)} YoY · score {b.composite_score??'—'}
+                  <div data-risk="earnings">{growthRead(b)}</div>
                 </div>
               ))}
             </div>

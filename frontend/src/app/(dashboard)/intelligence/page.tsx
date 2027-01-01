@@ -4,6 +4,7 @@
 // of evidence each (linked to the tab), the confluence score, vetoes and your marks. The Coverage panel lists every source and
 // every hub tab with its status, so nothing is missed silently. Data: /api/v1/intelligence (lib/intelligence).
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { changeFlags, type BuildChanges, type Movement } from '@/lib/intelligence/movement';
 import { HUBS } from '@/lib/nav-hubs';
 import { SOURCES, TAB_FEEDS, SOURCE_BY_ID, sourceIdOf } from '@/lib/intelligence/inventory';
 import { LIST_ORDER, LIST_WORD, type IntelList, type IntelRow } from '@/lib/intelligence/rank';
@@ -61,7 +62,12 @@ export default function IntelligencePage() {
     && (!hub || r.hubs.includes(hub))
     && (!heldOnly || r.held) && (!newOnly || r.isNew)
     && (!q.trim() || `${r.ticker} ${r.company} ${r.industry || ''}`.toUpperCase().includes(q.trim().toUpperCase()))), [rows, market, fams, hub, heldOnly, newOnly, q]);
-  const shown = useMemo(() => base.filter((r) => lists.has(r.list)), [base, lists]);
+  const changes: BuildChanges | undefined = last?.changes;
+  const [focus,setFocus] = useState<keyof ReturnType<typeof changeFlags>|null>(null);
+  const scope = useMemo(() => base.filter((r) => lists.has(r.list)), [base, lists]);
+  const match = (key: keyof ReturnType<typeof changeFlags>) =>
+    scope.filter(r => changeFlags(r,changes?.moves[r.key])[key]);
+  const shown = changes && focus ? match(focus) : scope;
   // zzz1312 — the daily short list: READY, strong confluence, and a chart entry that can be acted on today
   // (not "extended — wait", risk 1–12%). The full lists stay below.
   // zzz1315 — each market gets its own places (up to 8 each), best score first, so one market never crowds out the other
@@ -127,6 +133,19 @@ export default function IntelligencePage() {
             <span style={{ color: C.muted }}>{shown.length} shown</span>
           </div>
 
+          <details data-testid="idea-changes" style={{marginTop:10,fontSize:13,lineHeight:1.6,color:C.text2}}>
+            <summary style={{cursor:'pointer',fontWeight:700}}>What changed since the previous ranking{changes ? ' · '+match('any').length+' changes in view' : ''}</summary>
+            {changes ? <>
+              {changes.before!=null&&<div style={{color:C.amber}}>Stale or failed feeds · {changes.before} before, {changes.after} now. Newly ready is withheld. Check source coverage before interpreting changes.</div>}
+              <div>Compared with {new Date(changes.at).toLocaleString()} · {changes.matched} matched across both markets.
+                Filters below respect the lists above. A missing signal can reflect changed coverage. Check the source dates before acting.</div>
+              <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBlock:6}}>
+                {([['ready','Newly ready'],['risk','Lost support or blocked'],['broader','Added evidence families'],['any','All changes']] as const).map(([k,label])=>
+                  <button key={k} aria-pressed={focus===k} disabled={k==='ready'&&changes.before!=null&&focus!==k} onClick={()=>setFocus(focus===k?null:k)} style={chip(focus===k)}>{label} · {k==='ready'&&changes.before!=null?'—':match(k).length}</button>)}
+              </div>
+            </> : <div>A comparison needs two saved rankings. It appears automatically after the next comparable build.</div>}
+          </details>
+          {changes && focus && <button onClick={()=>setFocus(null)} style={chip(true)}>Clear change filter · {shown.length} matches</button>}
           {/* rows */}
           <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
             {shown.slice(0, 300).map((r) => { const isOpen = open.has(r.key); return (
@@ -147,6 +166,7 @@ export default function IntelligencePage() {
                   </span>
                 </div>
                 <div style={{ display: 'grid', gap: 3, marginTop: 6 }}>
+                  {changes?.moves[r.key] && <MoveLine row={r} move={changes.moves[r.key]} />}
                   {r.evidence.map((e, i) => (
                     <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12.5 }}>
                       <a href={e.href || '#'} title={`${FAMILY_WORD[e.family]} · open ${e.tool}`} style={{ flex: '0 0 auto', padding: '1px 8px', borderRadius: 6, fontSize: 11.5, fontWeight: 800, textDecoration: 'none', color: FAM_COL[e.family], border: `1px solid ${FAM_COL[e.family]}`, background: `color-mix(in srgb, ${FAM_COL[e.family]} 12%, transparent)` }}>{e.tool} +{e.points}</a>
@@ -259,4 +279,18 @@ function Coverage({ sources, statusOf, rsPast }: { sources: any[]; statusOf: (id
       </table>
     </div>
   );
+}
+
+function MoveLine({row,move}:{row:IntelRow;move:Movement}) {
+  const info = [
+    move.from!==row.list && move.from+' → '+row.list,
+    move.score!==row.score && 'Score '+move.score+' → '+row.score,
+    move.newBlock && 'New block · '+move.reason,
+    move.cleared && (move.uncertain?'Block no longer reported · verify coverage':'Previous blocks cleared'),
+    move.gained.length>0 && 'Added '+move.gained.map(f=>FAMILY_WORD[f]).join(', '),
+    move.lost.length>0 && 'No longer shown · '+move.lost.map(f=>FAMILY_WORD[f]).join(', '),
+  ].filter(Boolean);
+  return <div style={{fontSize:12.5,lineHeight:1.6,color:changeFlags(row,move).risk?C.amber:C.text2}}>
+    <strong>Since last build</strong> · {info.join(' · ')} · <a style={{color:C.cyan}} href={'/command-center?view=calls&market='+row.market+'&ticker='+encodeURIComponent(row.ticker)}>Check the call →</a>
+  </div>;
 }

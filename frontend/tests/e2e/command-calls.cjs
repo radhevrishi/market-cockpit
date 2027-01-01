@@ -39,6 +39,22 @@ async function run(){
     if(u.pathname.endsWith('/results-calls')){
      const ticker=u.searchParams.get('ticker');
      calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
+     if(ticker==='HARSHA'){
+      const documents=require('../../src/lib/india-call-index.json').sources.filter(x=>x.ticker===ticker).map(x=>{
+       const notes=require('../../src/lib/reviewed-call-notes.json').find(y=>x.pdfSha256===y.pdfSha256);
+       const score=x.day==='2026-11-06'?{earned:18,assessed:41,risks:['Sales slowing'],
+         factors:['Acceleration','Beat & guide','Analysts','Management','Delivery'].map((name,i)=>({name,points:[1,0,3,14,0][i],available:[20,0,6,15,0][i],max:[30,25,20,15,10][i],notes:[]}))}:undefined;
+       return {day:x.day,url:x.url,kind:'TRANSCRIPT',score,notes,automated:generated[x.pdfSha256],scan:require('../../src/lib/india-call-evidence.json')[x.pdfSha256].scan,excerptOnly:false};
+      }).sort((a,b)=>b.day.localeCompare(a.day));
+      return route.fulfill({json:{market:'IN',ticker,warnings:[],documents,result:{t:ticker,c:'Harsha Engineers International Ltd',q:'Q2 FY27',fd:'2026-11-03'}}});
+     }
+     if(ticker==='MACPOWER'){
+      const d=require('../../src/lib/india-call-index.json').sources.find(s=>s.ticker===ticker&&s.day==='2026-10-30');
+      const notes=require('../../src/lib/reviewed-call-notes.json').find(s=>s.pdfSha256===d.pdfSha256);
+      const original=require('../../src/lib/india-call-evidence.json')[d.pdfSha256].scan;
+      return route.fulfill({json:{market:"IN",ticker,warnings:[],documents:[{day:d.day,url:d.url,kind:'TRANSCRIPT',
+       notes,automated:generated[d.pdfSha256],scan:original,excerptOnly:false}]}});
+     }
      if(ticker==='NEWCO')return route.fulfill({json:{market,ticker,warnings:[],documents:[
       {day:ask.day,url:'https://example.test/first',kind:'TRANSCRIPT',automated:generated[ask.pdfSha256],scan,excerptOnly:false},
       {day:'2025-01-20',url:'https://example.test/early',kind:'TRANSCRIPT',scan:{entries:[],lines:0,limited:true},excerptOnly:true}
@@ -177,6 +193,28 @@ async function run(){
    assert.equal(await tab(auto,'Q&A').count(),0);
    assert.equal(await auto.locator('article').count(),0);
    assert.equal(calls.filter(r=>r[3]==='NEWCO').length,1);
+   await launch('market=IN&ticker=HARSHA');
+   const harsha=page.getByRole('region',{name:'HARSHA call and transformations'});
+   await harsha.getByRole('button',{name:/Concall score · 18 \/ 41 assessed/}).click();
+   const panelScore=harsha.getByLabel('Concall score breakdown');
+   assert.match(await panelScore.innerText(),/59 unassessed/);
+   assert.match(await panelScore.innerText(),/Sales slowing/);
+   assert.match(await panelScore.innerText(),/14 \/ 15/);
+   await panelScore.locator('summary').first().click();
+   assert.match(await panelScore.innerText(),/10 points lack comparable evidence/);
+   assert.ok(await harsha.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+   if(process.env.MC_SCREENSHOTS)await harsha.locator('.rd-title').screenshot({path:process.env.MC_SCREENSHOTS+'/harsha-'+width+'.png'});
+   await harsha.getByLabel('Select disclosure').selectOption({index:1});
+   await harsha.getByRole('button',{name:/Concall score · Unscored/}).waitFor();
+   assert.equal(await panelScore.count(),0);
+   assert.doesNotMatch(await harsha.innerText(),/18 \/ 41 assessed/);
+   await launch('market=IN&ticker=MACPOWER');
+   const mac=page.getByRole('region',{name:'MACPOWER call and transformations'});
+   const orders=mac.getByRole('region',{name:'Call summary'}).locator('li').filter({hasText:'Order book'});
+   await orders.waitFor();
+   assert.match(await orders.innerText(),/₹476 crore in orders, another ₹939 crore in bids/);
+   await tab(mac,'Q&A').click();
+   await mac.getByText(/Rupesh Mehta/).first().waitFor();
    assert.deepEqual(errors,[]);
    console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
    await page.close();

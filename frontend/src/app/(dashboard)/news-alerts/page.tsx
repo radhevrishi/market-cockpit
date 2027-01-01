@@ -1,4 +1,5 @@
 'use client';
+import { articleCoverage } from '@/lib/alert-review';
 
 /**
  * PATCH 0237 — Client-side News Alert Rules v0.
@@ -402,6 +403,7 @@ export default function NewsAlertsPage() {
     reader.readAsText(file);
   };
 
+  const reach=useMemo(()=>stream?.length?articleCoverage(stream,rules.filter(r=>r.enabled).map(r=>(a:unknown)=>matches(a,r.conditions)),a=>matches(a,draft.conditions??{})):null,[stream,rules,draft.conditions]);
   const testCounts = useMemo(() => {
     const out: Record<string, number> = {};
     for (const r of rules) out[r.id] = (stream || []).filter(a => matches(a, r.conditions)).length;
@@ -595,6 +597,10 @@ export default function NewsAlertsPage() {
         <div style={{ fontSize: 11, fontWeight: 700, color: TOKENS.surface.accent, letterSpacing: '0.6px', marginBottom: 10 }}>
           NEW RULE
         </div>
+        <p data-risk="news" aria-live="polite" style={{fontSize:13,marginBottom:10}}>
+          {reach ? <>Of {stream?.length} loaded articles, active rules match {reach.covered}. {reach.overlap} match multiple rules.
+          <br/><b>Draft impact · {reach.added} extra articles</b> · {reach.repeated} already matched. Preview only, before cooldowns.</>:'Waiting for the article sample.'}
+        </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <input
             placeholder="Rule name (e.g. 'AI Infrastructure · HIGH only')"
