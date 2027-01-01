@@ -60,6 +60,7 @@ import {normTicker} from '@/lib/screener/pine-handoff';
 import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-center/new-setups';
 // zzz1402 — 'My portfolio' screen (India portfolio / US Portfolio Book)
 const PORTFOLIO_ID = 'my-portfolio';
+import { ChartFigures } from './ChartFigures';
 import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
@@ -1396,10 +1397,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
             </ReviewBoundary>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <div className="mc-cc-stats mc-cc-chart-fund" aria-label={`${sym.t} chart fundamentals`}>
-            {[dayChange, ...fundamentals].map(x => <span key={x.k} className={`mc-cc-stat ${x.tone ?? ''}`} title={x.tip}><i>{x.k}</i><b>{x.v}</b></span>)}
-            {filingCached === undefined && <small className="dim">Loading filings…</small>}
-          </div>}
+          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>
@@ -1532,7 +1530,7 @@ const CC_CSS = `
 .mc-cc-charts .mc-mgrid[data-n="4"] { grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
 .mc-cc-charts .mc-mcell { grid-template-rows: auto auto auto minmax(0,1fr); }
 .mc-cc-charts .mc-mcell-chart { min-height: 0; }
-.mc-cc-chart-fund { padding: 3px 8px; align-items: center; }
+.mc-cc-chart-fund { padding: 3px 8px; align-items: center; flex-shrink: 0; min-width: 0; }
 .mc-cc-statwrap { display: grid; gap: 4px; }
 .mc-cc-buy { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 750; border-radius: 6px; padding: 1px 5px; font-size: 12px; }
 .mc-cc-buy.big { font-size: 20px; min-width: 46px; padding: 4px 8px; border-radius: 9px; }
@@ -1551,6 +1549,20 @@ const CC_CSS = `
 .mc-cc-charts .mc-mgrid { flex: 1 0 auto; min-height: min(620px, 76vh); }
 .mc-cc-chart-fund .mc-cc-stat { flex-direction: row; align-items: baseline; gap: 5px; border: 0; padding: 0 8px 0 0; min-width: 0; }
 .mc-cc-chart-fund .mc-cc-stat i { text-transform: none; font-size: 12px; letter-spacing: 0; }
+.mc-cc-chart-fund .mc-cc-cash-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; max-width: 100%; gap: 4px; background: transparent; padding: 0; color: var(--mc-info); border: 0; cursor: pointer; font: inherit; }
+.mc-cc-cash-pair:hover i, .mc-cc-cash-pair[aria-expanded=true] i { text-decoration: underline; text-underline-offset: 3px; }
+.mc-cc-chart-fund .mc-cc-cash-pair .mc-cc-stat { flex-wrap: wrap; padding-right: 0; }
+.mc-cc-cash-pair .mc-cc-stat:first-child { margin-right: 6px; }
+.mc-cc-cash-pair .mc-cc-stat b { white-space: normal; overflow-wrap: anywhere; }
+.mc-cc-cash-detail { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--mc-border-3); padding: 6px 0; font-size: 13px; line-height: 1.5; color: var(--mc-text-1); overflow-wrap: anywhere; }
+.mc-cc-cash-detail table { width: min(100%, 450px); border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.mc-cc-cash-detail th, .mc-cc-cash-detail td { text-align: right; white-space: normal; padding: 3px 4px; }
+.mc-cc-cash-detail th:first-child { text-align: left; width: 40%; }
+.mc-cc-cash-detail tbody th { font-weight: normal; }
+.mc-cc-cash-detail tfoot { border-top: 1px solid var(--mc-border-3); font-weight: 600; }
+@media (max-width: 640px) {
+  .mc-cc-chart-fund .mc-cc-cash-pair { flex-basis: 100%; min-height: 36px; align-items: center; }
+}
 .mc-cc-charts .mc-mcell { min-height: 0; }
 .mc-cc-nav { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; flex-shrink: 0; }
 .mc-cc-nav .mc-cc-detail-toggle { margin-left: auto; white-space: normal; max-width: 100%; overflow-wrap: anywhere; }

@@ -31,3 +31,16 @@ test('historical BSE cards must match the dated figures and issuer, half-year am
   assert.ok(isResultsSearch('https://www.nseindia.com/companies-listing/corporate-filings-financial-results?symbol=SBLI'));
   assert.ok(!isResultsSearch('https://nsearchives.nseindia.com/test.pdf'));
 });
+
+test('short quarterly history uses standalone issuer precision only for the matching legacy amounts and date',()=>{
+  const r={...row('HDFIRE','HD Fire Protect Limited',[99,109,127],[20,24,29]),fd:'2026-11-12',
+    reportedSales:127,reportedPat:29,priorSales:99,priorPat:20,sg:28.3,pg:45,reportedEnd:'2026-09-30'};
+  const patch=archivedResult(r)!;
+  assert.equal(patch.sg,28.8);
+  assert.equal(patch.pg,41);
+  assert.equal(patch.cadence,'quarterly');
+  assert.equal(patch.priorPat,20.4815);
+  assert.match(patch.url!,/hdfire\.com.*pdf#page=4/);
+  for(const change of [{reportedEnd:'2026-06-30'},{priorPat:20.3},{pg:44},{salesBasis:'consolidated' as const},{cadence:'half-yearly' as const}])
+    assert.equal(archivedResult({...r,...change}),undefined);
+});
