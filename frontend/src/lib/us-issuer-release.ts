@@ -57,7 +57,7 @@ export function selectRelease(index:string,docs:FilingExhibit[]){
     /^EX-99(?:\.0?1)?$/i.test(d.type)&&d.size>0&&d.size<=4e6&&
     !/\b(?:transcript|slides|presentation|supplement|script|agreement)\b/i.test(d.description);
  });
- if(accepted.length===1)return accepted[0];
+ return accepted.length===1?accepted[0]:undefined;
 }
 
 type Saved={url:string;day:string;release:ReleaseBrief};
