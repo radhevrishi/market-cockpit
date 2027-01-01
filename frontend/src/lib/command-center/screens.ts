@@ -10,7 +10,9 @@ import type { ScreenRow } from '@/lib/screener/types';
 import {dayWindows,marketParts} from '../exchange-calendar';
 
 export type CcMarket = 'US' | 'IN';
-export interface CcCtx { market: CcMarket; now: Date; /** zzz1323 — liquid names only (default on) */ liquidOnly?: boolean; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
+export interface CcCtx { /** Interactive alternative to the default 200-day prefilter. Screen-specific tests still apply. */
+  pricePass?:(ticker:string)=>boolean;
+  market: CcMarket; now: Date; /** zzz1323 — liquid names only (default on) */ liquidOnly?: boolean; /** share of today's session gone, 0–1 (1 = closed / not trading) */ sessionDone: number; smallMid: boolean }
 export interface CcScreen {
   id: string; num: string; name: string;
   /** one plain sentence: what the screen looks for */
@@ -140,7 +142,7 @@ export function baseOk(r: ScreenRow, c: CcCtx): boolean {
 export function poolForLive(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   if (!s.live) return [];
   const loose = { ...c, sessionDone: 0 };   // lowest rvol bar
-  return rows.filter((r) => baseOk(r, c) && (NO_200_RULE.has(s.id) ? trendGate(r) !== 'under' : above200(r)) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
+  return rows.filter((r) => baseOk(r, c) && (c.pricePass ? c.pricePass(r.t) : NO_200_RULE.has(s.id) ? trendGate(r) !== 'under' : above200(r)) && s.test({ ...r, chg: 99 } as ScreenRow, loose));
 }
 
 export interface LiveQuote { last: number | null; chgPct: number | null }
@@ -155,7 +157,7 @@ export function withLive(rows: readonly ScreenRow[], q: Record<string, LiveQuote
 export function runCc(rows: readonly ScreenRow[], s: CcScreen, c: CcCtx): ScreenRow[] {
   const k = s.sortKey;
   const need200 = !NO_200_RULE.has(s.id);
-  return rows.filter((r) => baseOk(r, c) && (need200 ? above200(r) : trendGate(r) !== 'under') && s.test(r, c))
+  return rows.filter((r) => baseOk(r, c) && (c.pricePass ? c.pricePass(r.t) : need200 ? above200(r) : trendGate(r) !== 'under') && s.test(r, c))
     .sort((a, b) => (fin(b[k]) ? (b[k] as number) : -Infinity) - (fin(a[k]) ? (a[k] as number) : -Infinity));
 }
 

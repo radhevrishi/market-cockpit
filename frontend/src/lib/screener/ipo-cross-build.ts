@@ -10,7 +10,9 @@ const iso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 
 /** Private to the existing technical store. Keep only the sums and one overlapping bar,
  * so subsequent ten-year reads can verify the split basis before resuming the VWAP. */
-type Prefix = { anchor: string; through: string; pv: number; volume: number; h: number; l: number; c: number; v: number };
+type Prefix = { anchor: string; through: string; pv: number; volume: number; h: number; l: number; c: number; v: number;
+  /** Optional, independently accumulated daily EMA, not derived from VWAP. */
+  ema50?: number; observed?: number };
 export type IpoCache = {
   ipoCross?: IpoCrossReading;
   ipoPrefix?: Prefix;
@@ -157,7 +159,8 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
   if (!anchor || !/^\d{4}-\d{2}-\d{2}$/.test(anchor) || !positive(epoch(anchor)) || iso(epoch(anchor)) !== anchor || anchor > session) return out;
   out.ipoListed = anchor;
   out.ipoCross = { session, state: 'noAnchor', reason: 'truncated' };
-  let i = b.d.indexOf(anchor), pv = 0, volume = 0;
+  const first = b.d.indexOf(anchor);
+  let i = first, pv = 0, volume = 0;
   if (i < 0) {
     const p = old?.ipoPrefix;
     if (!p || p.anchor !== anchor || !positive(p.pv) || !positive(p.volume) || p.through < anchor || p.through >= ipoWindowStart(session)) {
@@ -183,6 +186,7 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
   const saveThrough = addDays(session, -8 * 365);
   let previous = out.ipoPrefix?.through ?? '', previousClose = out.ipoPrefix?.c ?? 0, previousVwap = volume ? pv / volume : 0, crossings = 0;
   const auditStart = Math.max(0,i-1);
+  const start = i;
   let observed = previous, noTrades = 0, firstIndication = 0;
   let priorReclaim: string | null = null;
   let priorSession = "";
@@ -243,16 +247,37 @@ export function buildIpoCross(b: DailyBars, market: ScreenMarket, session: strin
     previousVwap = vwap;
   }
   if (previous !== session || anchor === session) return failed('latest');
-  if (hit && previousClose > previousVwap) {
-    // Recheck the entire supplied series for every candidate, including
-    // sessions preceding the entry window. Zero-volume bars remain dated.
-    for(let k=i-1;k>auditStart;k--){
-      const day=b.d[k];
-      if ((market==='IN' && day<='2023-08-21') || (market==='US' && day<'1990-01-01') || day<=anchor) break;
-      if (b.d[k-1] < priorRequired(market,day)) return failed('gap');
+  // The above-level screen also needs stocks that did not cross recently.
+  // Reuse the full-history audit and accumulator. A gap on a non-candidate
+  // withholds the level without changing the existing winner classification.
+  let continuous = true;
+  for (let k = i - 1; k > auditStart; k--) {
+    const date = b.d[k];
+    if ((market === 'IN' && date <= '2023-08-21') || (market === 'US' && date < '1990-01-01') || date <= anchor) break;
+    if (b.d[k - 1] < priorRequired(market, date)) {
+      if (hit && previousClose > previousVwap) return failed('gap');
+      continuous = false;
+      break;
     }
   }
   if (priorReclaim && previousIpoSession(market, priorReclaim) !== priorSession) priorReclaim = null;
   out.ipoCross = { session, state: 'checked', ...(hit ? { hit: { ...hit, lastClose: previousClose, lastVwap: previousVwap } } : priorReclaim ? { priorReclaim } : {}) };
+  if (!continuous) out.ipoCross.levelGap = 1;
+  else if (!hit) out.ipoCross.latest = { anchor, close: previousClose, vwap: previousVwap };
+  // The overlap is evidence, not an extra observation. Resume on the
+  // *next* candle and count every actual trading session, including Muhurat.
+  // Never infer an EMA from VWAP sums or a shortened vendor series.
+  const seed = first < 0 && market === 'IN' ? old?.ipoPrefix : undefined;
+  let n = first >= 0 ? 0 : seed?.observed ?? 0;
+  let ema50 = seed?.ema50 ?? 0;
+  if (continuous && (first >= 0 || (Number.isInteger(n) && n > 0 && positive(ema50))) &&
+      n + i - start >= 50 && n + i - start < 200) {
+    for (let k = start; k < i; k++) {
+      if (!positive(b.v[k]) || !positive(b.c[k])) { n = 0; break; }
+      n++;
+      ema50 += (b.c[k] - ema50) * (n <= 50 ? 1 / n : 2 / 51);
+    }
+    if (n >= 50 && positive(ema50)) out.ipoCross.shortEMA = { n, ema50 };
+  }
   return out;
 }

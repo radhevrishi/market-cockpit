@@ -58,10 +58,10 @@ export const underStep = (r: ScreenRow): WhyStep => ({ label: 'Not below the 200
 export const stretchStep = (r: ScreenRow): WhyStep => ({ label: `Not both more than ${STRETCH.over50}% above the 50-day and more than ${STRETCH.over200}% above the 200-day line (this page)`, ok: trendGate(r) !== 'stretched', detail: `${gapText(r, 50)}, ${gapText(r, 200)}` });
 export function ccSteps(r: ScreenRow, s: CcScreen, c: CcCtx): WhyStep[] {
   const out: WhyStep[] = [{ label: 'Has a price', ok: fin(r.px) && r.px > 0, detail: showPrice(r.px, c.market) }, ...switchSteps(r, c)];
-  if (!NO_200_RULE.has(s.id)) {
+  if (!c.pricePass && !NO_200_RULE.has(s.id)) {
     const e = (r as R).ema200, line = fin(e) ? e : r.sma200;
     out.push({ label: 'Price above the 200-day line', ok: above200(r), detail: fin(line) ? `${showPrice(r.px, c.market)} against ${showPrice(line, c.market)}` : 'fewer than 200 sessions of prices' });
-  } else out.push(underStep(r));
+  } else if (!c.pricePass) out.push(underStep(r));
   const own = RULES[s.id]?.(r, c) ?? [{ label: s.plain, ok: s.test(r, c) }];
   // the page switch already said the same about liquidity
   return [...out, ...own.filter((x) => !(c.liquidOnly !== false && x.label === `Liquid: ${LIQ_TEXT[c.market]}`))];

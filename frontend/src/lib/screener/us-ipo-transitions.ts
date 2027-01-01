@@ -44,13 +44,15 @@ export function filingTransitions(cik: number, submissions: SubmissionsLite): Tr
 export function applyUsTransitions(rows: Pick<ScreenRow, 't' | 'ipoCross'>[], ciks: Map<string, number>, saved: History = {}) {
   for (const row of rows) {
     const reading = row.ipoCross, hit = reading?.hit, cik = ciks.get(key(row.t));
-    if (!cik || !reading || reading.state !== 'checked' || !hit) continue;
+    const anchor = hit?.anchor ?? reading?.latest?.anchor;
+    if (!cik || !reading || reading.state !== 'checked' || !anchor) continue;
     const events = reviewed.filter(([id]) => id === cik).map(([id, kind, date, filed, path]) =>
       ({ kind, date, filed, url: archive(id) + path }));
-    const eligible = [...events, ...(saved[cik]?.events ?? [])].filter(e => e.date > hit.anchor &&
+    const eligible = [...events, ...(saved[cik]?.events ?? [])].filter(e => e.date > anchor &&
       e.date <= e.filed && e.filed <= reading.session && e.url.startsWith(archive(cik)));
     const transition = eligible.find(e => e.kind !== 'control') ?? eligible[0];
-    if (transition) row.ipoCross = { ...reading, hit: { ...hit, transition } };
+    if (transition && hit) row.ipoCross = { ...reading, hit: { ...hit, transition } };
+    else if (transition && reading.latest) row.ipoCross = { ...reading, latest: { ...reading.latest, transition } };
   }
 }
 

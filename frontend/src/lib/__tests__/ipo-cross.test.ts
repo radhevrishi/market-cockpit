@@ -46,7 +46,7 @@ test('each close uses its own line, never the latest line or an intraday touch',
   const b = bars(days, [100, 110, 112, 90]);
   b.l[0] = 70; // above since listing
   b.h[2] = 124;
-  assert.deepEqual(read(b), {session,state:'checked'});
+  assert.deepEqual(read(b), {session,state:'checked',latest:{anchor:days[0],close:90,vwap:101.5}});
   assert.equal(read(bars(days,[100,100,100,100])).hit, undefined);
   assert.equal(read(bars(days,[0.1,0.1,0.1,0.1])).hit, undefined);
   const tie = read(bars(days,[100,120,110,110])).hit!;

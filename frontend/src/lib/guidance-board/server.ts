@@ -258,7 +258,8 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const seen = new Set<string>(), asked = recs.filter((r) => (r.k === 'RAISE' || r.k === 'CUT' || r.k === 'MIXED') && daysBetween(r.d, today) < 90);
   const visible=[...a.rows.filter(r=>r.d>=cutoff),...extra];
   const missing=visible.filter(r=>r.k!=='INITIATE'&&!r.px);
-  const notes=missing.length?[`${missing.length} non-initial records across ${new Set(missing.map(r=>r.t)).size} companies lack usable prices.`]:[];
+  const affected=new Set(missing.map(r=>r.t)).size;
+  const notes=missing.length?[`${missing.length} non-initial ${missing.length===1?'record':'records'} across ${affected} ${affected===1?'company':'companies'} ${missing.length===1?'lacks':'lack'} usable prices.`]:[];
   if(!bench)notes.push('Benchmark prices unavailable. Price comparisons were not refreshed.');
   else if(failed.size)notes.push('Some price refreshes were deferred or failed. Check the last price date.');
   const out: GbPayload = {
