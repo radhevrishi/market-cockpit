@@ -1,3 +1,4 @@
+import {eligibleUsObserved} from './us-observed';
 import {sustainedTurnaround} from './earnings-turnaround';
 import {isStalePeriod} from '../guidance-upgrades-validate';
 import type { ScreenRow } from '../screener/types';
@@ -80,8 +81,12 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   const scoped=r.m==='IN'&&(c?.scope==='standalone'||(!!q&&c?.scope==='consolidated'));
   const matched=scoped&&q&&!q.retained&&q.basis===c.scope&&q.period.startsWith('Q')&&
     q.end<q.filed&&q.filed<=r.d&&r.d<=today&&days(today,q.end)<=150?q:null;
-  const earningsBasis=scoped?(matched?matched.period+' · '+matched.basis:'No current '+c.scope+' quarter matched'):undefined;
-  const sales=val(scoped?matched?.sales:s?.revQYoY),eps=val(scoped?matched?.eps:s?.epsQYoY),margin=val(s?.opmTTM),cash=val(s?.cpY);
+  const observed=eligibleUsObserved(r,s,today);
+  const primaryEps=val(scoped?matched?.eps:s?.epsQYoY);
+  const epsPair=primaryEps==null?observed?.eps:null;
+  const earningsBasis=scoped?(matched?matched.period+' · '+matched.basis:'No current '+c.scope+' quarter matched')
+    :epsPair?'SEC quarter ended '+observed!.end+' · GAAP EPS $'+epsPair.prior+' → $'+epsPair.now:undefined;
+  const sales=val(scoped?matched?.sales:s?.revQYoY),eps=epsPair?r1((epsPair.now/epsPair.prior-1)*100):primaryEps,margin=val(s?.opmTTM),cash=val(s?.cpY);
   const momentum=pos(eps)&&pos(sales)&&eps>sales;
   const risks:string[]=[...new Set([...(r.review??[]),...r.ch.flatMap(x=>x.review?[x.review]:[])])],watch:string[]=[];
   const text=[r.why,...(r.text??[])].join(' ');
@@ -119,11 +124,18 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   const scale=c?.pct?3:10;
   add('Revision',25,magnitude==null?null:magnitude/scale,magnitude==null?'Comparable midpoint unavailable.':r1(magnitude)+(c.pct?' pp':'%')+' increase. Full weight at '+scale+(c.pct?' pp.':'%.'));
   add('Delivery',20,delivery?.score!=null?delivery.score/100:null,delivery?.n?delivery.met+' of '+delivery.n+' reached the disclosed target, adjusted for sample size.':'No verified outcomes.');
-  const earningParts=[isNum(eps)?Math.min(1,Math.max(0,eps/25)):null,marginBps!=null?Math.min(1,Math.max(0,marginBps/100)):null];
+  // Observed margin expansion can inform Margin only when no comparable
+  // revision exists. Never treat it as a raise, a dual upgrade or a promise.
+  const actualMargin=marginBps==null&&!marginLine?observed?.margin:null;
+  const actualBp=actualMargin?Math.round((actualMargin.now-actualMargin.prior)*100):null;
+  const marginChange=marginBps??actualBp;
+  const earningParts=[isNum(eps)?Math.min(1,Math.max(0,eps/25)):null,marginChange!=null?Math.min(1,Math.max(0,marginChange/100)):null];
   const turnaround=eps==null?sustainedTurnaround(r,s,today):null;
   add('Earnings',10,turnaround?0.5:earningParts[0],turnaround??(earningsBasis?earningsBasis+' · ':'')+(eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.'));
   if(turnaround)watch.push('Check whether reported EPS and PAT remain positive next quarter and are backed by cash flow.');
-  add('Margin',5,earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':'No comparable margin revision.');
+  add('Margin',5,earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':
+    actualMargin?'SEC quarter ended '+observed!.end+' · Reported operating margin YoY '+actualMargin.prior+'% → '+actualMargin.now+
+      '% ('+(actualBp!>0?'+':'')+actualBp+' bp). No comparable margin revision. Full weight at +100 bp.':'No comparable margin revision.');
   const n=r.cred.raised+r.cred.cut+r.cred.repeated;
   add('Consistency',10,n>0?(r.cred.raised+0.5*r.cred.repeated)/n:null,n?r.cred.raised+' earlier raises, '+r.cred.repeated+' repeats (half weight), '+r.cred.cut+' cuts.':'No earlier guidance changes.');
   add('Valuation',10,pe&&peer?1.5-pe/peer.pe:null,pe&&peer?'P/E '+r1(pe)+'× vs '+r1(peer.pe)+'× median. Full at half the median, zero at 1.5×.':'Comparable P/E unavailable.');

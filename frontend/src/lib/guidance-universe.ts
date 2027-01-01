@@ -1,3 +1,4 @@
+import { focusException } from './gu-focus-audit';
 // zzz848 — GUIDANCE UNIVERSE (Layer A): persistent, currently valid management guidance, independent of event recency.
 // Pure module (no I/O). Inputs: live Growth Guidance companies, ledger entries, researched records (data file rows).
 // Rules: never invent a number; unknown is not negative; no BUY/SELL; no composite score; every summary number is computed from the
@@ -10,7 +11,8 @@
 //   - its comparison value is >= threshold, where the comparison value is: the stated figure for a point, the MIDPOINT for a closed range
 //     (the range itself is still displayed), and the LOWER BOUND for an open-ended "80%+" figure (no invented midpoint).
 import { growthQuoteIssue } from './guidance-growth-quote';   // zzz895
-import { growthScopeIssue, growthStatementHold, growthLabelHold } from './guidance-prior-match';
+import { earlierGuidanceFiling, annualConfirmation, reviewedAnnualIssue } from './guidance-source-corrections';
+import { ambiguousGrowthWording, growthScopeIssue, growthStatementHold, growthLabelHold } from './guidance-prior-match';
 import type { GgCompany, GgGrowthOrigin, GgGuidancePoint, GgKind, GgLedgerRow, GgMetric, GgOrganic, GgPeriodKind, GgRevision, GgSourceRef, GgVerification } from './growth-guidance-types';
 import type { GuHighGrowthHorizon, GuHighGrowthMetric, GuHighGrowthRowX, GuMarketSummary, GuPeriodStatus, GuRegressionResponse, GuRegressionRow, GuRegressionStatus, GuSummaryAdditions, GuUniverseBucket, GuUniverseRecord, GuUniverseRecordOrigin, GuUniverseSummary } from './guidance-universe-types';
 import type {
@@ -396,7 +398,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
       const k = `${metric}|${period}`; const cur = per.get(k);
       if (row.metric === 'REVENUE_GROWTH') {
         // zzz920: several growth rows for one period in a document — a named part (segment / plant) gives way to the company-wide one
-        const rank = (x: ExtractedGuidance): number => scopeIssueOf(x.quote, { metric, market: r.market, currency: x.currency, metricLabel: x.metricLabel, company: r.company }) ? 2 : /\b(?:consolidated|overall|total|group|company[- ]level|blended)\b/i.test(`${x.metricLabel || ''} ${x.quote || ''}`) ? 0 : 1;
+        const rank = (x: ExtractedGuidance): number => ambiguousGrowthWording(x.quote,metric)?3:scopeIssueOf(x.quote, { metric, market: r.market, currency: x.currency, metricLabel: x.metricLabel, company: r.company }) ? 2 : /\b(?:consolidated|overall|total|group|company[- ]level|blended)\b/i.test(`${x.metricLabel || ''} ${x.quote || ''}`) ? 0 : 1;
         if (cur) { if (cur.growth && rank(row) < rank(cur.growth)) cur.growth = row; else cur.growth = cur.growth ?? row; } else per.set(k, { r, row, growth: row, metric, period, date, notes: [] });
         continue;
       }
@@ -412,7 +414,14 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
       const hi = row.high ?? row.low!; host.notes.push(`EBITDA margin ${row.low === hi ? `${fnum(row.low!)}%` : `${fnum(row.low!)}–${fnum(hi)}%`} (${period}, ${row.status === 'NEW' ? 'first stated' : row.status.toLowerCase()} in the same document)`);
     }
     const who = (r.ticker || '').trim().toUpperCase().replace(/\.(NS|BO)$/, '') || `~${normCompanyName(r.company)}`;
-    for (const c of Array.from(per.values())) { const k = `${r.market}|${who}|${c.metric}|${c.period}`; (chains.get(k) || chains.set(k, []).get(k)!).push(c); }
+    for (const c of Array.from(per.values())) {
+      const earlier=earlierGuidanceFiling(r.market,r.ticker,c.period,c.metric,r.docUrl,date,c.growth?.quote||c.row.quote);
+      if(earlier){
+        c.date=earlier.date;
+        c.r={...r,docUrl:earlier.url,docKind:'TRANSCRIPT'};
+        c.notes.push(earlier.note);
+      }
+      const k = `${r.market}|${who}|${c.metric}|${c.period}`; (chains.get(k) || chains.set(k, []).get(k)!).push(c); }
   }
   const out: Item[] = [];
   for (let list of Array.from(chains.values())) {
@@ -484,7 +493,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
     const ny = /^(?:FY|CY)(\d{2})-(\d{2})$/.exec(c.period); const years = ny ? parseInt(ny[2], 10) - parseInt(ny[1], 10) + 1 : (nextYearsOf(c.period) ?? null);
     const gq = String((g && g !== row ? g.quote : null) || row.quote || '');
     const statementQuote = String((sLo != null && g && g !== row && g.quote ? g.quote : row.quote) || '');
-    let needsReview: string | null = null;
+    let needsReview: string | null = ambiguousGrowthWording(statementQuote,c.metric);
     let cagrFromBase: Item['cagrFromBase'] = null; let baseStatedByCompany = false; let multipleTotal = false;   // zzz1114
     let open = false;
     if (sLo != null) {
@@ -579,6 +588,7 @@ export function itemsFromExtracted(results: GuidanceExtractResult[] | null | und
     const dn = DOC_NAME[r.docKind] || DOC_NAME.OTHER_COMPANY_DOC;
     const ticker = (r.ticker || '').trim().toUpperCase().replace(/\.(NS|BO)$/, '') || null;
     const statement = statementQuote.slice(0, 300);
+    if(r.market==='IN')needsReview??=reviewedAnnualIssue(ticker,period,c.metric,r.docUrl,statement,now);
     out.push({
       origin: 'COMPANY_DOC', market: r.market, ticker, company: r.company || ticker || 'Unknown company', metric: c.metric, low, high, open, gOrigin, abs, base, needsReview,
       cumulativeYears: pkind === 'MULTI_YEAR_CAGR' && sLo == null && !cagrFromBase ? years : cagrFromBase ? cagrFromBase.years : null,
@@ -1147,6 +1157,27 @@ export function buildUniverse(live: GgCompany[], ledgerRows: Array<{ market: 'IN
   for (const r of seedRows || []) items.push(itemFromSeed(r));
   const excluded: GuExcluded[] = [];
   const usable = items.filter((it) => {
+    // Recheck stored rows without rewriting the ledger. An old cached
+    // inference should not re-enter the ranking after a parser correction.
+    it.needsReview ??= ambiguousGrowthWording(it.statement,it.metric);
+    const earlier=earlierGuidanceFiling(it.market,it.ticker,normPeriod(it.period),it.metric,it.src.url,it.src.date,it.statement);
+    if(earlier){
+      if(!it.lastVerified||it.lastVerified===it.src.date)it.lastVerified=earlier.date;
+      it.src={...it.src,url:earlier.url,date:earlier.date,name:'Earnings call transcript ('+it.company+')',type:'Transcript',rank:4};
+      it.notes=[it.notes,earlier.note].filter(Boolean).join(' ');
+    }
+    if(it.market==='IN'){
+      const period=normPeriod(it.period);
+      it.needsReview??=reviewedAnnualIssue(it.ticker,period,it.metric,it.src.url,it.statement,now);
+      if(!it.needsReview&&!it.withdrawn&&it.gOrigin==='STATED'){
+        const confirmation=annualConfirmation(it.ticker,period,it.metric,it.src.url,it.statement,it.low,it.high,now);
+        if(confirmation&&it.src.date&&confirmation.date>(it.lastVerified||it.src.date)){
+          it.lastVerified=confirmation.date;
+          it.confirmedBy=[...(it.confirmedBy||[]),{name:'FY27 earnings call transcript',type:'Transcript',url:confirmation.url,date:confirmation.date}];
+          it.notes=[it.notes,confirmation.note].filter(Boolean).join(' ');
+        }
+      }
+    }
     const t = classifySourceTier({ rank: it.src.rank, type: it.src.type, name: it.src.name, url: it.src.url });
     it.tier = t.tier; it.claimType = claimTypeOf(it.kind, t.tier, it.statement);
     if (it.verification === 'UNVERIFIED') { excluded.push({ company: it.company, ticker: it.ticker, market: it.market, metric: it.metric, period: it.period, reason: 'UNVERIFIED: no source supports this number, so it is not shown as guidance.', claimType: it.claimType }); return false; }
@@ -1427,6 +1458,7 @@ function shortGrowth(p: GuPoint): string {
   return p.cohort === 'MULTI_YEAR_CAGR' ? t.replace(/^([^ ]+)/, '$1 CAGR') : t;
 }
 const hgMetricX = (p: GuPoint): GuHgMetricX => ({
+  statement:p.statement?.slice(0,450), growthLow:p.growthExact?.low??p.low, growthHigh:p.open?null:p.growthExact?.high??p.high, open:!!p.open,
   metric: p.metric, metricFamily: p.metricFamily, sourceMetricLabel: p.sourceMetricLabel, display: p.display, short: shortGrowth(p), compareValue: p.compareValue as number, period: p.period, periodNormalized: p.periodNormalized,
   verificationState: p.verificationState, growthType: p.growthType, guidanceType: p.guidanceType, basisLabel: p.basisLabel, headlineBasis: p.headlineBasis, revisionVsPriorGuidance: p.revisionVsPriorGuidance?.display ?? null, sourceConflict: p.sourceConflict,
   calculationType: p.calculationType, verificationStatus: p.verificationStatus, wording: p.wording, freshness: p.freshness, lastVerifiedDaysAgo: p.lastVerifiedDaysAgo,
@@ -1455,11 +1487,12 @@ export function selectHighGrowthGroups(records: GuUniverseRecordX[], thr = HIGH_
   for (const r of records) for (const p of r.points) {
     if (!base(p, r.record.company) || p.periodStatus !== 'CONFIRMED' || !p.inDefaultView || (p.listBucket && p.listBucket !== 'ACTIVE')) continue;
     // zzz1115 (G02) — a segment-sized figure next to a smaller company-wide one from the same document is not ranked as company growth
-    const sc = scopeConflictOf(p, byEntity.get(r.entityKey) || r.points) || growthStatementHold(p.statement, p.metricFamily, p.growthType === 'DERIVED' || p.growthType === 'IMPLIED' ? p.compareValue : null)
+    const review = focusException(r.record.market,r.record.ticker||r.tickers?.[0]||null,p.sourceDate,p.metric,p.period,p.compareValue);
+    const sc = review?.reason || scopeConflictOf(p, byEntity.get(r.entityKey) || r.points) || growthStatementHold(p.statement, p.metricFamily, p.growthType === 'DERIVED' || p.growthType === 'IMPLIED' ? p.compareValue : null)
       || growthLabelHold(p.sourceMetricLabel, p.metricFamily)
       // zzz1265 — one sentence filed twice, as this year's growth and as a multi-year rate (NPST "+60–70%" in both lists): the yearly row keeps it
       || (p.cohort === 'MULTI_YEAR_CAGR' && annualTwin.has(`${r.entityKey}|${p.metricFamily}|${p.low}|${p.high}|${p.sourceDate || ''}`) ? 'the same figure is already listed as this year\'s growth — one sentence, shown once' : null);
-    if (sc) { (p as GuPoint).scopeHeldReason = sc; scopeHeld.push({ entityKey: r.entityKey, company: r.record.company, ticker: r.tickers?.[0] || r.record.ticker || null, market: r.record.market, metric: p.metric, text: p.display, reason: sc }); continue; }
+    if (sc) { (p as GuPoint).scopeHeldReason = sc; scopeHeld.push({ entityKey: r.entityKey, company: r.record.company, ticker: r.tickers?.[0] || r.record.ticker || null, market: r.record.market, metric: p.metric, text: p.display, url: review?.url || p.sourceUrl, reason: sc }); continue; }
     const trust = trustOf(p.verificationState); if (!trust || trust === 'claimsAwaiting') continue;   // zzz854: an unverified claim is never in the ranked Active list
     // zzz862: a verification older than the freshness limit (60 days) is not "strictly verified" any more: it stays in Active (with its re-check tag) but leaves the strict list
     if (!(trust === 'verified' && p.freshness === 'STALE')) add(byTrust, `${r.entityKey}|${p.cohort}|${trust}`, r, p.cohort!, trust, p);

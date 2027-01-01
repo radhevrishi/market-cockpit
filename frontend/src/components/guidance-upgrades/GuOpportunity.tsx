@@ -29,14 +29,15 @@ export function OppCells({ o, waiting, open, onToggle, td }: { o: Opportunity | 
   const tip = `${o.summary}${o.capNote ? `. ${o.capNote}` : ''}. Click for every part.`;
   return (
     <>
-      <td data-c="eps" style={{ ...td, whiteSpace: 'nowrap' }} title={o.implied.pct == null ? `Implied EPS growth not known: ${o.implied.reason}` : 'Growth in profit per share if the guidance is met'}>
+      <td data-c="eps" style={{ ...td, whiteSpace: 'nowrap' }} title={o.implied.pct == null ? `Implied EPS growth not known: ${o.implied.reason}` : o.implied.reason || 'Estimated EPS growth if guidance is met'}>
         <b style={{ color: o.implied.pct != null && o.implied.pct >= 20 ? R.green : undefined }}>{ic.main}</b>
-        {ic.sub ? <div style={{ fontSize: 10.5, color: R.dim }}>{ic.sub}</div> : null}
+        {o.implied.pct!=null&&<div style={{fontSize:11,color:R.dim}}>{o.implied.source==='eps-guidance'?'EPS guided':o.implied.source==='profit-scenario'?'Flat share count':'Flat margin & shares'}</div>}
+        {ic.sub && (ic.sub.startsWith('vs')||!o.implied.source) ? <div style={{ fontSize: 10.5, color: R.dim }}>{ic.sub}</div> : null}
       </td>
       <td data-c="opp" style={td}>
         <button type="button" onClick={onToggle} aria-expanded={open} title={tip} style={{ all: 'unset', cursor: 'pointer', display: 'grid', gap: 2 }}>
           {o.score == null
-            ? <span style={{ fontSize: 12, fontWeight: 700, color: R.grey, whiteSpace: 'nowrap' }}>not enough data</span>
+            ? <span style={{ fontSize: 12, fontWeight: 700, color: R.grey, whiteSpace: 'nowrap' }}>{Math.floor(o.coverage*100)}% covered · need 50%</span>
             : <span style={{ whiteSpace: 'nowrap' }}><b style={{ fontSize: 16, color: col }}>{o.score}</b> <b style={{ fontSize: 11.5, color: col }}>{o.band}</b></span>}
           <span style={{ fontSize: 11, color: R.dim, whiteSpace: 'nowrap' }}>{o.summary.replace(' (no street data for India)', '')} {open ? '▴' : '▾'}</span>
         </button>

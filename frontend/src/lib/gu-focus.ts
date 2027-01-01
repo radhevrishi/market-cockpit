@@ -10,6 +10,8 @@ import type { GuHighGrowthGroups, GuHgGroupRow } from './guidance-universe-types
 
 export type FocusVerdict = 'TOP FOCUS' | 'STRONG RAISE' | 'HIGH GROWTH' | 'RAISED' | 'WATCH';
 export interface FocusRow {
+  growthLow?:number|null; growthHigh?:number|null; growthOpen?:boolean;
+  growthVerification?:string|null; growthWording?:string|null; growthAmounts?:string;
   key: string; company: string; ticker: string | null; market: 'IN' | 'US';
   raised: string | null; raisePct: number | null; raiseDate: string | null; eventId: string | null;
   growth: string | null; growthPct: number | null; growthPeriod: string | null; growthTrust: string | null; /** zzz1122: "-5 pp" when this guidance is lower than the earlier one */ growthCutText?: string | null;
@@ -114,16 +116,16 @@ export function raiseLine(e: GuidanceEvent): { text: string; pct: number | null;
   const pct = pctOf(c);
   const isPp = num(c.percentageChange) == null && num(c.percentagePointChange) != null;
   const small = weak(c) || onlyOther;
-  const sign = pct == null ? '' : ` (${pct >= 0 ? '+' : ''}${Math.round(pct * 10) / 10}${isPp ? ' pp' : '%'})`;
+  const sign = pct == null ? '' : c.metric==='OP_MARGIN' && isPp && c.boardMetric ? ' (+'+Math.round(pct*100)+' bp)' : ` (${pct >= 0 ? '+' : ''}${Math.round(pct * 10) / 10}${isPp ? ' pp' : '%'})`;
   const others = ups.filter((u: any) => u !== c);
   const smallOther = others.find((u: any) => isSmallEpsBase(u));
   const more = others.length ? ` + ${others.length} more${smallOther ? ` (incl. EPS +${Math.round(pctOf(smallOther) ?? 0)}% from a small base)` : ''}` : '';
-  const mWord = (() => { const l = metricLabelOf({ metric: c.metric, raw: c.after?.raw }); const base = METRIC_WORD[c.metric] || String(c.metric).toLowerCase(); return l === 'Other' || l === METRIC_LABEL[c.metric as GuMetric] ? base : l.charAt(0).toLowerCase() + l.slice(1); })();
+  const mWord = (() => { if(c.boardMetric)return c.boardMetric; const l = metricLabelOf({ metric: c.metric, raw: c.after?.raw }); const base = METRIC_WORD[c.metric] || String(c.metric).toLowerCase(); return l === 'Other' || l === METRIC_LABEL[c.metric as GuMetric] ? base : l.charAt(0).toLowerCase() + l.slice(1); })();
   const smallNote = !small ? '' : onlyOther ? ' — not a revenue / profit / EPS / cash-flow measure' : isSmallEpsBase(c) ? ` — from a small base of ${c.before?.currency || ''}${num(c.before?.midpoint) ?? '?'} a share` : ' — only the low end moved, or it started from zero';
   return {
     // zzz895: a % figure for a money metric is a growth rate — say so ('net profit growth', not 'net profit')
     // zzz1117 (G05) — the measure's own words ("core revenue", an "other" measure's name) instead of a bare "other"
-    text: `${c.after.period || ''} ${mWord}${isPp && !/growth|margin/i.test(mWord) ? ' growth' : ''}: ${rangeText(c.before)} → ${rangeText(c.after)}${sign}${smallNote}${more}`.trim(),
+    text: `${c.after.period || ''} ${mWord}${isPp && !c.boardMetric && !/growth|margin/i.test(mWord) ? ' growth' : ''}: ${rangeText(c.before)} → ${rangeText(c.after)}${sign}${smallNote}${more}`.trim(),
     // zzz882: a growth-rate raise (25–30% → 40–50%, +17.5 pp) is sized by how much the guided growth itself rose (27.5 → 45 = +64%),
     // so India raises given as growth rates rank next to US raises given in dollars instead of sinking to the bottom
     pct: small ? null : isPp ? relMid(c) : pct, smallBaseOnly: small, pp: isPp, ppDelta: isPp ? pct : null,
@@ -161,10 +163,13 @@ export function buildFocusList(groups: GuHighGrowthGroups | null | undefined, ev
   for (const g of rows) {
     if (g.trust !== 'verified' && g.trust !== 'derived') continue;
     if (!listedSymbol(g.market === 'US' ? 'US' : 'IN', g.ticker)) continue;
-    const v = num(g.headline?.compareValue); if (v == null) continue;
+    const v = num(g.headline?.compareValue); if (v == null||v<30||g.headline?.sourceConflict||g.headline?.verificationStatus==='contradicted') continue;
+    if(g.sourceDate&&Date.parse(g.sourceDate)>now.getTime())continue;
     const r = get(g.market === 'US' ? 'US' : 'IN', g.ticker, g.company);
-    if (r.growthPct != null && r.growthPct >= v) continue;
+    if(r.growthPct!=null&&r.growthPct>=v)continue;
     r.growth = g.cohort === 'MULTI_YEAR_CAGR' && !/CAGR/i.test(g.text) ? `${g.text} a year (multi-year)` : g.text; r.growthPct = v; r.growthPeriod = g.headline?.period || null; r.growthTrust = g.trust; r.growthDate = g.sourceDate || null; r.growthSource = g.sourceName || null; r.growthSourceUrl = g.sourceUrl || null; r.growthFreshness = g.headline.freshness ?? null; r.growthVerifiedDaysAgo = g.headline.lastVerifiedDaysAgo ?? null;
+    r.growthLow=g.headline.growthLow; r.growthHigh=g.headline.growthHigh; r.growthOpen=g.headline.open;
+    r.growthVerification=g.headline.verificationStatus; r.growthWording=g.headline.statement??g.headline.wording;
     r.growthMetric = (g.headline as any)?.metric ?? null; r.growthCohort = g.cohort ?? null;
     r.growthType = (g.headline as any)?.growthType ?? null; r.growthDerivation = (g.headline as any)?.derivation ?? null;
     { const rv = String((g.headline as any)?.revisionVsPriorGuidance || ''); r.growthCutText = /^\s*-|\b(?:lower|cut|reduced)\b/i.test(rv) ? rv.replace(/\s*vs prior guidance\s*/i, '').trim() || 'cut' : null; }
@@ -188,7 +193,7 @@ export function buildFocusList(groups: GuHighGrowthGroups | null | undefined, ev
     const gAge = r.growthDate ? Math.round((now.getTime() - Date.parse(`${r.growthDate}T00:00:00Z`)) / DAY) : null;
     r.growthStale = !r.raised && gAge != null && gAge > STALE_GROWTH_DAYS;
     if (r.growthStale) r.score -= 40;
-    if (meaningful && r.growth) { r.verdict = 'TOP FOCUS'; r.why = `Raised its guidance and guides ${r.growthPct}%+ growth — both signals`; }
+    if (meaningful && r.growth) { r.verdict = 'TOP FOCUS'; r.why = `Raised its guidance and guides ${r.growth} — both signals`; }
     // zzz895: a growth-rate raise is STRONG only when the guided growth moved 5+ points (Kfin 10% → 12–15%, +3.5 pp, is a raise, not a strong one)
     else if (r.raised && (r.raisePct ?? 0) >= 15 && (!r.raisePp || (r.raisePpDelta ?? 0) >= 5)) { r.verdict = 'STRONG RAISE'; r.why = r.raisePp ? `Guided growth rate raised a lot (up ${Math.round((r.raisePpDelta ?? 0) * 10) / 10} points) — checked in the company's own filing` : `Guidance raised by ${Math.round(r.raisePct!)}% — a large upgrade, checked in the company's own filing`; }
     else if (r.raised && r.growth) { r.verdict = 'HIGH GROWTH'; r.why = `Guides ${r.growthPct}% growth; also a small guidance raise (${Math.round((r.raisePct ?? 0) * 10) / 10}%)`; }

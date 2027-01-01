@@ -1,6 +1,6 @@
 // zzz923 — GET /api/v1/guidance-upgrades/skygold?in=A,B&us=X,Y → the facts the "Next Sky Gold" score reads, for the focus-list
 // names only, in ONE bounded call. India: the screener.in company page (consolidated first, standalone when the consolidated
-// table is missing or stale), parsed by lib/gu-skygold-facts, cached 24 h per name (a failure 6 h). USA: the cached SEC XBRL
+// table is missing or stale), parsed by lib/gu-skygold-facts, cached 24 h per name (a failure 5 min). USA: the cached SEC XBRL
 // row (lib/us-thesis/facts-server, cache first) and the analyst EPS estimate trend (shared 6 h cache with
 // /api/v1/us-estimate-revisions). Public company data only; no model call; never the owner's holdings.
 // Names not reached inside the time limit are listed in `pending` so the page can ask once more for just those.
@@ -13,14 +13,14 @@ import { rateLimitResponse } from '@/lib/rateLimit';
 import { fetchScreenerHtml } from '@/lib/earnings/screener-fetch';
 import { screenerSymbol } from '@/lib/earnings/screener-documents';
 import { isCurrentPeriod } from '@/lib/thesis/screener-financials';
-import { peerValue, type PeerRow } from '@/lib/gu-peer-value';
+import { peerAtCap, peerValue, type PeerRow } from '@/lib/gu-peer-value';
 import { peersOf } from '@/lib/gu-peer-server';
-import { completeFacts, inFactsFromHtml, usFactsFromRow, type SkyFacts } from '@/lib/gu-skygold-facts';
+import { completeFacts, freshIndiaClose, indiaQuoteFacts, newerIndiaQuarter, inFactsFromHtml, usFactsFromRow, type SkyFacts } from '@/lib/gu-skygold-facts';
 import { usFactsBatch } from '@/lib/us-thesis/facts-server';
 import { yahooEstimateTrend, pooled, type EstimateTrendRow } from '@/lib/us-prices';
 import { proxiedFetch } from '@/lib/proxy-fetch';
-import { nasdaqMarketCapMusd, nasdaqQuoteFields, pickScreenerSlug, fillUsQuoteFromSnapshot } from '@/lib/gu-skygold-lookup';
-import { getSnapshot } from '@/lib/screener/snapshot-cache';
+import { nasdaqMarketCapMusd, nasdaqQuoteFields, pickScreenerSlug } from '@/lib/gu-skygold-lookup';
+import { completeUsQuote, usQuoteFacts, usSnapshotRow } from '@/lib/gu-us-quote';
 import { waitForFacts } from '@/lib/gu-facts-deadline';
 import { usDeliveryFor } from '@/lib/gu-us-quarters-server';
 
@@ -146,26 +146,43 @@ export async function GET(req: NextRequest) {
   const capSkipped = new Set<string>();
   const caps: { IN: Record<string, number>; US: Record<string, number> } = { IN: {}, US: {} };
 
+  // Start the shared snapshot lookup while the issuer tables are being
+  // read. It also supplies quotes when every issuer page is unavailable.
+  const snapshot=(m:'IN'|'US')=>peersOf(m).catch(()=>({model:null,row:()=>null,builtAt:null}));
+  const peerReads={IN:IN.length?snapshot('IN'):null,US:US.length?snapshot('US'):null};
   const india = (async () => {
     const todo: string[] = [];
     const hits = await Promise.all(IN.map((t) => kvGet<{ facts: SkyFacts | null; error: string | null; checkedAt?: number }>(inKey(t)).catch(() => null)));
-    IN.forEach((t, i) => { const h = hits[i]; if (h && (h.facts ? isCurrentPeriod(h.facts.period) : typeof h.checkedAt === 'number' && Date.now() - h.checkedAt < TTL_FAIL * 1000)) { facts[`IN:${t}`] = h.facts; if (h.error) errors[`IN:${t}`] = h.error; } else todo.push(t); });
+    const snapshot=await peerReads.IN;
+    IN.forEach((t, i) => {
+      const h=hits[i], recentlyRead=typeof h?.checkedAt==='number' && Date.now()-h.checkedAt<TTL_FAIL*1000;
+      const behind=h?.facts&&snapshot&&newerIndiaQuarter(h.facts,snapshot.row(t),snapshot.builtAt);
+      if(h && (h.facts ? isCurrentPeriod(h.facts.period)&&(!behind||recentlyRead) : recentlyRead)){
+        facts[`IN:${t}`]=h.facts;
+        if(h.error)errors[`IN:${t}`]=h.error;
+      }else{
+        // Keep the stale marker if the source cannot be reached this time.
+        if(behind&&h?.facts)facts[`IN:${t}`]=h.facts;
+        todo.push(t);
+      }
+    });
     let i = 0;
     const worker = async () => {
       while (i < todo.length) {
         const t = todo[i++];
         if (Date.now() - t0 > DEADLINE_MS - 12_000) { pending.push(`IN:${t}`); continue; }
         const got = await sharedIndiaFacts(t, names.get(t) ?? null).catch(() => ({ facts: null, error: 'Company source could not be read' }));
-        facts[`IN:${t}`] = got.facts; if (got.error) errors[`IN:${t}`] = got.error;
+        facts[`IN:${t}`] = got.facts ?? facts[`IN:${t}`] ?? null; if (got.error) errors[`IN:${t}`] = got.error;
         await kvSet(inKey(t), { ...got, checkedAt: Date.now() }, got.facts ? TTL_OK : TTL_FAIL).catch(() => null);
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, todo.length) }, worker));
   })();
 
+  const usQuotes:Record<string,UsQuote>={};
   const usa = (async () => {
     if (!US.length) return;
-    const [batch, trends, usCaps, usDel] = await Promise.all([
+    const [batch, trends, , usDel] = await Promise.all([
       usFactsBatch(US, { concurrency: 4, deadlineMs: DEADLINE_MS - 8_000 }).catch(() => null),
       (async () => {
         const out: Record<string, EstimateTrendRow[]> = {};
@@ -183,41 +200,26 @@ export async function GET(req: NextRequest) {
       // zzz925: market caps, 6 at a time, each bounded (8 s) — names not answered stay "size not known"
       // zzz1430: the screener's own table first (same price for every tab, no outside request); Nasdaq only for a name it does not hold
       (async () => {
-        const out: Record<string, UsQuote> = {};
-        const snap = await getSnapshot('US').catch(() => null);
-        if (snap) for (const t of US) { const q = fillUsQuoteFromSnapshot(null, t, snap.rows, snap.builtAt); if (q && q.cap != null && q.price != null) out[t] = q; }
-        await pooled(US.filter((t) => !out[t]), 6, async (t) => {
+        const snap=await peerReads.US;
+        await pooled(US.filter(t=>!snap||!completeUsQuote(t,usSnapshotRow(t,snap.row),snap.builtAt)),6,async t=>{
           if (Date.now() - t0 > DEADLINE_MS - 8_000) { capSkipped.add(t); return; }
-          const c = await usCap(t).catch(() => null);
-          if (c) out[t] = c;
+          const q=await usCap(t).catch(()=>null);
+          if(q)usQuotes[t]=q;
         });
-        return out;
-      })().catch(() => ({} as Record<string, UsQuote>)),
+      })().catch(() => undefined),
       // zzz1332: SEC quarters for the year-to-date delivery check (cached 24 h; names not reached are read next visit)
       usDeliveryFor(US, t0 + DEADLINE_MS - 6_000).catch(() => ({} as Awaited<ReturnType<typeof usDeliveryFor>>)),
     ]);
-    // zzz1141 — Nasdaq often answers nothing from the server (owner's page, 19 Oct: Bloom Energy, Celestica, Aehr, MaxCyte "size not
-    // known" / "price not read yet"). The app's own US screener snapshot (built nightly from Nasdaq's list + Yahoo prices) fills the
-    // market cap, last price, sector and industry Nasdaq did not give; the price date is the snapshot's build day.
-    if (US.some((t) => !usCaps[t] || usCaps[t].cap == null || usCaps[t].price == null)) {
-      const snap = await getSnapshot('US').catch(() => null);
-      if (snap) for (const t of US) { const q = fillUsQuoteFromSnapshot(usCaps[t] || null, t, snap.rows, snap.builtAt); if (q) usCaps[t] = q; }
-    }
-    for (const [t, q] of Object.entries(usCaps)) if (q.cap != null) caps.US[t] = q.cap;
+    // Quotes are applied below even if the SEC batch fails or times out.
     for (const t of US) {
       const row = batch?.rows?.[t];
       if (row?.retrieval_failed || !row) { pending.push(`US:${t}`); errors[`US:${t}`] = String(row?.why || 'SEC figures not reached in time'); continue; }
       // zzz934: the price / size read was cut off by the time limit — ask again rather than show "share price not available" (the SEC row is cached)
-      if (capSkipped.has(t)) { pending.push(`US:${t}`); continue; }
+      if (capSkipped.has(t)) { pending.push(`US:${t}`); }
       facts[`US:${t}`] = usFactsFromRow(t, row, trends[t]);
-      const uf = facts[`US:${t}`], uq = usCaps[t];
+      const uf = facts[`US:${t}`];
       const ud = usDel[t];
       if (uf && ud) { uf.quarters = ud.quarters; uf.years = ud.years; uf.fyEndMonth = ud.fyEndMonth; }
-      if (uf && uq) {
-        if (uq.cap != null) uf.mcap = uq.cap;
-        // zzz927: the share price, sector and industry for the fair-value estimate (same Nasdaq read as the market cap)
-        uf.price = uq.price; uf.priceDate = uq.price != null ? uq.at : null; uf.sector = uq.sector; uf.industry = uq.industry;
-      }
       if (!facts[`US:${t}`]) errors[`US:${t}`] = String(row?.why || 'no SEC figures');
     }
   })();
@@ -230,9 +232,22 @@ export async function GET(req: NextRequest) {
   }
   // zzz1430: what the page sources leave empty (USA: debt, P/E, yearly growth …), and the price against comparable companies
   for (const m of ['IN', 'US'] as const) {
-    if (!Object.keys(facts).some((k) => k.startsWith(m) && facts[k])) continue;
-    const { model, row } = await peersOf(m).catch(() => ({ model: null, row: () => null }));
-    for (const [k, f] of Object.entries(facts)) if (f && k.startsWith(`${m}:`)) { const r = row(k.slice(3)); facts[k] = completeFacts(f, r, peerValue(model, r as PeerRow | null)); }
+    const requested=m==='IN'?IN:US;
+    if(!requested.length)continue;
+    const peer=await peerReads[m];
+    if(!peer)continue;
+    const {model,row,builtAt}=peer;
+    for(const t of requested){
+      const k=m+':'+t, r=m==='US'?usSnapshotRow(t,row):row(t);
+      const f=m==='IN'?indiaQuoteFacts(t,facts[k],r,builtAt):usQuoteFacts(t,facts[k],r,builtAt,usQuotes[t]);
+      if(!f)continue;
+      if(m==='US'){
+        if(f.mcap!=null&&f.mcap>0)caps.US[t]=f.mcap;
+        if(f.quoteOnly){facts[k]=f;continue;}
+      }
+      const peerRow=m==='IN' ? freshIndiaClose(builtAt,r?.pxAt)?peerAtCap(r as PeerRow|null,f.mcap):null : r as PeerRow|null;
+      facts[k]=completeFacts(f,r,peerValue(model,peerRow));
+    }
   }
   for (const [k, f] of Object.entries(facts)) if (k.startsWith('IN:') && f?.mcap != null && f.mcap > 0) caps.IN[k.slice(3)] = f.mcap;
   return NextResponse.json({ ok: true, facts, caps, errors, pending, ms: Date.now() - t0 }, { headers: { 'Cache-Control': 'private, max-age=600' } });

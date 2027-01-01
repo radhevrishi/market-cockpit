@@ -27,7 +27,9 @@ describe('figures without their origin', () => {
   });
   test('compact lists omit source clutter while board exports and research include attribution', () => {
     assert.ok(!COLS_A.includes('source') && !COLS_B.includes('source'));
-    for (const f of ['GuFocusList.tsx', 'GuBoardDetail.tsx', 'GuUniverseList.tsx', 'GuHighGrowthList.tsx', 'GuCompanyDetail.tsx']) assert.doesNotMatch(code(f), /'Source'|>Source<|href=\{[^}]*[sS]ourceUrl|\{[^}]*sourceName\}/, f);
+    assert.match(code('GuFocusList.tsx'), /href=\{r.growthSourceUrl\}/);
+    assert.match(code('GuFocusList.tsx'), /href=\{b.src.u\}/);
+    for (const f of ['GuBoardDetail.tsx', 'GuUniverseList.tsx', 'GuHighGrowthList.tsx', 'GuCompanyDetail.tsx']) assert.doesNotMatch(code(f), /'Source'|>Source<|href=\{[^}]*[sS]ourceUrl|\{[^}]*sourceName\}/, f);
     assert.match(boardCsv([], {} as never), /Source URL/);
     assert.match(code('GbResearch.tsx'), /href=\{validLink\}/);
   });

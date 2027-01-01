@@ -32,6 +32,9 @@ export interface SkyFacts {
   /** USA: next-fiscal-year EPS estimate now vs about 90 days ago, % */ estimateChange: number | null;
   /** zzz927 (fair value inputs, public figures only): the share price the source printed (India ₹ from screener.in, USA $ from Nasdaq), the day it was read */
   price: number | null; priceDate: string | null;
+  /** A price can be available while the issuer tables are still pending. */
+  stalePeriod?:string; fundBasis?:'consolidated'|'standalone';
+  quoteOnly?:boolean; priceSource?:'screener snapshot';
   /** the company's own sector / industry words (screener.in "Sector" / "Industry", Nasdaq "Sector" / "Industry") */ sector: string | null; industry: string | null;
   /** latest full-year net profit and operating profit (India ₹ Cr); USA: latest quarter × 4 ($M, net income only; no operating-profit-before-depreciation figure exists) */ patFy: number | null; opFy: number | null;
   /** borrowings on the latest balance sheet (India ₹ Cr); cash is not read, so this is gross debt */ borrowings: number | null;
@@ -117,7 +120,7 @@ export function inFactsFromHtml(ticker: string, html: string, basis: 'consolidat
   const q = financialsFromHtml(ticker, html, basis, url);
   if (!q) return null;
   const f = emptyFacts('IN', ticker.toUpperCase(), `screener.in company page (${basis})`);
-  f.period = q.period; f.salesYoyQ = q.sales_yoy_pct; f.patYoyQ = q.net_profit_yoy_pct;
+  f.fundBasis = basis; f.period = q.period; f.salesYoyQ = q.sales_yoy_pct; f.patYoyQ = q.net_profit_yoy_pct;
   f.opmNow = q.opm_pct; f.opmYearAgo = q.opm_prev_pct; f.roce = q.roce_pct; f.cfoToPat = q.cfo_to_pat_ratio; f.cfoYear = q.cfo_year;
   f.lossMaking = q.pat_curr_cr != null ? q.pat_curr_cr < 0 : null; f.pe = q.pe; f.mcap = q.market_cap_cr;
   f.salesCagr3y = compounded(html, 'Sales'); f.profitCagr3y = compounded(html, 'Profit');
@@ -169,6 +172,83 @@ export function inFactsFromHtml(ticker: string, html: string, basis: 'consolidat
   const pr = promoterTrend(html);
   f.promoterNow = pr.now; f.promoterYearAgo = pr.yearAgo;
   return f;
+}
+
+type IndiaQuoteRow={
+  t?:string;px?:number|null;pxAt?:string|null;mc?:number|null;pe?:number|null;sec?:string|null;ind?:string|null;
+  fundBasis?:'consolidated'|'standalone';q?:string|null;revQYoY?:number|null;revAYoY?:number|null;roceFY?:number|null;de?:number|null;
+};
+const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0;
+export function freshQuoteSnapshot(builtAt:string|null,now=Date.now()):boolean{
+  if(!builtAt)return false;
+  const at=Date.parse(builtAt);
+  return Number.isFinite(at)&&at<=now&&now-at<=5*86400000;
+}
+/** A fresh rebuild can still carry an old close. Prefer the actual session. */
+export function freshIndiaClose(builtAt:string|null,pxAt?:string|null,now=Date.now()):boolean {
+  if(!freshQuoteSnapshot(builtAt,now))return false;
+  if(pxAt==null)return true;
+  return freshQuoteSnapshot(pxAt,now)&&/^\d{4}-\d{2}-\d{2}$/.test(pxAt)
+    && new Date(pxAt).toISOString().slice(0,10)===pxAt && pxAt<=new Date(Date.parse(builtAt!)+19800000).toISOString().slice(0,10);
+}
+const quarterEnd=(quarter:string|null|undefined)=>{
+  const q=/^(Mar|Jun|Sep|Dec) (20\d{2})$/.exec((quarter??'').replace(/\s+\(S\)$/,''));
+  return q?Date.UTC(+q[2],(['Mar','Jun','Sep','Dec'].indexOf(q[1])+1)*3,0):NaN;
+};
+/** Compare the last issuer table with a completed, dated Command Center quarter.
+ * A newer quote alone does not prove that a new report exists. */
+export function newerIndiaQuarter(f:SkyFacts,r:IndiaQuoteRow|null|undefined,builtAt:string|null,now=Date.now()):boolean {
+  if(f.market!=='IN'||!f.period||!r?.q||r.t?.toUpperCase()!==f.ticker.toUpperCase()||!builtAt||!freshQuoteSnapshot(builtAt,now))return false;
+  const end=quarterEnd(r.q);
+  return end>quarterEnd(f.period)&&end<=Date.parse(builtAt)&&now-end<=145*86400000;
+}
+/** The Command Center already stores a price and ₹ crore market value.
+ * Use its dated pair together, never a new price against a stale share
+ * count. No synthetic P&L, EPS, or sales history on quote-only rows. */
+export function indiaQuoteFacts(ticker:string,f:SkyFacts|null|undefined,r:IndiaQuoteRow|null|undefined,
+  builtAt:string|null,now=Date.now()):SkyFacts|null {
+  const valid=f?.market==='IN'&&f.ticker.toUpperCase()===ticker.toUpperCase()?f:null;
+  if(!ticker || r?.t?.toUpperCase()!==ticker.toUpperCase() || !builtAt || !freshQuoteSnapshot(builtAt,now))return valid;
+  const closeOk=freshIndiaClose(builtAt,r.pxAt,now);
+  const day=r.pxAt??new Date(builtAt).toISOString().slice(0,10);
+  const price=closeOk&&positive(r.px)?r.px:null, cap=closeOk&&positive(r.mc)?r.mc:null;
+  const superseded=!!valid && newerIndiaQuarter(valid,r,builtAt,now);
+  if(!valid&&price==null&&cap==null)return null;
+  // Do not carry older quarter values, ratios or historical series into a
+  // newer snapshot. Keep the separately dated price and company metadata.
+  const o=valid&&!superseded?{...valid}:{...emptyFacts('IN',ticker,'Screener snapshot · financial statements pending'),quoteOnly:true};
+  if(valid && superseded){
+    o.stalePeriod=valid.period!;
+    o.price=valid.price;o.mcap=valid.mcap;o.priceDate=valid.priceDate;o.priceSource=valid.priceSource;
+    o.sector=valid.sector;o.industry=valid.industry;
+  }
+  const end=quarterEnd(r.q);
+  const basis=valid?.fundBasis??/^screener\.in company page \((consolidated|standalone)\)$/.exec(valid?.source??'')?.[1];
+  const sameReport=!!valid&&quarterEnd(valid.period)===end&&!!basis&&basis===r.fundBasis;
+  if(r.q&&end<=Date.parse(builtAt)&&now-end<=145*86400000&&(!valid||superseded||sameReport)){
+    const before=[o.salesYoyQ,o.salesGrowthFy,o.roce,o.debtToEquity];
+    o.period=r.q;o.fundBasis=r.fundBasis;
+    o.salesYoyQ??=fin(r.revQYoY);o.salesGrowthFy??=fin(r.revAYoY);o.roce??=fin(r.roceFY);
+    const de=fin(r.de);
+    o.debtToEquity??=de!=null&&de>=0?de:null;
+    if(o.quoteOnly)o.source='Screener snapshot · '+r.q+(r.fundBasis?' · '+r.fundBasis:'')+' · full statements pending';
+    else if([o.salesYoyQ,o.salesGrowthFy,o.roce,o.debtToEquity].some((v,i)=>v!==before[i]))o.source+=' · gaps filled from same-period screener snapshot';
+  }
+  const dated=o.priceDate && /^\d{4}-\d{2}-\d{2}$/.test(o.priceDate)?o.priceDate:'';
+  const newer=dated!=='' && day>dated;
+  const complete=positive(o.price)&&positive(o.mcap);
+  if(dated>day&&(positive(o.price)||positive(o.mcap)))return o;
+  if(price!=null&&cap!=null&&(!complete||newer||!dated)){
+    o.price=price;o.mcap=cap;o.priceDate=day;o.priceSource='screener snapshot';
+    o.pe=positive(r.pe)?r.pe:null;
+  }else if(!complete){
+    if(!positive(o.price)&&price!=null&&(!positive(o.mcap)||dated===day)){
+      o.price=price;o.priceDate=day;o.priceSource='screener snapshot';
+    }
+    if(!positive(o.mcap)&&cap!=null&&(!positive(o.price)||dated===day))o.mcap=cap;
+  }
+  o.sector??=r.sec??null;o.industry??=r.ind??null;
+  return o;
 }
 
 const sum4 = (v: (number | null)[] | undefined) => { const l = (v || []).slice(-4); return l.length === 4 && l.every((x) => typeof x === 'number' && Number.isFinite(x)) ? Math.round((l as number[]).reduce((a, b) => a + b, 0) * 100) / 100 : null; };

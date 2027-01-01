@@ -35,6 +35,7 @@ export interface FvFacts {
 }
 /** The guided growth of the row (company-stated preferred). */
 export interface FvGrowth {
+  growthVerification?:string|null; growthOpen?:boolean;
   growthPct: number | null; growthTrust: string | null; growthType?: string | null; growthMetric?: string | null; growthCohort?: string | null;
   /** zzz1223 — the company's own guided full-year revenue (verified raise), in its unit, e.g. { value: 4680, unit: 'M', currency: '$' }:
    *  used as next year's sales instead of a quarter × 4 base when no growth rate is guided */
@@ -47,6 +48,7 @@ export interface FvResult {
   /** why there is no number (only when ok = false) */ reason: string | null;
   currency: '₹' | '$';
   price: number | null;
+  priceDate?: string | null; priceSource?: 'screener snapshot';
   base: FvCase | null; bear: FvCase | null; bull: FvCase | null;
   /** plain notes that say "check this one": upside above +150%, methods that disagree, a capped growth, falling sales … */ checks: string[];
   methods: FvMethodRow[];
@@ -198,10 +200,16 @@ const PROFIT_METRICS = new Set(['PAT', 'NET_PROFIT', 'EPS', 'ADJ_EPS', 'EBITDA',
 export type GrowthClass = 'revenue' | 'profit' | 'other';
 export const growthClass = (metric: string | null | undefined): GrowthClass => (REVENUE_METRICS.has(String(metric || '')) ? 'revenue' : PROFIT_METRICS.has(String(metric || '')) ? 'profit' : 'other');
 
+// Older validated rows have no verification flag. A stale primary
+// disclosure stays historical evidence, with freshness flagged by the UI.
+export function projectionBlocked(g:Pick<FvGrowth,'growthVerification'|'growthOpen'>):boolean {
+  return !!g.growthOpen || (!!g.growthVerification && !['primary_verified','stale'].includes(g.growthVerification));
+}
+
 /** zzz929: the one place that decides which guided growth is usable for a one-year projection (verified / derived, above zero, capped at GROWTH_CAP_PCT)
  *  and whether it is a sales or a profit rate. gu-opportunity reads the same function, so the implied-profit math cannot drift from the fair-value math. */
 export function statedGrowth(g: FvGrowth | null | undefined): { raw: number; base: number; capped: boolean; cls: GrowthClass } | null {
-  if (!g || !fin(g.growthPct) || g.growthPct <= 0 || !(g.growthTrust === 'verified' || g.growthTrust === 'derived')) return null;
+  if (!g || projectionBlocked(g) || !fin(g.growthPct) || g.growthPct <= 0 || !(g.growthTrust === 'verified' || g.growthTrust === 'derived')) return null;
   return { raw: g.growthPct, base: Math.min(g.growthPct, GROWTH_CAP_PCT), capped: g.growthPct > GROWTH_CAP_PCT, cls: growthClass(g.growthMetric) };
 }
 
@@ -373,8 +381,13 @@ export function fvTooltip(r: FvResult): string {
   if (!r.ok) return `No fair value: ${r.reason}.${r.inputs.length ? `\n${r.inputs.join('\n')}` : ''}`;
   const loc = r.currency === '$' ? 'en-US' : 'en-IN';
   const p = (c: FvCase | null) => (c ? `${r.currency}${c.fair.toLocaleString(loc)} (${sg(c.upsidePct)})` : '—');
+  if(r.basis==='peers')return [
+    'Peer model using reported results and market multiples.',
+    `Low ${p(r.bear)} · Estimate ${p(r.base)} · High ${p(r.bull)}`,
+    ...r.inputs,...r.checks.map(c=>'Check · '+c),'Model estimate only.',
+  ].join('\n');
   const lines = [
-    `Fair value for the next fiscal year at the sector's usual multiples.`,
+    r.basis==='guided'?'One-year scenario using guidance and valuation multiples.':'One-year scenario using historical growth and valuation multiples.',
     `Bear ${p(r.bear)} · Base ${p(r.base)} · Bull ${p(r.bull)}`,
     `Methods: ${r.methods.map((m) => `${m.label} ${m.band.bear}–${m.band.base}–${m.band.bull}× (base ${r.currency}${m.baseFair.toLocaleString(loc)}, ${Math.round(m.weight * 100)}% weight, ${m.conf.toLowerCase()} confidence)`).join('; ')}`,
     ...r.inputs,
@@ -399,7 +412,8 @@ export function fvStatus(upsidePct: number): { key: FvStatus; label: string } {
 /** zzz934: the growth the fair value uses for a row. The row's own guided growth first; a raise of a growth RATE (revenue growth 1–3% → 3–4%)
  *  is the company's own new rate, so it is used when the row has no other growth (Kohl's / BJ's showed "no growth rate guided" while one was). */
 export interface FvRowIn extends FvGrowth {
-  raiseDetail?: { metric: string; afterMid: number | null; isGrowthRate: boolean; periodKind: string | null; unit?: string | null; currency?: string | null; period?: string | null } | null;
+  growthPeriod?: string | null;
+  raiseDetail?: { part?: boolean; metric: string; afterMid: number | null; isGrowthRate: boolean; periodKind: string | null; unit?: string | null; currency?: string | null; period?: string | null } | null;
 }
 /** zzz1223 — a guided revenue amount in the facts unit (India ₹ Cr, USA $ M); null when the unit cannot be placed. Pure. */
 export function guidedRevenueInFactsUnit(gr: { value: number; unit: string; currency: string }, market: 'IN' | 'US'): number | null {
@@ -412,9 +426,12 @@ export function guidedRevenueInFactsUnit(gr: { value: number; unit: string; curr
   return null;
 }
 export function fvGrowthOf(r: FvRowIn | null | undefined): FvGrowth | null {
-  if (!r) return null;
+  if (!r || projectionBlocked(r)) return null;
+  const partial=/(?:Q[1-4]|H[12]|quarter|half[- ]?year|months?)/i;
+  if(partial.test(r.growthPeriod??''))return null;
   if (statedGrowth(r) && growthClass(r.growthMetric) !== 'other') return r;
   const d = r.raiseDetail;
+  if(d?.part || partial.test(d?.period??'') || /quarter|half/i.test(d?.periodKind??''))return null;
   if (d && !d.isGrowthRate && d.metric === 'REVENUE' && fin(d.afterMid) && d.afterMid > 0 && (d.periodKind == null || /FY|CY|ANNUAL/i.test(d.periodKind)))
     return { ...r, guidedRevenue: { value: d.afterMid, unit: String((d as any).unit || ''), currency: String((d as any).currency || ''), period: (d as any).period ?? null } };
   if (d && d.isGrowthRate && fin(d.afterMid) && d.afterMid > 0 && !/MARGIN/i.test(d.metric)) {

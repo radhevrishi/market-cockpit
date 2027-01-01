@@ -2,6 +2,7 @@
 // Never invents a number: an absolute target only becomes a growth % when a base is supplied (labelled IMPLIED).
 // Research only: no BUY/SELL wording. Holdings are never read here (portfolio.held is always false).
 import { compactFiscalYears, indianGuidanceYear, rollingEnd } from './guidance-fiscal';
+import { ambiguousGrowthWording } from './guidance-prior-match';
 import { HIGH_GROWTH_THRESHOLD } from './guidance-config';
 import { fiscalYearNamedIn } from './guidance-horizon';
 import type {
@@ -209,8 +210,9 @@ function growthMatches(s: string): RawGrowth[] {
     const full = m[0];
     if (!hasPct(full)) return;
     const a = num(m[gi]); const b = m[gi + 1] ? num(m[gi + 1]) : a;
+    if (b < a) return; // Long-standing saved rows are checked against the quote in the universe too.
     const mod = modIdx ? m[modIdx] : '';
-    out.push({ start: m.index ?? 0, end: (m.index ?? 0) + full.length, low: Math.min(a, b), high: Math.max(a, b), approx: !!mod, cagr, mult: false });
+    out.push({ start: m.index ?? 0, end: (m.index ?? 0) + full.length, low: a, high: b, approx: !!mod, cagr, mult: false });
   };
   for (const m of s.matchAll(PAT_C)) pushVal(m, 2, 1, true);
   for (const m of s.matchAll(PAT_B)) pushVal(m, 2, 1, /cagr/i.test(m[4] || ''));
@@ -227,7 +229,7 @@ function growthMatches(s: string): RawGrowth[] {
   for (const g of kept) {
     const tail = s.slice(g.end, g.end + 70);
     const pm = new RegExp(String.raw`^[^.;]{0,40}?(?:from|vs\.?|versus|compared (?:to|with)|up from|earlier|previously|against)\s*(?:an?\s+)?(?:earlier|previous|prior)?\s*(\d+(?:\.\d+)?)\s*%?\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?))?\s*(?:%|percent)`, 'i').exec(tail);
-    if (pm) { const a = num(pm[1]); const b = pm[2] ? num(pm[2]) : a; g.priorLow = Math.min(a, b); g.priorHigh = Math.max(a, b); }
+    if (pm) { const a = num(pm[1]); const b = pm[2] ? num(pm[2]) : a; if(b>=a){g.priorLow=a;g.priorHigh=b;} }
   }
   return kept;
 }
@@ -278,6 +280,7 @@ export function extractFromCandidate(c: GuCandidate, o: ExtractOpts): ExPoint[] 
       const kind = kindOfLocal(localBefore, s, src, hist);
       const cum = per.cumulativeYears && g.mult ? per.cumulativeYears : null;
       for (const t of targets) {
+        if(ambiguousGrowthWording(s,t.metric))continue;
         const point: GgGuidancePoint = {
           metric: t.metric, kind, growthLow: r1(g.low!), growthHigh: r1(g.high!), growthOrigin: 'STATED', absoluteTarget: null, base: null,
           period: per.period, periodKind: g.cagr && per.kind !== 'MULTI_YEAR_CAGR' && per.kind === 'UNKNOWN' ? 'UNKNOWN' : per.kind, organic, basis: /consolidated/i.test(s) ? 'CONSOLIDATED' : /standalone/i.test(s) ? 'STANDALONE' : 'UNSTATED',

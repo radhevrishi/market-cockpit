@@ -35,7 +35,15 @@ test('a base far from the reported revenue, a missing quote, or not-guidance nev
   assert.equal(base(ans({ decision: 'NOT_GUIDANCE' })).decision, 'NOT_GUIDANCE');
   assert.equal(base(ans({ target_low: 1900, target_high: 1950 })).decision, 'NOT_FOCUS');   // ~+7%
   const stated = base(ans({ growth_low: 35, growth_high: 40, stated_pct: true, target_low: null, target_high: null }));
-  assert.equal(stated.decision, 'ADD'); assert.equal(stated.growthHow, 'STATED');
+  assert.equal(stated.decision, 'CHECK'); // no such percentages in the source
+  const quote = 'We expect FY27 revenue growth of 35% to 40%.';
+  const backed=baseWithText(quote);
+  assert.equal(backed.decision,'ADD');
+  assert.equal(backed.growthHow,'STATED');
+  function baseWithText(text:string){
+    return checkAnswer(ans({quote,growth_low:35,growth_high:40,stated_pct:true,target_low:null,target_high:null}),
+      {target:T,text,reported:null,mode:'new',now:new Date('2026-10-28'),doc,model:'m',costUsd:0});
+  }
 });
 
 test('names typed by the owner, and page targets, are cleaned', () => {

@@ -16,7 +16,7 @@ import { TV_SECTORS, allSectorsExcept, type TvSector } from './tv-sectors';
 import { PATTERN_META, PATTERN_IDS, PATTERN_NA_REASON, patternApplies, type PatternId, type PatternTag } from '../chart-patterns';
 
 // Non-numeric row fields (and the zzz994 provenance / per-timeframe pattern fields, read defensively where present).
-type NonNum = 't' | 'n' | 'sec' | 'ind' | 'q' | 'approx' | 'tvSec' | 'exch' | 'nq' | 'cc' | 'pat' | 'patAt' | 'ccBasis'
+type NonNum = 'fundBasis' | 't' | 'n' | 'sec' | 'ind' | 'q' | 'approx' | 'tvSec' | 'exch' | 'nq' | 'cc' | 'pat' | 'patAt' | 'ccBasis'
   | 'patW' | 'patM' | 'patWAt' | 'patMAt' | 'patV' | 'scan' | 'scanW' | 'scanM' | 'scanAt' | 'scanSrc' | 'scanBasis' | 'scanEx'
   | 'pxSrc' | 'pxAt' | 'pxConflict' | 'live' | 'fcfmAt' | 'fcfmTAt' | 'accG' | 'accP' | 'accM'
   | 'reclaimSeed' | 'reclaimClose' | 'mybTfs' | 'mybP' | 'avwapIpoSt' | 'avwapErnSrc' | 'avwapErnHow' | 'avwapErnSt';

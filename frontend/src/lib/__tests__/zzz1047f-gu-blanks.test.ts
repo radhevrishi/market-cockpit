@@ -12,7 +12,7 @@ test('figures missing or loading → one merged cell, never six dashes', () => {
   assert.match(s, /Reading company figures…/);
   assert.match(s, /Company figures could not be read/);
   const fv = read('components/guidance-upgrades/GuFairValue.tsx');
-  assert.match(fv, /colSpan=\{2\}[^>]*>No fair value: /);
+  assert.match(fv, /colSpan=\{2\}[^>]*>Model unavailable · /);
 });
 
 test('screener.in slug from the store is always text (BMW: "n.toUpperCase is not a function")', () => {

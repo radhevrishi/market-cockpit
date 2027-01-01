@@ -141,9 +141,39 @@ export function growthLabelHold(label: string | null | undefined, family: string
   return null;
 }
 
+// Run this on the issuer's wording too. Saved extractors may already have
+// sorted the endpoints, losing the fact that the source itself was ambiguous.
+export function ambiguousGrowthWording(statement:string|null|undefined,family:string):string|null {
+  const t=String(statement||'').replace(/\s+/g,' ').trim();
+  if(!t)return null;
+  const ranges=/\b(?:between\s+)?(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent)?\s*(?:to|and|[-–—])\s*(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent\b)/gi;
+  for(const match of t.matchAll(ranges)){
+    const before=t.slice(0,match.index);
+    if(+match[1]<=+match[2]||/\bfrom\s*$/i.test(before)||(/\band\b/i.test(match[0])&&!/^between\b/i.test(match[0])))continue;
+    if(/^between\b/i.test(match[0])||/\b(?:range|growth|grow|guidance|target)(?:\s+(?:of|at|around|about|is|by|in|the|to)){0,4}\s*$/i.test(before))
+      return 'The stated percentage range is in descending order. Confirm both endpoints with management.';
+  }
+  if(/\byou (?:are|were) (?:aspiring|targeting|expecting|guiding)\b[^.!?]{0,80}\d\s*(?:%|per ?cent)/i.test(t)
+    && !/\b(?:we|our|yes|correct|confirmed)\b/i.test(t))
+    return 'The excerpt addresses management in the second person. Confirm the target in its response.';
+  if(family!=='REVENUE'&&family!=='REVENUE_GROWTH')return null;
+  if(/\b(?:this|the current|the coming) year to be (?:about |around )?\d+(?:\.\d+)?\s*(?:%|per ?cent) (?:higher|lower) than\b/i.test(t)
+    && !/\b(?:revenues?|sales|turnover|top[- ]?line)\b/i.test(t))
+    return 'This year-on-year claim does not identify company revenue as the measure.';
+  if(/\b(?:division|segment|vertical)\b/i.test(t)&&/\b(?:aspiration|growth pattern|growth for (?:the )?current year)\b/i.test(t)
+    && !/\b(?:consolidated|company[- ]wide|overall (?:revenue|sales)|group (?:revenue|sales))\b/i.test(t))
+    return 'The growth outlook refers to a business division. Company-wide revenue growth is unconfirmed.';
+  if(/\b(?:growth pattern|as of now|aspiration there|closer to a?)\b/i.test(t)&&/\d\s*(?:%|per ?cent)\s*(?:of )?growth\b/i.test(t)
+    && !/\b(?:revenues?|sales|turnover|top[- ]?line|overall|company[- ]wide|consolidated)\b/i.test(t))
+    return 'The excerpt does not identify a company-wide revenue target. Check the surrounding discussion.';
+  return null;
+}
+
 export function growthScopeIssue(statement: string | null | undefined, family: string, company?: string | null): string | null {
   const t = String(statement || '');
   if (!t) return null;
+  const issue=ambiguousGrowthWording(t,family);
+  if(issue)return issue;
   if (!GROWTH_WORD.test(t) && (MIX_CUE.test(t) || (MARGIN_ONLY.test(t) && !REVENUE_WORD.test(t)))) return /\|/.test(t) && !/[a-z]{3,}/i.test(t.replace(/\|/g, ' ')) ? 'a table figure with no measure named, not growth' : 'a share / mix / margin figure, not growth';
   const lead = LEADING_NAME.exec(t);
   if (lead && !REVENUE_WORD.test(t) && !COMPANY_WIDE.test(t)) {

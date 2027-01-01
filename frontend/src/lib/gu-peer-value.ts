@@ -67,6 +67,13 @@ const lineOf = (b: number[], f: number[], g: number) => f.reduce((s, x, i) => s 
 const pct = (v: number) => Math.round((Math.exp(v) - 1) * 100);
 const sg = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v)}%`;
 
+/** Reprice a snapshot's sales multiple if a newer issuer quote supplied
+ * the market cap. Without both caps there is no defensible scaling. */
+export function peerAtCap(row:PeerRow|null,cap:number|null):PeerRow|null {
+  if(!row||!fin(row.mc)||row.mc<=0||!fin(row.ps)||row.ps<=0||!fin(cap)||cap<=0)return null;
+  return cap===row.mc?row:{...row,mc:cap,ps:row.ps*(cap/row.mc)};
+}
+
 /** The fair price against the market price, %. Null when a figure is missing or the company is a lender. */
 export function peerValue(m: PeerModel | null, r: PeerRow | null | undefined): PeerValue | null {
   if (!m || !r || !usable(m.market, r)) return null;

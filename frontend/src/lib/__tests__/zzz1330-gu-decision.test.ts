@@ -21,12 +21,12 @@ test('delivery from the guided year so far: ahead / on track / behind / far behi
   assert.equal(deliveryOf(row(), facts(), opp(37, 43), '2026-08-10').d, 'ON_TRACK');
   assert.equal(deliveryOf(row(), facts(), opp(22, 58), '2026-08-10').d, 'BEHIND');
   assert.equal(deliveryOf(row(), facts(), opp(10, 70, true), '2026-08-10').d, 'FAR_BEHIND');
-  assert.equal(deliveryOf(row({ cutDate: '2026-11-20' }), facts(), opp(48, 33), '2026-08-10').d, 'FAR_BEHIND');
+  assert.equal(guDecision(row({ cutDate: '2026-11-20' }), facts(), sky(72), fv(20), opp(48, 33), { now }).decision, 'RECHECK');
 });
-test('delivery from the latest quarter only when it was reported after the guide; profit guides use profit', () => {
-  assert.equal(deliveryOf(row(), facts({ salesYoyQ: 46 }), null, '2026-08-10').d, 'AHEAD');
-  assert.equal(deliveryOf(row(), facts({ salesYoyQ: 15 }), null, '2026-08-10').d, 'FAR_BEHIND');
-  assert.equal(deliveryOf(row({ growthMetric: 'PAT' }), facts({ salesYoyQ: 10, patYoyQ: 41 }), null, '2026-08-10').d, 'ON_TRACK');
+test('isolated positive or negative quarters never establish annual delivery', () => {
+  assert.equal(deliveryOf(row(), facts({ salesYoyQ: 46 }), null, '2026-08-10').d, 'UNKNOWN');
+  assert.equal(deliveryOf(row(), facts({ salesYoyQ: 15 }), null, '2026-08-10').d, 'UNKNOWN');
+  assert.equal(deliveryOf(row({ growthMetric: 'PAT' }), facts({ salesYoyQ: 10, patYoyQ: 41 }), null, '2026-08-10').d, 'UNKNOWN');
   assert.equal(deliveryOf(row(), facts({ period: 'Dec 2025' }), null, '2026-08-10').d, 'UNKNOWN');   // quarter far older than the guide
   assert.equal(deliveryOf(row({ growthPct: null }), facts(), null, '2026-08-10').d, 'UNKNOWN');
 });
@@ -36,14 +36,14 @@ test('freshness: a quarter after the document = re-confirm', () => {
   const f2 = freshnessOf(row({ growthDate: '2026-11-15' }), facts({ period: 'Sep 2026' }), now);
   assert.equal(f2.stale, false); assert.equal(f2.docAgeDays, 22);
 });
-test('TOP setup: fresh, on track, good business, price not ahead (PEG ≤ 1.5 / fair value up)', () => {
+test('TOP setup: fresh, on track, good business, fair value up, no PEG from sales', () => {
   const d = guDecision(row(), facts(), sky(72), fv(20, 30), opp(41, 39), { now });
-  assert.equal(d.decision, 'TOP'); assert.equal(d.peg, 0.8); assert.match(d.plan, /Starter position/); assert.match(d.plan, /guidance is cut/);
+  assert.equal(d.decision, 'TOP'); assert.equal(d.peg, null); assert.match(d.plan, /Starter position/); assert.match(d.plan, /guidance is cut/);
   assert.ok(d.conviction >= 70, String(d.conviction));
 });
-test('good but priced: PEG above 2.5 or fair value far below the price', () => {
+test('price ahead requires valuation evidence, not P/E divided by revenue growth', () => {
   assert.equal(guDecision(row(), facts(), sky(72), fv(-40, 120), opp(41, 39), { now }).decision, 'GOOD_WAIT_PRICE');
-  assert.equal(guDecision(row(), facts(), sky(72), fv(5, 110), opp(41, 39), { now }).decision, 'GOOD_WAIT_PRICE');
+  assert.equal(guDecision(row(), facts(), sky(72), fv(5, 110), opp(41, 39), { now }).decision, 'TOP');
 });
 test('stale with no check possible → re-confirm; behind plan and weak business are called out', () => {
   assert.equal(guDecision(row({ growthDate: '2026-07-24' }), facts({ period: 'Jun 2026', salesYoyQ: null }), sky(70), fv(10), null, { now }).decision, 'RECHECK');
