@@ -47,7 +47,7 @@ function quarterlyStatement(text:string):Point[]{
   const raw=values.slice(pos+1,pos+1+width);
   if(raw.length!==width||raw.some(x=>!number.test(x))||number.test(values[pos+1+width]||''))return;
   const nums=raw.slice(0,2).map(x=>Number(x.replace(/,/g,'').replace('(','-').replace(')','')));
-  if(nums.every(Number.isFinite))return [nums[0],nums[1]];
+  return nums.every(Number.isFinite)?[nums[0],nums[1]]:undefined;
  }
  const sales=row(/^(?:(?:total|net) )?(?:revenues?|sales)(?:, net)?$/i);
  if(!sales||sales.some(n=>n<=0))return [];
