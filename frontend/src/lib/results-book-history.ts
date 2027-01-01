@@ -5,6 +5,8 @@ import type {BookRow} from './results-book';
 
 export interface StoredSales {
   ticker:string;
+  slug?:string;
+  cadence?:'quarterly'|'half-yearly';
   basis:string|null;
   headers:string[]|null;
   sales:(number|null)[]|null;
@@ -84,7 +86,7 @@ export function datedPreviousGrowth(row:BookRow,table:StoredSales){
   if(!current||!prior||Math.abs(now-row.reportedSales!)>0.5||Math.abs(current.yoy-row.sg!)>0.11)return;
   const adjacent=row.sq[row.sq.length-2];
   if(adjacent!=null&&(!positive(adjacent)||Math.abs(adjacent-previous)>0.5))return;
-  const source='https://www.screener.in/company/'+encodeURIComponent(table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
+  const source='https://www.screener.in/company/'+encodeURIComponent(table.slug||table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
   return {prevSalesYoy:prior.yoy,prevSalesSource:source};
 }
 
@@ -97,7 +99,7 @@ export function needsDatedGrowth(row:BookRow){
 // dated run of consecutive quarters and corroboration from the same card.
 // Do not change the grade or overwrite a reported metric or a filing review.
 export function datedGrowth(row:BookRow,table:StoredSales):Partial<BookRow>|undefined{
-  if(!needsDatedGrowth(row))return;
+  if(!needsDatedGrowth(row)||table.cadence==='half-yearly')return;
   const {sales,pat,annualHeaders}=table;
   if(!Array.isArray(table.headers)||!table.headers.every(h=>typeof h==='string')||!sales||
     !Array.isArray(pat)||pat.length!==table.headers.length)return;
@@ -170,7 +172,74 @@ export function datedGrowth(row:BookRow,table:StoredSales):Partial<BookRow>|unde
     if(y>0&&annual[y-1]===prior&&annual.lastIndexOf(period)===y&&annual.indexOf(prior)===y-1)
       patch.issuerQuarter='Q4 FY'+period.slice(-2);
   }
-  const source='https://www.screener.in/company/'+encodeURIComponent(table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
+  const source='https://www.screener.in/company/'+encodeURIComponent(table.slug||table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
   patch.growthEvidence={period,prior,basis,source,sg:patch.sg??undefined,pg:patch.pg??undefined,profitHistory:patch.pq?true:undefined};
+  return patch;
+}
+
+// A company page collected alongside a filing is for display only. Match
+// both reported amounts and every overlapping cell before attaching it.
+// A month label alone never establishes whether a period is three or six months.
+export function retainedFigures(row:BookRow,table:StoredSales):Partial<BookRow>|undefined{
+  if(row.precisionExcluded||row.filingPrecision||row.salesEvidence||row.growthEvidence||!row.q)return;
+  const {headers,sales,pat,slug,cadence}=table;
+  if((cadence!=='quarterly'&&cadence!=='half-yearly')||
+    (row.cadence==='half-yearly'&&cadence!=='half-yearly')||(row.cadence==='quarterly'&&cadence!=='quarterly')||
+    (slug&&slug!==table.ticker&&!/^\d{6}$/.test(slug))||
+    !Array.isArray(headers)||!Array.isArray(pat)||!Array.isArray(sales)||pat.length!==headers.length||
+    !headers.every(h=>typeof h==='string'))return;
+  const q=cadence==='half-yearly'?row.q.replace(/^H1\b/i,'Q2').replace(/^H2\b/i,'Q4'):row.q;
+  if(!/^Q[1-4]\s*FY\s*(?:20)?\d\d$/i.test(q))return;
+  const labels=headers.map(h=>h.replace(/\s+\(S\)$/i,''));
+  const data=datedTable({...row,q,salesBasis:undefined},{...table,headers:labels});
+  if(!data||(row.reportedEnd&&row.reportedEnd!==data.end))return;
+  const {labelAt}=data,period=labelAt(0),prior=labelAt(12),i=labels.indexOf(period);
+  if(i<1||labels.lastIndexOf(period)!==i)return;
+  const scope=(j:number):'standalone'|'consolidated'=>table.basis==='standalone'||/\s+\(S\)$/i.test(headers[j])?'standalone':'consolidated';
+  const basis=scope(i);
+  if(row.salesBasis&&row.salesBasis!==basis)return;
+  const s=sales[i],p=pat[i];
+  const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
+  const compact=(v:number)=>Math.abs(v)>=100?Math.round(v):Math.round(v*100)/100;
+  if(!finite(s)||s<0||!finite(p)||
+    (row.reportedSales!=null?row.reportedSales!==s:row.sq[row.sq.length-1]!==compact(s))||
+    (row.reportedPat!=null?row.reportedPat!==p:row.pq[row.pq.length-1]!==compact(p)))return;
+  const step=cadence==='quarterly'?3:6;
+  let length=0;
+  for(let k=0;k<=i&&k<9;k++){
+    const j=i-k,label=labels[j];
+    if(label!==labelAt(k*step)||labels.indexOf(label)!==j||labels.lastIndexOf(label)!==j||scope(j)!==basis)break;
+    const sc=row.sq[row.sq.length-1-k],pc=row.pq[row.pq.length-1-k];
+    const sv=sales[j],pv=pat[j];
+    if(sc!=null&&(!finite(sv)||compact(sv)!==sc)||pc!=null&&(!finite(pv)||compact(pv)!==pc))return;
+    length++;
+  }
+  const lastYear=labels.indexOf(prior);
+  if(lastYear>=0){
+    if(lastYear>=i||labels.lastIndexOf(prior)!==lastYear||scope(lastYear)!==basis||
+      (row.priorSales!=null&&row.priorSales!==sales[lastYear])||(row.priorPat!=null&&row.priorPat!==pat[lastYear]))return;
+    if(cadence==='half-yearly'&&i-lastYear===1){
+      // Some recent listings present only the two comparable half years.
+      const prevS=row.sq[row.sq.length-2],prevP=row.pq[row.pq.length-2];
+      if(prevS!==sales[lastYear]||prevP!==pat[lastYear]||!finite(prevS)||!finite(prevP))return;
+    }
+  }
+  if(cadence==='quarterly'){
+    if(length<5)return;
+    // A direct scrape may carry only four cells into the grade. Match
+    // both exact current amounts, their date and the adjacent quarter on
+    // both metrics before trusting its explicitly dated year-ago column.
+    const short=row.sq.length>=2&&row.pq.length>=2&&row.reportedEnd===data.end&&
+      row.reportedSales===s&&row.reportedPat===p&&finite(row.sq[row.sq.length-2])&&
+      finite(row.pq[row.pq.length-2]);
+    const patch=datedGrowth(short?{...row,salesBasis:basis}:row,table);
+    if(!patch?.growthEvidence)return;
+    return {...patch,reportedSales:s,reportedPat:p};
+  }
+  if(lastYear<0||!(length>=3||i-lastYear===1)||!finite(sales[lastYear])||!finite(pat[lastYear]))return;
+  const source='https://www.screener.in/company/'+encodeURIComponent(slug||table.ticker)+'/'+(basis==='consolidated'?'consolidated/':'')+'#quarters';
+  const patch:Partial<BookRow>={reportedSales:s,reportedPat:p,cadence,growthEvidence:{period,prior,basis,source,amounts:true}};
+  const history=pat.slice(i+1-length,i+1);
+  if(length>row.pq.length&&history.every(finite))patch.pq=history.map(compact);
   return patch;
 }

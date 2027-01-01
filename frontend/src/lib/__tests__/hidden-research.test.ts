@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {candidates,guidanceSignal,latestResults,quarter} from '../screener/hidden-research';
+import {candidates,guidanceSignal,latestResults,quarter,snapshotBasis} from '../screener/hidden-research';
 import {measure} from '../guidance-board/normalise';
 import type {GbChange,GbRow} from '../guidance-board/types';
 import type {BookRow} from '../results-book';
@@ -47,4 +47,16 @@ test('a later weak result takes precedence, a conflicting print or unsupported p
   assert.equal(quarter({...r,turn:'profit'},null,asOf),null);
   assert.equal(quarter({...r,q:'FY27'},null,asOf),null);
   assert.equal(quarter(r,Date.parse(asOf)/86400000,asOf),null);
+});
+test('same-day corrected closes change the scan input, unrelated live prices do not',()=>{
+  const base={n:'Test',sesD:Date.parse(asOf)/86400000,sesC:null,px:99,pxAt:d};
+  const missing=snapshotBasis(base,asOf);
+  assert.equal(missing.close,null);
+  assert.deepEqual(snapshotBasis({...base,px:180},asOf),missing);
+  const added=snapshotBasis({...base,pxAt:asOf},asOf);
+  assert.equal(added.close,99);
+  const corrected=snapshotBasis({...base,pxAt:asOf,sesC:120},asOf);
+  assert.equal(corrected.close,120);
+  assert.notDeepEqual(corrected,added);
+  assert.deepEqual(snapshotBasis({...base,sesC:120,sesD:base.sesD-1},asOf),missing);
 });

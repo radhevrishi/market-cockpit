@@ -82,3 +82,22 @@ test('partial files, broken candles, stale or missing trading and zero volumes d
   assert.deepEqual([...r.stocks.keys()],['AAA']);assert.equal(r.sessions,2);
   assert.match(r.notes.join(' '),/NSE prices on 2026-12-30/);
 });
+test('one archived batch exposes every legacy price-only file while preserving the newest contiguous suffix',async()=>{
+  const f=fake();
+  const old:Record<string,NseDay>=Object.fromEntries(Object.keys(base).map(t=>[t,[100,99,1500] as NseDay]));
+  for(const d of ['2026-12-30','2026-12-28'])f.files.set(d,old);
+  f.files.set('2026-12-29',{AAA:bar()});
+  const result=await readHiddenCandles(['AAA'],asOf,30,f.reader,now);
+  assert.equal(result.sessions,2);
+  assert.deepEqual(result.index.map(b=>b.d),['2026-12-31',asOf]);
+  assert.deepEqual(f.repairs,[['stocks:2026-12-30','stocks:2026-12-29','stocks:2026-12-28']]);
+  assert.equal(f.batches.length,1);
+});
+test('a malformed batch does not trigger a second exchange repair budget in the same scan',async()=>{
+  const f=fake();
+  f.absent.add('2026-12-28');
+  f.files.set('2026-12-30',{AAA:bar()});
+  const result=await readHiddenCandles(['AAA'],asOf,20,f.reader,now);
+  assert.equal(result.sessions,2);
+  assert.deepEqual(f.repairs,[['stocks:2026-12-28']]);
+});

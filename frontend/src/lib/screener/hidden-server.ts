@@ -7,7 +7,7 @@ import {readBoard} from '../guidance-board/server';
 import {restoreSavedBook} from '../results-book-server';
 import {hiddenCandles} from './hidden-candles';
 import {hiddenStrength,matchedSuffix} from './hidden-strength';
-import {candidates,guidanceSignal,latestResults,quarter} from './hidden-research';
+import {candidates,guidanceSignal,latestResults,quarter,snapshotBasis} from './hidden-research';
 import {optionalPaused} from '../ops-controls';
 import type {HiddenPayload,HiddenRow} from './hidden-types';
 import {yieldToServer} from './yield';
@@ -38,8 +38,12 @@ async function build(asOf:string,today:string){
   const earnings=latestResults(recent(book?.builtAt)?book?.rows??[]:[],asOf);
   const guidance=candidates(recent(board?.sourceAt)?board?.rows??[]:[],asOf,today);
   const names=[...universe.keys()].filter(t=>!excluded.has(t)).sort();
+  const inputs=new Map(names.map(t=>{
+    const s=universe.get(t)!;
+    return [t,{...snapshotBasis(s,asOf),liquid:liquid(s,'IN')}] as const;
+  }));
   const hash=createHash('sha256').update(JSON.stringify([asOf,today,freshUniverse,recent(book?.builtAt),recent(board?.sourceAt),
-    names.map(t=>{const r=earnings.get(t),s=universe.get(t)!;return [t,liquid(s,'IN'),s.earnD,r?.fd,r?.tm,r?.sg,r?.pg,r?.q,r?.turn,r?.cadence,r?.precisionExcluded,r?.url];}),
+    names.map(t=>{const r=earnings.get(t);return [t,inputs.get(t),r?.fd,r?.tm,r?.sg,r?.pg,r?.q,r?.turn,r?.cadence,r?.precisionExcluded,r?.url];}),
     [...guidance.values()].map(g=>[g.t,g.d,g.ch,g.src.u,g.research?.risks,g.research?.watch])])).digest('hex');
   const reuse=cached?.hash===hash&&cached.payload.asOf===asOf?cached.sessionCount:0;
   if(cached&&reuse>=HISTORY)return cached.payload;
@@ -58,17 +62,17 @@ async function build(asOf:string,today:string){
   const rows:HiddenRow[]=[];
   let priced=0,eligible=0,conflicts=0;
   for(const t of names){
-    const s=universe.get(t)!,bars=stocks.get(t);
+    const s=inputs.get(t)!,bars=stocks.get(t);
     if(!bars||bars.at(-1)?.d!==asOf)continue;
-    const snapshotClose=s.sesD===Date.parse(asOf)/86400000?s.sesC:s.pxAt===asOf?s.px:null;
+    const snapshotClose=s.close;
     if(snapshotClose!=null&&snapshotClose>0&&Math.abs(snapshotClose/bars[bars.length-1].c-1)>0.02){conflicts++;continue;}
     const valid=matchedSuffix(bars,index);
     if(valid<2)continue;
     if(++priced%200===0)await yieldToServer();
     const record=earnings.get(t);
     const signals:HiddenRow['signals']=hiddenStrength(bars,index,quarter(record,s.earnD,asOf));
-    if(freshUniverse&&valid>=121&&liquid(s,'IN'))eligible++;
-    if(signals.multiple&&(!freshUniverse||!liquid(s,'IN')))delete signals.multiple;
+    if(freshUniverse&&valid>=121&&s.liquid)eligible++;
+    if(signals.multiple&&(!freshUniverse||!s.liquid))delete signals.multiple;
     if(signals.earnings&&record?.url&&/^https?:\/\//i.test(record.url))signals.earnings.url=record.url;
     const g=guidance.get(t);
     if(g){

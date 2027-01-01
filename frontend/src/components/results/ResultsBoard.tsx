@@ -11,7 +11,7 @@ import {conflicts,readyToReview,reviewLine} from '@/lib/conviction-focus';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
 import ResultCheckpoint from './ResultCheckpoint';
 import {ResultEvidence} from './ResultEvidence';
-import {displayCoverage,resultDayText as dayText,resultLinks,resultTime,rowCaption,signedResult} from '@/lib/result-display';
+import {displayCoverage,isResultsSearch,resultDayText as dayText,resultLinks,resultTime,rowCaption,signedResult} from '@/lib/result-display';
 import {readReceipt,receiptId,reviewChanges} from '@/lib/result-receipt';
 import { seasonDays, compareDays, describeDay, selectResults } from '@/lib/result-season';
 import { useAskScope } from '@/components/useAskScope';
@@ -237,7 +237,7 @@ function FilingDetail({ t, m, item, onClose }: DetailProps) {
       <a className="rb-b" href={`/concall-intel?tab=library&market=${m}&ticker=${encodeURIComponent(t)}`}>Company Library</a>
       <a className="rb-b" href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${m}`}>Company page</a>
       <a className="rb-b" href={`/charts?t=${encodeURIComponent(t)}&m=${m}&tf=D`}>Chart</a>
-      {resultLinks(r.url) && <a className="rb-b" href={resultLinks(r.url)} target="_blank" rel="noopener noreferrer">Filing</a>}
+      {resultLinks(r.url) && <a className="rb-b" href={resultLinks(r.url)} target="_blank" rel="noopener noreferrer">{isResultsSearch(r.url)?'Exchange search':'Filing'}</a>}
       <button className="rb-b" onClick={onClose}>Close</button>
     </div>
     <div style={{ marginTop: 12 }}><CbMarkControl ticker={t} market={m as any} mark={mk.mark} decision={mk.decision} company={item.c} price={l?.px ?? null} score={r.pts} grade={r.tier} variant="card" /></div>

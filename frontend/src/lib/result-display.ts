@@ -64,3 +64,7 @@ export function displayCoverage(rows:ListItem[]) {
     since: rows.filter(r=>r.sn!=null).length,
   };
 }
+
+export function isResultsSearch(value?:string|null){
+  return !!value&&/^https:\/\/(?:www\.)?nseindia\.com\/companies-listing\/corporate-filings-financial-results(?:[/?#]|$)/i.test(value);
+}

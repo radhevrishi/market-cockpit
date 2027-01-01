@@ -1,0 +1,5 @@
+[
+{"issuer":"Ajwa Projects Ltd","filed":"2026-11-25","season":"Q2 FY27","ticker":"AJWA","slug":"545016","basis":"standalone","headers":["Sep 2025","Sep 2026"],"sales":[21.59,23.39],"pat":[2.32,2.44],"annualHeaders":["Mar 2023","Mar 2024","Mar 2025","Mar 2026"],"cadence":"half-yearly"},
+{"issuer":"Pulsar International Ltd","filed":"2026-11-25","season":"Q2 FY27","ticker":"PULSRIN","slug":"512591","basis":"standalone","headers":["Sep 2024","Dec 2024","Mar 2025","Jun 2025","Sep 2025","Dec 2025","Mar 2026","Jun 2026","Sep 2026"],"sales":[10,6.3,8.69,7.5,7.98,39.64,73.68,22.99,18.01],"pat":[0.84,0.66,-0.44,0.4,0.18,3.29,-3.77,-0.07,0.12],"annualHeaders":["Mar 2024","Mar 2025","Mar 2026","TTM"],"cadence":"quarterly"},
+{"issuer":"SBL Infratech Ltd","filed":"2026-11-25","season":"Q2 FY27","ticker":"SBLI","slug":"543366","basis":"standalone","headers":["Sep 2022","Mar 2023","Sep 2023","Mar 2024","Sep 2024","Mar 2025","Sep 2025","Mar 2026","Sep 2026"],"sales":[0.25,0.08,0,0,8.14,15.71,5.36,30.73,28.35],"pat":[0,-0.41,-0.12,0.22,0.02,0.16,0.06,0.1,0.06],"annualHeaders":["Mar 2024","Mar 2025","Mar 2026","TTM"],"cadence":"half-yearly"}
+]

@@ -8,6 +8,7 @@
 //   5. the server lists that Conviction Beats, Portfolio Catalysts and the header chip read (`bench:server:v1`, `bench:us:server:v1`) are written
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
+import {archivedResult} from './earnings/archived-results';
 import {dbQuery} from './db';
 import {datedGrowth,needsDatedGrowth,datedPreviousGrowth,datedSalesBasis,historySymbol,needsSalesBasis,needsSalesHistory,type StoredSales} from './results-book-history';
 import {restoreSeason} from './results-book-restore';
@@ -106,7 +107,10 @@ async function readBook(m: BookMarket, mem: Mem, force: boolean): Promise<{ chan
       for(const group of Object.values(p.by_tier))if(Array.isArray(group))for(const c of group){
         if(c?.basis_note||c?.grade_input?.basis_note)disputed.add(String(c.ticker).toUpperCase());
       }
-      for(const row of rows)if(disputed.has(row.t))disputedSales.add(row);
+      for(const row of rows){
+        if(disputed.has(row.t))disputedSales.add(row);
+        else Object.assign(row,archivedResult(row));
+      }
     }
     mem.days.set(d, { rows, cards });
   });

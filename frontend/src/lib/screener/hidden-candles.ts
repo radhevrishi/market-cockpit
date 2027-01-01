@@ -138,7 +138,8 @@ export async function readHiddenCandles(tickers: readonly string[], asOf: string
   while(calendar.length<count) calendar.push(previousIpoSession('IN',calendar[calendar.length-1]));
   for (const d of broken) if (d<calendar[count-1]) broken.delete(d);
   let available = coverage(calendar, await backend.inventory(calendar));
-  if (available.missing.length) {
+  const repairStarted=available.missing.length>0;
+  if (repairStarted) {
     const budget = available.ready.length<READY ? 8 : 3;
     await backend.repair(available.missing.slice(0,budget));
     available = coverage(calendar, await backend.inventory(calendar));
@@ -155,14 +156,25 @@ export async function readHiddenCandles(tickers: readonly string[], asOf: string
   batches: for(let i=0;i<ready.length;i+=CHUNK) {
     const batch = ready.slice(i,i+CHUNK);
     const files = await backend.files(batch.map(x=>x.d));
+    // Inventory knows file size only. Older bhav archives may be complete
+    // but lack OHLC. Discover the entire fetched block before the first gap
+    // stops the price chain. Keep the same per-run repair budget.
+    const damaged = batch.filter(({d})=>{
+      const px=files.get(d);
+      if(!px)return true;
+      const symbols=Object.keys(px);
+      return !completeNseFile(symbols)||!symbols.slice(0,40).some(t=>px[t]?.length>=6);
+    });
+    if(damaged.length){
+      if(backend===source)for(const {d} of damaged)broken.add(d);
+      if(!repairStarted)await backend.repair(damaged.slice(0,i<READY?8:3).map(({d})=>({kind:'stocks',d})));
+    }
     for (const day of batch) {
-      const px = files.get(day.d);
-      const symbols = Object.keys(px??{});
-      if (!px||!completeNseFile(symbols)||!symbols.slice(0,40).some(t=>px[t]?.length>=6)) {
-        if (backend===source) broken.add(day.d);
-        gap = {kind:'stocks',d:day.d};
+      if(day===damaged[0]){
+        gap={kind:'stocks',d:day.d};
         break batches;
       }
+      const px=files.get(day.d)!;
       out.index.push(day);
       for (const t of wanted) if (!append(chains.get(t)!,day.d,px[t])) wanted.delete(t);
       files.delete(day.d);

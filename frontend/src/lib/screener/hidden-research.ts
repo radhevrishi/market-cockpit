@@ -3,11 +3,19 @@ import {isStalePeriod} from '../guidance-upgrades-validate';
 import {mid,moved,showRange} from '../guidance-board/normalise';
 import type {GbRow,GbChange} from '../guidance-board/types';
 import type {BookRow} from '../results-book';
+import type {ScreenRow} from './types';
 import type {HiddenSignal} from './hidden-types';
 import {matchedSuffix,type StrengthBar,type StrengthIndex} from './hidden-strength';
 import {NSE_IPO_SPECIAL} from './ipo-cross';
 
 const DAY=86400000;
+// Include the exact input to the conflict gate in the cache key. A close can
+// arrive after the initial scan or be corrected during the same session.
+export function snapshotBasis(s:Pick<ScreenRow,'sesD'|'sesC'|'pxAt'|'px'|'earnD'|'n'>,asOf:string){
+  const valid=(x?:number|null):x is number=>x!=null&&Number.isFinite(x)&&x>0;
+  const close=s.sesD===Date.parse(asOf)/DAY&&valid(s.sesC)?s.sesC:s.pxAt===asOf&&valid(s.px)?s.px:null;
+  return {close,earnD:s.earnD,n:s.n};
+}
 export function latestResults(rows:readonly BookRow[],asOf:string){
   const latest=new Map<string,BookRow>();
   const conflict=new Set<string>();

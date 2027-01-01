@@ -1,3 +1,4 @@
+import {retainedFigures} from './results-book-history';
 import {withFilingPrecision,type FilingPrecision,type SalesEvidence} from './results-filing-precision';
 import {printEvidence} from './call-evidence';
 // zzz1455 — THE RESULTS BOOK: every graded result of the season in one list per market, kept up to date by the server.
@@ -36,7 +37,7 @@ export interface FollowScore { score: number | null; parts: ScorePart[] }
 /** A missing YoY metric can be calculated only from corroborated, dated columns. */
 export interface GrowthEvidence {
   period:string; prior:string; source:string; basis:string;
-  sg?:number; pg?:number; profitHistory?:boolean;
+  sg?:number; pg?:number; profitHistory?:boolean; amounts?:boolean;
 }
 
 /** One graded result. Money: ₹ crore (India) or $ million (USA). */
@@ -113,6 +114,7 @@ export function profitSurprise(xs: ReadonlyArray<number | null>): number | null 
 // an SME filing. A combined quarter + half-year announcement may contain
 // both amounts, so keep its frequency open until dated columns agree.
 function indiaCadence(e:any,g:any):BookRow['cadence']{
+  if(/^H[12]\s*FY/i.test(e.quarter??'')||e.period_kind==='half-year')return 'half-yearly';
   const text=[g.announcement_text,g.headline,g.title,e.announcement_text,e.headline,e.title]
     .filter(v=>typeof v==='string').join(' ').replace(/[-_/]+/g,' ');
   const half=/\b(?:half\s*year(?:ly)?|(?:six|6)\s*months?)\s+(?:financial\s+)?(?:results?|end(?:ed|ing)?)\b/i.test(text);
@@ -158,7 +160,9 @@ export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null 
   };
   // A grade date fallback cannot establish a specific filing. MENONBE uses the consolidated statement.
   if(!e.filing_date||(e.market&&!/^(IN|INDIA)$/i.test(String(e.market)))||(t==='MENONBE'&&/standalone/i.test(basis)))return {...row,precisionExcluded:true};
-  return withFilingPrecision(row,'IN');
+  const checked=withFilingPrecision(row,'IN');
+  const facts=g.dated_results&&!g.basis_note&&!e.basis_note&&retainedFigures(checked,g.dated_results);
+  return facts?{...checked,...facts}:checked;
 }
 
 /** A US graded card → row. */

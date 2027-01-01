@@ -98,7 +98,7 @@ const GRADE_INPUT_FIELDS = [
   'exceptional_pct_pbt', 'pledged_pct', 'guidance_raised', 'guidance_lowered',
   'source_url', 'sales_curr_cr', 'sales_prev_cr', 'sales_yoy_pct', 'pat_curr_cr', 'pat_prev_cr',
   'pat_yoy_pct', 'eps_curr', 'eps_prev', 'eps_yoy_pct', 'newly_listed', 'num_quarters',
-  'quarters_sales', 'quarters_eps', 'quarters_pat', 'op_profit_yoy_pct', 'opm_pct', 'opm_prev_pct',
+  'dated_results', 'quarters_sales', 'quarters_eps', 'quarters_pat', 'op_profit_yoy_pct', 'opm_pct', 'opm_prev_pct',
   'pe', 'stockPE', 'current_price', 'gap_pct', 'd1_pct', 'move_pct', 'pct_from_52w_high',
   'rs_rating', 'stage', 'trend_template_passes', 'ocf_annual_cr', 'pat_annual_cr',
   'ocf_to_pat_ratio', 'roce', 'latest_quarter_end_iso', 'financials_source',
