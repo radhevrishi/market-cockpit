@@ -754,7 +754,7 @@ describe('product rules', () => {
     const e = build('ZZTest raises FY27 EPS guidance to $4.75 from $4.00, driven by strong demand', { priceContext: { pe: 20 } });
     assert.ok(!NARRATIVE(e).some(s => /\bscore\b/i.test(s)));
   });
-  test('engine is a pure module: imports only the types file, nothing from price or quote modules', () => {
+  test('engine and transcript parsers use only pure helpers, nothing from price or quote modules', () => {
     const src = readFileSync(join(__dirname, '..', 'guidance-upgrades.ts'), 'utf8');
     const imports = src.split('\n').filter(l => /^\s*(import|export .* from)\b/.test(l) || /^\s*}\s*from\s+['"]/.test(l));
     assert.ok(imports.length >= 1);
@@ -762,9 +762,14 @@ describe('product rules', () => {
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|require\(|process\.env|Math\.random|Date\.now\(|new Date\(\)/.test(src.replace(/\/\/.*$/gm, '')), 'no I/O, no randomness, no wall-clock');
     // zzz854: the engine may also import the validation module, which is itself pure and imports only the types file
     // zzz881: and the earlier-document match rules, a pure module with no imports at all
-    assert.deepEqual([...new Set(imports.map(l => /from\s+['"]([^'"]+)['"]/.exec(l)?.[1]).filter(Boolean))].sort(), ['./guidance-metric-label', './guidance-prior-match', './guidance-upgrades-types', './guidance-upgrades-validate']);
+    assert.deepEqual([...new Set(imports.map(l => /from\s+['"]([^'"]+)['"]/.exec(l)?.[1]).filter(Boolean))].sort(), ['./guidance-india-revision', './guidance-metric-label', './guidance-prior-match', './guidance-upgrades-types', './guidance-upgrades-validate']);
     assert.ok(!/^\s*import\b/m.test(readFileSync(join(__dirname, '..', 'guidance-prior-match.ts'), 'utf8')), 'guidance-prior-match imports nothing');
     assert.ok(!/^\s*import\b/m.test(readFileSync(join(__dirname, '..', 'guidance-metric-label.ts'), 'utf8')), 'guidance-metric-label imports nothing');   // zzz1134
+    for(const [name,allowed] of [['guidance-india-revision',['./guidance-upgrades-types','./radar-speakers']],['radar-speakers',[]]] as const) {
+      const parser = readFileSync(join(__dirname, '..', name+'.ts'), 'utf8').replace(/\/\/.*$/gm, '');
+      assert.deepEqual(Array.from(parser.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g),m=>m[1]).sort(), allowed);
+      assert.ok(!/\bfetch\s*\(|XMLHttpRequest|require\(|import\s*\(|process\.env|Math\.random|Date\.now\(|new Date\(\)/.test(parser), name);
+    }
     const vsrc = readFileSync(join(__dirname, '..', 'guidance-upgrades-validate.ts'), 'utf8');
     assert.deepEqual([...new Set(vsrc.split('\n').map(l => /from\s+['"]([^'"]+)['"]/.exec(l)?.[1]).filter(Boolean))].sort(), ['./guidance-metric-label', './guidance-upgrades-types']);   // zzz1137: the pure label module
     assert.ok(!/\bfetch\s*\(|process\.env|Math\.random|Date\.now\(|new Date\(\)/.test(vsrc.replace(/\/\/.*$/gm, '')));

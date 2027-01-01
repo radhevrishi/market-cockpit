@@ -6,6 +6,7 @@ export type GbMarket = 'IN' | 'US';
 export type GbKind = 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
 export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price' | 'other';
 export interface GbChange {
+  priorSource?: {u:string;d:string};
   basis?: string; scope?: 'consolidated'|'standalone'|'unspecified'|'segment'; absolute?: number|null; bps?: number|null;
   review?: string; streak?: number; reversal?: boolean; quote?: string; priorQuote?: string; yoy?:boolean;
   m: GuMetric; name: string; per: string;
@@ -33,7 +34,7 @@ export interface GbRecord {
   review?:string[];
   initialPe?:{value:number;at:string};
   id: string; m: GbMarket; t: string; n: string; d: string; k: GbKind; ch: GbChange[]; also: string[];
-  src: { n: string; u: string | null; ty: string }; why: string; fl: GbFlag[]; first: string; next?: string | null;
+  src: { n: string; u: string | null; ty: string; primary?: boolean }; why: string; fl: GbFlag[]; first: string; next?: string | null;
   beat?: GbBeat; px?: GbPrice | null; est?: GbEst | null; /** the company's words the new and the old figure were read from */ text?: string[]; was?: string;  /** version of the graded-result join */ jv?: number;
 }
 export type GbPartKey = 'size' | 'breadth' | 'beat' | 'street' | 'record' | 'revisions' | 'answer' | 'room';

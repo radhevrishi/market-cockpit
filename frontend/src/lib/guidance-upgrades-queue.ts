@@ -16,7 +16,7 @@
 // All network access goes through the injected `fetchDoc(url)`. The default uses the repo's existing PDF text helper (lib/pdf-text-extractor,
 // pdf-parse, KV text cache, exchange proxy) and a plain HTML/text fetch for SEC pages. Tests inject synthetic documents.
 import type { GuCandidate, GuQueueItem, GuQueuePriority, GuQueueReport, GuQueueStatus } from './guidance-upgrades-types';
-import { extractGuidance } from './guidance-upgrades';
+import { extractGuidance, extractIndiaRevisions } from './guidance-upgrades';
 import { runBounded } from './guidance-upgrades-scan';
 import { guidanceDocIdOf, parseSecFilingIndexUrl } from './us-edgar-backfill';
 
@@ -238,9 +238,22 @@ export interface ExtractionResult { complete: boolean; metrics: number; candidat
 export function extractFromDocument(text: string, item: Pick<GuQueueItem, 'id' | 'ticker' | 'company' | 'market' | 'source_url' | 'source_type' | 'subject' | 'event_date'>): ExtractionResult {
   const sents = splitSentences(text);
   const evidence: string[] = []; let metrics = 0; const seen = new Set<string>();
+  // Read before splitting, while we can still distinguish speakers, page
+  // wraps, and a guidance range in the sentence following the FY anchor.
+  const revisions=item.market==='IN'?extractIndiaRevisions(text):[];
+  let revisionEnd=0;
+  for(const ch of revisions){
+    const quote=ch.after.comparisonText;
+    if(!quote||revisionEnd+quote.length+(revisionEnd?1:0)>EVIDENCE_MAX_CHARS)continue;
+    evidence.push(quote);
+    revisionEnd+=quote.length+(revisionEnd?1:0);
+    seen.add(`${ch.metric}|${ch.after.period}|${ch.after.low}|${ch.after.high}`);
+  }
+  metrics=seen.size;
   for (const sn of sents) {
+    if(revisionEnd&&(!/\b(?:guidance|forecast|outlook|target)\b/i.test(sn)||revisions.some(x=>x.after.comparisonText?.includes(sn.replace(/\s+/g,' ')))))continue;
     const chs = extractGuidance(sn);
-    if (!chs.length) continue;
+    if (!chs.length || (revisionEnd&&!chs.some(ch=>ch.after.period!=='UNSTATED'))) continue;
     for (const c of chs) {
       const full = c.metric !== 'OTHER' && c.after.period !== 'UNSTATED' && c.after.low != null && c.after.high != null;
       const k = `${c.metric}|${c.after.period}|${c.after.low}|${c.after.high}`;
@@ -249,11 +262,11 @@ export function extractFromDocument(text: string, item: Pick<GuQueueItem, 'id' |
     evidence.push(sn);
   }
   if (!metrics) return { complete: false, metrics: 0, candidate: null };
-  const joined = evidence.join(' ').slice(0, EVIDENCE_MAX_CHARS);
+  const joined = evidence.join(revisionEnd?'\n':' ').slice(0, EVIDENCE_MAX_CHARS);
   const cand: GuCandidate = {
     id: `queue:${item.id}`, ticker: item.ticker || undefined, company: item.company || undefined, market: item.market, title: item.subject, text: joined,
     url: item.source_url || undefined, sourceName: item.market === 'IN' ? `Exchange filing (${item.source_type})` : `SEC filing (${item.source_type})`,
-    publishedAt: item.event_date, kind: KIND_OF(item.source_type),
+    publishedAt: item.event_date, kind: KIND_OF(item.source_type), ...(revisionEnd?{revisionEnd}:{}),
   };
   return { complete: true, metrics, candidate: cand };
 }

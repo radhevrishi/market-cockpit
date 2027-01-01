@@ -19,13 +19,13 @@ function Spark({ p }: { p: GbPrice }) {
   const lo = Math.min(...s, 100), hi = Math.max(...s, 100), W = 340, HT = 92, x = (i: number) => 4 + (i / (s.length - 1)) * (W - 8), y = (v: number) => HT - 6 - ((v - lo) / (hi - lo || 1)) * (HT - 20), k = p.spI ?? 0;
   return (
     <figure style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${W} ${HT}`} style={{ width: '100%', maxWidth: 420, display: 'block' }} role="img" aria-label={`Share price from 20 sessions before the announcement until ${p.lastD}. It is ${sgn((s[s.length - 1] - 100))} against the close before the announcement.`}>
+      <svg viewBox={`0 0 ${W} ${HT}`} style={{ width: '100%', maxWidth: 420, display: 'block' }} role="img" aria-label={`Available price history through ${p.lastD}. It is ${sgn((s[s.length - 1] - 100))} against the close before the announcement.`}>
         <line x1={4} x2={W - 4} y1={y(100)} y2={y(100)} stroke={R.border} strokeDasharray="3 3" />
         <line x1={x(k)} x2={x(k)} y1={10} y2={HT - 4} stroke={R.violet} strokeWidth={1} />
-        <text x={Math.min(x(k) + 4, W - 80)} y={10} fontSize={10} fill={R.dim}>announced</text>
+        <text x={Math.min(x(k) + 4, W - 80)} y={10} fontSize={10} fill={R.dim}>prior close</text>
         <polyline points={s.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} fill="none" stroke={s[s.length - 1] >= 100 ? R.green : R.red} strokeWidth={1.8} strokeLinejoin="round" />
       </svg>
-      <figcaption style={{ fontSize: 12, color: R.dim }}>Dashed line: close before the announcement. Last close {day(p.lastD)}.</figcaption>
+      <figcaption style={{ fontSize: 12, color: R.dim }}>Dashed line marks the close before the announcement. Last close {p.lastD}.</figcaption>
     </figure>
   );
 }
@@ -56,7 +56,7 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
           {r.est?.chg!=null && <div style={line}>EPS estimate change for {r.est.end} · {sgn(r.est.chg)} through {r.est.at?.slice(0,10)}</div>}
           {r.px ? <><Spark p={r.px} />
             <div style={{ ...line, marginTop: 6 }}>Two days: {sgn(r.px.react)}{r.px.reactA != null && <> ({sgn(r.px.reactA)} without the index{r.exp != null && <>; usual for this size {sgn(r.exp)}</>})</>}. Then against the index: {(['1', '5', '20', '60'] as const).map((h, i) => `${h} ${h === '1' ? 'session' : 'sessions'} ${sgn(r.px!.f[i])}`).join(', ')}.</div>
-            {r.px.run != null && <div style={line}>In the month before: {sgn(r.px.run)} against the index.</div>}</> : <div style={{ ...line, color: R.dim }}>No daily prices for this company.</div>}
+            <div style={line}>{r.px.run != null ? <>Prior 20 sessions · {sgn(r.px.run)} against the index.</> : 'Pre-event comparison unavailable. It requires 21 earlier closes and matching index data.'}</div></> : <div style={{ ...line, color: R.dim }}>{r.k==='INITIATE'?'Prices are not assessed for first targets.':'Price history unavailable for this disclosure.'}</div>}
         </div>
         {current(r) && <div style={card}><H>Price and risk levels</H><EntryPlan t={r.t} m={r.m} /></div>}
         <div style={card}>

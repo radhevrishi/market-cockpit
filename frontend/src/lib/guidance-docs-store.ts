@@ -41,6 +41,7 @@ import {readVoice} from './call-evidence';
 
 import {exchangeCallTiming,forwardedTranscript,forwardedFiling} from './exchange-call-proof';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { indiaRevisionPairs } from './guidance-india-revision';
 import type { GuidanceDoc, GuidanceDocIndex, GuidanceDocIndexRow, GuidanceDocKind } from './guidance-docs-types';
 
 export const DOCS_INDEX_KEY = 'guidance-docs:v1:index';
@@ -276,7 +277,10 @@ export function validateDoc(raw: any, collector: string): { ok: true; doc: Guida
   const forwarded=raw.market==='IN'&&(kind==='TRANSCRIPT'||kind==='PRESENTATION')&&
     (forwardedFiling(raw.url,raw.ticker,filedAt,kind)||forwardedTranscript(raw.text));
   const timing=exchangeCall&&raw.ticker?exchangeCallTiming(raw.ticker,filedAt.slice(0,10),raw.url,raw.text):undefined;
+  const revisionQuotes=exchangeCall&&raw.ticker&&!forwarded ?
+    [...new Set(indiaRevisionPairs(raw.text).map(p=>p.after.comparisonText).filter((q):q is string=>!!q&&q.length<=800))].slice(0,4):[];
   const doc: GuidanceDoc = {
+    ...(revisionQuotes.length?{revisionQuotes}:{}),
     ...(forwarded?{forwarded:true}:{}),
     ...(timing?{timing}:{}),
     docId: raw.docId,
@@ -387,7 +391,7 @@ export function validIntimation(x: any): IntimationEntry | null {
 // ── pure merges ─────────────────────────────────────────────────────────────
 
 export function toIndexRow(d: GuidanceDoc, extracted?: boolean, textBytes?: number): GuidanceDocIndexRow {
-  return { ...(d.timing?{timing:d.timing}:{}), ...(d.forwarded?{forwarded:true}:{}), docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
+  return { ...(d.revisionQuotes?.length?{revisionQuotes:d.revisionQuotes}:{}), ...(d.timing?{timing:d.timing}:{}), ...(d.forwarded?{forwarded:true}:{}), docId: d.docId, market: d.market, ticker: d.ticker, company: d.company, kind: d.kind, filedAt: d.filedAt, url: d.url, textChars: d.textChars, ...(textBytes != null ? { textBytes } : {}), ...(extracted ? { extracted: true } : {}) };
 }
 
 /** Merge new rows into the index: dedupe by docId (new data wins, the

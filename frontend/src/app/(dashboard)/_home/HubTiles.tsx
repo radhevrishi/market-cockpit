@@ -16,7 +16,7 @@ export function MainTabs() {
               <div key={t.href} style={{ padding: '5px 0' }}>
                 <NavLink href={t.href} style={{ fontSize: 15, fontWeight: 800, color: 'var(--mc-text-1)', textDecoration: 'none' }}>{t.label}</NavLink>
                 {t.us && <NavLink href={t.us} title={`${t.label}, USA`} style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: 'var(--mc-cyan)', textDecoration: 'none' }}>USA</NavLink>}
-                <div style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>{t.what}{t.href === '/' && <> · <NavLink href="/alerts-center" style={{ color: 'var(--mc-cyan)', textDecoration: 'none', fontWeight: 700 }}>Alerts</NavLink></>}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--mc-text-3)' }}>{t.what}{t.href === '/screeners' && <> · <NavLink href="/guidance?view=upgrades" style={{ color: 'var(--mc-cyan)', fontWeight: 700 }}>Guidance Upgrades</NavLink></>}{t.href === '/' && <> · <NavLink href="/alerts-center" style={{ color: 'var(--mc-cyan)', textDecoration: 'none', fontWeight: 700 }}>Alerts</NavLink></>}</div>
               </div>
             ))}
           </div>

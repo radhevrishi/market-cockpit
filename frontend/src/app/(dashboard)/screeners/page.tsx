@@ -1,6 +1,7 @@
 'use client';
 // zzz1296 — 🔎 Screeners workspace: stock-screener, pine-screener, screener-screens, screener as tabs of one page (components/Workspace).
 // The old addresses forward here (lib/page-merges). Each tab is the unchanged page module.
+import NavLink from '@/components/NavLink';
 import { Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { J_CURVE_ID } from '@/lib/screener/j-curve-id';
@@ -33,7 +34,7 @@ const TABS: WorkspaceTab[] = [
 export default function Page() {
   return (
     <Suspense fallback={<TabLoading label="page" />}>
-      <Workspace title={'🔎 Screeners'} blurb={'Find companies: by fundamentals, by chart pattern, J-Curve, relative strength, AI screens, your screener.in screens, or latest results.'} tabs={TABS} />
+      <Workspace title={'🔎 Screeners'} blurb={<NavLink href="/guidance?view=upgrades" style={{color:'var(--mc-cyan)',fontWeight:700}}>Guidance Upgrades →</NavLink>} tabs={TABS} />
     </Suspense>
   );
 }

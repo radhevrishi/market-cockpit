@@ -1,5 +1,5 @@
 // zzz843 — GUIDANCE UPGRADES engine. Pure, deterministic, client-safe. No I/O, no AI, no fetch.
-// Only import: the types contract. Nothing from any price or quote module (price is context only).
+// Only the types contract and pure extraction / validation helpers. No price or quote imports.
 //
 // Product rules this file enforces:
 //  - never invent numbers: missing -> null / 'UNAVAILABLE' / 'DATA UNAVAILABLE'
@@ -10,6 +10,7 @@
 //  - decisions are only IMMEDIATE_BUY / WATCHLIST / DELAYED_EP / REJECT (+ UNVERIFIED); thesis labels only A/B/F/G
 //  - no visible 0-100 scores (rankKey is internal only)
 
+import {indiaRevisionPairs} from './guidance-india-revision';
 import { earlierPriorMismatch } from './guidance-prior-match';
 import { measureLabel } from './guidance-metric-label';   // zzz1134 (pure, no imports)
 import type {
@@ -368,6 +369,32 @@ export function makeChange(before: GuGuidancePoint | null, after: GuGuidancePoin
   return { metric: after.metric, before, after, absoluteChange: diff, percentageChange: pctChg, percentagePointChange: null, direction };
 }
 
+export function extractIndiaRevisions(text:string):GuChange[]{
+  return indiaRevisionPairs(text).map(({before,after})=>makeChange(before,after));
+}
+
+function primaryIndiaRevisions(c:GuCandidate):GuChange[]{
+  if(c.market!=='IN'||!c.kind||!PRIMARY_KINDS.has(c.kind))return [];
+  // A queue candidate joins unrelated excerpts. Only read passages individually
+  // checked in the source document, with full speaker attribution available.
+  const text=c.id?.startsWith('queue:')?(c.text??'').slice(0,c.revisionEnd??0):c.text;
+  return extractIndiaRevisions(text);
+}
+
+export function candidateGuidance(c:GuCandidate):GuChange[]{
+  const pairs=primaryIndiaRevisions(c);
+  if(!pairs.length)return extractGuidance(`${c.title}. ${c.text}`);
+  // The legacy extractor can interpret the endpoints of a cited range
+  // as two new targets. Keep the whole pair and parse unrelated guidance
+  // (including independent cuts) separately without borrowing the FY.
+  let rest=c.revisionEnd?c.text.slice(c.revisionEnd):c.text.replace(/\s+/g,' ');
+  for(const p of pairs)if(p.after.comparisonText)rest=rest.split(p.after.comparisonText).join('\n');
+  const independent=splitSentences(rest).filter(s=>/\b(?:guidance|forecast|outlook|target)\b/i.test(s))
+    .flatMap(extractGuidance).filter(x=>x.after.period!=='UNSTATED'&&!pairs.some(p=>
+      p.metric===x.metric&&p.after.period===x.after.period&&x.direction!=='DOWN'));
+  return [...pairs,...independent];
+}
+
 /** INFO ONLY: relative % between two growth/margin midpoints (e.g. 9% -> 13% = +44.4%). Never use it as the change. */
 export function relativeChangeInfo(c: GuChange): number | null {
   if (!c.before || c.before.midpoint == null || c.after.midpoint == null || c.before.midpoint === 0) return null;
@@ -686,6 +713,7 @@ function isGuidanceUpgradeCandidate0(c: GuCandidate): { include: boolean; reason
   const sents = splitSentences(text);
   let raised: string | null = null;
   for (const s of sents) { if (NON_EARNINGS.test(s) && !EARN_W.test(s)) continue; const r = managementRaise(s); if (r) { raised = r; break; } }
+  if (!raised && primaryIndiaRevisions(c).length) raised='Company raised its guidance in a dated fiscal period';
   if (!raised) {
     // numeric fallback: "sees FY margin 24% versus 22% earlier" -> guidance moved up, from company words only
     const fb = firstPeriod(text);
@@ -902,7 +930,7 @@ function preferChange(existing: GuChange | undefined, next: GuChange, nextPrimar
 
 function buildGroups(cands: GuCandidate[], forceOne: boolean): Group[] {
   const list: Cand[] = cands
-    .map(c => ({ c, date: isoDate(c.eventDate || c.publishedAt), ticker: tickerOf(c), changes: extractGuidance(`${c.title}. ${c.text}`), tier: sourceTier(c.sourceName, c.kind, c.url) }))
+    .map(c => ({ c, date: isoDate(c.eventDate || c.publishedAt), ticker: tickerOf(c), changes: candidateGuidance(c), tier: sourceTier(c.sourceName, c.kind, c.url) }))
     .filter(x => x.ticker && x.date)
     .sort((a, b) => a.date.localeCompare(b.date) || b.changes.length - a.changes.length);
   const groups: Group[] = [];
@@ -2236,7 +2264,7 @@ export function dateBasisOf(cands: readonly GuCandidate[]): 'ANNOUNCEMENT' | 'ME
 
 const claimsOfCandidate = (c: GuCandidate): GuSourceClaim[] => {
   const out: GuSourceClaim[] = []; const seen = new Set<string>();
-  for (const ch of extractGuidance(`${c.title}. ${c.text}`)) {
+  for (const ch of candidateGuidance(c)) {
     const k = `${ch.metric}|${ch.after.period}`; if (seen.has(k)) continue; seen.add(k);
     out.push({ metric: ch.metric, period: ch.after.period, display: fmtPoint(ch.after), low: ch.after.low, high: ch.after.high, before: ch.before ? fmtPoint(ch.before) : null });
   }

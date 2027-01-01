@@ -61,7 +61,7 @@ export function GuBoardStudy({ packs, onSector }: { packs: readonly GbPayload[];
             </div>
             <div>
               <b style={{ fontSize: 13 }}>Data check</b>
-              <div style={{ fontSize: 13, lineHeight: 1.55, marginTop: 4 }}>Repeated disclosures removed · {p.checks.repeats}. Old figures corrected · {p.checks.fixed}. Rows without a price · {p.checks.noPrice}. Analysts’ estimates found for {p.checks.estRead} of {p.checks.estAsked}.</div>
+              <div style={{ fontSize: 13, lineHeight: 1.55, marginTop: 4 }}>Repeated disclosures removed · {p.checks.repeats}. Old figures corrected · {p.checks.fixed}. Non-initial rows without a price · {p.checks.noPrice}. Analysts’ estimates found for {p.checks.estRead} of {p.checks.estAsked}.</div>
               {p.checks.rejected.length > 0 && <details style={{ marginTop: 6 }}><summary style={{ cursor: 'pointer', fontSize: 13, color: R.cyan }}>Rejected comparisons · {p.checks.rejected.length}</summary><ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 260, overflow: 'auto' }}>{p.checks.rejected.map((x, i) => <li key={i} style={{ fontSize: 12.5, marginBottom: 4 }}><b>{x.t}</b> {x.d} · {x.text}</li>)}</ul></details>}
             </div>
           </div>

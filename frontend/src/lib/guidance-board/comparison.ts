@@ -28,6 +28,7 @@ export function lineBasis(p:Point) {
 }
 export function scopeOf(p:Point): NonNullable<GbChange['scope']> {
   const t = evidence(p);
+  if (/\b(?:logistics|non[- ]?port|ports?|exports?|domestic|international|hotel|retail|wholesale|industrial|automotive|pharma|healthcare|specialty chemicals?) (?:business )?(?:EBITDA|EBIT|profit|margins?|revenue|sales|turnover)\b/i.test(t)) return 'segment';
   if (/\bstand[- ]?alone\b/i.test(t)) return 'standalone';
   if (/\bconsolidated\b|\bgroup[- ]wide\b/i.test(t)) return 'consolidated';
   if (/\b(segment|(?:net )?product (?:revenue|sales)|division|subsidiary|business unit|vertical|same[- ]store|same[- ]property|comparable stores?|(?:domestic|export|international|rental|retail|overseas) (?:business|revenue|sales))\b/i.test(t)) return 'segment';
@@ -117,11 +118,11 @@ export function previousInCurrentUnits(c:GuChange,b:Range|null):Range|null {
 }
 const LEVEL=/^(?:REVENUE|EBITDA|EBIT|NET_PROFIT|FCF|EPS|ADJ_EPS)$/;
 const MULTI=/\b(?:CAGR|(?:medium|long)[- ]term|multi[- ]year|doubl(?:e|ing) (?:our )?(?:sales|revenue)|three to four years|aspir(?:e|ation|ational)|over (?:the )?(?:next )?(?:[2-9]|two|three|four|five) years?)\b/i;
-const NEGATED=/\b(?:not|never|may|might|could|unlikely to|no plans to|considering|would consider|hope to|intend to)\s+(?:\w+\s+){0,2}(?:rais|increas|upgrad|lift|cut|reduc|lower|revis)\w*/i;
+const NEGATED=/\b(?:can look to|are looking to|would consider|would have|could have|hope to|may yet)\s+(?:revis|rais|increas|upgrad|lift|cut|reduc|lower)\w*|\b(?:not|never|may|might|could|unlikely to|no plans to|considering|would consider|hope to|intend to)\s+(?:\w+\s+){0,2}(?:rais|increas|upgrad|lift|cut|reduc|lower|revis)\w*/i;
 // Beating an earlier guide (including a previously raised guide) is an outcome.
 export const OUTCOME=/\b(?:exceed\w*|beat\w*|surpass\w*|above|below|ahead of|outperform\w*)\s+(?:(?:the|its|our|company.s|earlier|prior|previous(?:ly)?|raised|updated|revised|increased|full[- ]year|high end of|upper end of)\s+){0,6}(?:guidance|outlook|forecast|target)\b|\b(?:preliminary|anticipated|unaudited)\s+(?:unaudited\s+)?(?:full[- ]year\s+)?(?:results|financial results|performance)\b/i;
 const BOUND=/(?:[<>≥≤]\s*(?:[$₹€£]|INR|Rs\.?|USD)?\s*\d|\d[\d,.]*\s*(?:%|crores?|cr|million|billion|mn|bn)?\s*\+(?=\s*(?:\b(?:crores?|cr|million|billion|mn|bn|and|in|for)\b|[.,;)&]|$))|\b(?:cross|exceed|above|below|over)\s*(?:[$₹€£]|INR|Rs\.?|USD)\s*\d)/i;
-const AMBIGUOUS=/\b(?:at least|at most|more than|less than|up to|no more than|in excess of|over and above)\s*[$₹€£\d]/i;
+const AMBIGUOUS=/\d[\d,.]*\s*(?:%|crores?|cr|million|billion|mn|bn)\s+plus\b|\b(?:at least|at most|more than|less than|up to|no more than|in excess of|over and above)\s*[$₹€£\d]/i;
 export const repeated = /\b(?:maintain\w*|reiterat\w*|reaffirm\w*|unchanged|no change|kept (?:the |our )?(?:outlook|guidance)|stands? by (?:the |our )?(?:outlook|guidance))\b/i;
 const BARE=/^[\s$₹€£~\d.,%–-]+(?:(?:to|million|billion|crores?|cr|and|bn|mn)[\s\d.,$₹€£%–-]*)*$/i;
 
@@ -181,6 +182,37 @@ export function comparisonIssue(c:GuChange,b:Range|null,a:Range,market?:GuMarket
   return undefined;
 }
 
+// Some issuer releases put three percentage ranges in one sentence. Anchor
+// the two group ranges to the explicit "from ... to ...", never to the third,
+// segment range following "led by". The quote stays a literal source span.
+export function groupRevision(change:GuChange):GuChange {
+  const p=change.after,old=change.before;
+  if(change.metric!=='REVENUE_GROWTH'||p.metric!==change.metric||!p.isGrowthRate||p.valueKind==='ACTUAL'||
+    old&&(old.metric!==p.metric||!old.isGrowthRate||old.valueKind==='ACTUAL'||periodLabel(old.period,'IN')!==periodLabel(p.period,'IN')))return change;
+  const raw=evidence(p);
+  const match=/^((?:[\w&.]+\s+){0,4}(?:is|are)\s+(?:upgrading|raising|increasing)\s+(?:its|our|the)\s+consolidated\s+(?:revenue|sales)\s+(?:growth\s+)?guidance\s+from\s+(\d+(?:\.\d+)?)%?\s*[-–]\s*(\d+(?:\.\d+)?)%\s+to\s+(\d+(?:\.\d+)?)%?\s*[-–]\s*(\d+(?:\.\d+)?)%\s+growth\s+for\s+(FY\s*['’]?(?:20)?\d\d))\s+led by\s+(\d+(?:\.\d+)?)%?\s*[-–]\s*(\d+(?:\.\d+)?)%\s+(?:\w+\s+){1,3}segment\s+(?:revenue|sales)\b/i.exec(raw);
+  if(!match||periodLabel(match[6],'IN')!==periodLabel(p.period,'IN')||/[?]|\b(?:not|neither|would|could|standalone|organic|constant.currency|conditional|pro.forma)\b/i.test(raw))return change;
+  const [lo,hi,x,y,partLo,partHi]=[2,3,4,5,7,8].map(i=>Number(match[i]));
+  if(!(lo<=hi&&x<=y&&x>=lo&&y>=hi&&x+y>lo+hi&&partLo<=partHi))return change;
+  if(!((p.low===partLo&&p.high===partHi)||(p.low===x&&p.high===y)))return change;
+  if(old&&!((old.low===partLo&&old.high===partHi)||(old.low===lo&&old.high===hi)))return change;
+  const target=(low:number,high:number):Point=>({...p,low,high,midpoint:(low+high)/2,raw:match[1],comparisonText:match[1]});
+  return {...change,before:target(lo,hi),after:target(x,y),direction:'UP',absoluteChange:(x+y-lo-hi)/2,percentageChange:null,percentagePointChange:(x+y-lo-hi)/2};
+}
+
+// A PDF table may flatten into “10.5–13% constant currency revenue growth
+// 12.25–12.75% EBIT margin”. The second pair belongs to the margin. Keep the
+// explicitly labelled growth range for review, never a calculated revision.
+export function adjacentGrowthRange(p:Point,read:Range):Range|undefined{
+  if(p.metric!=='REVENUE_GROWTH'||!p.isGrowthRate)return;
+  const text=evidence(p);
+  const match=/\b(FY\s*['’]?(?:20)?\d\d)\s+(?:guidance|outlook)\s*[:|]?\s*(\d+(?:\.\d+)?)%?\s*[-–—]\s*(\d+(?:\.\d+)?)%\s+(?:constant[- ]currency\s+)?(?:revenue|sales)\s+growth\s*[|:]?\s*(\d+(?:\.\d+)?)%?\s*[-–—]\s*(\d+(?:\.\d+)?)%\s+(?:EBIT(?:DA)?|operating)\s+margins?\b/i.exec(text);
+  if(!match||periodLabel(match[1],'IN')!==periodLabel(p.period,'IN'))return;
+  const sales:Range=[Number(match[2]),Number(match[3])];
+  if(sales[0]>sales[1]||isRangeEqual(sales,read)||!isRangeEqual([Number(match[4]),Number(match[5])],read))return;
+  return sales;
+}
+
 export function sameGuide(a:GbChange,b:GbChange) {
   return a.m===b.m && periodLabel(a.per)===periodLabel(b.per) && a.u===b.u && a.cur===b.cur
     && transaction(a.quote??'')===transaction(b.quote??'') && a.pct===b.pct && a.name===b.name && (a.basis??'UNSTATED')===(b.basis??'UNSTATED')
@@ -190,7 +222,7 @@ export function sameGuide(a:GbChange,b:GbChange) {
 // NSE archive URLs embed the exchange upload timestamp, even when a newer
 // news story has been linked to an older filing. Avoid guessing from arbitrary
 // digits, e.g. a reporting period or an SEC accession number.
-function filingStamp(url?:string) {
+export function filingStamp(url?:string) {
   const match=url?.match(/[/_]([0-3]\d)([01]\d)(20\d\d)\d{6}(?=[_.-])/);
   return match?match[3]+'-'+match[2]+'-'+match[1]:undefined;
 }

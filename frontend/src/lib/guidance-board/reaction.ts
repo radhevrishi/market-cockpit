@@ -27,12 +27,13 @@ export function betaOf(s: Closes, b: Closes, end: number): number {
 }
 export function priceRead(s: Closes, b: Closes, date: string): GbPrice | null {
   const i0 = at(s, date), n = s.c.length;
-  if (i0 < 21 || n < 25 || i0 >= n || Date.parse(s.d[i0])-Date.parse(date)>6*86400000) return null;
+  if (i0 < 1 || i0 >= n || Date.parse(date)-Date.parse(s.d[i0-1])>7*86400000 || Date.parse(s.d[i0])-Date.parse(date)>6*86400000) return null;
   const pre = s.c[i0 - 1], beta = betaOf(s, b, i0 - 1), last = s.c[n - 1];
   const bench = (day: string): number | null => { const j = at(b, day); return b.d[j] === day ? b.c[j] : j > 0 && Date.parse(day) - Date.parse(b.d[j - 1]) < 6 * 86_400_000 ? b.c[j - 1] : null; };
   const move = (i: number, j: number) => { const x = bench(s.d[i]), y = bench(s.d[j]); return { raw: (s.c[j] / s.c[i] - 1) * 100, ix: x && y ? (y / x - 1) * 100 : null }; };
-  const run = move(i0 - 21, i0 - 1);
-  const out: GbPrice = { pre: Math.round(pre * 100) / 100, last: Math.round(last * 100) / 100, lastD: s.d[n - 1], beta, run: run.ix == null ? null : r1(run.raw - run.ix), react: null, reactA: null, f: HORIZONS.map(() => null), since: null, sinceA: null, n: Math.max(0, n - 1 - (i0 + 1)) };
+  // Short listing history prevents a 20-day run-up, but the reaction is still observable.
+  const run = i0 >= 21 ? move(i0 - 21, i0 - 1) : null;
+  const out: GbPrice = { pre: Math.round(pre * 100) / 100, last: Math.round(last * 100) / 100, lastD: s.d[n - 1], beta, run: run?.ix == null ? null : r1(run.raw - run.ix), react: null, reactA: null, f: HORIZONS.map(() => null), since: null, sinceA: null, n: Math.max(0, n - 1 - (i0 + 1)) };
   const sinceAnnouncement=move(i0,n-1);
   out.announcement=s.c[i0]; out.announcementDate=s.d[i0];
   out.returnSince=r1(sinceAnnouncement.raw);
