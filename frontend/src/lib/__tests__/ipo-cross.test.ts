@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { anchoredVwapSeries } from '../anchored-vwap';
 import { addDays, isTradingDay } from '../exchange-calendar';
 import { includeIpoSessions, buildIpoCross, barsFromDate, ipoHistoryDays, listingDate } from '../screener/ipo-cross-build';
-import { ipoCrossScan } from '../screener/ipo-cross';
+import { ipoCrossScan, NSE_IPO_SPECIAL } from '../screener/ipo-cross';
 import { assembleInRow, parseEquityListings, type BhavDay } from '../screener/in-build';
 import { assembleUsRows } from '../screener/us-build';
 import { framePeriods } from '../screener/sec-assemble';
@@ -18,7 +18,7 @@ function bars(d: string[], c = d.map(() => 100)): DailyBars {
 }
 function sessions(first: string, last: string, m: ScreenMarket = 'US') {
   const d: string[] = [];
-  for (let day = first; day <= last; day = addDays(day, 1)) if (isTradingDay(m, day)) d.push(day);
+  for (let day = first; day <= last; day = addDays(day, 1)) if (isTradingDay(m, day) || m==='IN' && NSE_IPO_SPECIAL.some(x=>x===day)) d.push(day);
   return d;
 }
 function read(b: DailyBars, market: ScreenMarket = 'US', at = session) {
@@ -124,9 +124,9 @@ test('current checked, stale, pending, missing and conflicting evidence remain d
     {t:'F',ipoCross:{session,state:'incomplete'}}, {t:'G',ipoCross:r,pxConflict:1},
     {t:'H',ipoCross:{...r,hit:{...r.hit!,day:'2026-05-04'}}}, {t:'I',ipoCross:{...r,hit:{...r.hit!,close:89}}},
   ];
-  const { matched,...coverage } = ipoCrossScan(rows,'US',now);
+  const { matched,excludedDates,transitions,...coverage } = ipoCrossScan(rows,'US',now);
   assert.deepEqual(matched.map(h=>h.t),['A']);
-  assert.deepEqual(coverage, {session,from:'2026-05-17',total:9,checked:2,pending:1,stale:1,noAnchor:1,incomplete:4});
+  assert.equal(transitions.size,0); assert.equal(excludedDates.size,0); assert.deepEqual(coverage, {session,from:'2026-05-17',total:9,checked:2,pending:1,stale:1,noAnchor:1,incomplete:4});
 });
 
 test('one cold full read then validated bounded checkpoint on a legacy symbol gives identical proof', () => {
@@ -270,4 +270,80 @@ test('active result matches an independent integer comparison over varied listin
       assert.equal(scan.matched[0]?.day,expected,m+' price path '+i);
     }
   }
+});
+
+test('YASHO scenario: a May reclaim remains excluded in December despite continued gains',()=>{
+  const d=sessions('2026-05-18','2026-12-31','IN');
+  const b=bars(d,d.map((_,i)=>i===0?1708:1818.8+i*8));
+  b.h[0]=1871.2;
+  const r=read(b,'IN',d.at(-1)!);
+  assert.equal(r.priorReclaim,'2026-05-19');
+  assert.equal(r.hit,undefined);
+  const a=new Map<string,string>();
+  const s=ipoCrossScan([{t:'YASHO',ipoCross:r}],'IN',new Date('2027-01-01T08:00:00Z'),a);
+  assert.equal(s.excludedDates.get('YASHO'),'2026-05-19');
+  assert.equal(s.matched.length,0);
+  assert.equal(a.get('YASHO'),'No recent cross');
+});
+
+test('both markets agree with independent daily series over every ten-session above/below sequence',()=>{
+  for(const market of ['IN','US'] as const){
+    const d=sessions('2026-04-01',session,market);
+    for(let bits=0;bits<1024;bits++){
+      const b=bars(d,d.map((_,i)=>i<d.length-10?(i===0?90:101):(bits>>(d.length-1-i))&1?111:89));
+      b.v[0]=100;
+      const series=anchoredVwapSeries(b,0).vwap;
+      let expected='';
+      for(let i=1;i<d.length;i++) if(d[i]>=addDays(market==='IN'?'2026-06-16':session,-29)&&b.c[i-1]<=series[i-1]!&&b.c[i]>series[i]!)expected=d[i];
+      if(b.c.at(-1)!<=series.at(-1)!)expected='';
+      const s=ipoCrossScan([{t:'ANY',ipoCross:read(b,market)}],market,now);
+      assert.equal(s.matched[0]?.day??'',expected,market+' '+bits);
+    }
+  }
+});
+
+import { earlierTrading, verifiedListing } from '../screener/ipo-listing-review';
+test('NSE transfers never reset an IPO line and predecessor prices are not merged',()=>{
+  assert.equal(verifiedListing('CAMS','2021-05-07','INE596I01020'),'2020-10-05');
+  assert.equal(verifiedListing('CAMS','2021-05-07','INE999A01099'),'2021-05-07');
+  assert.equal(earlierTrading('CAMS','2021-05-07'),true);
+  assert.equal(earlierTrading('GICL','2026-02-18'),true);
+  assert.equal(earlierTrading('TEXRAIL','2011-03-03',Date.parse('2004-09-09')/86400000),false);
+  assert.equal(earlierTrading('NEW','2026-02-18',Date.parse('2025-11-03')/86400000),true);
+  const a=read(recross,'IN');
+  const audit=new Map<string,string>();
+  const s=ipoCrossScan([{t:'NEW',ipoCross:a,ipoD:12000},{t:'OK',ipoCross:a}],'IN',now,audit);
+  assert.deepEqual(s.matched.map(h=>h.t),['OK']);
+  assert.match(audit.get('NEW')!,/Earlier trading/);
+});
+test('pre-combination US trading is held for review while control changes retain the price evidence',()=>{
+  const r=read(recross);
+  const rows=(['shell','control','combination'] as const).map(kind=>({t:kind,ipoCross:{...r,hit:{...r.hit!,transition:{kind,date:days[1],filed:days[2],url:'https://www.sec.gov/Archives/test'}}}}));
+  const audit=new Map<string,string>();
+  const s=ipoCrossScan(rows,'US',now,audit);
+  assert.deepEqual(s.matched.map(r=>r.t),['control']);
+  assert.equal(s.transitions.size,3);
+  assert.equal(s.noAnchor,2);
+});
+test('a missing high-volume day outside the 30-day window cannot manufacture a winner',()=>{
+  for(const m of ['IN','US'] as const){
+    const dates=sessions('2026-04-01',session,m);
+    const sample=(ds:string[])=>{
+      const b=bars(ds,ds.map(d=>d===session?105:d==='2026-04-08'?500:100));
+      b.v=b.d.map(d=>d==='2026-04-08'?10000:1);
+      return read(b,m);
+    };
+    assert.equal(sample(dates).hit,undefined);
+    assert.equal(sample(dates.filter(d=>d!=='2026-04-08')).reason,'gap');
+  }
+});
+test('a budget weekend across a split requires matching prices and inverse volume',()=>{
+  const b=bars(['2026-01-30','2026-02-02'],[50,52]);
+  b.v[0]=200;
+  const event={date:'2026-02-01',px:{NEW:[90,100,30,90,90,90] as BhavDay['px'][string]},basis:{NEW:[100,100,100,100,100,100] as BhavDay['px'][string]}};
+  const merged=includeIpoSessions(b,'NEW',[event]);
+  assert.deepEqual(merged?.c,[50,45,52]);
+  assert.deepEqual(merged?.v,[200,60,1]);
+  event.basis.NEW[2]=80;
+  assert.equal(includeIpoSessions(b,'NEW',[event]),null);
 });

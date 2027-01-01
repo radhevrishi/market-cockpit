@@ -30,6 +30,7 @@ import { scopeItems, scopeCounts, scopeLabel, countsLine, emptyState, confirmAdd
 import { PATTERN_META } from '@/lib/chart-patterns';
 import { COLUMN_VIEWS, cellText, readColumnView, viewColumns, writeColumnView, unitSuffix, columnMedians, breadth, compareRows, shortcutAction, type ColumnView } from '@/lib/screener/column-views';
 import { SCREENER_CSS, listKeys, usePopover } from './screener-ui';
+import { IPO_SCREEN, ipoWinnerHref, isIpoWinner, savedScreenIdentity } from '@/lib/screener/ipo-winner-route';
 import ScreenPicker from './ScreenPicker';
 import AddFilterPanel from './AddFilterPanel';
 import ReviewBadge from './ReviewBadge';
@@ -61,6 +62,18 @@ const LAST_BY_MARKET_KEY = 'mc:stock-screener:last-by-market:v1';
 function readLastByMarket(): Partial<Record<'US' | 'IN', string>> {
   try { const v = JSON.parse(localStorage.getItem(LAST_BY_MARKET_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
+// Consume obsolete editor preferences once. Subsequent visits must still
+// allow the user to enter the editor and switch markets.
+function clearWinnerPreferences() {
+  try {
+    if (isIpoWinner(localStorage.getItem(LAST_KEY))) localStorage.removeItem(LAST_KEY);
+    const last = readLastByMarket();
+    if (isIpoWinner(last.IN) || isIpoWinner(last.US)) {
+      for (const m of ['IN', 'US'] as const) if (isIpoWinner(last[m])) delete last[m];
+      localStorage.setItem(LAST_BY_MARKET_KEY, JSON.stringify(last));
+    }
+  } catch { /* a blocked preference must not block navigation */ }
+}
 const RESULTS_PER_PAGE = 100;
 const PATCOL_KEY = 'mc:screener-patcol:v1';   // zzz1006: show the chart-pattern column on fundamental views (display preference)
 
@@ -75,7 +88,18 @@ const newId = () => `my-${Date.now().toString(36)}`;
 // zzz969 — unsaved filters per screen, kept so a reload or a screen switch does not lose them
 const DRAFTS_KEY = 'mc:screener-drafts:v1';
 type Draft = { market: ScreenMarket; name: string; filters: Filter[]; at: string };
-function readDrafts(): Record<string, Draft> { try { return typeof window === 'undefined' ? {} : (JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}') || {}); } catch { return {}; } }
+function readDrafts(): Record<string, Draft> {
+  try {
+    const drafts = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}') || {};
+    for (const id of Object.keys(drafts)) {
+      if (!isIpoWinner(id) || typeof drafts[id]?.name !== 'string') continue;
+      const migrated = savedScreenIdentity(id, drafts[id].name);
+      drafts[migrated.id] ??= { ...drafts[id], name: migrated.name };
+      delete drafts[id];
+    }
+    return drafts;
+  } catch { return {}; }
+}
 function writeDraft(id: string, d: Omit<Draft, 'at'> | null): void {
   try { const all = readDrafts(); if (d) all[id] = { ...d, at: new Date().toISOString() }; else delete all[id]; localStorage.setItem(DRAFTS_KEY, JSON.stringify(all)); } catch { /* drafts are a convenience */ }
 }
@@ -102,6 +126,24 @@ const defaultSort = (screen: Screen): { key: string; dir: 1 | -1 } => {
 };
 
 export default function StockScreener({ startWith }: { startWith?: string } = {}) {
+  // A dated cross cannot be represented by this editor's price filters.
+  // Handle old last-screen preferences before mounting the editor or fetching its rows.
+  const [destination] = useState(() => {
+    if (startWith || typeof window === 'undefined') return null;
+    const q = new URLSearchParams(window.location.search);
+    let id = q.get('screen');
+    try { id ||= localStorage.getItem(LAST_KEY); } catch { /* explicit links still work */ }
+    return isIpoWinner(id) ? ipoWinnerHref(q.get('market'), q.get('symbol')) : null;
+  });
+  useEffect(() => {
+    if (!destination) return;
+    clearWinnerPreferences();
+    window.location.replace(destination);
+  }, [destination]);
+  return destination ? <a href={destination}>Opening IPO VWAP Winners…</a> : <StockEditor startWith={startWith} />;
+}
+
+function StockEditor({ startWith }: { startWith?: string }) {
   const [commoditiesOpen, setCommoditiesOpen] = useState(false);
   const [light, toggleLight] = useWorkspaceLight();   // zzz954: shared white / dark choice
   // zzz957: "exact figures only" — approximate (≈) figures fail filters instead of passing on an assumption; remembered here
@@ -417,6 +459,7 @@ export default function StockScreener({ startWith }: { startWith?: string } = {}
   /** zzz1044 (F11) — the market buttons: open the last screen used in that market (else its first built-in one, never a hidden one). */
   const screenForMarket = (m: ScreenMarket): string | null => {
     const last = readLastByMarket()[m];
+    if (!trendScreen && isIpoWinner(last)) return 'winner-link:' + m;
     const ok = (x: Screen) => x.market === m && !hiddenScreens.includes(x.id);
     return (trendScreen && screens.find(x => x.id === trendScreenId(trendScreen, m) && ok(x))?.id) || screens.find((x) => x.id === last && ok(x))?.id || screens.find(ok)?.id || null;
   };
@@ -439,6 +482,11 @@ export default function StockScreener({ startWith }: { startWith?: string } = {}
   const askSwitch = (id: string) => { if (id === screenId) return; if (dirty) setPendingSwitch(id); else switchTo(id); };
   const switchTo = (id: string) => {
     setPendingSwitch(null); setDraftNote(null);
+    if (isIpoWinner(id) || id === 'winner-link:IN' || id === 'winner-link:US') {
+      clearWinnerPreferences();
+      window.location.assign(ipoWinnerHref(id === IPO_SCREEN ? market : id === 'winner-link:US' ? 'US' : 'IN'));
+      return;
+    }
     const d = readDrafts()[id];
     loadScreen(id);
     if (d && Array.isArray(d.filters)) { setFilters(d.filters); setMarket(d.market); setName(d.name); setDirty(true); setDraftNote(`Your unsaved filters for this screen (from ${new Date(d.at).toLocaleString()}) are open.`); }

@@ -31,6 +31,7 @@
 //   💸 /flows           fii-dii · smart-money · ipos
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { ipoWinnerHref, isIpoWinner } from './screener/ipo-winner-route';
 export const PAGE_MERGES: Record<string, string> = {
   '/price-alerts': '/alerts-center?view=price',
   '/news-alerts': '/alerts-center?view=news',
@@ -124,6 +125,10 @@ export const PAGE_MERGES: Record<string, string> = {
 /** Where an old address goes now (its own address values kept; the target's tab wins), or null. */
 export function mergedTarget(path: string, search = ''): string | null {
   const p = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  if (p === '/stock-screener' || p === '/screeners') {
+    const query = new URLSearchParams(search);
+    if (isIpoWinner(query.get('screen'))) return ipoWinnerHref(query.get('market'), query.get('symbol'));
+  }
   // zzz1424 — Theme Rotation was a Multibagger tab; it is now the Rotation & Leadership page
   if (p === '/multibagger') {
     const old = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);

@@ -7,7 +7,7 @@ export const REJECT_SCANNER_ID = 'in-reject';
 
 const PRESETS = [
   'in-rsi-m-over-w', 'in-future-nvda-2', 'in-pead', 'in-daily-gainers', REJECT_SCANNER_ID,
-  'in-breakout', 'in-ipo-winners', 'in-overall-good', 'in-leaders-correction',
+  'in-breakout', 'in-recent-listing-growth', 'in-overall-good', 'in-leaders-correction',
   'in-weekly-gainers', 'in-rsi-55', 'in-growth-margins', 'tv-rule-of-40-in', 'tv-rule-of-40',
   'in-growth-stocks', 'in-cash-up-price-flat', 'us-cash-up-price-flat',
   'in-qullamaggie-leaders', 'us-qullamaggie-leaders', 'in-minervini', 'us-minervini',

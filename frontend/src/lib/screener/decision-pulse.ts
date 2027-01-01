@@ -38,7 +38,7 @@ export function decisionPulse(
     const up = Number(price > ema);
     observed++;
     above += up;
-    const name = r.sec?.trim();
+    const name = (market === 'IN' ? r.tvSec || r.sec : r.sec)?.trim();
     if (!name || /^(—|-|unknown|n\/a|other)$/i.test(name)) continue;
     const g = groups.get(name) ?? { name, above: 0, observed: 0 };
     g.observed++;

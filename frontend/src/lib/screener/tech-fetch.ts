@@ -50,7 +50,7 @@ export type TechStored = TechFigures & IpoCache & {
   ma?: MaFigures | null;
   trendsV?: number;
   sma10W?: number | null;
-  ipoD: number | null; cc?: Record<string, number | null> | null; pat?: ScreenPatternTag[]; patAt?: string | null; patV?: number;
+  ipoAuditVersion?: number; ipoD: number | null; cc?: Record<string, number | null> | null; pat?: ScreenPatternTag[]; patAt?: string | null; patV?: number;
   scan?: ScanMeta; scanPx?: number; scanAt?: string; scanSrc?: string; scanEx?: string;
   patW?: ScreenPatternTag[]; patM?: ScreenPatternTag[]; scanW?: ScanMeta; scanM?: ScanMeta;
   /** zzz1003 (PS-03) — the provisional reading of today's unfinished session (pine.ts techEntry) */
@@ -168,7 +168,7 @@ export async function refreshTech(opts: {
   // earlier today, the finished session still needs one closing read.
   const ipoDue = (t: string, s: TechStored) => {
     const listed = opts.listing?.(t);
-    return !s.ipoCross || (s.ipoCross.state !== 'checked' && !s.ipoCross.reason) || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
+    return !s.ipoCross || (opts.market==='IN' && s.ipoCross.state==='checked' && !s.ipoAuditVersion) || (s.ipoCross.state !== 'checked' && !s.ipoCross.reason) || (s.d === batchSession && s.ipoCross.session < batchSession) || (!!listed && listed !== s.ipoListed);
   };
   const firstDueT = (t: string) => { const s = store.get(t); return opts.due(s) || (!!s && s.patV !== PATTERN_SCAN_VERSION) || ernChanged(t, s); };
   const rank = (t: string) => (firstDueT(t) ? 0 : 1);
@@ -298,7 +298,7 @@ export async function refreshTech(opts: {
             // zzz1416 — the owner's sell rule replayed over the same bars
             try { sh = { ...sh, ...sellHistory(doneBars, opts.market, benchDaily) }; } catch { sh.sxV = SELL_HISTORY_VERSION; }
           }
-          store.set(t, { ...entry, ...ipo, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma, ...(myb !== undefined ? { myb } : {}), ma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: wide ? adj.adjusted.filter(d => d > bars.d[0]) : adj.adjusted } : {}),
+          store.set(t, { ...entry, ipoAuditVersion: 1, ...ipo, ...sh, ...(keptDay && got.bars.d[got.bars.d.length - 1] <= addDays(keptDay[0], 7) ? { qb: keptDay } : {}), ...(opts.athEligible ? { trendsV: TREND_SCREENS_VERSION, ...(ath ? { ath } : {}), jCurve, earlyEma, ...(myb !== undefined ? { myb } : {}), ma } : {}), figV: TECH_FIGURES_VERSION, ...(adj ? { adjV: IN_ADJ_VERSION, adjD: wide ? adj.adjusted.filter(d => d > bars.d[0]) : adj.adjusted } : {}),
             // zzz1310e — RS line vs the index + past RS scores; version stamped only when the index was read (else re-read later)
             ...rsLineFigures(bars, benchDaily), ...(benchDaily?.size ? { rslV: RSL_VERSION } : {}) });   // price figures + chart patterns from the same bars
           ok++;

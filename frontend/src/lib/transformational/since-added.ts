@@ -21,28 +21,51 @@ export function sinceAdded(bars: Bar[], sessionDate: string): SinceAdded | null 
   return { base: r2(ok[i].c), baseDate, last: r2(last.c), lastDate: isoOf(last.t), pct, sessions: ok.length - 1 - i };
 }
 
-const MEMO = new Map<string, { at: number; v: SinceAdded | null }>();
-const TTL_MS = 30 * 60_000;
+type LoadBars = (market: 'IN' | 'US', ticker: string) => Promise<Bar[] | null>;
 
-/** For each "market:ticker:date", the since-added move. Uses the shared chart cache; 6 at a time; memoised 30 min. */
-export async function sinceAddedMany(keys: string[]): Promise<Record<string, SinceAdded | null>> {
-  const { getDailySeries } = await import('../chart-data');
-  const out: Record<string, SinceAdded | null> = {};
-  const todo = [...new Set(keys)].filter((k) => /^(IN|US):[A-Z0-9&.\-]{1,20}:\d{4}-\d{2}-\d{2}$/.test(k));
-  let i = 0;
-  const worker = async () => {
-    while (i < todo.length) {
-      const k = todo[i++];
-      const hit = MEMO.get(k);
-      if (hit && Date.now() - hit.at < TTL_MS) { out[k] = hit.v; continue; }
-      const [m, t, d] = k.split(':');
-      let v: SinceAdded | null = null;
-      try { const s = await getDailySeries(m as 'IN' | 'US', t, '2y'); v = s ? sinceAdded(s.bars, d) : null; } catch { v = null; }
-      MEMO.set(k, { at: Date.now(), v });
-      out[k] = v;
+/** Multiple signals on the same share need a single adjusted chart, even
+ * across overlapping reads. Keep moves by date and market, never the bars. */
+export function createSinceLookup(load: LoadBars) {
+  const memo = new Map<string, { until: number; value: SinceAdded | null }>();
+  const pending = new Map<string, Promise<Bar[] | null>>();
+  return async (keys: string[]): Promise<Record<string, SinceAdded | null>> => {
+    const out: Record<string, SinceAdded | null> = {};
+    const dates = new Map<string, string[]>();
+    for (const key of new Set(keys)) {
+      if (!/^(IN|US):[A-Z0-9&.\-]{1,20}:\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+      const hit = memo.get(key);
+      if (hit && Date.now() < hit.until) { out[key] = hit.value; continue; }
+      const symbol = key.slice(0, -11);
+      const group = dates.get(symbol) ?? [];
+      group.push(key);
+      dates.set(symbol, group);
     }
+    const work = dates.entries();
+    const worker = async () => {
+      for (const [symbol, group] of work) {
+        let task = pending.get(symbol);
+        if (!task) {
+          task = Promise.resolve().then(() => load(symbol.slice(0, 2) as 'IN' | 'US', symbol.slice(3)))
+            .catch(() => null).finally(() => pending.delete(symbol));
+          pending.set(symbol, task);
+        }
+        const bars = await task;
+        for (const key of group) {
+          let value: SinceAdded | null = null;
+          try { if (bars) value = sinceAdded(bars, key.slice(-10)); } catch { /* malformed price series */ }
+          memo.delete(key);
+          memo.set(key, { value, until: Date.now() + (value ? 30 * 60_000 : 15_000) });
+          if (memo.size > 3000) memo.delete(memo.keys().next().value!);
+          out[key] = value;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, dates.size) }, worker));
+    return out;
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
-  if (MEMO.size > 3000) for (const k of [...MEMO.keys()].slice(0, MEMO.size - 3000)) MEMO.delete(k);
-  return out;
 }
+
+export const sinceAddedMany = createSinceLookup(async (market, ticker) => {
+  const { getDailySeries } = await import('../chart-data');
+  return (await getDailySeries(market, ticker, '2y'))?.bars ?? null;
+});

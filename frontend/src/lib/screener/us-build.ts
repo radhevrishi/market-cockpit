@@ -11,6 +11,7 @@ import { ensureSchema } from '@/lib/db-migrate';
 import { yahooProfileStats } from '@/lib/us-prices';
 import { FRAME_PLAN, framePeriods, usFigures, latestRevenueQuarter, quarterLabelForEnd, type FrameData, type FrameEntry } from './sec-assemble';
 import { CFO_TTM_TAGS, CAPEX_TTM_TAGS, FCF_TTM_VERSION, cfDue, fcfTtm, parseCompanyConcept, quartersFromFacts, ttmSum, r40TtmDiff, r40TtmDiffNote, trimQuarters, type CfQuarter, type CfStored } from './fcf-ttm';
+import { beginUsTransitionReview } from './us-ipo-transitions';
 import { usOfferingHistory } from './us-ipo-history';
 import { refreshTech, type TechStored } from './tech-fetch';
 import { applyRsLine } from './rs-line';
@@ -380,6 +381,8 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
     jCurveFiling: t => earnings(t)?.j ? earnings(t).d : null,
     due: () => true, budgetMs: Math.max(60_000, Math.min(6.5 * 60_000, deadline - Date.now() - 3 * 60_000)),
   });
+  const annotateIpoTransitions = beginUsTransitionReview(
+    universe.filter(r => tech.get(r.t)?.ipoCross?.hit).map(r => r.t), ciks);
   if (Date.now() < deadline - 120_000) await offerings.refresh().catch(() => notes.push('US IPO calendar update deferred'));
   // a company Yahoo's chart did not answer for and that has no stored figures: SMA 50 / 200 from the lighter price call
   const noTech = universe.filter((r) => !tech.get(r.t)).map((r) => ysym(r.t));
@@ -414,6 +417,7 @@ export async function buildUsSnapshot(now = new Date()): Promise<{ ok: boolean; 
     rows.push(...part.rows); noSec += part.noSec;
     await yieldToServer();
   }
+  annotateIpoTransitions(rows);
   applyRsRating(rows, (t) => tech.get(t)?.rsRaw);   // zzz984 — RS Rating ranked over the whole US snapshot
   applyTraderSetups(rows, (t) => tech.get(t));   // zzz1020 — CANSLIM points + episodic pivot near the results date
   applyRsLine(rows as any[], (t) => tech.get(t));   // zzz1310e — RS line vs the index + past RS scores (rs-line.ts)

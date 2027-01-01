@@ -1,4 +1,5 @@
 'use client';
+import { useSince } from './useSince';
 // zzz1363 — the new Home: one morning page that answers "what needs me today?" in plain English.
 //   1. Market: India + USA regime, open / closed, breadth, VIX
 //   2. Your book today: value, today's P&L, total gain, biggest moves (India ₹ and USA $ kept apart)
@@ -459,17 +460,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const catExtHidden = useMemo(() => catPool.filter((r) => extOf(r)).length, [catPool, tech]);   // eslint-disable-line react-hooks/exhaustive-deps
   const catalysts = useMemo(() => pickDiverseCatalysts(showExt ? catPool : catPool.filter((r) => !extOf(r)), 8, 2), [catPool, tech, showExt]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the share's move since the catalyst's day (free daily prices, same source as Transformational Gainers "Since added")
-  const [since, setSince] = useState<Record<string, any>>({});
-  const sinceKeys = useMemo(() => catalysts.filter((r) => r.cat.ev.date).map((r) => `${r.market}:${r.ticker}:${String(r.cat.ev.date).slice(0, 10)}`), [catalysts]);
-  useEffect(() => {
-    const want = sinceKeys.filter((k) => !(k in since));
-    if (!want.length) return;
-    let alive = true;
-    fetch('/api/v1/transformational/since', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: want }), signal: AbortSignal.timeout(30_000) })
-      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => { if (alive) setSince((p) => { const n = { ...p }; for (const k of want) n[k] = j?.moves?.[k] ?? null; return n; }); });
-    return () => { alive = false; };
-  }, [sinceKeys]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const since = useSince(catalysts.filter(r => r.cat.ev.date).map(r =>
+    `${r.market}:${r.ticker}:${String(r.cat.ev.date).slice(0, 10)}`));
   const intelAgeH = intel?.at && now ? (now.getTime() - Date.parse(intel.at)) / 3_600_000 : null;
   const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))

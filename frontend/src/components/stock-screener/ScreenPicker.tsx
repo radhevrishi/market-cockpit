@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Screen } from '@/lib/screener/filters';
 import { otherMarketScreenCount, pickerGroups, readFavScreens, toggleFav, writeFavScreens } from '@/lib/screener/screen-picker';
+import { IPO_LABEL, IPO_SCREEN } from '@/lib/screener/ipo-winner-route';
 import { listKeys, usePopover } from './screener-ui';
 
 export default function ScreenPicker({ screens, builtInIds, currentId, currentName, currentMarket, dirty, onPick, hidden = [], onRemove, onRestore, onSwitchMarket }: {
@@ -26,6 +27,8 @@ export default function ScreenPicker({ screens, builtInIds, currentId, currentNa
   const listRef = useRef<HTMLDivElement | null>(null);
   const star = (id: string) => setFavs((cur) => { const next = toggleFav(cur, id); writeFavScreens(next); return next; });
   const pick = (id: string) => { setOpen(false); setQ(''); onPick(id); };
+  const showWinners = !q.trim() || q.trim().toLowerCase().split(/\s+/).every(word =>
+    (IPO_LABEL.toLowerCase() + ' reclaims ' + mkName(currentMarket).toLowerCase()).includes(word));
   const total = groups.reduce((n, g) => n + g.screens.length, 0);
   return (
     <div ref={ref} style={{ position: 'relative' }}>
@@ -43,9 +46,13 @@ export default function ScreenPicker({ screens, builtInIds, currentId, currentNa
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.querySelector<HTMLElement>('.mcss-item')?.focus(); }
-              if (e.key === 'Enter') { const first = groups[0]?.screens[0]; if (first) pick(first.id); }
+              if (e.key === 'Enter') { const first = groups[0]?.screens[0]; if (showWinners && q.trim()) pick(IPO_SCREEN); else if (first) pick(first.id); }
             }} />
           <div ref={listRef} role="listbox" aria-label="Screens" onKeyDown={(e) => listKeys(e)} style={{ marginTop: 4 }}>
+            {showWinners && <button type="button" className="mcss-item" role="option" aria-selected={false}
+              data-ipo-winners={IPO_SCREEN} onClick={() => pick(IPO_SCREEN)}>
+              <span className="mcss-mk">{currentMarket}</span>{IPO_LABEL}<span className="end">↗</span>
+            </button>}
             {groups.map((g) => (
               <div key={g.id} role="group" aria-label={g.label}>
                 <div className="mcss-grp" title={g.hint} data-family={g.id}>{g.label} <span style={{ fontWeight: 400 }}>· {g.screens.length}</span></div>
@@ -68,7 +75,7 @@ export default function ScreenPicker({ screens, builtInIds, currentId, currentNa
                 ))}
               </div>
             ))}
-            {!total ? <div className="mcss-dim" style={{ padding: 10 }}>{q ? <>No {mkName(currentMarket)} screen matches “{q}”.</> : <>No {mkName(currentMarket)} screens yet.</>}</div> : null}
+            {!total && !showWinners ? <div className="mcss-dim" style={{ padding: 10 }}>{q ? <>No {mkName(currentMarket)} screen matches “{q}”.</> : <>No {mkName(currentMarket)} screens yet.</>}</div> : null}
             {hiddenScreens.length && onRestore ? (
               <div role="group" aria-label="Hidden screens" style={{ borderTop: '1px solid var(--mc-border, rgba(127,127,127,.25))', marginTop: 4, paddingTop: 4 }}>
                 <button type="button" className="mcss-item" aria-expanded={showHidden} data-hidden-toggle onClick={() => setShowHidden((v) => !v)}>

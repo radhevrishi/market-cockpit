@@ -1,7 +1,9 @@
+import { earlierTrading } from './ipo-listing-review';
 import { addDays, isTradingDay, lastCompletedSession, marketDate, prevTradingDay } from '../exchange-calendar';
 import type { ScreenMarket, ScreenRow } from './types';
 
 export type IpoCrossEvidence = {
+  transition?: {kind:'shell'|'control'|'combination';date:string;filed:string;url:string};
   anchor: string;
   anchorSource?: 'Nasdaq IPO calendar' | 'Stock Analysis IPO date';
   anchorDeal?: string;
@@ -21,7 +23,8 @@ export type IpoCrossReading = {
   session: string;
   state: 'checked' | 'noAnchor' | 'incomplete';
   hit?: IpoCrossEvidence;
-  reason?: 'listing' | 'truncated' | 'basis' | 'gap' | 'volume' | 'bar' | 'latest';
+  priorReclaim?: string;
+  reason?: 'earlier' | 'listing' | 'truncated' | 'basis' | 'gap' | 'volume' | 'bar' | 'latest';
 };
 export type IpoCrossHit = IpoCrossEvidence & {
   t: string;
@@ -32,7 +35,7 @@ export type IpoCrossHit = IpoCrossEvidence & {
 
 // Exceptional sessions with dated exchange equity files, outside the regular
 // calendar used by weekly indicators. Do not infer a session from a weekend quote.
-export const NSE_IPO_SPECIAL = ['2026-11-08'] as const;
+export const NSE_IPO_SPECIAL = ['2023-11-12', '2024-01-20', '2024-03-02', '2024-05-18', '2025-02-01', '2026-02-01', '2026-11-08'] as const;
 export function previousIpoSession(market: ScreenMarket, day: string) {
   const prior = prevTradingDay(market, day);
   return market === 'IN' ? NSE_IPO_SPECIAL.reduce<string>((p,d) => d > p && d < day ? d : p, prior) : prior;
@@ -63,7 +66,7 @@ function validHit(h: IpoCrossEvidence, market: ScreenMarket, from: string, sessi
 
 /** Only the supplied Command Center rows can match. Never promote stale, partial or conflicting evidence to a signal. */
 export function ipoCrossScan(
-  rows: readonly Pick<ScreenRow, 't' | 'ipoCross' | 'pxConflict'>[],
+  rows: readonly Pick<ScreenRow, 't' | 'ipoCross' | 'pxConflict' | 'ipoD'>[],
   market: ScreenMarket,
   now = new Date(),
   audit?: Map<string,string>,
@@ -74,25 +77,41 @@ export function ipoCrossScan(
   const today = marketDate(market, now);
   const from = ipoWindowStart(today);
   const storedFrom = ipoWindowStart(session);
+  const transitions = new Map<string, NonNullable<IpoCrossEvidence['transition']>>();
+  const excludedDates = new Map<string,string>();
   const matched: IpoCrossHit[] = [];
   let checked = 0, pending = 0, stale = 0, noAnchor = 0, incomplete = 0;
   const seen = new Set<string>();
-  for (const { t, ipoCross: r, pxConflict } of rows) {
+  for (const { t, ipoCross: r, pxConflict, ipoD } of rows) {
     if (!t || seen.has(t)) continue;
     seen.add(t);
     if (!r) { audit?.set(t, 'Pending scan'); pending++; continue; }
     if (r.session !== session) { audit?.set(t, 'Stale history'); stale++; continue; }
+    if (market==='IN' && (r.reason==='earlier' || earlierTrading(t,r.hit?.anchor,ipoD))) {
+      audit?.set(t,'Earlier trading · listing history unresolved'); noAnchor++; continue;
+    }
+    const change=r.hit?.transition;
+    if (market==='US' && change && r.hit && change.date>r.hit.anchor && change.filed<=session) {
+      if (audit) transitions.set(t,change);
+      if (change.kind!=='control') {
+        audit?.set(t,'Predecessor history · '+change.date); noAnchor++; continue;
+      }
+    }
     if (r.state === 'noAnchor') { audit?.set(t, r.reason === 'truncated' ? 'Missing listing history' : 'Unverified listing date'); noAnchor++; continue; }
     const h = r.hit;
     if (pxConflict || r.state !== 'checked' || (h && !validHit(h, market, storedFrom, session))) { audit?.set(t, pxConflict ? 'Conflicting prices' : ({ basis:'Incompatible prices or volume', gap:'Missing sessions', volume:'Unverified turnover', latest:'No usable latest close', bar:'Invalid daily bar' } as Record<string,string>)[r.reason ?? ''] ?? 'Incomplete evidence'); incomplete++; continue; }
     checked++;
+    if (audit) {
+      const day = h?.day ?? r.priorReclaim;
+      if (day && day < from && dateOnly(day)) excludedDates.set(t, day);
+    }
     audit?.set(t,!h ? 'No recent cross' : h.day < from ? 'Expired cross' : h.lastClose <= h.lastVwap ? 'Back at or below VWAP' : 'Active reclaim');
     if (!h || h.day < from || h.lastClose <= h.lastVwap) continue;
     const ageDays = (Date.parse(today) - Date.parse(h.day)) / 86_400_000;
     matched.push({ ...h, t, session, ageDays, pct: (h.lastClose / h.lastVwap - 1) * 100 });
   }
   matched.sort((a, b) => b.day.localeCompare(a.day) || b.pct - a.pct || a.t.localeCompare(b.t));
-  return { session, from, total: seen.size, checked, pending, stale, noAnchor, incomplete, matched };
+  return { session, from, total: seen.size, checked, pending, stale, noAnchor, incomplete, matched, excludedDates, transitions };
 }
 
 export function ipoCoverageNote(rows: readonly ScreenRow[], market: ScreenMarket) {

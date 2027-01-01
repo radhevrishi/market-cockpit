@@ -53,7 +53,7 @@ export async function factsFor(m: Mk, tickers: readonly string[], now = new Date
     read('business changes', 15_000, async () => {
       const [{ loadReviewed }, { chanceOf }] = await Promise.all([import('./transformational/reviewed'), import('./transformational/core')]);
       const by = new Map<string, { s: number; e: NonNullable<ThesisFacts['event']> }>();
-      for (const x of await loadReviewed(60, m)) { const t = x.ticker.toUpperCase(); const head = want.has(t) && !x.needsCheck ? businessNews(x.headline) : null; if (!head) continue; const s = chanceOf(x).score; if (s >= 50 && (by.get(t)?.s ?? 0) < s) by.set(t, { s, e: { d: (x.eventDate || x.sessionDate).slice(0, 10), head, url: x.sourceUrl ?? null } }); }
+      for (const x of await loadReviewed(60, m, want)) { const t = x.ticker.toUpperCase(); const head = want.has(t) && !x.needsCheck ? businessNews(x.headline) : null; if (!head) continue; const s = chanceOf(x).score; if (s >= 50 && (by.get(t)?.s ?? 0) < s) by.set(t, { s, e: { d: (x.eventDate || x.sessionDate).slice(0, 10), head, url: x.sourceUrl ?? null } }); }
       return by;
     }),
   ]);

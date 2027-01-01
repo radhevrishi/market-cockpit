@@ -55,13 +55,22 @@ export async function saveItems(itemsIn: TgItem[]): Promise<number> {
 }
 
 /** Items whose first session is within `days` (both markets unless one is named). */
-export async function loadItems(days = 60, market?: TgMarket): Promise<TgItem[]> {
+export async function loadItems(days = 60, market?: TgMarket, tickers?: ReadonlySet<string>): Promise<TgItem[]> {
+  if (tickers?.size === 0) return [];
+  const wanted = tickers && new Set([...tickers].map(t => t.toUpperCase()));
   const since = cutoff(days + 1);
   if (await db()) {
     const { dbQuery } = await import('../db');
+    // Keep the board's existing date/score window, then send only the portfolio's
+    // events to Node. Filtering before LIMIT could introduce older events.
+    const params = market ? [since, market] : [since];
+    const recent = `FROM transformational_event WHERE session_date >= $1 ${market ? 'AND market = $2' : ''} ORDER BY session_date DESC, mb_score DESC LIMIT 3000`;
     const rows = await dbQuery<{ data: any; ai: any }>(
-      `SELECT data, ai FROM transformational_event WHERE session_date >= $1 ${market ? 'AND market = $2' : ''} ORDER BY session_date DESC, mb_score DESC LIMIT 3000`,
-      market ? [since, market] : [since],
+      wanted
+        ? `SELECT data, ai FROM (SELECT data, ai, ticker, session_date, mb_score ${recent}) recent
+           WHERE UPPER(ticker) = ANY($${params.length + 1}::text[]) ORDER BY session_date DESC, mb_score DESC`
+        : `SELECT data, ai ${recent}`,
+      wanted ? [...params, [...wanted]] : params,
     );
     const { namesOtherCompany } = await import('../filing-leak');
     return rows.map((r) => ({ ...(r.data as TgItem), ai: r.ai ?? null })).filter((x) => ![x.headline, x.quote, x.whatChanged].some((t) => namesOtherCompany(t, x.company, x.ticker)));
@@ -69,7 +78,7 @@ export async function loadItems(days = 60, market?: TgMarket): Promise<TgItem[]>
   const { kvGet } = await import('../kv');
   const ms: TgMarket[] = market ? [market] : ['IN', 'US'];
   const out: TgItem[] = [];
-  for (const m of ms) out.push(...(((await kvGet<TgItem[]>(KV_KEY(m)).catch(() => null)) || []).filter((x) => x.sessionDate >= since)));
+  for (const m of ms) out.push(...(((await kvGet<TgItem[]>(KV_KEY(m)).catch(() => null)) || []).filter((x) => x.sessionDate >= since && (!wanted || wanted.has(x.ticker.toUpperCase())))));
   return out;
 }
 

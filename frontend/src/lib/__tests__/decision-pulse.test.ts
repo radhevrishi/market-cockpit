@@ -54,3 +54,7 @@ test('sector ranks require ten observations and IPO reclaims do not require EMA'
   assert.equal(p.active, 1);
   assert.equal(decisionPulse(rows, 'US', null, new Date('2026-06-16T22:00Z')).observed, 0);
 });
+test('India uses the Command Center sector classification when raw sector is empty',()=>{
+  const rows=Array.from({length:10},(_,i)=>row('Stock'+i,{sec:null,tvSec:'Finance',scanPx:i<7?101:99}));
+  assert.deepEqual(decisionPulse(rows,'IN',null,now).leading,{name:'Finance',observed:10,above:7});
+});
