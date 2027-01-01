@@ -23,6 +23,7 @@ export interface ScreenRow {
   avgVol10: number | null;   // 10-day average volume (shares)
   mc: number | null;         // market cap
   sma50: number | null; sma200: number | null;
+  fundBasis?: 'consolidated' | 'standalone'; // India, inferred figures must stay on the same reporting basis
   revQYoY: number | null;    // revenue growth, latest quarter vs the same quarter a year ago
   revAYoY: number | null;    // revenue growth, latest full year
   gpQYoY: number | null;     // gross profit growth, quarterly YoY

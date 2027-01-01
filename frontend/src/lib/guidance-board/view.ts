@@ -105,9 +105,11 @@ export function targetText(c:GbChange,previous=false){
 }
 export function scoreGap(r:GbRow){
   if(!currentRaise(r)||isNum(upgradeScore(r)))return null;
-  if(r.research?.reason)return r.research.reason;
-  const n=r.research?.known;
-  return isNum(n)&&n<50?n+' of 100 points covered · 50 required':'Insufficient evidence to score';
+  const a=r.research,n=a?.known;
+  if(a?.reason&&a.reason!=='Less than half of the score has evidence.')return a.reason;
+  if(!isNum(n)||n>=50)return 'Insufficient evidence to score';
+  const gaps=(a?.parts??[]).filter(p=>p.points==null).sort((a,b)=>b.max-a.max).slice(0,2);
+  return n+' of 100 points covered · 50 required'+(gaps.length?' · Missing '+gaps.map(p=>p.name.toLowerCase()).join(' and '):'');
 }
 export const evidenceLabels={
   first:'First targets',repeated:'Repeated',cut:'Cuts',mixed:'Mixed revisions',

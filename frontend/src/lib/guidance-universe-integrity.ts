@@ -202,13 +202,24 @@ export function textSaysGuidanceRaised(text: string): boolean {
 // ═══ versions, revision vs prior guidance, history chain ═════════════════════════════════════════
 export interface GuVersionIn { date: string | null; low: number | null; high: number | null; absLow: number | null; absHigh: number | null; unit: string | null; source: string; display: string }
 const midOf = (a: number | null, b: number | null): number | null => (a == null ? null : b == null ? a : (a + b) / 2);
-const dir = (pct: number): 'RAISED' | 'LOWERED' | 'MAINTAINED' => (pct > 0.5 ? 'RAISED' : pct < -0.5 ? 'LOWERED' : 'MAINTAINED');
+const dir = (pct: number): 'RAISED' | 'LOWERED' | 'MAINTAINED' => (pct > 1e-8 ? 'RAISED' : pct < -1e-8 ? 'LOWERED' : 'MAINTAINED');
 /** The change from the previous version to the current one. Same-kind numbers only: amounts vs amounts (percent change), % vs % (percentage points). Otherwise null. */
 export function compareVersions(prev: GuVersionIn, cur: GuVersionIn): { kind: 'ABSOLUTE' | 'PERCENT_POINTS'; changeLowPct: number | null; changeMidPct: number | null; changeHighPct: number | null; changePp: number | null; direction: 'RAISED' | 'LOWERED' | 'MAINTAINED' } | null {
-  if (prev.absLow != null && cur.absLow != null && prev.absLow > 0 && sameMoneyBasis(prev.unit, cur.unit).ok) {
+  // A dated record carries both the amount and its implied growth. The latter
+  // cannot turn a differently denominated target into a comparable revision.
+  if(prev.date && cur.date && prev.date>=cur.date)return null;
+  const bound=/(?:%\s*\+|≥|≤|\bat least\b|\bup to\b|\bmore than\b)/i;
+  if(bound.test(prev.display)||bound.test(cur.display))return null;
+  if(prev.absLow!=null || cur.absLow!=null){
+    if(prev.absLow==null||cur.absLow==null||prev.absLow<=0||!sameMoneyBasis(prev.unit,cur.unit).ok)return null;
     const pl = prev.absLow, ph = prev.absHigh ?? prev.absLow, cl = cur.absLow, ch = cur.absHigh ?? cur.absLow;
+    if(ph<pl||ch<cl||(cl-pl)*(ch-ph)<0)return null;
     const mid = ((cl + ch) / 2 / ((pl + ph) / 2) - 1) * 100;
     return { kind: 'ABSOLUTE', changeLowPct: (cl / pl - 1) * 100, changeMidPct: mid, changeHighPct: (ch / ph - 1) * 100, changePp: null, direction: dir(mid) };
+  }
+  if(prev.low!=null&&cur.low!=null){
+    const ph=prev.high??prev.low,ch=cur.high??cur.low;
+    if(ph<prev.low||ch<cur.low||(cur.low-prev.low)*(ch-ph)<0)return null;
   }
   const pm = midOf(prev.low, prev.high), cm = midOf(cur.low, cur.high);
   if (pm != null && cm != null) { const pp = cm - pm; return { kind: 'PERCENT_POINTS', changeLowPct: null, changeMidPct: null, changeHighPct: null, changePp: pp, direction: dir(pp) }; }
@@ -238,9 +249,10 @@ export function revisionVsPriorOf(prev: GuVersionIn | null, cur: GuVersionIn): G
   const c = compareVersions(prev, cur); if (!c) return null;
   const pa = amtOf(prev), ca = amtOf(cur);
   const word = c.direction === 'RAISED' ? 'raised' : c.direction === 'LOWERED' ? 'lowered' : 'unchanged';
+  const signed=(n:number)=>Math.abs(n)>=1?sg(n,0):(n<0?'-':'+')+Number(Math.abs(n).toFixed(2));
   const display = c.kind === 'ABSOLUTE'
-    ? `${word} ${sg(c.changeMidPct as number, 0)}% vs prior guidance (${pa} → ${ca}${prev.date ? `, prior dated ${prev.date}` : ''})`
-    : `${word} ${sg(c.changePp as number, 1)} pp vs prior guidance (${prev.display} → ${cur.display}${prev.date ? `, prior dated ${prev.date}` : ''})`;
+    ? `${word} ${signed(c.changeMidPct as number)}% vs prior guidance (${pa} → ${ca}${prev.date ? `, prior dated ${prev.date}` : ''})`
+    : `${word} ${Math.abs(c.changePp as number)<1?signed(c.changePp as number):sg(c.changePp as number, 1)} pp vs prior guidance (${prev.display} → ${cur.display}${prev.date ? `, prior dated ${prev.date}` : ''})`;
   return {
     basis: c.kind === 'ABSOLUTE' ? 'absolute_vs_prior_guidance' : 'percent_vs_prior_guidance', direction: c.direction, previous: snap(prev), current: snap(cur),
     previousValue: prev.absLow != null ? (prev.absHigh ?? prev.absLow) : null, previousValueLow: prev.absLow, currentLow: cur.absLow, currentHigh: cur.absHigh ?? cur.absLow,

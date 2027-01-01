@@ -15,7 +15,7 @@ const html='<meta charset=utf-8><style>body{margin:0;padding:12px;font:14px Aria
 const stamp='2027-01-01T12:00:00Z',priceCalls=[];
 const metric={ metric:'REVENUE',metricFamily:'REVENUE',sourceMetricLabel:null,display:'+60%',short:'+60%',compareValue:60,period:'FY27',periodNormalized:'FY27',verificationState:'VERIFIED',growthType:'EXPLICIT',guidanceType:'GROWTH_RATE',basisLabel:'stated by company',headlineBasis:'GROWTH_VS_PRIOR_YEAR',revisionVsPriorGuidance:null,sourceConflict:false};
 const companies=[['ONE','IN','First'],['TWO','IN','Second'],['ONE','US','Third'],['IPO','US','Fourth'],['NEW','IN','Fifth']];
-const annual=companies.map(([ticker,market,company])=>({id:company+'|a',rank:1,entityKey:company,company,ticker,market,cohort:'ANNUAL',trust:'verified',metrics:[metric],text:'Revenue +60%',headline:metric,sourceName:'NSE filings',sourceDate:'2026-12-25',sourceUrl:null}));
+const annual=companies.map(([ticker,market,company])=>({id:company+'|a',rank:1,entityKey:company,company,ticker,market,cohort:'ANNUAL',trust:'verified',metrics:[metric],text:'Revenue +60%',headline:metric,sourceName:'NSE filings',sourceDate:'2026-12-25',sourceUrl:'https://example.test/filing/'+ticker}));
 const records=annual.map(h=>({...h,metric:'REVENUE',display:'+60%',record:{...h,primary:metric,sources:[],others:[],verification:'VERIFIED'}}));
 const highGrowthGroups={threshold:30,cohorts:{ANNUAL:annual,MULTI_YEAR_CAGR:[],QUARTERLY:[]},trust:{},counts:{rows:5}};
 await p.route('**/*',async r=>{
@@ -36,6 +36,15 @@ await p.waitForTimeout(650);
 await browserPanel.locator('button').first().click();
 for(const x of [browserPanel,summary,focus]){const txt=await x.innerText();assert.match(txt,/First/);assert.match(txt,/Fourth/);assert.match(txt,/Fifth/);assert.doesNotMatch(txt,/Second|Third/);}
 assert.deepEqual(priceCalls.sort(),['IN','US']);
+await focus.getByText(/Why these companies/).click();
+await focus.getByRole('button',{name:/^India /}).click();
+await focus.getByRole('searchbox',{name:'Search Focus'}).fill('NEW');
+assert.equal(await focus.locator('tr[data-focus-symbol]').count(),1);
+assert.match(await focus.locator('[data-focus-coverage]').innerText(),/Score coverage · 1 compan/);
+assert.equal(await focus.locator('tr[data-focus-symbol="NEW"] a[href="https://example.test/filing/NEW"]').count(),1);
+await focus.getByRole('searchbox',{name:'Search Focus'}).clear();
+await focus.getByRole('button',{name:/^All \(/}).click();
+await focus.getByText(/Why these companies/).click();
 for(const name of ['History','Needs review','Claims awaiting verification','Active']){
   await browserPanel.getByRole('button',{name,exact:true}).click();
   await p.waitForTimeout(170);

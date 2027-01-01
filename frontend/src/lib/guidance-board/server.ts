@@ -12,6 +12,7 @@ import { withReviewedRates } from './filing-checks';
 import { marketDate } from '../exchange-calendar';
 import { readDeliveries } from './delivery-server';
 import type { GbDelivery } from './delivery';
+import { readUsObserved } from './us-observed';
 import { peerValues, researchFor } from './research';
 import { sameGuide } from './comparison';
 import { kvGet, kvMGet, kvSet, kvGetStrict, kvBackend, kvSetDurable } from '../kv';
@@ -52,7 +53,9 @@ export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[],
   const out = now.map((r) => {
     const o = by.get(r.id); if (!o || o.t!==r.t || o.m!==r.m || o.d!==r.d) return r;
     const ch = r.ch.map((c) => { const k = o.ch.find((x) => sameGuide(x,c) && !c.review && !x.review); return k?.est != null ? { ...c, est: k.est } : c; });
-    return { ...r, ch, first: o.first, initialPe:o.initialPe, beat: o.beat ?? r.beat, jv: o.jv, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
+    const keepJoin = r.m!=='US'||r.src.u===o.src.u;
+    return { ...r, ch, first: o.first, initialPe:o.initialPe, beat: keepJoin?o.beat ?? r.beat:r.beat,
+      jv:keepJoin?o.jv:undefined, ...(keepJoin&&o.usEvidence?{usEvidence:o.usEvidence}:{}), est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
   });
   const ids = new Set(now.map((r) => r.id));
   for (const r of old) if (!ids.has(r.id) && (r.d < from || !whole)) {
@@ -67,7 +70,9 @@ export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[],
   return out.filter((r) => daysBetween(r.d, today) <= KEEP_DAYS).sort((a, b) => b.d.localeCompare(a.d) || a.t.localeCompare(b.t));
 }
 
-const JOIN_V = 4;
+// Only US raises need the new observed-earnings evidence. Other records
+// retain their warm comparisons and do not trigger extra day reads.
+const joinVersion = (r:GbRecord) => r.m==='US'&&r.k==='RAISE'?5:4;
 const basisOf=(value:unknown)=>String(value??'').trim().toUpperCase().replace(/[- ]/g,'_').replace(/^(?:ADJUSTED|NON_GAAP)$/,'NON_GAAP').replace(/^(?:UNSTATED|REPORTED)$/,'');
 const FIG: Record<string, string[]> = { revenue: ['REVENUE'], eps: ['EPS', 'ADJ_EPS'], ebitda: ['EBITDA'], operating_income: ['EBIT'], net_income: ['NET_PROFIT'], free_cash_flow: ['FCF'] };
 const per = (p: unknown) => String(p ?? '').toUpperCase().replace(/\s+/g, ' ').replace(/FY(?:20)?(\d{2})\b/, 'FY$1').trim();
@@ -82,7 +87,8 @@ export function joinGraded(r: GbRecord, row: any): GbRecord {
       && basisOf(c.basis)===basisOf(x.basis) && isNum(x.est) && (c.m !== 'ADJ_EPS' || (basisOf(x.basis)==='NON_GAAP' && /^Adj/.test(c.name))) && (c.m !== 'EPS' || basisOf(x.basis)!=='NON_GAAP'));
     return f && DIV[c.u] ? { ...c, est: Math.round((f.est / DIV[c.u]) * 10_000) / 10_000 } : c;
   });
-  return { ...r, ch, jv: JOIN_V, beat: { eps: isNum(g.consensus_beat_abs) ? g.consensus_beat_abs : null, revPct: isNum(g.revenue_beat_pct) ? g.revenue_beat_pct : null, revM: isNum(row?.revenue_curr_musd) ? row.revenue_curr_musd : null } };
+  const usEvidence=readUsObserved(r,row);
+  return { ...r, ch, jv: joinVersion(r), ...(usEvidence?{usEvidence}:{}), beat: { eps: isNum(g.consensus_beat_abs) ? g.consensus_beat_abs : null, revPct: isNum(g.revenue_beat_pct) ? g.revenue_beat_pct : null, revM: isNum(row?.revenue_curr_musd) ? row.revenue_curr_musd : null } };
 }
 /** Next year's EPS estimate now against the one before the announcement. The starting value is kept once seen; the fiscal year too. */
 export function readEstimate(rows: readonly EstimateTrendRow[], date: string, now: Date, old: GbEst | null | undefined): GbEst | null {
@@ -212,15 +218,15 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
 
   // the results of the day (USA): only for statements that do not have them yet
   if (m === 'US') {
-    const want = new Set<string>(); for (const r of recs) if (r.jv !== JOIN_V && daysBetween(r.d, today) <= 125) for (let k = -1; k <= 3; k++) want.add(new Date(Date.parse(r.d) + k * DAY).toISOString().slice(0, 10));
-    const days = [...want].filter((d) => d <= today && ![0, 6].includes(new Date(d).getUTCDay())).sort().reverse(), by = new Map<string, Array<{ d: string; row: any }>>(), need = new Set(recs.filter((r) => r.jv !== JOIN_V).map((r) => r.t));
+    const want = new Set<string>(); for (const r of recs) if (r.jv !== joinVersion(r) && daysBetween(r.d, today) <= 125) for (let k = -1; k <= 3; k++) want.add(new Date(Date.parse(r.d) + k * DAY).toISOString().slice(0, 10));
+    const days = [...want].filter((d) => d <= today && ![0, 6].includes(new Date(d).getUTCDay())).sort().reverse(), by = new Map<string, Array<{ d: string; row: any }>>(), need = new Set(recs.filter((r) => r.jv !== joinVersion(r)).map((r) => r.t));
     for (let i = 0; i < days.length && Date.now() < t0 + budgetMs / 3; i += 10) {
       const s = await loadUsSessions(days.slice(i, i + 10), [US_ENGINE_VERSION, ...US_ENGINE_PREVIOUS_VERSIONS.slice(0, 2)], kvMGet, 5, { concurrency: 2, budgetMs: 20_000 });
       for (const x of s.rows) for (const tier of Object.values(x.payload.by_tier as Record<string, any[]>)) for (const row of tier || []) { const t = String(row?.ticker || '').toUpperCase(); if (need.has(t)) by.set(t, [...(by.get(t) || []), { d: x.date, row }]); }
       await yieldToServer();
     }
     for(const entries of by.values())for(const entry of entries)usPrints.push(entry.row);
-    recs = recs.map((r) => { if (r.jv === JOIN_V) return r; const c = (by.get(r.t) || []).filter((x) => daysBetween(r.d, x.d) >= -1 && daysBetween(r.d, x.d) <= 3).sort((a, b) => Math.abs(daysBetween(r.d, a.d)) - Math.abs(daysBetween(r.d, b.d)))[0]; return c ? joinGraded(r, c.row) : r; });
+    recs = recs.map((r) => { if (r.jv === joinVersion(r)) return r; const c = (by.get(r.t) || []).filter((x) => daysBetween(r.d, x.d) >= -1 && daysBetween(r.d, x.d) <= 3).sort((a, b) => Math.abs(daysBetween(r.d, a.d)) - Math.abs(daysBetween(r.d, b.d)))[0]; return c ? joinGraded(r, c.row) : r; });
   }
 
   // prices: once per finished session and company

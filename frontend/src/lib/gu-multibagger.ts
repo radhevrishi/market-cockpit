@@ -141,7 +141,7 @@ export function figurePatterns(f: SkyFacts | null): string[] {
 const FAMILY: Record<string, string> = { margin: 'margin-mix', mix: 'margin-mix', capacity: 'capacity-util', utilisation: 'capacity-util' };
 
 export function validationChecks(i: MbInput): MbValidation[] {
-  const f = i.facts, g = i.row;
+  const f = i.facts;
   const out: MbValidation[] = [];
   const rev = f && fin(f.salesYoyQ) ? { v: f.salesYoyQ, w: 'latest quarter' } : f && fin(f.salesGrowthFy) ? { v: f.salesGrowthFy, w: 'last full year' } : null;
   out.push(!rev ? { key: 'revenue', label: 'Revenue growth', result: 'UNKNOWN', text: 'no figure' }
@@ -158,15 +158,15 @@ export function validationChecks(i: MbInput): MbValidation[] {
   } else out.push({ key: 'cash', label: 'Cash conversion', result: 'UNKNOWN', text: 'no figure' });
   if (f && fin(f.roce)) out.push({ key: 'roic', label: 'Return on capital', result: f.roce >= 18 ? 'PASS' : f.roce >= 12 ? 'PARTIAL' : 'FAIL', text: `ROCE ${Math.round(f.roce)}% (level; the prior year is not in these figures)` });
   else out.push({ key: 'roic', label: 'Return on capital', result: 'UNKNOWN', text: 'no figure' });
-  const pe = f && fin(f.pe) && f.pe > 0 ? f.pe : null, gp = fin(g.growthPct) && g.growthPct > 0 ? g.growthPct : null;
-  const peg = fin(i.decision?.peg) ? i.decision!.peg! : pe && gp ? pe / gp : null;
+  const pe = f && fin(f.pe) && f.pe > 0 ? f.pe : null;
+  const peg = fin(i.decision?.peg) ? i.decision!.peg! : null;
   const up = fin(i.fvUpsidePct) ? i.fvUpsidePct : null;
-  if (peg == null && up == null) out.push({ key: 'valuation', label: 'Valuation', result: 'UNKNOWN', text: pe == null ? 'no P/E (loss-making or not known)' : 'no growth to compare the P/E with' });
+  const peer = f && fin(f.peer?.gapPct) ? f.peer!.gapPct : null;
+  if (peg == null && up == null && peer == null) out.push({ key: 'valuation', label: 'Valuation', result: 'UNKNOWN', text: pe == null ? 'no P/E (loss-making or not known)' : 'no verified EPS growth or fair value' });
   else {
-    // zzz1430: with a price against comparable companies, that decides; P/E ÷ growth only when there is none
-    const peer = f && fin(f.peer?.gapPct) ? f.peer!.gapPct : null;
+    // zzz1430: with a price against comparable companies, that decides; P/E ÷ verified EPS growth only when there is none
     const good = peer != null ? peer >= 15 : (peg != null && peg <= 1.2) || (up != null && up >= 20), bad = peer != null ? peer <= -45 : (peg != null && peg > 2.5) || (pe != null && pe > 100) || (up != null && up < -20);
-    out.push({ key: 'valuation', label: 'Valuation', result: bad ? 'FAIL' : good ? 'PASS' : 'PARTIAL', text: [pe != null ? `P/E ${Math.round(pe)}` : null, peg != null ? `÷ guided growth = ${peg.toFixed(1)}` : null, up != null ? `fair value ${pct(up)}` : null].filter(Boolean).join(' · ') });
+    out.push({ key: 'valuation', label: 'Valuation', result: bad ? 'FAIL' : good ? 'PASS' : 'PARTIAL', text: [peer != null ? `Peer gap ${pct(peer)}` : null, pe != null ? `P/E ${Math.round(pe)}` : null, peg != null ? `÷ guided EPS growth = ${peg.toFixed(1)}` : null, up != null ? `fair value ${pct(up)}` : null].filter(Boolean).join(' · ') });
   }
   return out;
 }

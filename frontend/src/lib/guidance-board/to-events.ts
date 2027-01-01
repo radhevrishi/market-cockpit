@@ -14,8 +14,8 @@ export function boardEvent(r:GbRow):GuidanceEvent {
     guidance_event_id:r.id,market:r.m,ticker:r.t,company:r.n,announcement_date:r.d,verification:'VERIFIED',
     taxonomy:r.k==='RAISE'?'formal_upgrade':'downgrade',classification:r.k==='RAISE'?'RAISE':'DOWNGRADE',
     primarySourceUrl:r.src?.u,whyNowDriver:r.why,
-    changes:r.ch.filter(c=>!c.review&&!!c.b&&c.m!=='OTHER').map(c=>({
-      metric:c.m,before:c.b?point(c.b,c,c.priorQuote):null,after:point(c.a,c,c.quote),
+    changes:r.ch.filter(c=>!c.review&&!!c.b&&(c.m!=='OTHER'||!!c.name&&c.name!=='Other measure')).map(c=>({
+      metric:c.m,boardMetric:c.name,before:c.b?point(c.b,c,c.priorQuote):null,after:point(c.a,c,c.quote),
       direction:!moved(c)?'FLAT':c.d!>0?'UP':'DOWN',absoluteChange:c.absolute??null,
       percentageChange:c.pct?null:c.d,percentagePointChange:c.pct?c.d:null,
       part:c.scope==='segment'||c.scope==='standalone'||PART.test(c.quote||(r.text??[]).join(' ')),
@@ -24,7 +24,7 @@ export function boardEvent(r:GbRow):GuidanceEvent {
 }
 export function focusEvents(rows:readonly GbRow[],window:readonly GuidanceEvent[]):GuidanceEvent[]{
   const ids=new Set(rows.map(r=>r.id)),day=new Set(rows.map(r=>r.m+':'+r.t+':'+r.d));
-  const board=rows.filter(r=>(r.k==='RAISE'||r.k==='CUT')&&!r.newer&&!r.research?.expired&&r.ch.some(c=>c.m!=='OTHER')).map(boardEvent);
+  const board=rows.filter(r=>(r.k==='RAISE'||r.k==='CUT')&&!r.newer&&!r.research?.expired&&r.ch.some(c=>c.m!=='OTHER'||!!c.name&&c.name!=='Other measure')).map(boardEvent);
   const added=window.filter(e=>{
     if(ids.has(e.guidance_event_id)||day.has(e.market+':'+String(e.ticker||'').toUpperCase()+':'+e.announcement_date?.slice(0,10)))return false;
     if(!e.classification)return true; // legacy events have no board representation

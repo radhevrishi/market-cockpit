@@ -99,6 +99,8 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
         {reason&&<div>{reason}</div>}
         {r.k==='RAISE'&&!r.newer&&!a.expired&&<>
           <div style={small}>{a.confidence} confidence · {a.known} of 100 points covered. Unmeasured factors earn no points. Compare similar coverage.</div>
+          {r.usEvidence&&/^https:\/\/(?:www\.)?sec\.gov\/Archives\//i.test(r.usEvidence.url)&&
+            <a style={{color:R.cyan}} href={r.usEvidence.url} target="_blank" rel="noreferrer">Reported quarter ending {r.usEvidence.end} · SEC filing ↗</a>}
           {a.parts.map(v=><div key={v.name} style={line}>
             <div style={{display:'grid',gridTemplateColumns:'95px 1fr 57px',alignItems:'center',gap:10}}>
               <b>{v.name}</b>

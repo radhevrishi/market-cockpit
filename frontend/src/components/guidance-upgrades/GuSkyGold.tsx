@@ -25,6 +25,10 @@ export function useSkyGoldFacts(keys: string[], names?: Record<string, string>):
   const [failed, setFailed] = useState(false);
   const asked = useRef<Set<string>>(new Set());
   const done = useRef<Set<string>>(new Set());
+  // One deferred retry per quote-only company, after the source's five-minute
+  // negative cache expires. Preserve the quote throughout the retry.
+  const revisited = useRef(new Set<string>());
+  const incomplete=keys.filter(k=>facts[k]?.quoteOnly).sort().join(',');
   // zzz1165 — a failed fetch (the server restarting after a deploy) is asked again on its own: 20 s, 60 s, then every 3 minutes
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -32,6 +36,19 @@ export function useSkyGoldFacts(keys: string[], names?: Record<string, string>):
     const t = setTimeout(() => setRetry((n) => n + 1), retry === 0 ? 20_000 : retry === 1 ? 60_000 : 180_000);
     return () => clearTimeout(t);
   }, [failed, retry]);
+  useEffect(()=>{
+    if(loading||!incomplete)return;
+    const pending=incomplete.split(',').filter(k=>!revisited.current.has(k));
+    if(!pending.length)return;
+    const timer=setTimeout(()=>{
+      for(const k of pending){
+        revisited.current.add(k);
+        asked.current.delete(k);done.current.delete(k);
+      }
+      setRetry(n=>n+1);
+    },310_000);
+    return ()=>clearTimeout(timer);
+  },[loading,incomplete]);
   const sig = keys.slice().sort().join(',') + `#${retry}`;
   useEffect(() => {
     const askedSet = asked.current, doneSet = done.current;
@@ -48,7 +65,11 @@ export function useSkyGoldFacts(keys: string[], names?: Record<string, string>):
       const pend: string[] = Array.isArray(j.pending) ? j.pending : [];
       if (!stop) setFacts((p) => {
         const n = { ...p };
-        for (const k of want) if (!pend.includes(k)) n[k] = (j.facts?.[k] ?? null) as SkyFacts | null;
+        for(const k of want){
+          const incoming:SkyFacts|null=j.facts?.[k]??null;
+          if(incoming?.quoteOnly && n[k] && !n[k]?.quoteOnly)continue;
+          if(incoming || (!pend.includes(k)&&!n[k]?.quoteOnly))n[k]=incoming;
+        }
         return n;
       });
       if (!stop) want.forEach((k) => { if (!pend.includes(k)) done.current.add(k); });
@@ -75,7 +96,7 @@ export function useSkyGoldFacts(keys: string[], names?: Record<string, string>):
   }, [sig]);
   const retryFigures = (key: string) => {
     asked.current.delete(key); done.current.delete(key);
-    setFacts((p) => { const next = { ...p }; delete next[key]; return next; });
+    setFacts((p) => { if(p[key]?.quoteOnly)return p; const next = { ...p }; delete next[key]; return next; });
     setRetry((n) => n + 1);
   };
   return { facts, caps, loading, failed, retryFigures };
@@ -90,9 +111,9 @@ export function SkyScoreCell({ s, waiting, open, onToggle, td }: { s: SkyScore |
     <td data-c="sky" style={td}>
       <button type="button" onClick={onToggle} aria-expanded={open} title={tip} style={{ all: 'unset', cursor: 'pointer', display: 'grid', gap: 2 }}>
         {s.score == null
-          ? <span style={{ fontSize: 12, fontWeight: 700, color: R.grey, whiteSpace: 'nowrap' }}>not enough data</span>
+          ? <span style={{ fontSize: 12, fontWeight: 700, color: R.grey, whiteSpace: 'nowrap' }}>{s.mustKnown}/{s.mustTotal} checked</span>
           : <span style={{ whiteSpace: 'nowrap' }}><b style={{ fontSize: 16, color: col }}>{s.score}</b> <b style={{ fontSize: 11.5, color: col }}>{s.band}</b></span>}
-        <span style={{ fontSize: 11, color: R.dim, whiteSpace: 'nowrap' }}>{s.mustMet} of {s.mustTotal} main{s.flags.length ? ` · ${s.flags.length} flag${s.flags.length === 1 ? '' : 's'}` : ''} {open ? '▴' : '▾'}</span>
+        <span style={{ fontSize: 11, color: R.dim, whiteSpace: 'nowrap' }}>{s.mustMet} of {s.mustTotal} passed{s.flags.length ? ` · ${s.flags.length} flag${s.flags.length === 1 ? '' : 's'}` : ''} {open ? '▴' : '▾'}</span>
       </button>
     </td>
   );
@@ -114,6 +135,7 @@ export function SkyBreakdownRow({ s, facts, cols }: { s: SkyScore; facts: SkyFac
           {s.score == null ? <b>Not enough data for a score</b> : <><b style={{ color: s.band ? SKY_BAND_COLOR[s.band] : R.grey }}>{s.score} {s.band}</b> — {s.band ? BAND_WORDS[s.band] : ''}</>}
           {s.capNote ? <span style={{ color: R.dim }}> · {s.capNote}</span> : null}
         </div>
+        {facts?.stalePeriod && <div style={{ fontSize: 12, color: R.amber }}>Issuer table stale ({facts.stalePeriod}). The score uses only the available {facts.period} snapshot and guidance. Full statements pending.</div>}
         <div><b style={{ fontSize: 12 }}>Main checks (each one missed holds the score down)</b><ul style={box}>{s.checks.filter((c) => c.kind === 'must').map(line)}</ul></div>
         <div><b style={{ fontSize: 12 }}>Supporting checks (add points, cannot lift past the main-check limit)</b><ul style={box}>{s.checks.filter((c) => c.kind === 'support').map(line)}</ul></div>
         <div><b style={{ fontSize: 12 }}>Red flags</b>{s.flags.length
@@ -121,7 +143,7 @@ export function SkyBreakdownRow({ s, facts, cols }: { s: SkyScore; facts: SkyFac
           : <div style={{ fontSize: 12.5, color: R.dim }}>none found in the figures read (promoter pledge is not collected)</div>}
         </div>
         <div style={{ fontSize: 11.5, color: R.dim }}>
-          {facts ? (facts.period ? `Latest quarter ${facts.period}.` : '') : 'Company figures not found: only the guidance checks could be read.'} Built on the “Identify Next SKY GOLD” framework: a big plan counts only when sales, margins, returns, cash and debt already back it.
+          {facts ? (facts.quoteOnly ? facts.source + '.' : [facts.period && `Quarter ${facts.period}`, facts.source].filter(Boolean).join(' · ') + '.') : 'Company figures not found: only the guidance checks could be read.'} Built on the “Identify Next SKY GOLD” framework: a big plan counts only when sales, margins, returns, cash and debt already back it.
         </div>
       </div>
     </td></tr>

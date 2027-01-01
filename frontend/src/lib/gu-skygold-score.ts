@@ -13,6 +13,7 @@
 // A figure that is not known is shown as "not known" and earns nothing — never counted as a pass. Fewer than 4 must-haves with
 // data → no number ("not enough data").
 // Pure, unit-tested. Price is read only as the P/E printed by screener.in for the valuation check. NOT part of lib/thesis.
+import { projectionBlocked } from './gu-fair-value';
 import type { SkyFacts } from './gu-skygold-facts';
 import type { AiEvidence } from './gu-ai-check';
 
@@ -57,8 +58,7 @@ export const BAND_WORDS: Record<SkyBand, string> = {
 
 const n = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 const pc = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v * 10) / 10}%`;
-const maxKnown = (...v: Array<number | null | undefined>): number | null => { const k = v.filter(n); return k.length ? Math.max(...k) : null; };
-const PROFIT = new Set(['PAT', 'EPS', 'EBITDA', 'FCF']);
+const PROFIT = new Set(['PAT', 'NET_PROFIT', 'EPS', 'EBITDA', 'FCF']);
 
 /** Pure: the score for one company. `facts` may be null (not fetched / not found) — the guidance checks still count. */
 /** zzz1193 — `ai` = the guidance AI check's reading of the company's own document (capacity, orders, customers, track record, deferrals).
@@ -71,6 +71,7 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
   const checks: SkyCheck[] = [];
   const add = (c: SkyCheck) => checks.push(c);
   const NK = 'not known';
+  const epsGrowth = g.growthMetric === 'EPS' && !g.multiYear && g.growthTrust === 'verified' && g.growthType === 'EXPLICIT' ? g.growthPct : null;
 
   // ── MUST-HAVES ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   // M1 a big, clear target from the company itself (framework: "management 3–5Y target", specific and testable)
@@ -85,20 +86,25 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
   }
   // M2 revenue already growing 20%+ (framework: "Revenue CAGR >20%" — customers first, revenue already showing)
   {
-    const v = maxKnown(f?.salesYoyQ, f?.salesCagr3y, f?.salesGrowthFy);
+    const v = f?.salesYoyQ ?? f?.salesGrowthFy ?? f?.salesCagr3y;
     const st: SkyStatus = v == null ? 'unknown' : v >= 20 ? 'pass' : v >= 10 ? 'partial' : 'fail';
-    const parts = [n(f?.salesYoyQ) ? `latest quarter ${pc(f!.salesYoyQ!)}` : null, n(f?.salesCagr3y) ? `3-year average ${pc(f!.salesCagr3y!)} a year` : null, n(f?.salesGrowthFy) ? `last full year ${pc(f!.salesGrowthFy!)}` : null].filter(Boolean);
-    add({ id: 'growing', label: 'Sales already growing 20%+', kind: 'must', weight: 12, status: st, detail: v == null ? `sales growth ${NK}` : `sales: ${parts.join(', ')}` });
+    const parts = [n(f?.salesYoyQ) ? `latest quarter ${pc(f!.salesYoyQ!)}` : null, n(f?.salesCagr3y) ? `3-year CAGR ${pc(f!.salesCagr3y!)} a year` : null, n(f?.salesGrowthFy) ? `last full year ${pc(f!.salesGrowthFy!)}` : null].filter(Boolean);
+    add({ id: 'growing', label: 'Sales already growing 20%+', kind: 'must', weight: 12, status: st, detail: v == null ? `sales growth ${NK}` : `sales (latest available scored): ${parts.join(', ')}` });
   }
   // M3 the target is reachable from the current pace (framework: "target CAGR mathematically achievable"; Type A vs Type B)
   {
-    const profitGuide = !!g.growthMetric && PROFIT.has(g.growthMetric);
-    const d = profitGuide ? maxKnown(f?.patYoyQ, f?.profitCagr3y, f?.opGrowthFy) ?? maxKnown(f?.salesYoyQ, f?.salesCagr3y) : maxKnown(f?.salesYoyQ, f?.salesCagr3y, f?.salesGrowthFy);
+    // A one-quarter rate describes pace only. Never substitute sales or
+    // operating profit for PAT/EPS, or cherry-pick the best historical rate.
+    const sales = g.growthMetric === 'REVENUE' || g.growthMetric === 'REVENUE_GROWTH';
+    const pat = g.growthMetric === 'PAT' || g.growthMetric === 'NET_PROFIT';
+    const d = sales ? (g.multiYear ? f?.salesCagr3y : f?.salesYoyQ ?? f?.salesGrowthFy)
+      : pat ? (g.multiYear ? f?.profitCagr3y : f?.patYoyQ) : null;
+    const period = g.multiYear ? '3-year CAGR' : sales && !n(f?.salesYoyQ) ? 'last full year YoY' : 'latest quarter YoY';
     const G = g.growthPct;
-    let st: SkyStatus = 'unknown', detail = !n(G) ? 'no growth rate guided to compare' : `current growth ${NK}`;
-    if (n(G) && d != null) {
+    let st: SkyStatus = 'unknown', detail = !n(G) ? 'no growth rate guided to compare' : 'comparable growth history not known';
+    if (n(G) && G > 0 && n(d)) {
       st = d >= 0.6 * G || G - d <= 15 ? 'pass' : d >= 0.35 * G ? 'partial' : 'fail';
-      detail = `guides ${G}% a year; it is doing ${pc(d)} now${st === 'fail' ? ' — the plan is far ahead of what the business shows' : st === 'partial' ? ' — needs a clear step-up' : ' — the plan matches the pace'}`;
+      detail = `${sales ? 'Sales' : 'PAT'} target ${G}% ${g.multiYear ? 'CAGR' : 'for the year'} vs ${period} ${pc(d)}${st === 'fail' ? ' — well behind target pace' : st === 'partial' ? ' — needs a clear step-up' : ''}`;
     }
     add({ id: 'reachable', label: 'Target reachable from the current pace', kind: 'must', weight: 12, status: st, detail });
   }
@@ -129,7 +135,7 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
     let st: SkyStatus = 'unknown', detail = `debt ${NK}`;
     if (n(de)) {
       st = de <= 0.5 ? 'pass' : de <= 1 ? 'partial' : 'fail';
-      detail = `debt is ${de}× equity`;
+      detail = de === 99 ? 'negative or zero equity' : `debt is ${de}× equity`;
       if (n(gx) && gx >= 2 && de > 0.3) { st = st === 'pass' ? 'partial' : 'fail'; detail += `, and it more than doubled in a year (${gx}×)`; }
     }
     add({ id: 'debt', label: 'Debt under control', kind: 'must', weight: 10, status: st, detail });
@@ -172,12 +178,18 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
       detail: n(v) ? `next-year EPS estimate ${pc(v)} in about 90 days` : f?.market === 'IN' ? 'analyst estimates not collected for India' : `estimate trend ${NK}` });
   }
   {
-    const pe = f?.pe, G = g.growthPct;
-    let st: SkyStatus = 'unknown', detail = `P/E ${NK}`;
-    if (n(pe) && pe > 0 && n(G) && G > 0) { const peg = Math.round((pe / G) * 100) / 100; st = peg <= 1.2 ? 'pass' : peg <= 2 ? 'partial' : 'fail'; detail = `P/E ${pe} for ${G}% guided growth (P/E ÷ growth = ${peg})`; }
+    const pe = f?.pe, G = epsGrowth;
+    let st: SkyStatus = 'unknown', detail = n(pe) && pe > 0 ? `P/E ${pe}× · no comparable EPS guidance` : `P/E ${NK}`;
+    if (n(pe) && pe > 0 && n(G) && G > 0) { const peg = Math.round((pe / G) * 100) / 100; st = peg <= 1.2 ? 'pass' : peg <= 2 ? 'partial' : 'fail'; detail = `P/E ${pe} for ${G}% guided EPS growth (P/E ÷ growth = ${peg})`; }
     // zzz1430: comparable companies first (lib/gu-peer-value); P/E ÷ growth said little in the 5-year test
     const gap = f?.peer?.gapPct;
-    if (n(gap)) { st = gap >= 0 ? 'pass' : gap >= -35 ? 'partial' : 'fail'; detail = `${gap >= 0 ? `${gap}% below` : `${Math.round((1 / (1 + gap / 100) - 1) * 100)}% above`} what comparable companies cost${n(pe) && pe > 0 ? ` · P/E ${pe}` : ''}`; }
+    if (n(gap) && gap > -100) {
+      // The model gap uses the market price as denominator. The discount
+      // to peers uses the peer estimate as denominator.
+      const discount = Math.round((1 - 1 / (1 + gap / 100)) * 100);
+      st = gap >= 0 ? 'pass' : gap >= -35 ? 'partial' : 'fail';
+      detail = `${discount === 0 ? 'At' : `${Math.abs(discount)}% ${discount > 0 ? 'below' : 'above'}`} the peer model${n(pe) && pe > 0 ? ` · P/E ${pe}` : ''}`;
+    }
     add({ id: 'valuation', label: 'Price not already assuming the whole plan', kind: 'support', weight: 5, status: st, detail });
   }
   {
@@ -241,7 +253,7 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
   if (flagPts >= 10 && RED_FLAG_CAP < cap) { cap = RED_FLAG_CAP; capNote = `red flags (${flagPts} points) — score held at ${RED_FLAG_CAP} or below`; }
   // zzz1193 — the framework's last gate: "valuation does NOT already price the full target". A price far ahead of the guided growth
   // (P/E ÷ growth above 2.5, or a P/E over 100) holds the score in MIXED, however good the plan is
-  { const pe = f?.pe, G = g.growthPct; const peg = n(pe) && pe > 0 && n(G) && G > 0 ? pe / G : null;
+  { const pe = f?.pe, G = epsGrowth; const peg = n(pe) && pe > 0 && n(G) && G > 0 ? pe / G : null;
     const gap = f?.peer?.gapPct, dear = n(gap) ? gap <= -35 : true;   // zzz1430: dear against comparable companies too
     if (((peg != null && peg > 2.5) || (n(pe) && pe > 100)) && dear) { if (PRICED_IN_CAP < cap) { cap = PRICED_IN_CAP; capNote = `price already pays for the plan (P/E ${Math.round(pe!)}${peg != null ? `, P/E ÷ growth ${Math.round(peg * 10) / 10}` : ''}) — score held at ${PRICED_IN_CAP} or below`; } } }
   score = Math.max(0, Math.min(cap, score));
@@ -249,11 +261,12 @@ export function skyGoldScore(g: SkyGuidance, facts: SkyFacts | null, ai?: AiEvid
 }
 
 /** The guidance half from a focus-list row (gu-focus FocusRow). */
-export function guidanceOfRow(r: { growthPct: number | null; growthTrust: string | null; growthType?: string | null; growthMetric?: string | null; growthMetrics?: string[]; growthCohort?: string | null; raised: string | null; smallRaise?: boolean; cutDate?: string | null; growthVerifiedDaysAgo?: number | null; raiseDate?: string | null }, now = new Date()): SkyGuidance {
+export function guidanceOfRow(r: { growthVerification?: string | null; growthOpen?: boolean; growthPct: number | null; growthTrust: string | null; growthType?: string | null; growthMetric?: string | null; growthMetrics?: string[]; growthCohort?: string | null; raised: string | null; smallRaise?: boolean; cutDate?: string | null; growthVerifiedDaysAgo?: number | null; raiseDate?: string | null }, now = new Date()): SkyGuidance {
   const raiseAge = r.raiseDate ? Math.max(0, Math.round((now.getTime() - Date.parse(`${r.raiseDate}T00:00:00Z`)) / 86_400_000)) : null;
   const ageDays = raiseAge ?? (typeof r.growthVerifiedDaysAgo === 'number' && Number.isFinite(r.growthVerifiedDaysAgo) ? r.growthVerifiedDaysAgo : null);
+  const blocked = projectionBlocked(r);
   return {
-    growthPct: r.growthPct, growthTrust: r.growthTrust, growthType: r.growthType ?? null, growthMetric: r.growthMetric ?? null, growthMetrics: r.growthMetrics ?? (r.growthMetric ? [r.growthMetric] : []),
-    multiYear: r.growthCohort === 'MULTI_YEAR_CAGR', raised: !!r.raised, smallRaise: !!r.smallRaise, cutInWindow: !!r.cutDate, ageDays,
+    growthPct: blocked ? null : r.growthPct, growthTrust: r.growthTrust, growthType: r.growthType ?? null, growthMetric: r.growthMetric ?? null, growthMetrics: blocked ? [] : r.growthMetrics ?? (r.growthMetric ? [r.growthMetric] : []),
+    multiYear: !blocked && r.growthCohort === 'MULTI_YEAR_CAGR', raised: !!r.raised, smallRaise: !!r.smallRaise, cutInWindow: !!r.cutDate, ageDays,
   };
 }

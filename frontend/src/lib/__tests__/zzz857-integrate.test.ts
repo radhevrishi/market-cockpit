@@ -132,6 +132,7 @@ describe('zzz857 universe: US company documents', () => {
   test('a RAISED guide is Active with its stated prior as the revision vs prior guidance', () => {
     const r = b.defaultRecords.find((x) => x.record.ticker === 'ZZRAISE'); assert.ok(r);
     const p = r!.points[0]; assert.equal(p.revision, 'RAISED'); assert.ok(p.revisionVsPriorGuidance); assert.equal(p.revisionVsPriorGuidance!.direction, 'RAISED');
+    assert.equal(p.revisionVsPriorGuidance!.previous.date, null, 'the quoted May range does not have the August announcement date');
     assert.equal(p.sourceTier, 1);
   });
   test('a NEW guide is Active (universe only), revision INITIAL', () => {

@@ -397,6 +397,7 @@ export function assembleInRow(t: string, name: string, latest: BhavDay, bhav: Bh
     t, n: name, sec: f?.sector ?? null, ind: f?.industry ?? null, px: close, chg, ...(rq.pxAlt != null ? { pxAlt: rq.pxAlt } : {}),
     vol, avgVol10: tf?.avgVol10 ?? (vols.length >= 5 ? Math.round(vols.reduce((a, b) => a + b, 0) / vols.length) : null), mc,
     sma50: tf?.sma50 ?? null, sma200: tf?.sma200 ?? null,
+    ...(store?.basis === 'consolidated' || store?.basis === 'standalone' ? { fundBasis: store.basis } : {}),
     revQYoY: f?.revQYoY ?? null, revAYoY: f?.revAYoY ?? null, gpQYoY: f?.gpQYoY ?? null, gmFY: f?.gmFY ?? null,
     ebitdaQoQ: f?.ebitdaQoQ ?? null, ebitdaAYoY: f?.ebitdaAYoY ?? null, epsQYoY: f?.epsQYoY ?? null, opmTTM: store?.raw ? f?.opmTTM ?? null : null,
     ps: mc != null && sales != null && sales > 0 ? r2(mc / sales) : null,

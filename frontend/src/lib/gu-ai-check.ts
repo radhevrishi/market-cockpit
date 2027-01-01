@@ -12,6 +12,8 @@
 //   • only then can a row join the focus list, labelled "🤖 AI check" with the quote and the document.
 // Pure: no fetch, no storage, no model call (lib/gu-ai-check-server.ts does those). Unit-tested.
 import type { FocusRow } from './gu-focus';
+import { isLowBoundOnly } from './guidance-horizon';
+import { checkedFocusResult } from './gu-focus-evidence';
 
 export type AiCheckMode = 'new' | 'evidence' | 'names';
 export type AiCheckDecision = 'ADD' | 'NOT_FOCUS' | 'NOT_GUIDANCE' | 'NO_DOCUMENT' | 'CHECK';
@@ -145,13 +147,12 @@ Rules:
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
-/** The quote is in the text: word for word after spacing / quotes / dashes are normalised; a long quote may match on its first 120 characters. */
+/** The quote is in the text: word for word after spacing / quotes / dashes are normalised; a matching preamble cannot authenticate an altered figure. */
 export function quoteInText(quote: string | null | undefined, text: string): boolean {
   if (!quote || quote.trim().length < 15 || !text) return false;
   const q = norm(quote).replace(/^["'.…\s]+|["'.…\s]+$/g, '');
   const t = norm(text);
-  if (t.includes(q)) return true;
-  return q.length > 140 && t.includes(q.slice(0, 120));
+  return q.length>=15&&t.includes(q);
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -179,6 +180,7 @@ export function checkAnswer(a: any, ctx: { target: AiCheckTarget; text: string; 
   let lo = num(a?.growth_low), hi = num(a?.growth_high) ?? lo;
   if (lo == null && hi != null) lo = hi;
   let how: AiCheckResult['growthHow'] = lo != null && a?.stated_pct === true ? 'STATED' : null;
+  if(!how){lo=null;hi=null;}
   const unit = ['crore', 'million', 'billion'].includes(a?.target_unit) ? a.target_unit : null;
   const tLo = toFactsAmount(num(a?.target_low) ?? num(a?.target_high), unit, market), tHi = toFactsAmount(num(a?.target_high) ?? num(a?.target_low), unit, market);
   let base = toFactsAmount(num(a?.base_value), unit, market);
@@ -194,13 +196,17 @@ export function checkAnswer(a: any, ctx: { target: AiCheckTarget; text: string; 
       lo = g(tLo); hi = g(tHi); how = 'WORKED_OUT';
     }
   }
+  if(how==='WORKED_OUT'&&a?.base_value!=null&&base!=null){
+    const nums=ctx.text.replace(/,/g,'').match(/\d+(?:\.\d+)?/g)?.map(Number)??[];
+    if(!nums.includes(Number(a.base_value))&&!(repBase!=null&&Math.abs(repBase-base)<0.01))issues.push('Base amount missing from the source.');
+  }
   // the base must agree with the revenue the company reports (a part-year base makes a huge "growth")
   if (how === 'WORKED_OUT' && base != null && repBase != null && repBase > 0 && (base < 0.6 * repBase || base > 1.6 * repBase)) {
     issues.push(`the base used (${fmtAmt(base, null, market)}) does not match the reported ${metric === 'PAT' ? 'profit' : 'revenue'} (${fmtAmt(repBase, null, market)})`);
   }
   if (lo != null && hi != null && (lo > 300 || hi > 300 || lo < -60)) issues.push(`growth of ${r1(lo)}–${r1(hi)}% is not believable as a company target`);
-  if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
-  const targetText = tLo != null ? `${tLo === tHi ? fmtAmt(tLo, null, market) : `${fmtAmt(tLo, null, market)}–${fmtAmt(tHi!, null, market)}`}${a?.period ? ` by ${String(a.period).slice(0, 20)}` : ''}` : null;
+  if (lo != null && hi != null && lo > hi) issues.push('Reversed guidance range. Verify the transcript.');
+  const targetText = tLo != null ? `${tLo === tHi ? fmtAmt(tLo, null, market) : `${fmtAmt(tLo, null, market)}–${fmtAmt(tHi!, null, market)}`}${a?.period ? ` by ${String(a.period).slice(0, 64)}` : ''}` : null;
   const ev: AiEvidence = {
     cover: ['COVERED', 'PARTLY', 'NOT_COVERED', 'UNKNOWN'].includes(a?.cover) ? a.cover : 'UNKNOWN',
     coverText: str(a?.cover_text, 200), capacity: str(a?.capacity, 160), orders: str(a?.orders, 160), customers: str(a?.customers, 160),
@@ -216,13 +222,13 @@ export function checkAnswer(a: any, ctx: { target: AiCheckTarget; text: string; 
   else if (!quoteFound) { decision = 'CHECK'; issues.push('the guidance sentence was not found word for word in the document'); }
   else if (issues.length) decision = 'CHECK';
   else if (lo == null) { decision = 'CHECK'; issues.push('no growth could be worked out (no base year figure)'); }
-  else decision = (lo + (hi ?? lo)) / 2 >= FOCUS_GROWTH_MIN || (!!a?.raised_from && lo >= 15) ? 'ADD' : 'NOT_FOCUS';
-  return {
+  else decision = (lo + (hi ?? lo)) / 2 >= FOCUS_GROWTH_MIN ? 'ADD' : 'NOT_FOCUS';
+  return checkedFocusResult({
     key: keyOfTarget(target), market, ticker: target.ticker, company: target.company, checkedAt: ctx.now.toISOString(), mode: ctx.mode, doc: ctx.doc,
-    decision, metric, period: str(a?.period, 20), years, growthLow: lo != null ? r1(lo) : null, growthHigh: hi != null ? r1(hi) : null, growthHow: lo != null ? how ?? 'STATED' : null,
+    decision, metric, period: str(a?.period, 64), years, growthLow: lo != null ? r1(lo) : null, growthHigh: hi != null ? r1(hi) : null, growthHow: lo != null ? how ?? 'STATED' : null,
     targetText, baseText, raise: a?.raised_from && decision !== 'NOT_GUIDANCE' ? { from: String(a.raised_from).slice(0, 120), to: lo != null ? growthWords(lo, hi) : targetText || '' } : null,
     quote, quoteFound, reason, evidence: decision === 'NO_DOCUMENT' ? null : ev, issues, model: ctx.model, costUsd: ctx.costUsd,
-  };
+  },ctx.now);
 }
 const str = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 export const growthWords = (lo: number, hi: number | null) => (hi == null || hi === lo ? `+${r1(lo)}%` : `+${r1(lo)}–${r1(hi)}%`);
@@ -251,23 +257,28 @@ export function mergeStore(prev: AiCheckStore | null, add: AiCheckResult[], now:
 /** Focus rows for AI-checked guidance that qualifies (ADD), for companies the page does not already list with a growth. Pure. */
 export function aiFocusRows(results: AiCheckResult[], have: ReadonlySet<string>, sizeOf: (market: 'IN' | 'US', ticker: string | null) => Pick<FocusRow, 'size' | 'capText'>, now: Date): FocusRow[] {
   const out: FocusRow[] = [];
-  for (const r of results) {
+  for (const raw of results) {
+    const r=checkedFocusResult(raw,now);
     if (r.decision !== 'ADD' || r.growthLow == null || have.has(r.key)) continue;
     const mid = Math.round((((r.growthLow + (r.growthHigh ?? r.growthLow)) / 2) * 10)) / 10;
     const mWord = r.metric === 'PAT' ? 'PAT' : r.metric === 'EBITDA' ? 'EBITDA' : r.metric === 'EPS' ? 'EPS' : 'Revenue';
+    const floor=r.growthHow==='STATED'&&(r.growthHigh==null||r.growthHigh===r.growthLow)&&isLowBoundOnly(r.quote??'',r.growthLow);
+    const rate=floor?((/(?:more than|above|in excess of|over)\s+\d/i.test(r.quote??'')?'more than ':'at least ')+r.growthLow+'%'):growthWords(r.growthLow,r.growthHigh);
     const multi = (r.years ?? 1) > 1;
     const age = r.doc?.filedAt ? Math.max(0, Math.round((now.getTime() - Date.parse(r.doc.filedAt)) / 86_400_000)) : null;
     out.push({
       key: r.key, company: r.company, ticker: r.ticker, market: r.market,
       raised: null, raisePct: null, raiseDate: null, eventId: null,
-      growth: `${mWord} ${growthWords(r.growthLow, r.growthHigh)}${multi ? ' a year (multi-year)' : ''}${r.growthHow === 'WORKED_OUT' ? ' (worked out)' : ''}`,
+      growthOpen:floor,growth: `${mWord} ${rate}${multi ? ' a year (multi-year)' : ''}${r.growthHow === 'WORKED_OUT' ? ' (worked out)' : ''}`,
+      growthLow:r.growthLow, growthHigh:r.growthHigh??r.growthLow,
+      growthWording:r.quote,growthAmounts:r.growthHow==='WORKED_OUT'?[r.baseText,r.targetText].filter(Boolean).join(' → '):undefined,
       growthPct: mid, growthPeriod: r.period, growthTrust: r.growthHow === 'STATED' ? 'verified' : 'derived',
       growthType: r.growthHow === 'STATED' ? 'EXPLICIT' : 'DERIVED', growthMetric: r.metric, growthMetrics: r.metric ? [r.metric] : [], growthCohort: multi ? 'MULTI_YEAR_CAGR' : 'ANNUAL',
       growthDate: r.doc?.filedAt ? r.doc.filedAt.slice(0, 10) : null, growthSource: `${r.doc?.title || r.doc?.kind || 'Company document'} · read by the AI check`, growthSourceUrl: r.doc?.url ?? null,
-      growthFreshness: null, growthVerifiedDaysAgo: age,
+      growthFreshness: age==null?'UNKNOWN':age>60?'STALE':age>30?'AGING':'FRESH', growthVerifiedDaysAgo: age, growthStale:age!=null&&age>75,
       verdict: mid >= 50 ? 'HIGH GROWTH' : 'WATCH',
-      why: `🤖 AI check: ${r.growthHow === 'STATED' ? `guides ${mid}% growth` : `${r.targetText || 'target'} against ${r.baseText || 'the base year'} ≈ ${mid}% a year`} — sentence checked in the document`,
-      score: Math.min(100, mid) + (age != null && age <= 14 ? 20 : age != null && age <= 45 ? 10 : 0) + (r.growthHow === 'STATED' ? 10 : 0),
+      why: `🤖 AI check: ${r.growthHow === 'STATED' ? `guides ${rate} growth` : `${r.targetText || 'target'} against ${r.baseText || 'the base year'} ≈ ${mid}% a year`} — sentence checked in the document`,
+      score: Math.min(100, mid) - (age!=null&&age>75?40:0) + (age != null && age <= 14 ? 20 : age != null && age <= 45 ? 10 : 0) + (r.growthHow === 'STATED' ? 10 : 0),
       aiAdded: true, aiQuote: r.quote,
       ...sizeOf(r.market, r.ticker),
     } as FocusRow);

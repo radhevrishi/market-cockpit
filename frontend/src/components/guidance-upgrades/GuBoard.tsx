@@ -100,8 +100,8 @@ function ScoreCell({r}:{r:GbRow}){
   const n=upgradeScore(r),a=r.research;
   if(!a||!currentRaise(r))return <>—</>;
   return <div title={a.known+' of 100 points have evidence'}>
-    <b className={styles.score}>{n??'—'}</b>{isNum(n)&&<span className={styles.muted}> of 100</span>}
-    <small>{isNum(n)?a.confidence+' confidence':'Unscored'}</small>
+    {isNum(n)?<><b className={styles.score}>{n}</b><span className={styles.muted}> of 100</span>
+      <small>{a.confidence} confidence · {a.known}% covered</small></>:<><b>Needs evidence</b><small>{a.known}% covered</small></>}
   </div>;
 }
 function valueCell(col:Column,r:GbRow,scores:ScoreMap){

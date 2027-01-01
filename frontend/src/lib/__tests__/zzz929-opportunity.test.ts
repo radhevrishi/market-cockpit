@@ -171,7 +171,7 @@ describe('5 · guidance against the street (USA only)', () => {
 
 describe('6 · opportunity score', () => {
   const strongUs = () => opportunityScore(
-    R({ market: 'US', growthMetric: 'PAT', growthPct: 60, growthCohort: 'MULTI_YEAR_CAGR', growthPeriod: 'FY27-FY30' }),
+    R({ market: 'US', growthMetric: 'PAT', growthPct: 60, growthCohort: 'ANNUAL', growthPeriod: 'FY30' }),
     F({ market: 'US', ticker: 'OMEGAQ', salesYoyQ: 55, patYoyQ: 65, streetEpsGrowthPct: 20, streetEpsEndYear: 2030 }), fvOk(60));
   test('every part known and strong gives the top band', () => {
     const o = strongUs();
@@ -202,7 +202,7 @@ describe('6 · opportunity score', () => {
     assert.equal(v(50), v(240)); assert.ok(v(10) < v(30)); assert.equal(v(-20), 0);
   });
   test('a low-quality raise is held at 59 or below, whatever else is strong', () => {
-    const o = opportunityScore(R({ market: 'US', growthMetric: 'PAT', growthPct: 60, growthCohort: 'MULTI_YEAR_CAGR', growthPeriod: 'FY27-FY30' }),
+    const o = opportunityScore(R({ market: 'US', growthMetric: 'PAT', growthPct: 60, growthCohort: 'ANNUAL', growthPeriod: 'FY30' }),
       F({ market: 'US', salesYoyQ: 55, patYoyQ: 65, otherIncomePctOfPbt: 50, streetEpsGrowthPct: 20, streetEpsEndYear: 2030 }), fvOk(60));
     assert.equal(o.quality.tier, 4); assert.ok(o.score! <= 59); assert.match(o.capNote!, /low-quality/);
   });
@@ -256,7 +256,7 @@ describe('facts and wiring', () => {
   test('the page has the Opportunity sort and both new columns in both tables, default order unchanged', () => {
     const s = read('components/guidance-upgrades/GuFocusList.tsx');
     assert.equal((s.match(/<OppHead /g) || []).length, 2);
-    assert.equal((s.match(/'EPS growth'/g) || []).length, 2);
+    assert.equal((s.match(/'EPS scenario'/g) || []).length, 2);
     assert.equal((s.match(/\{oppCell\(r\)\}/g) || []).length, 1); assert.equal((s.match(/\{figuresCells\(r\)\}/g) || []).length, 2);   // zzz1047f: both tables go through figuresCells
     assert.match(s, /useKept<SortBy>\('[^']+', 'conv'\)/);   // zzz1330: the default order is now the decision order (top setups first)
     assert.match(s, /byOpp\(raisedAll, opps\)/); assert.match(s, /byOpp\(growthAll, opps\)/);

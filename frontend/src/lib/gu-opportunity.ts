@@ -10,13 +10,14 @@
 // NOT part of lib/thesis. Wording rule of the page: no trade words, no score out of a hundred.
 import type { FocusRow, RaiseDetail } from './gu-focus';
 import type { SkyFacts, PeriodSeries } from './gu-skygold-facts';
-import { statedGrowth, growthClass, type FvResult } from './gu-fair-value';
+import { guidedYear } from './gu-guide-growth';
+import { statedGrowth, projectionBlocked, growthClass, GROWTH_CAP_PCT, type FvResult } from './gu-fair-value';
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const sg = (v: number) => `${v >= 0 ? '+' : ''}${r1(v)}%`;
 
-export type OppRow = Pick<FocusRow, 'market' | 'growthPct' | 'growthTrust' | 'growthType' | 'growthMetric' | 'growthMetrics' | 'growthCohort' | 'growthPeriod' | 'raised' | 'smallRaise' | 'raiseDetail' | 'cutDate'>;
+export type OppRow = Pick<FocusRow, 'market' | 'growthPct' | 'growthTrust' | 'growthType' | 'growthMetric' | 'growthMetrics' | 'growthCohort' | 'growthPeriod' | 'raised' | 'smallRaise' | 'raiseDetail' | 'cutDate'> & { growth?:string|null; growthLow?:number|null; growthHigh?:number|null; growthOpen?:boolean; growthVerification?:string|null };
 
 // ── period words ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface FyInfo { endYear: number | null; span: number | null; part: boolean }
@@ -55,58 +56,77 @@ export function durationOf(r: OppRow): Duration {
 const METRIC_WORD: Record<string, string> = { REVENUE: 'sales', REVENUE_GROWTH: 'sales', ORGANIC_GROWTH: 'sales', EBITDA: 'EBITDA', EBIT: 'operating profit', EPS: 'EPS', ADJ_EPS: 'adjusted EPS', PAT: 'net profit', NET_PROFIT: 'net profit', FCF: 'free cash flow' };
 export interface Incremental { text: string; oldPct: number | null; newPct: number | null; changePct: number | null }
 export interface ImpliedEps {
+  source?: 'eps-guidance' | 'profit-scenario' | 'sales-scenario' | 'operating-scenario';
+  low?: number; high?: number;
+
   /** implied profit (EPS) growth, % — one year, or a yearly pace for a multi-year plan; null when it cannot be worked out */ pct: number | null;
   /** true = a rougher estimate (sales growth at today's margin, or EBITDA growth carried to profit) */ approx: boolean;
   basis: string; perYear: boolean; reason: string | null;
   incremental: Incremental | null;
 }
-/** Pure. EPS growth is the net-profit growth with the share count unchanged (new shares / buybacks are not predicted). */
+// Only use endpoints that reconcile to the rate being modelled. A range in
+// the source must not silently become an exact, issuer-stated point target.
+export function statedRange(r:OppRow, rate:number):[number,number]|null {
+  if(r.growthOpen)return null;
+  const match=/^(?:Revenue|Sales|PAT|Net profit|EBITDA|EBIT|EPS|Adj\. EPS)\s+\+?(\d+(?:\.\d+)?)%?\s*(?:[-–—]|to)\s*\+?(\d+(?:\.\d+)?)%(?:\s+CAGR)?$/i.exec(r.growth?.trim()??'');
+  const lo=r.growthLow??(match?Number(match[1]):null),hi=r.growthHigh??(match?Number(match[2]):null);
+  return fin(lo)&&fin(hi)&&lo<hi&&lo>-100&&Math.abs((lo+hi)/2-rate)<0.051?[lo,hi]:null;
+}
+/** Distinguish issuer EPS guidance from a flat-share-count scenario. */
 export function impliedEps(r: OppRow, f: SkyFacts | null): ImpliedEps {
-  const perYear = r.growthCohort === 'MULTI_YEAR_CAGR' || r.raiseDetail?.periodKind === 'MULTI_YEAR_CAGR';
+  const d=r.raiseDetail, fallback=r.growthPct==null && d?.isGrowthRate && !d.part ? d : null;
+  const perYear = r.growthCohort === 'MULTI_YEAR_CAGR' || fallback?.periodKind === 'MULTI_YEAR_CAGR';
   const out: ImpliedEps = { pct: null, approx: false, basis: '', perYear, reason: null, incremental: incrementalOf(r) };
-  const g = statedGrowth(r as any);
-  const loss = !!f && fin(f.patFy) && f.patFy <= 0;
-  if (g && g.cls === 'profit') {
-    const metric = String(r.growthMetric || '');
-    out.pct = r1(g.base); out.basis = `the company guides ${METRIC_WORD[metric] || 'profit'} growth of ${r1(g.raw)}%${g.capped ? ' (capped at 100% a year)' : ''}`;
-    if (/EBITDA|EBIT/.test(metric)) { out.approx = true; out.basis += '; carried to net profit as is (interest and tax assumed steady)'; }
+  if(!r.growthOpen&&projectionBlocked(r)){out.reason='This guidance lacks current primary confirmation.';return out;}
+  if(r.growthOpen){out.reason='An open-ended target cannot establish a single EPS growth rate.';return out;}
+  const metric=fallback?.metric??r.growthMetric??'';
+  const g=statedGrowth(fallback?{growthPct:fallback.afterMid,growthMetric:metric,growthTrust:'verified'}:r);
+  if(!g||g.cls==='other'){
+    out.reason=g?'The guided measure cannot be converted to EPS growth.':'no usable growth rate is guided';
     return out;
   }
-  if (g && g.cls === 'revenue') {
-    if (!f) { out.reason = "company figures not read — today's margin is not known"; return out; }
-    if (!fin(f.patFy) || !fin(f.salesBase) || f.salesBase <= 0) { out.reason = "net profit or sales not read — today's margin is not known"; return out; }
-    if (loss) { out.reason = 'the company is loss-making today — a profit growth percent is not meaningful'; return out; }
-    out.pct = r1(g.base); out.approx = true;
-    out.basis = `guided sales growth of ${r1(g.raw)}%${g.capped ? ' (capped at 100% a year)' : ''} at today's net margin of ${r1((f.patFy / f.salesBase) * 100)}%`;
-    return out;
+  if((fallback && /QUARTER|HALF/i.test(fallback.periodKind??'')) || (!perYear && !guidedYear(fallback?.period??r.growthPeriod,r.market))){
+    out.reason='The target is not a full-year growth rate.';return out;
   }
-  // no usable growth on the row: a growth-rate raise still says what the new rate is
-  const d = r.raiseDetail;
-  if (d && d.isGrowthRate && fin(d.afterMid) && growthClass(d.metric) !== 'other' && !/MARGIN/i.test(d.metric)) {
-    const cls = growthClass(d.metric);
-    if (cls === 'revenue' && (!f || !fin(f.patFy) || loss)) { out.reason = "sales growth is guided but today's margin is not known"; return out; }
-    out.pct = r1(Math.min(100, d.afterMid)); out.approx = cls === 'revenue';
-    out.basis = `the raised ${METRIC_WORD[d.metric] || 'growth'} rate of ${r1(d.afterMid)}%${cls === 'revenue' ? ' at a steady margin' : ''}`;
-    return out;
+  if(f&&f.market!==r.market){out.reason='Company figures belong to a different market.';return out;}
+  const direct=metric==='EPS'||metric==='ADJ_EPS',sales=g.cls==='revenue',operating=metric==='EBITDA'||metric==='EBIT';
+  if(!direct&&(!f||!fin(f.patFy))){
+    out.reason='Reported net profit is missing, so an EPS scenario cannot be estimated.';return out;
   }
-  out.reason = g ? `the guided measure (${String(r.growthMetric || 'unknown')}) is not a sales or profit growth rate` : 'no usable growth rate is guided';
+  if(!direct && f && fin(f.patFy) && f.patFy<=0){
+    out.reason='the company is loss-making today — a profit growth percent is not meaningful';return out;
+  }
+  if(sales&&(!f||!fin(f.salesBase)||f.salesBase<=0)){out.reason='Sales are missing for the margin calculation.';return out;}
+  const derived=!fallback&&(r.growthTrust==='derived'||r.growthType==='DERIVED');
+  const range=statedRange(r,g.raw);
+  const rate=range?`${range[0]}–${range[1]}% (midpoint ${r1(g.raw)}%)`:`${r1(g.raw)}%`;
+  out.pct=r1(g.base);out.perYear=perYear;
+  if(range){out.low=Math.min(range[0],GROWTH_CAP_PCT);out.high=Math.min(range[1],GROWTH_CAP_PCT);}
+  out.approx=sales||operating||g.capped;
+  out.source=direct?'eps-guidance':sales?'sales-scenario':operating?'operating-scenario':'profit-scenario';
+  out.basis=`${derived?'Calculated':'Guided'} ${METRIC_WORD[metric]??'profit'} growth of ${rate}${perYear?' per year':''}`;
+  if(sales && f && fin(f.patFy) && fin(f.salesBase))out.basis+=` at a constant net margin of ${r1(f.patFy/f.salesBase*100)}%`;
+  if(operating)out.basis+=' assuming net profit grows at the same rate';
+  if(!direct)out.basis+=' and unchanged share count';
+  if(g.capped)out.basis+=' (model capped at 100% a year)';
   return out;
 }
 /** The change from the OLD guidance to the NEW one, for a raise row. A percent change of a small-base EPS is never used. */
 export function incrementalOf(r: OppRow): Incremental | null {
   const d: RaiseDetail | null | undefined = r.raiseDetail;
-  if (!d || !r.raised) return null;
+  if (!d || !r.raised || d.part || projectionBlocked(r)) return null;
   const cls = growthClass(d.metric);
   const word = METRIC_WORD[d.metric] || d.metric.toLowerCase();
   if (/MARGIN/i.test(d.metric) && fin(d.beforeMid) && fin(d.afterMid)) return { text: `margin guided ${r1(d.beforeMid)}% → ${r1(d.afterMid)}% (${d.afterMid - d.beforeMid >= 0 ? '+' : ''}${r1(d.afterMid - d.beforeMid)} points) — adds to profit beyond sales; not turned into an EPS figure`, oldPct: null, newPct: null, changePct: null };
   if (!fin(d.beforeMid) || !fin(d.afterMid) || d.beforeMid <= 0) return null;
   if (d.isGrowthRate && cls !== 'other') {
-    const steady = cls === 'revenue' ? ' — at a steady margin the implied EPS growth moves the same way' : ' — the implied EPS growth moves the same way';
+    const steady = cls === 'revenue' ? ' — at a steady margin the implied EPS growth moves the same way' : /EBIT/.test(d.metric) ? ' — operating earnings can diverge from EPS' : ' — the EPS scenario assumes unchanged share count';
     return { text: `${word} growth guided ${r1(d.beforeMid)}% → ${r1(d.afterMid)}% (${d.afterMid - d.beforeMid >= 0 ? '+' : ''}${r1(d.afterMid - d.beforeMid)} points)${steady}`, oldPct: r1(d.beforeMid), newPct: r1(d.afterMid), changePct: r1(d.afterMid - d.beforeMid) };
   }
   if (d.isGrowthRate) return null;
   if (r.smallRaise) return { text: `${word} ${r1(d.beforeMid)} → ${r1(d.afterMid)} — from a small base, so the percent change is not used`, oldPct: null, newPct: null, changePct: null };
   const ch = r1(((d.afterMid - d.beforeMid) / d.beforeMid) * 100);
+  if (/EBIT/.test(d.metric))return { text: `${word} guidance ${r1(d.beforeMid)} → ${r1(d.afterMid)} (${sg(ch)}) versus the earlier operating target. EPS also depends on financing and taxes.`,oldPct:null,newPct:null,changePct:ch };
   if (cls === 'profit') return { text: `${word} guidance ${r1(d.beforeMid)} → ${r1(d.afterMid)} (${sg(ch)}) — the implied profit / EPS for the year rose by that much against the old guidance`, oldPct: null, newPct: null, changePct: ch };
   if (cls === 'revenue') return { text: `sales guidance ${r1(d.beforeMid)} → ${r1(d.afterMid)} (${sg(ch)}) — at a steady margin, profit rises by about the same`, oldPct: null, newPct: null, changePct: ch };
   return { text: `${word} guidance ${r1(d.beforeMid)} → ${r1(d.afterMid)} (${sg(ch)})`, oldPct: null, newPct: null, changePct: ch };
@@ -140,6 +160,9 @@ export function qualityOf(r: OppRow, f: SkyFacts | null): Quality {
 
 // ── growth still needed in the rest of the guided year (item 3) ─────────────────────────────────────────────────────────────
 export interface Required {
+  metric?: 'sales'|'pat'; unit?:string; remaining?:number; target?:number; ytd?:number;
+  targetLow?:number; targetHigh?:number; needLowPct?:number; needHighPct?:number;
+
   /** zzz1430: sales or profit still needed per remaining quarter ÷ the last reported quarter */ runRate?: number | null;
   computed: boolean; reason: string | null;
   needPct: number | null; pacePct: number | null; quartersDone: number | null; far: boolean; text: string;
@@ -158,37 +181,59 @@ export function requiredRemaining(r: OppRow, f: SkyFacts | null): Required {
   if (!f) return noReq('company figures not read');
   const us = f.market === 'US';
   if (us && (!f.quarters || !f.years || !f.fyEndMonth)) return noReq('USA: the SEC quarters are not read yet, so the year-to-date cannot be worked out');
-  const E = us ? (f.fyEndMonth ?? 12) : 3;
+  if(f.market!==r.market)return noReq('Company and guidance markets differ');
+  const E = f.fyEndMonth??(us?12:3);
   if (r.growthCohort === 'MULTI_YEAR_CAGR') return noReq('a multi-year plan — no single year to check');
-  const g = statedGrowth(r as any);
+  if(!r.growthOpen&&projectionBlocked(r))return noReq('This guidance lacks current primary confirmation.');
+  if(r.growthOpen)return noReq('An open-ended target has no exact midpoint.');
+  const g = statedGrowth(r);
   if (!g || g.cls === 'other') return noReq('no sales or profit growth rate guided for a year');
-  let fy = parseFy(r.growthPeriod);
-  if (us && fy.endYear == null) { const y4 = /\b(20\d\d)\b/.exec(String(r.growthPeriod || '')); if (y4 && !/[-–]\s*20\d\d|20\d\d\s*[-–]/.test(String(r.growthPeriod))) fy = { endYear: Number(y4[1]), span: 1, part: /\bQ[1-4]\b|\bH[12]\b/i.test(String(r.growthPeriod)) }; }
-  if (fy.endYear == null || fy.part || fy.span !== 1) return noReq('the guided period is not one full fiscal year');
+  const endYear=guidedYear(r.growthPeriod,r.market);
+  if(!endYear||(/^CY/i.test(r.growthPeriod??'')&&E!==12))return noReq('the guided period is not one full fiscal year');
   const metric = String(r.growthMetric || '');
-  const key: 'sales' | 'op' | 'pat' | null = g.cls === 'revenue' ? 'sales' : /EBITDA|EBIT/.test(metric) ? 'op' : /PAT|NET_PROFIT|EPS/.test(metric) ? 'pat' : null;
-  if (!key) return noReq('the guided measure has no quarterly figure here');
-  if (us && key === 'op') return noReq('USA: EBITDA / operating profit guidance — the SEC quarters read here are sales and net income only');
+  const key=/^(REVENUE|REVENUE_GROWTH)$/.test(metric)?'sales':/^(PAT|NET_PROFIT)$/.test(metric)?'pat':null;
+  if (!key) return noReq(`${metric} guidance needs a matching quarterly series. Sales or net profit cannot substitute.`);
   const q: PeriodSeries | null = f.quarters, y: PeriodSeries | null = f.years;
   if (!q || !y) return noReq('quarterly figures not read');
+  let duplicate=false,missing=false,finished=false;
+  const seen=new Set<string>();
   const cur = new Map<number, number>(), prev = new Map<number, number>();
   q.labels.forEach((l, i) => {
-    const p = plabel(l); const v = q[key][i]; if (!p || !fin(v)) return;
-    const slot = slotOf(p.m, E); if (slot == null) return;
-    const fyq = fyOfMonth(p.m, p.y, E);
-    if (fyq === fy.endYear) cur.set(slot, v); else if (fyq === (fy.endYear as number) - 1) prev.set(slot, v);
+    const p=plabel(l); if(!p)return;
+    const slot=slotOf(p.m,E); if(slot==null)return;
+    const fyq=fyOfMonth(p.m,p.y,E);
+    if(fyq>endYear){finished=true;return;}
+    if(fyq<endYear-1)return;
+    const id=fyq+':'+slot;
+    if(seen.has(id))duplicate=true;
+    seen.add(id);
+    const v=q[key][i];
+    if(!fin(v)){if(fyq===endYear)missing=true;return;}
+    (fyq===endYear?cur:prev).set(slot,v);
   });
+  if(duplicate)return noReq('A quarterly period appears more than once.');
+  if(finished||y.labels.some(l=>{const p=plabel(l);return p&&p.m===E&&p.y>=endYear;}))
+    return noReq(`FY${String(endYear).slice(2)} has already ended in the reported figures.`);
+  if(missing)return noReq('a reported quarter has no matching value');
   const n = cur.size;
-  if (n === 0) return noReq(`no quarter of FY${String(fy.endYear).slice(2)} reported yet — the year has not started in the figures`);
-  if (n >= 4) return noReq(`all four quarters of FY${String(fy.endYear).slice(2)} are reported`);
+  const reported=f.period?plabel(f.period):null;
+  if(reported){
+    const reportedYear=fyOfMonth(reported.m,reported.y,E);
+    if(reportedYear>endYear || (reportedYear===endYear && (slotOf(reported.m,E)??0)>n))
+      return noReq('Quarterly history is behind the latest reported period.');
+  }
+  if (n === 0) return noReq(`no quarter of FY${String(endYear).slice(2)} reported yet — the year has not started in the figures`);
+  if (n >= 4) return noReq(`all four quarters of FY${String(endYear).slice(2)} are reported`);
   let ytd = 0, pytd = 0;
   for (let s = 1; s <= n; s++) { const a = cur.get(s), b = prev.get(s); if (!fin(a) || !fin(b)) return noReq('a quarter of the guided year or of the year before is missing from the figures'); ytd += a; pytd += b; }
-  const yi = y.labels.findIndex((l) => { const p = plabel(l); return !!p && p.m === E && p.y === (fy.endYear as number) - 1; });
+  const annual=y.labels.filter(l=>{const p=plabel(l);return p&&p.m===E&&p.y===endYear-1;});
+  if(annual.length>1)return noReq('The prior fiscal year appears more than once.');
+  const yi=annual.length===1 ? y.labels.indexOf(annual[0]) : -1;
   const priorFy = yi >= 0 ? y[key][yi] : null;
   if (!fin(priorFy) || priorFy <= 0 || pytd <= 0) return noReq("last year's full-year figure is not read, or is zero or negative");
   if (priorFy - pytd <= 0) return noReq('the quarters left in last year had no figure to compare with');
-  // Revenue delivery must be checked against the actual guidance, not the valuation scenario cap.
-  const targetGrowth = g.cls === 'revenue' ? g.raw : g.base;
+  // Delivery must be checked against the actual guidance, not the valuation scenario cap.
+  const targetGrowth = g.raw;
   const target = priorFy * (1 + targetGrowth / 100);
   const need = r1(((target - ytd) / (priorFy - pytd) - 1) * 100), pace = r1((ytd / pytd - 1) * 100);
   const left = 4 - n;
@@ -196,9 +241,14 @@ export function requiredRemaining(r: OppRow, f: SkyFacts | null): Required {
   // behind, however steep the growth looks (Eton: +159% needed in Q4, but the last quarter was already above the amount)
   const last = cur.get(n) as number, runRate = last > 0 ? Math.round(((target - ytd) / left / last) * 100) / 100 : null;
   const far = need - pace > 15 && (pace <= 0 || need >= 1.4 * pace) && !(runRate != null && runRate <= 1.1);
-  const word = key === 'sales' ? 'sales' : key === 'op' ? 'operating profit' : 'net profit';
+  const word = key === 'sales' ? 'sales' : 'net profit';
+  const range=statedRange(r,g.raw);
+  const endpoint=(pct:number)=>priorFy*(1+pct/100);
+  const required=(pct:number)=>r1(((endpoint(pct)-ytd)/(priorFy-pytd)-1)*100);
+  const bounds=range?{targetLow:endpoint(range[0]),targetHigh:endpoint(range[1]),needLowPct:required(range[0]),needHighPct:required(range[1])}:{};
   return { computed: true, reason: null, needPct: need, pacePct: pace, quartersDone: n, far, runRate,
-    text: `Needs ${sg(need)} in the remaining ${left} quarter${left === 1 ? '' : 's'} to reach the guided ${word} (${sg(targetGrowth)} for the year); so far ${sg(pace)} over ${n} quarter${n === 1 ? '' : 's'}${far ? ' — far above the current pace' : ''}${runRate != null ? `. That is ${runRate}× the last quarter${left > 1 ? ' in each quarter left' : ''}` : ''}` };
+    metric:key,unit:us?'$M':'₹ Cr',remaining:Math.max(0,target-ytd),target,ytd,...bounds,
+    text: ytd>=target ? `Reported ${word} already meet the full-year ${range?'midpoint':'target'} before the remaining ${left} quarter${left===1?'':'s'}.` : `Needs ${sg(need)} in the remaining ${left} quarter${left === 1 ? '' : 's'} to reach the ${range?'midpoint of the ':''}guided ${word} (${sg(targetGrowth)} for the year); so far ${sg(pace)} over ${n} quarter${n === 1 ? '' : 's'}${far ? ' — far above the current pace' : ''}${runRate != null ? `. That is ${runRate}× the last quarter${left > 1 ? ' in each quarter left' : ''}` : ''}` };
 }
 
 // ── guidance against the street (item 5, USA only) ────────────────────────────────────────────────────────────────────────
@@ -208,15 +258,16 @@ export const STREET_BAND_PTS = 5;
 export function streetView(r: OppRow, eps: ImpliedEps, f: SkyFacts | null): Street {
   const no = (reason: string): Street => ({ available: false, reason, verdict: null, guidedPct: null, streetPct: null, diffPts: null, text: reason });
   if (r.market !== 'US') return no('India: no analyst-estimate source is read, so nothing is shown');
-  if (!f || f.streetEpsGrowthPct == null) return no('no analyst EPS estimate for the next year');
+  if (!f || !fin(f.streetEpsGrowthPct)) return no('no analyst EPS estimate for the next year');
   if (eps.pct == null) return no('no implied EPS growth to compare');
+  if(eps.perYear)return no('A multi-year average cannot be compared to one year of analyst EPS.');
   const fy = parseFy(r.growthPeriod || r.raiseDetail?.period);
   if (fy.endYear == null) return no("the guided year is not known, so it cannot be matched to the street's year");
   if (f.streetEpsEndYear == null || f.streetEpsEndYear !== fy.endYear) return no(`the guided year (FY${String(fy.endYear).slice(2)}) does not match the street's next fiscal year${f.streetEpsEndYear ? ` (ends ${f.streetEpsEndYear})` : ''}`);
   const diff = r1(eps.pct - f.streetEpsGrowthPct);
   const verdict: StreetVerdict = diff >= STREET_BAND_PTS ? 'above' : diff <= -STREET_BAND_PTS ? 'below' : 'in line';
   return { available: true, reason: null, verdict, guidedPct: eps.pct, streetPct: f.streetEpsGrowthPct, diffPts: diff,
-    text: `Guided ${sg(eps.pct)} implied EPS growth vs the street's ${sg(f.streetEpsGrowthPct)} for the next fiscal year — ${verdict} street (${diff >= 0 ? '+' : ''}${diff} points)${eps.approx ? '; the guided figure is a rough estimate' : ''}` };
+    text: `${eps.source==='eps-guidance'?'Guided EPS growth':'EPS scenario'} ${sg(eps.pct)} vs the street's ${sg(f.streetEpsGrowthPct)} for the next fiscal year — ${verdict} street (${diff >= 0 ? '+' : ''}${diff} points)${eps.approx ? '; the guided figure is a rough estimate' : ''}` };
 }
 
 // ── the score ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -263,14 +314,21 @@ export function opportunityScore(r: OppRow, f: SkyFacts | null, fv: FvResult | n
       frac = required.far ? 0.2 : diff <= 5 || (required.runRate != null && required.runRate <= 1.05) ? 1 : 0.7;
       detail = required.text;
     } else {
-      const gd = statedGrowth(r as any);
-      const cls = gd?.cls;
-      const cur = !f || !gd ? null : cls === 'profit' ? [f.patYoyQ, f.profitCagr3y, f.opGrowthFy].filter(fin) : [f.salesYoyQ, f.salesCagr3y, f.salesGrowthFy].filter(fin);
-      if (gd && cur && cur.length && cls !== 'other') {
-        const pace = Math.max(...cur), diff = gd.base - pace;
-        frac = diff <= 5 ? 1 : diff <= 15 ? 0.7 : 0.2;
-        detail = `year-to-date not usable (${required.reason}); the full-year pace is ${sg(pace)} against ${r1(gd.base)}% guided — ${diff <= 5 ? 'matches' : diff <= 15 ? 'needs a step-up' : 'far ahead of the pace'}`;
-      } else detail = `not known — ${required.reason || 'no current pace to compare'}`;
+      // Show a matched historical pace, never the fastest available
+      // number. A single quarter cannot measure a multi-year CAGR.
+      const gd=statedGrowth(r),multi=r.growthCohort==='MULTI_YEAR_CAGR';
+      const metric=r.growthMetric??'';
+      const sales=/^(REVENUE|REVENUE_GROWTH)$/.test(metric),pat=/^(PAT|NET_PROFIT)$/.test(metric);
+      // An observable sales pace remains comparable even when losses make
+      // an EPS growth calculation undefined. Keep the two factors independent.
+      const periodOk=multi||!!guidedYear(r.growthPeriod,r.market);
+      const pace=!f||f.market!==r.market||!periodOk ? null : sales ? (multi?f.salesCagr3y:f.salesYoyQ) :
+        pat ? (multi?f.profitCagr3y:f.patYoyQ) : null;
+      if(gd&&fin(pace)){
+        const diff=gd.raw-pace;
+        frac=diff<=5?1:diff<=15?0.7:0.2;
+        detail=`${multi?'Trailing three-year CAGR':'Latest quarter YoY'} for ${sales?'sales':'net profit'} ${sg(pace)} versus ${r1(gd.raw)}% target. Historical comparison only. ${required.reason}`;
+      }else detail=`not known — ${required.reason || 'no comparable historical pace'}`;
     }
     add('feasibility', 'Requirement feasibility', W.feasibility, frac, detail);
   }
@@ -309,5 +367,7 @@ export function opportunityScore(r: OppRow, f: SkyFacts | null, fv: FvResult | n
 export function impliedCell(o: Opportunity): { main: string; sub: string | null } {
   const e = o.implied;
   if (e.pct == null) return { main: '—', sub: null };
-  return { main: `${e.approx ? '~' : ''}${sg(e.pct)}${e.perYear ? ' /yr' : ''}`, sub: e.incremental?.changePct != null ? `vs old guide ${sg(e.incremental.changePct)}${e.incremental.oldPct != null ? ' pts' : ''}` : null };
+  const source=e.source==='sales-scenario'?'Flat margin':e.source==='operating-scenario'?'Operating proxy':e.source==='profit-scenario'?'Flat shares':e.source==='eps-guidance'?'EPS growth':null;
+  const rate=fin(e.low)&&fin(e.high)&&e.low<e.high?`${e.low>=0?'+':''}${e.low}–${e.high}%`:sg(e.pct);
+  return { main: `${e.approx || (e.source && e.source!=='eps-guidance') ? '~' : ''}${rate}${e.perYear ? ' /yr' : ''}`, sub: e.incremental?.changePct != null ? `vs old guide ${sg(e.incremental.changePct)}${e.incremental.oldPct != null ? ' pts' : ''}` : source };
 }

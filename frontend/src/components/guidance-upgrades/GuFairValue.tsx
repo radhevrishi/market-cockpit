@@ -5,7 +5,7 @@ import React from 'react';
 import { R } from './gu-tokens';
 import { fvTooltip, fmtPrice, fmtUpside, fvStatus, type FvResult } from '@/lib/gu-fair-value';
 
-export const FV_HEAD = ['Price', 'Fair value', 'Upside'];
+export const FV_HEAD = ['Price', 'Model value', 'Model gap'];
 export const FV_COLS = 3;
 
 /** One result per row: null while the company figures are still being read. */
@@ -15,12 +15,21 @@ export function FvCells({ fv, waiting, td }: { fv: FvResult | null; waiting: boo
     return <><td data-c="price" style={{ ...td, color: R.dim }}>{w}</td><td data-c="fair" style={{ ...td, color: R.dim }}>{w}</td><td data-c="upside" style={{ ...td, color: R.dim }}>{w}</td></>;
   }
   const tip = fvTooltip(fv);
+  const at = fv.priceDate && /^\d{4}-\d{2}-\d{2}$/.test(fv.priceDate) ? Date.parse(fv.priceDate) : NaN;
+  const priceCell = (
+    <td data-c="price" style={{ ...td, whiteSpace: 'nowrap' }} title={fv.price != null ? [fv.priceSource || 'Quote read', fv.priceDate].filter(Boolean).join(' · ') : tip}>
+      {fmtPrice(fv.price, fv.currency)}
+      {fv.price != null && fv.priceSource && <div style={{ fontSize: 10.5, color: R.dim }}>
+        Snapshot{Number.isFinite(at) && ' · ' + new Date(at).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' })}
+      </div>}
+    </td>
+  );
   const dim: React.CSSProperties = { ...td, color: R.dim, whiteSpace: 'nowrap' };
   if (!fv.ok || !fv.base) {
     return (
       <>
-        <td data-c="price" style={{ ...td, whiteSpace: 'nowrap' }} title={fv.price != null ? undefined : tip}>{fmtPrice(fv.price, fv.currency)}</td>
-        <td data-c="fair upside" colSpan={2} style={{ ...dim, whiteSpace: 'normal', fontSize: 11.5, fontStyle: 'italic' }} title={tip}>No fair value: {shortReason(fv.reason)}</td>
+        {priceCell}
+        <td data-c="fair upside" colSpan={2} style={{ ...dim, whiteSpace: 'normal', fontSize: 11.5, fontStyle: 'italic' }} title={tip}>Model unavailable · {shortReason(fv.reason)}</td>
       </>
     );
   }
@@ -30,15 +39,16 @@ export function FvCells({ fv, waiting, td }: { fv: FvResult | null; waiting: boo
   const chk = fv.checks.length > 0;
   return (
     <>
-      <td data-c="price" style={{ ...td, whiteSpace: 'nowrap' }}>{fmtPrice(fv.price, fv.currency)}</td>
+      {priceCell}
       <td data-c="fair" style={{ ...td, whiteSpace: 'nowrap' }} title={tip}>
         <b>{fmtPrice(fv.base.fair, fv.currency)}</b>
+        <div style={{fontSize:11,color:R.dim}}>{fv.basis==='peers'?'Peer comparison':fv.basis==='guided'?'Guidance scenario':'Historical model'}</div>
         <div style={{ fontSize: 10.5, color: R.dim }}>{fmtPrice(fv.bear?.fair, fv.currency)} – {fmtPrice(fv.bull?.fair, fv.currency)}</div>
       </td>
       <td data-c="upside" style={{ ...td, whiteSpace: 'nowrap' }} title={tip}>
         <b style={{ color: col }}>{fmtUpside(up)}</b>
         <div style={{ fontSize: 10.5, color: st.key === 'below' ? R.green : st.key === 'near' ? R.dim : R.amber, fontWeight: 700, whiteSpace: 'normal', maxWidth: 120, lineHeight: 1.25 }}>
-          {st.label}{fv.marketPe != null && st.key === 'far-above' ? ` (~${Math.round(fv.marketPe)}× profit today)` : ''}
+          {up>0?'Below model':up<0?'Above model':'At model'}{fv.marketPe != null && st.key === 'far-above' ? ` (~${Math.round(fv.marketPe)}× profit today)` : ''}
         </div>
         {chk ? <div style={{ fontSize: 10.5, color: R.amber, fontWeight: 700 }} title={fv.checks.join('\n')}>check ⓘ</div> : null}
       </td>

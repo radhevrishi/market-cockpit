@@ -2,6 +2,7 @@
 // background (≤ 12 companies, its own small daily ceiling) and returns at once; the page polls GET. Owner-only (lib/site-auth).
 import { NextRequest, NextResponse } from 'next/server';
 import { jobState, startJob } from '@/lib/ai-panel-job';
+import { checkedFocusResult } from '@/lib/gu-focus-evidence';
 import { AI_CHECK_JOB, cleanTargets, parseNames, type AiCheckMode } from '@/lib/gu-ai-check';
 import { loadAiCheck, runAiCheck, aiCheckDailyCapUsd, aiCheckDayKey } from '@/lib/gu-ai-check-server';
 import { kvGet, kvSet } from '@/lib/kv';
@@ -14,7 +15,8 @@ const LAST_KEY = 'gu-ai-check:v1:last-run';
 
 export async function GET() {
   const [store, job, last, spent] = await Promise.all([loadAiCheck(), jobState(AI_CHECK_JOB), kvGet<any>(LAST_KEY).catch(() => null), kvGet<number | string>(aiCheckDayKey()).catch(() => 0)]);
-  return NextResponse.json({ ok: true, report: { results: Object.values(store?.results || {}), updatedAt: store?.updatedAt ?? null, last, spentToday: Number(spent) || 0, dailyCapUsd: aiCheckDailyCapUsd() }, job }, { headers: NO_STORE });
+  const now=new Date();
+  return NextResponse.json({ ok: true, report: { results: Object.values(store?.results || {}).map(r=>checkedFocusResult(r,now)), updatedAt: store?.updatedAt ?? null, last, spentToday: Number(spent) || 0, dailyCapUsd: aiCheckDailyCapUsd() }, job }, { headers: NO_STORE });
 }
 
 export async function POST(req: NextRequest) {

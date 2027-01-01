@@ -149,6 +149,7 @@ export interface GuGrowthDerivation {
 export interface GuSourceEntry { name: string; type: string; url: string | null; date: string | null; tier: SourceTier; tierLabel: SourceTierLabel; value: string; low: number | null; high: number | null; absolute: { value: number; unit: string; valueLow?: number } | null; role: 'PRIMARY' | 'MEDIA_CLAIM' | 'OTHER' }
 export interface GuReviewReasonX { code: GuReviewCode; text: string; /** true = this reason alone keeps the record out of the default view */ blocks: boolean }
 export interface GuHgMetricX {
+  growthLow?:number|null; growthHigh?:number|null; open?:boolean; statement?:string;
   metric: GgMetric; metricFamily: GuMetricFamily; sourceMetricLabel: string | null; display: string; /** short text such as '+60%' or '+60% (derived)' */ short: string; compareValue: number; period: string; periodNormalized: string;
   verificationState: GuVerificationState; growthType: GuGrowthType; guidanceType: GuGuidanceType; basisLabel: string; headlineBasis: 'GROWTH_VS_PRIOR_YEAR' | 'ABSOLUTE_TARGET_ONLY';
   revisionVsPriorGuidance: string | null; sourceConflict: boolean;
@@ -170,7 +171,7 @@ export interface GuHighGrowthGroups {
   trust: Record<GuTrust, Record<GuCohort, GuHgGroupRow[]>>;
   counts: { rows: number; verified: number; derived: number; partial: number; claimsAwaiting: number; ANNUAL: number; MULTI_YEAR_CAGR: number; QUARTERLY: number; /** zzz854: distinct companies in the ranked Active rows */ companies?: number };
   /** zzz1115 (G02): growth figures kept out of the ranking because they are most likely one business, not the company (still shown) */
-  scopeHeld?: Array<{ entityKey: string; company: string; ticker: string | null; market: string; metric: string; text: string; reason: string }>;
+  scopeHeld?: Array<{ url?: string | null; entityKey: string; company: string; ticker: string | null; market: string; metric: string; text: string; reason: string }>;
   /** zzz1116 (G04): guidance points kept out of every ranking because a data check failed for them (one snapshot) */
   quarantined?: Array<{ entityKey: string; company: string | null; metric: string | null; period?: string | null; checks: string[] }>;
   /** zzz1130 (R3): ranked rows before the checks / holds, and how many left (so the equation on the page adds up) */
