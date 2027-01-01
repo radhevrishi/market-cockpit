@@ -21,18 +21,24 @@ function fakeStore() {
   };
   return { store, data };
 }
+// Hold the build explicitly. Two 20ms waits may outlive an 80ms build on a busy CI runner.
+function heldBuild<T>(result:T){
+  let finish!:()=>void;
+  const pending=new Promise<T>(resolve=>{finish=()=>resolve(result);});
+  return {pending,finish};
+}
 const later = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 
-test('cold build slower than waitMs: SwrPendingError at once, the build keeps running and is served next', async () => {
+test('cold build slower than waitMs: SwrPendingError at once, the build keeps running and is served next', {timeout:3000}, async () => {
   __resetSwrForTests();
   const { store } = fakeStore();
   let builds = 0;
-  const o = { key: 'zzz1070-cold', freshMs: 60_000, maxStaleMs: 600_000, store, waitMs: 20, build: async () => { builds++; return later(80, { rows: [1] }); } };
-  const t0 = Date.now();
+  const build=heldBuild({rows:[1]});
+  const o = { key: 'zzz1070-cold', freshMs: 60_000, maxStaleMs: 600_000, store, waitMs: 20, build: async () => { builds++; return build.pending; } };
   await assert.rejects(swrGet(o), (e: unknown) => e instanceof SwrPendingError);
-  assert.ok(Date.now() - t0 < 70, 'answered before the build finished');
+  assert.equal(builds,1,'answered while the first build was pending');
   await assert.rejects(swrGet(o), (e: unknown) => e instanceof SwrPendingError, 'still building: same single build');
-  await later(150, null);   // the build (80 ms) finishes in the background
+  build.finish();
   await __swrSettled();
   const r = await swrGet(o);
   assert.deepEqual(r.value, { rows: [1] });
@@ -47,14 +53,17 @@ test('fast cold build inside waitMs: served normally', async () => {
   assert.equal(r.state, 'miss'); assert.deepEqual(r.value, { rows: [2] });
 });
 
-test('too-old value + slow rebuild: the old value is served (stale, refreshing) instead of an error', async () => {
+test('too-old value + slow rebuild: the old value is served (stale, refreshing) instead of an error', {timeout:3000}, async () => {
   __resetSwrForTests();
   const { store, data } = fakeStore();
-  let t = 1_000_000;
+  const build=heldBuild({rows:['new']});
+  const t = 1_000_000;
   data.set('swr:zzz1070-old', { v: 1, ts: t - 10_000, value: { rows: ['old'] } });
-  const r = await swrGet({ key: 'zzz1070-old', freshMs: 1_000, maxStaleMs: 5_000, store, now: () => t, waitMs: 20, build: () => later(80, { rows: ['new'] }) });
+  const r = await swrGet({ key: 'zzz1070-old', freshMs: 1_000, maxStaleMs: 5_000, store, now: () => t, waitMs: 20, build: () => build.pending });
   assert.equal(r.state, 'stale'); assert.deepEqual(r.value, { rows: ['old'] }); assert.equal(r.refreshing, true);
-  await later(150, null);
+  build.finish();
+  await __swrSettled();
+  assert.deepEqual(data.get('swr:zzz1070-old')?.value,{rows:['new']});
 });
 
 test('no waitMs: old behaviour (waits for the build)', async () => {

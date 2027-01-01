@@ -8,8 +8,9 @@
 //   5. the server lists that Conviction Beats, Portfolio Catalysts and the header chip read (`bench:server:v1`, `bench:us:server:v1`) are written
 //      from the same rows: a name graded MIXED since then leaves, results older than 60 days stay.
 // No AI, no paid source. Works with what is stored; only step 2 asks the free chart feed, a few hundred series a pass at most.
+import {archivedResult} from './earnings/archived-results';
 import {dbQuery} from './db';
-import {datedPreviousGrowth,datedSalesBasis,historySymbol,needsSalesBasis,needsSalesHistory,type StoredSales} from './results-book-history';
+import {datedGrowth,needsDatedGrowth,datedPreviousGrowth,datedSalesBasis,historySymbol,needsSalesBasis,needsSalesHistory,type StoredSales} from './results-book-history';
 import {restoreSeason} from './results-book-restore';
 import { decodeEntities } from './india-eo-card-data';
 import { gunzipSync } from 'node:zlib';
@@ -106,7 +107,10 @@ async function readBook(m: BookMarket, mem: Mem, force: boolean): Promise<{ chan
       for(const group of Object.values(p.by_tier))if(Array.isArray(group))for(const c of group){
         if(c?.basis_note||c?.grade_input?.basis_note)disputed.add(String(c.ticker).toUpperCase());
       }
-      for(const row of rows)if(disputed.has(row.t))disputedSales.add(row);
+      for(const row of rows){
+        if(disputed.has(row.t))disputedSales.add(row);
+        else Object.assign(row,archivedResult(row));
+      }
     }
     mem.days.set(d, { rows, cards });
   });
@@ -205,14 +209,16 @@ export function unpackAnchors(seed: Record<BookMarket, Array<[string, string, st
 const checkedSales = new WeakSet<BookRow>();
 const disputedSales = new WeakSet<BookRow>();
 async function completeSalesHistory(rows:BookRow[]){
-  const wanted=rows.filter(r=>!checkedSales.has(r)&&(needsSalesHistory(r)||!disputedSales.has(r)&&needsSalesBasis(r)));
+  const wanted=rows.filter(r=>!checkedSales.has(r)&&(needsSalesHistory(r)||!disputedSales.has(r)&&(needsSalesBasis(r)||needsDatedGrowth(r))));
   if(!wanted.length)return;
   const symbols=[...new Set(wanted.map(r=>historySymbol(r.t)).filter(Boolean))];
   const tables=await dbQuery<StoredSales>(`
     SELECT split_part(upper(ticker), ':', 1) AS ticker, payload->>'basis' AS basis,
            payload#>'{raw,T,q,headers}' AS headers,
+           payload#>'{raw,T,a,headers}' AS "annualHeaders",
            coalesce(payload#>'{raw,T,q,rows,Sales}',payload#>'{raw,T,q,rows,sales}',
-                    payload#>'{raw,T,q,rows,Revenue}',payload#>'{raw,T,q,rows,revenue}') AS sales
+                    payload#>'{raw,T,q,rows,Revenue}',payload#>'{raw,T,q,rows,revenue}') AS sales,
+           coalesce(payload#>'{raw,T,q,rows,Net Profit}',payload#>'{raw,T,q,rows,net profit}') AS pat
     FROM screener_store WHERE market='IN' AND kind='fund'
       AND split_part(upper(ticker), ':', 1)=ANY($1)`,[symbols]).catch(()=>null);
   if(!tables)return;
@@ -224,6 +230,8 @@ async function completeSalesHistory(rows:BookRow[]){
     if(previous)Object.assign(row,previous);
     const basis=table&&!disputedSales.has(row)&&datedSalesBasis(row,table);
     if(basis)row.salesBasis=basis;
+    const recovered=table&&!disputedSales.has(row)&&datedGrowth(row,table);
+    if(recovered)Object.assign(row,recovered);
     checkedSales.add(row);
   }
 }
@@ -277,7 +285,7 @@ async function pass(m: BookMarket, mem: Mem, o: PassOpts): Promise<PassResult> {
   };
   answer.v = `${snap?.builtAt || ''}|${newest.length}|${priced}|${log[0]?.at || ''}|${newest.map((r) => r.tier[0]).join('').length}|${sig(rows.map((r) => `${r.t}${r.tier[0]}${r.fd}${r.pts}${r.et?.step || ''}${r.callPrint?JSON.stringify(r.callPrint):''}${r.reportedSales??''}`))}`;
   // Failed reads and recovery must invalidate the chart even if the cached rows did not change.
-  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.eg,r.fin,r.reportedEps,r.salesBasis,r.pe,r.pq,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.guidanceSource,r.ph,r.ok,r.sx,r.url,r.prevSalesYoy,r.prevSalesSource,r.salesEvidence,r.fc,r.why,r.tags,r.opmChange,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
+  answer.v += '|facts='+sig(rows.map(r=>JSON.stringify([r.t,r.q,r.sg,r.pg,r.eg,r.fin,r.reportedEps,r.salesBasis,r.pe,r.pq,r.turn,r.om,r.omp,r.cash,r.gd,r.gl,r.guidanceSource,r.ph,r.ok,r.sx,r.url,r.tm,r.precisionExcluded,r.reportedPat,r.issuerQuarter,r.cadence,r.growthEvidence,r.prevSalesYoy,r.prevSalesSource,r.salesEvidence,r.fc,r.why,r.tags,r.opmChange,...(r.filingPrecision?[r.filingPrecision]:[])])))+'|unread=' + mem.unread.slice().sort().join(',');
   if (mem.answer?.v !== answer.v) { mem.answer = answer; await kvSet(KEY(m, 'answer'), answer, 14 * 86_400).catch(() => null); }
   else mem.answer = { ...mem.answer, builtAt: at };
 

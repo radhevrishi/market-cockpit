@@ -16,7 +16,7 @@ export function scoreValue(r: GbRow, m: ScoreMap, k: ScoreKey): number | null {
     case 'mb': return b?.mb.score ?? null;
     case 'opp': return b?.opp.score ?? null;
     case 'peer': return b?.facts?.peer?.gapPct ?? null;
-    case 'raise': return r.sc?.now ?? null;
+    case 'raise': return r.research?r.research.score:r.sc?.now??null;
     default: return null;
   }
 }

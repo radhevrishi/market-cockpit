@@ -1,4 +1,6 @@
 'use client';
+import focus from './HomeFocus.module.css';
+import {sections,rooms,homeLocation,type HomeRoom} from '@/lib/home-focus';
 import { useSince } from './useSince';
 // zzz1363 — the new Home: one morning page that answers "what needs me today?" in plain English.
 //   1. Market: India + USA regime, open / closed, breadth, VIX
@@ -46,7 +48,7 @@ import NavLink from '@/components/NavLink';
 import { setDockBadge } from '@/components/pwa/DesktopShortcuts';
 import { NewsCard, TransformCard, ConcallStreamsCard, LongRunwayCard, TgBestCard, useMyNames } from './BriefFeeds';
 import { extendedReason, EXTENDED_RULE } from '@/lib/extended';
-import { isIndianMarketOpen, isUSMarketOpen } from '@/lib/market-hours';
+import { sessionOpen } from '@/lib/exchange-calendar';
 import { getConvictionList } from '@/lib/conviction-beats';
 import { fetchPicks } from '@/lib/results-picks';
 import { benchCurrent } from '@/lib/bench-sync';
@@ -119,7 +121,7 @@ function Masonry({ children }: { children: ReactNode }) {
 }
 function SectionHead({ id, n, title, sub }: { id: string; n: number; title: string; sub: string }) {
   return (
-    <div id={id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '6px 2px -4px', scrollMarginTop: 90, borderBottom: '2px solid var(--mc-border-2)', paddingBottom: 5 }}>
+    <div id={id} style={{ display: 'flex', flexWrap:'wrap', alignItems: 'baseline', gap: 10, margin: '0 2px 2px', scrollMarginTop: 90, borderBottom: '2px solid var(--mc-border-2)', paddingBottom: 5 }}>
       <span style={{ fontSize: 13, fontWeight: 900, color: '#000', background: 'var(--mc-cyan)', borderRadius: 999, width: 22, height: 22, display: 'inline-grid', placeItems: 'center' }}>{n}</span>
       <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: 'var(--mc-text-1)' }}>{title}</h2>
       <span style={{ fontSize: 14, color: 'var(--mc-text-4)' }}>{sub}</span>
@@ -182,7 +184,22 @@ const toolsOfBase = (r: any, cx?: Map<string, string[]>): string[] => {
 const SNAP_KEY = 'mc:home:last-visit:v1';
 const EXIT_WORDS: Record<ActKind, string> = { SELL_NEW: 'New sell signal', SELL_OPEN: 'Open sell signal', WARN: 'Sell-rule warning', DUE: 'Results due', RESULT: 'New result', REASON: 'Why you own it' };
 
-export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = {}) {
+export default function MorningBrief({ afterBook,research }: { afterBook?: ReactNode; research?:(room:HomeRoom)=>ReactNode } = {}) {
+  const [view,setView]=useState(()=>homeLocation(''));
+  const {section,room}=view;
+  useEffect(()=>{
+    const sync=()=>{
+      const v=homeLocation(location.hash);
+      setView(v);
+      if(location.hash.startsWith('#home-'))requestAnimationFrame(()=>{
+        const el=document.getElementById(location.hash.slice(1))??document.getElementById('home-sections');
+        el?.scrollIntoView({block:'start'});
+      });
+    };
+    sync();
+    window.addEventListener('hashchange',sync);
+    return ()=>window.removeEventListener('hashchange',sync);
+  },[]);
   // zzz1407 — sources that could not be read: Home never says "nothing urgent" over a gap
   const [gates, setGates] = useState<Record<string, Gate>>({});
   const gate = useCallback((source: string, ok: boolean, detail = '') => setGates((g) => ({ ...g, [source]: { source, ok, detail } })), []);
@@ -304,7 +321,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
       // "market open"). A price that cannot be read keeps its last value; `pxAt` is the last successful read.
       const wasOpen = { IN: true, US: true };   // also the first read; after a close one more read picks up the closing price
       const readPx = async () => {
-        const inOpenNow = isIndianMarketOpen(new Date()), usOpenNow = isUSMarketOpen(new Date());
+        const inOpenNow = sessionOpen('IN','regular',new Date()), usOpenNow = sessionOpen('US','regular',new Date());
         const wantIn = inSyms.length > 0 && (wasOpen.IN || inOpenNow), wantUs = usSyms.length > 0 && (wasOpen.US || usOpenNow);
         wasOpen.IN = inOpenNow; wasOpen.US = usOpenNow;
         if (!wantIn && !wantUs) return;
@@ -509,8 +526,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const ny = now ? now.toLocaleString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) : '';
   const hour = now ? Number(now.toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false })) : 9;
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const inOpen = now ? isIndianMarketOpen(now) : false;
-  const usOpen = now ? isUSMarketOpen(now) : false;
+  const inOpen = now ? sessionOpen('IN','regular',now) : false;
+  const usOpen = now ? sessionOpen('US','regular',now) : false;
   const mkOrder: Mk[] = usOpen && !inOpen ? ['US', 'IN'] : ['IN', 'US'];   // zzz1485 — the market that trades now comes first
 
   // Read new filings independently of the book, calendar and price filters.
@@ -602,6 +619,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const actionsReady = plan.state !== 'loading' && held != null && exits != null && grades != null && soon != null && usResults != null && reasons != null;
   // A verified plan can open while slower, unrelated Home feeds finish.
   const listReady=!!plan.list||actionsReady;
+  const bookGap=gaps.some(g=>g.source==='India book'||g.source==='US book');
+  const heldCount=(held??[]).filter(h=>show(h.market)).length;
   const incomplete=gaps.length>0||plan.state==='failed'||!!plan.list?.stale||!!plan.list?.failed.length;
   // zzz1379 — the installed Mac / phone app shows this number on its Dock / home-screen icon
   useEffect(() => { if (listReady) setDockBadge(actionCount); }, [listReady, actionCount]);
@@ -630,7 +649,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   }, [homeState]);
   // "/?show=actions" and "/?show=risk": Dock menu, notices and the glance window open the right part
   const wantShow = useSearchParams()?.get('show') ?? null;
-  useEffect(() => { if (wantShow === 'actions') requestActions(n=>n+1); }, [wantShow]);
+  useEffect(() => { if (wantShow === 'actions') requestActions(n=>n+1); if(wantShow==='risk')setView(homeLocation('#home-book')); }, [wantShow]);
   // zzz1407 — "since your last visit": compared with the state saved at least 4 hours ago, so a reload does not wipe the diff
   const snapDone = useRef(false);
   useEffect(() => {
@@ -683,18 +702,20 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           incomplete={incomplete}
           ideas={ideas} ideaAt={intel?.at} soon={soonHeld} book={book} now={now} priceAt={pxAt} complete={completeRead}
           onActions={openActions}/>
-        <nav aria-label="Home sections" className="mc-swipe-mobile" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 14 }}>
-          {([['home-strong', '🔥 Strong closes'], ['home-book', '💼 Book'], ['home-act', '1 · Act on your book'], ['home-ideas', '2 · New opportunities'], ['home-change', '3 · Businesses changing'], ['home-news', '4 · News'], ['home-check', '5 · Check yourself']] as const).map(([id, t]) => (
-            <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
-              style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '2px 11px', fontWeight: 700, color: 'var(--mc-text-2)', textDecoration: 'none' }}>{t}</a>
-          ))}
+        <nav aria-label="Home sections" id="home-sections" className={focus.nav} style={{scrollMarginTop:100}}>
+          {sections.map(([key,label])=><a key={key} href={'#home-'+key} aria-current={section===key?'page':undefined}>{label}</a>)}
         </nav>
+        {section==='today'&&<>
+        {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
         <EmaReclaims scope={mk} owned={(m,t)=>heldSet.has(`${m}:${norm(t)}`)}/>
         <HomeIpoReclaims scope={mk} />
-        {show('IN') && <RecentEarnings feed={recent} held={heldSet} watched={ticker => mineOf(ticker) === 'watch'} />}
-        <DayNote now={now} />
+        {show('IN')&&<div className={focus.links}>
+          <NavLink className={focus.link} href="/command-center?market=IN&screen=hidden:crash">Hidden Strength<span>→</span></NavLink>
+          <NavLink className={focus.link} href="/command-center?market=IN&screen=hidden:rising">Rising 50 EMA<span>→</span></NavLink>
+          <NavLink className={focus.link} href="/command-center?market=IN&screen=hidden:guidance">Upgrades with little price reaction<span>→</span></NavLink>
+        </div>}
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
-        <HomeTools state={homeState} copyAt={copyAt} />
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
           {mkOrder.filter(show).map((m) => {
             const r0 = regimeOf(m);
@@ -729,19 +750,21 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
             );
           })}
         </div>
+        </>}
       </section>
 
       {/* ── zzz1409: strong closes (owner: at the top, every day) ── */}
-      <StrongCloses show={show} owned={(m, t) => heldSet.has(`${m}:${norm(t)}`)} />
+      {section==='today'&&<StrongCloses show={show} owned={(m, t) => heldSet.has(`${m}:${norm(t)}`)} />}
 
       {/* ── book ── */}
-      <Card id="home-book" title="💼 Your book today" link="/portfolio" linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
+      <div className={focus.section} hidden={section!=='book'}>
+      <Card id="home-book"  title="Your book today" link={mk==='US'?'/us-portfolio-book':'/portfolio'} linkLabel="Portfolio →" note={book && px ? undefined : 'reading prices…'}>
         {fx !== undefined && px ? <BookRisk scope={mk} onRisk={setRisk} openRisk={wantShow === 'risk'} whole={eurPos} positions={eurPos ? eurPos.filter((x) => show(x.market)) : held?.length ? [{ sym: '', market: 'IN', valueLocal: 0, valueEur: 1, dayEur: null, costEur: null }] : null} fx={fx ?? null}
           cashEur={(show('IN') ? cashEur.IN : 0) + (show('US') ? cashEur.US : 0)} usCashEur={show('US') && fx && cash.US ? (cash.US.usd - (cash.US.eur ? cash.US.eur.eur * cash.US.eur.rate : 0)) / fx.eurUsd : 0}
           pricesAt={(['IN', 'US'] as Mk[]).filter((m) => show(m) && pxAt[m]).map((m) => `${m === 'IN' ? 'India' : 'USA'} prices read ${new Date(pxAt[m]!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}`).join(' · ')}
           stale={!!now && ((inOpen && show('IN') && !!pxAt.IN && now.getTime() - pxAt.IN > 5 * 60_000) || (usOpen && show('US') && !!pxAt.US && now.getTime() - pxAt.US > 5 * 60_000))}
           unpriced={(held || []).filter((h) => show(h.market) && !px.get(`${h.market}:${h.sym}`)).map((h) => h.sym).concat(show('US') ? usDropped : [])} euro={decisions?.euro ?? null} usEuro={decisions?.us?.euro ?? null} /> : null}
-        {held && held.length === 0 ? <Empty>No holdings found in this browser or the US book.</Empty> : (
+        {held && held.length === 0 ? <Empty>{bookGap?'Holdings unavailable. Check the connection before making a decision.':'No holdings found in this browser or the US book.'}</Empty> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
             {mkOrder.filter(show).map((m) => {
               const b = book?.[m];
@@ -809,7 +832,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         )}
       </Card>
 
-      {afterBook}
+      {section==='book'&&afterBook}
       {/* zzz1379 — Home sections: one heading each, cards flow in columns (no blank gaps under short cards) */}
       <SectionHead id="home-act" n={1} title="Act on your book" sub="sell rules and results on what you own" />
       <Masonry>
@@ -840,7 +863,9 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
                   </div>
                 </div>
               )
-            ) : exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>{exitsShown.length} of {(held || []).filter((h) => show(h.market)).length} holdings read: no sell signal and none within 3% of its sell level.</Empty> : (
+            ) : exits == null ? <Loading what="every holding's chart" /> : exitAlerts.length === 0 && nearExit.length === 0 ? <Empty>{bookGap||!heldCount||heldCount!==exitsShown.length||gates['Sell rule']?.ok!==true
+                ?(heldCount||bookGap?'Sell checks incomplete · '+exitsShown.length+' holdings checked.':'No holdings in the selected market.')
+                :heldCount+' holdings checked · no sell signal and none within 3% of its sell level.'}</Empty> : (
               <div>
                 {(exitsAll ? sellRows : sellRows.slice(0, 6)).map(({ h, r }) => { const x = exitHomeLine(r as any, (v) => money(h.market, v)); const old = sellKind(r.status, r.sessionsSinceExit) === 'SELL_OPEN';
                   const w = r.status === 'EXIT' ? costOfWaiting(h.qty, r.exit?.price, px?.get(`${h.market}:${h.sym}`)?.price ?? r.close) : null; const v = eurOf.get(`${h.market}:${h.sym}`); const wr = r.status === 'EXIT' ? waitingRisk(v, decisions?.sell?.[h.market]) : null; return (
@@ -901,6 +926,8 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           </Card>
           </div>
       </Masonry>
+      </div>
+      {section==='ideas'&&<div className={focus.section}>
       <SectionHead id="home-ideas" n={2} title="New opportunities" sub="names you do not own" />
       <div role="tablist" aria-label="Ideas view" style={{ display: 'flex', gap: 6 }}>
         {([['one', `One list${intel === undefined ? '' : ` (${ideas.length})`}`], ['cards', 'Separate cards']] as const).map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={ideasView === k} onClick={() => pickIdeas(k)} style={{ border: '1px solid var(--mc-border-2)', borderRadius: 999, padding: '4px 14px', fontSize: 14, fontWeight: 800, cursor: 'pointer', background: ideasView === k ? 'var(--mc-cyan)' : 'transparent', color: ideasView === k ? '#001018' : 'var(--mc-text-2)' }}>{t}</button>)}
@@ -1001,15 +1028,23 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           <ConcallStreamsCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} onCross={setConcallX} />
           </div>
       </Masonry>
+      </div>}
+      {section==='change'&&<div className={focus.section}>
       <SectionHead id="home-change" n={3} title="Businesses changing" sub="long-runway situations, transformational gainers, concall transformations" />
       <Masonry>
           <div style={brick}><LongRunwayCard show={newsShow} mineOf={mineOf} /></div>
           <div style={brick}><TgBestCard show={newsShow} mineOf={mineOf} /></div>
           <div style={brick}><TransformCard showIn={show('IN')} mineOf={mineOf} entryOf={entryOf} /></div>
       </Masonry>
+      </div>}
+      {section==='news'&&<div className={focus.section}>
       <SectionHead id="home-news" n={4} title="News on your names" sub="owned, bench and watchlist first" />
       <NewsCard show={newsShow} mineOf={mineOf} />
+      </div>}
+      {section==='check'&&<div className={focus.section}>
       <SectionHead id="home-check" n={5} title="Check yourself" sub="do the signals work, and what do your own trades show" />
+      <DayNote now={now} />
+      <HomeTools state={homeState} copyAt={copyAt} />
       <PastDays now={homeState} />
       <Scorecard d={decisions} show={newsShow} />
       <Masonry>
@@ -1017,6 +1052,17 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           {show('US') ? <div style={brick}><Mirror d={decisions} market="US" /></div> : null}
           <div style={brick}><Links d={decisions} show={newsShow} /></div>
       </Masonry>
+      </div>}
+      {section==='research'&&<section aria-label="More research" className={focus.extra}>
+        <div className={focus.rooms}>
+          <h2>More research</h2>
+          <nav className={focus.nav} aria-label="Research views">
+            {rooms.map(([code,label])=><a key={code} href={'#home-research-'+code} aria-current={code===room?'page':undefined}>{label}</a>)}
+          </nav>
+          <p>{rooms.find(([code])=>code===room)?.[2]} · India and US</p>
+        </div>
+        {research?.(room)}
+      </section>}
     </div>
   );
 }

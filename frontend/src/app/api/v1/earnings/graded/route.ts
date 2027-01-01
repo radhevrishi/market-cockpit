@@ -35,6 +35,7 @@ import { kvGet, kvSet, isRedisAvailable } from '@/lib/kv';
 import { overlayInGuideLines, prewarmInGuideIndex } from '@/lib/in-guide-check';   // zzz975
 import { withReactionDay } from '@/lib/results-book-server';   // zzz1455
 import { shownEarlierIndex, moveShownEarlier } from '@/lib/india-shown-earlier';   // zzz1264
+import {forIndiaFiling} from '@/lib/earnings/india-dated-source';
 import { COVER_ASK_KEY, endOfLabel, storedFigures } from '@/lib/india-coverage';   // zzz1450
 import { cachedRoute, defaultCacheable, forgetCachedRoute } from '@/lib/server-memo';   // zzz1053
 import { serverTiming } from '@/lib/server-timing';
@@ -584,6 +585,7 @@ async function gradedLegacyGET(req: Request) {
             // queries Screener.in search when NSE name was missing/junk).
             // Falls back to the cached card name if enrich didn't resolve.
             symbol: c.ticker,
+            dated_results: forIndiaFiling((e as any).dated_results,c.ticker,c.company),
             company: (e.company && e.company !== c.ticker && e.company.toUpperCase() !== String(c.ticker).toUpperCase())
               ? e.company
               : (c.company || e.company_name || c.ticker),
@@ -1445,6 +1447,7 @@ async function gradedLegacyGET(req: Request) {
       // hub's raw name when (a) hub returned blank/ticker, OR (b) enrich
       // has a real, non-ticker name from Screener search.
       symbol: m.ticker,
+      dated_results: forIndiaFiling((e as any).dated_results,m.ticker,m.company),
       company: (e.company && e.company !== m.ticker && e.company.toUpperCase() !== String(m.ticker).toUpperCase())
         ? e.company
         : (m.company && m.company.toUpperCase() !== String(m.ticker).toUpperCase() ? m.company : (e.company || m.company || m.ticker)),

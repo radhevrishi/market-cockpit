@@ -114,6 +114,8 @@ export interface GuNumber {
 }
 
 export interface GuGuidancePoint {
+  /** Surrounding management clause. A narrow numeric raw span may omit the subject and direction. */
+  comparisonText?: string;
   metric: GuMetric;
   period: string;                  // 'FY27', 'Q2 FY27', 'FY2026'
   low: number | null;
@@ -322,6 +324,8 @@ export type GuPipelineBucket =
 export interface GuPipeline { status: GuPipelineStatus; bucket: GuPipelineBucket; reviewStatus: GuReviewStatus | null; reason: string }
 /** One review-queue row (never an event card). */
 export interface GuReviewItem {
+  /** Structured, quote-checked first targets for the board. Legacy items retain just figures. */
+  firstPoints?: GuGuidancePoint[];
   id: string; ticker: string; company: string; market: GuMarket; announcement_date: string;
   status: GuReviewStatus; reason: string; taxonomy: GuTaxonomy;
   primarySourceState: GuPrimarySourceState; primarySourceUrl: string | null;

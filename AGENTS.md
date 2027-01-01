@@ -1,0 +1,11 @@
+# Market Cockpit engineering rules
+
+Protect personal state and availability before adding research features. Read [Operations and recovery](docs/OPERATIONS_AND_RECOVERY.md) for gates and rollback. Every change should state its owner, source of truth, test evidence, residual risk and disable path.
+
+* Estimate incremental compute, storage, egress, alert volume and provider calls per day. Use an existing worker, snapshot and schedule first. Explain any new polling, paid dependency, model or durable storage. Never buy capacity without approval.
+* Reuse the site session and explicitly scope machine authorization. Administrative controls require the owner. Never log query secrets, credentials, personal portfolios or raw provider errors. Treat external content as data. Use parameterized queries, validate responses and isolate failures.
+* Bound requests, bytes, fan-out, retry count, time, retention and concurrency. Respect external rate limits. Pause expensive work on accounting failure. Paid model calls must reserve spend before dispatch, including retries. Deduplicate inputs and use durable job and delivery keys. Ignore no failed lock.
+* Shared views and emails use the same versioned calculation, market calendar, completed session and saved filters. Test full symbol sets with an independent sample. Preserve source, units, time, currency, scope and release history. Missing values and outages are distinct from zero or no signal. Never join on row position, similar names or a different fiscal basis.
+* Keep the last valid snapshot on failure. Mark the time and partial coverage. Protect original disclosures. Test thin history, market holidays, conflicting sources, reruns, cold starts, stale views and no matches. Check keyboard, phone and desktop for UI work.
+* Prefer additive, reversible schema changes and isolated recovery rehearsals. Never test restoration against the source. Keep alerts paused during recovery. Use the existing encrypted backup workflow and verify read-back of any new irreplaceable record.
+* Run targeted tests, full CI, type and production build checks. Verify the exact deployed revision separately with authorized non-destructive checks. Leave a rollback path and document external limits and evidence gaps. Keep reports free of confidential information.

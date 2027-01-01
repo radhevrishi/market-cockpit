@@ -266,12 +266,15 @@ const KW_RULES: Array<[RegExp, GuMetric]> = [
   [/\b(?:revenue|sales|top[- ]?line|turnover) growth\b|\bgrowth in (?:revenue|sales)\b/gi, 'REVENUE_GROWTH'],
   [/\b(?:free cash flow conversion|fcf conversion|cash conversion)\b/gi, 'FCF_CONVERSION'],
   [/\b(?:free cash flow|fcf|operating cash flow|cash flow from operations)\b/gi, 'FCF'],
+  [/\b(?:credit costs?|(?:credit|loan(?: book)?|advances?|deposits?|AUM) growth|net interest margins?|NIM|GNPA|NNPA|ROA|(?:sales )?bookings?|booking value|gross development value|operational capacity|installed capacity|BESS)\b/gi, 'OTHER'],
+  [/\b(?:pat|pbt|net profit|gross profit|profit after tax|profit before tax) margins?\b/gi,'OP_MARGIN'],
   [/\b(?:ebitda margin|operating margin|op margin|opm|ebit margin|operating profit margin|profit margin|margins?)\b/gi, 'OP_MARGIN'],
   [/\bebitda\b/gi, 'EBITDA'],
   [/\b(?:ebit|operating income|operating profit)\b/gi, 'EBIT'],
   [/\b(?:adjusted eps|adj\.? eps|non-gaap eps|adjusted earnings per share)\b/gi, 'ADJ_EPS'],
   [/\b(?:eps|earnings per share)\b/gi, 'EPS'],
   [/\b(?:income from continuing operations|net profit|net income|profit after tax|profit after taxes|pat|net earnings|earnings|profit)\b/gi, 'NET_PROFIT'],
+  [/\b(?:capex|capital expenditures?|capital spending|capital outlay)\b/gi, 'OTHER'],
   [/\b(?:order intake|order inflows?|order wins|new orders|order flow)\b/gi, 'ORDER_INTAKE'],
   [/\b(?:order book|order backlog|backlog)\b/gi, 'BACKLOG'],
   [/\b(?:capacity utili[sz]ation|utili[sz]ation)\b/gi, 'CAPACITY_UTIL'],
@@ -396,10 +399,11 @@ function figureContext(sent: string, v: RawVal): { ownPeriod: string | null; qua
 }
 
 function extractFromSentence(sent: string, fallbackPeriod: string): GuChange[] {
-  const vals = findValues(sent);
+  // Filing timestamps such as "8:45 AM EST" are not targets.
+  const vals = findValues(sent).filter(v=>!(/\d:$/.test(sent.slice(Math.max(0,v.start-2),v.start)) || /^:\d\d\s*(?:am|pm)\b/i.test(sent.slice(v.end,v.end+10))));
   if (!vals.length) return [];
   const kws = findMetricKws(sent);
-  const basis = basisOf(sent);
+
   const out: GuChange[] = [];
   let lastEnd = 0;
   const used = new Set<number>();
@@ -418,7 +422,7 @@ function extractFromSentence(sent: string, fallbackPeriod: string): GuChange[] {
     let pct = afterV.pct || (beforeV?.pct ?? false);
     // metric / unit sanity
     if (pct && metric === 'REVENUE') metric = 'REVENUE_GROWTH';
-    if (pct && !PCT_OK_METRICS.has(metric)) return;                   // EPS/EBITDA/etc as % is not representable
+    if (pct && !PCT_OK_METRICS.has(metric)&&metric!=='OTHER') return;                   // EPS/EBITDA/etc as % is not representable
     const cur = afterV.cur ?? beforeV?.cur ?? null;
     if (!pct && PCT_METRICS.has(metric)) {
       if (cur) return;                                                 // currency amount on a growth/margin metric
@@ -431,13 +435,28 @@ function extractFromSentence(sent: string, fallbackPeriod: string): GuChange[] {
     const span = pct ? multiYearSpan(sent) : null;   // a multi-year growth rate is never a single-year figure
     const period = span?.period ? span.period : periodOf(sent, afterV.start, fallbackPeriod);
     const rawAfter = sent.slice(Math.min(kw.start, afterV.start), afterV.end).trim();
+    // Keep the original direction and accounting scope. The narrow raw value
+    // starts at the metric and can turn "maintains consolidated revenue" into "revenue".
+    // A neighbouring target can have its own basis or a floor. A list of
+    // revenue, core EPS and "more than $1B adjusted FCF" contains three measures.
+    const clauseStart = Math.max(0, metric==='OTHER'?lastEnd:0, sent.lastIndexOf(';', kw.start)+1, sent.lastIndexOf('•',kw.start)+1, kw.start-110);
+    const end=Math.max(to,kw.end,afterV.end);
+    const tail=sent.slice(end,end+90).split(/[;•]|,\s+(?=[$₹€£\d])|\band\s+(?=(?:more than|at least|less than)\b)/i)[0];
+    const clause=(sent.slice(clauseStart,end)+tail).trim();
+    const basis = basisOf(clause);
     const after = makePoint(metric, period, afterV, target, cur, pct, basis, rawAfter);
+    after.comparisonText = clause.slice(0,500);
+    const targetUnit=(v:RawVal)=>sent.slice(v.end).match(/^\s*(GW[hH]?|MW[hH]?)\b/i)?.[1];
+    if(metric==='OTHER'&&!pct&&targetUnit(afterV)) after.unit=targetUnit(afterV);
     if (span) { after.periodKind = 'MULTI_YEAR_CAGR'; if (span.years) after.periodYears = span.years; }
     let before: GuGuidancePoint | null = null;
     if (flatBefore) {
       before = { metric, period, low: 0, high: 0, midpoint: 0, isGrowthRate: true, unit: '%', basis, raw: 'flat' };
     } else if (beforeV) {
       before = makePoint(metric, period, beforeV, target, cur, pct, basis, sent.slice(beforeV.start, beforeV.end).trim());
+      if (synthetic) before.raw=sent.slice(from,to).split(/\s+to\s+/i)[0].trim();
+      before.comparisonText=after.comparisonText;
+      if(metric==='OTHER'&&!pct)before.unit=targetUnit(beforeV)||after.unit;
       // zzz854: the old figure's OWN words: a period of its own, a single quarter, or a reported result (never assumed to be guidance)
       if (!synthetic) {
         const fc = figureContext(sent, beforeV);
@@ -501,10 +520,16 @@ function extractFromSentence(sent: string, fallbackPeriod: string): GuChange[] {
     }
     if (nxt && !nxt.negative && kw && !kws.some(k => k.start >= v.end && k.end <= nxt.start && sameMetricFamily(k.metric) !== sameMetricFamily(kw.metric))) { // never pair a prior that belongs to another metric
       const link = sent.slice(v.end, nxt.start);
-      const reversed = /\bfrom\s*$/i.test(winBefore) && /^\s*(?:to|->|→)\s*$/i.test(link);
-      const forward = !reversed && link.length <= 40 && LINK_TOKEN.test(link) && !LINK_BAD.test(link) && !/\band\b/i.test(link);
+      const reversed = /\bfrom\s*$/i.test(winBefore) && (/^\s*(?:(?:GWh?|MWh?)\s+)?(?:to|->|→)\s*$/i.test(link) ||
+        (kw.metric==='OTHER'&&/^\s*to\s+(?:at least|at most|more than|less than)\s*$/i.test(link)));
+      // YoY on a pair of expressly revised growth rates describes the
+      // rates themselves. It does not turn the old outlook into an actual.
+      const ratePair=v.pct&&nxt.pct&&/\b(?:rais|lift|upgrad|cut|lower|revis)\w*\b/i.test(sent)&&/\b(?:guidance|outlook|forecast)\b/i.test(sent);
+      const comparableLink=ratePair?link.replace(/\b(?:year[- ]over[- ]year|yoy|y\/y)\b/ig,''):link;
+      const forward = !reversed && link.length <= 40 && LINK_TOKEN.test(link) && !LINK_BAD.test(comparableLink) && !/\band\b/i.test(link);
       if (reversed || forward) {
-        const yearAgo = YEAR_AGO_AFTER.test(sent.slice(nxt.end, nxt.end + 30));
+        const timing=sent.slice(nxt.end,nxt.end+40);
+        const yearAgo = YEAR_AGO_AFTER.test(ratePair?timing.replace(/^\s*(?:year[- ]over[- ]year|yoy|y\/y)\b/i,''):timing);
         const neg = NEG_WORD.test(sent.slice(Math.max(0, v.start - 30), v.start)) || NEG_WORD.test(link);
         if (!yearAgo && !neg) {
           used.add(i); used.add(i + 1);
@@ -526,13 +551,12 @@ function extractFromSentence(sent: string, fallbackPeriod: string): GuChange[] {
     }
     used.add(i);
   }
-  // de-dup identical (metric, period, after mid)
-  const seen = new Set<string>();
-  return out.filter(c => { const k = `${c.metric}|${c.after.period}|${c.after.midpoint}|${c.before?.midpoint ?? 'x'}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  // Deduplicate after all sentences, preserving range endpoints and reporting scope.
+  return out;
 }
 
 function splitSentences(text: string): string[] {
-  return text.replace(/\r/g, '\n').split(/(?<=[.!?])\s+(?=[A-Z₹$€£])|\n+|;\s+/).map(s => s.trim()).filter(Boolean);
+  return text.replace(/\r/g, '\n').replace(/&[ \t]*\n+[ \t]*/g,'& ').split(/(?<=[.!?])\s+(?=[A-Z₹$€£])|\n+|;\s+/).map(s => s.trim()).filter(Boolean);
 }
 
 /** Parse before/after guidance from free text. before may be null (then it is NOT an upgrade). Negative or "decline" guidance is skipped, never guessed. */
@@ -542,7 +566,7 @@ export function extractGuidance(text: string): GuChange[] {
   const out: GuChange[] = [];
   for (const s of splitSentences(text)) out.push(...extractFromSentence(s, fb));
   const seen = new Set<string>();
-  return out.filter(c => { const k = `${c.metric}|${c.after.period}|${c.after.midpoint}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return out.filter(c => { const k = JSON.stringify([c.metric,c.after.period,c.after.low,c.after.high,c.after.basis,c.after.unit,c.after.currency,c.before?.low,c.before?.high,c.metric==='OTHER'?c.after.raw:null,c.after.comparisonText?.match(/\b(?:stand[- ]?alone|consolidated)\b/i)?.[0].toLowerCase()]); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1907,7 +1931,7 @@ function applyPrior(changes: GuChange[], prior?: GuGuidancePoint[]): GuChange[] 
   if (!prior?.length) return changes;
   return changes.map(c => {
     if (c.before) return c;
-    const p = prior.find(x => x.metric === c.metric && x.period === c.after.period && x.midpoint != null && x.isGrowthRate === c.after.isGrowthRate
+    const p = prior.find(x => (x.basis??'UNSTATED')===(c.after.basis??'UNSTATED') && x.metric === c.metric && x.period === c.after.period && x.midpoint != null && x.isGrowthRate === c.after.isGrowthRate
       && (x.unit == null || c.after.unit == null || x.unit === c.after.unit) && (x.currency == null || c.after.currency == null || x.currency === c.after.currency) && (x.periodKind || '') === (c.after.periodKind || '')
       // zzz880: a figure from an EARLIER document must carry exactly the same unit and currency (KSH: "67,000–74,000" with no unit vs "₹75,000")
       && (!String(x.raw || '').includes('(earlier guidance:') || ((x.unit || '') === (c.after.unit || '') && (x.currency || '') === (c.after.currency || '')
@@ -2129,6 +2153,8 @@ export function reviewItemOf(e: GuidanceEvent): GuReviewItem {
     id: e.guidance_event_id, ticker: e.ticker, company: e.company, market: e.market, announcement_date: e.announcement_date,
     status: e.pipeline?.reviewStatus ?? 'needs_review', reason: e.pipeline?.reason ?? '', taxonomy: e.taxonomy ?? 'qualitative_commentary',
     primarySourceState: e.primarySourceState ?? primarySourceStateOf(e), primarySourceUrl: e.primarySourceUrl ?? null,
+    ...(e.pipeline?.reviewStatus==='first_guidance'&&e.verification==='VERIFIED'
+      ? {firstPoints:e.changes.filter(c=>!c.before).map(c=>c.after).slice(0,6)}:{}),
     figures: figuresOf(e), sources: e.sources.map(x => ({ name: x.name, url: x.url, tier: x.tier, date: x.date })),
   };
 }
@@ -2493,7 +2519,7 @@ export interface GuidanceExtractResult {
   /** zzz1132: facts read from the document text (next results date, timing effects) */
   docFacts?: { nextResultsDate: string | null; timing: string[] | null } | null;
 }
-const X_EV_METRIC: Record<string, GuMetric> = { REVENUE: 'REVENUE', REVENUE_GROWTH: 'REVENUE_GROWTH', EBITDA: 'EBITDA', EBITDA_MARGIN: 'OP_MARGIN', PAT: 'NET_PROFIT', EPS: 'EPS', ADJ_EPS: 'ADJ_EPS', FCF: 'FCF', ORDER_INFLOW: 'ORDER_INTAKE', VOLUME: 'VOLUME', OTHER: 'OTHER' };
+const X_EV_METRIC: Record<string, GuMetric> = { REVENUE: 'REVENUE', REVENUE_GROWTH: 'REVENUE_GROWTH', EBITDA: 'EBITDA', EBITDA_MARGIN: 'OP_MARGIN', PAT: 'NET_PROFIT', EPS: 'EPS', ADJ_EPS: 'ADJ_EPS', FCF: 'FCF', ORDER_INFLOW: 'ORDER_INTAKE', ORDER_INTAKE:'ORDER_INTAKE', BACKLOG:'BACKLOG', ORDER_BOOK:'BACKLOG', VOLUME: 'VOLUME', CAPEX:'OTHER', CAPACITY_UTIL:'CAPACITY_UTIL', PRODUCTION:'PRODUCTION', ORGANIC_GROWTH:'ORGANIC_GROWTH', OTHER: 'OTHER' };
 const X_EV_DOC: Record<string, { name: string; kind: GuCandidate['kind']; type: string }> = {
   TRANSCRIPT: { name: 'Earnings call transcript', kind: 'TRANSCRIPT', type: 'Transcript' }, PRESENTATION: { name: 'Investor presentation', kind: 'DECK', type: 'Investor deck' },
   RESULTS_RELEASE: { name: 'Results press release', kind: 'RELEASE', type: 'Earnings release' }, AGM_SPEECH: { name: 'AGM / chairman speech', kind: 'FILING', type: 'Company filing' },
@@ -2517,7 +2543,7 @@ function extractedPoint(row: GuidanceExtractResult['rows'][number], metric: GuMe
   const rate = row.unit === '%' || metric === 'REVENUE_GROWTH' || metric === 'OP_MARGIN';
   const u = String(row.unit || '').toLowerCase(); const cur = String(row.currency || '').toUpperCase();
   const currency = rate ? undefined : cur === 'INR' ? '₹' : cur === 'USD' ? '$' : cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : undefined;
-  const unit = rate ? '%' : u === 'crore' || u === 'crores' ? 'Cr' : u === 'million' ? 'M' : u === 'billion' ? 'B' : u === 'thousand' ? 'K' : u === 'per_share' ? '' : u === 'lakh crore' ? 'L Cr' : '';
+  const unit = rate ? '%' : u === 'crore' || u === 'crores' ? 'Cr' : u === 'million' ? 'M' : u === 'billion' ? 'B' : u === 'thousand' ? 'K' : u === 'per_share' ? '' : u === 'lakh crore' ? 'L Cr' : /^(?:gw|mw)h?$/.test(u)?u.toUpperCase().replace(/H$/,'h'):'';
   const basis: GuGuidancePoint['basis'] = row.basis === 'ADJUSTED' ? 'NON_GAAP' : row.basis === 'GAAP' ? 'GAAP' : row.basis === 'REPORTED' ? 'REPORTED' : 'UNSTATED';
   // zzz916: a rate over a span with no year named ("Next 2 years", "Long term (no fixed year)") is multi-year too, never a one-year change
   const nextN = /^next (\d{1,2}) years?$/i.exec(period);
@@ -2607,7 +2633,7 @@ export function priorPointsFromExtracted(sks: readonly GuSkeleton[]): (sk: GuSke
     const seen = new Set<string>(); const out: GuGuidancePoint[] = [];
     for (const h of byCo.get(`${sk.market}|${sk.ticker}`) || []) {
       if (h.date >= sk.announcement_date) continue;
-      const key = `${h.p.metric}|${h.p.period}|${h.p.isGrowthRate}|${h.p.periodKind || ''}|${h.p.unit || ''}|${h.p.currency || ''}`;
+      const key = `${h.p.metric}|${h.p.period}|${h.p.isGrowthRate}|${h.p.periodKind || ''}|${h.p.unit || ''}|${h.p.currency || ''}|${h.p.basis || 'UNSTATED'}`;
       if (seen.has(key)) continue; seen.add(key);
       out.push({ ...h.p, raw: `${h.p.raw ?? ''} (earlier guidance: ${h.src}, ${h.date})`.trim() });
     }
@@ -2623,7 +2649,8 @@ export function buildExtractedEvents(results: readonly GuidanceExtractResult[], 
   for (const sk0 of sks) {
     if (!withinWindow(sk0.announcement_date, window, now)) continue;
     const sk = dropPartFigures(sk0);
-    const sig = `${sk.market}|${sk.ticker}|${sk.announcement_date}|${sk.changes.map((c) => `${c.metric}:${c.after.period}:${c.after.low}:${c.after.high}`).join(',')}`;
+    const sig = JSON.stringify([sk.market,sk.ticker,sk.announcement_date,sk.changes.map(c=>[c.metric,c.after.period,c.after.low,c.after.high,
+      c.after.basis,c.after.unit,c.after.currency,c.before?.low,c.before?.high,c.after.raw?.match(/\b(?:stand[- ]?alone|consolidated)\b/i)?.[0].toLowerCase()])]);
     if (seenSig.has(sig)) continue; seenSig.add(sig);
     let ev: GuidanceEvent;
     const base = ctxFor(sk.ticker, sk.market) ?? {};

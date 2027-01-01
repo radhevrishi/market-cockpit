@@ -2,7 +2,7 @@ name: Refresh Guidance Upgrades (hourly)
 
 # Keeps Guidance Upgrades fully automatic: new guidance raises are scanned and
 # stored in KV, and the persistent Guidance Universe is rebuilt, without anyone
-# opening the page. Uses only the public read routes (no secrets).
+# opening the page. Forced refreshes require a service header.
 
 on:
   # zzz907: the schedule now runs INSIDE the app (frontend/src/lib/app-scheduler.ts, job(s): refresh-guidance-upgrades) because GitHub's cron
@@ -22,13 +22,14 @@ jobs:
         id: main
         env:
           BASE: ${{ secrets.CRON_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           BASE="${BASE:-https://market-cockpit-production.up.railway.app}"
           FAIL=0
           for W in 30D 120D; do
-            curl -fsS --max-time 100 "$BASE/api/v1/guidance-upgrades?window=$W&market=ALL&force=1" -o /dev/null -w "events $W %{http_code}\n" || FAIL=1
+            curl -fsS -H "x-cron-secret: $CRON_SECRET" --max-time 100 "$BASE/api/v1/guidance-upgrades?window=$W&market=ALL&force=1" -o /dev/null -w "events $W %{http_code}\n" || FAIL=1
           done
-          curl -fsS --max-time 100 "$BASE/api/v1/guidance-universe?market=ALL&force=1" -o /dev/null -w "universe %{http_code}\n" || FAIL=1
+          curl -fsS -H "x-cron-secret: $CRON_SECRET" --max-time 100 "$BASE/api/v1/guidance-universe?market=ALL&force=1" -o /dev/null -w "universe %{http_code}\n" || FAIL=1
           exit $FAIL
 
       # zzz883 — archive what the page shows (events) and every AI extraction (model + prompt version) into Postgres
@@ -45,6 +46,7 @@ jobs:
         if: always()
         env:
           BASE: ${{ secrets.CRON_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           BASE="${BASE:-https://market-cockpit-production.up.railway.app}"
           OK="true"

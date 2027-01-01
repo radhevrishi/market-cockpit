@@ -4,9 +4,9 @@
 // "Thursday, 15 October 2026 · 03:16 am IST" — but at that moment it is already Friday 16 October in India. Now the
 // date and the time come from the SAME time zone (India, Asia/Kolkata) and the pair is labelled "IST".
 //
-// Market status: India (NSE) is open Mon–Fri 09:15–15:30 IST, closed on NSE holidays (isNseHolidayDate, the collected
-// list). The US is open Mon–Fri 09:30–16:00 New York time; US exchange holidays are NOT known here, so the US "next
-// open" can be a holiday — the strip says so in its hover text.
+// The regular-session clocks and next-open labels use the same exchange
+// calendar as charts and alerts, including US holidays and early closes.
+import { addDays, dayWindows, marketDate, sessionCloseUtc, sessionOpen, type Market } from './exchange-calendar';
 import { isNseHolidayDate } from './market-hours';
 
 export const HOME_TZ = 'Asia/Kolkata';
@@ -53,69 +53,47 @@ export interface SessionStatus {
   note: string;
 }
 
-/** India (NSE cash market). `isHoliday` is injectable for tests; default = the collected NSE list. */
-export function indiaSession(now: Date, isHoliday: (ymd: string) => boolean = isNseHolidayDate): SessionStatus {
-  const nowMs = now.getTime();
-  const ymd = istYmd(nowMs);
-  const dayStartUtc = Date.parse(`${ymd}T00:00:00Z`) - IST_OFFSET_MS;   // India midnight as an instant
-  const tradingDay = (startMs: number) => {
-    const t = new Date(startMs + IST_OFFSET_MS);
-    const dow = t.getUTCDay();
-    return dow !== 0 && dow !== 6 && !isHoliday(istYmd(startMs));
-  };
-  const openAt = (startMs: number) => startMs + (9 * 60 + 15) * 60_000;
-  const closeAt = (startMs: number) => startMs + (15 * 60 + 30) * 60_000;
-  if (tradingDay(dayStartUtc) && nowMs >= openAt(dayStartUtc) && nowMs < closeAt(dayStartUtc)) {
-    return { market: 'IN', open: true, label: 'Open · closes 15:30 IST', nextOpenMs: null, note: 'NSE cash market, 09:15–15:30 IST' };
-  }
-  for (let k = 0; k <= 20; k++) {
-    const start = dayStartUtc + k * DAY_MS;
-    if (!tradingDay(start)) continue;
-    const o = openAt(start);
-    if (o <= nowMs) continue;
-    return { market: 'IN', open: false, label: `Closed · opens ${istDayLabel(o, nowMs)} 09:15 IST`, nextOpenMs: o, note: 'NSE cash market, 09:15–15:30 IST; NSE holidays are skipped' };
-  }
-  return { market: 'IN', open: false, label: 'Closed', nextOpenMs: null, note: 'next NSE session not found in the next 3 weeks' };
+function wallTime(minutes:number){
+  return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
 }
 
-/** New York wall-clock parts of an instant. */
-function nyParts(ms: number): { y: number; m: number; d: number; hh: number; mm: number } {
-  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ms));
-  const g = (t: string) => Number(p.find((x) => x.type === t)?.value);
-  return { y: g('year'), m: g('month'), d: g('day'), hh: g('hour') % 24, mm: g('minute') };
-}
-
-/** The instant of New York wall time y-m-d hh:mm (handles summer / winter time). */
-function nyInstant(y: number, m: number, d: number, hh: number, mm: number): number {
-  const wall = Date.UTC(y, m - 1, d, hh, mm);
-  let guess = wall + 5 * 3_600_000;               // winter offset first
-  for (let i = 0; i < 2; i++) {
-    const p = nyParts(guess);
-    const seen = Date.UTC(p.y, p.m - 1, p.d, p.hh, p.mm);
-    guess += wall - seen;
-  }
-  return guess;
-}
-
-/** US cash market (NYSE / Nasdaq). Exchange holidays are not known here. */
-export function usSession(now: Date): SessionStatus {
-  const nowMs = now.getTime();
-  const p = nyParts(nowMs);
-  const note = 'NYSE / Nasdaq, 09:30–16:00 New York time; US exchange holidays are not checked here';
-  for (let k = 0; k <= 10; k++) {
-    const day = new Date(Date.UTC(p.y, p.m - 1, p.d + k));
-    const dow = day.getUTCDay();
-    if (dow === 0 || dow === 6) continue;
-    const y = day.getUTCFullYear(), m = day.getUTCMonth() + 1, d = day.getUTCDate();
-    const o = nyInstant(y, m, d, 9, 30), c = nyInstant(y, m, d, 16, 0);
-    if (k === 0 && nowMs >= o && nowMs < c) {
-      return { market: 'US', open: true, label: `Open · closes 16:00 ET (${hhmmIst(c)} IST)`, nextOpenMs: null, note };
+/** Use the target date's offset, including a DST change before the next open.
+ * Exchange clocks switch outside regular hours, so session duration is exact. */
+function regularSession(market:Market,now:Date,isHoliday=isNseHolidayDate):SessionStatus{
+  const fallback:SessionStatus={market,open:false,label:'Session unavailable',nextOpenMs:null,note:'No confirmed regular session.'};
+  const ms=now.getTime();
+  if(!Number.isFinite(ms))return fallback;
+  const today=marketDate(market,now),india=market==='IN';
+  const open=sessionOpen(market,'regular',now,isHoliday);
+  let note=india?'NSE cash market. NSE holidays are skipped.':'NYSE / Nasdaq regular session. Exchange holidays and early closes are included.';
+  for(let i=0;i<=20;i++){
+    const date=addDays(today,i),window=dayWindows(market,date,isHoliday);
+    if(!window)continue;
+    const close=sessionCloseUtc(market,date,isHoliday);
+    if(close==null)continue;
+    const [start,end]=window.regular;
+    if(i===0&&window.earlyClose)note+=' Early close at '+wallTime(end)+' ET today.';
+    if(i===0&&open){
+      const time=india?hhmmIst(close)+' IST':wallTime(end)+' ET ('+hhmmIst(close)+' IST)';
+      return {market,open:true,label:'Open · closes '+time,nextOpenMs:null,note};
     }
-    if (o <= nowMs) continue;
-    const dayWord = k === 0 ? 'today' : `${WD[dow]} ${d} ${MON[m - 1]}`;
-    return { market: 'US', open: false, label: `Closed · opens ${dayWord} 09:30 ET (${hhmmIst(o)} IST)`, nextOpenMs: o, note };
+    const nextOpenMs=close-(end-start)*60_000;
+    if(nextOpenMs<=ms)continue;
+    const ymd=new Date(date+'T00:00:00Z');
+    const day=india?istDayLabel(nextOpenMs,ms):i===0?'today':
+      WD[ymd.getUTCDay()]+' '+ymd.getUTCDate()+' '+MON[ymd.getUTCMonth()];
+    const time=india?hhmmIst(nextOpenMs)+' IST':wallTime(start)+' ET ('+hhmmIst(nextOpenMs)+' IST)';
+    return {market,open:false,label:'Closed · opens '+day+' '+time,nextOpenMs,note};
   }
-  return { market: 'US', open: false, label: 'Closed', nextOpenMs: null, note };
+  return fallback;
+}
+
+export function indiaSession(now:Date,isHoliday=isNseHolidayDate):SessionStatus{
+  return regularSession('IN',now,isHoliday);
+}
+
+export function usSession(now:Date):SessionStatus{
+  return regularSession('US',now);
 }
 
 export type FreshTone = 'fresh' | 'amber' | 'red' | 'dim';

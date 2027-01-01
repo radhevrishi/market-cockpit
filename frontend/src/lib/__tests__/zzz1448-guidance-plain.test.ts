@@ -25,10 +25,11 @@ describe('figures without their origin', () => {
     const banned = /worked out by us|stated by company|company stated|Source verified|Derived from company|Model estimate|fixed shares|Model fair value|Read the source|added by AI check|Last verified/i;
     for (const f of readdirSync(GU).filter((x) => x.endsWith('.tsx'))) assert.doesNotMatch(code(f), banned, f);
   });
-  test('no Source column in the lists or the download', () => {
+  test('compact lists omit source clutter while board exports and research include attribution', () => {
     assert.ok(!COLS_A.includes('source') && !COLS_B.includes('source'));
     for (const f of ['GuFocusList.tsx', 'GuBoardDetail.tsx', 'GuUniverseList.tsx', 'GuHighGrowthList.tsx', 'GuCompanyDetail.tsx']) assert.doesNotMatch(code(f), /'Source'|>Source<|href=\{[^}]*[sS]ourceUrl|\{[^}]*sourceName\}/, f);
-    assert.doesNotMatch(boardCsv([], {} as never), /Source/);
+    assert.match(boardCsv([], {} as never), /Source URL/);
+    assert.match(code('GbResearch.tsx'), /href=\{validLink\}/);
   });
 });
 

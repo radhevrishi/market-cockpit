@@ -9,7 +9,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import NavLink from '@/components/NavLink';
 import { localFreshnessChips } from '@/components/FreshnessStrip';
-import { homeDateTime, indiaSession, usSession, freshnessSummary, type FreshTone } from '@/lib/home-status';
+import { homeDateTime, indiaSession, usSession, freshnessSummary, type SessionStatus, type FreshTone } from '@/lib/home-status';
 import { getJson } from '@/lib/client-fetch';
 import { ALERTS_API, ALERTS_CHANGED_EVENT } from '@/lib/alerts/client';
 
@@ -22,6 +22,11 @@ const pill = (color: string): CSSProperties => ({
   border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`, background: `color-mix(in srgb, ${color} 8%, transparent)`,
   color, fontSize: 12, fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap', lineHeight: 1.25,
 });
+
+function SessionLabel({session}:{session:SessionStatus}){
+  if(session.nextOpenMs==null)return <b>{session.label}</b>;
+  return <b><time dateTime={new Date(session.nextOpenMs).toISOString()}>{session.label}</time></b>;
+}
 
 export function HomeStatusStrip({ now }: { now: Date | null }) {
   const [tones, setTones] = useState<FreshTone[] | null>(null);
@@ -57,12 +62,12 @@ export function HomeStatusStrip({ now }: { now: Date | null }) {
       </span>
       {ind && (
         <span data-testid="home-market-in" title={ind.note} style={pill(ind.open ? 'var(--mc-bullish)' : 'var(--mc-text-3)')}>
-          🇮🇳 India <b>{ind.label}</b>
+          🇮🇳 India <SessionLabel session={ind}/>
         </span>
       )}
       {us && (
         <span data-testid="home-market-us" title={us.note} style={pill(us.open ? 'var(--mc-bullish)' : 'var(--mc-text-3)')}>
-          🇺🇸 US <b>{us.label}</b>
+          🇺🇸 US <SessionLabel session={us}/>
         </span>
       )}
       <a href="#home-data-freshness" data-testid="home-freshness-summary"

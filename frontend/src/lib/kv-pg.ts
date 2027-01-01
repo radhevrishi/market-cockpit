@@ -11,6 +11,7 @@
  *
  * Own small connection pool (KV_PG_POOL, default 6) so key-value traffic never starves the rest of the database work.
  */
+import { changedQuotas } from './ai-quotas';
 import type { Pool, PoolClient } from 'pg';
 import { pgIdleTimeoutMillis, pgApplicationName } from './pg-pool-policy';
 
@@ -58,9 +59,15 @@ export async function runScript(kind: 'versioned' | 'reserve' | 'settle', tx: Tx
     await tx.set(keys[0], String(args[0]), null);
     return [1, String(args[0])];
   }
+  const readCounter=async(key:string)=>{
+    const text=await tx.get(key);
+    const value=Number(text??'0');
+    if(text?.trim()===''||!Number.isFinite(value)||value<0)throw Error('Invalid AI budget counter');
+    return value;
+  };
   if (kind === 'reserve') {
-    const spent = Math.max(Number(await tx.get(keys[0]) ?? '0') || 0, Number(args[0]));
-    const reserved = Math.max(0, Number(await tx.get(keys[1]) ?? '0') || 0);
+    const spent = Math.max(await readCounter(keys[0]), Number(args[0]));
+    const reserved = await readCounter(keys[1]);
     const amount = Number(args[1]); const cap = Number(args[2]); const ttl = Number(args[3]);
     const existing = await tx.get(keys[2]);
     if (existing !== null) {
@@ -68,6 +75,16 @@ export async function runScript(kind: 'versioned' | 'reserve' | 'settle', tx: Tx
       return ['store', String(spent), String(reserved)];
     }
     if (spent + reserved + amount > cap || (amount === 0 && spent + reserved >= cap)) return ['cap', String(spent), String(reserved)];
+    if(keys[3]){
+      const raw=await tx.get(keys[3]);
+      const next=changedQuotas(raw,String(args[4]),false);
+      if(next==null){
+        const q=JSON.parse(raw??'{}');
+        const blocked=JSON.parse(String(args[4])).find(([field,d,cap]:[string,number,number])=>(q[field]??0)+d>cap||d===0&&(q[field]??0)>=cap);
+        return ['cap',String(spent),String(reserved),blocked?.[0]];
+      }
+      if(amount>0)await tx.set(keys[3],next,ttl);
+    }
     if (amount > 0) {
       await tx.set(keys[0], String(spent), ttl);
       await tx.set(keys[1], String(reserved + amount), ttl);
@@ -81,9 +98,14 @@ export async function runScript(kind: 'versioned' | 'reserve' | 'settle', tx: Tx
   if (entry === 'done') return 1;
   const amount = Number(entry);
   if (!Number.isFinite(amount)) return 0;
-  const spent = Number(await tx.get(keys[0]) ?? '0') || 0;
-  const reserved = Math.max(0, Number(await tx.get(keys[1]) ?? '0') || 0);
+  const spent = await readCounter(keys[0]);
+  const reserved = await readCounter(keys[1]);
   const ttl = Number(args[1]);
+  if(keys[3]){
+    const next=changedQuotas(await tx.get(keys[3]),String(args[2]),true);
+    if(!next)return 0;
+    await tx.set(keys[3],next,ttl);
+  }
   await tx.set(keys[0], String(spent + Number(args[0])), ttl);
   await tx.set(keys[1], String(Math.max(0, reserved - amount)), ttl);
   await tx.set(keys[2], 'done', ttl);

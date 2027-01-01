@@ -1,585 +1,171 @@
-// ═══════════════════════════════════════════════════════════════════════════
-// PATCH zzz69 — System Health page (real numbers + visual polish).
-//
-// One-screen self-service checkup. Designed for the user who will lose AI
-// access in 2 days and needs to monitor everything without writing code.
-//
-// zzz69 changes over zzz68:
-//   - Executive summary card at the very top ("All systems within free-tier
-//     limits. Largest consumer: CF KV writes at 37%. No action needed.")
-//   - Resource section now shows PROGRESS BARS (visual % filled) with
-//     colour-coded fill (green <50%, yellow 50-80%, red >80%)
-//   - Compact metric chips in section headers (e.g. "4.5% used")
-//   - Removed "Unknown — check dashboard" — replaced with honest estimates
-//     and a small "estimated" / "live" badge so the source is clear
-//
-// Refreshes every 60 seconds. Manual refresh button.
-// ═══════════════════════════════════════════════════════════════════════════
 'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { attention, type Scope, type Snapshot, type Switches } from '@/lib/owner-health';
+import css from './health.module.css';
 
-import { useEffect, useState, useCallback } from 'react';
-import { visibleInterval } from '@/lib/shell-fetch';
-
-type ItemStatus = 'ok' | 'warn' | 'fail';
-type SectionStatus = 'healthy' | 'degraded' | 'critical';
-
-interface HealthItem {
-  name: string;
-  status: ItemStatus;
-  url?: string;
-  details?: string;
-  latency_ms?: number;
-  description?: string;
-  limit?: string;
-  current?: string;
-  percent?: number | null;
-}
-interface HealthSection {
-  name: string;
-  status: SectionStatus;
-  items: HealthItem[];
-  troubleshooting: string[];
-  links?: Array<{ label: string; url: string }>;
-  kind?: 'standard' | 'resources';
-}
-interface HealthPayload {
-  generated_at: string;
-  overall_status: SectionStatus;
-  sections: HealthSection[];
-  links: Array<{ label: string; url: string }>;
-}
-
-const COLOR = {
-  ok:       '#10B981',
-  warn:     '#F59E0B',
-  fail:     '#EF4444',
-  healthy:  '#10B981',
-  degraded: '#F59E0B',
-  critical: '#EF4444',
+const stamp=(time:string|null|undefined)=>time&&Number.isFinite(Date.parse(time))?new Date(time).toLocaleString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Unknown';
+const dollars=(v:number|null)=>v==null?'Unknown':'$'+v.toFixed(2);
+const size=(n:number)=>Math.abs(n)>=1073741824?(n/1073741824).toFixed(2)+' GiB':(n/1048576).toFixed(1)+' MiB';
+const labels:Record<Scope,string>={ai:'Optional AI',jobs:'Background jobs',external:'Bulk requests',readOnly:'Write access'};
+const effects:Record<Scope,string>={
+  ai:'Pauses optional model processing. Other spending limits still apply.',
+  jobs:'Pauses scheduled workloads and job triggers. Data and emails may fall behind.',
+  external:'Pauses selected expensive refreshes and paid AI. Other external services may still be called.',
+  readOnly:'Enables read-only mode for API changes and pauses jobs. Sign-in, sign-out and these controls stay available.',
 };
-
-const STATUS_LABEL: Record<SectionStatus, string> = {
-  healthy:  'ALL SYSTEMS HEALTHY',
-  degraded: 'DEGRADED — SOMETHING NEEDS ATTENTION',
-  critical: 'CRITICAL — IMMEDIATE ACTION REQUIRED',
-};
-
-const ITEM_GLYPH: Record<ItemStatus, string> = {
-  ok:   '✓',
-  warn: '!',
-  fail: 'X',
-};
-
-function StatusDot({ s, size = 10 }: { s: ItemStatus | SectionStatus; size?: number }) {
-  return (
-    <span style={{
-      display: 'inline-block', width: size, height: size, borderRadius: '50%',
-      background: (COLOR as any)[s] || '#94A3B8', verticalAlign: 'middle',
-    }} />
-  );
-}
-
-function timeAgo(iso?: string) {
-  if (!iso) return '—';
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 0) return 'just now';
-  if (ms < 60_000) return `${Math.floor(ms / 1000)}s ago`;
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
-  return `${Math.floor(ms / 3_600_000)}h ago`;
-}
-
-export default function SystemHealthPage() {
-  const [data, setData] = useState<HealthPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-
-  const fetchHealth = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const r = await fetch('/api/v1/system-health?_=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
-      setData(j);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchHealth();
-    // zzz1049: every 5 minutes and only while the tab is visible (was every minute, hidden tabs included)
-    return visibleInterval(fetchHealth, 300_000);
-  }, [fetchHealth]);
-
-  // Initial expand: any non-healthy section auto-opens so problems are visible.
-  // zzz68 polish: guard against expanding empty sections (no items yet → loading)
-  useEffect(() => {
-    if (!data) return;
-    const next: Record<string, boolean> = { ...expanded };
-    let changed = false;
-    for (const s of data.sections) {
-      if (s.items.length === 0) continue;  // zzz68: skip empty/loading sections
-      if (s.status !== 'healthy' && next[s.name] === undefined) {
-        next[s.name] = true;
-        changed = true;
-      }
-    }
-    if (changed) setExpanded(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.generated_at]);
-
-  if (!data && loading) {
-    return <div style={{ padding: 30, color: 'var(--mc-text-3)' }}>Loading system health…</div>;
+const keys=Object.keys(labels) as Scope[];
+function Safety({state,onChange,onLost}:{state:Switches;onChange:(x:Switches)=>void;onLost:()=>void}){
+  const [pending,setPending]=useState<Scope|null>(null),[phrase,setPhrase]=useState('');
+  const [saving,setSaving]=useState(false),[message,setMessage]=useState('');
+  const c=state.controls;
+  const word=pending&&c[pending]?'RESUME':'PAUSE';
+  async function apply(){
+    if(!pending||saving||phrase!==word)return;
+    const paused=!c[pending],key=pending;
+    setSaving(true);
+    try{
+      const response=await fetch('/api/v1/ops/controls',{method:'POST',headers:{'Content-Type':'application/json','x-mc-control':'1'},
+        body:JSON.stringify({key,paused,revision:c.revision,confirm:phrase}),signal:AbortSignal.timeout(12000),cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok||!data?.ok||data.controls?.revision!==c.revision+1||data.controls[key]!==paused)throw Error();
+      setMessage(labels[key]+(paused?' pause saved.':' pause removed.'));
+      setPending(null);setPhrase('');onChange(data);
+    }catch{onLost();}finally{setSaving(false);}
   }
-  if (!data) {
-    return (
-      <div style={{ padding: 30, color: 'var(--mc-text-3)' }}>
-        <div style={{ marginBottom: 12 }}>Could not load health data: {error || 'unknown error'}</div>
-        <button onClick={fetchHealth} style={btnStyle()}>Retry</button>
-      </div>
-    );
-  }
-
-  const overall = data.overall_status;
-
-  // zzz69: Pull the resources section so we can build an executive summary.
-  const resourcesSection = data.sections.find(s => s.kind === 'resources');
-  const resourceItems = resourcesSection?.items || [];
-  const largestConsumer = [...resourceItems]
-    .filter(i => typeof i.percent === 'number' && (i.percent ?? 0) > 0)
-    .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))[0];
-  const allHealthy = resourceItems.every(i => i.status === 'ok' || (i.percent ?? 0) < 50);
-  const execSummary = (() => {
-    if (resourceItems.length === 0) return null;
-    if (largestConsumer && (largestConsumer.percent ?? 0) > 80) {
-      return `CRITICAL: ${largestConsumer.name} at ${largestConsumer.percent}% of free tier. Action required.`;
+  return <section className={css.box}>
+    <h3>Emergency controls</h3>
+    <p>Changes apply across devices. A pause does not cancel work already in progress. Resume only after checking the cause and any backlog.</p>
+    {keys.map(k=><div className={css.switchRow} key={k}>
+      <div><b>{labels[k]}</b> · {c[k]?'Paused':c.readOnly?'Restricted by read-only mode':k==='ai'&&c.external?'Restricted by bulk pause':'No pause set'}<small>{effects[k]}</small></div>
+      <button type="button" disabled={saving} aria-label={(c[k]?'Resume ':'Pause ')+labels[k]} onClick={()=>{setPhrase('');setMessage('');setPending(k);}}>{c[k]?'Resume':'Pause'}</button>
+    </div>)}
+    {pending&&<div className={css.confirm}>
+      <b>{word==='RESUME'?'Resume':'Pause'} {labels[pending]}?</b>
+      <p>{word==='RESUME'?'Writes, jobs or provider costs may restart if other controls allow them.':effects[pending]}</p>
+      <label>Type {word} <input value={phrase} autoComplete="off" disabled={saving} onChange={e=>setPhrase(e.target.value)}/></label>
+      <button type="button" disabled={saving||phrase!==word} onClick={apply}>{saving?'Saving…':'Confirm change'}</button>
+      <button type="button" disabled={saving} onClick={()=>setPending(null)}>Cancel</button>
+    </div>}
+    <div role="status">{message}</div>
+    <details><summary>Recent control changes · revision {c.revision}</summary>
+      {!state.history.length?'No changes recorded.':state.history.map((e,i)=><div key={i}>{stamp(e.at)} · {labels[e.key]} · {e.paused?'Paused':'Resumed'}</div>)}
+    </details>
+  </section>;
+}
+export default function SystemHealthPage(){
+  const [data,setData]=useState<Snapshot|null>(null),[controls,setControls]=useState<Switches|null>(null);
+  const [busy,setBusy]=useState(true),[error,setError]=useState('');
+  const controller=useRef<AbortController|null>(null);
+  const read=useCallback(async()=>{
+    controller.current?.abort();
+    const ctl=new AbortController();controller.current=ctl;
+    setBusy(true);setError('');setControls(null);
+    async function get(url:string){
+      // A failed telemetry endpoint must leave authenticated emergency controls usable.
+      const r=await fetch(url,{cache:'no-store',signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(20000)])}).catch(()=>null);
+      if(r?.status===403||r?.status===401)throw Error('Owner sign-in required.');
+      return r?.ok?r.json().catch(()=>null):null;
     }
-    if (largestConsumer && (largestConsumer.percent ?? 0) > 50) {
-      return `Watch ${largestConsumer.name} at ${largestConsumer.percent}%. Approaching free-tier ceiling — plan a fix.`;
-    }
-    if (largestConsumer) {
-      return `All systems within free-tier limits. Largest consumer: ${largestConsumer.name} at ${largestConsumer.percent}%. No action needed.`;
-    }
-    return allHealthy ? 'All systems within free-tier limits. No action needed.' : null;
-  })();
-
-  return (
-    <div style={{ padding: 20, color: 'var(--mc-text-1)', fontFamily: 'system-ui, -apple-system, sans-serif', maxWidth: 1100, margin: '0 auto' }}>
-
-      {/* ─── Header ──────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>System Health</h1>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 12, color: 'var(--mc-text-3)' }}>
-          <span>Last updated {timeAgo(data.generated_at)}</span>
-          <span style={{ opacity: 0.5 }}>·</span>
-          <span>Auto-refresh 60s</span>
-          <button onClick={fetchHealth} disabled={loading} style={btnStyle(loading)}>
-            {loading ? '…' : 'Refresh'}
-          </button>
-        </div>
-      </div>
-
-      {/* ─── zzz69: Executive summary card ───────────────────────────── */}
-      {execSummary && (
-        <div style={{
-          padding: '14px 18px',
-          background: 'var(--mc-bg-2)',
-          border: '1px solid var(--mc-bg-4)',
-          borderLeft: `4px solid ${allHealthy ? COLOR.ok : COLOR.warn}`,
-          borderRadius: 8,
-          marginBottom: 14,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 14,
-        }}>
-          <div style={{
-            fontSize: 11, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase',
-            color: allHealthy ? COLOR.ok : COLOR.warn,
-            padding: '3px 8px', borderRadius: 4,
-            background: `${allHealthy ? COLOR.ok : COLOR.warn}18`,
-            whiteSpace: 'nowrap',
-          }}>
-            Executive Summary
-          </div>
-          <div style={{ fontSize: 13.5, color: 'var(--mc-text-1)', fontWeight: 500, lineHeight: 1.5 }}>
-            {execSummary}
-          </div>
-        </div>
-      )}
-
-      {/* ─── zzz69: Resource chips row (compact metric banner) ───────── */}
-      {resourceItems.length > 0 && (
-        <div style={{
-          display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18,
-          padding: '10px 14px',
-          background: 'var(--mc-bg-1)',
-          border: '1px dashed var(--mc-bg-4)',
-          borderRadius: 8,
-        }}>
-          {resourceItems
-            .filter(i => typeof i.percent === 'number')
-            .map(i => (
-            <ResourceChip key={i.name} item={i} />
-          ))}
-        </div>
-      )}
-
-      {/* ─── Overall status banner ───────────────────────────────────── */}
-      <div style={{
-        padding: '20px 24px',
-        background: `${COLOR[overall]}15`,
-        border: `2px solid ${COLOR[overall]}`,
-        borderRadius: 10,
-        marginBottom: 20,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 16,
-      }}>
-        <StatusDot s={overall} size={22} />
-        <div>
-          <div style={{ fontSize: 18, fontWeight: 800, color: COLOR[overall], letterSpacing: 0.5 }}>
-            {STATUS_LABEL[overall]}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--mc-text-3)', marginTop: 4 }}>
-            {data.sections.length} sections checked · {data.sections.flatMap(s => s.items).length} probes ·{' '}
-            generated at {data.generated_at ? new Date(data.generated_at).toLocaleTimeString() : '—'}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Top-level links ─────────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 24 }}>
-        {data.links.map(l => (
-          <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={linkChipStyle()}>
-            {l.label} ↗
-          </a>
-        ))}
-      </div>
-
-      {/* ─── Sections ────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {data.sections.map(section => {
-          const isOpen = expanded[section.name] ?? false;
-          const isResources = section.kind === 'resources';
-          return (
-            <div key={section.name} style={cardStyle(section.status)}>
-              {/* Card header — always visible */}
-              <button
-                onClick={() => setExpanded(e => ({ ...e, [section.name]: !isOpen }))}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  background: 'transparent', border: 'none', color: 'inherit', padding: 0, cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <StatusDot s={section.status} size={14} />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{section.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--mc-text-3)', marginTop: 2 }}>
-                      {section.items.filter(i => i.status === 'ok').length} ok ·{' '}
-                      {section.items.filter(i => i.status === 'warn').length} warn ·{' '}
-                      {section.items.filter(i => i.status === 'fail').length} fail
-                    </div>
-                  </div>
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--mc-text-3)' }}>
-                  {isOpen ? 'Hide details ▲' : 'Show details ▼'}
-                </div>
-              </button>
-
-              {isOpen && (
-                <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--mc-bg-4)' }}>
-                  {isResources ? (
-                    <ResourcesTable items={section.items} />
-                  ) : (
-                    <StandardItemList items={section.items} />
-                  )}
-
-                  {/* Troubleshooting — inline manual */}
-                  <div style={{
-                    background: 'var(--mc-bg-1)',
-                    border: '1px solid var(--mc-bg-4)',
-                    borderRadius: 6, padding: 12, marginTop: 16,
-                  }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--mc-text-3)', marginBottom: 8 }}>
-                      What to do
-                    </div>
-                    <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.55, color: 'var(--mc-text-2)' }}>
-                      {section.troubleshooting.map((t, i) => (
-                        <li key={i} style={{ marginBottom: 6 }}>{t}</li>
-                      ))}
-                    </ol>
-                    {section.links && section.links.length > 0 && (
-                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--mc-bg-4)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {section.links.map(l => (
-                          <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={linkChipStyle()}>
-                            {l.label} ↗
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
+    try{
+      const [s,c]=await Promise.all([get('/api/v1/system-health'),get('/api/v1/ops/controls')]);
+      if(ctl.signal.aborted)return;
+      setControls(c?.ok&&c.controls?c:null);
+      setData(s?.generated_at?s:null);
+      if(!s?.generated_at)setError('Health readings unavailable. Check Railway service and database logs.');
+    }catch(e){
+      if(ctl.signal.aborted)return;
+      setData(null);
+      setError(e instanceof Error&&e.message==='Owner sign-in required.'?e.message:'Health readings unavailable. Check your connection and sign-in.');
+    }finally{if(!ctl.signal.aborted)setBusy(false);}
+  },[]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>void read(),0);
+    return ()=>{clearTimeout(timer);controller.current?.abort();};
+  },[read]);
+  const s=data,status=s?attention(s,controls):null;
+  const warnings=status?[...status.critical,...status.warnings]:[];
+  const jobs=s?.jobs??[],failed=jobs.filter(j=>!j.paused&&!j.off&&j.ok===false);
+  const b=s?.billing,d=s?.db;
+  return <div className={css.health}>
+    <div className={css.head}>
+      <h2>System health</h2>
+      {status&&!busy&&<strong className={css[status.status]}>{status.status}</strong>}
+      <span>{s?'Read '+stamp(s.generated_at)+' UTC · 60s cache':'Owner access'}</span>
+      <button type="button" disabled={busy} onClick={()=>void read()}>{busy?'Checking…':'Refresh'}</button>
+    </div>
+    {error&&<p role="alert" className={css.critical}>{error}</p>}
+    {!!warnings.length&&!busy&&<section className={css.notice}>
+      <b>Needs attention · {warnings.length}</b>
+      {warnings.map(w=><div key={w}>{w}</div>)}
+    </section>}
+    {s&&b&&<div className={css.stats}>
+      <div>Railway usage<strong>{dollars(b.usage)}</strong>Observed {b.observed}</div>
+      <div>Bill at check<strong>{dollars(b.bill)}</strong>Hobby minimum</div>
+      <div>Railway forecast<strong>{dollars(b.forecast)}</strong>{b.to} · before tax</div>
+      <div>Metered AI<strong>{dollars(b.aiSpend)}</strong>{b.aiMonth||'Month unavailable'}</div>
+      <div>Failed jobs<strong>{jobs.some(j=>j.last||j.ok!=null)?failed.length:'—'}</strong>{jobs.filter(j=>j.running).length} running</div>
+      <div>Database<strong>{d?size(d.size):'—'}</strong>{d?d.connections+' connections':'Unavailable'}</div>
+    </div>}
+    <div className={css.grid}>
+      {!busy&&controls?<Safety state={controls} onChange={setControls} onLost={()=>{setControls(null);setError('Control state unconfirmed. Refresh before making another change.');}}/>:
+        !busy&&s?<section className={css.box}><h3>Emergency controls unavailable</h3>Refresh to verify the current revision. Do not retry a change until the state is known.</section>:null}
+      {s&&b&&<>
+      <section className={css.box}>
+        <h3>Spend and safeguards</h3>
+        <p>Railway snapshot on {b.observed} for {b.from} to {b.to}. The bill includes usage. The forecast covers infrastructure, database and storage together. Separate service prices and external API invoices are unavailable.</p>
+        <p>At the last check, Railway had no soft or hard usage cap. <a href="https://railway.com/dashboard" target="_blank" rel="noreferrer">Review billing and alerts ↗</a></p>
+        <b>AI limits · {s.budget?.state??'Unknown'}</b>
+        <small>UTC · {s.budget?.day} · includes reservations. The AI ledger estimates usage separately from Railway.</small>
+        {s.budget?.state!=='unavailable'&&s.budget?.metrics.map(q=>{
+          const fmt=q.name.includes('USD')?dollars:(n:number)=>n.toLocaleString();
+          return <div key={q.name} className={css.stat}><span>{q.name}</span><b className={q.threshold>=90?css.critical:undefined}>{fmt(q.used)} / {fmt(q.limit)}</b></div>;
         })}
-      </div>
-
-      {/* ─── Footer note ─────────────────────────────────────────────── */}
-      <div style={{
-        marginTop: 28, padding: 14, fontSize: 12, color: 'var(--mc-text-3)',
-        background: 'var(--mc-bg-1)', border: '1px dashed var(--mc-bg-4)', borderRadius: 6, lineHeight: 1.6,
-      }}>
-        <strong style={{ color: 'var(--mc-text-2)' }}>How to use this page:</strong> Green dot = working. Yellow = degraded but not down. Red = broken, action needed.
-        Each card expands to show exactly what each item is for, which pages use it, and how to fix it. This page calls the same endpoints your users see, so what you see here is what they see.
-      </div>
-
+        <a href="/system?tab=ai">Inspect AI runs</a>
+      </section>
+      <section className={css.box}>
+        <h3>Database and storage</h3>
+        {d?<><p>Postgres · {size(d.size)} · {d.connections} connections · metadata read {d.ms} ms</p>
+        <p>{d.rollbacks} rolled-back transactions · {d.deadlocks} deadlocks since statistics reset {stamp(d.reset)} UTC. Rollbacks can be intentional.</p>
+        <p>{d.baseline&&d.baseline.at.slice(0,16)!==s.generated_at.slice(0,16)?size(d.size-d.baseline.size)+' change since '+stamp(d.baseline.at)+' UTC.':'Growth requires a later observation on this process.'} Free volume capacity is unavailable here.</p></>:<p>Connection or metadata unavailable.</p>}
+        <p>Check disk space and connection limits before starting another import. Suspend bulk work first if storage is tight.</p>
+        <h3>Backups and recovery</h3>
+        <p>Last known manual volume backup · {s.backup.volume} as of {b.observed}. No schedule confirmed. Last app export · {stamp(s.backup.exported)} UTC. No verified restore recorded.</p>
+        Restore into an isolated database. Check portfolio balances, trade counts, settings and login before switching traffic. Keep the original volume intact.
+      </section>
+      <section className={css.box}>
+        <h3>Security and deployment</h3>
+        <p>Release <b>{s.deployment.current??'Unknown'}</b> · process age {Math.floor(s.deployment.uptime/60)} min · memory {size(s.deployment.rss)}</p>
+        <p>Previous healthy release · {s.deployment.previous??'Unverified'}. If a deploy fails, select a previously verified Railway build. Check database compatibility before rolling back.</p>
+        <p>{d?d.sessions:'Unknown'} unexpired owner sessions. {s.traffic?'Since '+stamp(s.traffic.since)+' UTC this process counted '+s.traffic.owner+' owner, '+s.traffic.service+' service and '+s.traffic.anon+' anonymous requests.':'Traffic counters unavailable.'}</p>
+        Anonymous traffic may be legitimate. Failed login and anomaly counts are unavailable. Review unexpected activity in access logs and revoke unrecognized sessions.
+      </section>
+      <section className={css.box}>
+        <h3>Financial data and provider checks</h3>
+        {['IN','US'].map(m=><div key={m}>{m} screener built · {stamp(s.scans.find(x=>x.market===m)?.builtAt)} UTC</div>)}
+        <p>Data Watch · {stamp(s.watch?.ran_at)} UTC. Durations include service work and waiting. No live probes run here.</p>
+        {s.watch?.checks.map(c=><div key={c.id}><div className={css.stat}><span>{c.name}</span><b className={c.level==='fail'?css.critical:c.level==='warn'?css.degraded:undefined}>{c.level} · {Math.round(c.ms)} ms</b></div>{c.detail&&<small>{c.detail}</small>}</div>)}
+        <a href="/system?tab=pipelines">Review missing data and pipelines</a>
+      </section>
+      <section className={css.box}>
+        <h3>Daily email receipts</h3>
+        <p>Last completed session per market. Accepted means the provider accepted the request. Inbox delivery is unconfirmed.</p>
+        {s.mail.map(m=><div key={m.name}><div className={css.stat}><span>{m.name} · {m.session}</span><b>{m.state}</b></div>
+          {m.at&&<small>{stamp(m.at)} UTC · attempts {m.attempts??'—'} · Resend usage at send time, day {m.daily??'—'} / month {m.monthly??'—'}</small>}
+        </div>)}
+        {!s.mail.length&&<p>No receipts available.</p>}
+        <p>Per-market session locks and idempotency keys protect against duplicates. Check the provider receipt and quota before retrying.</p>
+        <a href="/alerts-center?view=auto">Review email settings</a>
+      </section>
+      <section className={css.box}>
+        <h3>Background jobs</h3>
+        <p>Local scheduler · {s.scheduler==null?'Unknown':s.scheduler?'Present':'Not observed here'} · scheduled times in UTC. Global pauses may delay runs.</p>
+        {jobs.slice().sort((a,b)=>Number(b.ok===false)-Number(a.ok===false)).map(j=><details key={j.name}>
+          <summary>{j.name} · {j.running?'Running':j.paused||j.off?'Paused':j.ok==null?'Unknown':j.ok?'OK':'Failed'}</summary>
+          Last success {stamp(j.last)} · Next {j.next?stamp(j.next):'Unscheduled'}
+        </details>)}
+        <a href="/system?tab=jobs">Inspect failures and retry safely</a>
+      </section>
+      </>}
     </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Standard item list (Workers, Workflows, Data Freshness)
-// Shows: status glyph, name, details, AND the new description line.
-// ═══════════════════════════════════════════════════════════════════════════
-function StandardItemList({ items }: { items: HealthItem[] }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {items.map(item => (
-        <div key={item.name} style={{
-          display: 'flex', flexDirection: 'column', gap: 4,
-          padding: '10px 12px', background: 'var(--mc-bg-1)', borderRadius: 5,
-          borderLeft: `3px solid ${COLOR[item.status]}`,
-        }}>
-          {/* Top row: status + name + details + latency + link */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-              <span style={{
-                fontFamily: 'monospace', fontWeight: 700, color: COLOR[item.status],
-                width: 16, textAlign: 'center', flexShrink: 0,
-              }}>{ITEM_GLYPH[item.status]}</span>
-              <span style={{ fontWeight: 600, fontSize: 13 }}>{item.name}</span>
-              {item.details && (
-                <span style={{ fontSize: 11, color: 'var(--mc-text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  · {item.details}
-                </span>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 10, fontSize: 11, color: 'var(--mc-text-3)', flexShrink: 0 }}>
-              {item.latency_ms != null && <span>{item.latency_ms}ms</span>}
-              {item.url && (
-                <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-accent)', textDecoration: 'none' }}>open ↗</a>
-              )}
-            </div>
-          </div>
-          {/* zzz68: Description row — "What this is for + which page uses it" */}
-          {item.description && (
-            <div style={{
-              fontSize: 11.5, lineHeight: 1.5, color: 'var(--mc-text-3)',
-              paddingLeft: 26, paddingRight: 4, marginTop: 2,
-            }}>
-              {item.description}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Resources table — zzz69
-// Now ships with PROGRESS BARS (visual % filled) + colour-coded thresholds.
-//   green  <50% (safe)
-//   yellow 50-80% (watch)
-//   red    >80% (over)
-// Each row: name + limit + current (with source tag) + progress bar + status pill.
-// ═══════════════════════════════════════════════════════════════════════════
-
-// Colour for a progress bar based on percent filled.
-function barColor(p: number | null | undefined): string {
-  if (p == null) return '#94A3B8';
-  if (p > 80) return COLOR.fail;
-  if (p > 50) return COLOR.warn;
-  return COLOR.ok;
-}
-
-// Inline progress bar.
-function ProgressBar({ percent, height = 8 }: { percent: number | null | undefined; height?: number }) {
-  const p = percent == null ? 0 : Math.max(0, Math.min(100, percent));
-  const c = barColor(percent);
-  return (
-    <div style={{
-      width: '100%', height, borderRadius: height / 2,
-      background: 'var(--mc-bg-4)', overflow: 'hidden', position: 'relative',
-    }}>
-      <div style={{
-        width: `${p}%`, height: '100%',
-        background: c,
-        borderRadius: height / 2,
-        transition: 'width 600ms ease, background 600ms ease',
-      }} />
-    </div>
-  );
-}
-
-// Compact chip used in the metric banner row at top of page.
-function ResourceChip({ item }: { item: HealthItem }) {
-  const p = item.percent;
-  const c = barColor(p);
-  return (
-    <div style={{
-      display: 'inline-flex', flexDirection: 'column', gap: 4,
-      padding: '6px 10px', borderRadius: 6,
-      background: 'var(--mc-bg-2)',
-      border: `1px solid ${c}55`,
-      minWidth: 130,
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--mc-text-2)' }}>{item.name}</span>
-        <span style={{ fontSize: 11, fontWeight: 800, color: c }}>{p != null ? `${p}%` : '—'}</span>
-      </div>
-      <ProgressBar percent={p} height={5} />
-    </div>
-  );
-}
-
-function ResourcesTable({ items }: { items: HealthItem[] }) {
-  const safeBadge = (s: ItemStatus, p: number | null) => {
-    const label = s === 'ok' ? '✓ Safe' : s === 'warn' ? '⚠ Watch' : '✗ Over';
-    return (
-      <span style={{
-        fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 4,
-        background: `${COLOR[s]}22`, color: COLOR[s], whiteSpace: 'nowrap',
-        border: `1px solid ${COLOR[s]}55`,
-      }}>
-        {label}{p != null ? ` ${p}%` : ''}
-      </span>
-    );
-  };
-
-  // Helper to detect whether "current" string carries a live/estimated/observed source tag.
-  const sourceTag = (current?: string): { label: string; color: string } | null => {
-    if (!current) return null;
-    const c = current.toLowerCase();
-    if (c.includes('live')) return { label: 'live', color: COLOR.ok };
-    if (c.includes('observed')) return { label: 'observed', color: COLOR.ok };
-    if (c.includes('estimate')) return { label: 'estimated', color: COLOR.warn };
-    if (c.includes('unlimited')) return { label: 'unlimited', color: COLOR.ok };
-    return null;
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {items.map(item => {
-        const tag = sourceTag(item.current);
-        return (
-          <div key={item.name} style={{
-            padding: '12px 14px', background: 'var(--mc-bg-1)', borderRadius: 6,
-            borderLeft: `3px solid ${COLOR[item.status]}`,
-          }}>
-            {/* Top row: name on the left, status pill on the right */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 8 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, fontSize: 13.5 }}>{item.name}</span>
-                  {tag && (
-                    <span style={{
-                      fontSize: 9.5, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase',
-                      padding: '2px 6px', borderRadius: 3,
-                      background: `${tag.color}18`, color: tag.color,
-                      border: `1px solid ${tag.color}44`,
-                    }}>
-                      {tag.label}
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--mc-text-3)' }}>
-                  Limit: {item.limit || '—'}
-                </div>
-              </div>
-              {safeBadge(item.status, item.percent ?? null)}
-            </div>
-
-            {/* Progress bar */}
-            <div style={{ marginBottom: 8 }}>
-              <ProgressBar percent={item.percent} height={8} />
-              <div style={{
-                display: 'flex', justifyContent: 'space-between',
-                fontSize: 11, color: 'var(--mc-text-2)', marginTop: 4,
-              }}>
-                <span>{item.current || '—'}</span>
-                <span style={{ color: barColor(item.percent), fontWeight: 700 }}>
-                  {item.percent != null ? `${item.percent}% of limit` : ''}
-                </span>
-              </div>
-            </div>
-
-            {/* Description sub-row */}
-            {item.description && (
-              <div style={{
-                fontSize: 11.5, lineHeight: 1.5, color: 'var(--mc-text-3)',
-                marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--mc-bg-4)',
-              }}>
-                {item.description}
-              </div>
-            )}
-
-            {/* Detail / methodology line */}
-            {item.details && (
-              <div style={{
-                fontSize: 10.5, lineHeight: 1.5, color: 'var(--mc-text-3)',
-                marginTop: 6, fontStyle: 'italic',
-              }}>
-                {item.details}
-              </div>
-            )}
-
-            {item.url && (
-              <div style={{ marginTop: 8, fontSize: 11 }}>
-                <a href={item.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mc-accent)', textDecoration: 'none' }}>
-                  Open dashboard ↗
-                </a>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Styles ────────────────────────────────────────────────────────────
-function btnStyle(loading = false): React.CSSProperties {
-  return {
-    padding: '6px 14px', fontSize: 12, borderRadius: 5,
-    border: '1px solid var(--mc-bg-4)',
-    background: loading ? 'var(--mc-bg-4)' : 'var(--mc-accent)',
-    color: '#fff', fontWeight: 600, cursor: loading ? 'wait' : 'pointer',
-  };
-}
-
-function linkChipStyle(): React.CSSProperties {
-  return {
-    fontSize: 12, padding: '4px 10px', borderRadius: 4,
-    background: 'color-mix(in srgb, var(--mc-accent) 8%, transparent)',
-    border: '1px solid color-mix(in srgb, var(--mc-accent) 38%, transparent)',
-    color: 'var(--mc-accent)', textDecoration: 'none', fontWeight: 600,
-  };
-}
-
-function cardStyle(s: SectionStatus): React.CSSProperties {
-  return {
-    background: 'var(--mc-bg-2)',
-    border: '1px solid var(--mc-bg-4)',
-    borderLeft: `4px solid ${COLOR[s]}`,
-    borderRadius: 8,
-    padding: 16,
-  };
+  </div>;
 }

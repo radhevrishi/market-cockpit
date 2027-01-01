@@ -127,3 +127,8 @@
     gap: 4px 10px;
   }
 }
+@media(max-width:640px){
+ .market{grid-template-columns: minmax(0,1fr) minmax(0,1.3fr)}
+ .market > div:first-child{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+ .tile strong{overflow-wrap:normal;word-break:normal}
+}

@@ -12,6 +12,7 @@
 // ~2-5s total when cold, <1s when warm (KV-cached).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import {readIndiaTable} from '@/lib/earnings/india-dated-source';
 import { pickScreenerHit, storedSlug } from '@/lib/screener-slug-pick';
 import { INDIA_BSE_CODES } from '@/data/india-bse-codes';
 import { RP_LATEST_KEY, RP_HAVE_KEY, overlayResultsPdf } from '@/lib/india-results-pdf';   // zzz879
@@ -594,6 +595,7 @@ async function fetchScreenerForUrl(url: string): Promise<any | null> {
       op_profit_yoy_pct: pct(opCurr, opPrev),
       pat_yoy_pct: pct(patCurr, patPrev),
       eps_yoy_pct: pct(epsCurr, epsPrev),
+      dated_results: readIndiaTable(html,url),
       latest_quarter_label: q.labels[latestIdx],
       // zzz414 — derive the quarter-end ISO from the label ("Jun 2026" →
       // "2026-06-30"). The direct-Screener path never set this, so downstream
@@ -1538,11 +1540,12 @@ async function enrichOneInner(symbol: string, filedHint?: string, bypassCache = 
       `https://www.screener.in/company/${encodeURIComponent(sym)}/`,
     ];
     let html: string | null = null;
+    let datedUrl = '';
     let anyPageLoaded = false;  // zzz376 — did EITHER URL actually return HTML?
     for (const u of urls) {
       const h = await fetchScreenerHtml(u);
       if (!h) continue;
-      anyPageLoaded = true;
+      anyPageLoaded = true; datedUrl = u;
       html = h;
       // If this page already has a parsable quarters section, use it; else keep
       // it as a fallback but try the next URL for a richer page.
@@ -1584,7 +1587,7 @@ async function enrichOneInner(symbol: string, filedHint?: string, bypassCache = 
     const cash = sameFyCash(parseTableLoose(html, 'cash-flow'), parseTableLoose(html, 'profit-loss'));
     // zzz367 — extract the trend/pledge/one-off fields from the SAME html.
     const trends = extractScreenerTrends(html);
-    const result: any = { ...cash, ...parseIndustryPath(html), ...trends };
+    const result: any = { ...cash, ...parseIndustryPath(html), ...trends, dated_results:readIndiaTable(html,datedUrl) };
     if (Object.keys(trends).length > 0) result._trends = true;
     // zzz376 — a page loaded (anyPageLoaded) but no quarters table → GENUINELY absent.
     result._trends_status = result._trends ? 'ok' : (anyPageLoaded ? 'no-table' : 'fetch-failed');
@@ -1691,6 +1694,7 @@ async function enrichOneInner(symbol: string, filedHint?: string, bypassCache = 
     ...fin,
     ...meta,
     ...(yahoo || {}),
+    dated_results: (screener as any)?.dated_results ?? (cfoOnly as any)?.dated_results,
     financials_source:
       worker ? 'screener-worker' :
       nse ? 'nse' :

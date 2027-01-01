@@ -73,3 +73,5 @@ mismatch. Bot-token rotations and historical log/artifact cleanup remain separat
 
 Repository tests and workflow validation cannot certify live external-source availability. Confirm run commit SHA and
 source-level coverage after rollout; historical red runs are retained as evidence, not erased.
+
+For the current nightly backup format, scope, verification steps, retention and recovery targets, see [Personal data backup and recovery](BACKUP_RECOVERY.md). The dedicated backup passphrase is required.

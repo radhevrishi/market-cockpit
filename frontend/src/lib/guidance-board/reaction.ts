@@ -27,12 +27,16 @@ export function betaOf(s: Closes, b: Closes, end: number): number {
 }
 export function priceRead(s: Closes, b: Closes, date: string): GbPrice | null {
   const i0 = at(s, date), n = s.c.length;
-  if (i0 < 21 || n < 25) return null;
+  if (i0 < 21 || n < 25 || i0 >= n || Date.parse(s.d[i0])-Date.parse(date)>6*86400000) return null;
   const pre = s.c[i0 - 1], beta = betaOf(s, b, i0 - 1), last = s.c[n - 1];
   const bench = (day: string): number | null => { const j = at(b, day); return b.d[j] === day ? b.c[j] : j > 0 && Date.parse(day) - Date.parse(b.d[j - 1]) < 6 * 86_400_000 ? b.c[j - 1] : null; };
   const move = (i: number, j: number) => { const x = bench(s.d[i]), y = bench(s.d[j]); return { raw: (s.c[j] / s.c[i] - 1) * 100, ix: x && y ? (y / x - 1) * 100 : null }; };
   const run = move(i0 - 21, i0 - 1);
   const out: GbPrice = { pre: Math.round(pre * 100) / 100, last: Math.round(last * 100) / 100, lastD: s.d[n - 1], beta, run: run.ix == null ? null : r1(run.raw - run.ix), react: null, reactA: null, f: HORIZONS.map(() => null), since: null, sinceA: null, n: Math.max(0, n - 1 - (i0 + 1)) };
+  const sinceAnnouncement=move(i0,n-1);
+  out.announcement=s.c[i0]; out.announcementDate=s.d[i0];
+  out.returnSince=r1(sinceAnnouncement.raw);
+  out.indexSince=sinceAnnouncement.ix==null?null:r1(sinceAnnouncement.ix);
   const e = i0 + 1;
   if (e < n) {
     const m = move(i0 - 1, e); out.react = r1(m.raw); out.reactA = m.ix == null ? null : r1(m.raw - beta * m.ix);
@@ -44,4 +48,22 @@ export function priceRead(s: Closes, b: Closes, date: string): GbPrice | null {
   for (let i = from; i < n; i++) if (i === i0 - 1 || i === n - 1 || (i - from) % step === 0) { if (i <= i0 - 1) spI = sp.length; sp.push(r1((s.c[i] / pre) * 100)); }
   out.sp = sp; out.spI = spI;
   return out;
+}
+
+/** Same two dates, same market sector, each other issuer counted once.
+ * The panel describes this limited universe, never a sector index. */
+export function sectorReturn(series:ReadonlyMap<string,Closes>,exclude:string,start:string,end:string){
+  const values:number[]=[];
+  if(start>=end)return null;
+  for(const [ticker,s] of series){
+    if(ticker===exclude)continue;
+    const i=at(s,start),j=at(s,end);
+    if(s.d[i]!==start || s.d[j]!==end || !(s.c[i]>0) || !(s.c[j]>0))continue;
+    const v=(s.c[j]/s.c[i]-1)*100;
+    if(Number.isFinite(v))values.push(v);
+  }
+  if(values.length<5)return null;
+  values.sort((a,b)=>a-b);
+  const k=Math.floor(values.length/2);
+  return {n:values.length,median:r1((values[k]+values[values.length-1-k])/2)};
 }

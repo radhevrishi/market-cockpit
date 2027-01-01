@@ -1,6 +1,12 @@
 // zzz1429 — Guidance board: the server builder, one run per market. Reads the engine's own 120-day answer (never extracts again), adds what
 // the site already holds (graded US results, screener snapshot, daily prices, estimate history) and keeps its own record, so the history
 // grows past 120 days and the facts of the day stay as they were first seen. No AI, no paid source.
+import { withReviewedRates } from './filing-checks';
+import { marketDate } from '../exchange-calendar';
+import { readDeliveries } from './delivery-server';
+import type { GbDelivery } from './delivery';
+import { peerValues, researchFor } from './research';
+import { sameGuide } from './comparison';
 import { kvGet, kvMGet, kvSet } from '../kv';
 import { isUsableLastGood, lastGoodKey } from '../guidance-lastgood';
 import type { GuidanceEvent, GuReviewItem } from '../guidance-upgrades-types';
@@ -16,32 +22,36 @@ import { US_ENGINE_PREVIOUS_VERSIONS, US_ENGINE_VERSION } from '../us-engine-ver
 import { getEurUsd, getUsdInr } from '../fx';
 import { BENCH, GB_VERSION, KEEP_DAYS, SHOW_DAYS } from './config';
 import { fromEvent, fromFirst, isNum, tidy } from './normalise';
-import { barsToCloses, priceRead, type Closes } from './reaction';
-import { beatCheck, credibility, freshness, headIndex, partsOf, scoreOf, stopsOf, streetGap, type CredCounts } from './score';
+import { barsToCloses, priceRead, sectorReturn, type Closes } from './reaction';
+import { beatCheck, credibility, headIndex, stopsOf, streetGap, type CredCounts } from './score';
 import { expectedMove, partTests, studyRows } from './study';
 import type { GbChange, GbEst, GbMarket, GbPayload, GbRecord, GbReject, GbRow, GbTide } from './types';
 
+const validDay = (d:string,today:string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=today && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 const DAY = 86_400_000;
 export const boardKey = (m: GbMarket) => `guidance-board:v${GB_VERSION}:${m}`;
-export const recordKey = (m: GbMarket) => `guidance-board:rec:v1:${m}`;
+export const recordKey = (m: GbMarket) => `guidance-board:rec:v2:${m}`;
 interface Store { v: 1; since: string; rows: GbRecord[] }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 /** New reading over the stored one: figures follow the engine (it corrects itself), facts of the day stay as first seen. */
 export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[], today: string): GbRecord[] {
+  now=now.filter(r=>validDay(r.d,today));
+  old=old.filter(r=>validDay(r.d,today));
   const by = new Map(old.map((r) => [r.id, r])), from = now.reduce((m, r) => (r.d < m ? r.d : m), '9999');
   const inWindow = old.filter((r) => r.d >= from).length, whole = now.length >= inWindow * 0.6;   // a half-empty answer never deletes the record
   const out = now.map((r) => {
-    const o = by.get(r.id); if (!o) return r;
-    const ch = r.ch.map((c) => { const k = o.ch.find((x) => x.m === c.m && x.per === c.per && x.name === c.name && x.u === c.u); return k?.est != null ? { ...c, est: k.est } : c; });
-    return { ...r, ch, first: o.first, beat: o.beat ?? r.beat, jv: o.jv, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
+    const o = by.get(r.id); if (!o || o.t!==r.t || o.m!==r.m || o.d!==r.d) return r;
+    const ch = r.ch.map((c) => { const k = o.ch.find((x) => sameGuide(x,c) && !c.review && !x.review); return k?.est != null ? { ...c, est: k.est } : c; });
+    return { ...r, ch, first: o.first, initialPe:o.initialPe, beat: o.beat ?? r.beat, jv: o.jv, est: o.est ?? r.est, px: o.d === r.d ? o.px : undefined };
   });
   const ids = new Set(now.map((r) => r.id));
   for (const r of old) if (!ids.has(r.id) && (r.d < from || !whole)) out.push(r);
   return out.filter((r) => daysBetween(r.d, today) <= KEEP_DAYS).sort((a, b) => b.d.localeCompare(a.d) || a.t.localeCompare(b.t));
 }
 
-const JOIN_V = 2;
+const JOIN_V = 4;
+const basisOf=(value:unknown)=>String(value??'').trim().toUpperCase().replace(/[- ]/g,'_').replace(/^(?:ADJUSTED|NON_GAAP)$/,'NON_GAAP').replace(/^(?:UNSTATED|REPORTED)$/,'');
 const FIG: Record<string, string[]> = { revenue: ['REVENUE'], eps: ['EPS', 'ADJ_EPS'], ebitda: ['EBITDA'], operating_income: ['EBIT'], net_income: ['NET_PROFIT'], free_cash_flow: ['FCF'] };
 const per = (p: unknown) => String(p ?? '').toUpperCase().replace(/\s+/g, ' ').replace(/FY(?:20)?(\d{2})\b/, 'FY$1').trim();
 const DIV: Record<string, number> = { B: 1e9, M: 1e6, K: 1e3, '': 1 };
@@ -49,8 +59,10 @@ const DIV: Record<string, number> = { B: 1e9, M: 1e6, K: 1e3, '': 1 };
 export function joinGraded(r: GbRecord, row: any): GbRecord {
   const g = row?.grade_input ?? {}, figs: any[] = Array.isArray(row?.guidance_figures) ? row.guidance_figures : [];
   const ch: GbChange[] = r.ch.map((c) => {
-    if (c.est != null || c.pct) return c;
-    const f = figs.find((x) => FIG[x?.metric]?.includes(c.m) && (per(x.period_label) === per(c.per) || (/^(FULL[- ]YEAR)?$/.test(per(x.period_label)) && /^FY/.test(c.per))) && isNum(x.est) && (c.m !== 'ADJ_EPS' || (x.basis === 'adjusted' && /^Adj/.test(c.name))) && (c.m !== 'EPS' || x.basis !== 'adjusted'));
+    if (c.est != null || c.pct || c.review || c.scope==='segment' || c.scope==='standalone' || c.cur!=='$') return c;
+    const f = figs.find((x) => FIG[x?.metric]?.includes(c.m) && per(c.per) && per(x.period_label) === per(c.per)
+      && (!x.currency || /^(USD|\$)$/i.test(x.currency))
+      && basisOf(c.basis)===basisOf(x.basis) && isNum(x.est) && (c.m !== 'ADJ_EPS' || (basisOf(x.basis)==='NON_GAAP' && /^Adj/.test(c.name))) && (c.m !== 'EPS' || basisOf(x.basis)!=='NON_GAAP'));
     return f && DIV[c.u] ? { ...c, est: Math.round((f.est / DIV[c.u]) * 10_000) / 10_000 } : c;
   });
   return { ...r, ch, jv: JOIN_V, beat: { eps: isNum(g.consensus_beat_abs) ? g.consensus_beat_abs : null, revPct: isNum(g.revenue_beat_pct) ? g.revenue_beat_pct : null, revM: isNum(row?.revenue_curr_musd) ? row.revenue_curr_musd : null } };
@@ -78,14 +90,16 @@ async function pool<T>(list: readonly T[], n: number, until: number, fn: (x: T) 
 export function finished(x: Closes, m: GbMarket, now: Date): Closes {
   const tz = m === 'IN' ? 'Asia/Kolkata' : 'America/New_York', p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
   const g = (t: string) => p.find((q) => q.type === t)?.value ?? '', today = `${g('year')}-${g('month')}-${g('day')}`, min = Number(g('hour')) * 60 + Number(g('minute'));
-  if (min >= (m === 'IN' ? 945 : 975)) return x;
-  const n = x.d.length && x.d[x.d.length - 1] >= today ? x.d.length - 1 : x.d.length;
+  const done=min >= (m === 'IN' ? 945 : 975);
+  let n=x.d.length;
+  while(n && (x.d[n-1]>today || (!done && x.d[n-1]===today)))n--;
+  if(n===x.d.length)return x;
   return { d: x.d.slice(0, n), c: x.c.slice(0, n) };
 }
 
 /** Raises against cuts per sector, last 60 days, pulled toward the whole market (6 statements' worth). */
 export function tides(rows: ReadonlyArray<Pick<GbRow, 'k' | 'd' | 'sec' | 't'>>, today: string): { all: GbTide; by: GbTide[] } {
-  const g = rows.filter((r) => (r.k === 'RAISE' || r.k === 'CUT') && daysBetween(r.d, today) <= 60), all = { up: 0, down: 0 }, m = new Map<string, { up: Set<string>; down: Set<string> }>();
+  const g = rows.filter((r) => (r.k === 'RAISE' || r.k === 'CUT') && validDay(r.d,today) && daysBetween(r.d, today) < 60), all = { up: 0, down: 0 }, m = new Map<string, { up: Set<string>; down: Set<string> }>();
   for (const r of g) { all[r.k === 'RAISE' ? 'up' : 'down']++; if (!r.sec) continue; let s = m.get(r.sec); if (!s) m.set(r.sec, s = { up: new Set(), down: new Set() }); s[r.k === 'RAISE' ? 'up' : 'down'].add(r.t); }
   const base = all.up + all.down ? all.up / (all.up + all.down) : 0.5;
   return { all: { sec: 'All', ...all, share: Math.round(base * 100) }, by: [...m].map(([sec, s]) => ({ sec, up: s.up.size, down: s.down.size, share: Math.round(((s.up.size + 6 * base) / (s.up.size + s.down.size + 6)) * 100) })).sort((a, b) => b.share - a.share || b.up - a.up) };
@@ -97,24 +111,32 @@ export function earlier(t: string, date: string, own: readonly GbRecord[], led: 
   const seen = { raised: new Set<string>(), cut: new Set<string>(), repeated: new Set<string>() };
   for (const r of own) if (r.t === t && r.d < date) { const k = r.k === 'RAISE' ? 'raised' : r.k === 'CUT' ? 'cut' : r.k === 'REAFFIRM' ? 'repeated' : null; if (k) seen[k].add(r.d); }
   const mine = [...seen.raised, ...seen.cut, ...seen.repeated];
-  for (const e of led) { const d = String(e.date || '').slice(0, 10); if (!d || d >= date || mine.some((x) => Math.abs(daysBetween(x, d)) <= 5)) continue; const k = e.withdrawn || e.revision === 'LOWERED' || e.revision === 'WITHDRAWN' ? 'cut' : e.revision === 'RAISED' ? 'raised' : e.revision === 'MAINTAINED' ? 'repeated' : null; if (k) seen[k].add(d); }
+  for (const e of led) { const d = String(e.date || '').slice(0, 10); if (!validDay(d,date) || d >= date || mine.some((x) => Math.abs(daysBetween(x, d)) <= 5)) continue; const k = e.withdrawn || e.revision === 'LOWERED' || e.revision === 'WITHDRAWN' ? 'cut' : e.revision === 'RAISED' ? 'raised' : e.revision === 'MAINTAINED' ? 'repeated' : null; if (k) seen[k].add(d); }
   return { raised: seen.raised.size, cut: seen.cut.size, repeated: seen.repeated.size };
 }
 
-export interface Extra { snap: Map<string, ScreenRow>; led: Map<string, LedgerRow[]> }
+export interface Extra { snap: Map<string, ScreenRow>; led: Map<string, LedgerRow[]>; deliveries?:Map<string,GbDelivery>; snapshotAt?:string }
 /** Records + what the site knows today → the page. Pure apart from its inputs. */
 export function assemble(m: GbMarket, recs: readonly GbRecord[], x: Extra, now: Date): Pick<GbPayload, 'rows' | 'study' | 'parts' | 'tide' | 'all'> {
-  const today = now.toISOString().slice(0, 10), moved = recs.filter((r) => r.k === 'RAISE' || r.k === 'CUT'), up = moved.filter((r) => r.k === 'RAISE').length, rep = recs.filter((r) => r.k === 'REAFFIRM').length;
+  const today = marketDate(m,now);
+  recs=recs.filter(r=>r.m===m&&validDay(r.d,today));
+  const peers=peerValues(x.snap);
+  const moved = recs.filter((r) => r.k === 'RAISE' || r.k === 'CUT'), up = moved.filter((r) => r.k === 'RAISE').length, rep = recs.filter((r) => r.k === 'REAFFIRM').length;
   const good = 0.5 * up + 0.25 * rep, base = Math.max(0.5, Math.min(0.9, good + (moved.length - up) ? good / (good + moved.length - up) : 0.7));
   const head = (r: GbRecord) => headIndex(r.ch, r.k !== 'CUT'), exp = expectedMove(recs.filter((r) => r.k === 'RAISE').map((r) => ({ size: r.ch[head(r)]?.e ?? null, react: r.px?.reactA ?? null })));
   const byT = new Map<string, GbRecord[]>(); for (const r of recs) byT.set(r.t, [...(byT.get(r.t) || []), r]);
   const rows: GbRow[] = recs.map((r) => {
     const s = x.snap.get(r.t), h = head(r), size = r.ch[h]?.e ?? null, own = byT.get(r.t)!, cred = credibility(earlier(r.t, r.d, own, x.led.get(r.t) || []), base);
     const bc = beatCheck(r.ch, r.beat), gap = streetGap(r.ch), e = r.k === 'RAISE' ? exp(size) : null, ext50 = s && isNum(s.px) && isNum(s.sma50) && s.sma50 > 0 ? Math.round((s.px / s.sma50 - 1) * 1000) / 10 : null;
-    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE' && o.k !== 'UNSURE').map((o) => o.d).sort().pop() ?? null;
-    const sc = (r.k === 'RAISE' || r.k === 'MIXED') && r.ch.length ? scoreOf(partsOf({ r, cred, bc, gap, exp: e, ext50 }), freshness(r.d, today)) : null;
+    const later = own.filter((o) => o.d > r.d && o.k !== 'INITIATE' && o.k !== 'UNSURE' && !!r.ch[h] && o.ch.some(c=>!c.review&&sameGuide(c,r.ch[h]))).map((o) => o.d).sort().pop() ?? null;
+    const sc = null; // v3 uses research.score only
     return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: isNum(s?.mc) ? s!.mc : null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50, fsc: s?.fsc ?? null, head: h, bc, gap, cred, sc, exp: e, tide: null, newer: later, stop: r.k === 'RAISE' || r.k === 'MIXED' ? stopsOf(r, h) : [] };
   });
+  for(const row of rows){
+    const s=x.snap.get(row.t);
+    row.delivery=x.deliveries?.get(row.t);
+    row.research=researchFor(row,s,today,peers(s),x.snapshotAt);
+  }
   const td = tides(rows, today), of = new Map(td.by.map((s) => [s.sec, s]));
   for (const r of rows) { const s = r.sec ? of.get(r.sec) : null; if (s && r.k === 'RAISE') r.tide = s.up - 1 >= 4 && s.share >= td.all.share ? 'sector' : s.down >= 3 && s.share <= td.all.share - 12 ? 'against' : 'own'; }
   return { rows, study: studyRows(rows, BENCH[m].cost), parts: partTests(rows), tide: td.by, all: td.all };
@@ -126,16 +148,32 @@ export function buildBoard(m: GbMarket, budgetMs = 6 * 60_000): Promise<GbPayloa
   return p;
 }
 async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
-  const t0 = Date.now(), until = t0 + budgetMs, now = new Date(), nowS = now.toISOString(), today = nowS.slice(0, 10);
+  const t0 = Date.now(), until = t0 + budgetMs, now = new Date(), nowS = now.toISOString(), today = marketDate(m,now);
   const lg = await kvGet<{ savedAt: number; body: { events: GuidanceEvent[]; reviewQueue?: GuReviewItem[] } }>(lastGoodKey('120D', 'ALL'));
   if (!isUsableLastGood(lg)) throw new Error('the 120-day guidance answer is not stored yet');
   const events = (lg.body.events as GuidanceEvent[]).filter((e) => e.market === m), rejected: GbReject[] = [];
   for (const e of events) for (const i of e.validationIssues || []) if (i.severity === 'INVALID') rejected.push({ t: e.ticker, d: e.announcement_date.slice(0, 10), text: i.text });
   const store = await kvGet<Store>(recordKey(m)), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
-  const td = tidy(events.map((e) => fromEvent(e, first)).filter((r): r is GbRecord => !!r));
+  const automatic=events.map(e=>fromEvent(e,first)).filter((r):r is GbRecord=>!!r&&validDay(r.d,today));
+  for(const r of automatic){
+    if(r.k!=='RAISE'&&r.k!=='CUT')continue;
+    if(!/^https?:\/\//i.test(r.src.u||'')||!r.ch.some(c=>c.b&&c.quote&&!c.review&&isNum(c.d)&&c.d!==0)){
+      r.k='UNSURE';
+      r.review=[...(r.review??[]),'Original disclosure or comparable guidance wording unavailable'];
+    }
+  }
+  const td=tidy(m==='IN'?withReviewedRates(automatic,today,first):automatic);
   await yieldToServer();
-  let recs = mergeRecords(store?.rows || [], td.rows, today);
-  if (!recs.length) throw new Error('no guidance statements');
+  // Re-read raw disclosures under the current comparison rules. Preserve v1
+  // separately and reuse dated prices only, never its old classifications.
+  const legacy=store?null:await kvGet<Store>('guidance-board:rec:v1:'+m);
+  const priorPrices=new Map(legacy?.rows.map(r=>[r.id,r]));
+  let recs=mergeRecords(store?.rows||[],td.rows,today);
+  if(!store)for(const r of recs){
+    const old=priorPrices.get(r.id);
+    if(old?.d===r.d&&old.t===r.t&&old.m===m){r.px=old.px;r.first=old.first;r.est=old.est;}
+  }
+  const usPrints:unknown[]=[];
 
   // the results of the day (USA): only for statements that do not have them yet
   if (m === 'US') {
@@ -146,22 +184,49 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
       for (const x of s.rows) for (const tier of Object.values(x.payload.by_tier as Record<string, any[]>)) for (const row of tier || []) { const t = String(row?.ticker || '').toUpperCase(); if (need.has(t)) by.set(t, [...(by.get(t) || []), { d: x.date, row }]); }
       await yieldToServer();
     }
+    for(const entries of by.values())for(const entry of entries)usPrints.push(entry.row);
     recs = recs.map((r) => { if (r.jv === JOIN_V) return r; const c = (by.get(r.t) || []).filter((x) => daysBetween(r.d, x.d) >= -1 && daysBetween(r.d, x.d) <= 3).sort((a, b) => Math.abs(daysBetween(r.d, a.d)) - Math.abs(daysBetween(r.d, b.d)))[0]; return c ? joinGraded(r, c.row) : r; });
   }
 
   // prices: once per finished session and company
   const B = BENCH[m], snapD = await getSnapshot(m), snap = new Map((snapD?.rows || []).map((r) => [r.t.toUpperCase(), r]));
+  const tickers=[...new Set([...recs.map(r=>r.t),...(lg.body.reviewQueue??[]).filter(q=>q.market===m&&q.status==='first_guidance'&&q.ticker).map(q=>q.ticker.toUpperCase())])];
+  const deliveryJob=readDeliveries(m,tickers,now,recs,usPrints).catch(()=>null);
+  const ledgerJob=readGgLedgers(tickers,m).catch(()=>new Map()) as Promise<Map<string,LedgerRow[]>>;
+  for(const r of recs){
+    const s=snap.get(r.t);
+    if(!r.initialPe && snapD?.builtAt && snapD.builtAt<=nowS && s && !s.pxConflict && isNum(s.pe) && s.pe>0 && snapD.builtAt.slice(0,10)>=r.d)
+      r.initialPe={value:s.pe,at:snapD.builtAt.slice(0,10)};
+  }
   const closes = async (t: string) => { const s = await getDailySeries(m, t, '2y'); return s?.bars?.length ? finished(barsToCloses(s.bars), m, now) : null; };
   const [small, big] = await Promise.all([closes(B.small).catch(() => null), closes(B.big).catch(() => null)]);
   const bench = small ?? big, lastS = bench ? bench.d[bench.d.length - 1] : '', failed = new Set<string>();
   if (bench) {
-    const by = new Map<string, GbRecord[]>(); for (const r of recs) if (daysBetween(r.d, today) <= 130 && !(r.px && r.px.lastD >= lastS)) by.set(r.t, [...(by.get(r.t) || []), r]);
+    const groups=new Map<string,Map<string,Closes>>();
+    const by = new Map<string, GbRecord[]>(); for (const r of recs) if (daysBetween(r.d, today) <= 130 && !(r.px?.announcementDate && r.px.lastD >= lastS && r.px.lastD<=today)) by.set(r.t, [...(by.get(r.t) || []), r]);
     const todo = [...by].sort((a, b) => b[1][0].d.localeCompare(a[1][0].d));
     const left = await pool(todo, 5, t0 + budgetMs * 0.75, async ([t, rs]) => {
       const s = await closes(t).catch(() => null); if (!s) { failed.add(t); return; }
-      const mc = snap.get(t)?.mc, b = (isNum(mc) && mc >= B.line ? big : small) ?? bench;
-      for (const r of rs) r.px = priceRead(s, b, r.d) ?? r.px ?? null;
+      const stock=snap.get(t),sector=stock?.tvSec??stock?.sec;
+      if(sector&&!stock?.pxConflict){
+        if(!groups.has(sector))groups.set(sector,new Map());
+        groups.get(sector)!.set(t,s);
+      }
+      const mc = stock?.mc, b = (isNum(mc) && mc >= B.line ? big : small) ?? bench;
+      for (const r of rs) {
+        const p=priceRead(s,b,r.d);
+        if(p)r.px={...p,benchmark:b===big?B.big:B.small};
+        else if(r.px?.lastD && r.px.lastD>today)r.px=null;
+      }
     });
+    for(const r of recs){
+      const stock=snap.get(r.t),sector=stock?.tvSec??stock?.sec;
+      const group=sector&&groups.get(sector);
+      if(!group||!r.px?.announcementDate||stock?.pxConflict)continue;
+      const comparison=sectorReturn(group,r.t,r.px.announcementDate,r.px.lastD);
+      if(comparison&&(!r.px.sectorReturn||comparison.n>=r.px.sectorReturn.n))
+        r.px.sectorReturn={...comparison,sector};
+    }
     if (left) failed.add(`+${left}`);
   }
   // analysts' estimates: once a day per company, for 90 days after a raise or a cut
@@ -170,10 +235,18 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   await pool([...tick], 4, until, async ([t, rs]) => { const e = await yahooEstimateTrend(m === 'IN' ? `${t}.NS` : t); if (e.length) for (const r of rs) r.est = readEstimate(e, r.d, now, r.est); });
 
   await kvSet(recordKey(m), { v: 1, since: store?.since ?? today, rows: recs } satisfies Store, KEEP_DAYS * 86_400);
-  const led = await readGgLedgers([...new Set(recs.map((r) => r.t))], m).catch(() => new Map()) as Map<string, LedgerRow[]>;
-  const a = assemble(m, recs, { snap, led }, now), cutoff = new Date(now.getTime() - SHOW_DAYS * DAY).toISOString().slice(0, 10);
-  const firsts = (lg.body.reviewQueue || []).filter((q) => q.market === m).map((q) => fromFirst(q, first)).filter((r): r is GbRecord => !!r && daysBetween(r.d, today) <= 45).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 250);
+  const [led,deliveries]=await Promise.all([ledgerJob,deliveryJob]);
+  const a = assemble(m, recs, { snap, led, deliveries:deliveries??undefined, snapshotAt:snapD?.builtAt }, now);
+  const cutoff=new Date(Date.parse(today)-(SHOW_DAYS-1)*DAY).toISOString().slice(0,10);
+  const firsts=tidy((lg.body.reviewQueue || []).filter(q=>q.market===m).map(q=>fromFirst(q,first))
+    .filter((r):r is GbRecord=>!!r&&validDay(r.d,today)&&r.d>=cutoff&&!recs.some(o=>o.id===r.id||
+      (o.t===r.t&&o.d===r.d&&o.src.u===r.src.u&&r.also.every(x=>o.also.includes(x)))))).rows
+    .sort((x,y)=>y.d.localeCompare(x.d));
   const extra: GbRow[] = firsts.map((r) => { const s = snap.get(r.t); return { ...r, n: s?.n || r.n, sec: s ? (s.tvSec ?? s.sec) : null, ind: s?.ind ?? null, mc: s?.mc ?? null, stage: s?.twSt ?? null, rs: s?.rsR ?? null, ext50: null, fsc: s?.fsc ?? null, head: 0, bc: null, gap: null, cred: credibility({ raised: 0, cut: 0, repeated: 0 }, 0.7), sc: null, exp: null, tide: null, newer: null, stop: [] }; });
+  for(const r of extra){
+    r.delivery=deliveries?.get(r.t);
+    r.research=researchFor(r,snap.get(r.t),today,null,snapD?.builtAt);
+  }
   const [eurUsd, inr] = await Promise.all([getEurUsd().catch(() => null), getUsdInr().catch(() => null)]);
   const seen = new Set<string>(), asked = recs.filter((r) => (r.k === 'RAISE' || r.k === 'CUT' || r.k === 'MIXED') && daysBetween(r.d, today) < 90);
   const out: GbPayload = {
@@ -182,16 +255,19 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
     checks: { rejected: rejected.filter((r) => { const k = `${r.t}${r.d}${r.text}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.d.localeCompare(x.d)).slice(0, 60), repeats: td.repeats, fixed: td.fixed, noPrice: a.rows.filter((r) => r.d >= cutoff && !r.px).length, estRead: asked.filter((r) => r.est).length, estAsked: asked.length },
     fx: { eurUsd, usdInr: inr?.live === false && !inr.asOf ? null : inr?.usdInr ?? null }, notes: failed.size ? [`${failed.size} companies without a price series`] : [],
   };
+  if(!deliveries)out.notes.push('Delivery history could not be refreshed.');
+  if(now.getTime()-lg.savedAt>36*3600000)out.notes.push('Source disclosures are more than 36 hours old.');
   await kvSet(boardKey(m), out, 14 * 86_400);
+  mem.set(m,{at:Date.now(),p:out});
   return out;
 }
 const mem = new Map<GbMarket, { at: number; p: GbPayload }>();
 /** Stored page (memory for a minute). Missing = starts one build and reports that. */
-export async function readBoard(m: GbMarket): Promise<GbPayload | null> {
+export async function readBoard(m: GbMarket, passive=false): Promise<GbPayload | null> {
   const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.p;
   const p = await kvGet<GbPayload>(boardKey(m));
-  if (p?.v === GB_VERSION && p.rows?.length) { mem.set(m, { at: Date.now(), p }); return p; }
-  void buildBoard(m).catch((e) => console.warn('[guidance-board]', m, String(e?.message || e)));
+  if (p?.v === GB_VERSION && Array.isArray(p.rows)) { mem.set(m, { at: Date.now(), p }); return p; }
+  if(!passive)void buildBoard(m).catch((e) => console.warn('[guidance-board]', m, String(e?.message || e)));
   return null;
 }
 /** The raises, cuts and repeats on record, for the track record of the Focus list. */

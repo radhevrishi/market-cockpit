@@ -6,6 +6,8 @@ export type GbMarket = 'IN' | 'US';
 export type GbKind = 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
 export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price' | 'other';
 export interface GbChange {
+  basis?: string; scope?: 'consolidated'|'standalone'|'unspecified'|'segment'; absolute?: number|null; bps?: number|null;
+  review?: string; streak?: number; reversal?: boolean; quote?: string; priorQuote?: string; yoy?:boolean;
   m: GuMetric; name: string; per: string;
   b: [number, number] | null; a: [number, number];
   /** currency sign and scale as the company wrote them ('$' + 'B'), or '%' for a rate */
@@ -16,6 +18,9 @@ export interface GbChange {
 }
 export interface GbBeat { eps?: number | null; revPct?: number | null; revM?: number | null }
 export interface GbPrice {
+  announcement?:number|null; announcementDate?:string|null; indexSince?:number|null; returnSince?:number|null;
+  benchmark?:string;
+  sectorReturn?:{n:number;median:number;sector:string};
   /** close before the announcement: the level that would take the whole reaction back */ pre: number; last: number; lastD: string;
   beta: number; run: number | null;
   /** two sessions around the announcement: the share, and the part the index does not explain */ react: number | null; reactA: number | null;
@@ -25,6 +30,8 @@ export interface GbPrice {
 export interface GbEst { chg: number | null; up: number | null; down: number | null; from: number | null; to: number | null; /** end of the fiscal year the estimate is for */ end: string | null; at: string }
 /** What is stored for good: facts known at the time, plus prices measured later. */
 export interface GbRecord {
+  review?:string[];
+  initialPe?:{value:number;at:string};
   id: string; m: GbMarket; t: string; n: string; d: string; k: GbKind; ch: GbChange[]; also: string[];
   src: { n: string; u: string | null; ty: string }; why: string; fl: GbFlag[]; first: string; next?: string | null;
   beat?: GbBeat; px?: GbPrice | null; est?: GbEst | null; /** the company's words the new and the old figure were read from */ text?: string[]; was?: string;  /** version of the graded-result join */ jv?: number;
@@ -35,6 +42,8 @@ export type BeatCheck = 'MORE' | 'SAME' | 'LESS' | 'NO_BEAT';
 export interface GbCred { p: number; lo: number; hi: number; raised: number; cut: number; repeated: number; label: 'Thin record' | 'Reliable' | 'Mixed' | 'Unreliable'; guidesLow: boolean }
 export interface GbScore { s: number; /** the score today: pulled toward 40 (ordinary) with age */ now: number; lo: number; hi: number; known: number; parts: GbPart[]; /** event-time parts only, 0–100: what the test uses */ ev: number }
 export interface GbRow extends GbRecord {
+  delivery?:import('./delivery').GbDelivery;
+  research?:import('./research').GbResearch;
   sec: string | null; ind: string | null; mc: number | null; stage: number | null; rs: number | null; ext50: number | null; fsc: number | null;
   head: number; bc: { v: BeatCheck; ratio: number | null; on: 'EPS' | 'sales' } | null; gap: { pct: number; on: string } | null;
   cred: GbCred; sc: GbScore | null; exp: number | null; tide: 'sector' | 'own' | 'against' | null; newer: string | null; stop: string[];

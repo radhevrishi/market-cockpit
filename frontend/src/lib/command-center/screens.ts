@@ -3,6 +3,7 @@
 //
 // Lesson from the TradingView session: relative volume is LOW in the middle of a session (half the day = about half the volume),
 // so the volume screens never ask for 1.5x+; "Volume Surge" asks for 0.8x of a full day, scaled down while the market is open.
+import { hiddenKey } from './hidden-view';
 import { IPO_SCREEN, isIpoWinner } from '../screener/ipo-winner-route';
 import { passesStrongClose } from '@/lib/screener/strong-close';
 import type { ScreenRow } from '@/lib/screener/types';
@@ -186,7 +187,7 @@ export function cleanLayout(x: any): CcLayout {
   return {
     v: 3,
     market: x.market === 'IN' || (x.market !== 'US' && isIpoWinner(x.screen)) ? 'IN' : 'US',
-    screen: isIpoWinner(x.screen) ? IPO_SCREEN : typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
+    screen: x.market !== 'IN' && hiddenKey(x.screen) ? d.screen : isIpoWinner(x.screen) ? IPO_SCREEN : typeof x.screen === 'string' && x.screen.length < 80 ? x.screen : d.screen,
     ...(x.support && typeof x.support === 'object' ? {support:{
       above200:x.support.above200 !== false, bothEMA:x.support.bothEMA !== false, salesOnly:x.support.salesOnly !== false,
     }} : {}),

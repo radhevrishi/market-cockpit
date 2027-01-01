@@ -199,11 +199,13 @@ describe('page rows', () => {
   const snap = new Map([['AAA', { t: 'AAA', n: 'Aaa', sec: 'Tech', mc: 2000, px: 110, sma50: 100 } as any], ['BIG', { t: 'BIG', n: 'Big', sec: 'Tech', mc: 50_000 } as any]]);
   const a = assemble('US', [rec({ d: '2026-10-01' }), rec({ d: '2026-12-01', ch: [ch({ b: [2.2, 2.4], a: [2.6, 2.6] })] }), rec({ t: 'BIG', d: '2026-12-10' }), rec({ t: 'CUT', k: 'CUT', d: '2026-12-11', ch: [ch({ a: [1, 1] })] })], { snap, led: new Map() }, new Date('2026-12-22T12:00:00Z'));
   const x = { now: '2026-12-22T12:00:00Z', held: new Set(['US:CUT']), seenAt: null };
-  test('default: raises still in force, small and mid only; cuts have no score', () => {
-    assert.deepEqual(filterRows(a.rows, GB_DEFAULT, x).map((r) => [r.t, r.d]), [['AAA', '2026-12-01']]);
+  test('raises still in force by default, small and mid filter applies to searches, cuts have no score', () => {
+    assert.deepEqual(filterRows(a.rows, GB_DEFAULT, x).map((r) => r.t).sort(), ['AAA','BIG']);
+    assert.deepEqual(filterRows(a.rows, { ...GB_DEFAULT, cap: 'SMALL' }, x).map((r) => [r.t, r.d]), [['AAA', '2026-12-01']]);
     assert.equal(a.rows.find((r) => r.k === 'CUT')!.sc, null); assert.equal(a.rows.find((r) => r.d === '2026-10-01')!.newer, '2026-12-01');
     assert.deepEqual(filterRows(a.rows, { ...GB_DEFAULT, kind: 'ALL', cap: 'ALL', mine: true }, x).map((r) => r.t), ['CUT']);
-    assert.equal(filterRows(a.rows, { ...GB_DEFAULT, q: 'big' }, x).length, 1);
+    assert.equal(filterRows(a.rows, { ...GB_DEFAULT, cap: 'SMALL', q: 'big' }, x).length, 0);
+    assert.equal(filterRows(a.rows, { ...GB_DEFAULT, cap: 'ALL', q: 'big' }, x).length, 1);
   });
   test('euro size for both markets; CSV cannot run a formula', () => {
     const fx = { eurUsd: 1.1, usdInr: 90 }; assert.equal(Math.round(eurM({ m: 'US', mc: 1100 }, fx)!), 1000); assert.equal(Math.round(eurM({ m: 'IN', mc: 9900 }, fx)!), 1000); assert.equal(eurM({ m: 'IN', mc: 1 }, { eurUsd: null, usdInr: 90 }), null);

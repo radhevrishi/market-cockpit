@@ -1,0 +1,22 @@
+.nav {display:flex;gap:3px;flex-wrap:wrap;border-bottom:1px solid var(--mc-border-2);align-items:end; min-width:0}
+.nav a,.nav button {font:inherit;font-weight:650;font-size:14px;cursor:pointer;background:transparent;color:var(--mc-text-3);border:0;border-bottom:3px solid transparent;padding:10px 12px;text-decoration:none;min-height:42px}
+.nav [aria-current=page],.nav [aria-pressed=true]{color:var(--mc-text-1);border-color:var(--mc-cyan);background:var(--mc-bg-2)}
+.nav :is(a,button):hover,.link:hover {color:var(--mc-cyan)}
+.nav :focus-visible,.link:focus-visible {outline:2px solid var(--mc-cyan);outline-offset:-2px}
+.section {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;scroll-margin-top:96px}
+.section[hidden]{display:none}
+.rooms {border:1px solid var(--mc-border-2);background:var(--mc-bg-1);border-radius:12px;padding:14px 16px;min-width:0}
+.rooms h2 {margin:0 0 6px;font-size:18px;color:var(--mc-text-1)}
+.rooms p {margin:8px 0 0;color:var(--mc-text-3);font-size:14px}
+.links {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:0 18px}
+.link {display:flex;gap:12px;justify-content:space-between;color:var(--mc-text-2);text-decoration:none;font-size:14px;line-height:1.35;font-weight:600;align-items:center;padding:11px 2px;border-bottom:1px solid var(--mc-border-2)}
+.link span {color:var(--mc-cyan)}
+.more {font:inherit;font-size:13px;font-weight:650;background:transparent;color:var(--mc-cyan);border:0;cursor:pointer;min-height:40px;padding:6px 0}
+.extra {min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.extra :is(section,div){max-width:100%;min-width:0}
+.extra :is(a,button){white-space:normal}
+.extra a {text-underline-offset:3px}
+.extra [data-home-section=main-column]{width:100%}
+.extra [data-home-section=main-column]:empty{display:none}
+.extra [style*="font-size: 9px"],.extra [style*="font-size: 10px"],.extra [style*="font-size: 11px"] {font-size:12.5px!important}
+@media(max-width:650px){.nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}.nav a,.nav button{padding:9px 3px;text-align:center;line-height:1.3;font-size:13px;display:grid;align-items:center}.rooms{padding:12px}.extra [data-home-section=main-column] a{overflow-wrap:anywhere}}

@@ -24,22 +24,13 @@
 //      feature, in KV, so /system-status can show "this month: $X, of which
 //      gainers $a, catalysts $b, …".
 //
-//   2. ENFORCES a monthly cap. `ANTHROPIC_MONTHLY_CAP_USD` (default 60). At
-//      the cap, calls are refused BEFORE they reach the API with a synthetic
-//      HTTP 402 whose body carries a plain-English message; every caller
-//      already surfaces "HTTP <status>: <message>", so the refusal reads on
-//      the card as "Monthly Anthropic cap reached ($60.00 of $60) — raise
-//      ANTHROPIC_MONTHLY_CAP_USD in Railway to continue". Nothing crashes,
-//      nothing silently degrades: a capped call is a labelled failure.
+//   2. Reserve usage before dispatch, including retries. The active cap
+//      is AI_MONTHLY_CAP_USD with ANTHROPIC_MONTHLY_CAP_USD as a legacy
+//      fallback. ai-quotas adds daily, feature, request and token limits.
+//      Refuse paid work if accounting or the workload controls are down.
 //
-//   3. Reads the key from the environment in ONE place. No caller handles
-//      the key any more (Rule 7).
-//
-// Accounting is best-effort: the ledger is read-modify-write over KV, spread
-// across 8 shards to keep concurrent calls from overwriting each other. A
-// lost update under-counts by one call; it never over-counts. If KV is down
-// the call still proceeds (the cap is a budget guard, not a kill switch) and
-// the miss is counted in `unrecorded`.
+//   3. Read provider keys server-side. The sharded ledger supports reporting.
+//      Missing provider usage leaves the estimated reservation outstanding.
 //
 // Pricing is per million tokens in USD, from Anthropic's public price list.
 // Update the table when prices change; the version tag makes old months'
@@ -47,7 +38,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { withUntrustedRule } from './ai-fence';
-import { kvGet, kvSet, isRedisAvailable, kvIncrByFloat } from '@/lib/kv';
+import { budgetSummary, quotaRules, validCounters, type AiBudgetStatus } from './ai-quotas';
+import { kvGet, kvGetStrict, kvSet, isRedisAvailable, kvIncrByFloat } from '@/lib/kv';
 import { toStrictSchema } from './ai-schemas';
 import type { AiRunOutcome } from './ai-runs';
 import { reserveBudget, settleBudget, type Reservation } from './ai-budget';
@@ -117,7 +109,7 @@ const UNKNOWN_MODEL_RATE = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3
 export function costOf(model: string, u: Usage | null | undefined): number {
   const p = pricingFor(model) || (/^(?:gpt-|o\d|claude-)/i.test(String(model || '')) ? UNKNOWN_MODEL_RATE : null);
   if (!p || !u) return 0;
-  const n = (x: any) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+  const n = (x: any) => (Number.isFinite(Number(x)) && Number(x)>0 ? Number(x) : 0);
   return (
     (n(u.input_tokens) * p.input +
       n(u.output_tokens) * p.output +
@@ -239,8 +231,10 @@ export function providerStopNote(l: Pick<SpendLedger, 'last_error' | 'last_ok_at
 }
 
 export function monthlyCapUsd(): number {
-  const v = Number(process.env.AI_MONTHLY_CAP_USD || process.env.ANTHROPIC_MONTHLY_CAP_USD);
-  return Number.isFinite(v) && v > 0 ? v : 60;
+  const raw=process.env.AI_MONTHLY_CAP_USD || process.env.ANTHROPIC_MONTHLY_CAP_USD;
+  if(!raw)return 60;
+  const n=Number(raw);
+  return Number.isFinite(n)&&n>0?n:0;
 }
 
 export type Provider = 'anthropic' | 'openai';
@@ -274,7 +268,14 @@ async function record(feature: string, usd: number, u: Usage | null, blocked: bo
   // the total cannot, and the spend cap reads the larger of the two
   // Never create a gap between releasing reserved money and recording actual spend. A failed settlement keeps the
   // reservation in place; it does not pretend that accounting succeeded. Unreserved/rollback callers keep legacy accounting.
-  if (reservation) await settleReservation(reservation, usd);
+  if (reservation){
+    if(reservation.quotas){
+      const tokens=u?usageTokens(u):failure?0:null;
+      if(tokens==null)return; // unreadable provider accounting stays reserved
+      reservation.quotas.actualTokens=tokens;
+    }
+    await settleReservation(reservation,usd);
+  }
   else if (usd > 0) await kvIncrByFloat(totalKey(month), usd, SHARD_TTL_S).catch(() => null);
   try {
     const cur = (await kvGet<SpendLedger>(key)) || emptyLedger(month);
@@ -345,7 +346,7 @@ const totalKey = (month: string) => `anthropic:spend-total:${METER_VERSION}:${mo
 // it is sent. Admission reads actual spend and outstanding reservations atomically; settlement exchanges a reservation
 // for reported usage atomically. Unknown usage (timeout / unreadable response) stays reserved against that month's budget.
 // This is an application estimate, not a provider-enforced dollar limit. If durable accounting fails, new paid work waits.
-// Rollback: AI_RESERVE_OFF=1.
+// Both stores enforce the quotas before dispatch. No environment flag bypasses accounting.
 const reservedKey = (month: string) => `anthropic:spend-reserved:${METER_VERSION}:${month}`;
 /** Planning estimate, not an exact tokenizer or a provider-enforced spending limit (PDFs/search can add processed input). */
 export function estimateCallUsd(model: string, body: { max_tokens?: number; system?: any; messages?: any; tools?: any }): number {
@@ -359,32 +360,72 @@ export function reservationFits(spent: number, reservedAfter: number, cap: numbe
 export async function settleReservation(r: Reservation | undefined, actualUsd = 0): Promise<void> {
   await settleBudget(r, actualUsd, SHARD_TTL_S);
 }
-let lastSpent: { month: string; usd: number } | null = null;
-/** `estUsd` > 0 reserves that much before the call (zzz1197); callers then MUST settleReservation(gate.reservation). */
-export async function spendGate(estUsd = 0): Promise<GateResult> {
-  const cap = monthlyCapUsd();
-  let spent = 0;
-  const month = monthOf();
+async function aiPaused():Promise<boolean>{
+  if(typeof window!=='undefined'||process.env.AI_PAUSED==='1')return true;
   try {
-    const [led, tot] = await Promise.all([readSpend(), kvGet<number | string>(totalKey(month)).catch(() => null)]);
-    spent = Math.max(led.total_usd, Number(tot) || 0);
-    lastSpent = { month, usd: spent };
-  } catch {
-    // zzz883: a failed read no longer means "$0 spent" — the last known figure this server saw is used
-    spent = lastSpent && lastSpent.month === month ? lastSpent.usd : 0;
+    const {optionalPaused}=await import('./ops-controls');
+    return await optionalPaused('ai');
+  }catch{return true;}
+}
+
+/** Owner-only aggregate. Includes in-flight/unknown reservations and never exposes provider errors or prompts. */
+export async function aiBudgetStatus():Promise<AiBudgetStatus>{
+  const day=new Date().toISOString().slice(0,10),month=day.slice(0,7);
+  const unavailable:AiBudgetStatus={state:'unavailable',day,month,metrics:[]};
+  const cap=monthlyCapUsd(),q=quotaRules(day,'status',0,0,cap,process.env);
+  if(!isRedisAvailable())return unavailable;
+  try{
+    const [spent,held,counters,paused]=await Promise.all([
+      kvGetStrict<number|string>(totalKey(month)),kvGetStrict<number|string>(reservedKey(month)),
+      kvGetStrict<Record<string,number>>(q.key),aiPaused(),
+    ]);
+    const values=[spent,held].map(v=>Number(v??0));
+    if(!validCounters(counters??{})||!values.every(v=>Number.isFinite(v)&&v>=0))return unavailable;
+    return budgetSummary(day,cap,values[0]+values[1],q,counters??{},paused);
+  }catch{return unavailable;}
+}
+
+function usageTokens(u:Usage):number|null{
+  const values=[u.input_tokens,u.output_tokens,u.cache_read_input_tokens??0,u.cache_creation_input_tokens??0];
+  const count=values.reduce<number>((sum,x)=>sum+(x??0),0);
+  return values.every(v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0)&&Number.isSafeInteger(count)&&count>0?count:null;
+}
+function hasUsageBlock(u:any):boolean{
+  return u!=null&&usageTokens({input_tokens:u.prompt_tokens,output_tokens:u.completion_tokens})!=null
+    && (u.prompt_tokens_details?.cached_tokens??0)<=u.prompt_tokens;
+}
+
+/** All paid entry points, including fallbacks and retries, pass here before dispatch. */
+function paidGate(feature:string,model:string,body:{max_tokens:number;system?:any;messages?:any;tools?:any},searches=0):Promise<GateResult>{
+  // Do not mistake a new, more expensive model for an existing prefix.
+  // Pinned, dated revisions of a listed model use its configured tariff.
+  const key=String(model||'').toLowerCase().replace(/-20\d\d-?\d\d-?\d\d$/,'');
+  const p=Object.hasOwnProperty.call(PRICING,key)?PRICING[key]:null;
+  const output=body.max_tokens;
+  if(!p||!Number.isSafeInteger(output)||output<0||(!output&&p.output>0))
+    return Promise.resolve({allowed:false,spent:0,cap:monthlyCapUsd(),message:'AI request needs a priced model and bounded output.'});
+  const chars=JSON.stringify([body.system??'',body.messages??[],body.tools??[]]).length;
+  const input=Math.min(400_000,Math.ceil(chars/3))+searches*8000;
+  const usd=costOf(model,{input_tokens:input,output_tokens:output})+searches*WEB_SEARCH_USD;
+  return spendGate(usd,feature,input+output);
+}
+
+export async function spendGate(estUsd=0,feature='other',tokens=0):Promise<GateResult>{
+  const cap=monthlyCapUsd(),day=new Date().toISOString().slice(0,10),month=day.slice(0,7);
+  const stop=(message:string,spent=0):GateResult=>({allowed:false,spent,cap,message});
+  if(await aiPaused())return stop('Optional AI processing is paused or its controls are unavailable.');
+  if(!cap)return stop('Monthly AI spending is disabled by configuration.');
+  if(!isRedisAvailable())return stop('AI accounting is unavailable. Paid work is paused.');
+  const led=await readSpend(month);
+  const quotas=quotaRules(day,feature,estUsd,tokens,cap,process.env);
+  const budget=await reserveBudget({spentKey:totalKey(month),reservedKey:reservedKey(month),month,
+    spentFloor:led.total_usd,estimate:estUsd,cap,ttl:SHARD_TTL_S,quotas});
+  if(!budget.allowed){
+    const labels=['daily USD','daily request','daily token','monthly request','monthly token','daily feature USD'];
+    if(budget.quota)return stop('AI '+labels[quotas.rules.findIndex(q=>q.field===budget.quota)]+' limit reached. Paid work is paused.',budget.spent);
+    return stop(budget.reason==='cap'?'Monthly AI cap reached, including outstanding reservations.':'AI accounting is unavailable. Paid work is paused.',budget.spent);
   }
-  if (spent >= cap) {
-    return { allowed: false, spent, cap, message: `Monthly AI cap reached ($${spent.toFixed(2)} of $${cap}) — raise AI_MONTHLY_CAP_USD in Railway to continue` };
-  }
-  if (process.env.AI_RESERVE_OFF !== '1') {
-    if (!isRedisAvailable()) return { allowed: false, spent, cap, message: 'The AI budget store is not answering — new AI work waits until it is back (nothing already found is lost)' };
-    const budget = await reserveBudget({ spentKey: totalKey(month), reservedKey: reservedKey(month), month, spentFloor: spent, estimate: estUsd, cap, ttl: SHARD_TTL_S });
-    if (!budget.allowed) return { allowed: false, spent: budget.spent, cap, message: budget.reason === 'cap'
-      ? `Monthly AI cap reached with calls in progress ($${budget.spent.toFixed(2)} spent + $${budget.reserved.toFixed(2)} in progress of $${cap})`
-      : 'The AI budget store is not answering — new AI work waits until it is back (nothing already found is lost)' };
-    return { allowed: true, spent: budget.spent, cap, reservation: budget.reservation };
-  }
-  return { allowed: true, spent, cap };
+  return {allowed:true,spent:budget.spent,cap,reservation:budget.reservation};
 }
 
 export interface MessagesBody {
@@ -509,7 +550,7 @@ export async function anthropicMessages(feature: string, body: MessagesBody, opt
     return new Response(JSON.stringify({ error: { type: 'no_key', message: 'No ANTHROPIC_API_KEY is configured' } }), { status: 401, headers: { 'content-type': 'application/json' } });
   }
   const startedAt = new Date();
-  const gate = await spendGate(estimateCallUsd(body.model, body));
+  const gate = await paidGate(feature,body.model,body);
   if (!gate.allowed) {
     await record(feature, 0, null, true);
     track(feature, opts.run, body.model, startedAt, null, 0, 'cap_reached', gate.message);
@@ -536,7 +577,7 @@ export async function anthropicMessages(feature: string, body: MessagesBody, opt
     let usage: Usage | null = null; let answer: any = null;
     try { answer = await resp.clone().json(); usage = answer?.usage || null; } catch { usage = null; }
     const usd = costOf(body.model, usage);
-    await record(feature, usd, usage, false, undefined, usage ? gate.reservation : undefined);
+    await record(feature, usd, usage, false, undefined, usage&&usageTokens(usage)!=null ? gate.reservation : undefined);
     // zzz1050: a forced tool that did not come back is a schema failure (counted; the caller reports it as before)
     const tool = forcedToolName(body);
     const schemaFail = !!tool && !answeredWithTool(answer, tool);
@@ -579,7 +620,7 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
   }
   const startedAt = new Date();
   const req = toOpenAIRequest(body, model, refusedByModel.effort.has(model) ? 'none' : opts.reasoningEffort || process.env.OPENAI_REASONING_EFFORT || 'minimal');
-  const gate = await spendGate(estimateCallUsd(model, { ...body, max_tokens: Number(req.max_completion_tokens) || body.max_tokens }));
+  const gate = await paidGate(feature,model,{...body,max_tokens:Number(req.max_completion_tokens)||body.max_tokens});
   if (!gate.allowed) {
     await record(feature, 0, null, true);
     track(feature, opts.run, model, startedAt, null, 0, 'cap_reached', gate.message);
@@ -626,7 +667,7 @@ async function openaiMessages(feature: string, body: MessagesBody, opts: MeterOp
   }
   let translated: Record<string, any>;
   let hasUsage = false;
-  try { const answer = await resp.json(); hasUsage = !!answer?.usage; translated = fromOpenAIResponse(answer); }
+  try { const answer = await resp.json(); hasUsage = hasUsageBlock(answer?.usage); translated = fromOpenAIResponse(answer); }
   catch (e: any) {
     await record(feature, 0, null, false, { status: 502, message: `unreadable OpenAI answer: ${String(e?.message || e)}` });
     track(feature, opts.run, model, startedAt, null, 0, 'failed', 'OpenAI answered with something that was not JSON');
@@ -662,7 +703,7 @@ export async function webResearch(feature: string, system: string, prompt: strin
   const prov = provider();
   const model = prov === 'openai' ? openaiModel() : 'claude-haiku-4-5-20251001';
   const maxSearches = Math.max(1, Math.min(100, Math.trunc(Number(opts.maxSearches) || 3)));
-  const gate = await spendGate(estimateCallUsd(model, { system: sys, messages: [{ role: 'user', content: prompt }], max_tokens: prov === 'openai' ? 4000 : 2000 }) + maxSearches * WEB_SEARCH_USD);
+  const gate = await paidGate(feature,model,{system:sys,messages:[{role:'user',content:prompt}],tools:opts.schema,max_tokens:prov==='openai'?4000:2000},maxSearches);
   if (!gate.allowed) { await record(feature, 0, null, true); track(feature, undefined, null, startedAt, null, 0, 'cap_reached', gate.message); return { ok: false, text: '', urls: [], usd: 0, error: gate.message || 'spend cap' }; }
   try {
     if (prov === 'openai') {
@@ -693,7 +734,8 @@ export async function webResearch(feature: string, system: string, prompt: strin
       const cached = Number(u?.input_tokens_details?.cached_tokens) || 0;
       const usage: Usage = { input_tokens: Math.max(0, (Number(u.input_tokens) || 0) - cached), output_tokens: Number(u.output_tokens) || 0, cache_read_input_tokens: cached };
       const usd = costOf(model, usage) + searches * WEB_SEARCH_USD;
-      await record(feature, usd, usage, false, undefined, j?.usage ? gate.reservation : undefined);
+      const validUsage=j?.usage&&usageTokens(u)!=null&&Number.isSafeInteger(cached)&&cached>=0&&cached<=u.input_tokens;
+      await record(feature, usd, usage, false, undefined, validUsage ? gate.reservation : undefined);
       track(feature, undefined, model, startedAt, usage, usd, 'ok');
       return { ok: true, text, urls: Array.from(new Set(urls)), usd };
     }
@@ -719,7 +761,7 @@ export async function webResearch(feature: string, system: string, prompt: strin
     }
     const searches = Number(j?.usage?.server_tool_use?.web_search_requests) || 0;
     const usd = costOf(model, j?.usage) + searches * WEB_SEARCH_USD;
-    await record(feature, usd, j?.usage || null, false, undefined, j?.usage ? gate.reservation : undefined);
+    await record(feature, usd, j?.usage || null, false, undefined, j?.usage&&usageTokens(j.usage)!=null ? gate.reservation : undefined);
     track(feature, undefined, model, startedAt, j?.usage || null, usd, 'ok');
     return { ok: true, text, urls: Array.from(new Set(urls)), usd };
   } catch (e: any) {
@@ -741,7 +783,7 @@ export async function openaiEmbeddings(feature: string, inputs: string[], opts: 
   if (!inputs.length) return { ok: true, vectors: [], tokens: 0, usd: 0, status: 200 };
   const model = opts.model || 'text-embedding-3-small';
   if (!pricingFor(model)) return { ok: false, vectors: [], tokens: 0, usd: 0, status: 400, error: 'Embedding model has no configured price' };
-  const gate = await spendGate(estimateCallUsd(model, { messages: inputs, max_tokens: 0 }));
+  const gate = await paidGate(feature,model,{messages:inputs,max_tokens:0});
   if (!gate.allowed) { await record(feature, 0, null, true); return { ok: false, vectors: [], tokens: 0, usd: 0, status: 402, error: gate.message }; }
   let resp: Response;
   try {
@@ -766,7 +808,7 @@ export async function openaiEmbeddings(feature: string, inputs: string[], opts: 
   const tokens = Number(j?.usage?.prompt_tokens ?? j?.usage?.total_tokens) || 0;
   const usage: Usage = { input_tokens: tokens, output_tokens: 0 };
   const usd = costOf(model, usage);
-  await record(feature, usd, usage, false, undefined, j?.usage ? gate.reservation : undefined);
+  await record(feature, usd, usage, false, undefined, j?.usage&&usageTokens(usage)!=null ? gate.reservation : undefined);
   const vectors = data.map((d) => (Array.isArray(d?.embedding) ? d.embedding.map(Number) : []));
   if (vectors.length !== inputs.length || vectors.some((v) => !v.length)) return { ok: false, vectors: [], tokens, usd, status: 502, error: 'embeddings answer did not match the inputs' };
   return { ok: true, vectors, tokens, usd, status: 200 };

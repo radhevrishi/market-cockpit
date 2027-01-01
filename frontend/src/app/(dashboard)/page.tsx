@@ -98,8 +98,16 @@ import { sessionMemo, peekSessionMemo } from '@/lib/session-memo';
 
 const HOME_TECH_TIERS_KEY = 'home:tech-tiers:v1';
 
-// zzz1363 — the old dashboard, unchanged; shown under the Morning Brief when opened.
-function LegacyHome() {
+import {indiaWatch,eventDay,recentNews,type HomeRoom} from '@/lib/home-focus';
+import {sessionOpen} from '@/lib/exchange-calendar';
+import focus from './_home/HomeFocus.module.css';
+
+// Mount a single research view. No stored preference can silently launch all feeds.
+function LegacyHome({room}:{room:HomeRoom}) {
+  const [coverage,setCoverage]=useState<{checked:number;total:number}|null>(null);
+  const [more,setMore]=useState(false);
+  const [issues,setIssues]=useState<string[]>([]);
+  const problem=(label:string)=>setIssues(old=>old.includes(label)?old:[...old,label]);
   // PATCH 0606 — synchronous initial state from localStorage so the page
   // shows Tier 1/2/3 + portfolio heat in <100ms. Network sections lazy-load
   // and each shows its own loading state instead of blocking the whole page.
@@ -149,6 +157,7 @@ function LegacyHome() {
   // though the dataset was present. Read the IndexedDB copy on mount and, if it
   // holds more than localStorage, rebuild the India Tier blocks from it.
   useEffect(() => {
+    if(room!=='ranks')return;
     let alive = true;
     let localRowCount = 0;
     try {
@@ -302,10 +311,10 @@ function LegacyHome() {
   }, []);
   // PATCH 0605 — collapse defaults per institutional review
   // ("hide raw news feeds / low-confidence signals / secondary analytics")
-  const [showTier3, setShowTier3] = useState(true);  // PATCH 0625 — default expanded
+  const [showTier3, setShowTier3] = useState(false);  // PATCH 0625 — default expanded
   const [showInPlay, setShowInPlay] = useState(true);  // PATCH 0620 — In-Play moved to top of Home, default expanded
   const [showInPlayRecent, setShowInPlayRecent] = useState(false);  // PATCH 1096b — collapsed Recent Context tail
-  const [showQuickAccess, setShowQuickAccess] = useState(true);  // PATCH 0623 — default expanded
+
   // PATCH 1057 — Auto-refresh tick. The main fetch useEffect is wired to
   // [refreshTick] so it re-runs whenever this counter increments. We tick
   // every 60s during NSE market hours (09:15–15:30 IST Mon–Fri) and every
@@ -315,14 +324,8 @@ function LegacyHome() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastAutoRefreshAt, setLastAutoRefreshAt] = useState<number>(Date.now());
   useEffect(() => {
-    const isMarketOpen = () => {
-      // Convert local time to IST and check if it's a weekday between 09:15 and 15:30.
-      const now = new Date();
-      const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60_000);
-      const day = ist.getUTCDay();        // after the offset add, UTC fields ARE IST
-      const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-      return day >= 1 && day <= 5 && mins >= (9*60+15) && mins <= (15*60+30);
-    };
+    if(!['watch','signals','movers','events','themes'].includes(room))return;
+    const isMarketOpen = () => sessionOpen('IN','regular',new Date()) || sessionOpen('US','regular',new Date());
     // zzz855 — visibility-aware poller (shared helper): 60 s in market hours,
     // 5 min after-hours, fully paused while the tab is hidden (no timers at
     // all), resumes with jitter on return. Each tick re-runs the fetch chain,
@@ -411,19 +414,16 @@ function LegacyHome() {
         return out;
       };
       const all = [...flatten(aData), ...flatten(bData), ...flattenCalendar(cData)];
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const windowEnd = new Date(today); windowEnd.setDate(today.getDate() + 7);
+      const today=_istToday();
+      if(!aData&&!bData&&!cData){problem('Results calendar');return;}
       const cbSet = (() => { try { return getConvictionTickers(); } catch { return new Set<string>(); } })();
       let watchlist: string[] = [];
-      try { watchlist = JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || []; } catch {}
+      try { watchlist = indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]')); } catch {}
       const watchSet = new Set(watchlist.map((s: string) => s.toUpperCase().replace(/\.(NS|BO)$/i, '')));
       const allIn7d = all
         .filter((e: any) => e?.resultDate && e?.ticker)
         .map((e: any) => {
-          // zzz897 — YYYY-MM-DD read as a LOCAL day (new Date('YYYY-MM-DD') is UTC midnight = the day before west of UTC)
-          const _p = String(e.resultDate).slice(0, 10).split('-').map(Number);
-          const dt = _p.length === 3 && _p.every(Number.isFinite) ? new Date(_p[0], _p[1] - 1, _p[2]) : new Date(e.resultDate); dt.setHours(0, 0, 0, 0);
-          const daysAhead = Math.round((dt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+          const daysAhead=eventDay(String(e.resultDate),today);
           const sym = (e.ticker || '').toUpperCase().replace(/\.(NS|BO)$/i, '');
           return {
             ticker: e.ticker,
@@ -431,15 +431,15 @@ function LegacyHome() {
             resultDate: e.resultDate,
             sector: e.sector,
             daysAhead,
-            _dt: dt,
+            _key:sym,
             onCb: cbSet.has(sym),
             onWatchlist: watchSet.has(sym),
           };
         })
-        .filter((e: any) => e._dt >= today && e._dt <= windowEnd)
+        .filter((e: any) => e.daysAhead!==null)
         // zzz897 — the same company arrives from the month calendar AND /api/v1/calendar; keep one row (earliest date, named row first)
         .sort((a: any, b: any) => a.daysAhead - b.daysAhead || (b.company && b.company !== b.ticker ? 1 : 0) - (a.company && a.company !== a.ticker ? 1 : 0))
-        .filter((e: any, i: number, arr: any[]) => arr.findIndex((x: any) => String(x.ticker).toUpperCase() === String(e.ticker).toUpperCase()) === i);
+        .filter((e: any, i: number, arr: any[]) => arr.findIndex((x: any) => x._key===e._key) === i);
       allIn7d.sort((a: any, b: any) => {
         if (a.onCb !== b.onCb) return a.onCb ? -1 : 1;
         if (a.onWatchlist !== b.onWatchlist) return a.onWatchlist ? -1 : 1;
@@ -454,6 +454,8 @@ function LegacyHome() {
 
   const firstFetchRunRef = useRef(true);
   useEffect(() => {
+    if(!['watch','signals','movers','events','themes','checks'].includes(room))return;
+    setIssues([]);
     let cancelled = false;
     let cancelIdle: () => void = () => {};
     // zzz855 — a manual "🔄 Auto" click bypasses the TTL caches for this one run.
@@ -512,7 +514,7 @@ function LegacyHome() {
         return [];
       };
       const TIER_RANK: Record<string, number> = { BLOCKBUSTER: 0, STRONG: 1, MIXED: 2, AVOID: 3 };
-      const TWENTY_FOUR_H_MS = 24 * 3600_000;
+
 
       // PATCH 0606 — three independent network fires; each updates state
       // separately so the page is fully usable as soon as ANY one returns.
@@ -524,18 +526,10 @@ function LegacyHome() {
       // API has 46 items. Fix: use safeDiag with 20s timeout, smaller limit
       // (40 -> still gets 25 items past filter), and surface the actual error
       // ('timeout' / 'http_500' / 'network') so we never wonder again.
-      safeDiag<any>(`/api/v1/news?limit=40&fields=${HOME_NEWS_FIELDS}`, 20_000, TTL_NEWS).then(({ data: j, error, status }) => {
+      if(room==='signals')safeDiag<any>(`/api/v1/news?limit=40&fields=${HOME_NEWS_FIELDS}`, 20_000, TTL_NEWS).then(({ data: j, error, status }) => {
         if (cancelled) return;
         const raw: NewsItem[] = Array.isArray(j) ? j : (j?.articles || j?.items || []);
-        const ageOk = (a: any) => {
-          if (!a?.published_at) return true;
-          try {
-            const age = Date.now() - new Date(a.published_at).getTime();
-            if (age > TWENTY_FOUR_H_MS) return false;
-            if (age < -600_000) return false;  // tolerate 10-min clock skew
-            return true;
-          } catch { return true; }
-        };
+        const ageOk=(a:NewsItem)=>recentNews(a?.published_at,Date.now(),36);
         const isStructural = (a: any) => {
           if (a?.is_synthetic) return true;
           if (a?.structural_status) return true;
@@ -577,7 +571,7 @@ function LegacyHome() {
         const isStructuralAny = (a: any) => !!a?.is_synthetic
           || a?.feed_layer === 'STRUCTURAL_ALPHA'
           || a?.freshness_layer === 'PERSISTENT_THEME';
-        const final = [...clean, ...olderClean, ...recentStructural, ...olderStructural]
+        const final = [...clean, ...olderClean, ...recentStructural, ...olderStructural].filter(a=>recentNews(a.published_at,Date.now(),168))
           .filter((a: any) => {
             const k = String(a?.id || a?.url || a?.source_url || a?.title || a?.headline || '');
             if (!k || _seenInPlay.has(k)) return false;
@@ -625,8 +619,9 @@ function LegacyHome() {
       });
 
       // Bottleneck dashboard
-      safe<any>('/api/v1/news/bottleneck-dashboard', TTL_FEED).then((j) => {
+      if(room==='themes')safe<any>('/api/v1/news/bottleneck-dashboard', TTL_FEED).then((j) => {
         if (cancelled) return;
+        if(!Array.isArray(j?.buckets)){problem('Themes');setNetLoading(n=>({...n,bottleneck:false}));return;}
         const bottleneck = ((j?.buckets || []) as BottleneckBucket[]).slice();
         const sevOrder: Record<string, number> = { high: 0, medium: 1, low: 2 };
         bottleneck.sort((a, b) => (sevOrder[(a.severity_label || '').toLowerCase()] ?? 9) - (sevOrder[(b.severity_label || '').toLowerCase()] ?? 9)
@@ -656,12 +651,22 @@ function LegacyHome() {
         const articles = (j?.articles || j?.items || []).slice(0, 6);
         if (articles.length === 0 && attempt < 1) {
           // Retry once after 1.5s (handles Vercel cold-start race)
-          setTimeout(() => { if (!cancelled) fetchStratVis(attempt + 1); }, 1500);
+          setTimeout(() => { if (!cancelled) fetchStratVis(attempt + 1); }, 1500+Math.random()*800);
           return;
         }
+        if(!j){problem('Business changes');return;}
         setData((d) => ({ ...d, stratVis: articles } as any));
       };
-      fetchStratVis(0);
+      if(room==='events'){
+        fetchStratVis(0);
+        // Special situations must still work when quotes or movers are unavailable.
+        safeDiag<any>('/api/v1/special-situations/feed?view=home',20000,TTL_FEED).then(({data:j})=>{
+          if(cancelled)return;
+          if(!Array.isArray(j?.home_rows)&&!Array.isArray(j?.final_events)){problem('Special situations');return;}
+          const rows=Array.isArray(j.home_rows)?j.home_rows:homeRowsFromFinal(j.final_events,12);
+          setData(d=>({...d,specialSituations:rows.slice(0,12)}));
+        });
+      }
 
       // PATCH 0775 — Home Top Movers is OWN-UNIVERSE only:
       //   gainers/losers limited to (watchlist ∪ portfolio ∪ conviction beats).
@@ -676,14 +681,14 @@ function LegacyHome() {
       // zzz855 — shared projected India quotes (see HOME_QUOTES_INDIA_URL); the
       // Portfolio/Pulse/Sector block below and the Daily Signal Inbox join this
       // same request instead of firing their own.
-      safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES).then(async ({ data: j }) => {
+      if(room==='movers')safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES).then(async ({ data: j }) => {
         if (cancelled) return;
-        if (!j) return; // failed refresh (429/timeout) — keep the last-good movers/sector data instead of wiping it
+        if (!j){problem('Movers');return;} // failed refresh (429/timeout) — keep the last-good movers/sector data instead of wiping it
         // Build the user's universe (UPPER + suffix-stripped tickers).
         const norm = (s: string) => (s || '').toString().toUpperCase().replace(/\.(NS|BO)$/i, '').trim();
         const universe = new Set<string>();
         try {
-          const wl: string[] = JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || [];
+          const wl: string[] = indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]'));
           wl.forEach((t) => universe.add(norm(t)));
         } catch {}
         try {
@@ -1203,16 +1208,17 @@ function LegacyHome() {
       // Falls back to broader corporate signals when no own-universe
       // hits, so the panel never goes empty for new users.
       // Region preference: 'India' tagged news first, then anything else.
-      safeDiag<any>(`/api/v1/news?limit=80&importance_min=2&article_type=CORPORATE&fields=${HOME_NEWS_FIELDS}`, 18_000, TTL_NEWS).then(({ data: j }) => {
+      if(room==='signals')safeDiag<any>(`/api/v1/news?limit=80&importance_min=2&article_type=CORPORATE&fields=${HOME_NEWS_FIELDS}`, 18_000, TTL_NEWS).then(({ data: j }) => {
         if (cancelled) return;
-        const raw = Array.isArray(j) ? j : (j?.articles || j?.items || []);
+        const raw = Array.isArray(j) ? j : (j?.articles || j?.items);
+        if(!Array.isArray(raw)){problem('Corporate news');return;}
         const stripCdata = (s: any) => typeof s === 'string'
           ? s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim()
           : s;
         const norm = (s: string) => (s || '').toString().toUpperCase().replace(/\.(NS|BO)$/i, '').trim();
         const universe = new Set<string>();
         try {
-          const wl: string[] = JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || [];
+          const wl: string[] = indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]'));
           wl.forEach((t) => universe.add(norm(t)));
         } catch {}
         try {
@@ -1225,6 +1231,7 @@ function LegacyHome() {
         } catch {}
 
         const all = (raw as any[])
+          .filter(a=>recentNews(a?.published_at,Date.now(),24))
           .filter((a: any) => !a?.is_synthetic && !a?.structural_status && !(a?.title || '').startsWith('[STRUCTURAL'))
           .map((a: any) => ({
             ...a,
@@ -1267,9 +1274,10 @@ function LegacyHome() {
       // PATCH zzz103 — same 30s → 60s bump for portfolio/sector quotes fetch
       // zzz855 — same URL as the Movers fetch above → joins that request (was a
       // second, cache-busted ~1.16 MB download of the identical universe).
-      Promise.all([safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES), readIndia()]).then(([{ data: j }, portfolio]) => {
+      if(room==='watch'||room==='movers')Promise.all([safeDiag<any>(HOME_QUOTES_INDIA_URL, 60_000, TTL_QUOTES), readIndia()]).then(([{ data: j }, portfolio]) => {
         if (cancelled) return;
-        const stocks: any[] = j?.stocks || [];
+        const stocks: any[] = Array.isArray(j?.stocks)&&j.stocks.length?j.stocks:[...(j?.gainers??[]),...(j?.losers??[])];
+        if(!stocks.length){problem('Quotes');return;}
         const byTicker = new Map<string, any>();
         for (const s of stocks) {
           const sym = (s.ticker || '').toUpperCase().replace(/\.(NS|BO)$/i, '');
@@ -1320,14 +1328,15 @@ function LegacyHome() {
         //       Movers so each row gets a "why it's up/down" label
         //       instead of a bare "+X.X%" snippet.
         let watchlist: string[] = [];
-        try { watchlist = JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || []; } catch {}
-        if (watchlist.length > 0) {
+        try { watchlist = indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]')); } catch {}
+        {
           const allMoves = watchlist
             .map((sym: string) => {
               const key = sym.toUpperCase().replace(/\.(NS|BO)$/i, '');
               const q = byTicker.get(key);
               if (!q) return null;
-              const pct = q.changePercent ?? 0;
+              if(!Number.isFinite(q.changePercent))return null;
+              const pct = q.changePercent;
               return {
                 ticker: key,
                 company: q.company,
@@ -1338,21 +1347,10 @@ function LegacyHome() {
               };
             })
             .filter((x: any) => x !== null) as any[];
-          // PATCH 0774 — smallcap/midcap-only filter, fall back to full
-          // list when smallcap-only returns empty (typical on weekends
-          // or whenever the upstream indexGroup field isn't populated).
-          const smallMidOnly = allMoves.filter((x: any) => {
-            const g = (x?.cap || '').toLowerCase();
-            return g === 'small' || g === 'mid';
-          });
-          const universe = smallMidOnly.length > 0 ? smallMidOnly : allMoves;
-          // PATCH 0858 — drop the ±1% gate. User reported 'All watchlist names
-          // closed within ±1% last session' even though the API has fresh data.
-          // The previous cascade collapsed to empty when |pct|=0 dominated.
-          // Now: just sort ALL watchlist names by abs% DESC, take top 6.
-          // Empty-state still fires when universe is genuinely empty.
+          setCoverage({checked:allMoves.length,total:watchlist.length});
+          const universe=allMoves;
           const pulses = universe.slice()
-            .sort((a: any, b: any) => Math.abs(b.changePercent) - Math.abs(a.changePercent))
+            .sort((a: any, b: any) => Math.abs(b.changePercent) - Math.abs(a.changePercent)||a.ticker.localeCompare(b.ticker))
             .slice(0, 6);
           setData((d) => ({ ...d, watchlistPulse: pulses as any } as any));
         }
@@ -1454,7 +1452,7 @@ function LegacyHome() {
       // PATCH 0775 + 0841 + 0904 — Upcoming Earnings: now delegated to the
       // component-scope `refetchUpcomingEarnings` useCallback so the Retry
       // button can re-invoke it without window.location.reload() (Bug B).
-      refetchUpcomingEarnings(force);
+      if(room==='watch')refetchUpcomingEarnings(force);
 
       // PATCH 0773 — Rating Actions + Order Book fetchers DELETED.
       // Home dashboard no longer renders these panels (see render block
@@ -1466,7 +1464,7 @@ function LegacyHome() {
       // BLOCKBUSTER + STRONG only (drop MIXED/AVOID — those clutter the home
       // dashboard). Sort by tier+score, dedup by ticker, slice to top 8.
       // Label reflects the date range used: 'today' / 'yesterday' / explicit date.
-      (async () => {
+      if(room==='themes')(async () => {
         // zzz855 — today (if a weekday) + previous weekdays, 3 in total, via the
         // canonical IST helper. Same dates the Movers enrichment requests, so
         // these graded calls are shared instead of sent twice. (The old inline
@@ -1830,7 +1828,7 @@ function LegacyHome() {
   const greeting = !now ? 'Good day' : now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
-    <div className="mc-home-root" style={{ minHeight: '100%', background: BG, color: TEXT, padding: '20px 24px' }}>
+    <div className="mc-home-root" style={{ minHeight: '100%', background: BG, color: TEXT, padding: '0' }}>
       <div style={{ maxWidth: 1400, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
         {/* HEADER — zzz1065 (H01): ONE vertical column. It used to be a wrapping flex ROW holding every block below, and the
@@ -1840,6 +1838,9 @@ function LegacyHome() {
         <div data-home-section="main-column" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
           {/* zzz1065 — status strip: India date + time (H02), market open / closed, data freshness, unread alerts */}
           <HomeStatusStrip now={now} />
+          {!!issues.length&&<p role="status" style={{color:'var(--mc-warn)'}}>{issues.join(' · ')} incomplete. Last available rows may be older. <button className={focus.more} onClick={()=>setRefreshTick(v=>v+1)}>Retry</button></p>}
+          {['signals','movers','events'].includes(room)&&<button type="button" className={focus.more} aria-pressed={more} onClick={()=>setMore(!more)}>{more?'Show highlights':'Show full list'}</button>}
+        {(room==='signals')&&<>
           {/* zzz1075 — IN-PLAY NEWS first on the home page, right under the status strip (owner request). */}
           <div style={cardStyle}>
             <button onClick={() => setShowInPlay(v => !v)} style={{
@@ -1884,7 +1885,7 @@ function LegacyHome() {
             )}
             {showInPlay && !netLoading.inPlay && data.inPlay.length > 0 && (
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {data.inPlay.map((n, i) => {
+                {data.inPlay.slice(0,more?undefined:4).map((n, i) => {
                   const title = n.title || n.headline || '(no headline)';
                   // PATCH 1057: render IST timestamp + relative "Xm ago" chip per article
                   // so the user knows when each item landed without leaving the page.
@@ -1981,6 +1982,8 @@ function LegacyHome() {
               </div>
             )}
           </div>
+        </>}
+        {(room==='tools')&&<>
           {/* zzz1065 — zzz1082: right under In-Play News, before Signals (owner request); the ⭐ heading and the "↕ Arrange" switch live in FavouritesGrid */}
           <div data-home-section="favourites" style={{ marginBottom: 6 }}>
             {/* zzz526 — favourites are data-driven; zzz1065 — reorder only through the separate handle / Arrange mode */}
@@ -1992,6 +1995,8 @@ function LegacyHome() {
               <div style={{ marginTop: 8 }}><FavouritesGrid /></div>
             </details>
           </div>
+        </>}
+        {(room==='signals')&&<>
           {/* zzz1075 — SIGNALS second on the home page (after In-Play News); same panel, same data. */}
           {/* SIGNALS — high-importance corporate news (PATCH 0865 — institutional font sizing) */}
           <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-cyan)', display: 'flex', flexDirection: 'column' }}>
@@ -2004,7 +2009,7 @@ function LegacyHome() {
             <div style={{ fontSize: 11.5, color: DIM, marginBottom: 8 }}>
               High-importance corporate actions and re-rating triggers · 👁 = in your universe
             </div>
-            {!data.signals ? (
+            {issues.includes('Corporate news')?<div>Corporate news unavailable. Check the source or retry.</div>:!data.signals ? (
               <div style={{ fontSize: 13, color: DIM, fontStyle: 'italic' }}>📡 Loading…</div>
             ) : data.signals.length === 0 ? (
               <div style={{ fontSize: 13, color: DIM, fontStyle: 'italic' }}>No high-importance corporate items in last 24h.</div>
@@ -2012,7 +2017,7 @@ function LegacyHome() {
               // Build user-universe set for 👁 chip + reorder (universe rows first)
               const norm = (s: string) => (s || '').toString().toUpperCase().replace(/\.(NS|BO)$/i, '').trim();
               const universeSet = new Set<string>();
-              try { (JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || []).forEach((t: string) => universeSet.add(norm(t))); } catch {}
+              try { (indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]'))).forEach((t: string) => universeSet.add(norm(t))); } catch {}
               try { getConvictionTickers().forEach((t: string) => universeSet.add(norm(t))); } catch {}
               try { (JSON.parse(localStorage.getItem('portfolioHoldings') || '[]') || []).forEach((h: any) => { if (h?.ticker) universeSet.add(norm(h.ticker)); }); } catch {}
               const enriched = data.signals.slice().map((s: any) => {
@@ -2021,11 +2026,13 @@ function LegacyHome() {
               });
               // Sort: universe rows first, otherwise preserve relative order
               enriched.sort((a: any, b: any) => {
-                if (a._inUniverse !== b._inUniverse) return a._inUniverse ? -1 : 1;
+                if (!!a._inUniverse !== !!b._inUniverse) return a._inUniverse ? -1 : 1;
                 return 0;
               });
-              const SHOWN = 30;  // PATCH 0900: restored 30 per user — 15 felt too short, 30 was right
-              const items = enriched.slice(0, SHOWN);
+              const SHOWN = more?30:6;  // PATCH 0900: restored 30 per user — 15 felt too short, 30 was right
+              const covered=new Set(data.inPlay.slice(0,more?undefined:4).map(n=>n.title?.trim().toLowerCase()).filter(Boolean));
+              const items=enriched.filter(a=>!covered.has((a.title||a.headline||'').trim().toLowerCase())).slice(0,SHOWN);
+              if(!items.length)return <p>These updates are already in the headlines above.</p>;
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minHeight: 0 }}>
                   {items.map((s: any, i: number) => (
@@ -2048,6 +2055,8 @@ function LegacyHome() {
               );
             })()}
           </div>
+        </>}
+        {(room==='movers')&&<>
           <div>
             {/* zzz241 — greeting header removed per user request. Status chips remain below. */}
             {/* zzz1065 — the date + time moved into the status strip above (both in India time). */}
@@ -2155,6 +2164,8 @@ function LegacyHome() {
               })()}
             </div>
           </div>
+        </>}
+        {(room==='signals')&&<>
           {/* zzz524 — Next Best Actions: the top 3 things to do right now,
               ranked across every engine. The ten-second open-and-know view. */}
           <div style={{ marginBottom: 10 }}><NextBestActions /></div>
@@ -2162,6 +2173,7 @@ function LegacyHome() {
           {/* PATCH 1104 — Daily Signal Inbox (⭐): today's actionable signals across feeds */}
           {/* zzz1052 — mounts (and fetches its feeds) when it comes near the screen */}
           <LazyPanel minHeight={220} rootMargin="300px" label="Daily Signal Inbox"><DailySignalInbox /></LazyPanel>
+        </>}
 
           {/* ═══════════════ zzz239 — FAVOURITES ROW ═══════════════════════
               User-pinned quick-access shortcuts, sits right below "Good morning".
@@ -2171,6 +2183,7 @@ function LegacyHome() {
           */}
           {/* zzz1082 — Favourites moved up: now right under In-Play News (owner request). */}
 
+        {(room==='risk')&&<>
 
           {/* zzz532 — Cockpit Hero: the "wow on open" band (book · regime · breadth · positions) */}
           <CockpitHero />
@@ -2288,6 +2301,8 @@ function LegacyHome() {
             );
           })()}
 
+        </>}
+        {(room==='checks')&&<>
           {/* PATCH 1105 — Pipeline Health: freshness of every data feed at a glance */}
           <PipelineHealth />
 
@@ -2304,6 +2319,8 @@ function LegacyHome() {
             <div style={{ flex: '1 1 300px', minWidth: 0 }}><AlertCenter /></div>
           </div>
           </LazyPanel>
+        </>}
+        {(room==='tools')&&<>
 
           {/* PATCH 0619/0635 — institutional chip strip. All in one row group,
               uniform pill style, left-aligned, even row gap.
@@ -2380,8 +2397,10 @@ function LegacyHome() {
             <NavLink href="/fundamentals?scope=watchlist" style={navChip('#2dd4bf')}>🔬 Watchlist Fundamentals</NavLink>
           </div>
           </ToolsDrawer>
+        </>}
         </div>
 
+        {(room==='movers')&&<>
         {/* ═══════════════ PATCH 0908 — HEATMAP + CONVICTION BEATS ROW ═══════
             Dedicated chip row directly above the LENS bar. Always renders
             (loading / empty placeholders shown when data unavailable) so
@@ -2504,7 +2523,9 @@ function LegacyHome() {
             );
           })()}
         </div>
+        </>}
 
+        {(room==='ranks')&&<>
         {/* ═══════════════ PATCH 0613 — LENS SWITCHER ═══════════════════
             Saved Workspaces v1. Filters Tier 1/2/3 in real-time.
             User can add custom sector-regex lenses via the + button.
@@ -2787,7 +2808,7 @@ function LegacyHome() {
             color="#22D3EE"
             description="Top 10 India names by 1M momentum + trend proximity (SMA50 buy-zone bonus, overbought penalty). Same playbook as your Technicals tab (Qulla/Zanger/Bonde/Minervini). Click any tile to open the India Technicals sub-tab."
             items={techTier2India}
-            expanded
+            expanded={false}
           />
         ) : (
           <div style={{
@@ -2814,7 +2835,7 @@ function LegacyHome() {
             color="#F87171"
             description="Top 10 USA names by 1M momentum + trend proximity (SMA50 buy-zone bonus, overbought penalty). Same playbook as your Technicals tab (Qulla/Zanger/Bonde/Minervini). Click any tile to open the USA Technicals sub-tab."
             items={techTier3Usa}
-            expanded
+            expanded={false}
           />
         ) : (
           <div style={{
@@ -2845,7 +2866,7 @@ function LegacyHome() {
             color="#F59E0B"
             description="Top turnaround setups from your /multibagger Turnarounds upload (top 5 by total score). Different playbook than the IMMEDIATE ACTION list above — these are INFLECTION setups, not sustained-quality compounders."
             items={lensedTurnaround}
-            expanded
+            expanded={false}
           />
         ) : (
           // PATCH 0899 — Mirror DecisionTierBlock chrome exactly so the
@@ -2921,13 +2942,15 @@ function LegacyHome() {
             color="#22D3EE"
             description="A-grade scorecard — not yet on Conviction Beats bench OR already decision-tagged"
             items={lensedTier2}
-            expanded
+            expanded={false}
             condensed
           />
         )}
 
+        </>}
+        {(room==='themes')&&<>
         {/* ═══════════════ TWO-COL: PORTFOLIO HEAT + EARNINGS TODAY ═════ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12 }}>
 
           {/* PATCH 0611 — BOTTLENECK PULSE replaces Portfolio Exposure Heat.
               Surfaces top 3 active bottleneck themes with implicated tickers.
@@ -2938,7 +2961,7 @@ function LegacyHome() {
               <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-bearish)', letterSpacing: '0.4px' }}>📡 BOTTLENECK PULSE</span>
               <NavLink href="/bottleneck-workbench" style={{ fontSize: 10, color: 'var(--mc-cyan)', textDecoration: 'none' }}>Open Workbench →</NavLink>
             </div>
-            {netLoading.bottleneck ? (
+            {issues.includes('Themes')?<div>Themes unavailable. Check the source or retry.</div>:netLoading.bottleneck ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Scanning active bottlenecks…</div>
             ) : data.bottleneck.length === 0 ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>
@@ -3062,7 +3085,9 @@ function LegacyHome() {
             })()}
           </div>
         </div>
+        </>}
 
+        {(room==='events')&&<>
         {/* ═══════════════ PATCH 0617 — CONCALL INTELLIGENCE SUMMARY ═════ */}
         {data.concallHits && data.concallHits.length > 0 && (
           <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-state-persistent)' }}>
@@ -3104,7 +3129,7 @@ function LegacyHome() {
         )}
 
         {/* ═══════════════ PATCH 0621 — STRATEGIC VIS (zzz935: Super Investors removed) ═ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12 }}>
 
           {/* STRATEGIC VISIBILITY — latest transformational events */}
           <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-warn)' }}>
@@ -3117,12 +3142,12 @@ function LegacyHome() {
             <div style={{ fontSize: 10, color: DIM, marginBottom: 6 }}>
               Transformational catalysts — multi-quarter visibility events
             </div>
-            {!data.stratVis ? (
+            {issues.includes('Business changes')?<div>Business changes unavailable. Check the source or retry.</div>:!data.stratVis ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Loading…</div>
             ) : data.stratVis.length === 0 ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic', lineHeight: 1.5 }}>
-                No transformational news in window. Backend may have cold-started.
-                <button onClick={() => window.location.reload()} style={{ marginLeft: 8, fontSize: 10, padding: '3px 9px', background: 'transparent', border: '1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)', color: 'var(--mc-cyan)', borderRadius: 4, cursor: 'pointer', fontWeight: 700 }}>
+                No business changes returned.
+                <button onClick={() => setRefreshTick(n=>n+1)} style={{ marginLeft: 8, fontSize: 10, padding: '3px 9px', background: 'transparent', border: '1px solid color-mix(in srgb, var(--mc-cyan) 38%, transparent)', color: 'var(--mc-cyan)', borderRadius: 4, cursor: 'pointer', fontWeight: 700 }}>
                   🔄 RETRY
                 </button>
               </div>
@@ -3152,8 +3177,10 @@ function LegacyHome() {
 
         </div>
 
+        </>}
+        {(room==='movers')&&<>
         {/* ═══════════════ PATCH 0621 — MOVERS (India + USA side by side; zzz1075: Signals moved to the top of the page) ═══ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12 }}>
 
           {/* TOP 5 MOVERS + TOP 5 LOSERS (India) */}
           <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-bullish)' }}>
@@ -3248,7 +3275,7 @@ function LegacyHome() {
               //   • Sector breadth moved to footer (single line, not per-row).
               const norm = (s: string) => (s || '').toString().toUpperCase().replace(/\.(NS|BO)$/i, '').trim();
               const universeSet = new Set<string>();
-              try { (JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || []).forEach((t: string) => universeSet.add(norm(t))); } catch {}
+              try { (indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]'))).forEach((t: string) => universeSet.add(norm(t))); } catch {}
               try { getConvictionTickers().forEach((t: string) => universeSet.add(norm(t))); } catch {}
               try { (JSON.parse(localStorage.getItem('portfolioHoldings') || '[]') || []).forEach((h: any) => { if (h?.ticker) universeSet.add(norm(h.ticker)); }); } catch {}
 
@@ -3487,8 +3514,8 @@ function LegacyHome() {
               // that moved <5%, so on calm/closed days only a handful showed.
               // Per-row colour + bucket dot still convey magnitude.
               const sectorMoves = (data as any).sectorRotation;
-              const topG = (data.gainers || []).slice(0, 20);
-              const topL = (data.losers || []).slice(0, 20);
+              const topG = (data.gainers || []).slice(0,more?20:4);
+              const topL = (data.losers || []).slice(0,more?20:4);
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -3560,7 +3587,9 @@ function LegacyHome() {
 
           <UsMovers />{/* zzz1056 — US mirror of the India movers panel, beside it */}
         </div>
+        </>}
 
+        {(room==='events')&&<>
         {/* ═══════════════ PATCH 0806 — SPECIAL SITUATIONS (below Signals) ═══════════ */}
         <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-bearish)' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -3572,7 +3601,7 @@ function LegacyHome() {
           <div style={{ fontSize: 10, color: DIM, marginBottom: 6 }}>
             OFS · buybacks · open offers · mergers · demergers · rights · preferential — equity-linked only · law precedents pushed to <NavLink href="/special-situations" style={{ color: 'var(--mc-cyan)' }}>full page</NavLink>
           </div>
-          {!(data as any).specialSituations ? (
+          {issues.includes('Special situations')?<div>Special situations unavailable. Check the source or retry.</div>:!(data as any).specialSituations ? (
             <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Loading…</div>
           ) : (data as any).specialSituations.length === 0 ? (
             <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>
@@ -3629,10 +3658,10 @@ function LegacyHome() {
             };
             const norm = (s: string) => (s || '').toString().toUpperCase().replace(/\.(NS|BO)$/i, '').trim();
             const universeSet = new Set<string>();
-            try { (JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]') || []).forEach((t: string) => universeSet.add(norm(t))); } catch {}
+            try { (indiaWatch(JSON.parse(localStorage.getItem('mc_watchlist_tickers') || '[]'))).forEach((t: string) => universeSet.add(norm(t))); } catch {}
             try { getConvictionTickers().forEach((t: string) => universeSet.add(norm(t))); } catch {}
             try { (JSON.parse(localStorage.getItem('portfolioHoldings') || '[]') || []).forEach((h: any) => { if (h?.ticker) universeSet.add(norm(h.ticker)); }); } catch {}
-            const items: any[] = (data as any).specialSituations.slice(0, 12);
+            const items: any[] = (data as any).specialSituations.slice(0,more?12:5);
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {items.map((ev: any, i: number) => {
@@ -3717,9 +3746,11 @@ function LegacyHome() {
             );
           })()}
         </div>
+        </>}
 
+        {(room==='watch')&&<>
         {/* ═══════════════ PATCH 0622 — TWO-COL: WATCHLIST PULSE + UPCOMING EARNINGS ═ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12 }}>
           {/* WATCHLIST PULSE — PATCH 0774 — cap filter + attribution */}
           <div style={{ ...cardStyle, borderLeft: '3px solid var(--mc-cyan)' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -3729,21 +3760,18 @@ function LegacyHome() {
               <NavLink href="/watchlists" style={{ fontSize: 10, color: 'var(--mc-cyan)', textDecoration: 'none' }}>Open →</NavLink>
             </div>
             <div style={{ fontSize: 10, color: DIM, marginBottom: 6 }}>
-              {_isIndianMarketOpen()
-                ? 'Small + Midcap watchlist names with ≥3% intraday move · with reason'
-                : `🕒 NSE closed · small + midcap moves of the last session (${shortDay(moveSessionLabel('IN', new Date()).session)}) with attribution`}
+              India · largest absolute moves · {coverage?coverage.checked+' of '+coverage.total+' priced':'checking coverage'}
+              {!_isIndianMarketOpen()&&' · '+shortDay(moveSessionLabel('IN', new Date()).session)}
             </div>
             {!data.watchlistPulse ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Loading…</div>
             ) : data.watchlistPulse.length === 0 ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic', lineHeight: 1.5 }}>
-                {_isIndianMarketOpen()
-                  ? 'No watchlist names ≥3% today.'
-                  : 'All watchlist names closed within ±1% last session.'}
+                {issues.includes('Quotes')?'Watchlist quotes unavailable.':!coverage?'Waiting for watchlist prices.':coverage.total?'No matching prices for the saved symbols.':'No India watchlist symbols on this device.'}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                {data.watchlistPulse.slice(0, 5).map((w) => {
+                {data.watchlistPulse.slice(0, 6).map((w) => {
                   const attr = (w as any).attrib;
                   // PATCH 0866 — drop the '+5.83% last close' echo. Show attribution
                   // label (real reason) if present, else hide the sub-line entirely.
@@ -3811,7 +3839,7 @@ function LegacyHome() {
             <div style={{ fontSize: 10, color: DIM, marginBottom: 6 }}>
               Conviction Beats (★) + Watchlist (👁) names reporting first
             </div>
-            {!data.upcomingEarnings ? (
+            {issues.includes('Results calendar')?<div>Results calendar unavailable. Check the source or retry.</div>:!data.upcomingEarnings ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Loading earnings calendar…</div>
             ) : data.upcomingEarnings.length === 0 ? (
               // PATCH 0749 — Honest empty-state with diagnostic + actionable path.
@@ -3824,7 +3852,7 @@ function LegacyHome() {
                   📭 No upcoming filings parsed in next 7 days.
                 </div>
                 <div style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>
-                  Could be a real quiet week, or the calendar refresh cron is degraded.
+                  Coverage may be incomplete.
                   Check the <NavLink href="/calendars" style={{ color: 'var(--mc-cyan)', textDecoration: 'none' }}>full Calendar →</NavLink>
                   {' '}or <NavLink href="/earnings-opportunities" style={{ color: 'var(--mc-warn)', textDecoration: 'none' }}>EO page →</NavLink>
                   {' '}to verify which days have filings.
@@ -3858,6 +3886,7 @@ function LegacyHome() {
           </div>
         </div>
 
+        </>}
         {/* PATCH 0773 — Rating Actions + Order Book panels DELETED.
             User feedback: "i am tred delete these and all reelvant atbs".
             Upstream filings feed was producing 0 rows / stale data for
@@ -3865,9 +3894,12 @@ function LegacyHome() {
             shown on the Home dashboard; standalone pages also deleted
             (see /rating-actions and /order-book routes). */}
 
+        {(room==='risk')&&<>
         {/* ═══════════════ PATCH 0631 — VALUATION QUICK-CHECK ═════════════ */}
         <LazyPanel minHeight={160} label="Valuation quick-check"><HomeValuationQuickCheck /></LazyPanel>
+        </>}
 
+        {(room==='themes')&&<>
         {/* ═══════════════ PATCH 0627 — CRITICAL THEMES PANEL ═════════════ */}
         {(() => {
           const tt = getTopThemesForHome();
@@ -4001,7 +4033,7 @@ function LegacyHome() {
         )}
 
         {/* ═══════════════ ALERTS + BOTTLENECK ═════════════════════════ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12 }}>
           <div style={cardStyle}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-bearish)', letterSpacing: '0.4px' }}>📰 NEWS ALERTS ({activeAlerts.length} active)</span>
@@ -4028,7 +4060,7 @@ function LegacyHome() {
               <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--mc-state-persistent)', letterSpacing: '0.4px' }}>🏗 BOTTLENECK THEMES — FULL LIST</span>
               <NavLink href="/bottleneck-intel" style={{ fontSize: 10, color: 'var(--mc-cyan)', textDecoration: 'none' }}>Open Intel →</NavLink>
             </div>
-            {netLoading.bottleneck ? (
+            {issues.includes('Themes')?<div>Themes unavailable. Check the source or retry.</div>:netLoading.bottleneck ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>📡 Loading bottleneck themes…</div>
             ) : data.bottleneck.length === 0 ? (
               <div style={{ fontSize: 11, color: DIM, fontStyle: 'italic' }}>No active bottleneck themes.</div>
@@ -4050,64 +4082,8 @@ function LegacyHome() {
             )}
           </div>
         </div>
-
-        {/* ═══════════════ QUICK ACCESS GRID (collapsed by default) ═════ */}
-        <div style={cardStyle}>
-          <button onClick={() => setShowQuickAccess(v => !v)} style={{
-            background: 'transparent', border: 'none', cursor: 'pointer', padding: 0,
-            fontSize: 11, fontWeight: 700, color: DIM, letterSpacing: '0.4px',
-            display: 'flex', alignItems: 'center', gap: 6, width: '100%',
-          }}>
-            {showQuickAccess ? '▾' : '▸'} QUICK ACCESS — all 20+ surfaces
-          </button>
-          {showQuickAccess && (
-            <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 6 }}>
-              {[
-                { href: '/concall-intel', label: '🎙 Concall Intel' },
-                { href: '/special-situations', label: '🎯 Special Sit' },
-                // PATCH 0776 — Rating Actions chip removed (module deleted).
-                { href: '/multibagger', label: '🚀 Multibagger' },
-                { href: '/valuations', label: '💎 Valuations' },
-                { href: '/screener', label: '🔍 Screener' },
-                { href: '/stock-screener', label: '🧮 Stock Screener' },
-                { href: '/pine-screener', label: '🧩 Pine Screener' },
-                { href: '/charts', label: '📈 Charts + Watchlist' },
-                { href: '/charts/grid', label: '⊞ Multi-chart · Intraday' },
-                { href: '/strategic-visibility', label: '⭐ Strategic Visibility' },
-                { href: '/transmission', label: '🔄 Transmission' },
-                { href: '/breadth', label: '📊 Breadth' },
-                { href: '/heatmap', label: '🔥 Heatmap' },
-                { href: '/rrg', label: '🎯 RRG' },
-                { href: '/ipos', label: '🚀 IPOs' },
-                { href: '/movers', label: '📈 Movers' },
-                { href: '/smart-money', label: '💰 Smart Money' },
-                { href: '/themes', label: '🏷 Themes' },
-                { href: '/calendars', label: '📅 Calendars' },
-                { href: '/company-intel', label: '🏢 Company Intel' },
-                { href: '/stock-sheet', label: '📄 Company page' },
-                { href: '/ai-desk', label: '🤖 AI Desk' },
-                { href: '/status', label: '🛠 System Status' },
-              ].map((l) => (
-                <NavLink key={l.href} href={l.href} style={{
-                  display: 'block', padding: '6px 10px', borderRadius: 4,
-                  background: 'var(--mc-bg-0)', border: `1px solid ${BORDER}`,
-                  color: TEXT, fontSize: 11, fontWeight: 600, textDecoration: 'none',
-                }}>{l.label}</NavLink>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* INSTITUTIONAL DISCLOSURE */}
-        <div style={{ fontSize: 10, color: 'var(--mc-text-4)', lineHeight: 1.7, padding: '0 4px' }}>
-          <strong style={{ color: 'var(--mc-text-3)' }}>Calibration:</strong> Tier 1 = cross-confirmed (A-grade ∩ CB ∩ untagged).
-          Tier 2 = A-grade not yet on bench. Tier 3 = B+ on bench (experimental). All scores are evidence-density
-          (heuristic regex + lexicon over filings + news), NOT realized-alpha probabilities. Score breakdown visible
-          on hover. Risk / horizon / trigger are sector heuristics.{' '}
-          <strong style={{ color: 'var(--mc-text-3)' }}>Not shipped (infrastructure-blocked):</strong> market-implied confirmation
-          (RS / volume / earnings revisions), realized-alpha feedback loop, factor-overlap analysis, institutional
-          ownership changes. Cross-reference source data before sizing.
-        </div>
+        </>}
+        {room==='ranks'&&<small style={{color:'var(--mc-text-3)'}}>Scores summarize the evidence available. Check the original disclosure, current price and downside before deciding.</small>}
       </div>
     </div>
   );
@@ -4334,36 +4310,14 @@ function FavouritesGrid() {
   );
 }
 
-// zzz1363 — Home = Morning Brief (what needs you today, book, results, regime, entries, catalysts) + the seven hubs.
-// The old dashboard is kept whole behind one switch and only mounts when opened (fast first load).
-const LEGACY_OPEN_KEY = 'mc:home:legacy-open:v1';
 export default function HomeDashboard() {
-  const [legacy, setLegacy] = useState(false);
-  const phone = usePhone();
-  useEffect(() => { try { setLegacy(localStorage.getItem(LEGACY_OPEN_KEY) === '1'); } catch { /* private mode */ } }, []);
-  const toggle = () => setLegacy(v => { const n = !v; try { localStorage.setItem(LEGACY_OPEN_KEY, n ? '1' : '0'); } catch { /* */ } return n; });
-  return (
-    <div style={{ padding: '14px clamp(12px, 1.6vw, 28px) 40px', width: '100%', boxSizing: 'border-box' }}>
-      {/* zzz1445 — on a phone there is no side menu: the 13 main tabs are one tap away at the top */}
-      {phone && <details style={{ marginBottom: 12, border: '1px solid var(--mc-border-2)', borderRadius: 10, padding: '10px 12px', background: 'var(--mc-bg-1)' }}>
-        <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 800, color: 'var(--mc-text-1)' }}>Your 13 main tabs</summary>
-        <div style={{ marginTop: 10 }}><MainTabs /></div>
-      </details>}
-      <MorningBrief afterBook={<AllocationSignals />} />
-      {!legacy && (
-        <div style={{ marginTop: 18 }}>
-          <h2 style={{ fontSize: 16, color: 'var(--mc-text-1)', fontWeight: 800, margin: '0 0 8px' }}>Your 13 main tabs</h2>
-          <MainTabs />
-          <details><summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--mc-text-3)', padding: '4px 0 8px' }}>All other pages</summary><HubTiles /></details>
-        </div>
-      )}
-      <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <button type="button" onClick={toggle} data-testid="home-legacy-toggle"
-          style={{ cursor: 'pointer', border: '1px solid var(--mc-border-2)', background: 'transparent', color: 'var(--mc-text-2)', borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 700 }}>
-          {legacy ? '▲ Hide the full dashboard' : '▼ Show the full dashboard (all panels, shortcuts, tools)'}
-        </button>
-      </div>
-      {legacy && <div style={{ marginTop: 12 }}><LegacyHome /></div>}
-    </div>
-  );
+  const phone=usePhone();
+  return <div style={{padding:'14px clamp(12px, 1.6vw, 28px) 40px',width:'100%',boxSizing:'border-box'}}>
+    <MorningBrief afterBook={<AllocationSignals />} research={room=><LegacyHome key={room} room={room}/>}/>
+    <details className={focus.rooms}>
+      <summary style={{cursor:'pointer',fontSize:15,fontWeight:700,color:'var(--mc-text-2)'}}>{phone?'Main tabs':'Browse all pages'}</summary>
+      <MainTabs />
+      <HubTiles />
+    </details>
+  </div>;
 }

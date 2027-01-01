@@ -46,3 +46,8 @@ docker-compose.override.yml
 
 # Wrangler local auth/cache (never commit)
 workers/*/.wrangler/
+
+# Local personal backup or drill output
+user-data.json
+user-data.json.enc
+user-data-*.json
