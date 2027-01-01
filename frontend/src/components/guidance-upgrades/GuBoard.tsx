@@ -10,6 +10,7 @@ import {
   filterRows, GB_DEFAULT, keyOf, KIND_WORD, KINDS, matchesKind, parseBoard, SCREENS, sortBoard,
   RATE_FLOORS, SCORE_FLOORS, rateKeys, rateLabel, rateMatch, growthLabel, startView, amountRevision, upgradeScore, type BoardView, type Column, type GbFilter, type Screen,
 } from '@/lib/guidance-board/view';
+import { refreshState } from '@/lib/guidance-board/refresh';
 import { displayGrowth } from '@/lib/guidance-board/growth-display';
 import { isNum } from '@/lib/guidance-board/normalise';
 import { scoreCells, SCORE_CSV, type ScoreMap } from '@/lib/guidance-board/scores';
@@ -168,7 +169,7 @@ function Drawer({r,rows,all,onPick,close,scores,fx}:{r:GbRow;rows:GbRow[];all:Gb
 }
 
 export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:ScoreMap;state:{reading:boolean;failed:boolean};onAllSizes:(on:boolean)=>void}){
-  const {packs,rows:all,err,busy,read}=useBoard();
+  const {packs,rows:all,err,busy,read,checkedAt}=useBoard();
   const [baseView,setView]=useState(startView);
   const levels=useGuidanceLevels();
   const view=useMemo(()=>({...baseView,f:{...baseView.f,levels:levels.active}}),[baseView,levels.active]);
@@ -293,6 +294,13 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       </div>
     </div>
     {(['US','IN'] as const).map(m=>err[m]&&<div role="alert" key={m} style={{color:R.amber}}>{m} · {err[m]} {packs.some(p=>p.market===m)&&'Showing the last successful snapshot.'}</div>)}
+    {packs.filter(p=>f.market==='ALL'||p.market===f.market).map(p=>{
+      if(!checkedAt)return null;
+      const {warning}=refreshState(p,checkedAt);
+      return warning&&<div role="status" key={p.market} style={{color:R.amber,fontSize:12}}>
+        {p.market} · {warning} Last source update {new Date(p.sourceAt).toLocaleString()} · Board built {new Date(p.builtAt).toLocaleString()}.
+      </div>;
+    })}
     {packs.filter(p=>f.market==='ALL'||p.market===f.market).map(p=>p.notes?.map(note=><div key={p.market+note} style={{color:R.amber,fontSize:12}}>{p.market} · {note}</div>))}
     <GuidanceCoverage active={f} filter={filter} coverage={coverage}/>
     {(f.rate||f.min>0)&&<div className={styles.rateControls}>

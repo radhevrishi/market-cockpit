@@ -10,8 +10,9 @@ type Snapshot = {
   data: Partial<Record<GbMarket, GbPayload>>;
   err: Partial<Record<GbMarket, string>>;
   busy: boolean;
+  checkedAt: number;
 };
-const initial: Snapshot = { data: {}, err: {}, busy: true };
+const initial: Snapshot = { data: {}, err: {}, busy: true, checkedAt: 0 };
 let snapshot = initial;
 const listeners = new Set<() => void>();
 const running: Partial<Record<GbMarket, Promise<void>>> = {};
@@ -58,7 +59,7 @@ function get(m: GbMarket, force = false): Promise<void> {
     }
   })().finally(() => {
     delete running[m];
-    publish({ busy: !!(running.US || running.IN) });
+    publish({ busy: !!(running.US || running.IN), checkedAt: Date.now() });
     schedule(m);
   });
   running[m] = result;
@@ -85,8 +86,8 @@ function subscribe(fn: () => void) {
   };
 }
 export function useBoard() {
-  const { data, err, busy } = useSyncExternalStore(subscribe, () => snapshot, () => initial);
+  const { data, err, busy, checkedAt } = useSyncExternalStore(subscribe, () => snapshot, () => initial);
   const packs = useMemo(() => markets.map(m => data[m]).filter((p): p is GbPayload => !!p), [data]);
   const rows = useMemo(() => packs.flatMap(p => p.rows), [packs]);
-  return { packs, rows, err, busy, read };
+  return { packs, rows, err, busy, read, checkedAt };
 }

@@ -117,7 +117,7 @@ export function loadSeedRows(raw: unknown): { rows: GuSeedRow[]; dropped: Array<
 /** End of a guidance period. Indian FY ends 31 Mar. US FY: the company's fiscal year end is not known here, so it is treated as 31 Dec of the named year and noted. Unknown -> null (active, noted). */
 export function periodEnd(period: string, market: 'IN' | 'US', announced?: string | null): { end: Date | null; note: string | null } {
   const p = normPeriod(period);
-  const end = endOfPeriodLabel(p, announced || new Date().toISOString(), market);
+  const end = endOfPeriodLabel(p, announced || '', market);
   if (!end) return { end: null, note: `Period end not known for "${period}", so it is kept active.` };
   return { end, note: market === 'US' && /^FY/.test(p) ? 'Fiscal year end not known, treated as 31 December of that year.' : null };
 }
@@ -152,7 +152,8 @@ export function statedFiscalYearEnd(statement: string | null | undefined, fyLabe
   const [mo, d] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]];
   const mi = FYE_MON.indexOf(mo.toLowerCase().slice(0, 3)); const y = parseInt(m[3], 10); const day = parseInt(d, 10);
   if (mi < 0 || !(day >= 1 && day <= 31) || (y !== want && y !== want + 1)) return null;
-  return new Date(Date.UTC(y, mi, day));
+  const end = new Date(Date.UTC(y, mi, day));
+  return end.getUTCMonth()===mi ? end : null;
 }
 export function periodStatusOf(period: string, pkind: GgPeriodKind, market: 'IN' | 'US', issued: string | null | undefined, now: Date, statement?: string | null): GuPeriodInfo {
   const p = normPeriod(period); const t = now.getTime();
@@ -172,7 +173,7 @@ export function periodStatusOf(period: string, pkind: GgPeriodKind, market: 'IN'
     return { status: 'ACTIVE', end, inferred: true, note, reason: '' };
   }
   if (pkind === 'UNKNOWN' || /^Period not stated$/i.test(p) || /not stated/i.test(p)) return unknown(`Period "${period}" is not stated.`);
-  const end = endOfPeriodLabel(p, Number.isFinite(issuedMs) ? new Date(issuedMs).toISOString() : now.toISOString(), market);
+  const end = endOfPeriodLabel(p, issued || '', market);
   if (!end) return unknown(`Period "${period}" could not be placed in time.`);
   const isShort = pkind === 'QUARTER' || pkind === 'HALF' || /^[QH][1-4] /.test(p);
   let lag = isShort ? REPORTING_LAG_DAYS : 0; let note: string | null = null; let endAdj = end;

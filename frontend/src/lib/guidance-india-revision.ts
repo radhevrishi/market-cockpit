@@ -1,5 +1,6 @@
 // Explicit old and new management guidance, stated in the same speaker turn.
 // No dates from publication time, implied deltas or other documents.
+import { compactFiscalYears } from './guidance-fiscal';
 import type {GuGuidancePoint,GuMetric} from './guidance-upgrades-types';
 import {parseTranscript} from './radar-speakers';
 
@@ -7,7 +8,7 @@ type Pair={before:GuGuidancePoint;after:GuGuidancePoint};
 const change=/\b(?:rais(?:e|ed|ing)|revis(?:e|ed|ing)|increas(?:e|ed|ing)|upgrad(?:e|ed|ing)|lift(?:ed|ing)?)\b/i;
 const guide=/\b(?:guidance|outlook|forecast)\b/i;
 const vague=/[?<>≥≤+~≈$€£]|\b(?:if|unless|assuming|subject to|might|may|could|should|would (?!also like to|like to)|hop(?:e|ing)|potential(?:ly)?|aspir\w*|considering|likely|aim(?:ing)?|intend|look to|tentative|conditional|propos\w*|not|never|no|cannot|unlikely|pending|without|provided|minimum|maximum|at best|upside|projected to|plan(?:s|ning)? to|expect(?:ed|ing)? to|unchanged|maintain\w*|reiterat\w*|reaffirm\w*|can|will|room to|at least|at most|or more|or higher|or less|and above|up to|above|below|more than|less than|plus|minus|upwards of|in excess of|over (?:INR|Rs|₹|\d)|cagr|next year|next fiscal|multi[- ]?year|long[- ]term)\b/i;
-const mismatch=/\b(?:analyst|broker|consensus|price target|street|your|you|question|reported|actual|achieved|delivered|posted|grew|last year|previous year|year ago|previous fiscal|last fiscal|segment|subsidiary|business unit|division|market share|percent(?:age)? points?|Q[1-4]|H[12]|quarter(?:ly)?|half|interim|calendar|CY\s*\d{2,4}|USD|dollars?|EUR|GBP|net margin|credit cost|pre[- ]sales|orders?|retail|hotel|pharma|automotive|products?|industry|debt|recorded|domestic|export|international|logistics|organic|acquisition|pro forma|excluding|including|capacity|volumes?|credit|capex)\b/i;
+const mismatch=/\b(?:Q[1-4]|H[12])\s*FY\s*['’]?\d|\b(?:analyst|broker|consensus|price target|street|your|you|question|reported|actual|achieved|delivered|posted|grew|last year|previous year|year ago|previous fiscal|last fiscal|segment|subsidiary|business unit|division|market share|percent(?:age)? points?|Q[1-4]|H[12]|quarter(?:ly)?|half|interim|calendar|CY\s*\d{2,4}|USD|dollars?|EUR|GBP|net margin|credit cost|pre[- ]sales|orders?|retail|hotel|pharma|automotive|products?|industry|debt|recorded|domestic|export|international|logistics|organic|acquisition|pro forma|excluding|including|capacity|volumes?|credit|capex)\b/i;
 const metricRe=/\b(?:revenue|sales|top[- ]?line|turnover|EBITDA|EBIT|operating profit|operating margin|PAT|PBT|net profit)\b/gi;
 const yr=/\b(?:FY|fiscal(?: year)?)[ ’']*(?:20)?(\d{2})\b/gi;
 const num=String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
@@ -32,8 +33,9 @@ function point(raw:string,metric:GuMetric,period:string,quote:string):GuGuidance
 function readPair(text:string):Pair|undefined{
   if(text.length>500||!change.test(text)||!guide.test(text)||vague.test(text)||mismatch.test(text))return;
   if(!/\b(?:we(?: are| have|'re|’re)?(?: pleased to)?|I would (?:also )?like to) (?:rais|revis|upgrad|lift|increas)\w*\b/i.test(text)||/\b(?:stand[- ]?alone)\b/i.test(text)&&/\bconsolidated\b/i.test(text))return;
-  const dates=new Set(Array.from(text.matchAll(yr),m=>'FY'+m[1]));
-  if(dates.size!==1||/\b(?:FY|fiscal(?: year)?)\s*['’]?\d{2,4}\s*[-–/]\s*\d\d/i.test(text))return;
+  const periods=compactFiscalYears(text);
+  const dates=new Set(Array.from(periods.matchAll(yr),m=>'FY'+m[1]));
+  if(dates.size!==1||/\b(?:FY|fiscal(?: year)?)\s*['’]?\d{2,4}\s*[-–—/]\s*\d\d/i.test(periods))return;
   const period=[...dates][0];
   const cmp=priorThenNow.exec(text),up=toFrom.exec(text),reverse=fromTo.exec(text);
   const match=cmp??up??reverse;
@@ -87,7 +89,7 @@ function windows(turn:string):string[]{
       out.push(s+' '+next);
     // 'current year' needs an explicit same-turn anchor, never the year
     // of the event or an analyst's question.
-    if(/\b(?:this|current) (?:fiscal )?year\b/i.test(s)&&/^We are also raising our .{0,55}guidance .{0,60}FY\b/i.test(next)&&!/next year|following year/i.test(next))
+    if(/\b(?:this|current) (?:fiscal )?year\b/i.test(s)&&/^We are also raising our .{0,55}guidance .{0,60}FY(?=\s|['’]|\d)/i.test(next)&&!/next year|following year/i.test(next))
       out.push(s+' '+next);
   }
   return out;

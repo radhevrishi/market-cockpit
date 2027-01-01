@@ -1,3 +1,4 @@
+import {refreshState} from './guidance-board/refresh';
 // zzz907 — APP SCHEDULER: the app runs its own scheduled jobs.
 //
 // Why: GitHub Actions' scheduler silently skips or delays runs (a 5 Oct outage cancelled ~10 jobs; 626 runs in a week
@@ -373,8 +374,9 @@ async function moversJob(ctx: JobCtx): Promise<JobOutcome> {
 async function guidanceUpgradesJob(ctx: JobCtx): Promise<JobOutcome> {
   let bad: CallResult | null = null;
   for (const w of ['30D', '120D']) {
-    const r = await ctx.call(`/api/v1/guidance-upgrades?window=${w}&market=ALL&force=1`, { timeoutMs: 100_000 });
-    if (!r.ok) bad = r;
+    const r = await ctx.call(`/api/v1/guidance-upgrades?window=${w}&market=ALL&force=1&brief=1`, { timeoutMs: 100_000 });
+    if(r.ok&&r.json?.ok!==true)bad={...r,ok:false,status:503,error:'No confirmation of saved '+w+' guidance'};
+    else if (!r.ok) bad = r;
   }
   const u = await ctx.call('/api/v1/guidance-universe?market=ALL&force=1', { timeoutMs: 100_000 });
   if (!u.ok) bad = u;
@@ -391,6 +393,10 @@ async function guidanceBoardJob(ctx: JobCtx): Promise<JobOutcome> {
     const r = await ctx.call(`/api/v1/guidance-board?market=${m}&refresh=1&brief=1`, { timeoutMs: 7 * MIN, retry: false });
     ctx.log(`${m}: ${JSON.stringify(r.json?.checks ?? r.json?.error ?? r.status)}`);
     if (!r.ok) bad = r;
+    else {
+      const status=refreshState({sourceAt:r.json?.sourceAt,builtAt:r.json?.builtAt},Date.now());
+      if(status.warning)bad={...r,ok:false,status:503,error:m+' guidance · '+status.warning};
+    }
   }
   // One warm-up on the existing schedule. Never delay or retry the board for a partial NSE file.
   if(ctx.deadline-Date.now()>60_000&&!(await (await import('./ops-controls')).optionalPaused('external'))){

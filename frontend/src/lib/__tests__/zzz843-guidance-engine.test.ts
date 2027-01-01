@@ -762,10 +762,10 @@ describe('product rules', () => {
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|require\(|process\.env|Math\.random|Date\.now\(|new Date\(\)/.test(src.replace(/\/\/.*$/gm, '')), 'no I/O, no randomness, no wall-clock');
     // zzz854: the engine may also import the validation module, which is itself pure and imports only the types file
     // zzz881: and the earlier-document match rules, a pure module with no imports at all
-    assert.deepEqual([...new Set(imports.map(l => /from\s+['"]([^'"]+)['"]/.exec(l)?.[1]).filter(Boolean))].sort(), ['./guidance-india-revision', './guidance-metric-label', './guidance-prior-match', './guidance-upgrades-types', './guidance-upgrades-validate']);
+    assert.deepEqual([...new Set(imports.map(l => /from\s+['"]([^'"]+)['"]/.exec(l)?.[1]).filter(Boolean))].sort(), ['./guidance-fiscal', './guidance-india-revision', './guidance-metric-label', './guidance-prior-match', './guidance-upgrades-types', './guidance-upgrades-validate']);
     assert.ok(!/^\s*import\b/m.test(readFileSync(join(__dirname, '..', 'guidance-prior-match.ts'), 'utf8')), 'guidance-prior-match imports nothing');
     assert.ok(!/^\s*import\b/m.test(readFileSync(join(__dirname, '..', 'guidance-metric-label.ts'), 'utf8')), 'guidance-metric-label imports nothing');   // zzz1134
-    for(const [name,allowed] of [['guidance-india-revision',['./guidance-upgrades-types','./radar-speakers']],['radar-speakers',[]]] as const) {
+    for(const [name,allowed] of [['guidance-fiscal',['./calendar-dates']],['guidance-india-revision',['./guidance-fiscal','./guidance-upgrades-types','./radar-speakers']],['radar-speakers',[]]] as const) {
       const parser = readFileSync(join(__dirname, '..', name+'.ts'), 'utf8').replace(/\/\/.*$/gm, '');
       assert.deepEqual(Array.from(parser.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g),m=>m[1]).sort(), allowed);
       assert.ok(!/\bfetch\s*\(|XMLHttpRequest|require\(|import\s*\(|process\.env|Math\.random|Date\.now\(|new Date\(\)/.test(parser), name);

@@ -56,6 +56,7 @@ export function parsePeriod(p: string | null | undefined): ParsedPeriod {
   if ((m = /^H([12])\s*FY(\d{2,4})$/i.exec(t))) return { kind: 'H_FY', h: +m[1], year: yr4(m[2]) };
   if ((m = /^FY(\d{2,4})$/i.exec(t))) return { kind: 'FY', year: yr4(m[1]) };
   if ((m = /^CY(\d{2,4})$/i.exec(t))) return { kind: 'CY', year: yr4(m[1]) };
+  if ((m = /^Q([1-4])\s*CY((?:20)?\d{2})$/i.exec(t))) return { kind: 'Q_CY', q: +m[1], year: yr4(m[2]) };
   if ((m = /^Q([1-4])\s+(\d{4})$/i.exec(t))) return { kind: 'Q_CY', q: +m[1], year: +m[2] };
   if (/FY\d{2}\s*[–-]\s*\d{2}|\byears?\b/i.test(t)) return { kind: 'MULTI' };
   return { kind: 'OTHER' };
@@ -131,7 +132,8 @@ export function notAnAmount(metric: GuMetric, p: GuGuidancePoint | null | undefi
   const vals = [p.low, p.high, p.midpoint].filter((v): v is number => v != null && Number.isFinite(v));
   const bare = !p.currency && !p.unit;
   if (metric === 'EBITDA' && bare && /\b(?:ratio|net debt|leverage|coverage|times)\b|\d\s?x\b/i.test(raw)) return 'a debt ratio, not a profit figure';
-  if (bare && vals.length && vals.every((v) => Number.isInteger(v) && v >= 2015 && v <= 2045)) return 'a calendar year, not an amount';
+  const bounds = [p.low, p.high].filter((v): v is number => v != null && Number.isFinite(v));
+  if (bare && vals.length && (bounds.length===2 ? bounds : vals).every((v) => Number.isInteger(v) && v >= 2015 && v < 2100)) return 'a calendar year, not an amount';
   if (bare && /\bpage\s+\d+\s+of\s+\d+/i.test(raw)) return 'a page number, not an amount';
   if (bare && !MONEY_WORD.test(raw) && vals.every((v) => Number.isInteger(v) && Math.abs(v) < 20)) return 'a bare small number with no currency (a footnote or list mark)';
   return null;

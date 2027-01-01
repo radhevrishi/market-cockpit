@@ -13,7 +13,7 @@ const rupees=(x:number)=>(x<0?'−':'')+'₹'+Math.abs(x);
 export function sustainedTurnaround(r:GbRow,s:ScreenRow|undefined,today:string):string|null {
   const h=r.delivery?.history,a=r.reportedResult,c=r.ch[r.head];
   if(r.m!=='IN'||r.k!=='RAISE'||!c||c.review||r.fl.includes('one-off')||r.fl.includes('deal')||
-      !s||s.t!==r.t||s.epsQYoY!=null||!s.q||!h||!a||a.financial||a.pat!=null||a.eps!=null||
+      !s||s.t!==r.t||s.epsQYoY!=null||!s.q||!h||!a||a.retained||a.financial||a.pat!=null||a.eps!=null||
       !finite(a.patCr)||!finite(a.priorPatCr)||!finite(a.epsRs)||!finite(a.salesCr)||
       a.basis!==h.scope||!['standalone','consolidated'].includes(h.scope)||
       (c.scope&&c.scope!=='unspecified'&&c.scope!==h.scope))return null;

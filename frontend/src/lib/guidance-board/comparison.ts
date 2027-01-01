@@ -7,10 +7,11 @@ type Range = [number, number];
 export const evidence = (p?: Point | null) => (p?.comparisonText || p?.raw || '').replace(/\s+/g,' ').trim();
 export const isRangeEqual = (a:Range,b:Range) => a.every((v,i)=>Math.abs(v-b[i])<1e-8);
 export function periodLabel(input:string,market?:GuMarket):string {
-  const x = String(input??'').trim().toUpperCase().replace(/['’]/g,'').replace(/\s+/g,' ');
+  const raw = String(input??'').trim().toUpperCase().replace(/['’]/g,'').replace(/\s+/g,' ');
+  const x = market==='IN' ? raw.replace(/\b(?:FINANCIAL YEAR|FISCAL(?: YEAR)?)\b/,'FY') : raw;
   const year = (s:string) => s.slice(-2);
   // Indian FY 2026-27 ends in March 2027. Do not recast a US two-year outlook as a fiscal year.
-  const span = /^((?:Q[1-4]|H[12])\s*)?FY\s*((?:20)?\d\d)\s*[-–/]\s*((?:20)?\d\d)$/.exec(x);
+  const span = /^((?:Q[1-4]|H[12])\s*)?FY\s*((?:20)?\d\d)\s*[-–—/]\s*((?:20)?\d\d)$/.exec(x);
   if (market==='IN' && span && +year(span[3])===+year(span[2])+1) return (span[1]?span[1].trim()+' ':'')+'FY'+year(span[3]);
   const m = /^(?:(Q[1-4]|H[12])\s*[- ]?\s*)?(FY|CY)\s*((?:20)?\d\d)$/.exec(x);
   if (!m) return x || 'UNSTATED';
