@@ -1,4 +1,6 @@
 'use client';
+import { scopeGuidance } from '@/lib/guidance-trend-scope';
+import { useGuidanceLevels } from '@/components/guidance-upgrades/GuidanceLevels';
 // ═══════════════════════════════════════════════════════════════════════════
 // GUIDANCE UPGRADES (zzz843). Positive company guidance raises, verified against a primary source, quantified,
 // compared with expectations, valued, and ended with ONE decision (or UNVERIFIED). One fetch, no AI on load.
@@ -50,14 +52,16 @@ export default function GuidanceUpgradesPage() {
   const [todayFirst, setTodayFirst] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [ggOpen, setGgOpen] = useState<GgCompany | null>(null);
-  const now = useMemo(() => new Date(), [data]);
+  const [now,setNow]=useState(()=>new Date());
+  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return ()=>clearInterval(timer);},[]);
   // zzz1123 — four workspaces (URL ?ws= first, then this browser's last choice, then Focus)
   const [ws, setWs0] = useState<GuWorkspace>('board');
   useEffect(() => {
     let w: GuWorkspace | null = null;
     try { const p = new URLSearchParams(window.location.search); w = parseWorkspace(p.get('ws')) ?? (p.get('q') ? 'board' : null); } catch { /* none */ }
     if (!w) try { w = parseWorkspace(localStorage.getItem(GU_WS_KEY)); } catch { /* blocked */ }
-    if (w) setWs0(w);
+    if (w) { const task=setTimeout(()=>setWs0(w),0); return ()=>clearTimeout(task); }
+    return;
   }, []);
   const setWs = useCallback((w: GuWorkspace) => {
     setWs0(w);
@@ -70,7 +74,7 @@ export default function GuidanceUpgradesPage() {
   const vis = (sec: Parameters<typeof sectionShown>[1]): CSSProperties | undefined => (sectionShown(ws, sec) ? undefined : { display: 'none' });
 
   const acRef = useRef<AbortController | null>(null);
-  const load = useCallback(async (w: GuWindow, force = false) => {
+  const load = useCallback(async function refreshWindow(w: GuWindow, force = false) {
     acRef.current?.abort();
     const ac = new AbortController(); acRef.current = ac;
     // zzz863: the saved answer for this window is shown at once; fresh data is fetched in the background (skipped when it is under 90 seconds old)
@@ -109,7 +113,7 @@ export default function GuidanceUpgradesPage() {
       if (!hit) { setState('error'); return; }
       setSavedOnly(hit.at);
       // one automatic retry after 20 s (a deploy restarts the server for about a minute)
-      setTimeout(() => { if (acRef.current === ac) void load(w, true); }, 20_000);
+      setTimeout(() => { if (!ac.signal.aborted && acRef.current === ac) void refreshWindow(w, true); }, 20_000);
     }
   }, []);
 
@@ -117,7 +121,8 @@ export default function GuidanceUpgradesPage() {
   useEffect(() => { const h = () => void load(window_, true); window.addEventListener('gu-refresh', h); return () => window.removeEventListener('gu-refresh', h); }, [window_, load]);
 
   useEffect(() => {
-    try { const id = new URLSearchParams(window.location.search).get('id'); if (id) setOpenId(id); } catch { /* no id */ }
+    try { const id = new URLSearchParams(window.location.search).get('id'); if (id) { const task=setTimeout(()=>setOpenId(id),0);return ()=>clearTimeout(task); } } catch { /* no id */ }
+    return;
   }, []);
   const select = useCallback((id: string | null) => {
     setOpenId(id);
@@ -137,7 +142,10 @@ export default function GuidanceUpgradesPage() {
     return () => { alive = false; };
   }, []);
 
-  const events = useMemo(() => overlayBook(data?.events || [], held), [data, held]);
+  const levels=useGuidanceLevels();
+  const allEvents = useMemo(() => overlayBook(data?.events || [], held), [data, held]);
+  const scoped=useMemo(()=>scopeGuidance(data,levels),[data,levels]);
+  const events = useMemo(()=>levels.active?overlayBook(scoped?.events||[],held):allEvents,[levels.active,scoped,held,allEvents]);
   const filtered = useMemo(() => applyFilters(events, scope, metric), [events, scope, metric]);
   const { main: shown, audit: auditList } = useMemo(() => splitAudit(filtered), [filtered]);
   const { today: todayList, rest: restList } = useMemo(() => splitToday(shown, now), [shown, now]);
@@ -146,12 +154,12 @@ export default function GuidanceUpgradesPage() {
   // zzz1112 (G01) / zzz1128 (retest R1) — the opened event's full record: a request controller (detail-loader.ts) keeps completed
   // records, cancels on close / switch (no stale "Loading" left behind) and ignores late answers from older attempts
   const [, setDetailTick] = useState(0);
-  const win = useRef(window_); win.current = window_;
+
   const loader = useMemo(() => new DetailLoader({
     fetcher: (url, signal) => fetch(url, { cache: 'no-store', signal }),
-    urlFor: (id) => `/api/v1/guidance-upgrades?window=${win.current}&market=ALL&id=${encodeURIComponent(id)}`,
+    urlFor: (id) => `/api/v1/guidance-upgrades?window=${window_}&market=ALL&id=${encodeURIComponent(id)}`,
     onChange: () => setDetailTick((n) => n + 1),
-  }), []);
+  }), [window_]);
   const openId0 = openLean?.guidance_event_id ?? null;
   const openIsLean = !!(openLean as any)?.lean;
   useEffect(() => {
@@ -162,7 +170,7 @@ export default function GuidanceUpgradesPage() {
   }, [openId0, openIsLean, loader]);
   useEffect(() => () => loader.cancel(), [loader]);
   const openLoad = loader.state(openId0);
-  const eventCounts = useMemo(() => ({ IN: events.filter((e) => e.market === 'IN').length, US: events.filter((e) => e.market === 'US').length }), [events]);
+  const eventCounts = useMemo(() => ({ IN: allEvents.filter((e) => e.market === 'IN').length, US: allEvents.filter((e) => e.market === 'US').length }), [allEvents]);
   // zzz855: a window can hold hundreds of events. Each list renders 30 cards, then "Show N more"; every count above comes from the full list.
   const forensic = useGuForensic(events);   // zzz1448
   const card = useCallback((e: (typeof events)[number]) => <GuCard key={e.guidance_event_id} e={e} onOpen={select} now={now} forensic={forensic} />, [select, now, forensic]);
@@ -173,12 +181,12 @@ export default function GuidanceUpgradesPage() {
       <GuTitle newest={data?.freshness.newestAnnouncement || null} checkedAt={data?.freshness.feedCheckedAt || null} loading={!data} />
       {savedOnly != null && data && (
         <div role="status" className="gu-noprint" style={{ fontSize: 12.5, padding: '6px 10px', borderRadius: 6, border: `1px solid ${R.amber}`, color: R.text }}>
-          ⚠ Showing a saved copy from {ageText(Date.now() - savedOnly)} — the fresh load did not answer. It retries by itself in 20 seconds.{' '}
+          ⚠ Showing a saved copy from {ageText(now.getTime() - savedOnly)} — the fresh load did not answer. It retries by itself in 20 seconds.{' '}
           <button type="button" onClick={() => void load(window_, true)} style={{ textDecoration: 'underline', background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}>Retry now</button>
         </div>
       )}
-      {bgError && data && !refreshing && <div role="alert" className="gu-noprint" style={{ fontSize: 12, color: R.amber }}>The fresh guidance feed did not load ({bgError}); the events shown come from the server's saved copy. <button type="button" onClick={() => void load(window_, true)} style={{ textDecoration: 'underline', background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}>Retry</button></div>}
-      {refreshing && data && <div className="gu-noprint" style={{ fontSize: 11.5, color: R.dim }}>Showing the saved copy from {ageText(Date.now() - new Date((data as any).savedAt || Date.now()).getTime())}. Fresh data is loading in the background.</div>}
+      {bgError && data && !refreshing && <div role="alert" className="gu-noprint" style={{ fontSize: 12, color: R.amber }}>The fresh guidance feed did not load ({bgError}); the events shown come from the saved server copy. <button type="button" onClick={() => void load(window_, true)} style={{ textDecoration: 'underline', background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}>Retry</button></div>}
+      {refreshing && data && <div className="gu-noprint" style={{ fontSize: 11.5, color: R.dim }}>Showing the saved copy from {ageText(now.getTime() - new Date((data as any).savedAt || now.getTime()).getTime())}. Fresh data is loading in the background.</div>}
       <GuStatusStrip />
       <div role="tablist" aria-label="Guidance workspaces" className="gu-noprint" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: `1px solid ${R.border}`, paddingBottom: 6 }}>
         {GU_WORKSPACES.map((w) => (
@@ -191,14 +199,14 @@ export default function GuidanceUpgradesPage() {
       {ws !== 'all' && <div className="gu-noprint" style={{ fontSize: 12, color: R.dim, marginTop: -8 }}>{GU_WORKSPACES.find((w) => w.id === ws)?.hint}</div>}
       {sectionShown(ws, 'board') && <GuBoard held={held} scores={board.map} state={board.state} onAllSizes={setAllSizes} />}
       {/* zzz880 — the companies to look at first, before any detail */}
-      <div style={vis('focus')}><GuFocusList events={events} onScores={onScores} allSizes={allSizes} onOpen={select} caps={(data as any)?.caps ?? null} /></div>
+      <div style={vis('focus')}><GuFocusList events={allEvents} onScores={onScores} allSizes={allSizes} onOpen={select} caps={(data as any)?.caps ?? null} /></div>
       <div style={vis('summary')}><GuUniverseSummary onFull={setGgOpen} /></div>
       <div style={vis('browser')}><GuUniverseBrowser held={held} onFull={setGgOpen} /></div>
       <div style={vis('namecheck')}><GuNameCheck /></div>
       <div style={vis('events')}>
       <GuPanel id="gu-events" icon="📈" title="Guidance raises in this window" accent={R.violet} count={state === 'ok' || data ? shown.length : null}
         hint="New guidance raises announced in the chosen time window. Click a card for the full check.">
-      <GuTopBar summary={data?.summary || null} window={window_} onWindow={setWindow} scope={scope} onScope={setScope} metric={metric} onMetric={setMetric}
+      <GuTopBar summary={scoped?.summary || null} window={window_} onWindow={setWindow} scope={scope} onScope={setScope} metric={metric} onMetric={setMetric}
         inBookCount={countInBook(events)} bookLoaded={bookLoaded} incomplete={!!data?.coverage?.cards?.some((c: any) => c.overall !== 'COMPLETE') || data?.scan?.IN?.complete === false || data?.scan?.US?.complete === false} />
       {scope === 'MY_BOOK' && bookLoaded && held.length === 0 && <div style={{ fontSize: 12, color: R.dim }}>No holdings found. Add them on the Portfolio page and this filter fills in.</div>}
 
@@ -211,10 +219,10 @@ export default function GuidanceUpgradesPage() {
       )}
       {state === 'ok' && shown.length === 0 && (
         <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-          {events.length === 0 ? zeroEventWording(window_, data?.scan) : auditList.length > 0 && filtered.length === auditList.length ? 'No clean raises in this window. See the audit area below for what was found.' : 'Nothing matches these filters. Clear a filter to see the other raises.'}
+          {levels.loading ? "Checking closing prices…" : levels.active && allEvents.length && events.length === 0 ? "No raises pass the price filter. Clear it to review every company." : events.length === 0 ? zeroEventWording(window_, data?.scan) : auditList.length > 0 && filtered.length === auditList.length ? 'No clean raises in this window. See the audit area below for what was found.' : 'Nothing matches these filters. Clear a filter to see the other raises.'}
         </div>
       )}
-      {state === 'ok' && (scope === 'INDIA' || scope === 'USA') && shown.length === 0 && (() => {
+      {state === 'ok' && !levels.active && (scope === 'INDIA' || scope === 'USA') && shown.length === 0 && (() => {
         const m = data?.summary?.pipelineByMarket?.[scope === 'INDIA' ? 'IN' : 'US']; const nm = scope === 'INDIA' ? 'India' : 'USA';
         return (
           <div data-gu-market-funnel style={box({ padding: 12, fontSize: 12.5, color: R.dim })}>
@@ -244,13 +252,13 @@ export default function GuidanceUpgradesPage() {
       </div>
       {/* zzz859: audit, review queue, AI verification and coverage together, collapsed until opened */}
       <div style={vis('checks')}>
-      <GuPanel key={`checks-${ws === 'review'}`} id="gu-checks" icon="🔎" title="Checks, review queue and coverage" accent={R.grey} count={auditList.length + (data?.reviewQueueCount ?? 0)} defaultOpen={ws === 'review'}
+      <GuPanel key={`checks-${ws === 'review'}`} id="gu-checks" icon="🔎" title="Checks, review queue and coverage" accent={R.grey} count={auditList.length + (scoped?.reviewQueueCount ?? 0)} defaultOpen={ws === 'review'}
         hint="What was found but not shown as a raise, why, and how much of the market was read.">
-      <GuUpgradeAudit audit={(data as any)?.upgradeAudit} />
+      <GuUpgradeAudit audit={(scoped as any)?.upgradeAudit} />
       <GuAuditArea events={auditList} onOpen={select} now={now} />
       {/* zzz854: items that are not event cards, each with its reason; then the AI verification state (never silent) */}
-      <GuReviewQueue items={data?.reviewQueue} count={data?.reviewQueueCount} />
-      <GuVerificationBlock data={data as unknown as Parameters<typeof GuVerificationBlock>[0]['data']} />
+      <GuReviewQueue items={scoped?.reviewQueue} count={scoped?.reviewQueueCount} />
+      <GuVerificationBlock data={scoped as unknown as Parameters<typeof GuVerificationBlock>[0]['data']} />
       <GuCoverage coverage={data?.coverage} queue={data?.queue} invariantViolations={data?.invariantViolations} unresolved={unresolvedCount(data?.unresolved)} scan={data?.scan} now={now} window={window_} byMarket={data?.freshness.byMarket} eventCounts={eventCounts} />
       {!data?.scan && data?.freshness.note && <div style={{ fontSize: 12, color: R.dim }}>{data.freshness.note}</div>}
       </GuPanel>

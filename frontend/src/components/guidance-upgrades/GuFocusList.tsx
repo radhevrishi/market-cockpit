@@ -1,4 +1,7 @@
 'use client';
+import { useGuidanceLevels } from './GuidanceLevels';
+import { LevelMatch } from '@/components/SnapshotTrendFilter';
+import { priceEligible, trendListState } from './GuHighGrowthList';
 // zzz880 — FOCUS LIST at the top of the guidance page: the companies to look at first, ranked, one plain line each.
 import { useKept } from '@/lib/use-kept';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -56,10 +59,11 @@ function FocusTable({ title, sub, head, colIds, empty, children, tableId }: { ti
     </div>
   );
 }
-function CompanyCell({ r, td, rw, forensic }: { r: FocusRow; td: React.CSSProperties; rw?: RewardedIndex[string]; forensic: ForensicOf }) {
+function CompanyCell({ levels, r, td, rw, forensic }: { levels: ReturnType<typeof useGuidanceLevels>; r: FocusRow; td: React.CSSProperties; rw?: RewardedIndex[string]; forensic: ForensicOf }) {
   return (
     <td style={td} className="gu-co">
       <b>{cleanCompany(r.company)}</b>
+      {levels.active&&r.ticker&&<LevelMatch levels={levels} m={r.market} t={r.ticker}/>}
       <div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[r.market]} {r.ticker || ''}{r.capText ? ` · ${r.capText}` : ' · size not known'}</div>
       <div style={{ marginTop: 3 }}><GuForensicChip f={forensic(r.market, r.ticker)} /></div>
       {rw?.rewarded === true && <div title={`Already rewarded: ${rw.why.join('; ')}. In the focus order this row is listed after the names that have not run yet.`} style={{ fontSize: 11, fontWeight: 800, color: R.amber }}>already rewarded · {rw.why[0]}</div>}
@@ -167,9 +171,15 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   // zzz1137 (retest layout) — Compact columns by default (Price, EPS estimate and the long Source title move out; all still on hover /
   // in the detail); "All columns" brings them back. Remembered in this browser.
   const [cols, setCols0] = useState<'compact' | 'all'>('compact');
-  useEffect(() => { try { const v = localStorage.getItem('mc:gu-focus-cols:v1'); if (v === 'all' || v === 'compact') setCols0(v); } catch { /* blocked */ } }, []);
+  useEffect(() => {
+    const frame=requestAnimationFrame(()=>{
+      try { const v = localStorage.getItem('mc:gu-focus-cols:v1'); if (v === 'all' || v === 'compact') setCols0(v); } catch { /* blocked */ }
+    });
+    return ()=>cancelAnimationFrame(frame);
+  }, []);
   const hiddenIn = (ids: readonly string[]) => (cols === 'compact' ? ids.filter((c) => COMPACT_HIDDEN.includes(c)).length : 0);
   const setCols = (v: 'compact' | 'all') => { setCols0(v); try { localStorage.setItem('mc:gu-focus-cols:v1', v); } catch { /* blocked */ } };
+  const levels=useGuidanceLevels();
   const board = useBoard();   // zzz1430: the checked raises and cuts of 120 days
   const events = useMemo(() => focusEvents(board.rows, windowEvents), [board.rows, windowEvents]);
   const uni = useGuUniverse({ market: 'ALL', view: 'active' });
@@ -219,9 +229,13 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   // zzz925: a growth worked out from company numbers must agree with the revenue the company reports (Pinnacle West "+189%" was divided
   // by a part-year base): such a growth is held back for review and listed under the tables, never ranked
   const { rows: everyone, held } = useMemo(() => holdInconsistentGrowth(built, (r) => (r.ticker ? facts[`${r.market}:${r.ticker.toUpperCase()}`]?.salesBase : null)), [built, facts]);
-  const all = useMemo(() => (smid ? everyone.filter((r) => r.size !== 'LARGE') : everyone), [everyone, smid]);
-  const largeHidden = everyone.length - all.length;
-  const heldShown = held.filter((h) => (mk === 'ALL' || h.market === mk));
+  const sized = useMemo(() => (smid ? everyone.filter((r) => r.size !== 'LARGE') : everyone), [everyone, smid]);
+  // The board also consumes scores for companies outside this display filter.
+  // Keep the batched inputs and the quarantined names independent of prices.
+  const all=useMemo(()=>levels.active?sized.filter(r=>priceEligible(levels,r.market,r.ticker)):sized,[sized,levels]);
+  const largeHidden=smid?everyone.filter(r=>r.size==='LARGE'&&priceEligible(levels,r.market,r.ticker)).length:0;
+  const priceState=trendListState(levels,mk);
+  const heldShown = held.filter((h) => (mk === 'ALL' || h.market === mk) && priceEligible(levels,h.market,h.ticker));
   // zzz1116 (G04) — the same held decision applies to the other rankings on the page
   useEffect(() => { setHeldKeys(held.map((h) => h.key)); }, [held]);
   const inMk = useMemo(() => all.filter((r) => mk === 'ALL' || r.market === mk), [all, mk]);
@@ -234,15 +248,15 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   const raisedAll = useMemo(() => inMk.filter((r) => r.raised && !r.smallRaise), [inMk]);
   const growthAll = useMemo(() => inMk.filter((r) => !(r.raised && !r.smallRaise) && r.growth), [inMk]);
   // zzz923: the Next Sky Gold score, for every name in the two focus tables (one batched fetch for those names only)
-  const listed = useMemo(() => (allSizes ? everyone : all).filter((r) => r.raised || r.growth), [allSizes, everyone, all]);
-  const forensic = useGuForensic(useMemo(() => [...(allSizes ? everyone : all).map((r) => ({ market: r.market, ticker: r.ticker })), ...(data?.records || []).map((r: any) => ({ market: (r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US', ticker: r.record?.ticker }))], [allSizes, everyone, all, data]));
+  const listed = useMemo(() => (allSizes ? everyone : sized).filter((r) => r.raised || r.growth), [allSizes, everyone, sized]);
+  const forensic = useGuForensic(useMemo(() => [...(allSizes ? everyone : sized).map((r) => ({ market: r.market, ticker: r.ticker })), ...(data?.records || []).map((r: any) => ({ market: (r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US', ticker: r.record?.ticker }))], [allSizes, everyone, sized, data]));
   const [sortA, setSortA] = useKept<SortBy>('mc:kept:guidance-upgrades-gufocuslist:sortA', 'conv');
   const [sortB, setSortB] = useKept<SortBy>('mc:kept:guidance-upgrades-gufocuslist:sortB', 'conv');
   const [decFilter, setDecFilter] = useKept<Decision | null>('mc:kept:guidance-upgrades-gufocuslist:decFilter', null, (x) => typeof x === 'string');
   const [openSky, setOpenSky] = useState<string | null>(null);
   // zzz1262 — "already rewarded" (owner, 11 Nov): a name up 40%+ in 3 months with a rising year stays on the list with a
   // chip, but in the focus order it goes after the names whose price has not moved yet. A chosen sort is left as chosen.
-  const rwTickers = useMemo(() => { const a: { IN: string[]; US: string[] } = { IN: [], US: [] }; for (const r of [...raisedAll, ...growthAll]) if (r.ticker) a[r.market].push(r.ticker); return a; }, [raisedAll, growthAll]);
+  const rwTickers = useMemo(() => { const a: { IN: string[]; US: string[] } = { IN: [], US: [] }; for (const r of listed) if (r.ticker) a[r.market].push(r.ticker); return a; }, [listed]);
   const rwIn = useRewardedIndex(rwTickers.IN, 'IN'), rwUs = useRewardedIndex(rwTickers.US, 'US');
   const rwOf = (r: FocusRow) => (r.ticker ? (r.market === 'US' ? rwUs : rwIn)[rewardedKey(r.ticker)] : undefined);
   const lastIfRewarded = (rows: FocusRow[]) => { const a: FocusRow[] = [], b: FocusRow[] = []; for (const r of rows) (rwOf(r)?.rewarded === true ? b : a).push(r); return b.length ? [...a, ...b] : rows; };
@@ -268,7 +282,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   }, [listed, trackEntries, facts]);
   const radarSig = useMemo(() => Array.from(new Set(listed.filter((r) => r.market === 'IN' && r.ticker).map((r) => r.ticker!.toUpperCase()))).sort().join(','), [listed]);
   const radar = useRadarReads(radarSig);
-  // zzz1430 — every score of a row in one call (lib/gu-score-bundle); null while the company's figures are still being read
+  // zzz1430 — every score of a row in one call (lib/gu-score-bundle); null while the company’s figures are still being read
   const bundles = useMemo(() => {
     const m = new Map<string, ScoreBundle | null>(), now = new Date();
     for (const r of listed) {
@@ -318,7 +332,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   const oppCell = (r: FocusRow) => <OppCells o={opps.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} open={openOpp === r.key} onToggle={() => setOpenOpp((v) => (v === r.key ? null : r.key))} td={td} />;
   const oppOpen = (r: FocusRow, cols: number) => { const o = openOpp === r.key ? opps.get(r.key) : null; return o ? <OppBreakdownRow key={`${r.key}-opp`} o={o} cols={cols} /> : null; };
   const skyCell = (r: FocusRow) => <SkyScoreCell s={scores.get(r.key) ?? null} waiting={skyLoading || (!skyFailed && !!skyKey(r))} open={openSky === r.key} onToggle={() => setOpenSky((v) => (v === r.key ? null : r.key))} td={td} />;
-  // zzz1047f — no rows of dashes: while a company's figures are being read, or when none could be read, the price / fair value /
+  // zzz1047f — no rows of dashes: while a company’s figures are being read, or when none could be read, the price / fair value /
   // EPS / opportunity / score columns become ONE quiet cell saying so (the owner: "don't show blanks")
   const figuresCells = (r: FocusRow) => {
     const k = skyKey(r);
@@ -345,30 +359,31 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
   // zzz1193 — what the AI check reads. "New": guidance of the last 30 days the page could not place in A / B — amount-only targets
   // first (no growth worked out), then the newest — skipping names checked in the last 3 days. "Evidence": the highest-scored focus names
   // without an AI reading of their plan (or one older than 30 days).
+  const asOfMs = new Date().getTime();
   const checkedAt = new Map(aic.results.map((x) => [x.key, Date.parse(x.checkedAt)]));
   const aiNewTargets: AiCheckTarget[] = (() => {
     const inAB = new Set([...raisedAll, ...growthAll].map((r) => r.key));
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const since = new Date(asOfMs - 30 * 86_400_000).toISOString().slice(0, 10);
     const seen = new Set<string>();
     const cands = (data?.records || []).map((r: any) => ({ r, d: String(r.sourceDate || r.record?.sources?.[0]?.date || '').slice(0, 10), noGrowth: /growth not established|no % stated/i.test(String(r.display || '')) }))
-      .filter(({ r, d }) => d >= since && (mk === 'ALL' || r.record?.market === mk))
+      .filter(({ r, d }) => d >= since && (mk === 'ALL' || r.record?.market === mk) && priceEligible(levels,r.record?.market,r.record?.ticker))
       .map(({ r, d, noGrowth }) => ({ market: (r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US', ticker: r.record?.ticker || null, company: String(r.record?.company || r.record?.ticker || ''), d, noGrowth }))
-      .filter((c) => { const k = `${c.market}|${String(c.ticker || '').toUpperCase() || c.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}`; if (!c.company || inAB.has(k) || seen.has(k)) return false; seen.add(k); const t = checkedAt.get(k); return !(t && Date.now() - t < 3 * 86_400_000) && (!smid || sizeOf(c.market, c.ticker, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'); })
+      .filter((c) => { const k = `${c.market}|${String(c.ticker || '').toUpperCase() || c.company.toLowerCase().replace(/[^a-z0-9]+/g, '')}`; if (!c.company || inAB.has(k) || seen.has(k)) return false; seen.add(k); const t = checkedAt.get(k); return !(t && asOfMs - t < 3 * 86_400_000) && (!smid || sizeOf(c.market, c.ticker, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'); })
       .sort((a, b) => Number(b.noGrowth) - Number(a.noGrowth) || b.d.localeCompare(a.d));
     // zzz1430: first the board's newest "To check" rows (figures differ, the words do not say the guide moved): the case only reading solves
-    const doubt = board.rows.filter((r) => r.k === 'UNSURE' && !r.fl.includes('other') && r.d >= since && (mk === 'ALL' || r.m === mk) && !(Date.now() - (checkedAt.get(`${r.m}|${r.t}`) ?? 0) < 3 * 86_400_000) && (!smid || sizeOf(r.m, r.t, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'))
+    const doubt = board.rows.filter((r) => r.k === 'UNSURE' && priceEligible(levels,r.m,r.t) && !r.fl.includes('other') && r.d >= since && (mk === 'ALL' || r.m === mk) && !(asOfMs - (checkedAt.get(`${r.m}|${r.t}`) ?? 0) < 3 * 86_400_000) && (!smid || sizeOf(r.m, r.t, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'))
       .sort((a, b) => b.d.localeCompare(a.d)).filter((r, i, l) => l.findIndex((x) => x.m === r.m && x.t === r.t) === i).slice(0, 6).map((r) => ({ market: r.m, ticker: r.t, company: r.n }));
     return [...doubt, ...cands.filter((c) => !doubt.some((x) => x.market === c.market && x.ticker === c.ticker))].slice(0, 12).map(({ market, ticker, company }) => ({ market, ticker, company }));
   })();
   const aiEvidenceTargets: AiCheckTarget[] = [...raisedAll, ...growthAll].sort((a, b) => (bundles.get(b.key)?.overall?.score ?? -1) - (bundles.get(a.key)?.overall?.score ?? -1)).sort((a, b) => Number(decs.get(b.key)?.decision === 'RECHECK') - Number(decs.get(a.key)?.decision === 'RECHECK'))
-    .filter((r) => { const t = checkedAt.get(r.key); return !(t && Date.now() - t < 30 * 86_400_000 && aic.evidence.has(r.key)); })
+    .filter((r) => { const t = checkedAt.get(r.key); return !(t && asOfMs - t < 30 * 86_400_000 && aic.evidence.has(r.key)); })
     .slice(0, 12).map((r) => ({ market: r.market, ticker: r.ticker, company: r.company, growthText: r.growth }));
   return (
     <section data-gu-focus aria-label="Focus list" className={cols === 'compact' ? 'gu-cols-compact' : undefined} style={{ border: `2px solid ${tint(R.green, 55)}`, borderRadius: 10, padding: '12px 14px', display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 16 }}>🎯 Focus list — the companies to look at first</b>
         <span style={{ fontSize: 12.5, color: R.dim }}>
-          {all.length ? `${top} with both a guidance raise and 30%+ growth guided · ${inMk.length} eligible names · ${raisedAll.length + growthAll.length} in these tables` : 'Loading…'}
+          {levels.loading ? priceState : all.length || data ? `${top} with both a guidance raise and 30%+ growth guided · ${inMk.length} eligible names · ${raisedAll.length + growthAll.length} in these tables` : 'Loading…'}
         </span>
         <span role="group" aria-label="Market" style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" style={pillStyle(smid, R.amber)} aria-pressed={smid} onClick={() => setSmid((v) => !v)}
@@ -399,20 +414,20 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
           Default rank uses an additive guidance signal score: guided growth (up to 100 points), raise size (up to 60), a bonus for both a meaningful raise and growth (60), recent raises (up to 20), and verified growth or a raise (10). Ties use company name. It is not a ranking by business quality or expected return; Opportunity and Sky Gold have separate sorts.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
-          <b>Sky Gold score</b> (from the “Identify Next SKY GOLD” framework): is the big plan backed by the business today? 7 main checks — a clear target from the company, sales already growing 20%+, the target reachable from the current pace, margins steady, ROCE 20%+, cash following profit, debt under control. Each main check missed holds the score down: 80+ (STRONG) needs 6 of 7 met with real figures and 65+ (GOOD) needs 5 of 7 (with 4 met the score stays at 62 or below, with 3 at 52); a target given only as an amount counts as half a clear target; supporting checks (raise, specific plan, profit growing 20%+, profit faster than sales, own cash, orders, estimates, price against comparable companies) add points; red flags (guidance cut, slower-paying customers, new shares, promoters selling, pledged shares, weak accounts, other income) take points off. Also: guidance older than 60 days counts less (re-check it at the next results); a price far ahead of the guided growth (P/E ÷ growth above 2.5, or P/E over 100) that is also well above comparable companies holds the score at 64 — the framework's last gate, “valuation does not already price the full target”. After the 🤖 AI check has read the company's document, two more checks count — capacity / orders / customers covering the plan, and whether earlier guidance was delivered — and a target pushed out, or an aspirational plan nothing yet covers, is a red flag. A figure not known never counts as met; too few figures shows “not enough data”. Click a score for every check. Bands: 80+ STRONG · 65–79 GOOD · 50–64 MIXED · under 50 WEAK.
+          <b>Sky Gold score</b> (from the “Identify Next SKY GOLD” framework): is the big plan backed by the business today? 7 main checks — a clear target from the company, sales already growing 20%+, the target reachable from the current pace, margins steady, ROCE 20%+, cash following profit, debt under control. Each main check missed holds the score down: 80+ (STRONG) needs 6 of 7 met with real figures and 65+ (GOOD) needs 5 of 7 (with 4 met the score stays at 62 or below, with 3 at 52); a target given only as an amount counts as half a clear target; supporting checks (raise, specific plan, profit growing 20%+, profit faster than sales, own cash, orders, estimates, price against comparable companies) add points; red flags (guidance cut, slower-paying customers, new shares, promoters selling, pledged shares, weak accounts, other income) take points off. Also: guidance older than 60 days counts less (re-check it at the next results); a price far ahead of the guided growth (P/E ÷ growth above 2.5, or P/E over 100) that is also well above comparable companies holds the score at 64 — the framework’s last gate, “valuation does not already price the full target”. After the 🤖 AI check has read the company’s document, two more checks count — capacity / orders / customers covering the plan, and whether earlier guidance was delivered — and a target pushed out, or an aspirational plan nothing yet covers, is a red flag. A figure not known never counts as met; too few figures shows “not enough data”. Click a score for every check. Bands: 80+ STRONG · 65–79 GOOD · 50–64 MIXED · under 50 WEAK.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
           <b>Reported</b> is the date of the announcement or document the row comes from — click its header to sort newest or oldest first. <b>Fair value</b> asks what the market pays today for companies with the same net margin, growth and sector: a line is fitted through all small and mid caps of the market (price ÷ yearly sales; about 1,460 USA and 1,800 India names) and the company is read against it. The range shown is the usual spread and it is wide: the line explains about half of the differences. The older method (guided growth × sector multiples) stays on hover as a second opinion. Lenders and insurers show a dash. An estimate, not advice.
           In a test on 487 USA companies over 15 quarters, this value had a somewhat clearer link with the next 26 weeks than the older one and covered 69% more cases; both links are weak.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
-          <b>Growth of a raise given in money</b>: “sales $145M → $175M” names no growth, so the scores divide the new figure by the company's last full year. A rate for only a part of the business (same stores, rentals) is not used. <b>Debt, P/E and yearly growth of USA companies</b> come from the screener's table; they were empty before 22 December 2026.
+          <b>Growth of a raise given in money</b>: “sales $145M → $175M” names no growth, so the scores divide the new figure by the company’s last full year. A rate for only a part of the business (same stores, rentals) is not used. <b>Debt, P/E and yearly growth of USA companies</b> come from the screener’s table; they were empty before 22 December 2026.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
-          <b>Multibagger score</b> (your three frameworks): growth runway guided 20 · guidance credibility 15 (raise, delivery, track record, freshness, cut) · inflection stage 15 (10-stage ladder; sweet spot 3–7 full points, read from the company's concall on the Transformation Radar, else from the figures — only stages 6–8 can be proved by figures) · Story → Evidence 15 (the 11 checks; a check with no proof never counts) · transformations at once 15 (the 15 patterns, related ones counted once, "perception" never; 3+ = full) · validation 20 (revenue growth, EBITDA margin, cash conversion, return on capital, valuation). Caps: large company 55, guidance cut / far behind 50, unreliable track record 60, loss-making without free cash 55, evidence 2 of 11 or less 60, price already assumes the plan 65, already up 40%+ in 3 months 70; red flags (dilution, promoter selling, other income, slower-paying customers) −4 each. Under half the weight known = "not enough data". Bands: 75+ high · 60–74 good · 45–59 watch. Click a score for every part. A research lead, not a recommendation.
+          <b>Multibagger score</b> (your three frameworks): growth runway guided 20 · guidance credibility 15 (raise, delivery, track record, freshness, cut) · inflection stage 15 (10-stage ladder; sweet spot 3–7 full points, read from the company’s concall on the Transformation Radar, else from the figures — only stages 6–8 can be proved by figures) · Story → Evidence 15 (the 11 checks; a check with no proof never counts) · transformations at once 15 (the 15 patterns, related ones counted once, “perception” never; 3+ = full) · validation 20 (revenue growth, EBITDA margin, cash conversion, return on capital, valuation). Caps: large company 55, guidance cut / far behind 50, unreliable track record 60, loss-making without free cash 55, evidence 2 of 11 or less 60, price already assumes the plan 65, already up 40%+ in 3 months 70; red flags (dilution, promoter selling, other income, slower-paying customers) −4 each. Under half the weight known = “not enough data”. Bands: 75+ high · 60–74 good · 45–59 watch. Click a score for every part. A research lead, not a recommendation.
         </div>
         <div style={{ fontSize: 12, color: R.dim }}>
-          <b>Opportunity</b> is a separate score from Sky Gold: Sky Gold asks whether the business can carry the plan; Opportunity asks how much the guidance changes profit and how supportive the setup is. It is built from six parts — implied EPS growth, raise quality (broad improvement, operating leverage, revenue only, or low quality), whether the guided growth is feasible from here, fair-value upside (only when not marked “check”), how long the guidance runs, and, for USA names, guided growth against the analyst EPS estimate (India has no such source, so nothing is shown). <b>Implied EPS</b> is the profit growth the guidance points to with the share count unchanged; a “~” means a rough estimate (sales growth at today's margin). A part that is not known earns nothing, and a high score needs most parts known and strong. Click the score for every part, the old → new change, and the growth still needed in the rest of the year. Public figures only, no AI.
+          <b>Opportunity</b> is a separate score from Sky Gold: Sky Gold asks whether the business can carry the plan; Opportunity asks how much the guidance changes profit and how supportive the setup is. It is built from six parts — implied EPS growth, raise quality (broad improvement, operating leverage, revenue only, or low quality), whether the guided growth is feasible from here, fair-value upside (only when not marked “check”), how long the guidance runs, and, for USA names, guided growth against the analyst EPS estimate (India has no such source, so nothing is shown). <b>Implied EPS</b> is the profit growth the guidance points to with the share count unchanged; a “~” means a rough estimate (sales growth at today’s margin). A part that is not known earns nothing, and a high score needs most parts known and strong. Click the score for every part, the old → new change, and the growth still needed in the rest of the year. Public figures only, no AI.
         </div>
         </div>
       </details>
@@ -452,19 +467,19 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
                 </button>)}
               </span>
             )}
-            <span style={{ fontSize: 11.5, color: R.dim }}>Delivery = the quarters reported since the guide against the guided rate. "Re-confirm" = newer results are out — let the 🤖 AI check read the newest call.</span>
+            <span style={{ fontSize: 11.5, color: R.dim }}>Delivery = the quarters reported since the guide against the guided rate. “Re-confirm” = newer results are out — let the 🤖 AI check read the newest call.</span>
           </div>
         );
       })()}
       {raisedAll.length + growthAll.length === 0 ? (
-        <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : 'No names for this market in the current data.'}</div>
+        <div style={{ fontSize: 13, color: R.dim }}>{uni.state === 'loading' ? 'Reading the guidance data…' : uni.state === 'error' && !events.length ? 'Nothing to show until the guidance data loads (see above).' : priceState || (levels.active?'No companies match this market and price filter.':'No names for this market in the current data.')}</div>
       ) : (<>
         <FocusTable tableId="A" title={`A. Raised their guidance (${raisedAll.length})`} sub={`Last 120 days, old figure → new figure.${smallRaises ? ` ${smallRaises} small raise${smallRaises === 1 ? '' : 's'} (under 5%, or only EPS from a small base) left out here; they are on the Raise board.` : ''}`}
           head={[<RankHead key="n" sort={sortA} onReset={() => setSortA('rank')} />, 'Company', 'What was raised (old → new)', <DateHead key="d" sort={sortA} onSort={() => setSortA((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS growth', <OppHead key="o" sort={sortA} onSort={() => setSortA((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortA} onSort={() => setSortA((v) => (v === 'score' ? 'rank' : 'score'))} />, <MbHead key="m" on={sortA === 'mb'} onSort={() => setSortA((v) => (v === 'mb' ? 'conv' : 'mb'))} />, <DecHead key="v" sort={sortA} onSort={() => setSortA('conv')} />]} colIds={COLS_A} empty="No raise of 5% or more in this window for this market.">
           {raisedRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
-              <CompanyCell r={r} td={td} rw={rwOf(r)} forensic={forensic} />
+              <CompanyCell levels={levels} r={r} td={td} rw={rwOf(r)} forensic={forensic} />
               <td style={td}>
                 <button type="button" onClick={() => r.eventId && onOpen(r.eventId)} title="Open the full check" style={{ all: 'unset', cursor: r.eventId ? 'pointer' : 'default', color: R.text }}>
                   {plainGuide(r.raised)}
@@ -480,14 +495,14 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
             {mbOpen(r, COLS_A.length - hiddenIn(COLS_A))}
             {oppOpen(r, COLS_A.length - hiddenIn(COLS_A))}
           </React.Fragment>))}
-          {raisedAll.length > FOCUS_STEP && <MoreRow shown={raisedRows.length} total={raisedAll.length} open={allA} onToggle={() => setAllA((v) => !v)} cols={COLS_A.length - hiddenIn(COLS_A)} />}
+          {raisedSorted.length > FOCUS_STEP && <MoreRow shown={raisedRows.length} total={raisedSorted.length} open={allA} onToggle={() => setAllA((v) => !v)} cols={COLS_A.length - hiddenIn(COLS_A)} />}
         </FocusTable>
         <FocusTable tableId="B" title={`B. Guiding 30%+ growth — no qualifying raise in this window (${growthAll.length})`} sub="Active guidance with 30%+ growth and no raise qualifying for table A in the selected window. This can include first guidance, repeats, older raises, or a small raise."
           head={[<RankHead key="n" sort={sortB} onReset={() => setSortB('rank')} />, 'Company', 'Growth guided', <DateHead key="d" sort={sortB} onSort={() => setSortB((v) => (v === 'new' ? 'old' : 'new'))} />, ...FV_HEAD, 'EPS growth', <OppHead key="o" sort={sortB} onSort={() => setSortB((v) => (v === 'opp' ? 'rank' : 'opp'))} />, <ScoreHead key="s" sort={sortB} onSort={() => setSortB((v) => (v === 'score' ? 'rank' : 'score'))} />, <MbHead key="m" on={sortB === 'mb'} onSort={() => setSortB((v) => (v === 'mb' ? 'conv' : 'mb'))} />, <DecHead key="v" sort={sortB} onSort={() => setSortB('conv')} />]} colIds={COLS_B} empty="No 30%+ growth guidance for this market.">
           {growthRows.map((r, i) => (<React.Fragment key={r.key}>
             <tr>
               <td style={{ ...td, color: R.dim }}>{i + 1}</td>
-              <CompanyCell r={r} td={td} rw={rwOf(r)} forensic={forensic} />
+              <CompanyCell levels={levels} r={r} td={td} rw={rwOf(r)} forensic={forensic} />
               <td style={td}><b style={{ color: R.green }}>{plainGuide(r.growth)}</b><div style={{ fontSize: 11.5, color: R.dim }}>{r.growthPeriod || ''}{r.raised ? ` · small raise ${r.raiseDate}` : ''}</div>{r.growthFreshness === 'STALE' && <div style={{ fontSize: 11.5, color: R.amber }}>older guidance, check again</div>}</td>
               <td style={{ ...td, whiteSpace: 'nowrap' }} data-reported>{reportedLabel(r.growthDate)}</td>
               {figuresCells(r)}
@@ -498,16 +513,16 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
             {mbOpen(r, COLS_B.length - hiddenIn(COLS_B))}
             {oppOpen(r, COLS_B.length - hiddenIn(COLS_B))}
           </React.Fragment>))}
-          {growthAll.length > FOCUS_STEP && <MoreRow shown={growthRows.length} total={growthAll.length} open={allB} onToggle={() => setAllB((v) => !v)} cols={COLS_B.length - hiddenIn(COLS_B)} />}
+          {growthSorted.length > FOCUS_STEP && <MoreRow shown={growthRows.length} total={growthSorted.length} open={allB} onToggle={() => setAllB((v) => !v)} cols={COLS_B.length - hiddenIn(COLS_B)} />}
         </FocusTable>
         {(() => {
           // zzz1189 — "nothing latest here": the newest guidance of the last 14 days at ANY growth (this results season's calls), so a
           // fresh 20–25% guide is seen the day it is read, not only when it clears 30% or is a raise. Newest first; A / B names left out.
           const inAB = new Set([...raisedAll, ...growthAll].map((r) => `${r.market}:${(r.ticker || r.company).toUpperCase()}`));
-          const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
+          const since = new Date(asOfMs - 14 * 86_400_000).toISOString().slice(0, 10);
           const seen = new Set<string>();
           const rows = (data?.records || []).map((r: any) => ({ r, d: String(r.sourceDate || r.record?.sources?.[0]?.date || '').slice(0, 10) }))
-            .filter(({ r, d }) => d >= since && (mk === 'ALL' || r.record?.market === mk))
+            .filter(({ r, d }) => d >= since && (mk === 'ALL' || r.record?.market === mk) && priceEligible(levels,r.record?.market,r.record?.ticker))
             .filter(({ r }) => !safe || !isDanger(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker))
             .filter(({ r }) => { const m = r.record?.market === 'US' ? 'US' : 'IN'; const k = `${m}:${String(r.record?.ticker || r.record?.company || '').toUpperCase()}`; if (inAB.has(k) || seen.has(k)) return false; seen.add(k); return !smid || sizeOf(m, r.record?.ticker || null, { caps: capsAll, indiaLarge: INDIA_LARGE_CAPS }).size !== 'LARGE'; })
             .sort((a, b) => Number(guideHasGrowth(b.r.display)) - Number(guideHasGrowth(a.r.display)) || b.d.localeCompare(a.d));
@@ -524,7 +539,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
                     {shown.map(({ r, d }, i) => (
                       <tr key={`${r.entityKey || r.record?.id}-${i}`} data-ticker={r.record?.ticker || undefined} data-market={r.record?.market === 'US' ? 'US' : 'IN'}>
                         <td style={{ ...td, color: R.dim }}>{i + 1}</td>
-                        <td style={td}><b>{cleanCompany(r.record?.company)}</b><div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[(r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US']} {r.record?.ticker || ''}</div><GuForensicChip f={forensic(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker)} /></td>
+                        <td style={td}><b>{cleanCompany(r.record?.company)}</b>{levels.active&&r.record?.ticker&&<LevelMatch levels={levels} m={r.record.market} t={r.record.ticker}/>}<div style={{ fontSize: 11.5, color: R.dim }}>{FLAG[(r.record?.market === 'US' ? 'US' : 'IN') as 'IN' | 'US']} {r.record?.ticker || ''}</div><GuForensicChip f={forensic(r.record?.market === 'US' ? 'US' : 'IN', r.record?.ticker)} /></td>
                         <td style={td}><b style={{ color: guideHasGrowth(r.display) ? R.green : R.dim }}>{metricWord(r.metric)} {shortGuide(r.display)}</b>{(r.alsoDisplay || []).slice(0, 2).map((a: any, j: number) => <div key={j} style={{ fontSize: 11.5, color: R.dim }}>{metricWord(a.metric)} {shortGuide(a.display)}</div>)}</td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>{r.period || ''}</td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>{reportedLabel(d)}</td>
@@ -545,7 +560,7 @@ export function GuFocusList({ events: windowEvents, onOpen, caps, onScores, allS
         )}
         {(() => {
           // zzz1115 (G02) — growths that are most likely one business, kept out of these tables (still in the universe browser)
-          const sh = (data?.summary?.highGrowthGroups?.scopeHeld || []).filter((h) => mk === 'ALL' || h.market === mk);
+          const sh = (data?.summary?.highGrowthGroups?.scopeHeld || []).filter((h) => (mk === 'ALL' || h.market === mk) && priceEligible(levels,h.market,h.ticker));
           return sh.length > 0 && (
             <div style={{ fontSize: 12.5, color: R.dim, display: 'grid', gap: 3 }}>
               <b style={{ color: R.amber }}>Not used as company growth ({sh.length}) — one business or segment, a capacity or run-rate figure, collections, a merger, or an unclear year:</b>

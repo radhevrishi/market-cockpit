@@ -6,6 +6,8 @@ import { R, box, tint } from './gu-tokens';
 import { btn } from './GuBits';
 import { GuPanel } from './GuPanel';
 import { useGuUniverse } from './useGuUniverse';
+import {useGuidanceLevels} from './GuidanceLevels';
+import {matchesTrend} from '@/lib/guidance-trend-scope';
 import { checkCoverage, coverageSummary, parseNames, type CoverageActive, type CoverageClaim, type CoverageStatus } from '@/lib/guidance-coverage-check';
 
 const COLOR: Record<CoverageStatus, string> = { ACTIVE: R.green, CLAIM_WAITING: R.amber, NOT_SEEN: R.red };
@@ -14,7 +16,8 @@ const LABEL: Record<CoverageStatus, string> = { ACTIVE: 'IN THE UNIVERSE', CLAIM
 export function GuNameCheck() {
   const { data, state: uniState } = useGuUniverse({ market: 'ALL', view: 'active' });
   // zzz1113 (G07) — without the universe nothing can be checked: never report every name as "not read yet"
-  const ready = !!data;
+  const levels=useGuidanceLevels();
+  const ready = !!data&&!levels.loading;
   const [text, setText] = useState('');
   const [names, setNames] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -26,7 +29,10 @@ export function GuNameCheck() {
   const claims = useMemo<CoverageClaim[]>(() => (data?.pipeline?.claims || []).map((c) => ({
     company: c.company, ticker: c.ticker, market: c.market, claim: `${c.claimed_metric} ${c.claimed_growth} · ${c.claimed_period}`, status: c.verification_status, nextAction: c.next_action,
   })), [data]);
-  const rows = useMemo(() => (ready ? checkCoverage(names, active, claims) : []), [ready, names, active, claims]);
+  // Filter candidates before fuzzy matching. An excluded or unresolved
+  // name must never be treated as an unread filing or sent to the queue.
+  const rows = useMemo(() => (ready ? checkCoverage(names, active.filter(x=>matchesTrend(x,levels)),
+    claims.filter(x=>matchesTrend(x,levels))).filter(x=>matchesTrend(x,levels)) : []), [ready, names, active, claims, levels]);
   const sum = coverageSummary(rows);
   const unseen = rows.filter((r) => r.status === 'NOT_SEEN').map((r) => r.input);
 
@@ -49,9 +55,15 @@ export function GuNameCheck() {
           style={{ width: '100%', boxSizing: 'border-box', fontSize: 13, padding: 8, borderRadius: 8, border: `1px solid ${R.border}`, background: R.bg, color: R.text, fontFamily: 'inherit' }} aria-label="Company names to check" />
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" style={btn(R.cyan, true)} onClick={run} disabled={!text.trim()}>Check these names</button>
-          {names.length > 0 && !ready && <span role="status" style={{ fontSize: 12, color: uniState === 'error' ? R.red : R.dim }}>{uniState === 'error' ? 'The guidance data could not be loaded, so these names cannot be checked yet.' : 'Waiting for the guidance data before checking…'}</span>}
-          {names.length > 0 && ready && <span style={{ fontSize: 12, color: R.dim }}>{sum.total} checked · {sum.active} in the universe · {sum.waiting} claim waiting · {sum.notSeen} not read yet</span>}
+          {names.length > 0 && !ready && <span role="status" style={{ fontSize: 12, color: uniState === 'error' ? R.red : R.dim }}>{uniState === 'error' ? 'The guidance data could not be loaded, so these names cannot be checked yet.' : levels.loading?'Checking closing prices…':'Waiting for the guidance data before checking…'}</span>}
+          {names.length > 0 && ready && <span style={{ fontSize: 12, color: R.dim }}>{levels.active?sum.total+' of '+names.length+' match the price filter':sum.total+' checked'} · {sum.active} in the universe · {sum.waiting} claim waiting{!levels.active&&' · '+sum.notSeen+' not read yet'}</span>}
         </div>
+        {ready&&levels.active&&names.length>rows.length&&(
+          <div role="status" style={{fontSize:12,color:R.dim}}>
+            Names outside the filter or without a matched listing are hidden.{' '}
+            <button type="button" onClick={()=>levels.setEnabled(false)} style={btn(R.cyan)}>Clear price filter and check all names</button>
+          </div>
+        )}
         {rows.length > 0 && (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>

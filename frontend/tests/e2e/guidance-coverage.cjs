@@ -41,8 +41,9 @@ async function run(){
     bundle:true,jsx:'automatic',write:false,outfile:'board.js',define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},
     stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
       import {createRoot} from 'react-dom/client';
+      import {GuidanceLevels} from './src/components/guidance-upgrades/GuidanceLevels';
       import {GuBoard} from './src/components/guidance-upgrades/GuBoard';
-      createRoot(document.querySelector('main')).render(<GuBoard held={[]} scores={new Map()} state={{}} onAllSizes={()=>{}}/>);
+      createRoot(document.querySelector('main')).render(<GuidanceLevels><GuBoard held={[]} scores={new Map()} state={{}} onAllSizes={()=>{}}/></GuidanceLevels>);
     `},
     plugins:[{name:'fixture',setup(b){
       b.onResolve({filter:/.*/},({path})=>path in mocks?{path,namespace:'mock'}:undefined);
@@ -57,7 +58,7 @@ async function run(){
       p.on('pageerror',e=>errors.push(e.message));
       p.setDefaultTimeout(4000);
       await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
-      await p.goto('http://localhost/board?gb=1&market=IN');
+      await p.goto('http://localhost/board?gb=1&market=IN&levels=false');
       await p.evaluate(rows=>{window.payload=rows},fixture());
       await p.addStyleTag({content:'body{font:14px Arial}*{box-sizing:border-box}'+bundle.outputFiles.find(x=>x.path.endsWith('.css')).text});
       await p.addScriptTag({content:bundle.outputFiles.find(x=>x.path.endsWith('.js')).text});
@@ -71,14 +72,21 @@ async function run(){
       const raised=fixture().rows.filter(x=>x.k==='RAISE'&&!x.newer);
       const levels=raised.map(({t},i)=>[t,100,...[[101,null,90],[null,98,110],[90,null,null],[100,null,100],[null,null,null],[null,120,null]][i]]);
       let count=0;
-      await p.route('**/results-trend?**',r=>++count===1?r.fulfill({status:503}):r.fulfill({json:{market:'IN',session:'2027-01-01',levels}}));
+      await p.route('**/results-trend?**',r=>r.request().url().includes('market=US')?r.fulfill({json:{market:'US',session:'2026-12-31',levels:[['OTHER',100,105,null,null]]}}):++count===1?r.fulfill({status:503}):r.fulfill({json:{market:'IN',session:'2027-01-01',levels}}));
       await level.check();
       await button('Retry').click();
       await p.getByText('IN 2027-01-01',{exact:false}).first().waitFor();
       assert.equal(await rows.count(),3);
       assert.equal(new URL(p.url()).searchParams.get('levels'),'true');
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'price filter overflow');
-      await level.uncheck();
+      const searchBox=p.getByRole('searchbox',{name:'Search company'});
+      await searchBox.fill(raised[3].t);
+      await p.getByText(/Hidden by price filter/).waitFor();
+      await p.getByText(/Close 100 · 200 EMA 100 · IPO VWAP 100/).waitFor();
+      await button('Show without price filter').click();
+      assert.equal(await level.isChecked(),false);
+      assert.equal(new URL(p.url()).searchParams.get('levels'),'false');
+      await searchBox.fill('');
       await coverage.waitFor();
       assert.equal(await rows.count(),6);
       await coverage.click();

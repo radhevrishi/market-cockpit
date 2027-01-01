@@ -7,19 +7,21 @@ import { compareTarget, type Citation, type PendingTarget } from '../delivery-ch
 import reviewed from '../reviewed-call-targets.json';
 import { US_BENCH_KEY_UPSERT, type BenchDoc } from '../server-bench-upsert';
 import { US_DELIVERY_VERSION, type UsDeliverySeries } from '../gu-us-quarters';
-import type { SkyFacts, PeriodSeries } from '../gu-skygold-facts';
+import type { SkyFacts } from '../gu-skygold-facts';
 import type { GbMarket, GbRecord } from './types';
 import { operatingHistory, reviewedLine, recordsDelivery, summarizeDelivery, usLines, type DeliveryFacts, type DeliveryLine, type GbDelivery } from './delivery';
 
 interface Table {headers:string[];rows:Record<string,(number|null)[]>}
-function series(table?:Table):PeriodSeries|null {
+export function datedSeries(table?:Table):DeliveryFacts['quarters'] {
   if(!Array.isArray(table?.headers)||!table?.rows)return null;
   const labels=table.headers.map(x=>typeof x==='string'?x.trim():'');
   const column=(re:RegExp)=>{
-    const data=Object.entries(table.rows).find(([key])=>re.test(key))?.[1];
+    const matches=Object.entries(table.rows).filter(([key])=>re.test(key));
+    const data=matches.length===1?matches[0][1]:null;
     return Array.isArray(data)&&data.length===labels.length?data:labels.map(()=>null);
   };
-  return {labels,sales:column(/^(sales|revenue)$/i),pat:column(/^net profit$/i),op:column(/^operating profit$/i)};
+  return {labels,sales:column(/^(sales|revenue)$/i),pat:column(/^net profit$/i),op:column(/^operating profit$/i),
+    eps:column(/^EPS in Rs$/i)};
 }
 interface StoredTable {ticker:string;scope:string;asof:string;a?:Table;q?:Table}
 async function indianTables(tickers:string[]) {
@@ -34,7 +36,7 @@ async function indianTables(tickers:string[]) {
     if(scope!=='consolidated'&&scope!=='standalone')continue;
     data.set(ticker,data.has(ticker)?null:{ticker,scope,market:'IN',source:'Screener.in',asOf:asof,fyEndMonth:3,
       url:'https://www.screener.in/company/'+encodeURIComponent(ticker)+(scope==='consolidated'?'/consolidated/':'/'),
-      years:series(a),quarters:series(q)});
+      years:datedSeries(a),quarters:datedSeries(q)});
   }
   return data;
 }

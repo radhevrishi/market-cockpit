@@ -14,7 +14,8 @@ import { displayGrowth } from '@/lib/guidance-board/growth-display';
 import { isNum } from '@/lib/guidance-board/normalise';
 import { scoreCells, SCORE_CSV, type ScoreMap } from '@/lib/guidance-board/scores';
 import { DecisionText, Num, PeerText } from './BoardScores';
-import {usePriceLevels,LevelControl,LevelMatch} from '@/components/SnapshotTrendFilter';
+import {useGuidanceLevels} from './GuidanceLevels';
+import {LevelMatch} from '@/components/SnapshotTrendFilter';
 import { useBoard } from './use-board';
 import { GuForensicChip, useGuForensic } from './GuForensic';
 import type { GbKind, GbPayload, GbRow } from '@/lib/guidance-board/types';
@@ -26,7 +27,7 @@ import styles from './GuBoard.module.css';
 export const sgn = (v:number|null|undefined,u='%',dp=1) => !isNum(v)?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(dp)+u;
 export const tone = (v:number|null|undefined) => !isNum(v)?R.faint:v>0?R.green:v<0?R.red:R.dim;
 export const day = (d:string) => new Date(d.slice(0,10)+'T00:00:00Z').toLocaleDateString('en-GB',{ day:'numeric', month:'short', timeZone:'UTC' });
-const KIND_TONE:Record<GbKind,string>={RAISE:R.green,CUT:R.red,MIXED:R.amber,REAFFIRM:R.grey,INITIATE:R.violet,UNSURE:R.amber};
+const KIND_TONE:Record<GbKind,string>={RAISE:R.green,CUT:R.red,MIXED:R.amber,REAFFIRM:R.grey,INITIATE:R.violet,CONTEXT:R.grey,UNSURE:R.amber};
 export const BEAT = { MORE: ['More than the beat', R.green], NO_BEAT: ['Raised without a beat', R.green], SAME: ['Beat passed on', R.dim], LESS: ['Less than the beat', R.amber] } as const;
 const SEEN='mc:gu-board-seen:v1', SAVED='mc:gu-board-screens:v1', COLS='mc:gu-board-columns:v1', PAGE=40;
 const tips:Partial<Record<Column,string>>={
@@ -111,7 +112,7 @@ function valueCell(col:Column,r:GbRow,scores:ScoreMap){
     case 'since':return sgn(a?.stalePrice?null:r.px?.returnSince);
     case 'warnings':return <span title={a?.risks?.join(' · ')}>{a?.risks?.length??'—'}</span>;
     case 'before':return c?.b?<>{targetText(c,true)}{c.priorSource?.d&&<small>Prior · {c.priorSource.d}</small>}</>:'—';
-    case 'after':return c?<b>{targetText(c)}</b>:<div className={styles.metric}>{r.also[0]??'—'}</div>;
+    case 'after':return r.k==='CONTEXT'?<div className={styles.metric}>{r.why}</div>:c?<b>{targetText(c)}</b>:<div className={styles.metric}>{r.also[0]??'—'}</div>;
     case 'revision':{
       const n=c?.pct?r.k==='UNSURE'?null:c.d:amountRevision(r);
       return <><b style={{color:tone(n)}}>{sgn(n,c?.pct?' pp':'%',2)}</b>
@@ -168,8 +169,14 @@ function Drawer({r,rows,all,onPick,close,scores,fx}:{r:GbRow;rows:GbRow[];all:Gb
 
 export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:ScoreMap;state:{reading:boolean;failed:boolean};onAllSizes:(on:boolean)=>void}){
   const {packs,rows:all,err,busy,read}=useBoard();
-  const [view,setView]=useState(startView),{f,by,asc,visible}=view;
+  const [baseView,setView]=useState(startView);
+  const levels=useGuidanceLevels();
+  const view=useMemo(()=>({...baseView,f:{...baseView.f,levels:levels.active}}),[baseView,levels.active]);
+  const {f,by,asc,visible}=view;
+
   const [cur,setCur]=useState(-1), [page,setPage]=useState(0), [open,setOpen]=useState<string|null>(null);
+  const [previousLevel,setPreviousLevel]=useState(levels.active);
+  if(previousLevel!==levels.active){setPreviousLevel(levels.active);setPage(0);setCur(-1);setOpen(null);}
   const [seenAt,setSeenAt]=useState<string|null>(null), [watch,setWatch]=useState(new Set<string>());
   const [saved,setSaved]=useState<Saved[]>([]), [name,setName]=useState(''), [panel,setPanel]=useState<'screens'|'columns'|null>(null);
   const [expanded,expand]=useState(false);
@@ -205,10 +212,14 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
   useEffect(()=>{onAllSizes(f.cap==='ALL');},[f.cap,onAllSizes]);
 
   const set=(v:BoardView)=>{
+    const enabled=v.f.levels??levels.active;
+    v={...v,f:{...v.f,levels:enabled}};
+    if(enabled!==levels.active)levels.setEnabled(enabled);
     setView(v);setPage(0);setCur(-1);setNotice('');setFallback('');
     scroller.current?.scrollTo(0,0);
     try{
       const u=new URL(location.href),p=new URLSearchParams(boardQuery(v));
+      if(u.searchParams.has('view'))p.set('view','upgrades');
       if(u.searchParams.get('ws')==='all')p.set('ws','all');
       u.search=p.toString();
       window.history.replaceState(window.history.state,'',u.toString());
@@ -236,7 +247,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
     catch{setFallback(url);setNotice('Copy the link below. Personal filters use the viewer’s lists.');}
   };
   const sectors=useMemo(()=>Array.from(new Set(all.filter(r=>f.market==='ALL'||r.m===f.market).map(r=>r.sec).filter((s):s is string=>!!s))).sort(),[all,f.market]);
-  const levels=usePriceLevels(!!f.levels,f.market);
+
   const eligible=useMemo(()=>levels.active?all.filter(r=>levels.pass(r.m,r.t)):all,[all,levels]);
   const scope=useMemo(()=>filterRows(eligible,{...f,kind:'ALL',evidence:undefined},{held:heldSet,watch,seenAt,now,danger}),[eligible,f,heldSet,watch,seenAt,now,danger]);
   const coverage=useMemo(()=>boardCoverage(scope),[scope]);
@@ -248,9 +259,11 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
     const scores=matches.map(upgradeScore).filter(isNum);
     return scores.length?Math.max(...scores):null;
   },[f,eligible,scope,heldSet,watch,seenAt,now,danger]);
-  const lookup={...GB_DEFAULT,market:f.market,days:f.days,kind:'ALL' as const,q:f.q};
+  const lookup={...GB_DEFAULT,levels:false,market:f.market,days:f.days,kind:'ALL' as const,q:f.q};
   const emptySearch=rows.length===0&&!!f.q.trim();
   const hidden=emptySearch?filterRows(all,lookup,{held:heldSet,watch,seenAt,now,danger}).length:0;
+  const searched=levels.active&&f.q.trim()?all.filter(r=>(f.market==='ALL'||r.m===f.market)&&r.t===f.q.trim().toUpperCase())
+    .filter((r,i,list)=>i===list.findIndex(x=>x.m===r.m)):[];
   const pages=Math.max(1,Math.ceil(rows.length/PAGE)),at=Math.min(page,pages-1),offset=at*PAGE;
   const shown=rows.slice(offset,offset+PAGE),selected=open?all.find(r=>recordKey(r)===open):undefined;
   const go=(next:number)=>{
@@ -289,6 +302,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
         <button type="button" className={styles.link} onClick={()=>filter({min:0})}>Clear score filter</button>
       </>}
     </div>}
+    {levels.active&&!levels.loading&&<div style={{fontSize:12,color:R.dim}}>{eligible.filter(r=>f.market==='ALL'||r.m===f.market).length} of {all.filter(r=>f.market==='ALL'||r.m===f.market).length} disclosures pass the price filter before list filters. <button type="button" className={styles.link} onClick={()=>levels.setEnabled(false)}>Include all price levels</button></div>}
     <dl className={styles.stats} aria-label="Active upgrade statistics">
       <div><dt>Active upgrades</dt><dd>{summary.total}</dd><small>{summary.companies} {summary.companies===1?'company':'companies'}</small></div>
       <div><dt>Last 7 days</dt><dd>{summary.recent}</dd><small>By announcement</small></div>
@@ -308,7 +322,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       <input type="search" aria-label="Search company" maxLength={120} className={styles.control} placeholder="Company or ticker" value={f.q} onChange={e=>filter({q:e.target.value})}/>
       <button type="button" className={styles.mobile} aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Hide filters':'Filters'}{f.screens.length?' · '+f.screens.length:''}</button>
     </div>
-      <LevelControl levels={levels} toggle={()=>filter({levels:f.levels?undefined:true})}/>
+
     <div className={styles.filters+' gu-noprint'} data-open={expanded}>
     <div className={styles.tools}>
       <select aria-label="Market" className={styles.control} value={f.market} onChange={e=>filter({market:e.target.value as GbFilter['market'],sector:''})}>
@@ -387,9 +401,13 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       'Revision compares midpoints. Guided growth shows annual targets or year-over-year rates. CC means constant currency. ≈ means approximate. Rate changes use pp and margin moves use bp.'}
       {' '}— means unavailable. <span className={styles.desktop}>J / K to move · Enter for research</span>
     </p>
-    {emptySearch&&f.market!=='US'&&<GbFilings query={f.q} emptySearch/>}
+    {searched.map(r=><div key={r.m} role="status" style={{fontSize:13,overflowWrap:'anywhere'}}>
+      <strong>{r.t} · {r.m}</strong> · {levels.explain(r.m,r.t)}
+      {!levels.loading&&!levels.pass(r.m,r.t)&&<> · Hidden by price filter. <button className={styles.link} type="button" onClick={()=>levels.setEnabled(false)}>Show without price filter</button></>}
+    </div>)}
+    {emptySearch&&f.market!=='US'&&<GbFilings levels={levels} query={f.q} emptySearch/>}
     {!shown.length?<div className={styles.empty}>
-      {hidden>0?<>{hidden} {hidden===1?'record matches':'records match'} the search before list filters.{' '}
+      {hidden>0?<>{hidden} {hidden===1?'record matches':'records match'} the search before list and price filters.{' '}
         <button type="button" className={styles.link} onClick={()=>set({...view,f:lookup})}>Search all guidance in this market and period</button>
       </>:levels.loading?'Checking closing prices…':levels.failed.length?'Some price levels are unavailable. Retry or clear this option.':busy?'Checking remaining markets…':f.watch&&!watch.size?'No site or chart watchlist found on this device.':!all.length?'No disclosures found in the current snapshot.':'No guidance matches this combination.'}
       {' '}<button type="button" className={styles.link} onClick={()=>set({...startView,visible})}>Clear filters</button>
@@ -400,7 +418,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
       <tbody>{shown.map((r,i)=>{
         const c=r.ch[r.head],cap=eurText(eurM(r,fx)),why=scoreGap(r);
         const line=f.rate?rateMatch(r,f.rate):undefined;
-        const metric=c?[c.name,c.per].filter(Boolean).join(' · '):'';
+        const metric=r.audit?.category??(c?[c.name,c.per].filter(Boolean).join(' · '):'');
         return <tr key={recordKey(r)} data-i={i} tabIndex={0} data-current={cur===i} aria-haspopup="dialog"
           onFocus={()=>setCur(i)} onClick={()=>{setCur(i);setOpen(recordKey(r));}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();setOpen(recordKey(r));}}}>
           <td title={[r.n,r.sec,cap,r.research?.risks?.[0]].filter(Boolean).join(' · ')}>
@@ -415,7 +433,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
             {why&&<small className={styles.reason}>{why}</small>}
             {!sourceLink(r)?<small className={styles.reason}>No source link</small>:r.src.primary===false?<small className={styles.reason}>Primary source unconfirmed</small>:null}
             {f.evidence==='partial'&&<small className={styles.reason}>No pre-event index comparison</small>}
-            {r.k!=='INITIATE'&&!r.px&&<small className={styles.reason}>No price history</small>}
+            {r.k!=='INITIATE'&&r.k!=='CONTEXT'&&!r.px&&<small className={styles.reason}>No price history</small>}
             {heldSet.has(keyOf(r))&&<span className={styles.marker}>Held · </span>}
             <GuForensicChip f={forensic(r.m,r.t)}/>
           </td>
@@ -429,7 +447,7 @@ export function GuBoard({held,scores,state,onAllSizes}:{held:string[];scores:Sco
         <button type="button" disabled={at+1>=pages} onClick={()=>go(at+1)}>Next page</button></div>
     </div>}
     {selected&&<Drawer r={selected} all={all} rows={rows} scores={scores} fx={fx} onPick={setOpen} close={()=>setOpen(null)}/>}
-    {!emptySearch&&f.market!=='US'&&<GbFilings query={f.q}/>}
+    {!emptySearch&&f.market!=='US'&&<GbFilings levels={levels} query={f.q}/>}
     <GuBoardStudy packs={f.market==='ALL'?packs:packs.filter(p=>p.market===f.market)} onSector={(m,s)=>set({...view,f:{...GB_DEFAULT,market:m,sector:s,kind:'ALL'}})}/>
   </section>;
 }

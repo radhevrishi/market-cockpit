@@ -66,6 +66,14 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
   const h=r.delivery?.history;
   const peak=h&&Math.max(...h.rows.map(x=>x.rev));
   const validLink=sourceLink(r),prior=priorLink(c),reason=scoreGap(r)??a.reason;
+  if(r.k==='CONTEXT')return <section style={{fontSize:14,lineHeight:1.55,overflowWrap:'anywhere'}}>
+    <strong>{r.audit?.category??r.review?.[0]??'Reviewed context'}</strong>
+    <p>{r.why}</p>
+    {r.text?.map((t,i)=><blockquote key={i} style={{paddingLeft:12,borderLeft:'2px solid '+R.border,margin:'10px 0'}}>{t}</blockquote>)}
+    {validLink&&<a style={{color:R.cyan}} href={validLink} target="_blank" rel="noreferrer">{r.src.n} ↗</a>}
+    {r.audit&&<div style={small}>Public date {r.d} · Filed {r.audit.filed} · <a href={r.audit.original} target="_blank" rel="noreferrer">Original index entry {r.audit.indexed} ↗</a></div>}
+    <div style={small}>No comparable revision scored.{r.src.primary===false?' Primary filing could not be verified directly.':''}</div>
+  </section>;
   return <div style={{fontSize:13,lineHeight:1.55,display:'grid',gap:18,overflowWrap:'anywhere'}}>
     <section>
       <div style={{...small,display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>

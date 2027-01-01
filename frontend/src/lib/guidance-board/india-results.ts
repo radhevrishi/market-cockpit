@@ -1,6 +1,8 @@
 // Operating context at the announcement date. These fields are intentionally
 // outside the event score, analyst surprise, and promise-delivery paths.
 import { fiscalQuarterEnd, resolveFyYear } from '../calendar-dates';
+import { RP_RESULT_KEY, type RpRecord } from '../india-results-pdf';
+import { cachedStatement, reviewedStatement } from './india-statements';
 import type { BookRow } from '../results-book';
 import type { GbDelivery } from './delivery';
 import { headIndex } from './score';
@@ -14,7 +16,7 @@ export interface IndiaResult {
   /** YoY percentages for the reported quarter. Sales is income for lenders. */
   sales:number|null; pat:number|null; eps:number|null;
   margin:number|null; marginPp:number|null;
-  salesCr:number|null; patCr:number|null;
+  salesCr:number|null; patCr:number|null; priorPatCr?:number|null; epsRs?:number|null; marginSource?:string;
   previousSalesYoy:number|null; previousSource?:string; note?:string;
 }
 
@@ -64,6 +66,12 @@ function corroborates(row:BookRow,end:string,h:History|undefined,today:string) {
   return !num(row.sg)||Math.abs(round((row.reportedSales/row.priorSales-1)*100)-row.sg)<0.11;
 }
 
+function measureNote(basis?:string){
+  if(basis==='CONSTANT_CURRENCY')return 'Guidance uses constant currency. The reported figures use rupees.';
+  else if(basis==='ORGANIC'||basis==='NON_GAAP')return 'The guidance uses a different measure from reported results.';
+  return undefined;
+}
+
 function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaResult|undefined {
   if(row.precisionExcluded||(row.d&&(!day(row.d)||row.d>today))||!day(row.fd)||row.fd>record.d||Date.parse(record.d)-Date.parse(row.fd)>90*DAY)return;
   const change=record.ch[headIndex(record.ch,record.k!=='CUT')];
@@ -105,11 +113,13 @@ function read(record:GbRecord,row:BookRow,today:string,history?:History):IndiaRe
   if(row.cadence==='unverified'&&!precision)
     notes.push('Quarterly sales agree with both dated columns in the company history.');
   if(basis==='unverified')notes.push('Reporting basis unverified. Read the filing before comparing.');
-  if(change.basis==='CONSTANT_CURRENCY')notes.push('Guidance uses constant currency. The reported figures use rupees.');
-  else if(change.basis==='ORGANIC'||change.basis==='NON_GAAP')notes.push('The guidance uses a different measure from reported results.');
+  const caveat=measureNote(change.basis);
+  if(caveat)notes.push(caveat);
   // Precision filings store INR lakh. Book amounts are already INR crore.
   result.salesCr=precision?precision.sales.current/100:value(row.reportedSales);
   result.patCr=precision?precision.pat.current/100:value(row.reportedPat);
+  result.priorPatCr=precision?precision.pat.prior/100:value(row.priorPat);
+  result.epsRs=value(row.reportedEps);
   result.sales=precision?precision.sales.yoy:num(row.priorSales)&&row.priorSales<=0?null:value(row.sg);
   result.pat=precision?precision.pat.yoy:num(row.priorPat)&&row.priorPat<=0?null:value(row.pg);
   result.eps=value(row.eg);
@@ -163,8 +173,44 @@ export function matchIndiaResults(records:readonly GbRecord[],rows:readonly Book
     const exact=scope&&scope!=='unspecified'?matches.filter(x=>x?.basis===scope):[];
     const accepted=exact.length?exact:matches;
     const first=accepted[0];
-    if(first&&(accepted.length===1||accepted.every(x=>JSON.stringify(x)===JSON.stringify(first))))found.set(r.id,first);
+    if(!first||!accepted.every(x=>JSON.stringify(x)===JSON.stringify(first)))continue;
+    const reviewed=(scope==='standalone'||scope==='consolidated')&&scope!==first.basis
+      ?reviewedStatement(symbol(r.t),scope,first.filed,first.period,first.end):undefined;
+    if(reviewed){
+      const caveat=measureNote(r.ch[headIndex(r.ch,r.k!=='CUT')].basis);
+      if(caveat)reviewed.note=[reviewed.note,caveat].join(' ');
+    }
+    found.set(r.id,reviewed??first);
   }
+  return found;
+}
+
+// One read for direct PDF conflicts only. No queueing, extraction or model calls.
+export async function resolveIndiaStatements(records:readonly GbRecord[],found:Map<string,IndiaResult>,
+  fetchSaved:(keys:string[])=>Promise<(RpRecord|null)[]>){
+  const pending=new Map<string,((pdf:RpRecord)=>void)[]>();
+  for(const r of records){
+    const base=found.get(r.id);
+    if(!base||r.m!=='IN'||base.sourceKind!=='Filing'||!base.period.startsWith('Q'))continue;
+    const change=r.ch[headIndex(r.ch,r.k!=='CUT')],scope=change?.scope;
+    if((scope!=='standalone'&&scope!=='consolidated')||scope===base.basis)continue;
+    const t=symbol(r.t),key=RP_RESULT_KEY(t,base.end);
+    const list=pending.get(key)??[];
+    list.push(pdf=>{
+      const x=cachedStatement(t,scope,base,pdf);
+      if(!x)return;
+      const caveat=measureNote(change.basis);
+      if(caveat)x.note=[x.note,caveat].join(' ');
+      found.set(r.id,x);
+    });
+    pending.set(key,list);
+  }
+  if(!pending.size)return found;
+  const keys=[...pending.keys()];
+  const rows=await fetchSaved(keys).catch(()=>[]);
+  if(rows.length===keys.length)rows.forEach((pdf,i)=>{
+    if(pdf)pending.get(keys[i])?.forEach(apply=>apply(pdf));
+  });
   return found;
 }
 
@@ -175,5 +221,6 @@ export async function readIndiaResults(records:readonly GbRecord[],today:string,
   const {restoreSavedBook}=await import('../results-book-server');
   const book=await restoreSavedBook('IN').catch(()=>null);
   if(book?.market!=='IN'||!Array.isArray(book.rows))return new Map();
-  return matchIndiaResults(records,book.rows,today,deliveries);
+  const found=matchIndiaResults(records,book.rows,today,deliveries);
+  return resolveIndiaStatements(records,found,async keys=>(await import('../kv')).kvMGet<RpRecord>(keys));
 }

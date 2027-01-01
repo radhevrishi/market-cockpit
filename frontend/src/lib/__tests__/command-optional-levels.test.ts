@@ -24,5 +24,7 @@ test('shared Guidance views round-trip the price filter and keep old links uncha
  assert.ok(!a.f.levels);assert.ok(!boardQuery(a).includes('levels'));
  const b={...a,f:{...a.f,levels:true}};
  assert.deepEqual(parseBoard(new URLSearchParams(boardQuery(b))),b);
- assert.equal(parseBoard(new URLSearchParams('levels=false')).f.levels,undefined);
+ const off={...a,f:{...a.f,levels:false}};
+ assert.deepEqual(parseBoard(new URLSearchParams(boardQuery(off))),off);
+ assert.equal(parseBoard(new URLSearchParams('levels=mistyped')).f.levels,undefined);
 });

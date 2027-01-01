@@ -31,7 +31,7 @@ export type DeliveryLine = {
 export interface DeliveryFacts {
   market:GbMarket; ticker:string; asOf:string; source:string; url:string|null;
   scope:'consolidated'|'standalone'; fyEndMonth:number;
-  years:PeriodSeries|null; quarters:PeriodSeries|null;
+  years:PeriodSeries|null; quarters:(PeriodSeries & {eps?:(number|null)[]})|null;
 }
 const finite=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
 const iso=(s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -340,7 +340,11 @@ export function operatingHistory(f:DeliveryFacts,today:string) {
     if(m<0||parts.length!==2||!/^20\d\d$/.test(parts[1])||s.labels.indexOf(label)!==s.labels.lastIndexOf(label))return [];
     const end=Date.UTC(Number(parts[1]),m+1,0);
     if(end>=Date.parse(f.asOf)||Date.parse(today)-end>1096*DAY||!finite(rev)||rev<=0)return [];
-    return [{label,end,rev,margin:finite(op)?Math.round(1000*op/rev)/10:null}];
+    // Only the Indian quarterly table carries EPS in rupees. Keep its
+    // reported PAT and EPS side by side, including negative values.
+    const earnings=f.market==='IN'&&s.eps?.length===s.labels.length&&s.pat?.length===s.labels.length
+      &&finite(s.eps[i])&&finite(s.pat[i])?{eps:s.eps[i],pat:s.pat[i]}:{};
+    return [{label,end,rev,margin:finite(op)?Math.round(1000*op/rev)/10:null,...earnings}];
   }).sort((a,b)=>a.end-b.end).slice(-8);
   if(rows.length>=2)return {scope:f.scope,source:f.source,url:link(f.url)?f.url:null,asOf:f.asOf,rows};
   return undefined;

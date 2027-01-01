@@ -8,7 +8,8 @@ import type { GgCompany } from '@/lib/growth-guidance-types';
 import type { GuUniverseRecord } from '@/lib/guidance-universe-types';
 import { R, box } from './gu-tokens';
 import { btn } from './GuBits';
-import { GuGroupList, GuHighGrowthList } from './GuHighGrowthList';
+import { useGuidanceLevels } from './GuidanceLevels';
+import { GuGroupList, GuHighGrowthList, priceEligible, trendListState } from './GuHighGrowthList';
 import { ageText } from '@/lib/gu-client-cache';
 import { universeStatusLine, useGuUniverse, type GuUniverseExt } from './useGuUniverse';
 import { useHeldKeys, withoutHeld } from '@/lib/gu-held-store';
@@ -16,7 +17,7 @@ import { quarantineCounts } from '@/lib/gu-quarantine';
 import { GuFold, GuPanel, pillStyle } from './GuPanel';
 import { GuAtAGlance } from './GuAtAGlance';
 import { SCOPE_NOTE, scopedTitle } from '@/lib/guidance-semantics';
-import { SECTIONS, SECTION_ACTIVE, cohortTotal, freshnessLines, highestActiveFinal, rowCohortLine, sectionRows } from './gu-ui';
+import { COHORT_ORDER, SECTIONS, SECTION_ACTIVE, cohortTotal, freshnessLines, highestActiveFinal, rowCohortLine, sectionRows } from './gu-ui';
 
 type Mk = 'IN' | 'US' | 'ALL';
 const TOGGLE: Array<[Mk, string]> = [['ALL', 'All markets'], ['IN', 'India'], ['US', 'USA']];
@@ -29,6 +30,7 @@ export function recordFinder(data: GuUniverseExt | null): (entityKey: string) =>
 }
 
 export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void }) {
+  const levels=useGuidanceLevels();
   const [mk, setMk] = useState<Mk>('ALL');
   const uh = useGuUniverse({ market: 'ALL', view: 'active' });
   const { data, state, retry, error } = uh;
@@ -36,7 +38,16 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
   const heldKeys = useHeldKeys();   // zzz1116 (G04): the Focus list's held-back growths leave these rankings too
   const groups = useMemo(() => withoutHeld(data?.summary?.highGrowthGroups, heldKeys), [data, heldKeys]);
   const hasGroups = !!groups && !!groups.cohorts;
-  const legacy = useMemo(() => (data && !hasGroups ? buildHighGrowth(data, mk) : null), [data, mk, hasGroups]);
+  const eligible = useMemo(() => (data?.records||[]).filter(r =>
+    (mk==='ALL'||r.record?.market===mk)&&priceEligible(levels,r.record?.market,r.record?.ticker)), [data,mk,levels]);
+  const legacy = useMemo(() => {
+    if(!data||hasGroups)return null;
+    const view=buildHighGrowth(data,mk);
+    if(!levels.active)return view;
+    const rows=view.rows.filter(r=>priceEligible(levels,r.market,r.rec?.record.ticker));
+    return {...view,rows,activeInMarket:eligible.length};
+  }, [data, mk, hasGroups,levels,eligible]);
+  const priceState=trendListState(levels,mk);
   const lines = legacy ? highGrowthLines(legacy, mk, data?.summary?.threshold ?? 30) : [];
   const quiet = legacy ? unlistedActiveLine(legacy) : null;
   const find = useMemo(() => recordFinder(data), [data]);
@@ -57,7 +68,10 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
       {data && (
         <>
           {/* zzz880 — the plain summary first; the technical checks are folded below it */}
-          <GuAtAGlance data={data} threshold={thr} />
+          {levels.active ? <div role="status" style={{fontSize:13,color:R.dim}}>
+            {priceState || <><b style={{color:R.text}}>{eligible.length}</b> active guidance records pass the price filter · {eligible.filter(r=>r.record.market==='IN').length} India · {eligible.filter(r=>r.record.market==='US').length} USA</>}
+            <details><summary style={{cursor:'pointer'}}>Full market coverage before filters</summary><GuAtAGlance data={data} threshold={thr} /></details>
+          </div> : <GuAtAGlance data={data} threshold={thr} />}
           {(data.invariantViolations?.length ?? 0) > 0 && (() => {
             // zzz1116 (G04) — counted three ways from the same snapshot; the points really are out of every ranking now
             const q = quarantineCounts(data.invariantViolations);
@@ -69,14 +83,18 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
             <>
               {hasGroups ? SECTIONS.filter((sec) => sec.key === 'active').map((sec) => {
                 const rows = sectionRows(groups, sec.key, mk);
+                if(levels.active)for(const key of COHORT_ORDER)rows[key]=rows[key].filter(r=>{
+                  const rec=find(r.entityKey)?.record;
+                  return priceEligible(levels,r.market,r.ticker||(rec?.market===r.market?rec.ticker:null));
+                });
                 const total = cohortTotal(rows);
                 // zzz854: the Active heading carries its threshold and the backend equation, so 'Active N' vs 'Highest active M' is explained
-                const ha = sec.key === 'active' && mk === 'ALL' ? highestActiveFinal(groups, data.countEquations?.active?.value ?? null, thr) : null;   // zzz1130 (R3)
+                const ha = !levels.active && sec.key === 'active' && mk === 'ALL' ? highestActiveFinal(groups, data.countEquations?.active?.value ?? null, thr) : null;   // zzz1130 (R3)
                 // zzz859: each list folds; the ranked lists open when they have rows, claims awaiting verification stay closed
                 const accent = SECTION_ACCENT[sec.key] || R.cyan;
                 return (
                   <div key={sec.key} role="group" aria-label={sec.title}>
-                  <GuFold title={scopedTitle(ha ? ha.title.replace(/\s*\(\d+\)\s*$/, '') : sec.title.replace(/\s*\(\d+\)\s*$/, ''), mk)} count={total} accent={accent} defaultOpen={sec.key === 'active' && total > 0}>
+                  <GuFold title={scopedTitle(ha ? ha.title.replace(/\s*\(\d+\)\s*$/, '') : sec.title.replace(/\s*\(\d+\)\s*$/, ''), mk)} count={total} accent={accent} defaultOpen={sec.key === 'active' && (levels.active||total > 0)}>
                     {ha?.note && <div data-gu-highest-note style={{ fontSize: 12, color: R.dim }}>{ha.note}</div>}
                     {ha && groups && groups.counts.rows !== total && <div style={{ fontSize: 12, color: R.amber }}>{total} rows are in this list; the count above says {groups.counts.rows}.</div>}
                     <div style={{ fontSize: 12, color: R.dim }}>{sec.hint}</div>
@@ -85,8 +103,8 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
                         {rowCohortLine(rows)}
                       </div>
                     )}
-                    <GuGroupList cohorts={rows} showMarket={mk === 'ALL'} findRecord={find} onFull={onFull}
-                      emptyText={`No active guidance of ${thr}% or more for ${scopeWord} in the current data.`} />
+                    <GuGroupList levels={levels} cohorts={rows} showMarket={mk === 'ALL'} findRecord={find} onFull={onFull}
+                      emptyText={priceState || (levels.active?'No high-growth guidance matches the current filters.':`No active guidance of ${thr}% or more for ${scopeWord} in the current data.`)} />
                   </GuFold>
                   </div>
                 );
@@ -98,7 +116,7 @@ export function GuUniverseSummary({ onFull }: { onFull?: (c: GgCompany) => void 
                     ))}
                   </div>
                   <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.text }}>{SECTION_ACTIVE}</div>
-                  <GuHighGrowthList rows={legacy.rows} showMarket={mk === 'ALL'} onFull={onFull} emptyText={`No active guidance of 30% or more for ${scopeWord} in the current data.`} />
+                  <GuHighGrowthList levels={levels} rows={legacy.rows} showMarket={mk === 'ALL'} onFull={onFull} emptyText={priceState || (levels.active?'No high-growth guidance matches the current filters.':`No active guidance of 30% or more for ${scopeWord} in the current data.`)} />
                   {quiet && <div style={{ fontSize: 12, color: R.dim }}>{quiet}</div>}
                 </>
               )}

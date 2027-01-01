@@ -1,4 +1,5 @@
 'use client';
+import { useGuidanceLevels } from '@/components/guidance-upgrades/GuidanceLevels';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Activity, Filter, ChevronDown, ChevronUp } from 'lucide-react';
@@ -177,7 +178,7 @@ export default function EarningsGuidancePage() {
   const isCb = useCallback((sym: string) => convictionSet.has((sym || '').toUpperCase().replace(/\.NS$|\.BO$/i, '')), [convictionSet]);
 
   const fetchData = useCallback(async (isPolling = false) => {
-    if (!isPolling) { setLoading(true); setError(''); }
+    if (!isPolling) { setLoading(true); setError(''); setPollCount(0); setPollStopped(false); }
     try {
       // Fetch portfolio + watchlist symbols (cache them for polling)
       let symbols = symbolsRef.current;
@@ -230,34 +231,36 @@ export default function EarningsGuidancePage() {
   }, []);
 
   // Initial fetch
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { const task=setTimeout(()=>void fetchData(),0); return ()=>clearTimeout(task); }, [fetchData]);
 
   // Auto-poll every 20s when computing, up to MAX_POLLS attempts (~5 min)
   useEffect(() => {
-    if (!computing || pollStopped) { if (!computing) { setPollCount(0); setPollStopped(false); } return; }
-    if (pollCount >= MAX_POLLS) {
-      setComputing(false);
-      setPollStopped(true);
-      return;
-    }
+    if (!computing || pollStopped) return;
+    let cancelled=false;
     const timer = setTimeout(async () => {
-      setPollCount(p => p + 1);
       await fetchData(true);
+      if(cancelled)return;
+      if(pollCount+1>=MAX_POLLS){
+        setComputing(false);
+        setPollStopped(true);
+      }else setPollCount(p=>p+1);
     }, 20000);
-    return () => clearTimeout(timer);
+    return () => {cancelled=true;clearTimeout(timer);};
   }, [computing, pollCount, pollStopped, fetchData]);
 
+  const levels=useGuidanceLevels();
+  const eligible=useMemo(()=>(data?.events||[]).filter(e=>levels.pass('IN',e.symbol.replace(/\.(?:NS|BO)$/i,''))),[data,levels]);
   // Filtered events
   const filteredEvents = useMemo(() => {
     if (!data?.events) return [];
-    let events = data.events;
+    let events = eligible;
     if (filterMode === 'POSITIVE') events = events.filter(e => e.sentimentScore > 50);
     else if (filterMode === 'NEGATIVE') events = events.filter(e => e.sentimentScore < 40);
     else if (filterMode === 'NEUTRAL') events = events.filter(e => e.sentimentScore >= 40 && e.sentimentScore <= 50);
     if (showOpLeverage) events = events.filter(e => e.operatingLeverage);
     if (showCapexHeavy) events = events.filter(e => e.guidanceCapex !== null && e.guidanceCapex > 0);
     return events;
-  }, [data, filterMode, showOpLeverage, showCapexHeavy]);
+  }, [data, eligible, filterMode, showOpLeverage, showCapexHeavy]);
 
   // Group by date for timeline view
   const timelineGroups = useMemo(() => {
@@ -270,7 +273,11 @@ export default function EarningsGuidancePage() {
     return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filteredEvents]);
 
-  const summary = data?.summary || { total: 0, positive: 0, negative: 0, neutral: 0, operatingLeverage: 0, capexHeavy: 0 };
+  const summary = levels.active ? {
+    total:eligible.length,positive:eligible.filter(e=>e.sentimentScore>50).length,
+    negative:eligible.filter(e=>e.sentimentScore<40).length,neutral:eligible.filter(e=>e.sentimentScore>=40&&e.sentimentScore<=50).length,
+    operatingLeverage:eligible.filter(e=>e.operatingLeverage).length,capexHeavy:eligible.filter(e=>(e.guidanceCapex??0)>0).length,
+  } : data?.summary || { total: 0, positive: 0, negative: 0, neutral: 0, operatingLeverage: 0, capexHeavy: 0 };
 
   return (
     <div style={{ padding: '24px', minHeight: '100vh', backgroundColor: BG, color: TEXT }}>
@@ -297,7 +304,7 @@ export default function EarningsGuidancePage() {
       </div>
 
       {/* Summary Panel */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '12px', marginBottom: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(115px,1fr))', gap: '12px', marginBottom: '20px' }}>
         {[
           { label: 'Total Events', value: summary.total, color: TEXT },
           { label: 'Positive', value: summary.positive, color: GREEN },
@@ -479,7 +486,7 @@ export default function EarningsGuidancePage() {
       {/* Count */}
       {!loading && filteredEvents.length > 0 && (
         <div style={{ textAlign: 'center', padding: '16px', color: TEXT_DIM, fontSize: '12px' }}>
-          Showing {filteredEvents.length} of {data?.events?.length || 0} events · Updated: {data?.updatedAt ? new Date(data.updatedAt).toLocaleString() : '-'}
+          Showing {filteredEvents.length} of {eligible.length} events · Updated: {data?.updatedAt ? new Date(data.updatedAt).toLocaleString() : '-'}
         </div>
       )}
 

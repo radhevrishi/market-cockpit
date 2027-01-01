@@ -12,13 +12,13 @@ function Result({r}:{r:GbRow}){
   if(!q)return null;
   const figures=[
     {label:q.financial?'Income':'Sales',v:q.salesCr==null?null:money(q.salesCr),change:q.sales},
-    {label:'PAT',v:q.patCr==null?null:money(q.patCr),change:q.pat},
-    {label:'EPS growth',v:q.eps==null?null:signed(q.eps)+' YoY',change:null},
+    {label:'PAT',v:q.patCr==null?null:money(q.patCr)+(q.priorPatCr!=null&&q.priorPatCr<0&&q.patCr>0?' vs '+money(q.priorPatCr)+' last year':''),change:q.pat},
+    {label:'Basic EPS',v:q.epsRs==null?null:'₹'+q.epsRs.toFixed(2),change:q.eps},
     {label:'Operating margin',v:q.margin==null?null:q.margin+'%',change:q.marginPp,unit:' pp'},
   ].filter(x=>x.v!=null||x.change!=null);
   return <section aria-label="Reported operating results">
     <strong style={{fontSize:15}}>{q.period} results · {q.basis}</strong>
-    <div style={fine}>Filed {q.filed} · <a style={link} href={q.source} target="_blank" rel="noreferrer">{q.sourceKind} ↗</a></div>
+    <div style={fine}>Filed {q.filed} · <a style={link} href={q.source} target="_blank" rel="noreferrer">{q.sourceKind} ↗</a>{q.marginSource&&<> · <a style={link} href={q.marginSource} target="_blank" rel="noreferrer">Operating margin ↗</a></>}</div>
     {!!figures.length&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(126px,100%),1fr))',gap:8,marginTop:8}}>
       {figures.map(x=><div key={x.label} style={{padding:'5px 0',borderTop:'1px solid '+R.border}}>
         <div style={fine}>{x.label}</div>
