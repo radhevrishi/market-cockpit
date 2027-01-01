@@ -124,6 +124,27 @@ async function run(){
      console.log(market,mode,'passed');
      await p.close();
    }
+   // Production regression: the prior snapshot had an EMA for MEHTAHITEC.
+   // The next one did not. The dated result must still be readable.
+   const missing=await browser.newPage({viewport:{width:390,height:844}});
+   await missing.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
+   await missing.goto('http://localhost/watchlists?tab=conviction&d=2026-11-11');
+   await missing.addScriptTag({content:bundle.outputFiles[0].text});
+   await missing.evaluate(()=>{window.excluded='X60'; window.mount('IN','conviction')});
+   await missing.locator('#rb-X60 [data-g="MIXED"]:visible').waitFor({timeout:8000});
+   await missing.getByText('X60 · Outside list · 200 EMA unavailable').waitFor();
+   await missing.locator('.rb-bars button').first().click();
+   await missing.locator('#rb-X60').waitFor({state:'detached'});
+   await missing.locator('.rb-bars button').last().click();
+   await missing.locator('#rb-X60').waitFor();
+   await missing.getByText('Apply list filters',{exact:true}).click();
+   assert.equal(await missing.locator('#rb-X60').count(),0);
+   await missing.getByText('See the companies').click();
+   await missing.locator('#rb-X60').waitFor();
+   await missing.getByText('Clear date',{exact:true}).click();
+   assert.equal(await missing.locator('#rb-X60').count(),0);
+   await missing.close();
+   console.log('Missing EMA: dated filing labelled, hidden on return to ranking');
    const link=await browser.newPage({viewport:{width:390,height:844}});
    await link.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main/>'}));
    await link.goto('http://localhost/earnings-opportunities?ticker=X60&d=2026-11-11');
