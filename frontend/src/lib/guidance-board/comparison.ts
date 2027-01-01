@@ -70,8 +70,23 @@ function transaction(s:string) {
   return inc&&ex?'mixed':inc?'inclusive':ex?'excluding':'';
 }
 const physicalUnit=(s:string)=>s.match(/\b(?:GWh?|MWh?)\b/i)?.[0].toUpperCase().replace(/H$/,'h');
+// Distinguish the level from a spread over peers. In particular a bank
+// targeting growth above the industry has not stated an absolute growth rate.
+export function sectorMeasure(text:string):string|undefined {
+  const relative=/\b(?:above|over|ahead of|higher than|faster than|versus|vs\.?)\s+(?:the\s+)?(?:industry|sector)\b/i.test(text);
+  if(relative&&/\b(?:credit|loan|advances?) growth\b/i.test(text))return 'Credit growth above industry';
+  if(/\b(?:cost[- ]to[- ]income|CIR)\b/i.test(text))return 'Cost-to-income ratio';
+  if(/\b(?:CoR|combined ratio) advantage\b/i.test(text))return 'Combined ratio advantage';
+  if(/\blarge[- ]cat(?:astrophe)? loss share\b/i.test(text))return 'Large catastrophe loss share';
+  if(/\b(?:RoE|return on equity)\b/i.test(text))return 'Return on equity';
+  return undefined;
+}
 function specialMetric(p:Point) {
   const text=evidence(p);
+  if(p.metric==='OTHER'){
+    const specific=sectorMeasure(p.raw??'')||sectorMeasure(text);
+    if(specific)return specific;
+  }
   const sector=industry(p);
   if(sector)return sector;
   if (p.metric==='OP_MARGIN'){
@@ -228,6 +243,9 @@ export function adjacentGrowthRange(p:Point,read:Range):Range|undefined{
 }
 
 export function sameGuide(a:GbChange,b:GbChange) {
+  // The fallback label is not an economic measure. Only deduplicate
+  // verbatim repeats, never link two otherwise unidentified forecasts.
+  if(a.m==='OTHER'&&a.name==='Other measure'&&(!a.quote?.trim()||a.quote.trim()!==b.quote?.trim()))return false;
   return a.m===b.m && periodLabel(a.per)===periodLabel(b.per) && a.u===b.u && a.cur===b.cur
     && transaction(a.quote??'')===transaction(b.quote??'') && a.pct===b.pct && a.name===b.name && (a.basis??'UNSTATED')===(b.basis??'UNSTATED')
     && (a.scope??'unspecified')===(b.scope??'unspecified');
