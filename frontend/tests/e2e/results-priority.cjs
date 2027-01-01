@@ -30,7 +30,7 @@ async function run(){
       window.payload={market,rows,builtAt:'2026-11-11T12:00Z',v:'v1',log:[],unread:[]};
       createRoot(document.querySelector('main')).render(<ResultsBoard market={market} mode={mode}/>);
     }`},
-   bundle:true,jsx:'automatic',write:false,plugins:[{name:'fixture',setup(b){
+   define:{'process.env':'{}','process.env.NODE_ENV':'"production"'},bundle:true,jsx:'automatic',write:false,plugins:[{name:'fixture',setup(b){
      b.onResolve({filter:/.*/},({path})=>{
        const key=path in mocks?path:path.split('/').pop();
        if(key in mocks)return {path:key,namespace:'mock'};
@@ -64,10 +64,10 @@ async function run(){
      await bars.first().waitFor();
      const started=Date.now();
      await bars.first().click();
-     await p.getByText('9 Nov 2026 · 60 visible',{exact:true}).waitFor();
+     await p.getByText('9 Nov 2026 · 60 of 60 visible',{exact:true}).waitFor();
      assert.equal(await p.locator('.rb-r').count(),60);
      await p.getByRole('button',{name:'Apply list filters',exact:true}).click();
-     await p.getByText('9 Nov 2026 · 12 visible',{exact:true}).waitFor();
+     await p.getByText('9 Nov 2026 · 12 of 60 visible',{exact:true}).waitFor();
      console.log(market, mode, 'day to matching rows (ms)',Date.now()-started);
      assert.equal(await p.locator('.rb-r').count(),12);
      assert.equal(await p.locator('#rb-X2').count(),0);
@@ -77,12 +77,15 @@ async function run(){
      await p.locator('#rb-X3 .rb-r').click();
      await p.mouse.move(1,1);
      await bars.last().focus();
+     const preview=p.locator('.rb-map [aria-live]');
+     await preview.filter({hasText:'11 Nov · 0/1 top grades'}).waitFor();
      await p.locator('#outside').focus();
-     await p.locator('.rb-map [aria-live]').filter({hasText:'9 Nov · 15/60'}).waitFor();
+     await preview.filter({hasText:'Select another date or choose All dates.'}).waitFor();
+     await p.locator('.rb-map').getByText('9 Nov 2026 · 15/60 top grades').waitFor();
      await p.getByText('Show all grades for this date').click();
      assert.equal(await p.locator('#rb-X0').getByText(/rejected/).filter({visible:true}).count(),1);
      await bars.last().click();
-     await p.getByText('11 Nov 2026 · 1 visible',{exact:true}).waitFor();
+     await p.getByText('11 Nov 2026 · 1 of 1 visible',{exact:true}).waitFor();
      await p.locator('#rb-X60').waitFor();
      assert.match(await p.locator('#rb-X60').innerText(),/MIXED/i);
      const pick=p.getByRole('combobox',{name:'Filing date',exact:true});
@@ -132,7 +135,7 @@ async function run(){
    await missing.addScriptTag({content:bundle.outputFiles[0].text});
    await missing.evaluate(()=>{window.excluded='X60'; window.mount('IN','conviction')});
    await missing.locator('#rb-X60 [data-g="MIXED"]:visible').waitFor({timeout:8000});
-   await missing.getByText('X60 · Outside list · 200 EMA unavailable').waitFor();
+   await missing.locator('[aria-label="Evidence for X60"]').getByText('200 EMA unavailable',{exact:true}).waitFor();
    await missing.locator('.rb-bars button').first().click();
    await missing.locator('#rb-X60').waitFor({state:'detached'});
    await missing.locator('.rb-bars button').last().click();
@@ -153,7 +156,7 @@ async function run(){
    const filing=link.getByRole('region',{name:'Linked earnings result'});
    await filing.waitFor({timeout:8000});
    assert.match(await filing.innerText(),/X60.*MIXED/);
-   assert.match(await filing.innerText(),/2026-11-11.*Outside EMA filter/);
+   assert.match(await filing.innerText(),/11 Nov 2026.*Outside EMA filter/);
    assert.equal(await link.locator('.rb-r').count(),0);
    await link.close();
    console.log('Direct dated result outside EMA opened separately from the filtered list');
