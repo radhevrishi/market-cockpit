@@ -10,11 +10,12 @@ const box = { border: '1px solid var(--mc-border-1, #d5dbe5)', borderRadius: 12,
 const btn = { padding: '8px 14px', borderRadius: 8, border: '1px solid var(--mc-border-1, #c5cddb)', background: 'transparent', color: 'inherit', fontSize: 14, fontWeight: 700, cursor: 'pointer' } as const;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet');
 export default function AutoPanel() {
+  const [inactive,flag]=useState<number|null>(null);
   const [s, setS] = useState<AutoSettings | null>(null), [last, setLast] = useState<any>(null), [counts, setCounts] = useState<Record<string, number> | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   const load = async () => {
     const [j, a] = await Promise.all([fetch(API, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null), fetch('/api/v1/price-alerts', { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null)]);
     if (j?.ok) { setS(j.settings); setLast(j.last); } else setMsg('The settings could not be read. Reload the page in a moment.');
-    if (Array.isArray(a?.alerts)) { const c: Record<string, number> = {}; for (const x of a.alerts) { const k = kindOf(String(x.id)); if (k) c[k] = (c[k] || 0) + 1; } setCounts(c); }
+    if (Array.isArray(a?.alerts)) { flag(a.alerts.filter((x:any)=>kindOf(String(x.id))&&(x.status!=='active'||(x.expiresAt&&Date.parse(x.expiresAt)<=Date.now()))).length); const c: Record<string, number> = {}; for (const x of a.alerts) { const k = kindOf(String(x.id)); if (k) c[k] = (c[k] || 0) + 1; } setCounts(c); }
   };
   useEffect(() => { void load(); }, []);
   const save = async (n: AutoSettings) => { const was = s; setS(n); setMsg('Saving…'); const j = await say({ action: 'settings', settings: n }); if (j?.ok) { setS(j.settings); setMsg('Saved.'); } else { setS(was); setMsg('Not saved, try again.'); } };
@@ -29,6 +30,7 @@ export default function AutoPanel() {
       <div role="status" style={{ minHeight: 20, fontSize: 14, fontWeight: 700 }}>{msg}</div>
       <section style={box}>
         <h2 style={{ fontSize: 18, margin: 0 }}>Price alerts that set themselves</h2>
+        {inactive!=null&&<p data-risk="auto">{inactive} automatic rules inactive or expired at the last read. <NavLink href="/alerts-center?view=price">Check India downside coverage and rule overlaps</NavLink></p>}
         <Sw k="alerts" t="Keep price alerts for me" d="Every holding gets an alert at the line its sell rule watches and for a fall of 9% or more in a day. Names on your watchlist get one at the planned price after a result. Sold names get one when they are back over their line. The lines move with the rule, twice a day." />
         <p style={{ ...dim, margin: '4px 0 10px' }}>{counts ? kinds.filter((k) => counts[k]).map((k) => `${KIND_WORD[k]}: ${counts[k]}`).join(' · ') || 'None set yet. The first run makes them.' : 'Number of alerts not read.'} <br />Last run: India {when(last?.IN?.at)}, USA {when(last?.US?.at)} (Kassel time).{gaps.length ? ` Gaps: ${gaps.join(', ')}.` : ''}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button type="button" style={btn} disabled={busy} onClick={() => void run()}>{busy ? 'Working…' : 'Update now'}</button><button type="button" style={btn} disabled={busy} title="Automatic alerts you deleted by hand stay away until you press this" onClick={() => void run(true)}>Bring back the ones I deleted</button></div>

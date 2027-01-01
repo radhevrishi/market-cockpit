@@ -1,4 +1,5 @@
 'use client';
+import EarningsLens from '@/components/results/EarningsLens';
 // zzz1455 — the front of Earnings Opportunities and Conviction Beats, India and USA: one ranked list of the season's results that keeps
 // itself current (server: lib/results-book-server). mode "opportunities" = what came out, ranked, by day, and what comes next.
 // mode "conviction" = the top grades only, sorted into where each stands today. The old card view opens below on request.
@@ -30,6 +31,7 @@ import {
 import { PICKS_MIN_CAP } from '@/lib/results-picks';
 import { RESULTS_CSS } from './results-css';
 import EntryPlan from './EntryPlan';
+import {BridgeDesk} from '../research/TestDesk';
 import { ENTRY_TEST } from '@/lib/entry-timing';
 
 const signals:Record<string,(r:ListItem)=>boolean>={
@@ -698,6 +700,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         <p>Filed {linked.fd} · {pass(linked.t)?'Outside list filters':'Outside EMA filter'} · Your list filters are unchanged.</p>
         <Detail key={linked.t} m={m} item={linked} t={linked.t} onClose={()=>{requestTicker('');setOpen(null);clear()}}/>
       </section>}
+      {!flat && m==='IN' && tab==='list' && <BridgeDesk rows={list} show={show} at={data.builtAt}/>}
       {!flat && tab==='list' && <FilingOrder rows={rawRows} list={list} market={m} prefs={p} saveOrder={setOrder} partial={screenFacts.incomplete} pass={pass}/>}
       {!flat&&tab==='list'&&<details className="rb-card" style={{padding:'9px 12px',marginBottom:8}}>
         <summary style={{cursor:'pointer'}}><strong>How ranking works</strong> · {grouped ? 'By setup, then ' : 'Across all setups · '}{SORTS.find(([id])=>id===p.sort)?.[1]} {p.asc?'↑':'↓'}</summary>
@@ -706,6 +709,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         <p>Grades supply a proxy when the result score is missing. Unknown risk and trend inputs earn half credit. Follow-through compares with past results. Call points are separate.</p>
       </details>}
       {<TrendControl gate={gate} symbols={trendSymbols}/>}
+      {flat && tab==='list' && <EarningsLens rows={list} market={m} partial={screenFacts.incomplete}/>}
       {tab==='list'&&<details open={flat} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
         {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}
         {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); })}

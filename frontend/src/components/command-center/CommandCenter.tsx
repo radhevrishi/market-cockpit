@@ -1,4 +1,5 @@
 'use client';
+import { PeerCheck } from '@/components/rotation/PeerCheck';
 import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 import { bookDay, nextDay, readHandoff, saveHoldingReview } from '@/lib/holding-review';
 import { chartVenues, chartPick, copyChartTicker, readChartList, type ChartList } from '@/lib/command-center/chart-list';
@@ -230,7 +231,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     const screen=isIpoWinner(requested) ? IPO_SCREEN : requested;
     const market=q.get('market') ?? (screen===IPO_SCREEN && requested!==IPO_SCREEN ? 'IN' : null);
     const trend = screen?.startsWith('ss:') && (market === 'US' || market === 'IN') ? trendScreenFor(screen.slice(3), market) : undefined;
-    const deepLinkScreen = screen && (trend || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
+    const deepLinkScreen = screen && (trend || CC_SCREENS.some(s=>s.id===screen) || [IPO_SCREEN, PORTFOLIO_ID, NEW_SETUPS_ID, CONVERGENCE_ID, AI_SETUPS_ID, OTHER_SCREENERS_ID, IBD_LEADERS_ID, 'commodities', ...SHORTLISTS.map(s => s.id)].includes(screen));
     if (deepLinkScreen) setSort(null);
     if (screen === IPO_SCREEN && !q.get('symbol')) setSym(null);
     if (screen === 'commodities') {
@@ -1133,6 +1134,13 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
             const day=ipoScan.excludedDates.get(t);
             return t && status && !ipoHits.has(t) ? <div key={t} role="status" aria-label="Excluded IPO stock"><b>{t} excluded</b> · {status}{day && ' · Earlier reclaim '+day+' predates '+ipoScan.from}</div> : null;
           })}
+          {!directCall && !ipoScreen && !commoditiesMode && researchRows.length>0 && <PeerCheck scope="screen" items={researchRows.map(r=>({m,t:r.t}))}
+            onPick={({t})=>{
+              const i=sorted.findIndex(r=>r.t===t);
+              if(i<0)return;
+              if(paged)setOtherPage(Math.floor(i/OTHER_PAGE_SIZE));
+              setSym(pickListing(t));showChart();
+            }}/>}
           {reviewRows.length>0 && <DecisionLine rows={reviewRows} selected={sym?.m===m?sym.t:undefined} onPick={t=>{
             const n=sorted.findIndex(r=>r.t===t);
             if(n<0)return;

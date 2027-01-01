@@ -1,9 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {briefIssuers,briefQueue,recoverBrief} from '../call-backfill';
+import {briefIssuers,briefQueue,recoverBrief,readArchiveBriefs} from '../call-backfill';
+import {createHash} from 'node:crypto';
+import {autoKey} from '../call-auto';
+import {encodeText} from '../guidance-docs-store';
 import {callPdfText,readCallPdf} from '../call-auto-pdf';
 import {secondaryCalls} from '../call-secondary';
-import type {CallSource} from '../call-discovery';
+import {manifestCall,type CallSource} from '../call-discovery';
 import type {GuidanceDoc} from '../guidance-docs-types';
 import {scanCall} from '../call-brief';
 
@@ -52,6 +55,72 @@ test('only eligible exchange PDFs are fetched for archive-only calls, including 
   assert.equal(await recoverBrief('IN',{...d,url:other},read),undefined);
  }
  assert.deepEqual(seen,[bse,bse.replace('AttachHis','AttachLive')]);
+});
+
+const attachment='https://www.bseindia.com/xml-data/corpfiling/AttachHis/12345678-1234-1234-1234-123456789abc.pdf';
+const live=attachment.replace('AttachHis','AttachLive');
+const id=createHash('sha1').update(live).digest('hex').slice(0,20);
+const day='2025-03-08';
+const pointer=manifestCall({day,ticker:'FAKE',url:attachment},'2025-04-30')!;
+const indexed={
+ market:'IN' as const,ticker:'FAKE',docId:id,url:live,kind:'TRANSCRIPT' as const,filedAt:day,chars:text.length,
+ indexed:'2025-04-01',parts:text.split('\n'),complete:true,
+};
+const document={...indexed,collectedAt:'2025-03-09',originalChars:text.length} as unknown as GuidanceDoc;
+
+test('one archive batch recovers expired documents from full search text by exact alias, day or filing month',async()=>{
+ const month={...pointer,filedAt:'2025-03'};
+ let batches=0;
+ const reader={docs:async()=>[],indexed:async(ids:string[])=>{
+  batches++;
+  assert.equal(ids.length,2);
+  assert.ok(ids.includes(id));
+  return [indexed];
+ }};
+ const briefs=await readArchiveBriefs('IN',[pointer,month,{...pointer,filedAt:'2025-03-09'},{...pointer,filedAt:'2025-04'}],reader);
+ assert.equal(batches,1);
+ assert.equal(briefs.size,2);
+ for(const d of [pointer,month]){
+  const q=briefs.get(autoKey('IN',d))?.questions[0];
+  assert.equal(q?.answer,'We signed contracts worth INR 500 crore in the quarter.');
+  assert.equal(q?.answerPage,undefined);
+ }
+});
+
+test('archive recovery never joins a different filing, issuer, market, partial or outdated index',async()=>{
+ for(const invalid of [{market:'US' as const},{ticker:'OTHER'},{kind:'PRESENTATION' as const},{docId:'0'.repeat(20)},
+   {url:attachment},{filedAt:'2025-04-01'},{complete:false},{parts:[text,'[…]']},{parts:['',text]},
+   {indexed:'2025-03-07'},{chars:5}]){
+  const got=await readArchiveBriefs('IN',[pointer],{
+   docs:async ids=>ids.map(x=>x===id?document:null),indexed:async()=>[{...indexed,...invalid}],
+  });
+  assert.equal(got.size,0,JSON.stringify(invalid));
+ }
+ let calls=0;
+ const reader={docs:async()=>{calls++;return []},indexed:async()=>{calls++;return []}};
+ await readArchiveBriefs('US',[pointer],reader);
+ await readArchiveBriefs('IN',[{...pointer,docId:'archive:wrong'},{...pointer,kind:'PRESENTATION'},
+  {...pointer,ticker:'OTHER'},{...pointer,url:live},{...pointer,docId:id}],reader);
+ assert.equal(calls,0);
+});
+
+test('compressed archive text avoids downloads, attributed scans yield to actual PDF questions',async()=>{
+ const full=await readArchiveBriefs('IN',[pointer],{
+  docs:async ids=>ids.map(x=>x===id?{...document,textGz:encodeText(text),textEnc:'gz64' as const}:null),
+  indexed:noRead,
+ });
+ assert.equal((await recoverBrief('IN',pointer,{doc:noRead,indexed:noRead,pdf:noRead,archive:async()=>full}))?.questions.length,1);
+ const callScan=scanCall('');
+ callScan.entries=[{kind:'Reported',speaker:'CFO',topic:'Sales',ids:[],stages:[],text:'Consolidated revenue grew 25% YoY to INR 500 crore.'}];
+ const excerpts=await readArchiveBriefs('IN',[pointer],{
+  docs:async ids=>ids.map(x=>x===id?{...document,callScan}:null),indexed:async()=>[],
+ });
+ const read={doc:noRead,indexed:noRead,archive:async()=>excerpts};
+ const fallback=await recoverBrief('IN',pointer,{...read,pdf:async()=>undefined});
+ assert.equal(fallback?.questions.length,0);
+ assert.match(fallback!.points[0].body,/25%/);
+ const fresh=await recoverBrief('IN',pointer,{...read,pdf:async()=>text});
+ assert.equal(fresh?.questions.length,1);
 });
 
 test('page boundaries are preserved only when unambiguous and late questions survive the 80k excerpt limit',()=>{

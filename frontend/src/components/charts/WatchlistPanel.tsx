@@ -1,4 +1,5 @@
 'use client';
+import { PeerCheck } from '@/components/rotation/PeerCheck';
 import { watchMoves } from '@/lib/investor-glance';
 // zzz940 — the watchlist panel on the right of /charts (TradingView-style): lists with sections, Symbol / Last / Chg%
 // columns with sorting, coloured flags, ↑/↓ to flip through charts, import / export in TradingView's text format.
@@ -808,6 +809,7 @@ export default function WatchlistPanel({ store, update, currentKey, onPick, navO
           : keys.length ? <span><span className="mcwl-dot wait" aria-hidden />Loading quotes…</span> : null}
       </div>
 
+      {rows.length>0 && <PeerCheck scope="watchlist" items={rows.map(r=>r.item)} onPick={it=>onPick(it.m,it.t,it.x)} />}
       {(moves.leader || moves.drag) && <div className="mcwl-status" aria-label="Daily movers in shown rows">
         {[moves.leader,moves.drag].map(r=>r&&<button type="button" className="mcwl-ib" key={itemKey(r.item)}
           title={'Open '+r.market+' '+r.ticker+' · daily move among visible rows'}

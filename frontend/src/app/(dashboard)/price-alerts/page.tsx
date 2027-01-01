@@ -1,4 +1,5 @@
 'use client';
+import AlertReview from '@/components/decision-risk/AlertReview';
 // zzz1054 — /price-alerts: every price alert (India + USA) with its state, and the log of what fired.
 // zzz1064 — friendlier: a summary strip (active, fired today, unread, last check, and whether Phone / Email / Telegram are
 // working), the "📱 Phone notifications" switch for this device at the top, alerts as cards on a phone, log tickers open the
@@ -96,7 +97,7 @@ export default function PriceAlertsPage() {
   const [showTests, setShowTests] = useState(false);
   const [moreEnd, setMoreEnd] = useState(false);
   const [today, setToday] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<{ editing: PriceAlert | null } | null>(null);
+  const [dialog, setDialog] = useState<{ editing: PriceAlert | null; protect?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [rearmMissing, setRearmMissing] = useState(false);
@@ -203,6 +204,9 @@ export default function PriceAlertsPage() {
         </div>
       )}
 
+      {data?.ok && <AlertReview alerts={alerts} events={evErr ? null : events}
+        create={mid=>setDialog({editing:null,protect:mid})}
+        showLog={e=>{setEvMarket(e.market);setEvTicker(e.ticker);setEvAlert('');setEvUnread(false);document.getElementById('log')?.scrollIntoView({block:'start'});}}/>}
       <PhoneNotifications />
 
       {note && <div className="pa-card" role="status" style={{ padding: '8px 12px', whiteSpace: 'pre-line' }}>{note}</div>}
@@ -300,7 +304,9 @@ export default function PriceAlertsPage() {
         {!moreEnd && events.length > 0 && <button type="button" className="pa-btn sm" style={{ marginTop: 8 }} onClick={() => void refreshEvents(events[events.length - 1].id)}>Load older</button>}
       </div>
 
-      {dialog && <CreateAlertDialog editing={dialog.editing} chartLists={chartLists} onClose={() => setDialog(null)} onSaved={() => { setNote('Saved.'); void refresh(); }} />}
+      {dialog && <CreateAlertDialog editing={dialog.editing}
+        initialTarget={dialog.protect?{kind:'ticker',id:dialog.protect}:undefined}
+        initialConditions={dialog.protect?[{type:'ma_cross_down',ma:'EMA',len:50}]:undefined} chartLists={chartLists} onClose={() => setDialog(null)} onSaved={() => { setNote('Saved.'); void refresh(); }} />}
     </div>
   );
 }

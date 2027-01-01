@@ -1,4 +1,5 @@
 'use client';
+import { PeerCheck } from '@/components/rotation/PeerCheck';
 import { useTrendGate, TrendControl } from '@/components/conviction/Transformations';
 import { BusinessSupport } from './BusinessSupport';
 import { readDecisions, subscribeDecisions, decisionLookup } from '@/lib/decisions';
@@ -94,6 +95,7 @@ export const LeadersTable = React.memo(function LeadersTable({ period, p, market
         <Chip onClick={() => { saveFile(`leaders-${m}-${p.session}.csv`, csvText(rows, nameOf)); say('CSV saved'); }}>CSV</Chip>
         <span role="status" className="rot-say">{note}</span>
       </div>
+      <PeerCheck scope="leaders" payload={p} items={rows.map(r=>({m,t:r.t,x:r.ex??undefined}))} onPick={it=>{setOpen(it.t);requestAnimationFrame(()=>box.current?.parentElement?.querySelector('.rot-detail')?.scrollIntoView({block:'nearest'}))}}/>
       {rows.length > 0 && <>
         <div className="rot-tools">
           <Chip onClick={() => openSelection()}>Chart {rows.length} in order</Chip>

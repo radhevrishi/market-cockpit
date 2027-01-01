@@ -1,4 +1,5 @@
 'use client';
+import EarningsLens from '@/components/results/EarningsLens';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { applyPrices, earningsPrices } from '@/lib/earnings-prices';
@@ -2355,6 +2356,12 @@ export default function EarningsPage() {
         </div>
       )}
 
+      {!loading && !error && <EarningsLens market="IN" rows={filteredCards.map(c=>{
+        const usable=c.dataQuality!=='PRICE_ONLY'&&c.dataAge!=='stale'&&c.dataStatus!=='MISSING'&&c.dataStatus!=='ESTIMATED';
+        return {t:c.symbol, q:[c.period,c.reportType].filter(Boolean).join(' · '),tier:usable?c.grade:undefined,
+          sg:usable?c.revenueYoY??undefined:undefined,pg:usable?c.patYoY??undefined:undefined,
+          eg:usable?c.epsYoY??undefined:undefined,fin:c.isBanking,pe:usable?c.pe??undefined:undefined};
+      })}/>}
       {/* PATCH 0196 — Export toolbar above cards. Uses sortedCards (post-filter)
           so it always exports what the user is actually looking at. Tier groups
           derived from EXCELLENT/STRONG/GOOD/OK grades, plus a 'Conviction Beats'

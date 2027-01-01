@@ -22,7 +22,7 @@ export type CallNotes={
  watch:string;
 };
 export type CallSignal={id:number;state:'reported'|'plan'|'risk';why:string;page:number};
-export type BriefSource={automated?:import("./call-auto-generate").AutoBrief;canEnrich?:boolean;signals?:CallSignal[];notice?:string;notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
+export type BriefSource={score?:import("./concall-score").ConcallScore;automated?:import("./call-auto-generate").AutoBrief;canEnrich?:boolean;signals?:CallSignal[];notice?:string;notes?:CallNotes;periodMismatch?:boolean;day:string;url:string;kind:string;scan:CallScan;excerptOnly:boolean;canRead:boolean};
 export type IssuerBrief={ledger?:import('./delivery-checks').Ledger;market:'IN'|'US';ticker:string;documents:BriefSource[];warnings:string[];result?:import('./results-book').ListItem};
 
 const question=/\?|\b(?:my (?:first |second )?question|one (?:last|final) question|I would like to know|did I hear|congratulations|congrats|could you|can you|would you|if I understand|you mentioned|just to clarify|wanted to (?:ask|understand)|analyst\s*:|operator\s*:|moderator\s*:)/i;

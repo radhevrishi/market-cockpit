@@ -1,4 +1,5 @@
 'use client';
+import BookRisk from '@/components/decision-risk/BookRisk';
 import {useTrendGate,TrendControl} from '@/components/conviction/Transformations';
 
 import { useAskScope } from '@/components/useAskScope';
@@ -817,6 +818,7 @@ export default function PortfolioPage() {
       {!loading && portfolioLoaded && (viewTab==='holdings'||viewTab==='analytics') &&
         <PortfolioPriorities rows={sortedRows} health={health} failed={prices.isError}/>}
       {showHoldingContext && portfolioLoaded && <>
+        {!loading && holdings.length>0 && <BookRisk key={viewTab} rows={sizedRows} expanded={viewTab==='analytics'}/>}
         {!loading && viewTab === 'holdings' && <NeedsALook rows={sortedRows} health={health} />}
         <details style={{marginBottom:12}}>
           <summary style={{cursor:'pointer',fontSize:13,fontWeight:700,padding:'8px 0'}}>Book totals, cash and benchmarks</summary>
@@ -837,6 +839,7 @@ export default function PortfolioPage() {
         }}
           portfolioAnalytics={holdings.length > 0 ? (<>{/* zzz1249 — the portfolio's own analytics, also inside the tradebook */}
             {benchmarks}
+            <BookRisk rows={sizedRows}/>
             <PortfolioAnalytics grades={gradesQuery.data} gradeStatus={gradeStatus} rows={sizedRows} onSelectCap={(c) => { setCapFilter(c as any); setViewTab('holdings'); }} onSelectTier={(t) => { setTierFilter(t as any); setViewTab('holdings'); }} selectedTier={tierFilter} />
             <div style={{ marginTop: 16 }}><PortfolioRegimeExposure rows={sizedRows} /></div></>) : undefined} />
       )}

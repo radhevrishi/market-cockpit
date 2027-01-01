@@ -2,7 +2,7 @@
 // The endpoint never fetches a quote and never treats a live reading as a closing bar.
 import { dbQuery } from './db';
 import { lastCompletedSession, marketDate, phaseAt, sessionCloseUtc } from './exchange-calendar';
-import { reclaimMid, recoverClosingBars, sessionFile, officialNseClose } from './home-ema-history';
+import { reclaimMid, recoverClosingBars, sessionFile, officialNseClose, storedReclaims } from './home-ema-history';
 import type { LiveQuote } from './alerts/conditions';
 import { getSnapshot, type SnapshotData } from './screener/snapshot-cache';
 import { passesStrongClose, sessionOfRows } from './screener/strong-close';
@@ -194,6 +194,18 @@ export function confirmedReclaims(view: ReclaimMarket, snap: SnapshotData, candi
     status: checked === candidates.length ? 'ready' : 'partial', rows:rows.sort(rank)};
 }
 
+// Coalesce visitors during rollout. Retain the compact result only, never
+// the raw 10-year price arrays or unrelated screen rows.
+const backfills = new Map<ScreenMarket, {key:string; at:number; result: ReturnType<typeof storedReclaims>}>();
+function localBackfill(view: ReclaimMarket, snap: SnapshotData, rows: ScreenRow[]) {
+  const key = JSON.stringify([view.session, snap.builtAt, rows.map(keyFor)]);
+  const last = backfills.get(view.market);
+  if (last?.key === key && Date.now()-last.at < 60_000) return last.result;
+  const result = storedReclaims(view.market,view.session,rows);
+  backfills.set(view.market,{key,at:Date.now(),result});
+  return result;
+}
+
 async function readMarket(market: ScreenMarket, now: Date): Promise<ReclaimMarket> {
   const view = reclaimWindow(market, now);
   try {
@@ -213,7 +225,11 @@ async function readMarket(market: ScreenMarket, now: Date): Promise<ReclaimMarke
       if (r.reclaimClose || filled.has(keyFor(r))) return r;
       return {...r, reclaimClose:officialNseClose(view.session,r,file)};
     }) : candidates;
-    return confirmedReclaims(view, snap, available, history);
+    const pending = available.filter(r => needsHistory(r) && !filled.has(keyFor(r)));
+    const fromCharts = pending.length ? await localBackfill(view,snap,pending).catch(() => undefined) : undefined;
+    const verified = fromCharts?.size ? available.map(r => fromCharts.has(r.t)
+      ? {...r,reclaimClose:fromCharts.get(r.t)} : r) : available;
+    return confirmedReclaims(view, snap, verified, history);
   } catch {
     return {...view, status:'unavailable'};
   }

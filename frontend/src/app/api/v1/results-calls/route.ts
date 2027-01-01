@@ -12,6 +12,8 @@ import {checkRateLimit} from '@/lib/rateLimit';
 import {readTextStore} from '@/lib/ai-screeners/text-store';
 import {hasSiteSession} from '@/lib/site-session';
 import {autoKey,currentBrief,generateBrief,storedBrief,type AutoBrief} from '@/lib/call-auto';
+import {concallScore} from '@/lib/concall-score';
+import {readArchiveBriefs} from '@/lib/call-backfill';
 import {readCallPdf} from '@/lib/call-auto-pdf';
 import {kvSetNX,kvSetDurable,kvGet,kvMGet,kvSet,kvExistsMany,kvBackend} from '@/lib/kv';
 import {getBook} from '@/lib/results-book-server';
@@ -59,6 +61,8 @@ async function issuerBrief(m:BookMarket,ticker:string){
  const keys=choices.flatMap((d,i)=>d.kind==='TRANSCRIPT'&&!bundled[i]&&!isSecondary(d.url)?[autoKey(m,d)]:[]);
  const cached=keys.length?await kvMGet<AutoBrief>(keys).catch(()=>[]):[];
  const byKey=new Map(keys.map((k,i)=>[k,cached[i]]));
+ const archiveSources=choices.filter((d,i)=>d.docId.startsWith('archive:')&&d.kind==='TRANSCRIPT'&&!bundled[i]&&!currentBrief(byKey.get(autoKey(m,d)))&&exchangePdf(d.url));
+ const restored=await readArchiveBriefs(m,archiveSources).catch(()=>new Map<string,AutoBrief>());
  const candidates=await Promise.all(choices.map(async (d,i)=>{
   const day=d.filedAt.slice(0,10),id=d.docId;
   const [stored,pdf,g]=await Promise.all([
@@ -72,7 +76,8 @@ async function issuerBrief(m:BookMarket,ticker:string){
   let full=usefulScan(pdf?.scan)?pdf?.scan:usefulScan(doc?.callScan)?doc?.callScan:undefined;
   const eligible=transcript&&!isSecondary(d.url);
   const saved=byKey.get(autoKey(m,d));
-  let automated=eligible?(bundled[i]??(currentBrief(doc?.callBrief)?doc.callBrief:currentBrief(saved)?saved:undefined)):undefined;
+  const recovered=restored.get(autoKey(m,d));
+  let automated=eligible?(bundled[i]??(currentBrief(doc?.callBrief)?doc.callBrief:currentBrief(saved)?saved:recovered)):undefined;
   const consider=(raw:string,scan:NonNullable<Recovered['scan']>)=>{
    if(automated)return;
    const candidate=generateBrief(raw,scan);
@@ -93,7 +98,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
     ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
     doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
   const scan=full??scanCall(text,transcript);
-  const canEnrich=eligible&&!automated&&exchangePdf(d.url)&&((m==='US')===(new URL(d.url).hostname==='www.sec.gov'));
+  const canEnrich=eligible&&(!automated||(automated===recovered&&!automated.questions.length))&&exchangePdf(d.url)&&((m==='US')===(new URL(d.url).hostname==='www.sec.gov'));
   // Only rank complete, attributed sentences from partial scans. Never pair
   // analyst and management snippets that have lost their original order.
   if(!automated&&eligible&&scan.entries.length)consider('',scan);
@@ -114,6 +119,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
  // Use the same evidence and revision rules as the ranking, even when
  // Command Center opens directly and the market cache is still cold.
  const call=book&&r?(await build({...book,rows:[r]},[],sorted,records)).rows[0]:undefined;
+ for(const doc of documents)doc.score=concallScore(call,r,doc);
  const ledger=call?{checks:call.checks,pending:call.pending,comparisons:call.comparisons}:undefined;
  const body:IssuerBrief={market:m,ticker,documents,ledger,warnings:[...warning],result:r?listItem(r):undefined};
  return Response.json(body,{headers:{'Cache-Control':'private, no-store'}});
@@ -396,20 +402,28 @@ async function enrich(m:BookMarket,d:CallSource):Promise<ResponseData|null>{
  if(!checkRateLimit('call-enrich',12,60000).allowed)return null;
  const task=(async()=>{
   if(!await kvSetNX(key+':open',1,1800))return null;
+  const archive=(await readArchiveBriefs(m,[d]).catch(()=>new Map<string,AutoBrief>())).get(key);
+  if(archive?.questions.length){
+   await kvSetDurable(key,archive,180*86400);
+   return {automated:archive};
+  }
+  let fallback=archive;
   for(const url of pdfAliases(d.url)){
-   const text=await readCallPdf(url);
+   const text=await readCallPdf(url).catch(()=>null);
    if(!text)continue;
    const scan=scanCall(text);
    const automated=generateBrief(text,scan);
    if(!automated.points.length&&!automated.questions.length)continue;
-   await kvSetDurable(key,automated,180*86400);
+   if(!automated.questions.length){
+    if(!fallback||automated.points.length>fallback.points.length)fallback=automated;
+   }else await kvSetDurable(key,automated,180*86400);
    if(usefulScan(scan)){
     const evidence={scan,voice:readVoice(text),lines:transcriptLines(text)};
     await kvSetNX(recoveryKeys(m,d)[0],evidence,180*86400);
    }
-   return {automated,scan:usefulScan(scan)?scan:undefined};
+   if(automated.questions.length)return {automated,scan:usefulScan(scan)?scan:undefined};
   }
-  return null;
+  return fallback?{automated:fallback}:null;
  })().finally(()=>enriching.delete(key));
  enriching.set(key,task);
  return task;
