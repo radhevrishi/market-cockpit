@@ -64,6 +64,7 @@ import { NEW_SETUPS_ID, setupsInWindow, type SetupEntry } from '@/lib/command-ce
 const PORTFOLIO_ID = 'my-portfolio';
 import { useCompanyFullscreen } from './useCompanyFullscreen';
 import { ChartFigures } from './ChartFigures';
+import { matchReportedCash, type IndiaChartInputs } from '@/lib/company-lab/chart-india';
 import { chartFundamentals, dayChangeStat, type ChartFilingFigures } from '@/lib/command-center/chart-fundamentals';
 import { keyStats } from '@/lib/command-center/key-stats';
 import { CompanyBrief } from './CompanyBrief';
@@ -964,7 +965,20 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
     return () => ctl.abort();
   }, [detailsOpen, labKey, labMarket, labTicker, labCached]);
   const [chartFilings, setChartFilings] = useState<Record<string, ChartFilingFigures | false>>({});
-  const filingCached = labCached || chartFilings[labKey];
+  const [checkedCash,setCheckedCash]=useState<Record<string,IndiaChartInputs>>({});
+  const initialFiling=labCached || chartFilings[labKey];
+  const checked=checkedCash[labKey];
+  const filingCached=useMemo(()=>initialFiling?.indiaChart?.checkCash&&checked?
+    {...initialFiling,indiaChart:matchReportedCash(initialFiling.indiaChart,checked)}:initialFiling,[initialFiling,checked]);
+  const checkRule=useCallback(async()=>{
+    if(!labTicker||labMarket!=='IN')return;
+    const url='/api/v1/command-center/chart-fundamentals?market=IN&cashLine=1&ticker='+encodeURIComponent(labTicker);
+    const res=await fetch(url);
+    if(!res.ok)return;
+    const reply=await res.json();
+    if(reply.ok&&reply.ticker===labTicker&&reply.market===labMarket&&reply.figures?.indiaChart?.fcf)
+      setCheckedCash(prev=>({...prev,[labKey]:reply.figures.indiaChart}));
+  },[labTicker,labMarket,labKey]);
   useEffect(() => {
     if (!labMarket || !labTicker || commoditySpec(labTicker) || filingCached !== undefined) return;
     const ctl = new AbortController();
@@ -1443,7 +1457,7 @@ function Workspace({source,directCall=false}:{source?:ChartList;directCall?:bool
               <CallLink market={sym.m} ticker={sym.t} embedded defaultOpen/>
             </ReviewBoundary>}
           </div>}
-          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
+          {sym && !commodityChart && sym.x!=='BSE' && <ChartFigures key={selectedReview} ticker={sym.t} onCheckRule={filingCached?.indiaChart?.checkCash?checkRule:undefined} stats={[dayChange, ...fundamentals]} loading={filingCached === undefined} />}
           {sym && !commodityChart && sym.x!=='BSE' && <ReviewBoundary label="Brief" key={"brief:"+selectedReview}><CompanyBrief market={sym.m} ticker={sym.t} /></ReviewBoundary>}
           <div id="mc-cc-stock-details" hidden={!detailsOpen || !sym || commodityChart} className="mc-cc-details">
           {detailsOpen && sym && !commodityChart && <>

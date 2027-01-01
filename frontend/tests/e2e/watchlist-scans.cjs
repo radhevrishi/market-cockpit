@@ -64,6 +64,18 @@ async function fixture(browser,js,route,width=1440){
     if(req.isNavigationRequest())return r.fulfill({contentType:'text/html',body:html});
     const market=url.searchParams.get('market')||'IN',rows=stocks(market).concat(extra.filter(r=>r.market===market)),builtAt=new Date().toISOString();
     requests.push({path:q,market,method:req.method(),params:url.search});
+    if(q.endsWith('/command-center/chart-fundamentals')&&market==='IN'){
+      const ticker=url.searchParams.get('ticker'),read=url.searchParams.get('cashLine')==='1';
+      const fiscal={end:'2026-03-31',label:'Mar 2026'},growth={value:35,end:'2026-09-30',label:'Sep 2026'};
+      // Use recent dates so this test continues to exercise the freshness check.
+      const year=new Date().getUTCFullYear(),m=new Date().getUTCMonth();
+      const last=(month)=>new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
+      growth.label=growth.end=last(m);
+      fiscal.label=fiscal.end=last(m-3);
+      const indiaChart={basis:'consolidated',growth,checkCash:read?null:{end:fiscal.end,sales:500},fcf:read?{...fiscal,cash:50,sales:500}:null,
+        balance:{...fiscal,debt:40,equity:200},roce:{...fiscal,value:18}};
+      return r.fulfill({json:{ok:true,ticker,market,figures:{rows:[],indiaChart}}});
+    }
     if(q==='/api/v1/stock-screener'){
       if(failures.has(market))return r.fulfill({status:503,json:{ok:false,error:'Snapshot unavailable'}});
       return r.fulfill({json:{ok:true,market,rows,builtAt}});
@@ -175,6 +187,18 @@ async function exercise(f,s){
     await s.locator('[data-scan-key="IN:RISE"][aria-current=true]').waitFor();
     if(!f.requests.some(r=>r.path==='/api/v1/chart/RISE'&&r.market==='IN'))
       await f.page.waitForRequest(r=>r.url().includes('/api/v1/chart/RISE?market=IN&'));
+  }
+  if(f.route==='/command-center'){
+    const panel=f.page.locator('[aria-label="RISE chart fundamentals"]');
+    await panel.getByText('0.20×',{exact:true}).waitFor();
+    const rule=panel.getByRole('button',{name:/Rule of 40/});
+    const checks=()=>f.requests.filter(r=>r.params.includes('cashLine=1'));
+    assert.equal(checks().length,0);
+    await rule.click();
+    await panel.getByText(/quarterly revenue growth YoY 35.0%.*10.0% = 45.0%/).waitFor();
+    assert.match(await rule.innerText(),/45.0%/);
+    await rule.click();await rule.click();
+    assert.equal(checks().length,1);
   }
   await button(s,'Combine').click();
   await s.getByLabel('Combine US:rs-stage2').check();

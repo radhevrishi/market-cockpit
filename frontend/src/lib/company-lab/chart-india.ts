@@ -30,6 +30,19 @@ export function indiaChartInputs(raw:Pick<InRaw,'T'>,scope:unknown) {
     {equity:capital.value+reserves.value,debt:debt.value,label:capital.label,end:capital.end}:null;
   const reported=last(series('r','roce %'));
   const roce=year&&reported?.end===year.end&&fin(reported.value)?{value:reported.value,label:year.label,end:year.end}:null;
-  return {basis,growth,fcf,balance,roce};
+  const checkCash=!fcf&&growth&&year&&fin(year.value)&&year.value>0&&basis!=='company accounts'&&
+    raw.T.cf&&!Object.keys(raw.T.cf.rows).some(k=>k.trim().toLowerCase()==='free cash flow')
+    ?{end:year.end,sales:year.value}:null;
+  return {basis,growth,fcf,balance,roce,checkCash};
 }
 export type IndiaChartInputs=ReturnType<typeof indiaChartInputs>;
+
+// A legacy snapshot may omit the FCF row even though the issuer published it.
+// Only add that field from a matching page. Do not mix restatements or periods.
+export function matchReportedCash(base:IndiaChartInputs,candidate:IndiaChartInputs) {
+  if (!base.checkCash || !candidate.fcf || !candidate.growth || !base.growth ||
+    base.basis!==candidate.basis || base.growth.end!==candidate.growth.end ||
+    base.growth.value!==candidate.growth.value || base.checkCash.end!==candidate.fcf.end ||
+    base.checkCash.sales!==candidate.fcf.sales) return base;
+  return {...base,fcf:candidate.fcf,checkCash:null};
+}

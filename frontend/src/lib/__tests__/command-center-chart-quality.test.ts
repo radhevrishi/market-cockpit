@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {indiaChartInputs} from '../company-lab/chart-india';
+import {indiaChartInputs,matchReportedCash} from '../company-lab/chart-india';
 import {rawFromHtml} from '../screener/in-assemble';
 import type {ScreenRow} from '../screener/types';
 import {chartFundamentals,type ChartFilingFigures} from '../command-center/chart-fundamentals';
@@ -87,4 +87,18 @@ test('a different Indian reporting scope cannot fill missing metrics, or stand i
   assert.deepEqual([r.de.v,r.roe.v,r.roce.v],['—','—','—']);
   assert.equal(r.rule.v,'45.0%');
   assert.equal(chartQuality('IN',stock({roceFY:18}),data,now).roce.v,'—');
+});
+
+test('on-demand FCF fills a legacy statement only with matching basis, quarter and fiscal year',()=>{
+  const base=india(source.replace('Free Cash Flow','Other cash flow')).indiaChart!;
+  const found=india().indiaChart!;
+  assert.ok(base.checkCash);
+  const updated=matchReportedCash(base,found);
+  assert.deepEqual(updated,found);
+  assert.equal(base.fcf,null);
+  for (const mismatch of [{...found,basis:'standalone'},india(source.replace('500</td>','501</td>')).indiaChart!,
+    india(source.replace('135</td>','132</td>')).indiaChart!,{...found,fcf:{...found.fcf!,end:'2025-03-31'}},base]) {
+    assert.equal(matchReportedCash(base,mismatch),base);
+  }
+  assert.equal(matchReportedCash(found,base),found);
 });
