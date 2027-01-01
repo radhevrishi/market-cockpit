@@ -69,3 +69,19 @@ test('a business head addressing another executive is not an investor question',
     'Moderator: Please proceed.\nJohn Lewis: Our customer engagement continues, okay?\nCEO: ' + answer;
   assert.deepEqual(autoQuestions(raw), []);
 });
+
+test('opening remarks and a polite go-ahead do not permanently reclassify the executive', () => {
+  const raw = 'Moderator: Before we take questions, I now hand the conference over to Raj Kumar, Chief Financial Officer.\n' +
+    'Raj Kumar: Thank you. Please go ahead.\nModerator Thank you. Next question is from the line of Mira Shah.\n' +
+    'Mira Shah: ' + question + '\nRaj Kumar: ' + answer;
+  assert.deepEqual(autoQuestions(raw), [{ question, answer, asker: 'Mira Shah', speaker: 'Raj Kumar' }]);
+  assert.deepEqual(autoQuestions('Analyst: ' + question + '\nCEO: Please continue with your questions, and I will answer them together.'), []);
+});
+
+test('standalone executive roles and wrapped speaker columns preserve names and answer text', () => {
+  const raw = 'Analyst: ' + question + '\nShri Raj Kumar, MD & CEO\n' + answer;
+  assert.deepEqual(autoQuestions(raw), [{ question, answer, speaker: 'Shri Raj Kumar' }]);
+  const columns = 'Management: Mr. Raj Kumar, Chief Financial Officer\nAnalyst: ' + question +
+    '\nMr. Raj    We have budgeted INR700 crores,\nKumar      but timing depends on deliveries.';
+  assert.deepEqual(autoQuestions(columns), [{ question, answer, speaker: 'Mr. Raj Kumar' }]);
+});
