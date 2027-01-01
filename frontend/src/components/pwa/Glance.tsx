@@ -15,7 +15,7 @@ export const glanceOnTop = () => typeof window !== 'undefined' && 'documentPictu
 interface Live { total: number; day: number; dayPct: number | null; at: number; missing: number; note: string | null }
 
 async function readLive(old: Map<string, Px>, first: boolean): Promise<{ live: Live; px: Map<string, Px> } | null> {
-  const inn = readIndia(), us = await readUs(), px = new Map(old), now = new Date(); if (!us) return null;
+  const [inn,us] = await Promise.all([readIndia(),readUs()]), px = new Map(old), now = new Date(); if (!us || !inn) return null;
   const fx = await fetch('/api/v1/fx', { signal: AbortSignal.timeout(12_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (typeof fx?.eurUsd !== 'number' || typeof fx?.usdInr !== 'number') return null;
   // a closed market is read once, then its last price stands

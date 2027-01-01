@@ -5,7 +5,9 @@ import { forensicLender, readForensic } from './forensic-risk';
 import { kvGetStrict, kvSet } from './kv';
 import { getUserState } from './user-state-store';
 import { vaultValue } from './owner-briefs/common';
-import { dropSeriesTwins } from './holding-twins';
+import { readIndiaHoldings } from './portfolio-durable';
+import { seriesBase } from './holding-twins';
+import { normSymbol } from './portfolio-symbols';
 import { alertsOf, entryOf, thesisKey, type HoldingFacts, type Mk, type ThesisAlert, type ThesisFacts } from './thesis-check';
 import type { ThesisEntry } from './thesis-store';
 
@@ -19,7 +21,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const norm = (s: unknown) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 interface Held { m: Mk; t: string; qty: number; n?: string }
 
-export async function readHeld(m: Mk): Promise<{ held: Held[]; left: string[] }> {
+export async function readHeld(m: Mk, india = readIndiaHoldings): Promise<{ held: Held[]; left: string[] }> {
   const add = (xs: Held[]) => { const by = new Map<string, Held>(); for (const x of xs) { const p = by.get(x.t); if (p) p.qty += x.qty; else by.set(x.t, { ...x }); } return [...by.values()]; };
   if (m === 'US') {
     const { readUsBook, US_BOOK_OWNER } = await import('./us-book-store'), r = await readUsBook(US_BOOK_OWNER);
@@ -27,9 +29,13 @@ export async function readHeld(m: Mk): Promise<{ held: Held[]; left: string[] }>
     const hs = (r.book.holdings || []).filter((h: any) => h?.ticker && Number(h.quantity) > 0), us = (h: any) => h.listing == null || h.listing === 'US';
     return { held: add(hs.filter(us).map((h: any) => ({ m, t: norm(h.ticker), qty: Number(h.quantity) }))), left: hs.filter((h: any) => !us(h)).map((h: any) => `${h.ticker} (${h.listing})`) };
   }
-  const row = await getUserState('mc_portfolio_holdings'), v = row ? vaultValue(row.value) : null;
-  if (!Array.isArray(v)) throw new Error('India holdings');
-  return { held: add(dropSeriesTwins(v.filter((h: any) => h?.symbol && h.market !== 'US')).filter((h: any) => Number(h.quantity) > 0).map((h: any) => ({ m, t: norm(h.symbol), qty: Number(h.quantity) }))), left: [] };
+  const rows = await india();
+  const held = rows.flatMap((h) => {
+    if ('market' in h && h.market === 'US') return [];
+    const t = seriesBase(normSymbol(h.symbol)), qty = Number(h.quantity);
+    return t && Number.isFinite(qty) && qty > 0 ? [{ m, t, qty }] : [];
+  });
+  return { held: add(held), left: [] };
 }
 
 /** The figures of the given companies, plus which sources failed. */

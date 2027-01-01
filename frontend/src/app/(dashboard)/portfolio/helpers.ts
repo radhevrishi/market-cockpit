@@ -1,5 +1,6 @@
 // Moved verbatim out of page.tsx (pure refactor, no behaviour change).
 import { isPricedRow } from '@/lib/book-totals';
+import { invalidateIndiaBook } from '@/lib/current-india-book';
 import { fetchJson } from '@/lib/client-fetch';
 import { normalizeTicker } from '@/lib/tickers';
 import { STORAGE_KEY, CASH_POSITIONS_KEY, REGIME_PHASES_PF } from './constants';
@@ -25,6 +26,10 @@ export const setStoredHoldings = (h: PortfolioHolding[],version?:number) => {
     if(typeof version==='number'&&Number.isSafeInteger(version)&&version>=0)
       localStorage.setItem(CONFIRMED_HOLDINGS_KEY,JSON.stringify({version,raw}));
   } catch {}
+  if(typeof version==='number' && Number.isSafeInteger(version) && version>=0){
+    invalidateIndiaBook();
+    window.dispatchEvent(new CustomEvent('mc:portfolio:updated',{detail:{version}}));
+  }
 };
 // A newer durable revision can supersede an exact, previously confirmed
 // browser copy. Never treat an unacknowledged draft as an old server copy.

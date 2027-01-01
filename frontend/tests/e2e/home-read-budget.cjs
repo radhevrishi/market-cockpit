@@ -37,7 +37,7 @@ async function run() {
       window.render();
     ` },
     bundle: true, jsx: 'automatic', write: false, platform: 'browser',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NEXT_PUBLIC_CHAT_ID': '"fixture"', 'process.env.NEXT_PUBLIC_BOT_SECRET': '""', 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'unused-row-actions', setup(b) {
       b.onResolve({ filter: /\/(NavLink|QuickActions)$/ }, a => ({ path: a.path, namespace: 'stub' }));
       b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default ()=>null' }));

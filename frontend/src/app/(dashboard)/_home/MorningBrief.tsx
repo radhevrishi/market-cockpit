@@ -222,27 +222,28 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const [completeRead,setCompleteRead]=useState({IN:false,US:false});
   useEffect(()=>{
     const update=()=>setBookRead(n=>n+1);
+    const changed=()=>{setHeld(null);setExits(null);update()};
     const stop=pollWhenVisible(update,900_000,{runImmediately:false});
     window.addEventListener('online',update);
     const keys = new Set(['mc_portfolio_holdings','mc_portfolio_cash_positions_v1']);
-    const storage = (e: StorageEvent) => { if (!e.key || keys.has(e.key)) update(); };
+    const storage = (e: StorageEvent) => { if (!e.key || keys.has(e.key)) changed(); };
     const restored = (e: Event) => {
       if ((e as CustomEvent).detail?.keys?.some((key: string) => keys.has(key))) update();
     };
     window.addEventListener('storage',storage);
     window.addEventListener('mc:vault:restored',restored);
-    window.addEventListener('mc:portfolio:updated',update);
+    window.addEventListener('mc:portfolio:updated',changed);
     return ()=>{
       stop();
       window.removeEventListener('online',update);
       window.removeEventListener('storage',storage);
       window.removeEventListener('mc:vault:restored',restored);
-      window.removeEventListener('mc:portfolio:updated',update);
+      window.removeEventListener('mc:portfolio:updated',changed);
     };
   },[]);
   useEffect(() => {
     let alive = true; let stopPoll: () => void = () => {};
-    const india = readIndia();
+
     // ── intelligence (regimes, entries, catalysts) ──
     fetch('/api/v1/intelligence', { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive) setIntel(j?.last || null); });
@@ -253,8 +254,10 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     void fetch('/api/v1/fx', { signal: AbortSignal.timeout(12_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => { if (alive) setFx(j && typeof j.eurUsd === 'number' && typeof j.usdInr === 'number' && (j.live || j.asOf) ? { eurUsd: j.eurUsd, usdInr: j.usdInr, live: !!j.live, asOf: j.asOf ?? null } : null); });
     (async () => {
-      const us0 = await readUs(); const us = us0 || [];
+      const [in0,us0] = await Promise.all([readIndia(),readUs()]);
+      const india = in0 ?? [], us = us0 ?? [];
       if (!alive) return;
+      gate('India book', in0 != null, 'your saved India holdings could not be read');
       setUsDropped(usDroppedNow());
       gate('US book', us0 != null, 'your US holdings could not be read');
       const c = usCashNow();
@@ -417,7 +420,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const decisions = useDecisions(held);
   const toolsOf = useCallback((r: any) => toolsOfBase(r, concallX), [concallX]);
   const rows: any[] = intel?.rows || [];
-  const isHeldRow = (r: any) => !!r.held || heldSet.has(`${r.market}:${r.ticker}`);
+  const isHeldRow = (r: any) => heldSet.has(`${r.market}:${r.ticker}`);
   useEffect(() => {
     if (!rows.length) return;
     let alive = true;
@@ -463,7 +466,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
   const since = useSince(catalysts.filter(r => r.cat.ev.date).map(r =>
     `${r.market}:${r.ticker}:${String(r.cat.ev.date).slice(0, 10)}`));
   const intelAgeH = intel?.at && now ? (now.getTime() - Date.parse(intel.at)) / 3_600_000 : null;
-  const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market)), [exits, mk]);
+  const exitsShown = useMemo(() => (exits || []).filter((x) => show(x.h.market) && heldSet.has(x.h.market+":"+x.h.sym)), [exits, mk, heldSet]);
   const exitAlerts = useMemo(() => exitsShown.filter((x) => ['EXIT', 'TOUCHED', 'COUNTING'].includes(x.r.status))
     .sort((a, b) => ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(a.r.status) - ['EXIT', 'TOUCHED', 'COUNTING'].indexOf(b.r.status)), [exitsShown]);
   // zzz1398 — flat holdings: multi-year breakout / base near the top / sinking in the range (rule + history in lib/dead-money)
@@ -524,7 +527,7 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
         color: r.status === 'EXIT' ? 'var(--mc-bearish)' : 'var(--mc-warn)',
         sub: `${x.sub}${w && Math.abs(w.pct) >= 0.5 ? ` · holding on since the signal: ${w.amount < 0 ? 'cost' : 'gained'} ${money(h.market, Math.abs(w.amount))} (${pct(w.pct)})` : ''}`, href: `/command-center?symbol=${encodeURIComponent(h.sym)}&market=${h.market}` });
     }
-    for (const a of (reasons || []).filter((x) => show(x.m))) out.push({ act: 'REASON', eur: eurOf.get(`${a.m}:${a.t}`) ?? a.eur, key: `w-${a.m}:${a.t}`, kind: EXIT_WORDS.REASON, m: a.m, sym: a.t, head: a.n, right: a.state === 'broken' ? 'reason broken' : 'one rule broken',
+    for (const a of (reasons || []).filter((x) => show(x.m) && heldSet.has(x.m+':'+x.t))) out.push({ act: 'REASON', eur: eurOf.get(`${a.m}:${a.t}`) ?? a.eur, key: `w-${a.m}:${a.t}`, kind: EXIT_WORDS.REASON, m: a.m, sym: a.t, head: a.n, right: a.state === 'broken' ? 'reason broken' : 'one rule broken',
       color: a.state === 'broken' ? 'var(--mc-bearish)' : 'var(--mc-warn)', sub: `${a.lines.join(' · ')}${a.own ? '' : ' · automatic reason, not your words'}`, href: `/journal?view=thesis&open=${encodeURIComponent(thesisKey(a.m, a.t))}` });
     for (const g of gradesShown as any[]) {
       const m: Mk = g.m === 'US' ? 'US' : 'IN';
@@ -542,13 +545,13 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
     }
     return orderActions(out);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exitAlerts, gradesShown, soonHeld, eurOf, px, reasons, mk]);
+  }, [exitAlerts, gradesShown, soonHeld, eurOf, px, reasons, mk, heldSet]);
   // zzz1474 — the daily action list decides; the event list above only stands in when the server could not work it out
   const plan = useActionList();
   const planRows = useMemo(() => (plan.list ? splitRows(inScope(plan.list.rows, mk), plan.decided) : null), [plan.list, plan.decided, mk]);
   const asAction = (r: import('@/lib/action-list').ActionRow) => ({ act: (r.act === 'SELL' ? (r.old ? 'SELL_OPEN' : 'SELL_NEW') : 'WARN') as ActKind, eur: r.eur || null, key: r.id, kind: ACT_WORD[r.act], m: r.m as Mk, sym: r.t, head: r.todo, right: '', color: 'var(--mc-text-1)', sub: sentence(r.why), href: r.href });
-  const actionItems = useMemo(() => (planRows ? planRows.today.map(asAction) : allActions.filter(isToday)), [allActions, planRows]);
-  const openSells = useMemo(() => (planRows ? planRows.old.map(asAction) : allActions.filter((x) => !isToday(x))), [allActions, planRows]);
+  const actionItems = useMemo(() => (planRows ? planRows.today.map(asAction) : plan.state==='loading' ? [] : allActions.filter(x=>!x.act.startsWith('SELL') && isToday(x))), [allActions, planRows,plan.state]);
+  const openSells = useMemo(() => (planRows ? planRows.old.map(asAction) : []), [planRows]);
   const gaps = useMemo(() => gateProblems(Object.values(gates)).filter((g) => mk === 'BOTH' || !/^(US|India)/.test(g.source) || g.source.startsWith(mk === 'IN' ? 'India' : 'US')), [gates, mk]);
   const actionCount = actionItems.length;
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -630,10 +633,11 @@ export default function MorningBrief({ afterBook }: { afterBook?: ReactNode } = 
           onActions={()=>{setActionsOpen(true);requestAnimationFrame(()=>document.querySelector('[data-testid="action-list"],[data-testid="home-actions-list"],#home-act')?.scrollIntoView({block:'start'}));}}/>
         <DayNote now={now} />
         <SinceLast changes={since0?.changes ?? null} at={since0?.at ?? null} />
-        {plan.list || plan.state === 'loading' ? <ActionList read={plan} scope={mk} open={actionsOpen} /> : actionCount ? (
+        <ActionList read={{...plan, again:()=>{plan.again();setHeld(null);setExits(null);setBookRead(n=>n+1)}}} scope={mk} open={actionsOpen} />
+        {!plan.list && plan.state==='failed' && actionCount ? (
           <div data-testid="home-actions-list" style={{ border: '1px solid var(--mc-warn)', borderRadius: 12, padding: '6px 12px 8px', background: 'var(--mc-bg-2, transparent)' }}>
             <div style={{ fontSize: 13, color: 'var(--mc-text-3)', margin: '4px 0 2px' }}>
-              The {actionCount} thing{actionCount === 1 ? '' : 's'} counted: new sell signals (last 3 sessions) and warnings, holdings whose reason to own them broke, holdings that reported in the last 3 days, and holdings reporting within 2 days. Biggest money first inside each group.
+              Review these updates while the action list reloads. Confirm holdings before acting.
             </div>
             {(actionsOpen ? actionItems : actionItems.slice(0, 3)).map((a, i) => (
               <Line key={a.key} href={a.href} color={a.color}

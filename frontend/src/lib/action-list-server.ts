@@ -1,5 +1,7 @@
 // zzz1474 — server part of the daily action list (rules: lib/action-list). Reads what the other parts of the site have already worked out;
 // no AI, no new source. A source that does not answer is named in `failed`. Logs carry no tickers and no amounts.
+import { createHash } from 'node:crypto';
+import { CHAT_ID } from './config';
 import { kvGet, kvSet } from './kv';
 import { readTwice } from './read-twice';
 import { getSnapshot } from './screener/snapshot-cache';
@@ -18,7 +20,7 @@ import { yieldToServer } from './screener/yield';
 import { ACTION_RULES, decide, orderRows, type ActionList, type ActionRow, type Subject } from './action-list';
 import type { BuyCheck } from './buy-check';
 
-const MK: Mk[] = ['IN', 'US'], KEY = 'action-list:last:v1', FRESH_MS = 10 * 60_000, PARTLY_MS = 90_000, SHOW_MS = 12 * 3_600_000, CANDIDATES = 14, WATCH = 8;
+const MK: Mk[] = ['IN', 'US'], KEY = 'action-list:last:v2', FRESH_MS = 10 * 60_000, PARTLY_MS = 90_000, SHOW_MS = 12 * 3_600_000, CANDIDATES = 14, WATCH = 8;
 const land = (m: Mk) => (m === 'IN' ? 'India' : 'USA'), norm = (s: unknown) => String(s || '').toUpperCase().replace(/\.(NS|BO|NSE|BSE)$/i, '').replace(/-(BE|BZ|SM|ST)$/, '').trim();
 const selfGet = async (path: string, ms: number): Promise<any | null> => { try { const r = await fetch(`http://127.0.0.1:${process.env.PORT || '3000'}${path}`, { signal: AbortSignal.timeout(ms) }); return r.ok ? await r.json() : null; } catch { return null; } };
 const pool = async <T>(xs: readonly T[], n: number, f: (x: T) => Promise<void>) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { await f(xs[i++]); await yieldToServer(); } })); };
@@ -42,14 +44,22 @@ export function candidates(m: Mk, picks: readonly Pick[], raises: ReadonlyArray<
   return [...seen.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, CANDIDATES).map((x) => x[0]);
 }
 
-export async function buildActionList(now = new Date()): Promise<ActionList> {
+type Books = Record<Mk, Awaited<ReturnType<typeof readHeld>> | null>;
+async function readBooks(): Promise<Books> {
+  const [IN, US] = await Promise.all([readHeld('IN').catch(() => null), readHeld('US').catch(() => null)]);
+  return { IN, US };
+}
+
+export async function buildActionList(now = new Date(), books?: Books): Promise<ActionList> {
+  const current = books ?? await readBooks();
   const failed = new Set<string>(), today = { IN: marketDate('IN', now), US: marketDate('US', now) };
   const miss = <T>(name: string) => (): T | null => { failed.add(name); return null; };
   const [why, regime, ...per] = await Promise.all([
     thesisAlerts(now).catch(miss<Awaited<ReturnType<typeof thesisAlerts>>>('why you own it')),
     selfGet('/api/market/regime', 20_000),
     ...MK.map(async (m) => {
-      const [book, board, cal, raw, snap] = await Promise.all([getBook(m).catch(() => null), readBoard(m).catch(() => null), calendar(m, today[m]), readHeld(m).catch(() => null), getSnapshot(m).catch(() => null)]);
+      const raw = current[m];
+      const [book, board, cal, snap] = await Promise.all([getBook(m).catch(() => null), readBoard(m).catch(() => null), calendar(m, today[m]), getSnapshot(m).catch(() => null)]);
       if (!book) failed.add(`results list (${land(m)})`); if (!board) failed.add(`Raise board (${land(m)})`); if (!cal) failed.add(`results calendar (${land(m)})`); if (!raw) failed.add(`your ${m === 'IN' ? 'India' : 'US'} holdings`);
       const picks = book ? picksFrom(book.rows) : [], funds = (raw?.held || []).filter((h) => isCashFund(h.t)), held = (raw?.held || []).filter((h) => !isCashFund(h.t));
       return { m, picks, board, cal, held, funds, left: raw?.left || [], cand: raw ? candidates(m, picks, board?.rows || [], new Set(raw.held.map((h) => h.t)), today[m]) : [], px: new Map<string, number>((snap?.rows || []).filter((r: any) => r.px > 0).map((r: any) => [String(r.t).toUpperCase(), r.px])) };
@@ -102,18 +112,53 @@ export async function buildActionList(now = new Date()): Promise<ActionList> {
   return { ok: true, at: now.toISOString(), rows: orderRows([...holds, ...buys.slice(0, ACTION_RULES.topBuys)]), watch: [...buys.slice(ACTION_RULES.topBuys), ...later], market: kind, failed: [...failed], holdings: holds.length, checked: holds.length - lost, left: per.flatMap((p) => p.left) };
 }
 
-let mem: { at: number; v: ActionList } | null = null, running: Promise<ActionList> | null = null;
-function refresh(): Promise<ActionList> {
-  running ??= buildActionList().then(async (v) => { mem = { at: Date.now(), v }; await kvSet(KEY, v, 2 * 86_400).catch(() => undefined); return v; }).finally(() => { running = null; });
-  return running;
+// Including quantity and cash funds is essential: a change can alter every position's size check.
+// null (unreadable) and a confirmed empty book must never share a cache entry.
+const signature = (books: Books) => createHash('sha256').update(JSON.stringify([CHAT_ID, books])).digest('hex');
+type Cached = { signature: string; list: ActionList };
+
+export function createActionListReader({
+  read = readBooks,
+  build = (books: Books) => buildActionList(new Date(), books),
+  load = () => kvGet<Cached>(KEY),
+  save = (entry: Cached) => kvSet(KEY, entry, 2 * 86_400),
+} = {}) {
+  let mem: Cached | null = null;
+  const running = new Map<string, Promise<ActionList>>();
+  function refresh(books: Books, key: string, retry = true): Promise<ActionList> {
+    const pending = running.get(key);
+    if (pending) return pending;
+    const job: Promise<ActionList> = build(books).then(async (list) => {
+      // A broker sync or an edit may have completed while prices and signals were loading.
+      const current = await read(), next = signature(current);
+      if (next !== key) {
+        if (!retry) throw new Error('Portfolio changed during refresh');
+        running.delete(key);
+        return refresh(current, next, false);
+      }
+      mem = { signature: key, list };
+      await save(mem).catch(() => undefined);
+      return list;
+    }).finally(() => { if (running.get(key) === job) running.delete(key); });
+    running.set(key, job);
+    return job;
+  }
+
+  return async function getActionList(o: { fresh?: boolean } = {}): Promise<ActionList> {
+    const books = await read(), key = signature(books);
+    if (o.fresh) return refresh(books, key);
+    if (!mem) {
+      const entry = await load().catch(() => null);
+      if (entry?.list?.ok && !mem) mem = entry;
+    }
+    const cached = mem?.signature === key ? mem.list : null;
+    const age = cached ? Date.now() - Date.parse(cached.at) : Infinity;
+    if (cached && age < (cached.checked < cached.holdings ? PARTLY_MS : FRESH_MS)) return cached;
+    const next = refresh(books, key);
+    // Stale market data can be shown during refresh only for the same positions.
+    if (cached && age < SHOW_MS) { next.catch(() => undefined); return { ...cached, stale: true }; }
+    return next;
+  };
 }
-/** At most ten minutes old. An older list (up to 12 hours) is given at once, marked `stale`, while the new one is worked out. */
-export async function getActionList(o: { fresh?: boolean } = {}): Promise<ActionList> {
-  if (o.fresh) return refresh();
-  if (!mem) { const v = await kvGet<ActionList>(KEY).catch(() => null); if (v?.ok && !mem) mem = { at: Date.parse(v.at), v }; }
-  // a list with a hole in it is worked out again much sooner
-  if (mem && Date.now() - mem.at < (mem.v.checked < mem.v.holdings ? PARTLY_MS : FRESH_MS)) return mem.v;
-  const next = refresh();
-  if (mem && Date.now() - mem.at < SHOW_MS) { next.catch(() => undefined); return { ...mem.v, stale: true }; }
-  return next;
-}
+
+export const getActionList = createActionListReader();

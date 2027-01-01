@@ -22,12 +22,12 @@ export function readBookEur(): Promise<BookRead> {
   return p;
 }
 async function load(): Promise<BookRead> {
-  const [us, fx] = await Promise.all([readUs(), fetch('/api/v1/fx', { signal: AbortSignal.timeout(12_000) }).then((r) => r.json()).catch(() => null)]);
+  const [india, us, fx] = await Promise.all([readIndia(), readUs(), fetch('/api/v1/fx', { signal: AbortSignal.timeout(12_000) }).then((r) => r.json()).catch(() => null)]);
   if (typeof fx?.eurUsd !== 'number' || typeof fx?.usdInr !== 'number') throw new Error('the euro exchange rate is missing');
-  const held = [...readIndia(), ...(us ?? [])], px = new Map<string, Px>();
+  const held = [...(india ?? []), ...(us ?? [])], px = new Map<string, Px>();
   await Promise.all((['IN', 'US'] as Mk[]).map(async (m) => { const s = held.filter((h) => h.market === m).map((h) => h.sym); if (s.length) for (const [k, v] of await readQuotes(m, s)) px.set(`${m}:${k}`, v); }));
   const positions = eurPositions(held, px, fx), left = held.filter((h) => !px.has(`${h.market}:${h.sym}`)).map((h) => h.sym), other = usDroppedNow();
-  return { positions, gaps: [us === null ? 'the US book could not be read' : '', left.length ? `no price for ${left.join(', ')}` : '', other.length ? `on another exchange: ${other.join(', ')}` : ''].filter(Boolean) };
+  return { positions, gaps: [india === null ? 'the India book could not be read' : '', us === null ? 'the US book could not be read' : '', left.length ? `no price for ${left.join(', ')}` : '', other.length ? `on another exchange: ${other.join(', ')}` : ''].filter(Boolean) };
 }
 /** The middle holding, rounded: the first amount the check is asked for. */
 export function middleSize(positions: readonly BookPos[]): number {
