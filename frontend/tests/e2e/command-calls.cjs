@@ -39,10 +39,10 @@ async function run(){
     if(u.pathname.endsWith('/results-calls')){
      const ticker=u.searchParams.get('ticker');
      calls.push([req.method(),u.searchParams.get('brief'),u.searchParams.get('market'),ticker]);
-     if(ticker==='KNSA')return route.fulfill({json:{market:'US',ticker,warnings:[],
+     if(ticker==='KNSA'||ticker==='KNSAB')return route.fulfill({json:{market:'US',ticker,warnings:[],
       result:{t:ticker,c:'Kiniksa Pharmaceuticals',tier:'STRONG',pts:78,q:'Q3 FY26',fd:'2026-10-27',sg:58.1},
       resultReview:{earned:13,assessed:20,risks:[],factors:[{name:'Acceleration',points:13,available:20,notes:['Sales YoY 55.4% → 58.1%']}]},
-      documents:[{day:'2026-10-27',kind:'RESULTS_RELEASE',url:'https://example.test/filing',scan:{entries:[],lines:0,limited:true},excerptOnly:true,
+      documents:[{day:'2026-10-27',kind:'RESULTS_RELEASE',issuerTicker:'KNSA',url:'https://example.test/filing',scan:{entries:[],lines:0,limited:true},excerptOnly:true,
         release:{lead:['Revenue rose to $286.0 million.'],points:[{title:'Profitability',body:'Net income was $47.3 million.',kind:'Reported'}]}}]}});
      if(ticker==='HARSHA'){
       const documents=require('../../src/lib/india-call-index.json').sources.filter(x=>x.ticker===ticker).map(x=>{
@@ -215,6 +215,7 @@ async function run(){
    await harsha.getByLabel('Select disclosure').selectOption({index:1});
    await harsha.getByRole('button',{name:/Concall score · Unscored/}).waitFor();
    assert.equal(await panelScore.count(),0);
+   assert.match(await harsha.innerText(),/Historical call/);
    assert.doesNotMatch(await harsha.innerText(),/18 \/ 41 assessed/);
    await launch('market=IN&ticker=MACPOWER');
    const mac=page.getByRole('region',{name:'MACPOWER call and transformations'});
@@ -228,10 +229,17 @@ async function run(){
    await knsa.getByText(/Sales trend · 13 \/ 20/).waitFor();
    assert.match(await knsa.innerText(),/STRONG/);
    assert.match(await knsa.innerText(),/47.3 million/);
-   assert.doesNotMatch(await knsa.innerText(),/Concall score|No separate takeaway/);
+   assert.match(await knsa.innerText(),/No indexed call/);
+   assert.doesNotMatch(await knsa.innerText(),/Concall score|No separate takeaway|Retained excerpts only|Incomplete scan|Issuer filing under/);
    await knsa.locator('.rd-result summary').click();
    assert.match(await knsa.innerText(),/55.4%/);
    assert.ok(await knsa.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   await launch('market=US&ticker=KNSAB');
+   const linked=page.getByRole('region',{name:'KNSAB call and transformations'});
+   await linked.getByText('Issuer filing under KNSA').waitFor();
+   assert.match(await linked.innerText(),/Price and grade stay with KNSAB/);
+   assert.match(await linked.innerText(),/No indexed call/);
+   assert.doesNotMatch(await linked.innerText(),/Concall score|Retained excerpts only|Incomplete scan/);
    assert.deepEqual(errors,[]);
    console.log(market,width,'navigation, ungraded call, numbers, 15 patterns, keyboard, issuer switch, missing source and request counts passed');
    await page.close();

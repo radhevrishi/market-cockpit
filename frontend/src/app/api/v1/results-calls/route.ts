@@ -1,4 +1,5 @@
-import {usReleaseBrief} from '@/lib/us-release-brief';
+import {issuerClasses,releaseFor,recoverRelease} from '@/lib/us-issuer-release';
+import {usReleaseBrief,nonResultsRelease} from '@/lib/us-release-brief';
 import {indiaComparisons,indiaEstimateKey,type Trail} from '@/lib/india-call-consensus';
 import {usCallKind,secVoice} from '@/lib/us-call-kind';
 import {followUpEnd,readAnnualTrail} from '@/lib/us-annual-trail';
@@ -47,7 +48,9 @@ async function recoveredPdf(m:BookMarket,d:CallSource){
 async function issuerBrief(m:BookMarket,ticker:string){
  const warning=new Set<string>();
  const records=new Map<string,Commitment[]>();
- const [book,sorted]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:[{t:ticker}]},warning,records)]);
+ const names=m==='US'?issuerClasses(ticker):[ticker];
+ const [book,all]=await Promise.all([getBook(m).catch(()=>null),sources({market:m,rows:names.map(t=>({t}))},warning,records)]);
+ const sorted=all.filter(d=>issuer(m,d.ticker)===issuer(m,ticker));
  if(!book)warning.add('Results currently unavailable.');
  const r=book?.rows.find(x=>x.t===ticker);
  const calls=sorted.filter(x=>x.kind==='TRANSCRIPT').sort((a,b)=>b.filedAt.slice(0,10).localeCompare(a.filedAt.slice(0,10))||
@@ -60,7 +63,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
  // Check alternative exchange copies for the same dates as well.
  for(const x of calls)if(choices.length<6&&!choices.includes(x)&&choices.some(y=>y.filedAt.slice(0,10)===x.filedAt.slice(0,10)))choices.push(x);
  for(const kind of ['PRESENTATION','RESULTS_RELEASE',...(m==='US'?['OTHER_COMPANY_DOC']:[])]){
-  const d=sorted.find(x=>x.kind===kind&&(kind!=='OTHER_COMPANY_DOC'||usCallKind({url:x.url,title:x.label})==='OTHER_COMPANY_DOC'));
+  const d=m==='US'&&kind==='RESULTS_RELEASE'?releaseFor(ticker,all,r):sorted.find(x=>x.kind===kind&&(kind!=='OTHER_COMPANY_DOC'||usCallKind({url:x.url,title:x.label})==='OTHER_COMPANY_DOC'));
   if(d&&!choices.some(c=>c.url===d.url))choices.push(d);
  }
  const bundled=choices.map(d=>storedBrief(m,d));
@@ -105,7 +108,7 @@ async function issuerBrief(m:BookMarket,ticker:string){
     ...(doc?.callScan?.entries??[]).map(x=>x.text),...(pdf?.scan?.entries??[]).map(x=>x.text),
     m==='US'&&transcript?secVoice(ticker,day,d.url)?.management?.quote:undefined,doc?.callVoice?.management?.quote,pdf?.voice?.management?.quote].filter(Boolean).join('\n\n');
   const rawFiling=!transcript&&m==='US'&&doc?.text&&!doc.text.includes('\n[…]\n')&&(!doc.originalChars||doc.originalChars<=doc.text.length)?doc.text:undefined;
-  const release=m==='US'&&kind==='RESULTS_RELEASE'?doc?.releaseBrief??usReleaseBrief(doc?.text??text,{ticker,day,url:d.url}):undefined;
+  const release=m==='US'&&kind==='RESULTS_RELEASE'?doc?.releaseBrief??usReleaseBrief(doc?.text??text,{ticker:d.ticker||ticker,day,url:d.url}):undefined;
   const scan=full??scanCall(rawFiling??text,transcript);
   const canEnrich=eligible&&(!automated||(automated===recovered&&!automated.questions.length))&&exchangePdf(d.url)&&((m==='US')===(new URL(d.url).hostname==='www.sec.gov'));
   // Only rank complete, attributed sentences from partial scans. Never pair
@@ -113,14 +116,15 @@ async function issuerBrief(m:BookMarket,ticker:string){
   if(!automated&&eligible&&scan.entries.length)consider('',scan);
   const source={...d,label:[d.label,doc?.title,doc?.periodHint].filter(Boolean).join(' ')};
   const periodMismatch=!!r&&validDay(day)&&day>=r.fd&&inCallWindow(day,r.fd,r.q,source.timing)&&!inResultWindow(source,r.fd,r.q||null);
-  return {day,timing:d.timing,url:d.url,kind,scan,release,periodMismatch,automated,canEnrich,
+  return {day,issuerTicker:m==='US'&&d.ticker!==ticker?d.ticker||undefined:undefined,
+   unrelated:m==='US'&&kind==='RESULTS_RELEASE'&&nonResultsRelease(doc?.text,d.url),timing:d.timing,url:d.url,kind,scan,release,periodMismatch,automated,canEnrich,
    signals:m==='IN'&&transcript&&!periodMismatch?reviewedSignals(ticker,day,d.url):undefined,
    notes:m==='IN'&&transcript&&!periodMismatch?reviewedNotes(ticker,day,d.url):undefined,excerptOnly:!full&&!rawFiling,canRead:transcript&&exchangePdf(d.url)&&!full};
  }));
  // Use the same evidence and revision rules as the ranking, even when
  // Command Center opens directly and the market cache is still cold.
  const call=book&&r?(await build({...book,rows:[r]},[],sorted,records)).rows[0]:undefined;
- const scored=candidates.map(d=>({...d,score:concallScore(call,r,d)}));
+ const scored=candidates.filter(d=>!d.unrelated).map(({unrelated,...d})=>({...d,score:concallScore(call,r,d)}));
  const priority=(d:typeof scored[number])=>Number(!!d.score)*32+Number(!isSecondary(d.url)&&!d.excerptOnly&&!d.periodMismatch)*16+Number(!!d.notes)*8+Number(!d.periodMismatch)*4+Number(!d.excerptOnly)*2+Number(!!d.scan.entries.length)+Number(!!d.automated?.questions.length)*0.5;
  const documents:IssuerBrief["documents"]=scored.sort((a,b)=>b.day.localeCompare(a.day)||priority(b)-priority(a)).filter((d,i,all)=>all.findIndex(x=>x.kind===d.kind&&x.day===d.day)===i);
  const release=m==='IN'&&r?reviewedFiling(ticker,r.fd):undefined;
@@ -128,6 +132,21 @@ async function issuerBrief(m:BookMarket,ticker:string){
   const same=documents.findIndex(doc=>doc.url===release.url);
   const old=same<0?undefined:documents.splice(same,1)[0];
   documents.unshift(old?.scan.entries.length?{...release,scan:old.scan}:release);
+ }
+ if(m==='US'){
+  const ready=documents.some(d=>d.kind==='RESULTS_RELEASE'&&d.release?.points.length&&(!r||Math.abs(Date.parse(d.day)-Date.parse(r.fd))<=5*86400000));
+  if(!ready&&r&&!documents.some(d=>d.score)){
+   const saved=await recoverRelease(r);
+   if(saved){
+    const same=documents.find(d=>d.url===saved.url&&d.kind==='RESULTS_RELEASE');
+    if(same)same.release=saved.release;
+    else documents.unshift({...saved,kind:'RESULTS_RELEASE',scan:scanCall(saved.release.points.map(x=>x.body).join('\n'),false),excerptOnly:true,canRead:false});
+   }
+  }
+  // Prefer the earnings statement over cover pages and same-day slides.
+  // Never displace an actual current transcript.
+  const selected=documents.find(d=>d.kind==='RESULTS_RELEASE'&&d.release?.points.length&&(!r||Math.abs(Date.parse(d.day)-Date.parse(r.fd))<=5*86400000));
+  if(selected&&!documents.some(d=>d.kind==='TRANSCRIPT'&&(!r||d.day>=r.fd)))documents.unshift(...documents.splice(documents.indexOf(selected),1));
  }
  const ledger=call?{checks:call.checks,pending:call.pending,comparisons:call.comparisons}:undefined;
  const body:IssuerBrief={market:m,ticker,documents,ledger,resultReview:r?resultReview(r,m):undefined,warnings:[...warning],result:r?listItem(r):undefined};

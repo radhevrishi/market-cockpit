@@ -33,6 +33,7 @@ const interim=/\b(?:six months|first half|half year|H1|H2)\b/i;
 const passage=(e:Entry)=>line(e);
 
 function PatternList({source}:{source?:BriefSource}){
+ const excerpts=source?.excerptOnly;
  const rows=patternEvidence(source);
  const evidence=rows.filter(x=>x.state&&x.state!=='risk');
  const ordered=['reported','plan','lead','outlook'].flatMap(state=>evidence.filter(x=>x.state===state));
@@ -53,8 +54,8 @@ function PatternList({source}:{source?:BriefSource}){
  const url=source?.url??'';
  const label={reported:'Reported',plan:'Planned',risk:'Risk',lead:'Text lead',outlook:'Lead · verify'};
  return <section tabIndex={-1} data-reading="patterns" aria-label="Transformation evidence">
-  {source?.excerptOnly&&<div role="status" style={{color:'var(--mc-warn)'}}>Incomplete scan · only retained excerpts were checked. Missing matches may appear in the full document.</div>}
-  <div className="cr-heading"><strong>{evidence.length?evidence.length+' of '+rows.length+' transformation patterns with evidence':source?.excerptOnly?'No pattern found in the excerpts':assessed?'No positive transformation evidence identified':'Transformation evidence unavailable'}</strong>
+  {excerpts&&<div role="status" style={{color:'var(--mc-warn)'}}>Incomplete scan · only retained excerpts were checked. Missing matches may appear in the full document.</div>}
+  <div className="cr-heading"><strong>{evidence.length?evidence.length+' of '+rows.length+' transformation patterns with evidence':excerpts?'No pattern found in the excerpts':assessed?'No positive transformation evidence identified':'Transformation evidence unavailable'}</strong>
    <span className="cr-caption">Selected document only · no driver points</span>
   </div>
   {!!(evidence.length+risks.length)&&<div className="cr-status">{(['reported','plan','lead','outlook','risk'] as const).flatMap(type=>{
@@ -78,7 +79,7 @@ function PatternList({source}:{source?:BriefSource}){
 
      {!state&&assessed&&position===ordered.length+risks.length&&<div className="cr-remaining">No supporting passage · {rows.length-position} {rows.length-position===1?'pattern':'patterns'}</div>}
      <details>
-      <summary><strong>{name}</strong>{(!!state||!assessed||source?.excerptOnly)&&<> · <span>{state?label[state]:assessed?'No match in excerpts':'Unavailable'}</span></>}</summary>
+      <summary><strong>{name}</strong>{(!!state||!assessed||excerpts)&&<> · <span>{state?label[state]:assessed?'No match in excerpts':'Unavailable'}</span></>}</summary>
       {!state&&assessed&&<div>No supporting passage identified here. Check the original and earlier filings.</div>}
       {state==='outlook'&&<div>Export momentum mentioned in the outlook. Verify reported export sales before judging execution.</div>}
       {!!milestones.length&&<div>{milestones.join(' · ')}</div>}
@@ -213,7 +214,8 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
  const change=entries.find(e=>e.ids.length&&e.kind==='Reported'&&!selectedFacts.includes(e)&&!shortList.includes(e));
  const equipment=!!(market==='IN'&&ticker==='ACE'&&d&&isEquipmentReview(d)&&!d.periodMismatch);
  const machines=latest&&r?.salesEvidence?.guidance.source===d?.url&&!!r?.salesEvidence&&r.salesEvidence.guidance.day===d?.day;
- const voices=!!(machines||equipment||change||risks.length||plans.length);
+ const outlookPoints=d?.release?.points.filter(x=>x.kind!=='Reported')??[];
+ const voices=!!(outlookPoints.length||machines||equipment||change||risks.length||plans.length);
  const priorGuidance=earlier.some(x=>x.scan.entries.some(y=>outlook(y)&&/\d/.test(y.text)))&&<details key={'history:'+d.url}>
       <summary style={{cursor:'pointer',paddingBlock:6}}>Earlier guidance to check against this result</summary>
       <small>Compare the same period, business and units. These statements have no delivery credit.</small>
@@ -240,6 +242,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
     {reader?<ReaderTop source={d} page={page} open={openPage} brief={data} latest={latest} voices={voices} reviewed={reviewed} disabled={busy}
      select={url=>{select(url);say('');openPage('Summary')}}/>:d&&<ReadingGuide voices={voices}/>}
     <div data-reading="overview" tabIndex={-1}>
+    {d?.issuerTicker&&d.issuerTicker!==ticker&&<div role="status"><strong>Issuer filing under {d.issuerTicker}</strong> · Price and grade stay with {ticker}.</div>}
     {data.warnings.map(x=><div key={x} role="status">{x}</div>)}
     {show("Numbers")&&<>
     {r&&!inline&&<div style={{paddingBlock:6}}><b>{precision?'Latest result':'Latest graded result'} · {r.q} · {r.fd} · {r.tier}{r.fc!=null?' ('+r.fc+'/100)':''} · Conviction {r.pts} pts</b>
@@ -266,7 +269,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
      {ticker==='BHARTIARTL'&&d.day==='2026-11-12'&&<div role="status">Joint Bharti Airtel and Bharti Hexacom call. Verify the company and segment in the original passage.</div>}
      {isSecondary(d.url)&&<div role="status">StockScans automated transcript · call date · figures paraphrased from the linked pages. Verify against the company filing. No speaker or delivery points.</div>}
      {show("Sources")&&<div className="cr-caption"><a href={d.url} target="_blank" rel="noopener noreferrer">{isSecondary(d.url)?'Open':'Original'} {docLabel(d).toLowerCase()} ↗</a> · {sourceDay(d.day)}{priorDay?' · Predates latest result':''} · {isSecondary(d.url)?'Secondary source':d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}{d.scan.limited?' · Selected passages':''}</div>}
-     {reader&&priorDay&&!show('Sources')&&<div role="status">Predates latest result · This document is earlier than the {r?.q} result filed on {r?.fd}.</div>}
+     {reader&&priorDay&&!show('Sources')&&<div role="status"><strong>{d.kind==='TRANSCRIPT'?'Historical call':'Historical filing'}</strong> · Predates latest result ({r?.q} · {r?.fd}). {d.kind==='TRANSCRIPT'&&!preferred?'No matching current transcript. ':''}This document has no current call score.</div>}
      {outsideWindow&&<div role="status">Later call · more than 30 days after the graded result. Excluded from this quarter’s score.</div>}
      {inline&&precision&&<details><summary>Why the grade uses different growth rates · reconcile the NSE figures</summary>
       <FilingReconciliation filing={precision} roundedPAT={roundedPAT}/>
@@ -286,7 +289,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
        {hasAnswers(d)&&<button type="button" className="rd-action" onClick={()=>openPage('Q&A')}>Read selected Q&A ›</button>}
       </section>:<ReaderSummary source={d} open={openPage}/>}
       {voices&&!d.notes&&!d.automated?.points.length&&!reviewed&&!selectedFacts.length&&<div className="cr-pair">{[...risks.slice(0,1),...plans.slice(0,1)].map(passage)}</div>}
-      {d.excerptOnly&&<p className="rd-muted">Incomplete scan · open Sources to check the original document.</p>}
+      {d.excerptOnly&&!d.release?.points.length&&<p className="rd-muted">Incomplete scan · open Sources to check the original document.</p>}
      </>}
      {reader&&show('Q&A')&&<ReaderQuestions source={d}/>}
      {show("Numbers")&&latest&&r&&!r.salesEvidence&&!r.fin&&r.cash!=null&&r.cash<.8&&<div style={{marginBlock:6}}><b>Check cash conversion</b> · CFO/PAT {r.cash}× is below 0.8×. Check receivables and inventory in the next cash flow statement.</div>}
@@ -298,12 +301,16 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       Check the period and reporting basis in both sources. The reason for the difference is unknown.
      </div>}
      {show("Sources")&&d.canRead&&<div><button className="mc-cc-btn" onClick={()=>read(d)} disabled={busy}>{busy?'Reading original…':'Scan original PDF for all 15 patterns'}</button> {message}</div>}
-     {!entries.length&&!d.notes&&!d.automated?.points.length&&<p>No reliable figures or transformation matches in the available text.</p>}
+     {!entries.length&&!d.notes&&!d.release?.points.length&&!d.automated?.points.length&&<p>No reliable figures or transformation matches in the available text.</p>}
      {show('Numbers')&&<>
      {market==='IN'&&ticker==='KMEW'&&d.day==='2026-11-16'&&d.url==='https://nsearchives.nseindia.in/corporate/KMEW_16112026182103_Earnings_Call_-_Transcript-s.pdf'&&d.kind==='TRANSCRIPT'&&<div><b>H1 FY27 · six months</b> · ₹186.21 Cr operating revenue and ₹84.27 Cr PAT cover the half year. Keep these separate from the quarterly result.</div>}
      {equipment&&<EquipmentContext source={d}/>}
-     {reviewed&&precision?<ReviewedCall source={d} filing={precision}/>:<CallHighlights source={d} withFigures={inHighlights} facts={selectedFacts}/>}
-     {!!figures.length&&<div data-testid={inHighlights?undefined:'call-figures'} style={{marginBlock:10}}>
+     {d.release?.points.some(x=>x.kind==='Reported')?<section aria-label="Figures from the earnings release">
+       <h3>Reported figures</h3>
+       {d.release.points.filter(x=>x.kind==='Reported').map((x,i)=><p key={i}><strong>{x.title}</strong> · {highlight(x.body)}</p>)}
+       <a href={d.url} target="_blank" rel="noopener noreferrer">Check original figures ↗</a>
+     </section>:reviewed&&precision?<ReviewedCall source={d} filing={precision}/>:<CallHighlights source={d} withFigures={inHighlights} facts={selectedFacts}/>}
+     {!d.release?.points.length&&!!figures.length&&<div data-testid={inHighlights?undefined:'call-figures'} style={{marginBlock:10}}>
       {reviewedFigures?<><strong>Figures in this call</strong> · {reviewedFigures.speaker||'Speaker unverified'} · YoY growth and cash balance
        <div className="cr-numbers">
         {[['EBITDA','+103.8%'],['PBT','+123%'],['PAT','+117%'],['EPS','+117%'],['Cash, bank and mutual funds','₹25.69 Cr']].map(([label,value])=><div key={label}><span className="cr-caption">{label}</span><b>{value}</b></div>)}
@@ -316,7 +323,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       </>:shortList.map(passage)}
       <details key={'numbers:'+d.url}><summary>Read the figures in context</summary>{figures.map(passage)}</details>
      </div>}
-     {reader&&!r&&!figures.length&&!d.notes&&<p>No verified financial figures for this disclosure.</p>}
+     {reader&&!r&&!figures.length&&!d.notes&&!d.release?.points.length&&<p>No verified financial figures for this disclosure.</p>}
      </>}
      {reader&&page==='Summary'&&voices&&<button type="button" className="rd-action" onClick={()=>openPage('Outlook')}>Risks and outlook ›</button>}
      {show('Promises')&&<>
@@ -340,7 +347,10 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       <div className="cr-heading"><strong>{equipment||machines?'Risks and outlook':d.kind==='TRANSCRIPT'?'From the call':'From the disclosure'}</strong>
        <span className="cr-caption">{equipment||machines?'Summarized from the transcript':'Selected passages'} · Outlook carries no delivery points</span>
       </div>
-      {machines?<div className="cr-pair">
+      {outlookPoints.length?<div>
+       {outlookPoints.map((x,i)=><p key={i}><strong>{x.title}</strong> · {highlight(x.body)}</p>)}
+       <a href={d.url} target="_blank" rel="noopener noreferrer">Read the earnings release ↗</a>
+      </div>:machines?<div className="cr-pair">
         <div className="cr-voice" data-type="Risk"><header><strong>Risk · Land approval</strong><span>Rupesh Mehta</span></header>
          <p>The <b>60-acre</b> proposal is waiting on government policy. Construction is already under way on the separate <b>13-acre</b> site.</p><a href={d.url+'#page=14'} target="_blank" rel="noopener noreferrer">Call p. 14 ↗</a></div>
         <div className="cr-voice" data-type="Risk"><header><strong>Cash collection</strong><span>Rupesh Mehta</span></header>
@@ -364,7 +374,7 @@ function CallPanel({market,ticker,defaultOpen=false,inline=false,embedded=false,
       <div className="cr-heading"><strong>Source passages</strong><a href={d.url} target="_blank" rel="noopener noreferrer">{docLabel(d)} · {sourceDay(d.day)} ↗</a></div>
      <EvidenceFinder source={d} entries={entries} key={d.url}/>
      {priorGuidance}
-     {entries.length>0&&<details key={'passages:'+d.url}><summary style={{cursor:'pointer',paddingBlock:5}}>All retained evidence · {entries.length} passages · {risks.length} risk mentions · {plans.length} outlook statements</summary>{entries.map(passage)}</details>}
+     {entries.length>0&&<details key={'passages:'+d.url}><summary style={{cursor:'pointer',paddingBlock:5}}>{d.release?.points.length?'Filing evidence':'All retained evidence'} · {entries.length} passages · {risks.length} risk mentions · {plans.length} outlook statements</summary>{entries.map(passage)}</details>}
      </section></>}
     </>}
     {!d&&<PatternList/>}

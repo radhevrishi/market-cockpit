@@ -92,7 +92,7 @@ export function ReaderTop({page,open,source:d,brief:b,latest,voices,disabled,sel
     <strong>{latest&&r?.q?r.q+' ':''}{d.kind==='TRANSCRIPT'?'Earnings call':link(d)}</strong>
     <span>{d.timing?.held?'Held '+friendly(d.timing.held)+' · Filed '+friendly(d.day):d.notes?.callDay?friendly(d.notes.callDay):isSecondary(d.url)?friendly(d.day):d.day.length===10?'Filed '+friendly(d.day):d.day+' · month only, no exact filing date'}</span>
     {r?.sec&&<span>{r.sec}</span>}
-    <span className="rd-chip">{isSecondary(d.url)?'Secondary source':reviewed||d.notes?'Reviewed pages':d.excerptOnly?'Retained excerpts only':'Stored text'}</span>
+    <span className="rd-chip">{isSecondary(d.url)?'Secondary source':reviewed||d.notes?'Reviewed pages':d.release?.points.length?'Filing highlights':d.excerptOnly?'Retained excerpts only':'Stored text'}</span>
    </div>
   </div>
   {b.documents.length>1&&<select aria-label="Select disclosure" value={d.url} disabled={disabled} onChange={e=>select(e.target.value)}>

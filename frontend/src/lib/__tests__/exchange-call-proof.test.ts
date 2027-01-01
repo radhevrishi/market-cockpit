@@ -106,3 +106,58 @@ test('background recovery probes only plausible late filings and requires matchi
  assert.deepEqual(attachCovers([source],covers,blocked),[]);
  assert.ok(blocked.has(url));
 });
+
+import {excludeForwarded} from '../call-cover-index';
+import {isCallNotice} from '../verified-call-sources';
+import {archivedCall, type CallSource} from '../call-discovery';
+
+test('BHAGYANGR rejects Tieramet transcript and presentation across exchange aliases, preserves its own results and historical call',()=>{
+ const t='BHAGYANGR';
+ const copy=(url:string,day:string,kind='TRANSCRIPT'):CallSource=>({kind,url,docId:'index-'+url,ticker:t,filedAt:day});
+ const bad:CallSource[]=[];
+ for(const [uuid,day,kind,nse,ss] of [
+  ['204f5ec0-8062-40c8-9838-f80fc6cc0845','2026-11-25','TRANSCRIPT','BHAGYANGR_25112026131852_BIL_SE_Tieramet_Transcript_Investors_Meeting_Q2FY27','60x0as328est6cqye3doq2zg'],
+  ['9d98d6c7-b068-4967-b2d4-4faa2f3bd5ed','2026-11-18','PRESENTATION','BHAGYANGR_18112026162542_Tieramet_PPT_Q2FY27','m2twaswmdgwlswtjzkvhdiei'],
+ ]){
+  for(const url of [
+   'https://www.bseindia.com/xml-data/corpfiling/AttachLive/'+uuid+'.pdf',
+   'https://www.bseindia.com/xml-data/corpfiling/AttachHis/'+uuid.toUpperCase()+'.pdf#page=2',
+   'https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname='+uuid+'.pdf',
+   'https://nsearchives.nseindia.in/corporate/'+nse+'.pdf',
+   'https://archives.nseindia.com/corporate/'+nse+'.pdf?version=1',
+   'https://assets.stockscans.in/docs/'+ss+'.pdf#page=1'
+  ]){
+   assert.ok(isCallNotice(url),url);
+   assert.equal(archivedCall('IN',{ticker:t,title:'Earnings Call Transcript',url,date:day},day),null);
+   bad.push(copy(url,day,kind),copy(url,day.slice(0,7),kind));
+  }
+  bad.push(copy('https://issuer.example/'+kind+'.pdf',day,kind));
+ }
+ const historical=verifiedCallSources.find(x=>x.ticker===t&&x.day==='2026-07-30')!;
+ const prior=copy(historical.url,historical.day);
+ const own=copy('https://nsearchives.nseindia.in/corporate/BHAGYANGR_13112026180620_BIL_OutcomeofBoardmeeting.pdf','2026-11-13','RESULTS_RELEASE');
+ const other={...copy('https://issuer.example/other.pdf','2026-11-25'),ticker:'OTHER'};
+ const blocked=new Set<string>();
+ assert.deepEqual(excludeForwarded([...bad,own,other,prior],null,blocked),[own,other,prior]);
+ assert.ok(bad.every(x=>blocked.has(x.url)));
+ const r={t,fd:'2026-11-13',q:'Q2 FY27',sg:15,prevSalesYoy:12} as BookRow;
+ const document={day:prior.filedAt,kind:prior.kind,url:prior.url,rows:[],voice:verifiedEvidence(t,prior.filedAt,prior.url)?.voice};
+ const score=reviewCall(r,'IN',[document]);
+ assert.equal(score.call,null);assert.equal(score.prior,1);
+ assert.equal(concallScore(score,r,document),undefined);
+});
+
+test('new forwarded presentations also quarantine a second unattributed same-day mirror',()=>{
+ const url='https://nsearchives.nseindia.in/corporate/NEWCO_18112026162542_PPT.pdf';
+ const raw={docId:'b'.repeat(20),market:'IN',ticker,company:'New Company',kind:'PRESENTATION',
+  title:'Presentation',filedAt:'2026-11-18T03:30:00Z',url,sourceHost:new URL(url).hostname,
+  text:'Investor Presentation of Example Limited. On the basis of information received from Example Limited, please find enclosed the attached presentation.'};
+ const parsed=validateDoc(raw,'test');
+ assert.ok(parsed.ok);
+ const row=toIndexRow(parsed.doc);
+ assert.ok(row.forwarded);
+ const mirror={...row,ticker,url:'https://example.test/mirror.pdf'};
+ const prior={...mirror,filedAt:'2026-08-03',url:'https://example.test/prior.pdf'};
+ assert.deepEqual(excludeForwarded([mirror,{...row,ticker},prior],null,new Set([url])),[prior]);
+ assert.equal(forwardedTranscript('We recently acquired Example Limited. This is the transcript of our earnings call.'),false);
+});

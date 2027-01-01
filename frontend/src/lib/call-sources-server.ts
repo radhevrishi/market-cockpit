@@ -1,4 +1,4 @@
-import {attachCovers,coverIndexKey,type CoverIndex} from './call-cover-index';
+import {excludeForwarded,coverIndexKey,type CoverIndex} from './call-cover-index';
 import {kvGet} from './kv';
 import {filingPdf} from './call-evidence';
 import {DOCS_INDEX_KEY} from './guidance-docs-store';
@@ -95,7 +95,8 @@ export async function sources(book:CallBook,warning:Set<string>,records?:Map<str
    validDay(d.filedAt.slice(0,10))&&Date.parse(d.filedAt)<=Date.now()&&/^https?:\/\//i.test(d.url))
    .map(d=>({ticker:d.ticker,docId:d.docId,kind:String(d.kind),filedAt:d.filedAt,timing:d.timing,url:filingPdf(d.url)||d.url}));
  const blocked=(url:string)=>pdfAliases(url).some(u=>isCallNotice(u)||forwarded.has(u));
- const all=attachCovers([...entries,...history,...files],covers,forwarded).filter(d=>market!=='IN'||!blocked(d.url));
+ const raw=[...entries,...history,...files];
+ const all=market==='IN'?excludeForwarded(raw,covers,forwarded).filter(d=>!blocked(d.url)):raw;
  // A cached ledger can outlive a correction to the original disclosure.
  // Suppress its target records as well as the document and its score.
  if(market==='IN'&&records)for(const [ticker,items] of records){
