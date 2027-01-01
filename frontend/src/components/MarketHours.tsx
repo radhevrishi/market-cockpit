@@ -1,27 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { isIndianMarketOpen, isUSMarketOpen, primeNseHolidaysInBrowser } from '@/lib/market-hours'
+import { indiaSession, usSession } from '@/lib/home-status'
+import { primeNseHolidaysInBrowser } from '@/lib/market-hours'
 import { visibleInterval } from '@/lib/shell-fetch'
-
-interface Market {
-  name: string
-  tz: string
-  open: string  // HH:MM
-  close: string // HH:MM
-  days: number[] // 0=Sun..6=Sat
-}
-
-const MARKETS: Market[] = [
-  { name: 'NSE', tz: 'Asia/Kolkata',    open: '09:15', close: '15:30', days: [1,2,3,4,5] },
-  { name: 'NYSE', tz: 'America/New_York', open: '09:30', close: '16:00', days: [1,2,3,4,5] },
-]
-
-function isMarketOpen(market: Market): boolean {
-  // Delegate to the holiday-aware market-hours lib (NSE holiday calendar,
-  // exact IST/ET session windows) instead of local Intl time math.
-  return market.name === 'NSE' ? isIndianMarketOpen() : isUSMarketOpen()
-}
 
 export default function MarketHours() {
   /*
@@ -46,18 +28,21 @@ export default function MarketHours() {
     primeNseHolidaysInBrowser().then(() => setTick((t) => t + 1)).catch(() => {})
     return visibleInterval(() => setTick((t) => t + 1), 60_000)
   }, [])
-  void tick
-  const markets = MARKETS.map((m) => ({ ...m, isOpen: isMarketOpen(m) }))
+  const now=tick?new Date():null;
+  const markets=[
+    {name:'NSE',session:now?indiaSession(now):null},
+    {name:'NYSE',session:now?usSession(now):null},
+  ]
 
   return (
     <div className="flex items-center gap-2">
       {markets.map((m) => {
-        const dotColor = m.isOpen ? '#10B981' /* green */ : '#F59E0B' /* amber */
-        const label = m.isOpen ? `${m.name} Open` : `${m.name} Closed`
+        const dotColor = m.session?.open ? '#10B981' /* green */ : '#F59E0B' /* amber */
+        const label = !m.session ? m.name : m.session.open ? `${m.name} Open` : `${m.name} Closed`
         return (
           <span
             key={m.name}
-            title={`${m.name}: ${m.open}–${m.close} (${m.tz}). Auto-refreshes every 60s.`}
+            title={m.session?`${m.name} · ${m.session.label}. ${m.session.note}`:m.name}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -80,7 +65,7 @@ export default function MarketHours() {
                 height: 7,
                 borderRadius: '50%',
                 backgroundColor: dotColor,
-                boxShadow: m.isOpen ? `0 0 6px ${dotColor}` : 'none',
+                boxShadow: m.session?.open ? `0 0 6px ${dotColor}` : 'none',
               }}
             />
             {label}

@@ -80,10 +80,10 @@ export function GbResearchPanel({r,all}:{r:GbRow;all:readonly GbRow[]}){
     </section>
     <div style={grid}>
       <section>
-        <h4 style={title}>Guidance Upgrade Score · {a.score==null?'Unranked':a.score+'/100'}</h4>
+        <h4 style={title}>Guidance Upgrade Score · {a.score==null?'Unranked':a.score+' of 100'}</h4>
         {a.reason&&<div>{a.reason}</div>}
         {r.k==='RAISE'&&!r.newer&&!a.expired&&<>
-          <div style={small}>{a.confidence} confidence · {a.known}/100 points covered. Unmeasured factors earn no points. Compare similar coverage.</div>
+          <div style={small}>{a.confidence} confidence · {a.known} of 100 points covered. Unmeasured factors earn no points. Compare similar coverage.</div>
           {a.parts.map(v=><div key={v.name} style={line}>
             <div style={{display:'grid',gridTemplateColumns:'95px 1fr 57px',alignItems:'center',gap:10}}>
               <b>{v.name}</b>

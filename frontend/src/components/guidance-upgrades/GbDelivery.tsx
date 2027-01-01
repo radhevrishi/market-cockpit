@@ -54,7 +54,7 @@ function Evidence({x,scale}:{x:DeliveryLine;scale:number}){
   </details>;
 }
 function Hurdle({h}:{h:GrowthHurdle}){
-  const money=(v:number)=>display(Math.round(v*100)/100,h.unit);
+  const money=(v:number)=>display(Number(v.toFixed(2)),h.unit);
   const left=4-h.quarters;
   const label=h.quarters===2?'H2':left===1?'Q4':'Q2–Q4';
   return <section style={{padding:'12px 0',borderTop:'1px solid '+R.border,fontSize:13,lineHeight:1.55}}>

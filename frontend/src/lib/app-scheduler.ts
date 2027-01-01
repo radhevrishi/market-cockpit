@@ -392,6 +392,11 @@ async function guidanceBoardJob(ctx: JobCtx): Promise<JobOutcome> {
     ctx.log(`${m}: ${JSON.stringify(r.json?.checks ?? r.json?.error ?? r.status)}`);
     if (!r.ok) bad = r;
   }
+  // One warm-up on the existing schedule. Never delay or retry the board for a partial NSE file.
+  if(ctx.deadline-Date.now()>60_000&&!(await (await import('./ops-controls')).optionalPaused('external'))){
+    const scan=await ctx.call('/api/v1/hidden-strength?brief=1',{timeoutMs:55_000,retry:false});
+    ctx.log('Hidden Strength '+scan.status+' · '+(scan.json?.asOf??'pending'));
+  }
   return bad ? fail(bad, 'guidance-board') : { ok: true, status: 200 };
 }
 
@@ -401,6 +406,10 @@ async function bookWatchJob(ctx: JobCtx): Promise<JobOutcome> {
 }
 
 async function dataWatchJob(ctx: JobCtx): Promise<JobOutcome> {
+  try{
+    const {budgetWarnings}=await import('./budget-warnings');
+    ctx.log('AI spend check · '+await budgetWarnings());
+  }catch{ctx.log('AI spend check unavailable');}
   // 503 = the watch ran and a CHECK is failing (already on Telegram + the route's own heartbeat) — an answer, not an outage
   const r = await ctx.call('/api/v1/cron/data-watch?x=1', { timeoutMs: 780_000, noRetryStatuses: [503] });
   if (r.status === 200 || r.status === 503) return { ok: true, status: r.status, error: r.status === 503 ? 'ran; failing checks reported' : null };
@@ -950,7 +959,7 @@ function makeCall(base: string, secret: string, deadline: number, log: (m: strin
       if (!shouldRetry(last.status, attempt, opts)) break;
       if (deadline - Date.now() < RETRY_DELAY_MS + 5_000) break;
       log(`${path.split('?')[0]} → ${last.status || last.error}; retrying once in 45 s`);
-      await sleep(RETRY_DELAY_MS);
+      await sleep(RETRY_DELAY_MS+Math.floor(Math.random()*2500));
     }
     return last;
   };
@@ -1014,6 +1023,7 @@ async function runOne(d: DueSlot, base: string, secret: string): Promise<void> {
 
 /** zzz1380 — the job worker's side: run one scheduled job by name, its own calls going to the worker's own server. */
 export async function runJobHere(name: string, slotIso: string, base: string, secret: string): Promise<JobOutcome> {
+  if(await (await import('./ops-controls')).optionalPaused('jobs'))return {ok:false,status:503,error:'Scheduled jobs paused'};
   const job = APP_JOBS.find((j) => j.name === name);
   if (!job) return { ok: false, status: 404, error: `no job ${name}` };
   const slot = new Date(slotIso);
@@ -1075,6 +1085,8 @@ async function secondTries(now: Date, base: string, secret: string): Promise<voi
 
 async function tick(base: string, secret: string): Promise<void> {
   const now = new Date();
+  const {optionalPaused}=await import('./ops-controls');
+  if(await optionalPaused('readOnly'))return;
   // zzz1054 — light jobs first: no Redis at all (their own Postgres claim prevents double runs)
   for (const lj of LIGHT_JOBS) {
     if (running.has(lj.name)) continue;
@@ -1088,6 +1100,7 @@ async function tick(base: string, secret: string): Promise<void> {
   }
   const { kvMGet, kvSetNX, kvGet, isRedisAvailable } = await import('./kv');
   if (!isRedisAvailable()) return;   // no lock store → never run (fail closed)
+  if(await optionalPaused('jobs'))return;
   // candidates: jobs with a slot inside its window that this process has not settled yet (no Redis call otherwise)
   const { stoppedJobs } = await import('./job-control');
   const stop = await stoppedJobs();   // zzz1484: paused by the owner, or its message is set to never

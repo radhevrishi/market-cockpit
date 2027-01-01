@@ -10,11 +10,14 @@ import {useResearchRefresh} from '@/components/conviction/useResearchRefresh';
 import {conflicts,readyToReview,reviewLine} from '@/lib/conviction-focus';
 import {readBook} from '@/components/charts/useBookWatchlistSync';
 import ResultCheckpoint from './ResultCheckpoint';
+import {ResultEvidence} from './ResultEvidence';
+import {displayCoverage,resultDayText as dayText,resultLinks,resultTime,rowCaption,signedResult} from '@/lib/result-display';
 import {readReceipt,receiptId,reviewChanges} from '@/lib/result-receipt';
 import { seasonDays, compareDays, describeDay, selectResults } from '@/lib/result-season';
 import { useAskScope } from '@/components/useAskScope';
 import { openChartList } from '@/lib/command-center/chart-list';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import CallLink from './CallLink';
 import {useTrendGate,TrendControl,Transformations} from '@/components/conviction/Transformations';
 import {cachedRank,loadRank,rankingURL} from '@/lib/call-ranking-client';
@@ -42,6 +45,10 @@ const signals:Record<string,(r:ListItem)=>boolean>={
   'Risk review': r => !!conflicts(r).length,
   'Support + relative strength': readyToReview,
 };
+function SeasonStat({label,v,on,go}:{label:string;v:number|string;on:boolean;go:()=>void}){
+  return <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
+}
+
 type Mode = 'opportunities' | 'conviction';
 const openCalls=()=>import('./CallReview');
 const CallReview=dynamic(openCalls,{loading:()=><p role="status">Opening call review…</p>});
@@ -56,15 +63,16 @@ const ORDER: Phase[] = ['READY', 'HOLD', 'WAIT', 'EXT', 'FADE'];
 const signed = (v: number | null | undefined, dp = 1) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}%`);
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'dn');
 const capText = (v: number | null | undefined, m: BookMarket) => (v == null ? '' : m === 'IN' ? `₹${Math.round(v).toLocaleString('en-IN')} Cr` : v >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
-const dayText = (d: string, y = false) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 const priceText = (v: number | null | undefined, m: BookMarket) => (v == null ? '–' : `${m === 'IN' ? '₹' : '$'}${v.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`);
 const pts = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
-function resultTime(value:string|null|undefined,m:BookMarket){
-  if(!value||!Number.isFinite(Date.parse(value)))return 'date unavailable';
-  if(value.length===10)return value;
-  return new Date(value).toLocaleString('en-GB',{timeZone:m==='IN'?'Asia/Kolkata':'America/New_York',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+(m==='IN'?' IST':' ET');
+function figure(v?:number|null,reason='No comparable figure',unit='%'){
+  return v!=null?<>{signedResult(v)}{unit}</>:<span className="mut sm" title={reason} aria-label={reason}>n/a</span>;
 }
 const marginGain = marginDelta;
+function resultPeriod(r:ListItem){
+  if(r.issuerQuarter&&r.issuerQuarter!==r.q)return r.issuerQuarter+' (issuer)';
+  return r.q&&(r.cadence==='half-yearly'||r.cadence==='unverified')?r.q+' season':r.q;
+}
 
 // ── data: one copy per market for the whole visit, refreshed while the page is in view ─────────────
 const kept: Partial<Record<BookMarket, { etag: string | null; data: ListAnswer }>> = {};
@@ -109,10 +117,11 @@ function useLastVisit(m: BookMarket): string | null {
 }
 
 function Spark({ xs }: { xs?: Array<number | null> }) {
-  if (!xs?.length) return <span className="mut">–</span>;
+  if (!xs?.some(v=>v!=null)) return <span className="mut sm" title="No PAT history">No history</span>;
   const v = xs.map((x) => x ?? 0), hi = Math.max(0, ...v), lo = Math.min(0, ...v), span = hi - lo || 1, slot = Math.max(8, xs.length), w = 104 / slot, off = slot - xs.length;
-  return <svg width="104" height="30" viewBox="0 0 104 30" role="img" aria-label={`Quarterly profit, oldest first: ${xs.map((x) => x ?? 'not known').join(', ')}`}>
-    {v.map((x, i) => { const h = Math.max(1.5, (Math.abs(x) / span) * 28), y0 = 1 + (hi / span) * 28; return <rect key={i} x={(i + off) * w + 1} width={Math.max(2, w - 2)} y={x >= 0 ? y0 - h : y0} height={h} rx="1.5" fill={x < 0 ? 'var(--mc-bearish)' : i === v.length - 1 ? 'var(--a)' : 'color-mix(in srgb,var(--a) 45%,var(--mc-bg-1))'} />; })}
+  return <svg width="104" height="30" viewBox="0 0 104 30" role="img" aria-label={`PAT history, oldest first: ${xs.map((x) => x ?? 'not known').join(', ')}`}>
+    <title>{'PAT history, oldest first · '+xs.map(x=>x??'unavailable').join(' → ')}</title>
+    {v.map((x, i) => { if(xs[i]==null)return null;const h = Math.max(1.5, (Math.abs(x) / span) * 28), y0 = 1 + (hi / span) * 28; return <rect key={i} x={(i + off) * w + 1} width={Math.max(2, w - 2)} y={x >= 0 ? y0 - h : y0} height={h} rx="1.5" fill={x < 0 ? 'var(--mc-bearish)' : i === v.length - 1 ? 'var(--a)' : 'color-mix(in srgb,var(--a) 45%,var(--mc-bg-1))'} />; })}
   </svg>;
 }
 
@@ -120,7 +129,7 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
   rows:ListItem[]; day:string|null; onDay:(day:string|null)=>void; onAll:()=>void; market:BookMarket; builtAt:string; stale?:boolean;unread?:string[]
 }) {
   const [hover,setHover]=useState<string|null>(null),[wantRate,setRate]=useState(false);
-  const rate=wantRate&&!unread.length;
+  const rate=wantRate&&!stale&&!unread.length;
   const days=useMemo(()=>seasonDays(rows),[rows]);
   const strip=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -132,6 +141,7 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
   if(!days.length)return null;
   const max=Math.max(...days.map(d=>d.total)),one=days.find(d=>d.date===(hover||day));
   const last=days[days.length-1],prev=days[days.length-2];
+  const selected=day?days.find(d=>d.date===day):undefined;
   const colors=['var(--a)','var(--mc-info,#438bd1)','var(--mc-text-3)','var(--mc-bearish,#ce634a)'];
   return <section className="rb-map" aria-label="Results by day">
     <div className="rb-mh" style={{flexWrap:'wrap',gap:6}}>
@@ -142,15 +152,16 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
         {day&&!days.some(d=>d.date===day)&&<option value={day}>{dayText(day,true)} · 0 in scope</option>}
         {days.slice().reverse().map(d=><option key={d.date} value={d.date}>{dayText(d.date,true)} · {d.total} {d.total===1?'result':'results'}</option>)}
       </select>
-      <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&!!unread.length} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
+      <div>{['Count','Rate'].map((label,i)=><button key={label} className="rb-b" data-on={+rate===i?'1':'0'} disabled={!!i&&(!!stale||!!unread.length)} aria-pressed={+rate===i} onClick={()=>setRate(!!i)}>{label}</button>)}</div>
     </div>
-    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {new Date(builtAt).toLocaleString('en-GB')} · All graded filings before list filters. Select a date to review companies. Coverage may be incomplete.</div>
+    <div className="mut sm">{market} · Latest result per company · {dayText(days[0].date,true)} – {dayText(last.date,true)} · {stale?'Last good snapshot':'As of'} {resultTime(builtAt,market)} · All graded filings before list filters. Select a date to review companies. Coverage may be incomplete.</div>
     {unread.length>0&&<div role="status" style={{padding:5,background:'repeating-linear-gradient(135deg,transparent 0 6px,#c6901926 6px 10px)'}}>Partial snapshot · Could not refresh {unread.join(', ')}. Cached results may remain. Rates withheld.</div>}
-    {!unread.length&&<div style={{marginBlock:6}}>{prev&&Math.min(last.total,prev.total)>=10?<><b>{dayText(last.date)} vs {dayText(prev.date)}</b> · {compareDays(prev,last)}</>:<><b>{dayText(last.date)}</b> · {describeDay(last)}{prev&&<> · {dayText(prev.date)} had {prev.top}/{prev.total} top grades. Fewer than 10 results on one date, so the change in share is too sensitive to individual reports.</>}</>}</div>}
+    {day&&<div style={{marginBlock:6}}><b>{dayText(day,true)}</b> · {selected?describeDay(selected,stale||!!unread.length):'No graded results for this date'}</div>}
+    {!day&&!stale&&!unread.length&&<div style={{marginBlock:6}}>{prev&&Math.min(last.total,prev.total)>=10?<><b>{dayText(last.date)} vs {dayText(prev.date)}</b> · {compareDays(prev,last)}</>:<><b>{dayText(last.date)}</b> · {describeDay(last)}{prev&&<> · {dayText(prev.date)} had {prev.top}/{prev.total} top grades. Fewer than 10 results on one date, so the change in share is too sensitive to individual reports.</>}</>}</div>}
     <div className="rb-leg" style={{display:'flex',flexWrap:'wrap'}}>{['Blockbuster','Strong','Mixed','Avoid'].slice(0,rate?2:4).map((label,i)=><span key={label}><i style={{background:colors[i]}}/>{label}</span>)}{rate&&' / all graded'}</div>
     <div ref={strip} style={{overflowX:'auto',position:'relative',paddingBottom:23}}>
       <div className="rb-bars" style={{minWidth:days.length*36}} data-sel={day?'1':'0'} onMouseLeave={()=>setHover(null)} onBlur={()=>setHover(null)}>
-        {days.map((d,i)=><button key={d.date} style={{position:'relative',maxWidth:100,minWidth:36}} data-on={d.date===day?'1':'0'} aria-pressed={day===d.date} aria-label={dayText(d.date,true)+' '+describeDay(d,!!unread.length)}
+        {days.map((d,i)=><button key={d.date} style={{position:'relative',maxWidth:100,minWidth:36}} data-on={d.date===day?'1':'0'} aria-pressed={day===d.date} aria-label={dayText(d.date,true)+' '+describeDay(d,stale||!!unread.length)}
           onMouseEnter={()=>setHover(d.date)} onFocus={()=>setHover(d.date)} onClick={()=>{setHover(null);onDay(day===d.date?null:d.date)}}>
           {d.counts.slice(0,rate?2:4).map((v,j)=>v?<i key={j} style={{background:colors[j],height:Math.max(1,84*v/(rate?d.total:max))+'%'}}/>:null)}
           {rate&&!d.top&&'0%'}
@@ -158,16 +169,22 @@ function SeasonMap({rows,day,onDay,onAll,market,builtAt,stale,unread=[]}:{
         </button>)}
       </div>
     </div>
-    <div className="num" aria-live="polite">{one?dayText(one.date)+' · '+describeDay(one,!!unread.length):'Select a date to inspect matching rows.'}</div>
+    <div className="num" aria-live="polite">{one&&one!==selected?dayText(one.date)+' · '+describeDay(one,stale||!!unread.length):day?'Select another date or choose All dates.':'Select a date to inspect matching rows.'}</div>
   </section>;
 }
 
-function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListItem; onClose: () => void }) {
+type DetailProps = { t: string; m: BookMarket; item: ListItem; onClose: () => void };
+function Detail(props:DetailProps) {
+  const {m,t,item:r}=props;
+  // A new period, source, or score must never flash the previous filing's figures.
+  const key=JSON.stringify([m,t,r.fd,r.tier,r.pts,r.gd,r.sg,r.pg,r.cash,r.tm,r.q,r.issuerQuarter,r.cadence,r.url,r.rd,r.growthEvidence]);
+  return <FilingDetail key={key} {...props}/>;
+}
+function FilingDetail({ t, m, item, onClose }: DetailProps) {
   const [x, setX] = useState<{ row: BookItem; log: Change[] } | null>(null), [err, setErr] = useState(false);
   const map = useDecisionsMap(), mk = cbMarkReader(map, m)(t);
   const [attempt,retry]=useState(0);
   useEffect(()=>{
-    setX(null); setErr(false);
     const ctrl=new AbortController();
     void reviewGet(`/api/v1/results-book?market=${m}&ticker=${encodeURIComponent(t)}`,ctrl.signal)
       .then(async r=>{
@@ -180,11 +197,12 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
   if(!x)return <div className="rb-x">{err?<>Could not read the result. <button className="rb-b" onClick={()=>{setErr(false);retry(i=>i+1)}}>Retry</button></>:'Reading result…'}</div>;
   const r = x.row, s = storyOf(r, m), l = r.l, max = Math.max(1e-9, ...r.pq.map((v) => Math.abs(v ?? 0)));
   return <div className="rb-x">
+    <ResultEvidence row={{...item,url:r.url??item.url,tm:r.tm??item.tm}} market={m} detail/>
     <div className="rb-x3">
       <div>
         <h3>Conviction · {r.pts} / 100</h3>
-        <p className="sm mut">{r.q} · Filed {r.fd} · {r.tier}</p>
-        {r.cp.map((p) => <div className="rb-part" key={p.id}><div><span>{p.label}</span><span className="num">{p.pts} of {p.max}</span></div><div className="rb-mt"><i style={{ width: `${(p.pts / p.max) * 100}%` }} /></div><div className="mut sm">{p.lines.join('. ')}.</div></div>)}
+        <p className="sm mut">{[resultPeriod(r),'Result '+dayText(r.fd,true),r.tier].filter(Boolean).join(' · ')}</p>
+        {r.cp.map((p) => <div className="rb-part" key={p.id}><div><span>{p.label}</span><span className="num">{p.pts} of {p.max}</span></div><div className="rb-mt"><i style={{ width: `${(p.pts / p.max) * 100}%` }} /></div><div className="mut sm">{p.lines.map(x=>x.replace(/[.]+$/,'')).filter(Boolean).join('. ')}</div></div>)}
         <h3>What makes up follow-through</h3>
         <dl className="rb-kv">{r.fs?.parts.map((p) => <span key={p.id} style={{ display: 'contents' }}><dt>{p.label}</dt><dd className="num">{p.text}</dd></span>)}</dl>
       </div>
@@ -194,14 +212,14 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
         <h3>What would change the picture</h3><ul>{s.exit.map((g) => <li key={g}>{g}</li>)}</ul>
         {r.gl && <><h3>Catalyst to verify · guidance</h3><p style={{ margin: '0 0 12px' }}>{r.gl}</p></>}
         <h3>Next catalyst</h3>
-        <p>{r.gd==='raised'?'Check whether the next filing supports the raised outlook.':r.sg!=null&&r.sg>0?'Check whether the next reported quarter sustains '+r.sg+'% sales growth and converts earnings to cash.':'Check sales growth and margin direction at the next result.'}</p>
+        <p>{r.gd==='raised'?'Check whether the next filing supports the raised outlook.':r.sg!=null&&r.sg>0?'Check whether the next reporting period sustains '+r.sg+'% sales growth and converts earnings to cash.':'Check sales growth and margin direction at the next result.'}</p>
         {r.miss.length > 0 && <><h3>{r.ok === 'unknown' ? 'Your criteria: not all figures known' : 'Your criteria: not met'}</h3><ul>{r.miss.map((g) => <li key={g}>{g}</li>)}</ul></>}
       </div>
       <div>
         <h3>When to buy</h3>
         <div style={{ marginBottom: 16 }}><EntryPlan t={t} m={m} /></div>
-        <h3>Quarterly net profit, {m === 'IN' ? '₹ crore' : '$ million'}</h3>
-        {r.pq.length ? <div className="rb-q">{r.pq.slice(-8).map((v, i) => <div key={i}><span className="num">{v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}`}</span><i className={(v ?? 0) < 0 ? 'neg' : ''} style={{ height: `${Math.max(2, (Math.abs(v ?? 0) / max) * 66)}px` }} /></div>)}</div> : <p className="mut">Not known.</p>}
+        <h3>Net profit history, {m === 'IN' ? '₹ crore' : '$ million'}</h3>
+        {r.pq.some(x=>x!=null) ? <div className="rb-q">{r.pq.slice(-8).map((v, i) => <div key={i}><span className="num">{v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v) >= 10 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}`}</span><i className={(v ?? 0) < 0 ? 'neg' : ''} style={{ height: v==null?0:`${Math.max(2, (Math.abs(v) / max) * 66)}px` }} /></div>)}</div> : <p className="mut">Not known.</p>}
         <h3>Price</h3>
         <dl className="rb-kv num">
           <dt>Now</dt><dd>{priceText(l?.px, m)}</dd>
@@ -219,7 +237,7 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
       <a className="rb-b" href={`/concall-intel?tab=library&market=${m}&ticker=${encodeURIComponent(t)}`}>Company Library</a>
       <a className="rb-b" href={`/stock-sheet?ticker=${encodeURIComponent(t)}&market=${m}`}>Company page</a>
       <a className="rb-b" href={`/charts?t=${encodeURIComponent(t)}&m=${m}&tf=D`}>Chart</a>
-      {r.url && /^https:\/\//.test(r.url) && <a className="rb-b" href={r.url} target="_blank" rel="noopener noreferrer">Filing</a>}
+      {resultLinks(r.url) && <a className="rb-b" href={resultLinks(r.url)} target="_blank" rel="noopener noreferrer">Filing</a>}
       <button className="rb-b" onClick={onClose}>Close</button>
     </div>
     <div style={{ marginTop: 12 }}><CbMarkControl ticker={t} market={m as any} mark={mk.mark} decision={mk.decision} company={item.c} price={l?.px ?? null} score={r.pts} grade={r.tier} variant="card" /></div>
@@ -227,24 +245,29 @@ function Detail({ t, m, item, onClose }: { t: string; m: BookMarket; item: ListI
 }
 
 function Row({ r, m, open, onOpen, fresh, mark }: { r: ListItem; m: BookMarket; open: boolean; onOpen: () => void; fresh: boolean; mark: string | null }) {
-  const g = marginGain(r), sub = `${r.t} · ${capText(r.mc, m)} · ${dayText(r.fd)}${r.sec ? ` · ${r.sec}` : ''}`, name = <>{r.c}{fresh && <span style={{ display: 'inline', color: 'var(--mc-info)', fontWeight: 700 }}> New</span>}{mark && <span style={{ display: 'inline' }}> ({mark})</span>}</>;
-  const profit = <span className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{growthText(r.pg ?? null, r.turn ?? null)}</span>;
+  const g = marginGain(r), sub = rowCaption(r.t,capText(r.mc,m),r.fd,resultPeriod(r),r.sec), name = <>{r.c}{fresh && <span style={{ display: 'inline', color: 'var(--mc-info)', fontWeight: 700 }}> New</span>}{mark && <span style={{ display: 'inline' }}> ({mark})</span>}</>;
+  const profit = <span className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{r.turn?growthText(null,r.turn):figure(r.pg,'Profit growth unavailable')}</span>;
+  const margin=r.fin?<span title="Operating margins are not comparable for lenders" className="sm mut">Lender</span>:
+    r.om==null?figure(null,'Operating margin unavailable'):<>{Number(r.om.toFixed(2))}%{g!=null&&<small style={{display:'block'}} className={'sm '+tone(g)}>{signedResult(g)} pp</small>}</>;
+  const reaction=figure(r.x,'First trading session versus the index unavailable',' pp');
+  const since=figure(r.sn,'Price change from the reaction close unavailable');
   return <div id={`rb-${r.t}`}>
     <div className="rb-g rb-r" role="button" tabIndex={0} aria-expanded={open} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       <span className="rb-pt num">{r.pts}</span>
-      <span className="rb-nm"><b>{name}</b><span>{sub}</span></span>
+      <span className="rb-nm"><b>{name}</b><span title={sub}>{sub}</span></span>
       <span><span className="rb-gr" data-g={r.tier}>{r.tier[0] + r.tier.slice(1).toLowerCase()}</span></span>
-      <span className={`num ${tone(r.sg)}`}>{growthText(r.sg ?? null)}</span>
+      <span className={`num ${tone(r.sg)}`}>{figure(r.sg,'Sales growth unavailable')}</span>
       <span className="num">{profit}</span>
-      <span className="num">{r.om == null || r.fin ? '–' : <>{Math.round(r.om)}% <span className={`sm ${tone(g)}`}>{g == null ? '' : signed(g).replace('%', '')}</span></>}</span>
+      <span className="num">{margin}</span>
       <span className="c-q"><Spark xs={r.pq} /></span>
-      <span className={`num ${tone(r.x)}`}>{signed(r.x)}</span>
-      <span className={`num ${tone(r.sn)}`}>{signed(r.sn)}</span>
-      <span className="num">{r.fs ?? '–'}</span>
+      <span className={`num ${tone(r.x)}`}>{reaction}</span>
+      <span className={`num ${tone(r.sn)}`}>{since}</span>
+      <span className="num">{r.fs ?? <span className="sm mut">Unrated</span>}</span>
       <span><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span>{r.el && <span className="rb-el" data-s={r.es} title="Price against the first day after the result. Open the row for the entry prices.">{r.el}</span>}</span>
       <span className="rb-m">
-        <span className="l1"><span className="rb-nm"><b>{name}</b><span>{sub}</span></span><span className="rb-pt num">{r.pts}</span></span>
-        <span className="fig num"><span>Sales<br /><b className={tone(r.sg)}>{growthText(r.sg ?? null)}</b></span><span>Profit<br /><b className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{growthText(r.pg ?? null, r.turn ?? null)}</b></span><span>First day<br /><b className={tone(r.x)}>{signed(r.x)}</b></span><span>Since<br /><b className={tone(r.sn)}>{signed(r.sn)}</b></span></span>
+        <span className="l1"><span className="rb-nm"><b>{name}</b><span title={sub}>{sub}</span></span><span className="rb-pt num">{r.pts}</span></span>
+        <span className="fig num"><span>Sales YoY<br /><b className={tone(r.sg)}>{figure(r.sg,'Sales growth unavailable')}</b></span><span>PAT YoY<br /><b className={r.turn === 'profit' ? 'up' : r.turn ? 'dn' : tone(r.pg)}>{r.turn?growthText(null,r.turn):figure(r.pg,'Profit growth unavailable')}</b></span><span>vs index<br /><b className={tone(r.x)}>{reaction}</b></span><span>Since<br /><b className={tone(r.sn)}>{since}</b></span></span>
+        <span className="rb-mobile-detail">Margin {margin} · Follow-through {r.fs??'unrated'}</span>
         <span className="l3"><span className="rb-gr" data-g={r.tier}>{r.tier[0] + r.tier.slice(1).toLowerCase()}</span><Spark xs={r.pq} /><span className="rb-ph" data-p={r.ph}>{PHASE[r.ph].label}</span></span>
         {r.el && <span className="rb-el" data-s={r.es}>Entry: {r.el.toLowerCase()}</span>}
       </span>
@@ -292,7 +315,7 @@ function FilingOrder({ rows, list, market, prefs, saveOrder, partial, pass }: {
     </div>
     {expanded && date && <div style={{marginTop:8}}>
       <div className="sm mut">All grades before EMA and list filters · {latest.filter(r=>inList.has(r.t)).length} of {latest.length} in your list
-        {market==='IN' && <> · <a href="/#recent-earnings">Recent filings on Home →</a></>}
+        {market==='IN' && <> · <Link href="/#recent-earnings">Recent filings on Home →</Link></>}
       </div>
       <div style={{maxHeight:'55vh', overflowY:'auto'}}>
         {latest.map(r => <div key={r.t}>
@@ -312,7 +335,7 @@ function FilingOrder({ rows, list, market, prefs, saveOrder, partial, pass }: {
 
 function Head({ sort, asc, onSort }: { sort: Sort; asc: boolean; onSort: (s: Sort) => void }) {
   const H = (s: Sort, label: string, title?: string) => <button data-on={sort === s ? '1' : '0'} title={title} onClick={() => onSort(s)}>{label}{sort === s ? (asc ? ' ↑' : ' ↓') : ''}</button>;
-  return <div className="rb-g rb-hd">{H('pts', 'Points', 'Result 25, follow-through 35, trend 20, safety 20')}{H('fd', 'Company and result day')}<span>Grade</span>{H('sg', 'Sales')}{H('pg', 'Profit')}{H('om', 'Margin', 'Operating margin and its change on last year, in points')}<span className="c-q">Profit by quarter</span>{H('x', 'First day', 'Move of the first session that traded on the result, against the index')}{H('sn', 'Since', 'Price now against the close of that first session')}{H('fs', 'Follow-through', '0 to 100: better than this share of past results')}<span>Today</span></div>;
+  return <div className="rb-g rb-hd">{H('pts', 'Points', 'Result 25, follow-through 35, trend 20, safety 20')}{H('fd', 'Company and result day')}<span>Grade</span>{H('sg', 'Sales YoY')}{H('pg', 'Profit YoY')}{H('om', 'Margin', 'Operating margin and its change on last year, in points')}<span className="c-q">PAT history</span>{H('x', 'First vs index', 'Move of the first session that traded on the result, against the index')}{H('sn', 'Since close', 'Price now against the close of that first session')}{H('fs', 'Follow-through', '0 to 100: better than this share of past results')}<span>Today</span></div>;
 }
 
 // ── coming up ────────────────────────────────────────────────────────────────────────────────────────
@@ -466,15 +489,17 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const [open, setOpen] = useState<string | null>(null), [n, setN] = useState(60), [filters, setFilters] = useState(false), [cards, setCards] = useState(false), [shut, setShut] = useState<Record<string, boolean>>({ EXT: true, FADE: true });
   const [previewNew,setOnlyNew]=useState<boolean|null>(null);
   const onlyNew=previewNew??savedNew;
-  const temporary=useRef(false);
+  const [temporary,setTemporary]=useState(false);
+  const [researchCards,setResearchCards]=useState(false);
+  const [inspect,setInspect]=useState(false);
   const [requestedTicker,requestTicker]=useState('');
   const wanted = useRef<string | null>(null);
   useEffect(() => {
     const t = setTimeout(() => {
       try { const s = JSON.parse(localStorage.getItem(key) || 'null'); if (s) setP({ ...base, ...s }); } catch { /* defaults */ }
       const u = new URLSearchParams(window.location.search), d = u.get('d') || u.get('date'), s = (u.get('ticker') || u.get('symbol') || u.get('q') || '').toUpperCase().replace(/^\w+:/, '');
-      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { setDay(d); setInspect(!s); }
-      if (s) { temporary.current=true; setOnlyNew(false); requestTicker(s); wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
+      if (d && dayText(d)!=='Date unavailable') { setDay(d); setInspect(!s); }
+      if (s) { setTemporary(true); setOnlyNew(false); requestTicker(s); wanted.current = s; setQ(s); setP((v) => ({ ...v, top: false, min: 0, max: 0, sec: '', crit: false, ext: true })); setOpen(s); }
       if (u.get('view')==='calls'){void openCalls().catch(()=>{});setCards(false);setTab('calls')}
       if (u.get('view')==='analytics'&&mode==='conviction')setTab('analytics');
       for(const sub of ['soon','log','proof'] as const)if(u.get('view')===sub)setTab(sub);
@@ -484,12 +509,12 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     return () => clearTimeout(t);
   }, [key, base, mode]);
   const save = (x: Partial<Prefs>) => setP((v) => { const w = { ...v, ...x }; try {
-    const saved=temporary.current?{...base,...JSON.parse(localStorage.getItem(key)||'null'),...x}:w;
+    const saved=temporary?{...base,...JSON.parse(localStorage.getItem(key)||'null'),...x}:w;
     localStorage.setItem(key,JSON.stringify(saved)); } catch { /* not kept */ } return w; });
 
   // Quick shortcuts never become saved sort, size or grade preferences.
   const preview=(patch:Partial<Prefs>)=>{
-    temporary.current=true;
+    setTemporary(true);
     setP(v=>({...v,...patch}));
   };
   const gate=useTrendGate(m),pass=gate.pass;
@@ -514,12 +539,10 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const sized = useMemo(() => tab!=='list'?[]:all.filter((r) => (p.min ? (r.mc ?? 0) >= p.min : true) && (p.max ? (r.mc ?? 0) < p.max : true) && (!p.sec || r.sec === p.sec)), [all, p.min, p.max, p.sec,tab]);
   // Call Review includes every grade. Opening one named filing must not
   // silently discard it on return to the default high-grade list.
-  const inspectingTicker=mode==='conviction'&&temporary.current&&!p.top&&!!ql&&requestedTicker.toLowerCase()===ql;
+  const inspectingTicker=mode==='conviction'&&temporary&&!p.top&&!!ql&&requestedTicker.toLowerCase()===ql;
   const topOnly = mode === 'conviction'&&!inspectingTicker || p.top;
   const flat=mode==='opportunities', calm=flat && p.top && !p.ext && !day && !ql && !onlyNew;
-  const [researchCards,setResearchCards]=useState(false);
   const [signal,setSignal]=useState('');
-  const [inspect,setInspect]=useState(false);
   const [dateQuery,searchDate]=useState('');
   function inspectGrades(enabled:boolean){
     searchDate(''); setInspect(enabled);setN(60);
@@ -540,7 +563,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       for(const key of ['ticker','symbol','q'])url.searchParams.delete(key);
     }else url.searchParams.delete('d');
     history.replaceState(history.state,'',url);
-    // A selected bar represents every grade after size, sector and EMA.
+    // The calendar covers all grades before size, sector and EMA filters.
     // Keep saved preferences for the return to the ordinary ranking.
     searchDate('');setInspect(!!d);setDay(d);
   };
@@ -580,7 +603,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         }
       }catch{failed=true}
     }
-    return {delta,failed,done};
+    return {delta,failed,done,revision};
   },[sized,revision,m,data,err]);
   const focusSignals:Record<string,(r:ListItem)=>boolean>=useMemo(()=>({
     ...signals,
@@ -624,14 +647,15 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
   const heldCuts=heldTop.filter(r=>r.gd==='lowered');
   const hiddenRef=selection, late=selection.reasons['Extended or fading']||0;
   const screenFacts=useMemo(()=>{
-    const eligible=day?sized.filter(r=>r.fd===day):sized;
+    const universe=inspect?rawRows:sized;
+    const eligible=day?universe.filter(r=>r.fd===day):universe;
     return {
       graded:eligible.length,qualified:eligible.filter(r=>isTop(r.tier)).length,
       incomplete:!!err||!!data?.unread?.length,cuts:list.filter(r=>r.gd==='lowered').map(r=>r.t),
       research:list.map(r=>({t:r.t,summary:r.tier+' · '+PHASE[r.ph].label+' · '+reviewLine(r),ready:isTop(r.tier)&&readyToReview(r)})),
       values:list.map(({t,pts,pg,sg,sx,om,cash,turn,fin})=>({t,pts,pg:turn?undefined:pg,sg,sx,om:fin?undefined:om,cash:fin?undefined:cash}))
     };
-  },[sized,day,list,err,data]);
+  },[sized,rawRows,inspect,day,list,err,data]);
   useAskScope(m,list,open&&list.some(r=>r.t===open)?open:undefined,tab==='list'&&!cards?{
     label:(flat?'Earnings Opportunities':'Conviction Beats')+' · '+(day||'All dates')+' · '+(inspect?'all grades · filters paused':[changedOnly?'changed since review':'',signal,ql,near?'near support':'',onlyNew?'new':'',p.sec,topOnly&&!inspect?'top grades':'',p.crit&&!inspect?'criteria':''].filter(Boolean).join(', ')),
     asOf:data?.builtAt, reasons:selection.reasons, facts:screenFacts
@@ -662,25 +686,27 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
     else if(requestedTicker){setQ('');requestTicker('');setOpen(null);wanted.current=null}
     history.replaceState(history.state,'',u);
   }
-  const show = (t: string) => { setChangedOnly(false);temporary.current=true; wanted.current = null; setResearchCards(false);setSignal('');navigate('list',t); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null);else inspectGrades(false); setOnlyNew(false); setNear(false); setOpen(t); };
+  const show = (t: string) => { setChangedOnly(false);setTemporary(true); wanted.current = null; setResearchCards(false);setSignal('');navigate('list',t); requestTicker(t); setQ(t); setP(v=>({...v,top:false,min:0,max:0,sec:'',crit:false,ext:true})); if(day)chooseDay(null);else inspectGrades(false); setOnlyNew(false); setNear(false); setOpen(t); };
   const copy = async () => { const s = list.map((r) => (m === 'IN' ? `${/^\d+$/.test(r.t) ? 'BSE' : 'NSE'}:${r.t.replace(/[&-]/g, '_')}` : r.t.replace('-', '.'))).join(','); try { await navigator.clipboard.writeText(s); toast.success(`${list.length} symbols copied for TradingView`); } catch { toast.error('Copying was blocked by the browser'); } };
   const csv = () => {
     const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const head = ['Points', 'Ticker', 'Company', 'Sector', m === 'IN' ? 'Market cap (Rs crore)' : 'Market cap ($M)', 'Result day', 'Quarter', 'Grade', 'Sales growth %', 'Profit growth %', 'Turnaround', 'Operating margin %', 'Margin a year ago %', 'First day vs index %', 'Since result %', 'Since result vs index %', 'Follow-through', 'Status', 'Price', 'P/E', 'Your criteria'];
-    const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok].map(cell).join(','));
+    const head = ['Points', 'Ticker', 'Company', 'Sector', m === 'IN' ? 'Market cap (Rs crore)' : 'Market cap ($M)', 'Result day', 'Season quarter', 'Issuer period', 'Period length', 'Grade', 'Sales growth %', 'Profit growth %', 'Turnaround', 'Operating margin %', 'Margin a year ago %', 'First day vs index (pp)', 'Since reaction close %', 'Since reaction vs index (pp)', 'Follow-through', 'Status', 'Price', 'P/E', 'Your criteria', 'Reaction date', 'Filing URL', 'Comparison source'];
+    const body = list.map((r) => [r.pts, r.t, r.c, r.sec, r.mc, r.fd, r.q, r.issuerQuarter, r.cadence, r.tier, r.sg, r.pg, r.turn, r.om, r.omp, r.x, r.sn, r.sx, r.fs, PHASE[r.ph].label, r.px, r.pe, r.ok, r.rd, resultLinks(r.url), resultLinks(r.growthEvidence?.source)].map(cell).join(','));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${[head.join(','), ...body].join('\n')}`], { type: 'text/csv' })); a.download = `${mode}-${m}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
   const dateMap=data?<SeasonMap market={m} builtAt={data.builtAt} stale={!!err} unread={data.unread} rows={rawRows} day={day} onDay={chooseDay} onAll={()=>{chooseDay(null);inspectGrades(true);setCalendar(true)}}/>:null;
   const scoped = new Set(sized);
+  const dayRows=day?rawRows.filter(r=>r.fd===day):[];
+  const outside=dayRows.filter(r=>!scoped.has(r));
+  const coverage=day?displayCoverage(list):null;
   const rowsOf = (xs: ListItem[]) => xs.map((r) => { const k = mark(r.t).mark; return <div key={m+r.t}>
-    {inspect&&!scoped.has(r)&&<div className="sm mut" style={{padding:'6px 12px 0'}}>{r.t} · Outside list · {!pass(r.t)
-      ? gate.state?.(r.t)==='below'?'At or below 200 EMA':'200 EMA unavailable'
-      : 'Size or sector filter'}</div>}
     {!flat&&!inspect&&signal&&<div className="sm" style={{padding:'6px 12px'}}><b>{r.t}{held?.has(r.t)?' · Held':''}</b> · {reviewLine(r)}</div>}
     {changes.delta.has(r.t)&&<div className="sm" style={{padding:'6px 12px'}}>Since review · {changes.delta.get(r.t)?.join(' · ')}</div>}
     {open===r.t&&data&&<ResultCheckpoint market={m} row={r} asOf={data.builtAt} stale={!!err||!!data.unread?.length}/>}
-    <Row r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} /></div>; });
-  const K = (label: string, v: number | string, on: boolean, go: () => void) => <button data-on={on ? '1' : '0'} aria-pressed={on} onClick={go}><b className="num">{v}</b><span className="mut sm">{label}</span></button>;
+    <Row r={r} m={m} open={open === r.t} onOpen={() => setOpen(open === r.t ? null : r.t)} fresh={isNew(r)} mark={k === 'bought' ? 'bought' : k === 'watchlist' ? 'watching' : k==='rejected'?'rejected':null} />
+    {open!==r.t&&(day||inspect||r.growthEvidence||r.sg==null||r.pg==null&&!r.turn)&&<ResultEvidence row={r} market={m}
+      exclusion={inspect&&!scoped.has(r)?(!pass(r.t)?gate.state?.(r.t)==='below'?'At or below 200 EMA':gate.enabled&&!gate.data?'Checking 200 EMA':'200 EMA unavailable':'Outside size or sector filter'):undefined}/>}
+  </div>; });
   const count = (x: number) => x.toLocaleString(m === 'IN' ? 'en-IN' : 'en-US'), clear = () => { setChangedOnly(false);setSignal('');if(day)chooseDay(null);else inspectGrades(false); setOnlyNew(false); setNear(false); requestTicker(''); setQ(''); };
 
   // Opening one dated filing from Home is independent of the ranked list.
@@ -696,8 +722,8 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
         navigate(id,'',id==='list'&&researchCards);
       }}>{label}</button>)}</div>
       {tab==='list' && linked && <section id={'rb-'+linked.t} aria-label="Linked earnings result" style={{scrollMarginTop:100}}>
-        <h3>{linked.t} · {linked.q} · {linked.tier}</h3>
-        <p>Filed {linked.fd} · {pass(linked.t)?'Outside list filters':'Outside EMA filter'} · Your list filters are unchanged.</p>
+        <h3>{[linked.t,resultPeriod(linked),linked.tier].filter(Boolean).join(' · ')}</h3>
+        <p>Result {dayText(linked.fd,true)} · {pass(linked.t)?'Outside list filters':'Outside EMA filter'} · Your list filters are unchanged.</p>
         <Detail key={linked.t} m={m} item={linked} t={linked.t} onClose={()=>{requestTicker('');setOpen(null);clear()}}/>
       </section>}
       {!flat && m==='IN' && tab==='list' && <BridgeDesk rows={list} show={show} at={data.builtAt}/>}
@@ -711,17 +737,17 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
       {<TrendControl gate={gate} symbols={trendSymbols}/>}
       {flat && tab==='list' && <EarningsLens rows={list} market={m} partial={screenFacts.incomplete}/>}
       {tab==='list'&&<details open={flat} style={{marginBottom:8}}><summary style={{cursor:'pointer',display:flat?'none':undefined}}>Season totals and quick filters</summary><div className="rb-kpi">
-        {K(flat?'results in the list':'beats with flags', count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length), flat && !p.top && !day && !onlyNew && !near, () => { clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} })}
-        {K('blockbuster or strong', count(quick.grades.length), topOnly && !day && !onlyNew && !near, () => { clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); })}
-        {K('near support today', picked.filter((r) => r.ph === 'READY').length, near, () => { clear(); setTab('list'); setNear(!near); preview({ top: true }); })}
-        {K('new since your last visit', last ? picked.filter(isNew).length : '–', onlyNew, () => { clear(); setTab('list'); setOnlyNew(null);saveNew(!onlyNew); })}
-        {K('beat the index since', !picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`, false, () => navigate('proof'))}
+        <SeasonStat label={flat?'results in the list':'beats with flags'} v={count(flat?quick.all:quick.grades.filter(r=>conflicts(r).length).length)} on={flat && !p.top && !day && !onlyNew && !near} go={()=>{ clear(); setTab('list'); if (flat) preview({ top: false, sort: 'fd', asc: false }); else {setSignal('Risk review');preview({crit:false})} }} />
+        <SeasonStat label={'blockbuster or strong'} v={count(quick.grades.length)} on={topOnly && !day && !onlyNew && !near} go={()=>{ clear(); setTab('list'); preview({top:true,crit:false,ext:true,sort:'pts',asc:false}); }} />
+        <SeasonStat label={'near support today'} v={picked.filter((r) => r.ph === 'READY').length} on={near} go={()=>{ clear(); setTab('list'); setNear(!near); preview({ top: true }); }} />
+        <SeasonStat label={'new since your last visit'} v={last ? picked.filter(isNew).length : '–'} on={onlyNew} go={()=>{ clear(); setTab('list'); setOnlyNew(null);saveNew(!onlyNew); }} />
+        <SeasonStat label={'beat the index since'} v={!picked.some(r=>r.sx!=null)?'–':`${Math.round((100 * picked.filter((r) => (r.sx ?? 0) > 0).length) / Math.max(1, picked.filter((r) => r.sx != null).length))}%`} on={false} go={()=>navigate('proof')} />
       </div></details>}
       {tab === 'list' && <>
-        {temporary.current&&<button className="rb-b" style={{marginBottom:8}} onClick={()=>{
+        {temporary&&<button className="rb-b" style={{marginBottom:8}} onClick={()=>{
           try{
             const saved=JSON.parse(localStorage.getItem(key)||'null');
-            temporary.current=false;setP({...base,...saved});clear();setOnlyNew(null);setOpen(null);setN(60);
+            setTemporary(false);setP({...base,...saved});clear();setOnlyNew(null);setOpen(null);setN(60);
           }catch{toast.error('Could not restore saved filters.')}
         }}>Restore saved filters</button>}
         {!flat&&!inspect&&!ql&&<section aria-label="Companies to review" className="rb-review">
@@ -747,8 +773,9 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           {inspect&&<span>All dates · {list.length} visible · list filters paused</span>}
         </div>}
         {day&&<div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
-          <b>{dayText(day,true)} · {list.length} visible</b>
-          {inspect&&<span>All grades in this bar · list filters paused</span>}
+          <b>{dayText(day,true)} · {list.length} of {dayRows.length} visible</b>
+          {!inspect&&outside.length>0&&<span>{outside.length} outside EMA, size or sector filters</span>}
+          {inspect&&<span>All grades · EMA and list filters paused{dateQuery.trim()?' · search active':''}</span>}
           {screenFacts.cuts.length>0&&<details><summary>Guidance cuts · {screenFacts.cuts.length} visible</summary>
             {screenFacts.cuts.map(t=><a className="rb-b" key={t} href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'view=calls&ticker='+encodeURIComponent(t)}>{t} · check call ↗</a>)}
           </details>}
@@ -756,6 +783,14 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           <button className="rb-b" aria-pressed={inspect} onClick={()=>inspectGrades(!inspect)}>{inspect?'Apply list filters':'Show all grades for this date'}</button>
           <button className="rb-b" onClick={()=>chooseDay(null)}>Clear date</button>
           {flat&&<a className="rb-b" href={(m==='IN'?'/watchlists?tab=conviction&':'/us-conviction-beats?')+'d='+day}>Conviction Beats ↗</a>}
+        </div>}
+        {coverage&&list.length>0&&<div className="rb-coverage" aria-label="Visible result coverage">
+          <strong>Visible companies</strong>
+          <span>Sales and profit comparisons <b>{coverage.complete}/{list.length}</b></span>
+          <span>PAT history <b>{coverage.profitSeries}/{list.length}</b></span>
+          <span>First vs index <b>{coverage.reaction}/{list.length}</b></span>
+          <span>Since close <b>{coverage.since}/{list.length}</b></span>
+          <small>First vs index is the reaction move minus the benchmark in percentage points. Since close is the stock return from that close. Unavailable figures are marked n/a.</small>
         </div>}
         {list.length>0&&<button className="rb-b" onClick={()=>openChartList(m,list.map(r=>r.t),list.find(r=>r.t===open)?.t||list[0].t,title)}>Chart list ({list.length}) ↗</button>}
       </>}
@@ -782,7 +817,7 @@ export default function ResultsBoard({ market: m, mode, cards: cardView, page }:
           {signal&&<button className="rb-b" onClick={()=>setSignal('')}>Clear signal · {signal}</button>}
           {flat&&<a className="rb-b" href={m==='IN'?'/watchlists?tab=conviction&view=analytics':'/us-conviction-beats?view=analytics'}>Transformation analytics ↗</a>}
         </div>
-        <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
+        <p className="mut sm" style={{ margin: '0 0 8px' }}>{count(list.length)} {list.length === 1 ? 'company' : 'companies'}{hiddenRef.crit ? <>. {hiddenRef.crit} do not meet your criteria. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ crit: false })}>Show them too</button></> : ''}{hiddenRef.rej ? `. ${hiddenRef.rej} you rejected are hidden` : ''}{late > 0 ? <>. {late} extended or fading ones are left out. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: true })}>Show them</button></> : flat && !inspect && p.ext && p.top ? <>. <button style={{ color: 'var(--mc-info)' }} onClick={() => save({ ext: false })}>Leave out extended and fading ones</button></> : null}</p>
         {researchCards&&!inspect&&list.length?<Transformations refreshBook={load} key={'research'+m} version={data.v} lastDay={lastDay} market={m} rows={list} gate={gate} isNew={isNew} cardsOnly full={(r,close)=><Detail key={r.t} item={r} m={m} t={r.t} onClose={close}/>}/>:<div className="rb-tbl"><Head sort={p.sort} asc={p.asc} onSort={onSort} />
           {!linked && inspect && dateQuery && !list.length && <div role="status">No matches for this search. <button className="rb-b" onClick={()=>searchDate('')}>Clear search</button></div>}
           {!linked && !(inspect&&dateQuery) && list.length===0 && day && <div role="status" style={{padding:14}}>

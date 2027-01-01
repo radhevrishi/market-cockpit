@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
+import {runScript,scriptKind} from '../kv-pg';
 import { reserveBudget, settleBudget, RESERVE_BUDGET_LUA, SETTLE_BUDGET_LUA, type BudgetEval } from '../ai-budget';
 
 // Deterministic durable-store oracle. Actual Lua is also exercised against Redis in the local integration check.
@@ -12,6 +13,10 @@ function store() {
   let fail = false;
   const evaluate: BudgetEval = async (script, keys, args) => {
     if (fail) return null;
+    if(keys.length===4)return runScript(scriptKind(script)!,{
+      get:async k=>values.get(k)??null,
+      set:async(k,v)=>{values.set(k,v);},
+    },keys,args);
     const [total, reserved, marker] = keys;
     const spent = Number(values.get(total) || 0), held = Number(values.get(reserved) || 0);
     if (script === RESERVE_BUDGET_LUA) {
@@ -68,16 +73,17 @@ test('unavailable, invalid and malformed budget replies fail closed', async () =
   assert.equal((await reserveBudget(input, async () => ['ok', 'NaN', '0'])).allowed, false);
 });
 
-function meter(available: boolean, env: Record<string, string> = {}) {
+function meter(available: boolean, env: Record<string, string|undefined> = {}) {
   const s = store(); let sent = 0; let mode: 'ok' | 'unreadable' | 'timeout' = 'ok'; let lastRequest: any;
   const file = join(__dirname, '..', 'anthropic-meter.ts'), req = createRequire(file);
   const kv = {
     isRedisAvailable: () => available,
+    kvGetStrict: async (k:string)=>s.values.has(k)?JSON.parse(s.values.get(k)):null,
     kvGet: async (k: string) => s.values.get(k) ?? null,
     kvSet: async (k: string, v: any) => { s.values.set(k, v); },
     kvIncrByFloat: async (k: string, n: number) => { const v = Number(s.values.get(k) || 0) + n; s.values.set(k, v); return v; },
   };
-  const fakeRequire = (name: string) => name === '@/lib/kv' ? kv : name === './ai-budget' ? {
+  const fakeRequire = (name: string) => name === './ops-controls' ? {optionalPaused:async()=>env.PAUSE_FOR_TEST==='1'} : name === '@/lib/kv' ? kv : name === './ai-budget' ? {
     reserveBudget: (p: any) => reserveBudget(p, s.evaluate), settleBudget: (r: any, usd: number, ttl: number) => settleBudget(r, usd, ttl, s.evaluate),
   } : req(name);
   const fakeFetch = async (url: string, init: any) => {
@@ -124,4 +130,41 @@ test('successful but unreadable answers and timeouts retain their reservations',
     else assert.equal((await m.api.anthropicMessages('test', body)).status, 502);
     assert.ok([...m.values].some(([k, v]) => /spend-reserved:/.test(k) && !k.includes(':call:') && Number(v) > 0));
   }
+});
+
+test('all provider paths share request quotas and expose reconciled usage without prompts',async()=>{
+  const m=meter(true,{AI_DAILY_REQUESTS:'2'});
+  assert.equal((await m.api.anthropicMessages('test',body)).status,200);
+  assert.equal((await m.api.webResearch('research','sys','prompt')).ok,true);
+  assert.equal((await m.api.openaiEmbeddings('doc',['text'])).status,402);
+  assert.equal(m.sent(),2);
+  const status=await m.api.aiBudgetStatus();
+  assert.equal(status.state,'blocked');
+  assert.equal(status.metrics.find((x:any)=>x.name==='Daily tokens').used,240);
+  assert.equal(status.metrics.find((x:any)=>x.name==='Daily requests').used,2);
+  assert.doesNotMatch(JSON.stringify(status),/prompt|unit-test-only|research/);
+});
+test('AI suspension, invalid spend limits and token limits block before fetch, even with legacy override',async()=>{
+  for(const env of [{PAUSE_FOR_TEST:'1'},{AI_MONTHLY_CAP_USD:'0'},{AI_DAILY_CAP_USD:'0.00001'},{AI_DAILY_TOKENS:'20'},{AI_PAUSED:'1'}]){
+    const m=meter(true,{...env,AI_RESERVE_OFF:'1'});
+    assert.equal((await m.api.anthropicMessages('test',body)).status,402);
+    assert.equal(m.sent(),0);
+  }
+});
+
+test('a provider model outside the price table cannot silently inherit a cheaper prefix',async()=>{
+  const m=meter(true,{OPENAI_MODEL:'gpt-5-extra-premium'});
+  assert.equal((await m.api.anthropicMessages('test',body)).status,402);
+  assert.equal(m.sent(),0);
+});
+test('unknown usage remains held and stops a repeated call under the daily quota',async()=>{
+  const m=meter(true,{AI_DAILY_REQUESTS:'1'});
+  m.mode('timeout');
+  await assert.rejects(()=>m.api.anthropicMessages('test',body));
+  m.mode('ok');
+  assert.equal((await m.api.anthropicMessages('test',body)).status,402);
+  assert.equal(m.sent(),1);
+  const status=await m.api.aiBudgetStatus();
+  assert.ok(status.metrics.find((x:any)=>x.name==='Daily tokens').used>0);
+  assert.ok(status.metrics.find((x:any)=>x.name==='Daily USD').used>0);
 });

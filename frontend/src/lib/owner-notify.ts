@@ -193,7 +193,7 @@ const ONCE_PREFIX = 'owner-notify:sent:v1';
  */
 export async function notifyOwnerOnce(key: string, m: NotifyMessage, ttlDays = 120): Promise<NotifyResult | null> {
   const k = `${ONCE_PREFIX}:${key}`;
-  const fresh = await kvSetNX(k, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => true);
+  const fresh = await kvSetNX(k, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => false);
   if (!fresh) return null;
   const r = await notifyOwner(m);
   if (r.telegram !== 'sent' && r.email !== 'sent') await kvDel(k).catch(() => undefined);
@@ -209,7 +209,7 @@ export async function notifyOwnerOnce(key: string, m: NotifyMessage, ttlDays = 1
 export async function notifyOwnerOnceMany(keys: readonly string[], build: (freshKeys: string[]) => NotifyMessage | null, ttlDays = 120): Promise<(NotifyResult & { keys: string[] }) | null> {
   const fresh: string[] = [];
   for (const key of keys) {
-    const ok = await kvSetNX(`${ONCE_PREFIX}:${key}`, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => true);
+    const ok = await kvSetNX(`${ONCE_PREFIX}:${key}`, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => false);
     if (ok) fresh.push(key);
   }
   if (!fresh.length) return null;
@@ -242,7 +242,7 @@ export async function notifyOwnerOnceEach(
 ): Promise<{ result: NotifyResult; keys: string[] } | null> {
   const fresh: string[] = [];
   for (const key of Array.from(new Set(keys))) {
-    const ok = await kvSetNX(`${ONCE_PREFIX}:${key}`, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => true);
+    const ok = await kvSetNX(`${ONCE_PREFIX}:${key}`, new Date().toISOString(), Math.round(ttlDays * 86400)).catch(() => false);
     if (ok) fresh.push(key);
   }
   if (!fresh.length) return null;

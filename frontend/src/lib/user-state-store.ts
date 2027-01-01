@@ -11,6 +11,7 @@ import { ensureSchema } from './db-migrate';
 import { kvGet, kvGetDurable, kvSet, kvSetVersioned } from './kv';
 import { US_BOOK_KEY, US_BOOK_OWNER } from './us-book-store';
 import type { UsBook } from './us-book/model';
+import { alertDefinitions } from './alerts/backup';
 import { readTradebookSnapshot } from './tradebook/backup';
 
 /** The browser keys that hold personal data. Anything else is refused (no arbitrary storage). */
@@ -158,7 +159,7 @@ async function readBackupItems(db: Pick<PoolClient, 'query'>): Promise<UserState
 export async function exportUserState(includeTradebook = false) {
   let items: UserStateRow[] = [];
   const postgres = await pgOk();
-  let tradebook;
+  let tradebook, priceAlerts;
   if (includeTradebook) {
     if (!postgres) throw new Error('Tradebook backup requires PostgreSQL');
     const client = await getPool()!.connect();
@@ -167,6 +168,8 @@ export async function exportUserState(includeTradebook = false) {
       await client.query("SET LOCAL TIME ZONE 'UTC'");
       items = await readBackupItems(client);
       const snapshot = await readTradebookSnapshot(client);
+      const definitions = await alertDefinitions(client);
+      priceAlerts = { definitions, hash: hashOf(definitions) };
       await client.query('COMMIT');
       tradebook = { snapshot, hash: hashOf(snapshot) };
     } catch (error) {
@@ -181,5 +184,5 @@ export async function exportUserState(includeTradebook = false) {
   const key = US_BOOK_KEY(US_BOOK_OWNER);
   const value = await kvGetDurable<UsBook>(key);
   const backup = { exportedAt: new Date().toISOString(), store: postgres ? 'postgres' : 'redis', items, usBook: { key, value, hash: hashOf(value) } };
-  return tradebook ? { formatVersion: 3, ...backup, tradebook } : { formatVersion: 2, ...backup };
+  return tradebook ? { formatVersion: 3, ...backup, tradebook, priceAlerts } : { formatVersion: 2, ...backup };
 }

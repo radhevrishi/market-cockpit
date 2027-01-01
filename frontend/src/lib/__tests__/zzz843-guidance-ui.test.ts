@@ -30,14 +30,15 @@ describe('structure', () => {
   test('UI never imports price or quote modules', () => {
     for (const f of uiFiles) assert.ok(!/from '[^']*(quote|price|market-data|us-nasdaq)[^']*'/i.test(read(f)), f);
   });
-  test('BUY / SELL appear only as IMMEDIATE BUY; only evidence-backed research components show /100 scores', () => {
+  test('BUY / SELL appear only as IMMEDIATE BUY; research scores disclose evidence', () => {
     for (const f of uiFiles) {
       const s = read(f);
       for (const m of s.matchAll(/\b(BUY|SELL)\b/g)) assert.equal(s.slice(m.index! - 10, m.index! + 3), 'IMMEDIATE BUY', `${f}: ${m[0]}`);
       if (['GuBoard.tsx','GbResearch.tsx','GbDelivery.tsx'].some(file=>f.endsWith('/'+file))) {
         assert.match(s,/confidence/i,f);
         assert.match(s,/known|\bd\.n\b/,f);
-      } else assert.ok(!/\/\s?100\b/.test(s), `${f} shows a /100 score`);
+      }
+      assert.ok(!/\/\s?100\b/.test(s), `${f} shows a /100 score`);
       assert.ok(!/rankKey/.test(s.replace(/\/\/.*$/gm, '')), `${f} renders rankKey`);
     }
   });

@@ -25,13 +25,13 @@ interface Action {
   ticker?: string;
 }
 
-async function fetchRegime(): Promise<any | null> {
-  return getJson<any>('/api/market/regime', { timeoutMs: 10_000, ttlMs: 5 * 60_000 });
+async function fetchRegime(force:boolean): Promise<any | null> {
+  return getJson<any>('/api/market/regime', { timeoutMs: 10_000, ttlMs: 5 * 60_000, force });
 }
 
-function buildActions(regime: any | null): Action[] {
+function buildActions(regime: any | null, views:ReturnType<typeof getEngineViews>): Action[] {
   const actions: Action[] = [];
-  const views = getEngineViews();
+
 
   for (const v of views.values()) {
     // 1 · Decaying names in the book — highest urgency
@@ -40,7 +40,7 @@ function buildActions(regime: any | null): Action[] {
       actions.push({
         pri: 90 + (sev === 'high' ? 8 : sev === 'med' ? 4 : 0),
         icon: '⚠️',
-        text: `${v.symbol} in your book is decaying — ${v.decay.reasons[0] || 'quality rolling over'}`,
+        text: `${v.symbol} in the saved book has a warning — ${v.decay.reasons[0] || 'quality rolling over'}`,
         href: '/watchlists?tab=conviction',
         ticker: v.symbol,
       });
@@ -55,9 +55,9 @@ function buildActions(regime: any | null): Action[] {
         const fs = v.fundo?.score ?? null;
         const at200 = Math.abs(d200) <= 2.5;
         actions.push({
-          pri: 80 + (fs != null && fs >= 70 ? 8 : 0) + (v.bench ? 6 : 0) - Math.min(6, Math.abs(d50)),
+          pri: 80 + (fs != null && fs >= 70 ? 8 : 0) + (v.bench ? 6 : 0) - Math.min(6, Math.abs(at200 ? d200 : d50)),
           icon: '🎯',
-          text: `${v.symbol} at ${at200 ? '200DMA' : '50DMA'} support (${d50.toFixed(1)}%)` + (fs ? ` · Fundo ${Math.round(fs)}` : ''),
+          text: `${v.symbol} at ${at200 ? '200DMA' : '50DMA'} support (${(at200 ? d200 : d50).toFixed(1)}%)` + (fs ? ` · Fundo ${Math.round(fs)}` : ''),
           href: '/cheat-entry',
           ticker: v.symbol,
         });
@@ -117,13 +117,28 @@ import Sparkline from './Sparkline';
 
 export default function NextBestActions() {
   const [top, setTop] = useState<Action[] | null>(null);
+  const [gaps,setGaps]=useState<string[]>([]);
+  const [retry,setRetry]=useState(0);
   const [sparks, setSparks] = useState<Map<string, number[]>>(new Map());
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const regime = await fetchRegime();
-      const top3 = buildActions(regime);
+      const regime = await fetchRegime(retry>0);
+      if(!alive)return;
+      const missing:string[]=[];
+      for (const [key,label] of [['india','India'],['usa','US']] as const) {
+        if (!['BULL','PULLBACK','CORRECTION','BEAR','RECOVERY'].includes(regime?.[key]?.kind)) missing.push(label+' market regime');
+      }
+      let top3:Action[]=[];
+      try{
+        const views=getEngineViews();
+        const all=[...views.values()];
+        if (!all.some(v=>v.holding)) missing.push('saved holdings');
+        if (!all.some(v=>v.tech&&v.tech.sma50&&v.tech.sma200&&v.tech.price)) missing.push('moving averages');
+        top3=buildActions(regime,views);
+      }catch{ missing.push('saved research'); }
+      setGaps(missing);
       // Let the scoreboard learn whether the action list itself is any good.
       try {
         logSignals('actions', top3.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker!, note: a.text.slice(0, 60) })));
@@ -143,7 +158,7 @@ export default function NextBestActions() {
       } catch { /* decorative */ }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [retry]);
 
   const card: React.CSSProperties = {
     background: 'var(--mc-bg-1)',
@@ -159,11 +174,15 @@ export default function NextBestActions() {
         🎯 NEXT BEST ACTIONS
       </div>
 
+      {top!==null&&<div role="status" style={{fontSize:13,lineHeight:1.55,marginBottom:8,color:gaps.length?'var(--mc-warn)':'var(--mc-text-3)'}}>
+        {gaps.length>0&&<>Incomplete checks · Missing {gaps.join(', ')}. <button type="button" onClick={()=>{setTop(null);setSparks(new Map());setRetry(v=>v+1);}} style={{background:'none',color:'var(--mc-cyan)',border:0,cursor:'pointer'}}>Retry</button><br/></>}
+        Uses saved research. Confirm current holdings and prices before acting.
+      </div>}
       {top === null ? (
         <div style={{ fontSize: 10, color: 'var(--mc-text-4)' }}>Reading the engines…</div>
       ) : top.length === 0 ? (
-        <div style={{ fontSize: 10.5, color: 'var(--mc-text-3)', lineHeight: 1.5 }}>
-          Nothing urgent — engines see no decaying holdings, no at-support setups, no conflicts. Enjoy the calm.
+        <div style={{ fontSize: 13, color: 'var(--mc-text-3)', lineHeight: 1.5 }}>
+          {gaps.length?'No action confirmed from the available data.':'No matches in the saved data.'}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -171,7 +190,7 @@ export default function NextBestActions() {
             const t = a.ticker;
             const startsWithTicker = t && a.text.startsWith(t);
             return (
-              <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 7, fontSize: 10.5, color: 'var(--mc-text-2)', borderTop: i > 0 ? '1px solid var(--mc-border-1)' : undefined, paddingTop: i > 0 ? 6 : 0 }}>
+              <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 7, fontSize: 13, color: 'var(--mc-text-2)', borderTop: i > 0 ? '1px solid var(--mc-border-1)' : undefined, paddingTop: i > 0 ? 6 : 0 }}>
                 <span style={{ fontSize: 10, fontWeight: 900, color: 'var(--mc-text-4)', minWidth: 12 }}>{i + 1}</span>
                 <span style={{ fontSize: 12 }}>{a.icon}</span>
                 <span style={{ flex: 1, lineHeight: 1.45 }}>

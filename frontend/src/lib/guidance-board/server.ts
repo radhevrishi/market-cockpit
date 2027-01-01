@@ -263,11 +263,11 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
 }
 const mem = new Map<GbMarket, { at: number; p: GbPayload }>();
 /** Stored page (memory for a minute). Missing = starts one build and reports that. */
-export async function readBoard(m: GbMarket): Promise<GbPayload | null> {
+export async function readBoard(m: GbMarket, passive=false): Promise<GbPayload | null> {
   const h = mem.get(m); if (h && Date.now() - h.at < 60_000) return h.p;
   const p = await kvGet<GbPayload>(boardKey(m));
   if (p?.v === GB_VERSION && Array.isArray(p.rows)) { mem.set(m, { at: Date.now(), p }); return p; }
-  void buildBoard(m).catch((e) => console.warn('[guidance-board]', m, String(e?.message || e)));
+  if(!passive)void buildBoard(m).catch((e) => console.warn('[guidance-board]', m, String(e?.message || e)));
   return null;
 }
 /** The raises, cuts and repeats on record, for the track record of the Focus list. */

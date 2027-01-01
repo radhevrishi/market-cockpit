@@ -51,5 +51,5 @@ export async function GET(req: Request) {
     return NextResponse.json(row ? { ok: true, market: m, row, log: b.log.filter((c) => c.t === one).slice(0, 5) } : { ok: false, error: `${one} has no graded result in the last ${BOOK_DAYS} days` }, { status: row ? 200 : 404, headers: { 'Cache-Control': 'private, max-age=60' } });
   }
   if (text[m]?.v !== b.v) text[m] = { v: b.v, body: JSON.stringify({ ...b, rows: b.rows.map(listItem) }) };
-  return sendText(req, { text: text[m].body, contentType: 'application/json', etag: etagFor('results-book', m, b.v), cacheControl: 'private, no-cache', compressKey: `results-book|${m}|${b.v}` });
+  return sendText(req, { text: text[m].body, contentType: 'application/json', etag: etagFor('results-book', m, b.v, 'quarters-v2'), cacheControl: 'private, no-cache', compressKey: `results-book|quarters-v2|${m}|${b.v}` });
 }

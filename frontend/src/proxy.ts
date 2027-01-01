@@ -29,6 +29,10 @@ const HEAVY_ROUTES = [
   '/api/earnings/estimates',
   '/api/earnings/fmp-proxy',
   '/api/concall/parse',
+  '/api/v1/hidden-strength',
+  '/api/v1/system-health',
+  '/api/v1/ops/controls',
+  '/api/v1/admin/',
   '/api/auth/login',          // zzz778 — password guessing is capped at 30/min/IP
 ];
 
@@ -110,8 +114,23 @@ export async function proxy(req: NextRequest) {
   // zzz778 — personal data and paid AI: owner cookie or a service key.
   const service = isService(req) || uploadCredential(req);
   noteRequest(path, service ? 'service' : req.cookies.get(SITE_COOKIE)?.value ? 'owner' : 'anon');
-  if (isProtectedApi(path) && !service && !(await hasSiteSession(req))) {
+  const manualRefresh = /^\/api\/v1\/guidance-(?:upgrades|universe)(?:\/|$)/.test(path) && req.nextUrl.searchParams.get('force')==='1';
+  if ((isProtectedApi(path)||manualRefresh) && !service && !(await hasSiteSession(req))) {
     return NextResponse.json({ ok: false, error: 'login required', login: '/login' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (!service && !['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.get('sec-fetch-site')==='cross-site' && req.cookies.get(SITE_COOKIE)) {
+    return NextResponse.json({ok:false,error:'Cross-site write blocked'}, {status:403});
+  }
+  if (!service && (manualRefresh || path==='/api/v1/guidance-board' && req.nextUrl.searchParams.get('refresh')==='1')) {
+    if(!checkRateLimit('owner-guidance-refresh',5,60_000).allowed)
+      return NextResponse.json({ok:false,error:'Refresh cooling down'}, {status:429,headers:{'Retry-After':'60'}});
+  }
+  const {controlledRoute,optionalPaused}=await import('@/lib/ops-controls');
+  const control=controlledRoute(normalisedPath,req.method,req.nextUrl.searchParams);
+  if(control && await optionalPaused(control)){
+    return NextResponse.json({ok:false,error:'Work paused or safety controls unavailable. Check System Health.'},
+      {status:503,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
   }
 
   // PATCH 1101zzz13 — Bypass rate limit for cheap KV-cached read routes.
@@ -127,7 +146,7 @@ export async function proxy(req: NextRequest) {
   }
 
   const ip = clientIp(req);
-  const isHeavy = HEAVY_ROUTES.some((p) => path.startsWith(p));
+  const isHeavy = manualRefresh || HEAVY_ROUTES.some((p) => path.startsWith(p));
   // PATCH 1101zzz13 — bumped 300 → 600. Auto-poll + multiple tabs +
   // user refreshes on the home dashboard burn through 300 in ~3 minutes.
   // 600 still rejects real abuse but accommodates active normal use.

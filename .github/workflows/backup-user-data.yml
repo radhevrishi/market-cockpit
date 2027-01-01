@@ -1,10 +1,7 @@
 name: Backup personal data (nightly, with restore drill)
 
-# Version 3 includes the US portfolio and committed tradebook. Drill restores into disposable PostgreSQL
-# and Redis, then reads every record back. Only authenticated ciphertext is kept.
-# Decrypt new artifacts with:
-# PASS=... node .github/scripts/user-data-backup.mjs decrypt user-data.json.enc user-data.json
-# Legacy artifacts still use the documented openssl AES-CBC command.
+# Retain encrypted bytes only after restoring those same bytes in disposable
+# PostgreSQL and Redis. See docs/BACKUP_RECOVERY.md for the recovery procedure.
 on:
   schedule:
     - cron: '17 1 * * *'
@@ -37,6 +34,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -44,7 +43,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked restore tooling
         working-directory: frontend
-        run: npm ci --no-audit --no-fund --legacy-peer-deps
+        run: npm ci --no-audit --no-fund --legacy-peer-deps --ignore-scripts
+      - name: Test synthetic restore before requesting private records
+        working-directory: frontend
+        env:
+          RESTORE_DATABASE_URL: postgres://drill:restore-drill-only@127.0.0.1:5432/restore_drill
+          RESTORE_REDIS_URL: redis://127.0.0.1:6379
+        run: node ../.github/scripts/backup-drill-fixture.mjs
       - name: Verify dedicated backup passphrase
         env:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -55,15 +60,11 @@ jobs:
           CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          umask 077
+          test -n "$CRON_SECRET"
           BASE="${CRON_BASE_URL:-https://market-cockpit-production.up.railway.app}"
-          curl -fsS --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1&tradebook=1" -o user-data.json
-          node .github/scripts/user-data-backup.mjs verify user-data.json --require-tradebook
-      - name: Restore into isolated databases and read back
-        working-directory: frontend
-        env:
-          RESTORE_DATABASE_URL: postgres://drill:restore-drill-only@127.0.0.1:5432/restore_drill
-          RESTORE_REDIS_URL: redis://127.0.0.1:6379
-        run: node --import tsx ../.github/scripts/user-data-backup.mjs restore-check ../user-data.json
+          curl -fsS --proto "=https" --max-time 120 --max-filesize 268435456 -H "x-cron-secret: $CRON_SECRET" "$BASE/api/v1/user-state?export=1&tradebook=1" -o user-data.json
+          node .github/scripts/user-data-backup.mjs verify user-data.json --nightly
       - name: Encrypt and authenticate artifact round-trip
         env:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -71,9 +72,16 @@ jobs:
       - name: Remove plaintext even after failure
         if: always()
         run: python3 -c "from pathlib import Path; Path('user-data.json').unlink(missing_ok=True)"
+      - name: Restore encrypted artifact into isolated databases and read back
+        working-directory: frontend
+        env:
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+          RESTORE_DATABASE_URL: postgres://drill:restore-drill-only@127.0.0.1:5432/restore_drill
+          RESTORE_REDIS_URL: redis://127.0.0.1:6379
+        run: node --import tsx ../.github/scripts/user-data-backup.mjs restore-artifact ../user-data.json.enc --nightly
       - uses: actions/upload-artifact@v4
         with:
-          name: user-data-${{ github.run_id }}
+          name: user-data-${{ github.run_id }}-${{ github.run_attempt }}
           path: user-data.json.enc
           retention-days: 90
           if-no-files-found: error

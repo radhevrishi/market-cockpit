@@ -93,7 +93,8 @@ describe('house rules', () => {
       if (['GuBoard.tsx','GbResearch.tsx','GbDelivery.tsx'].some(file=>f.endsWith('/'+file))) {
         assert.match(s,/confidence/i,f);
         assert.match(s,/known|\bd\.n\b/,f);
-      } else assert.ok(!/\/\s?100\b/.test(s), f);
+      }
+      assert.ok(!/\/\s?100\b/.test(s), f);
     }
   });
   test('cross-links only when data exists', () => {

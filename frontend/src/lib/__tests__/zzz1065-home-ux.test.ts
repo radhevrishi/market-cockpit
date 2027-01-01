@@ -96,7 +96,7 @@ describe('status strip — market sessions', () => {
     const preOpen = usSession(new Date('2026-10-16T12:00:00Z'));                           // Fri 08:00 ET
     assert.equal(preOpen.label, 'Closed · opens today 09:30 ET (19:00 IST)');
     for (const tz of ZONES) assert.equal(inZone(tz, () => usSession(new Date('2026-10-17T15:00:00Z')).label), sat.label, tz);
-    assert.match(sat.note, /holidays are not checked/);
+    assert.match(sat.note, /holidays and early closes are included/);
   });
   test('data freshness summary', () => {
     const s = freshnessSummary(['fresh', 'fresh', 'amber', 'red', 'dim']);

@@ -244,7 +244,7 @@ export function DailySignalInbox() {
   // zzz1070 — what a lane with no rows should say while its feed is being built or after it failed (never "warming up" forever).
   const [laneNote, setLaneNote] = useState<Partial<Record<LaneKey, string>>>({});
   const loadGen = useRef(0);
-  useEffect(() => () => { loadGen.current = -1; }, []);
+  useEffect(() => () => { loadGen.current++; }, []);
 
   // zzz855 — `bypass` = a user click on Refresh/Fresh (skip the client TTL
   // cache); the first load on mount reuses whatever the page already fetched.
@@ -256,8 +256,9 @@ export function DailySignalInbox() {
     const j = (url: string, ms = 12000, ttlMs = TTL_FEED): Promise<any | null> =>
       getJson<any>(url, { timeoutMs: ms, ttlMs, force: bypass || force });
     const mergeLane = (lane: InboxSignal['lane'], rows: InboxSignal[], key: LaneKey) => {
+      if(!live())return;
       setSignals((prev) => [...prev.filter((s) => s.lane !== lane), ...rows]);
-      setLaneStatus((prev) => ({ ...prev, [key]: rows.length > 0 || prev[key] }));
+      setLaneStatus((prev) => ({ ...prev, [key]: true }));
     };
 
     // zzz1070 — a feed that answers `building: true` is asked again (past the client cache) every 20 s, up to 5 times; a newer
@@ -276,6 +277,13 @@ export function DailySignalInbox() {
       return live() ? got : null;
     };
     setLaneNote({});
+    setLaneStatus({momentum:false,warrant:false,transform:false,bench:false});
+    setTransformWindowDays(0);setTransformSeen(0);setGeneratedAt(null);
+    const failedLane=(k:LaneKey,reason:string)=>{
+      if(!live())return;
+      note(k,reason);
+      setLaneStatus(prev=>({...prev,[k]:true}));
+    };
 
     // ══ PHASE 1 · INSTANT (localStorage only) — the bench lane shows at once ══
     // zzz1052 — the "Quality pullbacks" lane (and its live-quote / 52-week-high passes) was removed at the owner's request.
@@ -294,9 +302,9 @@ export function DailySignalInbox() {
           score: (isToday ? 1000 : 0) + (b.composite_score || 0), href: '/watchlists?tab=conviction', soft: false });
       });
       setSignals(benchRows);
-      setLaneStatus({ momentum: false, warrant: false, transform: false, bench: benchRows.length > 0 });
+      setLaneStatus({ momentum: false, warrant: false, transform: false, bench: true });
 
-    } catch { /* bench lane stays empty */ }
+    } catch { setSignals([]); failedLane('bench','Saved bench unavailable'); }
     setLoading(false);   // instant content is up — stop the "scanning feeds…" spinner
 
     // ══ PHASE 2 · NETWORK — each lane fills in independently as it returns ══
@@ -308,7 +316,15 @@ export function DailySignalInbox() {
       j('/api/v1/concall-intel/movers', 10000),
     ]).then(([quotes, movers]) => {
       const rows: InboxSignal[] = []; const seen = new Set<string>();
-      if (movers && !movers.error) {
+      if (!live())return;
+      const quotesOk=quotes&&!quotes.error&&quotes.ok!==false&&Array.isArray(quotes.gainers);
+      const moversOk=movers&&!movers.error&&movers.ok!==false&&Array.isArray(movers.new_entries)&&Array.isArray(movers.big_jumps);
+      if(!quotesOk||!moversOk)note('momentum',[!quotesOk&&'Prices',!moversOk&&'Concall movers'].filter(Boolean).join(' and ')+' unavailable');
+      // The mover API may return every ranked name as a new entry when no prior snapshot exists.
+      const prior=movers?.reference_date;
+      const comparable=typeof prior==='string'&&Number.isFinite(Date.parse(prior))&&prior<movers.today_date;
+      if (moversOk&&!comparable) note('momentum',(quotesOk?'':'Prices unavailable. ')+'Earlier call ranking unavailable');
+      if (moversOk&&comparable) {
         (movers.new_entries || []).slice(0, 6).forEach((m: any) => { seen.add(m.symbol); rows.push({
           lane: 'MOMENTUM', symbol: m.symbol, company: m.company_name || '',
           headline: 'New to concall top-30', detail: `${(m.tier || '').replace('_', ' ')} · rank #${m.rank_today}`,
@@ -318,7 +334,7 @@ export function DailySignalInbox() {
           headline: `Concall score jump +${(m.delta ?? 0).toFixed(1)}`, detail: `${(m.tier || '').replace('_', ' ')} · now #${m.rank_today}`,
           score: (m.delta || 0) + 500, href: '/concall-intel' }); });
       }
-      if (quotes && Array.isArray(quotes.gainers)) {
+      if (quotesOk) {
         quotes.gainers.filter((g: any) => (g.changePercent || 0) >= 3 && (g.price || 0) >= 50).slice(0, 12).forEach((g: any) => {
           if (seen.has(g.ticker)) return; seen.add(g.ticker);
           // zzz1081 (B07) — the move's own session: "today" only on a day NSE traded; else "last session · 16 Oct"
@@ -330,17 +346,19 @@ export function DailySignalInbox() {
         });
       }
       mergeLane('MOMENTUM', rows, 'momentum');
-    });
+    }).catch(()=>failedLane('momentum','Could not verify price and call movers'));
 
     // WARRANT — 45d window (was 90d, which cold-scanned too many PDFs and stalled).
     poll('warrant', '/api/v1/concall-intel/warrant-feed?days=45', 16000).then((warrant) => {
       if (!live()) return;
-      if (!warrant || warrant.error || warrant.building) {
+      if (!warrant || warrant.error || warrant.ok===false || warrant.building || (!Array.isArray(warrant.filings)&&!Array.isArray(warrant.ranked_all))) {
         note('warrant', warrant?.building ? 'still building — press ↻ Refresh in a minute' : "couldn't load the warrant feed — press ↻ Refresh");
         setLaneStatus((prev) => ({ ...prev, warrant: true }));
         return;
       }
-      note('warrant', undefined);
+      const sources=warrant.sources;
+      const warrantGap=sources&&[sources.nse,sources.bse].some(v=>typeof v!=='string'||!v.endsWith('_OK'));
+      note('warrant', warrantGap?'Incomplete exchange coverage':undefined);
       const rows: InboxSignal[] = [];
       const all = (warrant.ranked_all && warrant.ranked_all.length ? warrant.ranked_all : warrant.filings) || [];
       const isDistress = (f: any) => /distress/i.test(f?.conviction?.tier || '') || (f?.conviction?.distress_probability ?? 0) >= 0.5;
@@ -357,8 +375,7 @@ export function DailySignalInbox() {
         detail: `${f.conviction?.tier || 'watch'} · building, below strict gate`,
         score: (f.conviction?.conviction || 0), href: '/concall-intel', soft: true }));
       mergeLane('WARRANT', rows, 'warrant');
-      setLaneStatus((prev) => ({ ...prev, warrant: true }));
-    });
+    }).catch(()=>failedLane('warrant','Could not verify warrant feed'));
 
     // ── TRANSFORM — batch radar, WITH AN ADAPTIVE WINDOW.         (zzz724)
     //
@@ -391,8 +408,8 @@ export function DailySignalInbox() {
           force ? 55000 : 22000,
         );
         if (!live()) return;
-        if (got?.building) { building = true; continue; }
-        if (!got || got.error) { failed = true; continue; }
+        if (got?.building) { building = true; break; }
+        if (!got || got.error || got.ok===false || !Array.isArray(got.entries)) { failed = true; break; }
         transform = got; usedDays = w.days;
         if ((got.entries || []).length) break;   // stop at the first window that sees anything
       }
@@ -402,7 +419,9 @@ export function DailySignalInbox() {
         setLaneStatus((prev) => ({ ...prev, transform: true }));
         return;
       }
-      note('transform', undefined);
+      const state=transform.feed_status?.state;
+      note('transform',failed||building?'Extended radar incomplete. Showing the last verified window.':
+        state&&state!=='OK'&&state!=='EMPTY'?'Incomplete exchange coverage':undefined);
       setTransformWindowDays(usedDays);
       const rows: InboxSignal[] = [];
       const entries = transform.entries || [];
@@ -435,11 +454,13 @@ export function DailySignalInbox() {
       // which. "Quiet" must never be printed over "24 names, none qualified".
       setTransformSeen(entries.length);
       mergeLane('TRANSFORM', rows, 'transform');
-      setLaneStatus((prev) => ({ ...prev, transform: true }));
-    })();
+    })().catch(()=>failedLane('transform','Could not verify radar'));
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>void load(),0);
+    return ()=>clearTimeout(timer);
+  },[load]);
 
   const LANE_META: Record<InboxSignal['lane'], { c: string; emoji: string; label: string }> = {
     MOMENTUM:  { c: '#60A5FA', emoji: '📈', label: 'Momentum' },
@@ -449,32 +470,38 @@ export function DailySignalInbox() {
   };
   const lanes: InboxSignal['lane'][] = ['MOMENTUM', 'WARRANT', 'TRANSFORM', 'BENCH'];
   const total = signals.length;
-  const activeLaneCount = (Object.values(laneStatus) as boolean[]).filter(Boolean).length;
+  const activeLaneCount = new Set(signals.map(s=>s.lane)).size;
+  const waiting=Object.values(laneStatus).some(done=>!done);
+  const incomplete=Object.values(laneNote).some(Boolean);
 
   return (
     <div style={{ background: 'rgba(96,165,250,0.05)', border: '1px solid rgba(96,165,250,0.20)', borderRadius: 12, padding: '14px 16px', marginBottom: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12, fontWeight: 900, color: '#60A5FA', letterSpacing: '0.5px' }}>⭐ DAILY SIGNAL INBOX</span>
-          <span style={{ fontSize: 11, color: DIM }}>{loading ? 'scanning feeds…' : `${total} signal${total === 1 ? '' : 's'} across ${activeLaneCount} lane${activeLaneCount === 1 ? '' : 's'}`}</span>
+          <span style={{ fontSize: 11, color: DIM }}>{loading ? 'scanning feeds…' : !total&&(waiting||incomplete)?'Awaiting verified signals':`${total} signal${total === 1 ? '' : 's'} across ${activeLaneCount} lane${activeLaneCount === 1 ? '' : 's'}`}</span>
           {!loading && (
             <span style={{ fontSize: 9.5, color: DIM }}>
               {(['momentum', 'warrant', 'transform', 'bench'] as const).map((k) => (
-                <span key={k} title={`${k} feed ${laneStatus[k] ? 'live' : 'cold'}`} style={{ color: laneStatus[k] ? '#10B981' : '#64748B', marginLeft: 6 }}>●{k[0].toUpperCase()}</span>
+                <span key={k} title={k+' · '+(laneNote[k]||(laneStatus[k]?'Read':'Checking'))} style={{ color: laneNote[k]?'var(--mc-warn)':laneStatus[k] ? '#10B981' : '#64748B', marginLeft: 6 }}>●{k[0].toUpperCase()}</span>
               ))}
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6,flexWrap:'wrap' }}>
           <button onClick={() => load(false, true)} disabled={loading} style={{ fontSize: 10.5, fontWeight: 800, padding: '4px 10px', borderRadius: 6, cursor: loading ? 'wait' : 'pointer', border: '1px solid rgba(96,165,250,0.4)', background: 'transparent', color: '#60A5FA' }}>{loading ? '⏳' : '↻ Refresh'}</button>
-          <button onClick={() => load(true, true)} disabled={loading} title="Force a fresh server scan (bypasses the cache) — takes ~30-50s" style={{ fontSize: 10.5, fontWeight: 800, padding: '4px 10px', borderRadius: 6, cursor: loading ? 'wait' : 'pointer', border: '1px solid rgba(16,185,129,0.5)', background: 'transparent', color: '#10B981' }}>{loading ? '⏳' : '↻ Fresh'}</button>
+          <button onClick={() => load(true, true)} disabled={loading} title="Refresh feeds and request a new transformation scan" style={{ fontSize: 10.5, fontWeight: 800, padding: '4px 10px', borderRadius: 6, cursor: loading ? 'wait' : 'pointer', border: '1px solid rgba(16,185,129,0.5)', background: 'transparent', color: '#10B981' }}>{loading ? '⏳' : '↻ Rescan radar'}</button>
           <button onClick={() => setCollapsed((c) => !c)} style={{ fontSize: 10.5, fontWeight: 800, padding: '4px 10px', borderRadius: 6, cursor: 'pointer', border: '1px solid var(--mc-border-1)', background: 'transparent', color: DIM }}>{collapsed ? 'Show' : 'Hide'}</button>
         </div>
       </div>
 
-      {!collapsed && !loading && total === 0 && (
+      {!loading&&(waiting||incomplete)&&<div role="status" style={{fontSize:13,lineHeight:1.5,color:incomplete?'var(--mc-warn)':DIM,marginTop:8}}>
+        {incomplete?'Coverage incomplete':'Checking remaining feeds…'}
+        {lanes.map(l=>{const message=laneNote[l.toLowerCase() as LaneKey];return message?<div key={l}>{LANE_META[l].label} · {message}</div>:null;})}
+      </div>}
+      {!collapsed && !loading && !waiting && !incomplete && total === 0 && (
         <div style={{ fontSize: 11.5, color: DIM, marginTop: 10, lineHeight: 1.6 }}>
-          No signals surfaced right now — the concall feeds may be mid-refresh and your Conviction Bench is empty. This inbox fills from movers, warrant setups, the transformation radar and your bench. Try Refresh, or open <NavLink href="/concall-intel" style={{ color: '#60A5FA' }}>Concall Intel</NavLink> / <NavLink href="/watchlists?tab=conviction" style={{ color: '#F59E0B' }}>Conviction Beats</NavLink>.
+          No qualifying signals in the four sources checked. Review <NavLink href="/concall-intel" style={{ color: '#60A5FA' }}>Concall Intel</NavLink> / <NavLink href="/watchlists?tab=conviction" style={{ color: '#F59E0B' }}>Conviction Beats</NavLink>.
         </div>
       )}
 
@@ -508,9 +535,9 @@ export function DailySignalInbox() {
                           ? (transformSeen > 0
                             ? `${transformSeen} on the radar, none buy-side yet`
                             : transformWindowDays >= 120
-                              ? 'radar empty back to 120 days — off-season'
+                              ? 'No radar entries in the past 120 days'
                               : 'radar returned nothing')
-                          : 'quiet — nothing new'
+                          : lane==='BENCH'?'No qualifying bench names':'No qualifying entries'
                     }</div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

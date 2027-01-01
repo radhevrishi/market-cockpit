@@ -36,8 +36,17 @@ export const RESULTS_CSS = `
 .rb-fil{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .rb-fil input[type=search],.rb-fil select{font:inherit;font-size:13px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--mc-bg-1);color:var(--mc-text-1);padding:6px 10px;max-width:100%}
 .rb-fil input[type=search]{width:220px}
+.rb-evidence,.rb-coverage{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;line-height:1.55;overflow-wrap:anywhere}
+.rb-evidence{padding:0 16px 10px 92px;color:var(--mc-text-2)}
+.rb-evidence a{font-weight:600;text-underline-offset:3px}
+.rb-excluded{background:var(--mc-bg-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.rb-coverage{background:var(--mc-bg-2);border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:9px 12px;font-size:13px;font-variant-numeric:tabular-nums}
+.rb-coverage small{flex:1 1 100%;font-size:12px;color:var(--mc-text-3)}
+.rb-x .rb-evidence{padding:0 0 12px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.rb-mobile-detail{display:block;color:var(--mc-text-2);font-size:12px;margin-top:8px}
+.rb-mobile-detail small{display:inline!important;margin-left:4px}
 .rb-tbl{border:1px solid var(--line);border-radius:12px;background:var(--mc-bg-1);overflow:hidden}
-.rb-g{display:grid;grid-template-columns:64px minmax(190px,2.4fr) 92px minmax(64px,.7fr) minmax(76px,.8fr) minmax(82px,.8fr) 112px minmax(70px,.7fr) minmax(70px,.7fr) 104px minmax(110px,1fr);gap:0 12px;align-items:center;padding:0 16px}
+.rb-g{display:grid;grid-template-columns:64px minmax(166px,2.4fr) 92px minmax(64px,.7fr) minmax(76px,.8fr) minmax(82px,.8fr) 112px minmax(70px,.7fr) minmax(70px,.7fr) 104px minmax(110px,1fr);gap:0 10px;align-items:center;padding:0 14px}
 .rb-hd{font-size:12.5px;font-weight:600;color:var(--mc-text-3);min-height:40px;border-bottom:1px solid var(--line);background:var(--mc-bg-2)}
 .rb-hd button{font-weight:600} .rb-hd button[data-on="1"]{color:var(--mc-text-0)}
 .rb .rb-r{width:100%;min-height:58px;border-top:1px solid var(--line);cursor:pointer} .rb .rb-r:hover{background:var(--mc-bg-2)} .rb .rb-r[aria-expanded="true"]{background:color-mix(in srgb,var(--a) 9%,var(--mc-bg-1))}
@@ -64,7 +73,8 @@ export const RESULTS_CSS = `
 .rb-m{display:none}
 .rb .rb-fb{display:none}
 @media (max-width:1180px){.rb-g{grid-template-columns:60px minmax(160px,2fr) 92px 60px 72px 78px 66px 66px 102px minmax(106px,1fr)}.rb-g>.c-q{display:none}}
-@media (max-width:900px){
+@media (max-width:980px){
+.rb-evidence{padding:0 12px 12px;gap:4px 10px}.rb-evidence a{display:inline-block;padding-block:4px}
 .rb-act{width:100%;gap:6px} .rb .rb-act .rb-b{flex:1 1 auto;justify-content:center;padding:6px 8px;font-size:12.5px;min-height:40px}
 .rb-page{padding:12px 12px 40px}
 .rb h1{font-size:20px} .rb-top{margin-bottom:10px} .rb-kpi{grid-template-columns:repeat(6,1fr)} .rb .rb-kpi>*{padding:9px 12px;grid-column:span 2;border-top:1px solid var(--line)} .rb .rb-kpi>*:nth-child(-n+3){border-top:0} .rb .rb-kpi>*:nth-child(n+4){grid-column:span 3} .rb .rb-kpi>*:nth-child(4){border-left:0} .rb-kpi b{font-size:20px}
@@ -73,7 +83,7 @@ export const RESULTS_CSS = `
 .rb-hd{display:none} .rb .rb-r{display:block;padding:12px} .rb-r>*{display:none} .rb .rb-r>.rb-m{display:block}
 .rb-m .l1{display:flex;gap:10px;align-items:flex-start;justify-content:space-between} .rb-m .l1 .rb-nm b{white-space:normal} .rb-m .l1 .rb-nm span{white-space:normal}
 .rb-m .fig{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 8px;margin-top:8px} .rb-m .fig span{display:block;font-size:12px;color:var(--mc-text-3)} .rb-m .fig b{font-weight:650;color:var(--mc-text-0)} .rb-m .fig b.up{color:var(--mc-bullish)} .rb-m .fig b.dn{color:var(--mc-bearish)}
-.rb-m .l3{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+.rb-m .l3{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
 .rb-x{padding:14px 12px} .rb-x3{grid-template-columns:minmax(0,1fr);gap:16px} .rb .rb-sec{padding:11px 12px}
 .rb .rb-up{grid-template-columns:1fr auto;gap:4px 12px;padding:10px 12px} .rb-up>.wide{grid-column:1/-1} .rb-up>.hd{display:none} .rb .rb-up.head{display:none}
 .rb-ev th,.rb-ev td{padding:7px 3px;font-size:12.5px;white-space:normal!important} .rb-ev .wd{display:none}

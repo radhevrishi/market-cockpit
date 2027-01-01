@@ -33,6 +33,12 @@ export interface Anchor {
 export interface ScorePart { id: string; label: string; text: string; pts: number | null }
 export interface FollowScore { score: number | null; parts: ScorePart[] }
 
+/** A missing YoY metric can be calculated only from corroborated, dated columns. */
+export interface GrowthEvidence {
+  period:string; prior:string; source:string; basis:string;
+  sg?:number; pg?:number; profitHistory?:boolean;
+}
+
 /** One graded result. Money: ₹ crore (India) or $ million (USA). */
 export interface BookRow {
   precisionExcluded?:true;
@@ -46,6 +52,13 @@ export interface BookRow {
   salesBasis?:'standalone'|'consolidated';
   callPrint?:import('./call-evidence').PrintEvidence;
   reportedSales?:number;
+  reportedPat?:number;
+  reportedEnd?:string;
+  issuerQuarter?:string;
+  cadence?:'quarterly'|'half-yearly'|'unverified';
+  priorSales?:number;
+  priorPat?:number;
+  growthEvidence?:GrowthEvidence;
   reportedEps?:number;
   t: string; c: string; d: string; fd: string; tier: BookTier; q: string | null; sec: string | null; mc: number | null;
   sg: number | null; pg: number | null; eg: number | null;
@@ -75,7 +88,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 function turnOf(cur: number | null, prev: number | null): BookRow['turn'] {
   if (cur == null) return null;
   if (cur < 0) return prev != null && prev >= 0 ? 'toloss' : 'loss';
-  return prev != null && prev < 0 ? 'profit' : null;
+  return cur > 0 && prev != null && prev < 0 ? 'profit' : null;
 }
 
 /**
@@ -96,19 +109,43 @@ export function profitSurprise(xs: ReadonlyArray<number | null>): number | null 
   return Math.round(Math.max(-6, Math.min(6, v)) * 100) / 100;
 }
 
+// A market-season quarter label alone does not establish the length of
+// an SME filing. A combined quarter + half-year announcement may contain
+// both amounts, so keep its frequency open until dated columns agree.
+function indiaCadence(e:any,g:any):BookRow['cadence']{
+  const text=[g.announcement_text,g.headline,g.title,e.announcement_text,e.headline,e.title]
+    .filter(v=>typeof v==='string').join(' ').replace(/[-_/]+/g,' ');
+  const half=/\b(?:half\s*year(?:ly)?|(?:six|6)\s*months?)\s+(?:financial\s+)?(?:results?|end(?:ed|ing)?)\b/i.test(text);
+  const quarter=/\b(?:quarter(?:ly)?|(?:three|3)\s*months?|Q[1-4])\b/i.test(text);
+  if(half)return quarter?'unverified':'half-yearly';
+  if(quarter)return 'quarterly';
+  if(e.sales_yoy_pct==null||e.net_profit_yoy_pct==null)return 'unverified';
+  return undefined;
+}
+
 /** An India graded card → row. `d` is the graded day it is stored under. */
 export function rowFromIndia(e: any, tier: BookTier, d: string): BookRow | null {
   const t = String(e?.ticker || '').toUpperCase();
   if (!t) return null;
   const g = e.grade_input || {};
   const pat = num(e.pat_curr_cr) ?? num(g.pat_curr_cr), patP = num(e.pat_prev_cr) ?? num(g.pat_prev_cr), sales = num(e.sales_curr_cr) ?? num(g.sales_curr_cr);
+  const salesP = num(e.sales_prev_cr) ?? num(g.sales_prev_cr);
+  const end = str(g.latest_quarter_end_iso ?? e.latest_quarter_end_iso)?.slice(0,10);
+  // Some preview cards estimate a PAT series from EPS. Only take genuine
+  // history from the grade input, or a single reported current amount.
   const sq = lastQ(g.quarters_sales ?? e.quarters_sales), pq = lastQ(g.quarters_pat);
+  if (!pq.length && pat!=null) pq.push(compactNum(pat));
   const basis = String(e.basis ?? g.basis ?? '').trim().toLowerCase();
   const row:BookRow = {
     ...(basis==='standalone'||basis==='consolidated'?{salesBasis:basis}:{}),
+    cadence:indiaCadence(e,g),
+    ...(end?{reportedEnd:end}:{}),
+    ...(patP!=null?{priorPat:patP}:{}),
+    ...(salesP!=null?{priorSales:salesP}:{}),
     ...(fin(e.opm_exp_pp)?{opmChange:e.opm_exp_pp}:{}),
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.broad_industry) || str(e.sector), mc: compactNum(e.market_cap_cr),
-    ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
+    ...(sales!=null&&sales>=0?{reportedSales:sales}:{}),
+    ...(pat!=null?{reportedPat:pat}:{}),
     ...(fin(e.eps_curr??g.eps_curr)?{reportedEps:e.eps_curr??g.eps_curr}:{}),
     sg: n1(e.sales_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, patP),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq, pq,
@@ -137,7 +174,8 @@ export function rowFromUs(e: any, tier: BookTier, d: string): BookRow | null {
   const gv = String(e.guidance_verdict || e.guidance || '').toUpperCase();
   return {
     t, c: decodeEntities(str(e.company) || t), d, fd: String(e.filing_date || d).slice(0, 10), tier, q: str(e.quarter), sec: str(e.sector), mc: compactNum(e.market_cap_musd),
-    ...(sales!=null&&sales>0?{reportedSales:sales}:{}),
+    ...(sales!=null&&sales>=0?{reportedSales:sales}:{}),
+    ...(pat!=null?{reportedPat:pat}:{}),
     sg: n1(e.sales_yoy_pct ?? e.bank_revenue_yoy_pct), pg: n1(e.net_profit_yoy_pct), eg: n1(e.eps_yoy_pct), turn: turnOf(pat, num(e.net_income_prev_musd)),
     om: n1(e.opm_pct), omp: n1(e.opm_prev_pct), sq: lastQ(rev), pq: lastQ(ni),
     cash: num(e.cfo_to_pat_ratio), pe: n1(e.pe), fin: e.is_financial === true, fc: num(e.fund_composite),
@@ -155,7 +193,7 @@ export function rowsOfDay(market: BookMarket, payload: any, d: string): BookRow[
     const r = market === 'IN' ? rowFromIndia(e, tier, d) : rowFromUs(e, tier, d);
     if(r&&market==='US'){const print=printEvidence(e);if(print)r.callPrint=print}
     // a card without a single figure is a filing that has not been read yet: not a result
-    if (r && (r.sg != null || r.pg != null || r.eg != null || r.om != null || r.sq.length > 0 || r.turn)) out.push(r);
+    if (r && (r.sg != null || r.pg != null || r.eg != null || r.om != null || r.sq.some(fin) || r.pq.some(fin) || r.reportedSales!=null || r.reportedPat!=null || r.turn)) out.push(r);
   }
   return out;
 }
@@ -317,7 +355,13 @@ export function reactionIndex(bars: readonly DayBar[], r: Pick<BookRow, 'fd' | '
   const onDay = i < bars.length && bars[i].d === r.fd;
   let at = i, pre = i - 1;
   if (m === 'IN') {
-    const inHours = onDay && !!r.tm && r.tm.slice(0, 10) === r.fd && r.tm.slice(11, 16) < '10:00';
+    const tm = r.tm?.trim();
+    // Local exchange timestamps can arrive without a zone, with +05:30,
+    // or in UTC. Require the converted time to belong to the filing date.
+    const ms = tm && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(tm)
+      ? Date.parse(/[Z+-][0-9:]*$/i.test(tm) ? tm : tm+'+05:30') : NaN;
+    const ist = Number.isFinite(ms) ? new Date(ms+330*60_000).toISOString() : '';
+    const inHours = onDay && ist.slice(0,10) === r.fd && ist.slice(11,16) < '15:30';
     if (onDay && !inHours) { at = i + 1; pre = i; }
   } else if (onDay) at = i + 1;
   if (pre < 0 || at >= bars.length) return null;
@@ -435,6 +479,8 @@ export function setupChecks(b: Pick<BookItem, 'tier' | 'l'> | null, l: Live | nu
 
 /** What a page's list needs of a row; everything else is asked for when a row is opened (?ticker=). Empty figures are left out. */
 export interface ListItem {
+  tm?:string; url?:string; precisionExcluded?:boolean; issuerQuarter?:string; cadence?:BookRow['cadence'];
+  reportedSales?:number; reportedPat?:number; growthEvidence?:GrowthEvidence;
   fc?:number; why?:string; tags?:string[]; gl?:string;
   filingPrecision?:FilingPrecision;
   salesEvidence?:SalesEvidence;
@@ -448,11 +494,13 @@ export interface ListItem {
 }
 export function listItem(x: BookItem): ListItem {
   const o: Record<string, unknown> = {
+    tm:x.tm, url:x.url, precisionExcluded:x.precisionExcluded, issuerQuarter:x.issuerQuarter, cadence:x.cadence, growthEvidence:x.growthEvidence,
+    reportedSales:x.sg==null?x.reportedSales:null, reportedPat:x.pg==null?x.reportedPat:null,
     filingPrecision:x.filingPrecision, salesEvidence:x.salesEvidence, opmChange:x.opmChange,
     fc:x.fc, why:x.why, tags:x.tags?.length?x.tags:null,
     guidanceSource:x.guidanceSource, gl:x.guidanceSource?x.gl:null,
     t: x.t, c: x.c, fd: x.fd, tier: x.tier, q: x.q, sec: x.sec, mc: x.mc, sg: x.sg, pg: x.pg, eg: x.eg, turn: x.turn, om: x.om, omp: x.omp, pe: x.pe, fin: x.fin || null, cash:x.fin?null:x.cash, gd: x.gd,
-    pq: isTop(x.tier) && x.pq.length > 2 ? x.pq.slice(-8) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
+    pq: x.pq?.some(fin) ? x.pq.slice(-9) : null, fs: x.fs?.score, x: x.a?.x, rd: x.a?.d, sn: x.sn, sx: x.sx, sb: x.sb,
     ph: x.ph, pts: x.pts, px: x.l?.px, chg: x.l?.chg, st: x.l?.st, en: x.l?.en, enl: x.l?.enl, rs: x.l?.rs, ok: x.ok, miss: x.miss.length ? x.miss : null,
     ...(x.ph !== 'FADE' && entryLabel(x.et) ? { el: entryLabel(x.et), es: x.et!.step } : {}),
   };

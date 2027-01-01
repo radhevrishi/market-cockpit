@@ -95,7 +95,7 @@ function ScoreCell({r}:{r:GbRow}){
   const n=upgradeScore(r),a=r.research;
   if(!a||!currentRaise(r))return <>—</>;
   return <div title={a.known+' of 100 points have evidence'}>
-    <b className={styles.score}>{n??'—'}</b>{isNum(n)&&<span className={styles.muted}>/100</span>}
+    <b className={styles.score}>{n??'—'}</b>{isNum(n)&&<span className={styles.muted}> of 100</span>}
     <small>{isNum(n)?a.confidence+' confidence':a.known+'% covered'}</small>
   </div>;
 }

@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     let t = TEXT.get(m);
     if (!t || t.at !== p.builtAt) { t = { at: p.builtAt, text: JSON.stringify({ ok: true, ...p }) }; TEXT.set(m, t); }
     return sendText(req, { text: t.text, contentType: 'application/json; charset=utf-8', etag: etagFor('guidance-board', m, p.builtAt), cacheControl: 'private, no-cache', compressKey: `guidance-board|${m}|${p.builtAt}` });
-  } catch (e) {
-    return NextResponse.json({ ok: false, market: m, error: 'The board could not be read. Try again in a minute.', detail: String((e as Error)?.message || e).slice(0, 160) }, { status: 503 });
+  } catch {
+    return NextResponse.json({ ok: false, market: m, error: 'The board could not be read. Try again in a minute.' }, { status: 503 });
   }
 }
