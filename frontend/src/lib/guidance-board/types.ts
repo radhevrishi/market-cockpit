@@ -3,7 +3,7 @@ import type { GuMetric } from '../guidance-upgrades-types';
 import type { Interval, SignalStatus } from '../signal-stats';
 
 export type GbMarket = 'IN' | 'US';
-export type GbKind = 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
+export type GbKind = 'CONTEXT' | 'RAISE' | 'CUT' | 'MIXED' | 'REAFFIRM' | 'INITIATE' | /** zzz1429b: figures differ, but the text does not say that this guide moved */ 'UNSURE';
 export type GbFlag = 'currency' | 'deal' | 'one-off' | 'big' | 'prior-fixed' | 'no-old' | 'wording' | 'no-price' | 'other';
 export interface GbChange {
   priorSource?: {u:string;d:string};
@@ -31,6 +31,7 @@ export interface GbPrice {
 export interface GbEst { chg: number | null; up: number | null; down: number | null; from: number | null; to: number | null; /** end of the fiscal year the estimate is for */ end: string | null; at: string }
 /** What is stored for good: facts known at the time, plus prices measured later. */
 export interface GbRecord {
+  audit?:{indexed:string;filed:string;original:string;category:string};
   review?:string[];
   initialPe?:{value:number;at:string};
   id: string; m: GbMarket; t: string; n: string; d: string; k: GbKind; ch: GbChange[]; also: string[];

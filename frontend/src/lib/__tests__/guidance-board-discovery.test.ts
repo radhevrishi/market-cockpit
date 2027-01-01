@@ -90,7 +90,7 @@ test('all disclosures reconcile to disjoint kinds while each company is counted 
     row('C',{k:'UNSURE',review:['One-sided target has no comparable midpoint']}),
     row('D',{k:'REAFFIRM'}),row('E',{k:'INITIATE'}),row('F',{k:'CUT'}),row('G',{k:'MIXED'})],{kind:'ALL'});
   const c=boardCoverage(list);
-  assert.deepEqual(c.counts,{ALL:9,RAISE:2,PAST:2,CHECK:1,REST:2,CUT:2});
+  assert.deepEqual(c.counts,{ALL:9,RAISE:2,PAST:2,CHECK:1,CONTEXT:0,REST:2,CUT:2});
   assert.equal(c.companies,8);
   assert.equal(c.raises,4);
   assert.equal(c.evidence.expired,1);

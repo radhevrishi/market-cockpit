@@ -1,4 +1,5 @@
 'use client';
+import { useGuidanceLevels } from '@/components/guidance-upgrades/GuidanceLevels';
 // ═══════════════════════════════════════════════════════════════════════════
 // GROWTH GUIDANCE (zzz846). Companies where MANAGEMENT has said growth will be unusually high, verified against a source.
 // Surface = a simple list. Forensic detail = the drawer. One fetch, no AI on load, no price on the page.
@@ -31,7 +32,7 @@ export default function GrowthGuidancePage() {
   const [copied, setCopied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => { setF(loadFilters()); setReady(true); }, []);
+  useEffect(() => { const init=setTimeout(()=>{setF(loadFilters());setReady(true);},0);return ()=>clearTimeout(init); }, []);
 
   const load = useCallback(async (filters: GgFilters) => {
     abortRef.current?.abort();
@@ -51,7 +52,7 @@ export default function GrowthGuidancePage() {
     }
   }, []);
 
-  useEffect(() => { if (ready) { void load(f); saveFilters(f); } return () => abortRef.current?.abort(); }, [ready, f, load]);
+  useEffect(() => { if (!ready)return; const task=setTimeout(()=>{void load(f);saveFilters(f);},0);return ()=>{clearTimeout(task);abortRef.current?.abort();}; }, [ready, f, load]);
 
   useEffect(() => {
     let alive = true;
@@ -64,14 +65,20 @@ export default function GrowthGuidancePage() {
     return () => { alive = false; };
   }, []);
 
-  const companies = useMemo(() => overlayHeld(safeList(data?.companies), held), [data, held]);
-  const discovery = useMemo(() => overlayHeld(safeList(data?.discovery), held), [data, held]);
+  const levels=useGuidanceLevels();
+  const companies = useMemo(() => overlayHeld(safeList(data?.companies), held).filter(c=>!levels.active||((c.market==='IN'||c.market==='US')&&!!c.ticker&&levels.pass(c.market,c.ticker))), [data, held,levels]);
+  const discovery = useMemo(() => overlayHeld(safeList(data?.discovery), held).filter(c=>!levels.active||((c.market==='IN'||c.market==='US')&&!!c.ticker&&levels.pass(c.market,c.ticker))), [data, held,levels]);
   const byId = useMemo(() => { const m = new Map<string, { c: GgCompany; unverified: boolean }>(); companies.forEach((c) => m.set(c.id, { c, unverified: false })); discovery.forEach((c) => m.set(c.id, { c, unverified: true })); return m; }, [companies, discovery]);
   const open = openId ? byId.get(openId) || null : null;
   const title = thresholdTitle(data?.threshold ?? f.threshold, data?.metric ?? f.metric, mainPeriod(companies));
   const incomplete = !!data && data.scan && !data.scan.complete;
-  const todayItems = safeList(data?.newToday);
+  const todayItems = safeList(data?.newToday).filter(a=>!levels.active||byId.has(a.id));
 
+  const visibleData=levels.active&&data?{...data,companies,discovery,newToday:todayItems,
+    counts:{universe:companies.length,verified:companies.filter(c=>c.verification==='VERIFIED').length,
+      partially:companies.filter(c=>c.verification==='PARTIALLY_VERIFIED').length,
+      discovery:discovery.length,newToday:todayItems.length,
+      byMarket:{IN:companies.filter(c=>c.market==='IN').length,US:companies.filter(c=>c.market==='US').length}}}:data;
   const copy = async () => {
     try { await navigator.clipboard.writeText(listAsText(companies, title)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
   };
@@ -79,7 +86,7 @@ export default function GrowthGuidancePage() {
   return (
     <div className="gg-page" style={{ color: R.text, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <style>{PRINT_CSS}</style>
-      <GgTopBar f={f} onChange={(p) => setF((prev) => ({ ...prev, ...p }))} data={data} onRefresh={() => void load(f)} loading={state === 'loading'} />
+      <GgTopBar f={f} onChange={(p) => setF((prev) => ({ ...prev, ...p }))} data={visibleData} onRefresh={() => void load(f)} loading={state === 'loading'} />
 
       {state === 'loading' && !data && <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>Looking for growth guidance. This can take a few seconds.</div>}
       {state === 'error' && (
@@ -123,7 +130,7 @@ export default function GrowthGuidancePage() {
         </div>
         {state === 'ok' && companies.length === 0 && (
           <div style={box({ padding: 14, fontSize: 13, color: R.dim })}>
-            {incomplete ? SCAN_INCOMPLETE_NOTE : `No guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
+            {levels.loading ? "Checking closing prices…" : levels.active&&data?.companies?.length ? "No companies pass the price filter. Clear it to review all targets." : incomplete ? SCAN_INCOMPLETE_NOTE : `No guidance of ${f.threshold}%+ found with these filters. Try a lower threshold or widen the size filter. Quiet periods are normal.`}
           </div>
         )}
         {companies.length > 0 && (
@@ -152,7 +159,7 @@ export default function GrowthGuidancePage() {
       {data?.scan && (
         <section aria-label="Scan coverage" style={box({ padding: 10, display: 'grid', gap: 6 })}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <b style={{ fontSize: 12, color: data.scan.complete ? R.green : R.amber }}>{scanHeadline(data.scan)}</b>
+            <b style={{ fontSize: 12, color: data.scan.complete ? R.green : R.amber }}>Full scan · {scanHeadline(data.scan)}</b>
             <span style={{ fontSize: 11, color: R.dim }}>{lastScanText(data.scan.lastScanAt)}</span>
           </div>
           {data.scan.note && <div style={{ fontSize: 12, color: R.dim }}>{data.scan.note}</div>}

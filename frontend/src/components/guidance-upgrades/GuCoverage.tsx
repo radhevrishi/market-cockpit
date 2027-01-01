@@ -124,11 +124,11 @@ export function GuCoverage({ scan, now, byMarket, eventCounts, window, unresolve
       scanRuns={(['IN', 'US'] as const).map((k) => scan?.[k]?.lastScanAt)} newestItems={(['IN', 'US'] as const).map((k) => scan?.[k]?.newestItemAt)} generatedAt={coverage?.generatedAt} />
   );
   if (!cards.length) {
-    return (<div style={{ display: 'grid', gap: 8 }}>{fresh}<LegacyCoverage unresolved={unresolved} scan={scan} now={now} byMarket={byMarket} eventCounts={eventCounts} window={window} /></div>);
+    return (<div style={{ display: 'grid', gap: 8 }}><b>System coverage · all stocks</b>{fresh}<LegacyCoverage unresolved={unresolved} scan={scan} now={now} byMarket={byMarket} eventCounts={eventCounts} window={window} /></div>);
   }
   return (
     <section aria-label="Market coverage" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>COVERAGE</div>
+      <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>SYSTEM COVERAGE · ALL STOCKS</div>
       {fresh}
       {viol.length > 0 && (
         <div role="alert" style={{ border: `1px solid ${R.red}`, background: tint(R.red, 8), borderRadius: 6, padding: '6px 10px', fontSize: 12.5 }}>

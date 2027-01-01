@@ -25,6 +25,7 @@ export function GuidanceCoverage({ coverage, filter, active }: {
         <div>A company can appear more than once. Earlier and current figures appear together in {paired} records. A revision requires the same target, period and basis.</div>
         <div>First targets lack comparable prior guidance. A repeated target leaves the outlook unchanged.</div>
         <div className={styles.quick}>{inspect('first','REST')}{inspect('repeated','REST')}{inspect('cut','CUT')}{inspect('mixed','CUT')}</div>
+        {n.CONTEXT>0&&<div><button type="button" className={styles.link} onClick={()=>filter({kind:'CONTEXT'})}>Reviewed context · {n.CONTEXT}</button> · Includes floors, strategic targets and mismatched measures. Open a company for the source and decision. Excluded from upgrade rankings and price studies.</div>}
         <div><strong>Needs review · {n.CHECK}</strong> · One primary check per record. These comparisons receive no upgrade score. Select a reason to see the companies.</div>
         <div className={styles.quick}>{reviewReasons.filter(e => evidence[e]).map(e => inspect(e,'CHECK'))}</div>
         <div>Replaced or expired upgrades leave the active list. Active upgrades need at least 50 points of evidence for a score.</div>

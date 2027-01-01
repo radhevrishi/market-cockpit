@@ -1,4 +1,6 @@
 'use client';
+import { useGuidanceLevels } from './GuidanceLevels';
+import { priceEligible, trendListState } from './GuHighGrowthList';
 // zzz848 — 📊 GUIDANCE UNIVERSE: scope chips (All | India | USA | My Book), metric chips and the Active / All active view.
 // It never reads the event window. My Book is a client-side overlay using the holdings the page already loaded.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +28,7 @@ export function universeShownLine(matching: number, displayed: number): string {
 }
 
 export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (c: GgCompany) => void }) {
+  const levels=useGuidanceLevels();
   const [scope, setScope] = useState<UniverseScope>('ALL');
   const [metric, setMetric] = useState<UniverseMetric>('ALL');
   const [view, setView] = useState<GuView>('active');
@@ -38,29 +41,42 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
   const mv = mk && data?.marketViews ? data.marketViews[mk] : null;
   useEffect(() => {
     if (!mk || !mv || view !== 'active' || autoFor.current === scope) return;
-    autoFor.current = scope;
-    if (mv.active === 0) { const next: GuView | null = mv.claims > 0 ? 'claims' : mv.review > 0 ? 'review' : null; if (next) setView(next); }
+    const frame=requestAnimationFrame(()=>{
+      autoFor.current = scope;
+      if (mv.active === 0) { const next: GuView | null = mv.claims > 0 ? 'claims' : mv.review > 0 ? 'review' : null; if (next) setView(next); }
+    });
+    return ()=>cancelAnimationFrame(frame);
   }, [scope, mk, mv, view]);
   useEffect(() => { if (scope === 'ALL') autoFor.current = ''; }, [scope]);
   const heldSet = useMemo(() => heldKeySet(held), [held]);   // zzz1119 (G08): market-qualified
   // zzz1120 (G09) — a company search over the full universe (name or ticker); the count line says exactly how many are displayed
   const [q, setQ] = useState('');
-  const [shownAll, setShownAll] = useState<number | null>(null);
+  const listKey=JSON.stringify([scope,metric,view,q,levels.active]);
+  const [expandedKey, setExpandedKey] = useState<string|null>(null);
   const list = useMemo(() => {
     const all = sortUniverse(filterUniverse(data?.records || [], scope, metric, (t, m) => heldSet.has(bookKey(m, t))));
     const s = q.trim().toLowerCase();
-    return s ? all.filter((r) => `${r.record?.company || ''} ${r.record?.ticker || ''}`.toLowerCase().includes(s)) : all;
-  }, [data, scope, metric, heldSet, q]);
-  useEffect(() => { setShownAll(null); }, [scope, metric, view, q]);
+    return all.filter(r=>priceEligible(levels,r.record?.market,r.record?.ticker) &&
+      (!s || `${r.record?.company || ''} ${r.record?.ticker || ''}`.toLowerCase().includes(s)));
+  }, [data, scope, metric, heldSet, q,levels]);
+  const priceState=trendListState(levels,mk);
+  const archiveMatch=(x:{market:'IN'|'US';ticker:string|null;company:string;metric:string})=>
+    (!mk||mk===x.market) && (scope!=='MY_BOOK'||!!x.ticker&&heldSet.has(bookKey(x.market,x.ticker))) &&
+    priceEligible(levels,x.market,x.ticker) && (metric==='ALL'||metric.startsWith('MULTI_')||x.metric===universeApiMetric(metric)) &&
+    `${x.company} ${x.ticker||''}`.toLowerCase().includes(q.trim().toLowerCase());
+  const inactive=view==='history'?(data?.inactive||[]).filter(archiveMatch):[];
+  const excluded=view==='history'?(data?.excluded||[]).filter(archiveMatch):[];
+  const shownAll=expandedKey===listKey?list.length:null;
+  if(expandedKey&&expandedKey!==listKey)setExpandedKey(null);
   return (
-    <GuPanel id="gu-universe" icon="📊" title="Guidance universe (full browser)" accent={R.cyan} count={data ? list.length : null} defaultOpen={false}
+    <GuPanel id="gu-universe" icon="📊" title="Guidance universe (full browser)" accent={R.cyan} count={data && !levels.loading ? list.length : null} defaultOpen={false}
       hint="Every guidance still in force, whenever it was announced. The time window in the next section only filters events; it does not change this universe.">
       <div className="gu-noprint" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label="Universe market">
         <span style={{ fontSize: 11, fontWeight: 800, color: R.dim, width: 56 }}>MARKET</span>
         {UNIVERSE_SCOPES.map(([k, l]) => <button key={k} type="button" style={pill(scope === k)} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
         <span style={{ width: 10 }} /><span style={{ fontSize: 11, fontWeight: 800, color: R.dim }}>VIEW</span>
         {VIEW_ORDER.map((k) => (
-          <button key={k} type="button" style={pill(view === k)} aria-pressed={view === k} title={VIEW_HINT[k]} onClick={() => setView(k)}>{viewLabel(k, data?.viewCounts)}</button>
+          <button key={k} type="button" style={pill(view === k)} aria-pressed={view === k} title={VIEW_HINT[k]} onClick={() => setView(k)}>{viewLabel(k, levels.active?undefined:data?.viewCounts)}</button>
         ))}
       </div>
       <div style={{ fontSize: 12, color: R.dim }}>{VIEW_HINT[view]}</div>
@@ -79,6 +95,9 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
       )}
       {data && (
         <>
+          {levels.active&&<div role="status" style={{fontSize:12,color:R.dim}}>{priceState || 'Only confirmed price matches are shown.'}</div>}
+          <details open={!levels.active}>
+            <summary style={{cursor:'pointer',fontSize:12,color:R.dim}}>Coverage before price and company filters</summary>
           {universeNoticeLine(data.summary) && <div style={{ fontSize: 12, color: R.dim }}>{universeNoticeLine(data.summary)}</div>}
           {viewCountsLine(data.viewCounts) && <div style={{ fontSize: 12, color: R.dim }}>{viewCountsLine(data.viewCounts)}</div>}
           {view === 'review' && reasonCountsLine(data.summary?.reviewReasonCounts) && <div style={{ fontSize: 12, color: R.dim }}><b>Reasons:</b> {reasonCountsLine(data.summary?.reviewReasonCounts)}</div>}
@@ -90,31 +109,32 @@ export function GuUniverseBrowser({ held, onFull }: { held: string[]; onFull?: (
               {mv.active === 0 && ` No ${mk === 'IN' ? 'India' : 'USA'} guidance has been confirmed from a company document yet, so the Active list is empty. ${mv.claims + mv.review > 0 ? 'The rows below are what was found and is still being checked.' : 'Nothing has been found for this market yet.'}`}
             </div>
           )}
+          </details>
           <div className="gu-noprint" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company or ticker" aria-label="Search the guidance universe"
               style={{ fontSize: 13, padding: '5px 10px', borderRadius: 6, border: `1px solid ${R.border}`, background: R.bg, color: R.text, minWidth: 220 }} />
-            <span role="status" style={{ fontSize: 12, color: R.dim }}>{universeShownLine(list.length, shownAll ?? Math.min(list.length, UNIVERSE_FIRST))}{q.trim() ? ` for “${q.trim()}”` : ''}</span>
+            <span role="status" style={{ fontSize: 12, color: R.dim }}>{levels.loading?priceState:universeShownLine(list.length, shownAll ?? Math.min(list.length, UNIVERSE_FIRST))}{q.trim() ? ` for “${q.trim()}”` : ''}</span>
           </div>
           <div style={{ opacity: state === 'loading' ? 0.6 : 1 }}>
-            <GuUniverseList key={`${scope}-${metric}-${view}-${q}`} records={list} limit={UNIVERSE_FIRST} onShownChange={setShownAll} showMarket={scope === 'ALL' || scope === 'MY_BOOK'} onFull={onFull} emptyText={data.records.length === 0 ? (view === 'review' ? 'Nothing is waiting for review.' : view === 'claims' ? 'No claims are waiting for verification.' : ZERO_RECORDS_TEXT) : "Nothing matches these filters. Clear a filter to see more."} />
+            <GuUniverseList key={listKey} records={list} limit={UNIVERSE_FIRST} onShownChange={n=>setExpandedKey(n>UNIVERSE_FIRST?listKey:null)} showMarket={scope === 'ALL' || scope === 'MY_BOOK'} onFull={onFull} emptyText={priceState || (data.records.length === 0 ? (view === 'review' ? 'Nothing is waiting for review.' : view === 'claims' ? 'No claims are waiting for verification.' : ZERO_RECORDS_TEXT) : "Nothing matches these filters. Clear a filter to see more.")} />
           </div>
           {view === 'history' && (
             <div style={{ display: 'grid', gap: 4 }}>
-              {expiryLine(data.summary?.expiry) && <div style={{ fontSize: 12, color: R.dim }}>{expiryLine(data.summary?.expiry)}</div>}
-              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>NO LONGER ACTIVE ({(data.inactive || []).length})</div>
-              {(data.inactive || []).length === 0 ? <div style={{ fontSize: 12.5, color: R.dim }}>None.</div> : (
+              {!levels.active && expiryLine(data.summary?.expiry) && <div style={{ fontSize: 12, color: R.dim }}>{expiryLine(data.summary?.expiry)}</div>}
+              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>NO LONGER ACTIVE ({inactive.length})</div>
+              {inactive.length === 0 ? <div style={{ fontSize: 12.5, color: R.dim }}>None.</div> : (
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 3 }}>
-                  <CappedList inList color={R.dim} items={(data.inactive || []).filter((x) => scope === 'ALL' || scope === 'MY_BOOK' || (scope === 'INDIA' ? x.market === 'IN' : x.market === 'US'))} render={(x, i) => (
+                  <CappedList inList color={R.dim} items={inactive} render={(x, i) => (
                     <li key={`${x.entityKey}-${i}`} className="gu-card" style={box({ padding: '5px 10px', fontSize: 13 })}>
                       <b>{x.company}</b> — {x.display} <span style={{ color: R.dim }}>{x.period} · {x.expiryReason || x.status}</span>
                     </li>
                   )} />
                 </ul>
               )}
-              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>LEFT OUT ON PURPOSE ({(data.excluded || []).length})</div>
-              {(data.excluded || []).length === 0 ? <div style={{ fontSize: 12.5, color: R.dim }}>None.</div> : (
+              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 0.4, color: R.dim }}>LEFT OUT ON PURPOSE ({excluded.length})</div>
+              {excluded.length === 0 ? <div style={{ fontSize: 12.5, color: R.dim }}>None.</div> : (
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 3 }}>
-                  {(data.excluded || []).slice(0, 50).map((x, i) => (
+                  {excluded.slice(0, 50).map((x, i) => (
                     <li key={i} style={{ fontSize: 12.5, color: R.dim }}><b style={{ color: R.text }}>{x.company}</b> {x.period} — {excludedWhy(x)}</li>
                   ))}
                 </ul>

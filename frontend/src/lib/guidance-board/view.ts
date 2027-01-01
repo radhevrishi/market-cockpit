@@ -13,7 +13,7 @@ export const SCREENS = {
   reasonable: 'Reasonable valuation', declined:'Price down', overlooked:'Sales >10% · stock <5%', cashBacked:'Cash backed',
 } as const;
 export type Screen = keyof typeof SCREENS;
-export const KINDS = { RAISE:'Upgrades', CUT:'Cuts & mixed', REST:'First & repeated', CHECK:'Needs review', PAST:'Past upgrades', ALL:'All guidance' };
+export const KINDS = { RAISE:'Upgrades', CUT:'Cuts & mixed', REST:'First & repeated', CHECK:'Needs review', CONTEXT:'Reviewed context', PAST:'Past upgrades', ALL:'All guidance' };
 export const SCORE_FLOORS=[10,20,30,35,40,45,55,65,75] as const;
 export const RATE_FLOORS={
   growth1:{margin:false,pp:1},growth2:{margin:false,pp:2},growth5:{margin:false,pp:5},
@@ -28,7 +28,7 @@ export interface GbFilter {
   levels?:boolean; evidence?:Evidence; watch:boolean; safe:boolean; min:number; screens:Screen[];
 }
 export const GB_DEFAULT: GbFilter = {market:'ALL',kind:'RAISE',cap:'ALL',sector:'',size:0,days:120,mine:false,fresh:false,q:'',watch:false,safe:false,min:0,screens:[]};
-export const KIND_WORD: Record<GbKind, string> = { RAISE:'Raised', CUT:'Cut', MIXED:'Mixed', REAFFIRM:'Repeated', INITIATE:'First guidance', UNSURE:'To check' };
+export const KIND_WORD: Record<GbKind, string> = { RAISE:'Raised', CUT:'Cut', MIXED:'Mixed', REAFFIRM:'Repeated', INITIATE:'First guidance', CONTEXT:'Reviewed context', UNSURE:'To check' };
 export const keyOf = (r:Pick<GbRow,'m'|'t'>) => `${r.m}:${r.t}`;
 export function eurM(r: Pick<GbRow, 'm' | 'mc'>, fx: GbPayload['fx']): number | null {
   if (r.mc == null || !fx.eurUsd) return null;
@@ -72,6 +72,7 @@ export function matchesKind(r:GbRow,k:GbFilter['kind']) {
     case 'RAISE':return currentRaise(r);
     case 'PAST':return r.k==='RAISE'&&!currentRaise(r);
     case 'CUT':return r.k==='CUT'||r.k==='MIXED';
+    case 'CONTEXT':return r.k==='CONTEXT';
     case 'CHECK':return r.k==='UNSURE';
     case 'REST':return r.k==='REAFFIRM'||r.k==='INITIATE';
     case 'ALL':return true;
@@ -139,8 +140,8 @@ export function hasEvidence(r:GbRow,e:Evidence):boolean{
     case 'superseded':return r.k==='RAISE'&&!!r.newer;
     case 'expired':return r.k==='RAISE'&&!r.newer&&!!r.research?.expired;
     case 'unlinked':return !sourceLink(r);
-    case 'price':return r.k!=='INITIATE'&&!r.px;
-    case 'partial':return r.k!=='INITIATE'&&!!r.px&&r.px.run==null;
+    case 'price':return r.k!=='CONTEXT'&&r.k!=='INITIATE'&&!r.px;
+    case 'partial':return r.k!=='CONTEXT'&&r.k!=='INITIATE'&&!!r.px&&r.px.run==null;
     case 'secondary':return r.src?.primary===false&&!!sourceLink(r);
     case 'unscored':return currentRaise(r)&&!isNum(upgradeScore(r));
     default:return r.k==='UNSURE'&&primaryCheck(r)===e;
@@ -280,7 +281,7 @@ export function parseBoard(p:URLSearchParams):BoardView {
   if(get('market')==='US'||get('market')==='IN') f.market=get('market') as GbMarket;
   if(Object.prototype.hasOwnProperty.call(KINDS,get('kind')))f.kind=get('kind') as GbFilter['kind'];
   if(Object.prototype.hasOwnProperty.call(evidenceLabels,get('evidence')))f.evidence=get('evidence') as Evidence;
-  if(get('levels')==='true') f.levels=true;
+  if(get('levels')==='true'||get('levels')==='false') f.levels=get('levels')==='true';
   if(get('cap')==='SMALL') f.cap='SMALL';
   for(const field of ['mine','safe','fresh','watch'] as const) f[field]=get(field)==='true';
   f.sector=get('sector').slice(0,180);f.q=get('q').slice(0,120);
@@ -303,6 +304,6 @@ export function boardCsv(rows:readonly GbRow[],fx:GbPayload['fx'],more?:{head:st
   const head=['Market','Ticker','Company','Date','Type','Change','Previous','Revised','Revision %','Rate change pp','Guided YoY %','Margin change bps','Credibility','Delivery sample','Upgrade score','Score coverage','Confidence','P/E','Reaction %','Against beat','Against analysts %','EPS estimate since %','Two-day move %','Two-day move without index %','After 5 sessions %','After 20 sessions %','After 60 sessions %','Market value EUR M','Sector','Superseded on','Required remaining YoY %','Consecutive raises','Latest EPS YoY %','Return from announcement close %','Checks','Source URL','Primary source confirmed','Prior source date','Prior source URL','Review reason','Score withheld','Guided growth','Growth basis'];
   return [[...head,...(more?.head??[])],...rows.map(r=>{
     const c=r.ch[r.head],e=eurM(r,fx),a=r.research;
-    return [r.m,r.t,r.n,r.d,KIND_WORD[r.k],changeText(r),c?.b?targetText(c,true):null,c?targetText(c):null,amountRevision(r),c?.pct&&r.k!=='UNSURE'?c.d:null,a?.growth,a?.marginBps,r.delivery?.score,r.delivery?.n,upgradeScore(r),a?.known,a?.confidence,a?.pe,a?.reaction,r.bc?.v,r.gap?.pct,r.est?.chg,r.px?.react,r.px?.reactA,r.px?.f?.[1],r.px?.f?.[2],r.px?.f?.[3],e==null?null:Math.round(e),r.sec,r.newer,r.delivery?.hurdles?.[r.id]?.requiredGrowth,a?.streak,a?.eps,a?.stalePrice?null:r.px?.returnSince,a?.risks?.join(' | '),sourceLink(r),r.src?.primary,c?.priorSource?.d,priorLink(c),r.k==='UNSURE'?checkText(r):null,scoreGap(r),displayGrowth(r),growthLabel(r),...(more?.cells(r)??[])];
+    return [r.m,r.t,r.n,r.d,KIND_WORD[r.k],changeText(r),c?.b?targetText(c,true):null,c?targetText(c):null,amountRevision(r),c?.pct&&r.k!=='UNSURE'?c.d:null,a?.growth,a?.marginBps,r.delivery?.score,r.delivery?.n,upgradeScore(r),a?.known,a?.confidence,a?.pe,a?.reaction,r.bc?.v,r.gap?.pct,r.est?.chg,r.px?.react,r.px?.reactA,r.px?.f?.[1],r.px?.f?.[2],r.px?.f?.[3],e==null?null:Math.round(e),r.sec,r.newer,r.delivery?.hurdles?.[r.id]?.requiredGrowth,a?.streak,a?.eps,a?.stalePrice?null:r.px?.returnSince,a?.risks?.join(' | '),sourceLink(r),r.src?.primary,c?.priorSource?.d,priorLink(c),r.k==='CONTEXT'?r.why:r.k==='UNSURE'?checkText(r):null,scoreGap(r),displayGrowth(r),growthLabel(r),...(more?.cells(r)??[])];
   })].map(l=>l.map(cellOf).join(',')).join('\n');
 }

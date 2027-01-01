@@ -1,5 +1,7 @@
 'use client';
 // zzz849 — the SHORT compact active high-growth list: rank, company, guidance, period, forensic score, Details.
+import { LevelMatch } from '@/components/SnapshotTrendFilter';
+import type { useGuidanceLevels } from './GuidanceLevels';
 import React, { useState } from 'react';
 import type { HighGrowthRow } from '@/lib/guidance-upgrades-format';
 import { PERIOD_UNCLEAR_HINT, PERIOD_UNCLEAR_LABEL, eventTags } from '@/lib/guidance-upgrades-format';
@@ -14,8 +16,26 @@ import { GuForensicChip, useGuForensic } from './GuForensic';
 
 const TONE = { green: R.green, red: R.red, amber: R.amber } as const;
 const SHORT = 10;
+type Levels = ReturnType<typeof useGuidanceLevels>;
 
-export function GuHighGrowthList({ rows, showMarket, onFull, emptyText }: { rows: HighGrowthRow[]; showMarket?: boolean; onFull?: (c: GgCompany) => void; emptyText: string }) {
+// A ticker alone is ambiguous across exchanges. Missing identities can only
+// appear when the price filter is off, including on old cached snapshots.
+export function priceEligible(levels: Pick<Levels,'active'|'pass'>, market?:string, ticker?:string|null) {
+  return !levels.active || ((market==='IN'||market==='US') && !!ticker && levels.pass(market,ticker));
+}
+export function trendListState(levels:Levels, market?:string|null) {
+  if(!levels.active)return '';
+  if(levels.loading)return 'Checking closing prices…';
+  if(levels.failed.length && (!market || market==='ALL' || levels.failed.includes(market)))
+    return levels.failed.join(', ')+' closing prices unavailable. Retry above or clear the price filter.';
+  return '';
+}
+function PriceLabel({levels,m,t}:{levels?:Levels;m:string;t?:string|null}){
+  return levels?.active && (m==='IN'||m==='US') && t ? <LevelMatch levels={levels} m={m} t={t}/> : null;
+}
+
+
+export function GuHighGrowthList({ levels, rows, showMarket, onFull, emptyText }: { levels?:Levels; rows: HighGrowthRow[]; showMarket?: boolean; onFull?: (c: GgCompany) => void; emptyText: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const forensic = useGuForensic(React.useMemo(() => rows.map((h) => ({ market: h.market, ticker: h.rec?.record.ticker })), [rows]));
@@ -31,7 +51,7 @@ export function GuHighGrowthList({ rows, showMarket, onFull, emptyText }: { rows
             <li key={h.key} className="gu-card" style={box({ padding: '6px 10px' })}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 14 }}>
                 <span style={{ color: R.dim, minWidth: 22 }}>{i + 1}.</span>
-                <b>{h.company}</b>
+                <b>{h.company}<PriceLabel levels={levels} m={h.market} t={h.rec?.record.ticker}/></b>
                 <span>{plainGuide(h.guidance)}</span>
                 <span style={{ fontSize: 12.5, color: R.dim }}>{h.period || ''}{showMarket && h.market ? ` · ${h.market === 'IN' ? 'India' : h.market === 'US' ? 'USA' : ''}` : ''}</span>
                 {h.periodUnclear && <span title={PERIOD_UNCLEAR_HINT}><Chip color={R.grey} dashed>{PERIOD_UNCLEAR_LABEL}</Chip></span>}
@@ -57,8 +77,8 @@ export function GuHighGrowthList({ rows, showMarket, onFull, emptyText }: { rows
 const metricName = (m: string) => (m === 'PAT' ? 'PAT' : m ? m.charAt(0) + m.slice(1).toLowerCase() : '');
 
 /** zzz853: rows of one section, split by cohort. Annual, multi-year CAGR and quarterly are never mixed into one ranking. */
-export function GuGroupList({ cohorts, showMarket, findRecord, onFull, emptyText, limit = SHORT }: {
-  cohorts: CohortRows; showMarket?: boolean; findRecord?: (entityKey: string) => GuUniverseRecord | null; onFull?: (c: GgCompany) => void; emptyText: string; limit?: number;
+export function GuGroupList({ levels, cohorts, showMarket, findRecord, onFull, emptyText, limit = SHORT }: {
+  levels?:Levels; cohorts: CohortRows; showMarket?: boolean; findRecord?: (entityKey: string) => GuUniverseRecord | null; onFull?: (c: GgCompany) => void; emptyText: string; limit?: number;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState<Record<string, boolean>>({});
@@ -84,7 +104,7 @@ export function GuGroupList({ cohorts, showMarket, findRecord, onFull, emptyText
                   <li key={key} className="gu-card" style={box({ padding: '8px 12px', borderLeft: `3px solid ${R.green}` })}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 14 }}>
                       <span style={{ minWidth: 24, height: 24, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, fontWeight: 800, color: R.dim, background: tint(R.grey, 12) }}>{i + 1}</span>
-                      <b style={{ fontSize: 14.5 }}>{h.company}</b>
+                      <b style={{ fontSize: 14.5 }}>{h.company}<PriceLabel levels={levels} m={h.market} t={h.ticker || rec?.record.ticker}/></b>
                       <span style={{ fontWeight: 800, color: R.green }}>{plainGuide(groupRowText(h))}</span>
                       <span style={{ fontSize: 12.5, color: R.dim }}>{h.headline?.periodNormalized || h.headline?.period || ''}{showMarket ? ` · ${h.market === 'IN' ? 'India' : h.market === 'US' ? 'USA' : ''}` : ''}</span>
                       <Unconfirmed b={b} />

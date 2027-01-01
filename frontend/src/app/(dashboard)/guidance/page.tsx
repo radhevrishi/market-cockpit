@@ -1,6 +1,7 @@
 'use client';
 // zzz1296 — 📈 Guidance workspace: guidance-upgrades, growth-guidance, earnings-guidance, guidance-extractor as tabs of one page (components/Workspace).
 // The old addresses forward here (lib/page-merges). Each tab is the unchanged page module.
+import { GuidanceLevels } from '@/components/guidance-upgrades/GuidanceLevels';
 import { Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import Workspace, { TabLoading, type WorkspaceTab } from '@/components/Workspace';
@@ -20,7 +21,7 @@ const TABS: WorkspaceTab[] = [
 export default function Page() {
   return (
     <Suspense fallback={<TabLoading label="page" />}>
-      <Workspace title={'📈 Guidance'} blurb={'What managements say about the future: raises, unusually high growth, result signals, and a paste-in reader.'} tabs={TABS} />
+      <GuidanceLevels><Workspace carrySelection title={'📈 Guidance'} blurb={'What managements say about the future: raises, unusually high growth, result signals, and a paste-in reader.'} tabs={TABS} /></GuidanceLevels>
     </Suspense>
   );
 }

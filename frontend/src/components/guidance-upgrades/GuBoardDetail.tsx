@@ -51,6 +51,7 @@ export function GuBoardDetail({ r, b, all, fx, onPick }: { r: GbRow; b: ScoreBun
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 22 }}>
         <div style={card}>
           <H>Share price and estimates</H>
+          {r.k==='CONTEXT'&&<div style={line}>Price reaction omitted for context-only disclosures.</div>}
           {r.bc && <div style={line}>Against the latest quarterly beat · <b style={{color:BEAT[r.bc.v][1]}}>{BEAT[r.bc.v][0]}</b>{r.bc.ratio!=null?` (${r.bc.ratio}× the beat)`:''}</div>}
           {r.gap?.pct!=null && <div style={line}>Guidance versus consensus at first observation · {sgn(r.gap.pct)}. Estimates may already reflect this disclosure.</div>}
           {r.est?.chg!=null && <div style={line}>EPS estimate change for {r.est.end} · {sgn(r.est.chg)} through {r.est.at?.slice(0,10)}</div>}

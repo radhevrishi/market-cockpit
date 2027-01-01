@@ -1,7 +1,8 @@
 'use client';
 // zzz843 — title, window chips, counts, filters, freshness.
 import React from 'react';
-import type { GuSummary, GuWindow } from '@/lib/guidance-upgrades-types';
+import type {ScopedSummary} from '@/lib/guidance-trend-scope';
+import type { GuWindow } from '@/lib/guidance-upgrades-types';
 import type { MetricFilter, ScopeFilter } from '@/lib/guidance-upgrades-format';
 import { GU_WINDOWS, ageDays, countsLine, fmtConsensusAvail, fmtMarketCounts } from '@/lib/guidance-upgrades-format';
 import { R, box, tint } from './gu-tokens';
@@ -30,25 +31,27 @@ export function GuTitle({ newest, checkedAt, loading }: { newest: string | null;
 }
 
 export function GuTopBar(p: {
-  summary: GuSummary | null; window: GuWindow; onWindow: (w: GuWindow) => void;
+  summary: ScopedSummary | null; window: GuWindow; onWindow: (w: GuWindow) => void;
   scope: ScopeFilter; onScope: (s: ScopeFilter) => void; metric: MetricFilter; onMetric: (m: MetricFilter) => void;
   inBookCount: number; bookLoaded: boolean;
   /** zzz862: the scan did not read every source / day, so a 0 here is not proof that nothing was raised */ incomplete?: boolean;
 }) {
   const s = p.summary;
-  const bm = s?.byMarket;
+  const unavailable=!!s?.trend?.loading||(s?.trend?.failed?.length??0)>=2;
+  const bm = unavailable?undefined:s?.byMarket;
   // zzz854: the exact pipeline partition replaces 'Detected / Verified' (those two never added up). Older payloads keep the older boxes.
   const part = partitionView(s?.pipeline, s?.pipelineByMarket);
   const counts: Array<[string, number | null, string, string | null]> = part ? [
     ...part.boxes.map((b) => [b.label, b.n, b.tip, null] as [string, number | null, string, string | null]),
     ['In my book', p.bookLoaded ? p.inBookCount : null, 'Companies you hold', null],
   ] : [
-    ['Detected', s?.detected ?? null, 'Guidance mentions found in the feeds', fmtMarketCounts(bm, 'detected')],
-    ['Confirmed', s?.verified ?? null, 'Raises that passed every check', fmtMarketCounts(bm, 'verified')],
+    [s?.trend?'Matching events':'Detected', s?.detected ?? null, s?.trend?'Results and audit rows matching your trend filter':'Guidance mentions found in the feeds', fmtMarketCounts(bm, 'detected')],
+    [s?.trend?'Confirmed raises':'Confirmed', s?.verified ?? null, 'Raises that passed every check', fmtMarketCounts(bm, 'verified')],
     ['Material', s?.material ?? null, 'Big enough to change earnings in a way that matters', fmtMarketCounts(bm, 'material')],
     ['Expectation positive', s?.expectationPositive ?? null, 'Guidance is above what the market expected', fmtMarketCounts(bm, 'expectationPositive')],
     ['In my book', p.bookLoaded ? p.inBookCount : null, 'Companies you hold', null],
   ];
+  if(s?.trend)counts.push(['Review matches',s.trend.review,'Matching rows in the loaded review queue',null]);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
@@ -57,12 +60,15 @@ export function GuTopBar(p: {
           {WINDOWS.map((w) => <button key={w} type="button" style={pill(p.window === w)} aria-pressed={p.window === w} onClick={() => p.onWindow(w)}>{w}</button>)}
         </div>
       </div>
-      <div style={{ fontSize: 12, color: R.dim }}>The time window only filters these events. It does not filter the guidance universe above.</div>
-      {p.incomplete && <div data-gu-incomplete-note role="note" style={{ fontSize: 12, color: R.amber, fontWeight: 700 }}>{incompleteNote(s?.pipeline, s?.pipelineByMarket)}</div>}
+      <div style={{ fontSize: 12, color: R.dim }}>{s?.trend?'Trend matches in this window, before group and metric filters. Review matches are separate from events.':'The time window only filters these events. It does not filter the guidance universe above.'}
+        {s?.trend?.loading&&<span role="status"> Checking closing prices…</span>}
+        {!!s?.trend?.failed?.length&&<span role="status" style={{color:R.amber}}> Prices unavailable for {s.trend.failed.join(' and ')}. Those markets are excluded.</span>}
+        {s?.trend?.partial&&<span style={{color:R.amber}}> Only part of the review queue was loaded.</span>}</div>
+      {p.incomplete && <div data-gu-incomplete-note role="note" style={{ fontSize: 12, color: R.amber, fontWeight: 700 }}>{s?.trend?'Market scan incomplete. Some filings have yet to be read.':incompleteNote(s?.pipeline, s?.pipelineByMarket)}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 8 }}>
         {counts.map(([label, n, tip, split]) => (
           <div key={label} title={tip} style={box({ padding: '8px 10px' })}>
-            <div style={{ fontSize: 22, fontWeight: 900 }}>{n == null ? '·' : n}</div>
+            <div style={{ fontSize: 22, fontWeight: 900 }}>{unavailable||n == null ? '·' : n}</div>
             <div style={{ fontSize: 11, color: R.dim, fontWeight: 700 }}>{label}</div>
             {split && <div style={{ fontSize: 10.5, color: R.faint }}>{split}</div>}
             {p.incomplete && label === 'Verified upgrades' && <div data-gu-incomplete style={{ fontSize: 10.5, color: R.amber, fontWeight: 700 }}>detection incomplete</div>}
@@ -82,9 +88,9 @@ export function GuTopBar(p: {
           {eventCountsStrip(s.counts) && <div>{eventCountsStrip(s.counts)}</div>}
         </div>
       )}
-      {(s?.today != null || s?.consensusAvailable) && (
+      {!unavailable&&(s?.today != null || s?.consensusAvailable) && (
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: R.dim }}>
-          {s?.today != null && <span><b style={{ color: R.text }}>Today {s.today}</b></span>}
+          {s?.today != null && <span><b style={{ color: R.text }}>{s.trend?'Confirmed today':'Today'} {s.today}</b></span>}
           {s?.consensusAvailable && <span title="Consensus is optional. An upgrade is detected without it.">{fmtConsensusAvail(s.consensusAvailable)}</span>}
         </div>
       )}

@@ -52,7 +52,7 @@ function rowText(r: AnyRow, kind: 'awaiting' | 'audit'): string {
 }
 
 /** AI verification state for guidance events. Unavailable is said plainly; awaiting and removed items are listed with their reasons. */
-export function GuVerificationBlock({ data }: { data: { verification?: Partial<VerificationSummary> | null; awaitingVerificationCount?: number | null; reviewQueue?: AnyRow[] | null; awaitingVerification?: unknown[] | null; verificationAudit?: unknown[] | null } | null | undefined }) {
+export function GuVerificationBlock({ data }: { data: { trendRestricted?:boolean; verification?: Partial<VerificationSummary> | null; awaitingVerificationCount?: number | null; reviewQueue?: AnyRow[] | null; awaitingVerification?: unknown[] | null; verificationAudit?: unknown[] | null } | null | undefined }) {
   if (!data) return null;
   const v = verificationLine(data.verification);
   const { awaiting, audit } = guVerificationLists(data);
@@ -61,7 +61,7 @@ export function GuVerificationBlock({ data }: { data: { verification?: Partial<V
   return (
     <section aria-label="AI verification" data-gu-verification style={{ display: 'grid', gap: 4 }}>
       {v && (
-        <div role={v.available ? undefined : 'alert'} style={v.available ? { fontSize: 12, color: R.dim } : { fontSize: 12.5, fontWeight: 700, border: `1px dashed ${R.amber}`, background: tint(R.amber, 10), borderRadius: 6, padding: '5px 9px' }}>{v.text}</div>
+        <div role={v.available ? undefined : 'alert'} style={v.available ? { fontSize: 12, color: R.dim } : { fontSize: 12.5, fontWeight: 700, border: `1px dashed ${R.amber}`, background: tint(R.amber, 10), borderRadius: 6, padding: '5px 9px' }}>{data.trendRestricted&&<b>System status · all stocks · </b>}{v.text}</div>
       )}
       {(nAwait > 0 || awaiting.length > 0) && (
         <LazyDetails data-gu-awaiting summary={

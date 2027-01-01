@@ -3,19 +3,21 @@
 import React from 'react';
 import { R } from './gu-tokens';
 import { GuFold } from './GuPanel';
-import type { UpgradeAuditReport } from '@/lib/guidance-upgrade-audit';
+import type { ScopedAudit } from '@/lib/guidance-trend-scope';
 
 const th: React.CSSProperties = { padding: '4px 6px', textAlign: 'left', color: R.dim, fontSize: 11, whiteSpace: 'nowrap' };
 const td: React.CSSProperties = { padding: '5px 6px', verticalAlign: 'top', borderTop: `1px solid ${R.border}`, fontSize: 12 };
 
-export function GuUpgradeAudit({ audit }: { audit?: UpgradeAuditReport | null }) {
+export function GuUpgradeAudit({ audit }: { audit?: ScopedAudit | null }) {
   if (!audit) return null;
   const rec = audit.reconciliation;
-  const allPass = audit.failed.length === 0;
+  const failed=audit.totalFailed??audit.failed.length;
+  const allPass = failed === 0;
   return (
     <GuFold title="Raise audit: 13 checks on every confirmed raise" count={audit.checked} accent={allPass ? R.green : R.amber} defaultOpen={!allPass}>
       <div style={{ display: 'grid', gap: 8, fontSize: 12.5 }}>
-        <div><b>{audit.passed} of {audit.checked}</b> confirmed raises pass all {audit.assertions.length} checks{allPass ? '.' : `; ${audit.failed.length} fail at least one and are listed below. The count is not changed.`}</div>
+        {audit.totalFailed!=null&&<div style={{color:R.dim}}>System audit across all stocks. Only rows matching your trend filter appear below.</div>}
+        <div><b>{audit.passed} of {audit.checked}</b> confirmed raises pass all {audit.assertions.length} checks{allPass ? '.' :  `. ${failed} failed at least one check.${audit.totalFailed!=null?' '+audit.failed.length+' match your filter.':''}`}</div>
         <div style={{ color: R.dim }}>Checks: {audit.assertions.join(' · ')}.</div>
         <div>
           Reconciliation: {Object.entries(rec.buckets).map(([k, n]) => `${k} ${n}`).join(' + ')} = <b>{rec.sum}</b>

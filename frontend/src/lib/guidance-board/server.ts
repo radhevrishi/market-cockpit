@@ -1,3 +1,5 @@
+import { applyVerifiedPairs } from './verified-pairs';
+import { reviewDisclosure,collapseReviews } from './disclosure-review';
 import { readIndiaResults } from './india-results';
 import { linkContext } from './filing-context';
 import { periodResult } from '../guidance-upgrades-validate';
@@ -35,7 +37,7 @@ import type { GbChange, GbEst, GbMarket, GbPayload, GbRecord, GbReject, GbRow, G
 const validDay = (d:string,today:string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d<=today && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
 const DAY = 86_400_000;
 export const boardKey = (m: GbMarket) => `guidance-board:v${GB_VERSION}:${m}`;
-export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?3:2}:${m}`;
+export const recordKey = (m: GbMarket) => `guidance-board:rec:v${m==='IN'?4:2}:${m}`;
 interface Store { v: 1; since: string; rows: GbRecord[] }
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
@@ -55,7 +57,7 @@ export function mergeRecords(old: readonly GbRecord[], now: readonly GbRecord[],
     // Older entries may have left the extraction window. Preserve the
     // disclosure and price observations, but retire a false comparison.
     const reported = (c:GbChange) => periodResult(c.quote) || periodResult(c.priorQuote);
-    if (r.k==='UNSURE' || !r.ch.some(reported)) { out.push(r); continue; }
+    if (r.k==='UNSURE' || r.k==='CONTEXT' || !r.ch.some(reported)) { out.push(r); continue; }
     const reason='Reported quarterly or annual performance';
     out.push({...r,k:'UNSURE',review:[...new Set([...(r.review??[]),reason])],
       ch:r.ch.map(c=>reported(c)?{...c,review:reason,d:null,e:null,bps:null,absolute:null,streak:undefined}:c)});
@@ -166,7 +168,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   if (!isUsableLastGood(lg)) throw new Error('the 120-day guidance answer is not stored yet');
   const events = (lg.body.events as GuidanceEvent[]).filter((e) => e.market === m), rejected: GbReject[] = [];
   for (const e of events) for (const i of e.validationIssues || []) if (i.severity === 'INVALID') rejected.push({ t: e.ticker, d: e.announcement_date.slice(0, 10), text: i.text });
-  const store = await kvGet<Store>(recordKey(m)), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
+  const store = await kvGet<Store>(recordKey(m)) ?? (m==='IN' ? await kvGet<Store>('guidance-board:rec:v3:IN') : null), first = store ? nowS : '';   // '' = part of the first fill, so no speed is claimed for it
   const automatic=events.map(e=>fromEvent(e,first)).filter((r):r is GbRecord=>!!r&&validDay(r.d,today));
   for(const r of automatic){
     if(r.k!=='RAISE'&&r.k!=='CUT')continue;
@@ -185,17 +187,19 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const docs=m==='IN'?(await readIndexStrict(realDocsKv()))?.rows??[]:[];
   const inputs=m==='IN' ? withReviewedRates(reconcileAnnual([...automatic,...firsts],
     annualRecords(docs,today,first)),today,first) : automatic;
-  const td=tidy(inputs);
+  const td=tidy(m==='IN'?applyVerifiedPairs(inputs,today):inputs);
   const extraOnly=(r:GbRecord)=>queued.has(r.id)&&r.k==='INITIATE';
   const starts=(m==='IN'?td.rows.filter(extraOnly):tidy(firsts).rows).sort((a,b)=>b.d.localeCompare(a.d));
   await yieldToServer();
   // Preserve earlier ledgers for rollback, carrying only dated observations.
   const legacy=store?null:await kvGet<Store>('guidance-board:rec:'+(m==='IN'?'v2:':'v1:')+m);
   const priorPrices=new Map(legacy?.rows.map(r=>[r.id,r]));
-  let recs=mergeRecords(store?.rows||[],td.rows.filter(r=>!extraOnly(r)),today);
+  const previous=store?.rows??[];
+  let recs=mergeRecords(m==='IN'?applyVerifiedPairs(previous,today):previous,td.rows.filter(r=>!extraOnly(r)),today);
+  if(m==='IN')recs=collapseReviews(recs.map(r=>reviewDisclosure(r,today))).sort((a,b)=>b.d.localeCompare(a.d)||a.t.localeCompare(b.t));
   if(!store)for(const r of recs){
     const old=priorPrices.get(r.id);
-    if(old?.d===r.d&&old.t===r.t&&old.m===m){r.px=old.px;r.first=old.first;r.est=old.est;}
+    if(r.k!=='CONTEXT'&&old?.d===r.d&&old.t===r.t&&old.m===m){r.px=old.px;r.first=old.first;r.est=old.est;}
   }
   const usPrints:unknown[]=[];
 
@@ -219,7 +223,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const ledgerJob=readGgLedgers(tickers,m).catch(()=>new Map()) as Promise<Map<string,LedgerRow[]>>;
   for(const r of recs){
     const s=snap.get(r.t);
-    if(!r.initialPe && snapD?.builtAt && snapD.builtAt<=nowS && s && !s.pxConflict && isNum(s.pe) && s.pe>0 && snapD.builtAt.slice(0,10)>=r.d)
+    if(r.k!=='CONTEXT' && !r.initialPe && snapD?.builtAt && snapD.builtAt<=nowS && s && !s.pxConflict && isNum(s.pe) && s.pe>0 && snapD.builtAt.slice(0,10)>=r.d)
       r.initialPe={value:s.pe,at:snapD.builtAt.slice(0,10)};
   }
   const closes = async (t: string) => { const s = await getDailySeries(m, t, '2y'); return s?.bars?.length ? finished(barsToCloses(s.bars), m, now) : null; };
@@ -227,7 +231,7 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
   const bench = small ?? big, lastS = bench ? bench.d[bench.d.length - 1] : '', failed = new Set<string>();
   if (bench) {
     const groups=new Map<string,Map<string,Closes>>();
-    const by = new Map<string, GbRecord[]>(); for (const r of recs) if (daysBetween(r.d, today) <= 130 && !(r.px?.announcementDate && r.px.lastD >= lastS && r.px.lastD<=today)) by.set(r.t, [...(by.get(r.t) || []), r]);
+    const by = new Map<string, GbRecord[]>(); for (const r of recs) if (r.k!=='CONTEXT' && daysBetween(r.d, today) <= 130 && !(r.px?.announcementDate && r.px.lastD >= lastS && r.px.lastD<=today)) by.set(r.t, [...(by.get(r.t) || []), r]);
     const todo = [...by].sort((a, b) => b[1][0].d.localeCompare(a[1][0].d));
     const left = await pool(todo, 5, t0 + budgetMs * 0.75, async ([t, rs]) => {
       const s = await closes(t).catch(() => null); if (!s) { failed.add(t); return; }
@@ -274,12 +278,20 @@ async function build(m: GbMarket, budgetMs: number): Promise<GbPayload> {
     linkContext(visible,docs,today);
     const results=await readIndiaResults(visible,today,deliveries??undefined).catch(()=>null);
     if(!results)resultReadFailed=true;
-    else for(const row of visible){
-      const data=results.get(row.id);
-      if(data)row.reportedResult=data;
+    else {
+      const peers=peerValues(snap);
+      for(const row of visible){
+        const data=results.get(row.id);
+        if(!data)continue;
+        row.reportedResult=data;
+        // Only a raise without reported EPS growth can use a turnaround.
+        if(row.k!=='RAISE'||row.research?.eps!=null)continue;
+        const s=snap.get(row.t);
+        row.research=researchFor(row,s,today,peers(s),snapD?.builtAt);
+      }
     }
   }
-  const missing=visible.filter(r=>r.k!=='INITIATE'&&!r.px);
+  const missing=visible.filter(r=>r.k!=='CONTEXT'&&r.k!=='INITIATE'&&!r.px);
   const affected=new Set(missing.map(r=>r.t)).size;
   const notes=missing.length?[`${missing.length} non-initial ${missing.length===1?'record':'records'} across ${affected} ${affected===1?'company':'companies'} ${missing.length===1?'lacks':'lack'} usable prices.`]:[];
   if(resultReadFailed)notes.push('Reported results could not be refreshed.');

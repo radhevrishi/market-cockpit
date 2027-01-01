@@ -1,3 +1,4 @@
+import {sustainedTurnaround} from './earnings-turnaround';
 import {isStalePeriod} from '../guidance-upgrades-validate';
 import type { ScreenRow } from '../screener/types';
 import type { GbChange, GbRow } from './types';
@@ -112,7 +113,9 @@ export function researchFor(r:GbRow,s:ScreenRow|undefined,today:string,peer:Comp
   add('Revision',25,magnitude==null?null:magnitude/scale,magnitude==null?'Comparable midpoint unavailable.':r1(magnitude)+(c.pct?' pp':'%')+' increase. Full weight at '+scale+(c.pct?' pp.':'%.'));
   add('Delivery',20,delivery?.score!=null?delivery.score/100:null,delivery?.n?delivery.met+' of '+delivery.n+' reached the disclosed target, adjusted for sample size.':'No verified outcomes.');
   const earningParts=[isNum(eps)?Math.min(1,Math.max(0,eps/25)):null,marginBps!=null?Math.min(1,Math.max(0,marginBps/100)):null];
-  add('Earnings',10,earningParts[0],eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.');
+  const turnaround=eps==null?sustainedTurnaround(r,s,today):null;
+  add('Earnings',10,turnaround?0.5:earningParts[0],turnaround??(eps!=null?'Quarterly EPS YoY '+pct(eps)+'. Full weight at +25%.':'Quarterly EPS growth unavailable.'));
+  if(turnaround)watch.push('Check whether reported EPS and PAT remain positive next quarter and are backed by cash flow.');
   add('Margin',5,earningParts[1],marginBps!=null?'Margin revision '+marginBps+' bp. Full weight at +100 bp.':'No comparable margin revision.');
   const n=r.cred.raised+r.cred.cut+r.cred.repeated;
   add('Consistency',10,n>0?(r.cred.raised+0.5*r.cred.repeated)/n:null,n?r.cred.raised+' earlier raises, '+r.cred.repeated+' repeats (half weight), '+r.cred.cut+' cuts.':'No earlier guidance changes.');

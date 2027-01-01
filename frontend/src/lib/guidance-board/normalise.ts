@@ -200,7 +200,7 @@ const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)
 /** Repeating an unchanged target is not a later revision. Preserve the
  * announcement date and its price reaction instead of resetting the clock. */
 export function supersedes(c:GbChange,prior:GbChange,nextKind:GbKind){
-  if(c.review||nextKind==='INITIATE'||nextKind==='UNSURE'||!sameGuide(c,prior))return false;
+  if(c.review||nextKind==='CONTEXT'||nextKind==='INITIATE'||nextKind==='UNSURE'||!sameGuide(c,prior))return false;
   return nextKind!=='REAFFIRM'||!isRangeEqual(c.a,prior.a);
 }
 function samePair(c:GbChange,o:GbChange) {
@@ -279,14 +279,15 @@ export function tidy(list: readonly GbRecord[]): { rows: GbRecord[]; repeats: nu
       // choose arbitrarily when *the same* measure has incompatible numbers.
       for(let i=kept.length-1;i>=0&&kept[i].d===r.d;i--){
         const other=kept[i];
+        if(other.k==='CONTEXT'||r.k==='CONTEXT')continue;
         if(!r.ch.some(c=>other.ch.some(o=>sameGuide(c,o)&&(!isRangeEqual(c.a,o.a)||(c.b&&o.b&&!isRangeEqual(c.b,o.b)))))) continue;
         const message='Conflicting guidance disclosed on '+r.d;
         kept[i]=conflict(other,message); r=conflict(r,message);
       }
-      if(r.k==='UNSURE'){kept.push(r);continue;}
+      if(r.k==='UNSURE'||r.k==='CONTEXT'){kept.push(r);continue;}
       const prior=(c:GbChange)=>{
         for(let i=kept.length-1;i>=0;i--){
-          const prev=kept[i]; if(prev.d>=r.d)continue;
+          const prev=kept[i]; if(prev.d>=r.d||prev.k==='CONTEXT')continue;
           const guide=prev.ch.find(o=>sameGuide(c,o));
           if(guide) return prev.k==='UNSURE'||guide.review ? undefined : {guide,prev};
         }

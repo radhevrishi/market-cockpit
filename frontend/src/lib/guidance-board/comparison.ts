@@ -35,6 +35,12 @@ export function scopeOf(p:Point): NonNullable<GbChange['scope']> {
   return 'unspecified';
 }
 const INDUSTRY:ReadonlyArray<[RegExp,string]>=[
+  [/\bCASA (?:deposits? )?growth\b/i,'CASA growth'],
+  [/\b(?:net interest income|NII) growth\b/i,'Net interest income growth'],
+  [/\b(?:growth in (?:the )?AUM|AUM CAGR)\b/i,'AUM growth'],
+  [/\broom additions?\b/i,'Room additions'],
+  [/\bstore additions?\b/i,'Store additions'],
+  [/\bbranch additions?\b/i,'Branch additions'],
   [/\b(?:credit costs?|cost of (?:risk|credit))\b/i,'Credit cost'],
   [/\b(?:(?:credit|loan(?: book)?|advances?) growth|growth in (?:credit|loans?|advances?))\b/i,'Credit growth'],
   [/\b(?:deposits? growth|growth in deposits?)\b/i,'Deposit growth'],
@@ -155,6 +161,13 @@ export function comparisonIssue(c:GuChange,b:Range|null,a:Range,market?:GuMarket
   if(/\b(?:non[- ]?GAAP|adjusted)\b/i.test(raw)&&/\bGAAP\b/i.test(raw.replace(/non[- ]?GAAP/ig,''))) return 'Both adjusted and GAAP measures appear';
   if(!q) return;
   if(!raw) return 'Missing current guidance wording';
+  if(/\?\s*$|\b(?:analyst|question)\s*:/i.test(old))return 'Prior figure comes from a question';
+  if(p.metric==='REVENUE'||p.metric==='REVENUE_GROWTH'){
+    const unrelated=/\b(?:volume growth|growth in (?:terms of )?volumes?|profit growth|net (?:interest|transaction) (?:income|value)|monthly recurring revenue|gaming MRR|loan growth|pre[- ]?sales|AUM growth)\b/i;
+    const sales=/\b(?:revenue|sales|turnover|top[- ]?line)\b/i;
+    if([old,raw].some(s=>unrelated.test(s)&&!sales.test(s.replace(/pre[- ]?sales|monthly recurring revenue/ig,''))))
+      return 'Different measures cannot be used as sales guidance';
+  }
   const scope=transaction(raw),prior=transaction(old);
   if(scope==='mixed'||scope!==prior||scope&&(!q.raw||BARE.test(q.raw)))return 'Merger or acquisition scope needs confirmation';
 
