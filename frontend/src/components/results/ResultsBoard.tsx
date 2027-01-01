@@ -69,9 +69,9 @@ function figure(v?:number|null,reason='No comparable figure',unit='%'){
   return v!=null?<>{signedResult(v)}{unit}</>:<span className="mut sm" title={reason} aria-label={reason}>n/a</span>;
 }
 const marginGain = marginDelta;
-function resultPeriod(r:ListItem){
+function resultPeriod(r:{q?:string|null;issuerQuarter?:string;cadence?:ListItem['cadence']}){
   if(r.issuerQuarter&&r.issuerQuarter!==r.q)return r.issuerQuarter+' (issuer)';
-  return r.q&&(r.cadence==='half-yearly'||r.cadence==='unverified')?r.q+' season':r.q;
+  return r.q&&(r.cadence==='half-yearly'||r.cadence==='unverified')?r.q+' season':r.q??undefined;
 }
 
 // ── data: one copy per market for the whole visit, refreshed while the page is in view ─────────────
