@@ -79,6 +79,7 @@ export function sectorMeasure(text:string):string|undefined {
   if(/\b(?:CoR|combined ratio) advantage\b/i.test(text))return 'Combined ratio advantage';
   if(/\blarge[- ]cat(?:astrophe)? loss share\b/i.test(text))return 'Large catastrophe loss share';
   if(/\b(?:RoE|return on equity)\b/i.test(text))return 'Return on equity';
+  return undefined;
 }
 function specialMetric(p:Point) {
   const text=evidence(p);
